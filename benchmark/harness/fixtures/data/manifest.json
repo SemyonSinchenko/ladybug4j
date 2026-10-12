@@ -1,0 +1,61 @@
+{
+  "schema": "ladybug4j.native-fixtures/1",
+  "generator": "benchmark/harness/fixtures/generate_fixtures.py",
+  "binary-version-output": "Lbug 0.21.1",
+  "native-tag": "v0.21.1",
+  "binary": {
+    "source": "release",
+    "sha256": "b87218b372dcb07dad0957aac4320c848337635dae95f4320d10277d47beb7e2",
+    "asset-url": "https://github.com/LadybugDB/ladybug/releases/download/v0.21.1/lbug_cli-linux-x86_64.tar.gz",
+    "asset-sha256": "4c33bfaba2c0f835bdfb3fd518585c9515d9e1ab53d942452c1e2e71945dacac",
+    "compiler": "GCC: (GNU) 8.5.0 20210514 (Red Hat 8.5.0-28); GCC: (GNU) 13.3.1 20240611 (Red Hat 13.3.1-2)",
+    "binary-abi": "ELF64, 2's complement, little endian, Advanced Micro Devices X86-64",
+    "cmake": null
+  },
+  "platform": {
+    "system": "Linux",
+    "machine": "x86_64",
+    "abi": "LP64",
+    "byte-order": "little",
+    "ladybug-page-size": 4096,
+    "ladybug-vector-capacity": 2048,
+    "storage-version": 47
+  },
+  "semantic-deterministic": true,
+  "byte-deterministic": false,
+  "determinism-note": "19 bytes differ because v0.21.1 creates a random database UUID and checksums derived from it. Raw committed artifacts are checksum-pinned; the generator statements and oracle results are the reproducible contract.",
+  "fixtures": {
+    "small_db": {
+      "files": {
+        "small_db": "e9363ee1a723f222777ae2210a2bea2bc49bf7bc1640ee29ad7a9eb9cd10a39a"
+      },
+      "has-wal": false,
+      "generator-statements": [
+        "CREATE NODE TABLE Person (id INT64 PRIMARY KEY, name STRING, age INT64)",
+        "CREATE REL TABLE Knows (FROM Person TO Person, since DATE)",
+        "CREATE (:Person {id: 0, name: 'Ada', age: 36})",
+        "CREATE (:Person {id: 1, name: 'Bruno', age: 41})",
+        "CREATE (:Person {id: 2, name: 'Chen', age: 28})",
+        "CREATE (:Person {id: 3, name: 'Dana', age: 33})",
+        "CREATE (:Person {id: 4, name: 'Elif', age: 47})",
+        "MATCH (a:Person {id: 0}), (b:Person {id: 1}) CREATE (a)-[:Knows {since: date('2020-01-01')}]->(b)",
+        "MATCH (a:Person {id: 1}), (b:Person {id: 2}) CREATE (a)-[:Knows {since: date('2021-02-02')}]->(b)",
+        "MATCH (a:Person {id: 2}), (b:Person {id: 3}) CREATE (a)-[:Knows {since: date('2022-03-03')}]->(b)",
+        "MATCH (a:Person {id: 3}), (b:Person {id: 4}) CREATE (a)-[:Knows {since: date('2023-04-04')}]->(b)",
+        "MATCH (a:Person {id: 4}), (b:Person {id: 0}) CREATE (a)-[:Knows {since: date('2024-05-05')}]->(b)"
+      ]
+    },
+    "small_db_wal": {
+      "files": {
+        "small_db_wal": "687d01a8859a713d16970dd7e20ffa2db49c0ca8d0148a392aa9917e6aa744a2",
+        "small_db_wal.wal": "067c3a392648db29a487baa4c8625a14ab5abe8db75010827cf45e9a75d144a6"
+      },
+      "has-wal": true,
+      "generator-statements": [
+        "CREATE (:Person {id: 5, name: 'Faro', age: 19})",
+        "CREATE (:Person {id: 6, name: 'Gina', age: 52})",
+        "MATCH (a:Person {id: 5}), (b:Person {id: 6}) CREATE (a)-[:Knows {since: date('2025-06-06')}]->(b)"
+      ]
+    }
+  }
+}

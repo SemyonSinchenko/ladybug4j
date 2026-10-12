@@ -1,0 +1,550 @@
+meta:
+  workload: "LDBC Social Network Benchmark (SNB) Interactive v1, scale factor SF1 — canonical 30-query corpus"
+  role: "Fixture workload for the Ladybug4j benchmark harness; Cypher dialect as accepted by Ladybug v0.21.1"
+  state: "verbatim vendor; query text unchanged"
+upstream:
+  repository: "https://github.com/prrao87/graph-benchmark-ldbc"
+  ref_resolved: "main branch head at vendoring time"
+  pinned_sha: "c8eb87f6fba78aa8658036df2e1ca42377e254ac"
+  commit_date: "2026-09-30T20:27:04Z"
+  commit_subject: "Merge pull request #22 from prrao87/codex/ladybug-0.21.1-benchmark"
+  engine_directory: "ladybugdb/ (the Ladybug v0.21.1 engine variant of this multi-engine repo)"
+  raw_base: "https://raw.githubusercontent.com/prrao87/graph-benchmark-ldbc/c8eb87f6fba78aa8658036df2e1ca42377e254ac"
+query_ordering:
+  convention: "qNN.cypher corresponds 1:1 to run_queryN in ladybugdb/query.py: q01.cypher = query 1 through q30.cypher = query 30; this numeric order is canonical"
+  expected_files:
+  - "q01.cypher"
+  - "q02.cypher"
+  - "q03.cypher"
+  - "q04.cypher"
+  - "q05.cypher"
+  - "q06.cypher"
+  - "q07.cypher"
+  - "q08.cypher"
+  - "q09.cypher"
+  - "q10.cypher"
+  - "q11.cypher"
+  - "q12.cypher"
+  - "q13.cypher"
+  - "q14.cypher"
+  - "q15.cypher"
+  - "q16.cypher"
+  - "q17.cypher"
+  - "q18.cypher"
+  - "q19.cypher"
+  - "q20.cypher"
+  - "q21.cypher"
+  - "q22.cypher"
+  - "q23.cypher"
+  - "q24.cypher"
+  - "q25.cypher"
+  - "q26.cypher"
+  - "q27.cypher"
+  - "q28.cypher"
+  - "q29.cypher"
+  - "q30.cypher"
+queries:
+  q01.cypher:
+    source: "ladybugdb/query.py :: run_query1"
+    checksum_sha256: "b4544e7e9f271380a3c749c6a954166e435517aa2c1e86cc99ed42f4424b53ad"
+    description: "Who are the names of people who live in Glasgow and are interested in Napoleon?"
+    match: "(p:Person)-[:personIsLocatedIn]->(pl:Place), (p)-[:hasInterest]->(t:Tag) — comma-joined patterns sharing p, forward edges"
+    where: "pl.name = \"Glasgow\" AND t.name = \"Napoleon\""
+    return: "p.firstName, p.lastName"
+    aggregation: "none"
+    distinct: false
+    order_by: "none"
+    limit: "none"
+    features:
+    - "multi-pattern MATCH (comma join)"
+    - "WHERE conjunction (AND)"
+    - "STRING equality"
+  q02.cypher:
+    source: "ladybugdb/query.py :: run_query2"
+    checksum_sha256: "5c6b0b99b3bff737b974a9eb2b3469865f35e2e7773afd6be561a1a7e626d115"
+    description: "IDs of posts by Lei Zhang whose content contains Zulu."
+    match: "(p:Person)<-[:postHasCreator]-(post:Post) — single pattern, incoming edge"
+    where: "p.firstName = \"Lei\" AND p.lastName = \"Zhang\" AND post.content CONTAINS \"Zulu\""
+    return: "post.ID"
+    aggregation: "none"
+    distinct: false
+    order_by: "none"
+    limit: "none"
+    features:
+    - "STRING CONTAINS substring predicate"
+    - "INT64 ID projection"
+  q03.cypher:
+    source: "ladybugdb/query.py :: run_query3"
+    checksum_sha256: "aa61463796aa1abebc8cd410e35c7ff0050f87ed6598a08607b160c122056b46"
+    description: "Creator of post ID 962077547172 and where they studied."
+    match: "(post:Post {ID: 962077547172})-[:postHasCreator]->(person:Person), (person)-[:studyAt]->(org:Organisation) — inline node-property map, comma-joined on person"
+    where: "none (predicate is the inline node-property map)"
+    return: "person.firstName, person.lastName, org.name"
+    aggregation: "none"
+    distinct: false
+    order_by: "none"
+    limit: "none"
+    features:
+    - "inline node-property map literal"
+    - "INT64 literal ID"
+  q04.cypher:
+    source: "ladybugdb/query.py :: run_query4"
+    checksum_sha256: "4f1161bb646f55c8938f36cf3000734dcde7f6304ca47173dc1288b34a5e615d"
+    description: "Comment IDs by Alfredo Gomez with length > 100."
+    match: "(p:Person)<-[:commentHasCreator]-(c:Comment)"
+    where: "p.firstName = \"Alfredo\" AND p.lastName = \"Gomez\" AND c.length > 100"
+    return: "c.ID"
+    aggregation: "none"
+    distinct: false
+    order_by: "none"
+    limit: "none"
+    features:
+    - "INT64 numeric range comparison (Comment.length)"
+  q05.cypher:
+    source: "ladybugdb/query.py :: run_query5"
+    checksum_sha256: "f52097e98d2e0b64b57d68f33032cbc52c3018187ecff521f3044ef5a0ecbaba"
+    description: "Full names of persons with last name Choi who are members of forums containing John Brown."
+    match: "(f:Forum)-[:hasMember]->(p:Person)"
+    where: "f.title CONTAINS \"John Brown\" AND p.lastName CONTAINS \"Choi\""
+    return: "DISTINCT p.firstName, p.lastName"
+    aggregation: "none"
+    distinct: true
+    order_by: "none"
+    limit: "10"
+    features:
+    - "RETURN DISTINCT"
+    - "LIMIT without ORDER BY"
+  q06.cypher:
+    source: "ladybugdb/query.py :: run_query6"
+    checksum_sha256: "3954f98af9a620455f04923bf82f5a0d8ae59dee2b4fca206e2d4497fb3ffe62"
+    description: "IDs of employees who work at Nova_Air and whose last name contains Bravo."
+    match: "(p:Person)-[:workAt]->(o:Organisation)"
+    where: "o.name = \"Nova_Air\" AND p.lastName CONTAINS \"Bravo\""
+    return: "p.ID"
+    aggregation: "none"
+    distinct: false
+    order_by: "none"
+    limit: "none"
+    features:
+    - "STRING CONTAINS substring predicate"
+  q07.cypher:
+    source: "ladybugdb/query.py :: run_query7"
+    checksum_sha256: "7eeac6c1e565ae0330fd5e33d44b836d0de03b51e372f295bb2847fed479b66a"
+    description: "Places where person 1786706544494 commented on posts tagged Jamaica."
+    match: "(p:Person {ID: 1786706544494})<-[:commentHasCreator]-(c:Comment)-[:replyOfPost]->(post:Post)-[:postHasTag]->(t:Tag), (c)-[:commentIsLocatedIn]->(place:Place) — 4-hop chain plus comma pattern on c"
+    where: "t.name = \"Jamaica\""
+    return: "DISTINCT place.name"
+    aggregation: "none"
+    distinct: true
+    order_by: "none"
+    limit: "none"
+    features:
+    - "inline node-property map literal"
+    - "RETURN DISTINCT"
+  q08.cypher:
+    source: "ladybugdb/query.py :: run_query8"
+    checksum_sha256: "f556c182202fa454eb80d4adddbf6f32f6bdb1bb822d262621de688db67bda07"
+    description: "Distinct IDs of persons born after 1990 who moderate forums containing Emilio Fernandez."
+    match: "(p:Person)<-[:hasModerator]-(f:Forum)"
+    where: "p.birthday > DATE(\"1990-01-01\") AND f.title CONTAINS \"Emilio Fernandez\""
+    return: "DISTINCT p.ID"
+    aggregation: "none"
+    distinct: true
+    order_by: "none"
+    limit: "none"
+    features:
+    - "DATE() constructor and DATE-type comparison (Person.birthday)"
+    - "RETURN DISTINCT"
+  q09.cypher:
+    source: "ladybugdb/query.py :: run_query9"
+    checksum_sha256: "ec2d2c82011ff9680d13e85363e66865ce55d7a0e73a7edb7584d8892f379f7a"
+    description: "Persons with last name Johansson who know someone who studied in Tallinn."
+    match: "(p:Person)-[:knows]->(p2:Person)-[:studyAt]->(o:Organisation)-[:organisationIsLocatedIn]->(l:Place) — 3-hop chain"
+    where: "l.name = \"Tallinn\" AND p.lastName = \"Johansson\""
+    return: "p.ID, p.firstName, p.lastName"
+    aggregation: "none"
+    distinct: false
+    order_by: "none"
+    limit: "none"
+    features:
+    - "none beyond basic MATCH/WHERE/RETURN"
+  q10.cypher:
+    source: "ladybugdb/query.py :: run_query10"
+    checksum_sha256: "757e8061732a01b25248ea09c8c9f2084063fd8ec2ea16c3ba49efd9380b4daf"
+    description: "Unique IDs of persons who commented on posts tagged Cate_Blanchett."
+    match: "(c:Comment)-[:replyOfPost]->(post:Post)-[:postHasTag]->(t:Tag), (c)-[:commentHasCreator]->(p:Person)"
+    where: "t.name = \"Cate_Blanchett\""
+    return: "DISTINCT p.ID"
+    aggregation: "none"
+    distinct: true
+    order_by: "none"
+    limit: "none"
+    features:
+    - "RETURN DISTINCT"
+  q11.cypher:
+    source: "ladybugdb/query.py :: run_query11"
+    checksum_sha256: "fb2267d58ad1d957efd1b1da8df3e773f3c9ae7eb0e6d4480e021b197bf7df6d"
+    description: "Non-university organization with most employees."
+    match: "(p:Person)-[:workAt]->(o:Organisation)"
+    where: "o.type <> \"university\""
+    return: "COUNT(DISTINCT p.ID) AS num_e, o.name"
+    aggregation: "COUNT(DISTINCT p.ID) with grouping key o.name"
+    distinct: true
+    order_by: "ORDER BY num_e DESC"
+    limit: "1"
+    features:
+    - "STRING inequality <>"
+    - "COUNT(DISTINCT) aggregation with grouping key"
+    - "ORDER BY ... DESC + LIMIT"
+  q12.cypher:
+    source: "ladybugdb/query.py :: run_query12"
+    checksum_sha256: "a9a504d4e5679e0ec7d738838b229392fc05b9e35dbc37f537dc6e80ae55c2dc"
+    description: "Total number of comments with non-null content created by people in Berlin."
+    match: "(c:Comment)-[:commentHasCreator]->(p:Person)-[:personIsLocatedIn]->(l:Place)"
+    where: "c.content IS NOT NULL AND l.name = \"Berlin\""
+    return: "COUNT(DISTINCT c.ID) AS num_comments"
+    aggregation: "COUNT(DISTINCT c.ID)"
+    distinct: true
+    order_by: "none"
+    limit: "none"
+    features:
+    - "IS NOT NULL null predicate"
+  q13.cypher:
+    source: "ladybugdb/query.py :: run_query13"
+    checksum_sha256: "88aa5ff3bfa1d01ae4bcb2fb809c62ecf5d86df1d3cec06aa0ce4ce19b8d3f16"
+    description: "Total number of persons who liked comments created by Rafael Alonso."
+    match: "(p:Person)<-[:commentHasCreator]-(c:Comment)<-[:likeComment]-(p2:Person) — two incoming edges"
+    where: "p.firstName = \"Rafael\" AND p.lastName = \"Alonso\""
+    return: "COUNT(DISTINCT p2.ID) AS num_persons"
+    aggregation: "COUNT(DISTINCT p2.ID)"
+    distinct: true
+    order_by: "none"
+    limit: "none"
+    features:
+    - "none beyond basic MATCH/WHERE/RETURN"
+  q14.cypher:
+    source: "ladybugdb/query.py :: run_query14"
+    checksum_sha256: "f2d98d06c0add35eb3423772721f77c323050c7d7211b0da2399d360be464ef1"
+    description: "Number of forums with tags belonging to the Athlete tagclass."
+    match: "(f:Forum)-[:forumHasTag]->(:Tag)-[:hasType]->(:Tagclass {name: \"Athlete\"}) — anonymous intermediate node, inline property map"
+    where: "none"
+    return: "COUNT(DISTINCT f.ID) AS num_forums"
+    aggregation: "COUNT(DISTINCT f.ID)"
+    distinct: true
+    order_by: "none"
+    limit: "none"
+    features:
+    - "anonymous (unlabeled-variable) nodes"
+    - "inline node-property map literal"
+  q15.cypher:
+    source: "ladybugdb/query.py :: run_query15"
+    checksum_sha256: "ad51ea635bfa5753f7007f421af173501afd73e2a16fd352206522249b15bcf2"
+    description: "Total number of forums moderated by employees of Air_Tanzania."
+    match: "(f:Forum)-[:hasModerator]->(p:Person)-[:workAt]->(o:Organisation)"
+    where: "o.name = \"Air_Tanzania\""
+    return: "COUNT(DISTINCT f.ID) AS num_forums"
+    aggregation: "COUNT(DISTINCT f.ID)"
+    distinct: true
+    order_by: "none"
+    limit: "none"
+    features:
+    - "none beyond basic MATCH/WHERE/RETURN"
+  q16.cypher:
+    source: "ladybugdb/query.py :: run_query16"
+    checksum_sha256: "cbc82b4d9b9d40ae3d673abc214fb202bc2c9483b0cbdf14099cd44c43274efd"
+    description: "Number of posts containing Copernicus created by persons located in Mumbai."
+    match: "(p:Person)-[:personIsLocatedIn]->(l:Place), (p)<-[:postHasCreator]-(post:Post)"
+    where: "l.name = \"Mumbai\" AND post.content CONTAINS \"Copernicus\""
+    return: "COUNT(post.ID) AS num_posts"
+    aggregation: "COUNT(post.ID) (non-distinct)"
+    distinct: false
+    order_by: "none"
+    limit: "none"
+    features:
+    - "non-distinct COUNT (multiplicity counted)"
+  q17.cypher:
+    source: "ladybugdb/query.py :: run_query17"
+    checksum_sha256: "e7fbfe77203291c904470d8e50e0164ca1067dc51b4981cca0c819a3e4dcaacb"
+    description: "Most common interest tag among people who studied at Indian_Institute_of_Science."
+    match: "(p:Person)-[:studyAt]->(o:Organisation), (p)-[:hasInterest]->(t:Tag)"
+    where: "o.name = \"Indian_Institute_of_Science\""
+    return: "t.name, COUNT(*) AS tag_count"
+    aggregation: "COUNT(*) with grouping key t.name"
+    distinct: false
+    order_by: "ORDER BY tag_count DESC"
+    limit: "1"
+    features:
+    - "COUNT(*)"
+    - "ORDER BY ... DESC + LIMIT"
+  q18.cypher:
+    source: "ladybugdb/query.py :: run_query18"
+    checksum_sha256: "97aaab3ee6a715625a6ca8e2bb8faf6fae046ca9fe051967f621ff1c8036a13c"
+    description: "People studying at The_Oxford_Educational_Institutions with interest in William_Shakespeare."
+    match: "(p:Person)-[:studyAt]->(o:Organisation), (p)-[:hasInterest]->(t:Tag)"
+    where: "o.name = \"The_Oxford_Educational_Institutions\" AND t.name = \"William_Shakespeare\""
+    return: "COUNT(DISTINCT p.ID) AS num_p"
+    aggregation: "COUNT(DISTINCT p.ID)"
+    distinct: true
+    order_by: "none"
+    limit: "none"
+    features:
+    - "none beyond basic MATCH/WHERE/RETURN"
+  q19.cypher:
+    source: "ladybugdb/query.py :: run_query19"
+    checksum_sha256: "24cf0b9f684d3ab1ebd9d7f97884495d12d996215168ae9b5e225c6815e668a4"
+    description: "Place with most comments whose tag contains Copernicus."
+    match: "(c:Comment)-[:commentHasTag]->(t:Tag), (c)-[:commentIsLocatedIn]->(l:Place)"
+    where: "t.name CONTAINS \"Copernicus\""
+    return: "l.name, COUNT(c.ID) AS comment_count"
+    aggregation: "COUNT(c.ID) (non-distinct) with grouping key l.name"
+    distinct: false
+    order_by: "ORDER BY comment_count DESC"
+    limit: "1"
+    features:
+    - "STRING CONTAINS substring predicate"
+    - "ORDER BY ... DESC + LIMIT"
+  q20.cypher:
+    source: "ladybugdb/query.py :: run_query20"
+    checksum_sha256: "223af960c9f269ad016606fa5ea9697f53ce1d973f4569cba5b2a10aa46d11b3"
+    description: "Number of comments containing World War II with length > 1000."
+    match: "(c:Comment) — single-node scan, no expansion"
+    where: "c.content CONTAINS \"World War II\" AND c.length > 1000"
+    return: "COUNT(c.ID) AS long_comment_count"
+    aggregation: "COUNT(c.ID) (non-distinct)"
+    distinct: false
+    order_by: "none"
+    limit: "none"
+    features:
+    - "STRING CONTAINS substring predicate"
+    - "INT64 numeric range comparison"
+  q21.cypher:
+    source: "ladybugdb/query.py :: run_query21"
+    checksum_sha256: "c253bdcda4d7080848fef3852dc7422a850ee65f30ab0e98aed73ee2cb86bb12"
+    description: "Has Bill Moore liked the post with ID 1649268446863?"
+    match: "(p:Post)<-[:likePost]-(p2:Person)"
+    where: "p2.firstName = \"Bill\" AND p2.lastName = \"Moore\" AND p.ID = 1649268446863"
+    return: "COUNT(p.ID) > 0 AS liked"
+    aggregation: "COUNT(p.ID) (non-distinct) compared to 0"
+    distinct: false
+    order_by: "none"
+    limit: "none"
+    features:
+    - "boolean expression over aggregate in RETURN"
+    - "INT64 literal ID equality"
+  q22.cypher:
+    source: "ladybugdb/query.py :: run_query22"
+    checksum_sha256: "fc67f91cc8d2b7214c0989ad5905405dde8d6b488c8edb7ce15f6c51826ba631"
+    description: "Did anyone who works at Linxair create a comment that replied to a post?"
+    match: "(p:Person)-[:workAt]->(o:Organisation), (c:Comment)-[:replyOfPost]->(post:Post), (c)-[:commentHasCreator]->(p) — three comma patterns joined on p and c; third pattern reuses unlabeled c"
+    where: "o.name = \"Linxair\""
+    return: "COUNT(DISTINCT c.ID) > 0 AS has_reply_comment"
+    aggregation: "COUNT(DISTINCT c.ID) compared to 0"
+    distinct: true
+    order_by: "none"
+    limit: "none"
+    features:
+    - "cross-pattern variable join on two variables"
+    - "node reused without label in later pattern"
+    - "boolean over aggregate"
+  q23.cypher:
+    source: "ladybugdb/query.py :: run_query23"
+    checksum_sha256: "db7bf769998889d892abd040e0c089074da235a0196c704bb18aa1f453a1642a"
+    description: "Is there a person with last name Gurung who is a moderator of a forum tagged Norah_Jones?"
+    match: "(p:Person)<-[:hasModerator]-(f:Forum)-[:forumHasTag]->(t:Tag)"
+    where: "t.name = \"Norah_Jones\" AND p.lastName = \"Gurung\""
+    return: "COUNT(DISTINCT p.ID) > 0 AS has_moderator"
+    aggregation: "COUNT(DISTINCT p.ID) compared to 0"
+    distinct: true
+    order_by: "none"
+    limit: "none"
+    features:
+    - "none beyond basic MATCH/WHERE/RETURN"
+  q24.cypher:
+    source: "ladybugdb/query.py :: run_query24"
+    checksum_sha256: "6b78dfbc58a24d2e5d038848d2f3ad7b06b616caa519b08ecf7e2bce40834328"
+    description: "Is there a person who lives in Paris and is interested in Cate_Blanchett?"
+    match: "(p:Person)-[:personIsLocatedIn]->(l:Place), (p)-[:hasInterest]->(t:Tag)"
+    where: "l.name = \"Paris\" AND t.name = \"Cate_Blanchett\""
+    return: "COUNT(DISTINCT p.ID) > 0 AS has_person"
+    aggregation: "COUNT(DISTINCT p.ID) compared to 0"
+    distinct: true
+    order_by: "none"
+    limit: "none"
+    features:
+    - "none beyond basic MATCH/WHERE/RETURN"
+  q25.cypher:
+    source: "ladybugdb/query.py :: run_query25"
+    checksum_sha256: "b57ceaa77253e5ae29f4c29b6bb3bd69be3de28d422bbeb526c48743194fbbd3"
+    description: "Does Amit Singh know anyone who studied at MIT_School_of_Engineering?"
+    match: "(amit:Person)-[:knows]->(p2:Person)-[:studyAt]->(o:Organisation)"
+    where: "amit.firstName = \"Amit\" AND amit.lastName = \"Singh\" AND o.name = \"MIT_School_of_Engineering\""
+    return: "COUNT(DISTINCT p2.ID) > 0 AS knows_someone"
+    aggregation: "COUNT(DISTINCT p2.ID) compared to 0"
+    distinct: true
+    order_by: "none"
+    limit: "none"
+    features:
+    - "none beyond basic MATCH/WHERE/RETURN"
+  q26.cypher:
+    source: "ladybugdb/query.py :: run_query26"
+    checksum_sha256: "b4ee9e06963e4f996c058c6e371e82b60eea32abe983531f58f4e10901ef5ae6"
+    description: "Are there any forums with tag Benjamin_Franklin that person 10995116287854 is a member of?"
+    match: "(f:Forum)-[:hasMember]->(p:Person), (f)-[:forumHasTag]->(t:Tag)"
+    where: "p.ID = 10995116287854 AND t.name = \"Benjamin_Franklin\""
+    return: "COUNT(DISTINCT f.ID) > 0 AS has_forum"
+    aggregation: "COUNT(DISTINCT f.ID) compared to 0"
+    distinct: true
+    order_by: "none"
+    limit: "none"
+    features:
+    - "INT64 literal ID equality"
+  q27.cypher:
+    source: "ladybugdb/query.py :: run_query27"
+    checksum_sha256: "5c9abb2e59d2dfc2185389efd192e4526be152cf2bed490db50c4ed278189700"
+    description: "Did any person from Toronto create a comment with tag Winston_Churchill?"
+    match: "(c:Comment)-[:commentHasCreator]->(p:Person), (p)-[:personIsLocatedIn]->(l:Place), (c)-[:commentHasTag]->(t:Tag)"
+    where: "l.name = \"Toronto\" AND t.name = \"Winston_Churchill\""
+    return: "COUNT(DISTINCT c.ID) > 0 AS has_comment"
+    aggregation: "COUNT(DISTINCT c.ID) compared to 0"
+    distinct: true
+    order_by: "none"
+    limit: "none"
+    features:
+    - "none beyond basic MATCH/WHERE/RETURN"
+  q28.cypher:
+    source: "ladybugdb/query.py :: run_query28"
+    checksum_sha256: "f712af58ce68847bb6efac844948f53abba438ddd561730254b2716c8f47d996"
+    description: "Are there people in Manila interested in tags of type BritishRoyalty?"
+    match: "(t:Tag)-[:hasType]->(tc:Tagclass), (p:Person)-[:hasInterest]->(t), (p)-[:personIsLocatedIn]->(l:Place) — second pattern reuses endpoint variable t"
+    where: "tc.name = \"BritishRoyalty\" AND l.name = \"Manila\""
+    return: "COUNT(DISTINCT p.ID) > 0 AS has_people"
+    aggregation: "COUNT(DISTINCT p.ID) compared to 0"
+    distinct: true
+    order_by: "none"
+    limit: "none"
+    features:
+    - "variable reused as endpoint across patterns"
+    - "incoming hasInterest edge"
+  q29.cypher:
+    source: "ladybugdb/query.py :: run_query29"
+    checksum_sha256: "882b8326072bb2ba2963e6a491aefe7473dd11c15317de7f4b7c1fc9546ad332"
+    description: "Has Justine Fenter written a post using Safari?"
+    match: "(p:Person)<-[:postHasCreator]-(post:Post)"
+    where: "p.firstName = \"Justine\" AND p.lastName = \"Fenter\" AND post.browserUsed CONTAINS \"Safari\""
+    return: "COUNT(post.ID) > 0 AS has_written_post_with_safari"
+    aggregation: "COUNT(post.ID) (non-distinct) compared to 0"
+    distinct: false
+    order_by: "none"
+    limit: "none"
+    features:
+    - "STRING CONTAINS substring predicate"
+    - "boolean over aggregate"
+  q30.cypher:
+    source: "ladybugdb/query.py :: run_query30"
+    checksum_sha256: "594ee3f1568e7a1e985e9a57a2b9c407fb63bd713cce5006b2c77e0f332addb0"
+    description: "Are there comments replying to posts created by the same person?"
+    match: "(c:Comment)-[:commentHasCreator]->(creator:Person), (c)-[:replyOfPost]->(post:Post)-[:postHasCreator]->(creator) — comma patterns joined on creator (self-reply closure); no WHERE clause"
+    where: "none"
+    return: "COUNT(DISTINCT c.ID) > 0 AS has_self_reply"
+    aggregation: "COUNT(DISTINCT c.ID) compared to 0"
+    distinct: true
+    order_by: "none"
+    limit: "none"
+    features:
+    - "cross-pattern variable join, no filters"
+schema_generation:
+  role: "Inputs that generate the SF1 database: DDL schema, COPY ingest statements, DB build script, dataset download script, upstream license"
+  files:
+    schema.cypher:
+      source: "ladybugdb/etl/schema.cypher"
+      checksum_sha256: "612129c92c68c6e95775e50724bd2f8985f741cf49e107bf5439404f8852cea8"
+      content: "8 CREATE NODE TABLE statements (Comment, Forum, Organisation, Person, Place, Post, Tag, Tagclass; INT64 PRIMARY KEY IDs; STRING, DATE, TIMESTAMP properties) and 23 CREATE REL TABLE statements; multi-statement file, each statement ';'-terminated, executed as one string"
+    copy.cypher:
+      source: "ladybugdb/etl/copy.cypher"
+      checksum_sha256: "3c98c322e77446c15fcbe903850a1f735dd7a372aa36f22317e4f200269933c1"
+      content: "31 COPY statements from '../csv/{dynamic,static}/*.csv' (LDBC CsvBasic SF1 layout); only Person uses header=true; multi-statement file executed as one string"
+    build_graph.py:
+      source: "ladybugdb/build_graph.py"
+      checksum_sha256: "20134e0daf7fd603d3cf26495c406375d8e1941bfebaa12244fcc6e16cd9be69"
+      content: "Creates the DB from schema.cypher + copy.cypher, then builds ART secondary indexes via CREATE ART INDEX ... FOR (n:Table) ON (n.prop) for the selective equality/range predicates used by the workload"
+    download_dataset.py:
+      source: "download_dataset.py (repo root)"
+      checksum_sha256: "71923f1b9188eb3a18f18e2bb73975cc66f80db9a516049d49026d6ceddc7885"
+      content: "Downloads and extracts https://datasets.ldbcouncil.org/snb-interactive-v1/social_network-sf1-CsvBasic-StringDateFormatter.tar.zst into ./csv"
+    LICENSE:
+      source: "LICENSE (repo root)"
+      checksum_sha256: "337833c1512630b1a2e72d6ea9bc79680ec36ccbd852f168337b9f8e5dc348a1"
+      content: "Upstream MIT license text, verbatim"
+transformations:
+- scope: "queries/q01.cypher .. queries/q30.cypher"
+  applied: "Extracted the exact value of the triple-quoted string literal bound to local variable `query` inside run_queryN of ladybugdb/query.py (parsed with Python ast, not retyped) and wrote that value to qNN.cypher"
+  verbatim: true
+  detail: "The literal starts with a newline after the opening triple quotes and ends with the terminating semicolon, a newline, and the source indentation; that byte-exact value is what conn.execute receives at runtime"
+- scope: "query templating"
+  applied: "None required"
+  detail: "All 30 queries are static string constants: no f-string interpolation, % formatting, .format(), concatenation, or parameter substitution touches any query text; benchmark_query.py reuses query.run_queryN unchanged"
+- scope: "schema-generation/"
+  applied: "Byte-identical copies; only directory placement changed (etl/schema.cypher -> schema.cypher, etl/copy.cypher -> copy.cypher; root files copied under the same names)"
+  verbatim: true
+- scope: "all vendored content"
+  applied: "No other transformation"
+  detail: "Query text is otherwise verbatim: no reformatting, whitespace normalization, quote conversion, comment insertion, or renaming was applied to any query"
+syntax_profile:
+  common:
+  - "single-statement queries; every file ends with a trailing semicolon"
+  - "double-quoted STRING literals; untyped integer literals (INT64 IDs; Comment.length/Post.length are INT64 per schema.cypher)"
+  - "no parameters/placeholders; SF1 constants are inlined as literals"
+  - "no OPTIONAL MATCH, no WITH chains, no UNION, no variable-length or shortestPath patterns, no list/map functions or comprehensions, no path keywords"
+  - "all relationships matched by type; no relationship-variable bindings"
+  node_labels:
+  - Person
+  - Post
+  - Comment
+  - Forum
+  - Tag
+  - Tagclass
+  - Organisation
+  - Place
+  relationship_types:
+  - personIsLocatedIn
+  - hasInterest
+  - postHasCreator
+  - commentHasCreator
+  - studyAt
+  - workAt
+  - replyOfPost
+  - postHasTag
+  - commentIsLocatedIn
+  - hasModerator
+  - knows
+  - organisationIsLocatedIn
+  - likeComment
+  - forumHasTag
+  - hasType
+  - likePost
+  - commentHasTag
+  value_types_exercised:
+    INT64: "ID literals/comparisons (e.g. {ID: 962077547172}); Comment.length and Post.length range predicates"
+    STRING: "equality, <> inequality, CONTAINS substring predicates"
+    DATE: "DATE(\"1990-01-01\") constructor with birthday > comparison"
+    BOOLEAN: "COUNT(...) > 0 result aliases (q21..q30)"
+  aggregation:
+  - "COUNT(expr)"
+  - "COUNT(DISTINCT expr)"
+  - "COUNT(*)"
+  - "COUNT(...) > 0 as boolean"
+  other_operators:
+  - RETURN DISTINCT
+  - ORDER BY ... DESC
+  - LIMIT
+  - IS NOT NULL
+  - AND
+  - inline node-property map literals
+license:
+  spdx: "MIT"
+  upstream_file: "LICENSE at pinned SHA; copied verbatim to schema-generation/LICENSE"
+  copyright: "Copyright (c) 2026 Prashanth Rao"
+  attribution: "Query corpus, schema, and build scripts originate from prrao87/graph-benchmark-ldbc (MIT), vendored into Ladybug4j for benchmarking; the LDBC SNB dataset itself is governed by LDBC data licenses and is NOT vendored here"
+fetched_for_analysis_not_vendored:
+  ladybugdb/query.py: "source of the 30 query strings"
+  ladybugdb/benchmark_query.py: "pytest-benchmark harness asserting expected SF1 result rows/values per query; useful oracle for differential testing"

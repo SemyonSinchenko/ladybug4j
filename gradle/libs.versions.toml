@@ -1,0 +1,31 @@
+# Single source of truth for every pinned version. Dynamic versions are
+# rejected by the checkNoDynamicVersions task; updates go through a reviewed
+# dependency-update change.
+
+[versions]
+arrow = "19.0.0"
+janino = "3.1.12"
+antlr4 = "4.13.2"
+junit-jupiter = "5.14.4"
+junit-platform-launcher = "1.14.4"
+spotless = "8.9.0"
+google-java-format = "1.37.0"
+guava = "33.6.0-jre"
+commonmark = "0.29.0"
+
+[libraries]
+arrow-memory-core = { module = "org.apache.arrow:arrow-memory-core", version.ref = "arrow" }
+arrow-memory-unsafe = { module = "org.apache.arrow:arrow-memory-unsafe", version.ref = "arrow" }
+arrow-vector = { module = "org.apache.arrow:arrow-vector", version.ref = "arrow" }
+janino = { module = "org.codehaus.janino:janino", version.ref = "janino" }
+antlr4 = { module = "org.antlr:antlr4", version.ref = "antlr4" }
+antlr4-runtime = { module = "org.antlr:antlr4-runtime", version.ref = "antlr4" }
+junit-jupiter = { module = "org.junit.jupiter:junit-jupiter", version.ref = "junit-jupiter" }
+junit-platform-launcher = { module = "org.junit.platform:junit-platform-launcher", version.ref = "junit-platform-launcher" }
+google-java-format = { module = "com.google.googlejavaformat:google-java-format", version.ref = "google-java-format" }
+guava = { module = "com.google.guava:guava", version.ref = "guava" }
+commonmark = { module = "org.commonmark:commonmark", version.ref = "commonmark" }
+commonmark-ext-gfm-tables = { module = "org.commonmark:commonmark-ext-gfm-tables", version.ref = "commonmark" }
+
+[plugins]
+spotless = { id = "com.diffplug.spotless", version.ref = "spotless" }

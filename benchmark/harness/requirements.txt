@@ -1,0 +1,8 @@
+# Python harness dependencies (stage 01).
+#
+# The fixture tooling, oracle runner, and provenance verifier are
+# stdlib-only on purpose: nothing to resolve, nothing to lock beyond
+# this file. If a later stage (e.g. 19 fuzzing) needs a dependency,
+# pin it here with an exact version AND its hashes
+# (pip install --require-hashes must keep working) via a reviewed
+# dependency-update change.

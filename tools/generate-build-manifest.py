@@ -1,0 +1,142 @@
+#!/usr/bin/env python3
+"""Generate the machine-readable Ladybug4j build manifest.
+
+Stdlib-only. Reads the version catalog, the Gradle wrapper properties, and the
+provenance checksum sidecars; combines them with the fixed stage-01 decisions
+into build-manifest.json at the repository root.
+
+Usage:
+    python3 tools/generate-build-manifest.py           # write build-manifest.json
+    python3 tools/generate-build-manifest.py --check   # exit 1 if on-disk differs
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+import sys
+import tomllib
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+OUTPUT = REPO / "build-manifest.json"
+
+COMPATIBILITY_LEVELS = {
+    "F0": "format inspect: validate version-47 database headers, primitive serialization, page references, geometry",
+    "W0": "WAL read: parse and validate a v0.21.1 WAL without mutating durable files; no replay/recovery",
+    "F1": "benchmark read: catalog, node columns, CSR, visibility, and types required by the benchmark",
+    "I0": "functional indexes: read-only primary/equality/range indexes with disclosed in-memory rebuilds",
+    "F2-HASH": "native hash read: consume the supported native primary-hash index layout",
+    "F2-ART": "native ART read: consume the supported native ART index layout",
+    "Q1": "query read: execute the declared read-only Cypher subset against a clean database",
+}
+
+PLATFORM = {
+    "os": "linux/POSIX",
+    "architecture": "x86-64",
+    "byte-order": "little-endian",
+    "abi": "LP64",
+    "storage-version": 47,
+}
+
+SPIKE_OUTCOME = {
+    "status": "passing",
+    "adapter": "spike/src/main/java/io/github/semyonsinchenko/ladybug4j/spike/memory/ArrowSegmentAdapter.java",
+    "address-mechanism": (
+        "ArrowBuf.memoryAddress() is called once inside the sanctioned adapter; each retained "
+        "lease receives a bounded MemorySegment whose arena closes before its Arrow reference"
+    ),
+    "ownership": (
+        "owner close rejects new leases and releases the root reference; physical release waits "
+        "for the final retained lease"
+    ),
+    "production-flags": ["--add-modules", "jdk.incubator.vector"],
+    "janino": "3.1.12 compiles Vector-API stages that operate on Arrow-backed segments under production flags",
+}
+
+
+def sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def pinned_versions() -> dict:
+    catalog = tomllib.loads((REPO / "gradle/libs.versions.toml").read_text())
+    versions = catalog["versions"]
+    wrapper = (REPO / "gradle/wrapper/gradle-wrapper.properties").read_text()
+    gradle = re.search(r"gradle-([\d.]+)-", wrapper).group(1)
+    return {
+        "gradle": gradle,
+        "jdk": 25,
+        **dict(sorted(versions.items())),
+        "python-harness": "stdlib-only",
+    }
+
+
+def grammar() -> dict:
+    files = json.loads((REPO / "parser/provenance/checksums.json").read_text())["files"]
+    rel = "parser/src/antlr4/Cypher.g4"
+    upstream = re.search(
+        r"^  sha256: ([0-9a-f]{64})",
+        (REPO / "parser/provenance/grammar.yaml").read_text(),
+        re.M,
+    ).group(1)
+    return {
+        "path": rel,
+        "sha256": files[rel],
+        "upstream-sha256": upstream,
+        "provenance": "parser/provenance/grammar.yaml",
+    }
+
+
+def workload() -> dict:
+    sidecar = json.loads((REPO / "benchmark/harness/workload/checksums.json").read_text())
+    queries = {k.rsplit("/", 1)[-1]: v for k, v in sidecar["files"].items() if "/queries/" in k}
+    schema_gen = {k.rsplit("/", 1)[-1]: v for k, v in sidecar["files"].items() if "/schema-generation/" in k}
+    schema_sha = schema_gen["schema.cypher"]
+    return {
+        "pin": sidecar["pin"],
+        "benchmark-revision": sidecar["pin"],
+        "schema-revision-sha256": schema_sha,
+        "queries": queries,
+        "schema-generation": schema_gen,
+        "provenance": "benchmark/harness/workload/provenance.yaml",
+    }
+
+
+def build_manifest() -> dict:
+    return {
+        "schema": "ladybug4j.build-manifest/1",
+        "generated-by": "tools/generate-build-manifest.py",
+        "pinned-versions": pinned_versions(),
+        "platform": PLATFORM,
+        "compatibility-levels": COMPATIBILITY_LEVELS,
+        "native-target": {
+            "repository": "https://github.com/LadybugDB/ladybug",
+            "tag": "v0.21.1",
+            "commit": "17a70e51c31b50d30231da32154d9ff4bef0d95f",
+        },
+        "grammar": grammar(),
+        "workload": workload(),
+        "spike": SPIKE_OUTCOME,
+    }
+
+
+def main(argv: list[str]) -> int:
+    manifest = json.dumps(build_manifest(), indent=2) + "\n"
+    if argv and argv[0] == "--check":
+        if not OUTPUT.is_file():
+            print("FAIL: build-manifest.json is missing; run the generateBuildManifest task")
+            return 1
+        if OUTPUT.read_text() != manifest:
+            print("FAIL: build-manifest.json is stale or hand-edited; regenerate it")
+            return 1
+        print("build-manifest OK")
+        return 0
+    OUTPUT.write_text(manifest)
+    print(f"wrote {OUTPUT.relative_to(REPO)}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -1,0 +1,40 @@
+package io.github.semyonsinchenko.buildlogic
+
+import org.gradle.api.Plugin
+import org.gradle.api.Project
+import org.gradle.api.artifacts.VersionCatalogsExtension
+import org.gradle.api.plugins.JavaPluginExtension
+import org.gradle.api.tasks.testing.Test
+import org.gradle.jvm.toolchain.JavaLanguageVersion
+import org.gradle.kotlin.dsl.configure
+import org.gradle.kotlin.dsl.dependencies
+import org.gradle.kotlin.dsl.getByType
+import org.gradle.kotlin.dsl.withType
+
+/**
+ * Baseline JVM configuration: JDK 25 toolchain and JUnit Platform tests.
+ * Versions come from the root version catalog so this plugin never drifts
+ * from the pins declared there.
+ */
+class LadybugJvmPlugin : Plugin<Project> {
+    override fun apply(project: Project) {
+        project.plugins.apply("java")
+
+        project.extensions.configure<JavaPluginExtension> {
+            toolchain.languageVersion.set(JavaLanguageVersion.of(25))
+        }
+
+        val libs = project.extensions
+            .getByType<VersionCatalogsExtension>()
+            .named("libs")
+
+        project.dependencies {
+            add("testImplementation", libs.findLibrary("junit-jupiter").get())
+            add("testRuntimeOnly", libs.findLibrary("junit-platform-launcher").get())
+        }
+
+        project.tasks.withType<Test>().configureEach {
+            useJUnitPlatform()
+        }
+    }
+}

@@ -1,0 +1,47 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  smoke:
+    # Stage-01 smoke suite. No benchmarks, no native builds, no SF1 data:
+    # those run on the maintainer's AWS environment only.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 25
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - name: Standard build (includes provenance, attribution, dynamic-version,
+          and manifest checks)
+        run: ./gradlew build
+
+      - name: Smoke - ownership/zero-copy spike and Janino helper access
+        run: >-
+          ./gradlew :spike:test
+          --tests "*ArrowSegmentAdapterTest"
+          --tests "*JaninoCompiledStageTest"
+
+      - name: Smoke - Vector API launch with and without the incubator module
+        run: |
+          ./gradlew installShellDist
+          build/install/ladybug4j/bin/spike
+          set +e
+          output=$(java -cp "build/install/ladybug4j/lib/*" \
+            io.github.semyonsinchenko.ladybug4j.spike.Launcher 2>&1)
+          status=$?
+          set -e
+          test "$status" -ne 0
+          grep -F "missing required module jdk.incubator.vector" <<<"$output"
+
+      - name: Smoke - ANTLR generation of the copied grammar
+        run: ./gradlew :parser:generateGrammarSource
+
+      - name: Smoke - attribution-file presence
+        run: ./gradlew checkAttributionFiles

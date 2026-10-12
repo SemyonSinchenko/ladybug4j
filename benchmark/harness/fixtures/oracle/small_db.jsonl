@@ -1,0 +1,8 @@
+{"id":"person-count","fixture":"small_db","query":"MATCH (n:Person) RETURN count(n)","parameters":[],"schema":[{"name":"COUNT(n._ID)","type":"INT64","nullable":false}],"ordering":"ordered"}
+{"id":"person-ids-ordered","fixture":"small_db","query":"MATCH (n:Person) RETURN n.id ORDER BY n.id","parameters":[],"schema":[{"name":"n.id","type":"INT64","nullable":false}],"ordering":"ordered"}
+{"id":"person-name-age","fixture":"small_db","query":"MATCH (n:Person) RETURN n.name, n.age ORDER BY n.name","parameters":[],"schema":[{"name":"n.name","type":"STRING","nullable":true},{"name":"n.age","type":"INT64","nullable":true}],"ordering":"ordered"}
+{"id":"knows-edges","fixture":"small_db","query":"MATCH (a:Person)-[k:Knows]->(b:Person) RETURN a.id, b.id, k.since ORDER BY a.id, b.id","parameters":[],"schema":[{"name":"a.id","type":"INT64","nullable":false},{"name":"b.id","type":"INT64","nullable":false},{"name":"k.since","type":"DATE","nullable":true}],"ordering":"ordered"}
+{"id":"explicit-null","fixture":"small_db","query":"RETURN null AS missing","parameters":[],"schema":[{"name":"missing","type":"STRING","nullable":true}],"ordering":"ordered"}
+{"id":"wal-row-visible","fixture":"small_db_wal","query":"MATCH (n:Person {id: 5}) RETURN n.name, n.age","parameters":[],"schema":[{"name":"n.name","type":"STRING","nullable":true},{"name":"n.age","type":"INT64","nullable":true}],"ordering":"unordered"}
+{"id":"wal-count","fixture":"small_db_wal","query":"MATCH (n:Person) RETURN count(n)","parameters":[],"schema":[{"name":"COUNT(n._ID)","type":"INT64","nullable":false}],"ordering":"ordered"}
+{"id":"expected-error","fixture":"small_db","query":"SELECT * FROM NoSuchTable","parameters":[],"schema":[],"ordering":"unordered","expect-error":true}

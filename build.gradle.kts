@@ -1,0 +1,267 @@
+plugins {
+    id("ladybug4j.locking")
+    base
+    distribution
+}
+
+// google-java-format runs directly through a pinned JavaExec classpath
+// (gjf + its transitive guava/commonmark tooling) instead of a formatter
+// plugin: the classpath is explicit and the check exits non-zero on drift.
+val formatter = configurations.create("formatter") {
+    isCanBeConsumed = false
+    isTransitive = true
+    attributes {
+        // guava's module metadata splits android/jre variants; without the
+        // java plugin the root project has no default environment attribute,
+        // so name it (and the usage) explicitly.
+        attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage.JAVA_RUNTIME))
+        attribute(
+            org.gradle.api.attributes.java.TargetJvmEnvironment.TARGET_JVM_ENVIRONMENT_ATTRIBUTE,
+            objects.named(org.gradle.api.attributes.java.TargetJvmEnvironment.STANDARD_JVM),
+        )
+    }
+}
+
+dependencies {
+    // Artifact-pinned formatter classpath: google-java-format 1.37 needs its
+    // own runtime (guava, commonmark + gfm-tables) and Gradle cannot resolve
+    // guava's variants for a tool classpath, so the four jars are pinned
+    // directly. Every jar is checksum-covered by verification-metadata.xml.
+    formatter(libs.google.java.format) { isTransitive = false }
+    formatter(libs.guava) { isTransitive = false }
+    formatter(libs.commonmark) { isTransitive = false }
+    formatter(libs.commonmark.ext.gfm.tables) { isTransitive = false }
+}
+
+val formatterExports = listOf(
+    "--add-exports", "jdk.compiler/com.sun.tools.javac.api=ALL-UNNAMED",
+    "--add-exports", "jdk.compiler/com.sun.tools.javac.file=ALL-UNNAMED",
+    "--add-exports", "jdk.compiler/com.sun.tools.javac.parser=ALL-UNNAMED",
+    "--add-exports", "jdk.compiler/com.sun.tools.javac.tree=ALL-UNNAMED",
+    "--add-exports", "jdk.compiler/com.sun.tools.javac.util=ALL-UNNAMED",
+    "--add-exports", "jdk.compiler/com.sun.tools.javac.code=ALL-UNNAMED",
+)
+
+fun projectJavaSources(): List<File> = fileTree(rootDir) {
+    include("**/src/**/*.java")
+    exclude("**/build/**", "ladybug/**", ".build-cache/**")
+}.files.sorted()
+
+tasks.register<JavaExec>("formatJava") {
+    group = "verification"
+    description = "Formats all Java sources with google-java-format."
+    classpath(formatter)
+    mainClass = "com.google.googlejavaformat.java.Main"
+    jvmArgs(formatterExports)
+    doFirst {
+        args("-i")
+        args(projectJavaSources().map { it.absolutePath })
+    }
+}
+
+tasks.register<JavaExec>("checkFormat") {
+    group = "verification"
+    description = "Fails when Java sources are not google-java-format clean."
+    classpath(formatter)
+    mainClass = "com.google.googlejavaformat.java.Main"
+    jvmArgs(formatterExports)
+    doFirst {
+        args("--dry-run", "--set-exit-if-changed")
+        args(projectJavaSources().map { it.absolutePath })
+    }
+}
+
+tasks.register("format") {
+    group = "verification"
+    description = "Formats all Java sources (google-java-format)."
+    dependsOn("formatJava")
+}
+
+tasks.named("check") {
+    dependsOn("checkFormat")
+}
+
+tasks.register("integrationTest") {
+    group = "verification"
+    description = "Generated-stage/vector smoke suite (stage-01 scope: the spike module tests)."
+    dependsOn(":spike:test")
+}
+
+tasks.register("installShellDist") {
+    group = "distribution"
+    description = "Installs the ladybug4j launcher distribution locally."
+    dependsOn("installDist")
+}
+
+tasks.register("benchmark") {
+    group = "benchmark"
+    description = "Full benchmark runs are maintainer-only (AWS)."
+    doLast {
+        throw GradleException(
+            "Full benchmark runs (30-query warm/cold matrix, SF1) run on the maintainer's AWS " +
+                "environment, not locally. See openspec/changes/20-run-ldbc-benchmark and the " +
+                "benchmark stage documentation for the reproducible procedure."
+        )
+    }
+}
+
+allprojects {
+    group = "io.github.semyonsinchenko"
+    version = "0.1.0"
+
+    apply(plugin = "ladybug4j.locking")
+}
+
+// The root distribution carries the launcher and start scripts. The shell and
+// inspector tools join it in their roadmap stages.
+distributions {
+    main {
+        contents {
+            from(project(":spike").layout.buildDirectory.dir("install/spike"))
+            from("LICENSE", "THIRD_PARTY_NOTICES.md", "build-manifest.json")
+            from("licenses") { into("licenses") }
+            from("parser/provenance") { into("provenance/grammar") }
+            from("benchmark/harness/workload/provenance.yaml") {
+                into("provenance/workload")
+            }
+            from("benchmark/harness/workload/checksums.json") {
+                into("provenance/workload")
+            }
+        }
+    }
+}
+
+tasks.named("installDist") {
+    dependsOn(":spike:installDist", "checkBuildManifest")
+}
+
+// Archive and install tasks consume the same fully assembled distribution.
+tasks.named("distZip") { dependsOn(":spike:installDist", "checkBuildManifest") }
+tasks.named("distTar") { dependsOn(":spike:installDist", "checkBuildManifest") }
+
+val checkProvenance by tasks.registering(Exec::class) {
+    group = "verification"
+    description = "Verifies copied grammar and workload files against recorded checksums."
+    commandLine("python3", "tools/verify-provenance.py")
+}
+
+val checkAttributionFiles by tasks.registering {
+    group = "verification"
+    description = "Fails when required licensing and attribution files are missing."
+    doLast {
+        val required = listOf(
+            "LICENSE",
+            "THIRD_PARTY_NOTICES.md",
+            "licenses/ladybug-MIT.txt",
+            "licenses/openCypher-Apache-2.0.txt",
+            "licenses/graph-benchmark-ldbc-MIT.txt",
+            "licenses/CC-BY-4.0.txt",
+            "benchmark/harness/workload/schema-generation/LICENSE",
+            "parser/provenance/grammar.yaml",
+            "parser/provenance/checksums.json",
+            "benchmark/harness/workload/provenance.yaml",
+            "benchmark/harness/workload/checksums.json",
+        )
+        val missing = required.filterNot { file(it).isFile }
+        require(missing.isEmpty()) { "missing attribution files: $missing" }
+    }
+}
+
+val generateBuildManifest by tasks.registering(Exec::class) {
+    group = "build"
+    description = "Generates the machine-readable build manifest (build-manifest.json)."
+    commandLine("python3", "tools/generate-build-manifest.py")
+}
+
+val checkBuildManifest by tasks.registering(Exec::class) {
+    group = "verification"
+    description = "Fails when build-manifest.json is stale or hand-edited."
+    commandLine("python3", "tools/generate-build-manifest.py", "--check")
+}
+
+val checkNoDynamicVersions by tasks.registering {
+    group = "verification"
+    description = "Fails when a build file or catalog declares a dynamic dependency version."
+    val banned = Regex("""(?i)([\w.+-]*[+\]\)]\s*$|latest\.?(integration|release)?|\bsnapshot\b)""")
+    val coordinate = Regex(""""([^":\n]+):([^":\n]+):([^":\n]+)"""")
+    val assignment = Regex("""^\s*[\w.-]+\s*=\s*"([^"]+)"""")
+    val sectionHeader = Regex("""^\s*\[([^\]]+)\]\s*$""")
+    val offenders = mutableListOf<String>()
+
+    fun checkCandidate(path: String, lineNo: Int, candidate: String) {
+        val version = candidate.trim()
+        if (banned.containsMatchIn(version)) {
+            offenders += "$path:$lineNo $version"
+        }
+    }
+
+    doLast {
+        val sources = fileTree(rootDir) {
+            include(
+                "build.gradle.kts",
+                "settings.gradle.kts",
+                "gradle/libs.versions.toml",
+                "*/build.gradle.kts",
+                "*/settings.gradle.kts",
+                "build-logic/**/*.gradle.kts",
+                "build-logic/**/*.toml",
+                "build-logic/src/**/*.kt",
+            )
+            exclude("**/build/**", "**/.gradle/**")
+        }.files.map { it.path }
+
+        for (path in sources) {
+            val f = file(path)
+            if (!f.isFile) continue
+            var section = ""
+            f.readLines().forEachIndexed { i, raw ->
+                val line = raw.substringBefore("//").substringBefore("#")
+                sectionHeader.find(line)?.let { section = it.groupValues[1] }
+                coordinate.findAll(line).forEach { m -> checkCandidate(path, i + 1, m.groupValues[3]) }
+                if (path.endsWith("libs.versions.toml")) {
+                    if (section.equals("versions", ignoreCase = true)) {
+                        Regex("\\\"([^\\\"]+)\\\"").findAll(line).forEach { match ->
+                            checkCandidate(path, i + 1, match.groupValues[1])
+                        }
+                    } else {
+                        assignment.find(line)?.let { m ->
+                            val value = m.groupValues[1]
+                            if (value.contains(':')) {
+                                // module = "group:artifact:version" notation
+                                checkCandidate(path, i + 1, value.substringAfterLast(':'))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        val requirements = file("benchmark/harness/requirements.txt")
+        val logicalRequirements = requirements.readLines()
+            .map { it.substringBefore("#").trim() }
+            .filter { it.isNotEmpty() }
+            .joinToString("\n")
+            .replace("\\\n", " ")
+            .lines()
+            .filter { it.isNotBlank() }
+        logicalRequirements.forEachIndexed { i, requirement ->
+            if (!requirement.contains("==") || !requirement.contains("--hash=sha256:")) {
+                offenders += "${requirements.path}:${i + 1} Python requirement must use == and --hash=sha256"
+            }
+        }
+
+        require(offenders.isEmpty()) {
+            "dynamic dependency versions are not allowed; pinned updates go through a reviewed change:" +
+                offenders.joinToString("\n  ", prefix = "\n  ")
+        }
+    }
+}
+
+tasks.named("check") {
+    dependsOn(
+        checkProvenance,
+        checkAttributionFiles,
+        checkNoDynamicVersions,
+        checkBuildManifest,
+        ":benchmark:compatibilityFixtures",
+    )
+}
