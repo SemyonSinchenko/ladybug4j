@@ -4,7 +4,7 @@
 
 Ladybug4j is a research prototype for a read-only Java reimplementation of selected Ladybug behavior, plus an experiment in query-specific Vector API code generation. It is not a production database yet.
 
-At the time this guide was added, the repository contains specifications, ordered OpenSpec proposals, and a `ladybug/` upstream checkout used as a source/oracle. The root Java implementation and Gradle build are still to be established. Verify the tree before assuming a later stage exists.
+As of 2026-10-13, the Gradle build and the native-shaped module tree exist. OpenSpec stages 01–03 are implemented and their proposals are archived: 01 reproducible baseline/tooling, 02 native-shaped contracts with safe placeholders, 03 F0 native-format read (primitive serialization, page access, header inspection). The delivered compatibility level is F0 only; every higher claim (W0, F1, I0, F2-HASH, F2-ART, Q1) is still a placeholder. Stages 04–20 exist as ordered proposals under `openspec/changes/` and must not have implementation code yet. Verify current progress against `openspec/changes/archive/` rather than this guide before assuming what exists.
 
 Optimize for:
 
@@ -229,6 +229,17 @@ It is fine to run quick smoke benchmarks, one or two representative queries, sma
 
 When a change needs heavy validation, add or update the reproducible command/configuration, run a small smoke check, and clearly report that the full AWS matrix was not run.
 
+## Stage completion and git hygiene
+
+OpenSpec state and git state are different things. Archiving a change under `openspec/changes/archive/` does not deliver it. A stage counts as done only when one atomic commit contains:
+
+- the implementation and its tests;
+- committed fixtures with their manifests;
+- the archived change documents and any synced `openspec/specs/` deltas;
+- the regenerated `support-matrix.json` and `build-manifest.json`.
+
+Never commit dependents without the code they reference. A commit where tracked code imports untracked classes, or whose committed support matrix claims behavior the committed code cannot perform, is a broken delivery even when the working tree builds. Before reporting a stage complete, run `git status --porcelain` and confirm nothing belonging to the stage is left untracked, and verify that the committed tree alone — not the working tree — builds and passes its tests. A green working-tree build says nothing about what a fresh clone sees.
+
 ## Before finishing a change
 
 - Confirm the implementation belongs to the requested OpenSpec stage.
@@ -236,5 +247,6 @@ When a change needs heavy validation, add or update the reproducible command/con
 - Verify ownership and failure cleanup on every path.
 - Verify unsupported paths fail explicitly before side effects.
 - Run focused correctness tests and `git diff --check`.
+- Confirm the change is fully committed: `git status --porcelain` shows no untracked implementation, fixture, spec, or manifest files belonging to the change, and the committed tree builds and passes its tests on its own (see "Stage completion and git hygiene").
 - Do not run heavy benchmarks unless requested.
 - Report files changed, tests run, and important tests intentionally not run.
