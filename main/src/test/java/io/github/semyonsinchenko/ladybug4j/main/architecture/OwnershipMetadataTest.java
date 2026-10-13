@@ -1,0 +1,96 @@
+package io.github.semyonsinchenko.ladybug4j.main.architecture;
+
+import static io.github.semyonsinchenko.ladybug4j.common.support.StateOwnership.BATCH_LOCAL;
+import static io.github.semyonsinchenko.ladybug4j.common.support.StateOwnership.DURABLE;
+import static io.github.semyonsinchenko.ladybug4j.common.support.StateOwnership.EXECUTION_GLOBAL;
+import static io.github.semyonsinchenko.ladybug4j.common.support.StateOwnership.IMMUTABLE_PLAN;
+import static io.github.semyonsinchenko.ladybug4j.common.support.StateOwnership.WORKER_LOCAL;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+import io.github.semyonsinchenko.ladybug4j.common.support.StateOwnership;
+import io.github.semyonsinchenko.ladybug4j.main.LadybugSupportRegistry;
+import java.util.Map;
+import java.util.Set;
+import org.junit.jupiter.api.Test;
+
+/** Pins the ownership classification of every stateful stage-02 contract. */
+class OwnershipMetadataTest {
+
+  private static final Map<String, Set<StateOwnership>> STATEFUL =
+      Map.ofEntries(
+          owns("LBJ-binder-bound-expression", IMMUTABLE_PLAN),
+          owns("LBJ-binder-bound-statement", IMMUTABLE_PLAN),
+          owns("LBJ-binder-query-graph", IMMUTABLE_PLAN),
+          owns("LBJ-catalog-entry", IMMUTABLE_PLAN, DURABLE),
+          owns("LBJ-catalog-entry-id", IMMUTABLE_PLAN, DURABLE),
+          owns("LBJ-catalog-schema", IMMUTABLE_PLAN, DURABLE),
+          owns("LBJ-codegen-compiled-stage", IMMUTABLE_PLAN),
+          owns("LBJ-codegen-stage-ir", IMMUTABLE_PLAN),
+          owns("LBJ-common-data-chunk", BATCH_LOCAL),
+          owns("LBJ-common-internal-id", IMMUTABLE_PLAN),
+          owns("LBJ-common-selection-vector", BATCH_LOCAL),
+          owns("LBJ-common-support-entry", IMMUTABLE_PLAN),
+          owns("LBJ-common-support-registry", IMMUTABLE_PLAN),
+          owns("LBJ-common-type-descriptor", IMMUTABLE_PLAN),
+          owns("LBJ-common-value-vector", BATCH_LOCAL),
+          owns("LBJ-expression-evaluator", WORKER_LOCAL),
+          owns("LBJ-function-descriptor", IMMUTABLE_PLAN),
+          owns("LBJ-graph-graph-entry", IMMUTABLE_PLAN),
+          owns("LBJ-graph-path", BATCH_LOCAL),
+          owns("LBJ-main-connection", EXECUTION_GLOBAL),
+          owns("LBJ-main-database", EXECUTION_GLOBAL, DURABLE),
+          owns("LBJ-main-ddl-execution", DURABLE),
+          owns("LBJ-main-prepared-statement", IMMUTABLE_PLAN),
+          owns("LBJ-main-query-result", EXECUTION_GLOBAL),
+          owns("LBJ-main-write-path", DURABLE),
+          owns("LBJ-optimizer-pass", IMMUTABLE_PLAN),
+          owns("LBJ-optimizer-pass-sequence", IMMUTABLE_PLAN),
+          owns("LBJ-parser-cypher-statement", IMMUTABLE_PLAN),
+          owns("LBJ-planner-logical-operator", IMMUTABLE_PLAN),
+          owns("LBJ-planner-logical-plan", IMMUTABLE_PLAN),
+          owns("LBJ-processor-operator-local-state", WORKER_LOCAL),
+          owns("LBJ-processor-operator-shared-state", EXECUTION_GLOBAL),
+          owns("LBJ-processor-physical-mapper", IMMUTABLE_PLAN),
+          owns("LBJ-processor-physical-operator", IMMUTABLE_PLAN, EXECUTION_GLOBAL, WORKER_LOCAL),
+          owns("LBJ-processor-physical-plan", IMMUTABLE_PLAN),
+          owns("LBJ-processor-pipeline", IMMUTABLE_PLAN, EXECUTION_GLOBAL),
+          owns("LBJ-processor-result-set", WORKER_LOCAL, BATCH_LOCAL),
+          owns("LBJ-processor-task", WORKER_LOCAL),
+          owns("LBJ-storage-checkpoint-application", DURABLE),
+          owns("LBJ-storage-codec", DURABLE),
+          owns("LBJ-storage-csr-group", DURABLE),
+          owns("LBJ-storage-index", DURABLE),
+          owns("LBJ-storage-node-group", DURABLE),
+          owns("LBJ-storage-spilling", WORKER_LOCAL),
+          owns("LBJ-storage-table", DURABLE),
+          owns("LBJ-storage-wal", DURABLE),
+          owns("LBJ-storage-wal-replay", DURABLE),
+          owns("LBJ-storage-write-path", DURABLE),
+          owns("LBJ-tools-inspector", EXECUTION_GLOBAL),
+          owns("LBJ-tools-shell", EXECUTION_GLOBAL),
+          owns("LBJ-transaction-mvcc", EXECUTION_GLOBAL, DURABLE),
+          owns("LBJ-transaction-snapshot", EXECUTION_GLOBAL),
+          owns("LBJ-transaction-write-behavior", EXECUTION_GLOBAL, DURABLE));
+
+  @Test
+  void everyContractHasItsExactOwnershipClassification() {
+    var registry = LadybugSupportRegistry.build();
+    for (var entry : registry.entries()) {
+      assertEquals(
+          STATEFUL.getOrDefault(entry.diagnosticId(), Set.of()),
+          entry.ownership(),
+          entry.diagnosticId());
+    }
+    assertEquals(
+        STATEFUL.keySet(),
+        registry.entries().stream()
+            .filter(entry -> !entry.ownership().isEmpty())
+            .map(entry -> entry.diagnosticId())
+            .collect(java.util.stream.Collectors.toSet()));
+  }
+
+  private static Map.Entry<String, Set<StateOwnership>> owns(
+      String diagnosticId, StateOwnership... ownership) {
+    return Map.entry(diagnosticId, Set.of(ownership));
+  }
+}

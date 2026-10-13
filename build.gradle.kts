@@ -83,8 +83,8 @@ tasks.named("check") {
 
 tasks.register("integrationTest") {
     group = "verification"
-    description = "Generated-stage/vector smoke suite (stage-01 scope: the spike module tests)."
-    dependsOn(":spike:test")
+    description = "Launcher launch smoke plus the main-module test suite."
+    dependsOn(":main:test")
 }
 
 tasks.register("installShellDist") {
@@ -117,7 +117,7 @@ allprojects {
 distributions {
     main {
         contents {
-            from(project(":spike").layout.buildDirectory.dir("install/spike"))
+            from(project(":main").layout.buildDirectory.dir("install/ladybug4j"))
             from("LICENSE", "THIRD_PARTY_NOTICES.md", "build-manifest.json")
             from("licenses") { into("licenses") }
             from("parser/provenance") { into("provenance/grammar") }
@@ -132,12 +132,12 @@ distributions {
 }
 
 tasks.named("installDist") {
-    dependsOn(":spike:installDist", "checkBuildManifest")
+    dependsOn(":main:installDist", "checkBuildManifest")
 }
 
 // Archive and install tasks consume the same fully assembled distribution.
-tasks.named("distZip") { dependsOn(":spike:installDist", "checkBuildManifest") }
-tasks.named("distTar") { dependsOn(":spike:installDist", "checkBuildManifest") }
+tasks.named("distZip") { dependsOn(":main:installDist", "checkBuildManifest") }
+tasks.named("distTar") { dependsOn(":main:installDist", "checkBuildManifest") }
 
 val checkProvenance by tasks.registering(Exec::class) {
     group = "verification"
@@ -177,6 +177,49 @@ val checkBuildManifest by tasks.registering(Exec::class) {
     group = "verification"
     description = "Fails when build-manifest.json is stale or hand-edited."
     commandLine("python3", "tools/generate-build-manifest.py", "--check")
+}
+
+val checkDependencyEdges by tasks.registering {
+    group = "verification"
+    description = "Fails when a declared Gradle project dependency is outside the default-deny edge table."
+    doLast {
+        val edges = groovy.json.JsonSlurper().parse(file("main/src/test/resources/dependency-edges.json")) as Map<*, *>
+        @Suppress("UNCHECKED_CAST")
+        val allowed = edges["allowed"] as Map<String, List<String>>
+        @Suppress("UNCHECKED_CAST")
+        val buildSupport = edges["build-support-projects"] as List<String>
+        val offenders = mutableListOf<String>()
+        var declaredEdges = 0
+        for (project in allprojects) {
+            if (project == rootProject) {
+                continue
+            }
+            val name = project.name
+            if (name in buildSupport) {
+                continue
+            }
+            if (!allowed.containsKey(name)) {
+                offenders += "project :$name is not classified in the dependency edge table"
+                continue
+            }
+            for (configuration in project.configurations) {
+                for (dependency in configuration.dependencies.withType(ProjectDependency::class.java)) {
+                    val target = dependency.path.removePrefix(":")
+                    declaredEdges++
+                    if (target !in (allowed[name] ?: emptyList())) {
+                        offenders += ":$name -> :$target is not an allowed runtime edge"
+                    }
+                }
+            }
+        }
+        if (offenders.isNotEmpty()) {
+            throw GradleException(
+                "dependency-direction violations (see main/src/test/resources/dependency-edges.json):\n  " +
+                    offenders.joinToString("\n  ")
+            )
+        }
+        logger.lifecycle("checked $declaredEdges project dependency edges against the default-deny table")
+    }
 }
 
 val checkNoDynamicVersions by tasks.registering {
@@ -262,6 +305,7 @@ tasks.named("check") {
         checkAttributionFiles,
         checkNoDynamicVersions,
         checkBuildManifest,
+        checkDependencyEdges,
         ":benchmark:compatibilityFixtures",
     )
 }

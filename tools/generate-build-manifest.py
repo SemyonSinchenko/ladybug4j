@@ -104,6 +104,15 @@ def workload() -> dict:
     }
 
 
+def support_matrix() -> dict:
+    """The committed generated support matrix (written by :main:writeSupportMatrix)."""
+    path = REPO / "support-matrix.json"
+    if not path.is_file():
+        print("FAIL: support-matrix.json is missing; run ./gradlew :main:writeSupportMatrix")
+        raise SystemExit(1)
+    return json.loads(path.read_text())
+
+
 def build_manifest() -> dict:
     return {
         "schema": "ladybug4j.build-manifest/1",
@@ -119,6 +128,7 @@ def build_manifest() -> dict:
         "grammar": grammar(),
         "workload": workload(),
         "spike": SPIKE_OUTCOME,
+        "support-matrix": support_matrix(),
     }
 
 

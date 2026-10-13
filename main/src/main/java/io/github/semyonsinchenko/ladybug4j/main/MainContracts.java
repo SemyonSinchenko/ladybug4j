@@ -1,0 +1,103 @@
+package io.github.semyonsinchenko.ladybug4j.main;
+
+import static io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry.implemented;
+import static io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry.placeholder;
+
+import io.github.semyonsinchenko.ladybug4j.common.support.StateOwnership;
+import io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry;
+import java.util.List;
+import java.util.Set;
+
+/**
+ * The {@code main} contract catalog: exactly one support entry for every public contract type of
+ * this module, including the launcher and the registry/matrix infrastructure.
+ */
+public final class MainContracts {
+
+  /** The opened-database entry contract. */
+  public static final SupportEntry DATABASE =
+      placeholder(
+          "main",
+          "Database",
+          "LBJ-main-database",
+          Set.of(StateOwnership.EXECUTION_GLOBAL, StateOwnership.DURABLE));
+
+  /** The per-session connection contract. */
+  public static final SupportEntry CONNECTION =
+      placeholder(
+          "main", "Connection", "LBJ-main-connection", Set.of(StateOwnership.EXECUTION_GLOBAL));
+
+  /** The prepared statement contract. */
+  public static final SupportEntry PREPARED_STATEMENT =
+      placeholder(
+          "main",
+          "PreparedStatement",
+          "LBJ-main-prepared-statement",
+          Set.of(StateOwnership.IMMUTABLE_PLAN));
+
+  /** The query result contract. */
+  public static final SupportEntry QUERY_RESULT =
+      placeholder(
+          "main", "QueryResult", "LBJ-main-query-result", Set.of(StateOwnership.EXECUTION_GLOBAL));
+
+  /** The API-surface write path. */
+  public static final SupportEntry WRITE_PATH =
+      placeholder("main", "WritePath", "LBJ-main-write-path", Set.of(StateOwnership.DURABLE));
+
+  /** The API-surface DDL execution path. */
+  public static final SupportEntry DDL_EXECUTION =
+      placeholder("main", "DdlExecution", "LBJ-main-ddl-execution", Set.of(StateOwnership.DURABLE));
+
+  /** Distribution entry point and CLI surface. */
+  public static final SupportEntry LAUNCHER =
+      implemented(
+          "main",
+          "Launcher",
+          "LBJ-main-launcher",
+          Set.of(),
+          "CLI launcher: --version and --support-matrix output, module and platform validation");
+
+  /** Named-requirement startup validation before any query processing. */
+  public static final SupportEntry STARTUP_VALIDATOR =
+      implemented(
+          "main",
+          "StartupValidator",
+          "LBJ-main-startup-validator",
+          Set.of(),
+          "JDK 25, jdk.incubator.vector, and little-endian x86-64 Linux/POSIX checks");
+
+  /** Composition root assembling the complete support registry from module catalogs. */
+  public static final SupportEntry LADYBUG_SUPPORT_REGISTRY =
+      implemented(
+          "main",
+          "LadybugSupportRegistry",
+          "LBJ-main-support-registry",
+          Set.of(),
+          "explicit composition of every runtime contract catalog, exactly once each");
+
+  /** Deterministic registry-to-JSON serialization backing the committed matrix. */
+  public static final SupportEntry SUPPORT_MATRIX =
+      implemented(
+          "main",
+          "SupportMatrix",
+          "LBJ-main-support-matrix",
+          Set.of(),
+          "byte-identical JSON serialization; contracts ordered by diagnostic identifier");
+
+  private MainContracts() {}
+
+  /** Every {@code main} support entry in catalog order. */
+  public static List<SupportEntry> all() {
+    return List.of(
+        DATABASE,
+        CONNECTION,
+        PREPARED_STATEMENT,
+        QUERY_RESULT,
+        WRITE_PATH,
+        DDL_EXECUTION,
+        LAUNCHER,
+        STARTUP_VALIDATOR,
+        LADYBUG_SUPPORT_REGISTRY,
+        SUPPORT_MATRIX);
+  }
+}

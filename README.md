@@ -51,7 +51,7 @@ Later stages and CI must use these commands instead of ad-hoc scripts.
 ## Launching
 
 ```
-build/install/ladybug4j/bin/spike
+build/install/ladybug4j/bin/ladybug4j
 ```
 
 Startup fails with a named-requirement diagnostic when

@@ -1,0 +1,194 @@
+package io.github.semyonsinchenko.ladybug4j.main.architecture;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import io.github.semyonsinchenko.ladybug4j.main.architecture.DependencyScanner.Violation;
+import java.io.IOException;
+import java.lang.classfile.ClassFile;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import org.junit.jupiter.api.Test;
+
+/**
+ * Proves every forbidden-edge and package-specific rule of the default-deny table is detected, then
+ * runs the scanner over the whole stage-02 tree and requires it to be green. The same checked-in
+ * edge table drives the root {@code checkDependencyEdges} task and this scanner.
+ */
+class DependencyScannerTest {
+
+  private static final List<String> RUNTIME_MODULES =
+      List.of(
+          "common",
+          "parser",
+          "binder",
+          "catalog",
+          "function",
+          "planner",
+          "optimizer",
+          "storage",
+          "transaction",
+          "expression",
+          "processor",
+          "graph",
+          "codegen",
+          "tools",
+          "main");
+
+  static Map<String, Set<String>> allowedEdges() throws IOException {
+    String json = Files.readString(Path.of("../main/src/test/resources/dependency-edges.json"));
+    Map<String, Set<String>> edges = new TreeMap<>();
+    Matcher section =
+        Pattern.compile("\"allowed\":\\s*\\{(.*?)\\n\\s*\\}", Pattern.DOTALL).matcher(json);
+    assertTrue(section.find());
+    Matcher module = Pattern.compile("\"([a-z]+)\":\\s*\\[([^\\]]*)\\]").matcher(section.group(1));
+    while (module.find()) {
+      Set<String> targets = new HashSet<>();
+      Matcher target = Pattern.compile("\"([a-z]+)\"").matcher(module.group(2));
+      while (target.find()) {
+        targets.add(target.group(1));
+      }
+      edges.put(module.group(1), targets);
+    }
+    assertEquals(15, edges.size());
+    return edges;
+  }
+
+  private static byte[] classReferencing(String internalName, String referencedInternalName) {
+    return ClassFile.of()
+        .build(
+            java.lang.constant.ClassDesc.ofInternalName(internalName),
+            builder ->
+                builder.withField(
+                    "fixtureReference",
+                    java.lang.constant.ClassDesc.ofInternalName(referencedInternalName),
+                    0x0002));
+  }
+
+  private static Map<String, Path> fixtureDirs(String... modules) throws IOException {
+    Map<String, Path> dirs = new TreeMap<>();
+    for (String module : modules) {
+      Path dir = Files.createTempDirectory("scanner-fixture-" + module);
+      dirs.put(module, dir);
+    }
+    return dirs;
+  }
+
+  private static void write(Map<String, Path> dirs, String internalName, byte[] bytes)
+      throws IOException {
+    String module = DependencyScanner.moduleOf(internalName);
+    Path file = dirs.get(module).resolve(internalName + ".class");
+    Files.createDirectories(file.getParent());
+    Files.write(file, bytes);
+  }
+
+  @Test
+  void detectsStorageFormatReferenceToArrow() throws IOException {
+    Map<String, Path> dirs = fixtureDirs("storage");
+    write(
+        dirs,
+        "io/github/semyonsinchenko/ladybug4j/storage/format/FakeFormatReader",
+        classReferencing(
+            "io/github/semyonsinchenko/ladybug4j/storage/format/FakeFormatReader",
+            "org/apache/arrow/memory/BufferAllocator"));
+    List<Violation> violations = new DependencyScanner(allowedEdges()).scan(dirs);
+    assertEquals(1, violations.size());
+    assertEquals("storage-arrow-reference", violations.get(0).rule());
+  }
+
+  @Test
+  void detectsParserReferenceToProcessorAndCodegen() throws IOException {
+    Map<String, Path> dirs = fixtureDirs("parser", "processor", "codegen");
+    String parserClass = "io/github/semyonsinchenko/ladybug4j/parser/stub/ParserStub";
+    write(
+        dirs,
+        parserClass,
+        classReferencing(parserClass, "io/github/semyonsinchenko/ladybug4j/processor/ResultSet"));
+    write(
+        dirs,
+        "io/github/semyonsinchenko/ladybug4j/processor/ResultSet",
+        classReferencing(
+            "io/github/semyonsinchenko/ladybug4j/processor/ResultSet",
+            "io/github/semyonsinchenko/ladybug4j/common/vector/DataChunk"));
+    write(
+        dirs,
+        "io/github/semyonsinchenko/ladybug4j/codegen/CompiledStage",
+        classReferencing(
+            "io/github/semyonsinchenko/ladybug4j/codegen/CompiledStage",
+            "io/github/semyonsinchenko/ladybug4j/common/vector/DataChunk"));
+    List<Violation> rules = new DependencyScanner(allowedEdges()).scan(dirs);
+    Set<String> found = new HashSet<>();
+    for (Violation violation : rules) {
+      found.add(violation.rule());
+    }
+    assertTrue(found.contains("parser-forbidden-reference"));
+  }
+
+  @Test
+  void detectsGeneratedCodeReferencingStorageOrAdapterInternals() throws IOException {
+    Map<String, Path> dirs = fixtureDirs("codegen");
+    String generated = "io/github/semyonsinchenko/ladybug4j/codegen/generated/GeneratedStage1";
+    write(
+        dirs,
+        generated,
+        classReferencing(
+            generated, "io/github/semyonsinchenko/ladybug4j/storage/internal/SecretPageReader"));
+    String generated2 = "io/github/semyonsinchenko/ladybug4j/codegen/generated/GeneratedStage2";
+    write(
+        dirs,
+        generated2,
+        classReferencing(
+            generated2, "io/github/semyonsinchenko/ladybug4j/spike/memory/ArrowSegmentAdapter"));
+    List<Violation> violations = new DependencyScanner(allowedEdges()).scan(dirs);
+    long forbidden =
+        violations.stream()
+            .filter(v -> v.rule().equals("generated-code-forbidden-reference"))
+            .count();
+    assertEquals(2, forbidden);
+    // The same fixtures also prove the codegen module edge table rejects storage and spike
+    // targets outright.
+    assertTrue(violations.stream().anyMatch(v -> v.rule().equals("undeclared-runtime-edge")));
+  }
+
+  @Test
+  void detectsUndeclaredEdgeAndCrossModulePackageCycle() throws IOException {
+    Map<String, Path> dirs = fixtureDirs("common", "binder");
+    String commonStub = "io/github/semyonsinchenko/ladybug4j/common/stub/CommonStub";
+    String binderStub = "io/github/semyonsinchenko/ladybug4j/binder/stub/BinderStub";
+    write(dirs, commonStub, classReferencing(commonStub, binderStub));
+    write(dirs, binderStub, classReferencing(binderStub, commonStub));
+    List<Violation> violations = new DependencyScanner(allowedEdges()).scan(dirs);
+    Set<String> found = new HashSet<>();
+    for (Violation violation : violations) {
+      found.add(violation.rule());
+    }
+    assertTrue(
+        found.contains("undeclared-runtime-edge"),
+        "common -> binder must be rejected: " + violations);
+    assertTrue(
+        found.contains("cross-module-package-cycle"),
+        "common.stub <-> binder.stub is a cross-module package cycle: " + violations);
+  }
+
+  @Test
+  void wholeTreeIsGreen() throws IOException {
+    Map<String, Path> moduleClassDirs = new TreeMap<>();
+    for (String module : RUNTIME_MODULES) {
+      Path dir = Path.of("..", module, "build", "classes", "java", "main");
+      assertTrue(Files.isDirectory(dir), "missing compiled output for :" + module + ": " + dir);
+      moduleClassDirs.put(module, dir);
+    }
+    List<Violation> violations = new DependencyScanner(allowedEdges()).scan(moduleClassDirs);
+    assertTrue(
+        violations.isEmpty(),
+        "dependency violations in the stage-02 tree: " + new ArrayList<>(violations));
+  }
+}

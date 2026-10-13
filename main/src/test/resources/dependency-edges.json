@@ -1,0 +1,24 @@
+{
+  "comment": "Complete default-deny direct-dependency table for runtime modules (design D5 of 02-mirror-ladybug-contracts). Every direct Gradle project dependency of a runtime module must appear here; every omitted edge is forbidden. benchmark and spike are build/support projects outside this runtime graph.",
+  "build-support-projects": [
+    "benchmark",
+    "spike"
+  ],
+  "allowed": {
+    "common": [],
+    "parser": ["common"],
+    "catalog": ["common"],
+    "tools": ["common"],
+    "function": ["common", "catalog"],
+    "storage": ["common", "catalog", "function"],
+    "transaction": ["common", "storage"],
+    "binder": ["common", "parser", "catalog", "function"],
+    "planner": ["common", "binder", "catalog"],
+    "optimizer": ["common", "binder", "function", "planner"],
+    "expression": ["common", "function"],
+    "graph": ["common", "catalog", "storage"],
+    "processor": ["common", "binder", "catalog", "function", "graph", "planner", "storage", "transaction", "expression"],
+    "codegen": ["common", "processor"],
+    "main": ["common", "parser", "binder", "catalog", "function", "planner", "optimizer", "storage", "transaction", "expression", "processor", "graph", "tools", "codegen"]
+  }
+}

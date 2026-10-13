@@ -4,6 +4,7 @@ plugins {
 }
 
 dependencies {
+    implementation(project(":common"))
     antlr(libs.antlr4)
     implementation(libs.antlr4.runtime)
 }

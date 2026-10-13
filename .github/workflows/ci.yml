@@ -31,10 +31,10 @@ jobs:
       - name: Smoke - Vector API launch with and without the incubator module
         run: |
           ./gradlew installShellDist
-          build/install/ladybug4j/bin/spike
+          build/install/ladybug4j/bin/ladybug4j
           set +e
           output=$(java -cp "build/install/ladybug4j/lib/*" \
-            io.github.semyonsinchenko.ladybug4j.spike.Launcher 2>&1)
+            io.github.semyonsinchenko.ladybug4j.main.Launcher 2>&1)
           status=$?
           set -e
           test "$status" -ne 0

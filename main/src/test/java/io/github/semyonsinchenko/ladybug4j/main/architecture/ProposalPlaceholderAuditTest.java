@@ -1,0 +1,151 @@
+package io.github.semyonsinchenko.ladybug4j.main.architecture;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import io.github.semyonsinchenko.ladybug4j.binder.RecursivePath;
+import io.github.semyonsinchenko.ladybug4j.catalog.ExtensionTypes;
+import io.github.semyonsinchenko.ladybug4j.catalog.NestedTypes;
+import io.github.semyonsinchenko.ladybug4j.common.support.Placeholder;
+import io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry;
+import io.github.semyonsinchenko.ladybug4j.common.support.SupportRegistry;
+import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
+import io.github.semyonsinchenko.ladybug4j.function.ArbitraryUserFunctions;
+import io.github.semyonsinchenko.ladybug4j.function.ExtensionFunctions;
+import io.github.semyonsinchenko.ladybug4j.main.DdlExecution;
+import io.github.semyonsinchenko.ladybug4j.main.LadybugSupportRegistry;
+import io.github.semyonsinchenko.ladybug4j.main.WritePath;
+import io.github.semyonsinchenko.ladybug4j.parser.StatementCategory;
+import io.github.semyonsinchenko.ladybug4j.parser.UnsupportedStatements;
+import io.github.semyonsinchenko.ladybug4j.storage.CheckpointApplication;
+import io.github.semyonsinchenko.ladybug4j.storage.Spilling;
+import io.github.semyonsinchenko.ladybug4j.storage.WalReplay;
+import java.nio.file.Path;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/**
+ * Table-driven audit of the proposal-named placeholder inventory (design D9). Every deferred area
+ * resolves to exactly one correctly located registry entry and every callable path fails through
+ * the stable UnsupportedFeatureException before any side effect.
+ */
+class ProposalPlaceholderAuditTest {
+
+  private record Row(
+      String proposalArea, String area, String diagnosticId, Runnable callablePath) {}
+
+  private static final Row[] ROWS = {
+    new Row(
+        "writes (API surface)",
+        "main",
+        "LBJ-main-write-path",
+        () -> WritePath.write("CREATE NODE TABLE t(id INT64)", Path.of("unused"))),
+    new Row(
+        "writes (storage layer)",
+        "storage",
+        "LBJ-storage-write-path",
+        () ->
+            io.github.semyonsinchenko.ladybug4j.storage.WritePath.writeRow(
+                1L, new Object[] {1L}, Path.of("unused"))),
+    new Row(
+        "writes (transaction layer)",
+        "transaction",
+        "LBJ-transaction-write-behavior",
+        () ->
+            new io.github.semyonsinchenko.ladybug4j.transaction.Transaction() {
+              @Override
+              public void close() {}
+            }.commit()),
+    new Row(
+        "DDL execution",
+        "main",
+        "LBJ-main-ddl-execution",
+        () -> DdlExecution.execute("DROP NODE TABLE t", Path.of("unused"))),
+    new Row(
+        "checkpoint application",
+        "storage",
+        "LBJ-storage-checkpoint-application",
+        () -> CheckpointApplication.apply(Path.of("unused"))),
+    new Row(
+        "WAL replay",
+        "storage",
+        "LBJ-storage-wal-replay",
+        () -> WalReplay.replay(Path.of("unused"))),
+    new Row("spilling", "storage", "LBJ-storage-spilling", () -> Spilling.spill(Path.of("unused"))),
+    new Row(
+        "recursive paths",
+        "binder",
+        "LBJ-binder-recursive-path",
+        () -> RecursivePath.reject("()*")),
+    new Row(
+        "nested types", "catalog", "LBJ-catalog-nested-types", () -> NestedTypes.reject("STRUCT")),
+    new Row(
+        "extension types",
+        "catalog",
+        "LBJ-catalog-extension-types",
+        () -> ExtensionTypes.reject("HNSW")),
+    new Row(
+        "extension functions",
+        "function",
+        "LBJ-function-extension-functions",
+        () -> ExtensionFunctions.reject("my_ext_func")),
+    new Row(
+        "arbitrary UDFs",
+        "function",
+        "LBJ-function-arbitrary-user-functions",
+        () -> ArbitraryUserFunctions.reject("my_udf")),
+    new Row(
+        "unsupported statements",
+        "parser",
+        "LBJ-parser-unsupported-statements",
+        () -> UnsupportedStatements.reject(StatementCategory.UNSUPPORTED_STATEMENT)),
+    new Row(
+        "unsupported broad GQL",
+        "parser",
+        "LBJ-parser-unsupported-statements",
+        () -> UnsupportedStatements.reject(StatementCategory.BROAD_GQL)),
+  };
+
+  @Test
+  void everyProposalPlaceholderAreaResolvesToOneCorrectlyLocatedEntry(@TempDir Path tempDir) {
+    SupportRegistry registry = LadybugSupportRegistry.build();
+    for (Row row : ROWS) {
+      SupportEntry entry = registry.byDiagnosticId(row.diagnosticId());
+      assertEquals(row.area, entry.area(), row.proposalArea() + ": wrong location");
+      assertTrue(
+          entry.status()
+                  == io.github.semyonsinchenko.ladybug4j.common.support.SupportStatus.PLACEHOLDER
+              || entry.status()
+                  == io.github.semyonsinchenko.ladybug4j.common.support.SupportStatus.PARTIAL,
+          row.proposalArea() + ": deferred areas must be PLACEHOLDER or bounded PARTIAL");
+      if (entry.status()
+          == io.github.semyonsinchenko.ladybug4j.common.support.SupportStatus.PLACEHOLDER) {
+        assertEquals(
+            "", entry.supportedScope(), row.proposalArea() + ": placeholders claim no scope");
+      }
+    }
+  }
+
+  @Test
+  void everyCallablePlaceholderPathFailsThroughTheStableError() {
+    for (Row row : ROWS) {
+      UnsupportedFeatureException failure =
+          assertThrows(
+              UnsupportedFeatureException.class, row.callablePath()::run, row.proposalArea());
+      assertEquals(row.diagnosticId(), failure.diagnosticId(), row.proposalArea());
+    }
+  }
+
+  @Test
+  void theSharedHelperRejectsImplementedContracts() {
+    SupportEntry implemented =
+        io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry.implemented(
+            "common",
+            "InternalId",
+            "LBJ-common-internal-id",
+            java.util.Set.of(),
+            "v0.21.1 AoS bytes");
+    assertThrows(IllegalStateException.class, () -> Placeholder.fail(implemented));
+  }
+}

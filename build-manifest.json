@@ -97,5 +97,718 @@
       "jdk.incubator.vector"
     ],
     "janino": "3.1.12 compiles Vector-API stages that operate on Arrow-backed segments under production flags"
+  },
+  "support-matrix": {
+    "generator": "ladybug4j support registry",
+    "contracts": [
+      {
+        "area": "binder",
+        "contract": "BoundExpression",
+        "status": "PLACEHOLDER",
+        "diagnosticId": "LBJ-binder-bound-expression",
+        "ownership": [
+          "IMMUTABLE_PLAN"
+        ],
+        "supportedScope": ""
+      },
+      {
+        "area": "binder",
+        "contract": "BoundStatement",
+        "status": "PLACEHOLDER",
+        "diagnosticId": "LBJ-binder-bound-statement",
+        "ownership": [
+          "IMMUTABLE_PLAN"
+        ],
+        "supportedScope": ""
+      },
+      {
+        "area": "binder",
+        "contract": "QueryGraph",
+        "status": "PLACEHOLDER",
+        "diagnosticId": "LBJ-binder-query-graph",
+        "ownership": [
+          "IMMUTABLE_PLAN"
+        ],
+        "supportedScope": ""
+      },
+      {
+        "area": "binder",
+        "contract": "RecursivePath",
+        "status": "PLACEHOLDER",
+        "diagnosticId": "LBJ-binder-recursive-path",
+        "ownership": [],
+        "supportedScope": ""
+      },
+      {
+        "area": "catalog",
+        "contract": "CatalogEntry",
+        "status": "PLACEHOLDER",
+        "diagnosticId": "LBJ-catalog-entry",
+        "ownership": [
+          "DURABLE",
+          "IMMUTABLE_PLAN"
+        ],
+        "supportedScope": ""
+      },
+      {
+        "area": "catalog",
+        "contract": "CatalogEntryId",
+        "status": "PLACEHOLDER",
+        "diagnosticId": "LBJ-catalog-entry-id",
+        "ownership": [
+          "DURABLE",
+          "IMMUTABLE_PLAN"
+        ],
+        "supportedScope": ""
+      },
+      {
+        "area": "catalog",
+        "contract": "CatalogEntryKind",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-catalog-entry-kind",
+        "ownership": [],
+        "supportedScope": "explicit stable codes 10-70; native numeric encodings are fixture-established in later stages"
+      },
+      {
+        "area": "catalog",
+        "contract": "ExtensionTypes",
+        "status": "PLACEHOLDER",
+        "diagnosticId": "LBJ-catalog-extension-types",
+        "ownership": [],
+        "supportedScope": ""
+      },
+      {
+        "area": "catalog",
+        "contract": "NestedTypes",
+        "status": "PLACEHOLDER",
+        "diagnosticId": "LBJ-catalog-nested-types",
+        "ownership": [],
+        "supportedScope": ""
+      },
+      {
+        "area": "catalog",
+        "contract": "CatalogSchema",
+        "status": "PLACEHOLDER",
+        "diagnosticId": "LBJ-catalog-schema",
+        "ownership": [
+          "DURABLE",
+          "IMMUTABLE_PLAN"
+        ],
+        "supportedScope": ""
+      },
+      {
+        "area": "codegen",
+        "contract": "CompiledStage",
+        "status": "PLACEHOLDER",
+        "diagnosticId": "LBJ-codegen-compiled-stage",
+        "ownership": [
+          "IMMUTABLE_PLAN"
+        ],
+        "supportedScope": ""
+      },
+      {
+        "area": "codegen",
+        "contract": "StageIR",
+        "status": "PLACEHOLDER",
+        "diagnosticId": "LBJ-codegen-stage-ir",
+        "ownership": [
+          "IMMUTABLE_PLAN"
+        ],
+        "supportedScope": ""
+      },
+      {
+        "area": "common",
+        "contract": "ContractCoverage",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-common-contract-coverage",
+        "ownership": [],
+        "supportedScope": "test-side validation utility; no runtime behavior"
+      },
+      {
+        "area": "common",
+        "contract": "DataChunk",
+        "status": "PLACEHOLDER",
+        "diagnosticId": "LBJ-common-data-chunk",
+        "ownership": [
+          "BATCH_LOCAL"
+        ],
+        "supportedScope": ""
+      },
+      {
+        "area": "common",
+        "contract": "InternalId",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-common-internal-id",
+        "ownership": [
+          "IMMUTABLE_PLAN"
+        ],
+        "supportedScope": "v0.21.1 AoS encoding: little-endian uint64 offset, then uint64 tableId"
+      },
+      {
+        "area": "common",
+        "contract": "Placeholder",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-common-placeholder",
+        "ownership": [],
+        "supportedScope": "raises UnsupportedFeatureException without allocation, file access, or publication"
+      },
+      {
+        "area": "common",
+        "contract": "SelectionVector",
+        "status": "PLACEHOLDER",
+        "diagnosticId": "LBJ-common-selection-vector",
+        "ownership": [
+          "BATCH_LOCAL"
+        ],
+        "supportedScope": ""
+      },
+      {
+        "area": "common",
+        "contract": "StableCode",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-common-stable-code",
+        "ownership": [],
+        "supportedScope": "explicit stable names/codes; never Java or Arrow ordinals"
+      },
+      {
+        "area": "common",
+        "contract": "StableCodes",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-common-stable-codes",
+        "ownership": [],
+        "supportedScope": "lookups scan declared explicit values only"
+      },
+      {
+        "area": "common",
+        "contract": "StateOwnership",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-common-state-ownership",
+        "ownership": [],
+        "supportedScope": "JVM support metadata; classifications carry no native numeric encoding"
+      },
+      {
+        "area": "common",
+        "contract": "SupportEntry",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-common-support-entry",
+        "ownership": [
+          "IMMUTABLE_PLAN"
+        ],
+        "supportedScope": "JVM metadata records; scope claims are carried per entry"
+      },
+      {
+        "area": "common",
+        "contract": "SupportRegistry",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-common-support-registry",
+        "ownership": [
+          "IMMUTABLE_PLAN"
+        ],
+        "supportedScope": "in-memory aggregation of catalog entries; no persistence"
+      },
+      {
+        "area": "common",
+        "contract": "SupportStatus",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-common-support-status",
+        "ownership": [],
+        "supportedScope": "JVM support metadata; statuses carry no native numeric encoding"
+      },
+      {
+        "area": "common",
+        "contract": "TypeDescriptor",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-common-type-descriptor",
+        "ownership": [
+          "IMMUTABLE_PLAN"
+        ],
+        "supportedScope": "explicit Java-side type code and name; no native numeric encoding claimed"
+      },
+      {
+        "area": "common",
+        "contract": "UnsupportedFeatureException",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-common-unsupported-feature-exception",
+        "ownership": [],
+        "supportedScope": "one stable error type for every unsupported public path"
+      },
+      {
+        "area": "common",
+        "contract": "ValueVector",
+        "status": "PLACEHOLDER",
+        "diagnosticId": "LBJ-common-value-vector",
+        "ownership": [
+          "BATCH_LOCAL"
+        ],
+        "supportedScope": ""
+      },
+      {
+        "area": "expression",
+        "contract": "ExpressionEvaluator",
+        "status": "PLACEHOLDER",
+        "diagnosticId": "LBJ-expression-evaluator",
+        "ownership": [
+          "WORKER_LOCAL"
+        ],
+        "supportedScope": ""
+      },
+      {
+        "area": "function",
+        "contract": "ArbitraryUserFunctions",
+        "status": "PLACEHOLDER",
+        "diagnosticId": "LBJ-function-arbitrary-user-functions",
+        "ownership": [],
+        "supportedScope": ""
+      },
+      {
+        "area": "function",
+        "contract": "FunctionDescriptor",
+        "status": "PLACEHOLDER",
+        "diagnosticId": "LBJ-function-descriptor",
+        "ownership": [
+          "IMMUTABLE_PLAN"
+        ],
+        "supportedScope": ""
+      },
+      {
+        "area": "function",
+        "contract": "ExtensionFunctions",
+        "status": "PLACEHOLDER",
+        "diagnosticId": "LBJ-function-extension-functions",
+        "ownership": [],
+        "supportedScope": ""
+      },
+      {
+        "area": "function",
+        "contract": "FunctionKind",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-function-kind",
+        "ownership": [],
+        "supportedScope": "explicit stable codes 10-30; native numeric encodings are fixture-established in later stages"
+      },
+      {
+        "area": "graph",
+        "contract": "GraphEntry",
+        "status": "PLACEHOLDER",
+        "diagnosticId": "LBJ-graph-graph-entry",
+        "ownership": [
+          "IMMUTABLE_PLAN"
+        ],
+        "supportedScope": ""
+      },
+      {
+        "area": "graph",
+        "contract": "GraphPath",
+        "status": "PLACEHOLDER",
+        "diagnosticId": "LBJ-graph-path",
+        "ownership": [
+          "BATCH_LOCAL"
+        ],
+        "supportedScope": ""
+      },
+      {
+        "area": "main",
+        "contract": "Connection",
+        "status": "PLACEHOLDER",
+        "diagnosticId": "LBJ-main-connection",
+        "ownership": [
+          "EXECUTION_GLOBAL"
+        ],
+        "supportedScope": ""
+      },
+      {
+        "area": "main",
+        "contract": "Database",
+        "status": "PLACEHOLDER",
+        "diagnosticId": "LBJ-main-database",
+        "ownership": [
+          "DURABLE",
+          "EXECUTION_GLOBAL"
+        ],
+        "supportedScope": ""
+      },
+      {
+        "area": "main",
+        "contract": "DdlExecution",
+        "status": "PLACEHOLDER",
+        "diagnosticId": "LBJ-main-ddl-execution",
+        "ownership": [
+          "DURABLE"
+        ],
+        "supportedScope": ""
+      },
+      {
+        "area": "main",
+        "contract": "Launcher",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-main-launcher",
+        "ownership": [],
+        "supportedScope": "CLI launcher: --version and --support-matrix output, module and platform validation"
+      },
+      {
+        "area": "main",
+        "contract": "PreparedStatement",
+        "status": "PLACEHOLDER",
+        "diagnosticId": "LBJ-main-prepared-statement",
+        "ownership": [
+          "IMMUTABLE_PLAN"
+        ],
+        "supportedScope": ""
+      },
+      {
+        "area": "main",
+        "contract": "QueryResult",
+        "status": "PLACEHOLDER",
+        "diagnosticId": "LBJ-main-query-result",
+        "ownership": [
+          "EXECUTION_GLOBAL"
+        ],
+        "supportedScope": ""
+      },
+      {
+        "area": "main",
+        "contract": "StartupValidator",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-main-startup-validator",
+        "ownership": [],
+        "supportedScope": "JDK 25, jdk.incubator.vector, and little-endian x86-64 Linux/POSIX checks"
+      },
+      {
+        "area": "main",
+        "contract": "SupportMatrix",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-main-support-matrix",
+        "ownership": [],
+        "supportedScope": "byte-identical JSON serialization; contracts ordered by diagnostic identifier"
+      },
+      {
+        "area": "main",
+        "contract": "LadybugSupportRegistry",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-main-support-registry",
+        "ownership": [],
+        "supportedScope": "explicit composition of every runtime contract catalog, exactly once each"
+      },
+      {
+        "area": "main",
+        "contract": "WritePath",
+        "status": "PLACEHOLDER",
+        "diagnosticId": "LBJ-main-write-path",
+        "ownership": [
+          "DURABLE"
+        ],
+        "supportedScope": ""
+      },
+      {
+        "area": "optimizer",
+        "contract": "OptimizerPass",
+        "status": "PLACEHOLDER",
+        "diagnosticId": "LBJ-optimizer-pass",
+        "ownership": [
+          "IMMUTABLE_PLAN"
+        ],
+        "supportedScope": ""
+      },
+      {
+        "area": "optimizer",
+        "contract": "PassSequence",
+        "status": "PLACEHOLDER",
+        "diagnosticId": "LBJ-optimizer-pass-sequence",
+        "ownership": [
+          "IMMUTABLE_PLAN"
+        ],
+        "supportedScope": ""
+      },
+      {
+        "area": "parser",
+        "contract": "CypherStatement",
+        "status": "PLACEHOLDER",
+        "diagnosticId": "LBJ-parser-cypher-statement",
+        "ownership": [
+          "IMMUTABLE_PLAN"
+        ],
+        "supportedScope": ""
+      },
+      {
+        "area": "parser",
+        "contract": "StatementCategory",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-parser-statement-category",
+        "ownership": [],
+        "supportedScope": "explicit stable codes 1-3; no native numeric encoding claimed"
+      },
+      {
+        "area": "parser",
+        "contract": "UnsupportedStatements",
+        "status": "PLACEHOLDER",
+        "diagnosticId": "LBJ-parser-unsupported-statements",
+        "ownership": [],
+        "supportedScope": ""
+      },
+      {
+        "area": "planner",
+        "contract": "LogicalOperator",
+        "status": "PLACEHOLDER",
+        "diagnosticId": "LBJ-planner-logical-operator",
+        "ownership": [
+          "IMMUTABLE_PLAN"
+        ],
+        "supportedScope": ""
+      },
+      {
+        "area": "planner",
+        "contract": "LogicalPlan",
+        "status": "PLACEHOLDER",
+        "diagnosticId": "LBJ-planner-logical-plan",
+        "ownership": [
+          "IMMUTABLE_PLAN"
+        ],
+        "supportedScope": ""
+      },
+      {
+        "area": "processor",
+        "contract": "OperatorLocalState",
+        "status": "PLACEHOLDER",
+        "diagnosticId": "LBJ-processor-operator-local-state",
+        "ownership": [
+          "WORKER_LOCAL"
+        ],
+        "supportedScope": ""
+      },
+      {
+        "area": "processor",
+        "contract": "OperatorSharedState",
+        "status": "PLACEHOLDER",
+        "diagnosticId": "LBJ-processor-operator-shared-state",
+        "ownership": [
+          "EXECUTION_GLOBAL"
+        ],
+        "supportedScope": ""
+      },
+      {
+        "area": "processor",
+        "contract": "PhysicalMapper",
+        "status": "PLACEHOLDER",
+        "diagnosticId": "LBJ-processor-physical-mapper",
+        "ownership": [
+          "IMMUTABLE_PLAN"
+        ],
+        "supportedScope": ""
+      },
+      {
+        "area": "processor",
+        "contract": "PhysicalOperator",
+        "status": "PLACEHOLDER",
+        "diagnosticId": "LBJ-processor-physical-operator",
+        "ownership": [
+          "EXECUTION_GLOBAL",
+          "IMMUTABLE_PLAN",
+          "WORKER_LOCAL"
+        ],
+        "supportedScope": ""
+      },
+      {
+        "area": "processor",
+        "contract": "PhysicalOperatorKind",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-processor-physical-operator-kind",
+        "ownership": [],
+        "supportedScope": "explicit stable codes 10-60; the six named kinds stay visible physical operators, not generated-stage operations"
+      },
+      {
+        "area": "processor",
+        "contract": "PhysicalPlan",
+        "status": "PLACEHOLDER",
+        "diagnosticId": "LBJ-processor-physical-plan",
+        "ownership": [
+          "IMMUTABLE_PLAN"
+        ],
+        "supportedScope": ""
+      },
+      {
+        "area": "processor",
+        "contract": "Pipeline",
+        "status": "PLACEHOLDER",
+        "diagnosticId": "LBJ-processor-pipeline",
+        "ownership": [
+          "EXECUTION_GLOBAL",
+          "IMMUTABLE_PLAN"
+        ],
+        "supportedScope": ""
+      },
+      {
+        "area": "processor",
+        "contract": "ResultSet",
+        "status": "PLACEHOLDER",
+        "diagnosticId": "LBJ-processor-result-set",
+        "ownership": [
+          "BATCH_LOCAL",
+          "WORKER_LOCAL"
+        ],
+        "supportedScope": ""
+      },
+      {
+        "area": "processor",
+        "contract": "Task",
+        "status": "PLACEHOLDER",
+        "diagnosticId": "LBJ-processor-task",
+        "ownership": [
+          "WORKER_LOCAL"
+        ],
+        "supportedScope": ""
+      },
+      {
+        "area": "storage",
+        "contract": "CheckpointApplication",
+        "status": "PLACEHOLDER",
+        "diagnosticId": "LBJ-storage-checkpoint-application",
+        "ownership": [
+          "DURABLE"
+        ],
+        "supportedScope": ""
+      },
+      {
+        "area": "storage",
+        "contract": "Codec",
+        "status": "PLACEHOLDER",
+        "diagnosticId": "LBJ-storage-codec",
+        "ownership": [
+          "DURABLE"
+        ],
+        "supportedScope": ""
+      },
+      {
+        "area": "storage",
+        "contract": "CsrGroup",
+        "status": "PLACEHOLDER",
+        "diagnosticId": "LBJ-storage-csr-group",
+        "ownership": [
+          "DURABLE"
+        ],
+        "supportedScope": ""
+      },
+      {
+        "area": "storage",
+        "contract": "StorageIndex",
+        "status": "PLACEHOLDER",
+        "diagnosticId": "LBJ-storage-index",
+        "ownership": [
+          "DURABLE"
+        ],
+        "supportedScope": ""
+      },
+      {
+        "area": "storage",
+        "contract": "NodeGroup",
+        "status": "PLACEHOLDER",
+        "diagnosticId": "LBJ-storage-node-group",
+        "ownership": [
+          "DURABLE"
+        ],
+        "supportedScope": ""
+      },
+      {
+        "area": "storage",
+        "contract": "Spilling",
+        "status": "PLACEHOLDER",
+        "diagnosticId": "LBJ-storage-spilling",
+        "ownership": [
+          "WORKER_LOCAL"
+        ],
+        "supportedScope": ""
+      },
+      {
+        "area": "storage",
+        "contract": "StorageTable",
+        "status": "PLACEHOLDER",
+        "diagnosticId": "LBJ-storage-table",
+        "ownership": [
+          "DURABLE"
+        ],
+        "supportedScope": ""
+      },
+      {
+        "area": "storage",
+        "contract": "WriteAheadLog",
+        "status": "PLACEHOLDER",
+        "diagnosticId": "LBJ-storage-wal",
+        "ownership": [
+          "DURABLE"
+        ],
+        "supportedScope": ""
+      },
+      {
+        "area": "storage",
+        "contract": "WalReplay",
+        "status": "PLACEHOLDER",
+        "diagnosticId": "LBJ-storage-wal-replay",
+        "ownership": [
+          "DURABLE"
+        ],
+        "supportedScope": ""
+      },
+      {
+        "area": "storage",
+        "contract": "WritePath",
+        "status": "PLACEHOLDER",
+        "diagnosticId": "LBJ-storage-write-path",
+        "ownership": [
+          "DURABLE"
+        ],
+        "supportedScope": ""
+      },
+      {
+        "area": "tools",
+        "contract": "Inspector",
+        "status": "PLACEHOLDER",
+        "diagnosticId": "LBJ-tools-inspector",
+        "ownership": [
+          "EXECUTION_GLOBAL"
+        ],
+        "supportedScope": ""
+      },
+      {
+        "area": "tools",
+        "contract": "Shell",
+        "status": "PLACEHOLDER",
+        "diagnosticId": "LBJ-tools-shell",
+        "ownership": [
+          "EXECUTION_GLOBAL"
+        ],
+        "supportedScope": ""
+      },
+      {
+        "area": "transaction",
+        "contract": "Mvcc",
+        "status": "PLACEHOLDER",
+        "diagnosticId": "LBJ-transaction-mvcc",
+        "ownership": [
+          "DURABLE",
+          "EXECUTION_GLOBAL"
+        ],
+        "supportedScope": ""
+      },
+      {
+        "area": "transaction",
+        "contract": "Snapshot",
+        "status": "PLACEHOLDER",
+        "diagnosticId": "LBJ-transaction-snapshot",
+        "ownership": [
+          "EXECUTION_GLOBAL"
+        ],
+        "supportedScope": ""
+      },
+      {
+        "area": "transaction",
+        "contract": "Transaction",
+        "status": "PLACEHOLDER",
+        "diagnosticId": "LBJ-transaction-write-behavior",
+        "ownership": [
+          "DURABLE",
+          "EXECUTION_GLOBAL"
+        ],
+        "supportedScope": ""
+      }
+    ]
   }
 }

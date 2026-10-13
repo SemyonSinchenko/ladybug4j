@@ -1,0 +1,184 @@
+# Architecture map
+
+This map links every Ladybug4j runtime module and public contract to its Ladybug
+tag `v0.21.1` counterpart and records every intentional Java difference. It is
+checked by the map-coverage test in `main`: every Gradle project must be
+classified below, and every support-registry diagnostic identifier must appear
+exactly once in the contract inventory.
+
+Native source directories are `ladybug/src/<layer>` (implementation) and
+`ladybug/src/include/<layer>` (public headers); the pinned tag is `v0.21.1`.
+
+## 1. Project classification
+
+| Gradle project | Classification | Rationale |
+|---|---|---|
+| `:common` | runtime layer | native `src/common` |
+| `:parser` | runtime layer | native `src/parser` + build-generated `antlr4` |
+| `:binder` | runtime layer | native `src/binder` |
+| `:catalog` | runtime layer | native `src/catalog` |
+| `:function` | runtime layer | native `src/function`; native `extension` maps partly here |
+| `:planner` | runtime layer | native `src/planner` |
+| `:optimizer` | runtime layer | native `src/optimizer` |
+| `:storage` | runtime layer | native `src/storage` |
+| `:transaction` | runtime layer | native `src/transaction` |
+| `:expression` | runtime layer | native `src/expression_evaluator` (renamed by the roadmap) |
+| `:processor` | runtime layer | native `src/processor` |
+| `:graph` | runtime layer | native `src/graph` |
+| `:codegen` | runtime layer, JVM-specific | deliberate Java execution backend; no native counterpart |
+| `:main` | runtime layer | native `src/main`; native `c_api` maps to these API contracts |
+| `:tools` | runtime layer, JVM-specific | counterparts are the native repo-root tools, not `src/` layers |
+| `:benchmark` | build/support project | Python benchmark harness packaging; outside the runtime graph |
+| `:spike` | build/support project | stage-01 feasibility module; keeps `ArrowSegmentAdapter` until stage 05 relocates it |
+| `build-logic` | build/support (included build) | convention plugins; not a runtime module |
+
+## 2. Native-to-Java layer mapping
+
+- `expression_evaluator` -> `expression` (roadmap rename; same responsibilities).
+- `c_api` -> `main` API contracts (no separate Java module).
+- `extension` -> placeholder contracts under `function` (extension functions) and
+  `catalog` (extension types), plus the storage extension surface noted in the
+  inventory.
+- Build-generated `antlr4` -> stage-01 parser provenance and the generated
+  `io.github.semyonsinchenko.ladybug4j.parser.antlr` build artifacts (not public contracts).
+- `include` is a source-layout header container, not a runtime layer; its
+  `src/include/<layer>` subdirectories map to the same Java module as their
+  implementation directory.
+- `codegen`, `tools`, and `benchmark` are deliberate JVM/project additions with no
+  native `src/` counterpart (tools counterpart: native repo-root `tools/`).
+- `spike` is retained from stage 01 until stage 05 relocates the sanctioned
+  Arrow adapter; it contributes no runtime contracts.
+
+## 3. State ownership vocabulary
+
+`IMMUTABLE_PLAN` (fixed for a plan/configuration/metadata lifetime), `EXECUTION_GLOBAL`
+(one execution or session, shared across workers), `WORKER_LOCAL` (one worker for one
+task), `BATCH_LOCAL` (one `DataChunk` batch), `DURABLE` (outlives the process; database,
+WAL, or shadow files). Every support entry records the classifications its contract
+participates in; an empty set records a contract with no state.
+
+## 4. Intentional dependency divergences from native header cycles
+
+Native headers are heavily cyclic; the Java contract graph is acyclic by design
+(default-deny table in `main/src/test/resources/dependency-edges.json`, enforced on
+both Gradle dependencies and compiled bytecode):
+
+1. `common` depends on nothing; every identity, vector, and metadata vocabulary lives there.
+2. `codegen` is a leaf beside `processor`: it may depend only on `common` and `processor`
+   and can represent only evaluator chains inside already-mapped pipelines.
+3. `expression` breaks the native evaluator-to-catalog cycle: it sees `common` and
+   `function` contracts only.
+4. `main` is the composition root (registry assembly, launcher, API surface) and is the
+   only module allowed to depend on all runtime modules including `tools` and `codegen`.
+5. `tools` deliberately does not depend on `main`: shell/inspector entries stay below the API.
+6. `parser` never references `processor` or `codegen`; storage code never references Arrow;
+   generated-code packages never reference storage or buffer-adapter internals.
+7. `benchmark` and `spike` sit outside the runtime graph; runtime modules cannot depend on them.
+
+## 5. Contract inventory
+
+Every contract row resolves both halves of its native mapping. The diagnostic ID's area selects the
+implementation and public-header roots below; the row's counterpart column narrows that mapping to
+the relevant header, source area, or explicitly JVM-specific contract. A dash means there is no
+native counterpart to claim.
+
+| Contract area | Native implementation root | Native public-header root |
+|---|---|---|
+| `binder` | `src/binder` | `src/include/binder` |
+| `catalog` | `src/catalog`; extension contracts also use `src/extension` | `src/include/catalog`; extension contracts also use `src/include/storage/storage_extension.h` |
+| `codegen` | — (JVM-specific) | — (JVM-specific) |
+| `common` | `src/common` | `src/include/common` |
+| `expression` | `src/expression_evaluator` | `src/include/expression_evaluator` |
+| `function` | `src/function`; extension contracts also use `src/extension` | `src/include/function` |
+| `graph` | `src/graph` | `src/include/graph` |
+| `main` | `src/main`; API contracts also correspond to `src/c_api` | `src/include/main`; API contracts also correspond to `src/include/c_api` |
+| `optimizer` | `src/optimizer` | `src/include/optimizer` |
+| `parser` | `src/parser`; generated grammar uses build-generated `antlr4` | `src/include/parser` |
+| `planner` | `src/planner` | `src/include/planner` |
+| `processor` | `src/processor` | `src/include/processor` |
+| `storage` | `src/storage` | `src/include/storage` |
+| `tools` | native repository-root `tools` | — (no native public-header layer) |
+| `transaction` | `src/transaction` | `src/include/transaction` |
+
+| Diagnostic ID | Java contract | Specific native `v0.21.1` counterpart | Notes |
+|---|---|---|---|
+| `LBJ-binder-bound-expression` | `binder.BoundExpression` | `src/include/binder/expression` | bound expression root |
+| `LBJ-binder-bound-statement` | `binder.BoundStatement` | `src/include/binder/bound_statement.h` | bound statement root |
+| `LBJ-binder-query-graph` | `binder.QueryGraph` | `src/include/binder/query` | query graph of a bound pattern |
+| `LBJ-binder-recursive-path` | `binder.RecursivePath` | recursive pattern surface of `src/include/binder` | deferred: recursive path binding placeholder |
+| `LBJ-catalog-entry` | `catalog.CatalogEntry` | `src/include/catalog/catalog_entry/catalog_entry.h` | catalog entry root |
+| `LBJ-catalog-entry-id` | `catalog.CatalogEntryId` | `oid_t` in `src/include/common/types/types.h` | identifier wrapper; INVALID mirrors `UINT64_MAX` |
+| `LBJ-catalog-entry-kind` | `catalog.CatalogEntryKind` | `src/include/catalog/catalog_entry/catalog_entry_type.h` | kind NAMES only; native numeric values are never assumed |
+| `LBJ-catalog-extension-types` | `catalog.ExtensionTypes` | `src/extension`, `src/include/storage/storage_extension.h` | deferred: extension-provided types placeholder |
+| `LBJ-catalog-nested-types` | `catalog.NestedTypes` | native STRUCT/LIST/MAP/UNION type surface | deferred: nested types placeholder |
+| `LBJ-catalog-schema` | `catalog.CatalogSchema` | `src/include/catalog` | schema handling |
+| `LBJ-codegen-compiled-stage` | `codegen.CompiledStage` | JVM-specific (no native counterpart) | directly borrows ValueVector, DataChunk, and ResultSet; never owns buffers |
+| `LBJ-codegen-stage-ir` | `codegen.StageIR` | JVM-specific (no native counterpart) | typed IR of one evaluator chain inside a mapped pipeline |
+| `LBJ-common-contract-coverage` | `common.ContractCoverage` | JVM-specific test utility (no native counterpart) | catalog-to-type coverage validation |
+| `LBJ-common-data-chunk` | `common.DataChunk` | `src/include/common/data_chunk/data_chunk.h` | one batch over one row/factorization domain |
+| `LBJ-common-internal-id` | `common.InternalId` | `src/include/common/types/types.h` (`internalID_t`), `src/include/common/types/internal_id_util.h` | logical `(tableId, offset)`, native AoS bytes `(offset, tableId)` |
+| `LBJ-common-placeholder` | `common.Placeholder` | JVM-specific (no native counterpart) | side-effect-free rejection helper |
+| `LBJ-common-selection-vector` | `common.SelectionVector` | `src/include/common/data_chunk/sel_vector.h` | ordered ALL/INDEXED/BITMASK selections |
+| `LBJ-common-stable-code` | `common.StableCode` | JVM-specific (no native counterpart) | explicit stable identity; never ordinals |
+| `LBJ-common-stable-codes` | `common.StableCodes` | JVM-specific (no native counterpart) | declaration-order-independent lookup |
+| `LBJ-common-type-descriptor` | `common.TypeDescriptor` | `src/include/common/types/types.h` (`LogicalType`, name-level mapping only) | explicit Java-side code/name; no unverified native numeric encoding |
+| `LBJ-common-state-ownership` | `common.StateOwnership` | JVM-specific (no native counterpart) | ownership classification vocabulary |
+| `LBJ-common-support-entry` | `common.SupportEntry` | JVM-specific (no native counterpart) | per-contract metadata record |
+| `LBJ-common-support-registry` | `common.SupportRegistry` | JVM-specific (no native counterpart) | validated entry aggregation |
+| `LBJ-common-support-status` | `common.SupportStatus` | JVM-specific (no native counterpart) | support metadata vocabulary |
+| `LBJ-common-unsupported-feature-exception` | `common.UnsupportedFeatureException` | `src/include/common/exception` | one stable error type replaces the native exception taxonomy for unsupported paths |
+| `LBJ-common-value-vector` | `common.ValueVector` | `src/include/common/vector/value_vector.h` | buffer-view role of the single runtime hierarchy |
+| `LBJ-expression-evaluator` | `expression.ExpressionEvaluator` | `src/include/expression_evaluator/expression_evaluator.h` (+ evaluators) | renamed layer: scalar/vector evaluator oracle |
+| `LBJ-function-arbitrary-user-functions` | `function.ArbitraryUserFunctions` | JVM-specific deferral (no native counterpart) | deferred: arbitrary UDF registration placeholder |
+| `LBJ-function-descriptor` | `function.FunctionDescriptor` | `src/include/function/function.h` | function descriptor root |
+| `LBJ-function-extension-functions` | `function.ExtensionFunctions` | `src/extension` | deferred: loadable extension functions placeholder |
+| `LBJ-function-kind` | `function.FunctionKind` | `src/include/function/function.h`, `src/include/function/aggregate_function.h` | scalar/aggregate/table kinds |
+| `LBJ-graph-graph-entry` | `graph.GraphEntry` | `src/include/graph/graph_entry.h` | graph entry |
+| `LBJ-graph-path` | `graph.GraphPath` | path surface of `src/include/graph` | graph path |
+| `LBJ-main-connection` | `main.Connection` | `src/include/main/connection.h` | per-session API |
+| `LBJ-main-database` | `main.Database` | `src/include/main/database.h` | opened database entry |
+| `LBJ-main-ddl-execution` | `main.DdlExecution` | DDL surface of `src/main` | deferred: DDL placeholder |
+| `LBJ-main-launcher` | `main.Launcher` | JVM-specific (native `c_api` is the closest surface) | CLI entry: version, support matrix, startup validation |
+| `LBJ-main-prepared-statement` | `main.PreparedStatement` | `src/include/main/prepared_statement.h` | prepared statement |
+| `LBJ-main-query-result` | `main.QueryResult` | `src/include/main/query_result.h` | client result owning retained leases until close |
+| `LBJ-main-startup-validator` | `main.StartupValidator` | JVM-specific (no native counterpart) | JDK/module/platform gate before native access |
+| `LBJ-main-support-matrix` | `main.SupportMatrix` | JVM-specific (no native counterpart) | deterministic registry-to-JSON serialization |
+| `LBJ-main-support-registry` | `main.LadybugSupportRegistry` | JVM-specific (no native counterpart) | composition root of the support registry |
+| `LBJ-main-write-path` | `main.WritePath` | write surface of `src/main`/`src/include/main/connection.h` | deferred: API write placeholder |
+| `LBJ-optimizer-pass` | `optimizer.OptimizerPass` | pass surface of `src/include/optimizer` (one `*_optimizer.h` per pass) | one rewrite pass |
+| `LBJ-optimizer-pass-sequence` | `optimizer.PassSequence` | `src/include/optimizer/optimizer.h` | fixed ordered pass pipeline |
+| `LBJ-parser-cypher-statement` | `parser.CypherStatement` | `src/include/parser/statement.h` | statement root |
+| `LBJ-parser-statement-category` | `parser.StatementCategory` | JVM-specific categorization of `src/include/parser` statement kinds | explicit categories; codes 1-3 |
+| `LBJ-parser-unsupported-statements` | `parser.UnsupportedStatements` | unsupported statement dispatch of `src/parser` | callable rejection path for the deferred language surface |
+| `LBJ-planner-logical-operator` | `planner.LogicalOperator` | `src/include/planner/operator/logical_operator.h` | logical operator root |
+| `LBJ-planner-logical-plan` | `planner.LogicalPlan` | `src/include/planner/operator/logical_plan.h` | logical plan root |
+| `LBJ-processor-operator-local-state` | `processor.OperatorLocalState` | `LocalState` in `src/include/processor/operator/physical_operator.h` | worker-local operator state |
+| `LBJ-processor-operator-shared-state` | `processor.OperatorSharedState` | `SharedState` in `src/include/processor/operator/physical_operator.h` | execution-shared operator state |
+| `LBJ-processor-physical-mapper` | `processor.PhysicalMapper` | `src/include/processor/plan_mapper.h`, `src/processor/map` | logical-to-physical mapping |
+| `LBJ-processor-physical-operator` | `processor.PhysicalOperator` | `src/include/processor/operator/physical_operator.h` | physical operator root |
+| `LBJ-processor-physical-operator-kind` | `processor.PhysicalOperatorKind` | named kinds across `src/include/processor/operator` | CSR expansion, index lookup, hash, aggregate, sort, storage access stay visible operators |
+| `LBJ-processor-physical-plan` | `processor.PhysicalPlan` | `src/include/processor/physical_plan.h` | mapped physical plan |
+| `LBJ-processor-pipeline` | `processor.Pipeline` | pipeline decomposition in `src/processor` | execution structure |
+| `LBJ-processor-result-set` | `processor.ResultSet` | `src/include/processor/result/result_set.h` | groups chunks, multiplicities, factorization domains |
+| `LBJ-processor-task` | `processor.Task` | `src/include/processor/processor_task.h` | one worker unit of execution |
+| `LBJ-storage-checkpoint-application` | `storage.CheckpointApplication` | `src/include/storage/checkpointer.h` | deferred: checkpoint application placeholder |
+| `LBJ-storage-codec` | `storage.Codec` | `src/include/storage/compression` | compression codecs; values are fixture-established facts |
+| `LBJ-storage-csr-group` | `storage.CsrGroup` | `src/include/storage/table/csr_node_group.h`, `csr_chunked_node_group.h` | durable CSR chunking |
+| `LBJ-storage-index` | `storage.StorageIndex` | `src/include/storage/index/index.h` (+ `hash_index.h`, `art_index.h`) | durable hash/ART indexes |
+| `LBJ-storage-node-group` | `storage.NodeGroup` | `src/include/storage/table/node_group.h` | durable node column chunking |
+| `LBJ-storage-spilling` | `storage.Spilling` | out-of-core paths of `src/include/storage/buffer_manager` | deferred: worker-local spill placeholder |
+| `LBJ-storage-table` | `storage.StorageTable` | `src/include/storage/table/table.h` | durable table |
+| `LBJ-storage-wal` | `storage.WriteAheadLog` | `src/include/storage/wal` | durable transaction records |
+| `LBJ-storage-wal-replay` | `storage.WalReplay` | replay paths of `src/include/storage/wal` | deferred: replay/recovery placeholder |
+| `LBJ-storage-write-path` | `storage.WritePath` | local storage and WAL record surfaces of `src/storage` | deferred: durable row mutation placeholder |
+| `LBJ-tools-inspector` | `tools.Inspector` | native repo-root `tools/wal_dump` | offline inspector entry |
+| `LBJ-tools-shell` | `tools.Shell` | native repo-root `tools/shell` | interactive shell entry |
+| `LBJ-transaction-mvcc` | `transaction.Mvcc` | `src/include/transaction` (MVCC state) | version coordination |
+| `LBJ-transaction-snapshot` | `transaction.Snapshot` | snapshot state of `src/include/transaction` | read snapshot |
+| `LBJ-transaction-write-behavior` | `transaction.Transaction` | `src/include/transaction/transaction.h` | commit is the write-behavior placeholder |
+
+## 6. Regeneration note
+
+Rows in section 5 are checked against the committed support matrix
+(`support-matrix.json`) by the map-coverage test: adding, renaming, or removing a
+public contract requires updating this map in the same change.
