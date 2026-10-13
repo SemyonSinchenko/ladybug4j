@@ -55,7 +55,8 @@ public final class MainContracts {
           "Launcher",
           "LBJ-main-launcher",
           Set.of(),
-          "CLI launcher: --version and --support-matrix output, module and platform validation");
+          "CLI launcher: --version and --support-matrix output, module and platform validation, "
+              + "the F0 inspect command, and the W0 wal inspect command");
 
   /** Named-requirement startup validation before any query processing. */
   public static final SupportEntry STARTUP_VALIDATOR =
@@ -74,6 +75,16 @@ public final class MainContracts {
           "LBJ-main-support-registry",
           Set.of(),
           "explicit composition of every runtime contract catalog, exactly once each");
+
+  /** The pending-artifact open-refusal guard for active WAL, frozen WAL, and shadow siblings. */
+  public static final SupportEntry PENDING_WAL_ARTIFACTS =
+      implemented(
+          "main",
+          "PendingWalArtifacts",
+          "LBJ-main-pending-wal-artifacts",
+          Set.of(),
+          "v0.21.1 sibling-path existence check before native database open; refuses without "
+              + "mutation and names every detected artifact class");
 
   /** Deterministic registry-to-JSON serialization backing the committed matrix. */
   public static final SupportEntry SUPPORT_MATRIX =
@@ -98,6 +109,7 @@ public final class MainContracts {
         LAUNCHER,
         STARTUP_VALIDATOR,
         LADYBUG_SUPPORT_REGISTRY,
+        PENDING_WAL_ARTIFACTS,
         SUPPORT_MATRIX);
   }
 }

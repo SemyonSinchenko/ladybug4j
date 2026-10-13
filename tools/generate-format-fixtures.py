@@ -357,13 +357,16 @@ def main() -> int:
         actual = {
             str(p.relative_to(FIXTURE_ROOT))
             for p in FIXTURE_ROOT.rglob("*")
-            if p.is_file() and p.name not in ("manifest.json", "format-ledger.json")
+            if p.is_file()
+            and p.name not in ("manifest.json", "format-ledger.json")
+            and "wal" not in p.relative_to(FIXTURE_ROOT).parts
         }
         for missing in sorted(actual - listed):
             die(f"fixture file is not listed in the manifest: {missing}")
         for extra in sorted(listed - actual):
             die(f"manifest lists a missing fixture: {extra}")
-        print(f"format fixtures OK: {len(listed)} files match the manifest")
+        print(f"format fixtures OK: {len(listed)} files match the manifest "
+              f"(wal/ is stage-04 scope with its own checker)")
         return 0
 
     files = generate(identity, checked["metadata"])

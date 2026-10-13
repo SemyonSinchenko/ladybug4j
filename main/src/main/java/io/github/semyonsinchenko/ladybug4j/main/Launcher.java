@@ -1,12 +1,14 @@
 package io.github.semyonsinchenko.ladybug4j.main;
 
 import io.github.semyonsinchenko.ladybug4j.tools.Inspector;
+import io.github.semyonsinchenko.ladybug4j.tools.WalInspect;
 
 /**
  * Distribution entry point. Validates mandatory module and platform requirements before anything
  * else and exits non-zero with a diagnostic when they are absent. Version and support-matrix output
  * is generated from the support registry, so compatibility claims never depend on hand-maintained
- * prose. The {@code inspect <file> [--json]} subcommand runs the read-only F0 format inspector.
+ * prose. The {@code inspect <file> [--json]} subcommand runs the read-only F0 format inspector and
+ * the {@code wal inspect <artifact> [--json]} subcommand runs the read-only W0 WAL inspector.
  */
 public final class Launcher {
 
@@ -29,6 +31,21 @@ public final class Launcher {
       String[] rest = new String[args.length - 1];
       System.arraycopy(args, 1, rest, 0, rest.length);
       int exit = Inspector.run(rest, System.out, System.err);
+      if (exit != 0) {
+        System.exit(exit);
+      }
+      return;
+    }
+    if (args.length > 0 && args[0].equals("wal")) {
+      String[] rest = new String[args.length - 1];
+      System.arraycopy(args, 1, rest, 0, rest.length);
+      if (rest.length == 0 || !rest[0].equals("inspect")) {
+        System.err.println("ladybug4j: usage: wal inspect <wal-artifact> [--json]");
+        System.exit(2);
+      }
+      String[] inspectArgs = new String[rest.length - 1];
+      System.arraycopy(rest, 1, inspectArgs, 0, inspectArgs.length);
+      int exit = WalInspect.run(inspectArgs, System.out, System.err);
       if (exit != 0) {
         System.exit(exit);
       }

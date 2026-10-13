@@ -205,7 +205,14 @@ Run the smallest useful checks first:
 3. relevant architecture, golden-fixture, differential, leak, or generated-vs-scalar tests;
 4. broader tests only when justified.
 
-Once the wrapper exists, use the checked-in `./gradlew`; do not depend on an arbitrary system Gradle. Follow stage-01 standard commands rather than inventing competing scripts.
+Once the wrapper exists, use the checked-in `./gradlew`; do not depend on an arbitrary system Gradle. Follow stage-01 standard commands rather than inventing competing scripts. Before reporting a change complete, both of these bounded repository-wide gates must pass:
+
+```bash
+timeout 300s ./gradlew checkFormat --no-daemon
+timeout 300s ./gradlew check --no-daemon
+```
+
+Run focused tests first; these commands are the final formatting and full-build gates, not a substitute for package-specific validation.
 
 For native behavior, prefer small deterministic fixtures. For execution behavior, include empty, null, tail, sliced/misaligned, dense, sparse, cancellation, and close-order cases as applicable. Every generated/vector operation needs scalar differential coverage.
 

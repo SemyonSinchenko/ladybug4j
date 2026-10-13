@@ -147,7 +147,8 @@ native counterpart to claim.
 | `LBJ-main-connection` | `main.Connection` | `src/include/main/connection.h` | per-session API |
 | `LBJ-main-database` | `main.Database` | `src/include/main/database.h` | opened database entry |
 | `LBJ-main-ddl-execution` | `main.DdlExecution` | DDL surface of `src/main` | deferred: DDL placeholder |
-| `LBJ-main-launcher` | `main.Launcher` | JVM-specific (native `c_api` is the closest surface) | CLI entry: version, support matrix, startup validation |
+| `LBJ-main-launcher` | `main.Launcher` | JVM-specific (native `c_api` is the closest surface) | CLI entry: version, support matrix, startup validation, F0 inspect, W0 wal inspect |
+| `LBJ-main-pending-wal-artifacts` | `main.PendingWalArtifacts` | `src/storage/wal/wal_replayer.cpp` open boundary and `StorageUtils` path helpers | pending active/frozen WAL and shadow refusal before native database open |
 | `LBJ-main-prepared-statement` | `main.PreparedStatement` | `src/include/main/prepared_statement.h` | prepared statement |
 | `LBJ-main-query-result` | `main.QueryResult` | `src/include/main/query_result.h` | client result owning retained leases until close |
 | `LBJ-main-startup-validator` | `main.StartupValidator` | JVM-specific (no native counterpart) | JDK/module/platform gate before native access |
@@ -182,10 +183,21 @@ native counterpart to claim.
 | `LBJ-storage-system-config` | `storage.SystemConfig` | `CMakeLists.txt`, `cmake/templates/system_config.h.in` | pinned v0.21.1 geometry constants |
 | `LBJ-storage-spilling` | `storage.Spilling` | out-of-core paths of `src/include/storage/buffer_manager` | deferred: worker-local spill placeholder |
 | `LBJ-storage-table` | `storage.StorageTable` | `src/include/storage/table/table.h` | durable table |
-| `LBJ-storage-wal` | `storage.WriteAheadLog` | `src/include/storage/wal` | durable transaction records |
-| `LBJ-storage-wal-replay` | `storage.WalReplay` | replay paths of `src/include/storage/wal` | deferred: replay/recovery placeholder |
+| `LBJ-storage-wal` | `storage.WriteAheadLog` | `src/include/storage/wal/wal.h` | durable WAL manager; the write side stays a placeholder |
+| `LBJ-storage-wal-input` | `storage.wal.WalInput` | read-only file access of `src/include/common/file_system/file_info.h` | positioned bounded WAL reads over a snapshotted length |
+| `LBJ-storage-wal-checksum` | `storage.wal.WalChecksum` | `src/common/checksum.cpp` | exact v0.21.1 object checksum port, golden-verified against native output |
+| `LBJ-storage-wal-header` | `storage.wal.WalHeader` | `WAL::writeHeader` in `src/storage/wal/wal.cpp` | 16-byte database ID plus checksums-enabled flag, optional checksum word |
+| `LBJ-storage-wal-frame` | `storage.wal.WalFrame` | `WALRecord::serializeWithLength` and `ChecksumReader` framing | length-prefixed frames with optional checksums; bounded cursor stops at the first untrusted boundary |
+| `LBJ-storage-wal-record-type` | `storage.wal.WalRecordType` | `WALRecordType` in `src/include/storage/wal/record/wal_record_base.h` | 16 explicit native codes |
+| `LBJ-storage-wal-record` | `storage.wal.WalRecord` | `src/storage/wal/records` serializers | sealed immutable variants with fixture-backed fields; catalog/index/alter bodies stay opaque |
+| `LBJ-storage-serialized-logical-type` | `storage.wal.SerializedLogicalType` | `LogicalType::serialize` in `src/common/types/types.cpp` | type identity and bounded extra-type-info grammar; fixture-backed INT64/STRING bodies decodable at W0 |
+| `LBJ-storage-serialized-value-vector` | `storage.wal.SerializedValueVector` | `ValueVector::serialize` in `src/common/vector/value_vector.cpp` | format-layer vector model with explicit cardinality/validity and typed opaque values; owns no execution buffer |
+| `LBJ-storage-wal-replay-plan` | `storage.wal.WalReplayPlan` | `dryReplay` trusted-offset logic in `src/storage/wal/wal_replayer.cpp` | descriptive trusted-range metadata; no apply method |
+| `LBJ-storage-wal-inspector` | `storage.wal.WalInspector` | `WALReplayer::dryReplay` boundaries of `src/storage/wal/wal_replayer.cpp` | W0 read-only inspection: framing, checksums, records, commit boundaries, tail classification |
+| `LBJ-storage-wal-replay` | `storage.wal.WalReplayer` | replay paths of `src/include/storage/wal/wal_replayer.h` | deferred: replay, shadow handling, checkpoint cleanup, and durable mutation placeholder |
 | `LBJ-storage-write-path` | `storage.WritePath` | local storage and WAL record surfaces of `src/storage` | deferred: durable row mutation placeholder |
-| `LBJ-tools-inspector` | `tools.Inspector` | native repo-root `tools/wal_dump` | offline inspector entry; F0 database-file inspection implemented, WAL inspection deferred to the storage/wal-read capability |
+| `LBJ-tools-inspector` | `tools.Inspector` | native repo-root `tools/` inspectors | offline inspector entry; F0 database-file inspection implemented |
+| `LBJ-tools-wal-inspect` | `tools.WalInspect` | native repo-root `tools/wal_dump` | W0 `wal inspect` command: deterministic human/JSON reports over one selected WAL artifact |
 | `LBJ-tools-shell` | `tools.Shell` | native repo-root `tools/shell` | interactive shell entry |
 | `LBJ-transaction-mvcc` | `transaction.Mvcc` | `src/include/transaction` (MVCC state) | version coordination |
 | `LBJ-transaction-snapshot` | `transaction.Snapshot` | snapshot state of `src/include/transaction` | read snapshot |

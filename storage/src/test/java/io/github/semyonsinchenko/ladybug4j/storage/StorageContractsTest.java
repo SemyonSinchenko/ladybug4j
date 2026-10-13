@@ -15,7 +15,8 @@ class StorageContractsTest {
         getClass().getClassLoader(),
         StorageContracts.all(),
         java.util.Set.of(StorageContracts.class),
-        "io.github.semyonsinchenko.ladybug4j.storage");
+        "io.github.semyonsinchenko.ladybug4j.storage",
+        "io.github.semyonsinchenko.ladybug4j.storage.wal");
   }
 
   @Test

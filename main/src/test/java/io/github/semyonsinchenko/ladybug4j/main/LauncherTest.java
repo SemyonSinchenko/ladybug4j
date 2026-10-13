@@ -45,6 +45,41 @@ class LauncherTest {
   }
 
   @Test
+  void walInspectSubcommandRendersTheWalReport(@org.junit.jupiter.api.io.TempDir Path tempDir)
+      throws Exception {
+    Path wal = tempDir.resolve("routing.wal");
+    byte[] databaseId = new byte[16];
+    for (int i = 0; i < 16; i++) {
+      databaseId[i] =
+          (byte)
+              Integer.parseInt("010a4c5d3694c68dab44184eef1b79ce".substring(2 * i, 2 * i + 2), 16);
+    }
+    // Header + one BEGIN record frame, checksums enabled.
+    java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+    out.writeBytes(databaseId);
+    out.write(1);
+    out.writeBytes(longBytes(WalRoutingSupport.checksum(out.toByteArray())));
+    byte[] begin = new byte[] {1, 0, 0, 0, 0, 0, 0, 0, 1};
+    out.writeBytes(begin);
+    out.writeBytes(longBytes(WalRoutingSupport.checksum(begin)));
+    byte[] commit = new byte[] {1, 0, 0, 0, 0, 0, 0, 0, 2};
+    out.writeBytes(commit);
+    out.writeBytes(longBytes(WalRoutingSupport.checksum(commit)));
+    java.nio.file.Files.write(wal, out.toByteArray());
+    String output = run("wal", "inspect", wal.toString(), "--json");
+    assertTrue(output.contains("\"compatibilityLevel\": \"W0\""), output);
+    assertTrue(output.contains("\"suffix\": \"CLEAN\""), output);
+  }
+
+  private static byte[] longBytes(long value) {
+    byte[] raw = new byte[8];
+    for (int i = 0; i < 8; i++) {
+      raw[i] = (byte) (value >>> (8 * i));
+    }
+    return raw;
+  }
+
+  @Test
   void inspectSubcommandRendersTheFormatReport(@org.junit.jupiter.api.io.TempDir Path tempDir)
       throws Exception {
     Path fixture =

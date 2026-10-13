@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
+import io.github.semyonsinchenko.ladybug4j.storage.wal.WalReplayPlan;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import org.junit.jupiter.api.Test;
@@ -32,12 +33,54 @@ class StoragePlaceholdersTest {
   }
 
   @Test
-  void walReplayFailsBeforeOpeningAnyFile(@TempDir Path tempDir) {
+  void everyWalReplayerPlaceholderFailsBeforeOpeningAnyPath(@TempDir Path tempDir) {
     Path walFile = tempDir.resolve("db.wal");
-    UnsupportedFeatureException failure =
-        assertThrows(UnsupportedFeatureException.class, () -> WalReplay.replay(walFile));
-    assertEquals("LBJ-storage-wal-replay", failure.diagnosticId());
+    Path shadowFile = tempDir.resolve("db.shadow");
+    Path databaseFile = tempDir.resolve("db");
+    var plan =
+        WalReplayPlan.of(
+            new io.github.semyonsinchenko.ladybug4j.storage.wal.WalInspector.Report(
+                0,
+                null,
+                java.util.List.of(),
+                0,
+                0,
+                io.github.semyonsinchenko.ladybug4j.storage.wal.WalInspector.CheckpointStatus.NONE,
+                io.github.semyonsinchenko.ladybug4j.storage.wal.WalInspector.SuffixClass.CLEAN,
+                -1,
+                0,
+                java.util.List.of()));
+    assertThrows(
+        UnsupportedFeatureException.class,
+        () -> io.github.semyonsinchenko.ladybug4j.storage.wal.WalReplayer.replay(walFile));
+    assertThrows(
+        UnsupportedFeatureException.class,
+        () -> io.github.semyonsinchenko.ladybug4j.storage.wal.WalReplayer.replay(plan, walFile));
+    assertThrows(
+        UnsupportedFeatureException.class,
+        () -> io.github.semyonsinchenko.ladybug4j.storage.wal.WalReplayer.parseShadow(shadowFile));
+    assertThrows(
+        UnsupportedFeatureException.class,
+        () -> io.github.semyonsinchenko.ladybug4j.storage.wal.WalReplayer.applyShadow(shadowFile));
+    assertThrows(
+        UnsupportedFeatureException.class,
+        () ->
+            io.github.semyonsinchenko.ladybug4j.storage.wal.WalReplayer.cleanupCheckpoint(
+                databaseFile));
+    assertEquals("LBJ-storage-wal-replay", lastDiagnostic(walFile));
     assertFalse(Files.exists(walFile));
+    assertFalse(Files.exists(shadowFile));
+    assertFalse(Files.exists(databaseFile));
+    assertTrue(listIsEmpty(tempDir));
+  }
+
+  private static String lastDiagnostic(Path probe) {
+    // Every placeholder raises the same stable diagnostic; assert it via one more invocation.
+    UnsupportedFeatureException failure =
+        assertThrows(
+            UnsupportedFeatureException.class,
+            () -> io.github.semyonsinchenko.ladybug4j.storage.wal.WalReplayer.replay(probe));
+    return failure.diagnosticId();
   }
 
   @Test

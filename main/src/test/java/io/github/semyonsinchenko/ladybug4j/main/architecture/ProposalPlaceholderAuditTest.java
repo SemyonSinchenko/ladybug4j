@@ -20,7 +20,7 @@ import io.github.semyonsinchenko.ladybug4j.parser.StatementCategory;
 import io.github.semyonsinchenko.ladybug4j.parser.UnsupportedStatements;
 import io.github.semyonsinchenko.ladybug4j.storage.CheckpointApplication;
 import io.github.semyonsinchenko.ladybug4j.storage.Spilling;
-import io.github.semyonsinchenko.ladybug4j.storage.WalReplay;
+import io.github.semyonsinchenko.ladybug4j.storage.wal.WalReplayer;
 import java.nio.file.Path;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -71,7 +71,7 @@ class ProposalPlaceholderAuditTest {
         "WAL replay",
         "storage",
         "LBJ-storage-wal-replay",
-        () -> WalReplay.replay(Path.of("unused"))),
+        () -> WalReplayer.replay(Path.of("unused"))),
     new Row("spilling", "storage", "LBJ-storage-spilling", () -> Spilling.spill(Path.of("unused"))),
     new Row(
         "recursive paths",

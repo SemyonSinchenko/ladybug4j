@@ -1,0 +1,5213 @@
+{
+  "schema": "ladybug4j.wal-fixture-manifest/1",
+  "checker": "python3 tools/generate-wal-fixtures.py --check",
+  "generator": "python3 tools/generate-wal-fixtures.py",
+  "generatedAt": "2026-10-13",
+  "target": {
+    "project": "ladybug",
+    "tag": "v0.21.1",
+    "commit": "17a70e51c31b50d30231da32154d9ff4bef0d95f",
+    "storageVersion": 47
+  },
+  "platform": {
+    "os": "linux",
+    "architecture": "x86-64",
+    "abi": "little-endian LP64 POSIX",
+    "deserDebug": false
+  },
+  "oracle": {
+    "assetUrl": "https://github.com/LadybugDB/ladybug/releases/download/v0.21.1/lbug_cli-linux-x86_64.tar.gz",
+    "asset": "lbug_cli-linux-x86_64.tar.gz",
+    "assetSha256": "4c33bfaba2c0f835bdfb3fd518585c9515d9e1ab53d942452c1e2e71945dacac",
+    "assetSizeBytes": 10064158,
+    "reportedVersion": "Lbug 0.21.1",
+    "source": "released binary used as-is; no compilation performed",
+    "identityRecord": ".build-cache/oracle-v0.21.1/oracle-identity.json"
+  },
+  "checksumAlgorithm": {
+    "sourcePath": "src/common/checksum.cpp",
+    "coverage": "all bytes between onObjectBegin and onObjectEnd excluding the stored checksum word (src/storage/wal/checksum_writer.cpp onObjectEnd)",
+    "initialValue": 5381,
+    "wordConstant": "0xbf58476d1ce4e5b9",
+    "remainderHash": {
+      "sourcePath": "src/common/checksum.cpp checksumRemainder",
+      "multiplier": "0xc6a4a7935bd1e995",
+      "seed": "0xe17a1465",
+      "rotation": 47
+    }
+  },
+  "grammar": {
+    "headerContentBytes": 17,
+    "lengthPrefixBytes": 8,
+    "checksumWordBytes": 8
+  },
+  "coverage": {
+    "recordTypes": {
+      "ALTER_TABLE_ENTRY": [
+        "disabled/checkpoint-final-nosum.wal.checkpoint",
+        "disabled/multi-tx-mixed-nosum.wal",
+        "enabled/frozen/checkpoint-final.wal.checkpoint",
+        "enabled/frozen/interrupted-no-checkpoint.wal.checkpoint",
+        "enabled/multi-tx-mixed.wal",
+        "enabled/uncommitted-tail.wal"
+      ],
+      "BEGIN_TRANSACTION": [
+        "disabled/checkpoint-final-nosum.wal.checkpoint",
+        "disabled/checkpoint-final-nosum.wal.checkpoint",
+        "disabled/checkpoint-final-nosum.wal.checkpoint",
+        "disabled/checkpoint-final-nosum.wal.checkpoint",
+        "disabled/checkpoint-final-nosum.wal.checkpoint",
+        "disabled/checkpoint-final-nosum.wal.checkpoint",
+        "disabled/checkpoint-final-nosum.wal.checkpoint",
+        "disabled/checkpoint-final-nosum.wal.checkpoint",
+        "disabled/checkpoint-final-nosum.wal.checkpoint",
+        "disabled/checkpoint-final-nosum.wal.checkpoint",
+        "disabled/checkpoint-final-nosum.wal.checkpoint",
+        "disabled/checkpoint-final-nosum.wal.checkpoint",
+        "disabled/copy-table-nosum.wal",
+        "disabled/copy-table-nosum.wal",
+        "disabled/create-index-nosum.wal",
+        "disabled/create-index-nosum.wal",
+        "disabled/insert-single-tx-nosum.wal",
+        "disabled/load-extension-nosum.wal",
+        "disabled/load-extension-nosum.wal",
+        "disabled/multi-tx-mixed-nosum.wal",
+        "disabled/multi-tx-mixed-nosum.wal",
+        "disabled/multi-tx-mixed-nosum.wal",
+        "disabled/multi-tx-mixed-nosum.wal",
+        "disabled/multi-tx-mixed-nosum.wal",
+        "disabled/multi-tx-mixed-nosum.wal",
+        "disabled/multi-tx-mixed-nosum.wal",
+        "disabled/multi-tx-mixed-nosum.wal",
+        "disabled/multi-tx-mixed-nosum.wal",
+        "disabled/multi-tx-mixed-nosum.wal",
+        "disabled/multi-tx-mixed-nosum.wal",
+        "disabled/multi-tx-mixed-nosum.wal",
+        "disabled/torn-frame-nosum.wal",
+        "enabled/checkpoint-nonfinal.wal",
+        "enabled/copy-table-appended.wal",
+        "enabled/copy-table-appended.wal",
+        "enabled/corrupt-checksum.wal",
+        "enabled/create-index.wal",
+        "enabled/create-index.wal",
+        "enabled/frozen/checkpoint-final.wal.checkpoint",
+        "enabled/frozen/checkpoint-final.wal.checkpoint",
+        "enabled/frozen/checkpoint-final.wal.checkpoint",
+        "enabled/frozen/checkpoint-final.wal.checkpoint",
+        "enabled/frozen/checkpoint-final.wal.checkpoint",
+        "enabled/frozen/checkpoint-final.wal.checkpoint",
+        "enabled/frozen/checkpoint-final.wal.checkpoint",
+        "enabled/frozen/checkpoint-final.wal.checkpoint",
+        "enabled/frozen/checkpoint-final.wal.checkpoint",
+        "enabled/frozen/checkpoint-final.wal.checkpoint",
+        "enabled/frozen/checkpoint-final.wal.checkpoint",
+        "enabled/frozen/checkpoint-final.wal.checkpoint",
+        "enabled/frozen/interrupted-no-checkpoint.wal.checkpoint",
+        "enabled/frozen/interrupted-no-checkpoint.wal.checkpoint",
+        "enabled/frozen/interrupted-no-checkpoint.wal.checkpoint",
+        "enabled/frozen/interrupted-no-checkpoint.wal.checkpoint",
+        "enabled/frozen/interrupted-no-checkpoint.wal.checkpoint",
+        "enabled/frozen/interrupted-no-checkpoint.wal.checkpoint",
+        "enabled/frozen/interrupted-no-checkpoint.wal.checkpoint",
+        "enabled/frozen/interrupted-no-checkpoint.wal.checkpoint",
+        "enabled/frozen/interrupted-no-checkpoint.wal.checkpoint",
+        "enabled/frozen/interrupted-no-checkpoint.wal.checkpoint",
+        "enabled/frozen/interrupted-no-checkpoint.wal.checkpoint",
+        "enabled/frozen/interrupted-no-checkpoint.wal.checkpoint",
+        "enabled/impossible-length.wal",
+        "enabled/insert-single-tx.wal",
+        "enabled/load-extension-appended.wal",
+        "enabled/load-extension-appended.wal",
+        "enabled/malformed-payload.wal",
+        "enabled/multi-tx-mixed.wal",
+        "enabled/multi-tx-mixed.wal",
+        "enabled/multi-tx-mixed.wal",
+        "enabled/multi-tx-mixed.wal",
+        "enabled/multi-tx-mixed.wal",
+        "enabled/multi-tx-mixed.wal",
+        "enabled/multi-tx-mixed.wal",
+        "enabled/multi-tx-mixed.wal",
+        "enabled/multi-tx-mixed.wal",
+        "enabled/multi-tx-mixed.wal",
+        "enabled/multi-tx-mixed.wal",
+        "enabled/multi-tx-mixed.wal",
+        "enabled/node-update.wal",
+        "enabled/remainder-0.wal",
+        "enabled/remainder-0.wal",
+        "enabled/remainder-1.wal",
+        "enabled/remainder-1.wal",
+        "enabled/remainder-2.wal",
+        "enabled/remainder-2.wal",
+        "enabled/remainder-3.wal",
+        "enabled/remainder-3.wal",
+        "enabled/remainder-4.wal",
+        "enabled/remainder-4.wal",
+        "enabled/remainder-5.wal",
+        "enabled/remainder-5.wal",
+        "enabled/remainder-6.wal",
+        "enabled/remainder-6.wal",
+        "enabled/remainder-7.wal",
+        "enabled/remainder-7.wal",
+        "enabled/torn-checksum.wal",
+        "enabled/torn-frame.wal",
+        "enabled/uncommitted-tail.wal",
+        "enabled/uncommitted-tail.wal",
+        "enabled/uncommitted-tail.wal",
+        "enabled/uncommitted-tail.wal",
+        "enabled/uncommitted-tail.wal",
+        "enabled/uncommitted-tail.wal",
+        "enabled/uncommitted-tail.wal",
+        "enabled/uncommitted-tail.wal",
+        "enabled/uncommitted-tail.wal",
+        "enabled/uncommitted-tail.wal",
+        "enabled/uncommitted-tail.wal",
+        "enabled/uncommitted-tail.wal",
+        "enabled/unknown-type.wal",
+        "enabled/update-sequence.wal",
+        "enabled/update-sequence.wal"
+      ],
+      "CHECKPOINT": [
+        "disabled/checkpoint-final-nosum.wal.checkpoint",
+        "enabled/checkpoint-nonfinal.wal",
+        "enabled/frozen/checkpoint-final.wal.checkpoint"
+      ],
+      "COMMIT": [
+        "disabled/checkpoint-final-nosum.wal.checkpoint",
+        "disabled/checkpoint-final-nosum.wal.checkpoint",
+        "disabled/checkpoint-final-nosum.wal.checkpoint",
+        "disabled/checkpoint-final-nosum.wal.checkpoint",
+        "disabled/checkpoint-final-nosum.wal.checkpoint",
+        "disabled/checkpoint-final-nosum.wal.checkpoint",
+        "disabled/checkpoint-final-nosum.wal.checkpoint",
+        "disabled/checkpoint-final-nosum.wal.checkpoint",
+        "disabled/checkpoint-final-nosum.wal.checkpoint",
+        "disabled/checkpoint-final-nosum.wal.checkpoint",
+        "disabled/checkpoint-final-nosum.wal.checkpoint",
+        "disabled/checkpoint-final-nosum.wal.checkpoint",
+        "disabled/copy-table-nosum.wal",
+        "disabled/copy-table-nosum.wal",
+        "disabled/create-index-nosum.wal",
+        "disabled/create-index-nosum.wal",
+        "disabled/insert-single-tx-nosum.wal",
+        "disabled/load-extension-nosum.wal",
+        "disabled/load-extension-nosum.wal",
+        "disabled/multi-tx-mixed-nosum.wal",
+        "disabled/multi-tx-mixed-nosum.wal",
+        "disabled/multi-tx-mixed-nosum.wal",
+        "disabled/multi-tx-mixed-nosum.wal",
+        "disabled/multi-tx-mixed-nosum.wal",
+        "disabled/multi-tx-mixed-nosum.wal",
+        "disabled/multi-tx-mixed-nosum.wal",
+        "disabled/multi-tx-mixed-nosum.wal",
+        "disabled/multi-tx-mixed-nosum.wal",
+        "disabled/multi-tx-mixed-nosum.wal",
+        "disabled/multi-tx-mixed-nosum.wal",
+        "disabled/multi-tx-mixed-nosum.wal",
+        "enabled/copy-table-appended.wal",
+        "enabled/copy-table-appended.wal",
+        "enabled/create-index.wal",
+        "enabled/create-index.wal",
+        "enabled/frozen/checkpoint-final.wal.checkpoint",
+        "enabled/frozen/checkpoint-final.wal.checkpoint",
+        "enabled/frozen/checkpoint-final.wal.checkpoint",
+        "enabled/frozen/checkpoint-final.wal.checkpoint",
+        "enabled/frozen/checkpoint-final.wal.checkpoint",
+        "enabled/frozen/checkpoint-final.wal.checkpoint",
+        "enabled/frozen/checkpoint-final.wal.checkpoint",
+        "enabled/frozen/checkpoint-final.wal.checkpoint",
+        "enabled/frozen/checkpoint-final.wal.checkpoint",
+        "enabled/frozen/checkpoint-final.wal.checkpoint",
+        "enabled/frozen/checkpoint-final.wal.checkpoint",
+        "enabled/frozen/checkpoint-final.wal.checkpoint",
+        "enabled/frozen/interrupted-no-checkpoint.wal.checkpoint",
+        "enabled/frozen/interrupted-no-checkpoint.wal.checkpoint",
+        "enabled/frozen/interrupted-no-checkpoint.wal.checkpoint",
+        "enabled/frozen/interrupted-no-checkpoint.wal.checkpoint",
+        "enabled/frozen/interrupted-no-checkpoint.wal.checkpoint",
+        "enabled/frozen/interrupted-no-checkpoint.wal.checkpoint",
+        "enabled/frozen/interrupted-no-checkpoint.wal.checkpoint",
+        "enabled/frozen/interrupted-no-checkpoint.wal.checkpoint",
+        "enabled/frozen/interrupted-no-checkpoint.wal.checkpoint",
+        "enabled/frozen/interrupted-no-checkpoint.wal.checkpoint",
+        "enabled/frozen/interrupted-no-checkpoint.wal.checkpoint",
+        "enabled/frozen/interrupted-no-checkpoint.wal.checkpoint",
+        "enabled/insert-single-tx.wal",
+        "enabled/load-extension-appended.wal",
+        "enabled/load-extension-appended.wal",
+        "enabled/multi-tx-mixed.wal",
+        "enabled/multi-tx-mixed.wal",
+        "enabled/multi-tx-mixed.wal",
+        "enabled/multi-tx-mixed.wal",
+        "enabled/multi-tx-mixed.wal",
+        "enabled/multi-tx-mixed.wal",
+        "enabled/multi-tx-mixed.wal",
+        "enabled/multi-tx-mixed.wal",
+        "enabled/multi-tx-mixed.wal",
+        "enabled/multi-tx-mixed.wal",
+        "enabled/multi-tx-mixed.wal",
+        "enabled/multi-tx-mixed.wal",
+        "enabled/node-update.wal",
+        "enabled/remainder-0.wal",
+        "enabled/remainder-0.wal",
+        "enabled/remainder-1.wal",
+        "enabled/remainder-1.wal",
+        "enabled/remainder-2.wal",
+        "enabled/remainder-2.wal",
+        "enabled/remainder-3.wal",
+        "enabled/remainder-3.wal",
+        "enabled/remainder-4.wal",
+        "enabled/remainder-4.wal",
+        "enabled/remainder-5.wal",
+        "enabled/remainder-5.wal",
+        "enabled/remainder-6.wal",
+        "enabled/remainder-6.wal",
+        "enabled/remainder-7.wal",
+        "enabled/remainder-7.wal",
+        "enabled/uncommitted-tail.wal",
+        "enabled/uncommitted-tail.wal",
+        "enabled/uncommitted-tail.wal",
+        "enabled/uncommitted-tail.wal",
+        "enabled/uncommitted-tail.wal",
+        "enabled/uncommitted-tail.wal",
+        "enabled/uncommitted-tail.wal",
+        "enabled/uncommitted-tail.wal",
+        "enabled/uncommitted-tail.wal",
+        "enabled/uncommitted-tail.wal",
+        "enabled/uncommitted-tail.wal",
+        "enabled/update-sequence.wal",
+        "enabled/update-sequence.wal"
+      ],
+      "COPY_TABLE": [
+        "disabled/copy-table-nosum.wal",
+        "enabled/copy-table-appended.wal"
+      ],
+      "CREATE_CATALOG_ENTRY": [
+        "disabled/checkpoint-final-nosum.wal.checkpoint",
+        "disabled/checkpoint-final-nosum.wal.checkpoint",
+        "disabled/checkpoint-final-nosum.wal.checkpoint",
+        "disabled/multi-tx-mixed-nosum.wal",
+        "disabled/multi-tx-mixed-nosum.wal",
+        "disabled/multi-tx-mixed-nosum.wal",
+        "enabled/frozen/checkpoint-final.wal.checkpoint",
+        "enabled/frozen/checkpoint-final.wal.checkpoint",
+        "enabled/frozen/checkpoint-final.wal.checkpoint",
+        "enabled/frozen/interrupted-no-checkpoint.wal.checkpoint",
+        "enabled/frozen/interrupted-no-checkpoint.wal.checkpoint",
+        "enabled/frozen/interrupted-no-checkpoint.wal.checkpoint",
+        "enabled/multi-tx-mixed.wal",
+        "enabled/multi-tx-mixed.wal",
+        "enabled/multi-tx-mixed.wal",
+        "enabled/uncommitted-tail.wal",
+        "enabled/uncommitted-tail.wal",
+        "enabled/uncommitted-tail.wal",
+        "enabled/update-sequence.wal"
+      ],
+      "CREATE_INDEX": [
+        "disabled/create-index-nosum.wal",
+        "enabled/create-index.wal"
+      ],
+      "DROP_CATALOG_ENTRY": [
+        "disabled/checkpoint-final-nosum.wal.checkpoint",
+        "disabled/checkpoint-final-nosum.wal.checkpoint",
+        "disabled/multi-tx-mixed-nosum.wal",
+        "disabled/multi-tx-mixed-nosum.wal",
+        "enabled/frozen/checkpoint-final.wal.checkpoint",
+        "enabled/frozen/checkpoint-final.wal.checkpoint",
+        "enabled/frozen/interrupted-no-checkpoint.wal.checkpoint",
+        "enabled/frozen/interrupted-no-checkpoint.wal.checkpoint",
+        "enabled/multi-tx-mixed.wal",
+        "enabled/multi-tx-mixed.wal",
+        "enabled/uncommitted-tail.wal",
+        "enabled/uncommitted-tail.wal"
+      ],
+      "LOAD_EXTENSION": [
+        "disabled/load-extension-nosum.wal",
+        "enabled/load-extension-appended.wal"
+      ],
+      "NODE_DELETION": [
+        "disabled/checkpoint-final-nosum.wal.checkpoint",
+        "disabled/multi-tx-mixed-nosum.wal",
+        "enabled/frozen/checkpoint-final.wal.checkpoint",
+        "enabled/frozen/interrupted-no-checkpoint.wal.checkpoint",
+        "enabled/multi-tx-mixed.wal",
+        "enabled/uncommitted-tail.wal"
+      ],
+      "NODE_UPDATE": [
+        "disabled/checkpoint-final-nosum.wal.checkpoint",
+        "disabled/multi-tx-mixed-nosum.wal",
+        "enabled/frozen/checkpoint-final.wal.checkpoint",
+        "enabled/frozen/interrupted-no-checkpoint.wal.checkpoint",
+        "enabled/multi-tx-mixed.wal",
+        "enabled/node-update.wal",
+        "enabled/uncommitted-tail.wal"
+      ],
+      "REL_DELETION": [
+        "disabled/checkpoint-final-nosum.wal.checkpoint",
+        "disabled/multi-tx-mixed-nosum.wal",
+        "enabled/frozen/checkpoint-final.wal.checkpoint",
+        "enabled/frozen/interrupted-no-checkpoint.wal.checkpoint",
+        "enabled/multi-tx-mixed.wal",
+        "enabled/uncommitted-tail.wal"
+      ],
+      "REL_DETACH_DELETE": [
+        "disabled/checkpoint-final-nosum.wal.checkpoint",
+        "disabled/checkpoint-final-nosum.wal.checkpoint",
+        "disabled/checkpoint-final-nosum.wal.checkpoint",
+        "disabled/checkpoint-final-nosum.wal.checkpoint",
+        "disabled/multi-tx-mixed-nosum.wal",
+        "disabled/multi-tx-mixed-nosum.wal",
+        "disabled/multi-tx-mixed-nosum.wal",
+        "disabled/multi-tx-mixed-nosum.wal",
+        "enabled/frozen/checkpoint-final.wal.checkpoint",
+        "enabled/frozen/checkpoint-final.wal.checkpoint",
+        "enabled/frozen/checkpoint-final.wal.checkpoint",
+        "enabled/frozen/checkpoint-final.wal.checkpoint",
+        "enabled/frozen/interrupted-no-checkpoint.wal.checkpoint",
+        "enabled/frozen/interrupted-no-checkpoint.wal.checkpoint",
+        "enabled/frozen/interrupted-no-checkpoint.wal.checkpoint",
+        "enabled/frozen/interrupted-no-checkpoint.wal.checkpoint",
+        "enabled/multi-tx-mixed.wal",
+        "enabled/multi-tx-mixed.wal",
+        "enabled/multi-tx-mixed.wal",
+        "enabled/multi-tx-mixed.wal",
+        "enabled/uncommitted-tail.wal",
+        "enabled/uncommitted-tail.wal",
+        "enabled/uncommitted-tail.wal",
+        "enabled/uncommitted-tail.wal"
+      ],
+      "REL_UPDATE": [
+        "disabled/checkpoint-final-nosum.wal.checkpoint",
+        "disabled/multi-tx-mixed-nosum.wal",
+        "enabled/frozen/checkpoint-final.wal.checkpoint",
+        "enabled/frozen/interrupted-no-checkpoint.wal.checkpoint",
+        "enabled/multi-tx-mixed.wal",
+        "enabled/uncommitted-tail.wal"
+      ],
+      "TABLE_INSERTION": [
+        "disabled/checkpoint-final-nosum.wal.checkpoint",
+        "disabled/checkpoint-final-nosum.wal.checkpoint",
+        "disabled/copy-table-nosum.wal",
+        "disabled/create-index-nosum.wal",
+        "disabled/insert-single-tx-nosum.wal",
+        "disabled/load-extension-nosum.wal",
+        "disabled/multi-tx-mixed-nosum.wal",
+        "disabled/multi-tx-mixed-nosum.wal",
+        "enabled/checkpoint-nonfinal.wal",
+        "enabled/copy-table-appended.wal",
+        "enabled/corrupt-checksum.wal",
+        "enabled/create-index.wal",
+        "enabled/frozen/checkpoint-final.wal.checkpoint",
+        "enabled/frozen/checkpoint-final.wal.checkpoint",
+        "enabled/frozen/interrupted-no-checkpoint.wal.checkpoint",
+        "enabled/frozen/interrupted-no-checkpoint.wal.checkpoint",
+        "enabled/insert-single-tx.wal",
+        "enabled/load-extension-appended.wal",
+        "enabled/malformed-payload.wal",
+        "enabled/multi-tx-mixed.wal",
+        "enabled/multi-tx-mixed.wal",
+        "enabled/remainder-0.wal",
+        "enabled/remainder-0.wal",
+        "enabled/remainder-1.wal",
+        "enabled/remainder-1.wal",
+        "enabled/remainder-2.wal",
+        "enabled/remainder-2.wal",
+        "enabled/remainder-3.wal",
+        "enabled/remainder-3.wal",
+        "enabled/remainder-4.wal",
+        "enabled/remainder-4.wal",
+        "enabled/remainder-5.wal",
+        "enabled/remainder-5.wal",
+        "enabled/remainder-6.wal",
+        "enabled/remainder-6.wal",
+        "enabled/remainder-7.wal",
+        "enabled/remainder-7.wal",
+        "enabled/torn-checksum.wal",
+        "enabled/uncommitted-tail.wal",
+        "enabled/uncommitted-tail.wal"
+      ],
+      "UPDATE_SEQUENCE": [
+        "disabled/checkpoint-final-nosum.wal.checkpoint",
+        "disabled/multi-tx-mixed-nosum.wal",
+        "enabled/frozen/checkpoint-final.wal.checkpoint",
+        "enabled/frozen/interrupted-no-checkpoint.wal.checkpoint",
+        "enabled/multi-tx-mixed.wal",
+        "enabled/uncommitted-tail.wal",
+        "enabled/update-sequence.wal"
+      ]
+    },
+    "checksumRemainders": {
+      "0": [
+        "enabled/remainder-0.wal"
+      ],
+      "1": [
+        "enabled/remainder-1.wal"
+      ],
+      "2": [
+        "enabled/remainder-2.wal"
+      ],
+      "3": [
+        "enabled/remainder-3.wal"
+      ],
+      "4": [
+        "enabled/remainder-4.wal"
+      ],
+      "5": [
+        "enabled/remainder-5.wal"
+      ],
+      "6": [
+        "enabled/remainder-6.wal"
+      ],
+      "7": [
+        "enabled/remainder-7.wal"
+      ]
+    },
+    "checksumModes": {
+      "enabled": [
+        "enabled/checkpoint-nonfinal.wal",
+        "enabled/copy-table-appended.wal",
+        "enabled/corrupt-checksum.wal",
+        "enabled/create-index.wal",
+        "enabled/frozen/checkpoint-final.wal.checkpoint",
+        "enabled/frozen/interrupted-no-checkpoint.wal.checkpoint",
+        "enabled/impossible-length.wal",
+        "enabled/insert-single-tx.wal",
+        "enabled/load-extension-appended.wal",
+        "enabled/malformed-payload.wal",
+        "enabled/multi-tx-mixed.wal",
+        "enabled/node-update.wal",
+        "enabled/remainder-0.wal",
+        "enabled/remainder-1.wal",
+        "enabled/remainder-2.wal",
+        "enabled/remainder-3.wal",
+        "enabled/remainder-4.wal",
+        "enabled/remainder-5.wal",
+        "enabled/remainder-6.wal",
+        "enabled/remainder-7.wal",
+        "enabled/torn-checksum.wal",
+        "enabled/torn-frame.wal",
+        "enabled/torn-header-10.wal",
+        "enabled/torn-header-20.wal",
+        "enabled/uncommitted-tail.wal",
+        "enabled/unknown-type.wal",
+        "enabled/update-sequence.wal"
+      ],
+      "disabled": [
+        "disabled/checkpoint-final-nosum.wal.checkpoint",
+        "disabled/copy-table-nosum.wal",
+        "disabled/create-index-nosum.wal",
+        "disabled/empty.wal",
+        "disabled/insert-single-tx-nosum.wal",
+        "disabled/load-extension-nosum.wal",
+        "disabled/multi-tx-mixed-nosum.wal",
+        "disabled/torn-frame-nosum.wal"
+      ]
+    },
+    "valueSupportClasses": {
+      "decoded-primitive": [
+        "enabled/insert-single-tx.wal"
+      ],
+      "typed-opaque": [
+        "enabled/multi-tx-mixed.wal"
+      ]
+    },
+    "tailClasses": {
+      "CLEAN": [
+        "disabled/checkpoint-final-nosum.wal.checkpoint",
+        "disabled/copy-table-nosum.wal",
+        "disabled/create-index-nosum.wal",
+        "disabled/empty.wal",
+        "disabled/insert-single-tx-nosum.wal",
+        "disabled/load-extension-nosum.wal",
+        "disabled/multi-tx-mixed-nosum.wal",
+        "enabled/copy-table-appended.wal",
+        "enabled/create-index.wal",
+        "enabled/frozen/checkpoint-final.wal.checkpoint",
+        "enabled/frozen/interrupted-no-checkpoint.wal.checkpoint",
+        "enabled/insert-single-tx.wal",
+        "enabled/load-extension-appended.wal",
+        "enabled/multi-tx-mixed.wal",
+        "enabled/node-update.wal",
+        "enabled/remainder-0.wal",
+        "enabled/remainder-1.wal",
+        "enabled/remainder-2.wal",
+        "enabled/remainder-3.wal",
+        "enabled/remainder-4.wal",
+        "enabled/remainder-5.wal",
+        "enabled/remainder-6.wal",
+        "enabled/remainder-7.wal",
+        "enabled/update-sequence.wal"
+      ],
+      "UNCOMMITTED": [
+        "enabled/uncommitted-tail.wal"
+      ],
+      "TORN": [
+        "disabled/torn-frame-nosum.wal",
+        "enabled/torn-checksum.wal",
+        "enabled/torn-frame.wal",
+        "enabled/torn-header-10.wal",
+        "enabled/torn-header-20.wal"
+      ],
+      "CORRUPT": [
+        "enabled/checkpoint-nonfinal.wal",
+        "enabled/corrupt-checksum.wal",
+        "enabled/impossible-length.wal",
+        "enabled/malformed-payload.wal",
+        "enabled/unknown-type.wal"
+      ]
+    },
+    "checkpointClasses": {
+      "NONE": [
+        "disabled/copy-table-nosum.wal",
+        "disabled/create-index-nosum.wal",
+        "disabled/empty.wal",
+        "disabled/insert-single-tx-nosum.wal",
+        "disabled/load-extension-nosum.wal",
+        "disabled/multi-tx-mixed-nosum.wal",
+        "disabled/torn-frame-nosum.wal",
+        "enabled/copy-table-appended.wal",
+        "enabled/corrupt-checksum.wal",
+        "enabled/create-index.wal",
+        "enabled/frozen/interrupted-no-checkpoint.wal.checkpoint",
+        "enabled/impossible-length.wal",
+        "enabled/insert-single-tx.wal",
+        "enabled/load-extension-appended.wal",
+        "enabled/malformed-payload.wal",
+        "enabled/multi-tx-mixed.wal",
+        "enabled/node-update.wal",
+        "enabled/remainder-0.wal",
+        "enabled/remainder-1.wal",
+        "enabled/remainder-2.wal",
+        "enabled/remainder-3.wal",
+        "enabled/remainder-4.wal",
+        "enabled/remainder-5.wal",
+        "enabled/remainder-6.wal",
+        "enabled/remainder-7.wal",
+        "enabled/torn-checksum.wal",
+        "enabled/torn-frame.wal",
+        "enabled/torn-header-10.wal",
+        "enabled/torn-header-20.wal",
+        "enabled/uncommitted-tail.wal",
+        "enabled/unknown-type.wal",
+        "enabled/update-sequence.wal"
+      ],
+      "FINAL": [
+        "disabled/checkpoint-final-nosum.wal.checkpoint",
+        "enabled/frozen/checkpoint-final.wal.checkpoint"
+      ],
+      "NON_FINAL": [
+        "enabled/checkpoint-nonfinal.wal"
+      ]
+    },
+    "negativeClasses": {
+      "CHECKPOINT_NOT_FINAL": [
+        "enabled/checkpoint-nonfinal.wal"
+      ],
+      "CHECKSUM_MISMATCH": [
+        "enabled/corrupt-checksum.wal"
+      ],
+      "IMPOSSIBLE_RECORD_LENGTH": [
+        "enabled/impossible-length.wal"
+      ],
+      "MALFORMED_PAYLOAD": [
+        "enabled/malformed-payload.wal"
+      ],
+      "TRUNCATED_CHECKSUM": [
+        "enabled/torn-checksum.wal"
+      ],
+      "TRUNCATED_FRAME": [
+        "disabled/torn-frame-nosum.wal",
+        "enabled/torn-frame.wal"
+      ],
+      "TRUNCATED_HEADER": [
+        "enabled/torn-header-10.wal",
+        "enabled/torn-header-20.wal"
+      ],
+      "UNKNOWN_RECORD_TYPE": [
+        "enabled/unknown-type.wal"
+      ]
+    }
+  },
+  "fixtures": {
+    "disabled/checkpoint-final-nosum.wal.checkpoint": {
+      "sha256": "a1f134f193caf2409f3301a46656334d88703ee322e4425402b8b0a65bdc9b03",
+      "size": 1764,
+      "origin": "derived",
+      "parent": "enabled/frozen/checkpoint-final.wal.checkpoint",
+      "derivation": "all stored checksum words removed and the header checksums-enabled flag set to 0; preserves the parent's record payload bytes",
+      "checksumMode": "disabled",
+      "pairedDatabase": "../databases/fixture-db-multi",
+      "header": {
+        "databaseId": "f453560a372072984242c9dd8d4d654b",
+        "checksumsEnabled": false
+      },
+      "expected": {
+        "records": [
+          {
+            "startOffset": 17,
+            "endOffset": 26,
+            "framedLength": 9,
+            "payloadStart": 25,
+            "payloadEnd": 26,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 26,
+            "endOffset": 115,
+            "framedLength": 89,
+            "payloadStart": 34,
+            "payloadEnd": 115,
+            "type": "TABLE_INSERTION",
+            "typeCode": 30,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 115,
+            "endOffset": 124,
+            "framedLength": 9,
+            "payloadStart": 123,
+            "payloadEnd": 124,
+            "type": "COMMIT",
+            "typeCode": 2,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 124,
+            "endOffset": 133,
+            "framedLength": 9,
+            "payloadStart": 132,
+            "payloadEnd": 133,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 133,
+            "endOffset": 190,
+            "framedLength": 57,
+            "payloadStart": 141,
+            "payloadEnd": 190,
+            "type": "NODE_UPDATE",
+            "typeCode": 32,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 190,
+            "endOffset": 199,
+            "framedLength": 9,
+            "payloadStart": 198,
+            "payloadEnd": 199,
+            "type": "COMMIT",
+            "typeCode": 2,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 199,
+            "endOffset": 208,
+            "framedLength": 9,
+            "payloadStart": 207,
+            "payloadEnd": 208,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 208,
+            "endOffset": 383,
+            "framedLength": 175,
+            "payloadStart": 216,
+            "payloadEnd": 383,
+            "type": "CREATE_CATALOG_ENTRY",
+            "typeCode": 14,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 383,
+            "endOffset": 392,
+            "framedLength": 9,
+            "payloadStart": 391,
+            "payloadEnd": 392,
+            "type": "COMMIT",
+            "typeCode": 2,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 392,
+            "endOffset": 401,
+            "framedLength": 9,
+            "payloadStart": 400,
+            "payloadEnd": 401,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 401,
+            "endOffset": 658,
+            "framedLength": 257,
+            "payloadStart": 409,
+            "payloadEnd": 658,
+            "type": "CREATE_CATALOG_ENTRY",
+            "typeCode": 14,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 658,
+            "endOffset": 667,
+            "framedLength": 9,
+            "payloadStart": 666,
+            "payloadEnd": 667,
+            "type": "COMMIT",
+            "typeCode": 2,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 667,
+            "endOffset": 676,
+            "framedLength": 9,
+            "payloadStart": 675,
+            "payloadEnd": 676,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 676,
+            "endOffset": 842,
+            "framedLength": 166,
+            "payloadStart": 684,
+            "payloadEnd": 842,
+            "type": "TABLE_INSERTION",
+            "typeCode": 30,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 842,
+            "endOffset": 851,
+            "framedLength": 9,
+            "payloadStart": 850,
+            "payloadEnd": 851,
+            "type": "COMMIT",
+            "typeCode": 2,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 851,
+            "endOffset": 860,
+            "framedLength": 9,
+            "payloadStart": 859,
+            "payloadEnd": 860,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 860,
+            "endOffset": 1017,
+            "framedLength": 157,
+            "payloadStart": 868,
+            "payloadEnd": 1017,
+            "type": "REL_UPDATE",
+            "typeCode": 35,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1017,
+            "endOffset": 1026,
+            "framedLength": 9,
+            "payloadStart": 1025,
+            "payloadEnd": 1026,
+            "type": "COMMIT",
+            "typeCode": 2,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1026,
+            "endOffset": 1035,
+            "framedLength": 9,
+            "payloadStart": 1034,
+            "payloadEnd": 1035,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1035,
+            "endOffset": 1116,
+            "framedLength": 81,
+            "payloadStart": 1043,
+            "payloadEnd": 1116,
+            "type": "CREATE_CATALOG_ENTRY",
+            "typeCode": 14,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1116,
+            "endOffset": 1125,
+            "framedLength": 9,
+            "payloadStart": 1124,
+            "payloadEnd": 1125,
+            "type": "COMMIT",
+            "typeCode": 2,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1125,
+            "endOffset": 1134,
+            "framedLength": 9,
+            "payloadStart": 1133,
+            "payloadEnd": 1134,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1134,
+            "endOffset": 1159,
+            "framedLength": 25,
+            "payloadStart": 1142,
+            "payloadEnd": 1159,
+            "type": "UPDATE_SEQUENCE",
+            "typeCode": 18,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1159,
+            "endOffset": 1168,
+            "framedLength": 9,
+            "payloadStart": 1167,
+            "payloadEnd": 1168,
+            "type": "COMMIT",
+            "typeCode": 2,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1168,
+            "endOffset": 1177,
+            "framedLength": 9,
+            "payloadStart": 1176,
+            "payloadEnd": 1177,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1177,
+            "endOffset": 1233,
+            "framedLength": 56,
+            "payloadStart": 1185,
+            "payloadEnd": 1233,
+            "type": "NODE_DELETION",
+            "typeCode": 31,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1233,
+            "endOffset": 1287,
+            "framedLength": 54,
+            "payloadStart": 1241,
+            "payloadEnd": 1287,
+            "type": "REL_DETACH_DELETE",
+            "typeCode": 34,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1287,
+            "endOffset": 1341,
+            "framedLength": 54,
+            "payloadStart": 1295,
+            "payloadEnd": 1341,
+            "type": "REL_DETACH_DELETE",
+            "typeCode": 34,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1341,
+            "endOffset": 1395,
+            "framedLength": 54,
+            "payloadStart": 1349,
+            "payloadEnd": 1395,
+            "type": "REL_DETACH_DELETE",
+            "typeCode": 34,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1395,
+            "endOffset": 1449,
+            "framedLength": 54,
+            "payloadStart": 1403,
+            "payloadEnd": 1449,
+            "type": "REL_DETACH_DELETE",
+            "typeCode": 34,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1449,
+            "endOffset": 1458,
+            "framedLength": 9,
+            "payloadStart": 1457,
+            "payloadEnd": 1458,
+            "type": "COMMIT",
+            "typeCode": 2,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1458,
+            "endOffset": 1467,
+            "framedLength": 9,
+            "payloadStart": 1466,
+            "payloadEnd": 1467,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1467,
+            "endOffset": 1592,
+            "framedLength": 125,
+            "payloadStart": 1475,
+            "payloadEnd": 1592,
+            "type": "REL_DELETION",
+            "typeCode": 33,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1592,
+            "endOffset": 1601,
+            "framedLength": 9,
+            "payloadStart": 1600,
+            "payloadEnd": 1601,
+            "type": "COMMIT",
+            "typeCode": 2,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1601,
+            "endOffset": 1610,
+            "framedLength": 9,
+            "payloadStart": 1609,
+            "payloadEnd": 1610,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1610,
+            "endOffset": 1692,
+            "framedLength": 82,
+            "payloadStart": 1618,
+            "payloadEnd": 1692,
+            "type": "ALTER_TABLE_ENTRY",
+            "typeCode": 17,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1692,
+            "endOffset": 1701,
+            "framedLength": 9,
+            "payloadStart": 1700,
+            "payloadEnd": 1701,
+            "type": "COMMIT",
+            "typeCode": 2,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1701,
+            "endOffset": 1710,
+            "framedLength": 9,
+            "payloadStart": 1709,
+            "payloadEnd": 1710,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1710,
+            "endOffset": 1728,
+            "framedLength": 18,
+            "payloadStart": 1718,
+            "payloadEnd": 1728,
+            "type": "DROP_CATALOG_ENTRY",
+            "typeCode": 16,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1728,
+            "endOffset": 1746,
+            "framedLength": 18,
+            "payloadStart": 1736,
+            "payloadEnd": 1746,
+            "type": "DROP_CATALOG_ENTRY",
+            "typeCode": 16,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1746,
+            "endOffset": 1755,
+            "framedLength": 9,
+            "payloadStart": 1754,
+            "payloadEnd": 1755,
+            "type": "COMMIT",
+            "typeCode": 2,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1755,
+            "endOffset": 1764,
+            "framedLength": 9,
+            "payloadStart": 1763,
+            "payloadEnd": 1764,
+            "type": "CHECKPOINT",
+            "typeCode": 254,
+            "checksumValid": true
+          }
+        ],
+        "lastCommitEndOffset": 1755,
+        "suffixClass": "CLEAN",
+        "firstAffectedOffset": null,
+        "availableExtent": 0,
+        "checkpoint": "FINAL",
+        "diagnostics": []
+      },
+      "nativeVerification": {
+        "method": "frame-parse",
+        "command": "python3 tools/generate-wal-fixtures.py --check",
+        "outcome": "checksum-word-free layout preserves the enabled parent record payload bytes"
+      }
+    },
+    "disabled/copy-table-nosum.wal": {
+      "sha256": "98032e38ddcf3a8e42dfe02facadb84223c56f15ad12873af4d3634f10cc9c3a",
+      "size": 159,
+      "origin": "derived",
+      "parent": "enabled/copy-table-appended.wal",
+      "derivation": "all stored checksum words removed and the header checksums-enabled flag set to 0; preserves the parent's record payload bytes",
+      "checksumMode": "disabled",
+      "pairedDatabase": "../databases/fixture-db",
+      "header": {
+        "databaseId": "010a4c5d3694c68dab44184eef1b79ce",
+        "checksumsEnabled": false
+      },
+      "expected": {
+        "records": [
+          {
+            "startOffset": 17,
+            "endOffset": 26,
+            "framedLength": 9,
+            "payloadStart": 25,
+            "payloadEnd": 26,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 26,
+            "endOffset": 115,
+            "framedLength": 89,
+            "payloadStart": 34,
+            "payloadEnd": 115,
+            "type": "TABLE_INSERTION",
+            "typeCode": 30,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 115,
+            "endOffset": 124,
+            "framedLength": 9,
+            "payloadStart": 123,
+            "payloadEnd": 124,
+            "type": "COMMIT",
+            "typeCode": 2,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 124,
+            "endOffset": 133,
+            "framedLength": 9,
+            "payloadStart": 132,
+            "payloadEnd": 133,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 133,
+            "endOffset": 150,
+            "framedLength": 17,
+            "payloadStart": 141,
+            "payloadEnd": 150,
+            "type": "COPY_TABLE",
+            "typeCode": 13,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 150,
+            "endOffset": 159,
+            "framedLength": 9,
+            "payloadStart": 158,
+            "payloadEnd": 159,
+            "type": "COMMIT",
+            "typeCode": 2,
+            "checksumValid": true
+          }
+        ],
+        "lastCommitEndOffset": 159,
+        "suffixClass": "CLEAN",
+        "firstAffectedOffset": null,
+        "availableExtent": 0,
+        "checkpoint": "NONE",
+        "diagnostics": []
+      },
+      "nativeVerification": {
+        "method": "frame-parse",
+        "command": "python3 tools/generate-wal-fixtures.py --check",
+        "outcome": "checksum-word-free layout preserves the enabled parent record payload bytes"
+      }
+    },
+    "disabled/create-index-nosum.wal": {
+      "sha256": "5fda27c8d74e209f4094ca045d42edde27714938a754ac5ab2dcca42936ba508",
+      "size": 289,
+      "origin": "derived",
+      "parent": "enabled/create-index.wal",
+      "derivation": "all stored checksum words removed and the header checksums-enabled flag set to 0; preserves the parent's record payload bytes",
+      "checksumMode": "disabled",
+      "pairedDatabase": "../databases/fixture-db",
+      "header": {
+        "databaseId": "010a4c5d3694c68dab44184eef1b79ce",
+        "checksumsEnabled": false
+      },
+      "expected": {
+        "records": [
+          {
+            "startOffset": 17,
+            "endOffset": 26,
+            "framedLength": 9,
+            "payloadStart": 25,
+            "payloadEnd": 26,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 26,
+            "endOffset": 115,
+            "framedLength": 89,
+            "payloadStart": 34,
+            "payloadEnd": 115,
+            "type": "TABLE_INSERTION",
+            "typeCode": 30,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 115,
+            "endOffset": 124,
+            "framedLength": 9,
+            "payloadStart": 123,
+            "payloadEnd": 124,
+            "type": "COMMIT",
+            "typeCode": 2,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 124,
+            "endOffset": 133,
+            "framedLength": 9,
+            "payloadStart": 132,
+            "payloadEnd": 133,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 133,
+            "endOffset": 280,
+            "framedLength": 147,
+            "payloadStart": 141,
+            "payloadEnd": 280,
+            "type": "CREATE_INDEX",
+            "typeCode": 15,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 280,
+            "endOffset": 289,
+            "framedLength": 9,
+            "payloadStart": 288,
+            "payloadEnd": 289,
+            "type": "COMMIT",
+            "typeCode": 2,
+            "checksumValid": true
+          }
+        ],
+        "lastCommitEndOffset": 289,
+        "suffixClass": "CLEAN",
+        "firstAffectedOffset": null,
+        "availableExtent": 0,
+        "checkpoint": "NONE",
+        "diagnostics": []
+      },
+      "nativeVerification": {
+        "method": "frame-parse",
+        "command": "python3 tools/generate-wal-fixtures.py --check",
+        "outcome": "checksum-word-free layout preserves the enabled parent record payload bytes"
+      }
+    },
+    "disabled/empty.wal": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0,
+      "origin": "empty",
+      "checksumMode": "disabled",
+      "pairedDatabase": null,
+      "header": null,
+      "expected": {
+        "records": [],
+        "lastCommitEndOffset": 0,
+        "suffixClass": "CLEAN",
+        "firstAffectedOffset": null,
+        "availableExtent": 0,
+        "checkpoint": "NONE",
+        "diagnostics": []
+      },
+      "nativeVerification": {
+        "method": "frame-parse",
+        "command": "python3 tools/generate-wal-fixtures.py --check",
+        "outcome": "zero-length file; the native open path removes an empty active WAL and reads the checkpoint"
+      }
+    },
+    "disabled/insert-single-tx-nosum.wal": {
+      "sha256": "e89217b8763e0f3d464d6f32ef7f0f793f5bd7e506fbd4e501731af94d386ce0",
+      "size": 124,
+      "origin": "derived",
+      "parent": "enabled/insert-single-tx.wal",
+      "derivation": "all 4 stored checksum words removed (header + 3 record frames); header checksums-enabled flag set to 0",
+      "checksumMode": "disabled",
+      "pairedDatabase": "../databases/fixture-db",
+      "header": {
+        "databaseId": "010a4c5d3694c68dab44184eef1b79ce",
+        "checksumsEnabled": false
+      },
+      "expected": {
+        "records": [
+          {
+            "startOffset": 17,
+            "endOffset": 26,
+            "framedLength": 9,
+            "payloadStart": 25,
+            "payloadEnd": 26,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 26,
+            "endOffset": 115,
+            "framedLength": 89,
+            "payloadStart": 34,
+            "payloadEnd": 115,
+            "type": "TABLE_INSERTION",
+            "typeCode": 30,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 115,
+            "endOffset": 124,
+            "framedLength": 9,
+            "payloadStart": 123,
+            "payloadEnd": 124,
+            "type": "COMMIT",
+            "typeCode": 2,
+            "checksumValid": true
+          }
+        ],
+        "lastCommitEndOffset": 124,
+        "suffixClass": "CLEAN",
+        "firstAffectedOffset": null,
+        "availableExtent": 0,
+        "checkpoint": "NONE",
+        "diagnostics": []
+      },
+      "nativeVerification": {
+        "method": "frame-parse",
+        "command": "python3 tools/generate-wal-fixtures.py --check",
+        "outcome": "checksum-word-free layout identical to the parent's frames"
+      }
+    },
+    "disabled/load-extension-nosum.wal": {
+      "sha256": "a84de22e7c364a32071b3e61c346d59cfa21e49f6239f0e6cd973c9ea88181fe",
+      "size": 177,
+      "origin": "derived",
+      "parent": "enabled/load-extension-appended.wal",
+      "derivation": "all stored checksum words removed and the header checksums-enabled flag set to 0; preserves the parent's record payload bytes",
+      "checksumMode": "disabled",
+      "pairedDatabase": "../databases/fixture-db",
+      "header": {
+        "databaseId": "010a4c5d3694c68dab44184eef1b79ce",
+        "checksumsEnabled": false
+      },
+      "expected": {
+        "records": [
+          {
+            "startOffset": 17,
+            "endOffset": 26,
+            "framedLength": 9,
+            "payloadStart": 25,
+            "payloadEnd": 26,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 26,
+            "endOffset": 115,
+            "framedLength": 89,
+            "payloadStart": 34,
+            "payloadEnd": 115,
+            "type": "TABLE_INSERTION",
+            "typeCode": 30,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 115,
+            "endOffset": 124,
+            "framedLength": 9,
+            "payloadStart": 123,
+            "payloadEnd": 124,
+            "type": "COMMIT",
+            "typeCode": 2,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 124,
+            "endOffset": 133,
+            "framedLength": 9,
+            "payloadStart": 132,
+            "payloadEnd": 133,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 133,
+            "endOffset": 168,
+            "framedLength": 35,
+            "payloadStart": 141,
+            "payloadEnd": 168,
+            "type": "LOAD_EXTENSION",
+            "typeCode": 100,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 168,
+            "endOffset": 177,
+            "framedLength": 9,
+            "payloadStart": 176,
+            "payloadEnd": 177,
+            "type": "COMMIT",
+            "typeCode": 2,
+            "checksumValid": true
+          }
+        ],
+        "lastCommitEndOffset": 177,
+        "suffixClass": "CLEAN",
+        "firstAffectedOffset": null,
+        "availableExtent": 0,
+        "checkpoint": "NONE",
+        "diagnostics": []
+      },
+      "nativeVerification": {
+        "method": "frame-parse",
+        "command": "python3 tools/generate-wal-fixtures.py --check",
+        "outcome": "checksum-word-free layout preserves the enabled parent record payload bytes"
+      }
+    },
+    "disabled/multi-tx-mixed-nosum.wal": {
+      "sha256": "bfc1791f8ed2a94e92d78dae2fa553bce6ffbe1485bb47685b5918ce8f1bdcf6",
+      "size": 1755,
+      "origin": "derived",
+      "parent": "enabled/multi-tx-mixed.wal",
+      "derivation": "all stored checksum words removed (header + 41 record frames); header checksums-enabled flag set to 0",
+      "checksumMode": "disabled",
+      "pairedDatabase": "../databases/fixture-db-multi",
+      "header": {
+        "databaseId": "f453560a372072984242c9dd8d4d654b",
+        "checksumsEnabled": false
+      },
+      "expected": {
+        "records": [
+          {
+            "startOffset": 17,
+            "endOffset": 26,
+            "framedLength": 9,
+            "payloadStart": 25,
+            "payloadEnd": 26,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 26,
+            "endOffset": 115,
+            "framedLength": 89,
+            "payloadStart": 34,
+            "payloadEnd": 115,
+            "type": "TABLE_INSERTION",
+            "typeCode": 30,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 115,
+            "endOffset": 124,
+            "framedLength": 9,
+            "payloadStart": 123,
+            "payloadEnd": 124,
+            "type": "COMMIT",
+            "typeCode": 2,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 124,
+            "endOffset": 133,
+            "framedLength": 9,
+            "payloadStart": 132,
+            "payloadEnd": 133,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 133,
+            "endOffset": 190,
+            "framedLength": 57,
+            "payloadStart": 141,
+            "payloadEnd": 190,
+            "type": "NODE_UPDATE",
+            "typeCode": 32,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 190,
+            "endOffset": 199,
+            "framedLength": 9,
+            "payloadStart": 198,
+            "payloadEnd": 199,
+            "type": "COMMIT",
+            "typeCode": 2,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 199,
+            "endOffset": 208,
+            "framedLength": 9,
+            "payloadStart": 207,
+            "payloadEnd": 208,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 208,
+            "endOffset": 383,
+            "framedLength": 175,
+            "payloadStart": 216,
+            "payloadEnd": 383,
+            "type": "CREATE_CATALOG_ENTRY",
+            "typeCode": 14,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 383,
+            "endOffset": 392,
+            "framedLength": 9,
+            "payloadStart": 391,
+            "payloadEnd": 392,
+            "type": "COMMIT",
+            "typeCode": 2,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 392,
+            "endOffset": 401,
+            "framedLength": 9,
+            "payloadStart": 400,
+            "payloadEnd": 401,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 401,
+            "endOffset": 658,
+            "framedLength": 257,
+            "payloadStart": 409,
+            "payloadEnd": 658,
+            "type": "CREATE_CATALOG_ENTRY",
+            "typeCode": 14,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 658,
+            "endOffset": 667,
+            "framedLength": 9,
+            "payloadStart": 666,
+            "payloadEnd": 667,
+            "type": "COMMIT",
+            "typeCode": 2,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 667,
+            "endOffset": 676,
+            "framedLength": 9,
+            "payloadStart": 675,
+            "payloadEnd": 676,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 676,
+            "endOffset": 842,
+            "framedLength": 166,
+            "payloadStart": 684,
+            "payloadEnd": 842,
+            "type": "TABLE_INSERTION",
+            "typeCode": 30,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 842,
+            "endOffset": 851,
+            "framedLength": 9,
+            "payloadStart": 850,
+            "payloadEnd": 851,
+            "type": "COMMIT",
+            "typeCode": 2,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 851,
+            "endOffset": 860,
+            "framedLength": 9,
+            "payloadStart": 859,
+            "payloadEnd": 860,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 860,
+            "endOffset": 1017,
+            "framedLength": 157,
+            "payloadStart": 868,
+            "payloadEnd": 1017,
+            "type": "REL_UPDATE",
+            "typeCode": 35,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1017,
+            "endOffset": 1026,
+            "framedLength": 9,
+            "payloadStart": 1025,
+            "payloadEnd": 1026,
+            "type": "COMMIT",
+            "typeCode": 2,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1026,
+            "endOffset": 1035,
+            "framedLength": 9,
+            "payloadStart": 1034,
+            "payloadEnd": 1035,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1035,
+            "endOffset": 1116,
+            "framedLength": 81,
+            "payloadStart": 1043,
+            "payloadEnd": 1116,
+            "type": "CREATE_CATALOG_ENTRY",
+            "typeCode": 14,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1116,
+            "endOffset": 1125,
+            "framedLength": 9,
+            "payloadStart": 1124,
+            "payloadEnd": 1125,
+            "type": "COMMIT",
+            "typeCode": 2,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1125,
+            "endOffset": 1134,
+            "framedLength": 9,
+            "payloadStart": 1133,
+            "payloadEnd": 1134,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1134,
+            "endOffset": 1159,
+            "framedLength": 25,
+            "payloadStart": 1142,
+            "payloadEnd": 1159,
+            "type": "UPDATE_SEQUENCE",
+            "typeCode": 18,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1159,
+            "endOffset": 1168,
+            "framedLength": 9,
+            "payloadStart": 1167,
+            "payloadEnd": 1168,
+            "type": "COMMIT",
+            "typeCode": 2,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1168,
+            "endOffset": 1177,
+            "framedLength": 9,
+            "payloadStart": 1176,
+            "payloadEnd": 1177,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1177,
+            "endOffset": 1233,
+            "framedLength": 56,
+            "payloadStart": 1185,
+            "payloadEnd": 1233,
+            "type": "NODE_DELETION",
+            "typeCode": 31,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1233,
+            "endOffset": 1287,
+            "framedLength": 54,
+            "payloadStart": 1241,
+            "payloadEnd": 1287,
+            "type": "REL_DETACH_DELETE",
+            "typeCode": 34,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1287,
+            "endOffset": 1341,
+            "framedLength": 54,
+            "payloadStart": 1295,
+            "payloadEnd": 1341,
+            "type": "REL_DETACH_DELETE",
+            "typeCode": 34,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1341,
+            "endOffset": 1395,
+            "framedLength": 54,
+            "payloadStart": 1349,
+            "payloadEnd": 1395,
+            "type": "REL_DETACH_DELETE",
+            "typeCode": 34,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1395,
+            "endOffset": 1449,
+            "framedLength": 54,
+            "payloadStart": 1403,
+            "payloadEnd": 1449,
+            "type": "REL_DETACH_DELETE",
+            "typeCode": 34,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1449,
+            "endOffset": 1458,
+            "framedLength": 9,
+            "payloadStart": 1457,
+            "payloadEnd": 1458,
+            "type": "COMMIT",
+            "typeCode": 2,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1458,
+            "endOffset": 1467,
+            "framedLength": 9,
+            "payloadStart": 1466,
+            "payloadEnd": 1467,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1467,
+            "endOffset": 1592,
+            "framedLength": 125,
+            "payloadStart": 1475,
+            "payloadEnd": 1592,
+            "type": "REL_DELETION",
+            "typeCode": 33,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1592,
+            "endOffset": 1601,
+            "framedLength": 9,
+            "payloadStart": 1600,
+            "payloadEnd": 1601,
+            "type": "COMMIT",
+            "typeCode": 2,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1601,
+            "endOffset": 1610,
+            "framedLength": 9,
+            "payloadStart": 1609,
+            "payloadEnd": 1610,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1610,
+            "endOffset": 1692,
+            "framedLength": 82,
+            "payloadStart": 1618,
+            "payloadEnd": 1692,
+            "type": "ALTER_TABLE_ENTRY",
+            "typeCode": 17,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1692,
+            "endOffset": 1701,
+            "framedLength": 9,
+            "payloadStart": 1700,
+            "payloadEnd": 1701,
+            "type": "COMMIT",
+            "typeCode": 2,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1701,
+            "endOffset": 1710,
+            "framedLength": 9,
+            "payloadStart": 1709,
+            "payloadEnd": 1710,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1710,
+            "endOffset": 1728,
+            "framedLength": 18,
+            "payloadStart": 1718,
+            "payloadEnd": 1728,
+            "type": "DROP_CATALOG_ENTRY",
+            "typeCode": 16,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1728,
+            "endOffset": 1746,
+            "framedLength": 18,
+            "payloadStart": 1736,
+            "payloadEnd": 1746,
+            "type": "DROP_CATALOG_ENTRY",
+            "typeCode": 16,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1746,
+            "endOffset": 1755,
+            "framedLength": 9,
+            "payloadStart": 1754,
+            "payloadEnd": 1755,
+            "type": "COMMIT",
+            "typeCode": 2,
+            "checksumValid": true
+          }
+        ],
+        "lastCommitEndOffset": 1755,
+        "suffixClass": "CLEAN",
+        "firstAffectedOffset": null,
+        "availableExtent": 0,
+        "checkpoint": "NONE",
+        "diagnostics": []
+      },
+      "nativeVerification": {
+        "method": "frame-parse",
+        "command": "python3 tools/generate-wal-fixtures.py --check",
+        "outcome": "checksum-word-free layout identical to the parent's frames"
+      }
+    },
+    "disabled/torn-frame-nosum.wal": {
+      "sha256": "02e0d30032355e6cf130358fb19c327555fd00c5645c1a036da2c88614fc44b5",
+      "size": 44,
+      "origin": "derived",
+      "parent": "disabled/multi-tx-mixed-nosum.wal",
+      "derivation": "truncated 10 bytes into the TABLE_INSERTION body of the checksum-disabled multi-tx-mixed (body starts at 34)",
+      "checksumMode": "disabled",
+      "pairedDatabase": "../databases/fixture-db-multi",
+      "header": {
+        "databaseId": "f453560a372072984242c9dd8d4d654b",
+        "checksumsEnabled": false
+      },
+      "expected": {
+        "records": [
+          {
+            "startOffset": 17,
+            "endOffset": 26,
+            "framedLength": 9,
+            "payloadStart": 25,
+            "payloadEnd": 26,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          }
+        ],
+        "lastCommitEndOffset": 0,
+        "suffixClass": "TORN",
+        "firstAffectedOffset": 26,
+        "availableExtent": 18,
+        "checkpoint": "NONE",
+        "diagnostics": [
+          "TRUNCATED_FRAME"
+        ]
+      },
+      "nativeVerification": {
+        "method": "frame-parse",
+        "command": "python3 tools/generate-wal-fixtures.py --check",
+        "outcome": "checksum-disabled TABLE_INSERTION body truncated mid-payload"
+      }
+    },
+    "enabled/checkpoint-nonfinal.wal": {
+      "sha256": "29d85c935c1ee04478a95dae933e37c8db6f1d3e2f04469176ac086deaf64353",
+      "size": 173,
+      "origin": "derived",
+      "parent": "enabled/insert-single-tx.wal",
+      "derivation": "CHECKPOINT frame inserted at offset 139, before the final COMMIT frame",
+      "checksumMode": "enabled",
+      "pairedDatabase": null,
+      "header": {
+        "databaseId": "010a4c5d3694c68dab44184eef1b79ce",
+        "checksumsEnabled": true
+      },
+      "expected": {
+        "records": [
+          {
+            "startOffset": 25,
+            "endOffset": 42,
+            "framedLength": 17,
+            "payloadStart": 33,
+            "payloadEnd": 34,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 42,
+            "endOffset": 139,
+            "framedLength": 97,
+            "payloadStart": 50,
+            "payloadEnd": 131,
+            "type": "TABLE_INSERTION",
+            "typeCode": 30,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 139,
+            "endOffset": 156,
+            "framedLength": 17,
+            "payloadStart": 147,
+            "payloadEnd": 148,
+            "type": "CHECKPOINT",
+            "typeCode": 254,
+            "checksumValid": true
+          }
+        ],
+        "lastCommitEndOffset": 0,
+        "suffixClass": "CORRUPT",
+        "firstAffectedOffset": 139,
+        "availableExtent": 34,
+        "checkpoint": "NON_FINAL",
+        "diagnostics": [
+          "CHECKPOINT_NOT_FINAL"
+        ]
+      },
+      "nativeVerification": {
+        "method": "frame-parse",
+        "command": "python3 tools/generate-wal-fixtures.py --check",
+        "outcome": "CHECKPOINT record is not the final complete record; the native dryReplay stops there and discards the rest"
+      }
+    },
+    "enabled/copy-table-appended.wal": {
+      "sha256": "0b873c38b076e18961a30bf329da6d4adf9695e989dfd82f39bfdd8dd9ba6b22",
+      "size": 215,
+      "origin": "derived",
+      "parent": "enabled/insert-single-tx.wal",
+      "derivation": "appended frames [BEGIN, COPY_TABLE(tableID=0), COMMIT] with port-computed checksums (native replay of COPY_TABLE_RECORD is a no-op at v0.21.1)",
+      "checksumMode": "enabled",
+      "pairedDatabase": "../databases/fixture-db",
+      "header": {
+        "databaseId": "010a4c5d3694c68dab44184eef1b79ce",
+        "checksumsEnabled": true
+      },
+      "expected": {
+        "records": [
+          {
+            "startOffset": 25,
+            "endOffset": 42,
+            "framedLength": 17,
+            "payloadStart": 33,
+            "payloadEnd": 34,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 42,
+            "endOffset": 139,
+            "framedLength": 97,
+            "payloadStart": 50,
+            "payloadEnd": 131,
+            "type": "TABLE_INSERTION",
+            "typeCode": 30,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 139,
+            "endOffset": 156,
+            "framedLength": 17,
+            "payloadStart": 147,
+            "payloadEnd": 148,
+            "type": "COMMIT",
+            "typeCode": 2,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 156,
+            "endOffset": 173,
+            "framedLength": 17,
+            "payloadStart": 164,
+            "payloadEnd": 165,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 173,
+            "endOffset": 198,
+            "framedLength": 25,
+            "payloadStart": 181,
+            "payloadEnd": 190,
+            "type": "COPY_TABLE",
+            "typeCode": 13,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 198,
+            "endOffset": 215,
+            "framedLength": 17,
+            "payloadStart": 206,
+            "payloadEnd": 207,
+            "type": "COMMIT",
+            "typeCode": 2,
+            "checksumValid": true
+          }
+        ],
+        "lastCommitEndOffset": 215,
+        "suffixClass": "CLEAN",
+        "firstAffectedOffset": null,
+        "availableExtent": 0,
+        "checkpoint": "NONE",
+        "diagnostics": []
+      },
+      "nativeVerification": {
+        "method": "oracle-replay",
+        "command": "lbug <scratch>/verify-copy-table-appended -p <scratch>/verify-copy-table-appended/hist  # stdin: 'MATCH (p:Person) RETURN p.name ORDER BY p.name;' then :quit",
+        "outcome": "replay clean; Alice, Bob, Carol, Eve visible in query result"
+      }
+    },
+    "enabled/corrupt-checksum.wal": {
+      "sha256": "a8d67b730622c4108c7c3430c124797b42844824ff29c6925b8798774964361a",
+      "size": 156,
+      "origin": "derived",
+      "parent": "enabled/insert-single-tx.wal",
+      "derivation": "XOR 0x01 applied to the first byte of the TABLE_INSERTION stored checksum word at offset 131",
+      "checksumMode": "enabled",
+      "pairedDatabase": null,
+      "header": {
+        "databaseId": "010a4c5d3694c68dab44184eef1b79ce",
+        "checksumsEnabled": true
+      },
+      "expected": {
+        "records": [
+          {
+            "startOffset": 25,
+            "endOffset": 42,
+            "framedLength": 17,
+            "payloadStart": 33,
+            "payloadEnd": 34,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 42,
+            "endOffset": 139,
+            "framedLength": 97,
+            "payloadStart": 50,
+            "payloadEnd": 131,
+            "type": "TABLE_INSERTION",
+            "typeCode": 30,
+            "checksumValid": false
+          }
+        ],
+        "lastCommitEndOffset": 0,
+        "suffixClass": "CORRUPT",
+        "firstAffectedOffset": 42,
+        "availableExtent": 114,
+        "checkpoint": "NONE",
+        "diagnostics": [
+          "CHECKSUM_MISMATCH"
+        ]
+      },
+      "nativeVerification": {
+        "method": "frame-parse",
+        "command": "python3 tools/generate-wal-fixtures.py --check",
+        "outcome": "stored checksum word of the TABLE_INSERTION frame no longer matches the checksummed bytes"
+      }
+    },
+    "enabled/create-index.wal": {
+      "sha256": "5c0a875021bae87c2606e0c3eeefaac82c74f15866f92a117bd38c2ac7cea8e8",
+      "size": 345,
+      "origin": "constructed",
+      "parent": "enabled/insert-single-tx.wal",
+      "derivation": "appended [BEGIN, CREATE_INDEX_RECORD, COMMIT] per the pinned CatalogEntry/IndexCatalogEntry/IndexInfo grammar; opaque to the W0 inspector and accepted by pinned native replay",
+      "checksumMode": "enabled",
+      "pairedDatabase": "../databases/fixture-db",
+      "header": {
+        "databaseId": "010a4c5d3694c68dab44184eef1b79ce",
+        "checksumsEnabled": true
+      },
+      "expected": {
+        "records": [
+          {
+            "startOffset": 25,
+            "endOffset": 42,
+            "framedLength": 17,
+            "payloadStart": 33,
+            "payloadEnd": 34,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 42,
+            "endOffset": 139,
+            "framedLength": 97,
+            "payloadStart": 50,
+            "payloadEnd": 131,
+            "type": "TABLE_INSERTION",
+            "typeCode": 30,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 139,
+            "endOffset": 156,
+            "framedLength": 17,
+            "payloadStart": 147,
+            "payloadEnd": 148,
+            "type": "COMMIT",
+            "typeCode": 2,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 156,
+            "endOffset": 173,
+            "framedLength": 17,
+            "payloadStart": 164,
+            "payloadEnd": 165,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 173,
+            "endOffset": 328,
+            "framedLength": 155,
+            "payloadStart": 181,
+            "payloadEnd": 320,
+            "type": "CREATE_INDEX",
+            "typeCode": 15,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 328,
+            "endOffset": 345,
+            "framedLength": 17,
+            "payloadStart": 336,
+            "payloadEnd": 337,
+            "type": "COMMIT",
+            "typeCode": 2,
+            "checksumValid": true
+          }
+        ],
+        "lastCommitEndOffset": 345,
+        "suffixClass": "CLEAN",
+        "firstAffectedOffset": null,
+        "availableExtent": 0,
+        "checkpoint": "NONE",
+        "diagnostics": []
+      },
+      "nativeVerification": {
+        "method": "oracle-replay",
+        "command": "lbug <scratch>/verify-create-index -p <scratch>/verify-create-index/hist  # stdin: 'MATCH (p:Person) RETURN p.name ORDER BY p.name;' then :quit",
+        "outcome": "replay clean; Alice, Bob, Carol, Eve visible in query result"
+      }
+    },
+    "enabled/frozen/checkpoint-final.wal.checkpoint": {
+      "sha256": "a79b22010107f198e84c2e40c9d801e19e8a7358df223ffab91cb2c4197d177f",
+      "size": 2108,
+      "origin": "derived",
+      "parent": "enabled/multi-tx-mixed.wal",
+      "derivation": "one CHECKPOINT frame appended after the final COMMIT frame; frozen-WAL name",
+      "checksumMode": "enabled",
+      "pairedDatabase": "../databases/fixture-db-multi",
+      "header": {
+        "databaseId": "f453560a372072984242c9dd8d4d654b",
+        "checksumsEnabled": true
+      },
+      "expected": {
+        "records": [
+          {
+            "startOffset": 25,
+            "endOffset": 42,
+            "framedLength": 17,
+            "payloadStart": 33,
+            "payloadEnd": 34,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 42,
+            "endOffset": 139,
+            "framedLength": 97,
+            "payloadStart": 50,
+            "payloadEnd": 131,
+            "type": "TABLE_INSERTION",
+            "typeCode": 30,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 139,
+            "endOffset": 156,
+            "framedLength": 17,
+            "payloadStart": 147,
+            "payloadEnd": 148,
+            "type": "COMMIT",
+            "typeCode": 2,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 156,
+            "endOffset": 173,
+            "framedLength": 17,
+            "payloadStart": 164,
+            "payloadEnd": 165,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 173,
+            "endOffset": 238,
+            "framedLength": 65,
+            "payloadStart": 181,
+            "payloadEnd": 230,
+            "type": "NODE_UPDATE",
+            "typeCode": 32,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 238,
+            "endOffset": 255,
+            "framedLength": 17,
+            "payloadStart": 246,
+            "payloadEnd": 247,
+            "type": "COMMIT",
+            "typeCode": 2,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 255,
+            "endOffset": 272,
+            "framedLength": 17,
+            "payloadStart": 263,
+            "payloadEnd": 264,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 272,
+            "endOffset": 455,
+            "framedLength": 183,
+            "payloadStart": 280,
+            "payloadEnd": 447,
+            "type": "CREATE_CATALOG_ENTRY",
+            "typeCode": 14,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 455,
+            "endOffset": 472,
+            "framedLength": 17,
+            "payloadStart": 463,
+            "payloadEnd": 464,
+            "type": "COMMIT",
+            "typeCode": 2,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 472,
+            "endOffset": 489,
+            "framedLength": 17,
+            "payloadStart": 480,
+            "payloadEnd": 481,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 489,
+            "endOffset": 754,
+            "framedLength": 265,
+            "payloadStart": 497,
+            "payloadEnd": 746,
+            "type": "CREATE_CATALOG_ENTRY",
+            "typeCode": 14,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 754,
+            "endOffset": 771,
+            "framedLength": 17,
+            "payloadStart": 762,
+            "payloadEnd": 763,
+            "type": "COMMIT",
+            "typeCode": 2,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 771,
+            "endOffset": 788,
+            "framedLength": 17,
+            "payloadStart": 779,
+            "payloadEnd": 780,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 788,
+            "endOffset": 962,
+            "framedLength": 174,
+            "payloadStart": 796,
+            "payloadEnd": 954,
+            "type": "TABLE_INSERTION",
+            "typeCode": 30,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 962,
+            "endOffset": 979,
+            "framedLength": 17,
+            "payloadStart": 970,
+            "payloadEnd": 971,
+            "type": "COMMIT",
+            "typeCode": 2,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 979,
+            "endOffset": 996,
+            "framedLength": 17,
+            "payloadStart": 987,
+            "payloadEnd": 988,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 996,
+            "endOffset": 1161,
+            "framedLength": 165,
+            "payloadStart": 1004,
+            "payloadEnd": 1153,
+            "type": "REL_UPDATE",
+            "typeCode": 35,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1161,
+            "endOffset": 1178,
+            "framedLength": 17,
+            "payloadStart": 1169,
+            "payloadEnd": 1170,
+            "type": "COMMIT",
+            "typeCode": 2,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1178,
+            "endOffset": 1195,
+            "framedLength": 17,
+            "payloadStart": 1186,
+            "payloadEnd": 1187,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1195,
+            "endOffset": 1284,
+            "framedLength": 89,
+            "payloadStart": 1203,
+            "payloadEnd": 1276,
+            "type": "CREATE_CATALOG_ENTRY",
+            "typeCode": 14,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1284,
+            "endOffset": 1301,
+            "framedLength": 17,
+            "payloadStart": 1292,
+            "payloadEnd": 1293,
+            "type": "COMMIT",
+            "typeCode": 2,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1301,
+            "endOffset": 1318,
+            "framedLength": 17,
+            "payloadStart": 1309,
+            "payloadEnd": 1310,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1318,
+            "endOffset": 1351,
+            "framedLength": 33,
+            "payloadStart": 1326,
+            "payloadEnd": 1343,
+            "type": "UPDATE_SEQUENCE",
+            "typeCode": 18,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1351,
+            "endOffset": 1368,
+            "framedLength": 17,
+            "payloadStart": 1359,
+            "payloadEnd": 1360,
+            "type": "COMMIT",
+            "typeCode": 2,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1368,
+            "endOffset": 1385,
+            "framedLength": 17,
+            "payloadStart": 1376,
+            "payloadEnd": 1377,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1385,
+            "endOffset": 1449,
+            "framedLength": 64,
+            "payloadStart": 1393,
+            "payloadEnd": 1441,
+            "type": "NODE_DELETION",
+            "typeCode": 31,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1449,
+            "endOffset": 1511,
+            "framedLength": 62,
+            "payloadStart": 1457,
+            "payloadEnd": 1503,
+            "type": "REL_DETACH_DELETE",
+            "typeCode": 34,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1511,
+            "endOffset": 1573,
+            "framedLength": 62,
+            "payloadStart": 1519,
+            "payloadEnd": 1565,
+            "type": "REL_DETACH_DELETE",
+            "typeCode": 34,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1573,
+            "endOffset": 1635,
+            "framedLength": 62,
+            "payloadStart": 1581,
+            "payloadEnd": 1627,
+            "type": "REL_DETACH_DELETE",
+            "typeCode": 34,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1635,
+            "endOffset": 1697,
+            "framedLength": 62,
+            "payloadStart": 1643,
+            "payloadEnd": 1689,
+            "type": "REL_DETACH_DELETE",
+            "typeCode": 34,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1697,
+            "endOffset": 1714,
+            "framedLength": 17,
+            "payloadStart": 1705,
+            "payloadEnd": 1706,
+            "type": "COMMIT",
+            "typeCode": 2,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1714,
+            "endOffset": 1731,
+            "framedLength": 17,
+            "payloadStart": 1722,
+            "payloadEnd": 1723,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1731,
+            "endOffset": 1864,
+            "framedLength": 133,
+            "payloadStart": 1739,
+            "payloadEnd": 1856,
+            "type": "REL_DELETION",
+            "typeCode": 33,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1864,
+            "endOffset": 1881,
+            "framedLength": 17,
+            "payloadStart": 1872,
+            "payloadEnd": 1873,
+            "type": "COMMIT",
+            "typeCode": 2,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1881,
+            "endOffset": 1898,
+            "framedLength": 17,
+            "payloadStart": 1889,
+            "payloadEnd": 1890,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1898,
+            "endOffset": 1988,
+            "framedLength": 90,
+            "payloadStart": 1906,
+            "payloadEnd": 1980,
+            "type": "ALTER_TABLE_ENTRY",
+            "typeCode": 17,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1988,
+            "endOffset": 2005,
+            "framedLength": 17,
+            "payloadStart": 1996,
+            "payloadEnd": 1997,
+            "type": "COMMIT",
+            "typeCode": 2,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 2005,
+            "endOffset": 2022,
+            "framedLength": 17,
+            "payloadStart": 2013,
+            "payloadEnd": 2014,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 2022,
+            "endOffset": 2048,
+            "framedLength": 26,
+            "payloadStart": 2030,
+            "payloadEnd": 2040,
+            "type": "DROP_CATALOG_ENTRY",
+            "typeCode": 16,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 2048,
+            "endOffset": 2074,
+            "framedLength": 26,
+            "payloadStart": 2056,
+            "payloadEnd": 2066,
+            "type": "DROP_CATALOG_ENTRY",
+            "typeCode": 16,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 2074,
+            "endOffset": 2091,
+            "framedLength": 17,
+            "payloadStart": 2082,
+            "payloadEnd": 2083,
+            "type": "COMMIT",
+            "typeCode": 2,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 2091,
+            "endOffset": 2108,
+            "framedLength": 17,
+            "payloadStart": 2099,
+            "payloadEnd": 2100,
+            "type": "CHECKPOINT",
+            "typeCode": 254,
+            "checksumValid": true
+          }
+        ],
+        "lastCommitEndOffset": 2091,
+        "suffixClass": "CLEAN",
+        "firstAffectedOffset": null,
+        "availableExtent": 0,
+        "checkpoint": "FINAL",
+        "diagnostics": []
+      },
+      "nativeVerification": {
+        "method": "oracle-read-only-refusal",
+        "command": "lbug -r <scratch>/verify-checkpoint-final   # with verify-checkpoint-final.wal.checkpoint present",
+        "outcome": "open refused: 'Cannot open database in read-only mode while checkpoint is in progress' (native throwIfReadOnlyCheckpointState)"
+      }
+    },
+    "enabled/frozen/interrupted-no-checkpoint.wal.checkpoint": {
+      "sha256": "950bb9c68befdd02ef4be758fd5d03f2199561663f9313567b4ef8d02af5da13",
+      "size": 2091,
+      "origin": "derived",
+      "parent": "enabled/multi-tx-mixed.wal",
+      "derivation": "multi-tx-mixed bytes verbatim under the frozen-WAL name (last frame COMMIT; an interrupted checkpoint that never wrote its CHECKPOINT record)",
+      "checksumMode": "enabled",
+      "pairedDatabase": "../databases/fixture-db-multi",
+      "header": {
+        "databaseId": "f453560a372072984242c9dd8d4d654b",
+        "checksumsEnabled": true
+      },
+      "expected": {
+        "records": [
+          {
+            "startOffset": 25,
+            "endOffset": 42,
+            "framedLength": 17,
+            "payloadStart": 33,
+            "payloadEnd": 34,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 42,
+            "endOffset": 139,
+            "framedLength": 97,
+            "payloadStart": 50,
+            "payloadEnd": 131,
+            "type": "TABLE_INSERTION",
+            "typeCode": 30,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 139,
+            "endOffset": 156,
+            "framedLength": 17,
+            "payloadStart": 147,
+            "payloadEnd": 148,
+            "type": "COMMIT",
+            "typeCode": 2,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 156,
+            "endOffset": 173,
+            "framedLength": 17,
+            "payloadStart": 164,
+            "payloadEnd": 165,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 173,
+            "endOffset": 238,
+            "framedLength": 65,
+            "payloadStart": 181,
+            "payloadEnd": 230,
+            "type": "NODE_UPDATE",
+            "typeCode": 32,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 238,
+            "endOffset": 255,
+            "framedLength": 17,
+            "payloadStart": 246,
+            "payloadEnd": 247,
+            "type": "COMMIT",
+            "typeCode": 2,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 255,
+            "endOffset": 272,
+            "framedLength": 17,
+            "payloadStart": 263,
+            "payloadEnd": 264,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 272,
+            "endOffset": 455,
+            "framedLength": 183,
+            "payloadStart": 280,
+            "payloadEnd": 447,
+            "type": "CREATE_CATALOG_ENTRY",
+            "typeCode": 14,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 455,
+            "endOffset": 472,
+            "framedLength": 17,
+            "payloadStart": 463,
+            "payloadEnd": 464,
+            "type": "COMMIT",
+            "typeCode": 2,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 472,
+            "endOffset": 489,
+            "framedLength": 17,
+            "payloadStart": 480,
+            "payloadEnd": 481,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 489,
+            "endOffset": 754,
+            "framedLength": 265,
+            "payloadStart": 497,
+            "payloadEnd": 746,
+            "type": "CREATE_CATALOG_ENTRY",
+            "typeCode": 14,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 754,
+            "endOffset": 771,
+            "framedLength": 17,
+            "payloadStart": 762,
+            "payloadEnd": 763,
+            "type": "COMMIT",
+            "typeCode": 2,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 771,
+            "endOffset": 788,
+            "framedLength": 17,
+            "payloadStart": 779,
+            "payloadEnd": 780,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 788,
+            "endOffset": 962,
+            "framedLength": 174,
+            "payloadStart": 796,
+            "payloadEnd": 954,
+            "type": "TABLE_INSERTION",
+            "typeCode": 30,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 962,
+            "endOffset": 979,
+            "framedLength": 17,
+            "payloadStart": 970,
+            "payloadEnd": 971,
+            "type": "COMMIT",
+            "typeCode": 2,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 979,
+            "endOffset": 996,
+            "framedLength": 17,
+            "payloadStart": 987,
+            "payloadEnd": 988,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 996,
+            "endOffset": 1161,
+            "framedLength": 165,
+            "payloadStart": 1004,
+            "payloadEnd": 1153,
+            "type": "REL_UPDATE",
+            "typeCode": 35,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1161,
+            "endOffset": 1178,
+            "framedLength": 17,
+            "payloadStart": 1169,
+            "payloadEnd": 1170,
+            "type": "COMMIT",
+            "typeCode": 2,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1178,
+            "endOffset": 1195,
+            "framedLength": 17,
+            "payloadStart": 1186,
+            "payloadEnd": 1187,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1195,
+            "endOffset": 1284,
+            "framedLength": 89,
+            "payloadStart": 1203,
+            "payloadEnd": 1276,
+            "type": "CREATE_CATALOG_ENTRY",
+            "typeCode": 14,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1284,
+            "endOffset": 1301,
+            "framedLength": 17,
+            "payloadStart": 1292,
+            "payloadEnd": 1293,
+            "type": "COMMIT",
+            "typeCode": 2,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1301,
+            "endOffset": 1318,
+            "framedLength": 17,
+            "payloadStart": 1309,
+            "payloadEnd": 1310,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1318,
+            "endOffset": 1351,
+            "framedLength": 33,
+            "payloadStart": 1326,
+            "payloadEnd": 1343,
+            "type": "UPDATE_SEQUENCE",
+            "typeCode": 18,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1351,
+            "endOffset": 1368,
+            "framedLength": 17,
+            "payloadStart": 1359,
+            "payloadEnd": 1360,
+            "type": "COMMIT",
+            "typeCode": 2,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1368,
+            "endOffset": 1385,
+            "framedLength": 17,
+            "payloadStart": 1376,
+            "payloadEnd": 1377,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1385,
+            "endOffset": 1449,
+            "framedLength": 64,
+            "payloadStart": 1393,
+            "payloadEnd": 1441,
+            "type": "NODE_DELETION",
+            "typeCode": 31,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1449,
+            "endOffset": 1511,
+            "framedLength": 62,
+            "payloadStart": 1457,
+            "payloadEnd": 1503,
+            "type": "REL_DETACH_DELETE",
+            "typeCode": 34,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1511,
+            "endOffset": 1573,
+            "framedLength": 62,
+            "payloadStart": 1519,
+            "payloadEnd": 1565,
+            "type": "REL_DETACH_DELETE",
+            "typeCode": 34,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1573,
+            "endOffset": 1635,
+            "framedLength": 62,
+            "payloadStart": 1581,
+            "payloadEnd": 1627,
+            "type": "REL_DETACH_DELETE",
+            "typeCode": 34,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1635,
+            "endOffset": 1697,
+            "framedLength": 62,
+            "payloadStart": 1643,
+            "payloadEnd": 1689,
+            "type": "REL_DETACH_DELETE",
+            "typeCode": 34,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1697,
+            "endOffset": 1714,
+            "framedLength": 17,
+            "payloadStart": 1705,
+            "payloadEnd": 1706,
+            "type": "COMMIT",
+            "typeCode": 2,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1714,
+            "endOffset": 1731,
+            "framedLength": 17,
+            "payloadStart": 1722,
+            "payloadEnd": 1723,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1731,
+            "endOffset": 1864,
+            "framedLength": 133,
+            "payloadStart": 1739,
+            "payloadEnd": 1856,
+            "type": "REL_DELETION",
+            "typeCode": 33,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1864,
+            "endOffset": 1881,
+            "framedLength": 17,
+            "payloadStart": 1872,
+            "payloadEnd": 1873,
+            "type": "COMMIT",
+            "typeCode": 2,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1881,
+            "endOffset": 1898,
+            "framedLength": 17,
+            "payloadStart": 1889,
+            "payloadEnd": 1890,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1898,
+            "endOffset": 1988,
+            "framedLength": 90,
+            "payloadStart": 1906,
+            "payloadEnd": 1980,
+            "type": "ALTER_TABLE_ENTRY",
+            "typeCode": 17,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1988,
+            "endOffset": 2005,
+            "framedLength": 17,
+            "payloadStart": 1996,
+            "payloadEnd": 1997,
+            "type": "COMMIT",
+            "typeCode": 2,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 2005,
+            "endOffset": 2022,
+            "framedLength": 17,
+            "payloadStart": 2013,
+            "payloadEnd": 2014,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 2022,
+            "endOffset": 2048,
+            "framedLength": 26,
+            "payloadStart": 2030,
+            "payloadEnd": 2040,
+            "type": "DROP_CATALOG_ENTRY",
+            "typeCode": 16,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 2048,
+            "endOffset": 2074,
+            "framedLength": 26,
+            "payloadStart": 2056,
+            "payloadEnd": 2066,
+            "type": "DROP_CATALOG_ENTRY",
+            "typeCode": 16,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 2074,
+            "endOffset": 2091,
+            "framedLength": 17,
+            "payloadStart": 2082,
+            "payloadEnd": 2083,
+            "type": "COMMIT",
+            "typeCode": 2,
+            "checksumValid": true
+          }
+        ],
+        "lastCommitEndOffset": 2091,
+        "suffixClass": "CLEAN",
+        "firstAffectedOffset": null,
+        "availableExtent": 0,
+        "checkpoint": "NONE",
+        "diagnostics": []
+      },
+      "nativeVerification": {
+        "method": "oracle-read-only-refusal",
+        "command": "lbug -r <scratch>/verify-interrupted-no-checkpoint   # with verify-interrupted-no-checkpoint.wal.checkpoint present",
+        "outcome": "open refused: 'Cannot open database in read-only mode while checkpoint is in progress' (native throwIfReadOnlyCheckpointState)"
+      }
+    },
+    "enabled/impossible-length.wal": {
+      "sha256": "b41158650a8335b4b39ce83f5d12cd13273c0c8facaaba255276ec12f34f6f41",
+      "size": 156,
+      "origin": "derived",
+      "parent": "enabled/insert-single-tx.wal",
+      "derivation": "TABLE_INSERTION u64 length prefix at offset 42 replaced by 2^63; frame checksum recomputed",
+      "checksumMode": "enabled",
+      "pairedDatabase": null,
+      "header": {
+        "databaseId": "010a4c5d3694c68dab44184eef1b79ce",
+        "checksumsEnabled": true
+      },
+      "expected": {
+        "records": [
+          {
+            "startOffset": 25,
+            "endOffset": 42,
+            "framedLength": 17,
+            "payloadStart": 33,
+            "payloadEnd": 34,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          }
+        ],
+        "lastCommitEndOffset": 0,
+        "suffixClass": "CORRUPT",
+        "firstAffectedOffset": 42,
+        "availableExtent": 114,
+        "checkpoint": "NONE",
+        "diagnostics": [
+          "IMPOSSIBLE_RECORD_LENGTH"
+        ]
+      },
+      "nativeVerification": {
+        "method": "frame-parse",
+        "command": "python3 tools/generate-wal-fixtures.py --check",
+        "outcome": "declared payload length 2^63 exceeds any possible frame"
+      }
+    },
+    "enabled/insert-single-tx.wal": {
+      "sha256": "5c17e005e122cc86b12a2c82afbac8e92b625a7f0c4fede3fe74e6342a2b0a9f",
+      "size": 156,
+      "origin": "oracle-session",
+      "checksumMode": "enabled",
+      "pairedDatabase": "../databases/fixture-db",
+      "header": {
+        "databaseId": "010a4c5d3694c68dab44184eef1b79ce",
+        "checksumsEnabled": true
+      },
+      "expected": {
+        "records": [
+          {
+            "startOffset": 25,
+            "endOffset": 42,
+            "framedLength": 17,
+            "payloadStart": 33,
+            "payloadEnd": 34,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 42,
+            "endOffset": 139,
+            "framedLength": 97,
+            "payloadStart": 50,
+            "payloadEnd": 131,
+            "type": "TABLE_INSERTION",
+            "typeCode": 30,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 139,
+            "endOffset": 156,
+            "framedLength": 17,
+            "payloadStart": 147,
+            "payloadEnd": 148,
+            "type": "COMMIT",
+            "typeCode": 2,
+            "checksumValid": true
+          }
+        ],
+        "lastCommitEndOffset": 156,
+        "suffixClass": "CLEAN",
+        "firstAffectedOffset": null,
+        "availableExtent": 0,
+        "checkpoint": "NONE",
+        "diagnostics": []
+      },
+      "nativeVerification": {
+        "method": "oracle-replay",
+        "command": "lbug <scratch>/verify-insert-single-tx -p <scratch>/verify-insert-single-tx/hist  # stdin: 'MATCH (p:Person) RETURN p.name ORDER BY p.name;' then :quit",
+        "outcome": "replay clean; Alice, Bob, Carol, Eve visible in query result"
+      }
+    },
+    "enabled/load-extension-appended.wal": {
+      "sha256": "fb969a1f70fd6e85a9f9a631551556cdc2730a509cfe2ec9a97039938f10c276",
+      "size": 233,
+      "origin": "derived",
+      "parent": "enabled/insert-single-tx.wal",
+      "derivation": "appended frames [BEGIN, LOAD_EXTENSION(path='lbug4j_w0_probe.so'), COMMIT] with port-computed checksums",
+      "checksumMode": "enabled",
+      "pairedDatabase": "../databases/fixture-db",
+      "header": {
+        "databaseId": "010a4c5d3694c68dab44184eef1b79ce",
+        "checksumsEnabled": true
+      },
+      "expected": {
+        "records": [
+          {
+            "startOffset": 25,
+            "endOffset": 42,
+            "framedLength": 17,
+            "payloadStart": 33,
+            "payloadEnd": 34,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 42,
+            "endOffset": 139,
+            "framedLength": 97,
+            "payloadStart": 50,
+            "payloadEnd": 131,
+            "type": "TABLE_INSERTION",
+            "typeCode": 30,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 139,
+            "endOffset": 156,
+            "framedLength": 17,
+            "payloadStart": 147,
+            "payloadEnd": 148,
+            "type": "COMMIT",
+            "typeCode": 2,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 156,
+            "endOffset": 173,
+            "framedLength": 17,
+            "payloadStart": 164,
+            "payloadEnd": 165,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 173,
+            "endOffset": 216,
+            "framedLength": 43,
+            "payloadStart": 181,
+            "payloadEnd": 208,
+            "type": "LOAD_EXTENSION",
+            "typeCode": 100,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 216,
+            "endOffset": 233,
+            "framedLength": 17,
+            "payloadStart": 224,
+            "payloadEnd": 225,
+            "type": "COMMIT",
+            "typeCode": 2,
+            "checksumValid": true
+          }
+        ],
+        "lastCommitEndOffset": 233,
+        "suffixClass": "CLEAN",
+        "firstAffectedOffset": null,
+        "availableExtent": 0,
+        "checkpoint": "NONE",
+        "diagnostics": []
+      },
+      "nativeVerification": {
+        "method": "recorded-boundary",
+        "command": "lbug <scratch>/verify-load-extension-appended -p <scratch>/verify-load-extension-appended/hist   # replay fails at open",
+        "outcome": "recorded native recovery boundary: 'IO exception: Failed to load library: lbug4j_w0_probe.so which is needed by extension: lbug4j_w0_probe.so.'"
+      }
+    },
+    "enabled/malformed-payload.wal": {
+      "sha256": "462974aec7215b5494c35f78161f9ffc701ceea10793046aa692f89c171e66c7",
+      "size": 156,
+      "origin": "derived",
+      "parent": "enabled/insert-single-tx.wal",
+      "derivation": "TABLE_INSERTION numVectors u32 at offset 68 replaced by 0x00FFFFFF; frame checksum recomputed so the failure isolates to the payload",
+      "checksumMode": "enabled",
+      "pairedDatabase": null,
+      "header": {
+        "databaseId": "010a4c5d3694c68dab44184eef1b79ce",
+        "checksumsEnabled": true
+      },
+      "expected": {
+        "records": [
+          {
+            "startOffset": 25,
+            "endOffset": 42,
+            "framedLength": 17,
+            "payloadStart": 33,
+            "payloadEnd": 34,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 42,
+            "endOffset": 139,
+            "framedLength": 97,
+            "payloadStart": 50,
+            "payloadEnd": 131,
+            "type": "TABLE_INSERTION",
+            "typeCode": 30,
+            "checksumValid": true
+          }
+        ],
+        "lastCommitEndOffset": 0,
+        "suffixClass": "CORRUPT",
+        "firstAffectedOffset": 42,
+        "availableExtent": 114,
+        "checkpoint": "NONE",
+        "diagnostics": [
+          "MALFORMED_PAYLOAD"
+        ]
+      },
+      "nativeVerification": {
+        "method": "frame-parse",
+        "command": "python3 tools/generate-wal-fixtures.py --check",
+        "outcome": "frame-valid TABLE_INSERTION whose declared vector count cannot fit the payload"
+      }
+    },
+    "enabled/multi-tx-mixed.wal": {
+      "sha256": "950bb9c68befdd02ef4be758fd5d03f2199561663f9313567b4ef8d02af5da13",
+      "size": 2091,
+      "origin": "oracle-session",
+      "checksumMode": "enabled",
+      "pairedDatabase": "../databases/fixture-db-multi",
+      "header": {
+        "databaseId": "f453560a372072984242c9dd8d4d654b",
+        "checksumsEnabled": true
+      },
+      "expected": {
+        "records": [
+          {
+            "startOffset": 25,
+            "endOffset": 42,
+            "framedLength": 17,
+            "payloadStart": 33,
+            "payloadEnd": 34,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 42,
+            "endOffset": 139,
+            "framedLength": 97,
+            "payloadStart": 50,
+            "payloadEnd": 131,
+            "type": "TABLE_INSERTION",
+            "typeCode": 30,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 139,
+            "endOffset": 156,
+            "framedLength": 17,
+            "payloadStart": 147,
+            "payloadEnd": 148,
+            "type": "COMMIT",
+            "typeCode": 2,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 156,
+            "endOffset": 173,
+            "framedLength": 17,
+            "payloadStart": 164,
+            "payloadEnd": 165,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 173,
+            "endOffset": 238,
+            "framedLength": 65,
+            "payloadStart": 181,
+            "payloadEnd": 230,
+            "type": "NODE_UPDATE",
+            "typeCode": 32,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 238,
+            "endOffset": 255,
+            "framedLength": 17,
+            "payloadStart": 246,
+            "payloadEnd": 247,
+            "type": "COMMIT",
+            "typeCode": 2,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 255,
+            "endOffset": 272,
+            "framedLength": 17,
+            "payloadStart": 263,
+            "payloadEnd": 264,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 272,
+            "endOffset": 455,
+            "framedLength": 183,
+            "payloadStart": 280,
+            "payloadEnd": 447,
+            "type": "CREATE_CATALOG_ENTRY",
+            "typeCode": 14,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 455,
+            "endOffset": 472,
+            "framedLength": 17,
+            "payloadStart": 463,
+            "payloadEnd": 464,
+            "type": "COMMIT",
+            "typeCode": 2,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 472,
+            "endOffset": 489,
+            "framedLength": 17,
+            "payloadStart": 480,
+            "payloadEnd": 481,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 489,
+            "endOffset": 754,
+            "framedLength": 265,
+            "payloadStart": 497,
+            "payloadEnd": 746,
+            "type": "CREATE_CATALOG_ENTRY",
+            "typeCode": 14,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 754,
+            "endOffset": 771,
+            "framedLength": 17,
+            "payloadStart": 762,
+            "payloadEnd": 763,
+            "type": "COMMIT",
+            "typeCode": 2,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 771,
+            "endOffset": 788,
+            "framedLength": 17,
+            "payloadStart": 779,
+            "payloadEnd": 780,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 788,
+            "endOffset": 962,
+            "framedLength": 174,
+            "payloadStart": 796,
+            "payloadEnd": 954,
+            "type": "TABLE_INSERTION",
+            "typeCode": 30,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 962,
+            "endOffset": 979,
+            "framedLength": 17,
+            "payloadStart": 970,
+            "payloadEnd": 971,
+            "type": "COMMIT",
+            "typeCode": 2,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 979,
+            "endOffset": 996,
+            "framedLength": 17,
+            "payloadStart": 987,
+            "payloadEnd": 988,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 996,
+            "endOffset": 1161,
+            "framedLength": 165,
+            "payloadStart": 1004,
+            "payloadEnd": 1153,
+            "type": "REL_UPDATE",
+            "typeCode": 35,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1161,
+            "endOffset": 1178,
+            "framedLength": 17,
+            "payloadStart": 1169,
+            "payloadEnd": 1170,
+            "type": "COMMIT",
+            "typeCode": 2,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1178,
+            "endOffset": 1195,
+            "framedLength": 17,
+            "payloadStart": 1186,
+            "payloadEnd": 1187,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1195,
+            "endOffset": 1284,
+            "framedLength": 89,
+            "payloadStart": 1203,
+            "payloadEnd": 1276,
+            "type": "CREATE_CATALOG_ENTRY",
+            "typeCode": 14,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1284,
+            "endOffset": 1301,
+            "framedLength": 17,
+            "payloadStart": 1292,
+            "payloadEnd": 1293,
+            "type": "COMMIT",
+            "typeCode": 2,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1301,
+            "endOffset": 1318,
+            "framedLength": 17,
+            "payloadStart": 1309,
+            "payloadEnd": 1310,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1318,
+            "endOffset": 1351,
+            "framedLength": 33,
+            "payloadStart": 1326,
+            "payloadEnd": 1343,
+            "type": "UPDATE_SEQUENCE",
+            "typeCode": 18,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1351,
+            "endOffset": 1368,
+            "framedLength": 17,
+            "payloadStart": 1359,
+            "payloadEnd": 1360,
+            "type": "COMMIT",
+            "typeCode": 2,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1368,
+            "endOffset": 1385,
+            "framedLength": 17,
+            "payloadStart": 1376,
+            "payloadEnd": 1377,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1385,
+            "endOffset": 1449,
+            "framedLength": 64,
+            "payloadStart": 1393,
+            "payloadEnd": 1441,
+            "type": "NODE_DELETION",
+            "typeCode": 31,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1449,
+            "endOffset": 1511,
+            "framedLength": 62,
+            "payloadStart": 1457,
+            "payloadEnd": 1503,
+            "type": "REL_DETACH_DELETE",
+            "typeCode": 34,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1511,
+            "endOffset": 1573,
+            "framedLength": 62,
+            "payloadStart": 1519,
+            "payloadEnd": 1565,
+            "type": "REL_DETACH_DELETE",
+            "typeCode": 34,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1573,
+            "endOffset": 1635,
+            "framedLength": 62,
+            "payloadStart": 1581,
+            "payloadEnd": 1627,
+            "type": "REL_DETACH_DELETE",
+            "typeCode": 34,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1635,
+            "endOffset": 1697,
+            "framedLength": 62,
+            "payloadStart": 1643,
+            "payloadEnd": 1689,
+            "type": "REL_DETACH_DELETE",
+            "typeCode": 34,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1697,
+            "endOffset": 1714,
+            "framedLength": 17,
+            "payloadStart": 1705,
+            "payloadEnd": 1706,
+            "type": "COMMIT",
+            "typeCode": 2,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1714,
+            "endOffset": 1731,
+            "framedLength": 17,
+            "payloadStart": 1722,
+            "payloadEnd": 1723,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1731,
+            "endOffset": 1864,
+            "framedLength": 133,
+            "payloadStart": 1739,
+            "payloadEnd": 1856,
+            "type": "REL_DELETION",
+            "typeCode": 33,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1864,
+            "endOffset": 1881,
+            "framedLength": 17,
+            "payloadStart": 1872,
+            "payloadEnd": 1873,
+            "type": "COMMIT",
+            "typeCode": 2,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1881,
+            "endOffset": 1898,
+            "framedLength": 17,
+            "payloadStart": 1889,
+            "payloadEnd": 1890,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1898,
+            "endOffset": 1988,
+            "framedLength": 90,
+            "payloadStart": 1906,
+            "payloadEnd": 1980,
+            "type": "ALTER_TABLE_ENTRY",
+            "typeCode": 17,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1988,
+            "endOffset": 2005,
+            "framedLength": 17,
+            "payloadStart": 1996,
+            "payloadEnd": 1997,
+            "type": "COMMIT",
+            "typeCode": 2,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 2005,
+            "endOffset": 2022,
+            "framedLength": 17,
+            "payloadStart": 2013,
+            "payloadEnd": 2014,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 2022,
+            "endOffset": 2048,
+            "framedLength": 26,
+            "payloadStart": 2030,
+            "payloadEnd": 2040,
+            "type": "DROP_CATALOG_ENTRY",
+            "typeCode": 16,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 2048,
+            "endOffset": 2074,
+            "framedLength": 26,
+            "payloadStart": 2056,
+            "payloadEnd": 2066,
+            "type": "DROP_CATALOG_ENTRY",
+            "typeCode": 16,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 2074,
+            "endOffset": 2091,
+            "framedLength": 17,
+            "payloadStart": 2082,
+            "payloadEnd": 2083,
+            "type": "COMMIT",
+            "typeCode": 2,
+            "checksumValid": true
+          }
+        ],
+        "lastCommitEndOffset": 2091,
+        "suffixClass": "CLEAN",
+        "firstAffectedOffset": null,
+        "availableExtent": 0,
+        "checkpoint": "NONE",
+        "diagnostics": []
+      },
+      "nativeVerification": {
+        "method": "oracle-replay",
+        "command": "lbug <scratch>/verify-multi-tx-mixed -p <scratch>/verify-multi-tx-mixed/hist  # stdin: 'MATCH (p:Person) RETURN p.name ORDER BY p.name;' then :quit",
+        "outcome": "replay clean; P00, P01, P02, P03, P04, P06, P07, P08, P09, P10, P11, P12 visible in query result"
+      }
+    },
+    "enabled/node-update.wal": {
+      "sha256": "671b03db4fe7f7170adc3aaf9a4b8cc8e372a7fe7a3d396517c5a0a12ca1d597",
+      "size": 124,
+      "origin": "oracle-session",
+      "checksumMode": "enabled",
+      "pairedDatabase": "../databases/fixture-db-multi",
+      "header": {
+        "databaseId": "f453560a372072984242c9dd8d4d654b",
+        "checksumsEnabled": true
+      },
+      "expected": {
+        "records": [
+          {
+            "startOffset": 25,
+            "endOffset": 42,
+            "framedLength": 17,
+            "payloadStart": 33,
+            "payloadEnd": 34,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 42,
+            "endOffset": 107,
+            "framedLength": 65,
+            "payloadStart": 50,
+            "payloadEnd": 99,
+            "type": "NODE_UPDATE",
+            "typeCode": 32,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 107,
+            "endOffset": 124,
+            "framedLength": 17,
+            "payloadStart": 115,
+            "payloadEnd": 116,
+            "type": "COMMIT",
+            "typeCode": 2,
+            "checksumValid": true
+          }
+        ],
+        "lastCommitEndOffset": 124,
+        "suffixClass": "CLEAN",
+        "firstAffectedOffset": null,
+        "availableExtent": 0,
+        "checkpoint": "NONE",
+        "diagnostics": []
+      },
+      "nativeVerification": {
+        "method": "oracle-replay",
+        "command": "lbug <scratch>/verify-node-update -p <scratch>/verify-node-update/hist  # stdin: 'MATCH (p:Person) RETURN p.name, p.age ORDER BY p.name;' then :quit",
+        "outcome": "replay clean; 99 visible in query result"
+      }
+    },
+    "enabled/remainder-0.wal": {
+      "sha256": "5a0e5b5a5826ec43adee2f0e05b674033f0fd9c70e0ad654a0ef41bd58ac8eb9",
+      "size": 286,
+      "origin": "constructed",
+      "parent": "enabled/insert-single-tx.wal",
+      "derivation": "appended [BEGIN, TABLE_INSERTION(name='R0', age=90), COMMIT]; name padded with 0 'x' so the crafted frame's 8+body bytes are congruent to 0 mod 8",
+      "checksumMode": "enabled",
+      "pairedDatabase": "../databases/fixture-db",
+      "header": {
+        "databaseId": "010a4c5d3694c68dab44184eef1b79ce",
+        "checksumsEnabled": true
+      },
+      "expected": {
+        "records": [
+          {
+            "startOffset": 25,
+            "endOffset": 42,
+            "framedLength": 17,
+            "payloadStart": 33,
+            "payloadEnd": 34,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 42,
+            "endOffset": 139,
+            "framedLength": 97,
+            "payloadStart": 50,
+            "payloadEnd": 131,
+            "type": "TABLE_INSERTION",
+            "typeCode": 30,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 139,
+            "endOffset": 156,
+            "framedLength": 17,
+            "payloadStart": 147,
+            "payloadEnd": 148,
+            "type": "COMMIT",
+            "typeCode": 2,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 156,
+            "endOffset": 173,
+            "framedLength": 17,
+            "payloadStart": 164,
+            "payloadEnd": 165,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 173,
+            "endOffset": 269,
+            "framedLength": 96,
+            "payloadStart": 181,
+            "payloadEnd": 261,
+            "type": "TABLE_INSERTION",
+            "typeCode": 30,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 269,
+            "endOffset": 286,
+            "framedLength": 17,
+            "payloadStart": 277,
+            "payloadEnd": 278,
+            "type": "COMMIT",
+            "typeCode": 2,
+            "checksumValid": true
+          }
+        ],
+        "lastCommitEndOffset": 286,
+        "suffixClass": "CLEAN",
+        "firstAffectedOffset": null,
+        "availableExtent": 0,
+        "checkpoint": "NONE",
+        "diagnostics": []
+      },
+      "nativeVerification": {
+        "method": "oracle-replay",
+        "command": "lbug <scratch>/verify-remainder-0 -p <scratch>/verify-remainder-0/hist  # stdin: 'MATCH (p:Person) RETURN p.name ORDER BY p.name;' then :quit",
+        "outcome": "replay clean; R0 visible in query result"
+      }
+    },
+    "enabled/remainder-1.wal": {
+      "sha256": "b64246fad1dbf193c4c7a794c3b4bb85ccd778af74278cf715f7fcd2484b1b1d",
+      "size": 287,
+      "origin": "constructed",
+      "parent": "enabled/insert-single-tx.wal",
+      "derivation": "appended [BEGIN, TABLE_INSERTION(name='R1x', age=91), COMMIT]; name padded with 1 'x' so the crafted frame's 8+body bytes are congruent to 1 mod 8",
+      "checksumMode": "enabled",
+      "pairedDatabase": "../databases/fixture-db",
+      "header": {
+        "databaseId": "010a4c5d3694c68dab44184eef1b79ce",
+        "checksumsEnabled": true
+      },
+      "expected": {
+        "records": [
+          {
+            "startOffset": 25,
+            "endOffset": 42,
+            "framedLength": 17,
+            "payloadStart": 33,
+            "payloadEnd": 34,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 42,
+            "endOffset": 139,
+            "framedLength": 97,
+            "payloadStart": 50,
+            "payloadEnd": 131,
+            "type": "TABLE_INSERTION",
+            "typeCode": 30,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 139,
+            "endOffset": 156,
+            "framedLength": 17,
+            "payloadStart": 147,
+            "payloadEnd": 148,
+            "type": "COMMIT",
+            "typeCode": 2,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 156,
+            "endOffset": 173,
+            "framedLength": 17,
+            "payloadStart": 164,
+            "payloadEnd": 165,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 173,
+            "endOffset": 270,
+            "framedLength": 97,
+            "payloadStart": 181,
+            "payloadEnd": 262,
+            "type": "TABLE_INSERTION",
+            "typeCode": 30,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 270,
+            "endOffset": 287,
+            "framedLength": 17,
+            "payloadStart": 278,
+            "payloadEnd": 279,
+            "type": "COMMIT",
+            "typeCode": 2,
+            "checksumValid": true
+          }
+        ],
+        "lastCommitEndOffset": 287,
+        "suffixClass": "CLEAN",
+        "firstAffectedOffset": null,
+        "availableExtent": 0,
+        "checkpoint": "NONE",
+        "diagnostics": []
+      },
+      "nativeVerification": {
+        "method": "oracle-replay",
+        "command": "lbug <scratch>/verify-remainder-1 -p <scratch>/verify-remainder-1/hist  # stdin: 'MATCH (p:Person) RETURN p.name ORDER BY p.name;' then :quit",
+        "outcome": "replay clean; R1x visible in query result"
+      }
+    },
+    "enabled/remainder-2.wal": {
+      "sha256": "7047455d1a9ab3576f76c4455626548a75bc038636b3c33d4d355da2492bce89",
+      "size": 288,
+      "origin": "constructed",
+      "parent": "enabled/insert-single-tx.wal",
+      "derivation": "appended [BEGIN, TABLE_INSERTION(name='R2xx', age=92), COMMIT]; name padded with 2 'x' so the crafted frame's 8+body bytes are congruent to 2 mod 8",
+      "checksumMode": "enabled",
+      "pairedDatabase": "../databases/fixture-db",
+      "header": {
+        "databaseId": "010a4c5d3694c68dab44184eef1b79ce",
+        "checksumsEnabled": true
+      },
+      "expected": {
+        "records": [
+          {
+            "startOffset": 25,
+            "endOffset": 42,
+            "framedLength": 17,
+            "payloadStart": 33,
+            "payloadEnd": 34,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 42,
+            "endOffset": 139,
+            "framedLength": 97,
+            "payloadStart": 50,
+            "payloadEnd": 131,
+            "type": "TABLE_INSERTION",
+            "typeCode": 30,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 139,
+            "endOffset": 156,
+            "framedLength": 17,
+            "payloadStart": 147,
+            "payloadEnd": 148,
+            "type": "COMMIT",
+            "typeCode": 2,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 156,
+            "endOffset": 173,
+            "framedLength": 17,
+            "payloadStart": 164,
+            "payloadEnd": 165,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 173,
+            "endOffset": 271,
+            "framedLength": 98,
+            "payloadStart": 181,
+            "payloadEnd": 263,
+            "type": "TABLE_INSERTION",
+            "typeCode": 30,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 271,
+            "endOffset": 288,
+            "framedLength": 17,
+            "payloadStart": 279,
+            "payloadEnd": 280,
+            "type": "COMMIT",
+            "typeCode": 2,
+            "checksumValid": true
+          }
+        ],
+        "lastCommitEndOffset": 288,
+        "suffixClass": "CLEAN",
+        "firstAffectedOffset": null,
+        "availableExtent": 0,
+        "checkpoint": "NONE",
+        "diagnostics": []
+      },
+      "nativeVerification": {
+        "method": "oracle-replay",
+        "command": "lbug <scratch>/verify-remainder-2 -p <scratch>/verify-remainder-2/hist  # stdin: 'MATCH (p:Person) RETURN p.name ORDER BY p.name;' then :quit",
+        "outcome": "replay clean; R2xx visible in query result"
+      }
+    },
+    "enabled/remainder-3.wal": {
+      "sha256": "aa5206637621d188ae56a60bd8e4377b5fef4777a1ea62a398a3bc7cf0cbaf38",
+      "size": 289,
+      "origin": "constructed",
+      "parent": "enabled/insert-single-tx.wal",
+      "derivation": "appended [BEGIN, TABLE_INSERTION(name='R3xxx', age=93), COMMIT]; name padded with 3 'x' so the crafted frame's 8+body bytes are congruent to 3 mod 8",
+      "checksumMode": "enabled",
+      "pairedDatabase": "../databases/fixture-db",
+      "header": {
+        "databaseId": "010a4c5d3694c68dab44184eef1b79ce",
+        "checksumsEnabled": true
+      },
+      "expected": {
+        "records": [
+          {
+            "startOffset": 25,
+            "endOffset": 42,
+            "framedLength": 17,
+            "payloadStart": 33,
+            "payloadEnd": 34,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 42,
+            "endOffset": 139,
+            "framedLength": 97,
+            "payloadStart": 50,
+            "payloadEnd": 131,
+            "type": "TABLE_INSERTION",
+            "typeCode": 30,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 139,
+            "endOffset": 156,
+            "framedLength": 17,
+            "payloadStart": 147,
+            "payloadEnd": 148,
+            "type": "COMMIT",
+            "typeCode": 2,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 156,
+            "endOffset": 173,
+            "framedLength": 17,
+            "payloadStart": 164,
+            "payloadEnd": 165,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 173,
+            "endOffset": 272,
+            "framedLength": 99,
+            "payloadStart": 181,
+            "payloadEnd": 264,
+            "type": "TABLE_INSERTION",
+            "typeCode": 30,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 272,
+            "endOffset": 289,
+            "framedLength": 17,
+            "payloadStart": 280,
+            "payloadEnd": 281,
+            "type": "COMMIT",
+            "typeCode": 2,
+            "checksumValid": true
+          }
+        ],
+        "lastCommitEndOffset": 289,
+        "suffixClass": "CLEAN",
+        "firstAffectedOffset": null,
+        "availableExtent": 0,
+        "checkpoint": "NONE",
+        "diagnostics": []
+      },
+      "nativeVerification": {
+        "method": "oracle-replay",
+        "command": "lbug <scratch>/verify-remainder-3 -p <scratch>/verify-remainder-3/hist  # stdin: 'MATCH (p:Person) RETURN p.name ORDER BY p.name;' then :quit",
+        "outcome": "replay clean; R3xxx visible in query result"
+      }
+    },
+    "enabled/remainder-4.wal": {
+      "sha256": "0fe5525bb506129d586f83550a32fbd98b50c27011b2e95e8ba228a9149f3c2d",
+      "size": 290,
+      "origin": "constructed",
+      "parent": "enabled/insert-single-tx.wal",
+      "derivation": "appended [BEGIN, TABLE_INSERTION(name='R4xxxx', age=94), COMMIT]; name padded with 4 'x' so the crafted frame's 8+body bytes are congruent to 4 mod 8",
+      "checksumMode": "enabled",
+      "pairedDatabase": "../databases/fixture-db",
+      "header": {
+        "databaseId": "010a4c5d3694c68dab44184eef1b79ce",
+        "checksumsEnabled": true
+      },
+      "expected": {
+        "records": [
+          {
+            "startOffset": 25,
+            "endOffset": 42,
+            "framedLength": 17,
+            "payloadStart": 33,
+            "payloadEnd": 34,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 42,
+            "endOffset": 139,
+            "framedLength": 97,
+            "payloadStart": 50,
+            "payloadEnd": 131,
+            "type": "TABLE_INSERTION",
+            "typeCode": 30,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 139,
+            "endOffset": 156,
+            "framedLength": 17,
+            "payloadStart": 147,
+            "payloadEnd": 148,
+            "type": "COMMIT",
+            "typeCode": 2,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 156,
+            "endOffset": 173,
+            "framedLength": 17,
+            "payloadStart": 164,
+            "payloadEnd": 165,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 173,
+            "endOffset": 273,
+            "framedLength": 100,
+            "payloadStart": 181,
+            "payloadEnd": 265,
+            "type": "TABLE_INSERTION",
+            "typeCode": 30,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 273,
+            "endOffset": 290,
+            "framedLength": 17,
+            "payloadStart": 281,
+            "payloadEnd": 282,
+            "type": "COMMIT",
+            "typeCode": 2,
+            "checksumValid": true
+          }
+        ],
+        "lastCommitEndOffset": 290,
+        "suffixClass": "CLEAN",
+        "firstAffectedOffset": null,
+        "availableExtent": 0,
+        "checkpoint": "NONE",
+        "diagnostics": []
+      },
+      "nativeVerification": {
+        "method": "oracle-replay",
+        "command": "lbug <scratch>/verify-remainder-4 -p <scratch>/verify-remainder-4/hist  # stdin: 'MATCH (p:Person) RETURN p.name ORDER BY p.name;' then :quit",
+        "outcome": "replay clean; R4xxxx visible in query result"
+      }
+    },
+    "enabled/remainder-5.wal": {
+      "sha256": "a8f40f2169265bae28e97410580d7ca00a9c9e90b2ef963e2f0307b1d733f321",
+      "size": 291,
+      "origin": "constructed",
+      "parent": "enabled/insert-single-tx.wal",
+      "derivation": "appended [BEGIN, TABLE_INSERTION(name='R5xxxxx', age=95), COMMIT]; name padded with 5 'x' so the crafted frame's 8+body bytes are congruent to 5 mod 8",
+      "checksumMode": "enabled",
+      "pairedDatabase": "../databases/fixture-db",
+      "header": {
+        "databaseId": "010a4c5d3694c68dab44184eef1b79ce",
+        "checksumsEnabled": true
+      },
+      "expected": {
+        "records": [
+          {
+            "startOffset": 25,
+            "endOffset": 42,
+            "framedLength": 17,
+            "payloadStart": 33,
+            "payloadEnd": 34,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 42,
+            "endOffset": 139,
+            "framedLength": 97,
+            "payloadStart": 50,
+            "payloadEnd": 131,
+            "type": "TABLE_INSERTION",
+            "typeCode": 30,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 139,
+            "endOffset": 156,
+            "framedLength": 17,
+            "payloadStart": 147,
+            "payloadEnd": 148,
+            "type": "COMMIT",
+            "typeCode": 2,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 156,
+            "endOffset": 173,
+            "framedLength": 17,
+            "payloadStart": 164,
+            "payloadEnd": 165,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 173,
+            "endOffset": 274,
+            "framedLength": 101,
+            "payloadStart": 181,
+            "payloadEnd": 266,
+            "type": "TABLE_INSERTION",
+            "typeCode": 30,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 274,
+            "endOffset": 291,
+            "framedLength": 17,
+            "payloadStart": 282,
+            "payloadEnd": 283,
+            "type": "COMMIT",
+            "typeCode": 2,
+            "checksumValid": true
+          }
+        ],
+        "lastCommitEndOffset": 291,
+        "suffixClass": "CLEAN",
+        "firstAffectedOffset": null,
+        "availableExtent": 0,
+        "checkpoint": "NONE",
+        "diagnostics": []
+      },
+      "nativeVerification": {
+        "method": "oracle-replay",
+        "command": "lbug <scratch>/verify-remainder-5 -p <scratch>/verify-remainder-5/hist  # stdin: 'MATCH (p:Person) RETURN p.name ORDER BY p.name;' then :quit",
+        "outcome": "replay clean; R5xxxxx visible in query result"
+      }
+    },
+    "enabled/remainder-6.wal": {
+      "sha256": "e3c991910496a7844308a66a05bda376d1011b19056454f59d8824cf17769784",
+      "size": 292,
+      "origin": "constructed",
+      "parent": "enabled/insert-single-tx.wal",
+      "derivation": "appended [BEGIN, TABLE_INSERTION(name='R6xxxxxx', age=96), COMMIT]; name padded with 6 'x' so the crafted frame's 8+body bytes are congruent to 6 mod 8",
+      "checksumMode": "enabled",
+      "pairedDatabase": "../databases/fixture-db",
+      "header": {
+        "databaseId": "010a4c5d3694c68dab44184eef1b79ce",
+        "checksumsEnabled": true
+      },
+      "expected": {
+        "records": [
+          {
+            "startOffset": 25,
+            "endOffset": 42,
+            "framedLength": 17,
+            "payloadStart": 33,
+            "payloadEnd": 34,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 42,
+            "endOffset": 139,
+            "framedLength": 97,
+            "payloadStart": 50,
+            "payloadEnd": 131,
+            "type": "TABLE_INSERTION",
+            "typeCode": 30,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 139,
+            "endOffset": 156,
+            "framedLength": 17,
+            "payloadStart": 147,
+            "payloadEnd": 148,
+            "type": "COMMIT",
+            "typeCode": 2,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 156,
+            "endOffset": 173,
+            "framedLength": 17,
+            "payloadStart": 164,
+            "payloadEnd": 165,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 173,
+            "endOffset": 275,
+            "framedLength": 102,
+            "payloadStart": 181,
+            "payloadEnd": 267,
+            "type": "TABLE_INSERTION",
+            "typeCode": 30,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 275,
+            "endOffset": 292,
+            "framedLength": 17,
+            "payloadStart": 283,
+            "payloadEnd": 284,
+            "type": "COMMIT",
+            "typeCode": 2,
+            "checksumValid": true
+          }
+        ],
+        "lastCommitEndOffset": 292,
+        "suffixClass": "CLEAN",
+        "firstAffectedOffset": null,
+        "availableExtent": 0,
+        "checkpoint": "NONE",
+        "diagnostics": []
+      },
+      "nativeVerification": {
+        "method": "oracle-replay",
+        "command": "lbug <scratch>/verify-remainder-6 -p <scratch>/verify-remainder-6/hist  # stdin: 'MATCH (p:Person) RETURN p.name ORDER BY p.name;' then :quit",
+        "outcome": "replay clean; R6xxxxxx visible in query result"
+      }
+    },
+    "enabled/remainder-7.wal": {
+      "sha256": "8005486d7d781990c6f4e59f11e8adbdbcaed0f3f4fbce1d0678a4224d6c95b5",
+      "size": 293,
+      "origin": "constructed",
+      "parent": "enabled/insert-single-tx.wal",
+      "derivation": "appended [BEGIN, TABLE_INSERTION(name='R7xxxxxxx', age=97), COMMIT]; name padded with 7 'x' so the crafted frame's 8+body bytes are congruent to 7 mod 8",
+      "checksumMode": "enabled",
+      "pairedDatabase": "../databases/fixture-db",
+      "header": {
+        "databaseId": "010a4c5d3694c68dab44184eef1b79ce",
+        "checksumsEnabled": true
+      },
+      "expected": {
+        "records": [
+          {
+            "startOffset": 25,
+            "endOffset": 42,
+            "framedLength": 17,
+            "payloadStart": 33,
+            "payloadEnd": 34,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 42,
+            "endOffset": 139,
+            "framedLength": 97,
+            "payloadStart": 50,
+            "payloadEnd": 131,
+            "type": "TABLE_INSERTION",
+            "typeCode": 30,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 139,
+            "endOffset": 156,
+            "framedLength": 17,
+            "payloadStart": 147,
+            "payloadEnd": 148,
+            "type": "COMMIT",
+            "typeCode": 2,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 156,
+            "endOffset": 173,
+            "framedLength": 17,
+            "payloadStart": 164,
+            "payloadEnd": 165,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 173,
+            "endOffset": 276,
+            "framedLength": 103,
+            "payloadStart": 181,
+            "payloadEnd": 268,
+            "type": "TABLE_INSERTION",
+            "typeCode": 30,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 276,
+            "endOffset": 293,
+            "framedLength": 17,
+            "payloadStart": 284,
+            "payloadEnd": 285,
+            "type": "COMMIT",
+            "typeCode": 2,
+            "checksumValid": true
+          }
+        ],
+        "lastCommitEndOffset": 293,
+        "suffixClass": "CLEAN",
+        "firstAffectedOffset": null,
+        "availableExtent": 0,
+        "checkpoint": "NONE",
+        "diagnostics": []
+      },
+      "nativeVerification": {
+        "method": "oracle-replay",
+        "command": "lbug <scratch>/verify-remainder-7 -p <scratch>/verify-remainder-7/hist  # stdin: 'MATCH (p:Person) RETURN p.name ORDER BY p.name;' then :quit",
+        "outcome": "replay clean; R7xxxxxxx visible in query result"
+      }
+    },
+    "enabled/torn-checksum.wal": {
+      "sha256": "4506e2f81fafe2803e8a5e1eef5603108f0601eb462727896841f6e623012675",
+      "size": 152,
+      "origin": "derived",
+      "parent": "enabled/insert-single-tx.wal",
+      "derivation": "truncated 4 bytes into the final COMMIT frame's checksum word",
+      "checksumMode": "enabled",
+      "pairedDatabase": null,
+      "header": {
+        "databaseId": "010a4c5d3694c68dab44184eef1b79ce",
+        "checksumsEnabled": true
+      },
+      "expected": {
+        "records": [
+          {
+            "startOffset": 25,
+            "endOffset": 42,
+            "framedLength": 17,
+            "payloadStart": 33,
+            "payloadEnd": 34,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 42,
+            "endOffset": 139,
+            "framedLength": 97,
+            "payloadStart": 50,
+            "payloadEnd": 131,
+            "type": "TABLE_INSERTION",
+            "typeCode": 30,
+            "checksumValid": true
+          }
+        ],
+        "lastCommitEndOffset": 0,
+        "suffixClass": "TORN",
+        "firstAffectedOffset": 139,
+        "availableExtent": 13,
+        "checkpoint": "NONE",
+        "diagnostics": [
+          "TRUNCATED_CHECKSUM"
+        ]
+      },
+      "nativeVerification": {
+        "method": "frame-parse",
+        "command": "python3 tools/generate-wal-fixtures.py --check",
+        "outcome": "final COMMIT frame body complete; its checksum word is truncated to 4 bytes"
+      }
+    },
+    "enabled/torn-frame.wal": {
+      "sha256": "9344bab5f2f93293d2342557d491225f01613dd05e31fa796d41e95c60926f55",
+      "size": 60,
+      "origin": "derived",
+      "parent": "enabled/insert-single-tx.wal",
+      "derivation": "truncated 10 bytes into the TABLE_INSERTION body (body starts at 50)",
+      "checksumMode": "enabled",
+      "pairedDatabase": null,
+      "header": {
+        "databaseId": "010a4c5d3694c68dab44184eef1b79ce",
+        "checksumsEnabled": true
+      },
+      "expected": {
+        "records": [
+          {
+            "startOffset": 25,
+            "endOffset": 42,
+            "framedLength": 17,
+            "payloadStart": 33,
+            "payloadEnd": 34,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          }
+        ],
+        "lastCommitEndOffset": 0,
+        "suffixClass": "TORN",
+        "firstAffectedOffset": 42,
+        "availableExtent": 18,
+        "checkpoint": "NONE",
+        "diagnostics": [
+          "TRUNCATED_FRAME"
+        ]
+      },
+      "nativeVerification": {
+        "method": "frame-parse",
+        "command": "python3 tools/generate-wal-fixtures.py --check",
+        "outcome": "TABLE_INSERTION body truncated mid-payload"
+      }
+    },
+    "enabled/torn-header-10.wal": {
+      "sha256": "27ee5ec538629c2fbf3635eae0d897a75cdfc27bb339dcd3eecc8a14ba83704a",
+      "size": 10,
+      "origin": "derived",
+      "parent": "enabled/insert-single-tx.wal",
+      "derivation": "kept the first 10 bytes: cuts inside the 16-byte databaseID",
+      "checksumMode": "enabled",
+      "pairedDatabase": null,
+      "header": null,
+      "expected": {
+        "records": [],
+        "lastCommitEndOffset": 0,
+        "suffixClass": "TORN",
+        "firstAffectedOffset": 0,
+        "availableExtent": 10,
+        "checkpoint": "NONE",
+        "diagnostics": [
+          "TRUNCATED_HEADER"
+        ]
+      },
+      "nativeVerification": {
+        "method": "frame-parse",
+        "command": "python3 tools/generate-wal-fixtures.py --check",
+        "outcome": "fewer than 17 bytes present; the header object cannot be read"
+      }
+    },
+    "enabled/torn-header-20.wal": {
+      "sha256": "5fa092c2f1d179e141943b1241a80f4181d36eacfe3c13e9f41397010dc65d5b",
+      "size": 20,
+      "origin": "derived",
+      "parent": "enabled/insert-single-tx.wal",
+      "derivation": "kept the first 20 bytes: the 17 content bytes are complete but only 3 of the 8 header checksum-word bytes (offsets 17-24) are present",
+      "checksumMode": "enabled",
+      "pairedDatabase": null,
+      "header": {
+        "databaseId": "010a4c5d3694c68dab44184eef1b79ce",
+        "checksumsEnabled": true
+      },
+      "expected": {
+        "records": [],
+        "lastCommitEndOffset": 0,
+        "suffixClass": "TORN",
+        "firstAffectedOffset": 0,
+        "availableExtent": 20,
+        "checkpoint": "NONE",
+        "diagnostics": [
+          "TRUNCATED_HEADER"
+        ]
+      },
+      "nativeVerification": {
+        "method": "frame-parse",
+        "command": "python3 tools/generate-wal-fixtures.py --check",
+        "outcome": "header content complete; header checksum word truncated"
+      }
+    },
+    "enabled/uncommitted-tail.wal": {
+      "sha256": "2f116479ad333b47abe58b0fbb93ac7656c24940989fbb6aca000187bb46f01a",
+      "size": 2074,
+      "origin": "derived",
+      "parent": "enabled/multi-tx-mixed.wal",
+      "derivation": "truncated at offset 2074 to drop exactly the final COMMIT frame",
+      "checksumMode": "enabled",
+      "pairedDatabase": "../databases/fixture-db-multi",
+      "header": {
+        "databaseId": "f453560a372072984242c9dd8d4d654b",
+        "checksumsEnabled": true
+      },
+      "expected": {
+        "records": [
+          {
+            "startOffset": 25,
+            "endOffset": 42,
+            "framedLength": 17,
+            "payloadStart": 33,
+            "payloadEnd": 34,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 42,
+            "endOffset": 139,
+            "framedLength": 97,
+            "payloadStart": 50,
+            "payloadEnd": 131,
+            "type": "TABLE_INSERTION",
+            "typeCode": 30,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 139,
+            "endOffset": 156,
+            "framedLength": 17,
+            "payloadStart": 147,
+            "payloadEnd": 148,
+            "type": "COMMIT",
+            "typeCode": 2,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 156,
+            "endOffset": 173,
+            "framedLength": 17,
+            "payloadStart": 164,
+            "payloadEnd": 165,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 173,
+            "endOffset": 238,
+            "framedLength": 65,
+            "payloadStart": 181,
+            "payloadEnd": 230,
+            "type": "NODE_UPDATE",
+            "typeCode": 32,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 238,
+            "endOffset": 255,
+            "framedLength": 17,
+            "payloadStart": 246,
+            "payloadEnd": 247,
+            "type": "COMMIT",
+            "typeCode": 2,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 255,
+            "endOffset": 272,
+            "framedLength": 17,
+            "payloadStart": 263,
+            "payloadEnd": 264,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 272,
+            "endOffset": 455,
+            "framedLength": 183,
+            "payloadStart": 280,
+            "payloadEnd": 447,
+            "type": "CREATE_CATALOG_ENTRY",
+            "typeCode": 14,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 455,
+            "endOffset": 472,
+            "framedLength": 17,
+            "payloadStart": 463,
+            "payloadEnd": 464,
+            "type": "COMMIT",
+            "typeCode": 2,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 472,
+            "endOffset": 489,
+            "framedLength": 17,
+            "payloadStart": 480,
+            "payloadEnd": 481,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 489,
+            "endOffset": 754,
+            "framedLength": 265,
+            "payloadStart": 497,
+            "payloadEnd": 746,
+            "type": "CREATE_CATALOG_ENTRY",
+            "typeCode": 14,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 754,
+            "endOffset": 771,
+            "framedLength": 17,
+            "payloadStart": 762,
+            "payloadEnd": 763,
+            "type": "COMMIT",
+            "typeCode": 2,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 771,
+            "endOffset": 788,
+            "framedLength": 17,
+            "payloadStart": 779,
+            "payloadEnd": 780,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 788,
+            "endOffset": 962,
+            "framedLength": 174,
+            "payloadStart": 796,
+            "payloadEnd": 954,
+            "type": "TABLE_INSERTION",
+            "typeCode": 30,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 962,
+            "endOffset": 979,
+            "framedLength": 17,
+            "payloadStart": 970,
+            "payloadEnd": 971,
+            "type": "COMMIT",
+            "typeCode": 2,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 979,
+            "endOffset": 996,
+            "framedLength": 17,
+            "payloadStart": 987,
+            "payloadEnd": 988,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 996,
+            "endOffset": 1161,
+            "framedLength": 165,
+            "payloadStart": 1004,
+            "payloadEnd": 1153,
+            "type": "REL_UPDATE",
+            "typeCode": 35,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1161,
+            "endOffset": 1178,
+            "framedLength": 17,
+            "payloadStart": 1169,
+            "payloadEnd": 1170,
+            "type": "COMMIT",
+            "typeCode": 2,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1178,
+            "endOffset": 1195,
+            "framedLength": 17,
+            "payloadStart": 1186,
+            "payloadEnd": 1187,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1195,
+            "endOffset": 1284,
+            "framedLength": 89,
+            "payloadStart": 1203,
+            "payloadEnd": 1276,
+            "type": "CREATE_CATALOG_ENTRY",
+            "typeCode": 14,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1284,
+            "endOffset": 1301,
+            "framedLength": 17,
+            "payloadStart": 1292,
+            "payloadEnd": 1293,
+            "type": "COMMIT",
+            "typeCode": 2,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1301,
+            "endOffset": 1318,
+            "framedLength": 17,
+            "payloadStart": 1309,
+            "payloadEnd": 1310,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1318,
+            "endOffset": 1351,
+            "framedLength": 33,
+            "payloadStart": 1326,
+            "payloadEnd": 1343,
+            "type": "UPDATE_SEQUENCE",
+            "typeCode": 18,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1351,
+            "endOffset": 1368,
+            "framedLength": 17,
+            "payloadStart": 1359,
+            "payloadEnd": 1360,
+            "type": "COMMIT",
+            "typeCode": 2,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1368,
+            "endOffset": 1385,
+            "framedLength": 17,
+            "payloadStart": 1376,
+            "payloadEnd": 1377,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1385,
+            "endOffset": 1449,
+            "framedLength": 64,
+            "payloadStart": 1393,
+            "payloadEnd": 1441,
+            "type": "NODE_DELETION",
+            "typeCode": 31,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1449,
+            "endOffset": 1511,
+            "framedLength": 62,
+            "payloadStart": 1457,
+            "payloadEnd": 1503,
+            "type": "REL_DETACH_DELETE",
+            "typeCode": 34,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1511,
+            "endOffset": 1573,
+            "framedLength": 62,
+            "payloadStart": 1519,
+            "payloadEnd": 1565,
+            "type": "REL_DETACH_DELETE",
+            "typeCode": 34,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1573,
+            "endOffset": 1635,
+            "framedLength": 62,
+            "payloadStart": 1581,
+            "payloadEnd": 1627,
+            "type": "REL_DETACH_DELETE",
+            "typeCode": 34,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1635,
+            "endOffset": 1697,
+            "framedLength": 62,
+            "payloadStart": 1643,
+            "payloadEnd": 1689,
+            "type": "REL_DETACH_DELETE",
+            "typeCode": 34,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1697,
+            "endOffset": 1714,
+            "framedLength": 17,
+            "payloadStart": 1705,
+            "payloadEnd": 1706,
+            "type": "COMMIT",
+            "typeCode": 2,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1714,
+            "endOffset": 1731,
+            "framedLength": 17,
+            "payloadStart": 1722,
+            "payloadEnd": 1723,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1731,
+            "endOffset": 1864,
+            "framedLength": 133,
+            "payloadStart": 1739,
+            "payloadEnd": 1856,
+            "type": "REL_DELETION",
+            "typeCode": 33,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1864,
+            "endOffset": 1881,
+            "framedLength": 17,
+            "payloadStart": 1872,
+            "payloadEnd": 1873,
+            "type": "COMMIT",
+            "typeCode": 2,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1881,
+            "endOffset": 1898,
+            "framedLength": 17,
+            "payloadStart": 1889,
+            "payloadEnd": 1890,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1898,
+            "endOffset": 1988,
+            "framedLength": 90,
+            "payloadStart": 1906,
+            "payloadEnd": 1980,
+            "type": "ALTER_TABLE_ENTRY",
+            "typeCode": 17,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 1988,
+            "endOffset": 2005,
+            "framedLength": 17,
+            "payloadStart": 1996,
+            "payloadEnd": 1997,
+            "type": "COMMIT",
+            "typeCode": 2,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 2005,
+            "endOffset": 2022,
+            "framedLength": 17,
+            "payloadStart": 2013,
+            "payloadEnd": 2014,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 2022,
+            "endOffset": 2048,
+            "framedLength": 26,
+            "payloadStart": 2030,
+            "payloadEnd": 2040,
+            "type": "DROP_CATALOG_ENTRY",
+            "typeCode": 16,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 2048,
+            "endOffset": 2074,
+            "framedLength": 26,
+            "payloadStart": 2056,
+            "payloadEnd": 2066,
+            "type": "DROP_CATALOG_ENTRY",
+            "typeCode": 16,
+            "checksumValid": true
+          }
+        ],
+        "lastCommitEndOffset": 2005,
+        "suffixClass": "UNCOMMITTED",
+        "firstAffectedOffset": 2005,
+        "availableExtent": 69,
+        "checkpoint": "NONE",
+        "diagnostics": []
+      },
+      "nativeVerification": {
+        "method": "frame-parse",
+        "command": "python3 tools/generate-wal-fixtures.py --check",
+        "outcome": "multi-tx-mixed with the trailing COMMIT frame removed; complete valid frames remain after the last COMMIT"
+      }
+    },
+    "enabled/unknown-type.wal": {
+      "sha256": "c51fef71145aba41051042137a4ec38ddb26f1e48bf9d42275a0cda4a86c9c30",
+      "size": 156,
+      "origin": "derived",
+      "parent": "enabled/insert-single-tx.wal",
+      "derivation": "TABLE_INSERTION type byte at offset 50 replaced by 99; frame checksum recomputed so the failure isolates to the unknown type",
+      "checksumMode": "enabled",
+      "pairedDatabase": null,
+      "header": {
+        "databaseId": "010a4c5d3694c68dab44184eef1b79ce",
+        "checksumsEnabled": true
+      },
+      "expected": {
+        "records": [
+          {
+            "startOffset": 25,
+            "endOffset": 42,
+            "framedLength": 17,
+            "payloadStart": 33,
+            "payloadEnd": 34,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 42,
+            "endOffset": 139,
+            "framedLength": 97,
+            "payloadStart": 50,
+            "payloadEnd": 131,
+            "type": "UNKNOWN(99)",
+            "typeCode": 99,
+            "checksumValid": true
+          }
+        ],
+        "lastCommitEndOffset": 0,
+        "suffixClass": "CORRUPT",
+        "firstAffectedOffset": 42,
+        "availableExtent": 114,
+        "checkpoint": "NONE",
+        "diagnostics": [
+          "UNKNOWN_RECORD_TYPE"
+        ]
+      },
+      "nativeVerification": {
+        "method": "frame-parse",
+        "command": "python3 tools/generate-wal-fixtures.py --check",
+        "outcome": "frame-valid record whose type code is not in the v0.21.1 WALRecordType enum"
+      }
+    },
+    "enabled/update-sequence.wal": {
+      "sha256": "8f2a02312c3edddbbc83fa2b232ef8c170698c1421b244aee2268ef881455f00",
+      "size": 215,
+      "origin": "oracle-session",
+      "checksumMode": "enabled",
+      "pairedDatabase": "../databases/fixture-db-multi",
+      "header": {
+        "databaseId": "f453560a372072984242c9dd8d4d654b",
+        "checksumsEnabled": true
+      },
+      "expected": {
+        "records": [
+          {
+            "startOffset": 25,
+            "endOffset": 42,
+            "framedLength": 17,
+            "payloadStart": 33,
+            "payloadEnd": 34,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 42,
+            "endOffset": 131,
+            "framedLength": 89,
+            "payloadStart": 50,
+            "payloadEnd": 123,
+            "type": "CREATE_CATALOG_ENTRY",
+            "typeCode": 14,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 131,
+            "endOffset": 148,
+            "framedLength": 17,
+            "payloadStart": 139,
+            "payloadEnd": 140,
+            "type": "COMMIT",
+            "typeCode": 2,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 148,
+            "endOffset": 165,
+            "framedLength": 17,
+            "payloadStart": 156,
+            "payloadEnd": 157,
+            "type": "BEGIN_TRANSACTION",
+            "typeCode": 1,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 165,
+            "endOffset": 198,
+            "framedLength": 33,
+            "payloadStart": 173,
+            "payloadEnd": 190,
+            "type": "UPDATE_SEQUENCE",
+            "typeCode": 18,
+            "checksumValid": true
+          },
+          {
+            "startOffset": 198,
+            "endOffset": 215,
+            "framedLength": 17,
+            "payloadStart": 206,
+            "payloadEnd": 207,
+            "type": "COMMIT",
+            "typeCode": 2,
+            "checksumValid": true
+          }
+        ],
+        "lastCommitEndOffset": 215,
+        "suffixClass": "CLEAN",
+        "firstAffectedOffset": null,
+        "availableExtent": 0,
+        "checkpoint": "NONE",
+        "diagnostics": []
+      },
+      "nativeVerification": {
+        "method": "oracle-replay",
+        "command": "lbug <scratch>/verify-update-sequence -p <scratch>/verify-update-sequence/hist  # stdin: 'MATCH (p:Person) RETURN p.name ORDER BY p.name;' then :quit",
+        "outcome": "replay clean; P00, P01, P02, P03, P04, P05, P06, P07, P08, P09, P10, P11 visible in query result"
+      }
+    }
+  }
+}

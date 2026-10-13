@@ -10,7 +10,8 @@ class SupportEntryTest {
 
   @Test
   void placeholderEntriesClaimNothing() {
-    SupportEntry entry = SupportEntry.placeholder("storage", "WalReplay", "LBJ-storage-wal-replay");
+    SupportEntry entry =
+        SupportEntry.placeholder("storage", "WalReplayer", "LBJ-storage-wal-replay");
     assertEquals(SupportStatus.PLACEHOLDER, entry.status());
     assertEquals(Set.of(), entry.ownership());
     assertEquals("", entry.supportedScope());
@@ -23,7 +24,7 @@ class SupportEntryTest {
         () ->
             new SupportEntry(
                 "storage",
-                "WalReplay",
+                "WalReplayer",
                 SupportStatus.PLACEHOLDER,
                 "LBJ-storage-wal-replay",
                 Set.of(),
@@ -56,10 +57,10 @@ class SupportEntryTest {
   void diagnosticIdsAreStableNamesNotOrdinals() {
     assertThrows(
         IllegalArgumentException.class,
-        () -> SupportEntry.placeholder("storage", "WalReplay", "3"));
+        () -> SupportEntry.placeholder("storage", "WalReplayer", "3"));
     assertThrows(
         IllegalArgumentException.class,
-        () -> SupportEntry.placeholder("storage", "WalReplay", "LBJ-storage-WalReplay"));
+        () -> SupportEntry.placeholder("storage", "WalReplayer", "LBJ-storage-WalReplay"));
   }
 
   @Test

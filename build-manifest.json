@@ -505,7 +505,15 @@
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-main-launcher",
         "ownership": [],
-        "supportedScope": "CLI launcher: --version and --support-matrix output, module and platform validation"
+        "supportedScope": "CLI launcher: --version and --support-matrix output, module and platform validation, the F0 inspect command, and the W0 wal inspect command"
+      },
+      {
+        "area": "main",
+        "contract": "PendingWalArtifacts",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-main-pending-wal-artifacts",
+        "ownership": [],
+        "supportedScope": "v0.21.1 sibling-path existence check before native database open; refuses without mutation and names every detected artifact class"
       },
       {
         "area": "main",
@@ -812,6 +820,26 @@
       },
       {
         "area": "storage",
+        "contract": "SerializedLogicalType",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-storage-serialized-logical-type",
+        "ownership": [
+          "IMMUTABLE_PLAN"
+        ],
+        "supportedScope": "v0.21.1 LogicalType::serialize identity plus bounded extra-type-info grammar; fixture-backed INT64 and STRING values decode while other valid types stay typed opaque"
+      },
+      {
+        "area": "storage",
+        "contract": "SerializedValueVector",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-storage-serialized-value-vector",
+        "ownership": [
+          "IMMUTABLE_PLAN"
+        ],
+        "supportedScope": "v0.21.1 ValueVector::serialize shape with explicit cardinality and validity, fixture-backed INT64/STRING values, and typed bounded opaque descriptors; owns no execution buffer or Arrow memory"
+      },
+      {
+        "area": "storage",
         "contract": "Spilling",
         "status": "PLACEHOLDER",
         "diagnosticId": "LBJ-storage-spilling",
@@ -850,13 +878,93 @@
       },
       {
         "area": "storage",
-        "contract": "WalReplay",
+        "contract": "WalChecksum",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-storage-wal-checksum",
+        "ownership": [
+          "IMMUTABLE_PLAN"
+        ],
+        "supportedScope": "v0.21.1 src/common/checksum.cpp port: unsigned 64-bit word XOR chain with the exact 0-7 byte remainder hash; golden-verified against native fixture objects"
+      },
+      {
+        "area": "storage",
+        "contract": "WalFrame",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-storage-wal-frame",
+        "ownership": [
+          "IMMUTABLE_PLAN"
+        ],
+        "supportedScope": "v0.21.1 frame grammar: uint64 length prefix, type-byte-leading body, optional checksum word; bounded cursor stops at the first untrusted boundary"
+      },
+      {
+        "area": "storage",
+        "contract": "WalHeader",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-storage-wal-header",
+        "ownership": [
+          "IMMUTABLE_PLAN"
+        ],
+        "supportedScope": "v0.21.1 WAL::writeHeader layout: 16-byte int128 database ID plus a one-byte checksums-enabled flag, with an 8-byte object checksum when enabled"
+      },
+      {
+        "area": "storage",
+        "contract": "WalInput",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-storage-wal-input",
+        "ownership": [
+          "EXECUTION_GLOBAL"
+        ],
+        "supportedScope": "read-only positioned access to v0.21.1 active and frozen WAL artifacts over a snapshotted file length; no whole-file read and no writable API"
+      },
+      {
+        "area": "storage",
+        "contract": "WalInspector",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-storage-wal-inspector",
+        "ownership": [
+          "EXECUTION_GLOBAL"
+        ],
+        "supportedScope": "W0 only: read-only validation and inspection of v0.21.1 active and frozen WAL artifacts - framing, checksums, records, commit boundaries, and tail classification; no replay, recovery, shadow, or write support"
+      },
+      {
+        "area": "storage",
+        "contract": "WalRecord",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-storage-wal-record",
+        "ownership": [
+          "IMMUTABLE_PLAN"
+        ],
+        "supportedScope": "fixture-backed v0.21.1 variants with fixed primitive fields; catalog, index, and alter payloads stay bounded opaque bodies"
+      },
+      {
+        "area": "storage",
+        "contract": "WalRecordType",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-storage-wal-record-type",
+        "ownership": [
+          "IMMUTABLE_PLAN"
+        ],
+        "supportedScope": "the 16 WALRecordType codes of v0.21.1 carried explicitly per constant"
+      },
+      {
+        "area": "storage",
+        "contract": "WalReplayer",
         "status": "PLACEHOLDER",
         "diagnosticId": "LBJ-storage-wal-replay",
         "ownership": [
           "DURABLE"
         ],
         "supportedScope": ""
+      },
+      {
+        "area": "storage",
+        "contract": "WalReplayPlan",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-storage-wal-replay-plan",
+        "ownership": [
+          "IMMUTABLE_PLAN"
+        ],
+        "supportedScope": "descriptive trusted-range metadata over fully validated frames; no apply method"
       },
       {
         "area": "storage",
@@ -876,7 +984,7 @@
         "ownership": [
           "EXECUTION_GLOBAL"
         ],
-        "supportedScope": "F0: read-only inspection of Ladybug v0.21.1 storage-version-47 database files; WAL inspection arrives with the storage/wal-read capability"
+        "supportedScope": "F0: read-only inspection of Ladybug v0.21.1 storage-version-47 database files; WAL artifacts are inspected by WalInspect instead"
       },
       {
         "area": "tools",
@@ -887,6 +995,16 @@
           "EXECUTION_GLOBAL"
         ],
         "supportedScope": ""
+      },
+      {
+        "area": "tools",
+        "contract": "WalInspect",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-tools-wal-inspect",
+        "ownership": [
+          "EXECUTION_GLOBAL"
+        ],
+        "supportedScope": "W0: wal inspect <wal-artifact> [--json] renders deterministic human/JSON reports over one explicitly selected active or frozen WAL; no query execution and no replay"
       },
       {
         "area": "transaction",
