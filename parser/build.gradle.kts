@@ -9,7 +9,7 @@ dependencies {
     implementation(libs.antlr4.runtime)
 }
 
-sourceSets.main {
+sourceSets.named("main") {
     antlr {
         // Same directory layout as the upstream native tree.
         setSrcDirs(listOf("src/antlr4"))

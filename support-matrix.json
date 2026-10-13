@@ -115,6 +115,30 @@
     },
     {
       "area": "common",
+      "contract": "FormatException",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-common-format-exception",
+      "ownership": [],
+      "supportedScope": "stable invalid-format diagnostic for truncated, oversized, or mistyped input"
+    },
+    {
+      "area": "common",
+      "contract": "FormatReader",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-common-format-reader",
+      "ownership": ["BATCH_LOCAL"],
+      "supportedScope": "v0.21.1 storage-version-47 primitive serialization: raw little-endian fields, uint64-length UTF-8 strings, bounded uint64-count vectors, one-byte optional isNull flags, one-byte enumeration tags, and int128/uuid halves"
+    },
+    {
+      "area": "common",
+      "contract": "Int128",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-common-int128",
+      "ownership": ["IMMUTABLE_PLAN"],
+      "supportedScope": "v0.21.1 int128_t halves: little-endian uint64 low, then little-endian int64 high"
+    },
+    {
+      "area": "common",
       "contract": "InternalId",
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-common-internal-id",
@@ -123,11 +147,27 @@
     },
     {
       "area": "common",
+      "contract": "NativeUuid",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-common-native-uuid",
+      "ownership": ["IMMUTABLE_PLAN"],
+      "supportedScope": "v0.21.1 uuid: int128 storage with the sign-bit-flipped 8-4-4-4-12 rendering"
+    },
+    {
+      "area": "common",
       "contract": "Placeholder",
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-common-placeholder",
       "ownership": [],
       "supportedScope": "raises UnsupportedFeatureException without allocation, file access, or publication"
+    },
+    {
+      "area": "common",
+      "contract": "PlatformSupport",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-common-platform-support",
+      "ownership": [],
+      "supportedScope": "little-endian x86-64 Linux/POSIX; checked before any native file is opened"
     },
     {
       "area": "common",
@@ -200,6 +240,22 @@
       "diagnosticId": "LBJ-common-unsupported-feature-exception",
       "ownership": [],
       "supportedScope": "one stable error type for every unsupported public path"
+    },
+    {
+      "area": "common",
+      "contract": "UnsupportedFormatException",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-common-unsupported-format-exception",
+      "ownership": [],
+      "supportedScope": "stable diagnostic for well-formed input outside the supported version-47 format"
+    },
+    {
+      "area": "common",
+      "contract": "UnsupportedPlatformException",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-common-unsupported-platform-exception",
+      "ownership": [],
+      "supportedScope": "stable diagnostic naming the unmet platform requirement"
     },
     {
       "area": "common",
@@ -499,6 +555,22 @@
     },
     {
       "area": "storage",
+      "contract": "DatabaseHeader",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-storage-database-header",
+      "ownership": ["IMMUTABLE_PLAN"],
+      "supportedScope": "v0.21.1 storage-version-47 header: LBUG magic, uint64 storage version 47, two uint32 page ranges, int128 database id, uint8 header format version 2, uint32 data-file page count (49 bytes total)"
+    },
+    {
+      "area": "storage",
+      "contract": "FormatInspector",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-storage-format-inspector",
+      "ownership": ["EXECUTION_GLOBAL"],
+      "supportedScope": "F0 only: read-only validation of v0.21.1 storage-version-47 headers, geometry, and page references; payloads beyond the header are reported as bounded opaque ranges and never decoded"
+    },
+    {
+      "area": "storage",
       "contract": "StorageIndex",
       "status": "PLACEHOLDER",
       "diagnosticId": "LBJ-storage-index",
@@ -515,11 +587,35 @@
     },
     {
       "area": "storage",
+      "contract": "PageFile",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-storage-page-file",
+      "ownership": ["BATCH_LOCAL", "EXECUTION_GLOBAL"],
+      "supportedScope": "read-only positioned access to v0.21.1 storage-version-47 database files; leases close exactly once and close-order cleanup is reported"
+    },
+    {
+      "area": "storage",
+      "contract": "PageRange",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-storage-page-range",
+      "ownership": ["IMMUTABLE_PLAN"],
+      "supportedScope": "v0.21.1 PageRange: uint32 start and length with INVALID_PAGE_IDX = 0xFFFFFFFF; overflow and impossible ranges are rejected at construction"
+    },
+    {
+      "area": "storage",
       "contract": "Spilling",
       "status": "PLACEHOLDER",
       "diagnosticId": "LBJ-storage-spilling",
       "ownership": ["WORKER_LOCAL"],
       "supportedScope": ""
+    },
+    {
+      "area": "storage",
+      "contract": "SystemConfig",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-storage-system-config",
+      "ownership": [],
+      "supportedScope": "v0.21.1 release geometry: 4096-byte pages, 2048-slot vectors, 131072-page node groups"
     },
     {
       "area": "storage",
@@ -556,10 +652,10 @@
     {
       "area": "tools",
       "contract": "Inspector",
-      "status": "PLACEHOLDER",
+      "status": "PARTIAL",
       "diagnosticId": "LBJ-tools-inspector",
       "ownership": ["EXECUTION_GLOBAL"],
-      "supportedScope": ""
+      "supportedScope": "F0: read-only inspection of Ladybug v0.21.1 storage-version-47 database files; WAL inspection arrives with the storage/wal-read capability"
     },
     {
       "area": "tools",

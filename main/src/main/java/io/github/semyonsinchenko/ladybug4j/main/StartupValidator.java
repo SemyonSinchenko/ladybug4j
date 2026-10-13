@@ -1,5 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.main;
 
+import io.github.semyonsinchenko.ladybug4j.common.support.PlatformSupport;
+import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedPlatformException;
 import java.nio.ByteOrder;
 
 /**
@@ -48,8 +50,9 @@ public final class StartupValidator {
   }
 
   /**
-   * Runs a native-file access only after platform validation succeeds. Later storage stages use
-   * this boundary rather than open paths directly.
+   * Runs a native-file access only after platform validation succeeds. Storage stages call the
+   * shared {@link PlatformSupport} gate directly; this boundary wraps it for main-layer entry
+   * points.
    */
   public static void beforeNativeAccess(Runnable nativeAccess) {
     validatePlatform();
@@ -58,19 +61,10 @@ public final class StartupValidator {
 
   /** Overload for tests: validates the platform against an explicit byte order. */
   public static void validatePlatform(ByteOrder byteOrder) {
-    String os = System.getProperty("os.name", "");
-    if (!os.toLowerCase().contains("linux")) {
-      throw new StartupFailure(
-          "unsupported operating system '" + os + "'; this build supports Linux/POSIX only");
-    }
-    String arch = System.getProperty("os.arch", "");
-    if (!arch.equals("amd64") && !arch.equals("x86_64")) {
-      throw new StartupFailure(
-          "unsupported architecture '" + arch + "'; this build supports x86-64 only");
-    }
-    if (byteOrder != ByteOrder.LITTLE_ENDIAN) {
-      throw new StartupFailure(
-          "unsupported byte order " + byteOrder + "; this build supports little-endian only");
+    try {
+      PlatformSupport.requireSupported(byteOrder);
+    } catch (UnsupportedPlatformException failure) {
+      throw new StartupFailure(failure.getMessage());
     }
   }
 

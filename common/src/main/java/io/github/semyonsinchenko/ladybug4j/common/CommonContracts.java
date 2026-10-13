@@ -113,6 +113,71 @@ public final class CommonContracts {
           Set.of(StateOwnership.IMMUTABLE_PLAN),
           "explicit Java-side type code and name; no native numeric encoding claimed");
 
+  /** Bounded little-endian reader with the version-47 primitive encodings. */
+  public static final SupportEntry FORMAT_READER =
+      implemented(
+          "common",
+          "FormatReader",
+          "LBJ-common-format-reader",
+          Set.of(StateOwnership.BATCH_LOCAL),
+          "v0.21.1 storage-version-47 primitive serialization: raw little-endian fields, "
+              + "uint64-length UTF-8 strings, bounded uint64-count vectors, one-byte optional "
+              + "isNull flags, one-byte enumeration tags, and int128/uuid halves");
+
+  /** Malformed native-format input diagnostic. */
+  public static final SupportEntry FORMAT_EXCEPTION =
+      implemented(
+          "common",
+          "FormatException",
+          "LBJ-common-format-exception",
+          Set.of(),
+          "stable invalid-format diagnostic for truncated, oversized, or mistyped input");
+
+  /** Supported-native-format mismatch diagnostic. */
+  public static final SupportEntry UNSUPPORTED_FORMAT_EXCEPTION =
+      implemented(
+          "common",
+          "UnsupportedFormatException",
+          "LBJ-common-unsupported-format-exception",
+          Set.of(),
+          "stable diagnostic for well-formed input outside the supported version-47 format");
+
+  /** Java-side system representation of native int128_t. */
+  public static final SupportEntry INT128 =
+      implemented(
+          "common",
+          "Int128",
+          "LBJ-common-int128",
+          Set.of(StateOwnership.IMMUTABLE_PLAN),
+          "v0.21.1 int128_t halves: little-endian uint64 low, then little-endian int64 high");
+
+  /** Java-side value of native uuid with the pinned rendering. */
+  public static final SupportEntry NATIVE_UUID =
+      implemented(
+          "common",
+          "NativeUuid",
+          "LBJ-common-native-uuid",
+          Set.of(StateOwnership.IMMUTABLE_PLAN),
+          "v0.21.1 uuid: int128 storage with the sign-bit-flipped 8-4-4-4-12 rendering");
+
+  /** The single platform gate for native-file access. */
+  public static final SupportEntry PLATFORM_SUPPORT =
+      implemented(
+          "common",
+          "PlatformSupport",
+          "LBJ-common-platform-support",
+          Set.of(),
+          "little-endian x86-64 Linux/POSIX; checked before any native file is opened");
+
+  /** Stable unsupported-host-platform diagnostic. */
+  public static final SupportEntry UNSUPPORTED_PLATFORM_EXCEPTION =
+      implemented(
+          "common",
+          "UnsupportedPlatformException",
+          "LBJ-common-unsupported-platform-exception",
+          Set.of(),
+          "stable diagnostic naming the unmet platform requirement");
+
   /** Column/buffer-view contract of the single runtime hierarchy. */
   public static final SupportEntry VALUE_VECTOR =
       placeholder(
@@ -147,6 +212,13 @@ public final class CommonContracts {
         STABLE_CODE,
         STABLE_CODES,
         TYPE_DESCRIPTOR,
+        FORMAT_READER,
+        FORMAT_EXCEPTION,
+        UNSUPPORTED_FORMAT_EXCEPTION,
+        INT128,
+        NATIVE_UUID,
+        PLATFORM_SUPPORT,
+        UNSUPPORTED_PLATFORM_EXCEPTION,
         VALUE_VECTOR,
         SELECTION_VECTOR,
         DATA_CHUNK);

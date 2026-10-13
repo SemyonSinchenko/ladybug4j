@@ -27,10 +27,10 @@ application {
     applicationDefaultJvmArgs = listOf("--add-modules", "jdk.incubator.vector")
 }
 
-val writeSupportMatrix by tasks.register<JavaExec>("writeSupportMatrix") {
+val writeSupportMatrix = tasks.register<JavaExec>("writeSupportMatrix") {
     group = "build"
     description = "Writes the committed deterministic support matrix (support-matrix.json at the repo root)."
-    classpath(sourceSets.main.get().runtimeClasspath)
+    classpath(sourceSets.named("main").get().runtimeClasspath)
     mainClass = "io.github.semyonsinchenko.ladybug4j.main.SupportMatrix"
     args(layout.projectDirectory.file("../support-matrix.json").asFile.absolutePath)
 }

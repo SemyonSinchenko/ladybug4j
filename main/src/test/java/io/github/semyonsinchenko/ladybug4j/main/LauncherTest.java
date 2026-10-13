@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import org.junit.jupiter.api.Test;
 
 class LauncherTest {
@@ -41,5 +42,19 @@ class LauncherTest {
     String output = run("--support-matrix");
     assertTrue(output.startsWith("{"));
     assertTrue(output.contains("LBJ-main-launcher"));
+  }
+
+  @Test
+  void inspectSubcommandRendersTheFormatReport(@org.junit.jupiter.api.io.TempDir Path tempDir)
+      throws Exception {
+    Path fixture =
+        java.nio.file.Paths.get("..", "fixtures", "native-v47", "databases", "fixture-db")
+            .toAbsolutePath()
+            .normalize();
+    Path copy = tempDir.resolve("fixture-db");
+    java.nio.file.Files.copy(fixture, copy);
+    String output = run("inspect", copy.toString(), "--json");
+    assertTrue(output.contains("\"compatibilityLevel\": \"F0\""), output);
+    assertTrue(output.contains("\"databaseId\": \"4e791bef-4e18-44ab-8dc6-94365d4c0a01\""));
   }
 }

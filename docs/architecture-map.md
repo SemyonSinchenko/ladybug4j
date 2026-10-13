@@ -71,6 +71,8 @@ both Gradle dependencies and compiled bytecode):
 4. `main` is the composition root (registry assembly, launcher, API surface) and is the
    only module allowed to depend on all runtime modules including `tools` and `codegen`.
 5. `tools` deliberately does not depend on `main`: shell/inspector entries stay below the API.
+   The inspector may depend on `storage` for the format inspection core, exactly as the native
+   repo-root tools link storage; it still never depends on `main`.
 6. `parser` never references `processor` or `codegen`; storage code never references Arrow;
    generated-code packages never reference storage or buffer-adapter internals.
 7. `benchmark` and `spike` sit outside the runtime graph; runtime modules cannot depend on them.
@@ -116,12 +118,19 @@ native counterpart to claim.
 | `LBJ-codegen-stage-ir` | `codegen.StageIR` | JVM-specific (no native counterpart) | typed IR of one evaluator chain inside a mapped pipeline |
 | `LBJ-common-contract-coverage` | `common.ContractCoverage` | JVM-specific test utility (no native counterpart) | catalog-to-type coverage validation |
 | `LBJ-common-data-chunk` | `common.DataChunk` | `src/include/common/data_chunk/data_chunk.h` | one batch over one row/factorization domain |
+| `LBJ-common-format-exception` | `common.FormatException` | deserialization failure paths of `src/common/serializer` | one stable invalid-format diagnostic for truncated, oversized, or mistyped input |
+| `LBJ-common-format-reader` | `common.FormatReader` | `src/include/common/serializer/serializer.h`, `src/include/common/serializer/deserializer.h` | bounded little-endian cursor over the confirmed v0.21.1 primitive encodings |
 | `LBJ-common-internal-id` | `common.InternalId` | `src/include/common/types/types.h` (`internalID_t`), `src/include/common/types/internal_id_util.h` | logical `(tableId, offset)`, native AoS bytes `(offset, tableId)` |
+| `LBJ-common-int128` | `common.Int128` | `src/include/common/types/int128_t.h` | system representation: little-endian uint64 low, then int64 high |
+| `LBJ-common-native-uuid` | `common.NativeUuid` | `src/common/types/uuid.cpp` | int128 storage with the sign-bit-flipped 8-4-4-4-12 rendering |
 | `LBJ-common-placeholder` | `common.Placeholder` | JVM-specific (no native counterpart) | side-effect-free rejection helper |
 | `LBJ-common-selection-vector` | `common.SelectionVector` | `src/include/common/data_chunk/sel_vector.h` | ordered ALL/INDEXED/BITMASK selections |
 | `LBJ-common-stable-code` | `common.StableCode` | JVM-specific (no native counterpart) | explicit stable identity; never ordinals |
 | `LBJ-common-stable-codes` | `common.StableCodes` | JVM-specific (no native counterpart) | declaration-order-independent lookup |
+| `LBJ-common-platform-support` | `common.PlatformSupport` | JVM-specific (native platform assumptions are compile-time) | runtime gate: little-endian x86-64 Linux/POSIX before any native file access |
 | `LBJ-common-type-descriptor` | `common.TypeDescriptor` | `src/include/common/types/types.h` (`LogicalType`, name-level mapping only) | explicit Java-side code/name; no unverified native numeric encoding |
+| `LBJ-common-unsupported-format-exception` | `common.UnsupportedFormatException` | `validateStorageVersion` in `src/storage/database_header.cpp` | stable diagnostic for well-formed input outside the supported version-47 format |
+| `LBJ-common-unsupported-platform-exception` | `common.UnsupportedPlatformException` | JVM-specific | stable diagnostic naming the unmet platform requirement |
 | `LBJ-common-state-ownership` | `common.StateOwnership` | JVM-specific (no native counterpart) | ownership classification vocabulary |
 | `LBJ-common-support-entry` | `common.SupportEntry` | JVM-specific (no native counterpart) | per-contract metadata record |
 | `LBJ-common-support-registry` | `common.SupportRegistry` | JVM-specific (no native counterpart) | validated entry aggregation |
@@ -162,16 +171,21 @@ native counterpart to claim.
 | `LBJ-processor-result-set` | `processor.ResultSet` | `src/include/processor/result/result_set.h` | groups chunks, multiplicities, factorization domains |
 | `LBJ-processor-task` | `processor.Task` | `src/include/processor/processor_task.h` | one worker unit of execution |
 | `LBJ-storage-checkpoint-application` | `storage.CheckpointApplication` | `src/include/storage/checkpointer.h` | deferred: checkpoint application placeholder |
+| `LBJ-storage-database-header` | `storage.DatabaseHeader` | `src/include/storage/database_header.h`, `src/storage/database_header.cpp` | strict version-47 page-zero header codec; provenance in `fixtures/native-v47/format-ledger.json` |
+| `LBJ-storage-format-inspector` | `storage.FormatInspector` | `DatabaseHeader::readDatabaseHeader` plus read-only entry points of `src/include/storage` | F0 inspection core; payloads beyond the header are bounded opaque ranges |
 | `LBJ-storage-codec` | `storage.Codec` | `src/include/storage/compression` | compression codecs; values are fixture-established facts |
 | `LBJ-storage-csr-group` | `storage.CsrGroup` | `src/include/storage/table/csr_node_group.h`, `csr_chunked_node_group.h` | durable CSR chunking |
 | `LBJ-storage-index` | `storage.StorageIndex` | `src/include/storage/index/index.h` (+ `hash_index.h`, `art_index.h`) | durable hash/ART indexes |
 | `LBJ-storage-node-group` | `storage.NodeGroup` | `src/include/storage/table/node_group.h` | durable node column chunking |
+| `LBJ-storage-page-file` | `storage.PageFile` | read-only file access of `src/include/common/file_system/file_info.h` | positioned page reads with bounded, exactly-once leases; no raw-address or writable API |
+| `LBJ-storage-page-range` | `storage.PageRange` | `src/include/storage/page_range.h` | uint32 range with `INVALID_PAGE_IDX`; overflow rejected at construction |
+| `LBJ-storage-system-config` | `storage.SystemConfig` | `CMakeLists.txt`, `cmake/templates/system_config.h.in` | pinned v0.21.1 geometry constants |
 | `LBJ-storage-spilling` | `storage.Spilling` | out-of-core paths of `src/include/storage/buffer_manager` | deferred: worker-local spill placeholder |
 | `LBJ-storage-table` | `storage.StorageTable` | `src/include/storage/table/table.h` | durable table |
 | `LBJ-storage-wal` | `storage.WriteAheadLog` | `src/include/storage/wal` | durable transaction records |
 | `LBJ-storage-wal-replay` | `storage.WalReplay` | replay paths of `src/include/storage/wal` | deferred: replay/recovery placeholder |
 | `LBJ-storage-write-path` | `storage.WritePath` | local storage and WAL record surfaces of `src/storage` | deferred: durable row mutation placeholder |
-| `LBJ-tools-inspector` | `tools.Inspector` | native repo-root `tools/wal_dump` | offline inspector entry |
+| `LBJ-tools-inspector` | `tools.Inspector` | native repo-root `tools/wal_dump` | offline inspector entry; F0 database-file inspection implemented, WAL inspection deferred to the storage/wal-read capability |
 | `LBJ-tools-shell` | `tools.Shell` | native repo-root `tools/shell` | interactive shell entry |
 | `LBJ-transaction-mvcc` | `transaction.Mvcc` | `src/include/transaction` (MVCC state) | version coordination |
 | `LBJ-transaction-snapshot` | `transaction.Snapshot` | snapshot state of `src/include/transaction` | read snapshot |

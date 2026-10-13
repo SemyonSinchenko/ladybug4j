@@ -17,6 +17,7 @@ class CommonContractsTest {
         java.util.Set.of(CommonContracts.class),
         "io.github.semyonsinchenko.ladybug4j.common.support",
         "io.github.semyonsinchenko.ladybug4j.common.compat",
+        "io.github.semyonsinchenko.ladybug4j.common.compat.ser",
         "io.github.semyonsinchenko.ladybug4j.common.vector");
   }
 

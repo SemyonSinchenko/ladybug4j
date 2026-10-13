@@ -8,7 +8,7 @@
     "common": [],
     "parser": ["common"],
     "catalog": ["common"],
-    "tools": ["common"],
+    "tools": ["common", "storage"],
     "function": ["common", "catalog"],
     "storage": ["common", "catalog", "function"],
     "transaction": ["common", "storage"],

@@ -139,13 +139,13 @@ tasks.named("installDist") {
 tasks.named("distZip") { dependsOn(":main:installDist", "checkBuildManifest") }
 tasks.named("distTar") { dependsOn(":main:installDist", "checkBuildManifest") }
 
-val checkProvenance by tasks.registering(Exec::class) {
+val checkProvenance = tasks.register<Exec>("checkProvenance") {
     group = "verification"
     description = "Verifies copied grammar and workload files against recorded checksums."
     commandLine("python3", "tools/verify-provenance.py")
 }
 
-val checkAttributionFiles by tasks.registering {
+val checkAttributionFiles = tasks.register("checkAttributionFiles") {
     group = "verification"
     description = "Fails when required licensing and attribution files are missing."
     doLast {
@@ -167,19 +167,19 @@ val checkAttributionFiles by tasks.registering {
     }
 }
 
-val generateBuildManifest by tasks.registering(Exec::class) {
+val generateBuildManifest = tasks.register<Exec>("generateBuildManifest") {
     group = "build"
     description = "Generates the machine-readable build manifest (build-manifest.json)."
     commandLine("python3", "tools/generate-build-manifest.py")
 }
 
-val checkBuildManifest by tasks.registering(Exec::class) {
+val checkBuildManifest = tasks.register<Exec>("checkBuildManifest") {
     group = "verification"
     description = "Fails when build-manifest.json is stale or hand-edited."
     commandLine("python3", "tools/generate-build-manifest.py", "--check")
 }
 
-val checkDependencyEdges by tasks.registering {
+val checkDependencyEdges = tasks.register("checkDependencyEdges") {
     group = "verification"
     description = "Fails when a declared Gradle project dependency is outside the default-deny edge table."
     doLast {
@@ -222,7 +222,7 @@ val checkDependencyEdges by tasks.registering {
     }
 }
 
-val checkNoDynamicVersions by tasks.registering {
+val checkNoDynamicVersions = tasks.register("checkNoDynamicVersions") {
     group = "verification"
     description = "Fails when a build file or catalog declares a dynamic dependency version."
     val banned = Regex("""(?i)([\w.+-]*[+\]\)]\s*$|latest\.?(integration|release)?|\bsnapshot\b)""")

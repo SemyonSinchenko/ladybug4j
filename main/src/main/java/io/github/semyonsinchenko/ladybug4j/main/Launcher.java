@@ -1,10 +1,12 @@
 package io.github.semyonsinchenko.ladybug4j.main;
 
+import io.github.semyonsinchenko.ladybug4j.tools.Inspector;
+
 /**
  * Distribution entry point. Validates mandatory module and platform requirements before anything
  * else and exits non-zero with a diagnostic when they are absent. Version and support-matrix output
  * is generated from the support registry, so compatibility claims never depend on hand-maintained
- * prose.
+ * prose. The {@code inspect <file> [--json]} subcommand runs the read-only F0 format inspector.
  */
 public final class Launcher {
 
@@ -21,6 +23,15 @@ public final class Launcher {
     }
     if (hasFlag(args, "--support-matrix")) {
       System.out.print(SupportMatrix.toJson(LadybugSupportRegistry.build()));
+      return;
+    }
+    if (args.length > 0 && args[0].equals("inspect")) {
+      String[] rest = new String[args.length - 1];
+      System.arraycopy(args, 1, rest, 0, rest.length);
+      int exit = Inspector.run(rest, System.out, System.err);
+      if (exit != 0) {
+        System.exit(exit);
+      }
       return;
     }
     System.out.println("ladybug4j " + VERSION);
