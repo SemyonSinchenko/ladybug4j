@@ -1,0 +1,132 @@
+package io.github.semyonsinchenko.ladybug4j.storage;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.UnsupportedFormatException;
+import java.nio.file.Path;
+import java.security.MessageDigest;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+class FormatInspectorTest {
+
+  @Test
+  void validFixturesReportTheirRecordedValues(@TempDir Path tempDir) throws Exception {
+    FormatInspector.Report small =
+        FormatInspector.inspect(Fixtures.copy("databases/fixture-db", tempDir));
+    assertEquals("F0", small.compatibilityLevel());
+    assertEquals("v0.21.1", small.nativeTag());
+    assertEquals(47, small.storageVersion());
+    assertEquals(2, small.headerFormatVersion());
+    assertEquals("4e791bef-4e18-44ab-8dc6-94365d4c0a01", small.databaseId());
+    assertEquals(81920, small.fileSizeBytes());
+    assertEquals(4096, small.pageSize());
+    assertEquals(20, small.filePageCount());
+    assertEquals(20, small.dataFileNumPages());
+    assertEquals(2, small.opaqueRanges().size());
+    assertEquals(new FormatInspector.OpaqueRange("catalog", 17, 1), small.opaqueRanges().get(0));
+    assertEquals(new FormatInspector.OpaqueRange("metadata", 18, 2), small.opaqueRanges().get(1));
+
+    FormatInspector.Report multi =
+        FormatInspector.inspect(Fixtures.copy("databases/fixture-db-multi", tempDir));
+    assertEquals(180224, multi.fileSizeBytes());
+    assertEquals(44, multi.filePageCount());
+    assertEquals(new FormatInspector.OpaqueRange("catalog", 41, 1), multi.opaqueRanges().get(0));
+  }
+
+  @Test
+  void corruptFixturesFailDeterministically(@TempDir Path tempDir) {
+    assertCorrupt("header/corrupt-magic.bin", "LBUG", FormatException.class, tempDir);
+    assertCorrupt(
+        "header/storage-version-48.bin",
+        "storage version 48",
+        UnsupportedFormatException.class,
+        tempDir);
+    assertCorrupt(
+        "header/header-format-version-1.bin",
+        "header format version 1",
+        UnsupportedFormatException.class,
+        tempDir);
+    assertCorrupt(
+        "header/catalog-range-beyond-file.bin", "data-file pages", FormatException.class, tempDir);
+    assertCorrupt(
+        "header/metadata-range-overflow.bin", "page range", FormatException.class, tempDir);
+    assertCorrupt(
+        "header/datapages-beyond-file.bin", "data-file pages", FormatException.class, tempDir);
+    for (String size :
+        new String[] {"0", "3", "4", "11", "12", "27", "28", "43", "44", "45", "48"}) {
+      // A truncated page is not a page-structured file; the source rejects before decode.
+      assertCorrupt("header/truncated-to-" + size + ".bin", "", FormatException.class, tempDir);
+    }
+  }
+
+  private static void assertCorrupt(
+      String fixture, String messagePart, Class<? extends RuntimeException> type, Path tempDir) {
+    Path copy = Fixtures.copy(fixture, tempDir);
+    RuntimeException failure = assertThrows(type, () -> FormatInspector.inspect(copy), fixture);
+    if (!messagePart.isEmpty()) {
+      assertTrue(failure.getMessage().contains(messagePart), fixture + ": " + failure);
+    }
+  }
+
+  @Test
+  void inspectionNeverModifiesTheFile(@TempDir Path tempDir) throws Exception {
+    MessageDigest digest = MessageDigest.getInstance("SHA-256");
+    for (String fixture :
+        new String[] {
+          "databases/fixture-db",
+          "databases/fixture-db-multi",
+          "header/storage-version-48.bin",
+          "header/corrupt-magic.bin"
+        }) {
+      Path copy = Fixtures.copy(fixture, tempDir);
+      byte[] before = java.nio.file.Files.readAllBytes(copy);
+      try {
+        FormatInspector.inspect(copy);
+      } catch (RuntimeException failure) {
+        // Failures are fine; mutation is not.
+      }
+      byte[] after = java.nio.file.Files.readAllBytes(copy);
+      assertTrue(java.util.Arrays.equals(before, after), fixture + " changed under inspection");
+      assertEquals(hex(digest.digest(before)), hex(digest.digest(after)));
+    }
+  }
+
+  private static String hex(byte[] bytes) {
+    StringBuilder out = new StringBuilder();
+    for (byte b : bytes) {
+      out.append(String.format("%02x", b));
+    }
+    return out.toString();
+  }
+
+  @Test
+  void absentRangesAreAllowedAndOmittedFromOpaquePayloads(@TempDir Path tempDir) throws Exception {
+    // A header with absent (INVALID_PAGE_IDX, 0) catalog and metadata ranges is well-formed:
+    // native createInitialHeader starts there.
+    byte[] valid = Fixtures.bytes("header/valid-page-zero.bin");
+    byte[] absent = java.util.Arrays.copyOf(valid, valid.length);
+    long packedCatalog = 0xFFFFFFFFL | (0L << 32);
+    long packedMetadata = 0xFFFFFFFFL | (0L << 32);
+    for (int i = 0; i < 8; i++) {
+      absent[12 + i] = (byte) (packedCatalog >>> (8 * i));
+      absent[20 + i] = (byte) (packedMetadata >>> (8 * i));
+    }
+    // dataFileNumPages stays 20: ranges are absent, which fits any geometry. The synthetic
+    // file carries all 20 pages so the geometry validation passes.
+    byte[] file = new byte[20 * SystemConfig.PAGE_SIZE];
+    System.arraycopy(absent, 0, file, 0, absent.length);
+    Path copy = tempDir.resolve("absent-ranges.bin");
+    try {
+      java.nio.file.Files.write(copy, file);
+      FormatInspector.Report report = FormatInspector.inspect(copy);
+      assertEquals(20, report.dataFileNumPages());
+      assertTrue(report.opaqueRanges().isEmpty());
+    } finally {
+      java.nio.file.Files.deleteIfExists(copy);
+    }
+  }
+}
