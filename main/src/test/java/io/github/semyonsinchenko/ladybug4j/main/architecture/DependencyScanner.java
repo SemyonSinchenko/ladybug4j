@@ -20,15 +20,25 @@ import java.util.stream.Stream;
  *
  * <p>Rules: every runtime-module reference must follow the allowed edge table; storage code does
  * not reference Arrow; parser does not reference processor or codegen; generated-code packages do
- * not reference storage internals or the sanctioned buffer-adapter internals; no package cycle
- * crosses runtime modules.
+ * not reference storage internals or the sanctioned buffer-adapter internals; only the sanctioned
+ * adapter internals may extract raw addresses (ArrowBuf.memoryAddress, MemorySegment.ofAddress); no
+ * package cycle crosses runtime modules.
  */
 final class DependencyScanner {
 
   static final String ROOT = "io/github/semyonsinchenko/ladybug4j/";
   static final String ARROW_PREFIX = "org/apache/arrow/";
   static final String STORAGE_INTERNALS = ROOT + "storage/internal/";
-  static final String ADAPTER_INTERNALS = ROOT + "spike/memory/";
+  static final String ADAPTER_INTERNALS = ROOT + "common/memory/internal/";
+
+  /** The only packages allowed to reference the audited adapter internals. */
+  static final String ADAPTER_INTERNALS_ALLOWED_PREFIX = ROOT + "common/memory";
+
+  /** Member-level uses reserved for the sanctioned adapter internals. */
+  static final Set<String> FORBIDDEN_ADDRESS_EXTRACTION_METHODS =
+      Set.of(
+          "org/apache/arrow/memory/ArrowBuf.memoryAddress",
+          "java/lang/foreign/MemorySegment.ofAddress");
 
   record Violation(String rule, String detail) {}
 
@@ -71,6 +81,11 @@ final class DependencyScanner {
                 new Violation(
                     "generated-code-forbidden-reference", self + " references " + target));
           }
+          if (target.startsWith(ADAPTER_INTERNALS)
+              && !selfPackage.startsWith(ADAPTER_INTERNALS_ALLOWED_PREFIX)) {
+            violations.add(
+                new Violation("adapter-internals-reference", self + " references " + target));
+          }
           String targetModule = moduleOf(target);
           if (targetModule == null || targetModule.equals(module)) {
             continue;
@@ -99,6 +114,13 @@ final class DependencyScanner {
                 new Violation("parser-forbidden-reference", self + " references " + target));
           }
         }
+        for (String method : ref.methodReferences()) {
+          if (FORBIDDEN_ADDRESS_EXTRACTION_METHODS.contains(method)
+              && !selfPackage.startsWith(ADAPTER_INTERNALS_ALLOWED_PREFIX)) {
+            violations.add(
+                new Violation("forbidden-address-extraction", self + " references " + method));
+          }
+        }
       }
     }
     for (String cycle : crossModulePackageCycles(crossModulePackageRefs, packageModule)) {
@@ -112,8 +134,11 @@ final class DependencyScanner {
     return slash < 0 ? "" : internalName.substring(0, slash);
   }
 
-  /** One parsed class file: its internal name and every class it mentions. */
-  record ClassFileRef(String internalName, Set<String> references) {}
+  /**
+   * One parsed class file: its internal name, every class it mentions, and every referenced method
+   * encoded as {@code ownerInternalName.methodName}.
+   */
+  record ClassFileRef(String internalName, Set<String> references, Set<String> methodReferences) {}
 
   /** Class names inside type descriptors, e.g. {@code Ljava/lang/String;}. */
   private static final java.util.regex.Pattern DESCRIPTOR_CLASS =
@@ -126,12 +151,17 @@ final class DependencyScanner {
         var model = java.lang.classfile.ClassFile.of().parse(Files.readAllBytes(file));
         String self = model.thisClass().asInternalName();
         Set<String> targets = new TreeSet<>();
+        Set<String> methodTargets = new TreeSet<>();
         for (var entry : model.constantPool()) {
           if (entry instanceof java.lang.classfile.constantpool.ClassEntry classEntry) {
             String target = classEntry.asInternalName();
             if (!target.equals(self)) {
               targets.add(target);
             }
+          } else if (entry instanceof java.lang.classfile.constantpool.MemberRefEntry memberRef) {
+            addMethodReference(methodTargets, memberRef);
+          } else if (entry instanceof java.lang.classfile.constantpool.MethodHandleEntry handle) {
+            addMethodReference(methodTargets, handle.reference());
           } else if (entry instanceof java.lang.classfile.constantpool.Utf8Entry utf8) {
             // Signature-only references (method/field descriptors, generics) carry no ClassEntry;
             // scanning descriptor strings keeps declaration-only edges visible too.
@@ -144,12 +174,24 @@ final class DependencyScanner {
             }
           }
         }
-        refs.add(new ClassFileRef(self, targets));
+        refs.add(new ClassFileRef(self, targets, methodTargets));
       }
     } catch (IOException e) {
       throw new IllegalStateException("cannot scan " + classDir, e);
     }
     return refs;
+  }
+
+  /**
+   * Records {@code owner.name} for method references; field references share the same constant-pool
+   * shape and are not member-level method uses.
+   */
+  private static void addMethodReference(
+      Set<String> methodTargets, java.lang.classfile.constantpool.MemberRefEntry ref) {
+    if (ref instanceof java.lang.classfile.constantpool.MethodRefEntry
+        || ref instanceof java.lang.classfile.constantpool.InterfaceMethodRefEntry) {
+      methodTargets.add(ref.owner().asInternalName() + "." + ref.name().stringValue());
+    }
   }
 
   /** Strongly connected components that span two or more runtime modules. */

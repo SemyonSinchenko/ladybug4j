@@ -2,21 +2,27 @@ package io.github.semyonsinchenko.ladybug4j.spike;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 
-import io.github.semyonsinchenko.ladybug4j.spike.memory.ArrowSegmentAdapter;
+import io.github.semyonsinchenko.ladybug4j.common.memory.BufferLease;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryOwner;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryPurpose;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
+import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
 import java.lang.foreign.MemorySegment;
 import java.lang.reflect.Method;
 import java.nio.ByteOrder;
 import jdk.incubator.vector.FloatVector;
 import jdk.incubator.vector.VectorSpecies;
-import org.apache.arrow.memory.ArrowBuf;
 import org.apache.arrow.memory.RootAllocator;
 import org.codehaus.janino.SimpleCompiler;
 import org.junit.jupiter.api.Test;
 
 /**
  * Proves a Janino-compiled stage, running under the production flag set, can operate on Arrow-owned
- * buffers through the sanctioned adapter's segments. The generated source deliberately uses only
- * plain Java constructs: this is the shape stage 17's generated classes will have.
+ * buffers through the production owner/lease boundary's bounded segments. The generated source
+ * deliberately uses only plain Java constructs: this is the shape stage 17's generated classes will
+ * have.
  */
 class JaninoCompiledStageTest {
 
@@ -69,16 +75,15 @@ class JaninoCompiledStageTest {
             "add", MemorySegment.class, MemorySegment.class, MemorySegment.class, int.class);
 
     int rows = 70; // 8 full 256-bit lanes plus a 6-lane tail
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
-      ArrowBuf aBuf = allocator.buffer(512);
-      ArrowBuf bBuf = allocator.buffer(512);
-      ArrowBuf cBuf = allocator.buffer(512);
-      try (ArrowSegmentAdapter a = ArrowSegmentAdapter.own(aBuf);
-          ArrowSegmentAdapter b = ArrowSegmentAdapter.own(bBuf);
-          ArrowSegmentAdapter c = ArrowSegmentAdapter.own(cBuf);
-          ArrowSegmentAdapter.Lease aLease = a.lease();
-          ArrowSegmentAdapter.Lease bLease = b.lease();
-          ArrowSegmentAdapter.Lease cLease = c.lease()) {
+    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
+        MemoryScope scope = MemoryScope.create("spike-janino", ScopeRole.WORKER)) {
+      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
+      MemoryOwner a = MemoryOwner.allocate(allocator, 512, MemoryPurpose.DATA, governor, scope);
+      MemoryOwner b = MemoryOwner.allocate(allocator, 512, MemoryPurpose.DATA, governor, scope);
+      MemoryOwner c = MemoryOwner.allocate(allocator, 512, MemoryPurpose.DATA, governor, scope);
+      try (BufferLease aLease = a.lease();
+          BufferLease bLease = b.lease();
+          BufferLease cLease = c.lease()) {
         MemorySegment aSegment = aLease.segment();
         MemorySegment bSegment = bLease.segment();
         MemorySegment cSegment = cLease.segment();

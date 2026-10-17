@@ -1,0 +1,254 @@
+package io.github.semyonsinchenko.ladybug4j.common.memory;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * A named, hierarchical responsibility tracker for owners and leases. Query, worker, pool, sink,
+ * page-pin, and client-result lifetimes each get one scope. Scopes register their children and
+ * close in reverse registration order; closing a non-result scope closes the resources it still
+ * owns, closes every lease that escaped normal close (so no native memory outlives the scope), and
+ * then raises {@link MemoryLeakException} naming the escaped leases. {@code RESULT} scopes neither
+ * close nor report their outstanding leases: a completed result handoff is the one legitimate way a
+ * lease outlives its producer.
+ *
+ * <p>Lock order: scope locks are taken before owner locks everywhere, and {@link #transferToResult}
+ * is the only path that holds two scope monitors at once (the result scope's before the source's).
+ * Leases unregister outside their owner lock; a lease closing concurrently with scope close may
+ * therefore be reported as a leak even though its cleanup also completes deterministically.
+ *
+ * <p>Lifetime: query scopes live for one execution, worker scopes for one task ({@code
+ * EXECUTION_GLOBAL}/{@code WORKER_LOCAL}).
+ */
+public final class MemoryScope implements AutoCloseable {
+
+  private final String name;
+  private final ScopeRole role;
+  private final MemoryScope parent;
+  private final List<MemoryScope> children = new ArrayList<>();
+  private final List<MemoryOwner> owners = new ArrayList<>();
+  private final List<BufferLease> leases = new ArrayList<>();
+  private boolean closed;
+
+  private MemoryScope(String name, ScopeRole role, MemoryScope parent) {
+    this.name = name;
+    this.role = role;
+    this.parent = parent;
+  }
+
+  /** Creates a root scope. */
+  public static MemoryScope create(String name, ScopeRole role) {
+    return new MemoryScope(name, role, null);
+  }
+
+  /** Creates a child scope registered with this scope. */
+  public synchronized MemoryScope createChild(String name, ScopeRole role) {
+    ensureOpen();
+    MemoryScope child = new MemoryScope(name, role, this);
+    children.add(child);
+    return child;
+  }
+
+  /** The scope name used in diagnostics. */
+  public String name() {
+    return name;
+  }
+
+  /** The scope role. */
+  public ScopeRole role() {
+    return role;
+  }
+
+  /** Whether {@link #close()} has won. */
+  public synchronized boolean isClosed() {
+    return closed;
+  }
+
+  /** The child scopes in registration order; diagnostic only. */
+  public synchronized List<MemoryScope> children() {
+    return List.copyOf(children);
+  }
+
+  /** The number of leases currently registered; diagnostic only. */
+  public synchronized int registeredLeases() {
+    return leases.size();
+  }
+
+  /** The number of owners currently registered; diagnostic only. */
+  public synchronized int registeredOwners() {
+    return owners.size();
+  }
+
+  synchronized void register(MemoryOwner owner) {
+    ensureOpen();
+    owners.add(owner);
+  }
+
+  synchronized void register(BufferLease lease) {
+    ensureOpen();
+    leases.add(lease);
+    lease.registeredIn(this);
+  }
+
+  synchronized void unregister(MemoryOwner owner) {
+    owners.remove(owner);
+  }
+
+  synchronized void unregister(BufferLease lease) {
+    leases.remove(lease);
+  }
+
+  /**
+   * Transfers responsibility for every owner still registered here into the {@code RESULT} scope
+   * {@code resultScope}, all-or-nothing: each owner is retained into the result scope first; if any
+   * retain fails, the already-created result retains close again and this scope keeps full
+   * responsibility. After success, closing this scope can neither invalidate nor leak the
+   * transferred buffers; they remain readable until {@code resultScope} closes. The created retains
+   * belong to the result holder, which closes them before the result scope itself closes.
+   */
+  public List<BufferLease> transferToResult(MemoryScope resultScope) {
+    if (resultScope.role() != ScopeRole.RESULT) {
+      throw new IllegalArgumentException(
+          "result transfer requires a RESULT scope, got " + resultScope.role());
+    }
+    if (resultScope == this) {
+      throw new IllegalArgumentException(
+          "scope '" + name + "' cannot transfer into itself; use a distinct RESULT scope");
+    }
+    List<MemoryOwner> transferred;
+    synchronized (this) {
+      ensureOpen();
+      transferred = new ArrayList<>(owners);
+    }
+    List<BufferLease> resultRetains = new ArrayList<>(transferred.size());
+    RuntimeException failure = null;
+    try {
+      // Phase one: retain every owner into the result scope before any responsibility moves.
+      for (MemoryOwner owner : transferred) {
+        resultRetains.add(owner.lease(resultScope));
+      }
+      // Phase two: move the ownership records as one critical section under both scope monitors
+      // (result scope first, the only nested scope order). A result-scope close therefore
+      // observes the move all-or-nothing: either it runs entirely (every owner registered here
+      // and removed from the source), or the result scope had already closed before the monitor
+      // was acquired and the very first registration fails, so no ownership record has moved.
+      synchronized (resultScope) {
+        synchronized (this) {
+          for (MemoryOwner owner : transferred) {
+            resultScope.register(owner);
+            owner.transferScope(resultScope);
+            owners.remove(owner);
+          }
+        }
+      }
+    } catch (RuntimeException rollback) {
+      failure = rollback;
+      // Nothing moved (see phase two), so closing every created result retain leaves this scope
+      // with full responsibility again.
+      for (BufferLease retain : resultRetains) {
+        try {
+          retain.close();
+        } catch (RuntimeException suppressed) {
+          failure.addSuppressed(suppressed);
+        }
+      }
+    }
+    if (failure != null) {
+      throw failure;
+    }
+    return resultRetains;
+  }
+
+  @Override
+  public void close() {
+    RuntimeException primaryFailure = null;
+    List<MemoryScope> childrenToClose;
+    List<MemoryOwner> ownersToClose;
+    synchronized (this) {
+      if (closed) {
+        return;
+      }
+      closed = true;
+      childrenToClose = List.copyOf(children);
+      children.clear();
+      ownersToClose = List.copyOf(owners);
+      owners.clear();
+    }
+    // Close children first (reverse registration order), then owners (reverse registration order),
+    // keeping the first failure as the root and attaching the rest as suppressed diagnostics.
+    for (int i = childrenToClose.size() - 1; i >= 0; i--) {
+      try {
+        childrenToClose.get(i).close();
+      } catch (Throwable failure) {
+        primaryFailure = attach(primaryFailure, failure);
+      }
+    }
+    for (int i = ownersToClose.size() - 1; i >= 0; i--) {
+      try {
+        ownersToClose.get(i).close();
+      } catch (Throwable failure) {
+        primaryFailure = attach(primaryFailure, failure);
+      }
+    }
+    List<Long> leakedAllocations = closeAndCollectLeakedLeases(primaryFailure);
+    if (primaryFailure != null) {
+      if (!leakedAllocations.isEmpty()) {
+        primaryFailure.addSuppressed(new MemoryLeakException(name, leakedAllocations));
+      }
+      throw primaryFailure;
+    }
+    if (!leakedAllocations.isEmpty() && role != ScopeRole.RESULT) {
+      throw new MemoryLeakException(name, leakedAllocations);
+    }
+  }
+
+  /**
+   * Closes every lease still registered here so no native memory outlives the scope, and returns
+   * the allocation identifiers of the leases that had escaped normal close. {@code RESULT} scopes
+   * neither close nor report: their outstanding leases are the result holder's authority.
+   * Publication retains are deliberately not scope residents (design D2/D3): published authority
+   * legitimately outlives a discarded pool slot's scope, and the owner's lease state machine defers
+   * physical release until each retain closes.
+   */
+  private List<Long> closeAndCollectLeakedLeases(RuntimeException primaryFailure) {
+    List<BufferLease> outstanding;
+    synchronized (this) {
+      outstanding = List.copyOf(leases);
+      leases.clear();
+    }
+    List<Long> leaked = new ArrayList<>();
+    if (role == ScopeRole.RESULT) {
+      return leaked;
+    }
+    for (BufferLease lease : outstanding) {
+      if (lease.isClosed()) {
+        continue;
+      }
+      leaked.add(lease.allocationId());
+      try {
+        // Deterministic cleanup precedes the report: the escaped lease's Arrow reference and
+        // arena are released here, so a closed scope leaves no live bytes behind.
+        lease.close();
+      } catch (RuntimeException suppressed) {
+        if (primaryFailure != null) {
+          primaryFailure.addSuppressed(suppressed);
+        }
+      }
+    }
+    return leaked;
+  }
+
+  private static RuntimeException attach(RuntimeException primary, Throwable next) {
+    if (primary == null) {
+      return next instanceof RuntimeException runtime ? runtime : new IllegalStateException(next);
+    }
+    primary.addSuppressed(next);
+    return primary;
+  }
+
+  private void ensureOpen() {
+    if (closed) {
+      throw new IllegalStateException("memory scope '" + name + "' is closed");
+    }
+  }
+}

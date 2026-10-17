@@ -1,0 +1,290 @@
+package io.github.semyonsinchenko.ladybug4j.common.vector;
+
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
+import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
+import org.apache.arrow.memory.RootAllocator;
+import org.junit.jupiter.api.Test;
+
+/** Skeleton behavior of the shared batch state; the chunk stage completes packed slices. */
+class DataChunkStateTest {
+
+  @Test
+  void createOwnsOneAllSelectionOverTheCapacity() {
+    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
+        MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
+      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
+      DataChunkState state = DataChunkState.create(16, governor, scope);
+      assertEquals(16, state.capacity());
+      assertEquals(0, state.count());
+      assertEquals(DataChunkState.DomainState.UNFLAT, state.domainState());
+      SelectionVector selection = state.selection();
+      assertEquals(SelectionForm.ALL, selection.form());
+      assertEquals(0, selection.start());
+      // The fresh state matches the pinned native freshly-constructed state: an empty unfiltered
+      // domain over the declared capacity; producers declare rows before publication.
+      assertEquals(0, selection.count());
+      assertEquals(16, selection.domainCount());
+      // The state hands out its exact shared selection instance.
+      assertSame(selection, state.selection());
+      assertEquals(0, governor.metrics().snapshot().currentBytes());
+    }
+  }
+
+  @Test
+  void countStaysInsideTheCapacity() {
+    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
+        MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
+      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
+      DataChunkState state = DataChunkState.create(4, governor, scope);
+      state.setCount(4);
+      assertEquals(4, state.count());
+      assertThrows(IllegalArgumentException.class, () -> state.setCount(-1));
+      assertThrows(IllegalArgumentException.class, () -> state.setCount(5));
+    }
+  }
+
+  @Test
+  void selectionReplacementSharesTheNewInstanceAndRejectsClosedSelections() {
+    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
+        MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
+      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
+      DataChunkState state = DataChunkState.create(4, governor, scope);
+      SelectionVector replacement = SelectionVector.all(1, 3);
+      state.setSelection(replacement);
+      assertSame(replacement, state.selection());
+      replacement.close();
+      assertThrows(IllegalStateException.class, () -> state.setSelection(replacement));
+    }
+  }
+
+  @Test
+  void selectionsBeyondTheBatchDomainAreRejected() {
+    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
+        MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
+      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
+      DataChunkState state = DataChunkState.create(8, governor, scope);
+      // A selection over rows outside the batch capacity can never be installed, let alone
+      // published.
+      assertThrows(
+          IllegalArgumentException.class, () -> state.setSelection(SelectionVector.all(100, 1)));
+      assertThrows(
+          IllegalArgumentException.class, () -> state.setSelection(SelectionVector.all(0, 9)));
+      // An allocated selection whose domain exceeds the batch capacity is rejected and stays the
+      // caller's responsibility to close.
+      SelectionVector oversized = SelectionVector.indexed(new int[] {2, 8}, 16, governor, scope);
+      try {
+        assertThrows(IllegalArgumentException.class, () -> state.setSelection(oversized));
+      } finally {
+        oversized.close();
+      }
+      state.setSelection(SelectionVector.all(0, 8));
+      state.setCount(8);
+      state.validateForPublication();
+    }
+  }
+
+  @Test
+  void domainStateIsStoredAndValidatedAtPublication() {
+    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
+        MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
+      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
+      DataChunkState state = DataChunkState.create(4, governor, scope);
+      assertThrows(IllegalArgumentException.class, () -> state.setDomainState(null));
+
+      // A populated flat state must select exactly one position with a count of zero or one.
+      state.setDomainState(DataChunkState.DomainState.FLAT);
+      state.setCount(2);
+      assertThrows(IllegalStateException.class, state::validateForPublication);
+      state.setCount(0);
+      assertThrows(IllegalStateException.class, state::validateForPublication);
+      SelectionVector flat = SelectionVector.all(2, 1);
+      state.setSelection(flat);
+      state.setCount(1);
+      state.validateForPublication();
+      flat.close();
+
+      // Unflat states accept zero through capacity selected positions, with count == selected.
+      state.setDomainState(DataChunkState.DomainState.UNFLAT);
+      SelectionVector indexed = SelectionVector.indexed(new int[] {0, 3}, 4, governor, scope);
+      state.setSelection(indexed);
+      assertThrows(IllegalStateException.class, state::validateForPublication);
+      state.setCount(2);
+      state.validateForPublication();
+      indexed.close();
+    }
+  }
+
+  @Test
+  void flatSingleValueStateSelectsExactlyOnePosition() {
+    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
+        MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
+      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
+      DataChunkState state = DataChunkState.create(8, governor, scope);
+      state.setCount(1);
+      state.setFlatSingleValue(5);
+      assertEquals(DataChunkState.DomainState.FLAT, state.domainState());
+      // The row-domain count is unchanged; the selection is the single indexed position.
+      assertEquals(1, state.count());
+      assertEquals(SelectionForm.INDEXED, state.selection().form());
+      assertEquals(1, state.selection().selectedCount());
+      assertEquals(5, state.selection().positionAt(0));
+      state.validateForPublication();
+      state.selection().close();
+
+      // Uninitialized positions are valid single values too.
+      DataChunkState fresh = DataChunkState.create(8, governor, scope);
+      fresh.setFlatSingleValue(0);
+      assertEquals(0, fresh.count());
+      fresh.validateForPublication();
+      fresh.selection().close();
+    }
+  }
+
+  @Test
+  void unflatStateKeepsTheSelectionAndAcceptsZeroThroughCapacity() {
+    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
+        MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
+      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
+      DataChunkState state = DataChunkState.create(4, governor, scope);
+      SelectionVector indexed = SelectionVector.indexed(new int[] {1, 2}, 4, governor, scope);
+      state.setSelection(indexed);
+      state.setFlatSingleValue(0);
+      assertEquals(DataChunkState.DomainState.FLAT, state.domainState());
+
+      state.setUnflat();
+      assertEquals(DataChunkState.DomainState.UNFLAT, state.domainState());
+      // setUnflat keeps the selection installed at the time of the call.
+      assertEquals(SelectionForm.INDEXED, state.selection().form());
+      state.setCount(1);
+      state.validateForPublication();
+
+      // Every selected size from zero through capacity publishes as unflat.
+      SelectionVector empty = SelectionVector.all(0, 0);
+      state.setSelection(empty);
+      state.setCount(0);
+      state.validateForPublication();
+      SelectionVector full = SelectionVector.all(0, 4);
+      state.setSelection(full);
+      state.setCount(4);
+      state.validateForPublication();
+      empty.close();
+      full.close();
+      indexed.close();
+      // The state closes its own scratch selection (allocated by setFlatSingleValue); the
+      // caller-installed selections above were closed explicitly.
+      state.close();
+    }
+  }
+
+  @Test
+  void invalidTransitionsPublishNoPartialState() {
+    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
+        MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
+      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
+      DataChunkState state = DataChunkState.create(4, governor, scope);
+      SelectionVector before = state.selection();
+      assertThrows(IllegalArgumentException.class, () -> state.setFlatSingleValue(-1));
+      assertThrows(IllegalArgumentException.class, () -> state.setFlatSingleValue(4));
+      // The rejected transitions changed nothing: same selection, still the default unflat state.
+      assertSame(before, state.selection());
+      assertEquals(SelectionForm.ALL, state.selection().form());
+      assertEquals(DataChunkState.DomainState.UNFLAT, state.domainState());
+      assertThrows(IllegalArgumentException.class, () -> state.setPackedSlices(null));
+      state.validateForPublication();
+    }
+  }
+
+  @Test
+  void packedSlicesArePublicationCheckedAgainstTheLiveSelection() {
+    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
+        MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
+      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
+      DataChunkState state = DataChunkState.create(8, governor, scope);
+      SelectionVector parents = SelectionVector.indexed(new int[] {1, 4}, 8, governor, scope);
+      PackedChildSlices slices =
+          PackedChildSlices.validate(parents, new long[] {0L, 1L, 2L}, 2, governor, scope);
+      state.setSelection(parents);
+      state.setPackedSlices(slices);
+      state.setCount(2);
+      state.validateForPublication();
+
+      // Installing a different selection makes the stored slices stale at publication.
+      SelectionVector other = SelectionVector.all(0, 8);
+      state.setSelection(other);
+      assertThrows(IllegalStateException.class, state::validateForPublication);
+      other.close();
+
+      // Restoring the parent selection makes the batch publishable again.
+      state.setSelection(parents);
+      state.validateForPublication();
+      parents.close();
+      slices.close();
+    }
+  }
+
+  @Test
+  void invalidCapacityAndMissingRuntimeAreRejected() {
+    MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
+    MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER);
+    assertThrows(IllegalArgumentException.class, () -> DataChunkState.create(0, governor, scope));
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> DataChunkState.create(1_000_000_001, governor, scope));
+    assertThrows(IllegalArgumentException.class, () -> DataChunkState.create(4, null, scope));
+    assertThrows(IllegalArgumentException.class, () -> DataChunkState.create(4, governor, null));
+    scope.close();
+  }
+
+  @Test
+  void convertedScratchSurvivesFlatReuse() {
+    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
+        MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
+      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
+      DataChunkState state = DataChunkState.create(16, governor, scope);
+      state.resetForBatch(16);
+      SelectionVector scratch = state.selection();
+      SelectionVector source = SelectionVector.indexed(new int[] {1, 3, 5}, 16, governor, scope);
+      source.convertTo(SelectionForm.BITMASK, scratch, governor.metrics());
+      source.close();
+      state.setSelection(scratch);
+      // The conversion parked a two-byte bitmask buffer in the scratch; flat reuse must grow it to
+      // one int32 position instead of writing past its bounds.
+      assertDoesNotThrow(() -> state.setFlatSingleValue(2));
+      state.setCount(1);
+      state.validateForPublication();
+      assertEquals(1, state.selection().selectedCount());
+      assertEquals(SelectionForm.INDEXED, state.selection().form());
+      state.close();
+      assertEquals(0, allocator.getAllocatedMemory());
+    }
+  }
+
+  @Test
+  void replacingPackedSlicesClosesTheEarlierDescriptor() {
+    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
+        MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
+      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
+      DataChunkState state = DataChunkState.create(8, governor, scope);
+      SelectionVector parents = SelectionVector.indexed(new int[] {0, 1}, 8, governor, scope);
+      long[] offsets = {0L, 4L, 8L};
+      PackedChildSlices first = PackedChildSlices.validate(parents, offsets, 8, governor, scope);
+      PackedChildSlices second = PackedChildSlices.validate(parents, offsets, 8, governor, scope);
+      state.setPackedSlices(first);
+      // Reinstallation closes the descriptor the state owned before, so the earlier prefix
+      // buffer cannot leak until a manual close.
+      state.setPackedSlices(second);
+      state.resetForBatch(0);
+      assertEquals(8, governor.metrics().snapshot().currentBytes());
+      parents.close();
+      assertEquals(0, governor.metrics().snapshot().currentBytes());
+      state.close();
+    }
+  }
+}

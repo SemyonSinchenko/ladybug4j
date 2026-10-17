@@ -16,11 +16,33 @@ public final class ProcessorContracts {
 
   /** Groups chunks, multiplicities, and factorization domains for one operator pipeline. */
   public static final SupportEntry RESULT_SET =
-      placeholder(
+      implemented(
           "processor",
           "ResultSet",
           "LBJ-processor-result-set",
-          Set.of(StateOwnership.WORKER_LOCAL, StateOwnership.BATCH_LOCAL));
+          Set.of(StateOwnership.WORKER_LOCAL, StateOwnership.BATCH_LOCAL),
+          "closeable grouping of ordered DataChunks with positive checked multiplicity");
+
+  /** Bounded per-worker/per-pipeline pool of reusable result-set slots. */
+  public static final SupportEntry RESULT_SET_POOL =
+      implemented(
+          "processor",
+          "ResultSetPool",
+          "LBJ-processor-result-set-pool",
+          Set.of(StateOwnership.EXECUTION_GLOBAL),
+          "bounded result-slot reuse on the common chunk-pool slot protocol: shell-paired "
+              + "generations, alternating result-state shapes, published-slot discard, and leak "
+              + "diagnostics at close");
+
+  /** Worker- and batch-local borrow handle of one pooled result generation. */
+  public static final SupportEntry POOLED_RESULT =
+      implemented(
+          "processor",
+          "PooledResult",
+          "LBJ-processor-pooled-result",
+          Set.of(StateOwnership.WORKER_LOCAL, StateOwnership.BATCH_LOCAL),
+          "generation-guarded borrow handle over one pooled result slot; markPublished discards "
+              + "both slots at close and a double return is rejected");
 
   /** Root contract of every physical operator. */
   public static final SupportEntry PHYSICAL_OPERATOR =
@@ -93,6 +115,8 @@ public final class ProcessorContracts {
   public static List<SupportEntry> all() {
     return List.of(
         RESULT_SET,
+        RESULT_SET_POOL,
+        POOLED_RESULT,
         PHYSICAL_OPERATOR,
         PHYSICAL_PLAN,
         PHYSICAL_MAPPER,

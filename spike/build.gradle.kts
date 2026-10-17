@@ -8,4 +8,8 @@ dependencies {
     implementation(libs.arrow.memory.unsafe)
     implementation(libs.arrow.vector)
     implementation(libs.janino)
+
+    // Stage 05: spike is test-only build support; its smoke tests exercise the
+    // production memory boundary that now lives in :common.
+    testImplementation(project(":common"))
 }

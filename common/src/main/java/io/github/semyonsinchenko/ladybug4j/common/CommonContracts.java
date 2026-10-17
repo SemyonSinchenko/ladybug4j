@@ -1,6 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.common;
 
 import static io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry.implemented;
+import static io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry.partial;
 import static io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry.placeholder;
 
 import io.github.semyonsinchenko.ladybug4j.common.support.StateOwnership;
@@ -178,23 +179,257 @@ public final class CommonContracts {
           Set.of(),
           "stable diagnostic naming the unmet platform requirement");
 
+  /** Immutable, validated physical-layout metadata of a value vector. */
+  public static final SupportEntry VECTOR_LAYOUT =
+      implemented(
+          "common",
+          "VectorLayout",
+          "LBJ-common-vector-layout",
+          Set.of(),
+          "bit-packed Boolean, checked fixed width, int32-offset UTF-8, and named internal-ID"
+              + " forms; nested/extension forms are explicit metadata that reject before"
+              + " allocation");
+
+  /** Stateless Arrow-polarity validity utility. */
+  public static final SupportEntry VALIDITY =
+      implemented(
+          "common",
+          "Validity",
+          "LBJ-common-validity",
+          Set.of(),
+          "LSB-first bit access, range fill/copy, one native-null inversion, and publication-tail "
+              + "clearing over Arrow-polarity validity bitmaps");
+
+  /**
+   * Explicit Arrow publication boundary over supported fixed-width vectors. Partial because UTF-8
+   * and internal-ID publication is deferred; every path outside the published subset fails with the
+   * stable unsupported-feature error.
+   */
+  public static final SupportEntry ARROW_VECTOR_VIEW =
+      partial(
+          "common",
+          "ArrowVectorView",
+          "LBJ-common-arrow-vector-view",
+          Set.of(StateOwnership.BATCH_LOCAL),
+          "fixed-width and Boolean publication at import/export/result boundaries with the "
+              + "vector's declared logical count; clean validity tails stay zero-copy and a "
+              + "contaminated shared tail byte is rejected before any retain; UTF-8 and "
+              + "internal-ID publication deferred");
+
+  /** Stable form values of the ordered selection vocabulary. */
+  public static final SupportEntry SELECTION_FORM =
+      implemented(
+          "common",
+          "SelectionForm",
+          "LBJ-common-selection-form",
+          Set.of(),
+          "explicit stable codes ALL/INDEXED/BITMASK; declaration order never changes identity");
+
   /** Column/buffer-view contract of the single runtime hierarchy. */
   public static final SupportEntry VALUE_VECTOR =
-      placeholder(
-          "common", "ValueVector", "LBJ-common-value-vector", Set.of(StateOwnership.BATCH_LOCAL));
+      implemented(
+          "common",
+          "ValueVector",
+          "LBJ-common-value-vector",
+          Set.of(StateOwnership.BATCH_LOCAL),
+          "fixed-width, bit-packed Boolean, UTF-8, and internal-ID layouts over Arrow-compatible "
+              + "buffers; nested/extension layouts are rejected");
+
+  /** Checked writable-region token enforcing one writer per vector unless ranges are disjoint. */
+  public static final SupportEntry WRITABLE_REGION =
+      implemented(
+          "common",
+          "WritableRegion",
+          "LBJ-common-writable-region",
+          Set.of(StateOwnership.WORKER_LOCAL),
+          "checked single-writer token over one ValueVector window; overlapping live tokens are "
+              + "rejected and disjoint ranges must be declared explicitly; the token is a checked "
+              + "discipline and vector setters do not enforce it");
+
+  /** The stable rejection path for nested and extension vector layouts. */
+  public static final SupportEntry NESTED_VECTORS =
+      placeholder("common", "NestedVectors", "LBJ-common-nested-vectors");
 
   /** Ordered-selection contract of the single runtime hierarchy. */
   public static final SupportEntry SELECTION_VECTOR =
-      placeholder(
+      implemented(
           "common",
           "SelectionVector",
           "LBJ-common-selection-vector",
-          Set.of(StateOwnership.BATCH_LOCAL));
+          Set.of(StateOwnership.BATCH_LOCAL),
+          "contiguous ALL, ordered INDEXED, and ascending BITMASK forms over off-heap metadata");
 
   /** One-batch and row/factorization-domain contract of the single runtime hierarchy. */
   public static final SupportEntry DATA_CHUNK =
-      placeholder(
-          "common", "DataChunk", "LBJ-common-data-chunk", Set.of(StateOwnership.BATCH_LOCAL));
+      implemented(
+          "common",
+          "DataChunk",
+          "LBJ-common-data-chunk",
+          Set.of(StateOwnership.BATCH_LOCAL),
+          "one-batch container over shared DataChunkState with ordered ValueVectors; capacities "
+              + "default 2048");
+
+  /** Shared per-chunk factorization-domain state. */
+  public static final SupportEntry DATA_CHUNK_STATE =
+      implemented(
+          "common",
+          "DataChunkState",
+          "LBJ-common-data-chunk-state",
+          Set.of(StateOwnership.BATCH_LOCAL),
+          "one shared selection, row-domain count, capacity, flat/unflat and single-value state, "
+              + "and packed parent/child slices per batch");
+
+  /** Packed parent/child slice state of one output batch. */
+  public static final SupportEntry PACKED_CHILD_SLICES =
+      implemented(
+          "common",
+          "PackedChildSlices",
+          "LBJ-common-packed-child-slices",
+          Set.of(StateOwnership.BATCH_LOCAL),
+          "parent selection reference plus one owned off-heap int64 prefix-offset buffer per "
+              + "batch; synchronous batch state closed by reset or chunk close");
+
+  /** Sealed auxiliary-storage view roles. */
+  public static final SupportEntry AUXILIARY_BUFFER =
+      implemented(
+          "common",
+          "AuxiliaryBuffer",
+          "LBJ-common-auxiliary-buffer",
+          Set.of(StateOwnership.BATCH_LOCAL),
+          "UTF-8 cursor/data and named internal-ID component views over batch-local buffers");
+
+  /** Bounded per-worker/per-pipeline pool of reusable chunk slots. */
+  public static final SupportEntry DATA_CHUNK_POOL =
+      implemented(
+          "common",
+          "DataChunkPool",
+          "LBJ-common-data-chunk-pool",
+          Set.of(StateOwnership.EXECUTION_GLOBAL),
+          "bounded chunk-slot reuse: generation-guarded acquisition, governor-admitted builds, "
+              + "retention-ceiling and published-slot discards, and leak diagnostics at close");
+
+  /** Worker- and batch-local borrow handle of one pooled chunk generation. */
+  public static final SupportEntry POOLED_BATCH =
+      implemented(
+          "common",
+          "PooledBatch",
+          "LBJ-common-pooled-batch",
+          Set.of(StateOwnership.WORKER_LOCAL, StateOwnership.BATCH_LOCAL),
+          "generation-guarded borrow handle over one pooled chunk slot; markPublished discards the "
+              + "slot at close and a double return is rejected");
+
+  /** Stable purpose values recorded for every native allocation. */
+  public static final SupportEntry MEMORY_PURPOSE =
+      implemented(
+          "common",
+          "MemoryPurpose",
+          "LBJ-common-memory-purpose",
+          Set.of(),
+          "explicit stable codes; declaration order never changes identity");
+
+  /** Stable scope-role values of the memory lifetime model. */
+  public static final SupportEntry SCOPE_ROLE =
+      implemented(
+          "common",
+          "ScopeRole",
+          "LBJ-common-scope-role",
+          Set.of(),
+          "explicit stable codes for query/worker/pool/sink/page-pin/result lifetimes");
+
+  /** Stable copy-reason attribution values. */
+  public static final SupportEntry COPY_REASON =
+      implemented(
+          "common",
+          "CopyReason",
+          "LBJ-common-copy-reason",
+          Set.of(),
+          "explicit stable codes DECODE/COMPACT/INTEROP/SPILL/GROW; unattributed copies are "
+              + "impossible");
+
+  /** Checked allocation-size arithmetic helpers. */
+  public static final SupportEntry MEMORY_SIZES =
+      implemented(
+          "common",
+          "MemorySizes",
+          "LBJ-common-memory-sizes",
+          Set.of(),
+          "checked add/multiply/alignment; overflow fails deterministically before allocation");
+
+  /** Thread-safe native-memory instrumentation with immutable snapshots. */
+  public static final SupportEntry MEMORY_METRICS =
+      implemented(
+          "common",
+          "MemoryMetrics",
+          "LBJ-common-memory-metrics",
+          Set.of(StateOwnership.EXECUTION_GLOBAL),
+          "allocation/retain/release/resize/view/wrapper/pin/pool/conversion/compaction/copy "
+              + "counters plus byte gauges; exact after bounded joins");
+
+  /** Hard-limit reserve/release accounting for one execution. */
+  public static final SupportEntry MEMORY_GOVERNOR =
+      implemented(
+          "common",
+          "MemoryGovernor",
+          "LBJ-common-memory-governor",
+          Set.of(StateOwnership.EXECUTION_GLOBAL),
+          "reserves the complete aligned target before allocation; denial changes no state");
+
+  /** The one owning abstraction for every production native buffer. */
+  public static final SupportEntry MEMORY_OWNER =
+      implemented(
+          "common",
+          "MemoryOwner",
+          "LBJ-common-memory-owner",
+          Set.of(
+              StateOwnership.EXECUTION_GLOBAL,
+              StateOwnership.WORKER_LOCAL,
+              StateOwnership.BATCH_LOCAL),
+          "Arrow-owned allocations: idempotent close, deferred physical release at the final "
+              + "lease close, no arbitrary deallocators");
+
+  /** A retained bounded authority over one allocation. */
+  public static final SupportEntry BUFFER_LEASE =
+      implemented(
+          "common",
+          "BufferLease",
+          "LBJ-common-buffer-lease",
+          Set.of(
+              StateOwnership.EXECUTION_GLOBAL,
+              StateOwnership.WORKER_LOCAL,
+              StateOwnership.BATCH_LOCAL),
+          "one retained authority per owner retain, publishable into any scope; close invalidates "
+              + "handed-out segments then drops the Arrow reference; access after close fails "
+              + "deterministically");
+
+  /** Named hierarchical responsibility tracker for owners and leases. */
+  public static final SupportEntry MEMORY_SCOPE =
+      implemented(
+          "common",
+          "MemoryScope",
+          "LBJ-common-memory-scope",
+          Set.of(StateOwnership.EXECUTION_GLOBAL, StateOwnership.WORKER_LOCAL),
+          "reverse-order cleanup that closes escaped leases before reporting them, all-or-nothing "
+              + "RESULT transfer, leak diagnostics with stable allocation and scope identity");
+
+  /** The sanctioned publication channel from an owner to an Arrow boundary wrapper. */
+  public static final SupportEntry PUBLICATION_RETAIN =
+      implemented(
+          "common",
+          "PublicationRetain",
+          "LBJ-common-publication-retain",
+          Set.of(StateOwnership.BATCH_LOCAL),
+          "one retained Arrow reference plus audited-package address diagnostics for boundary "
+              + "wrappers; the receiver closes the reference exactly once and persists neither the "
+              + "buffer nor the address");
+
+  /** Deterministic diagnostic for leases that escaped a non-result scope. */
+  public static final SupportEntry MEMORY_LEAK_EXCEPTION =
+      implemented(
+          "common",
+          "MemoryLeakException",
+          "LBJ-common-memory-leak-exception",
+          Set.of(),
+          "names the scope and the escaped allocation identifiers; cleanup precedes the report");
 
   private CommonContracts() {}
 
@@ -219,8 +454,30 @@ public final class CommonContracts {
         NATIVE_UUID,
         PLATFORM_SUPPORT,
         UNSUPPORTED_PLATFORM_EXCEPTION,
+        VECTOR_LAYOUT,
+        VALIDITY,
+        SELECTION_FORM,
+        ARROW_VECTOR_VIEW,
         VALUE_VECTOR,
+        WRITABLE_REGION,
+        NESTED_VECTORS,
         SELECTION_VECTOR,
-        DATA_CHUNK);
+        DATA_CHUNK,
+        DATA_CHUNK_STATE,
+        PACKED_CHILD_SLICES,
+        AUXILIARY_BUFFER,
+        DATA_CHUNK_POOL,
+        POOLED_BATCH,
+        MEMORY_PURPOSE,
+        SCOPE_ROLE,
+        COPY_REASON,
+        MEMORY_SIZES,
+        MEMORY_METRICS,
+        MEMORY_GOVERNOR,
+        MEMORY_OWNER,
+        BUFFER_LEASE,
+        MEMORY_SCOPE,
+        MEMORY_LEAK_EXCEPTION,
+        PUBLICATION_RETAIN);
   }
 }

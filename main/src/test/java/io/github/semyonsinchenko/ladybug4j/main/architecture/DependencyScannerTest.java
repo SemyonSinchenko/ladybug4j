@@ -6,6 +6,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import io.github.semyonsinchenko.ladybug4j.main.architecture.DependencyScanner.Violation;
 import java.io.IOException;
 import java.lang.classfile.ClassFile;
+import java.lang.constant.ClassDesc;
+import java.lang.constant.ConstantDescs;
+import java.lang.constant.DirectMethodHandleDesc;
+import java.lang.constant.MethodHandleDesc;
+import java.lang.constant.MethodTypeDesc;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -71,6 +76,55 @@ class DependencyScannerTest {
                     "fixtureReference",
                     java.lang.constant.ClassDesc.ofInternalName(referencedInternalName),
                     0x0002));
+  }
+
+  /**
+   * Builds a class whose static method invokes {@code ownerInternalName.methodName} on a null
+   * receiver, so the reference lands in the constant pool without the owner on the test classpath.
+   */
+  private static byte[] classInvoking(
+      String internalName, String ownerInternalName, String methodName) {
+    return ClassFile.of()
+        .build(
+            ClassDesc.ofInternalName(internalName),
+            builder ->
+                builder.withMethodBody(
+                    "fixtureCall",
+                    MethodTypeDesc.of(ConstantDescs.CD_long),
+                    0x0008,
+                    code -> {
+                      code.aconst_null();
+                      code.invokevirtual(
+                          ClassDesc.ofInternalName(ownerInternalName),
+                          methodName,
+                          MethodTypeDesc.of(ConstantDescs.CD_long));
+                      code.lreturn();
+                    }));
+  }
+
+  /** Builds a class whose static method loads a method handle to an interface static method. */
+  private static byte[] classWithMethodHandle(
+      String internalName, String ownerInternalName, String methodName) {
+    return ClassFile.of()
+        .build(
+            ClassDesc.ofInternalName(internalName),
+            builder ->
+                builder.withMethodBody(
+                    "fixtureCall",
+                    MethodTypeDesc.of(ConstantDescs.CD_void),
+                    0x0008,
+                    code -> {
+                      code.ldc(
+                          MethodHandleDesc.ofMethod(
+                              DirectMethodHandleDesc.Kind.INTERFACE_STATIC,
+                              ClassDesc.ofInternalName(ownerInternalName),
+                              methodName,
+                              MethodTypeDesc.of(
+                                  ClassDesc.ofInternalName("java/lang/foreign/MemorySegment"),
+                                  ConstantDescs.CD_long)));
+                      code.pop();
+                      code.return_();
+                    }));
   }
 
   private static Map<String, Path> fixtureDirs(String... modules) throws IOException {
@@ -146,16 +200,62 @@ class DependencyScannerTest {
         dirs,
         generated2,
         classReferencing(
-            generated2, "io/github/semyonsinchenko/ladybug4j/spike/memory/ArrowSegmentAdapter"));
+            generated2,
+            "io/github/semyonsinchenko/ladybug4j/common/memory/internal/ArrowSegments"));
     List<Violation> violations = new DependencyScanner(allowedEdges()).scan(dirs);
     long forbidden =
         violations.stream()
             .filter(v -> v.rule().equals("generated-code-forbidden-reference"))
             .count();
     assertEquals(2, forbidden);
-    // The same fixtures also prove the codegen module edge table rejects storage and spike
-    // targets outright.
+    // The same fixtures also prove the codegen module edge table rejects storage targets outright.
     assertTrue(violations.stream().anyMatch(v -> v.rule().equals("undeclared-runtime-edge")));
+  }
+
+  @Test
+  void detectsRuntimeModulesReferencingAdapterInternals() throws IOException {
+    Map<String, Path> dirs = fixtureDirs("common", "processor", "storage");
+    String sanctioned = "io/github/semyonsinchenko/ladybug4j/common/memory/internal/ArrowSegments";
+    String owner = "io/github/semyonsinchenko/ladybug4j/common/memory/MemoryOwner";
+    String processorView = "io/github/semyonsinchenko/ladybug4j/processor/ResultSet";
+    String storageView = "io/github/semyonsinchenko/ladybug4j/storage/PageFile";
+    write(dirs, owner, classReferencing(owner, sanctioned));
+    write(dirs, processorView, classReferencing(processorView, sanctioned));
+    write(dirs, storageView, classReferencing(storageView, sanctioned));
+    List<Violation> violations = new DependencyScanner(allowedEdges()).scan(dirs);
+    long leaking =
+        violations.stream().filter(v -> v.rule().equals("adapter-internals-reference")).count();
+    assertEquals(2, leaking, "only common may reference adapter internals: " + violations);
+  }
+
+  @Test
+  void detectsForbiddenAddressExtractionOutsideAdapterInternals() throws IOException {
+    Map<String, Path> dirs = fixtureDirs("processor", "main");
+    String processorClass = "io/github/semyonsinchenko/ladybug4j/processor/ResultSet";
+    write(
+        dirs,
+        processorClass,
+        classInvoking(processorClass, "org/apache/arrow/memory/ArrowBuf", "memoryAddress"));
+    String mainClass = "io/github/semyonsinchenko/ladybug4j/main/Ladybug";
+    write(
+        dirs,
+        mainClass,
+        classWithMethodHandle(mainClass, "java/lang/foreign/MemorySegment", "ofAddress"));
+    List<Violation> violations = new DependencyScanner(allowedEdges()).scan(dirs);
+    assertEquals(2, violations.size());
+    for (Violation violation : violations) {
+      assertEquals("forbidden-address-extraction", violation.rule());
+    }
+  }
+
+  @Test
+  void allowsAdapterInternalsToExtractAddresses() throws IOException {
+    Map<String, Path> dirs = fixtureDirs("common");
+    String adapter = "io/github/semyonsinchenko/ladybug4j/common/memory/internal/ArrowSegments";
+    write(
+        dirs, adapter, classInvoking(adapter, "org/apache/arrow/memory/ArrowBuf", "memoryAddress"));
+    List<Violation> violations = new DependencyScanner(allowedEdges()).scan(dirs);
+    assertTrue(violations.isEmpty(), "adapter internals may extract addresses: " + violations);
   }
 
   @Test

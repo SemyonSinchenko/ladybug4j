@@ -1,0 +1,34 @@
+package io.github.semyonsinchenko.ladybug4j.common.memory;
+
+import io.github.semyonsinchenko.ladybug4j.common.compat.StableCode;
+
+/**
+ * The stable attribution of an explicit byte copy. Every recorded copied byte names exactly one
+ * reason; {@link MemoryMetrics} exposes no unattributed copy recording. {@code GROW} attributes the
+ * bytes a geometric buffer growth carries to its replacement allocation.
+ *
+ * <p>Codes are explicit values, never ordinals.
+ */
+public enum CopyReason implements StableCode {
+  DECODE(1),
+  COMPACT(2),
+  INTEROP(3),
+  SPILL(4),
+  GROW(5);
+
+  private final int stableCode;
+
+  CopyReason(int stableCode) {
+    this.stableCode = stableCode;
+  }
+
+  @Override
+  public int stableCode() {
+    return stableCode;
+  }
+
+  @Override
+  public String stableName() {
+    return name();
+  }
+}

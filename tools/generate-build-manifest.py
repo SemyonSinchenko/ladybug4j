@@ -42,15 +42,26 @@ PLATFORM = {
 
 SPIKE_OUTCOME = {
     "status": "passing",
-    "adapter": "spike/src/main/java/io/github/semyonsinchenko/ladybug4j/spike/memory/ArrowSegmentAdapter.java",
+    "adapter": "common/src/main/java/io/github/semyonsinchenko/ladybug4j/common/memory/internal/ArrowSegments.java",
     "address-mechanism": (
-        "ArrowBuf.memoryAddress() is called once inside the sanctioned adapter; each retained "
-        "lease receives a bounded MemorySegment whose arena closes before its Arrow reference"
+        "ArrowBuf.memoryAddress() is called once inside the audited common.memory.internal "
+        "package (ArrowSegments); each retained lease receives a bounded MemorySegment whose "
+        "arena closes before its Arrow reference. Source and bytecode checks reject address "
+        "extraction everywhere else, and generated code must not reference the package."
     ),
     "ownership": (
-        "owner close rejects new leases and releases the root reference; physical release waits "
-        "for the final retained lease"
+        "MemoryOwner/BufferLease in common.memory: owner close rejects new leases and releases "
+        "the root reference; physical release waits for the final retained lease; scopes report "
+        "escaped non-result leases"
     ),
+    "acceptance-tests": [
+        "spike/src/test/java/io/github/semyonsinchenko/ladybug4j/spike/ArrowSegmentAdapterTest.java",
+        "spike/src/test/java/io/github/semyonsinchenko/ladybug4j/spike/ArrowInteropRoundTripTest.java",
+        "spike/src/test/java/io/github/semyonsinchenko/ladybug4j/spike/JaninoCompiledStageTest.java",
+        "spike/src/test/java/io/github/semyonsinchenko/ladybug4j/spike/SanctionedBoundaryTest.java",
+        "common/src/test/java/io/github/semyonsinchenko/ladybug4j/common/memory/",
+        "common/src/test/java/io/github/semyonsinchenko/ladybug4j/common/vector/ArrowVectorViewTest.java",
+    ],
     "production-flags": ["--add-modules", "jdk.incubator.vector"],
     "janino": "3.1.12 compiles Vector-API stages that operate on Arrow-backed segments under production flags",
 }

@@ -29,7 +29,7 @@ Native source directories are `ladybug/src/<layer>` (implementation) and
 | `:main` | runtime layer | native `src/main`; native `c_api` maps to these API contracts |
 | `:tools` | runtime layer, JVM-specific | counterparts are the native repo-root tools, not `src/` layers |
 | `:benchmark` | build/support project | Python benchmark harness packaging; outside the runtime graph |
-| `:spike` | build/support project | stage-01 feasibility module; keeps `ArrowSegmentAdapter` until stage 05 relocates it |
+| `:spike` | build/support project | stage-01 feasibility module; test-only since stage 05 relocated the sanctioned Arrow boundary into `:common` |
 | `build-logic` | build/support (included build) | convention plugins; not a runtime module |
 
 ## 2. Native-to-Java layer mapping
@@ -46,8 +46,11 @@ Native source directories are `ladybug/src/<layer>` (implementation) and
   implementation directory.
 - `codegen`, `tools`, and `benchmark` are deliberate JVM/project additions with no
   native `src/` counterpart (tools counterpart: native repo-root `tools/`).
-- `spike` is retained from stage 01 until stage 05 relocates the sanctioned
-  Arrow adapter; it contributes no runtime contracts.
+- `spike` is retained from stage 01 as a test-only acceptance harness; since
+  stage 05 the sanctioned Arrow-address boundary lives in `common.memory.internal`
+  (the audited `common.memory.internal.ArrowSegments` class is the only code allowed to
+  extract an Arrow address or form a raw-address segment), and spike smoke tests run
+  against the production owner/lease boundary. It contributes no runtime contracts.
 
 ## 3. State ownership vocabulary
 
@@ -116,15 +119,33 @@ native counterpart to claim.
 | `LBJ-catalog-schema` | `catalog.CatalogSchema` | `src/include/catalog` | schema handling |
 | `LBJ-codegen-compiled-stage` | `codegen.CompiledStage` | JVM-specific (no native counterpart) | directly borrows ValueVector, DataChunk, and ResultSet; never owns buffers |
 | `LBJ-codegen-stage-ir` | `codegen.StageIR` | JVM-specific (no native counterpart) | typed IR of one evaluator chain inside a mapped pipeline |
+| `LBJ-common-auxiliary-buffer` | `common.AuxiliaryBuffer` | auxiliary buffers of `src/include/common/vector/value_vector.h` | sealed UTF-8 cursor/data and named ID-component view roles; general nested children stay rejected |
+| `LBJ-common-arrow-vector-view` | `common.ArrowVectorView` | `ArrowConverter` in `src/include/common/arrow/arrow_converter.h`; `value_vector.h` befriends `ArrowColumnVector` | explicit zero-copy Arrow wrapper at import/export/result boundaries; fixed widths 1/2/4/8 and Boolean only, slices need byte-aligned bit bases |
+| `LBJ-common-buffer-lease` | `common.BufferLease` | buffer ownership of `src/include/common/vector/value_vector.h` | retained bounded view; close invalidates handed-out segments, then drops the Arrow reference |
+| `LBJ-common-data-chunk-state` | `common.DataChunkState` | `src/include/common/data_chunk/data_chunk_state.h` | shared selection, count, capacity, flat/unflat and single-value domain state, and packed-slice attachment; publication re-validates against the live selection |
+| `LBJ-common-data-chunk-pool` | `common.DataChunkPool` | JVM-specific bounded pool over the batch lifecycle of `src/include/common/data_chunk/data_chunk.h` | per-worker/per-pipeline chunk slots: generation-guarded acquisition, deferred reset at reacquire, governor-admitted builds, retention-ceiling and published-slot discards, leak diagnostics at close |
+| `LBJ-common-packed-child-slices` | `common.PackedChildSlices` | `PackedChildSlices` of `src/include/common/data_chunk/data_chunk_state.h` | synchronous batch descriptor: parent selection reference plus checked off-heap int64 prefix offsets; cleared by batch reset |
 | `LBJ-common-contract-coverage` | `common.ContractCoverage` | JVM-specific test utility (no native counterpart) | catalog-to-type coverage validation |
+| `LBJ-common-copy-reason` | `common.CopyReason` | JVM-specific (no native counterpart) | stable DECODE/COMPACT/INTEROP/SPILL/GROW attribution; unattributed copies are impossible |
+| `LBJ-common-memory-governor` | `common.MemoryGovernor` | JVM-specific (native memory-limit analog) | hard byte limit; reserves complete aligned targets before allocation |
 | `LBJ-common-data-chunk` | `common.DataChunk` | `src/include/common/data_chunk/data_chunk.h` | one batch over one row/factorization domain |
 | `LBJ-common-format-exception` | `common.FormatException` | deserialization failure paths of `src/common/serializer` | one stable invalid-format diagnostic for truncated, oversized, or mistyped input |
 | `LBJ-common-format-reader` | `common.FormatReader` | `src/include/common/serializer/serializer.h`, `src/include/common/serializer/deserializer.h` | bounded little-endian cursor over the confirmed v0.21.1 primitive encodings |
 | `LBJ-common-internal-id` | `common.InternalId` | `src/include/common/types/types.h` (`internalID_t`), `src/include/common/types/internal_id_util.h` | logical `(tableId, offset)`, native AoS bytes `(offset, tableId)` |
 | `LBJ-common-int128` | `common.Int128` | `src/include/common/types/int128_t.h` | system representation: little-endian uint64 low, then int64 high |
+| `LBJ-common-memory-leak-exception` | `common.MemoryLeakException` | JVM-specific (no native counterpart) | names the scope and escaped allocation identifiers after deterministic cleanup |
+| `LBJ-common-publication-retain` | `common.PublicationRetain` | JVM-specific (no native counterpart) | the one sanctioned Arrow boundary retain; audited-package address diagnostics, closed exactly once by the wrapper |
+| `LBJ-common-memory-metrics` | `common.MemoryMetrics` | JVM-specific (no native counterpart) | thread-safe instrumentation; snapshots exact after bounded joins |
+| `LBJ-common-memory-owner` | `common.MemoryOwner` | `BufferPool`/`BaseBuffer` ownership of `src/include/common/vector/value_vector.h` | one owner per allocation; idempotent close; physical release at the final lease close |
+| `LBJ-common-memory-purpose` | `common.MemoryPurpose` | JVM-specific (no native counterpart) | stable allocation-purpose codes |
+| `LBJ-common-memory-scope` | `common.MemoryScope` | query/worker/result lifetimes of `src/include/main` and `src/include/processor` | reverse-order cleanup, RESULT transfer, leak diagnostics |
+| `LBJ-common-memory-sizes` | `common.MemorySizes` | JVM-specific (no native counterpart) | checked add/multiply/alignment sizing |
 | `LBJ-common-native-uuid` | `common.NativeUuid` | `src/common/types/uuid.cpp` | int128 storage with the sign-bit-flipped 8-4-4-4-12 rendering |
 | `LBJ-common-placeholder` | `common.Placeholder` | JVM-specific (no native counterpart) | side-effect-free rejection helper |
-| `LBJ-common-selection-vector` | `common.SelectionVector` | `src/include/common/data_chunk/sel_vector.h` | ordered ALL/INDEXED/BITMASK selections |
+| `LBJ-common-scope-role` | `common.ScopeRole` | JVM-specific (no native counterpart) | stable QUERY/WORKER/POOL/SINK/PAGE_PIN/RESULT role codes |
+| `LBJ-common-pooled-batch` | `common.PooledBatch` | JVM-specific (no native counterpart) | generation-guarded borrow handle of one pooled chunk slot; markPublished discards the slot at close and a double return is rejected |
+| `LBJ-common-selection-form` | `common.SelectionForm` | `src/include/common/data_chunk/sel_vector.h` (selection representation) | explicit stable ALL/INDEXED/BITMASK codes replacing native STATIC/DYNAMIC representation checks |
+| `LBJ-common-selection-vector` | `common.SelectionVector` | `src/include/common/data_chunk/sel_vector.h` | ordered ALL/INDEXED/BITMASK selections over off-heap metadata; conversions never touch vector bytes |
 | `LBJ-common-stable-code` | `common.StableCode` | JVM-specific (no native counterpart) | explicit stable identity; never ordinals |
 | `LBJ-common-stable-codes` | `common.StableCodes` | JVM-specific (no native counterpart) | declaration-order-independent lookup |
 | `LBJ-common-platform-support` | `common.PlatformSupport` | JVM-specific (native platform assumptions are compile-time) | runtime gate: little-endian x86-64 Linux/POSIX before any native file access |
@@ -136,7 +157,11 @@ native counterpart to claim.
 | `LBJ-common-support-registry` | `common.SupportRegistry` | JVM-specific (no native counterpart) | validated entry aggregation |
 | `LBJ-common-support-status` | `common.SupportStatus` | JVM-specific (no native counterpart) | support metadata vocabulary |
 | `LBJ-common-unsupported-feature-exception` | `common.UnsupportedFeatureException` | `src/include/common/exception` | one stable error type replaces the native exception taxonomy for unsupported paths |
-| `LBJ-common-value-vector` | `common.ValueVector` | `src/include/common/vector/value_vector.h` | buffer-view role of the single runtime hierarchy |
+| `LBJ-common-validity` | `common.Validity` | null-mask handling of `src/include/common/vector/value_vector.h` | Arrow-polarity LSB-first utility; native null bits invert exactly once at import |
+| `LBJ-common-value-vector` | `common.ValueVector` | `src/include/common/vector/value_vector.h` | buffer-view role of the single runtime hierarchy; fixed-width/Boolean/UTF-8/internal-ID layouts over Arrow-compatible buffers |
+| `LBJ-common-writable-region` | `common.WritableRegion` | JVM-specific (no native counterpart) | checked single-writer token over one vector window; disjoint write ranges must be declared explicitly |
+| `LBJ-common-vector-layout` | `common.VectorLayout` | physical value-vector layouts of `src/include/common/types.h` and `src/include/common/vector` | validated physical-form metadata with explicit unsupported nested/extension forms |
+| `LBJ-common-nested-vectors` | `common.NestedVectors` | nested physical value vectors of `src/include/common/vector` | deferred: nested/extension layout rejection placeholder with no allocation side effects |
 | `LBJ-expression-evaluator` | `expression.ExpressionEvaluator` | `src/include/expression_evaluator/expression_evaluator.h` (+ evaluators) | renamed layer: scalar/vector evaluator oracle |
 | `LBJ-function-arbitrary-user-functions` | `function.ArbitraryUserFunctions` | JVM-specific deferral (no native counterpart) | deferred: arbitrary UDF registration placeholder |
 | `LBJ-function-descriptor` | `function.FunctionDescriptor` | `src/include/function/function.h` | function descriptor root |
@@ -169,7 +194,9 @@ native counterpart to claim.
 | `LBJ-processor-physical-operator-kind` | `processor.PhysicalOperatorKind` | named kinds across `src/include/processor/operator` | CSR expansion, index lookup, hash, aggregate, sort, storage access stay visible operators |
 | `LBJ-processor-physical-plan` | `processor.PhysicalPlan` | `src/include/processor/physical_plan.h` | mapped physical plan |
 | `LBJ-processor-pipeline` | `processor.Pipeline` | pipeline decomposition in `src/processor` | execution structure |
+| `LBJ-processor-pooled-result` | `processor.PooledResult` | JVM-specific (no native counterpart) | generation-guarded borrow handle of one pooled result slot; close discards published slots |
 | `LBJ-processor-result-set` | `processor.ResultSet` | `src/include/processor/result/result_set.h` | groups chunks, multiplicities, factorization domains |
+| `LBJ-processor-result-set-pool` | `processor.ResultSetPool` | result-set reuse surface of `src/include/processor/result/result_set.h` | bounded result slots on the common chunk-pool slot protocol; no second owning hierarchy |
 | `LBJ-processor-task` | `processor.Task` | `src/include/processor/processor_task.h` | one worker unit of execution |
 | `LBJ-storage-checkpoint-application` | `storage.CheckpointApplication` | `src/include/storage/checkpointer.h` | deferred: checkpoint application placeholder |
 | `LBJ-storage-database-header` | `storage.DatabaseHeader` | `src/include/storage/database_header.h`, `src/storage/database_header.cpp` | strict version-47 page-zero header codec; provenance in `fixtures/native-v47/format-ledger.json` |

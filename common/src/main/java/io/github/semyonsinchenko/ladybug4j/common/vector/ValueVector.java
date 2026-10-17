@@ -1,14 +1,1200 @@
 package io.github.semyonsinchenko.ladybug4j.common.vector;
 
+import io.github.semyonsinchenko.ladybug4j.common.compat.InternalId;
+import io.github.semyonsinchenko.ladybug4j.common.memory.BufferLease;
+import io.github.semyonsinchenko.ladybug4j.common.memory.CopyReason;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryOwner;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryPurpose;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemorySizes;
+import java.lang.foreign.MemorySegment;
+import java.lang.foreign.ValueLayout;
+import java.util.ArrayList;
+import java.util.List;
+
 /**
- * The column/buffer-view contract of the single runtime hierarchy.
+ * The column/buffer-view role of the single runtime hierarchy: one concrete closeable metadata
+ * shell over layout-specific Arrow-compatible buffers, with no subclass hierarchy. Behavior
+ * switches on the physical {@link VectorLayout} form: bit-packed Boolean, fixed-width little-endian
+ * values, int32-offset UTF-8, and named internal-ID components; nested and extension layouts are
+ * rejected before any allocation.
  *
- * <p>Native counterpart: {@code src/include/common/vector/value_vector.h}. A value vector is a view
- * over Arrow-compatible data, validity, and offset buffers owned by an explicit owner; it borrows
- * storage and never allocates a field vector per expression or operator. Buffer implementations,
- * validity polarity, and kernel behavior arrive with the stage-05 memory model; this contract only
- * fixes the name, role, and lifetime boundary.
+ * <p>Native counterpart: {@code src/include/common/vector/value_vector.h}. The vector borrows its
+ * buffers through retained {@link BufferLease}s; fixed-width paths allocate no object per row, and
+ * no {@code FieldVector} is ever created for access. {@link #allocate} registers the owners it
+ * creates with the given {@link MemoryScope}, so the scope (or a pool) owns the bytes and {@link
+ * #close()} closes only the vector's own leases; {@link #adoptBuffers} takes ownership of
+ * caller-allocated buffers and leases them. {@link #slice} retains fresh leases from the same
+ * owners and never copies bytes, so a slice can outlive the vector that produced it.
  *
- * <p>Lifetime: a vector view belongs to one {@link DataChunk} batch ({@code BATCH_LOCAL}).
+ * <p>Row indexes address the vector's logical window {@code [0, capacity)}; the window starts at
+ * the buffer row recorded in {@link #base()}, which slices adjust. All typed access is explicit
+ * little-endian and tolerates unaligned slices. UTF-8 appends use the resettable cursor of
+ * non-slice vectors anchored at offset zero; growth is geometric under the governor and recorded as
+ * a resize, not as a copy.
+ *
+ * <p>Lifetime: a vector belongs to one {@link DataChunk} batch ({@code BATCH_LOCAL}); its leases
+ * close exactly once, underlying buffers at scope or pool close.
  */
-public interface ValueVector {}
+public final class ValueVector implements AutoCloseable {
+
+  private final VectorLayout layout;
+  private final int capacity;
+  private final DataChunkState state;
+  private final MemoryGovernor governor;
+  private final MemoryMetrics metrics;
+  private final MemoryScope scope;
+  private final boolean slice;
+
+  private MemoryOwner valueOwner;
+  private final MemoryOwner validityOwner;
+  private final MemoryOwner offsetOwner;
+  private final MemoryOwner tableIdOwner;
+  private final MemoryOwner idOffsetOwner;
+
+  private BufferLease valueLease;
+  private BufferLease validityLease;
+  private BufferLease offsetLease;
+  private BufferLease tableIdLease;
+  private BufferLease idOffsetLease;
+
+  private MemorySegment value;
+  private MemorySegment validity;
+  private MemorySegment offsets;
+  private MemorySegment tableIds;
+  private MemorySegment idOffsets;
+
+  private int base;
+  private int count;
+  private long utf8Cursor;
+  private boolean closed;
+  private PoolGuard poolGuard;
+  private long poolGeneration;
+
+  private final Object writeTokenLock = new Object();
+  private final List<WritableRegion> writeTokens = new ArrayList<>();
+
+  private ValueVector(
+      VectorLayout layout,
+      int capacity,
+      DataChunkState state,
+      MemoryGovernor governor,
+      MemoryScope scope,
+      boolean slice,
+      MemoryOwner valueOwner,
+      MemoryOwner validityOwner,
+      MemoryOwner offsetOwner,
+      MemoryOwner tableIdOwner,
+      MemoryOwner idOffsetOwner) {
+    this.layout = layout;
+    this.capacity = capacity;
+    this.state = state;
+    this.governor = governor;
+    this.metrics = governor.metrics();
+    this.scope = scope;
+    this.slice = slice;
+    this.valueOwner = valueOwner;
+    this.validityOwner = validityOwner;
+    this.offsetOwner = offsetOwner;
+    this.tableIdOwner = tableIdOwner;
+    this.idOffsetOwner = idOffsetOwner;
+  }
+
+  /**
+   * Allocates the buffers of {@code layout} for {@code capacity} rows under {@code governor} and
+   * registers their owners with {@code scope}. Nullable layouts start all-valid with publication
+   * tails cleared; UTF-8 vectors start with a zero cursor and an empty data region. Unsupported
+   * nested/extension layouts are rejected before any reservation, metric, or registration.
+   *
+   * @throws IllegalStateException if {@code state.capacity()} differs from {@code capacity}
+   */
+  public static ValueVector allocate(
+      VectorLayout layout,
+      int capacity,
+      DataChunkState state,
+      MemoryGovernor governor,
+      MemoryScope scope) {
+    rejectUnsupported(layout);
+    VectorLayout.checkCapacity(capacity);
+    validateState(state, capacity);
+    requireRuntime(governor, scope);
+    MemoryOwner valueOwner = null;
+    MemoryOwner validityOwner = null;
+    MemoryOwner offsetOwner = null;
+    MemoryOwner tableIdOwner = null;
+    MemoryOwner idOffsetOwner = null;
+    List<MemoryOwner> created = new ArrayList<>(3);
+    try {
+      switch (layout.form()) {
+        case FIXED_WIDTH -> {
+          valueOwner = newOwner(MemoryPurpose.DATA, layout.dataBytes(capacity), governor, scope);
+          created.add(valueOwner);
+          validityOwner = newNullableOwner(layout, capacity, governor, scope);
+          if (validityOwner != null) {
+            created.add(validityOwner);
+          }
+        }
+        case BOOLEAN -> {
+          valueOwner = newOwner(MemoryPurpose.DATA, layout.dataBytes(capacity), governor, scope);
+          created.add(valueOwner);
+          validityOwner = newNullableOwner(layout, capacity, governor, scope);
+          if (validityOwner != null) {
+            created.add(validityOwner);
+          }
+        }
+        case UTF8 -> {
+          offsetOwner =
+              newOwner(MemoryPurpose.OFFSET, layout.offsetBytes(capacity), governor, scope);
+          created.add(offsetOwner);
+          validityOwner = newNullableOwner(layout, capacity, governor, scope);
+          if (validityOwner != null) {
+            created.add(validityOwner);
+          }
+          valueOwner = newOwner(MemoryPurpose.AUXILIARY, 0, governor, scope);
+          created.add(valueOwner);
+        }
+        case INTERNAL_ID -> {
+          tableIdOwner =
+              newOwner(MemoryPurpose.TABLE_ID, layout.tableIdBytes(capacity), governor, scope);
+          created.add(tableIdOwner);
+          idOffsetOwner =
+              newOwner(MemoryPurpose.OFFSET, layout.idOffsetBytes(capacity), governor, scope);
+          created.add(idOffsetOwner);
+          validityOwner = newNullableOwner(layout, capacity, governor, scope);
+          if (validityOwner != null) {
+            created.add(validityOwner);
+          }
+        }
+        case UNSUPPORTED -> throw new AssertionError("unsupported layouts are rejected earlier");
+      }
+    } catch (RuntimeException | Error failure) {
+      for (int i = created.size() - 1; i >= 0; i--) {
+        created.get(i).close();
+      }
+      throw failure;
+    }
+    ValueVector vector =
+        new ValueVector(
+            layout,
+            capacity,
+            state,
+            governor,
+            scope,
+            false,
+            valueOwner,
+            validityOwner,
+            offsetOwner,
+            tableIdOwner,
+            idOffsetOwner);
+    try {
+      vector.leaseAndCache();
+    } catch (RuntimeException | Error failure) {
+      vector.closeLeases();
+      for (int i = created.size() - 1; i >= 0; i--) {
+        created.get(i).close();
+      }
+      throw failure;
+    }
+    vector.zeroFreshBuffers();
+    if (layout.nullable()) {
+      Validity.fillRange(vector.validity, 0, capacity, true);
+      Validity.clearPublicationTail(vector.validity, capacity, vector.validity.byteSize() << 3);
+    }
+    return vector;
+  }
+
+  /**
+   * Takes ownership of already-allocated {@code buffers} and leases them for this vector.
+   * Construction validates every buffer size against the layout once, and UTF-8 offsets for a zero
+   * start, monotonicity, and a terminal offset inside the data region; any violation is rejected
+   * before the vector is exposed. The pinned buffer order is: fixed-width/Boolean data (or value
+   * bitmap) then validity; UTF-8 offsets then data; internal-ID table IDs then ID offsets, then
+   * validity when nullable. The owners stay with the caller.
+   */
+  public static ValueVector adoptBuffers(
+      VectorLayout layout,
+      int capacity,
+      DataChunkState state,
+      List<MemoryOwner> buffers,
+      MemoryGovernor governor,
+      MemoryScope scope) {
+    rejectUnsupported(layout);
+    VectorLayout.checkCapacity(capacity);
+    validateState(state, capacity);
+    requireRuntime(governor, scope);
+    if (buffers == null) {
+      throw new IllegalArgumentException("buffers");
+    }
+    long[] expected = adoptExpectedSizes(layout, capacity);
+    if (buffers.size() != expected.length) {
+      throw new IllegalArgumentException(
+          layout.form()
+              + " layout with capacity "
+              + capacity
+              + " needs "
+              + expected.length
+              + " buffer(s), got "
+              + buffers.size());
+    }
+    for (int i = 0; i < expected.length; i++) {
+      MemoryOwner buffer = buffers.get(i);
+      if (buffer == null) {
+        throw new IllegalArgumentException("buffer " + i + " is null");
+      }
+      boolean dataExtentCheckedSeparately = layout.form() == VectorLayout.Form.UTF8 && i == 1;
+      // Owners are Arrow-rounded, so an adopted buffer may exceed the logical size; it must always
+      // cover it. The UTF-8 data extent is validated through the offsets instead.
+      if (!dataExtentCheckedSeparately && buffer.size() < expected[i]) {
+        throw new IllegalArgumentException(
+            "buffer "
+                + i
+                + " size "
+                + buffer.size()
+                + " does not cover the required "
+                + expected[i]
+                + " for "
+                + layout.form()
+                + " capacity "
+                + capacity);
+      }
+    }
+    MemoryOwner valueOwner = null;
+    MemoryOwner validityOwner = null;
+    MemoryOwner offsetOwner = null;
+    MemoryOwner tableIdOwner = null;
+    MemoryOwner idOffsetOwner = null;
+    switch (layout.form()) {
+      case FIXED_WIDTH, BOOLEAN -> {
+        valueOwner = buffers.get(0);
+        validityOwner = expected.length > 1 ? buffers.get(1) : null;
+      }
+      case UTF8 -> {
+        offsetOwner = buffers.get(0);
+        valueOwner = buffers.get(1);
+        validityOwner = expected.length > 2 ? buffers.get(2) : null;
+      }
+      case INTERNAL_ID -> {
+        tableIdOwner = buffers.get(0);
+        idOffsetOwner = buffers.get(1);
+        validityOwner = expected.length > 2 ? buffers.get(2) : null;
+      }
+      case UNSUPPORTED -> throw new AssertionError("unsupported layouts are rejected earlier");
+    }
+    ValueVector vector =
+        new ValueVector(
+            layout,
+            capacity,
+            state,
+            governor,
+            scope,
+            false,
+            valueOwner,
+            validityOwner,
+            offsetOwner,
+            tableIdOwner,
+            idOffsetOwner);
+    try {
+      vector.leaseAndCache();
+    } catch (RuntimeException | Error failure) {
+      vector.closeLeases();
+      throw failure;
+    }
+    try {
+      vector.validateAdoptedContent();
+    } catch (RuntimeException | Error failure) {
+      vector.closeLeases();
+      throw failure;
+    }
+    return vector;
+  }
+
+  private static long[] adoptExpectedSizes(VectorLayout layout, int capacity) {
+    long validityBytes = layout.validityBytes(capacity);
+    return switch (layout.form()) {
+      case FIXED_WIDTH ->
+          layout.nullable()
+              ? new long[] {layout.dataBytes(capacity), validityBytes}
+              : new long[] {layout.dataBytes(capacity)};
+      case BOOLEAN ->
+          layout.nullable()
+              ? new long[] {layout.dataBytes(capacity), validityBytes}
+              : new long[] {layout.dataBytes(capacity)};
+      case UTF8 ->
+          layout.nullable()
+              ? new long[] {layout.offsetBytes(capacity), 0, validityBytes}
+              : new long[] {layout.offsetBytes(capacity), 0};
+      case INTERNAL_ID ->
+          layout.nullable()
+              ? new long[] {
+                layout.tableIdBytes(capacity), layout.idOffsetBytes(capacity), validityBytes
+              }
+              : new long[] {layout.tableIdBytes(capacity), layout.idOffsetBytes(capacity)};
+      case UNSUPPORTED -> throw new AssertionError("unsupported layouts are rejected earlier");
+    };
+  }
+
+  private void validateAdoptedContent() {
+    if (layout.form() != VectorLayout.Form.UTF8) {
+      return;
+    }
+    long terminal = 0;
+    for (int i = 0; i <= capacity; i++) {
+      long current = readOffset(i);
+      if (i == 0) {
+        if (current != 0) {
+          throw new IllegalArgumentException("first UTF-8 offset must be zero, got " + current);
+        }
+      } else if (current < terminal) {
+        throw new IllegalArgumentException(
+            "UTF-8 offsets must be monotonic at " + i + ": " + terminal + " > " + current);
+      }
+      terminal = current;
+    }
+    if (terminal > value.byteSize()) {
+      throw new IllegalArgumentException(
+          "terminal UTF-8 offset " + terminal + " exceeds the data region " + value.byteSize());
+    }
+    utf8Cursor = terminal;
+  }
+
+  /** The physical layout metadata. */
+  public VectorLayout layout() {
+    ensureOpen();
+    return layout;
+  }
+
+  /** The checked capacity of this vector's logical window. */
+  public int capacity() {
+    ensureOpen();
+    return capacity;
+  }
+
+  /** The shared batch state this vector participates in. */
+  public DataChunkState state() {
+    ensureOpen();
+    return state;
+  }
+
+  /** The informational allocation purpose of this vector's primary data role. */
+  public MemoryPurpose dataPurpose() {
+    ensureOpen();
+    return switch (layout.form()) {
+      case FIXED_WIDTH, BOOLEAN -> MemoryPurpose.DATA;
+      case UTF8 -> MemoryPurpose.AUXILIARY;
+      case INTERNAL_ID -> MemoryPurpose.TABLE_ID;
+      case UNSUPPORTED -> throw new AssertionError("unsupported layouts are never constructed");
+    };
+  }
+
+  /** The logical base row of this vector's window inside the shared buffers. */
+  public int base() {
+    ensureOpen();
+    return base;
+  }
+
+  /** The logical row count inside this vector's window. */
+  public int count() {
+    ensureOpen();
+    return count;
+  }
+
+  /** Sets the logical base and count; both must stay inside the capacity. */
+  public void setBaseAndCount(int base, int count) {
+    ensureOpen();
+    if (base < 0 || count < 0 || MemorySizes.checkedAdd((long) base, (long) count) > capacity) {
+      throw new IndexOutOfBoundsException(
+          "logical range [" + base + ", " + (base + count) + ") outside the capacity " + capacity);
+    }
+    this.base = base;
+    this.count = count;
+  }
+
+  /**
+   * Opens a writable-region token over the full logical window {@code [0, capacity)}; equivalent to
+   * {@code openWrite(0, capacity)}.
+   *
+   * @throws IllegalStateException if the vector has closed or a live token overlaps the range
+   */
+  public WritableRegion openWrite() {
+    return openWrite(0, capacity);
+  }
+
+  /**
+   * Opens a writable-region token over the declared range {@code [fromRow, toRowExclusive)}. A
+   * vector holds at most one live token unless the live tokens are pairwise disjoint: opening an
+   * overlapping token is rejected before any state change, and closing a token releases its claim.
+   * Writers verify their rows against the returned token with {@link
+   * WritableRegion#checkWrite(int)}.
+   *
+   * @throws IllegalStateException if the vector has closed or a live token overlaps the range
+   * @throws IndexOutOfBoundsException if the range is descending or falls outside {@code [0,
+   *     capacity]}
+   */
+  public WritableRegion openWrite(int fromRow, int toRowExclusive) {
+    ensureOpen();
+    if (fromRow < 0 || toRowExclusive < fromRow || toRowExclusive > capacity) {
+      throw new IndexOutOfBoundsException(
+          "writable region ["
+              + fromRow
+              + ", "
+              + toRowExclusive
+              + ") outside [0, "
+              + capacity
+              + ")");
+    }
+    synchronized (writeTokenLock) {
+      for (WritableRegion live : writeTokens) {
+        if (fromRow < live.toRowExclusive() && live.fromRow() < toRowExclusive) {
+          throw new IllegalStateException(
+              "writable region ["
+                  + fromRow
+                  + ", "
+                  + toRowExclusive
+                  + ") overlaps the live token ["
+                  + live.fromRow()
+                  + ", "
+                  + live.toRowExclusive()
+                  + ")");
+        }
+      }
+      WritableRegion region = new WritableRegion(this, fromRow, toRowExclusive);
+      writeTokens.add(region);
+      return region;
+    }
+  }
+
+  /** Releases a closed token's claim; called by {@link WritableRegion#close()}. */
+  void releaseWriteToken(WritableRegion region) {
+    synchronized (writeTokenLock) {
+      writeTokens.remove(region);
+    }
+  }
+
+  /** The data or Boolean value bitmap segment; UTF-8 vectors expose their grown data region. */
+  public MemorySegment dataSnapshot() {
+    ensureOpen();
+    if (layout.form() == VectorLayout.Form.INTERNAL_ID) {
+      throw new IllegalStateException(
+          "internal-ID vectors have named components, not a data buffer");
+    }
+    return value;
+  }
+
+  /**
+   * The Arrow-polarity validity segment.
+   *
+   * @throws IllegalStateException for non-nullable layouts
+   */
+  public MemorySegment validityData() {
+    ensureOpen();
+    if (!layout.nullable()) {
+      throw new IllegalStateException("non-nullable layouts have no validity buffer");
+    }
+    return validity;
+  }
+
+  /**
+   * Clears this vector's publication tail: the validity bits above {@link #count()} in the last
+   * bitmap byte the declared window shares with other rows. The bit indices are window-aware - for
+   * a slice at a nonzero {@link #base()} they are the absolute rows {@code base + count} through
+   * the end of that one shared byte - so the exposed rows and every byte outside the published
+   * window are untouched. This is the producer-side repair {@link ArrowVectorView} requires before
+   * it publishes a sliced window; vectors reset through {@link #resetForReuse()} already satisfy
+   * the tail contract. A count of zero exposes no validity bytes at all, and an absolute window end
+   * ({@code base + count}) that is byte-aligned leaves no shared tail bits; both are no-ops.
+   *
+   * @throws IllegalStateException for non-nullable layouts, which have no validity buffer
+   */
+  public void clearPublicationTail() {
+    ensureOpen();
+    if (!layout.nullable()) {
+      throw new IllegalStateException("non-nullable layouts have no validity buffer");
+    }
+    if (count == 0) {
+      return;
+    }
+    long firstTailBit = (long) base + count;
+    if ((firstTailBit & 7) == 0) {
+      return;
+    }
+    long sharedByteEnd = ((firstTailBit + 7L) >>> 3) << 3;
+    Validity.fillRange(validity, firstTailBit, sharedByteEnd, false);
+  }
+
+  /** The UTF-8 int32 offset segment; only defined for UTF-8 layouts. */
+  public MemorySegment offsetData() {
+    ensureOpen();
+    if (layout.form() != VectorLayout.Form.UTF8) {
+      throw new IllegalStateException("offsets are only defined for UTF8, got " + layout.form());
+    }
+    return offsets;
+  }
+
+  /** The internal-ID table-ID component segment; only defined for internal-ID layouts. */
+  public MemorySegment tableIdData() {
+    ensureOpen();
+    if (layout.form() != VectorLayout.Form.INTERNAL_ID) {
+      throw new IllegalStateException(
+          "table IDs are only defined for INTERNAL_ID, got " + layout.form());
+    }
+    return tableIds;
+  }
+
+  /** The internal-ID offset component segment; only defined for internal-ID layouts. */
+  public MemorySegment idOffsetData() {
+    ensureOpen();
+    if (layout.form() != VectorLayout.Form.INTERNAL_ID) {
+      throw new IllegalStateException(
+          "ID offsets are only defined for INTERNAL_ID, got " + layout.form());
+    }
+    return idOffsets;
+  }
+
+  /** The auxiliary view role of this vector; only defined for UTF-8 and internal-ID layouts. */
+  public AuxiliaryBuffer auxiliary() {
+    ensureOpen();
+    return switch (layout.form()) {
+      case UTF8 -> new AuxiliaryBuffer.Utf8Aux(offsets, value, utf8Cursor);
+      case INTERNAL_ID -> new AuxiliaryBuffer.IdAux(tableIds, idOffsets);
+      case FIXED_WIDTH, BOOLEAN, UNSUPPORTED ->
+          throw new IllegalStateException("no auxiliary storage for " + layout.form() + " layouts");
+    };
+  }
+
+  /**
+   * Publication-boundary access for {@link ArrowVectorView}, which retains the underlying owners'
+   * Arrow buffers without copying. Not part of the public vector API.
+   */
+  MemoryOwner valueOwnerForPublication() {
+    ensureOpen();
+    return valueOwner;
+  }
+
+  /**
+   * Publication-boundary access for {@link ArrowVectorView}; null for non-nullable layouts. Not
+   * part of the public vector API.
+   */
+  MemoryOwner validityOwnerForPublication() {
+    ensureOpen();
+    return validityOwner;
+  }
+
+  private long dataOffset(int index) {
+    return MemorySizes.checkedMultiply((long) (base + index), layout.byteWidth());
+  }
+
+  private int checkRowIndex(int index) {
+    if (index < 0 || index >= capacity) {
+      throw new IndexOutOfBoundsException("row " + index + " outside [0, " + capacity + ")");
+    }
+    return index;
+  }
+
+  /** Reads the little-endian byte value at {@code index}. */
+  public byte getByte(int index) {
+    ensureOpen();
+    return value.get(LeLayouts.BYTE, dataOffset(checkRowIndex(index)));
+  }
+
+  /** Writes the little-endian byte value at {@code index}. */
+  public void setByte(int index, byte value) {
+    ensureOpen();
+    this.value.set(LeLayouts.BYTE, dataOffset(checkRowIndex(index)), value);
+  }
+
+  /** Reads the little-endian short value at {@code index}. */
+  public short getShort(int index) {
+    ensureOpen();
+    return value.get(LeLayouts.SHORT, dataOffset(checkRowIndex(index)));
+  }
+
+  /** Writes the little-endian short value at {@code index}. */
+  public void setShort(int index, short value) {
+    ensureOpen();
+    this.value.set(LeLayouts.SHORT, dataOffset(checkRowIndex(index)), value);
+  }
+
+  /** Reads the little-endian int value at {@code index}. */
+  public int getInt(int index) {
+    ensureOpen();
+    return value.get(LeLayouts.INT, dataOffset(checkRowIndex(index)));
+  }
+
+  /** Writes the little-endian int value at {@code index}. */
+  public void setInt(int index, int value) {
+    ensureOpen();
+    this.value.set(LeLayouts.INT, dataOffset(checkRowIndex(index)), value);
+  }
+
+  /** Reads the little-endian long value at {@code index}. */
+  public long getLong(int index) {
+    ensureOpen();
+    return value.get(LeLayouts.LONG, dataOffset(checkRowIndex(index)));
+  }
+
+  /** Writes the little-endian long value at {@code index}. */
+  public void setLong(int index, long value) {
+    ensureOpen();
+    this.value.set(LeLayouts.LONG, dataOffset(checkRowIndex(index)), value);
+  }
+
+  /** Reads the little-endian float value at {@code index}. */
+  public float getFloat(int index) {
+    ensureOpen();
+    return value.get(LeLayouts.FLOAT, dataOffset(checkRowIndex(index)));
+  }
+
+  /** Writes the little-endian float value at {@code index}. */
+  public void setFloat(int index, float value) {
+    ensureOpen();
+    this.value.set(LeLayouts.FLOAT, dataOffset(checkRowIndex(index)), value);
+  }
+
+  /** Reads the little-endian double value at {@code index}. */
+  public double getDouble(int index) {
+    ensureOpen();
+    return value.get(LeLayouts.DOUBLE, dataOffset(checkRowIndex(index)));
+  }
+
+  /** Writes the little-endian double value at {@code index}. */
+  public void setDouble(int index, double value) {
+    ensureOpen();
+    this.value.set(LeLayouts.DOUBLE, dataOffset(checkRowIndex(index)), value);
+  }
+
+  /** Reads the bit-packed Boolean value at {@code index}. */
+  public boolean getBoolean(int index) {
+    ensureOpen();
+    checkRowIndex(index);
+    return getBit(value, base + index);
+  }
+
+  /** Writes the bit-packed Boolean value at {@code index}. */
+  public void setBoolean(int index, boolean value) {
+    ensureOpen();
+    checkRowIndex(index);
+    if (value) {
+      setBit(this.value, base + index);
+    } else {
+      clearBit(this.value, base + index);
+    }
+  }
+
+  /** Whether the row is null; non-nullable layouts report no nulls. */
+  public boolean isNull(int index) {
+    ensureOpen();
+    checkRowIndex(index);
+    return layout.nullable() && !Validity.isValid(validity, base + index);
+  }
+
+  /**
+   * Marks the row null.
+   *
+   * @throws IllegalStateException for non-nullable layouts
+   */
+  public void setNull(int index) {
+    ensureOpen();
+    checkRowIndex(index);
+    requireNullable();
+    Validity.setNull(validity, base + index);
+  }
+
+  /**
+   * Marks the row non-null.
+   *
+   * @throws IllegalStateException for non-nullable layouts
+   */
+  public void setNonNull(int index) {
+    ensureOpen();
+    checkRowIndex(index);
+    requireNullable();
+    Validity.setValid(validity, base + index);
+  }
+
+  private void requireNullable() {
+    if (!layout.nullable()) {
+      throw new IllegalStateException("non-nullable layouts have no validity buffer");
+    }
+  }
+
+  /** Reads the internal identifier at {@code index}; only defined for internal-ID layouts. */
+  public InternalId getId(int index) {
+    ensureOpen();
+    requireInternalId();
+    long row = base + checkRowIndex(index);
+    return new InternalId(
+        tableIds.get(LeLayouts.LONG, row << 3), idOffsets.get(LeLayouts.LONG, row << 3));
+  }
+
+  /** Writes the internal identifier at {@code index}; only defined for internal-ID layouts. */
+  public void setId(int index, InternalId id) {
+    ensureOpen();
+    requireInternalId();
+    if (id == null) {
+      throw new IllegalArgumentException("id");
+    }
+    long row = base + checkRowIndex(index);
+    tableIds.set(LeLayouts.LONG, row << 3, id.tableId());
+    idOffsets.set(LeLayouts.LONG, row << 3, id.offset());
+  }
+
+  /**
+   * Imports {@code count} internal identifiers from native AoS bytes: each 16-byte record is read
+   * as little-endian {@code (offset, tableId)} and written into the named table-ID and offset
+   * components, starting at this vector's logical base row.
+   */
+  public void importNativeAos(MemorySegment nativeBytes, int count) {
+    ensureOpen();
+    requireInternalId();
+    if (count < 0
+        || count > capacity
+        || MemorySizes.checkedAdd((long) base, (long) count) > capacity) {
+      throw new IllegalArgumentException(
+          "import range ["
+              + base
+              + ", "
+              + (base + (long) count)
+              + ") outside the capacity "
+              + capacity);
+    }
+    long expected = MemorySizes.checkedMultiply((long) count, InternalId.NATIVE_BYTE_WIDTH);
+    if (nativeBytes.byteSize() != expected) {
+      throw new IllegalArgumentException(
+          "native AoS bytes " + nativeBytes.byteSize() + " do not match " + count + " identifiers");
+    }
+    for (int i = 0; i < count; i++) {
+      long row = base + i;
+      long record = MemorySizes.checkedMultiply((long) i, InternalId.NATIVE_BYTE_WIDTH);
+      idOffsets.set(LeLayouts.LONG, row << 3, nativeBytes.get(LeLayouts.LONG, record));
+      tableIds.set(LeLayouts.LONG, row << 3, nativeBytes.get(LeLayouts.LONG, record + 8));
+    }
+  }
+
+  private void requireInternalId() {
+    if (layout.form() != VectorLayout.Form.INTERNAL_ID) {
+      throw new IllegalStateException(
+          "internal-ID access requires INTERNAL_ID, got " + layout.form());
+    }
+  }
+
+  /** The UTF-8 byte length of the value at {@code index}; only defined for UTF-8 layouts. */
+  public int utf8Length(int index) {
+    ensureOpen();
+    requireUtf8();
+    checkRowIndex(index);
+    long row = base + index;
+    return (int) (readOffset(row + 1) - readOffset(row));
+  }
+
+  /** A zero-copy slice of the UTF-8 bytes of the value at {@code index}. */
+  public MemorySegment utf8Bytes(int index) {
+    ensureOpen();
+    requireUtf8();
+    checkRowIndex(index);
+    long row = base + index;
+    return value.asSlice(readOffset(row), utf8Length(index));
+  }
+
+  /**
+   * Appends {@code length} bytes from {@code bytes[offset, offset + length)} as the value at {@code
+   * index}, at the internal cursor. Appends must be sequential from offset zero on non-slice
+   * vectors; the data region grows geometrically under the governor, recorded as a resize rather
+   * than a copy. A denied growth leaves the previous data usable.
+   */
+  public void appendUtf8(int index, MemorySegment bytes, long offset, long length) {
+    ensureOpen();
+    requireUtf8();
+    requireAppendableRow(index);
+    if (offset < 0 || length < 0 || MemorySizes.checkedAdd(offset, length) > bytes.byteSize()) {
+      throw new IndexOutOfBoundsException(
+          "source range [" + offset + ", " + (offset + length) + ") outside " + bytes.byteSize());
+    }
+    long cursorEnd = MemorySizes.checkedAdd(utf8Cursor, length);
+    if (cursorEnd > Integer.MAX_VALUE) {
+      throw new IllegalArgumentException("UTF-8 data exceeds the int32 offset range");
+    }
+    ensureDataCapacity(cursorEnd);
+    MemorySegment.copy(bytes, offset, value, utf8Cursor, length);
+    utf8Cursor = cursorEnd;
+    // Keep the offsets tail monotonic: every row after the appended one reads as empty until it
+    // is appended itself, so no read of the buffer ever sees a decreasing offset.
+    writeOffset(index + 1, (int) utf8Cursor);
+    for (long row = index + 2; row <= capacity; row++) {
+      writeOffset(row, (int) utf8Cursor);
+    }
+  }
+
+  /** Byte-array variant of {@link #appendUtf8(int, MemorySegment, long, long)}. */
+  public void appendUtf8(int index, byte[] bytes) {
+    appendUtf8(index, MemorySegment.ofArray(bytes), 0, bytes.length);
+  }
+
+  private void requireUtf8() {
+    if (layout.form() != VectorLayout.Form.UTF8) {
+      throw new IllegalStateException("UTF-8 access requires UTF8, got " + layout.form());
+    }
+  }
+
+  private void requireAppendableRow(int index) {
+    if (slice || base != 0) {
+      throw new IllegalStateException(
+          "UTF-8 appends require the allocating vector at base zero, not a slice or shifted"
+              + " window");
+    }
+    checkRowIndex(index);
+    if (utf8Cursor != readOffset(index)) {
+      throw new IllegalStateException(
+          "non-sequential UTF-8 append at "
+              + index
+              + ": cursor "
+              + utf8Cursor
+              + " does not match offset "
+              + readOffset(index));
+    }
+  }
+
+  private void ensureDataCapacity(long needed) {
+    if (needed <= value.byteSize()) {
+      return;
+    }
+    long doubled = MemorySizes.checkedMultiply(value.byteSize(), 2);
+    long grown = VectorAllocators.allocationBytes(Math.max(needed, doubled));
+    if (grown > Integer.MAX_VALUE) {
+      throw new IllegalArgumentException("UTF-8 data exceeds the int32 offset range");
+    }
+    // Transactional growth: the replacement owner, lease, and segment roll back on any failure
+    // before the vector's fields are touched, so a failed append leaves the old buffer usable.
+    MemoryOwner newOwner = null;
+    BufferLease newLease = null;
+    MemorySegment newSegment;
+    try {
+      newOwner =
+          MemoryOwner.allocate(
+              VectorAllocators.allocator(), grown, MemoryPurpose.AUXILIARY, governor, scope);
+      newLease = newOwner.lease();
+      newSegment = newLease.segment();
+      MemorySegment.copy(value, 0, newSegment, 0, utf8Cursor);
+      metrics.recordCopy(CopyReason.GROW, utf8Cursor);
+    } catch (RuntimeException | Error failure) {
+      if (newLease != null) {
+        newLease.close();
+      }
+      if (newOwner != null) {
+        newOwner.close();
+      }
+      throw failure;
+    }
+    metrics.recordResize();
+    BufferLease previousLease = this.valueLease;
+    MemoryOwner previousOwner = this.valueOwner;
+    this.valueLease = newLease;
+    this.valueOwner = newOwner;
+    this.value = newSegment;
+    previousLease.close();
+    previousOwner.close();
+  }
+
+  private long readOffset(long index) {
+    return offsets.get(LeLayouts.INT, MemorySizes.checkedMultiply(index, 4L)) & 0xFFFFFFFFL;
+  }
+
+  private void writeOffset(long index, int value) {
+    offsets.set(LeLayouts.INT, MemorySizes.checkedMultiply(index, 4L), value);
+  }
+
+  /**
+   * A zero-copy view over {@code [fromRow, fromRow + rowCount)} of this vector: fresh leases from
+   * the same owners, an adjusted base, and no copied bytes. Slices of slices accumulate their bit
+   * and byte offsets.
+   */
+  public ValueVector slice(int fromRow, int rowCount) {
+    ensureOpen();
+    if (fromRow < 0
+        || rowCount < 0
+        || MemorySizes.checkedAdd((long) fromRow, (long) rowCount) > capacity) {
+      throw new IndexOutOfBoundsException(
+          "slice [" + fromRow + ", " + (fromRow + rowCount) + ") outside the capacity " + capacity);
+    }
+    ValueVector sliced =
+        new ValueVector(
+            layout,
+            rowCount,
+            state,
+            governor,
+            scope,
+            true,
+            valueOwner,
+            validityOwner,
+            offsetOwner,
+            tableIdOwner,
+            idOffsetOwner);
+    try {
+      sliced.leaseAndCache();
+    } catch (RuntimeException | Error failure) {
+      sliced.closeLeases();
+      throw failure;
+    }
+    sliced.poolGuard = this.poolGuard;
+    sliced.poolGeneration = this.poolGeneration;
+    sliced.base = this.base + fromRow;
+    sliced.count = rowCount;
+    // The auxiliary view is a view: a sliced UTF-8 vector reports the live cursor of the shared
+    // offsets it was sliced from, not a synthetic zero.
+    sliced.utf8Cursor = this.utf8Cursor;
+    return sliced;
+  }
+
+  /**
+   * Restores the reusable output state: all-valid validity with a cleared publication tail, base
+   * and count back to zero, and for UTF-8 a zero cursor with all offsets cleared. Data bytes are
+   * not zeroed; lengths and validity make stale bytes unreachable. Only the allocating vector may
+   * be reset: a slice is a shared read-side window, and resetting one would rewrite the parent's
+   * validity and offsets.
+   */
+  public void resetForReuse() {
+    ensureOpen();
+    if (slice) {
+      throw new IllegalStateException(
+          "a sliced vector shares its parent's buffers; reset the allocating vector instead");
+    }
+    base = 0;
+    count = 0;
+    if (layout.nullable()) {
+      Validity.fillRange(validity, 0, capacity, true);
+      Validity.clearPublicationTail(validity, capacity, validity.byteSize() << 3);
+    }
+    if (layout.form() == VectorLayout.Form.UTF8) {
+      for (int i = 0; i <= capacity; i++) {
+        writeOffset(i, 0);
+      }
+      utf8Cursor = 0;
+    }
+  }
+
+  /**
+   * Closes the vector's own leases exactly once. The underlying owners stay with their scope or
+   * pool (or, for adopted buffers, with the caller); a slice closes only its own leases and can
+   * outlive the vector that produced it.
+   */
+  @Override
+  public void close() {
+    if (closed) {
+      return;
+    }
+    closed = true;
+    closeLeases();
+  }
+
+  /** Whether {@link #close()} has won; closed vectors reject every access. */
+  public boolean isClosed() {
+    return closed;
+  }
+
+  private void closeLeases() {
+    if (valueLease != null) {
+      valueLease.close();
+      valueLease = null;
+      value = null;
+    }
+    if (validityLease != null) {
+      validityLease.close();
+      validityLease = null;
+      validity = null;
+    }
+    if (offsetLease != null) {
+      offsetLease.close();
+      offsetLease = null;
+      offsets = null;
+    }
+    if (tableIdLease != null) {
+      tableIdLease.close();
+      tableIdLease = null;
+      tableIds = null;
+    }
+    if (idOffsetLease != null) {
+      idOffsetLease.close();
+      idOffsetLease = null;
+      idOffsets = null;
+    }
+  }
+
+  /** Zeroes every freshly allocated buffer; Arrow does not zero-fill and callers expect zeros. */
+  private void zeroFreshBuffers() {
+    if (value != null) {
+      VectorAllocators.zero(value);
+    }
+    if (offsets != null) {
+      VectorAllocators.zero(offsets);
+    }
+    if (tableIds != null) {
+      VectorAllocators.zero(tableIds);
+    }
+    if (idOffsets != null) {
+      VectorAllocators.zero(idOffsets);
+    }
+  }
+
+  /** Leases every owner once and caches the bounded segments, so row access allocates nothing. */
+  private void leaseAndCache() {
+    valueLease = valueOwner == null ? null : valueOwner.lease();
+    validityLease = validityOwner == null ? null : validityOwner.lease();
+    offsetLease = offsetOwner == null ? null : offsetOwner.lease();
+    tableIdLease = tableIdOwner == null ? null : tableIdOwner.lease();
+    idOffsetLease = idOffsetOwner == null ? null : idOffsetOwner.lease();
+    value = valueLease == null ? null : valueLease.segment();
+    validity = validityLease == null ? null : validityLease.segment();
+    offsets = offsetLease == null ? null : offsetLease.segment();
+    tableIds = tableIdLease == null ? null : tableIdLease.segment();
+    idOffsets = idOffsetLease == null ? null : idOffsetLease.segment();
+  }
+
+  private void ensureOpen() {
+    if (closed) {
+      throw new IllegalStateException("value vector is closed");
+    }
+    if (poolGuard != null && poolGuard.generation() != poolGeneration) {
+      throw new IllegalStateException(
+          "value vector belongs to pool generation "
+              + poolGeneration
+              + " but the slot is at generation "
+              + poolGuard.generation()
+              + "; the pooled batch was returned or the slot was reacquired");
+    }
+  }
+
+  /** Package-private pool wiring: the slot's shared acquisition guard and expected generation. */
+  void attachPoolGuard(PoolGuard guard, long generation) {
+    this.poolGuard = guard;
+    this.poolGeneration = generation;
+  }
+
+  /**
+   * The per-borrow shell the pool hands out at each acquisition: a new metadata object sharing this
+   * shell's owners, leases, and cached segments (no new lease is taken, so stable-shape loops
+   * allocate no native authority), with a clean logical window and the borrow's immutable expected
+   * generation. References saved from an earlier borrow hold the earlier shell and fail every
+   * accessor against the advanced guard.
+   */
+  ValueVector freshBorrowShell(PoolGuard guard, long generation) {
+    return new ValueVector(this, guard, generation);
+  }
+
+  /** Callers hold a live slot shell; the copy shares buffers and carries no logical window. */
+  private ValueVector(ValueVector source, PoolGuard guard, long generation) {
+    this.layout = source.layout;
+    this.capacity = source.capacity;
+    this.state = source.state;
+    this.governor = source.governor;
+    this.metrics = source.metrics;
+    this.scope = source.scope;
+    this.slice = source.slice;
+    this.valueOwner = source.valueOwner;
+    this.validityOwner = source.validityOwner;
+    this.offsetOwner = source.offsetOwner;
+    this.tableIdOwner = source.tableIdOwner;
+    this.idOffsetOwner = source.idOffsetOwner;
+    this.valueLease = source.valueLease;
+    this.validityLease = source.validityLease;
+    this.offsetLease = source.offsetLease;
+    this.tableIdLease = source.tableIdLease;
+    this.idOffsetLease = source.idOffsetLease;
+    this.value = source.value;
+    this.validity = source.validity;
+    this.offsets = source.offsets;
+    this.tableIds = source.tableIds;
+    this.idOffsets = source.idOffsets;
+    this.poolGuard = guard;
+    this.poolGeneration = generation;
+  }
+
+  /**
+   * Whether any of this vector's owners carries authority beyond this shell's own single lease per
+   * owner - a publication retain, a consumer lease, or a slice taken during the batch. The pool's
+   * return path uses this to discard a slot instead of reusing storage that foreign authority still
+   * aliases.
+   */
+  boolean hasExtraAuthority() {
+    return extraAuthority(valueOwner)
+        || extraAuthority(validityOwner)
+        || extraAuthority(offsetOwner)
+        || extraAuthority(tableIdOwner)
+        || extraAuthority(idOffsetOwner);
+  }
+
+  private static boolean extraAuthority(MemoryOwner owner) {
+    return owner != null && owner.activeLeases() > 1;
+  }
+
+  /** The governor this vector allocates growth under; package-private for the memory layer. */
+  MemoryGovernor governor() {
+    return governor;
+  }
+
+  /** The scope responsible for this vector's owners; package-private for the memory layer. */
+  MemoryScope memoryScope() {
+    return scope;
+  }
+
+  private static void rejectUnsupported(VectorLayout layout) {
+    if (!layout.isSupported()) {
+      NestedVectors.reject(layout.unsupportedKind());
+    }
+  }
+
+  private static void validateState(DataChunkState state, int capacity) {
+    if (state == null) {
+      throw new IllegalArgumentException("state");
+    }
+    if (state.capacity() != capacity) {
+      throw new IllegalArgumentException(
+          "vector capacity "
+              + capacity
+              + " does not match the batch state capacity "
+              + state.capacity());
+    }
+  }
+
+  private static void requireRuntime(MemoryGovernor governor, MemoryScope scope) {
+    if (governor == null) {
+      throw new IllegalArgumentException("governor");
+    }
+    if (scope == null) {
+      throw new IllegalArgumentException("scope");
+    }
+  }
+
+  private static MemoryOwner newNullableOwner(
+      VectorLayout layout, int capacity, MemoryGovernor governor, MemoryScope scope) {
+    return layout.nullable()
+        ? newOwner(MemoryPurpose.VALIDITY, layout.validityBytes(capacity), governor, scope)
+        : null;
+  }
+
+  private static MemoryOwner newOwner(
+      MemoryPurpose purpose, long bytes, MemoryGovernor governor, MemoryScope scope) {
+    return MemoryOwner.allocate(
+        VectorAllocators.allocator(),
+        VectorAllocators.allocationBytes(bytes),
+        purpose,
+        governor,
+        scope);
+  }
+
+  private static boolean getBit(MemorySegment bitmap, long bitIndex) {
+    return (bitmap.get(ValueLayout.JAVA_BYTE, bitIndex >>> 3) >>> (int) (bitIndex & 7) & 1) != 0;
+  }
+
+  private static void setBit(MemorySegment bitmap, long bitIndex) {
+    int byteIndex = (int) (bitIndex >>> 3);
+    byte bits = bitmap.get(ValueLayout.JAVA_BYTE, byteIndex);
+    bitmap.set(ValueLayout.JAVA_BYTE, byteIndex, (byte) (bits | (1 << (bitIndex & 7))));
+  }
+
+  private static void clearBit(MemorySegment bitmap, long bitIndex) {
+    int byteIndex = (int) (bitIndex >>> 3);
+    byte bits = bitmap.get(ValueLayout.JAVA_BYTE, byteIndex);
+    bitmap.set(ValueLayout.JAVA_BYTE, byteIndex, (byte) (bits & ~(1 << (bitIndex & 7))));
+  }
+}
