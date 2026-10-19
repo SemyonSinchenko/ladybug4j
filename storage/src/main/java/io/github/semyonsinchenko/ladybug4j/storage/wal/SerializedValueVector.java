@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.storage.wal;
 
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.SerializedLogicalType;
 import java.util.List;
 
 /**

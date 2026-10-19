@@ -1,4 +1,4 @@
-package io.github.semyonsinchenko.ladybug4j.main;
+package io.github.semyonsinchenko.ladybug4j.storage;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -9,9 +9,11 @@ import java.util.List;
  * The pending-artifact guard of normal database open ({@code src/storage/storage_utils.h} path
  * helpers and the native replay entry): derives the exact Ladybug {@code v0.21.1} sibling paths of
  * a database file - the active WAL {@code <db>.wal}, the frozen checkpoint WAL {@code
- * <db>.wal.checkpoint}, and the shadow file {@code <db>.shadow} - and refuses before format,
- * catalog, or query initialization when any of them exists. The check only tests existence; it
- * never opens, reads, or modifies an artifact.
+ * <db>.wal.checkpoint}, and the shadow file {@code <db>.shadow} - and refuses before any decoded
+ * content is exposed when any of them exists. The check only tests existence; it never opens,
+ * reads, or modifies an artifact. The storage-layer inspection facade calls it beside the native
+ * open boundary; {@code wal inspect} bypasses exactly this guard by opening one explicitly selected
+ * artifact.
  *
  * <p>The refusal is deliberately a non-recovery diagnostic: W0 read-only inspection does not
  * replay, so a clean open must not proceed with pending artifacts, and the diagnostic names every

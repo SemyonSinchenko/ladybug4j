@@ -35,19 +35,35 @@
     },
     {
       "area": "catalog",
-      "contract": "CatalogEntry",
-      "status": "PLACEHOLDER",
-      "diagnosticId": "LBJ-catalog-entry",
+      "contract": "Catalog",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-catalog-catalog",
       "ownership": ["DURABLE", "IMMUTABLE_PLAN"],
+      "supportedScope": "v0.21.1 storage-version-47 catalog decode: ten sets in native order, case-insensitive lookup, typed payloads, and unsigned OID formatting; no mutation semantics"
+    },
+    {
+      "area": "catalog",
+      "contract": "CatalogDdl",
+      "status": "PLACEHOLDER",
+      "diagnosticId": "LBJ-catalog-ddl",
+      "ownership": [],
       "supportedScope": ""
     },
     {
       "area": "catalog",
+      "contract": "CatalogEntry",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-catalog-entry",
+      "ownership": ["DURABLE", "IMMUTABLE_PLAN"],
+      "supportedScope": "v0.21.1 storage-version-47 entry frames decode for every persisted kind: table entries concretely; sequence, type, macro, graph, and index at frame level with explicit support notes; no DDL or version chains"
+    },
+    {
+      "area": "catalog",
       "contract": "CatalogEntryId",
-      "status": "PLACEHOLDER",
+      "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-catalog-entry-id",
       "ownership": ["DURABLE", "IMMUTABLE_PLAN"],
-      "supportedScope": ""
+      "supportedScope": "unsigned oid_t carried in two's-complement long with checked construction and unsigned diagnostics"
     },
     {
       "area": "catalog",
@@ -55,7 +71,15 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-catalog-entry-kind",
       "ownership": [],
-      "supportedScope": "explicit stable codes 10-70; native numeric encodings are fixture-established in later stages"
+      "supportedScope": "explicit stable codes 10-70; the wire tags are the fixture-established constants of CatalogEntryTags"
+    },
+    {
+      "area": "catalog",
+      "contract": "CatalogEntryTags",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-catalog-entry-tags",
+      "ownership": [],
+      "supportedScope": "v0.21.1 catalog_entry_type.h tag bytes carried as named constants; unknown, never-serialized, and dummy tags fail deterministically"
     },
     {
       "area": "catalog",
@@ -67,6 +91,22 @@
     },
     {
       "area": "catalog",
+      "contract": "LogicalTypeFrame",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-catalog-logical-type-frame",
+      "ownership": ["IMMUTABLE_PLAN"],
+      "supportedScope": "v0.21.1 version-47 type frames for the benchmark types INT64, STRING, DATE, and TIMESTAMP (value-unsupported) plus bounded decimal extras; nested, UDT, and extension frames reject through the stable placeholders"
+    },
+    {
+      "area": "catalog",
+      "contract": "CatalogNames",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-catalog-names",
+      "ownership": [],
+      "supportedScope": "native case_insensitive_map fold (ASCII A-Z only) shared by decode-time duplicate validation, snapshot lookup, and reports"
+    },
+    {
+      "area": "catalog",
       "contract": "NestedTypes",
       "status": "PLACEHOLDER",
       "diagnosticId": "LBJ-catalog-nested-types",
@@ -75,10 +115,34 @@
     },
     {
       "area": "catalog",
+      "contract": "ParsedExpression",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-catalog-parsed-expression",
+      "ownership": ["IMMUTABLE_PLAN"],
+      "supportedScope": "unevaluated default-expression frames: literal, variable, property, function, and case variants consumed or preserved as bounded metadata; never evaluated"
+    },
+    {
+      "area": "catalog",
       "contract": "CatalogSchema",
-      "status": "PLACEHOLDER",
+      "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-catalog-schema",
       "ownership": ["DURABLE", "IMMUTABLE_PLAN"],
+      "supportedScope": "read-only schema contract of the decoded v0.21.1 version-47 catalog snapshot; DDL and transactions are placeholders"
+    },
+    {
+      "area": "catalog",
+      "contract": "CatalogSet",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-catalog-set",
+      "ownership": ["DURABLE", "IMMUTABLE_PLAN"],
+      "supportedScope": "v0.21.1 catalog set framing: next-OID, bounded entry count, entries, and the internal-set OID boundary 2^63"
+    },
+    {
+      "area": "catalog",
+      "contract": "CatalogTransactions",
+      "status": "PLACEHOLDER",
+      "diagnosticId": "LBJ-catalog-transactions",
+      "ownership": [],
       "supportedScope": ""
     },
     {
@@ -331,6 +395,14 @@
     },
     {
       "area": "common",
+      "contract": "SerializedLogicalType",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-common-serialized-logical-type",
+      "ownership": ["IMMUTABLE_PLAN"],
+      "supportedScope": "v0.21.1 LogicalType::serialize identity plus bounded extra-type-info grammar; fixture-backed INT64 and STRING values decode while other valid types stay typed opaque; shared by the WAL and catalog readers"
+    },
+    {
+      "area": "common",
       "contract": "StableCode",
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-common-stable-code",
@@ -531,14 +603,6 @@
     },
     {
       "area": "main",
-      "contract": "PendingWalArtifacts",
-      "status": "IMPLEMENTED",
-      "diagnosticId": "LBJ-main-pending-wal-artifacts",
-      "ownership": [],
-      "supportedScope": "v0.21.1 sibling-path existence check before native database open; refuses without mutation and names every detected artifact class"
-    },
-    {
-      "area": "main",
       "contract": "PreparedStatement",
       "status": "PLACEHOLDER",
       "diagnosticId": "LBJ-main-prepared-statement",
@@ -731,6 +795,14 @@
     },
     {
       "area": "storage",
+      "contract": "CatalogReader",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-storage-catalog-reader",
+      "ownership": ["EXECUTION_GLOBAL"],
+      "supportedScope": "F1 catalog slice: ten native sets in native order with fixture-established tag dispatch, table/rel/index/sequence/type/macro/graph frames, logical-type and default-expression frames, and pre-publication validation; no data-page reads"
+    },
+    {
+      "area": "storage",
       "contract": "CheckpointApplication",
       "status": "PLACEHOLDER",
       "diagnosticId": "LBJ-storage-checkpoint-application",
@@ -779,6 +851,22 @@
     },
     {
       "area": "storage",
+      "contract": "StorageMetadata",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-storage-metadata",
+      "ownership": ["DURABLE", "IMMUTABLE_PLAN"],
+      "supportedScope": "typed metadata records with source page and offset per structure; compression, CSR rows, and statistics stay record-level facts, never payload interpretation"
+    },
+    {
+      "area": "storage",
+      "contract": "StorageMetadataReader",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-storage-metadata-reader",
+      "ownership": ["EXECUTION_GLOBAL"],
+      "supportedScope": "F1 metadata slice: ID-sorted node tables, node groups, column chunk metadata, statistics, index storage info with opaque buffers, relationship CSR records, and the page-manager opaque tail, cross-validated against the catalog snapshot"
+    },
+    {
+      "area": "storage",
       "contract": "NodeGroup",
       "status": "PLACEHOLDER",
       "diagnosticId": "LBJ-storage-node-group",
@@ -803,11 +891,19 @@
     },
     {
       "area": "storage",
-      "contract": "SerializedLogicalType",
+      "contract": "PageRangeReader",
       "status": "IMPLEMENTED",
-      "diagnosticId": "LBJ-storage-serialized-logical-type",
-      "ownership": ["IMMUTABLE_PLAN"],
-      "supportedScope": "v0.21.1 LogicalType::serialize identity plus bounded extra-type-info grammar; fixture-backed INT64 and STRING values decode while other valid types stay typed opaque"
+      "diagnosticId": "LBJ-storage-page-range-reader",
+      "ownership": ["BATCH_LOCAL"],
+      "supportedScope": "v0.21.1 cold-path catalog/metadata input: one little-endian virtual stream over a header PageRange with page continuation, absolute source offsets in every diagnostic, checked lengths and counts, and no data-page access"
+    },
+    {
+      "area": "storage",
+      "contract": "PendingWalArtifacts",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-storage-pending-artifacts",
+      "ownership": [],
+      "supportedScope": "v0.21.1 sibling-path existence check before database open or decoded-content inspection; refuses without mutation and names every detected artifact class"
     },
     {
       "area": "storage",

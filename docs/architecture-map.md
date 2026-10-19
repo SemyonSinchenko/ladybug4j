@@ -74,8 +74,9 @@ both Gradle dependencies and compiled bytecode):
 4. `main` is the composition root (registry assembly, launcher, API surface) and is the
    only module allowed to depend on all runtime modules including `tools` and `codegen`.
 5. `tools` deliberately does not depend on `main`: shell/inspector entries stay below the API.
-   The inspector may depend on `storage` for the format inspection core, exactly as the native
-   repo-root tools link storage; it still never depends on `main`.
+   The inspector may depend on `storage` for the format inspection core and on `catalog` for the
+   decoded catalog/metadata snapshot types it renders (stage 06), exactly as the native repo-root
+   tools link storage; it still never depends on `main`.
 6. `parser` never references `processor` or `codegen`; storage code never references Arrow;
    generated-code packages never reference storage or buffer-adapter internals.
 7. `benchmark` and `spike` sit outside the runtime graph; runtime modules cannot depend on them.
@@ -111,12 +112,20 @@ native counterpart to claim.
 | `LBJ-binder-bound-statement` | `binder.BoundStatement` | `src/include/binder/bound_statement.h` | bound statement root |
 | `LBJ-binder-query-graph` | `binder.QueryGraph` | `src/include/binder/query` | query graph of a bound pattern |
 | `LBJ-binder-recursive-path` | `binder.RecursivePath` | recursive pattern surface of `src/include/binder` | deferred: recursive path binding placeholder |
+| `LBJ-catalog-catalog` | `catalog.Catalog` | src/catalog/catalog.cpp, src/include/catalog/catalog.h | immutable decoded snapshot of the ten version-47 sets; no mutation semantics |
+| `LBJ-catalog-ddl` | `catalog.CatalogDdl` | native Catalog create/alter/drop surface | deferred: DDL mutation and entry version chains placeholder |
 | `LBJ-catalog-entry` | `catalog.CatalogEntry` | `src/include/catalog/catalog_entry/catalog_entry.h` | catalog entry root |
 | `LBJ-catalog-entry-id` | `catalog.CatalogEntryId` | `oid_t` in `src/include/common/types/types.h` | identifier wrapper; INVALID mirrors `UINT64_MAX` |
 | `LBJ-catalog-entry-kind` | `catalog.CatalogEntryKind` | `src/include/catalog/catalog_entry/catalog_entry_type.h` | kind NAMES only; native numeric values are never assumed |
+| `LBJ-catalog-entry-tags` | `catalog.CatalogEntryTags` | src/include/catalog/catalog_entry/catalog_entry_type.h | fixture-established wire tag constants; unknown, never-serialized, and dummy tags fail deterministically |
+| `LBJ-catalog-names` | `catalog.CatalogNames` | `case_insensitive_map` comparator of `src/include/catalog/catalog_map.h` | one native name fold (ASCII A-Z) shared by duplicate validation, lookup, and reports |
 | `LBJ-catalog-extension-types` | `catalog.ExtensionTypes` | `src/extension`, `src/include/storage/storage_extension.h` | deferred: extension-provided types placeholder |
+| `LBJ-catalog-logical-type-frame` | `catalog.LogicalTypeFrame` | LogicalType in src/include/common/types/types.h, src/common/types/types.cpp | version-47 type frames; benchmark types concrete, nested/UDT frames reject through stable placeholders |
 | `LBJ-catalog-nested-types` | `catalog.NestedTypes` | native STRUCT/LIST/MAP/UNION type surface | deferred: nested types placeholder |
+| `LBJ-catalog-parsed-expression` | `catalog.ParsedExpression` | src/include/parser/expression/parsed_expression.h, src/parser/expression/parsed_expression.cpp | unevaluated default-expression frames, never evaluated |
 | `LBJ-catalog-schema` | `catalog.CatalogSchema` | `src/include/catalog` | schema handling |
+| `LBJ-catalog-set` | `catalog.CatalogSet` | src/include/catalog/catalog_set.h, src/catalog/catalog_set.cpp | decoded set with next-OID, entries, and the internal boundary 2^63 |
+| `LBJ-catalog-transactions` | `catalog.CatalogTransactions` | native catalog transaction surface | deferred: catalog transactions placeholder |
 | `LBJ-codegen-compiled-stage` | `codegen.CompiledStage` | JVM-specific (no native counterpart) | directly borrows ValueVector, DataChunk, and ResultSet; never owns buffers |
 | `LBJ-codegen-stage-ir` | `codegen.StageIR` | JVM-specific (no native counterpart) | typed IR of one evaluator chain inside a mapped pipeline |
 | `LBJ-common-auxiliary-buffer` | `common.AuxiliaryBuffer` | auxiliary buffers of `src/include/common/vector/value_vector.h` | sealed UTF-8 cursor/data and named ID-component view roles; general nested children stay rejected |
@@ -146,6 +155,7 @@ native counterpart to claim.
 | `LBJ-common-pooled-batch` | `common.PooledBatch` | JVM-specific (no native counterpart) | generation-guarded borrow handle of one pooled chunk slot; markPublished discards the slot at close and a double return is rejected |
 | `LBJ-common-selection-form` | `common.SelectionForm` | `src/include/common/data_chunk/sel_vector.h` (selection representation) | explicit stable ALL/INDEXED/BITMASK codes replacing native STATIC/DYNAMIC representation checks |
 | `LBJ-common-selection-vector` | `common.SelectionVector` | `src/include/common/data_chunk/sel_vector.h` | ordered ALL/INDEXED/BITMASK selections over off-heap metadata; conversions never touch vector bytes |
+| `LBJ-common-serialized-logical-type` | `common.compat.ser.SerializedLogicalType` | LogicalType::serialize identity in src/common/types/types.cpp | one shared serialized-type vocabulary for WAL and catalog readers (moved from storage.wal in stage 06) |
 | `LBJ-common-stable-code` | `common.StableCode` | JVM-specific (no native counterpart) | explicit stable identity; never ordinals |
 | `LBJ-common-stable-codes` | `common.StableCodes` | JVM-specific (no native counterpart) | declaration-order-independent lookup |
 | `LBJ-common-platform-support` | `common.PlatformSupport` | JVM-specific (native platform assumptions are compile-time) | runtime gate: little-endian x86-64 Linux/POSIX before any native file access |
@@ -173,7 +183,7 @@ native counterpart to claim.
 | `LBJ-main-database` | `main.Database` | `src/include/main/database.h` | opened database entry |
 | `LBJ-main-ddl-execution` | `main.DdlExecution` | DDL surface of `src/main` | deferred: DDL placeholder |
 | `LBJ-main-launcher` | `main.Launcher` | JVM-specific (native `c_api` is the closest surface) | CLI entry: version, support matrix, startup validation, F0 inspect, W0 wal inspect |
-| `LBJ-main-pending-wal-artifacts` | `main.PendingWalArtifacts` | `src/storage/wal/wal_replayer.cpp` open boundary and `StorageUtils` path helpers | pending active/frozen WAL and shadow refusal before native database open |
+| `LBJ-storage-pending-artifacts` | `storage.PendingWalArtifacts` | `src/storage/wal/wal_replayer.cpp` open boundary and `StorageUtils` path helpers | pending active/frozen WAL and shadow refusal before database open and before decoded-content inspection |
 | `LBJ-main-prepared-statement` | `main.PreparedStatement` | `src/include/main/prepared_statement.h` | prepared statement |
 | `LBJ-main-query-result` | `main.QueryResult` | `src/include/main/query_result.h` | client result owning retained leases until close |
 | `LBJ-main-startup-validator` | `main.StartupValidator` | JVM-specific (no native counterpart) | JDK/module/platform gate before native access |
@@ -198,15 +208,19 @@ native counterpart to claim.
 | `LBJ-processor-result-set` | `processor.ResultSet` | `src/include/processor/result/result_set.h` | groups chunks, multiplicities, factorization domains |
 | `LBJ-processor-result-set-pool` | `processor.ResultSetPool` | result-set reuse surface of `src/include/processor/result/result_set.h` | bounded result slots on the common chunk-pool slot protocol; no second owning hierarchy |
 | `LBJ-processor-task` | `processor.Task` | `src/include/processor/processor_task.h` | one worker unit of execution |
+| `LBJ-storage-catalog-reader` | `storage.CatalogReader` | Catalog::deserialize in src/catalog/catalog.cpp | catalog section decode with tag dispatch, frame decoders, and pre-publication validation |
 | `LBJ-storage-checkpoint-application` | `storage.CheckpointApplication` | `src/include/storage/checkpointer.h` | deferred: checkpoint application placeholder |
 | `LBJ-storage-database-header` | `storage.DatabaseHeader` | `src/include/storage/database_header.h`, `src/storage/database_header.cpp` | strict version-47 page-zero header codec; provenance in `fixtures/native-v47/format-ledger.json` |
-| `LBJ-storage-format-inspector` | `storage.FormatInspector` | `DatabaseHeader::readDatabaseHeader` plus read-only entry points of `src/include/storage` | F0 inspection core; payloads beyond the header are bounded opaque ranges |
+| `LBJ-storage-format-inspector` | `storage.FormatInspector` | `DatabaseHeader::readDatabaseHeader` plus read-only entry points of `src/include/storage` | F0 validation plus the F1 catalog/metadata slice: catalog sets, storage metadata, and page ranges decode; payloads and indexes stay opaque |ore; payloads beyond the header are bounded opaque ranges |
 | `LBJ-storage-codec` | `storage.Codec` | `src/include/storage/compression` | compression codecs; values are fixture-established facts |
 | `LBJ-storage-csr-group` | `storage.CsrGroup` | `src/include/storage/table/csr_node_group.h`, `csr_chunked_node_group.h` | durable CSR chunking |
 | `LBJ-storage-index` | `storage.StorageIndex` | `src/include/storage/index/index.h` (+ `hash_index.h`, `art_index.h`) | durable hash/ART indexes |
+| `LBJ-storage-metadata` | `storage.StorageMetadata` | StorageManager::serialize records of src/storage/storage_manager.cpp and node_group/column_chunk metadata | typed metadata records with source page and offset per structure |
+| `LBJ-storage-metadata-reader` | `storage.StorageMetadataReader` | Checkpointer::serializeMetadata, StorageManager::serialize, FreeSpaceManager::deserialize | metadata section decode plus cross-reference validation and the opaque page-manager tail |
 | `LBJ-storage-node-group` | `storage.NodeGroup` | `src/include/storage/table/node_group.h` | durable node column chunking |
 | `LBJ-storage-page-file` | `storage.PageFile` | read-only file access of `src/include/common/file_system/file_info.h` | positioned page reads with bounded, exactly-once leases; no raw-address or writable API |
 | `LBJ-storage-page-range` | `storage.PageRange` | `src/include/storage/page_range.h` | uint32 range with `INVALID_PAGE_IDX`; overflow rejected at construction |
+| `LBJ-storage-page-range-reader` | `storage.PageRangeReader` | native Serializer/Deserializer over checkpoint page ranges | bounded little-endian virtual stream over one header PageRange; no data-page access |
 | `LBJ-storage-system-config` | `storage.SystemConfig` | `CMakeLists.txt`, `cmake/templates/system_config.h.in` | pinned v0.21.1 geometry constants |
 | `LBJ-storage-spilling` | `storage.Spilling` | out-of-core paths of `src/include/storage/buffer_manager` | deferred: worker-local spill placeholder |
 | `LBJ-storage-table` | `storage.StorageTable` | `src/include/storage/table/table.h` | durable table |
@@ -217,13 +231,12 @@ native counterpart to claim.
 | `LBJ-storage-wal-frame` | `storage.wal.WalFrame` | `WALRecord::serializeWithLength` and `ChecksumReader` framing | length-prefixed frames with optional checksums; bounded cursor stops at the first untrusted boundary |
 | `LBJ-storage-wal-record-type` | `storage.wal.WalRecordType` | `WALRecordType` in `src/include/storage/wal/record/wal_record_base.h` | 16 explicit native codes |
 | `LBJ-storage-wal-record` | `storage.wal.WalRecord` | `src/storage/wal/records` serializers | sealed immutable variants with fixture-backed fields; catalog/index/alter bodies stay opaque |
-| `LBJ-storage-serialized-logical-type` | `storage.wal.SerializedLogicalType` | `LogicalType::serialize` in `src/common/types/types.cpp` | type identity and bounded extra-type-info grammar; fixture-backed INT64/STRING bodies decodable at W0 |
 | `LBJ-storage-serialized-value-vector` | `storage.wal.SerializedValueVector` | `ValueVector::serialize` in `src/common/vector/value_vector.cpp` | format-layer vector model with explicit cardinality/validity and typed opaque values; owns no execution buffer |
 | `LBJ-storage-wal-replay-plan` | `storage.wal.WalReplayPlan` | `dryReplay` trusted-offset logic in `src/storage/wal/wal_replayer.cpp` | descriptive trusted-range metadata; no apply method |
 | `LBJ-storage-wal-inspector` | `storage.wal.WalInspector` | `WALReplayer::dryReplay` boundaries of `src/storage/wal/wal_replayer.cpp` | W0 read-only inspection: framing, checksums, records, commit boundaries, tail classification |
 | `LBJ-storage-wal-replay` | `storage.wal.WalReplayer` | replay paths of `src/include/storage/wal/wal_replayer.h` | deferred: replay, shadow handling, checkpoint cleanup, and durable mutation placeholder |
 | `LBJ-storage-write-path` | `storage.WritePath` | local storage and WAL record surfaces of `src/storage` | deferred: durable row mutation placeholder |
-| `LBJ-tools-inspector` | `tools.Inspector` | native repo-root `tools/` inspectors | offline inspector entry; F0 database-file inspection implemented |
+| `LBJ-tools-inspector` | `tools.Inspector` | native repo-root `tools/` inspectors | offline inspector entry; F0 validation plus the F1 catalog/metadata report sections implemented |
 | `LBJ-tools-wal-inspect` | `tools.WalInspect` | native repo-root `tools/wal_dump` | W0 `wal inspect` command: deterministic human/JSON reports over one selected WAL artifact |
 | `LBJ-tools-shell` | `tools.Shell` | native repo-root `tools/shell` | interactive shell entry |
 | `LBJ-transaction-mvcc` | `transaction.Mvcc` | `src/include/transaction` (MVCC state) | version coordination |

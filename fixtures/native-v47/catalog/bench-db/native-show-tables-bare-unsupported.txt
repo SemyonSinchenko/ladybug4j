@@ -1,0 +1,1 @@
+Error: Binder exception: Only standalone table functions can be called without return statement.

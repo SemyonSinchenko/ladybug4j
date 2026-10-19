@@ -1,0 +1,14 @@
+Opening the database at path: /tmp/lbug-catalog-fixtures-hv5982zh/bench-db in read-write mode.
+Enter ":help" for usage hints.
+Pipelines Finished: 1/1
+Current Pipeline Progress: 0%
+[2A[2K[1B[2K[1A[6n┌─────────────┬──────────────┬─────┬──────────────────────┬───────────────────┐
+│ property id │ name         │ ... │ default expression   │ storage_direction │
+│ INT32       │ STRING       │     │ STRING               │ STRING            │
+├─────────────┼──────────────┼─────┼──────────────────────┼───────────────────┤
+│ 1           │ creationDate │ ... │ NULL                 │ both              │
+└─────────────┴──────────────┴─────┴──────────────────────┴───────────────────┘
+(1 tuple)
+(5 columns, 4 shown)
+Time: 7.32ms (compiling), 0.66ms (executing)
+[1;32m[0m

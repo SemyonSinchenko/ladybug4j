@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.storage;
 
+import io.github.semyonsinchenko.ladybug4j.catalog.Catalog;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatReader;
 import java.nio.file.Path;
@@ -8,34 +9,51 @@ import java.util.Comparator;
 import java.util.List;
 
 /**
- * The F0 core of the offline format inspector: validates one read-only database file in two phases
- * and reports everything confirmed by the version-47 format without decoding any payload.
+ * The offline format inspector: validates one read-only database file in two phases and reports
+ * everything the version-47 format confirms. Phase one validates the platform, the page-structured
+ * file length, and the page-zero bounds. Phase two decodes the confirmed header fields and
+ * validates every referenced page range against the declared and actual file geometry. When both
+ * header ranges are present, the catalog and metadata sections decode through the stage-06 readers
+ * and the report states the delivered scope as the F1 catalog/metadata slice on top of F0, with
+ * explicit non-claims for column payloads, index content, and queries. With absent ranges the
+ * report stays at F0 scope and the sections are reported as bounded opaque ranges.
  *
- * <p>Phase one validates the platform, the page-structured file length, and the page-zero bounds.
- * Only then does phase two decode the confirmed header fields and validate every referenced page
- * range against the declared and actual file geometry. Payloads outside F0 scope - the catalog and
- * metadata ranges - are reported as bounded opaque ranges with the role the header declares; their
- * content is never decoded, inferred, or labeled as catalog, table, index, or WAL data.
- *
- * <p>Inspection never mutates the file, initializes query execution, or implies WAL/recovery
- * support. Diagnostics are deterministic and distinguish malformed input ({@link FormatException})
- * from unsupported formats ({@code UnsupportedFormatException}) and platforms.
+ * <p>Inspection never mutates the file, never reads a column-payload page, never initializes query
+ * execution, and never implies WAL/recovery support. Diagnostics are deterministic and distinguish
+ * malformed input ({@link FormatException}) from unsupported formats ({@code
+ * UnsupportedFormatException}) and platforms.
  *
  * <p>Lifetime: one inspection run ({@code EXECUTION_GLOBAL}); the report outlives it as immutable
  * metadata ({@code IMMUTABLE_PLAN}).
  */
 public final class FormatInspector {
 
-  /** The only compatibility level this inspector reports. */
+  /** The validated base compatibility level every report carries. */
   public static final String COMPATIBILITY_LEVEL = "F0";
+
+  /** The delivered-scope statement when the catalog and metadata sections decoded. */
+  public static final String F1_METADATA_SCOPE =
+      "F1 catalog/metadata slice on F0: version-47 catalog sets, storage metadata, and page "
+          + "ranges decode; column payloads, index content, WAL replay, and queries stay "
+          + "unsupported";
+
+  /** The delivered-scope statement when only the header and geometry validated. */
+  public static final String F0_ONLY_SCOPE =
+      "F0 only: header, geometry, and page references validated; catalog and metadata ranges "
+          + "reported as bounded opaque content";
 
   /** The native compatibility target the reader was derived from. */
   public static final String NATIVE_TAG = "v0.21.1";
 
   private FormatInspector() {}
 
-  /** Inspects one database file read-only and returns the validated report. */
+  /**
+   * Inspects one database file read-only and returns the validated report. Refuses before opening
+   * the file when pending WAL or shadow siblings exist (the W0 open-refusal contract): no decoded
+   * content is exposed and nothing is mutated.
+   */
   public static Report inspect(Path databaseFile) {
+    PendingWalArtifacts.requireClean(databaseFile);
     try (PageFile file = PageFile.open(databaseFile)) {
       byte[] pageZero;
       try (PageFile.Lease lease = file.leaseHeaderPage()) {
@@ -57,6 +75,16 @@ public final class FormatInspector {
       List<OpaqueRange> opaqueRanges = new ArrayList<>(2);
       addOpaqueRangeIfPresent(opaqueRanges, "catalog", header.catalogPageRange());
       addOpaqueRangeIfPresent(opaqueRanges, "metadata", header.metadataPageRange());
+      Catalog catalog = null;
+      StorageMetadata storageMetadata = null;
+      String deliveredScope = F0_ONLY_SCOPE;
+      if (!header.catalogPageRange().isAbsent() && !header.metadataPageRange().isAbsent()) {
+        // The catalog/metadata readers lease only the header-declared ranges; data pages are
+        // unreachable on this path by construction.
+        catalog = CatalogReader.read(file, header);
+        storageMetadata = StorageMetadataReader.read(file, header, catalog);
+        deliveredScope = F1_METADATA_SCOPE;
+      }
       return new Report(
           COMPATIBILITY_LEVEL,
           NATIVE_TAG,
@@ -67,7 +95,10 @@ public final class FormatInspector {
           SystemConfig.PAGE_SIZE,
           file.filePageCount(),
           (long) header.dataFileNumPages() & 0xFFFFFFFFL,
-          opaqueRanges);
+          deliveredScope,
+          opaqueRanges,
+          catalog,
+          storageMetadata);
     }
   }
 
@@ -112,10 +143,18 @@ public final class FormatInspector {
       int pageSize,
       long filePageCount,
       long dataFileNumPages,
-      List<OpaqueRange> opaqueRanges) {
+      String deliveredScope,
+      List<OpaqueRange> opaqueRanges,
+      Catalog catalog,
+      StorageMetadata storageMetadata) {
 
     public Report {
       opaqueRanges = List.copyOf(opaqueRanges);
+    }
+
+    /** Whether the catalog and storage metadata sections decoded into this report. */
+    public boolean catalogDecoded() {
+      return catalog != null && storageMetadata != null;
     }
 
     /** The opaque ranges ordered by role for deterministic rendering. */

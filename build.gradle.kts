@@ -179,6 +179,12 @@ val checkBuildManifest = tasks.register<Exec>("checkBuildManifest") {
     commandLine("python3", "tools/generate-build-manifest.py", "--check")
 }
 
+val checkCatalogFixtures = tasks.register<Exec>("checkCatalogFixtures") {
+    group = "verification"
+    description = "Verifies the committed catalog fixtures against their manifest (hashes, facts, and required coverage)."
+    commandLine("python3", "tools/generate-catalog-fixtures.py", "--check")
+}
+
 val checkDependencyEdges = tasks.register("checkDependencyEdges") {
     group = "verification"
     description = "Fails when a declared Gradle project dependency is outside the default-deny edge table."
@@ -305,6 +311,7 @@ tasks.named("check") {
         checkAttributionFiles,
         checkNoDynamicVersions,
         checkBuildManifest,
+        checkCatalogFixtures,
         checkDependencyEdges,
         ":benchmark:compatibilityFixtures",
     )

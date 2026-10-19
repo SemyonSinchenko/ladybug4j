@@ -6,19 +6,86 @@
   ],
   "allowed": {
     "common": [],
-    "parser": ["common"],
-    "catalog": ["common"],
-    "tools": ["common", "storage"],
-    "function": ["common", "catalog"],
-    "storage": ["common", "catalog", "function"],
-    "transaction": ["common", "storage"],
-    "binder": ["common", "parser", "catalog", "function"],
-    "planner": ["common", "binder", "catalog"],
-    "optimizer": ["common", "binder", "function", "planner"],
-    "expression": ["common", "function"],
-    "graph": ["common", "catalog", "storage"],
-    "processor": ["common", "binder", "catalog", "function", "graph", "planner", "storage", "transaction", "expression"],
-    "codegen": ["common", "processor"],
-    "main": ["common", "parser", "binder", "catalog", "function", "planner", "optimizer", "storage", "transaction", "expression", "processor", "graph", "tools", "codegen"]
+    "parser": [
+      "common"
+    ],
+    "catalog": [
+      "common"
+    ],
+    "tools": [
+      "common",
+      "catalog",
+      "storage"
+    ],
+    "function": [
+      "common",
+      "catalog"
+    ],
+    "storage": [
+      "common",
+      "catalog",
+      "function"
+    ],
+    "transaction": [
+      "common",
+      "storage"
+    ],
+    "binder": [
+      "common",
+      "parser",
+      "catalog",
+      "function"
+    ],
+    "planner": [
+      "common",
+      "binder",
+      "catalog"
+    ],
+    "optimizer": [
+      "common",
+      "binder",
+      "function",
+      "planner"
+    ],
+    "expression": [
+      "common",
+      "function"
+    ],
+    "graph": [
+      "common",
+      "catalog",
+      "storage"
+    ],
+    "processor": [
+      "common",
+      "binder",
+      "catalog",
+      "function",
+      "graph",
+      "planner",
+      "storage",
+      "transaction",
+      "expression"
+    ],
+    "codegen": [
+      "common",
+      "processor"
+    ],
+    "main": [
+      "common",
+      "parser",
+      "binder",
+      "catalog",
+      "function",
+      "planner",
+      "optimizer",
+      "storage",
+      "transaction",
+      "expression",
+      "processor",
+      "graph",
+      "tools",
+      "codegen"
+    ]
   }
 }

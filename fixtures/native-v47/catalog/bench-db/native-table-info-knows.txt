@@ -1,0 +1,9 @@
+┌─────────────┬──────────────┬─────┬──────────────────────┬───────────────────┐
+│ property id │ name         │ ... │ default expression   │ storage_direction │
+│ INT32       │ STRING       │     │ STRING               │ STRING            │
+├─────────────┼──────────────┼─────┼──────────────────────┼───────────────────┤
+│ 1           │ creationDate │ ... │ NULL                 │ both              │
+└─────────────┴──────────────┴─────┴──────────────────────┴───────────────────┘
+(1 tuple)
+(5 columns, 4 shown)
+Time: <nondeterministic timings stripped>

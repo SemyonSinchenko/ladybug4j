@@ -22,7 +22,6 @@ class WalReadOnlyArchitectureTest {
           "WalFrame.java",
           "WalRecordType.java",
           "WalRecord.java",
-          "SerializedLogicalType.java",
           "SerializedValueVector.java",
           "WalPayloadDecoder.java",
           "WalReplayPlan.java",

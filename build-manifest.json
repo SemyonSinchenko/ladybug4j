@@ -100,10 +100,7 @@
       "common/src/test/java/io/github/semyonsinchenko/ladybug4j/common/memory/",
       "common/src/test/java/io/github/semyonsinchenko/ladybug4j/common/vector/ArrowVectorViewTest.java"
     ],
-    "production-flags": [
-      "--add-modules",
-      "jdk.incubator.vector"
-    ],
+    "production-flags": ["--add-modules", "jdk.incubator.vector"],
     "janino": "3.1.12 compiles Vector-API stages that operate on Arrow-backed segments under production flags"
   },
   "support-matrix": {
@@ -114,9 +111,7 @@
         "contract": "BoundExpression",
         "status": "PLACEHOLDER",
         "diagnosticId": "LBJ-binder-bound-expression",
-        "ownership": [
-          "IMMUTABLE_PLAN"
-        ],
+        "ownership": ["IMMUTABLE_PLAN"],
         "supportedScope": ""
       },
       {
@@ -124,9 +119,7 @@
         "contract": "BoundStatement",
         "status": "PLACEHOLDER",
         "diagnosticId": "LBJ-binder-bound-statement",
-        "ownership": [
-          "IMMUTABLE_PLAN"
-        ],
+        "ownership": ["IMMUTABLE_PLAN"],
         "supportedScope": ""
       },
       {
@@ -134,9 +127,7 @@
         "contract": "QueryGraph",
         "status": "PLACEHOLDER",
         "diagnosticId": "LBJ-binder-query-graph",
-        "ownership": [
-          "IMMUTABLE_PLAN"
-        ],
+        "ownership": ["IMMUTABLE_PLAN"],
         "supportedScope": ""
       },
       {
@@ -149,25 +140,35 @@
       },
       {
         "area": "catalog",
-        "contract": "CatalogEntry",
+        "contract": "Catalog",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-catalog-catalog",
+        "ownership": ["DURABLE", "IMMUTABLE_PLAN"],
+        "supportedScope": "v0.21.1 storage-version-47 catalog decode: ten sets in native order, case-insensitive lookup, typed payloads, and unsigned OID formatting; no mutation semantics"
+      },
+      {
+        "area": "catalog",
+        "contract": "CatalogDdl",
         "status": "PLACEHOLDER",
-        "diagnosticId": "LBJ-catalog-entry",
-        "ownership": [
-          "DURABLE",
-          "IMMUTABLE_PLAN"
-        ],
+        "diagnosticId": "LBJ-catalog-ddl",
+        "ownership": [],
         "supportedScope": ""
       },
       {
         "area": "catalog",
+        "contract": "CatalogEntry",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-catalog-entry",
+        "ownership": ["DURABLE", "IMMUTABLE_PLAN"],
+        "supportedScope": "v0.21.1 storage-version-47 entry frames decode for every persisted kind: table entries concretely; sequence, type, macro, graph, and index at frame level with explicit support notes; no DDL or version chains"
+      },
+      {
+        "area": "catalog",
         "contract": "CatalogEntryId",
-        "status": "PLACEHOLDER",
+        "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-catalog-entry-id",
-        "ownership": [
-          "DURABLE",
-          "IMMUTABLE_PLAN"
-        ],
-        "supportedScope": ""
+        "ownership": ["DURABLE", "IMMUTABLE_PLAN"],
+        "supportedScope": "unsigned oid_t carried in two's-complement long with checked construction and unsigned diagnostics"
       },
       {
         "area": "catalog",
@@ -175,7 +176,15 @@
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-catalog-entry-kind",
         "ownership": [],
-        "supportedScope": "explicit stable codes 10-70; native numeric encodings are fixture-established in later stages"
+        "supportedScope": "explicit stable codes 10-70; the wire tags are the fixture-established constants of CatalogEntryTags"
+      },
+      {
+        "area": "catalog",
+        "contract": "CatalogEntryTags",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-catalog-entry-tags",
+        "ownership": [],
+        "supportedScope": "v0.21.1 catalog_entry_type.h tag bytes carried as named constants; unknown, never-serialized, and dummy tags fail deterministically"
       },
       {
         "area": "catalog",
@@ -187,6 +196,22 @@
       },
       {
         "area": "catalog",
+        "contract": "LogicalTypeFrame",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-catalog-logical-type-frame",
+        "ownership": ["IMMUTABLE_PLAN"],
+        "supportedScope": "v0.21.1 version-47 type frames for the benchmark types INT64, STRING, DATE, and TIMESTAMP (value-unsupported) plus bounded decimal extras; nested, UDT, and extension frames reject through the stable placeholders"
+      },
+      {
+        "area": "catalog",
+        "contract": "CatalogNames",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-catalog-names",
+        "ownership": [],
+        "supportedScope": "native case_insensitive_map fold (ASCII A-Z only) shared by decode-time duplicate validation, snapshot lookup, and reports"
+      },
+      {
+        "area": "catalog",
         "contract": "NestedTypes",
         "status": "PLACEHOLDER",
         "diagnosticId": "LBJ-catalog-nested-types",
@@ -195,13 +220,34 @@
       },
       {
         "area": "catalog",
+        "contract": "ParsedExpression",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-catalog-parsed-expression",
+        "ownership": ["IMMUTABLE_PLAN"],
+        "supportedScope": "unevaluated default-expression frames: literal, variable, property, function, and case variants consumed or preserved as bounded metadata; never evaluated"
+      },
+      {
+        "area": "catalog",
         "contract": "CatalogSchema",
-        "status": "PLACEHOLDER",
+        "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-catalog-schema",
-        "ownership": [
-          "DURABLE",
-          "IMMUTABLE_PLAN"
-        ],
+        "ownership": ["DURABLE", "IMMUTABLE_PLAN"],
+        "supportedScope": "read-only schema contract of the decoded v0.21.1 version-47 catalog snapshot; DDL and transactions are placeholders"
+      },
+      {
+        "area": "catalog",
+        "contract": "CatalogSet",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-catalog-set",
+        "ownership": ["DURABLE", "IMMUTABLE_PLAN"],
+        "supportedScope": "v0.21.1 catalog set framing: next-OID, bounded entry count, entries, and the internal-set OID boundary 2^63"
+      },
+      {
+        "area": "catalog",
+        "contract": "CatalogTransactions",
+        "status": "PLACEHOLDER",
+        "diagnosticId": "LBJ-catalog-transactions",
+        "ownership": [],
         "supportedScope": ""
       },
       {
@@ -209,9 +255,7 @@
         "contract": "CompiledStage",
         "status": "PLACEHOLDER",
         "diagnosticId": "LBJ-codegen-compiled-stage",
-        "ownership": [
-          "IMMUTABLE_PLAN"
-        ],
+        "ownership": ["IMMUTABLE_PLAN"],
         "supportedScope": ""
       },
       {
@@ -219,9 +263,7 @@
         "contract": "StageIR",
         "status": "PLACEHOLDER",
         "diagnosticId": "LBJ-codegen-stage-ir",
-        "ownership": [
-          "IMMUTABLE_PLAN"
-        ],
+        "ownership": ["IMMUTABLE_PLAN"],
         "supportedScope": ""
       },
       {
@@ -229,9 +271,7 @@
         "contract": "ArrowVectorView",
         "status": "PARTIAL",
         "diagnosticId": "LBJ-common-arrow-vector-view",
-        "ownership": [
-          "BATCH_LOCAL"
-        ],
+        "ownership": ["BATCH_LOCAL"],
         "supportedScope": "fixed-width and Boolean publication at import/export/result boundaries with the vector's declared logical count; clean validity tails stay zero-copy and a contaminated shared tail byte is rejected before any retain; UTF-8 and internal-ID publication deferred"
       },
       {
@@ -239,9 +279,7 @@
         "contract": "AuxiliaryBuffer",
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-common-auxiliary-buffer",
-        "ownership": [
-          "BATCH_LOCAL"
-        ],
+        "ownership": ["BATCH_LOCAL"],
         "supportedScope": "UTF-8 cursor/data and named internal-ID component views over batch-local buffers"
       },
       {
@@ -249,11 +287,7 @@
         "contract": "BufferLease",
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-common-buffer-lease",
-        "ownership": [
-          "BATCH_LOCAL",
-          "EXECUTION_GLOBAL",
-          "WORKER_LOCAL"
-        ],
+        "ownership": ["BATCH_LOCAL", "EXECUTION_GLOBAL", "WORKER_LOCAL"],
         "supportedScope": "one retained authority per owner retain, publishable into any scope; close invalidates handed-out segments then drops the Arrow reference; access after close fails deterministically"
       },
       {
@@ -277,9 +311,7 @@
         "contract": "DataChunk",
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-common-data-chunk",
-        "ownership": [
-          "BATCH_LOCAL"
-        ],
+        "ownership": ["BATCH_LOCAL"],
         "supportedScope": "one-batch container over shared DataChunkState with ordered ValueVectors; capacities default 2048"
       },
       {
@@ -287,9 +319,7 @@
         "contract": "DataChunkPool",
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-common-data-chunk-pool",
-        "ownership": [
-          "EXECUTION_GLOBAL"
-        ],
+        "ownership": ["EXECUTION_GLOBAL"],
         "supportedScope": "bounded chunk-slot reuse: generation-guarded acquisition, governor-admitted builds, retention-ceiling and published-slot discards, and leak diagnostics at close"
       },
       {
@@ -297,9 +327,7 @@
         "contract": "DataChunkState",
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-common-data-chunk-state",
-        "ownership": [
-          "BATCH_LOCAL"
-        ],
+        "ownership": ["BATCH_LOCAL"],
         "supportedScope": "one shared selection, row-domain count, capacity, flat/unflat and single-value state, and packed parent/child slices per batch"
       },
       {
@@ -315,9 +343,7 @@
         "contract": "FormatReader",
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-common-format-reader",
-        "ownership": [
-          "BATCH_LOCAL"
-        ],
+        "ownership": ["BATCH_LOCAL"],
         "supportedScope": "v0.21.1 storage-version-47 primitive serialization: raw little-endian fields, uint64-length UTF-8 strings, bounded uint64-count vectors, one-byte optional isNull flags, one-byte enumeration tags, and int128/uuid halves"
       },
       {
@@ -325,9 +351,7 @@
         "contract": "Int128",
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-common-int128",
-        "ownership": [
-          "IMMUTABLE_PLAN"
-        ],
+        "ownership": ["IMMUTABLE_PLAN"],
         "supportedScope": "v0.21.1 int128_t halves: little-endian uint64 low, then little-endian int64 high"
       },
       {
@@ -335,9 +359,7 @@
         "contract": "InternalId",
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-common-internal-id",
-        "ownership": [
-          "IMMUTABLE_PLAN"
-        ],
+        "ownership": ["IMMUTABLE_PLAN"],
         "supportedScope": "v0.21.1 AoS encoding: little-endian uint64 offset, then uint64 tableId"
       },
       {
@@ -345,9 +367,7 @@
         "contract": "MemoryGovernor",
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-common-memory-governor",
-        "ownership": [
-          "EXECUTION_GLOBAL"
-        ],
+        "ownership": ["EXECUTION_GLOBAL"],
         "supportedScope": "reserves the complete aligned target before allocation; denial changes no state"
       },
       {
@@ -363,9 +383,7 @@
         "contract": "MemoryMetrics",
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-common-memory-metrics",
-        "ownership": [
-          "EXECUTION_GLOBAL"
-        ],
+        "ownership": ["EXECUTION_GLOBAL"],
         "supportedScope": "allocation/retain/release/resize/view/wrapper/pin/pool/conversion/compaction/copy counters plus byte gauges; exact after bounded joins"
       },
       {
@@ -373,11 +391,7 @@
         "contract": "MemoryOwner",
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-common-memory-owner",
-        "ownership": [
-          "BATCH_LOCAL",
-          "EXECUTION_GLOBAL",
-          "WORKER_LOCAL"
-        ],
+        "ownership": ["BATCH_LOCAL", "EXECUTION_GLOBAL", "WORKER_LOCAL"],
         "supportedScope": "Arrow-owned allocations: idempotent close, deferred physical release at the final lease close, no arbitrary deallocators"
       },
       {
@@ -393,10 +407,7 @@
         "contract": "MemoryScope",
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-common-memory-scope",
-        "ownership": [
-          "EXECUTION_GLOBAL",
-          "WORKER_LOCAL"
-        ],
+        "ownership": ["EXECUTION_GLOBAL", "WORKER_LOCAL"],
         "supportedScope": "reverse-order cleanup that closes escaped leases before reporting them, all-or-nothing RESULT transfer, leak diagnostics with stable allocation and scope identity"
       },
       {
@@ -412,9 +423,7 @@
         "contract": "NativeUuid",
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-common-native-uuid",
-        "ownership": [
-          "IMMUTABLE_PLAN"
-        ],
+        "ownership": ["IMMUTABLE_PLAN"],
         "supportedScope": "v0.21.1 uuid: int128 storage with the sign-bit-flipped 8-4-4-4-12 rendering"
       },
       {
@@ -430,9 +439,7 @@
         "contract": "PackedChildSlices",
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-common-packed-child-slices",
-        "ownership": [
-          "BATCH_LOCAL"
-        ],
+        "ownership": ["BATCH_LOCAL"],
         "supportedScope": "parent selection reference plus one owned off-heap int64 prefix-offset buffer per batch; synchronous batch state closed by reset or chunk close"
       },
       {
@@ -456,10 +463,7 @@
         "contract": "PooledBatch",
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-common-pooled-batch",
-        "ownership": [
-          "BATCH_LOCAL",
-          "WORKER_LOCAL"
-        ],
+        "ownership": ["BATCH_LOCAL", "WORKER_LOCAL"],
         "supportedScope": "generation-guarded borrow handle over one pooled chunk slot; markPublished discards the slot at close and a double return is rejected"
       },
       {
@@ -467,9 +471,7 @@
         "contract": "PublicationRetain",
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-common-publication-retain",
-        "ownership": [
-          "BATCH_LOCAL"
-        ],
+        "ownership": ["BATCH_LOCAL"],
         "supportedScope": "one retained Arrow reference plus audited-package address diagnostics for boundary wrappers; the receiver closes the reference exactly once and persists neither the buffer nor the address"
       },
       {
@@ -493,10 +495,16 @@
         "contract": "SelectionVector",
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-common-selection-vector",
-        "ownership": [
-          "BATCH_LOCAL"
-        ],
+        "ownership": ["BATCH_LOCAL"],
         "supportedScope": "contiguous ALL, ordered INDEXED, and ascending BITMASK forms over off-heap metadata"
+      },
+      {
+        "area": "common",
+        "contract": "SerializedLogicalType",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-common-serialized-logical-type",
+        "ownership": ["IMMUTABLE_PLAN"],
+        "supportedScope": "v0.21.1 LogicalType::serialize identity plus bounded extra-type-info grammar; fixture-backed INT64 and STRING values decode while other valid types stay typed opaque; shared by the WAL and catalog readers"
       },
       {
         "area": "common",
@@ -527,9 +535,7 @@
         "contract": "SupportEntry",
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-common-support-entry",
-        "ownership": [
-          "IMMUTABLE_PLAN"
-        ],
+        "ownership": ["IMMUTABLE_PLAN"],
         "supportedScope": "JVM metadata records; scope claims are carried per entry"
       },
       {
@@ -537,9 +543,7 @@
         "contract": "SupportRegistry",
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-common-support-registry",
-        "ownership": [
-          "IMMUTABLE_PLAN"
-        ],
+        "ownership": ["IMMUTABLE_PLAN"],
         "supportedScope": "in-memory aggregation of catalog entries; no persistence"
       },
       {
@@ -555,9 +559,7 @@
         "contract": "TypeDescriptor",
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-common-type-descriptor",
-        "ownership": [
-          "IMMUTABLE_PLAN"
-        ],
+        "ownership": ["IMMUTABLE_PLAN"],
         "supportedScope": "explicit Java-side type code and name; no native numeric encoding claimed"
       },
       {
@@ -597,9 +599,7 @@
         "contract": "ValueVector",
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-common-value-vector",
-        "ownership": [
-          "BATCH_LOCAL"
-        ],
+        "ownership": ["BATCH_LOCAL"],
         "supportedScope": "fixed-width, bit-packed Boolean, UTF-8, and internal-ID layouts over Arrow-compatible buffers; nested/extension layouts are rejected"
       },
       {
@@ -615,9 +615,7 @@
         "contract": "WritableRegion",
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-common-writable-region",
-        "ownership": [
-          "WORKER_LOCAL"
-        ],
+        "ownership": ["WORKER_LOCAL"],
         "supportedScope": "checked single-writer token over one ValueVector window; overlapping live tokens are rejected and disjoint ranges must be declared explicitly; the token is a checked discipline and vector setters do not enforce it"
       },
       {
@@ -625,9 +623,7 @@
         "contract": "ExpressionEvaluator",
         "status": "PLACEHOLDER",
         "diagnosticId": "LBJ-expression-evaluator",
-        "ownership": [
-          "WORKER_LOCAL"
-        ],
+        "ownership": ["WORKER_LOCAL"],
         "supportedScope": ""
       },
       {
@@ -643,9 +639,7 @@
         "contract": "FunctionDescriptor",
         "status": "PLACEHOLDER",
         "diagnosticId": "LBJ-function-descriptor",
-        "ownership": [
-          "IMMUTABLE_PLAN"
-        ],
+        "ownership": ["IMMUTABLE_PLAN"],
         "supportedScope": ""
       },
       {
@@ -669,9 +663,7 @@
         "contract": "GraphEntry",
         "status": "PLACEHOLDER",
         "diagnosticId": "LBJ-graph-graph-entry",
-        "ownership": [
-          "IMMUTABLE_PLAN"
-        ],
+        "ownership": ["IMMUTABLE_PLAN"],
         "supportedScope": ""
       },
       {
@@ -679,9 +671,7 @@
         "contract": "GraphPath",
         "status": "PLACEHOLDER",
         "diagnosticId": "LBJ-graph-path",
-        "ownership": [
-          "BATCH_LOCAL"
-        ],
+        "ownership": ["BATCH_LOCAL"],
         "supportedScope": ""
       },
       {
@@ -689,9 +679,7 @@
         "contract": "Connection",
         "status": "PLACEHOLDER",
         "diagnosticId": "LBJ-main-connection",
-        "ownership": [
-          "EXECUTION_GLOBAL"
-        ],
+        "ownership": ["EXECUTION_GLOBAL"],
         "supportedScope": ""
       },
       {
@@ -699,10 +687,7 @@
         "contract": "Database",
         "status": "PLACEHOLDER",
         "diagnosticId": "LBJ-main-database",
-        "ownership": [
-          "DURABLE",
-          "EXECUTION_GLOBAL"
-        ],
+        "ownership": ["DURABLE", "EXECUTION_GLOBAL"],
         "supportedScope": ""
       },
       {
@@ -710,9 +695,7 @@
         "contract": "DdlExecution",
         "status": "PLACEHOLDER",
         "diagnosticId": "LBJ-main-ddl-execution",
-        "ownership": [
-          "DURABLE"
-        ],
+        "ownership": ["DURABLE"],
         "supportedScope": ""
       },
       {
@@ -725,20 +708,10 @@
       },
       {
         "area": "main",
-        "contract": "PendingWalArtifacts",
-        "status": "IMPLEMENTED",
-        "diagnosticId": "LBJ-main-pending-wal-artifacts",
-        "ownership": [],
-        "supportedScope": "v0.21.1 sibling-path existence check before native database open; refuses without mutation and names every detected artifact class"
-      },
-      {
-        "area": "main",
         "contract": "PreparedStatement",
         "status": "PLACEHOLDER",
         "diagnosticId": "LBJ-main-prepared-statement",
-        "ownership": [
-          "IMMUTABLE_PLAN"
-        ],
+        "ownership": ["IMMUTABLE_PLAN"],
         "supportedScope": ""
       },
       {
@@ -746,9 +719,7 @@
         "contract": "QueryResult",
         "status": "PLACEHOLDER",
         "diagnosticId": "LBJ-main-query-result",
-        "ownership": [
-          "EXECUTION_GLOBAL"
-        ],
+        "ownership": ["EXECUTION_GLOBAL"],
         "supportedScope": ""
       },
       {
@@ -780,9 +751,7 @@
         "contract": "WritePath",
         "status": "PLACEHOLDER",
         "diagnosticId": "LBJ-main-write-path",
-        "ownership": [
-          "DURABLE"
-        ],
+        "ownership": ["DURABLE"],
         "supportedScope": ""
       },
       {
@@ -790,9 +759,7 @@
         "contract": "OptimizerPass",
         "status": "PLACEHOLDER",
         "diagnosticId": "LBJ-optimizer-pass",
-        "ownership": [
-          "IMMUTABLE_PLAN"
-        ],
+        "ownership": ["IMMUTABLE_PLAN"],
         "supportedScope": ""
       },
       {
@@ -800,9 +767,7 @@
         "contract": "PassSequence",
         "status": "PLACEHOLDER",
         "diagnosticId": "LBJ-optimizer-pass-sequence",
-        "ownership": [
-          "IMMUTABLE_PLAN"
-        ],
+        "ownership": ["IMMUTABLE_PLAN"],
         "supportedScope": ""
       },
       {
@@ -810,9 +775,7 @@
         "contract": "CypherStatement",
         "status": "PLACEHOLDER",
         "diagnosticId": "LBJ-parser-cypher-statement",
-        "ownership": [
-          "IMMUTABLE_PLAN"
-        ],
+        "ownership": ["IMMUTABLE_PLAN"],
         "supportedScope": ""
       },
       {
@@ -836,9 +799,7 @@
         "contract": "LogicalOperator",
         "status": "PLACEHOLDER",
         "diagnosticId": "LBJ-planner-logical-operator",
-        "ownership": [
-          "IMMUTABLE_PLAN"
-        ],
+        "ownership": ["IMMUTABLE_PLAN"],
         "supportedScope": ""
       },
       {
@@ -846,9 +807,7 @@
         "contract": "LogicalPlan",
         "status": "PLACEHOLDER",
         "diagnosticId": "LBJ-planner-logical-plan",
-        "ownership": [
-          "IMMUTABLE_PLAN"
-        ],
+        "ownership": ["IMMUTABLE_PLAN"],
         "supportedScope": ""
       },
       {
@@ -856,9 +815,7 @@
         "contract": "OperatorLocalState",
         "status": "PLACEHOLDER",
         "diagnosticId": "LBJ-processor-operator-local-state",
-        "ownership": [
-          "WORKER_LOCAL"
-        ],
+        "ownership": ["WORKER_LOCAL"],
         "supportedScope": ""
       },
       {
@@ -866,9 +823,7 @@
         "contract": "OperatorSharedState",
         "status": "PLACEHOLDER",
         "diagnosticId": "LBJ-processor-operator-shared-state",
-        "ownership": [
-          "EXECUTION_GLOBAL"
-        ],
+        "ownership": ["EXECUTION_GLOBAL"],
         "supportedScope": ""
       },
       {
@@ -876,9 +831,7 @@
         "contract": "PhysicalMapper",
         "status": "PLACEHOLDER",
         "diagnosticId": "LBJ-processor-physical-mapper",
-        "ownership": [
-          "IMMUTABLE_PLAN"
-        ],
+        "ownership": ["IMMUTABLE_PLAN"],
         "supportedScope": ""
       },
       {
@@ -886,11 +839,7 @@
         "contract": "PhysicalOperator",
         "status": "PLACEHOLDER",
         "diagnosticId": "LBJ-processor-physical-operator",
-        "ownership": [
-          "EXECUTION_GLOBAL",
-          "IMMUTABLE_PLAN",
-          "WORKER_LOCAL"
-        ],
+        "ownership": ["EXECUTION_GLOBAL", "IMMUTABLE_PLAN", "WORKER_LOCAL"],
         "supportedScope": ""
       },
       {
@@ -906,9 +855,7 @@
         "contract": "PhysicalPlan",
         "status": "PLACEHOLDER",
         "diagnosticId": "LBJ-processor-physical-plan",
-        "ownership": [
-          "IMMUTABLE_PLAN"
-        ],
+        "ownership": ["IMMUTABLE_PLAN"],
         "supportedScope": ""
       },
       {
@@ -916,10 +863,7 @@
         "contract": "Pipeline",
         "status": "PLACEHOLDER",
         "diagnosticId": "LBJ-processor-pipeline",
-        "ownership": [
-          "EXECUTION_GLOBAL",
-          "IMMUTABLE_PLAN"
-        ],
+        "ownership": ["EXECUTION_GLOBAL", "IMMUTABLE_PLAN"],
         "supportedScope": ""
       },
       {
@@ -927,10 +871,7 @@
         "contract": "PooledResult",
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-processor-pooled-result",
-        "ownership": [
-          "BATCH_LOCAL",
-          "WORKER_LOCAL"
-        ],
+        "ownership": ["BATCH_LOCAL", "WORKER_LOCAL"],
         "supportedScope": "generation-guarded borrow handle over one pooled result slot; markPublished discards both slots at close and a double return is rejected"
       },
       {
@@ -938,10 +879,7 @@
         "contract": "ResultSet",
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-processor-result-set",
-        "ownership": [
-          "BATCH_LOCAL",
-          "WORKER_LOCAL"
-        ],
+        "ownership": ["BATCH_LOCAL", "WORKER_LOCAL"],
         "supportedScope": "closeable grouping of ordered DataChunks with positive checked multiplicity"
       },
       {
@@ -949,9 +887,7 @@
         "contract": "ResultSetPool",
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-processor-result-set-pool",
-        "ownership": [
-          "EXECUTION_GLOBAL"
-        ],
+        "ownership": ["EXECUTION_GLOBAL"],
         "supportedScope": "bounded result-slot reuse on the common chunk-pool slot protocol: shell-paired generations, alternating result-state shapes, published-slot discard, and leak diagnostics at close"
       },
       {
@@ -959,19 +895,23 @@
         "contract": "Task",
         "status": "PLACEHOLDER",
         "diagnosticId": "LBJ-processor-task",
-        "ownership": [
-          "WORKER_LOCAL"
-        ],
+        "ownership": ["WORKER_LOCAL"],
         "supportedScope": ""
+      },
+      {
+        "area": "storage",
+        "contract": "CatalogReader",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-storage-catalog-reader",
+        "ownership": ["EXECUTION_GLOBAL"],
+        "supportedScope": "F1 catalog slice: ten native sets in native order with fixture-established tag dispatch, table/rel/index/sequence/type/macro/graph frames, logical-type and default-expression frames, and pre-publication validation; no data-page reads"
       },
       {
         "area": "storage",
         "contract": "CheckpointApplication",
         "status": "PLACEHOLDER",
         "diagnosticId": "LBJ-storage-checkpoint-application",
-        "ownership": [
-          "DURABLE"
-        ],
+        "ownership": ["DURABLE"],
         "supportedScope": ""
       },
       {
@@ -979,9 +919,7 @@
         "contract": "Codec",
         "status": "PLACEHOLDER",
         "diagnosticId": "LBJ-storage-codec",
-        "ownership": [
-          "DURABLE"
-        ],
+        "ownership": ["DURABLE"],
         "supportedScope": ""
       },
       {
@@ -989,9 +927,7 @@
         "contract": "CsrGroup",
         "status": "PLACEHOLDER",
         "diagnosticId": "LBJ-storage-csr-group",
-        "ownership": [
-          "DURABLE"
-        ],
+        "ownership": ["DURABLE"],
         "supportedScope": ""
       },
       {
@@ -999,9 +935,7 @@
         "contract": "DatabaseHeader",
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-storage-database-header",
-        "ownership": [
-          "IMMUTABLE_PLAN"
-        ],
+        "ownership": ["IMMUTABLE_PLAN"],
         "supportedScope": "v0.21.1 storage-version-47 header: LBUG magic, uint64 storage version 47, two uint32 page ranges, int128 database id, uint8 header format version 2, uint32 data-file page count (49 bytes total)"
       },
       {
@@ -1009,9 +943,7 @@
         "contract": "FormatInspector",
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-storage-format-inspector",
-        "ownership": [
-          "EXECUTION_GLOBAL"
-        ],
+        "ownership": ["EXECUTION_GLOBAL"],
         "supportedScope": "F0 only: read-only validation of v0.21.1 storage-version-47 headers, geometry, and page references; payloads beyond the header are reported as bounded opaque ranges and never decoded"
       },
       {
@@ -1019,19 +951,31 @@
         "contract": "StorageIndex",
         "status": "PLACEHOLDER",
         "diagnosticId": "LBJ-storage-index",
-        "ownership": [
-          "DURABLE"
-        ],
+        "ownership": ["DURABLE"],
         "supportedScope": ""
+      },
+      {
+        "area": "storage",
+        "contract": "StorageMetadata",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-storage-metadata",
+        "ownership": ["DURABLE", "IMMUTABLE_PLAN"],
+        "supportedScope": "typed metadata records with source page and offset per structure; compression, CSR rows, and statistics stay record-level facts, never payload interpretation"
+      },
+      {
+        "area": "storage",
+        "contract": "StorageMetadataReader",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-storage-metadata-reader",
+        "ownership": ["EXECUTION_GLOBAL"],
+        "supportedScope": "F1 metadata slice: ID-sorted node tables, node groups, column chunk metadata, statistics, index storage info with opaque buffers, relationship CSR records, and the page-manager opaque tail, cross-validated against the catalog snapshot"
       },
       {
         "area": "storage",
         "contract": "NodeGroup",
         "status": "PLACEHOLDER",
         "diagnosticId": "LBJ-storage-node-group",
-        "ownership": [
-          "DURABLE"
-        ],
+        "ownership": ["DURABLE"],
         "supportedScope": ""
       },
       {
@@ -1039,10 +983,7 @@
         "contract": "PageFile",
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-storage-page-file",
-        "ownership": [
-          "BATCH_LOCAL",
-          "EXECUTION_GLOBAL"
-        ],
+        "ownership": ["BATCH_LOCAL", "EXECUTION_GLOBAL"],
         "supportedScope": "read-only positioned access to v0.21.1 storage-version-47 database files; leases close exactly once and close-order cleanup is reported"
       },
       {
@@ -1050,29 +991,31 @@
         "contract": "PageRange",
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-storage-page-range",
-        "ownership": [
-          "IMMUTABLE_PLAN"
-        ],
+        "ownership": ["IMMUTABLE_PLAN"],
         "supportedScope": "v0.21.1 PageRange: uint32 start and length with INVALID_PAGE_IDX = 0xFFFFFFFF; overflow and impossible ranges are rejected at construction"
       },
       {
         "area": "storage",
-        "contract": "SerializedLogicalType",
+        "contract": "PageRangeReader",
         "status": "IMPLEMENTED",
-        "diagnosticId": "LBJ-storage-serialized-logical-type",
-        "ownership": [
-          "IMMUTABLE_PLAN"
-        ],
-        "supportedScope": "v0.21.1 LogicalType::serialize identity plus bounded extra-type-info grammar; fixture-backed INT64 and STRING values decode while other valid types stay typed opaque"
+        "diagnosticId": "LBJ-storage-page-range-reader",
+        "ownership": ["BATCH_LOCAL"],
+        "supportedScope": "v0.21.1 cold-path catalog/metadata input: one little-endian virtual stream over a header PageRange with page continuation, absolute source offsets in every diagnostic, checked lengths and counts, and no data-page access"
+      },
+      {
+        "area": "storage",
+        "contract": "PendingWalArtifacts",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-storage-pending-artifacts",
+        "ownership": [],
+        "supportedScope": "v0.21.1 sibling-path existence check before database open or decoded-content inspection; refuses without mutation and names every detected artifact class"
       },
       {
         "area": "storage",
         "contract": "SerializedValueVector",
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-storage-serialized-value-vector",
-        "ownership": [
-          "IMMUTABLE_PLAN"
-        ],
+        "ownership": ["IMMUTABLE_PLAN"],
         "supportedScope": "v0.21.1 ValueVector::serialize shape with explicit cardinality and validity, fixture-backed INT64/STRING values, and typed bounded opaque descriptors; owns no execution buffer or Arrow memory"
       },
       {
@@ -1080,9 +1023,7 @@
         "contract": "Spilling",
         "status": "PLACEHOLDER",
         "diagnosticId": "LBJ-storage-spilling",
-        "ownership": [
-          "WORKER_LOCAL"
-        ],
+        "ownership": ["WORKER_LOCAL"],
         "supportedScope": ""
       },
       {
@@ -1098,9 +1039,7 @@
         "contract": "StorageTable",
         "status": "PLACEHOLDER",
         "diagnosticId": "LBJ-storage-table",
-        "ownership": [
-          "DURABLE"
-        ],
+        "ownership": ["DURABLE"],
         "supportedScope": ""
       },
       {
@@ -1108,9 +1047,7 @@
         "contract": "WriteAheadLog",
         "status": "PLACEHOLDER",
         "diagnosticId": "LBJ-storage-wal",
-        "ownership": [
-          "DURABLE"
-        ],
+        "ownership": ["DURABLE"],
         "supportedScope": ""
       },
       {
@@ -1118,9 +1055,7 @@
         "contract": "WalChecksum",
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-storage-wal-checksum",
-        "ownership": [
-          "IMMUTABLE_PLAN"
-        ],
+        "ownership": ["IMMUTABLE_PLAN"],
         "supportedScope": "v0.21.1 src/common/checksum.cpp port: unsigned 64-bit word XOR chain with the exact 0-7 byte remainder hash; golden-verified against native fixture objects"
       },
       {
@@ -1128,9 +1063,7 @@
         "contract": "WalFrame",
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-storage-wal-frame",
-        "ownership": [
-          "IMMUTABLE_PLAN"
-        ],
+        "ownership": ["IMMUTABLE_PLAN"],
         "supportedScope": "v0.21.1 frame grammar: uint64 length prefix, type-byte-leading body, optional checksum word; bounded cursor stops at the first untrusted boundary"
       },
       {
@@ -1138,9 +1071,7 @@
         "contract": "WalHeader",
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-storage-wal-header",
-        "ownership": [
-          "IMMUTABLE_PLAN"
-        ],
+        "ownership": ["IMMUTABLE_PLAN"],
         "supportedScope": "v0.21.1 WAL::writeHeader layout: 16-byte int128 database ID plus a one-byte checksums-enabled flag, with an 8-byte object checksum when enabled"
       },
       {
@@ -1148,9 +1079,7 @@
         "contract": "WalInput",
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-storage-wal-input",
-        "ownership": [
-          "EXECUTION_GLOBAL"
-        ],
+        "ownership": ["EXECUTION_GLOBAL"],
         "supportedScope": "read-only positioned access to v0.21.1 active and frozen WAL artifacts over a snapshotted file length; no whole-file read and no writable API"
       },
       {
@@ -1158,9 +1087,7 @@
         "contract": "WalInspector",
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-storage-wal-inspector",
-        "ownership": [
-          "EXECUTION_GLOBAL"
-        ],
+        "ownership": ["EXECUTION_GLOBAL"],
         "supportedScope": "W0 only: read-only validation and inspection of v0.21.1 active and frozen WAL artifacts - framing, checksums, records, commit boundaries, and tail classification; no replay, recovery, shadow, or write support"
       },
       {
@@ -1168,9 +1095,7 @@
         "contract": "WalRecord",
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-storage-wal-record",
-        "ownership": [
-          "IMMUTABLE_PLAN"
-        ],
+        "ownership": ["IMMUTABLE_PLAN"],
         "supportedScope": "fixture-backed v0.21.1 variants with fixed primitive fields; catalog, index, and alter payloads stay bounded opaque bodies"
       },
       {
@@ -1178,9 +1103,7 @@
         "contract": "WalRecordType",
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-storage-wal-record-type",
-        "ownership": [
-          "IMMUTABLE_PLAN"
-        ],
+        "ownership": ["IMMUTABLE_PLAN"],
         "supportedScope": "the 16 WALRecordType codes of v0.21.1 carried explicitly per constant"
       },
       {
@@ -1188,9 +1111,7 @@
         "contract": "WalReplayer",
         "status": "PLACEHOLDER",
         "diagnosticId": "LBJ-storage-wal-replay",
-        "ownership": [
-          "DURABLE"
-        ],
+        "ownership": ["DURABLE"],
         "supportedScope": ""
       },
       {
@@ -1198,9 +1119,7 @@
         "contract": "WalReplayPlan",
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-storage-wal-replay-plan",
-        "ownership": [
-          "IMMUTABLE_PLAN"
-        ],
+        "ownership": ["IMMUTABLE_PLAN"],
         "supportedScope": "descriptive trusted-range metadata over fully validated frames; no apply method"
       },
       {
@@ -1208,9 +1127,7 @@
         "contract": "WritePath",
         "status": "PLACEHOLDER",
         "diagnosticId": "LBJ-storage-write-path",
-        "ownership": [
-          "DURABLE"
-        ],
+        "ownership": ["DURABLE"],
         "supportedScope": ""
       },
       {
@@ -1218,9 +1135,7 @@
         "contract": "Inspector",
         "status": "PARTIAL",
         "diagnosticId": "LBJ-tools-inspector",
-        "ownership": [
-          "EXECUTION_GLOBAL"
-        ],
+        "ownership": ["EXECUTION_GLOBAL"],
         "supportedScope": "F0: read-only inspection of Ladybug v0.21.1 storage-version-47 database files; WAL artifacts are inspected by WalInspect instead"
       },
       {
@@ -1228,9 +1143,7 @@
         "contract": "Shell",
         "status": "PLACEHOLDER",
         "diagnosticId": "LBJ-tools-shell",
-        "ownership": [
-          "EXECUTION_GLOBAL"
-        ],
+        "ownership": ["EXECUTION_GLOBAL"],
         "supportedScope": ""
       },
       {
@@ -1238,9 +1151,7 @@
         "contract": "WalInspect",
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-tools-wal-inspect",
-        "ownership": [
-          "EXECUTION_GLOBAL"
-        ],
+        "ownership": ["EXECUTION_GLOBAL"],
         "supportedScope": "W0: wal inspect <wal-artifact> [--json] renders deterministic human/JSON reports over one explicitly selected active or frozen WAL; no query execution and no replay"
       },
       {
@@ -1248,10 +1159,7 @@
         "contract": "Mvcc",
         "status": "PLACEHOLDER",
         "diagnosticId": "LBJ-transaction-mvcc",
-        "ownership": [
-          "DURABLE",
-          "EXECUTION_GLOBAL"
-        ],
+        "ownership": ["DURABLE", "EXECUTION_GLOBAL"],
         "supportedScope": ""
       },
       {
@@ -1259,9 +1167,7 @@
         "contract": "Snapshot",
         "status": "PLACEHOLDER",
         "diagnosticId": "LBJ-transaction-snapshot",
-        "ownership": [
-          "EXECUTION_GLOBAL"
-        ],
+        "ownership": ["EXECUTION_GLOBAL"],
         "supportedScope": ""
       },
       {
@@ -1269,10 +1175,7 @@
         "contract": "Transaction",
         "status": "PLACEHOLDER",
         "diagnosticId": "LBJ-transaction-write-behavior",
-        "ownership": [
-          "DURABLE",
-          "EXECUTION_GLOBAL"
-        ],
+        "ownership": ["DURABLE", "EXECUTION_GLOBAL"],
         "supportedScope": ""
       }
     ]

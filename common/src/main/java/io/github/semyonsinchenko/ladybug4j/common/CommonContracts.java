@@ -114,6 +114,17 @@ public final class CommonContracts {
           Set.of(StateOwnership.IMMUTABLE_PLAN),
           "explicit Java-side type code and name; no native numeric encoding claimed");
 
+  /** The one shared serialized native logical-type vocabulary. */
+  public static final SupportEntry SERIALIZED_LOGICAL_TYPE =
+      implemented(
+          "common",
+          "SerializedLogicalType",
+          "LBJ-common-serialized-logical-type",
+          Set.of(StateOwnership.IMMUTABLE_PLAN),
+          "v0.21.1 LogicalType::serialize identity plus bounded extra-type-info grammar; "
+              + "fixture-backed INT64 and STRING values decode while other valid types stay "
+              + "typed opaque; shared by the WAL and catalog readers");
+
   /** Bounded little-endian reader with the version-47 primitive encodings. */
   public static final SupportEntry FORMAT_READER =
       implemented(
@@ -447,6 +458,7 @@ public final class CommonContracts {
         STABLE_CODE,
         STABLE_CODES,
         TYPE_DESCRIPTOR,
+        SERIALIZED_LOGICAL_TYPE,
         FORMAT_READER,
         FORMAT_EXCEPTION,
         UNSUPPORTED_FORMAT_EXCEPTION,

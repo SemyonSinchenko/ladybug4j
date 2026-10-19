@@ -1,4 +1,4 @@
-package io.github.semyonsinchenko.ladybug4j.main;
+package io.github.semyonsinchenko.ladybug4j.storage;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;

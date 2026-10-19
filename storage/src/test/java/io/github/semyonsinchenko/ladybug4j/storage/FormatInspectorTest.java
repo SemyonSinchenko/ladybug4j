@@ -6,12 +6,52 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.UnsupportedFormatException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 class FormatInspectorTest {
+
+  @Test
+  void pendingWriteArtifactsRefuseInspectionBeforeAnyRead(@TempDir Path tempDir) throws Exception {
+    // The spec scenario: beside an active WAL, frozen WAL, or shadow artifact, catalog inspection
+    // refuses without mutation. Each case gets its own directory with one artifact class present.
+    for (String suffix : List.of(".wal", ".wal.checkpoint", ".shadow")) {
+      Path dir = tempDir.resolve(suffix.replace('.', '-'));
+      Files.createDirectories(dir);
+      Path database = Fixtures.copy("databases/fixture-db", dir);
+      byte[] pristine = Files.readAllBytes(database);
+      Path artifact = Path.of(database + suffix);
+      Files.writeString(artifact, "pending bytes");
+      PendingWalArtifacts.PendingArtifactException failure =
+          assertThrows(
+              PendingWalArtifacts.PendingArtifactException.class,
+              () -> FormatInspector.inspect(database),
+              suffix);
+      assertTrue(failure.getMessage().contains(Path.of(database + suffix).toString()), suffix);
+      assertTrue(
+          failure
+              .getMessage()
+              .contains(
+                  suffix.equals(".wal")
+                      ? "active-wal"
+                      : suffix.equals(".wal.checkpoint") ? "frozen-wal" : "shadow"),
+          failure.getMessage());
+      // The refusal must not touch the database or the artifact.
+      assertTrue(java.util.Arrays.equals(pristine, Files.readAllBytes(database)), suffix);
+      assertEquals("pending bytes", Files.readString(artifact), suffix);
+    }
+  }
+
+  @Test
+  void aCleanPathStillDecodesBesideNoArtifacts(@TempDir Path tempDir) {
+    FormatInspector.Report report =
+        FormatInspector.inspect(Fixtures.copy("databases/fixture-db", tempDir));
+    assertTrue(report.catalogDecoded());
+  }
 
   @Test
   void validFixturesReportTheirRecordedValues(@TempDir Path tempDir) throws Exception {

@@ -1,9 +1,15 @@
 package io.github.semyonsinchenko.ladybug4j.tools;
 
+import io.github.semyonsinchenko.ladybug4j.catalog.Catalog;
+import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
+import io.github.semyonsinchenko.ladybug4j.catalog.CatalogSet;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.UnsupportedFormatException;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedPlatformException;
 import io.github.semyonsinchenko.ladybug4j.storage.FormatInspector;
+import io.github.semyonsinchenko.ladybug4j.storage.PendingWalArtifacts;
+import io.github.semyonsinchenko.ladybug4j.storage.StorageMetadata;
+import io.github.semyonsinchenko.ladybug4j.storage.SystemConfig;
 import java.io.PrintStream;
 import java.nio.file.Path;
 import java.util.List;
@@ -63,6 +69,9 @@ public final class Inspector {
     } catch (UnsupportedPlatformException failure) {
       renderFailure(err, json, "unsupported-platform", failure.getMessage());
       return 1;
+    } catch (PendingWalArtifacts.PendingArtifactException failure) {
+      renderFailure(err, json, "pending-write-artifacts", failure.getMessage());
+      return 1;
     }
   }
 
@@ -101,6 +110,9 @@ public final class Inspector {
       out.append("  \"pageSize\": ").append(report.pageSize()).append(",\n");
       out.append("  \"filePageCount\": ").append(report.filePageCount()).append(",\n");
       out.append("  \"dataFileNumPages\": ").append(report.dataFileNumPages()).append(",\n");
+      out.append("  \"deliveredScope\": \"")
+          .append(Json.escape(report.deliveredScope()))
+          .append("\",\n");
       out.append("  \"opaqueRanges\": [\n");
       List<FormatInspector.OpaqueRange> ranges = report.opaqueRangesSorted();
       for (int i = 0; i < ranges.size(); i++) {
@@ -111,12 +123,45 @@ public final class Inspector {
             .append(range.pages().startPageIdx() & 0xFFFFFFFFL)
             .append(", \"numPages\": ")
             .append(range.pages().numPages())
-            .append(", \"decoded\": false}");
+            .append(", \"decoded\": ")
+            .append(report.catalogDecoded());
+        Long consumed = consumedBytesFor(report, range.role());
+        if (consumed != null) {
+          out.append(", \"consumedBytes\": ")
+              .append(consumed)
+              .append(", \"unverifiedTailBytes\": ")
+              .append((long) range.pages().numPages() * SystemConfig.PAGE_SIZE - consumed);
+        }
+        out.append("}");
         out.append(i == ranges.size() - 1 ? "\n" : ",\n");
       }
       out.append("  ]\n");
+      if (report.catalogDecoded()) {
+        out.append("  ,\"catalog\": ").append(CatalogJson.render(report.catalog())).append("\n");
+        out.append("  ,\"storageMetadata\": ")
+            .append(MetadataJson.render(report.storageMetadata()))
+            .append("\n");
+      } else {
+        out.append("  ,\"catalog\": null\n");
+        out.append("  ,\"storageMetadata\": null\n");
+      }
       out.append("}\n");
       return out.toString();
+    }
+
+    /**
+     * The section bytes the decoder consumed for one decoded opaque range's role, or {@code null}
+     * when the role did not decode.
+     */
+    private static Long consumedBytesFor(FormatInspector.Report report, String role) {
+      if (!report.catalogDecoded()) {
+        return null;
+      }
+      return switch (role) {
+        case "catalog" -> report.catalog().consumedBytes();
+        case "metadata" -> report.storageMetadata().consumedBytes();
+        default -> null;
+      };
     }
 
     /** Escapes one string for embedding in a JSON document. */
@@ -163,6 +208,17 @@ public final class Inspector {
       out.append("  page size:          ").append(report.pageSize()).append(" bytes\n");
       out.append("  file pages:         ").append(report.filePageCount()).append("\n");
       out.append("  data file pages:    ").append(report.dataFileNumPages()).append("\n");
+      out.append("  delivered scope:    ").append(report.deliveredScope()).append("\n");
+      if (report.catalogDecoded()) {
+        out.append("  catalog sets:       ")
+            .append(Human.catalogSets(report.catalog()))
+            .append("\n");
+        Human.appendCatalogEntries(out, report.catalog());
+        out.append("  storage metadata:   ")
+            .append(Human.storageMetadata(report.storageMetadata()))
+            .append("\n");
+        Human.appendStorageDetails(out, report.storageMetadata());
+      }
       out.append("  opaque ranges:      ");
       List<FormatInspector.OpaqueRange> ranges = report.opaqueRangesSorted();
       if (ranges.isEmpty()) {
@@ -176,10 +232,514 @@ public final class Inspector {
               .append(range.pages().startPageIdx() & 0xFFFFFFFFL)
               .append("..")
               .append(range.pages().endPageExclusive() - 1)
-              .append(" (undecoded, outside F0 scope)\n");
+              .append(report.catalogDecoded() ? " (decoded)" : " (undecoded, outside F0 scope)")
+              .append("\n");
         }
       }
       return out.toString();
+    }
+
+    private static String catalogSets(Catalog catalog) {
+      StringBuilder out = new StringBuilder();
+      var sets = catalog.sets();
+      for (int i = 0; i < sets.size(); i++) {
+        CatalogSet set = sets.get(i);
+        if (i > 0) {
+          out.append(", ");
+        }
+        out.append(set.name()).append("=").append(set.entryCount());
+      }
+      return out.toString();
+    }
+
+    private static String storageMetadata(StorageMetadata metadata) {
+      return "node tables="
+          + metadata.nodeTables().size()
+          + ", rel groups="
+          + metadata.relGroups().size()
+          + ", page-manager free ranges="
+          + metadata.pageManagerFreeRanges().size();
+    }
+
+    /**
+     * One line per decoded entry, carrying the name, unsigned OID, kind, native tag, support
+     * status, and the kind facts (primary key, types, direction, multiplicity, index declaration).
+     */
+    private static void appendCatalogEntries(StringBuilder out, Catalog catalog) {
+      for (CatalogSet set : catalog.sets()) {
+        if (set.entries().isEmpty()) {
+          continue;
+        }
+        out.append("  catalog entries (").append(set.name()).append("):\n");
+        for (CatalogEntry entry : set.entries()) {
+          out.append("    ")
+              .append(entry.name())
+              .append(" oid ")
+              .append(entry.oidString())
+              .append(" [")
+              .append(entry.kind())
+              .append(" tag ")
+              .append(entry.nativeTag())
+              .append("] (")
+              .append(entry.payload().supportNote())
+              .append(")");
+          switch (entry.payload()) {
+            case CatalogEntry.NodeTablePayload node -> {
+              out.append(" pk=").append(node.primaryKeyName()).append("; properties:");
+              for (CatalogEntry.PropertyDefinition definition : node.properties().definitions()) {
+                out.append(" ").append(definition.name()).append(" ").append(definition.type());
+                if (!definition.type().isValueSupported()) {
+                  out.append(" [value-unsupported]");
+                }
+              }
+            }
+            case CatalogEntry.RelGroupPayload rel -> {
+              out.append(" direction=")
+                  .append(rel.storageDirectionName())
+                  .append(" multiplicity=")
+                  .append(CatalogEntry.RelTableInfo.multiplicityName(rel.srcMultiplicityCode()))
+                  .append("/")
+                  .append(CatalogEntry.RelTableInfo.multiplicityName(rel.dstMultiplicityCode()))
+                  .append("; inner tables:");
+              for (CatalogEntry.RelTableInfo info : rel.relTableInfos()) {
+                out.append(" ")
+                    .append(Long.toUnsignedString(info.relTableOid()))
+                    .append(" (")
+                    .append(Long.toUnsignedString(info.srcTableId()))
+                    .append("->")
+                    .append(Long.toUnsignedString(info.dstTableId()))
+                    .append(")");
+              }
+            }
+            case CatalogEntry.IndexPayload index -> {
+              out.append(" index type=")
+                  .append(index.indexTypeName())
+                  .append(" on table ")
+                  .append(Long.toUnsignedString(index.tableId()))
+                  .append(", properties ")
+                  .append(index.propertyIds())
+                  .append(", aux buffer ")
+                  .append(index.auxBufferSize())
+                  .append(" bytes");
+            }
+            case CatalogEntry.TypePayload type -> {
+              out.append(" ")
+                  .append(type.type())
+                  .append(type.type().isValueSupported() ? "" : " [value-unsupported]");
+            }
+            case CatalogEntry.SequencePayload sequence -> {
+              out.append(" current=")
+                  .append(sequence.currVal())
+                  .append(" increment=")
+                  .append(sequence.increment())
+                  .append(" bounds=[")
+                  .append(sequence.minValue())
+                  .append(", ")
+                  .append(sequence.maxValue())
+                  .append("] cycle=")
+                  .append(sequence.cycle());
+            }
+            case CatalogEntry.MacroPayload macro -> {
+              out.append(" ").append(macro.expression());
+            }
+            case CatalogEntry.GraphPayload graph -> {
+              out.append(" isAnyGraph=").append(graph.isAnyGraph());
+            }
+          }
+          out.append("\n");
+        }
+      }
+    }
+
+    /** Per-table storage facts: cardinality, index storage declarations, and column chunks. */
+    private static void appendStorageDetails(StringBuilder out, StorageMetadata metadata) {
+      for (StorageMetadata.NodeTableStorage nodeTable : metadata.nodeTables()) {
+        out.append("    node table ")
+            .append(Long.toUnsignedString(nodeTable.tableId()))
+            .append(" at ")
+            .append(nodeTable.sourceLocation())
+            .append(": ")
+            .append(nodeTable.nodeGroups().size())
+            .append(" node group(s), cardinality ")
+            .append(nodeTable.declaredCardinality())
+            .append(", ")
+            .append(nodeTable.stats().columnCount())
+            .append(" column stats\n");
+        for (StorageMetadata.IndexStorageInfo index : nodeTable.indexes()) {
+          out.append("      index ")
+              .append(index.name())
+              .append(" (")
+              .append(index.indexType())
+              .append(") columns ")
+              .append(index.columnIds())
+              .append(index.primary() ? " primary" : "")
+              .append(index.builtin() ? " builtin" : "")
+              .append(", opaque buffer ")
+              .append(index.opaqueStorageBufferSize())
+              .append(" bytes\n");
+        }
+        for (StorageMetadata.NodeGroupMetadata group : nodeTable.nodeGroups()) {
+          if (group.checkpointed() == null) {
+            continue;
+          }
+          var chunks = group.checkpointed().body().chunks();
+          for (int c = 0; c < chunks.size(); c++) {
+            for (StorageMetadata.ColumnChunkData segment : chunks.get(c).segments()) {
+              out.append("      chunk ")
+                  .append(c)
+                  .append(" ")
+                  .append(segment.dataType())
+                  .append(" pages ")
+                  .append(segment.pageRange().startPageIdx() & 0xFFFFFFFFL)
+                  .append("+")
+                  .append(segment.pageRange().numPages())
+                  .append(" values ")
+                  .append(segment.numValues())
+                  .append(" (")
+                  .append(segment.metadata().compression().compressionName())
+                  .append(") at ")
+                  .append(segment.sourceLocation())
+                  .append("\n");
+            }
+          }
+        }
+      }
+      for (StorageMetadata.RelGroupStorage relGroup : metadata.relGroups()) {
+        out.append("    rel group ")
+            .append(Long.toUnsignedString(relGroup.groupId()))
+            .append(" at ")
+            .append(relGroup.sourceLocation())
+            .append(":\n");
+        for (StorageMetadata.InnerRelStorage inner : relGroup.inners()) {
+          out.append("      inner ")
+              .append(Long.toUnsignedString(inner.relTableId()))
+              .append(" (")
+              .append(Long.toUnsignedString(inner.srcTableId()))
+              .append("->")
+              .append(Long.toUnsignedString(inner.dstTableId()))
+              .append(") forward groups ")
+              .append(inner.forward().nodeGroups().size())
+              .append(", backward groups ")
+              .append(inner.backward().nodeGroups().size())
+              .append("\n");
+        }
+      }
+      out.append("    page manager: consumed ")
+          .append(metadata.consumedBytes())
+          .append(" bytes, ")
+          .append(metadata.pageManagerFreeRanges().size())
+          .append(" opaque free range(s)\n");
+    }
+  }
+
+  /** Deterministic JSON rendering of one decoded catalog snapshot. */
+  static final class CatalogJson {
+
+    private CatalogJson() {}
+
+    static String render(Catalog catalog) {
+      StringBuilder out = new StringBuilder();
+      out.append("{\n    \"sets\": [");
+      var sets = catalog.sets();
+      boolean first = true;
+      for (CatalogSet set : sets) {
+        if (!first) {
+          out.append(",");
+        }
+        first = false;
+        out.append(renderSet(set));
+      }
+      out.append("]\n  }");
+      return out.toString();
+    }
+
+    private static String renderSet(CatalogSet set) {
+      StringBuilder out = new StringBuilder();
+      out.append("\n      {\"name\": \"")
+          .append(Json.escape(set.name()))
+          .append("\", \"nextOid\": \"")
+          .append(Long.toUnsignedString(set.nextOid()))
+          .append("\", \"internal\": ")
+          .append(set.isInternal())
+          .append(", \"entryCount\": ")
+          .append(set.entryCount())
+          .append(", \"entries\": [");
+      var entries = set.entries();
+      boolean first = true;
+      for (CatalogEntry entry : entries) {
+        if (!first) {
+          out.append(", ");
+        }
+        first = false;
+        out.append(renderEntry(entry).strip());
+      }
+      out.append("]}");
+      return out.toString();
+    }
+
+    private static String renderEntry(CatalogEntry entry) {
+      StringBuilder out = new StringBuilder();
+      out.append("{\"tag\": ")
+          .append(entry.nativeTag())
+          .append(", \"kind\": \"")
+          .append(entry.kind())
+          .append("\", \"name\": \"")
+          .append(Json.escape(entry.name()))
+          .append("\", \"oid\": \"")
+          .append(entry.oidString())
+          .append("\", \"hasParent\": ")
+          .append(entry.hasParent())
+          .append(", \"offset\": ")
+          .append(entry.sourceOffset())
+          .append(", \"support\": \"")
+          .append(Json.escape(entry.payload().supportNote()))
+          .append("\"");
+      switch (entry.payload()) {
+        case CatalogEntry.NodeTablePayload node -> {
+          out.append(", \"nodeTable\": {");
+          out.append("\"primaryKey\": \"")
+              .append(Json.escape(node.primaryKeyName()))
+              .append("\", ");
+          out.append("\"storage\": \"").append(Json.escape(node.storage())).append("\", ");
+          out.append("\"storageFormat\": \"")
+              .append(storageFormatName(node.storageFormatCode()))
+              .append("\", ");
+          out.append("\"csr\": ").append(node.csr()).append(", ");
+          out.append("\"nextColumnId\": ").append(node.properties().nextColumnId()).append(", ");
+          out.append("\"nextPropertyId\": ")
+              .append(node.properties().nextPropertyId())
+              .append(", ");
+          out.append("\"partitioned\": ").append(node.partitioning() != null).append(", ");
+          out.append("\"partitionChild\": ").append(node.partitionChild() != null).append(", ");
+          out.append("\"properties\": [");
+          var definitions = node.properties().definitions();
+          for (int i = 0; i < definitions.size(); i++) {
+            CatalogEntry.PropertyDefinition definition = definitions.get(i);
+            out.append("{\"name\": \"")
+                .append(Json.escape(definition.name()))
+                .append("\", \"type\": \"")
+                .append(definition.type())
+                .append("\", \"category\": \"")
+                .append(definition.type().categoryName())
+                .append("\", \"valueSupported\": ")
+                .append(definition.type().isValueSupported())
+                .append(", \"propertyId\": ")
+                .append(definition.propertyId())
+                .append(", \"columnId\": ")
+                .append(node.properties().columnIdOf(definition.propertyId()))
+                .append(", \"default\": \"")
+                .append(Json.escape(String.valueOf(definition.defaultExpression())))
+                .append("\"}");
+            out.append(i == definitions.size() - 1 ? "" : ", ");
+          }
+          out.append("]}");
+        }
+        case CatalogEntry.RelGroupPayload rel -> {
+          out.append(", \"relGroup\": {");
+          out.append("\"srcMultiplicity\": \"")
+              .append(CatalogEntry.RelTableInfo.multiplicityName(rel.srcMultiplicityCode()))
+              .append("\", ");
+          out.append("\"dstMultiplicity\": \"")
+              .append(CatalogEntry.RelTableInfo.multiplicityName(rel.dstMultiplicityCode()))
+              .append("\", ");
+          out.append("\"storageDirection\": \"").append(rel.storageDirectionName()).append("\", ");
+          out.append("\"csrSortedByDest\": ").append(rel.csrSortedByDest()).append(", ");
+          out.append("\"innerInfos\": [");
+          var infos = rel.relTableInfos();
+          for (int i = 0; i < infos.size(); i++) {
+            CatalogEntry.RelTableInfo info = infos.get(i);
+            out.append("{\"srcTableId\": \"")
+                .append(Long.toUnsignedString(info.srcTableId()))
+                .append("\", \"dstTableId\": \"")
+                .append(Long.toUnsignedString(info.dstTableId()))
+                .append("\", \"relTableOid\": \"")
+                .append(Long.toUnsignedString(info.relTableOid()))
+                .append("\"}");
+            out.append(i == infos.size() - 1 ? "" : ", ");
+          }
+          out.append("]}");
+        }
+        case CatalogEntry.IndexPayload index -> {
+          out.append(", \"index\": {\"indexType\": \"")
+              .append(Json.escape(index.indexTypeName()))
+              .append("\", \"tableId\": \"")
+              .append(Long.toUnsignedString(index.tableId()))
+              .append("\", \"propertyIds\": ")
+              .append(index.propertyIds())
+              .append(", \"auxBufferSize\": ")
+              .append(index.auxBufferSize())
+              .append("}");
+        }
+        case CatalogEntry.SequencePayload sequence -> {
+          out.append(", \"sequence\": {\"usageCount\": ")
+              .append(sequence.usageCount())
+              .append(", \"currVal\": ")
+              .append(sequence.currVal())
+              .append(", \"increment\": ")
+              .append(sequence.increment())
+              .append(", \"startValue\": ")
+              .append(sequence.startValue())
+              .append(", \"minValue\": ")
+              .append(sequence.minValue())
+              .append(", \"maxValue\": ")
+              .append(sequence.maxValue())
+              .append(", \"cycle\": ")
+              .append(sequence.cycle())
+              .append("}");
+        }
+        case CatalogEntry.TypePayload type -> {
+          out.append(", \"type\": \"")
+              .append(type.type())
+              .append("\", \"category\": \"")
+              .append(type.type().categoryName())
+              .append("\", \"valueSupported\": ")
+              .append(type.type().isValueSupported());
+        }
+        case CatalogEntry.GraphPayload graph -> {
+          out.append(", \"graph\": {\"isAnyGraph\": ").append(graph.isAnyGraph()).append("}");
+        }
+        case CatalogEntry.MacroPayload macro -> {
+          out.append(", \"macro\": {\"raw\": \"")
+              .append(Json.escape(String.valueOf(macro.expression())))
+              .append("\"}");
+        }
+      }
+      out.append("}");
+      return out.toString();
+    }
+
+    private static String storageFormatName(int code) {
+      return switch (code) {
+        case 0 -> "NONE";
+        case 1 -> "ICEBUG_DISK";
+        default -> "FORMAT<" + code + ">";
+      };
+    }
+  }
+
+  /** Deterministic JSON rendering of one decoded storage-metadata snapshot. */
+  static final class MetadataJson {
+
+    private MetadataJson() {}
+
+    static String render(StorageMetadata metadata) {
+      StringBuilder out = new StringBuilder();
+      out.append("{\n    \"nodeTables\": [\n");
+      var nodeTables = metadata.nodeTables();
+      for (int i = 0; i < nodeTables.size(); i++) {
+        StorageMetadata.NodeTableStorage nodeTable = nodeTables.get(i);
+        out.append("      {\"tableId\": \"")
+            .append(Long.toUnsignedString(nodeTable.tableId()))
+            .append("\", \"source\": \"")
+            .append(Json.escape(nodeTable.sourceLocation()))
+            .append("\", \"nodeGroupCount\": ")
+            .append(nodeTable.nodeGroups().size())
+            .append(", \"cardinality\": ")
+            .append(nodeTable.declaredCardinality())
+            .append(", \"columnStatCount\": ")
+            .append(nodeTable.stats().columnCount());
+        renderColumnChunks(out, nodeTable);
+        out.append(", \"indexes\": [");
+        var indexes = nodeTable.indexes();
+        for (int j = 0; j < indexes.size(); j++) {
+          StorageMetadata.IndexStorageInfo index = indexes.get(j);
+          out.append("{\"name\": \"")
+              .append(Json.escape(index.name()))
+              .append("\", \"indexType\": \"")
+              .append(Json.escape(index.indexType()))
+              .append("\", \"columnIds\": ")
+              .append(index.columnIds())
+              .append(", \"keyDataTypeCodes\": ")
+              .append(index.keyDataTypeCodes())
+              .append(", \"primary\": ")
+              .append(index.primary())
+              .append(", \"builtin\": ")
+              .append(index.builtin())
+              .append(", \"opaqueStorageBufferSize\": ")
+              .append(index.opaqueStorageBufferSize())
+              .append("}");
+          out.append(j == indexes.size() - 1 ? "" : ", ");
+        }
+        out.append("]}");
+        out.append(i == nodeTables.size() - 1 ? "\n" : ",\n");
+      }
+      out.append("    ],\n    \"relGroups\": [\n");
+      var relGroups = metadata.relGroups();
+      for (int i = 0; i < relGroups.size(); i++) {
+        StorageMetadata.RelGroupStorage relGroup = relGroups.get(i);
+        out.append("      {\"groupId\": \"")
+            .append(Long.toUnsignedString(relGroup.groupId()))
+            .append("\", \"inners\": [");
+        var inners = relGroup.inners();
+        for (int j = 0; j < inners.size(); j++) {
+          StorageMetadata.InnerRelStorage inner = inners.get(j);
+          out.append("{\"srcTableId\": \"")
+              .append(Long.toUnsignedString(inner.srcTableId()))
+              .append("\", \"dstTableId\": \"")
+              .append(Long.toUnsignedString(inner.dstTableId()))
+              .append("\", \"relTableId\": \"")
+              .append(Long.toUnsignedString(inner.relTableId()))
+              .append("\", \"nextRelOffset\": \"")
+              .append(Long.toUnsignedString(inner.nextRelOffset()))
+              .append("\", \"forwardGroups\": ")
+              .append(inner.forward().nodeGroups().size())
+              .append(", \"backwardGroups\": ")
+              .append(inner.backward().nodeGroups().size())
+              .append("}");
+          out.append(j == inners.size() - 1 ? "" : ", ");
+        }
+        out.append("]}");
+        out.append(i == relGroups.size() - 1 ? "\n" : ",\n");
+      }
+      out.append("    ],\n    \"pageManager\": {\"freeRangeCount\": ")
+          .append(metadata.pageManagerFreeRanges().size())
+          .append(", \"consumedAsOpaqueTail\": true}}");
+      return out.toString();
+    }
+
+    /**
+     * One flattened entry per column-chunk segment of every checkpointed node group: page range,
+     * value count, compression name, and source location. Chunk payloads stay opaque.
+     */
+    private static void renderColumnChunks(
+        StringBuilder out, StorageMetadata.NodeTableStorage nodeTable) {
+      out.append(", \"columnChunks\": [");
+      var groups = nodeTable.nodeGroups();
+      boolean first = true;
+      for (StorageMetadata.NodeGroupMetadata group : groups) {
+        if (group.checkpointed() == null) {
+          continue;
+        }
+        var chunks = group.checkpointed().body().chunks();
+        for (int c = 0; c < chunks.size(); c++) {
+          var segments = chunks.get(c).segments();
+          for (int s = 0; s < segments.size(); s++) {
+            StorageMetadata.ColumnChunkData segment = segments.get(s);
+            if (!first) {
+              out.append(", ");
+            }
+            first = false;
+            out.append("{\"group\": ")
+                .append(group.groupIndex())
+                .append(", \"chunk\": ")
+                .append(c)
+                .append(", \"type\": \"")
+                .append(segment.dataType())
+                .append("\", \"startPageIdx\": ")
+                .append(segment.pageRange().startPageIdx() & 0xFFFFFFFFL)
+                .append(", \"numPages\": ")
+                .append(segment.pageRange().numPages())
+                .append(", \"numValues\": ")
+                .append(segment.numValues())
+                .append(", \"compression\": \"")
+                .append(segment.metadata().compression().compressionName())
+                .append("\", \"source\": \"")
+                .append(Json.escape(segment.sourceLocation()))
+                .append("\"}");
+          }
+        }
+      }
+      out.append("]");
     }
   }
 }

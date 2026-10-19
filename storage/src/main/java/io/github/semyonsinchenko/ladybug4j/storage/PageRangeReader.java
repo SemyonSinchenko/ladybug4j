@@ -1,0 +1,355 @@
+package io.github.semyonsinchenko.ladybug4j.storage;
+
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.CodingErrorAction;
+import java.nio.charset.StandardCharsets;
+
+/**
+ * One bounded little-endian virtual byte stream over a header {@link PageRange} of an open {@link
+ * PageFile}: page-by-page continuation with absolute source tracking, checked lengths and counts,
+ * and hard rejection of reads past the range end. This is the single cold-path input of the catalog
+ * and storage-metadata readers; it wraps the pinned version-47 primitive encodings and performs no
+ * serialization of its own.
+ *
+ * <p>Every primitive mirrors the native layout: raw little-endian fields without alignment, {@code
+ * std::string} as a {@code uint64} byte length plus UTF-8 bytes, vectors as a {@code uint64} count
+ * plus elements, optional values as a one-byte flag, and one-byte enumeration tags. Unsigned 64-bit
+ * values keep two's-complement {@code long} form; unsigned 32-bit page indices keep raw {@code int}
+ * form. Diagnostics always carry the absolute source location (page index plus in-page offset) of
+ * the failing byte.
+ *
+ * <p>The range content never includes data pages: the reader leases exactly the header-declared
+ * range it was opened for and cannot address bytes outside it. Bytes after the decoded section end
+ * are unverified page tail: native checkpoint files legitimately carry stale content there (pages
+ * are recycled without zeroing), so the readers stop at the exact section end instead of validating
+ * the tail. Truncation still fails because every declared length and count is checked against the
+ * remaining range.
+ *
+ * <p>Lifetime: one decode run ({@code BATCH_LOCAL}); the reader holds one page lease and closes it
+ * exactly once. The decoded snapshot keeps no reference to the reader.
+ */
+public final class PageRangeReader implements AutoCloseable {
+
+  private final PageFile.Lease lease;
+  private final PageRange range;
+  private final long rangeBytes;
+  private final byte[] window;
+  private int windowPageIndex;
+  private int windowFill;
+  private long position;
+  private boolean closed;
+
+  private PageRangeReader(PageFile.Lease lease, PageRange range) {
+    this.lease = lease;
+    this.range = range;
+    this.rangeBytes = (long) range.numPages() * SystemConfig.PAGE_SIZE;
+    this.window = new byte[SystemConfig.PAGE_SIZE];
+    this.windowPageIndex = -1;
+    this.windowFill = 0;
+    this.position = 0;
+  }
+
+  /**
+   * Opens the bounded stream over {@code range} of {@code file}, leasing the range for the reader's
+   * lifetime. The range must be present and inside the file; the caller validated both against the
+   * header geometry.
+   */
+  public static PageRangeReader open(PageFile file, PageRange range) {
+    if (range.isAbsent()) {
+      throw new FormatException("cannot open a catalog reader over the absent page range");
+    }
+    return new PageRangeReader(file.lease(range), range);
+  }
+
+  /** The page range the reader streams over. */
+  public PageRange range() {
+    return range;
+  }
+
+  /** Bytes consumed from the start of the range. */
+  public long position() {
+    return position;
+  }
+
+  /** Bytes remaining before the declared range end. */
+  public long remaining() {
+    return rangeBytes - position;
+  }
+
+  /** Whether at least one byte remains. */
+  public boolean hasRemaining() {
+    return position < rangeBytes;
+  }
+
+  /** The absolute page index holding the byte at {@code streamOffset}. */
+  public int pageAt(long streamOffset) {
+    checkOffset(streamOffset);
+    return range.startPageIdx() + (int) (streamOffset / SystemConfig.PAGE_SIZE);
+  }
+
+  /** The in-page offset of the byte at {@code streamOffset}. */
+  public int offsetInPageAt(long streamOffset) {
+    checkOffset(streamOffset);
+    return (int) (streamOffset % SystemConfig.PAGE_SIZE);
+  }
+
+  /** Human-readable absolute source location of {@code streamOffset}, for diagnostics. */
+  public String sourceLocation(long streamOffset) {
+    if (streamOffset < 0 || streamOffset > rangeBytes) {
+      return "stream offset " + streamOffset;
+    }
+    return "page "
+        + (range.startPageIdx() + streamOffset / SystemConfig.PAGE_SIZE)
+        + " offset "
+        + (streamOffset % SystemConfig.PAGE_SIZE);
+  }
+
+  /** Reads one unsigned byte (0-255). */
+  public int readU8() {
+    requireAvailable(1, "u8");
+    return readWindowByte() & 0xFF;
+  }
+
+  /**
+   * Reads one native {@code bool}: one byte that must be exactly 0 or 1; any other byte is
+   * corruption and fails.
+   */
+  public boolean readBool() {
+    int raw = readU8();
+    if (raw == 0) {
+      return false;
+    }
+    if (raw == 1) {
+      return true;
+    }
+    throw failAt(position - 1, "invalid bool byte " + raw);
+  }
+
+  /** Reads one little-endian unsigned 16-bit integer (0-65535). */
+  public int readU16() {
+    requireAvailable(2, "u16");
+    return (readWindowByte() & 0xFF) | ((readWindowByte() & 0xFF) << 8);
+  }
+
+  /** Reads one little-endian signed 16-bit integer. */
+  public short readI16() {
+    requireAvailable(2, "i16");
+    return (short) ((readWindowByte() & 0xFF) | ((readWindowByte() & 0xFF) << 8));
+  }
+
+  /**
+   * Reads the native optional-value flag and returns whether a value follows. Native writes {@code
+   * true} for null/absent and {@code false} for present.
+   */
+  public boolean readOptionalPresent() {
+    return !readBool();
+  }
+
+  /** Reads one little-endian signed 32-bit integer. */
+  public int readI32() {
+    requireAvailable(4, "i32");
+    return (readWindowByte() & 0xFF)
+        | ((readWindowByte() & 0xFF) << 8)
+        | ((readWindowByte() & 0xFF) << 16)
+        | ((readWindowByte() & 0xFF) << 24);
+  }
+
+  /** Reads one little-endian unsigned 32-bit integer as a non-negative long. */
+  public long readU32() {
+    return readI32() & 0xFFFFFFFFL;
+  }
+
+  /** Reads one little-endian 64-bit integer; native unsigned values keep two's-complement. */
+  public long readI64() {
+    requireAvailable(8, "i64");
+    long value = 0;
+    for (int i = 0; i < 8; i++) {
+      value |= (readWindowByte() & 0xFFL) << (8 * i);
+    }
+    return value;
+  }
+
+  /** Reads one little-endian unsigned 64-bit integer as two's-complement {@code long}. */
+  public long readU64() {
+    return readI64();
+  }
+
+  /**
+   * Reads one native {@code std::string}: a {@code uint64} byte length followed by exactly that
+   * many bytes, which must stay inside the range and inside {@code maxBytes} and must decode as
+   * well-formed UTF-8. The cap bounds allocation before any byte is copied.
+   */
+  public String readString(int maxBytes) {
+    if (maxBytes < 0) {
+      throw new IllegalArgumentException("negative maximum string length " + maxBytes);
+    }
+    long length = readU64();
+    if (length > maxBytes) {
+      throw failAt(
+          position - 8,
+          "string length "
+              + Long.toUnsignedString(length)
+              + " exceeds the configured maximum of "
+              + maxBytes);
+    }
+    byte[] bytes = readBytes((int) length);
+    try {
+      return StandardCharsets.UTF_8
+          .newDecoder()
+          .onMalformedInput(CodingErrorAction.REPORT)
+          .onUnmappableCharacter(CodingErrorAction.REPORT)
+          .decode(java.nio.ByteBuffer.wrap(bytes))
+          .toString();
+    } catch (CharacterCodingException e) {
+      throw failAt(
+          position - length, "string value is not well-formed UTF-8 (" + length + " bytes)", e);
+    }
+  }
+
+  /**
+   * Reads one native vector header: the {@code uint64} element count, checked against the caller's
+   * cap and the bytes remaining for elements before any element decode. {@code minimumElementBytes}
+   * is the smallest encoded width of one element, including its own mandatory prefix for
+   * variable-width values.
+   */
+  public long readVectorCount(long maxElements, int minimumElementBytes) {
+    if (maxElements < 0) {
+      throw new IllegalArgumentException("negative maximum vector element count " + maxElements);
+    }
+    if (minimumElementBytes <= 0) {
+      throw new IllegalArgumentException(
+          "minimum vector element width must be positive: " + minimumElementBytes);
+    }
+    long countOffset = position;
+    long count = readU64();
+    if (count > maxElements) {
+      throw failAt(
+          countOffset,
+          "vector element count "
+              + Long.toUnsignedString(count)
+              + " exceeds the configured maximum of "
+              + maxElements);
+    }
+    long minimumBytes;
+    try {
+      minimumBytes = Math.multiplyExact(count, (long) minimumElementBytes);
+    } catch (ArithmeticException overflow) {
+      throw failAt(
+          countOffset,
+          "vector byte length overflows for "
+              + count
+              + " elements of at least "
+              + minimumElementBytes
+              + " bytes",
+          overflow);
+    }
+    if (minimumBytes > remaining()) {
+      throw failAt(
+          countOffset,
+          "truncated input: vector declares "
+              + count
+              + " elements needing at least "
+              + minimumBytes
+              + " bytes but only "
+              + remaining()
+              + " remain");
+    }
+    return count;
+  }
+
+  /** Reads exactly {@code count} raw bytes; the range must hold them. */
+  public byte[] readBytes(int count) {
+    requireAvailable(count, "bytes");
+    byte[] bytes = new byte[count];
+    int filled = 0;
+    while (filled < count) {
+      int inPage = ensureWindow();
+      int chunk = Math.min(windowFill - inPage, count - filled);
+      System.arraycopy(window, inPage, bytes, filled, chunk);
+      filled += chunk;
+      position += chunk;
+    }
+    return bytes;
+  }
+
+  /** Consumes {@code count} bytes or fails when the range is truncated. */
+  public void skip(long count) {
+    requireAvailable(count, "skip");
+    while (count > 0) {
+      int inPage = ensureWindow();
+      int chunk = (int) Math.min(windowFill - inPage, count);
+      position += chunk;
+      count -= chunk;
+    }
+  }
+
+  /**
+   * Idempotently releases the page lease. A decode failure inside a try-with-resources block still
+   * closes the lease; leak checks stay clean on every path.
+   */
+  @Override
+  public void close() {
+    if (closed) {
+      return;
+    }
+    closed = true;
+    lease.close();
+  }
+
+  private byte readWindowByte() {
+    int inPage = ensureWindow();
+    position++;
+    return window[inPage];
+  }
+
+  /** The current in-page position with the window loaded to cover it. */
+  private int ensureWindow() {
+    int inPage = (int) (position % SystemConfig.PAGE_SIZE);
+    if (inPage >= windowFill || windowPageIndex != (int) (position / SystemConfig.PAGE_SIZE)) {
+      loadWindow();
+      inPage = (int) (position % SystemConfig.PAGE_SIZE);
+    }
+    return inPage;
+  }
+
+  private void loadWindow() {
+    int indexWithinLease = (int) (position / SystemConfig.PAGE_SIZE);
+    lease.readPage(indexWithinLease, window, 0);
+    windowPageIndex = indexWithinLease;
+    long leftInRange = rangeBytes - (long) indexWithinLease * SystemConfig.PAGE_SIZE;
+    windowFill = (int) Math.min(SystemConfig.PAGE_SIZE, leftInRange);
+  }
+
+  private void requireAvailable(long count, String what) {
+    if (count < 0) {
+      throw failAt(position, "negative read length for " + what);
+    }
+    if (count > rangeBytes - position) {
+      throw failAt(
+          position,
+          "truncated input: "
+              + what
+              + " needs "
+              + count
+              + " bytes but only "
+              + (rangeBytes - position)
+              + " remain");
+    }
+  }
+
+  private void checkOffset(long streamOffset) {
+    if (streamOffset < 0 || streamOffset > rangeBytes) {
+      throw new IllegalArgumentException(
+          "stream offset " + streamOffset + " outside the " + rangeBytes + "-byte range");
+    }
+  }
+
+  private FormatException failAt(long streamOffset, String message) {
+    return new FormatException(sourceLocation(streamOffset) + ": " + message);
+  }
+
+  private FormatException failAt(long streamOffset, String message, Throwable cause) {
+    return new FormatException(sourceLocation(streamOffset) + ": " + message, cause);
+  }
+}

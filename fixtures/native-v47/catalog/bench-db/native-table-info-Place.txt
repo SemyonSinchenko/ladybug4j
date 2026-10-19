@@ -1,0 +1,12 @@
+┌─────────────┬────────┬────────┬────────────────────┬─────────────┐
+│ property id │ name   │ type   │ default expression │ primary key │
+│ INT32       │ STRING │ STRING │ STRING             │ BOOL        │
+├─────────────┼────────┼────────┼────────────────────┼─────────────┤
+│ 0           │ ID     │ INT64  │ NULL               │ True        │
+│ 1           │ name   │ STRING │ NULL               │ False       │
+│ 2           │ url    │ STRING │ NULL               │ False       │
+│ 3           │ type   │ STRING │ NULL               │ False       │
+└─────────────┴────────┴────────┴────────────────────┴─────────────┘
+(4 tuples)
+(5 columns)
+Time: <nondeterministic timings stripped>

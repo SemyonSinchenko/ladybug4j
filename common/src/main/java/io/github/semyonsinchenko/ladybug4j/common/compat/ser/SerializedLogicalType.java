@@ -1,12 +1,14 @@
-package io.github.semyonsinchenko.ladybug4j.storage.wal;
-
-import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatReader;
+package io.github.semyonsinchenko.ladybug4j.common.compat.ser;
 
 /**
  * The serialized identity of one native {@code LogicalType} as written by {@code v0.21.1} {@code
  * LogicalType::serialize}: the one-byte logical type ID, the one-byte physical type ID, and the
  * one-byte type category, followed by extra-type-info bytes this model does not interpret. The
  * codes are carried explicitly; declaration order anywhere can never change them.
+ *
+ * <p>This is the one shared serialized-type vocabulary for every reader of native bytes: the WAL
+ * value decoder and the catalog logical-type frames both decode their three-byte prefix with this
+ * record, so the readers cannot grow second native type vocabularies.
  *
  * <p>A type is {@linkplain #decodableValueBody() decodable} when its value payloads are fixed
  * primitive fields or native strings whose encoding W0 pins and whose extra-type-info section is
@@ -118,6 +120,11 @@ public record SerializedLogicalType(int logicalCode, int physicalCode, int categ
   /** A stable human name for the logical code, or {@code LOGICAL<code>} when unknown. */
   public String logicalName() {
     return switch (logicalCode) {
+      case 0 -> "ANY";
+      case 10 -> "NODE";
+      case 11 -> "REL";
+      case 12 -> "RECURSIVE_REL";
+      case 13 -> "SERIAL";
       case LOGICAL_BOOL -> "BOOL";
       case LOGICAL_INT64 -> "INT64";
       case LOGICAL_INT32 -> "INT32";
@@ -127,9 +134,29 @@ public record SerializedLogicalType(int logicalCode, int physicalCode, int categ
       case LOGICAL_UINT32 -> "UINT32";
       case LOGICAL_UINT16 -> "UINT16";
       case LOGICAL_UINT8 -> "UINT8";
+      case 31 -> "INT128";
       case LOGICAL_DOUBLE -> "DOUBLE";
       case LOGICAL_FLOAT -> "FLOAT";
+      case 34 -> "DATE";
+      case 35 -> "TIMESTAMP";
+      case 36 -> "TIMESTAMP_SEC";
+      case 37 -> "TIMESTAMP_MS";
+      case 38 -> "TIMESTAMP_NS";
+      case 39 -> "TIMESTAMP_TZ";
+      case 40 -> "INTERVAL";
+      case LOGICAL_DECIMAL -> "DECIMAL";
+      case 42 -> "INTERNAL_ID";
+      case 43 -> "UINT128";
       case LOGICAL_STRING -> "STRING";
+      case 51 -> "BLOB";
+      case 52 -> "LIST";
+      case 53 -> "ARRAY";
+      case 54 -> "STRUCT";
+      case 55 -> "MAP";
+      case 56 -> "UNION";
+      case 58 -> "POINTER";
+      case 59 -> "UUID";
+      case 60 -> "JSON";
       default -> "LOGICAL<" + logicalCode + ">";
     };
   }
@@ -137,6 +164,7 @@ public record SerializedLogicalType(int logicalCode, int physicalCode, int categ
   /** A stable human name for the physical code, or {@code PHYSICAL<code>} when unknown. */
   public String physicalName() {
     return switch (physicalCode) {
+      case PHYSICAL_ANY -> "ANY";
       case PHYSICAL_BOOL -> "BOOL";
       case PHYSICAL_INT64 -> "INT64";
       case PHYSICAL_INT32 -> "INT32";
@@ -146,11 +174,27 @@ public record SerializedLogicalType(int logicalCode, int physicalCode, int categ
       case PHYSICAL_UINT32 -> "UINT32";
       case PHYSICAL_UINT16 -> "UINT16";
       case PHYSICAL_UINT8 -> "UINT8";
+      case PHYSICAL_INT128 -> "INT128";
       case PHYSICAL_DOUBLE -> "DOUBLE";
       case PHYSICAL_FLOAT -> "FLOAT";
+      case PHYSICAL_INTERVAL -> "INTERVAL";
+      case PHYSICAL_INTERNAL_ID -> "INTERNAL_ID";
+      case 15 -> "ALP_EXCEPTION_FLOAT";
+      case 16 -> "ALP_EXCEPTION_DOUBLE";
+      case PHYSICAL_UINT128 -> "UINT128";
       case PHYSICAL_STRING -> "STRING";
+      case PHYSICAL_JSON -> "JSON";
+      case PHYSICAL_LIST -> "LIST";
+      case PHYSICAL_ARRAY -> "ARRAY";
+      case PHYSICAL_STRUCT -> "STRUCT";
+      case PHYSICAL_POINTER -> "POINTER";
       default -> "PHYSICAL<" + physicalCode + ">";
     };
+  }
+
+  /** Stable human name for the type category: {@code INTERNAL} or {@code UDT}. */
+  public String categoryName() {
+    return categoryCode == CATEGORY_INTERNAL ? "INTERNAL" : "UDT";
   }
 
   /** Compact stable rendering used by reports, e.g. {@code STRING(STRING)}. */

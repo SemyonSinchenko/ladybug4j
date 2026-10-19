@@ -16,23 +16,45 @@ import org.junit.jupiter.api.io.TempDir;
 class InspectorTest {
 
   private static final String EXPECTED_JSON =
-      """
-      {
-        "compatibilityLevel": "F0",
-        "nativeTag": "v0.21.1",
-        "storageVersion": 47,
-        "headerFormatVersion": 2,
-        "databaseId": "4e791bef-4e18-44ab-8dc6-94365d4c0a01",
-        "fileSizeBytes": 81920,
-        "pageSize": 4096,
-        "filePageCount": 20,
-        "dataFileNumPages": 20,
-        "opaqueRanges": [
-          {"role": "catalog", "startPageIdx": 17, "numPages": 1, "decoded": false},
-          {"role": "metadata", "startPageIdx": 18, "numPages": 2, "decoded": false}
-        ]
-      }
-      """;
+"""
+{
+  "compatibilityLevel": "F0",
+  "nativeTag": "v0.21.1",
+  "storageVersion": 47,
+  "headerFormatVersion": 2,
+  "databaseId": "4e791bef-4e18-44ab-8dc6-94365d4c0a01",
+  "fileSizeBytes": 81920,
+  "pageSize": 4096,
+  "filePageCount": 20,
+  "dataFileNumPages": 20,
+  "deliveredScope": "F1 catalog/metadata slice on F0: version-47 catalog sets, storage metadata, and page ranges decode; column payloads, index content, WAL replay, and queries stay unsupported",
+  "opaqueRanges": [
+    {"role": "catalog", "startPageIdx": 17, "numPages": 1, "decoded": true, "consumedBytes": 449, "unverifiedTailBytes": 3647},
+    {"role": "metadata", "startPageIdx": 18, "numPages": 2, "decoded": true, "consumedBytes": 686, "unverifiedTailBytes": 7506}
+  ]
+  ,"catalog": {
+    "sets": [
+      {"name": "tables", "nextOid": "1", "internal": false, "entryCount": 1, "entries": [{"tag": 0, "kind": "TABLE", "name": "Person", "oid": "0", "hasParent": false, "offset": 16, "support": "metadata decoded; column payloads are later-stage scope", "nodeTable": {"primaryKey": "name", "storage": "", "storageFormat": "NONE", "csr": false, "nextColumnId": 2, "nextPropertyId": 2, "partitioned": false, "partitionChild": false, "properties": [{"name": "name", "type": "STRING(STRING)", "category": "INTERNAL", "valueSupported": true, "propertyId": 0, "columnId": 0, "default": "NULL"}, {"name": "age", "type": "INT64(INT64)", "category": "INTERNAL", "valueSupported": true, "propertyId": 1, "columnId": 1, "default": "NULL"}]}}]},
+      {"name": "sequences", "nextOid": "0", "internal": false, "entryCount": 0, "entries": []},
+      {"name": "functions", "nextOid": "277", "internal": false, "entryCount": 0, "entries": []},
+      {"name": "types", "nextOid": "1", "internal": false, "entryCount": 1, "entries": [{"tag": 41, "kind": "TYPE", "name": "JSON", "oid": "0", "hasParent": false, "offset": 303, "support": "type entry decoded; user-defined type semantics are placeholders", "type": "JSON(JSON)", "category": "INTERNAL", "valueSupported": false}]},
+      {"name": "indexes", "nextOid": "0", "internal": false, "entryCount": 0, "entries": []},
+      {"name": "macros", "nextOid": "0", "internal": false, "entryCount": 0, "entries": []},
+      {"name": "internalTables", "nextOid": "9223372036854775808", "internal": true, "entryCount": 0, "entries": []},
+      {"name": "internalSequences", "nextOid": "9223372036854775808", "internal": true, "entryCount": 0, "entries": []},
+      {"name": "internalFunctions", "nextOid": "9223372036854775808", "internal": true, "entryCount": 0, "entries": []},
+      {"name": "graphs", "nextOid": "1", "internal": false, "entryCount": 1, "entries": [{"tag": 50, "kind": "GRAPH", "name": "Person", "oid": "0", "hasParent": false, "offset": 424, "support": "graph entry decoded; graph queries are later-stage scope", "graph": {"isAnyGraph": false}}]}]
+  }
+  ,"storageMetadata": {
+    "nodeTables": [
+      {"tableId": "0", "source": "page 18 offset 8", "nodeGroupCount": 1, "cardinality": 3, "columnStatCount": 2, "columnChunks": [{"group": 0, "chunk": 0, "type": "STRING(STRING)", "startPageIdx": 4294967295, "numPages": 0, "numValues": 3, "compression": "UNCOMPRESSED", "source": "page 18 offset 52"}, {"group": 0, "chunk": 1, "type": "INT64(INT64)", "startPageIdx": 4, "numPages": 1, "numValues": 3, "compression": "INTEGER_BITPACKING", "source": "page 18 offset 326"}], "indexes": [{"name": "_PK", "indexType": "HASH", "columnIds": [0], "keyDataTypeCodes": [20], "primary": true, "builtin": true, "opaqueStorageBufferSize": 8}]}
+    ],
+    "relGroups": [
+    ],
+    "pageManager": {"freeRangeCount": 0, "consumedAsOpaqueTail": true}}
+}
+""";
+  ;
 
   private record Output(int exit, String out, String err) {}
 
@@ -68,15 +90,31 @@ class InspectorTest {
     assertTrue(result.out().contains("storage version:    47"));
     assertTrue(result.out().contains("database id:"));
     assertTrue(result.out().contains("file pages:         44"));
-    assertTrue(result.out().contains("catalog pages 41..41 (undecoded, outside F0 scope)"));
-    assertTrue(result.out().contains("metadata pages 42..43 (undecoded, outside F0 scope)"));
+    assertTrue(result.out().contains("catalog pages 41..41 (decoded)"));
+    assertTrue(result.out().contains("metadata pages 42..43 (decoded)"));
+    assertTrue(result.out().contains("catalog sets:       tables=2, sequences=0, functions=0"));
+    assertTrue(result.out().contains("storage metadata:   node tables=1, rel groups=1"));
+    assertTrue(result.out().contains(FormatInspector.F1_METADATA_SCOPE));
   }
 
   @Test
   void absentRangesRenderAsNoOpaquePayloads() {
     var report =
         new FormatInspector.Report(
-            "F0", "v0.21.1", 47, 2, "id", 4096, 4096, 1, 1, java.util.List.of());
+            "F0",
+            "v0.21.1",
+            47,
+            2,
+            "id",
+            4096,
+            4096,
+            1,
+            1,
+            FormatInspector.F0_ONLY_SCOPE,
+            java.util.List.of(),
+            null,
+            null);
+    assertTrue(report.deliveredScope().contains("F0"));
     assertTrue(Inspector.Json.render(report).contains("\"opaqueRanges\": [\n  ]"));
     assertTrue(Inspector.Human.render(report).contains("opaque ranges:      none"));
   }

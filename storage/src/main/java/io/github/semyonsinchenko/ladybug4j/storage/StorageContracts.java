@@ -14,6 +14,19 @@ import java.util.Set;
  */
 public final class StorageContracts {
 
+  /**
+   * The pending-artifact inspection/open-refusal guard for active WAL, frozen WAL, and shadow
+   * siblings.
+   */
+  public static final SupportEntry PENDING_ARTIFACTS =
+      implemented(
+          "storage",
+          "PendingWalArtifacts",
+          "LBJ-storage-pending-artifacts",
+          Set.of(),
+          "v0.21.1 sibling-path existence check before database open or decoded-content "
+              + "inspection; refuses without mutation and names every detected artifact class");
+
   /** Durable table contract. */
   public static final SupportEntry STORAGE_TABLE =
       placeholder("storage", "StorageTable", "LBJ-storage-table", Set.of(StateOwnership.DURABLE));
@@ -96,17 +109,6 @@ public final class StorageContracts {
           Set.of(StateOwnership.IMMUTABLE_PLAN),
           "fixture-backed v0.21.1 variants with fixed primitive fields; catalog, index, and "
               + "alter payloads stay bounded opaque bodies");
-
-  /** Format-layer serialized logical type identity. */
-  public static final SupportEntry SERIALIZED_LOGICAL_TYPE =
-      implemented(
-          "storage",
-          "SerializedLogicalType",
-          "LBJ-storage-serialized-logical-type",
-          Set.of(StateOwnership.IMMUTABLE_PLAN),
-          "v0.21.1 LogicalType::serialize identity plus bounded extra-type-info grammar; "
-              + "fixture-backed INT64 and STRING values decode while other valid types stay "
-              + "typed opaque");
 
   /** Format-layer serialized value vector model. */
   public static final SupportEntry SERIALIZED_VALUE_VECTOR =
@@ -212,11 +214,55 @@ public final class StorageContracts {
       placeholder(
           "storage", "Spilling", "LBJ-storage-spilling", Set.of(StateOwnership.WORKER_LOCAL));
 
+  /** The bounded virtual byte stream over one header page range. */
+  public static final SupportEntry PAGE_RANGE_READER =
+      implemented(
+          "storage",
+          "PageRangeReader",
+          "LBJ-storage-page-range-reader",
+          Set.of(StateOwnership.BATCH_LOCAL),
+          "v0.21.1 cold-path catalog/metadata input: one little-endian virtual stream over a "
+              + "header PageRange with page continuation, absolute source offsets in every "
+              + "diagnostic, checked lengths and counts, and no data-page access");
+
+  /** The version-47 catalog section decoder. */
+  public static final SupportEntry CATALOG_READER =
+      implemented(
+          "storage",
+          "CatalogReader",
+          "LBJ-storage-catalog-reader",
+          Set.of(StateOwnership.EXECUTION_GLOBAL),
+          "F1 catalog slice: ten native sets in native order with fixture-established tag "
+              + "dispatch, table/rel/index/sequence/type/macro/graph frames, logical-type and "
+              + "default-expression frames, and pre-publication validation; no data-page reads");
+
+  /** The storage-metadata section decoder. */
+  public static final SupportEntry STORAGE_METADATA_READER =
+      implemented(
+          "storage",
+          "StorageMetadataReader",
+          "LBJ-storage-metadata-reader",
+          Set.of(StateOwnership.EXECUTION_GLOBAL),
+          "F1 metadata slice: ID-sorted node tables, node groups, column chunk metadata, "
+              + "statistics, index storage info with opaque buffers, relationship CSR records, "
+              + "and the page-manager opaque tail, cross-validated against the catalog snapshot");
+
+  /** The immutable decoded storage-metadata snapshot. */
+  public static final SupportEntry STORAGE_METADATA =
+      implemented(
+          "storage",
+          "StorageMetadata",
+          "LBJ-storage-metadata",
+          Set.of(StateOwnership.IMMUTABLE_PLAN, StateOwnership.DURABLE),
+          "typed metadata records with source page and offset per structure; compression, CSR "
+              + "rows, and statistics stay record-level facts, never payload interpretation");
+
   private StorageContracts() {}
 
   /** Every {@code storage} support entry in catalog order. */
   public static List<SupportEntry> all() {
     return List.of(
+        PENDING_ARTIFACTS,
         STORAGE_TABLE,
         NODE_GROUP,
         CSR_GROUP,
@@ -229,7 +275,6 @@ public final class StorageContracts {
         WAL_FRAME,
         WAL_RECORD_TYPE,
         WAL_RECORD,
-        SERIALIZED_LOGICAL_TYPE,
         SERIALIZED_VALUE_VECTOR,
         WAL_REPLAY_PLAN,
         WAL_INSPECTOR,
@@ -240,7 +285,11 @@ public final class StorageContracts {
         SYSTEM_CONFIG,
         PAGE_RANGE,
         PAGE_FILE,
+        PAGE_RANGE_READER,
         DATABASE_HEADER,
-        FORMAT_INSPECTOR);
+        FORMAT_INSPECTOR,
+        CATALOG_READER,
+        STORAGE_METADATA_READER,
+        STORAGE_METADATA);
   }
 }

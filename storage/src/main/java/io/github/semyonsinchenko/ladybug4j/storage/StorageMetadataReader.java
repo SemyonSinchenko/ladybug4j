@@ -1,0 +1,606 @@
+package io.github.semyonsinchenko.ladybug4j.storage;
+
+import io.github.semyonsinchenko.ladybug4j.catalog.Catalog;
+import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.Int128;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+
+/**
+ * Decodes the metadata page range of a validated version-47 database into typed records, in native
+ * ID-sorted order: the node-table section (node groups, per-column chunk metadata, statistics, and
+ * per-table index storage info whose storage buffer stays opaque), the relationship-group section
+ * (per inner table the node pair plus both per-direction CSR node-group collections), and the
+ * trailing page-manager section consumed as a validated bounded opaque tail. Every record carries
+ * the absolute source page and offset it was decoded from, so reports and stage-07+ readers can
+ * navigate without re-deriving layout.
+ *
+ * <p>Validation (before the snapshot publishes): every storage table ID exists in the decoded
+ * catalog, every inner relationship info resolves to node tables, node-group and CSR page ranges
+ * fit the file geometry, and both per-direction collections of every stored relationship table are
+ * present. The sections consume their frames exactly; stale bytes after the section end are
+ * unverified page tail (native recycles pages without zeroing). Catalog and metadata inspection
+ * never touches a column-payload page.
+ *
+ * <p>Compression codec internals, CSR row layout, and statistics semantics decode at the
+ * metadata-record level only; interpreting them for data access is later-stage scope.
+ *
+ * <p>Lifetime: one decode run ({@code EXECUTION_GLOBAL}); the snapshot outlives it as immutable
+ * heap metadata ({@code IMMUTABLE_PLAN}).
+ */
+public final class StorageMetadataReader {
+
+  /** Maximum node groups or chunks of one collection, bounding allocation before decode. */
+  public static final long MAX_GROUPS = 1 << 20;
+
+  /** Maximum segments or child chunks of one column chunk frame. */
+  public static final long MAX_SEGMENTS = 1 << 16;
+
+  /** Maximum version vectors of one node group. */
+  public static final long MAX_VECTORS = 1 << 16;
+
+  /** Maximum registered indexes of one node table. */
+  public static final long MAX_INDEXES = 1 << 16;
+
+  /** Maximum free-range entries of the page-manager tail. */
+  public static final long MAX_PAGE_MANAGER_ENTRIES = 1 << 24;
+
+  /** Byte width of one native {@code StorageValue} statistics slot (an int128 union). */
+  private static final int STORAGE_VALUE_BYTES = 16;
+
+  /** Byte width of the serialized HyperLogLog register array ({@code 1 << 6}). */
+  private static final int HLL_BYTES = 64;
+
+  /** Node-group data format codes (native {@code NodeGroupDataFormat}). */
+  public static final int FORMAT_REGULAR = 0;
+
+  public static final int FORMAT_CSR = 1;
+
+  private StorageMetadataReader() {}
+
+  /**
+   * Decodes and validates the metadata section of {@code file} against {@code catalog}. The caller
+   * must have validated the header and decoded the catalog first: cross-reference validation needs
+   * the snapshot.
+   */
+  public static StorageMetadata read(PageFile file, DatabaseHeader header, Catalog catalog) {
+    try (PageRangeReader reader = PageRangeReader.open(file, header.metadataPageRange())) {
+      long nodeSectionOffset = reader.position();
+      long nodeTableCount = reader.readVectorCount(MAX_GROUPS, 8);
+      List<StorageMetadata.NodeTableStorage> nodeTables = new ArrayList<>();
+      for (long i = 0; i < nodeTableCount; i++) {
+        nodeTables.add(readNodeTable(reader, header, catalog));
+      }
+      long relSectionOffset = reader.position();
+      long relGroupCount = reader.readVectorCount(MAX_GROUPS, 8);
+      List<StorageMetadata.RelGroupStorage> relGroups = new ArrayList<>();
+      for (long i = 0; i < relGroupCount; i++) {
+        relGroups.add(readRelGroup(reader, header, catalog));
+      }
+      long pageManagerOffset = reader.position();
+      long entryCount = reader.readVectorCount(MAX_PAGE_MANAGER_ENTRIES, 8);
+      List<PageRange> freeRanges = new ArrayList<>();
+      for (long i = 0; i < entryCount; i++) {
+        freeRanges.add(new PageRange(reader.readI32(), reader.readI32()));
+      }
+      long consumedBytes = reader.position();
+      requireValidFreeRanges(reader, freeRanges, pageManagerOffset);
+      StorageMetadata metadata =
+          new StorageMetadata(nodeTables, relGroups, freeRanges, pageManagerOffset, consumedBytes);
+      validateCrossReferences(reader, metadata, catalog);
+      return metadata;
+    }
+  }
+
+  private static StorageMetadata.NodeTableStorage readNodeTable(
+      PageRangeReader reader, DatabaseHeader header, Catalog catalog) {
+    long recordOffset = reader.position();
+    long tableId = reader.readU64();
+    requireCatalogTable(reader, catalog, tableId, true, recordOffset);
+    long groupCountOffset = reader.position();
+    long groupCount = reader.readVectorCount(MAX_GROUPS, 4);
+    List<StorageMetadata.NodeGroupMetadata> groups = new ArrayList<>();
+    for (long i = 0; i < groupCount; i++) {
+      groups.add(readNodeGroup(reader, header));
+    }
+    requireAscendingGroupIndexes(reader, groups, groupCountOffset, "node table " + tableId);
+    StorageMetadata.TableStatsMetadata stats = readTableStats(reader);
+    long indexCountOffset = reader.position();
+    long indexCount = reader.readVectorCount(MAX_INDEXES, 1);
+    List<StorageMetadata.IndexStorageInfo> indexes = new ArrayList<>();
+    for (long i = 0; i < indexCount; i++) {
+      indexes.add(readIndexStorageInfo(reader));
+    }
+    return new StorageMetadata.NodeTableStorage(
+        tableId, groups, stats, indexes, reader.sourceLocation(recordOffset));
+  }
+
+  private static StorageMetadata.IndexStorageInfo readIndexStorageInfo(PageRangeReader reader) {
+    long recordOffset = reader.position();
+    String name = reader.readString(CatalogReader.MAX_STRING_BYTES);
+    String indexType = reader.readString(CatalogReader.MAX_STRING_BYTES);
+    long tableId = reader.readU64();
+    long columnCount = reader.readVectorCount(CatalogReader.MAX_PROPERTIES, 4);
+    List<Integer> columnIds = new ArrayList<>();
+    for (long i = 0; i < columnCount; i++) {
+      columnIds.add(reader.readI32());
+    }
+    long keyTypeCount = reader.readVectorCount(CatalogReader.MAX_PROPERTIES, 1);
+    List<Integer> keyDataTypes = new ArrayList<>();
+    for (long i = 0; i < keyTypeCount; i++) {
+      keyDataTypes.add(reader.readU8());
+    }
+    boolean primary = reader.readBool();
+    boolean builtin = reader.readBool();
+    int bufferOffset = (int) reader.position();
+    long bufferSize = reader.readU64();
+    if (bufferSize > CatalogReader.MAX_INDEX_AUX_BYTES) {
+      throw new FormatException(
+          reader.sourceLocation(bufferOffset)
+              + ": index storage buffer of "
+              + Long.toUnsignedString(bufferSize)
+              + " bytes exceeds the configured maximum of "
+              + CatalogReader.MAX_INDEX_AUX_BYTES);
+    }
+    byte[] buffer = reader.readBytes((int) bufferSize);
+    return new StorageMetadata.IndexStorageInfo(
+        name,
+        indexType,
+        tableId,
+        columnIds,
+        keyDataTypes,
+        primary,
+        builtin,
+        buffer,
+        reader.sourceLocation(recordOffset));
+  }
+
+  private static StorageMetadata.NodeGroupMetadata readNodeGroup(
+      PageRangeReader reader, DatabaseHeader header) {
+    long recordOffset = reader.position();
+    long groupIndex = reader.readU64();
+    boolean enableCompression = reader.readBool();
+    int format = reader.readU8();
+    if (format != FORMAT_REGULAR && format != FORMAT_CSR) {
+      throw new FormatException(
+          reader.sourceLocation(recordOffset) + ": unknown node group format " + format);
+    }
+    boolean hasCheckpointedData = reader.readBool();
+    StorageMetadata.ChunkedGroupMetadata checkpointed = null;
+    if (hasCheckpointedData) {
+      StorageMetadata.ChunkedGroupMetadata body;
+      if (format == FORMAT_CSR) {
+        // The CSR header offset/length columns serialize as full ColumnChunk frames.
+        StorageMetadata.ColumnChunk csrOffset = readColumnChunk(reader, header);
+        StorageMetadata.ColumnChunk csrLength = readColumnChunk(reader, header);
+        body =
+            new StorageMetadata.ChunkedGroupMetadata(
+                List.of(csrOffset), List.of(csrLength), readChunkedGroupBody(reader, header));
+      } else {
+        body =
+            new StorageMetadata.ChunkedGroupMetadata(
+                List.of(), List.of(), readChunkedGroupBody(reader, header));
+      }
+      checkpointed = body;
+    }
+    return new StorageMetadata.NodeGroupMetadata(
+        groupIndex, enableCompression, format, checkpointed, reader.sourceLocation(recordOffset));
+  }
+
+  private static StorageMetadata.ChunkedGroupBody readChunkedGroupBody(
+      PageRangeReader reader, DatabaseHeader header) {
+    long chunkVectorOffset = reader.position();
+    long chunkCount = reader.readVectorCount(MAX_SEGMENTS, 1);
+    List<StorageMetadata.ColumnChunk> chunks = new ArrayList<>();
+    for (long i = 0; i < chunkCount; i++) {
+      chunks.add(readColumnChunk(reader, header));
+    }
+    if (chunks.isEmpty()) {
+      throw new FormatException(
+          reader.sourceLocation(chunkVectorOffset) + ": checkpointed group declares no columns");
+    }
+    long startRowIdx = reader.readU64();
+    boolean hasVersionInfo = reader.readBool();
+    StorageMetadata.VersionInfoMetadata versions = hasVersionInfo ? readVersionInfo(reader) : null;
+    return new StorageMetadata.ChunkedGroupBody(chunks, startRowIdx, versions);
+  }
+
+  private static StorageMetadata.ColumnChunk readColumnChunk(
+      PageRangeReader reader, DatabaseHeader header) {
+    long recordOffset = reader.position();
+    boolean enableCompression = reader.readBool();
+    long segmentCount = reader.readVectorCount(MAX_SEGMENTS, 1);
+    List<StorageMetadata.ColumnChunkData> segments = new ArrayList<>();
+    for (long i = 0; i < segmentCount; i++) {
+      segments.add(readColumnChunkData(reader, header));
+    }
+    return new StorageMetadata.ColumnChunk(
+        enableCompression, segments, reader.sourceLocation(recordOffset));
+  }
+
+  private static StorageMetadata.ColumnChunkData readColumnChunkData(
+      PageRangeReader reader, DatabaseHeader header) {
+    long recordOffset = reader.position();
+    var type = CatalogReader.readLogicalType(reader, "column chunk");
+    StorageMetadata.ColumnChunkMetadata metadata = readChunkMetadata(reader, header);
+    boolean enableCompression = reader.readBool();
+    boolean hasNull = reader.readBool();
+    // Native NullChunkData::serialize writes only the metadata frame: the null column's type is
+    // implied BOOL and carries no enable-compression or has-null fields of its own.
+    StorageMetadata.ColumnChunkMetadata nullData =
+        hasNull ? readChunkMetadata(reader, header) : null;
+    StorageMetadata.StringChunkData stringData = null;
+    StorageMetadata.ListChunkData listData = null;
+    List<StorageMetadata.ColumnChunkData> structChildren = List.of();
+    switch (type.physicalCode()) {
+      case 20, 21 -> {
+        StorageMetadata.ColumnChunkData index = readColumnChunkData(reader, header);
+        StorageMetadata.ColumnChunkData dictionaryOffset = readColumnChunkData(reader, header);
+        StorageMetadata.ColumnChunkData dictionaryData = readColumnChunkData(reader, header);
+        stringData = new StorageMetadata.StringChunkData(index, dictionaryOffset, dictionaryData);
+      }
+      case 22, 23 -> {
+        StorageMetadata.ColumnChunkData size = readColumnChunkData(reader, header);
+        StorageMetadata.ColumnChunkData data = readColumnChunkData(reader, header);
+        StorageMetadata.ColumnChunkData offset = readColumnChunkData(reader, header);
+        listData = new StorageMetadata.ListChunkData(size, data, offset);
+      }
+      case 24 -> {
+        long childCount = reader.readVectorCount(MAX_SEGMENTS, 1);
+        List<StorageMetadata.ColumnChunkData> children = new ArrayList<>();
+        for (long i = 0; i < childCount; i++) {
+          children.add(readColumnChunkData(reader, header));
+        }
+        structChildren = children;
+      }
+      default -> {
+        // Fixed-width and opaque payloads carry no child frames.
+      }
+    }
+    return new StorageMetadata.ColumnChunkData(
+        type,
+        metadata,
+        enableCompression,
+        nullData,
+        stringData,
+        listData,
+        structChildren,
+        reader.sourceLocation(recordOffset));
+  }
+
+  private static StorageMetadata.ColumnChunkMetadata readChunkMetadata(
+      PageRangeReader reader, DatabaseHeader header) {
+    long recordOffset = reader.position();
+    int startPageIdx = reader.readI32();
+    int numPages = reader.readI32();
+    long numValues = reader.readU64();
+    PageRange pageRange = new PageRange(startPageIdx, numPages);
+    if (!pageRange.isAbsent()) {
+      long endPageExclusive = pageRange.endPageExclusive();
+      if (endPageExclusive > header.dataFileNumPages()) {
+        throw new FormatException(
+            reader.sourceLocation(recordOffset)
+                + ": chunk page range "
+                + pageRange
+                + " leaves the header's "
+                + (header.dataFileNumPages() & 0xFFFFFFFFL)
+                + " data-file pages");
+      }
+    }
+    StorageMetadata.CompressionMetadata compression = readCompressionMetadata(reader);
+    return new StorageMetadata.ColumnChunkMetadata(
+        pageRange, numValues, compression, reader.sourceLocation(recordOffset));
+  }
+
+  private static StorageMetadata.CompressionMetadata readCompressionMetadata(
+      PageRangeReader reader) {
+    long recordOffset = reader.position();
+    Int128 min = readStorageValue(reader);
+    Int128 max = readStorageValue(reader);
+    int compressionCode = reader.readU8();
+    if (compressionCode > 4) {
+      throw new FormatException(
+          reader.sourceLocation(recordOffset) + ": unknown compression type " + compressionCode);
+    }
+    StorageMetadata.AlpMetadata alp = null;
+    if (compressionCode == 4) {
+      alp =
+          new StorageMetadata.AlpMetadata(
+              reader.readU8(), reader.readU8(), (int) reader.readU32(), (int) reader.readU32());
+    }
+    int childCount = compressionCode == 4 ? 1 : 0;
+    List<StorageMetadata.CompressionMetadata> children = new ArrayList<>(childCount);
+    for (int i = 0; i < childCount; i++) {
+      children.add(readCompressionMetadata(reader));
+    }
+    return new StorageMetadata.CompressionMetadata(
+        min, max, compressionCode, alp, children, reader.sourceLocation(recordOffset));
+  }
+
+  private static Int128 readStorageValue(PageRangeReader reader) {
+    return Int128.fromNativeBytes(java.nio.ByteBuffer.wrap(reader.readBytes(STORAGE_VALUE_BYTES)));
+  }
+
+  private static StorageMetadata.VersionInfoMetadata readVersionInfo(PageRangeReader reader) {
+    long recordOffset = reader.position();
+    long vectorCount = reader.readVectorCount(MAX_VECTORS, 1);
+    List<StorageMetadata.VectorVersionMetadata> vectors = new ArrayList<>();
+    for (long i = 0; i < vectorCount; i++) {
+      long vectorOffset = reader.position();
+      boolean hasVector = reader.readBool();
+      if (!hasVector) {
+        vectors.add(null);
+        continue;
+      }
+      int insertionStatus = reader.readU8();
+      int deletionStatus = reader.readU8();
+      if (insertionStatus > 2) {
+        throw new FormatException(
+            reader.sourceLocation(vectorOffset) + ": unknown insertion status " + insertionStatus);
+      }
+      if (deletionStatus > 1) {
+        throw new FormatException(
+            reader.sourceLocation(vectorOffset) + ": unknown deletion status " + deletionStatus);
+      }
+      Long sameDeletionVersion = null;
+      boolean deletedVersionsArray = false;
+      if (deletionStatus == 1) {
+        sameDeletionVersion = reader.readU64();
+        if (sameDeletionVersion == -1L) {
+          // The full per-slot deletion version array follows (2048 transaction words);
+          // consumed as bounded opaque bytes.
+          reader.skip(2048L * 8);
+          deletedVersionsArray = true;
+        }
+      }
+      vectors.add(
+          new StorageMetadata.VectorVersionMetadata(
+              insertionStatus,
+              deletionStatus,
+              sameDeletionVersion,
+              deletedVersionsArray,
+              reader.sourceLocation(vectorOffset)));
+    }
+    return new StorageMetadata.VersionInfoMetadata(vectors, reader.sourceLocation(recordOffset));
+  }
+
+  private static StorageMetadata.TableStatsMetadata readTableStats(PageRangeReader reader) {
+    long recordOffset = reader.position();
+    long cardinality = reader.readU64();
+    long columnCount = reader.readVectorCount(CatalogReader.MAX_PROPERTIES, 1);
+    List<byte[]> hyperLogLogs = new ArrayList<>();
+    for (long i = 0; i < columnCount; i++) {
+      if (reader.readBool()) {
+        hyperLogLogs.add(reader.readBytes(HLL_BYTES));
+      } else {
+        hyperLogLogs.add(null);
+      }
+    }
+    return new StorageMetadata.TableStatsMetadata(
+        cardinality, hyperLogLogs, reader.sourceLocation(recordOffset));
+  }
+
+  private static StorageMetadata.RelGroupStorage readRelGroup(
+      PageRangeReader reader, DatabaseHeader header, Catalog catalog) {
+    long recordOffset = reader.position();
+    long groupId = reader.readU64();
+    requireCatalogTable(reader, catalog, groupId, false, recordOffset);
+    long innerCount = reader.readVectorCount(CatalogReader.MAX_REL_INFOS, 28);
+    List<StorageMetadata.InnerRelStorage> inners = new ArrayList<>();
+    for (long i = 0; i < innerCount; i++) {
+      long innerOffset = reader.position();
+      long srcTableId = reader.readU64();
+      long dstTableId = reader.readU64();
+      long relTableId = reader.readU64();
+      int srcMultiplicity = reader.readU8();
+      int dstMultiplicity = reader.readU8();
+      if (srcMultiplicity > 1 || dstMultiplicity > 1) {
+        throw new FormatException(
+            reader.sourceLocation(innerOffset + 16)
+                + ": inner relationship table "
+                + Long.toUnsignedString(relTableId)
+                + " declares unknown multiplicity tags "
+                + srcMultiplicity
+                + "/"
+                + dstMultiplicity);
+      }
+      long nextRelOffset = reader.readU64();
+      StorageMetadata.RelDirectionStorage fwd = readRelDirection(reader, header);
+      StorageMetadata.RelDirectionStorage bwd = readRelDirection(reader, header);
+      inners.add(
+          new StorageMetadata.InnerRelStorage(
+              srcTableId,
+              dstTableId,
+              relTableId,
+              srcMultiplicity,
+              dstMultiplicity,
+              nextRelOffset,
+              fwd,
+              bwd,
+              reader.sourceLocation(innerOffset)));
+    }
+    return new StorageMetadata.RelGroupStorage(
+        groupId, inners, reader.sourceLocation(recordOffset));
+  }
+
+  private static StorageMetadata.RelDirectionStorage readRelDirection(
+      PageRangeReader reader, DatabaseHeader header) {
+    long recordOffset = reader.position();
+    long groupCount = reader.readVectorCount(MAX_GROUPS, 4);
+    List<StorageMetadata.NodeGroupMetadata> groups = new ArrayList<>();
+    for (long i = 0; i < groupCount; i++) {
+      groups.add(readNodeGroup(reader, header));
+    }
+    requireAscendingGroupIndexes(reader, groups, recordOffset, "relationship direction");
+    StorageMetadata.TableStatsMetadata stats = readTableStats(reader);
+    return new StorageMetadata.RelDirectionStorage(
+        groups, stats, reader.sourceLocation(recordOffset));
+  }
+
+  private static void requireAscendingGroupIndexes(
+      PageRangeReader reader,
+      List<StorageMetadata.NodeGroupMetadata> groups,
+      long offset,
+      String what) {
+    for (int i = 1; i < groups.size(); i++) {
+      if (groups.get(i).groupIndex() <= groups.get(i - 1).groupIndex()) {
+        throw new FormatException(
+            reader.sourceLocation(offset)
+                + ": "
+                + what
+                + " node group indexes are not ascending at group "
+                + groups.get(i).groupIndex());
+      }
+    }
+  }
+
+  private static void requireCatalogTable(
+      PageRangeReader reader, Catalog catalog, long tableId, boolean requireNode, long offset) {
+    CatalogEntry entry = catalog.tableEntriesById().get(tableId);
+    if (entry == null) {
+      throw new FormatException(
+          reader.sourceLocation(offset)
+              + ": storage section names table ID "
+              + Long.toUnsignedString(tableId)
+              + " which the catalog does not declare");
+    }
+    if (requireNode && !(entry.payload() instanceof CatalogEntry.NodeTablePayload)) {
+      throw new FormatException(
+          reader.sourceLocation(offset)
+              + ": storage node section names table ID "
+              + Long.toUnsignedString(tableId)
+              + " which is not a node table");
+    }
+  }
+
+  /**
+   * Validates the page-manager free list as bounded, pairwise-disjoint ranges (a page cannot be
+   * free twice; native free lists may legitimately reserve ranges beyond the current file end, so
+   * no file-geometry bound applies). The ranges themselves stay opaque.
+   */
+  private static void requireValidFreeRanges(
+      PageRangeReader reader, List<PageRange> freeRanges, long offset) {
+    List<PageRange> sorted = new ArrayList<>(freeRanges);
+    sorted.sort(Comparator.comparingLong(range -> range.startPageIdx() & 0xFFFFFFFFL));
+    Long previousEnd = null;
+    for (PageRange range : sorted) {
+      if (range.isAbsent() || range.numPages() < 0) {
+        throw new FormatException(
+            reader.sourceLocation(offset)
+                + ": page-manager free range "
+                + range
+                + " is not a bounded page range");
+      }
+      long start = range.startPageIdx() & 0xFFFFFFFFL;
+      long end = start + (long) range.numPages();
+      if (previousEnd != null && start < previousEnd) {
+        throw new FormatException(
+            reader.sourceLocation(offset)
+                + ": page-manager free range "
+                + range
+                + " overlaps the preceding free range ending at page "
+                + previousEnd);
+      }
+      previousEnd = end;
+    }
+  }
+
+  private static void validateCrossReferences(
+      PageRangeReader reader, StorageMetadata metadata, Catalog catalog) {
+    Set<Long> nodeTableIds = new HashSet<>();
+    for (StorageMetadata.NodeTableStorage nodeTable : metadata.nodeTables()) {
+      nodeTableIds.add(nodeTable.tableId());
+    }
+    // Native StorageManager::serialize sorts both sections by table ID (unsigned), parents erased,
+    // partition children included; every stored record must appear exactly once, in order.
+    Long previousTableId = null;
+    for (StorageMetadata.NodeTableStorage nodeTable : metadata.nodeTables()) {
+      if (previousTableId != null
+          && Long.compareUnsigned(nodeTable.tableId(), previousTableId) <= 0) {
+        throw new FormatException(
+            nodeTable.sourceLocation()
+                + ": table ID "
+                + Long.toUnsignedString(nodeTable.tableId())
+                + " repeats or descends in the ID-sorted node storage section");
+      }
+      previousTableId = nodeTable.tableId();
+    }
+    Long previousGroupId = null;
+    for (StorageMetadata.RelGroupStorage relGroup : metadata.relGroups()) {
+      if (previousGroupId != null
+          && Long.compareUnsigned(relGroup.groupId(), previousGroupId) <= 0) {
+        throw new FormatException(
+            relGroup.sourceLocation()
+                + ": group ID "
+                + Long.toUnsignedString(relGroup.groupId())
+                + " repeats or descends in the ID-sorted rel storage section");
+      }
+      previousGroupId = relGroup.groupId();
+      CatalogEntry entry = catalog.tableEntriesById().get(relGroup.groupId());
+      if (!(entry != null && entry.payload() instanceof CatalogEntry.RelGroupPayload payload)) {
+        throw new FormatException(
+            relGroup.sourceLocation()
+                + ": storage rel section names group ID "
+                + Long.toUnsignedString(relGroup.groupId())
+                + " which the catalog does not declare as a rel group");
+      }
+      for (StorageMetadata.InnerRelStorage inner : relGroup.inners()) {
+        if (!nodeTableIds.contains(inner.srcTableId())) {
+          throw new FormatException(
+              inner.sourceLocation()
+                  + ": relationship group "
+                  + Long.toUnsignedString(relGroup.groupId())
+                  + " references source node table "
+                  + Long.toUnsignedString(inner.srcTableId())
+                  + " outside the metadata node section");
+        }
+        if (!nodeTableIds.contains(inner.dstTableId())) {
+          throw new FormatException(
+              inner.sourceLocation()
+                  + ": relationship group "
+                  + Long.toUnsignedString(relGroup.groupId())
+                  + " references destination node table "
+                  + Long.toUnsignedString(inner.dstTableId())
+                  + " outside the metadata node section");
+        }
+        CatalogEntry.RelGroupPayload relPayload = payload;
+        boolean matched = false;
+        for (CatalogEntry.RelTableInfo info : relPayload.relTableInfos()) {
+          if (info.relTableOid() == inner.relTableId()) {
+            if (info.srcTableId() != inner.srcTableId()
+                || info.dstTableId() != inner.dstTableId()) {
+              throw new FormatException(
+                  inner.sourceLocation()
+                      + ": stored inner relationship table "
+                      + Long.toUnsignedString(inner.relTableId())
+                      + " pairs node tables "
+                      + Long.toUnsignedString(inner.srcTableId())
+                      + "->"
+                      + Long.toUnsignedString(inner.dstTableId())
+                      + " but catalog group "
+                      + Long.toUnsignedString(relGroup.groupId())
+                      + " declares "
+                      + Long.toUnsignedString(info.srcTableId())
+                      + "->"
+                      + Long.toUnsignedString(info.dstTableId()));
+            }
+            matched = true;
+            break;
+          }
+        }
+        if (!matched) {
+          throw new FormatException(
+              inner.sourceLocation()
+                  + ": stored inner relationship table "
+                  + Long.toUnsignedString(inner.relTableId())
+                  + " is not declared by catalog group "
+                  + Long.toUnsignedString(relGroup.groupId()));
+        }
+      }
+    }
+  }
+}
