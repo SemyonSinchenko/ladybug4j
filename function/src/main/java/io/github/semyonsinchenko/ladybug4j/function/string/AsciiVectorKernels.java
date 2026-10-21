@@ -8,7 +8,10 @@ import jdk.incubator.vector.VectorMask;
 import jdk.incubator.vector.VectorOperators;
 import jdk.incubator.vector.VectorSpecies;
 
-/** Isolated Vector API implementations for confirmed-ASCII bytes. */
+/**
+ * Isolated Vector API implementations for confirmed-ASCII bytes. Masked loads use the caller's
+ * segment plus offsets, so the row loops create no per-row or per-block slice objects.
+ */
 public final class AsciiVectorKernels {
   public static final VectorSpecies<Byte> SPECIES = ByteVector.SPECIES_PREFERRED;
   private static final ByteOrder ORDER = ByteOrder.nativeOrder();
@@ -61,10 +64,8 @@ public final class AsciiVectorKernels {
     int tail = leftLength - i;
     if (tail > 0) {
       VectorMask<Byte> mask = SPECIES.indexInRange(0, tail);
-      MemorySegment aTail = left.asSlice(leftOffset + i, tail);
-      MemorySegment bTail = right.asSlice(rightOffset + i, tail);
-      ByteVector a = ByteVector.fromMemorySegment(SPECIES, aTail, 0, ORDER, mask);
-      ByteVector b = ByteVector.fromMemorySegment(SPECIES, bTail, 0, ORDER, mask);
+      ByteVector a = ByteVector.fromMemorySegment(SPECIES, left, leftOffset + i, ORDER, mask);
+      ByteVector b = ByteVector.fromMemorySegment(SPECIES, right, rightOffset + i, ORDER, mask);
       if (metrics != null) metrics.recordBytesExamined(2L * tail);
       if (!a.eq(b).or(mask.not()).allTrue()) return false;
     }
@@ -100,8 +101,9 @@ public final class AsciiVectorKernels {
     while (blockStart <= lastStart) {
       int candidates = Math.min(lanes, lastStart - blockStart + 1);
       VectorMask<Byte> inRange = SPECIES.indexInRange(0, candidates);
-      MemorySegment block = haystack.asSlice(haystackOffset + blockStart, candidates);
-      ByteVector values = ByteVector.fromMemorySegment(SPECIES, block, 0, ORDER, inRange);
+      ByteVector values =
+          ByteVector.fromMemorySegment(
+              SPECIES, haystack, haystackOffset + blockStart, ORDER, inRange);
       long candidateBits = values.eq(first).and(inRange).toLong();
       if (metrics != null) metrics.recordBytesExamined(candidates);
       while (candidateBits != 0) {
@@ -131,10 +133,9 @@ public final class AsciiVectorKernels {
       StringKernelMetrics metrics) {
     if (length == 0) return true;
     VectorMask<Byte> inRange = SPECIES.indexInRange(0, length);
-    MemorySegment leftSlice = left.asSlice(leftOffset, length);
-    MemorySegment rightSlice = right.asSlice(rightOffset, length);
-    ByteVector leftBlock = ByteVector.fromMemorySegment(SPECIES, leftSlice, 0, ORDER, inRange);
-    ByteVector rightBlock = ByteVector.fromMemorySegment(SPECIES, rightSlice, 0, ORDER, inRange);
+    ByteVector leftBlock = ByteVector.fromMemorySegment(SPECIES, left, leftOffset, ORDER, inRange);
+    ByteVector rightBlock =
+        ByteVector.fromMemorySegment(SPECIES, right, rightOffset, ORDER, inRange);
     if (metrics != null) metrics.recordBytesExamined(2L * length);
     return leftBlock.eq(rightBlock).and(inRange).equals(inRange);
   }

@@ -72,7 +72,9 @@ offset, length, encoding fact), `StringEncodingFact` (`ASCII`, `VALID_UTF8_NON_A
 (Vector API equality/containment), `DictionaryStringFilter` (per-entry evaluation plus index
 mapping), `StringKernelMetrics`, and `StringKernelPolicy`. Kernel entry points take
 `(MemorySegment, offset, length)` primitives so any view or constant can call them without a
-type hierarchy.
+type hierarchy. The change adds one read-only `common` accessor, `ValueVector.utf8Offset`, so
+callers can bind the column data segment once and pass row offsets; it is recorded as a small
+`common/vector-memory` delta.
 
 Alternative considered: placing kernels in `common` next to `ValueVector`. Rejected: they are
 function semantics, not representation; the dependency stays `function -> common` only, keeping
@@ -106,8 +108,9 @@ consumers need matching hash values.
 ### D4: Encoding facts computed where bytes are already held
 
 Constants compute their fact at encode time. Dictionary entries compute the fact once per referenced
-entry at first kernel use and memoize it in a sparse cache keyed by an explicitly supplied dictionary
-generation; providers cannot omit the generation. Plain (non-dictionary) chunk-level facts are
+entry at first kernel use and memoize it in a caller-owned `DictionaryStringFilter.EncodingFacts`
+cache keyed by entry-set identity and the explicitly supplied dictionary generation; providers
+cannot omit the generation. Plain (non-dictionary) chunk-level facts are
 computed at first use per explicit batch generation unless the stage-07 scan publishes them first;
 the cache key includes vector identity and generation so pooled shell reuse cannot carry an ASCII
 fact into later bytes. Either way the `UNKNOWN` default is conservative. The ASCII test itself is the vectorized high-bit check (lane
@@ -122,10 +125,12 @@ fixture-pinned byte behavior.
 ### D5: Vector ASCII equality by block compare with masked tails
 
 Per row: length compare first (native prefix short-circuit), then block comparisons of the two
-slices using the policy-selected `ByteVector` species, reducing lane equality to a per-row
-boolean; the final partial block uses an in-range lane mask. Short values (most benchmark data)
-resolve in the first block. Species and loop shape stay inside `AsciiVectorKernels` so incubator
-API churn touches one class.
+ranges using the preferred `ByteVector` species for the running machine, reducing lane equality to a
+per-row boolean; the final partial block uses an in-range lane mask. The caller binds
+`ValueVector.dataSnapshot()` once and passes per-row `utf8Offset` and `utf8Length`, so the loop
+creates no `MemorySegment` per row. Short values (most benchmark data) resolve in the first
+block. Species and loop shape stay inside `AsciiVectorKernels` so incubator API churn touches one
+class.
 
 Alternative considered: vectorizing across rows (fixed-width lane packing of variable-length
 values). Rejected: variable lengths would force staging copies that the no-copy invariant
@@ -135,8 +140,10 @@ forbids; within-value vectorization plus allocation-free row loops is the honest
 
 `CONTAINS` vectorizes the candidate scan for the needle's first byte over the haystack with
 in-range masks, then verifies the needle at each candidate reading only inside the haystack
-slice. The one-byte needle path is a pure candidate scan; the short-needle path (needle fitting
-one block) verifies with a single block load; longer needles dispatch to the scalar oracle.
+range. Candidate and verification loads use the original segments plus offsets with lane masks,
+not per-block slices. The one-byte needle path is a pure candidate scan; the short-needle path
+(needle fitting one block) verifies with a single block load; longer needles dispatch to the
+scalar oracle.
 Algorithm choice between first-byte and a different candidate byte stays a policy decision
 (open question), pinned by agreement tests, not by algorithm identity.
 
@@ -148,7 +155,10 @@ per-row `String` materialization and bounds verification work.
 
 `DictionaryStringFilter` takes an entry count, entry byte views (offset plus data buffers with
 per-entry null markers), and the per-row dictionary index, evaluates the predicate once per
-distinct entry, and maps results through the index into a caller-owned nullable Boolean `ValueVector`. Storage, scan, and generated callers wire their stage-07 outputs into this generic
+distinct entry, and maps results through the index into a caller-owned nullable Boolean
+`ValueVector` whose logical window starts at base 0. The caller may supply a reusable
+`DictionaryStringFilter.EncodingFacts` cache; it resets on entry-set identity or generation
+changes. Storage, scan, and generated callers wire their stage-07 outputs into this generic
 shape in later stages; no `function -> storage` dependency is created. Null entries short-circuit
 to null rows. If entry bytes cannot stay readable for the mapping (lease lifetime), the filter
 falls back to per-row scalar evaluation and counts the fallback.
@@ -184,7 +194,8 @@ The immutability and one-object-per-literal guarantees are what make slot refere
 
 Kernel entries are per-morsel bounded so pipeline callers (stages 16/17) can interleave
 cancellation checks between entries; kernels themselves carry no thread state. Output adapters hold
-a checked `WritableRegion` for the produced rows and reset publication count to zero on failure. Dense
+a checked `WritableRegion` for the produced rows, reject output windows whose logical base is not
+zero, and reset publication count to zero on failure. Dense
 `ALL`/`BITMASK` selections may take vector paths; `INDEXED` selections dispatch scalar per row
 to preserve order and bounds trivially. Null validity yields null outputs (hash yields
 `NULL_HASH`). `StringKernelMetrics` counts rows by path, bytes examined, and comparisons
@@ -198,10 +209,11 @@ Extend the stage-07 fixture pattern: a fixture database with string columns cove
 multibyte values, multibyte chunk-boundary tails, page-crossing dictionaries, and adversarial
 values (repeated-prefix haystacks); captured oracle CLI outputs for equality and `CONTAINS`
 queries, including empty-needle-style edge cases expressible in Cypher, recorded with hashes in
-the manifest. Kernel-level invalid-byte and slice/tail cases are pure-JVM fixtures (raw byte
-segments), since the oracle cannot ingest invalid UTF-8. A seeded randomized differential harness
-compares scalar, vector, and dictionary paths against each other and against captured oracle
-outputs; failing seeds must reproduce.
+the manifest. Captured constant hashes cover the 0-25 byte alphabet prefixes so every hash block
+and tail length is oracle-backed. Kernel-level invalid-byte and slice/tail cases are pure-JVM
+fixtures (raw byte segments), since the oracle cannot ingest invalid UTF-8. A seeded randomized
+differential harness compares scalar, vector, and dictionary paths against each other and against
+captured oracle outputs; failing seeds must reproduce.
 
 ### D12: Support metadata and gates
 

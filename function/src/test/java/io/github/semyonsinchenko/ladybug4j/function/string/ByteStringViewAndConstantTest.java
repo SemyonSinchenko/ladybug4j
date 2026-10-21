@@ -44,6 +44,7 @@ class ByteStringViewAndConstantTest {
       assertEquals(0x644e1443522bb8d4L, ascii.nativeHash());
       assertEquals(0xdc2cf837ca89d8edL, pool.encode("é").nativeHash());
       assertEquals(0L, pool.encode("").nativeHash());
+      assertSame(ascii.bytes(), ascii.bytes());
       assertEquals(StringEncodingFact.ASCII, ascii.encodingFact());
       assertEquals(StringEncodingFact.VALID_UTF8_NON_ASCII, pool.encode("é").encodingFact());
       byte[] copy = ascii.copyBytes();

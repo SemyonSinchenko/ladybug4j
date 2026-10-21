@@ -101,6 +101,12 @@
       "format": "jsonlines"
     },
     {
+      "case": "prefixHashes",
+      "path": "oracle-prefix-hashes.jsonl",
+      "sha256": "33e8390076eb882c365f87ca42c7c3a0243f25e50dc2168cb45cafa53ebb69bd",
+      "format": "jsonlines"
+    },
+    {
       "case": "storageLayout",
       "path": "oracle-storage-layout.jsonl",
       "sha256": "4eebb016092d26d36a417c3e59b0edea71cc4fdaf3457404467c5c85baf0d18b",
@@ -127,6 +133,10 @@
     "oracle-equals.jsonl": {
       "sha256": "d5c268269f2b573d77de1cfcbcea254001fe42e6e996f8551681460a2399a6b2",
       "size": 158
+    },
+    "oracle-prefix-hashes.jsonl": {
+      "sha256": "33e8390076eb882c365f87ca42c7c3a0243f25e50dc2168cb45cafa53ebb69bd",
+      "size": 1050
     },
     "oracle-row-hashes.jsonl": {
       "sha256": "6a4b23815ec423f8fa5ece086da749d8aca18fe127aa7a56f8f4c1fef0544435",

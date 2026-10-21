@@ -25,6 +25,25 @@ String kernels SHALL operate on bounded byte views — a retained buffer lease, 
 - **WHEN** a kernel evaluates a null string operand
 - **THEN** the null semantics of the kernel are produced without examining the byte range
 
+### Requirement: Columnar string kernel inputs
+String kernel entry points for UTF-8 vectors SHALL bind the column data buffer once per morsel and pass each row's validated byte offset and length. Vector row loops SHALL NOT create a separate buffer-view object per row or copy row bytes. Dictionary evaluation MAY use per-entry views, including its documented per-row fallback.
+
+#### Scenario: Whole-column binding
+- **WHEN** a predicate evaluates a UTF-8 vector morsel
+- **THEN** the kernel path binds the vector data buffer once and passes per-row offsets and lengths, and the row loop creates no buffer-view object per row
+
+#### Scenario: Row bounds remain enforced
+- **WHEN** a kernel reads a row through the whole-column binding
+- **THEN** it reads only the bytes in that row's declared offset and length, and masked loads never access outside the declared range
+
+#### Scenario: Sliced and misaligned columns
+- **WHEN** the input vector is a slice or its data buffer starts at an unaligned address
+- **THEN** the kernel path uses the vector's translated row offsets and keeps every load in range
+
+#### Scenario: Dictionary entries stay per-entry
+- **WHEN** a dictionary-backed predicate evaluates readable entries or its documented per-row fallback
+- **THEN** readable entries use bounded per-entry views and no dictionary path copies row bytes
+
 ### Requirement: Immutable UTF-8 query constants
 Query string literals SHALL be encoded exactly once into immutable UTF-8 constant bytes carrying byte length, encoding facts, and the precomputed native string hash. The constant pool SHALL reuse one immutable object per distinct literal, and later stages MUST reference constants through typed slots rather than embedding user query text in generated source.
 
@@ -52,7 +71,7 @@ The system SHALL track `ASCII`, `VALID_UTF8_NON_ASCII`, and `UNKNOWN` encoding f
 - **THEN** dispatch selects the general path instead of the ASCII fast path
 
 ### Requirement: Scalar byte-oracle kernels
-The system SHALL implement scalar byte kernels for case-sensitive equality, inequality, byte length, string hashing, and `CONTAINS` with native v0.21.1 byte semantics: byte equality, byte substring search where an empty needle and a needle longer than the haystack are not contained, the native 64-bit block string hash, and `NULL_HASH` for null hash inputs. Behavior SHALL be byte-exact against native fixtures for any byte sequence, including invalid UTF-8.
+The system SHALL implement scalar byte kernels for case-sensitive equality, inequality, byte length, string hashing, and `CONTAINS` with native v0.21.1 byte semantics and null handling. Behavior SHALL be byte-exact against native fixtures for stored string bytes and against committed pure-JVM byte cases for invalid UTF-8 sequences that the native oracle cannot ingest.
 
 #### Scenario: Kernel outputs match native fixtures
 - **WHEN** equality, containment, and hash kernels run over fixture values including ASCII, multibyte, empty, and long strings
@@ -66,9 +85,13 @@ The system SHALL implement scalar byte kernels for case-sensitive equality, ineq
 - **WHEN** the hash kernel runs on strings of one to 25 bytes
 - **THEN** hashes match the native block scheme including the zero-extended partial tail block
 
+#### Scenario: Null hash input
+- **WHEN** the hash kernel evaluates a null string
+- **THEN** it returns `NULL_HASH` without examining the byte range
+
 #### Scenario: Invalid byte sequences follow pinned byte behavior
 - **WHEN** kernels evaluate byte ranges that are not valid UTF-8
-- **THEN** results follow the fixture-pinned byte semantics and no decoding error is invented at the kernel layer
+- **THEN** results follow the pinned pure-JVM byte semantics and no decoding error is invented at the kernel layer
 
 ### Requirement: Vector ASCII equality kernels
 The system SHALL implement Vector API ASCII equality using block comparisons with masked in-range tails over the validated slice. Vector results MUST agree with the scalar oracle on values, validity, selection, and error order, and no access MAY occur outside the validated slice.

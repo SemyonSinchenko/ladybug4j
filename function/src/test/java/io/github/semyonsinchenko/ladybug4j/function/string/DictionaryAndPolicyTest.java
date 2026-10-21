@@ -123,13 +123,15 @@ class DictionaryAndPolicyTest {
   void dictionaryEncodingFactsSurviveEvaluationsAndResetForANewGeneration() {
     try (DictionaryFixture fixture = new DictionaryFixture()) {
       DictionaryStringFilter.Entries entries = fixture.entries(true);
+      DictionaryStringFilter.EncodingFacts facts = new DictionaryStringFilter.EncodingFacts();
       ValueVector first = fixture.output(1);
       DictionaryStringFilter.evaluate(
           entries,
           new int[] {0},
           v -> v.encodingFact() == StringEncodingFact.ASCII,
           first,
-          new StringKernelMetrics());
+          new StringKernelMetrics(),
+          facts);
       assertTrue(first.getBoolean(0));
       first.close();
 
@@ -140,7 +142,8 @@ class DictionaryAndPolicyTest {
           new int[] {0},
           v -> v.encodingFact() == StringEncodingFact.ASCII,
           sameGeneration,
-          new StringKernelMetrics());
+          new StringKernelMetrics(),
+          facts);
       assertTrue(sameGeneration.getBoolean(0), "same generation reuses the entry fact");
       sameGeneration.close();
 
@@ -151,9 +154,59 @@ class DictionaryAndPolicyTest {
           new int[] {0},
           v -> v.encodingFact() == StringEncodingFact.VALID_UTF8_NON_ASCII,
           nextGeneration,
-          new StringKernelMetrics());
+          new StringKernelMetrics(),
+          facts);
       assertTrue(nextGeneration.getBoolean(0), "new generation confirms the replacement bytes");
       nextGeneration.close();
+    }
+  }
+
+  @Test
+  void dictionaryEncodingFactsUseEntryIdentityNotValueEquality() {
+    try (DictionaryFixture fixture = new DictionaryFixture()) {
+      DictionaryStringFilter.Entries ascii = fixture.entries(true);
+      DictionaryStringFilter.EncodingFacts facts = new DictionaryStringFilter.EncodingFacts();
+      ValueVector first = fixture.output(1);
+      DictionaryStringFilter.evaluate(
+          ascii,
+          new int[] {0},
+          v -> v.encodingFact() == StringEncodingFact.ASCII,
+          first,
+          new StringKernelMetrics(),
+          facts);
+      assertTrue(first.getBoolean(0));
+      first.close();
+
+      fixture.authority.segment().set(java.lang.foreign.ValueLayout.JAVA_BYTE, 0, (byte) 0x80);
+      DictionaryStringFilter.Entries equalByValue = entriesMatching(fixture, ascii);
+      ValueVector second = fixture.output(1);
+      DictionaryStringFilter.evaluate(
+          equalByValue,
+          new int[] {0},
+          v -> v.encodingFact() == StringEncodingFact.VALID_UTF8_NON_ASCII,
+          second,
+          new StringKernelMetrics(),
+          facts);
+      assertTrue(second.getBoolean(0), "entry-set identity must reset facts");
+      second.close();
+    }
+  }
+
+  @Test
+  void nonzeroBaseDictionaryOutputIsRejectedWithoutResettingTheSlice() {
+    try (DictionaryFixture fixture = new DictionaryFixture();
+        ValueVector parent = fixture.output(2);
+        ValueVector slice = parent.slice(1, 1)) {
+      assertThrows(
+          IllegalArgumentException.class,
+          () ->
+              DictionaryStringFilter.evaluate(
+                  fixture.entries(true),
+                  new int[] {0},
+                  value -> true,
+                  slice,
+                  new StringKernelMetrics()));
+      assertEquals(1, slice.base());
     }
   }
 
@@ -251,6 +304,45 @@ class DictionaryAndPolicyTest {
       assertEquals(StringKernelPolicy.MINIMUM_MARGIN_PERCENT, row.requiredMarginPercent());
       assertEquals(StringKernelPolicy.Path.SCALAR, row.path());
     }
+  }
+
+  private static DictionaryStringFilter.Entries entriesMatching(
+      DictionaryFixture fixture, DictionaryStringFilter.Entries equalityPeer) {
+    return new DictionaryStringFilter.Entries() {
+      public int entryCount() {
+        return 4;
+      }
+
+      public boolean isNull(int entry) {
+        return entry == 2;
+      }
+
+      public ByteStringView openEntry(int entry) {
+        return ByteStringView.retain(
+            fixture.authority,
+            fixture.offsets[entry],
+            fixture.lengths[entry],
+            StringEncodingFact.UNKNOWN);
+      }
+
+      public boolean readableForWholeEvaluation() {
+        return true;
+      }
+
+      public long generation() {
+        return fixture.generation;
+      }
+
+      @Override
+      public boolean equals(Object other) {
+        return other == equalityPeer;
+      }
+
+      @Override
+      public int hashCode() {
+        return equalityPeer.hashCode();
+      }
+    };
   }
 
   private static void assertOutput(ValueVector output, boolean[] values, boolean[] validity) {

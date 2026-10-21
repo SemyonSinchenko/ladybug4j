@@ -19,8 +19,9 @@ public final class StringMorselKernels {
 
     public StringEncodingFact fact(ValueVector vector, long batchGeneration) {
       if (this.vector != vector || cached == null || cached.generation() != batchGeneration) {
+        StringEncodingFact fact = confirmWholeVector(vector);
         this.vector = vector;
-        cached = new Cached(batchGeneration, confirmWholeVector(vector));
+        cached = new Cached(batchGeneration, fact);
       }
       return cached.fact();
     }
@@ -30,7 +31,10 @@ public final class StringMorselKernels {
     }
   }
 
-  /** All borrowed inputs and caller-owned output for one publishable morsel. */
+  /**
+   * All borrowed inputs and caller-owned output for one publishable morsel. {@code output} must be
+   * an unsliced nullable Boolean vector whose logical window starts at base 0.
+   */
   public record Morsel(
       ValueVector input,
       SelectionVector selection,
@@ -66,8 +70,13 @@ public final class StringMorselKernels {
     return published;
   }
 
-  /** Writes ordered selected results into caller-owned nullable Boolean output. */
+  /**
+   * Writes ordered selected results into caller-owned nullable Boolean output.
+   *
+   * @throws IllegalArgumentException if the output window does not start at base 0
+   */
   public static void evaluate(Morsel morsel) {
+    rejectNonZeroBase(morsel);
     try {
       if (morsel == null) throw new IllegalArgumentException("morsel");
       ValueVector input = morsel.input();
@@ -107,6 +116,8 @@ public final class StringMorselKernels {
       metrics.recordDecision(decision.reason() + " [" + decision.matrixRow() + "]");
 
       MemorySegment constantBytes = constant.bytes();
+      // Pass the column data segment plus row offsets; no per-row MemorySegment slice.
+      MemorySegment inputData = input.dataSnapshot();
       int outputRow = 0;
       try (WritableRegion writes = output.openWrite(0, selectedCount)) {
         output.setBaseAndCount(0, selectedCount);
@@ -116,24 +127,25 @@ public final class StringMorselKernels {
             output.setNull(outputRow++);
             continue;
           }
-          MemorySegment bytes = input.utf8Bytes(row);
+          long byteOffset = input.utf8Offset(row);
+          int byteLength = input.utf8Length(row);
           boolean vector = decision.path() == StringKernelPolicy.Path.VECTOR;
           boolean value =
               switch (operation) {
                 case EQUALS ->
                     vector
                         ? AsciiVectorKernels.equals(
-                            bytes,
-                            0,
-                            (int) bytes.byteSize(),
+                            inputData,
+                            byteOffset,
+                            byteLength,
                             constantBytes,
                             0,
                             constant.length(),
                             metrics)
                         : StringKernels.equals(
-                            bytes,
-                            0,
-                            (int) bytes.byteSize(),
+                            inputData,
+                            byteOffset,
+                            byteLength,
                             constantBytes,
                             0,
                             constant.length(),
@@ -141,17 +153,17 @@ public final class StringMorselKernels {
                 case CONTAINS ->
                     vector
                         ? AsciiVectorKernels.contains(
-                            bytes,
-                            0,
-                            (int) bytes.byteSize(),
+                            inputData,
+                            byteOffset,
+                            byteLength,
                             constantBytes,
                             0,
                             constant.length(),
                             metrics)
                         : StringKernels.contains(
-                            bytes,
-                            0,
-                            (int) bytes.byteSize(),
+                            inputData,
+                            byteOffset,
+                            byteLength,
                             constantBytes,
                             0,
                             constant.length(),
@@ -173,12 +185,21 @@ public final class StringMorselKernels {
     }
   }
 
+  private static void rejectNonZeroBase(Morsel morsel) {
+    if (morsel == null || morsel.output() == null) {
+      return;
+    }
+    if (morsel.output().base() != 0) {
+      throw new IllegalArgumentException("morsel output must be an unsliced vector at base 0");
+    }
+  }
+
   private static StringEncodingFact confirmWholeVector(ValueVector vector) {
     requireUtf8(vector);
+    MemorySegment data = vector.dataSnapshot();
     for (int row = 0; row < vector.count(); row++) {
       if (vector.isNull(row)) continue;
-      MemorySegment bytes = vector.utf8Bytes(row);
-      if (AsciiVectorKernels.confirmEncoding(bytes, 0, (int) bytes.byteSize())
+      if (AsciiVectorKernels.confirmEncoding(data, vector.utf8Offset(row), vector.utf8Length(row))
           != StringEncodingFact.ASCII) return StringEncodingFact.VALID_UTF8_NON_ASCII;
     }
     return StringEncodingFact.ASCII;

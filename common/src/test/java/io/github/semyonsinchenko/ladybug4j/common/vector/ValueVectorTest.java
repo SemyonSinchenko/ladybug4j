@@ -492,6 +492,10 @@ class ValueVectorTest {
       assertEquals(3, vector.utf8Length(0));
       assertEquals(umlauts.length, vector.utf8Length(1));
       assertEquals(0, vector.utf8Length(2));
+      assertEquals(0, vector.utf8Offset(0));
+      assertEquals(3, vector.utf8Offset(1));
+      assertEquals(3 + umlauts.length, vector.utf8Offset(2));
+      assertEquals(3 + umlauts.length, vector.utf8Offset(3));
       assertFalse(vector.isNull(2));
       assertFalse(vector.isNull(3));
       MemorySegment bytes = vector.utf8Bytes(1);
@@ -501,6 +505,7 @@ class ValueVectorTest {
       }
       assertEquals(0, vector.utf8Bytes(2).byteSize());
       assertThrows(IndexOutOfBoundsException.class, () -> vector.utf8Length(4));
+      assertThrows(IndexOutOfBoundsException.class, () -> vector.utf8Offset(4));
       assertFalse(vector.isNull(3));
 
       // Offsets are monotonic across the whole capacity, so unfilled rows read as empty.
@@ -848,6 +853,9 @@ class ValueVectorTest {
       vector.appendUtf8(1, new byte[] {3, 4, 5});
       vector.appendUtf8(2, new byte[0]);
       ValueVector slice = vector.slice(1, 2);
+      assertEquals(2, slice.utf8Offset(0));
+      assertEquals(5, slice.utf8Offset(1));
+      assertEquals(5, vector.utf8Offset(3));
       assertEquals(3, slice.utf8Length(0));
       assertEquals(0, slice.utf8Length(1));
       assertEquals(3, slice.utf8Bytes(0).get(ValueLayout.JAVA_BYTE, 0));

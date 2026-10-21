@@ -4,6 +4,9 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import java.lang.foreign.MemorySegment;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
 import java.util.Random;
 import org.junit.jupiter.api.Test;
 
@@ -25,20 +28,18 @@ class StringKernelsTest {
   }
 
   @Test
-  void nativeHashMatchesOracleForEveryBlockAndTailLength() {
-    String[] expected = {
-      "0000000000000000", "644e1443522bb8d4", "bd66757f61aaf365", "b63ba14e19eb1105",
-      "9666749aca90eca6", "88a089ce8d205271", "e5db1a429580008a", "54b8c876571addef",
-      "9beb04e19eb1c566", "ec39f9874dfa885e", "7de2c19711c9a248", "c7478899bf7298ef",
-      "e10cff7e60d602fa", "3a83cff9afac750a", "482bb3766d04dc8e", "86a313bb0b4e5911",
-      "e46cab6d85cf19a5", "7f277299a17ba0a3", "1106d8f7ce0097d1", "eaca7d00a0536697",
-      "7605b083b3212c36", "c0a6079239bffb06", "463103e03b70548b", "5a4085bdb57b1c29",
-      "53a3580faee9c433", "c802e0d3e29d9f46"
-    };
-    byte[] alphabet = "abcdefghijklmnopqrstuvwxyz".getBytes(StandardCharsets.UTF_8);
+  void nativeHashMatchesOracleForEveryBlockAndTailLength() throws Exception {
+    String alphabet = "abcdefghijklmnopqrstuvwxyz";
+    List<String> captured =
+        Files.readAllLines(
+            Path.of("../fixtures/native-v47/string-kernels/oracle-prefix-hashes.jsonl"));
+    assertEquals(26, captured.size());
     for (int length = 0; length <= 25; length++) {
-      byte[] bytes = java.util.Arrays.copyOf(alphabet, length);
-      assertEquals(Long.parseUnsignedLong(expected[length], 16), hash(bytes), "length=" + length);
+      String line = captured.get(length);
+      assertEquals(length, longField(line, "length"), "length=" + length);
+      byte[] bytes = alphabet.substring(0, length).getBytes(StandardCharsets.UTF_8);
+      assertEquals(
+          Long.parseUnsignedLong(longFieldText(line, "hash")), hash(bytes), "length=" + length);
     }
     assertEquals(0x73d06351edd60aacL, hash("🙂".getBytes(StandardCharsets.UTF_8)));
     assertEquals(StringKernels.NULL_HASH, StringKernels.hash(true, null));
@@ -73,6 +74,76 @@ class StringKernelsTest {
     assertEquals(contains(haystack, needle), vectorContains(haystack, needle));
     byte[] finalNeedle = "ab".getBytes(StandardCharsets.UTF_8);
     assertTrue(vectorContains(haystack, finalNeedle));
+  }
+
+  @Test
+  void vectorKernelsStayInsideExactSlicesAndShareScalarErrorOrder() {
+    int lanes = AsciiVectorKernels.SPECIES.length();
+    byte[] haystack = new byte[lanes + 3];
+    java.util.Arrays.fill(haystack, (byte) 'a');
+    haystack[haystack.length - 1] = 'b';
+    byte[] needle = "ab".getBytes(StandardCharsets.UTF_8);
+    MemorySegment exactHaystack = MemorySegment.ofArray(haystack);
+    MemorySegment exactNeedle = MemorySegment.ofArray(needle);
+    assertTrue(
+        AsciiVectorKernels.equals(
+            exactHaystack, 0, haystack.length, exactHaystack, 0, haystack.length, null));
+    assertTrue(
+        AsciiVectorKernels.contains(
+            exactHaystack, 0, haystack.length, exactNeedle, 0, needle.length, null));
+
+    byte[] backing = new byte[haystack.length + 5];
+    System.arraycopy(haystack, 0, backing, 3, haystack.length);
+    MemorySegment misaligned = MemorySegment.ofArray(backing).asSlice(3, haystack.length);
+    assertTrue(
+        AsciiVectorKernels.equals(
+            misaligned, 0, haystack.length, exactHaystack, 0, haystack.length, null));
+    assertTrue(
+        AsciiVectorKernels.contains(
+            misaligned, 0, haystack.length, exactNeedle, 0, needle.length, null));
+
+    IndexOutOfBoundsException scalarEquals =
+        assertThrows(
+            IndexOutOfBoundsException.class,
+            () ->
+                StringKernels.equals(
+                    exactHaystack, 0, haystack.length, exactNeedle, 0, needle.length + 1, null));
+    IndexOutOfBoundsException vectorEquals =
+        assertThrows(
+            IndexOutOfBoundsException.class,
+            () ->
+                AsciiVectorKernels.equals(
+                    exactHaystack, 0, haystack.length, exactNeedle, 0, needle.length + 1, null));
+    assertEquals(scalarEquals.getMessage(), vectorEquals.getMessage());
+
+    IndexOutOfBoundsException scalarContains =
+        assertThrows(
+            IndexOutOfBoundsException.class,
+            () ->
+                StringKernels.contains(
+                    exactHaystack, 0, haystack.length, exactNeedle, 0, needle.length + 1, null));
+    IndexOutOfBoundsException vectorContains =
+        assertThrows(
+            IndexOutOfBoundsException.class,
+            () ->
+                AsciiVectorKernels.contains(
+                    exactHaystack, 0, haystack.length, exactNeedle, 0, needle.length + 1, null));
+    assertEquals(scalarContains.getMessage(), vectorContains.getMessage());
+  }
+
+  private static long longField(String json, String name) {
+    return Long.parseLong(longFieldText(json, name));
+  }
+
+  private static String longFieldText(String json, String name) {
+    int at = json.indexOf("\"" + name + "\":");
+    if (at < 0) throw new AssertionError("missing " + name + " in " + json);
+    int start = at + name.length() + 3;
+    int end = start;
+    while (end < json.length() && json.charAt(end) >= '0' && json.charAt(end) <= '9') {
+      end++;
+    }
+    return json.substring(start, end);
   }
 
   private static boolean equalsBytes(byte[] a, byte[] b) {

@@ -25,8 +25,8 @@ Acceptance requires every benchmark string predicate to execute correctly withou
 - `function/byte-strings`: UTF-8 byte-view string semantics with dictionary reuse, ASCII detection, and manual SIMD equality/contains fast paths.
 
 ### Modified Capabilities
-None.
+- `common/vector-memory`: add UTF-8 row-range access for kernel callers without per-row segment materialization.
 
 ## Impact
 
-Adds string physical views, scalar/vector kernels, constants, and telemetry used by scans, expression execution, indexes, generated stages, and result rendering.
+Adds string physical views, scalar/vector kernels, constants, telemetry, and a read-only `ValueVector.utf8Offset` accessor used by scans, expression execution, indexes, generated stages, and result rendering.

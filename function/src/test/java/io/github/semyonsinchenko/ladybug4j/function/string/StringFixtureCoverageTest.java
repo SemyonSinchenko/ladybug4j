@@ -55,6 +55,7 @@ class StringFixtureCoverageTest {
             "oracle-contains.jsonl",
             "oracle-row-hashes.jsonl",
             "oracle-constant-hashes.jsonl",
+            "oracle-prefix-hashes.jsonl",
             "oracle-storage-layout.jsonl")) {
       assertManifestHash(manifest, file);
     }
@@ -72,6 +73,18 @@ class StringFixtureCoverageTest {
     assertTrue(
         layout.contains(
             "\"column_name\":\"value_index\",\"data_type\":\"UINT32\",\"start_page_idx\":4,\"num_pages\":2,\"num_values\":5008"));
+  }
+
+  @Test
+  void prefixHashesAreCapturedForEveryBlockAndTailLength() throws Exception {
+    String alphabet = "abcdefghijklmnopqrstuvwxyz";
+    List<String> lines = Files.readAllLines(ROOT.resolve("oracle-prefix-hashes.jsonl"));
+    assertEquals(26, lines.size());
+    for (int length = 0; length <= 25; length++) {
+      String line = lines.get(length);
+      assertEquals(length, number(line, "length"));
+      assertEquals(unsigned(numberText(line, "hash")), hash(alphabet.substring(0, length)));
+    }
   }
 
   @Test

@@ -779,6 +779,14 @@ public final class ValueVector implements AutoCloseable {
     }
   }
 
+  /** The int32 start offset of the value at {@code index}; only defined for UTF-8 layouts. */
+  public long utf8Offset(int index) {
+    ensureOpen();
+    requireUtf8();
+    checkRowIndex(index);
+    return readOffset(base + index);
+  }
+
   /** The UTF-8 byte length of the value at {@code index}; only defined for UTF-8 layouts. */
   public int utf8Length(int index) {
     ensureOpen();

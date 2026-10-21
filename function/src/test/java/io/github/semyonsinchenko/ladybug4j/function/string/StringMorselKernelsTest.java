@@ -250,6 +250,73 @@ class StringMorselKernelsTest {
     }
   }
 
+  @Test
+  void slicedInputUsesTranslatedOffsetsWithWholeColumnBinding() {
+    try (Fixture f = new Fixture(4);
+        SelectionVector all = SelectionVector.all(0, 2)) {
+      f.input.appendUtf8(0, "skip".getBytes());
+      f.input.appendUtf8(1, "alpha".getBytes());
+      f.input.appendUtf8(2, "bet".getBytes());
+      f.input.appendUtf8(3, "skip".getBytes());
+      f.input.setBaseAndCount(0, 4);
+      try (ValueVector slice = f.input.slice(1, 2);
+          ValueVector output = f.output(2)) {
+        StringMorselKernels.evaluate(
+            new StringMorselKernels.Morsel(
+                slice,
+                all,
+                new Utf8Constant("a"),
+                StringKernelPolicy.Operation.CONTAINS,
+                new StringKernelPolicy(),
+                StringKernelPolicy.currentMachineFacts(),
+                new StringMorselKernels.EncodingFacts(),
+                1,
+                output,
+                new StringKernelMetrics()));
+        assertTrue(output.getBoolean(0));
+        assertFalse(output.getBoolean(1));
+      }
+    }
+  }
+
+  @Test
+  void failedFactConfirmationDoesNotLeaveAStaleCache() {
+    try (Fixture valid = new Fixture(1);
+        Fixture broken = new Fixture(1)) {
+      valid.input.appendUtf8(0, "ascii".getBytes());
+      valid.input.setBaseAndCount(0, 1);
+      broken.input.appendUtf8(0, "other".getBytes());
+      broken.input.setBaseAndCount(0, 1);
+      StringMorselKernels.EncodingFacts facts = new StringMorselKernels.EncodingFacts();
+      assertEquals(StringEncodingFact.ASCII, facts.fact(valid.input, 1));
+      broken.input.close();
+      assertThrows(IllegalStateException.class, () -> facts.fact(broken.input, 1));
+      assertThrows(IllegalStateException.class, () -> facts.fact(broken.input, 1));
+    }
+  }
+
+  @Test
+  void nonzeroBaseOutputIsRejectedWithoutResettingTheSlice() {
+    try (Fixture f = new Fixture(2);
+        SelectionVector all = SelectionVector.all(0, 2);
+        ValueVector parent = f.output(2);
+        ValueVector slice = parent.slice(1, 1)) {
+      f.input.appendUtf8(0, "a".getBytes());
+      f.input.appendUtf8(1, "b".getBytes());
+      f.input.setBaseAndCount(0, 2);
+      StringMorselKernels.Morsel morsel =
+          f.morsel(
+              all,
+              slice,
+              new StringMorselKernels.EncodingFacts(),
+              1,
+              new StringKernelPolicy(),
+              new StringKernelMetrics());
+      assertThrows(IllegalArgumentException.class, () -> StringMorselKernels.evaluate(morsel));
+      assertEquals(1, slice.base());
+    }
+  }
+
   private static void assertSameOutput(ValueVector a, ValueVector b) {
     assertEquals(a.count(), b.count());
     for (int i = 0; i < a.count(); i++) {

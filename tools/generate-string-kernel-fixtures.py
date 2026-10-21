@@ -18,11 +18,13 @@ IDENTITY = REPO / ".build-cache/oracle-v0.21.1/oracle-identity.json"
 SCHEMA = "ladybug4j.string-kernel-fixture-manifest/2"
 ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]|\x1b\[[0-9;]*[Hf]|\x1b\[[0-9;]*[ABCDJKsu]|\x1b\][^\x07]*(?:\x07|$)")
 EDGE_VALUES = ["", "ascii", "café", "漢字", "🙂", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaab", "a" * 400, None]
+ALPHABET = "abcdefghijklmnopqrstuvwxyz"
 RESULT_FILES = {
     "equals": "oracle-equals.jsonl",
     "contains": "oracle-contains.jsonl",
     "hashRows": "oracle-row-hashes.jsonl",
     "hashConstants": "oracle-constant-hashes.jsonl",
+    "prefixHashes": "oracle-prefix-hashes.jsonl",
     "storageLayout": "oracle-storage-layout.jsonl",
 }
 
@@ -100,6 +102,11 @@ def generate():
                 "RETURN hash('') AS emptyHash, hash('a') AS aHash, hash('é') AS accentHash, "
                 "hash('🙂') AS emojiHash, hash('abcdefghijklmnopqrstuvwxyz') AS alphabetHash;"
             ),
+            "prefixHashes": (
+                "RETURN "
+                + ", ".join(f"hash('{ALPHABET[:length]}') AS h{length}" for length in range(26))
+                + ";"
+            ),
             "storageLayout": (
                 "CALL storage_info('strings') WHERE table_type = 'NODE' "
                 "RETURN column_name, data_type, start_page_idx, num_pages, num_values, compression "
@@ -107,7 +114,17 @@ def generate():
             ),
         }
         for name, statement in statements.items():
-            (ROOT / RESULT_FILES[name]).write_text(query(binary, database, history, statement))
+            text = query(binary, database, history, statement)
+            if name == "prefixHashes":
+                row = json.loads(text.strip())
+                text = (
+                    "\n".join(
+                        json.dumps({"length": length, "hash": row[f"h{length}"]}, separators=(",", ":"))
+                        for length in range(26)
+                    )
+                    + "\n"
+                )
+            (ROOT / RESULT_FILES[name]).write_text(text)
 
     files = {
         path.name: {"sha256": sha(path), "size": path.stat().st_size}
@@ -218,6 +235,7 @@ def check():
     contains = read_rows(ROOT / RESULT_FILES["contains"])
     row_hashes = read_rows(ROOT / RESULT_FILES["hashRows"])
     constants = read_rows(ROOT / RESULT_FILES["hashConstants"])
+    prefix_hashes = read_rows(ROOT / RESULT_FILES["prefixHashes"])
     storage_layout = read_rows(ROOT / RESULT_FILES["storageLayout"])
     assert len(equals) == len(contains) == len(row_hashes) == 8
     assert [row["id"] for row in equals] == [row["id"] for row in contains] == [row["id"] for row in row_hashes] == list(range(8))
@@ -230,6 +248,12 @@ def check():
     assert [row["over"] for row in contains] == [False] * 7 + [None]
     assert len(constants) == 1 and set(constants[0]) == {"emptyHash", "aHash", "accentHash", "emojiHash", "alphabetHash"}
     assert constants[0]["emptyHash"] == 0 and constants[0]["alphabetHash"] == 9104084928602851009
+    assert len(prefix_hashes) == 26
+    assert all(set(row) == {"length", "hash"} for row in prefix_hashes)
+    assert [row["length"] for row in prefix_hashes] == list(range(26))
+    assert prefix_hashes[0]["hash"] == 0
+    assert prefix_hashes[1]["hash"] == 7227736731350186196
+    assert prefix_hashes[25]["hash"] == 14412328958183710534
 
     corpus = manifest["corpus"]
     assert [row["id"] for row in corpus["edgeRows"]] == list(range(8))
