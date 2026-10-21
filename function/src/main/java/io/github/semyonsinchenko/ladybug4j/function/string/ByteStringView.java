@@ -21,8 +21,13 @@ public final class ByteStringView implements AutoCloseable {
     this.encodingFact = encodingFact;
   }
 
-  /** Retains {@code authority} independently and validates the declared range immediately. */
-  public static ByteStringView retain(
+  /** Retains {@code authority} independently with conservative encoding knowledge. */
+  public static ByteStringView retain(BufferLease authority, long offset, int length) {
+    return retain(authority, offset, length, StringEncodingFact.UNKNOWN);
+  }
+
+  /** Package-local producer path for facts established while the producer held the bytes. */
+  static ByteStringView retain(
       BufferLease authority, long offset, int length, StringEncodingFact encodingFact) {
     if (authority == null) {
       throw new IllegalArgumentException("authority");
@@ -41,6 +46,14 @@ public final class ByteStringView implements AutoCloseable {
       retained.close();
       throw failure;
     }
+  }
+
+  void acceptConfirmedEncoding(StringEncodingFact confirmed) {
+    ensureOpen();
+    if (confirmed == null || confirmed == StringEncodingFact.UNKNOWN) {
+      throw new IllegalArgumentException("confirmed encoding fact required");
+    }
+    encodingFact = confirmed;
   }
 
   public long offset() {

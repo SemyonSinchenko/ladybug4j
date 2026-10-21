@@ -129,12 +129,14 @@ public final class AsciiVectorKernels {
       long rightOffset,
       int length,
       StringKernelMetrics metrics) {
-    for (int i = 0; i < length; i++) {
-      if (metrics != null) metrics.recordBytesExamined(2);
-      if (left.get(ValueLayout.JAVA_BYTE, leftOffset + i)
-          != right.get(ValueLayout.JAVA_BYTE, rightOffset + i)) return false;
-    }
-    return true;
+    if (length == 0) return true;
+    VectorMask<Byte> inRange = SPECIES.indexInRange(0, length);
+    MemorySegment leftSlice = left.asSlice(leftOffset, length);
+    MemorySegment rightSlice = right.asSlice(rightOffset, length);
+    ByteVector leftBlock = ByteVector.fromMemorySegment(SPECIES, leftSlice, 0, ORDER, inRange);
+    ByteVector rightBlock = ByteVector.fromMemorySegment(SPECIES, rightSlice, 0, ORDER, inRange);
+    if (metrics != null) metrics.recordBytesExamined(2L * length);
+    return leftBlock.eq(rightBlock).and(inRange).equals(inRange);
   }
 
   private static void requireAscii(StringEncodingFact left, StringEncodingFact right) {

@@ -38,17 +38,58 @@ class ByteStringViewAndConstantTest {
 
   @Test
   void constantsAreInternedAndHashesMatchCapturedNativeOracle() {
-    Utf8Constant ascii = Utf8ConstantPool.encode("a");
-    assertSame(ascii, Utf8ConstantPool.encode("a"));
-    assertEquals(0x644e1443522bb8d4L, ascii.nativeHash());
-    assertEquals(0xdc2cf837ca89d8edL, Utf8ConstantPool.encode("é").nativeHash());
-    assertEquals(0L, Utf8ConstantPool.encode("").nativeHash());
-    assertEquals(StringEncodingFact.ASCII, ascii.encodingFact());
-    assertEquals(
-        StringEncodingFact.VALID_UTF8_NON_ASCII, Utf8ConstantPool.encode("é").encodingFact());
-    byte[] copy = ascii.copyBytes();
-    copy[0] = 'z';
-    assertArrayEquals(new byte[] {'a'}, ascii.copyBytes());
+    try (Utf8ConstantPool pool = new Utf8ConstantPool()) {
+      Utf8Constant ascii = pool.encode("a");
+      assertSame(ascii, pool.encode("a"));
+      assertEquals(0x644e1443522bb8d4L, ascii.nativeHash());
+      assertEquals(0xdc2cf837ca89d8edL, pool.encode("é").nativeHash());
+      assertEquals(0L, pool.encode("").nativeHash());
+      assertEquals(StringEncodingFact.ASCII, ascii.encodingFact());
+      assertEquals(StringEncodingFact.VALID_UTF8_NON_ASCII, pool.encode("é").encodingFact());
+      byte[] copy = ascii.copyBytes();
+      copy[0] = 'z';
+      assertArrayEquals(new byte[] {'a'}, ascii.copyBytes());
+    }
+  }
+
+  @Test
+  void closedConstantPoolRejectsFurtherEncoding() {
+    Utf8ConstantPool pool = new Utf8ConstantPool();
+    pool.encode("a");
+    pool.close();
+    assertThrows(IllegalStateException.class, () -> pool.encode("a"));
+  }
+
+  @Test
+  void nonNullByteLengthAndNotEqualsMatchNativeByteOracleCases() {
+    byte[] bytes = "asciicafé".getBytes(StandardCharsets.UTF_8);
+    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
+        MemoryScope scope = MemoryScope.create("native-string-scalars", ScopeRole.QUERY)) {
+      MemoryGovernor governor = new MemoryGovernor(1024, new MemoryMetrics());
+      MemoryOwner owner =
+          MemoryOwner.allocate(allocator, bytes.length, MemoryPurpose.DATA, governor, scope);
+      try (BufferLease authority = owner.lease()) {
+        MemorySegment.copy(MemorySegment.ofArray(bytes), 0, authority.segment(), 0, bytes.length);
+        try (ByteStringView empty =
+                ByteStringView.retain(authority, 0, 0, StringEncodingFact.ASCII);
+            ByteStringView ascii =
+                ByteStringView.retain(authority, 0, 5, StringEncodingFact.ASCII);
+            ByteStringView sameAscii =
+                ByteStringView.retain(authority, 0, 5, StringEncodingFact.ASCII);
+            ByteStringView cafe =
+                ByteStringView.retain(
+                    authority, 5, bytes.length - 5, StringEncodingFact.VALID_UTF8_NON_ASCII)) {
+          assertEquals(0, StringKernels.byteLength(empty));
+          assertEquals(5, StringKernels.byteLength(ascii));
+          assertEquals(5, StringKernels.byteLength(cafe), "native length counts UTF-8 bytes");
+          assertFalse(StringKernels.notEquals(ascii, sameAscii));
+          assertTrue(StringKernels.notEquals(ascii, cafe));
+          assertFalse(StringKernels.notEquals(false, ascii, false, sameAscii));
+          assertTrue(StringKernels.notEquals(false, ascii, false, cafe));
+        }
+      }
+      owner.close();
+    }
   }
 
   @Test

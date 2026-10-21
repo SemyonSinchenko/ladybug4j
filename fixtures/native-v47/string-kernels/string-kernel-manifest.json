@@ -50,11 +50,26 @@
         "kind": "null"
       }
     ],
-    "dictionary": {
+    "generatedDistinctRows": {
       "firstId": 8,
       "lastId": 5007,
-      "distinctEntries": 5000,
-      "minimumEntryBytes": 81
+      "distinctValues": 5000,
+      "minimumValueBytes": 81
+    },
+    "nativeDictionaryEvidence": {
+      "source": "oracle-storage-layout.jsonl from v0.21.1 storage_info('strings')",
+      "representation": [
+        "value_index",
+        "value_offset",
+        "value_data"
+      ],
+      "dictionaryEntries": 5007,
+      "dataBytes": 405450,
+      "dataStartPage": 9,
+      "dataPages": 99,
+      "pageSizeBytes": 4096,
+      "crossesPageBoundary": true,
+      "sourceCrossCheck": "v0.21.1 StringColumn::writeSegment stores DictionaryColumn::append results in the index chunk; DictionaryChunk owns offset and string-data chunks."
     },
     "pureJvmCases": [
       "invalid-utf8"
@@ -84,8 +99,18 @@
       "path": "oracle-constant-hashes.jsonl",
       "sha256": "d6c62dba2b6c70b678240f52d58060914ff188399309f255a1f9629fdf3047ef",
       "format": "jsonlines"
+    },
+    {
+      "case": "storageLayout",
+      "path": "oracle-storage-layout.jsonl",
+      "sha256": "4eebb016092d26d36a417c3e59b0edea71cc4fdaf3457404467c5c85baf0d18b",
+      "format": "jsonlines"
     }
   ],
+  "reproducibility": {
+    "databaseBytes": "committed-oracle-artifact",
+    "reason": "The v0.21.1 oracle writes a random databaseID UUID and wall-clock metadata. Generation therefore preserves the committed database and deterministically recaptures normalized query and storage_info output from it."
+  },
   "nativeSemanticResolution": {
     "emptyNeedleContained": false,
     "reason": "Pinned v0.21.1 Find::operation overwrites its initial empty-needle result; captured native output is authoritative."
@@ -106,6 +131,10 @@
     "oracle-row-hashes.jsonl": {
       "sha256": "6a4b23815ec423f8fa5ece086da749d8aca18fe127aa7a56f8f4c1fef0544435",
       "size": 274
+    },
+    "oracle-storage-layout.jsonl": {
+      "sha256": "4eebb016092d26d36a417c3e59b0edea71cc4fdaf3457404467c5c85baf0d18b",
+      "size": 944
     },
     "string-kernel-db": {
       "sha256": "dc2e809ccc0bb6c0de260fef4a64f0ded261108d5080f85bc579ce8f1c4651b1",

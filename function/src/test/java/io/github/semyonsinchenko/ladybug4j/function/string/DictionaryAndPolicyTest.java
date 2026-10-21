@@ -29,6 +29,46 @@ class DictionaryAndPolicyTest {
   }
 
   @Test
+  void invalidIndexClearsPreviouslyPublishedDictionaryOutput() {
+    try (DictionaryFixture fixture = new DictionaryFixture()) {
+      ValueVector output = fixture.output(2);
+      output.setBaseAndCount(0, 2);
+      assertThrows(
+          IndexOutOfBoundsException.class,
+          () ->
+              DictionaryStringFilter.evaluate(
+                  fixture.entries(true),
+                  new int[] {0, 4},
+                  value -> true,
+                  output,
+                  new StringKernelMetrics()));
+      assertEquals(0, output.count());
+      output.close();
+    }
+  }
+
+  @Test
+  void predicateFailurePublishesNoPartialDictionaryOutput() {
+    try (DictionaryFixture fixture = new DictionaryFixture()) {
+      ValueVector output = fixture.output(3);
+      assertThrows(
+          IllegalStateException.class,
+          () ->
+              DictionaryStringFilter.evaluate(
+                  fixture.entries(true),
+                  new int[] {0, 1, 0},
+                  value -> {
+                    if (value.length() == 2) throw new IllegalStateException("predicate failure");
+                    return true;
+                  },
+                  output,
+                  new StringKernelMetrics()));
+      assertEquals(0, output.count());
+      output.close();
+    }
+  }
+
+  @Test
   void unavailableDictionaryFallsBackPerRowWithIdenticalResults() {
     try (DictionaryFixture fixture = new DictionaryFixture()) {
       int[] indexes = {0, 1, 0, 2, 1, 0};
@@ -63,6 +103,57 @@ class DictionaryAndPolicyTest {
       assertEquals(1, fixture.opened[0]);
       assertTrue(output.getBoolean(0));
       output.close();
+    }
+  }
+
+  @Test
+  void publicByteViewConstructionCannotClaimAnEncodingFact() throws Exception {
+    assertThrows(
+        NoSuchMethodException.class,
+        () ->
+            ByteStringView.class.getMethod(
+                "retain", BufferLease.class, long.class, int.class, StringEncodingFact.class));
+    try (DictionaryFixture fixture = new DictionaryFixture();
+        ByteStringView view = ByteStringView.retain(fixture.authority, 0, 1)) {
+      assertEquals(StringEncodingFact.UNKNOWN, view.encodingFact());
+    }
+  }
+
+  @Test
+  void dictionaryEncodingFactsSurviveEvaluationsAndResetForANewGeneration() {
+    try (DictionaryFixture fixture = new DictionaryFixture()) {
+      DictionaryStringFilter.Entries entries = fixture.entries(true);
+      ValueVector first = fixture.output(1);
+      DictionaryStringFilter.evaluate(
+          entries,
+          new int[] {0},
+          v -> v.encodingFact() == StringEncodingFact.ASCII,
+          first,
+          new StringKernelMetrics());
+      assertTrue(first.getBoolean(0));
+      first.close();
+
+      fixture.authority.segment().set(java.lang.foreign.ValueLayout.JAVA_BYTE, 0, (byte) 0x80);
+      ValueVector sameGeneration = fixture.output(1);
+      DictionaryStringFilter.evaluate(
+          entries,
+          new int[] {0},
+          v -> v.encodingFact() == StringEncodingFact.ASCII,
+          sameGeneration,
+          new StringKernelMetrics());
+      assertTrue(sameGeneration.getBoolean(0), "same generation reuses the entry fact");
+      sameGeneration.close();
+
+      fixture.generation++;
+      ValueVector nextGeneration = fixture.output(1);
+      DictionaryStringFilter.evaluate(
+          entries,
+          new int[] {0},
+          v -> v.encodingFact() == StringEncodingFact.VALID_UTF8_NON_ASCII,
+          nextGeneration,
+          new StringKernelMetrics());
+      assertTrue(nextGeneration.getBoolean(0), "new generation confirms the replacement bytes");
+      nextGeneration.close();
     }
   }
 
@@ -180,6 +271,7 @@ class DictionaryAndPolicyTest {
     final long[] offsets = {0, 1, 3, 3};
     final int[] lengths = {1, 2, 0, 1};
     final int[] opened = new int[4];
+    long generation;
 
     DictionaryFixture() {
       byte[] bytes = "abbz".getBytes(StandardCharsets.UTF_8);
@@ -212,6 +304,10 @@ class DictionaryAndPolicyTest {
 
         public boolean readableForWholeEvaluation() {
           return readable;
+        }
+
+        public long generation() {
+          return generation;
         }
       };
     }

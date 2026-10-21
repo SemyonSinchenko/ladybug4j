@@ -10,17 +10,17 @@ import org.junit.jupiter.api.Test;
 
 class StringMorselKernelsTest {
   @Test
-  void allBitmaskAndIndexedSelectionsPreserveOrderAndValidity() {
+  void allBitmaskAndIndexedSelectionsPreserveTheSameLogicalRowsOrderAndValidity() {
     try (Fixture f = new Fixture(6)) {
       for (int i = 0; i < 6; i++) f.input.appendUtf8(i, (i % 2 == 0 ? "alpha" : "beta").getBytes());
       f.input.setNull(3);
       f.input.setBaseAndCount(0, 6);
-      try (SelectionVector all = SelectionVector.all(0, 6);
+      try (SelectionVector all = SelectionVector.all(1, 5);
           SelectionVector bits =
-              SelectionVector.bitmask(new long[] {0b11_0111}, 5, 6, f.governor, f.scope);
+              SelectionVector.bitmask(new long[] {0b11_1110}, 5, 6, f.governor, f.scope);
           SelectionVector indexed =
-              SelectionVector.indexed(new int[] {0, 1, 2, 4, 5}, 6, f.governor, f.scope)) {
-        ValueVector allOut = f.output(6);
+              SelectionVector.indexed(new int[] {1, 2, 3, 4, 5}, 6, f.governor, f.scope)) {
+        ValueVector allOut = f.output(5);
         ValueVector bitsOut = f.output(5);
         ValueVector indexedOut = f.output(5);
         StringMorselKernels.EncodingFacts facts = new StringMorselKernels.EncodingFacts();
@@ -44,13 +44,39 @@ class StringMorselKernelsTest {
                 new StringKernelMetrics()));
         assertOutput(
             allOut,
-            new boolean[] {true, true, true, false, true, true},
-            new boolean[] {true, true, true, false, true, true});
-        assertSameOutput(bitsOut, indexedOut);
+            new boolean[] {true, true, false, true, true},
+            new boolean[] {true, true, false, true, true});
+        assertSameOutput(allOut, bitsOut);
+        assertSameOutput(allOut, indexedOut);
         allOut.close();
         bitsOut.close();
         indexedOut.close();
       }
+    }
+  }
+
+  @Test
+  void overlappingOutputWriterRejectsBeforePublication() {
+    try (Fixture f = new Fixture(1);
+        SelectionVector all = SelectionVector.all(0, 1)) {
+      f.input.appendUtf8(0, "alpha".getBytes());
+      f.input.setBaseAndCount(0, 1);
+      ValueVector output = f.output(1);
+      try (WritableRegion ignored = output.openWrite()) {
+        assertThrows(
+            IllegalStateException.class,
+            () ->
+                StringMorselKernels.evaluate(
+                    f.morsel(
+                        all,
+                        output,
+                        new StringMorselKernels.EncodingFacts(),
+                        1,
+                        new StringKernelPolicy(),
+                        new StringKernelMetrics())));
+        assertEquals(0, output.count());
+      }
+      output.close();
     }
   }
 
@@ -62,6 +88,7 @@ class StringMorselKernelsTest {
       f.input.appendUtf8(1, "b".getBytes());
       f.input.setBaseAndCount(0, 2);
       ValueVector out = f.output(4);
+      out.setBaseAndCount(0, 2);
       assertThrows(
           IllegalArgumentException.class,
           () ->
@@ -73,6 +100,7 @@ class StringMorselKernelsTest {
                       1,
                       new StringKernelPolicy(),
                       new StringKernelMetrics())));
+      assertEquals(0, out.count());
       out.close();
     }
   }
@@ -88,6 +116,21 @@ class StringMorselKernelsTest {
       f.input.appendUtf8(0, "é".getBytes(java.nio.charset.StandardCharsets.UTF_8));
       f.input.setBaseAndCount(0, 1);
       assertEquals(StringEncodingFact.VALID_UTF8_NON_ASCII, facts.fact(f.input, 2));
+    }
+  }
+
+  @Test
+  void encodingFactsRetainOnlyTheCurrentVector() {
+    StringMorselKernels.EncodingFacts facts = new StringMorselKernels.EncodingFacts();
+    try (Fixture first = new Fixture(1);
+        Fixture second = new Fixture(1)) {
+      first.input.appendUtf8(0, "ascii".getBytes());
+      first.input.setBaseAndCount(0, 1);
+      second.input.appendUtf8(0, "other".getBytes());
+      second.input.setBaseAndCount(0, 1);
+      facts.fact(first.input, 1);
+      facts.fact(second.input, 1);
+      assertEquals(1, facts.size());
     }
   }
 
@@ -141,6 +184,48 @@ class StringMorselKernelsTest {
       assertEquals(2, one.snapshot().scalarRows());
       oneOut.close();
       twoOut.close();
+    }
+  }
+
+  @Test
+  void measuredPolicySelectsIntegratedVectorEqualsForDenseNullBearingInput() {
+    try (Fixture f = new Fixture(6);
+        SelectionVector all = SelectionVector.all(0, 6)) {
+      String target = "abcdefghijkl";
+      f.input.appendUtf8(0, target.getBytes());
+      f.input.appendUtf8(1, "abcdefghijkm".getBytes());
+      f.input.appendUtf8(2, target.getBytes());
+      f.input.appendUtf8(3, "short".getBytes());
+      f.input.appendUtf8(4, target.getBytes());
+      f.input.appendUtf8(5, target.getBytes());
+      f.input.setNull(2);
+      f.input.setBaseAndCount(0, 6);
+      ValueVector output = f.output(6);
+      StringKernelMetrics metrics = new StringKernelMetrics();
+      StringKernelPolicy policy =
+          StringKernelPolicy.measuredForTests(
+              StringKernelPolicy.currentMachineFacts(),
+              StringKernelPolicyTest.vectorRow(StringKernelPolicy.Operation.EQUALS));
+      StringMorselKernels.evaluate(
+          new StringMorselKernels.Morsel(
+              f.input,
+              all,
+              new Utf8Constant(target),
+              StringKernelPolicy.Operation.EQUALS,
+              policy,
+              StringKernelPolicy.currentMachineFacts(),
+              new StringMorselKernels.EncodingFacts(),
+              1,
+              output,
+              metrics));
+      assertOutput(
+          output,
+          new boolean[] {true, false, false, false, true, true},
+          new boolean[] {true, true, false, true, true, true});
+      assertEquals(5, metrics.snapshot().vectorRows());
+      assertEquals(0, metrics.snapshot().scalarRows());
+      assertTrue(metrics.snapshot().decisionReason().contains("test-vector-row"));
+      output.close();
     }
   }
 
@@ -213,7 +298,7 @@ class StringMorselKernelsTest {
       return new StringMorselKernels.Morsel(
           input,
           s,
-          Utf8ConstantPool.encode("a"),
+          new Utf8Constant("a"),
           StringKernelPolicy.Operation.CONTAINS,
           policy,
           StringKernelPolicy.currentMachineFacts(),

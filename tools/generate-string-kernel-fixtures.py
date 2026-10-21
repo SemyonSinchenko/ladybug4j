@@ -23,6 +23,7 @@ RESULT_FILES = {
     "contains": "oracle-contains.jsonl",
     "hashRows": "oracle-row-hashes.jsonl",
     "hashConstants": "oracle-constant-hashes.jsonl",
+    "storageLayout": "oracle-storage-layout.jsonl",
 }
 
 
@@ -72,25 +73,20 @@ def generate():
     binary = REPO / identity["binaryPath"]
     if run([str(binary), "--version"], timeout=10).strip() != "Lbug 0.21.1":
         raise SystemExit("wrong oracle version")
-    if ROOT.exists():
-        shutil.rmtree(ROOT)
-    ROOT.mkdir(parents=True)
+    ROOT.mkdir(parents=True, exist_ok=True)
     database = ROOT / "string-kernel-db"
+    if not database.is_file():
+        raise SystemExit(
+            "missing committed string-kernel-db; v0.21.1 creates random database IDs and "
+            "wall-clock metadata, so database bytes cannot be reproduced"
+        )
+    for result_file in RESULT_FILES.values():
+        (ROOT / result_file).unlink(missing_ok=True)
     with tempfile.TemporaryDirectory() as temporary:
         temporary = Path(temporary)
         history = temporary / "history"
         history.mkdir()
-        csv = temporary / "values.csv"
-        rows = list(enumerate(EDGE_VALUES))
-        rows += [(row, f"dictionary-{row:05d}-" + "x" * 64) for row in range(8, 5008)]
-        with csv.open("w") as output:
-            for row, value in rows:
-                output.write(f"{row},\n" if value is None else f'{row},"{value}"\n')
-        create = (
-            "CREATE NODE TABLE strings(id INT64 PRIMARY KEY, value STRING);\n"
-            f"COPY strings FROM '{csv}';\nCHECKPOINT;\n:quit\n"
-        )
-        run([str(binary), str(database), "-p", str(history)], stdin=create, timeout=180)
+        rows = 5008
         statements = {
             "equals": "MATCH (n:strings) WHERE n.id < 8 RETURN n.id AS id, n.value = 'ascii' AS eq ORDER BY n.id;",
             "contains": (
@@ -103,6 +99,11 @@ def generate():
             "hashConstants": (
                 "RETURN hash('') AS emptyHash, hash('a') AS aHash, hash('é') AS accentHash, "
                 "hash('🙂') AS emojiHash, hash('abcdefghijklmnopqrstuvwxyz') AS alphabetHash;"
+            ),
+            "storageLayout": (
+                "CALL storage_info('strings') WHERE table_type = 'NODE' "
+                "RETURN column_name, data_type, start_page_idx, num_pages, num_values, compression "
+                "ORDER BY column_name;"
             ),
         }
         for name, statement in statements.items():
@@ -127,7 +128,7 @@ def generate():
         },
         "database": {
             "path": "string-kernel-db",
-            "rows": len(rows),
+            "rows": rows,
             "sha256": files["string-kernel-db"]["sha256"],
         },
         "corpus": {
@@ -137,13 +138,40 @@ def generate():
                     ["empty", "ascii", "multibyte-latin", "multibyte-cjk", "multibyte-emoji", "adversarial-repeated-prefix", "long", "null"]
                 )
             ],
-            "dictionary": {"firstId": 8, "lastId": 5007, "distinctEntries": 5000, "minimumEntryBytes": 81},
+            "generatedDistinctRows": {
+                "firstId": 8,
+                "lastId": 5007,
+                "distinctValues": 5000,
+                "minimumValueBytes": 81,
+            },
+            "nativeDictionaryEvidence": {
+                "source": "oracle-storage-layout.jsonl from v0.21.1 storage_info('strings')",
+                "representation": ["value_index", "value_offset", "value_data"],
+                "dictionaryEntries": 5007,
+                "dataBytes": 405450,
+                "dataStartPage": 9,
+                "dataPages": 99,
+                "pageSizeBytes": 4096,
+                "crossesPageBoundary": True,
+                "sourceCrossCheck": (
+                    "v0.21.1 StringColumn::writeSegment stores DictionaryColumn::append results "
+                    "in the index chunk; DictionaryChunk owns offset and string-data chunks."
+                ),
+            },
             "pureJvmCases": ["invalid-utf8"],
         },
         "captures": [
             {"case": name, "path": path, "sha256": files[path]["sha256"], "format": "jsonlines"}
             for name, path in RESULT_FILES.items()
         ],
+        "reproducibility": {
+            "databaseBytes": "committed-oracle-artifact",
+            "reason": (
+                "The v0.21.1 oracle writes a random databaseID UUID and wall-clock metadata. "
+                "Generation therefore preserves the committed database and deterministically "
+                "recaptures normalized query and storage_info output from it."
+            ),
+        },
         "nativeSemanticResolution": {
             "emptyNeedleContained": False,
             "reason": "Pinned v0.21.1 Find::operation overwrites its initial empty-needle result; captured native output is authoritative.",
@@ -167,6 +195,8 @@ def check():
         "storageVersion": 47,
     }
     assert manifest["oracle"]["reportedVersion"] == "Lbug 0.21.1"
+    assert manifest["reproducibility"]["databaseBytes"] == "committed-oracle-artifact"
+    assert "random databaseID UUID" in manifest["reproducibility"]["reason"]
     actual = {path.name for path in ROOT.iterdir() if path.is_file() and path != MANIFEST}
     assert actual == set(manifest["files"])
     for name, fact in manifest["files"].items():
@@ -188,6 +218,7 @@ def check():
     contains = read_rows(ROOT / RESULT_FILES["contains"])
     row_hashes = read_rows(ROOT / RESULT_FILES["hashRows"])
     constants = read_rows(ROOT / RESULT_FILES["hashConstants"])
+    storage_layout = read_rows(ROOT / RESULT_FILES["storageLayout"])
     assert len(equals) == len(contains) == len(row_hashes) == 8
     assert [row["id"] for row in equals] == [row["id"] for row in contains] == [row["id"] for row in row_hashes] == list(range(8))
     assert all(set(row) == {"id", "eq"} for row in equals)
@@ -205,9 +236,23 @@ def check():
     assert {row["kind"] for row in corpus["edgeRows"]} == {
         "empty", "ascii", "multibyte-latin", "multibyte-cjk", "multibyte-emoji", "adversarial-repeated-prefix", "long", "null"
     }
-    dictionary = corpus["dictionary"]
-    assert dictionary["lastId"] - dictionary["firstId"] + 1 == dictionary["distinctEntries"] == 5000
-    assert dictionary["distinctEntries"] * dictionary["minimumEntryBytes"] > 4096
+    generated = corpus["generatedDistinctRows"]
+    assert generated["lastId"] - generated["firstId"] + 1 == generated["distinctValues"] == 5000
+    assert generated["minimumValueBytes"] == 81
+    by_column = {row["column_name"]: row for row in storage_layout}
+    assert set(by_column) == {"id", "id_null", "value", "value_null", "value_index", "value_data", "value_offset"}
+    evidence = corpus["nativeDictionaryEvidence"]
+    data = by_column["value_data"]
+    offsets = by_column["value_offset"]
+    indexes = by_column["value_index"]
+    assert evidence["representation"] == ["value_index", "value_offset", "value_data"]
+    assert evidence["dictionaryEntries"] == offsets["num_values"] == 5007
+    assert evidence["dataBytes"] == data["num_values"] == 405450
+    assert evidence["dataStartPage"] == data["start_page_idx"] == 9
+    assert evidence["dataPages"] == data["num_pages"] == 99
+    assert evidence["pageSizeBytes"] == 4096
+    assert evidence["crossesPageBoundary"] is True and data["num_pages"] > 1
+    assert indexes["num_values"] == 5008
     assert corpus["pureJvmCases"] == ["invalid-utf8"]
     assert manifest["nativeSemanticResolution"]["emptyNeedleContained"] is False
     print("string-kernel fixtures OK")

@@ -639,7 +639,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-function-utf8-constant-pool",
       "ownership": ["IMMUTABLE_PLAN"],
-      "supportedScope": "one immutable encoding per distinct literal"
+      "supportedScope": "plan-owned immutable encoding per distinct literal"
     },
     {
       "area": "graph",

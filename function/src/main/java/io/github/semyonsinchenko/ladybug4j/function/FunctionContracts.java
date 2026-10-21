@@ -58,7 +58,7 @@ public final class FunctionContracts {
           "Utf8ConstantPool",
           "LBJ-function-utf8-constant-pool",
           Set.of(StateOwnership.IMMUTABLE_PLAN),
-          "one immutable encoding per distinct literal");
+          "plan-owned immutable encoding per distinct literal");
 
   /** Scalar native-compatible byte-string semantics. */
   public static final SupportEntry STRING_KERNELS =

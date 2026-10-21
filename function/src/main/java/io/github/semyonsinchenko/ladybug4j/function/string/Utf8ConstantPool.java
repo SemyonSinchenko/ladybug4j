@@ -1,16 +1,23 @@
 package io.github.semyonsinchenko.ladybug4j.function.string;
 
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ConcurrentMap;
+import java.util.HashMap;
+import java.util.Map;
 
-/** Shared process-local interning of immutable UTF-8 literal encodings. */
-public final class Utf8ConstantPool {
-  private static final ConcurrentMap<String, Utf8Constant> CONSTANTS = new ConcurrentHashMap<>();
+/** Plan-owned interning of immutable UTF-8 literal encodings. */
+public final class Utf8ConstantPool implements AutoCloseable {
+  private final Map<String, Utf8Constant> constants = new HashMap<>();
+  private boolean closed;
 
-  private Utf8ConstantPool() {}
-
-  public static Utf8Constant encode(String literal) {
+  public synchronized Utf8Constant encode(String literal) {
+    if (closed) throw new IllegalStateException("UTF-8 constant pool is closed");
     if (literal == null) throw new IllegalArgumentException("literal");
-    return CONSTANTS.computeIfAbsent(literal, Utf8Constant::new);
+    return constants.computeIfAbsent(literal, Utf8Constant::new);
+  }
+
+  @Override
+  public synchronized void close() {
+    if (closed) return;
+    closed = true;
+    constants.clear();
   }
 }

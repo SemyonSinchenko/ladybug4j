@@ -45,7 +45,7 @@ class StringDifferentialHarnessTest {
           new StringMorselKernels.Morsel(
               fixture.input,
               selection,
-              Utf8ConstantPool.encode("aaaaab"),
+              new Utf8Constant("aaaaab"),
               StringKernelPolicy.Operation.CONTAINS,
               StringKernelPolicy.scalarEverywhere(),
               StringKernelPolicy.currentMachineFacts(),
@@ -236,6 +236,10 @@ class StringDifferentialHarnessTest {
               return offsets.length;
             }
 
+            public long generation() {
+              return 0;
+            }
+
             public boolean isNull(int entryIndex) {
               return dictionaryNulls[entryIndex];
             }
@@ -296,7 +300,7 @@ class StringDifferentialHarnessTest {
             new StringMorselKernels.Morsel(
                 fixture.input,
                 all,
-                Utf8ConstantPool.encode("ab"),
+                new Utf8Constant("ab"),
                 StringKernelPolicy.Operation.CONTAINS,
                 policy,
                 StringKernelPolicy.currentMachineFacts(),

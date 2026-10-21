@@ -1,0 +1,7 @@
+{"column_name":"id","data_type":"INT64","start_page_idx":1,"num_pages":2,"num_values":5008,"compression":"INTEGER_BITPACKING[13]"}
+{"column_name":"id_null","data_type":"BOOL","start_page_idx":4294967295,"num_pages":0,"num_values":5008,"compression":"CONSTANT"}
+{"column_name":"value","data_type":"STRING","start_page_idx":4294967295,"num_pages":0,"num_values":5008,"compression":"UNCOMPRESSED"}
+{"column_name":"value_data","data_type":"UINT8","start_page_idx":9,"num_pages":99,"num_values":405450,"compression":"UNCOMPRESSED"}
+{"column_name":"value_index","data_type":"UINT32","start_page_idx":4,"num_pages":2,"num_values":5008,"compression":"INTEGER_BITPACKING[13]"}
+{"column_name":"value_null","data_type":"BOOL","start_page_idx":3,"num_pages":1,"num_values":5008,"compression":"BOOLEAN_BITPACKING"}
+{"column_name":"value_offset","data_type":"UINT64","start_page_idx":6,"num_pages":3,"num_values":5007,"compression":"INTEGER_BITPACKING[19]"}

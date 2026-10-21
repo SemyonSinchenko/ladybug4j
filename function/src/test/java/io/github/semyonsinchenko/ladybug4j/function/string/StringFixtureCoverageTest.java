@@ -24,6 +24,7 @@ class StringFixtureCoverageTest {
   void manifestStructurallyProvesRequiredCorpusAndCommittedHashes() throws Exception {
     String manifest = Files.readString(ROOT.resolve("string-kernel-manifest.json"));
     assertTrue(manifest.contains("ladybug4j.string-kernel-fixture-manifest/2"));
+    assertTrue(manifest.contains("\"databaseBytes\": \"committed-oracle-artifact\""));
     for (String kind :
         List.of(
             "empty",
@@ -37,18 +38,40 @@ class StringFixtureCoverageTest {
             "invalid-utf8")) {
       assertTrue(manifest.contains("\"" + kind + "\""), kind);
     }
-    assertTrue(manifest.contains("\"distinctEntries\": 5000"));
-    assertTrue(manifest.contains("\"minimumEntryBytes\": 81"));
-    assertTrue(5000L * 81 > 4096L, "declared dictionary payload crosses pages");
+    assertTrue(manifest.contains("\"distinctValues\": 5000"));
+    assertTrue(manifest.contains("\"minimumValueBytes\": 81"));
+    assertTrue(
+        manifest.contains(
+            "\"source\": \"oracle-storage-layout.jsonl from v0.21.1 storage_info('strings')\""));
+    assertTrue(manifest.contains("\"dictionaryEntries\": 5007"));
+    assertTrue(manifest.contains("\"dataBytes\": 405450"));
+    assertTrue(manifest.contains("\"dataStartPage\": 9"));
+    assertTrue(manifest.contains("\"dataPages\": 99"));
+    assertTrue(manifest.contains("\"crossesPageBoundary\": true"));
     for (String file :
         List.of(
             "string-kernel-db",
             "oracle-equals.jsonl",
             "oracle-contains.jsonl",
             "oracle-row-hashes.jsonl",
-            "oracle-constant-hashes.jsonl")) {
+            "oracle-constant-hashes.jsonl",
+            "oracle-storage-layout.jsonl")) {
       assertManifestHash(manifest, file);
     }
+  }
+
+  @Test
+  void capturedNativeStorageInfoProvesDictionaryDataCrossesPages() throws Exception {
+    String layout = Files.readString(ROOT.resolve("oracle-storage-layout.jsonl"));
+    assertTrue(
+        layout.contains(
+            "\"column_name\":\"value_data\",\"data_type\":\"UINT8\",\"start_page_idx\":9,\"num_pages\":99,\"num_values\":405450"));
+    assertTrue(
+        layout.contains(
+            "\"column_name\":\"value_offset\",\"data_type\":\"UINT64\",\"start_page_idx\":6,\"num_pages\":3,\"num_values\":5007"));
+    assertTrue(
+        layout.contains(
+            "\"column_name\":\"value_index\",\"data_type\":\"UINT32\",\"start_page_idx\":4,\"num_pages\":2,\"num_values\":5008"));
   }
 
   @Test

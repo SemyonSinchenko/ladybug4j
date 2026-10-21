@@ -105,8 +105,9 @@ consumers need matching hash values.
 
 ### D4: Encoding facts computed where bytes are already held
 
-Constants compute their fact at encode time. Dictionary entries compute the fact once per entry
-at first kernel use and memoize it for the chunk. Plain (non-dictionary) chunk-level facts are
+Constants compute their fact at encode time. Dictionary entries compute the fact once per referenced
+entry at first kernel use and memoize it in a sparse cache keyed by an explicitly supplied dictionary
+generation; providers cannot omit the generation. Plain (non-dictionary) chunk-level facts are
 computed at first use per explicit batch generation unless the stage-07 scan publishes them first;
 the cache key includes vector identity and generation so pooled shell reuse cannot carry an ASCII
 fact into later bytes. Either way the `UNKNOWN` default is conservative. The ASCII test itself is the vectorized high-bit check (lane
@@ -173,15 +174,17 @@ regresses short strings, and the proposal requires a margin-gated, reason-report
 ### D9: Constants and the no-user-text invariant
 
 `Utf8Constant` is created once per distinct query literal - the parser-boundary conversion the
-proposal allows - and exposes bytes, length, fact, and precomputed native hash. Generated
-classes (stage 17) will reference constants through typed constant slots; nothing in this change
-or later ones interpolates literal text into source. The immutability and one-object-per-literal
-guarantees are what make slot references safe.
+proposal allows - and exposes bytes, length, fact, and precomputed native hash. The pool is explicitly
+plan-owned and closeable, so it preserves exact object identity for its lifetime without retaining
+arbitrary query text process-wide. Generated classes (stage 17) will reference constants through
+typed constant slots; nothing in this change or later ones interpolates literal text into source.
+The immutability and one-object-per-literal guarantees are what make slot references safe.
 
 ### D10: Integration, metrics, and cancellation
 
 Kernel entries are per-morsel bounded so pipeline callers (stages 16/17) can interleave
-cancellation checks between entries; kernels themselves carry no thread state. Dense
+cancellation checks between entries; kernels themselves carry no thread state. Output adapters hold
+a checked `WritableRegion` for the produced rows and reset publication count to zero on failure. Dense
 `ALL`/`BITMASK` selections may take vector paths; `INDEXED` selections dispatch scalar per row
 to preserve order and bounds trivially. Null validity yields null outputs (hash yields
 `NULL_HASH`). `StringKernelMetrics` counts rows by path, bytes examined, and comparisons
