@@ -1,55 +1,142 @@
 package io.github.semyonsinchenko.ladybug4j.function.string;
 
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.*;
 
+import java.lang.foreign.MemorySegment;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 
 class StringFixtureCoverageTest {
   private static final Path ROOT = Path.of("../fixtures/native-v47/string-kernels").normalize();
+  private static final Pattern FIELD = Pattern.compile("\"([^\"]+)\":(null|true|false|-?[0-9]+)");
+  private static final String[] VALUES = {
+    "", "ascii", "café", "漢字", "🙂", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaab", "a".repeat(400)
+  };
 
   @Test
-  void manifestCoversEveryRequiredCaseAndCommittedFilesMatchHashes() throws Exception {
+  void manifestStructurallyProvesRequiredCorpusAndCommittedHashes() throws Exception {
     String manifest = Files.readString(ROOT.resolve("string-kernel-manifest.json"));
-    for (String required :
+    assertTrue(manifest.contains("ladybug4j.string-kernel-fixture-manifest/2"));
+    for (String kind :
         List.of(
-            "ascii",
-            "multibyte",
             "empty",
-            "null",
-            "long",
-            "page-crossing-dictionary",
+            "ascii",
+            "multibyte-latin",
+            "multibyte-cjk",
+            "multibyte-emoji",
             "adversarial-repeated-prefix",
-            "equals",
-            "contains-empty-needle",
-            "contains-over-length",
-            "native-hashes",
-            "invalid-utf8-pure-jvm")) {
-      assertTrue(manifest.contains("\"" + required + "\": true"), required);
+            "long",
+            "null",
+            "invalid-utf8")) {
+      assertTrue(manifest.contains("\"" + kind + "\""), kind);
     }
-    assertManifestHash(manifest, "string-kernel-db");
-    assertManifestHash(manifest, "oracle-queries.txt");
-    String oracle = Files.readString(ROOT.resolve("oracle-queries.txt"));
-    assertTrue(oracle.contains("EQUALS"));
-    assertTrue(oracle.contains("HASH"));
-    assertTrue(manifest.contains("\"contains\""));
+    assertTrue(manifest.contains("\"distinctEntries\": 5000"));
+    assertTrue(manifest.contains("\"minimumEntryBytes\": 81"));
+    assertTrue(5000L * 81 > 4096L, "declared dictionary payload crosses pages");
+    for (String file :
+        List.of(
+            "string-kernel-db",
+            "oracle-equals.jsonl",
+            "oracle-contains.jsonl",
+            "oracle-row-hashes.jsonl",
+            "oracle-constant-hashes.jsonl")) {
+      assertManifestHash(manifest, file);
+    }
+  }
+
+  @Test
+  void scalarKernelsAgreeWithEveryCapturedNativeEdgeResult() throws Exception {
+    List<String> equals = Files.readAllLines(ROOT.resolve("oracle-equals.jsonl"));
+    List<String> contains = Files.readAllLines(ROOT.resolve("oracle-contains.jsonl"));
+    List<String> hashes = Files.readAllLines(ROOT.resolve("oracle-row-hashes.jsonl"));
+    assertEquals(8, equals.size());
+    assertEquals(8, contains.size());
+    assertEquals(8, hashes.size());
+    String longNeedle = "this needle is deliberately longer than every short value";
+    for (int id = 0; id < 7; id++) {
+      assertEquals(id, number(equals.get(id), "id"));
+      assertEquals(id == 1, bool(equals.get(id), "eq"));
+      assertEquals(id == 5, bool(contains.get(id), "repeated"));
+      assertFalse(bool(contains.get(id), "empty"));
+      assertEquals(contains(VALUES[id], longNeedle), bool(contains.get(id), "over"));
+      assertEquals(unsigned(numberText(hashes.get(id), "hash")), hash(VALUES[id]));
+    }
+    assertNull(nullableBool(equals.get(7), "eq"));
+    assertNull(nullableBool(contains.get(7), "repeated"));
+    assertNull(nullableBool(contains.get(7), "empty"));
+    assertNull(nullableBool(contains.get(7), "over"));
+    assertEquals(StringKernels.NULL_HASH, unsigned(numberText(hashes.get(7), "hash")));
+
+    String constants = Files.readString(ROOT.resolve("oracle-constant-hashes.jsonl")).trim();
+    assertEquals(hash(""), unsigned(numberText(constants, "emptyHash")));
+    assertEquals(hash("a"), unsigned(numberText(constants, "aHash")));
+    assertEquals(hash("é"), unsigned(numberText(constants, "accentHash")));
+    assertEquals(hash("🙂"), unsigned(numberText(constants, "emojiHash")));
+    assertEquals(
+        hash("abcdefghijklmnopqrstuvwxyz"), unsigned(numberText(constants, "alphabetHash")));
+  }
+
+  private static boolean contains(String haystack, String needle) {
+    MemorySegment left = view(haystack), right = view(needle);
+    return StringKernels.contains(
+        left,
+        0,
+        Math.toIntExact(left.byteSize()),
+        right,
+        0,
+        Math.toIntExact(right.byteSize()),
+        null);
+  }
+
+  private static long hash(String value) {
+    MemorySegment bytes = view(value);
+    return StringKernels.hash(bytes, 0, Math.toIntExact(bytes.byteSize()), null);
+  }
+
+  private static MemorySegment view(String value) {
+    return MemorySegment.ofArray(value.getBytes(StandardCharsets.UTF_8));
+  }
+
+  private static boolean bool(String json, String name) {
+    return Boolean.parseBoolean(numberText(json, name));
+  }
+
+  private static Boolean nullableBool(String json, String name) {
+    String text = numberText(json, name);
+    return text.equals("null") ? null : Boolean.valueOf(text);
+  }
+
+  private static long number(String json, String name) {
+    return Long.parseLong(numberText(json, name));
+  }
+
+  private static long unsigned(String text) {
+    return Long.parseUnsignedLong(text);
+  }
+
+  private static String numberText(String json, String name) {
+    Matcher m = FIELD.matcher(json);
+    while (m.find()) if (m.group(1).equals(name)) return m.group(2);
+    throw new AssertionError("missing " + name + " in " + json);
   }
 
   private static void assertManifestHash(String manifest, String file) throws Exception {
     String marker = "\"" + file + "\": {";
     int entry = manifest.indexOf(marker);
     assertTrue(entry >= 0, file);
-    int hashAt = manifest.indexOf("\"sha256\": \"", entry) + 11;
-    String expected = manifest.substring(hashAt, hashAt + 64);
-    assertTrue(expected.equals(sha256(ROOT.resolve(file))), file);
+    int at = manifest.indexOf("\"sha256\": \"", entry) + 11;
+    assertEquals(manifest.substring(at, at + 64), sha256(ROOT.resolve(file)), file);
   }
 
   private static String sha256(Path path) throws Exception {
-    MessageDigest digest = MessageDigest.getInstance("SHA-256");
-    return HexFormat.of().formatHex(digest.digest(Files.readAllBytes(path)));
+    return HexFormat.of()
+        .formatHex(MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(path)));
   }
 }

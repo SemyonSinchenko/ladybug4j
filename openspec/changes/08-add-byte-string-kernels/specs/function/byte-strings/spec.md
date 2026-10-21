@@ -52,7 +52,7 @@ The system SHALL track `ASCII`, `VALID_UTF8_NON_ASCII`, and `UNKNOWN` encoding f
 - **THEN** dispatch selects the general path instead of the ASCII fast path
 
 ### Requirement: Scalar byte-oracle kernels
-The system SHALL implement scalar byte kernels for case-sensitive equality, inequality, byte length, string hashing, and `CONTAINS` with native v0.21.1 byte semantics: byte equality, byte substring search where an empty needle is contained and a needle longer than the haystack is not, the native 64-bit block string hash, and `NULL_HASH` for null hash inputs. Behavior SHALL be byte-exact against native fixtures for any byte sequence, including invalid UTF-8.
+The system SHALL implement scalar byte kernels for case-sensitive equality, inequality, byte length, string hashing, and `CONTAINS` with native v0.21.1 byte semantics: byte equality, byte substring search where an empty needle and a needle longer than the haystack are not contained, the native 64-bit block string hash, and `NULL_HASH` for null hash inputs. Behavior SHALL be byte-exact against native fixtures for any byte sequence, including invalid UTF-8.
 
 #### Scenario: Kernel outputs match native fixtures
 - **WHEN** equality, containment, and hash kernels run over fixture values including ASCII, multibyte, empty, and long strings
@@ -60,7 +60,7 @@ The system SHALL implement scalar byte kernels for case-sensitive equality, ineq
 
 #### Scenario: Empty and over-length needles
 - **WHEN** `CONTAINS` evaluates an empty needle or a needle longer than the haystack
-- **THEN** the result is contained or not contained respectively, matching native behavior
+- **THEN** both results are not contained, matching native behavior
 
 #### Scenario: Hash block and tail structure
 - **WHEN** the hash kernel runs on strings of one to 25 bytes

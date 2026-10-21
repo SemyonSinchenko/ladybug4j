@@ -1,5 +1,5 @@
 {
-  "schema": "ladybug4j.string-kernel-fixture-manifest/1",
+  "schema": "ladybug4j.string-kernel-fixture-manifest/2",
   "nativeTarget": {
     "tag": "v0.21.1",
     "commit": "17a70e51c31b50d30231da32154d9ff4bef0d95f",
@@ -13,46 +13,102 @@
   "database": {
     "path": "string-kernel-db",
     "rows": 5008,
-    "sha256": "eec999554c6716c5ec118eca5951e060aec1ea597dabd04b6d73f92e6ca65ffc",
-    "notes": "5,000 distinct long entries force dictionary data across pages; edge rows cover empty, null, multibyte, long, and repeated-prefix values"
+    "sha256": "dc2e809ccc0bb6c0de260fef4a64f0ded261108d5080f85bc579ce8f1c4651b1"
   },
-  "queries": {
-    "path": "oracle-queries.txt",
-    "sha256": "ae3e6f7e4525d05a720274801eedbb118e867e709c4d2adba43856691982d7b2",
-    "scope": [
-      "equals",
-      "contains",
-      "hash"
+  "corpus": {
+    "edgeRows": [
+      {
+        "id": 0,
+        "kind": "empty"
+      },
+      {
+        "id": 1,
+        "kind": "ascii"
+      },
+      {
+        "id": 2,
+        "kind": "multibyte-latin"
+      },
+      {
+        "id": 3,
+        "kind": "multibyte-cjk"
+      },
+      {
+        "id": 4,
+        "kind": "multibyte-emoji"
+      },
+      {
+        "id": 5,
+        "kind": "adversarial-repeated-prefix"
+      },
+      {
+        "id": 6,
+        "kind": "long"
+      },
+      {
+        "id": 7,
+        "kind": "null"
+      }
+    ],
+    "dictionary": {
+      "firstId": 8,
+      "lastId": 5007,
+      "distinctEntries": 5000,
+      "minimumEntryBytes": 81
+    },
+    "pureJvmCases": [
+      "invalid-utf8"
     ]
   },
-  "coverage": {
-    "ascii": true,
-    "multibyte": true,
-    "empty": true,
-    "null": true,
-    "long": true,
-    "page-crossing-dictionary": true,
-    "adversarial-repeated-prefix": true,
-    "equals": true,
-    "contains-empty-needle": true,
-    "contains-over-length": true,
-    "native-hashes": true,
-    "invalid-utf8-pure-jvm": true
-  },
-  "pureJvmOnly": {
-    "invalidUtf8": "StringKernelsTest raw byte arrays; native CLI cannot ingest malformed UTF-8"
+  "captures": [
+    {
+      "case": "equals",
+      "path": "oracle-equals.jsonl",
+      "sha256": "d5c268269f2b573d77de1cfcbcea254001fe42e6e996f8551681460a2399a6b2",
+      "format": "jsonlines"
+    },
+    {
+      "case": "contains",
+      "path": "oracle-contains.jsonl",
+      "sha256": "77988cd28b0ad648abf411a51f61f737a5902b6228f730b12f93588bd014f55d",
+      "format": "jsonlines"
+    },
+    {
+      "case": "hashRows",
+      "path": "oracle-row-hashes.jsonl",
+      "sha256": "6a4b23815ec423f8fa5ece086da749d8aca18fe127aa7a56f8f4c1fef0544435",
+      "format": "jsonlines"
+    },
+    {
+      "case": "hashConstants",
+      "path": "oracle-constant-hashes.jsonl",
+      "sha256": "d6c62dba2b6c70b678240f52d58060914ff188399309f255a1f9629fdf3047ef",
+      "format": "jsonlines"
+    }
+  ],
+  "nativeSemanticResolution": {
+    "emptyNeedleContained": false,
+    "reason": "Pinned v0.21.1 Find::operation overwrites its initial empty-needle result; captured native output is authoritative."
   },
   "files": {
-    "oracle-queries.raw.txt": {
-      "sha256": "ae6da6a5b63c8f435458176b3b1c9de18883a9d33b231855510d3b8d0861ff37",
-      "size": 2815
+    "oracle-constant-hashes.jsonl": {
+      "sha256": "d6c62dba2b6c70b678240f52d58060914ff188399309f255a1f9629fdf3047ef",
+      "size": 145
     },
-    "oracle-queries.txt": {
-      "sha256": "ae3e6f7e4525d05a720274801eedbb118e867e709c4d2adba43856691982d7b2",
-      "size": 2103
+    "oracle-contains.jsonl": {
+      "sha256": "77988cd28b0ad648abf411a51f61f737a5902b6228f730b12f93588bd014f55d",
+      "size": 420
+    },
+    "oracle-equals.jsonl": {
+      "sha256": "d5c268269f2b573d77de1cfcbcea254001fe42e6e996f8551681460a2399a6b2",
+      "size": 158
+    },
+    "oracle-row-hashes.jsonl": {
+      "sha256": "6a4b23815ec423f8fa5ece086da749d8aca18fe127aa7a56f8f4c1fef0544435",
+      "size": 274
     },
     "string-kernel-db": {
-      "sha256": "eec999554c6716c5ec118eca5951e060aec1ea597dabd04b6d73f92e6ca65ffc",
+      "sha256": "dc2e809ccc0bb6c0de260fef4a64f0ded261108d5080f85bc579ce8f1c4651b1",
       "size": 2572288
     }
   }

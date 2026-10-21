@@ -5,34 +5,24 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import java.lang.foreign.MemorySegment;
 import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.function.BooleanSupplier;
 
 /** One-morsel selection/validity adapter around the byte string kernels. */
 public final class StringMorselKernels {
-  public record Result(boolean[] values, boolean[] validity) {
-    public Result {
-      values = values.clone();
-      validity = validity.clone();
-      if (values.length != validity.length)
-        throw new IllegalArgumentException("result lengths differ");
-    }
-
-    @Override
-    public boolean[] values() {
-      return values.clone();
-    }
-
-    @Override
-    public boolean[] validity() {
-      return validity.clone();
-    }
-  }
-
-  /** Evaluation-local memoization; callers reuse it for repeated predicates over a chunk. */
+  /** Evaluation-local facts keyed by vector and explicit batch generation. */
   public static final class EncodingFacts {
-    private final IdentityHashMap<ValueVector, StringEncodingFact> facts = new IdentityHashMap<>();
+    private record Cached(long generation, StringEncodingFact fact) {}
 
-    public StringEncodingFact fact(ValueVector vector) {
-      return facts.computeIfAbsent(vector, StringMorselKernels::confirmWholeVector);
+    private final IdentityHashMap<ValueVector, Cached> facts = new IdentityHashMap<>();
+
+    public StringEncodingFact fact(ValueVector vector, long batchGeneration) {
+      Cached cached = facts.get(vector);
+      if (cached == null || cached.generation() != batchGeneration) {
+        cached = new Cached(batchGeneration, confirmWholeVector(vector));
+        facts.put(vector, cached);
+      }
+      return cached.fact();
     }
 
     public int size() {
@@ -40,26 +30,65 @@ public final class StringMorselKernels {
     }
   }
 
-  private StringMorselKernels() {}
-
-  public static Result evaluate(
+  /** All borrowed inputs and caller-owned output for one publishable morsel. */
+  public record Morsel(
       ValueVector input,
       SelectionVector selection,
       Utf8Constant constant,
       StringKernelPolicy.Operation operation,
       StringKernelPolicy policy,
+      StringKernelPolicy.MachineFacts machine,
       EncodingFacts facts,
-      StringKernelMetrics metrics) {
-    requireArguments(input, selection, constant, operation, policy, facts, metrics);
+      long batchGeneration,
+      ValueVector output,
+      StringKernelMetrics metrics) {}
+
+  private StringMorselKernels() {}
+
+  /**
+   * Evaluates complete morsels and invokes {@code publish} only after each complete output. A
+   * cancellation observed between morsels stops before the next invocation.
+   */
+  public static int evaluateMorsels(
+      List<Morsel> morsels,
+      BooleanSupplier cancelled,
+      java.util.function.Consumer<Morsel> publish) {
+    if (morsels == null || cancelled == null || publish == null) {
+      throw new IllegalArgumentException("morsel driver arguments must be non-null");
+    }
+    int published = 0;
+    for (Morsel morsel : morsels) {
+      if (cancelled.getAsBoolean()) break;
+      evaluate(morsel);
+      publish.accept(morsel);
+      published++;
+    }
+    return published;
+  }
+
+  /** Writes ordered selected results into caller-owned nullable Boolean output. */
+  public static void evaluate(Morsel morsel) {
+    if (morsel == null) throw new IllegalArgumentException("morsel");
+    ValueVector input = morsel.input();
+    SelectionVector selection = morsel.selection();
+    Utf8Constant constant = morsel.constant();
+    StringKernelPolicy.Operation operation = morsel.operation();
+    StringKernelPolicy policy = morsel.policy();
+    EncodingFacts facts = morsel.facts();
+    StringKernelMetrics metrics = morsel.metrics();
+    ValueVector output = morsel.output();
+    requireArguments(
+        input, selection, constant, operation, policy, morsel.machine(), facts, output, metrics);
+
     int selectedCount = Math.toIntExact(selection.selectedCount());
+    output.setBaseAndCount(0, selectedCount);
     int maximumLength = 0;
     int nulls = 0;
     for (int row = selection.nextPosition(0); row >= 0; row = selection.nextPosition(row + 1)) {
       if (input.isNull(row)) nulls++;
       else maximumLength = Math.max(maximumLength, input.utf8Length(row));
     }
-    int selectedPercent =
-        selection.domainCount() == 0 ? 100 : (int) (selectedCount * 100L / selection.domainCount());
+    int selectedPercent = input.count() == 0 ? 100 : (int) (selectedCount * 100L / input.count());
     int nullPercent = selectedCount == 0 ? 0 : (int) (nulls * 100L / selectedCount);
     StringKernelPolicy.Shape shape =
         new StringKernelPolicy.Shape(
@@ -70,75 +99,79 @@ public final class StringMorselKernels {
             selectedPercent,
             nullPercent);
     StringKernelPolicy.Decision decision =
-        policy.decide(shape, facts.fact(input), constant.encodingFact());
+        policy.decide(
+            morsel.machine(),
+            shape,
+            facts.fact(input, morsel.batchGeneration()),
+            constant.encodingFact());
     metrics.recordDecision(decision.reason() + " [" + decision.matrixRow() + "]");
 
-    boolean[] values = new boolean[selectedCount];
-    boolean[] validity = new boolean[selectedCount];
     MemorySegment constantBytes = constant.bytes();
-    int output = 0;
+    int outputRow = 0;
     for (int row = selection.nextPosition(0); row >= 0; row = selection.nextPosition(row + 1)) {
-      if (!input.isNull(row)) {
-        MemorySegment bytes = input.utf8Bytes(row);
-        boolean vector = decision.path() == StringKernelPolicy.Path.VECTOR;
-        values[output] =
-            switch (operation) {
-              case EQUALS ->
-                  vector
-                      ? AsciiVectorKernels.equals(
-                          bytes,
-                          0,
-                          (int) bytes.byteSize(),
-                          constantBytes,
-                          0,
-                          constant.length(),
-                          metrics)
-                      : StringKernels.equals(
-                          bytes,
-                          0,
-                          (int) bytes.byteSize(),
-                          constantBytes,
-                          0,
-                          constant.length(),
-                          metrics);
-              case CONTAINS ->
-                  vector
-                      ? AsciiVectorKernels.contains(
-                          bytes,
-                          0,
-                          (int) bytes.byteSize(),
-                          constantBytes,
-                          0,
-                          constant.length(),
-                          metrics)
-                      : StringKernels.contains(
-                          bytes,
-                          0,
-                          (int) bytes.byteSize(),
-                          constantBytes,
-                          0,
-                          constant.length(),
-                          metrics);
-            };
-        validity[output] = true;
-        if (vector) metrics.recordVectorRow();
-        else metrics.recordScalarRow();
+      if (input.isNull(row)) {
+        output.setNull(outputRow++);
+        continue;
       }
-      output++;
+      MemorySegment bytes = input.utf8Bytes(row);
+      boolean vector = decision.path() == StringKernelPolicy.Path.VECTOR;
+      boolean value =
+          switch (operation) {
+            case EQUALS ->
+                vector
+                    ? AsciiVectorKernels.equals(
+                        bytes,
+                        0,
+                        (int) bytes.byteSize(),
+                        constantBytes,
+                        0,
+                        constant.length(),
+                        metrics)
+                    : StringKernels.equals(
+                        bytes,
+                        0,
+                        (int) bytes.byteSize(),
+                        constantBytes,
+                        0,
+                        constant.length(),
+                        metrics);
+            case CONTAINS ->
+                vector
+                    ? AsciiVectorKernels.contains(
+                        bytes,
+                        0,
+                        (int) bytes.byteSize(),
+                        constantBytes,
+                        0,
+                        constant.length(),
+                        metrics)
+                    : StringKernels.contains(
+                        bytes,
+                        0,
+                        (int) bytes.byteSize(),
+                        constantBytes,
+                        0,
+                        constant.length(),
+                        metrics);
+          };
+      output.setBoolean(outputRow, value);
+      output.setNonNull(outputRow);
+      if (vector) metrics.recordVectorRow();
+      else metrics.recordScalarRow();
+      outputRow++;
     }
-    return new Result(values, validity);
+    output.clearPublicationTail();
   }
 
   private static StringEncodingFact confirmWholeVector(ValueVector vector) {
     requireUtf8(vector);
-    boolean nonAscii = false;
     for (int row = 0; row < vector.count(); row++) {
       if (vector.isNull(row)) continue;
       MemorySegment bytes = vector.utf8Bytes(row);
       if (AsciiVectorKernels.confirmEncoding(bytes, 0, (int) bytes.byteSize())
-          != StringEncodingFact.ASCII) nonAscii = true;
+          != StringEncodingFact.ASCII) return StringEncodingFact.VALID_UTF8_NON_ASCII;
     }
-    return nonAscii ? StringEncodingFact.VALID_UTF8_NON_ASCII : StringEncodingFact.ASCII;
+    return StringEncodingFact.ASCII;
   }
 
   private static void requireArguments(
@@ -147,20 +180,34 @@ public final class StringMorselKernels {
       Utf8Constant constant,
       StringKernelPolicy.Operation operation,
       StringKernelPolicy policy,
+      StringKernelPolicy.MachineFacts machine,
       EncodingFacts facts,
+      ValueVector output,
       StringKernelMetrics metrics) {
     if (input == null
         || selection == null
         || constant == null
         || operation == null
         || policy == null
+        || machine == null
         || facts == null
+        || output == null
         || metrics == null) {
       throw new IllegalArgumentException("morsel kernel arguments must be non-null");
     }
     requireUtf8(input);
-    if (selection.domainCount() > input.capacity()) {
-      throw new IllegalArgumentException("selection domain exceeds input capacity");
+    if (output.layout().form() != VectorLayout.Form.BOOLEAN || !output.layout().nullable()) {
+      throw new IllegalArgumentException("morsel output must be a nullable Boolean vector");
+    }
+    if (selection.domainCount() != input.count()) {
+      throw new IllegalArgumentException(
+          "selection domain "
+              + selection.domainCount()
+              + " must equal input count "
+              + input.count());
+    }
+    if (selection.selectedCount() > output.capacity()) {
+      throw new IllegalArgumentException("selected rows exceed output capacity");
     }
   }
 

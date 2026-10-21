@@ -14,8 +14,8 @@ class StringKernelsTest {
     assertTrue(
         equalsBytes("漢字".getBytes(StandardCharsets.UTF_8), "漢字".getBytes(StandardCharsets.UTF_8)));
     assertFalse(equalsBytes(new byte[] {(byte) 0xff}, new byte[] {(byte) 0xfe}));
-    assertTrue(contains("".getBytes(StandardCharsets.UTF_8), new byte[] {}));
-    assertTrue(contains("abc".getBytes(StandardCharsets.UTF_8), new byte[] {}));
+    assertFalse(contains("".getBytes(StandardCharsets.UTF_8), new byte[] {}));
+    assertFalse(contains("abc".getBytes(StandardCharsets.UTF_8), new byte[] {}));
     assertFalse(contains(new byte[] {}, new byte[] {'a'}));
     assertFalse(contains(new byte[] {'a'}, new byte[] {'a', 'b'}));
     assertTrue(

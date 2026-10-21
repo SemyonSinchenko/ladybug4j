@@ -559,7 +559,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-function-dictionary-string-filter",
       "ownership": [],
-      "supportedScope": "evaluate each readable distinct dictionary entry once and map row indexes"
+      "supportedScope": "evaluate each referenced readable dictionary entry once into caller-owned vector output"
     },
     {
       "area": "function",

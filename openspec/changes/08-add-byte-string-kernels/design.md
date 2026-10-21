@@ -25,11 +25,12 @@ re-verify the same way; the `ladybug/` working tree is on a newer commit):
   (`operator>`) is byte lexicographic with a length tie-break. No code-point normalization
   anywhere in comparison paths.
 - `CONTAINS` is `Contains` -> `Find` (`find_function.h`, DuckDB-derived): raw byte substring
-  search returning a 1-based position mapped to boolean. Empty needle yields position 1
-  (contained); a needle longer than the haystack yields 0. The last statement of
-  `Find::operation` runs unconditionally after the early cases, but the outcomes coincide
-  (`find` returns -1 -> 0), so the boolean contract is: empty needle true, over-length needle
-  false, otherwise byte search.
+  search returning a 1-based position mapped to boolean. Although `Find::operation` first assigns
+  position 1 for an empty needle, its unconditional final statement calls `Find::find` and
+  overwrites that value. `find` reads `needle[0]`; the released v0.21.1 oracle consistently returns
+  position 0 for empty needles on the target platform. The fixture-pinned boolean contract is
+  therefore: empty needle false, over-length needle false, otherwise raw byte search. This
+  source/oracle discrepancy is resolved in favor of the pinned released oracle and recorded here.
 - String hash (`hash_functions.h`): per 8-byte little-endian block `murmurhash64`, combined in
   order with `combineHashScalar(a, b) = (a * 0xbf58476d1ce4e5b9) ^ b`; the trailing partial
   block is zero-extended into the low bytes and combined last; null hashes to
@@ -106,8 +107,9 @@ consumers need matching hash values.
 
 Constants compute their fact at encode time. Dictionary entries compute the fact once per entry
 at first kernel use and memoize it for the chunk. Plain (non-dictionary) chunk-level facts are
-computed at first use per chunk unless the stage-07 scan publishes them first; either way the
-`UNKNOWN` default is conservative. The ASCII test itself is the vectorized high-bit check (lane
+computed at first use per explicit batch generation unless the stage-07 scan publishes them first;
+the cache key includes vector identity and generation so pooled shell reuse cannot carry an ASCII
+fact into later bytes. Either way the `UNKNOWN` default is conservative. The ASCII test itself is the vectorized high-bit check (lane
 compare against zero on signed bytes) over full blocks plus a scalar tail, independent of value
 boundaries because it inspects raw bytes only.
 
@@ -145,8 +147,7 @@ per-row `String` materialization and bounds verification work.
 
 `DictionaryStringFilter` takes an entry count, entry byte views (offset plus data buffers with
 per-entry null markers), and the per-row dictionary index, evaluates the predicate once per
-distinct entry, and maps results through the index into an output mask/selection plus result
-vector. Storage, scan, and generated callers wire their stage-07 outputs into this generic
+distinct entry, and maps results through the index into a caller-owned nullable Boolean `ValueVector`. Storage, scan, and generated callers wire their stage-07 outputs into this generic
 shape in later stages; no `function -> storage` dependency is created. Null entries short-circuit
 to null rows. If entry bytes cannot stay readable for the mapping (lease lifetime), the filter
 falls back to per-row scalar evaluation and counts the fallback.
@@ -184,8 +185,9 @@ cancellation checks between entries; kernels themselves carry no thread state. D
 `ALL`/`BITMASK` selections may take vector paths; `INDEXED` selections dispatch scalar per row
 to preserve order and bounds trivially. Null validity yields null outputs (hash yields
 `NULL_HASH`). `StringKernelMetrics` counts rows by path, bytes examined, and comparisons
-avoided, and reports the dispatch decision reason; exposure in inspection reports lands with the
-stages that consume the kernels.
+avoided, and reports the dispatch decision reason. A bounded multi-morsel driver checks cancellation
+before each invocation and publishes only after a complete morsel; exposure in inspection reports
+lands with the stages that consume the kernels.
 
 ### D11: Fixtures and differential harness
 

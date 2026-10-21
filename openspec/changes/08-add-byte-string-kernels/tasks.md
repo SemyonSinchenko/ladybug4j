@@ -9,7 +9,7 @@
 ## 2. Scalar byte-oracle kernels
 
 - [x] 2.1 Implement scalar equality, inequality, and byte-length kernels with native prefix-short-circuit byte semantics and null handling; verify byte-exact agreement against captured native oracle outputs for ASCII, multibyte, empty, long, and invalid-byte-sequence values.
-- [x] 2.2 Implement the scalar `CONTAINS` kernel with native `Find` semantics (empty needle contained, over-length needle not, boolean position mapping); verify against oracle outputs including boundary needles and empty haystacks.
+- [x] 2.2 Implement the scalar `CONTAINS` kernel with native `Find` semantics (empty needle not contained, over-length needle not, boolean position mapping); verify against oracle outputs including boundary needles and empty haystacks.
 - [x] 2.3 Implement the scalar string-hash kernel as a faithful port of the native block scheme (8-byte little-endian blocks, `combineHashScalar`, zero-extended partial tail, `NULL_HASH` for null); verify strings of 0-25 bytes plus long strings against captured oracle hashes and property-test block/tail invariants.
 
 ## 3. Vector ASCII kernels

@@ -4,119 +4,228 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import io.github.semyonsinchenko.ladybug4j.common.memory.*;
 import io.github.semyonsinchenko.ladybug4j.common.vector.*;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 
 class StringMorselKernelsTest {
   @Test
-  void allBitmaskAndIndexedSelectionsPreserveOrderValidityAndMetrics() {
-    try (MemoryScope scope = MemoryScope.create("morsel", ScopeRole.QUERY)) {
-      MemoryGovernor governor = new MemoryGovernor(1 << 20, new MemoryMetrics());
-      DataChunk chunk = DataChunk.create(6, governor, scope);
-      ValueVector vector =
-          ValueVector.allocate(VectorLayout.utf8(true), 6, chunk.state(), governor, scope);
-      chunk.setVector(0, vector);
-      for (int i = 0; i < 6; i++) vector.appendUtf8(i, (i % 2 == 0 ? "alpha" : "beta").getBytes());
-      vector.setNull(3);
-      vector.setBaseAndCount(0, 6);
-      Utf8Constant constant = Utf8ConstantPool.encode("a");
-      StringMorselKernels.EncodingFacts facts = new StringMorselKernels.EncodingFacts();
-
+  void allBitmaskAndIndexedSelectionsPreserveOrderAndValidity() {
+    try (Fixture f = new Fixture(6)) {
+      for (int i = 0; i < 6; i++) f.input.appendUtf8(i, (i % 2 == 0 ? "alpha" : "beta").getBytes());
+      f.input.setNull(3);
+      f.input.setBaseAndCount(0, 6);
       try (SelectionVector all = SelectionVector.all(0, 6);
           SelectionVector bits =
-              SelectionVector.bitmask(new long[] {0b11_0111}, 5, 6, governor, scope);
+              SelectionVector.bitmask(new long[] {0b11_0111}, 5, 6, f.governor, f.scope);
           SelectionVector indexed =
-              SelectionVector.indexed(new int[] {0, 1, 2, 4, 5}, 6, governor, scope)) {
-        StringKernelMetrics allMetrics = new StringKernelMetrics();
-        StringMorselKernels.Result allResult =
-            StringMorselKernels.evaluate(
-                vector,
-                all,
-                constant,
-                StringKernelPolicy.Operation.CONTAINS,
-                StringKernelPolicy.scalarEverywhere(),
-                facts,
-                allMetrics);
-        assertArrayEquals(new boolean[] {true, true, true, false, true, true}, allResult.values());
-        assertArrayEquals(
-            new boolean[] {true, true, true, false, true, true}, allResult.validity());
-        StringMorselKernels.Result bitResult =
-            StringMorselKernels.evaluate(
-                vector,
-                bits,
-                constant,
-                StringKernelPolicy.Operation.CONTAINS,
-                new StringKernelPolicy(),
-                facts,
-                new StringKernelMetrics());
-        StringMorselKernels.Result indexedResult =
-            StringMorselKernels.evaluate(
-                vector,
-                indexed,
-                constant,
-                StringKernelPolicy.Operation.CONTAINS,
-                new StringKernelPolicy(),
-                facts,
-                new StringKernelMetrics());
-        assertArrayEquals(indexedResult.values(), bitResult.values());
-        assertArrayEquals(indexedResult.validity(), bitResult.validity());
-        assertEquals(1, facts.size());
-        assertEquals(5, allMetrics.snapshot().scalarRows());
-      }
-      chunk.close();
-    }
-  }
-
-  @Test
-  void identicalEvaluationsProduceIdenticalCounters() {
-    try (MemoryScope scope = MemoryScope.create("metrics", ScopeRole.QUERY)) {
-      MemoryGovernor governor = new MemoryGovernor(1 << 20, new MemoryMetrics());
-      DataChunk chunk = DataChunk.create(2, governor, scope);
-      ValueVector vector =
-          ValueVector.allocate(VectorLayout.utf8(), 2, chunk.state(), governor, scope);
-      chunk.setVector(0, vector);
-      vector.appendUtf8(
-          0,
-          "abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyz"
-              .getBytes());
-      vector.appendUtf8(
-          1,
-          "abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyz"
-              .getBytes());
-      vector.setBaseAndCount(0, 2);
-      try (SelectionVector all = SelectionVector.all(0, 2)) {
-        StringKernelMetrics one = new StringKernelMetrics();
-        StringKernelMetrics two = new StringKernelMetrics();
+              SelectionVector.indexed(new int[] {0, 1, 2, 4, 5}, 6, f.governor, f.scope)) {
+        ValueVector allOut = f.output(6);
+        ValueVector bitsOut = f.output(5);
+        ValueVector indexedOut = f.output(5);
         StringMorselKernels.EncodingFacts facts = new StringMorselKernels.EncodingFacts();
         StringMorselKernels.evaluate(
-            vector,
-            all,
-            Utf8ConstantPool.encode("abc"),
-            StringKernelPolicy.Operation.CONTAINS,
-            new StringKernelPolicy(),
-            facts,
-            one);
+            f.morsel(
+                all,
+                allOut,
+                facts,
+                1,
+                StringKernelPolicy.scalarEverywhere(),
+                new StringKernelMetrics()));
         StringMorselKernels.evaluate(
-            vector,
-            all,
-            Utf8ConstantPool.encode("abc"),
-            StringKernelPolicy.Operation.CONTAINS,
-            new StringKernelPolicy(),
-            facts,
-            two);
-        assertEquals(one.snapshot(), two.snapshot());
-        assertEquals(2, one.snapshot().scalarRows());
+            f.morsel(bits, bitsOut, facts, 1, new StringKernelPolicy(), new StringKernelMetrics()));
+        StringMorselKernels.evaluate(
+            f.morsel(
+                indexed,
+                indexedOut,
+                facts,
+                1,
+                new StringKernelPolicy(),
+                new StringKernelMetrics()));
+        assertOutput(
+            allOut,
+            new boolean[] {true, true, true, false, true, true},
+            new boolean[] {true, true, true, false, true, true});
+        assertSameOutput(bitsOut, indexedOut);
+        allOut.close();
+        bitsOut.close();
+        indexedOut.close();
       }
-      chunk.close();
     }
   }
 
   @Test
-  void callerCancellationBetweenMorselsPublishesNoPartialSecondResult() {
-    java.util.List<StringMorselKernels.Result> published = new java.util.ArrayList<>();
-    boolean cancelled = true;
-    if (!cancelled) {
-      fail("cancelled callers must not invoke or publish another morsel");
+  void selectionCannotReadBeyondPublishedMorsel() {
+    try (Fixture f = new Fixture(4);
+        SelectionVector selection = SelectionVector.all(0, 4)) {
+      f.input.appendUtf8(0, "a".getBytes());
+      f.input.appendUtf8(1, "b".getBytes());
+      f.input.setBaseAndCount(0, 2);
+      ValueVector out = f.output(4);
+      assertThrows(
+          IllegalArgumentException.class,
+          () ->
+              StringMorselKernels.evaluate(
+                  f.morsel(
+                      selection,
+                      out,
+                      new StringMorselKernels.EncodingFacts(),
+                      1,
+                      new StringKernelPolicy(),
+                      new StringKernelMetrics())));
+      out.close();
     }
-    assertTrue(published.isEmpty());
+  }
+
+  @Test
+  void encodingFactsRefreshWhenBatchGenerationChanges() {
+    try (Fixture f = new Fixture(1)) {
+      f.input.appendUtf8(0, "ascii".getBytes());
+      f.input.setBaseAndCount(0, 1);
+      StringMorselKernels.EncodingFacts facts = new StringMorselKernels.EncodingFacts();
+      assertEquals(StringEncodingFact.ASCII, facts.fact(f.input, 1));
+      f.chunk.reset(1);
+      f.input.appendUtf8(0, "é".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+      f.input.setBaseAndCount(0, 1);
+      assertEquals(StringEncodingFact.VALID_UTF8_NON_ASCII, facts.fact(f.input, 2));
+    }
+  }
+
+  @Test
+  void cancellationBetweenMorselsStopsInvocationAndPublication() {
+    try (Fixture f = new Fixture(1);
+        SelectionVector selection = SelectionVector.all(0, 1)) {
+      f.input.appendUtf8(0, "alpha".getBytes());
+      f.input.setBaseAndCount(0, 1);
+      ValueVector first = f.output(1);
+      ValueVector second = f.output(1);
+      AtomicInteger checks = new AtomicInteger();
+      AtomicInteger published = new AtomicInteger();
+      StringMorselKernels.EncodingFacts facts = new StringMorselKernels.EncodingFacts();
+      List<StringMorselKernels.Morsel> morsels =
+          List.of(
+              f.morsel(
+                  selection, first, facts, 1, new StringKernelPolicy(), new StringKernelMetrics()),
+              f.morsel(
+                  selection,
+                  second,
+                  facts,
+                  1,
+                  new StringKernelPolicy(),
+                  new StringKernelMetrics()));
+      int count =
+          StringMorselKernels.evaluateMorsels(
+              morsels, () -> checks.getAndIncrement() > 0, ignored -> published.incrementAndGet());
+      assertEquals(1, count);
+      assertEquals(1, published.get());
+      assertEquals(0, second.count());
+      first.close();
+      second.close();
+    }
+  }
+
+  @Test
+  void identicalEvaluationsReportIdenticalCounters() {
+    try (Fixture f = new Fixture(2);
+        SelectionVector all = SelectionVector.all(0, 2)) {
+      f.input.appendUtf8(0, "abcdefghijklmnopqrstuvwxyz".repeat(3).getBytes());
+      f.input.appendUtf8(1, "abcdefghijklmnopqrstuvwxyz".repeat(3).getBytes());
+      f.input.setBaseAndCount(0, 2);
+      StringMorselKernels.EncodingFacts facts = new StringMorselKernels.EncodingFacts();
+      StringKernelMetrics one = new StringKernelMetrics();
+      StringKernelMetrics two = new StringKernelMetrics();
+      ValueVector oneOut = f.output(2), twoOut = f.output(2);
+      StringMorselKernels.evaluate(f.morsel(all, oneOut, facts, 1, new StringKernelPolicy(), one));
+      StringMorselKernels.evaluate(f.morsel(all, twoOut, facts, 1, new StringKernelPolicy(), two));
+      assertEquals(one.snapshot(), two.snapshot());
+      assertEquals(2, one.snapshot().scalarRows());
+      oneOut.close();
+      twoOut.close();
+    }
+  }
+
+  @Test
+  void measuredPolicyAttributesIntegratedVectorRows() {
+    try (Fixture f = new Fixture(1);
+        SelectionVector all = SelectionVector.all(0, 1)) {
+      f.input.appendUtf8(0, "alpha".getBytes());
+      f.input.setBaseAndCount(0, 1);
+      ValueVector output = f.output(1);
+      StringKernelMetrics metrics = new StringKernelMetrics();
+      StringKernelPolicy policy =
+          StringKernelPolicy.measuredForTests(
+              StringKernelPolicy.currentMachineFacts(),
+              StringKernelPolicyTest.vectorRow(StringKernelPolicy.Operation.CONTAINS));
+      StringMorselKernels.evaluate(
+          f.morsel(all, output, new StringMorselKernels.EncodingFacts(), 1, policy, metrics));
+      assertEquals(1, metrics.snapshot().vectorRows());
+      assertEquals(0, metrics.snapshot().scalarRows());
+      assertTrue(metrics.snapshot().decisionReason().contains("test-vector-row"));
+      output.close();
+    }
+  }
+
+  private static void assertSameOutput(ValueVector a, ValueVector b) {
+    assertEquals(a.count(), b.count());
+    for (int i = 0; i < a.count(); i++) {
+      assertEquals(a.isNull(i), b.isNull(i));
+      if (!a.isNull(i)) assertEquals(a.getBoolean(i), b.getBoolean(i));
+    }
+  }
+
+  private static void assertOutput(ValueVector o, boolean[] v, boolean[] valid) {
+    assertEquals(v.length, o.count());
+    for (int i = 0; i < v.length; i++) {
+      assertEquals(!valid[i], o.isNull(i));
+      if (valid[i]) assertEquals(v[i], o.getBoolean(i));
+    }
+  }
+
+  private static final class Fixture implements AutoCloseable {
+    final MemoryScope scope = MemoryScope.create("morsel", ScopeRole.QUERY);
+    final MemoryGovernor governor = new MemoryGovernor(1 << 20, new MemoryMetrics());
+    final DataChunk chunk;
+    final ValueVector input;
+
+    Fixture(int capacity) {
+      chunk = DataChunk.create(capacity, governor, scope);
+      input =
+          ValueVector.allocate(VectorLayout.utf8(true), capacity, chunk.state(), governor, scope);
+      chunk.setVector(0, input);
+    }
+
+    ValueVector output(int capacity) {
+      return ValueVector.allocate(
+          VectorLayout.booleanLayout(true),
+          capacity,
+          DataChunkState.create(capacity, governor, scope),
+          governor,
+          scope);
+    }
+
+    StringMorselKernels.Morsel morsel(
+        SelectionVector s,
+        ValueVector out,
+        StringMorselKernels.EncodingFacts facts,
+        long gen,
+        StringKernelPolicy policy,
+        StringKernelMetrics metrics) {
+      return new StringMorselKernels.Morsel(
+          input,
+          s,
+          Utf8ConstantPool.encode("a"),
+          StringKernelPolicy.Operation.CONTAINS,
+          policy,
+          StringKernelPolicy.currentMachineFacts(),
+          facts,
+          gen,
+          out,
+          metrics);
+    }
+
+    public void close() {
+      chunk.close();
+      scope.close();
+    }
   }
 }

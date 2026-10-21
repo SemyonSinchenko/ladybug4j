@@ -11,7 +11,7 @@ public final class ByteStringView implements AutoCloseable {
   private final BufferLease lease;
   private final long offset;
   private final int length;
-  private final StringEncodingFact encodingFact;
+  private volatile StringEncodingFact encodingFact;
 
   private ByteStringView(
       BufferLease lease, long offset, int length, StringEncodingFact encodingFact) {
@@ -56,6 +56,21 @@ public final class ByteStringView implements AutoCloseable {
   public StringEncodingFact encodingFact() {
     ensureOpen();
     return encodingFact;
+  }
+
+  /** Confirms and memoizes the encoding fact when the producer supplied {@code UNKNOWN}. */
+  public StringEncodingFact confirmEncoding() {
+    ensureOpen();
+    StringEncodingFact current = encodingFact;
+    if (current != StringEncodingFact.UNKNOWN) {
+      return current;
+    }
+    synchronized (this) {
+      if (encodingFact == StringEncodingFact.UNKNOWN) {
+        encodingFact = AsciiVectorKernels.confirmEncoding(bytes(), 0, length);
+      }
+      return encodingFact;
+    }
   }
 
   /** Returns a fresh bounded segment whose lifetime cannot exceed this view's lease. */

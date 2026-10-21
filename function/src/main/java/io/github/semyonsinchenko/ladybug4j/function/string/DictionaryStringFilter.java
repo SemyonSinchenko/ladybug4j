@@ -1,6 +1,11 @@
 package io.github.semyonsinchenko.ladybug4j.function.string;
 
-/** Evaluates a byte predicate once per readable dictionary entry and maps it to row results. */
+import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
+import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
+
+/**
+ * Evaluates a byte predicate once per referenced readable dictionary entry and maps row results.
+ */
 public final class DictionaryStringFilter {
   @FunctionalInterface
   public interface Predicate {
@@ -17,67 +22,95 @@ public final class DictionaryStringFilter {
     boolean readableForWholeEvaluation();
   }
 
-  public record Result(boolean[] values, boolean[] validity) {
-    public Result {
-      values = values.clone();
-      validity = validity.clone();
-      if (values.length != validity.length)
-        throw new IllegalArgumentException("result lengths differ");
-    }
-
-    @Override
-    public boolean[] values() {
-      return values.clone();
-    }
-
-    @Override
-    public boolean[] validity() {
-      return validity.clone();
-    }
-  }
-
   private DictionaryStringFilter() {}
 
-  public static Result evaluate(
-      Entries entries, int[] dictionaryIndexes, Predicate predicate, StringKernelMetrics metrics) {
-    if (entries == null || dictionaryIndexes == null || predicate == null || metrics == null) {
-      throw new IllegalArgumentException("dictionary filter arguments must be non-null");
-    }
+  /** Writes row values and Arrow-polarity validity into caller-owned nullable Boolean output. */
+  public static void evaluate(
+      Entries entries,
+      int[] dictionaryIndexes,
+      Predicate predicate,
+      ValueVector output,
+      StringKernelMetrics metrics) {
+    requireArguments(entries, dictionaryIndexes, predicate, output, metrics);
     int entryCount = entries.entryCount();
     if (entryCount < 0) throw new IllegalArgumentException("negative entry count");
     validateIndexes(dictionaryIndexes, entryCount);
-    boolean[] values = new boolean[dictionaryIndexes.length];
-    boolean[] validity = new boolean[dictionaryIndexes.length];
+    if (dictionaryIndexes.length > output.capacity()) {
+      throw new IllegalArgumentException("dictionary rows exceed output capacity");
+    }
+    output.setBaseAndCount(0, dictionaryIndexes.length);
     if (!entries.readableForWholeEvaluation()) {
       metrics.recordFallback("dictionary bytes unavailable for whole-evaluation lifetime");
       for (int row = 0; row < dictionaryIndexes.length; row++) {
-        int entry = dictionaryIndexes[row];
-        if (entries.isNull(entry)) continue;
+        evaluateRow(entries, dictionaryIndexes[row], predicate, output, row, metrics);
+      }
+      output.clearPublicationTail();
+      return;
+    }
+
+    metrics.recordDecision("dictionary distinct-entry scalar evaluation");
+    java.util.HashMap<Integer, Boolean> entryValues = new java.util.HashMap<>();
+    long nonNullRows = 0;
+    long evaluatedEntries = 0;
+    for (int row = 0; row < dictionaryIndexes.length; row++) {
+      int entry = dictionaryIndexes[row];
+      if (entries.isNull(entry)) {
+        output.setNull(row);
+        continue;
+      }
+      nonNullRows++;
+      Boolean value = entryValues.get(entry);
+      if (value == null && !entryValues.containsKey(entry)) {
         try (ByteStringView view = entries.openEntry(entry)) {
-          values[row] = predicate.test(view);
-          validity[row] = true;
+          view.confirmEncoding();
+          value = predicate.test(view);
+          entryValues.put(entry, value);
+          evaluatedEntries++;
           metrics.recordScalarRow();
         }
       }
-      return new Result(values, validity);
+      output.setBoolean(row, value);
+      output.setNonNull(row);
     }
-    boolean[] entryValues = new boolean[entryCount];
-    boolean[] entryValidity = new boolean[entryCount];
-    for (int entry = 0; entry < entryCount; entry++) {
-      if (entries.isNull(entry)) continue;
-      try (ByteStringView view = entries.openEntry(entry)) {
-        entryValues[entry] = predicate.test(view);
-        entryValidity[entry] = true;
-        metrics.recordScalarRow();
-      }
+    metrics.recordComparisonsAvoided(nonNullRows - evaluatedEntries);
+    output.clearPublicationTail();
+  }
+
+  private static void evaluateRow(
+      Entries entries,
+      int entry,
+      Predicate predicate,
+      ValueVector output,
+      int row,
+      StringKernelMetrics metrics) {
+    if (entries.isNull(entry)) {
+      output.setNull(row);
+      return;
     }
-    for (int row = 0; row < dictionaryIndexes.length; row++) {
-      int entry = dictionaryIndexes[row];
-      values[row] = entryValues[entry];
-      validity[row] = entryValidity[entry];
+    try (ByteStringView view = entries.openEntry(entry)) {
+      view.confirmEncoding();
+      output.setBoolean(row, predicate.test(view));
+      output.setNonNull(row);
+      metrics.recordScalarRow();
     }
-    metrics.recordComparisonsAvoided(Math.max(0L, dictionaryIndexes.length - (long) entryCount));
-    return new Result(values, validity);
+  }
+
+  private static void requireArguments(
+      Entries entries,
+      int[] dictionaryIndexes,
+      Predicate predicate,
+      ValueVector output,
+      StringKernelMetrics metrics) {
+    if (entries == null
+        || dictionaryIndexes == null
+        || predicate == null
+        || output == null
+        || metrics == null) {
+      throw new IllegalArgumentException("dictionary filter arguments must be non-null");
+    }
+    if (output.layout().form() != VectorLayout.Form.BOOLEAN || !output.layout().nullable()) {
+      throw new IllegalArgumentException("dictionary output must be a nullable Boolean vector");
+    }
   }
 
   private static void validateIndexes(int[] indexes, int entryCount) {

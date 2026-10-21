@@ -65,4 +65,12 @@ class ByteStringViewAndConstantTest {
         AsciiVectorKernels.confirmEncoding(MemorySegment.ofArray(bytes), 0, bytes.length));
     assertFalse(StringEncodingFact.UNKNOWN.permitsAsciiFastPath());
   }
+
+  @Test
+  void nullOperandsReadNoBytesEvenWhenViewIsAbsent() {
+    assertEquals(0, StringKernels.byteLength(true, null));
+    assertNull(StringKernels.equals(true, null, false, null));
+    assertNull(StringKernels.notEquals(false, null, true, null));
+    assertNull(StringKernels.contains(true, null, false, null));
+  }
 }

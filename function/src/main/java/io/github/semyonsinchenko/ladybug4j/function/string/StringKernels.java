@@ -29,6 +29,17 @@ public final class StringKernels {
     return !equals(left, right);
   }
 
+  public static Boolean equals(
+      boolean leftNull, ByteStringView left, boolean rightNull, ByteStringView right) {
+    return leftNull || rightNull ? null : equals(left, right);
+  }
+
+  public static Boolean notEquals(
+      boolean leftNull, ByteStringView left, boolean rightNull, ByteStringView right) {
+    Boolean equal = equals(leftNull, left, rightNull, right);
+    return equal == null ? null : !equal;
+  }
+
   public static boolean equals(
       MemorySegment left,
       long leftOffset,
@@ -54,6 +65,11 @@ public final class StringKernels {
     return true;
   }
 
+  public static Boolean contains(
+      boolean haystackNull, ByteStringView haystack, boolean needleNull, ByteStringView needle) {
+    return haystackNull || needleNull ? null : contains(haystack, needle);
+  }
+
   public static boolean contains(ByteStringView haystack, ByteStringView needle) {
     return contains(
         haystack.bytes(), 0, haystack.length(), needle.bytes(), 0, needle.length(), null);
@@ -69,7 +85,7 @@ public final class StringKernels {
       StringKernelMetrics metrics) {
     checkRange(haystack, haystackOffset, haystackLength);
     checkRange(needle, needleOffset, needleLength);
-    if (needleLength == 0) return true;
+    if (needleLength == 0) return false;
     if (needleLength > haystackLength) return false;
     byte first = needle.get(ValueLayout.JAVA_BYTE, needleOffset);
     for (int candidate = 0; candidate <= haystackLength - needleLength; candidate++) {

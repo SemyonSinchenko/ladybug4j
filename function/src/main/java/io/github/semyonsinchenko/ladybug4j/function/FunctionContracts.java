@@ -85,7 +85,8 @@ public final class FunctionContracts {
           "DictionaryStringFilter",
           "LBJ-function-dictionary-string-filter",
           Set.of(),
-          "evaluate each readable distinct dictionary entry once and map row indexes");
+          "evaluate each referenced readable dictionary entry once into caller-owned vector"
+              + " output");
 
   /** Evaluation-local deterministic string metrics. */
   public static final SupportEntry STRING_KERNEL_METRICS =

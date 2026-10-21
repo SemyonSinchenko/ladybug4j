@@ -87,7 +87,7 @@ public final class AsciiVectorKernels {
       StringKernelMetrics metrics) {
     StringKernels.checkRange(haystack, haystackOffset, haystackLength);
     StringKernels.checkRange(needle, needleOffset, needleLength);
-    if (needleLength == 0) return true;
+    if (needleLength == 0) return false;
     if (needleLength > haystackLength) return false;
     if (needleLength > SPECIES.length()) {
       return StringKernels.contains(
