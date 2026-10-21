@@ -811,11 +811,51 @@
     },
     {
       "area": "storage",
+      "contract": "ChunkedNodeGroup",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-storage-chunked-node-group",
+      "ownership": ["EXECUTION_GLOBAL", "WORKER_LOCAL"],
+      "supportedScope": "the checkpointed chunked group of each node group (one per group in v0.21.1, holding all of its rows split into segments): chunk-level zone-map skip, committed visibility, segment-level zone-map drops, semi-mask intersection, then column decode into dense morsels of at most one vector capacity"
+    },
+    {
+      "area": "storage",
       "contract": "Codec",
-      "status": "PLACEHOLDER",
+      "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-storage-codec",
-      "ownership": ["DURABLE"],
-      "supportedScope": ""
+      "ownership": ["IMMUTABLE_PLAN"],
+      "supportedScope": "the v0.21.1 codec subset required by benchmark fixtures: uncompressed, constant, integer bit-packing (fastpfor 32-value chunks with frame-of-reference), and boolean bit-packing; other codecs fail deterministically"
+    },
+    {
+      "area": "storage",
+      "contract": "Codecs",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-storage-codecs",
+      "ownership": ["IMMUTABLE_PLAN"],
+      "supportedScope": "fixture-verified v0.21.1 wire decoders: little-endian uncompressed values, zero-page constant segments, fastpfor integer bit-packing with statistics-derived frame-of-reference, and one-bit-per-value boolean packing"
+    },
+    {
+      "area": "storage",
+      "contract": "ColumnPredicate",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-storage-column-predicate",
+      "ownership": ["IMMUTABLE_PLAN"],
+      "supportedScope": "typed constant comparisons, null tests, and string equality with native two-valued zone-map checks; expression evaluation stays in later stages"
+    },
+    {
+      "area": "storage",
+      "contract": "ColumnPredicateSet",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-storage-column-predicate-set",
+      "ownership": ["IMMUTABLE_PLAN"],
+      "supportedScope": "per-column predicate conjunctions driving chunk-level and segment-level zone-map skips"
+    },
+    {
+      "area": "storage",
+      "contract": "CommittedVisibility",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-storage-committed-visibility",
+      "ownership": ["IMMUTABLE_PLAN"],
+      "supportedScope": "checkpointed insertion/deletion version records of clean files at the latest committed snapshot, including per-slot deletion arrays; transaction-local rows and update overlays stay placeholders"
     },
     {
       "area": "storage",
@@ -868,10 +908,42 @@
     {
       "area": "storage",
       "contract": "NodeGroup",
-      "status": "PLACEHOLDER",
+      "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-storage-node-group",
-      "ownership": ["DURABLE"],
-      "supportedScope": ""
+      "ownership": ["EXECUTION_GLOBAL"],
+      "supportedScope": "checkpointed REGULAR node groups of v0.21.1 node tables: morsels of at most one vector capacity that never cross a chunked-group boundary; CSR-format groups stay the stage-09 placeholder"
+    },
+    {
+      "area": "storage",
+      "contract": "NodeGroupCollection",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-storage-node-group-collection",
+      "ownership": ["EXECUTION_GLOBAL"],
+      "supportedScope": "ID-ordered checkpointed node groups validated against the declared table cardinality and file geometry before any page read"
+    },
+    {
+      "area": "storage",
+      "contract": "NodeGroupScanState",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-storage-node-group-scan-state",
+      "ownership": ["WORKER_LOCAL"],
+      "supportedScope": "projected columns opened per chunked group only, pushed predicates, visibility, and decode accounting; unprojected columns never resolve codecs or read pages"
+    },
+    {
+      "area": "storage",
+      "contract": "NodeTable",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-storage-node-table",
+      "ownership": ["EXECUTION_GLOBAL", "WORKER_LOCAL"],
+      "supportedScope": "projected, visibility-aware node-column scans of clean v0.21.1 files: INT64/DATE/BOOL/STRING plus other fixed-width bodies under uncompressed, constant, integer bit-packing, and boolean bit-packing codecs; no writes, local storage, transaction-local rows, nested columns, CSR rows, or index content"
+    },
+    {
+      "area": "storage",
+      "contract": "NodeTableScanState",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-storage-node-table-scan-state",
+      "ownership": ["WORKER_LOCAL"],
+      "supportedScope": "single-worker morsel iteration across node-group, chunked-group, and vector boundaries into dense stage-05 DataChunks of at most 2048 rows"
     },
     {
       "area": "storage",
@@ -907,6 +979,22 @@
     },
     {
       "area": "storage",
+      "contract": "ScanMetrics",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-storage-scan-metrics",
+      "ownership": ["WORKER_LOCAL"],
+      "supportedScope": "pages read/skipped by reason, groups and segments skipped, bytes read/decompressed/copied with reasons, values decoded, rows dropped by visibility and predicates, morsels emitted"
+    },
+    {
+      "area": "storage",
+      "contract": "SemiMask",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-storage-semi-mask",
+      "ownership": ["EXECUTION_GLOBAL"],
+      "supportedScope": "native SemiMask contract: mask, maskRange, isMasked, range, enable; the scan applies the cheap range pre-check and the final intersection"
+    },
+    {
+      "area": "storage",
       "contract": "SerializedValueVector",
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-storage-serialized-value-vector",
@@ -932,10 +1020,10 @@
     {
       "area": "storage",
       "contract": "StorageTable",
-      "status": "PLACEHOLDER",
+      "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-storage-table",
       "ownership": ["DURABLE"],
-      "supportedScope": ""
+      "supportedScope": "read-only node-table storage of clean v0.21.1 files (F0 prerequisites, no pending WAL/shadow artifacts); relationship and index-backed tables stay placeholders"
     },
     {
       "area": "storage",

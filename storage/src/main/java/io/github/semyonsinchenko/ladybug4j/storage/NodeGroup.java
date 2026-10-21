@@ -1,9 +1,153 @@
 package io.github.semyonsinchenko.ladybug4j.storage;
 
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
+import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
+import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
+import io.github.semyonsinchenko.ladybug4j.storage.StorageMetadata.NodeGroupMetadata;
+import java.util.ArrayList;
+import java.util.List;
+
 /**
- * A node group: the durable chunking unit of node table column data.
+ * A node group: the durable chunking unit of node table column data, holding the checkpointed
+ * chunked groups of one {@value SystemConfig#NODE_GROUP_SIZE}-row window and mirroring native
+ * {@code NodeGroup::scan}: morsels span at most one vector capacity, never cross a chunked-group
+ * boundary, and honor the declared chunked-group row counts.
  *
- * <p>Native counterpart: {@code src/include/storage/table/node_group.h}. Node groups bound page
- * ranges of compressed column chunks; decoding them is staged work, not stage-02 behavior.
+ * <p>The enabled semi mask checks twice like native {@code NodeTable::applySemiMaskFilter}: a cheap
+ * range pre-check avoids column I/O for morsels without masked offsets, and the final intersection
+ * keeps only masked rows.
+ *
+ * <p>Lifetime: derived metadata of one open table ({@code EXECUTION_GLOBAL}); no buffers or leases
+ * are owned.
  */
-public interface NodeGroup {}
+public final class NodeGroup {
+
+  private final long groupIndex;
+  private final List<ChunkedNodeGroup> chunkedGroups;
+
+  private NodeGroup(long groupIndex, List<ChunkedNodeGroup> chunkedGroups) {
+    this.groupIndex = groupIndex;
+    this.chunkedGroups = chunkedGroups;
+  }
+
+  /** The node group's position in its table. */
+  long groupIndex() {
+    return groupIndex;
+  }
+
+  /** The checkpointed chunked groups in row order. */
+  List<ChunkedNodeGroup> chunkedGroups() {
+    return chunkedGroups;
+  }
+
+  /** The declared row count: the last chunked group's end. */
+  long numRows() {
+    return chunkedGroups.isEmpty()
+        ? 0
+        : chunkedGroups.get(chunkedGroups.size() - 1).startRowIdx()
+            + chunkedGroups.get(chunkedGroups.size() - 1).numRows();
+  }
+
+  /**
+   * Validates and builds one node group from decoded metadata. CSR-format groups are the stage-09
+   * relationship-read placeholder and fail deterministically before any page read.
+   */
+  static NodeGroup open(
+      String tableName, NodeGroupMetadata metadata, int columnCount, long filePageCount) {
+    if (metadata.isCsr()) {
+      throw new UnsupportedFeatureException(
+          StorageContracts.CSR_GROUP,
+          tableName
+              + " node group "
+              + metadata.groupIndex()
+              + ": relationship/CSR column reads are stage-09 scope");
+    }
+    if (metadata.checkpointed() == null) {
+      throw new FormatException(
+          tableName + " node group " + metadata.groupIndex() + " carries no checkpointed data");
+    }
+    List<ChunkedNodeGroup> chunkedGroups = new ArrayList<>();
+    // A checkpointed REGULAR node group serializes exactly one chunked-group body in v0.21.1.
+    List<StorageMetadata.ChunkedGroupBody> bodies = List.of(metadata.checkpointed().body());
+    ChunkedNodeGroup previous = null;
+    for (int i = 0; i < bodies.size(); i++) {
+      ChunkedNodeGroup chunked =
+          ChunkedNodeGroup.open(
+              tableName, bodies.get(i), columnCount, filePageCount, metadata.groupIndex());
+      if (previous != null) {
+        long expectedStart = previous.startRowIdx() + previous.numRows();
+        if (chunked.startRowIdx() != expectedStart) {
+          throw new FormatException(
+              tableName
+                  + " node group "
+                  + metadata.groupIndex()
+                  + ": chunked group "
+                  + i
+                  + " starts at row "
+                  + chunked.startRowIdx()
+                  + " but the previous group ends at "
+                  + expectedStart);
+        }
+      } else if (chunked.startRowIdx() != 0) {
+        throw new FormatException(
+            tableName
+                + " node group "
+                + metadata.groupIndex()
+                + ": first chunked group starts at row "
+                + chunked.startRowIdx()
+                + " instead of 0");
+      }
+      chunkedGroups.add(chunked);
+      previous = chunked;
+    }
+    return new NodeGroup(metadata.groupIndex(), chunkedGroups);
+  }
+
+  /**
+   * Scans the next morsel of at most {@value SystemConfig#DEFAULT_VECTOR_CAPACITY} rows into {@code
+   * output} as one dense batch and returns its row count, or {@code -1} when the node group is
+   * exhausted. Advances the state's chunked-group and row cursors.
+   */
+  int scan(NodeGroupScanState state, DataChunk output) {
+    if (state.chunkedGroupIdx < 0) {
+      state.chunkedGroupIdx = 0;
+    }
+    while (state.chunkedGroupIdx < chunkedGroups.size()) {
+      ChunkedNodeGroup chunked = chunkedGroups.get(state.chunkedGroupIdx);
+      long chunkEnd = chunked.startRowIdx() + chunked.numRows();
+      if (state.nextRowToScan >= chunkEnd) {
+        state.chunkedGroupIdx++;
+        continue;
+      }
+      int rowIdxInChunk = (int) (state.nextRowToScan - chunked.startRowIdx());
+      int numRowsToScan =
+          (int) Math.min(chunked.numRows() - rowIdxInChunk, SystemConfig.DEFAULT_VECTOR_CAPACITY);
+      long startNodeOffset =
+          groupIndex * (long) SystemConfig.NODE_GROUP_SIZE + chunked.startRowIdx();
+      // Opening resolves metadata and codecs only; no page is read.
+      state.openColumnsFor(chunked, state.chunkedGroupIdx, chunked.chunks());
+      // Cheap semi-mask range pre-check: skip column I/O when the morsel holds no masked offset.
+      long[] maskPositions = null;
+      if (state.semiMask != null && state.semiMask.isEnabled()) {
+        maskPositions =
+            state.semiMask.rangeToArray(
+                startNodeOffset + rowIdxInChunk, startNodeOffset + rowIdxInChunk + numRowsToScan);
+        if (maskPositions.length == 0) {
+          state.metrics.recordPagesSkipped(
+              ScanMetrics.SkipReason.SEMI_MASK_EMPTY, state.projectedPageCount());
+          state.nextRowToScan += numRowsToScan;
+          continue;
+        }
+      }
+      int emitted =
+          chunked.scan(state, rowIdxInChunk, numRowsToScan, startNodeOffset, maskPositions, output);
+      state.nextRowToScan += numRowsToScan;
+      if (emitted > 0) {
+        return emitted;
+      }
+      // The morsel was fully dropped (zone map, visibility, or mask); the loop slides the window
+      // to the next morsel of the same chunked group until the group is exhausted.
+    }
+    return -1;
+  }
+}

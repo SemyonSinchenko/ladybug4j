@@ -1,0 +1,8 @@
+Opening the database at path: /tmp/lbug-node-scan-fixtures-ghdab921/scan-db in read-only mode.
+Enter ":help" for usage hints.
+mode set as csv
+COUNT(n._ID)
+10000
+(1 tuple)
+(1 column)
+Time: 8.02ms (compiling), 1.15ms (executing)

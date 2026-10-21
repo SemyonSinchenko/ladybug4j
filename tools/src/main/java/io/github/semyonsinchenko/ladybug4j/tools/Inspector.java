@@ -141,9 +141,11 @@ public final class Inspector {
         out.append("  ,\"storageMetadata\": ")
             .append(MetadataJson.render(report.storageMetadata()))
             .append("\n");
+        out.append("  ,\"nodeScan\": ").append(NodeScanJson.render(report.nodeScan())).append("\n");
       } else {
         out.append("  ,\"catalog\": null\n");
         out.append("  ,\"storageMetadata\": null\n");
+        out.append("  ,\"nodeScan\": null\n");
       }
       out.append("}\n");
       return out.toString();
@@ -188,6 +190,40 @@ public final class Inspector {
     }
   }
 
+  /** Deterministic JSON rendering of the node-scan report section. */
+  static final class NodeScanJson {
+
+    private NodeScanJson() {}
+
+    static String render(FormatInspector.NodeScanReport nodeScan) {
+      if (nodeScan == null) {
+        return "null";
+      }
+      StringBuilder out = new StringBuilder();
+      out.append("{\n    \"scope\": \"").append(Json.escape(nodeScan.scope())).append("\",\n");
+      out.append("    \"tables\": [");
+      var tables = nodeScan.tables();
+      for (int i = 0; i < tables.size(); i++) {
+        FormatInspector.NodeScanReport.TableScan table = tables.get(i);
+        out.append("\n      {\"tableName\": \"")
+            .append(Json.escape(table.tableName()))
+            .append("\", \"nodeGroups\": ")
+            .append(table.nodeGroups())
+            .append(", \"rows\": ")
+            .append(table.rows())
+            .append(", \"columnCodecs\": [");
+        for (int c = 0; c < table.columnCodecs().size(); c++) {
+          out.append("\"").append(Json.escape(table.columnCodecs().get(c))).append("\"");
+          out.append(c == table.columnCodecs().size() - 1 ? "" : ", ");
+        }
+        out.append("]}");
+        out.append(i == tables.size() - 1 ? "\n    " : ",");
+      }
+      out.append("]\n  }");
+      return out.toString();
+    }
+  }
+
   /** Human-readable rendering of one inspection report. */
   static final class Human {
 
@@ -218,6 +254,7 @@ public final class Inspector {
             .append(Human.storageMetadata(report.storageMetadata()))
             .append("\n");
         Human.appendStorageDetails(out, report.storageMetadata());
+        Human.appendNodeScan(out, report.nodeScan());
       }
       out.append("  opaque ranges:      ");
       List<FormatInspector.OpaqueRange> ranges = report.opaqueRangesSorted();
@@ -237,6 +274,24 @@ public final class Inspector {
         }
       }
       return out.toString();
+    }
+
+    private static void appendNodeScan(StringBuilder out, FormatInspector.NodeScanReport nodeScan) {
+      if (nodeScan == null) {
+        return;
+      }
+      out.append("  node scan:          ").append(nodeScan.scope()).append("\n");
+      for (FormatInspector.NodeScanReport.TableScan table : nodeScan.tables()) {
+        out.append("    ")
+            .append(table.tableName())
+            .append(": node groups ")
+            .append(table.nodeGroups())
+            .append(", rows ")
+            .append(table.rows())
+            .append(", codecs ")
+            .append(table.columnCodecs())
+            .append("\n");
+      }
     }
 
     private static String catalogSets(Catalog catalog) {

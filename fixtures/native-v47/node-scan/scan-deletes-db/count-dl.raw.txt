@@ -1,0 +1,8 @@
+Opening the database at path: /tmp/lbug-node-scan-fixtures-ghdab921/scan-deletes-db in read-only mode.
+Enter ":help" for usage hints.
+mode set as csv
+COUNT(n._ID)
+6863
+(1 tuple)
+(1 column)
+Time: 7.97ms (compiling), 0.98ms (executing)

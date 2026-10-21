@@ -27,13 +27,66 @@ public final class StorageContracts {
           "v0.21.1 sibling-path existence check before database open or decoded-content "
               + "inspection; refuses without mutation and names every detected artifact class");
 
-  /** Durable table contract. */
+  /**
+   * Durable table contract: read-only node-table storage is implemented by {@link NodeTable};
+   * relationship tables stay placeholders behind the same interface.
+   */
   public static final SupportEntry STORAGE_TABLE =
-      placeholder("storage", "StorageTable", "LBJ-storage-table", Set.of(StateOwnership.DURABLE));
+      implemented(
+          "storage",
+          "StorageTable",
+          "LBJ-storage-table",
+          Set.of(StateOwnership.DURABLE),
+          "read-only node-table storage of clean v0.21.1 files (F0 prerequisites, no pending "
+              + "WAL/shadow artifacts); relationship and index-backed tables stay placeholders");
 
-  /** Durable node group contract. */
+  /**
+   * The node-table scan surface: catalog-backed open with full geometry validation, projected
+   * morsel scans, and the synthesized internal-ID column.
+   */
+  public static final SupportEntry NODE_TABLE =
+      implemented(
+          "storage",
+          "NodeTable",
+          "LBJ-storage-node-table",
+          Set.of(StateOwnership.EXECUTION_GLOBAL, StateOwnership.WORKER_LOCAL),
+          "projected, visibility-aware node-column scans of clean v0.21.1 files: INT64/DATE/BOOL/"
+              + "STRING plus other fixed-width bodies under uncompressed, constant, integer "
+              + "bit-packing, and boolean bit-packing codecs; no writes, local storage, "
+              + "transaction-local rows, nested columns, CSR rows, or index content");
+
+  /** Durable node group contract: checkpointed chunked groups of one node-group window. */
   public static final SupportEntry NODE_GROUP =
-      placeholder("storage", "NodeGroup", "LBJ-storage-node-group", Set.of(StateOwnership.DURABLE));
+      implemented(
+          "storage",
+          "NodeGroup",
+          "LBJ-storage-node-group",
+          Set.of(StateOwnership.EXECUTION_GLOBAL),
+          "checkpointed REGULAR node groups of v0.21.1 node tables: morsels of at most one vector "
+              + "capacity that never cross a chunked-group boundary; CSR-format groups stay the "
+              + "stage-09 placeholder");
+
+  /** The node groups of one node table in native ID order. */
+  public static final SupportEntry NODE_GROUP_COLLECTION =
+      implemented(
+          "storage",
+          "NodeGroupCollection",
+          "LBJ-storage-node-group-collection",
+          Set.of(StateOwnership.EXECUTION_GLOBAL),
+          "ID-ordered checkpointed node groups validated against the declared table cardinality "
+              + "and file geometry before any page read");
+
+  /** One checkpointed chunked group and its native scan order. */
+  public static final SupportEntry CHUNKED_NODE_GROUP =
+      implemented(
+          "storage",
+          "ChunkedNodeGroup",
+          "LBJ-storage-chunked-node-group",
+          Set.of(StateOwnership.EXECUTION_GLOBAL, StateOwnership.WORKER_LOCAL),
+          "the checkpointed chunked group of each node group (one per group in v0.21.1, holding "
+              + "all of its rows split into segments): chunk-level zone-map skip, committed "
+              + "visibility, segment-level zone-map drops, semi-mask intersection, then column "
+              + "decode into dense morsels of at most one vector capacity");
 
   /** Durable CSR group contract. */
   public static final SupportEntry CSR_GROUP =
@@ -41,7 +94,96 @@ public final class StorageContracts {
 
   /** Durable compression codec contract. */
   public static final SupportEntry CODEC =
-      placeholder("storage", "Codec", "LBJ-storage-codec", Set.of(StateOwnership.DURABLE));
+      implemented(
+          "storage",
+          "Codec",
+          "LBJ-storage-codec",
+          Set.of(StateOwnership.IMMUTABLE_PLAN),
+          "the v0.21.1 codec subset required by benchmark fixtures: uncompressed, constant, "
+              + "integer bit-packing (fastpfor 32-value chunks with frame-of-reference), and "
+              + "boolean bit-packing; other codecs fail deterministically");
+
+  /** The codec set and its factory. */
+  public static final SupportEntry CODECS =
+      implemented(
+          "storage",
+          "Codecs",
+          "LBJ-storage-codecs",
+          Set.of(StateOwnership.IMMUTABLE_PLAN),
+          "fixture-verified v0.21.1 wire decoders: little-endian uncompressed values, zero-page "
+              + "constant segments, fastpfor integer bit-packing with statistics-derived "
+              + "frame-of-reference, and one-bit-per-value boolean packing");
+
+  /** One pushed constant predicate with its zone-map check. */
+  public static final SupportEntry COLUMN_PREDICATE =
+      implemented(
+          "storage",
+          "ColumnPredicate",
+          "LBJ-storage-column-predicate",
+          Set.of(StateOwnership.IMMUTABLE_PLAN),
+          "typed constant comparisons, null tests, and string equality with native two-valued "
+              + "zone-map checks; expression evaluation stays in later stages");
+
+  /** The pushed predicate set of one scanned column. */
+  public static final SupportEntry COLUMN_PREDICATE_SET =
+      implemented(
+          "storage",
+          "ColumnPredicateSet",
+          "LBJ-storage-column-predicate-set",
+          Set.of(StateOwnership.IMMUTABLE_PLAN),
+          "per-column predicate conjunctions driving chunk-level and segment-level zone-map skips");
+
+  /** The node-offset semi mask a scan intersects with. */
+  public static final SupportEntry SEMI_MASK =
+      implemented(
+          "storage",
+          "SemiMask",
+          "LBJ-storage-semi-mask",
+          Set.of(StateOwnership.EXECUTION_GLOBAL),
+          "native SemiMask contract: mask, maskRange, isMasked, range, enable; the scan applies "
+              + "the cheap range pre-check and the final intersection");
+
+  /** Committed visibility from checkpointed version records. */
+  public static final SupportEntry COMMITTED_VISIBILITY =
+      implemented(
+          "storage",
+          "CommittedVisibility",
+          "LBJ-storage-committed-visibility",
+          Set.of(StateOwnership.IMMUTABLE_PLAN),
+          "checkpointed insertion/deletion version records of clean files at the latest committed "
+              + "snapshot, including per-slot deletion arrays; transaction-local rows and update "
+              + "overlays stay placeholders");
+
+  /** Per-scan decode accounting. */
+  public static final SupportEntry SCAN_METRICS =
+      implemented(
+          "storage",
+          "ScanMetrics",
+          "LBJ-storage-scan-metrics",
+          Set.of(StateOwnership.WORKER_LOCAL),
+          "pages read/skipped by reason, groups and segments skipped, bytes read/decompressed/"
+              + "copied with reasons, values decoded, rows dropped by visibility and predicates, "
+              + "morsels emitted");
+
+  /** The per-worker scan state of one node group. */
+  public static final SupportEntry NODE_GROUP_SCAN_STATE =
+      implemented(
+          "storage",
+          "NodeGroupScanState",
+          "LBJ-storage-node-group-scan-state",
+          Set.of(StateOwnership.WORKER_LOCAL),
+          "projected columns opened per chunked group only, pushed predicates, visibility, and "
+              + "decode accounting; unprojected columns never resolve codecs or read pages");
+
+  /** The morsel loop of one node-table scan. */
+  public static final SupportEntry NODE_TABLE_SCAN_STATE =
+      implemented(
+          "storage",
+          "NodeTableScanState",
+          "LBJ-storage-node-table-scan-state",
+          Set.of(StateOwnership.WORKER_LOCAL),
+          "single-worker morsel iteration across node-group, chunked-group, and vector "
+              + "boundaries into dense stage-05 DataChunks of at most 2048 rows");
 
   /** Durable index contract. */
   public static final SupportEntry STORAGE_INDEX =
@@ -264,9 +406,20 @@ public final class StorageContracts {
     return List.of(
         PENDING_ARTIFACTS,
         STORAGE_TABLE,
+        NODE_TABLE,
         NODE_GROUP,
+        NODE_GROUP_COLLECTION,
+        CHUNKED_NODE_GROUP,
         CSR_GROUP,
         CODEC,
+        CODECS,
+        COLUMN_PREDICATE,
+        COLUMN_PREDICATE_SET,
+        SEMI_MASK,
+        COMMITTED_VISIBILITY,
+        SCAN_METRICS,
+        NODE_GROUP_SCAN_STATE,
+        NODE_TABLE_SCAN_STATE,
         STORAGE_INDEX,
         WRITE_AHEAD_LOG,
         WAL_INPUT,

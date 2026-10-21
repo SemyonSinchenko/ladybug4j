@@ -1,0 +1,129 @@
+package io.github.semyonsinchenko.ladybug4j.storage;
+
+import io.github.semyonsinchenko.ladybug4j.catalog.LogicalTypeFrame;
+import io.github.semyonsinchenko.ladybug4j.storage.StorageMetadata.ColumnChunk;
+import java.util.List;
+
+/**
+ * The per-worker scan state of one node group: the projected columns opened for the chunked group
+ * currently being scanned, their pushed predicates, the visibility of that chunked group, and the
+ * decode accounting. Mirrors the per-chunked-group part of the native {@code NodeGroupScanState}.
+ *
+ * <p>Only projected columns are ever opened here, which is the observable projection contract: an
+ * unprojected column never resolves a codec, never leases a page, and never decodes a value.
+ *
+ * <p>Lifetime: one open scan, single worker ({@code WORKER_LOCAL}); columns are reopened whenever
+ * the scan advances to the next chunked group.
+ */
+public final class NodeGroupScanState {
+
+  /** The scanned table's id, for synthesized internal IDs. */
+  final long tableId;
+
+  /**
+   * The projected column id per output slot; {@link NodeTable#INTERNAL_ID_COLUMN_ID} synthesizes
+   * IDs.
+   */
+  final int[] columnIds;
+
+  /** The pushed predicate set per output slot. */
+  final ColumnPredicateSet[] predicates;
+
+  /** The opened column per output slot; {@code null} until the chunked group is opened. */
+  final Column[] columns;
+
+  /** The enabled semi mask, or {@code null}. */
+  final SemiMask semiMask;
+
+  /** The decode accounting of this scan. */
+  final ScanMetrics metrics = new ScanMetrics();
+
+  /** Shared ascending position scratch for one morsel (at most the vector capacity). */
+  final int[] positionScratch = new int[SystemConfig.DEFAULT_VECTOR_CAPACITY];
+
+  private final String tableName;
+  private final String[] columnNames;
+  private final LogicalTypeFrame[] columnTypes;
+  private final PageFile file;
+
+  private CommittedVisibility visibility = CommittedVisibility.FULLY_VISIBLE;
+  private ChunkedNodeGroup openedForChunkedGroup;
+
+  /** The chunked group being scanned within its node group; {@code -1} before the first morsel. */
+  int chunkedGroupIdx = -1;
+
+  /** The absolute row to scan next, inside the current node group. */
+  long nextRowToScan;
+
+  NodeGroupScanState(
+      String tableName,
+      long tableId,
+      String[] columnNames,
+      LogicalTypeFrame[] columnTypes,
+      int[] columnIds,
+      ColumnPredicateSet[] predicates,
+      SemiMask semiMask,
+      PageFile file) {
+    this.columns = new Column[columnIds.length];
+    this.tableName = tableName;
+    this.tableId = tableId;
+    this.columnNames = columnNames;
+    this.columnTypes = columnTypes;
+    this.columnIds = columnIds;
+    this.predicates = predicates;
+    this.semiMask = semiMask;
+    this.file = file;
+  }
+
+  /**
+   * Opens the projected columns of one chunked group, unless they are already open for it. Only
+   * resolves metadata and codecs; no page is read.
+   */
+  void openColumnsFor(
+      ChunkedNodeGroup chunkedGroup, int chunkedGroupIdx, List<ColumnChunk> chunks) {
+    if (openedForChunkedGroup == chunkedGroup) {
+      return;
+    }
+    for (int slot = 0; slot < columnIds.length; slot++) {
+      if (columnIds[slot] == NodeTable.INTERNAL_ID_COLUMN_ID) {
+        continue;
+      }
+      columns[slot] =
+          Column.open(
+              tableName,
+              columnIds[slot],
+              columnNames[columnIds[slot]],
+              columnTypes[columnIds[slot]],
+              chunks.get(columnIds[slot]),
+              file,
+              chunkedGroup.numRows(),
+              metrics);
+    }
+    openedForChunkedGroup = chunkedGroup;
+  }
+
+  /** Whether any pushed predicate is proven false by the chunked group's merged statistics. */
+  boolean zoneMapProvesIrrelevant() {
+    for (int slot = 0; slot < columns.length; slot++) {
+      if (predicates[slot].isEmpty()) {
+        continue;
+      }
+      Column column = columns[slot];
+      if (column.zoneMapProvesIrrelevant(predicates[slot])) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** The page count the projected columns would read, for skip accounting. */
+  long projectedPageCount() {
+    long pages = 0;
+    for (Column column : columns) {
+      if (column != null) {
+        pages += column.pageCount();
+      }
+    }
+    return pages;
+  }
+}

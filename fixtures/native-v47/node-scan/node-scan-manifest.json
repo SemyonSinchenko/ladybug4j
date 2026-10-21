@@ -1,0 +1,4563 @@
+{
+ "schema": "ladybug4j.node-scan-fixture-manifest/1",
+ "generator": "python3 tools/generate-node-scan-fixtures.py",
+ "checker": "python3 tools/generate-node-scan-fixtures.py --check",
+ "generatedAt": "2026-10-19",
+ "target": {
+  "project": "ladybug",
+  "tag": "v0.21.1",
+  "commit": "17a70e51c31b50d30231da32154d9ff4bef0d95f",
+  "storageVersion": 47,
+  "verification": "native-fact verification used read-only `git -C ladybug show v0.21.1:<path>` / `rev-parse`; the ladybug/ working tree is on a newer commit and was never checked out or modified"
+ },
+ "geometry": {
+  "pageSize": 4096,
+  "pageSizeLog2": 12,
+  "vectorCapacity": 2048,
+  "nodeGroupSize": 131072,
+  "maxSegmentSize": 262144,
+  "invalidPageIdx": 4294967295,
+  "source": "CMakeLists.txt / cmake/templates/system_config.h.in defaults at tag v0.21.1"
+ },
+ "oracle": {
+  "assetUrl": "https://github.com/LadybugDB/ladybug/releases/download/v0.21.1/lbug_cli-linux-x86_64.tar.gz",
+  "assetSha256": "4c33bfaba2c0f835bdfb3fd518585c9515d9e1ab53d942452c1e2e71945dacac",
+  "assetSizeBytes": 10064158,
+  "reportedVersion": "Lbug 0.21.1",
+  "identityRecord": ".build-cache/oracle-v0.21.1/oracle-identity.json",
+  "source": "released binary used as-is; no compilation performed",
+  "invocation": "builds: lbug <dbFile> -i <script> -p <historyDir> with sessions ending in CHECKPOINT; then :quit (long stdin lines are dropped unreliably, so builds use -i script files); captures: read-only (-r -b) sessions with statements piped on stdin, results echoed in CSV output mode (:mode csv)"
+ },
+ "databases": {
+  "scan-db": {
+   "description": "person node table (10,000 rows = 5 x 2,048-row version vectors) with INT64/BOOL/STRING/DATE columns covering every required codec with nulls and a page-crossing string dictionary, plus a 3-row tag table; loaded via multi-row CREATE in two -i sessions",
+   "rowOrderFacts": {
+    "scan-db.person": "insertion (offset == n.id)",
+    "scan-db.tag": "insertion (offset == n.id)"
+   },
+   "header": {
+    "storageVersion": 47,
+    "catalogStart": 674,
+    "catalogNumPages": 1,
+    "metadataStart": 675,
+    "metadataNumPages": 2,
+    "databaseId": "8348299167953387da4f4ffd042b20be",
+    "headerFormatVersion": 2,
+    "dataFileNumPages": 677,
+    "fileSize": 2772992,
+    "filePages": 677,
+    "dataFileNumPagesField": "u32 at offset 45; page-zero bytes 49+ are stale uninitialized bytes and must not be decoded"
+   },
+   "dbFile": {
+    "path": "scan-db/scan-db",
+    "size": 2772992,
+    "sha256": "9844605f170fe1a42ca2c7472d8f8cc1ad118776a56144963ac92137ec5f1be6"
+   },
+   "walOrShadowFiles": [],
+   "tables": {
+    "person": {
+     "tableID": 0,
+     "properties": [
+      {
+       "columnID": 0,
+       "propertyID": 0,
+       "name": "id",
+       "logicalType": "INT64",
+       "physicalType": "INT64"
+      },
+      {
+       "columnID": 1,
+       "propertyID": 1,
+       "name": "i",
+       "logicalType": "INT64",
+       "physicalType": "INT64"
+      },
+      {
+       "columnID": 2,
+       "propertyID": 2,
+       "name": "w",
+       "logicalType": "INT64",
+       "physicalType": "INT64"
+      },
+      {
+       "columnID": 3,
+       "propertyID": 3,
+       "name": "b",
+       "logicalType": "BOOL",
+       "physicalType": "BOOL"
+      },
+      {
+       "columnID": 4,
+       "propertyID": 4,
+       "name": "k",
+       "logicalType": "INT64",
+       "physicalType": "INT64"
+      },
+      {
+       "columnID": 5,
+       "propertyID": 5,
+       "name": "s",
+       "logicalType": "STRING",
+       "physicalType": "STRING"
+      },
+      {
+       "columnID": 6,
+       "propertyID": 6,
+       "name": "d",
+       "logicalType": "DATE",
+       "physicalType": "INT32"
+      }
+     ],
+     "numNodeGroups": 1,
+     "cardinality": 10000,
+     "indexInfos": [
+      {
+       "name": "_PK",
+       "type": "HASH",
+       "tableID": 0,
+       "columnIDs": [
+        0
+       ],
+       "keyDataTypes": [
+        2
+       ],
+       "isPrimary": true,
+       "isBuilt": true,
+       "storageInfoSize": 8
+      }
+     ],
+     "nodeGroups": [
+      {
+       "nodeGroupIdx": 0,
+       "startRowIdxInTable": 0,
+       "numRows": 10000,
+       "numColumns": 7,
+       "startRowIdxInGroup": 0,
+       "versionInfo": {
+        "numVectors": 0,
+        "entries": []
+       },
+       "columns": [
+        {
+         "columnID": 0,
+         "name": "id",
+         "logicalType": "INT64",
+         "physicalType": "INT64",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 1,
+           "numPages": 5,
+           "numValues": 10000,
+           "codec": 1,
+           "codecName": "INTEGER_BITPACKING",
+           "minHex": "00000000000000000000000000000000",
+           "maxHex": "0f270000000000000000000000000000",
+           "min": 0,
+           "max": 9999,
+           "nullChunk": {
+            "startPageIdx": 4294967295,
+            "numPages": 0,
+            "numValues": 10000,
+            "codec": 3,
+            "codecName": "CONSTANT"
+           }
+          }
+         ],
+         "totalValues": 10000,
+         "decodedNullCount": 0,
+         "decodedMin": 0,
+         "decodedMax": 9999
+        },
+        {
+         "columnID": 1,
+         "name": "i",
+         "logicalType": "INT64",
+         "physicalType": "INT64",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 6,
+           "numPages": 4,
+           "numValues": 10000,
+           "codec": 1,
+           "codecName": "INTEGER_BITPACKING",
+           "minHex": "00000000000000000000000000000000",
+           "maxHex": "e7030000000000000000000000000000",
+           "min": 0,
+           "max": 999,
+           "nullChunk": {
+            "startPageIdx": 10,
+            "numPages": 1,
+            "numValues": 10000,
+            "codec": 2,
+            "codecName": "BOOLEAN_BITPACKING"
+           }
+          }
+         ],
+         "totalValues": 10000,
+         "decodedNullCount": 435,
+         "decodedMin": 0,
+         "decodedMax": 999
+        },
+        {
+         "columnID": 2,
+         "name": "w",
+         "logicalType": "INT64",
+         "physicalType": "INT64",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 11,
+           "numPages": 20,
+           "numValues": 10000,
+           "codec": 0,
+           "codecName": "UNCOMPRESSED",
+           "minHex": "00000000000000800000000000000000",
+           "maxHex": "5f18cab8231800800000000000000000",
+           "min": -9223372036854775808,
+           "max": -9223345495151601569,
+           "nullChunk": {
+            "startPageIdx": 31,
+            "numPages": 1,
+            "numValues": 10000,
+            "codec": 2,
+            "codecName": "BOOLEAN_BITPACKING"
+           }
+          }
+         ],
+         "totalValues": 10000,
+         "decodedNullCount": 345,
+         "decodedMin": -9223372036854775808,
+         "decodedMax": -9223345495151601569
+        },
+        {
+         "columnID": 3,
+         "name": "b",
+         "logicalType": "BOOL",
+         "physicalType": "BOOL",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 32,
+           "numPages": 1,
+           "numValues": 10000,
+           "codec": 2,
+           "codecName": "BOOLEAN_BITPACKING",
+           "minHex": "00000000000000000000000000000000",
+           "maxHex": "01000000000000000000000000000000",
+           "min": 0,
+           "max": 1,
+           "nullChunk": {
+            "startPageIdx": 33,
+            "numPages": 1,
+            "numValues": 10000,
+            "codec": 2,
+            "codecName": "BOOLEAN_BITPACKING"
+           }
+          }
+         ],
+         "totalValues": 10000,
+         "decodedNullCount": 3333,
+         "decodedMin": 0,
+         "decodedMax": 1
+        },
+        {
+         "columnID": 4,
+         "name": "k",
+         "logicalType": "INT64",
+         "physicalType": "INT64",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 4294967295,
+           "numPages": 0,
+           "numValues": 10000,
+           "codec": 3,
+           "codecName": "CONSTANT",
+           "minHex": "2a000000000000000000000000000000",
+           "maxHex": "2a000000000000000000000000000000",
+           "min": 42,
+           "max": 42,
+           "nullChunk": {
+            "startPageIdx": 34,
+            "numPages": 1,
+            "numValues": 10000,
+            "codec": 2,
+            "codecName": "BOOLEAN_BITPACKING"
+           }
+          }
+         ],
+         "totalValues": 10000,
+         "decodedNullCount": 1000,
+         "decodedMin": 42,
+         "decodedMax": 42
+        },
+        {
+         "columnID": 5,
+         "name": "s",
+         "logicalType": "STRING",
+         "physicalType": "STRING",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 4294967295,
+           "numPages": 0,
+           "numValues": 10000,
+           "codec": 0,
+           "codecName": "UNCOMPRESSED",
+           "minHex": "00000000000000000000000000000000",
+           "maxHex": "ffffffffffffffff0000000000000000",
+           "nullChunk": {
+            "startPageIdx": 35,
+            "numPages": 1,
+            "numValues": 10000,
+            "codec": 2,
+            "codecName": "BOOLEAN_BITPACKING"
+           },
+           "stringSubChunks": {
+            "index": {
+             "codec": "INTEGER_BITPACKING",
+             "numPages": 5,
+             "numValues": 10000,
+             "startPageIdx": 36
+            },
+            "offsets": {
+             "codec": "INTEGER_BITPACKING",
+             "numPages": 6,
+             "numValues": 9600,
+             "startPageIdx": 41
+            },
+            "data": {
+             "codec": "UNCOMPRESSED",
+             "numPages": 85,
+             "numValues": 345600,
+             "startPageIdx": 47
+            }
+           }
+          }
+         ],
+         "totalValues": 10000,
+         "decodedNullCount": 400
+        },
+        {
+         "columnID": 6,
+         "name": "d",
+         "logicalType": "DATE",
+         "physicalType": "INT32",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 132,
+           "numPages": 5,
+           "numValues": 10000,
+           "codec": 1,
+           "codecName": "INTEGER_BITPACKING",
+           "minHex": "24720000000000000000000000000000",
+           "maxHex": "76b90000000000000000000000000000",
+           "min": 29220,
+           "max": 47478,
+           "nullChunk": {
+            "startPageIdx": 137,
+            "numPages": 1,
+            "numValues": 10000,
+            "codec": 2,
+            "codecName": "BOOLEAN_BITPACKING"
+           }
+          }
+         ],
+         "totalValues": 10000,
+         "decodedNullCount": 588,
+         "decodedMin": 29220,
+         "decodedMax": 47478
+        }
+       ]
+      }
+     ]
+    },
+    "tag": {
+     "tableID": 1,
+     "properties": [
+      {
+       "columnID": 0,
+       "propertyID": 0,
+       "name": "id",
+       "logicalType": "INT64",
+       "physicalType": "INT64"
+      },
+      {
+       "columnID": 1,
+       "propertyID": 1,
+       "name": "name",
+       "logicalType": "STRING",
+       "physicalType": "STRING"
+      }
+     ],
+     "numNodeGroups": 1,
+     "cardinality": 3,
+     "indexInfos": [
+      {
+       "name": "_PK",
+       "type": "HASH",
+       "tableID": 1,
+       "columnIDs": [
+        0
+       ],
+       "keyDataTypes": [
+        2
+       ],
+       "isPrimary": true,
+       "isBuilt": true,
+       "storageInfoSize": 8
+      }
+     ],
+     "nodeGroups": [
+      {
+       "nodeGroupIdx": 0,
+       "startRowIdxInTable": 0,
+       "numRows": 3,
+       "numColumns": 2,
+       "startRowIdxInGroup": 0,
+       "versionInfo": {
+        "numVectors": 0,
+        "entries": []
+       },
+       "columns": [
+        {
+         "columnID": 0,
+         "name": "id",
+         "logicalType": "INT64",
+         "physicalType": "INT64",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 658,
+           "numPages": 1,
+           "numValues": 3,
+           "codec": 1,
+           "codecName": "INTEGER_BITPACKING",
+           "minHex": "00000000000000000000000000000000",
+           "maxHex": "02000000000000000000000000000000",
+           "min": 0,
+           "max": 2,
+           "nullChunk": {
+            "startPageIdx": 4294967295,
+            "numPages": 0,
+            "numValues": 3,
+            "codec": 3,
+            "codecName": "CONSTANT"
+           }
+          }
+         ],
+         "totalValues": 3,
+         "decodedNullCount": 0,
+         "decodedMin": 0,
+         "decodedMax": 2
+        },
+        {
+         "columnID": 1,
+         "name": "name",
+         "logicalType": "STRING",
+         "physicalType": "STRING",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 4294967295,
+           "numPages": 0,
+           "numValues": 3,
+           "codec": 0,
+           "codecName": "UNCOMPRESSED",
+           "minHex": "00000000000000000000000000000000",
+           "maxHex": "ffffffffffffffff0000000000000000",
+           "nullChunk": {
+            "startPageIdx": 659,
+            "numPages": 1,
+            "numValues": 3,
+            "codec": 2,
+            "codecName": "BOOLEAN_BITPACKING"
+           },
+           "stringSubChunks": {
+            "index": {
+             "codec": "INTEGER_BITPACKING",
+             "numPages": 1,
+             "numValues": 3,
+             "startPageIdx": 660
+            },
+            "offsets": {
+             "codec": "INTEGER_BITPACKING",
+             "numPages": 1,
+             "numValues": 2,
+             "startPageIdx": 661
+            },
+            "data": {
+             "codec": "UNCOMPRESSED",
+             "numPages": 1,
+             "numValues": 8,
+             "startPageIdx": 662
+            }
+           }
+          }
+         ],
+         "totalValues": 3,
+         "decodedNullCount": 1
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "captures": [
+    {
+     "label": "full-projection-person",
+     "statement": "MATCH (n:person) RETURN id(n), n.id, n.i, n.w, n.b, n.k, n.s, n.d ORDER BY n.id;",
+     "outputMode": "csv",
+     "rawFile": "scan-db/full-projection-person.raw.txt",
+     "normalizedFile": "scan-db/full-projection-person.txt",
+     "expectedRowsFile": "scan-db/full-projection-person.expected.json",
+     "columns": [
+      "n._ID",
+      "n.id",
+      "n.i",
+      "n.w",
+      "n.b",
+      "n.k",
+      "n.s",
+      "n.d"
+     ],
+     "tuples": 10000
+    },
+    {
+     "label": "count-person",
+     "statement": "MATCH (n:person) RETURN count(n);",
+     "outputMode": "csv",
+     "rawFile": "scan-db/count-person.raw.txt",
+     "normalizedFile": "scan-db/count-person.txt",
+     "expectedRowsFile": "scan-db/count-person.expected.json",
+     "columns": [
+      "COUNT(n._ID)"
+     ],
+     "tuples": 1
+    },
+    {
+     "label": "partial-person-i",
+     "statement": "MATCH (n:person) RETURN n.id, n.i ORDER BY n.id;",
+     "outputMode": "csv",
+     "rawFile": "scan-db/partial-person-i.raw.txt",
+     "normalizedFile": "scan-db/partial-person-i.txt",
+     "expectedRowsFile": "scan-db/partial-person-i.expected.json",
+     "columns": [
+      "n.id",
+      "n.i"
+     ],
+     "tuples": 10000
+    },
+    {
+     "label": "partial-person-w",
+     "statement": "MATCH (n:person) RETURN n.id, n.w ORDER BY n.id;",
+     "outputMode": "csv",
+     "rawFile": "scan-db/partial-person-w.raw.txt",
+     "normalizedFile": "scan-db/partial-person-w.txt",
+     "expectedRowsFile": "scan-db/partial-person-w.expected.json",
+     "columns": [
+      "n.id",
+      "n.w"
+     ],
+     "tuples": 10000
+    },
+    {
+     "label": "partial-person-b",
+     "statement": "MATCH (n:person) RETURN n.id, n.b ORDER BY n.id;",
+     "outputMode": "csv",
+     "rawFile": "scan-db/partial-person-b.raw.txt",
+     "normalizedFile": "scan-db/partial-person-b.txt",
+     "expectedRowsFile": "scan-db/partial-person-b.expected.json",
+     "columns": [
+      "n.id",
+      "n.b"
+     ],
+     "tuples": 10000
+    },
+    {
+     "label": "partial-person-k",
+     "statement": "MATCH (n:person) RETURN n.id, n.k ORDER BY n.id;",
+     "outputMode": "csv",
+     "rawFile": "scan-db/partial-person-k.raw.txt",
+     "normalizedFile": "scan-db/partial-person-k.txt",
+     "expectedRowsFile": "scan-db/partial-person-k.expected.json",
+     "columns": [
+      "n.id",
+      "n.k"
+     ],
+     "tuples": 10000
+    },
+    {
+     "label": "partial-person-s",
+     "statement": "MATCH (n:person) RETURN n.id, n.s ORDER BY n.id;",
+     "outputMode": "csv",
+     "rawFile": "scan-db/partial-person-s.raw.txt",
+     "normalizedFile": "scan-db/partial-person-s.txt",
+     "expectedRowsFile": "scan-db/partial-person-s.expected.json",
+     "columns": [
+      "n.id",
+      "n.s"
+     ],
+     "tuples": 10000
+    },
+    {
+     "label": "partial-person-d",
+     "statement": "MATCH (n:person) RETURN n.id, n.d ORDER BY n.id;",
+     "outputMode": "csv",
+     "rawFile": "scan-db/partial-person-d.raw.txt",
+     "normalizedFile": "scan-db/partial-person-d.txt",
+     "expectedRowsFile": "scan-db/partial-person-d.expected.json",
+     "columns": [
+      "n.id",
+      "n.d"
+     ],
+     "tuples": 10000
+    },
+    {
+     "label": "full-projection-tag",
+     "statement": "MATCH (n:tag) RETURN id(n), n.id, n.name ORDER BY n.id;",
+     "outputMode": "csv",
+     "rawFile": "scan-db/full-projection-tag.raw.txt",
+     "normalizedFile": "scan-db/full-projection-tag.txt",
+     "expectedRowsFile": "scan-db/full-projection-tag.expected.json",
+     "columns": [
+      "n._ID",
+      "n.id",
+      "n.name"
+     ],
+     "tuples": 3
+    },
+    {
+     "label": "count-tag",
+     "statement": "MATCH (n:tag) RETURN count(n);",
+     "outputMode": "csv",
+     "rawFile": "scan-db/count-tag.raw.txt",
+     "normalizedFile": "scan-db/count-tag.txt",
+     "expectedRowsFile": "scan-db/count-tag.expected.json",
+     "columns": [
+      "COUNT(n._ID)"
+     ],
+     "tuples": 1
+    },
+    {
+     "label": "partial-tag-name",
+     "statement": "MATCH (n:tag) RETURN n.id, n.name ORDER BY n.id;",
+     "outputMode": "csv",
+     "rawFile": "scan-db/partial-tag-name.raw.txt",
+     "normalizedFile": "scan-db/partial-tag-name.txt",
+     "expectedRowsFile": "scan-db/partial-tag-name.expected.json",
+     "columns": [
+      "n.id",
+      "n.name"
+     ],
+     "tuples": 3
+    }
+   ],
+   "captureSamples": {
+    "full-projection-person": {
+     "firstRows": [
+      [
+       "0:0",
+       "0",
+       "0",
+       "-9223372036854775808",
+       "True",
+       "42",
+       "value-00000-xxxxxxxxxxxxxxxxxxxxxxxx",
+       "2050-01-01"
+      ],
+      [
+       "0:1",
+       "1",
+       "7",
+       "-9223372034200340047",
+       "False",
+       "42",
+       "value-00001-xxxxxxxxxxxxxxxxxxxxxxxx",
+       "2051-02-02"
+      ],
+      [
+       "0:2",
+       "2",
+       "14",
+       "-9223372031545904286",
+       null,
+       "42",
+       "value-00002-xxxxxxxxxxxxxxxxxxxxxxxx",
+       "2052-03-03"
+      ]
+     ]
+    },
+    "full-projection-tag": {
+     "firstRows": [
+      [
+       "1:0",
+       "0",
+       "red"
+      ],
+      [
+       "1:1",
+       "1",
+       "green"
+      ],
+      [
+       "1:2",
+       "2",
+       null
+      ]
+     ]
+    }
+   },
+   "nullRendering": "CSV output mode renders NULL as a quoted-empty field (\"\"); parsed expected rows use explicit nulls",
+   "internalIdRendering": "id(n) renders as <tableID>:<offset>; the full-projection captures carry it as the first column",
+   "codecVerification": {
+    "scanDbPersonColumns": {
+     "b": {
+      "logicalType": "BOOL",
+      "physicalType": "BOOL",
+      "mainChunkCodecs": [
+       "BOOLEAN_BITPACKING"
+      ],
+      "nullChunkCodecs": [
+       "BOOLEAN_BITPACKING"
+      ],
+      "numSegments": 1,
+      "decodedNullCount": 3333
+     },
+     "d": {
+      "logicalType": "DATE",
+      "physicalType": "INT32",
+      "mainChunkCodecs": [
+       "INTEGER_BITPACKING"
+      ],
+      "nullChunkCodecs": [
+       "BOOLEAN_BITPACKING"
+      ],
+      "numSegments": 1,
+      "decodedNullCount": 588
+     },
+     "i": {
+      "logicalType": "INT64",
+      "physicalType": "INT64",
+      "mainChunkCodecs": [
+       "INTEGER_BITPACKING"
+      ],
+      "nullChunkCodecs": [
+       "BOOLEAN_BITPACKING"
+      ],
+      "numSegments": 1,
+      "decodedNullCount": 435
+     },
+     "id": {
+      "logicalType": "INT64",
+      "physicalType": "INT64",
+      "mainChunkCodecs": [
+       "INTEGER_BITPACKING"
+      ],
+      "nullChunkCodecs": [
+       "CONSTANT"
+      ],
+      "numSegments": 1,
+      "decodedNullCount": 0
+     },
+     "k": {
+      "logicalType": "INT64",
+      "physicalType": "INT64",
+      "mainChunkCodecs": [
+       "CONSTANT"
+      ],
+      "nullChunkCodecs": [
+       "BOOLEAN_BITPACKING"
+      ],
+      "numSegments": 1,
+      "decodedNullCount": 1000
+     },
+     "s": {
+      "logicalType": "STRING",
+      "physicalType": "STRING",
+      "mainChunkCodecs": [
+       "UNCOMPRESSED"
+      ],
+      "nullChunkCodecs": [
+       "BOOLEAN_BITPACKING"
+      ],
+      "numSegments": 1,
+      "decodedNullCount": 400
+     },
+     "w": {
+      "logicalType": "INT64",
+      "physicalType": "INT64",
+      "mainChunkCodecs": [
+       "UNCOMPRESSED"
+      ],
+      "nullChunkCodecs": [
+       "BOOLEAN_BITPACKING"
+      ],
+      "numSegments": 1,
+      "decodedNullCount": 345
+     }
+    },
+    "requiredCodecCarriers": {
+     "INTEGER_BITPACKING": [
+      "i",
+      "d"
+     ],
+     "UNCOMPRESSED": [
+      "w",
+      "s"
+     ],
+     "BOOLEAN_BITPACKING": [
+      "b"
+     ],
+     "CONSTANT": [
+      "k"
+     ]
+    },
+    "unexpectedCodecs": [],
+    "dictionaryDataPages": 85,
+    "requirement": "each of UNCOMPRESSED, CONSTANT, INTEGER_BITPACKING, BOOLEAN_BITPACKING is the main-chunk codec of at least one null-carrying person column; the dictionary data of person.s spans more than one page"
+   },
+   "dateDays": {
+    "2050-01-01": 29220,
+    "2051-02-02": 29617,
+    "2052-03-03": 30012,
+    "2053-04-04": 30409,
+    "2054-05-05": 30805,
+    "2056-07-07": 31599,
+    "2057-08-08": 31996,
+    "2058-09-09": 32393,
+    "2059-10-10": 32789,
+    "2060-11-11": 33187,
+    "2061-12-12": 33583,
+    "2062-01-13": 33615,
+    "2063-02-14": 34012,
+    "2064-03-15": 34407,
+    "2065-04-16": 34804,
+    "2066-05-17": 35200,
+    "2067-06-18": 35597,
+    "2068-07-19": 35994,
+    "2069-08-20": 36391,
+    "2070-09-21": 36788,
+    "2071-10-22": 37184,
+    "2073-12-24": 37978,
+    "2074-01-25": 38010,
+    "2075-02-26": 38407,
+    "2076-03-27": 38802,
+    "2077-04-28": 39199,
+    "2078-05-01": 39567,
+    "2079-06-02": 39964,
+    "2080-07-03": 40361,
+    "2081-08-04": 40758,
+    "2082-09-05": 41155,
+    "2083-10-06": 41551,
+    "2084-11-07": 41949,
+    "2085-12-08": 42345,
+    "2086-01-09": 42377,
+    "2087-02-10": 42774,
+    "2088-03-11": 43169,
+    "2090-05-13": 43962,
+    "2091-06-14": 44359,
+    "2092-07-15": 44756,
+    "2093-08-16": 45153,
+    "2094-09-17": 45550,
+    "2095-10-18": 45946,
+    "2096-11-19": 46344,
+    "2097-12-20": 46740,
+    "2098-01-21": 46772,
+    "2099-02-22": 47169,
+    "2050-03-23": 29301,
+    "2051-04-24": 29698,
+    "2052-05-25": 30095,
+    "2053-06-26": 30492,
+    "2054-07-27": 30888,
+    "2055-08-28": 31285,
+    "2057-10-02": 32051,
+    "2058-11-03": 32448,
+    "2059-12-04": 32844,
+    "2060-01-05": 32876,
+    "2061-02-06": 33274,
+    "2062-03-07": 33668,
+    "2063-04-08": 34065,
+    "2064-05-09": 34462,
+    "2065-06-10": 34859,
+    "2066-07-11": 35255,
+    "2067-08-12": 35652,
+    "2068-09-13": 36050,
+    "2069-10-14": 36446,
+    "2070-11-15": 36843,
+    "2071-12-16": 37239,
+    "2072-01-17": 37271,
+    "2074-03-19": 38063,
+    "2075-04-20": 38460,
+    "2076-05-21": 38857,
+    "2077-06-22": 39254,
+    "2078-07-23": 39650,
+    "2079-08-24": 40047,
+    "2080-09-25": 40445,
+    "2081-10-26": 40841,
+    "2082-11-27": 41238,
+    "2083-12-28": 41634,
+    "2084-01-01": 41638,
+    "2085-02-02": 42036,
+    "2086-03-03": 42430,
+    "2087-04-04": 42827,
+    "2088-05-05": 43224,
+    "2089-06-06": 43621,
+    "2091-08-08": 44414,
+    "2092-09-09": 44812,
+    "2093-10-10": 45208,
+    "2094-11-11": 45605,
+    "2095-12-12": 46001,
+    "2096-01-13": 46033,
+    "2097-02-14": 46431,
+    "2098-03-15": 46825,
+    "2099-04-16": 47222,
+    "2050-05-17": 29356,
+    "2051-06-18": 29753,
+    "2052-07-19": 30150,
+    "2053-08-20": 30547,
+    "2054-09-21": 30944,
+    "2055-10-22": 31340,
+    "2056-11-23": 31738,
+    "2058-01-25": 32166,
+    "2059-02-26": 32563,
+    "2060-03-27": 32958,
+    "2061-04-28": 33355,
+    "2062-05-01": 33723,
+    "2063-06-02": 34120,
+    "2064-07-03": 34517,
+    "2065-08-04": 34914,
+    "2066-09-05": 35311,
+    "2067-10-06": 35707,
+    "2068-11-07": 36105,
+    "2069-12-08": 36501,
+    "2070-01-09": 36533,
+    "2071-02-10": 36930,
+    "2072-03-11": 37325,
+    "2073-04-12": 37722,
+    "2075-06-14": 38515,
+    "2076-07-15": 38912,
+    "2077-08-16": 39309,
+    "2078-09-17": 39706,
+    "2079-10-18": 40102,
+    "2080-11-19": 40500,
+    "2081-12-20": 40896,
+    "2082-01-21": 40928,
+    "2083-02-22": 41325,
+    "2084-03-23": 41720,
+    "2085-04-24": 42117,
+    "2086-05-25": 42513,
+    "2087-06-26": 42910,
+    "2088-07-27": 43307,
+    "2089-08-28": 43704,
+    "2090-09-01": 44073,
+    "2092-11-03": 44867,
+    "2093-12-04": 45263,
+    "2094-01-05": 45295,
+    "2095-02-06": 45692,
+    "2096-03-07": 46087,
+    "2097-04-08": 46484,
+    "2098-05-09": 46880,
+    "2099-06-10": 47277,
+    "2050-07-11": 29411,
+    "2051-08-12": 29808,
+    "2052-09-13": 30206,
+    "2053-10-14": 30602,
+    "2054-11-15": 30999,
+    "2055-12-16": 31395,
+    "2056-01-17": 31427,
+    "2057-02-18": 31825,
+    "2059-04-20": 32616,
+    "2060-05-21": 33013,
+    "2061-06-22": 33410,
+    "2062-07-23": 33806,
+    "2063-08-24": 34203,
+    "2064-09-25": 34601,
+    "2065-10-26": 34997,
+    "2066-11-27": 35394,
+    "2067-12-28": 35790,
+    "2068-01-01": 35794,
+    "2069-02-02": 36192,
+    "2070-03-03": 36586,
+    "2071-04-04": 36983,
+    "2072-05-05": 37380,
+    "2073-06-06": 37777,
+    "2074-07-07": 38173,
+    "2076-09-09": 38968,
+    "2077-10-10": 39364,
+    "2078-11-11": 39761,
+    "2079-12-12": 40157,
+    "2080-01-13": 40189,
+    "2081-02-14": 40587,
+    "2082-03-15": 40981,
+    "2083-04-16": 41378,
+    "2084-05-17": 41775,
+    "2085-06-18": 42172,
+    "2086-07-19": 42568,
+    "2087-08-20": 42965,
+    "2088-09-21": 43363,
+    "2089-10-22": 43759,
+    "2090-11-23": 44156,
+    "2091-12-24": 44552,
+    "2093-02-26": 44982,
+    "2094-03-27": 45376,
+    "2095-04-28": 45773,
+    "2096-05-01": 46142,
+    "2097-06-02": 46539,
+    "2098-07-03": 46935,
+    "2099-08-04": 47332,
+    "2050-09-05": 29467,
+    "2051-10-06": 29863,
+    "2052-11-07": 30261,
+    "2053-12-08": 30657,
+    "2054-01-09": 30689,
+    "2055-02-10": 31086,
+    "2056-03-11": 31481,
+    "2057-04-12": 31878,
+    "2058-05-13": 32274,
+    "2060-07-15": 33068,
+    "2061-08-16": 33465,
+    "2062-09-17": 33862,
+    "2063-10-18": 34258,
+    "2064-11-19": 34656,
+    "2065-12-20": 35052,
+    "2066-01-21": 35084,
+    "2067-02-22": 35481,
+    "2068-03-23": 35876,
+    "2069-04-24": 36273,
+    "2070-05-25": 36669,
+    "2071-06-26": 37066,
+    "2072-07-27": 37463,
+    "2073-08-28": 37860,
+    "2074-09-01": 38229,
+    "2075-10-02": 38625,
+    "2077-12-04": 39419,
+    "2078-01-05": 39451,
+    "2079-02-06": 39848,
+    "2080-03-07": 40243,
+    "2081-04-08": 40640,
+    "2082-05-09": 41036,
+    "2083-06-10": 41433,
+    "2084-07-11": 41830,
+    "2085-08-12": 42227,
+    "2086-09-13": 42624,
+    "2087-10-14": 43020,
+    "2088-11-15": 43418,
+    "2089-12-16": 43814,
+    "2090-01-17": 43846,
+    "2091-02-18": 44243,
+    "2092-03-19": 44638,
+    "2094-05-21": 45431,
+    "2095-06-22": 45828,
+    "2096-07-23": 46225,
+    "2097-08-24": 46622,
+    "2098-09-25": 47019,
+    "2099-10-26": 47415,
+    "2050-11-27": 29550,
+    "2051-12-28": 29946,
+    "2052-01-01": 29950,
+    "2053-02-02": 30348,
+    "2054-03-03": 30742,
+    "2055-04-04": 31139,
+    "2056-05-05": 31536,
+    "2057-06-06": 31933,
+    "2058-07-07": 32329,
+    "2059-08-08": 32726,
+    "2061-10-10": 33520,
+    "2062-11-11": 33917,
+    "2063-12-12": 34313,
+    "2064-01-13": 34345,
+    "2065-02-14": 34743,
+    "2066-03-15": 35137,
+    "2067-04-16": 35534,
+    "2068-05-17": 35931,
+    "2069-06-18": 36328,
+    "2070-07-19": 36724,
+    "2071-08-20": 37121,
+    "2072-09-21": 37519,
+    "2073-10-22": 37915,
+    "2074-11-23": 38312,
+    "2075-12-24": 38708,
+    "2076-01-25": 38740,
+    "2078-03-27": 39532,
+    "2079-04-28": 39929,
+    "2080-05-01": 40298,
+    "2081-06-02": 40695,
+    "2082-07-03": 41091,
+    "2083-08-04": 41488,
+    "2084-09-05": 41886,
+    "2085-10-06": 42282,
+    "2086-11-07": 42679,
+    "2087-12-08": 43075,
+    "2088-01-09": 43107,
+    "2089-02-10": 43505,
+    "2090-03-11": 43899,
+    "2091-04-12": 44296,
+    "2092-05-13": 44693,
+    "2093-06-14": 45090,
+    "2095-08-16": 45883,
+    "2096-09-17": 46281,
+    "2097-10-18": 46677,
+    "2098-11-19": 47074,
+    "2099-12-20": 47470,
+    "2050-01-21": 29240,
+    "2051-02-22": 29637,
+    "2052-03-23": 30032,
+    "2053-04-24": 30429,
+    "2054-05-25": 30825,
+    "2055-06-26": 31222,
+    "2056-07-27": 31619,
+    "2057-08-28": 32016,
+    "2058-09-01": 32385,
+    "2059-10-02": 32781,
+    "2060-11-03": 33179,
+    "2062-01-05": 33607,
+    "2063-02-06": 34004,
+    "2064-03-07": 34399,
+    "2065-04-08": 34796,
+    "2066-05-09": 35192,
+    "2067-06-10": 35589,
+    "2068-07-11": 35986,
+    "2069-08-12": 36383,
+    "2070-09-13": 36780,
+    "2071-10-14": 37176,
+    "2072-11-15": 37574,
+    "2073-12-16": 37970,
+    "2074-01-17": 38002,
+    "2075-02-18": 38399,
+    "2076-03-19": 38794,
+    "2077-04-20": 39191,
+    "2079-06-22": 39984,
+    "2080-07-23": 40381,
+    "2081-08-24": 40778,
+    "2082-09-25": 41175,
+    "2083-10-26": 41571,
+    "2084-11-27": 41969,
+    "2085-12-28": 42365,
+    "2086-01-01": 42369,
+    "2087-02-02": 42766,
+    "2088-03-03": 43161,
+    "2089-04-04": 43558,
+    "2090-05-05": 43954,
+    "2091-06-06": 44351,
+    "2092-07-07": 44748,
+    "2093-08-08": 45145,
+    "2094-09-09": 45542,
+    "2096-11-11": 46336,
+    "2097-12-12": 46732,
+    "2098-01-13": 46764,
+    "2099-02-14": 47161,
+    "2050-03-15": 29293,
+    "2051-04-16": 29690,
+    "2052-05-17": 30087,
+    "2053-06-18": 30484,
+    "2054-07-19": 30880,
+    "2055-08-20": 31277,
+    "2056-09-21": 31675,
+    "2057-10-22": 32071,
+    "2058-11-23": 32468,
+    "2059-12-24": 32864,
+    "2060-01-25": 32896,
+    "2061-02-26": 33294,
+    "2063-04-28": 34085,
+    "2064-05-01": 34454,
+    "2065-06-02": 34851,
+    "2066-07-03": 35247,
+    "2067-08-04": 35644,
+    "2068-09-05": 36042,
+    "2069-10-06": 36438,
+    "2070-11-07": 36835,
+    "2071-12-08": 37231,
+    "2072-01-09": 37263,
+    "2073-02-10": 37661,
+    "2074-03-11": 38055,
+    "2075-04-12": 38452,
+    "2076-05-13": 38849,
+    "2077-06-14": 39246,
+    "2078-07-15": 39642,
+    "2080-09-17": 40437,
+    "2081-10-18": 40833,
+    "2082-11-19": 41230,
+    "2083-12-20": 41626,
+    "2084-01-21": 41658,
+    "2085-02-22": 42056,
+    "2086-03-23": 42450,
+    "2087-04-24": 42847,
+    "2088-05-25": 43244,
+    "2089-06-26": 43641,
+    "2090-07-27": 44037,
+    "2091-08-28": 44434,
+    "2092-09-01": 44804,
+    "2093-10-02": 45200,
+    "2094-11-03": 45597,
+    "2095-12-04": 45993,
+    "2097-02-06": 46423,
+    "2098-03-07": 46817,
+    "2099-04-08": 47214,
+    "2050-05-09": 29348,
+    "2051-06-10": 29745,
+    "2052-07-11": 30142,
+    "2053-08-12": 30539,
+    "2054-09-13": 30936,
+    "2055-10-14": 31332,
+    "2056-11-15": 31730,
+    "2057-12-16": 32126,
+    "2058-01-17": 32158,
+    "2059-02-18": 32555,
+    "2060-03-19": 32950,
+    "2061-04-20": 33347,
+    "2062-05-21": 33743,
+    "2064-07-23": 34537,
+    "2065-08-24": 34934,
+    "2066-09-25": 35331,
+    "2067-10-26": 35727,
+    "2068-11-27": 36125,
+    "2069-12-28": 36521,
+    "2070-01-01": 36525,
+    "2071-02-02": 36922,
+    "2072-03-03": 37317,
+    "2073-04-04": 37714,
+    "2074-05-05": 38110,
+    "2075-06-06": 38507,
+    "2076-07-07": 38904,
+    "2077-08-08": 39301,
+    "2078-09-09": 39698,
+    "2079-10-10": 40094,
+    "2081-12-12": 40888,
+    "2082-01-13": 40920,
+    "2083-02-14": 41317,
+    "2084-03-15": 41712,
+    "2085-04-16": 42109,
+    "2086-05-17": 42505,
+    "2087-06-18": 42902,
+    "2088-07-19": 43299,
+    "2089-08-20": 43696,
+    "2090-09-21": 44093,
+    "2091-10-22": 44489,
+    "2092-11-23": 44887,
+    "2093-12-24": 45283,
+    "2094-01-25": 45315,
+    "2095-02-26": 45712,
+    "2096-03-27": 46107,
+    "2098-05-01": 46872,
+    "2099-06-02": 47269,
+    "2050-07-03": 29403,
+    "2051-08-04": 29800,
+    "2052-09-05": 30198,
+    "2053-10-06": 30594,
+    "2054-11-07": 30991,
+    "2055-12-08": 31387,
+    "2056-01-09": 31419,
+    "2057-02-10": 31817,
+    "2058-03-11": 32211,
+    "2059-04-12": 32608,
+    "2060-05-13": 33005,
+    "2061-06-14": 33402,
+    "2062-07-15": 33798,
+    "2063-08-16": 34195,
+    "2065-10-18": 34989,
+    "2066-11-19": 35386,
+    "2067-12-20": 35782,
+    "2068-01-21": 35814,
+    "2069-02-22": 36212,
+    "2070-03-23": 36606,
+    "2071-04-24": 37003,
+    "2072-05-25": 37400,
+    "2073-06-26": 37797,
+    "2074-07-27": 38193,
+    "2075-08-28": 38590,
+    "2076-09-01": 38960,
+    "2077-10-02": 39356,
+    "2078-11-03": 39753,
+    "2079-12-04": 40149,
+    "2080-01-05": 40181,
+    "2082-03-07": 40973,
+    "2083-04-08": 41370,
+    "2084-05-09": 41767,
+    "2085-06-10": 42164,
+    "2086-07-11": 42560,
+    "2087-08-12": 42957,
+    "2088-09-13": 43355,
+    "2089-10-14": 43751,
+    "2090-11-15": 44148,
+    "2091-12-16": 44544,
+    "2092-01-17": 44576,
+    "2093-02-18": 44974,
+    "2094-03-19": 45368,
+    "2095-04-20": 45765,
+    "2096-05-21": 46162,
+    "2097-06-22": 46559,
+    "2099-08-24": 47352,
+    "2050-09-25": 29487,
+    "2051-10-26": 29883,
+    "2052-11-27": 30281,
+    "2053-12-28": 30677,
+    "2054-01-01": 30681,
+    "2055-02-02": 31078,
+    "2056-03-03": 31473,
+    "2057-04-04": 31870,
+    "2058-05-05": 32266,
+    "2059-06-06": 32663,
+    "2060-07-07": 33060,
+    "2061-08-08": 33457,
+    "2062-09-09": 33854,
+    "2063-10-10": 34250,
+    "2064-11-11": 34648,
+    "2066-01-13": 35076,
+    "2067-02-14": 35473,
+    "2068-03-15": 35868,
+    "2069-04-16": 36265,
+    "2070-05-17": 36661,
+    "2071-06-18": 37058,
+    "2072-07-19": 37455,
+    "2073-08-20": 37852,
+    "2074-09-21": 38249,
+    "2075-10-22": 38645,
+    "2076-11-23": 39043,
+    "2077-12-24": 39439,
+    "2078-01-25": 39471,
+    "2079-02-26": 39868,
+    "2080-03-27": 40263,
+    "2081-04-28": 40660,
+    "2083-06-02": 41425,
+    "2084-07-03": 41822,
+    "2085-08-04": 42219,
+    "2086-09-05": 42616,
+    "2087-10-06": 43012,
+    "2088-11-07": 43410,
+    "2089-12-08": 43806,
+    "2090-01-09": 43838,
+    "2091-02-10": 44235,
+    "2092-03-11": 44630,
+    "2093-04-12": 45027,
+    "2094-05-13": 45423,
+    "2095-06-14": 45820,
+    "2096-07-15": 46217,
+    "2097-08-16": 46614,
+    "2098-09-17": 47011,
+    "2050-11-19": 29542,
+    "2051-12-20": 29938,
+    "2052-01-21": 29970,
+    "2053-02-22": 30368,
+    "2054-03-23": 30762,
+    "2055-04-24": 31159,
+    "2056-05-25": 31556,
+    "2057-06-26": 31953,
+    "2058-07-27": 32349,
+    "2059-08-28": 32746,
+    "2060-09-01": 33116,
+    "2061-10-02": 33512,
+    "2062-11-03": 33909,
+    "2063-12-04": 34305,
+    "2064-01-05": 34337,
+    "2065-02-06": 34735,
+    "2067-04-08": 35526,
+    "2068-05-09": 35923,
+    "2069-06-10": 36320,
+    "2070-07-11": 36716,
+    "2071-08-12": 37113,
+    "2072-09-13": 37511,
+    "2073-10-14": 37907,
+    "2074-11-15": 38304,
+    "2075-12-16": 38700,
+    "2076-01-17": 38732,
+    "2077-02-18": 39130,
+    "2078-03-19": 39524,
+    "2079-04-20": 39921,
+    "2080-05-21": 40318,
+    "2081-06-22": 40715,
+    "2082-07-23": 41111,
+    "2084-09-25": 41906,
+    "2085-10-26": 42302,
+    "2086-11-27": 42699,
+    "2087-12-28": 43095,
+    "2088-01-01": 43099,
+    "2089-02-02": 43497,
+    "2090-03-03": 43891,
+    "2091-04-04": 44288,
+    "2092-05-05": 44685,
+    "2093-06-06": 45082,
+    "2094-07-07": 45478,
+    "2095-08-08": 45875,
+    "2096-09-09": 46273,
+    "2097-10-10": 46669,
+    "2098-11-11": 47066,
+    "2099-12-12": 47462,
+    "2051-02-14": 29629,
+    "2052-03-15": 30024,
+    "2053-04-16": 30421,
+    "2054-05-17": 30817,
+    "2055-06-18": 31214,
+    "2056-07-19": 31611,
+    "2057-08-20": 32008,
+    "2058-09-21": 32405,
+    "2059-10-22": 32801,
+    "2060-11-23": 33199,
+    "2061-12-24": 33595,
+    "2062-01-25": 33627,
+    "2063-02-26": 34024,
+    "2064-03-27": 34419,
+    "2065-04-28": 34816,
+    "2066-05-01": 35184,
+    "2068-07-03": 35978,
+    "2069-08-04": 36375,
+    "2070-09-05": 36772,
+    "2071-10-06": 37168,
+    "2072-11-07": 37566,
+    "2073-12-08": 37962,
+    "2074-01-09": 37994,
+    "2075-02-10": 38391,
+    "2076-03-11": 38786,
+    "2077-04-12": 39183,
+    "2078-05-13": 39579,
+    "2079-06-14": 39976,
+    "2080-07-15": 40373,
+    "2081-08-16": 40770,
+    "2082-09-17": 41167,
+    "2083-10-18": 41563,
+    "2085-12-20": 42357,
+    "2086-01-21": 42389,
+    "2087-02-22": 42786,
+    "2088-03-23": 43181,
+    "2089-04-24": 43578,
+    "2090-05-25": 43974,
+    "2091-06-26": 44371,
+    "2092-07-27": 44768,
+    "2093-08-28": 45165,
+    "2094-09-01": 45534,
+    "2095-10-02": 45930,
+    "2096-11-03": 46328,
+    "2097-12-04": 46724,
+    "2098-01-05": 46756,
+    "2099-02-06": 47153,
+    "2050-03-07": 29285,
+    "2052-05-09": 30079,
+    "2053-06-10": 30476,
+    "2054-07-11": 30872,
+    "2055-08-12": 31269,
+    "2056-09-13": 31667,
+    "2057-10-14": 32063,
+    "2058-11-15": 32460,
+    "2059-12-16": 32856,
+    "2060-01-17": 32888,
+    "2061-02-18": 33286,
+    "2062-03-19": 33680,
+    "2063-04-20": 34077,
+    "2064-05-21": 34474,
+    "2065-06-22": 34871,
+    "2066-07-23": 35267,
+    "2067-08-24": 35664,
+    "2069-10-26": 36458,
+    "2070-11-27": 36855,
+    "2071-12-28": 37251,
+    "2072-01-01": 37255,
+    "2073-02-02": 37653,
+    "2074-03-03": 38047,
+    "2075-04-04": 38444,
+    "2076-05-05": 38841,
+    "2077-06-06": 39238,
+    "2078-07-07": 39634,
+    "2079-08-08": 40031,
+    "2080-09-09": 40429,
+    "2081-10-10": 40825,
+    "2082-11-11": 41222,
+    "2083-12-12": 41618,
+    "2084-01-13": 41650,
+    "2086-03-15": 42442,
+    "2087-04-16": 42839,
+    "2088-05-17": 43236,
+    "2089-06-18": 43633,
+    "2090-07-19": 44029,
+    "2091-08-20": 44426,
+    "2092-09-21": 44824,
+    "2093-10-22": 45220,
+    "2094-11-23": 45617,
+    "2095-12-24": 46013,
+    "2096-01-25": 46045,
+    "2097-02-26": 46443,
+    "2098-03-27": 46837,
+    "2099-04-28": 47234,
+    "2050-05-01": 29340,
+    "2051-06-02": 29737,
+    "2053-08-04": 30531,
+    "2054-09-05": 30928,
+    "2055-10-06": 31324,
+    "2056-11-07": 31722,
+    "2057-12-08": 32118,
+    "2058-01-09": 32150,
+    "2059-02-10": 32547,
+    "2060-03-11": 32942,
+    "2061-04-12": 33339,
+    "2062-05-13": 33735,
+    "2063-06-14": 34132,
+    "2064-07-15": 34529,
+    "2065-08-16": 34926,
+    "2066-09-17": 35323,
+    "2067-10-18": 35719,
+    "2068-11-19": 36117,
+    "2070-01-21": 36545,
+    "2071-02-22": 36942,
+    "2072-03-23": 37337,
+    "2073-04-24": 37734,
+    "2074-05-25": 38130,
+    "2075-06-26": 38527,
+    "2076-07-27": 38924,
+    "2077-08-28": 39321,
+    "2078-09-01": 39690,
+    "2079-10-02": 40086,
+    "2080-11-03": 40484,
+    "2081-12-04": 40880,
+    "2082-01-05": 40912,
+    "2083-02-06": 41309,
+    "2084-03-07": 41704,
+    "2085-04-08": 42101,
+    "2087-06-10": 42894,
+    "2088-07-11": 43291,
+    "2089-08-12": 43688,
+    "2090-09-13": 44085,
+    "2091-10-14": 44481,
+    "2092-11-15": 44879,
+    "2093-12-16": 45275,
+    "2094-01-17": 45307,
+    "2095-02-18": 45704,
+    "2096-03-19": 46099,
+    "2097-04-20": 46496,
+    "2098-05-21": 46892,
+    "2099-06-22": 47289,
+    "2050-07-23": 29423,
+    "2051-08-24": 29820,
+    "2052-09-25": 30218,
+    "2054-11-27": 31011,
+    "2055-12-28": 31407,
+    "2056-01-01": 31411,
+    "2057-02-02": 31809,
+    "2058-03-03": 32203,
+    "2059-04-04": 32600,
+    "2060-05-05": 32997,
+    "2061-06-06": 33394,
+    "2062-07-07": 33790,
+    "2063-08-08": 34187,
+    "2064-09-09": 34585,
+    "2065-10-10": 34981,
+    "2066-11-11": 35378,
+    "2067-12-12": 35774,
+    "2068-01-13": 35806,
+    "2069-02-14": 36204,
+    "2071-04-16": 36995,
+    "2072-05-17": 37392,
+    "2073-06-18": 37789,
+    "2074-07-19": 38185,
+    "2075-08-20": 38582,
+    "2076-09-21": 38980,
+    "2077-10-22": 39376,
+    "2078-11-23": 39773,
+    "2079-12-24": 40169,
+    "2080-01-25": 40201,
+    "2081-02-26": 40599,
+    "2082-03-27": 40993,
+    "2083-04-28": 41390,
+    "2084-05-01": 41759,
+    "2085-06-02": 42156,
+    "2086-07-03": 42552,
+    "2088-09-05": 43347,
+    "2089-10-06": 43743,
+    "2090-11-07": 44140,
+    "2091-12-08": 44536,
+    "2092-01-09": 44568,
+    "2093-02-10": 44966,
+    "2094-03-11": 45360,
+    "2095-04-12": 45757,
+    "2096-05-13": 46154,
+    "2097-06-14": 46551,
+    "2098-07-15": 46947,
+    "2099-08-16": 47344,
+    "2050-09-17": 29479,
+    "2051-10-18": 29875,
+    "2052-11-19": 30273,
+    "2053-12-20": 30669,
+    "2055-02-22": 31098,
+    "2056-03-23": 31493,
+    "2057-04-24": 31890,
+    "2058-05-25": 32286,
+    "2059-06-26": 32683,
+    "2060-07-27": 33080,
+    "2061-08-28": 33477,
+    "2062-09-01": 33846,
+    "2063-10-02": 34242,
+    "2064-11-03": 34640,
+    "2065-12-04": 35036,
+    "2066-01-05": 35068,
+    "2067-02-06": 35465,
+    "2068-03-07": 35860,
+    "2069-04-08": 36257,
+    "2070-05-09": 36653,
+    "2072-07-11": 37447,
+    "2073-08-12": 37844,
+    "2074-09-13": 38241,
+    "2075-10-14": 38637,
+    "2076-11-15": 39035,
+    "2077-12-16": 39431,
+    "2078-01-17": 39463,
+    "2079-02-18": 39860,
+    "2080-03-19": 40255,
+    "2081-04-20": 40652,
+    "2082-05-21": 41048,
+    "2083-06-22": 41445,
+    "2084-07-23": 41842,
+    "2085-08-24": 42239,
+    "2086-09-25": 42636,
+    "2087-10-26": 43032,
+    "2089-12-28": 43826,
+    "2090-01-01": 43830,
+    "2091-02-02": 44227,
+    "2092-03-03": 44622,
+    "2093-04-04": 45019,
+    "2094-05-05": 45415,
+    "2095-06-06": 45812,
+    "2096-07-07": 46209,
+    "2097-08-08": 46606,
+    "2098-09-09": 47003,
+    "2099-10-10": 47399,
+    "2050-11-11": 29534,
+    "2051-12-12": 29930,
+    "2052-01-13": 29962,
+    "2053-02-14": 30360,
+    "2054-03-15": 30754,
+    "2056-05-17": 31548,
+    "2057-06-18": 31945,
+    "2058-07-19": 32341,
+    "2059-08-20": 32738,
+    "2060-09-21": 33136,
+    "2061-10-22": 33532,
+    "2062-11-23": 33929,
+    "2063-12-24": 34325,
+    "2064-01-25": 34357,
+    "2065-02-26": 34755,
+    "2066-03-27": 35149,
+    "2067-04-28": 35546,
+    "2068-05-01": 35915,
+    "2069-06-02": 36312,
+    "2070-07-03": 36708,
+    "2071-08-04": 37105,
+    "2073-10-06": 37899,
+    "2074-11-07": 38296,
+    "2075-12-08": 38692,
+    "2076-01-09": 38724,
+    "2077-02-10": 39122,
+    "2078-03-11": 39516,
+    "2079-04-12": 39913,
+    "2080-05-13": 40310,
+    "2081-06-14": 40707,
+    "2082-07-15": 41103,
+    "2083-08-16": 41500,
+    "2084-09-17": 41898,
+    "2085-10-18": 42294,
+    "2086-11-19": 42691,
+    "2087-12-20": 43087,
+    "2088-01-21": 43119,
+    "2090-03-23": 43911,
+    "2091-04-24": 44308,
+    "2092-05-25": 44705,
+    "2093-06-26": 45102,
+    "2094-07-27": 45498,
+    "2095-08-28": 45895,
+    "2096-09-01": 46265,
+    "2097-10-02": 46661,
+    "2098-11-03": 47058,
+    "2099-12-04": 47454,
+    "2050-01-05": 29224,
+    "2051-02-06": 29621,
+    "2052-03-07": 30016,
+    "2053-04-08": 30413,
+    "2054-05-09": 30809,
+    "2055-06-10": 31206,
+    "2057-08-12": 32000,
+    "2058-09-13": 32397,
+    "2059-10-14": 32793,
+    "2060-11-15": 33191,
+    "2061-12-16": 33587,
+    "2062-01-17": 33619,
+    "2063-02-18": 34016,
+    "2064-03-19": 34411,
+    "2065-04-20": 34808,
+    "2066-05-21": 35204,
+    "2067-06-22": 35601,
+    "2068-07-23": 35998,
+    "2069-08-24": 36395,
+    "2070-09-25": 36792,
+    "2071-10-26": 37188,
+    "2072-11-27": 37586,
+    "2074-01-01": 37986,
+    "2075-02-02": 38383,
+    "2076-03-03": 38778,
+    "2077-04-04": 39175,
+    "2078-05-05": 39571,
+    "2079-06-06": 39968,
+    "2080-07-07": 40365,
+    "2081-08-08": 40762,
+    "2082-09-09": 41159,
+    "2083-10-10": 41555,
+    "2084-11-11": 41953,
+    "2085-12-12": 42349,
+    "2086-01-13": 42381,
+    "2087-02-14": 42778,
+    "2088-03-15": 43173,
+    "2089-04-16": 43570,
+    "2091-06-18": 44363,
+    "2092-07-19": 44760,
+    "2093-08-20": 45157,
+    "2094-09-21": 45554,
+    "2095-10-22": 45950,
+    "2096-11-23": 46348,
+    "2097-12-24": 46744,
+    "2098-01-25": 46776,
+    "2099-02-26": 47173,
+    "2050-03-27": 29305,
+    "2051-04-28": 29702,
+    "2052-05-01": 30071,
+    "2053-06-02": 30468,
+    "2054-07-03": 30864,
+    "2055-08-04": 31261,
+    "2056-09-05": 31659,
+    "2058-11-07": 32452,
+    "2059-12-08": 32848,
+    "2060-01-09": 32880,
+    "2061-02-10": 33278,
+    "2062-03-11": 33672,
+    "2063-04-12": 34069,
+    "2064-05-13": 34466,
+    "2065-06-14": 34863,
+    "2066-07-15": 35259,
+    "2067-08-16": 35656,
+    "2068-09-17": 36054,
+    "2069-10-18": 36450,
+    "2070-11-19": 36847,
+    "2071-12-20": 37243,
+    "2072-01-21": 37275,
+    "2073-02-22": 37673,
+    "2075-04-24": 38464,
+    "2076-05-25": 38861,
+    "2077-06-26": 39258,
+    "2078-07-27": 39654,
+    "2079-08-28": 40051,
+    "2080-09-01": 40421,
+    "2081-10-02": 40817,
+    "2082-11-03": 41214,
+    "2083-12-04": 41610,
+    "2084-01-05": 41642,
+    "2085-02-06": 42040,
+    "2086-03-07": 42434,
+    "2087-04-08": 42831,
+    "2088-05-09": 43228,
+    "2089-06-10": 43625,
+    "2090-07-11": 44021,
+    "2092-09-13": 44816,
+    "2093-10-14": 45212,
+    "2094-11-15": 45609,
+    "2095-12-16": 46005,
+    "2096-01-17": 46037,
+    "2097-02-18": 46435,
+    "2098-03-19": 46829,
+    "2099-04-20": 47226,
+    "2050-05-21": 29360,
+    "2051-06-22": 29757,
+    "2052-07-23": 30154,
+    "2053-08-24": 30551,
+    "2054-09-25": 30948,
+    "2055-10-26": 31344,
+    "2056-11-27": 31742,
+    "2057-12-28": 32138,
+    "2059-02-02": 32539,
+    "2060-03-03": 32934,
+    "2061-04-04": 33331,
+    "2062-05-05": 33727,
+    "2063-06-06": 34124,
+    "2064-07-07": 34521,
+    "2065-08-08": 34918,
+    "2066-09-09": 35315,
+    "2067-10-10": 35711,
+    "2068-11-11": 36109,
+    "2069-12-12": 36505,
+    "2070-01-13": 36537,
+    "2071-02-14": 36934,
+    "2072-03-15": 37329,
+    "2073-04-16": 37726,
+    "2074-05-17": 38122,
+    "2076-07-19": 38916,
+    "2077-08-20": 39313,
+    "2078-09-21": 39710,
+    "2079-10-22": 40106,
+    "2080-11-23": 40504,
+    "2081-12-24": 40900,
+    "2082-01-25": 40932,
+    "2083-02-26": 41329,
+    "2084-03-27": 41724,
+    "2085-04-28": 42121,
+    "2086-05-01": 42489,
+    "2087-06-02": 42886,
+    "2088-07-03": 43283,
+    "2089-08-04": 43680,
+    "2090-09-05": 44077,
+    "2091-10-06": 44473,
+    "2093-12-08": 45267,
+    "2094-01-09": 45299,
+    "2095-02-10": 45696,
+    "2096-03-11": 46091,
+    "2097-04-12": 46488,
+    "2098-05-13": 46884,
+    "2099-06-14": 47281,
+    "2050-07-15": 29415,
+    "2051-08-16": 29812,
+    "2052-09-17": 30210,
+    "2053-10-18": 30606,
+    "2054-11-19": 31003,
+    "2055-12-20": 31399,
+    "2056-01-21": 31431,
+    "2057-02-22": 31829,
+    "2058-03-23": 32223,
+    "2060-05-25": 33017,
+    "2061-06-26": 33414,
+    "2062-07-27": 33810,
+    "2063-08-28": 34207,
+    "2064-09-01": 34577,
+    "2065-10-02": 34973,
+    "2066-11-03": 35370,
+    "2067-12-04": 35766,
+    "2068-01-05": 35798,
+    "2069-02-06": 36196,
+    "2070-03-07": 36590,
+    "2071-04-08": 36987,
+    "2072-05-09": 37384,
+    "2073-06-10": 37781,
+    "2074-07-11": 38177,
+    "2075-08-12": 38574,
+    "2077-10-14": 39368,
+    "2078-11-15": 39765,
+    "2079-12-16": 40161,
+    "2080-01-17": 40193,
+    "2081-02-18": 40591,
+    "2082-03-19": 40985,
+    "2083-04-20": 41382,
+    "2084-05-21": 41779,
+    "2085-06-22": 42176,
+    "2086-07-23": 42572,
+    "2087-08-24": 42969,
+    "2088-09-25": 43367,
+    "2089-10-26": 43763,
+    "2090-11-27": 44160,
+    "2091-12-28": 44556,
+    "2092-01-01": 44560,
+    "2094-03-03": 45352,
+    "2095-04-04": 45749,
+    "2096-05-05": 46146,
+    "2097-06-06": 46543,
+    "2098-07-07": 46939,
+    "2099-08-08": 47336,
+    "2050-09-09": 29471,
+    "2051-10-10": 29867,
+    "2052-11-11": 30265,
+    "2053-12-12": 30661,
+    "2054-01-13": 30693,
+    "2055-02-14": 31090,
+    "2056-03-15": 31485,
+    "2057-04-16": 31882,
+    "2058-05-17": 32278,
+    "2059-06-18": 32675,
+    "2061-08-20": 33469,
+    "2062-09-21": 33866,
+    "2063-10-22": 34262,
+    "2064-11-23": 34660,
+    "2065-12-24": 35056,
+    "2066-01-25": 35088,
+    "2067-02-26": 35485,
+    "2068-03-27": 35880,
+    "2069-04-28": 36277,
+    "2070-05-01": 36645,
+    "2071-06-02": 37042,
+    "2072-07-03": 37439,
+    "2073-08-04": 37836,
+    "2074-09-05": 38233,
+    "2075-10-06": 38629,
+    "2076-11-07": 39027,
+    "2078-01-09": 39455,
+    "2079-02-10": 39852,
+    "2080-03-11": 40247,
+    "2081-04-12": 40644,
+    "2082-05-13": 41040,
+    "2083-06-14": 41437,
+    "2084-07-15": 41834,
+    "2085-08-16": 42231,
+    "2086-09-17": 42628,
+    "2087-10-18": 43024,
+    "2088-11-19": 43422,
+    "2089-12-20": 43818,
+    "2090-01-21": 43850,
+    "2091-02-22": 44247,
+    "2092-03-23": 44642,
+    "2093-04-24": 45039,
+    "2095-06-26": 45832,
+    "2096-07-27": 46229,
+    "2097-08-28": 46626,
+    "2098-09-01": 46995,
+    "2099-10-02": 47391,
+    "2050-11-03": 29526,
+    "2051-12-04": 29922,
+    "2052-01-05": 29954,
+    "2053-02-06": 30352,
+    "2054-03-07": 30746,
+    "2055-04-08": 31143,
+    "2056-05-09": 31540,
+    "2057-06-10": 31937,
+    "2058-07-11": 32333,
+    "2059-08-12": 32730,
+    "2060-09-13": 33128,
+    "2062-11-15": 33921,
+    "2063-12-16": 34317,
+    "2064-01-17": 34349,
+    "2065-02-18": 34747,
+    "2066-03-19": 35141,
+    "2067-04-20": 35538,
+    "2068-05-21": 35935,
+    "2069-06-22": 36332,
+    "2070-07-23": 36728,
+    "2071-08-24": 37125,
+    "2072-09-25": 37523,
+    "2073-10-26": 37919,
+    "2074-11-27": 38316,
+    "2075-12-28": 38712,
+    "2076-01-01": 38716,
+    "2077-02-02": 39114,
+    "2079-04-04": 39905,
+    "2080-05-05": 40302,
+    "2081-06-06": 40699,
+    "2082-07-07": 41095,
+    "2083-08-08": 41492,
+    "2084-09-09": 41890,
+    "2085-10-10": 42286,
+    "2086-11-11": 42683,
+    "2087-12-12": 43079,
+    "2088-01-13": 43111,
+    "2089-02-14": 43509,
+    "2090-03-15": 43903,
+    "2091-04-16": 44300,
+    "2092-05-17": 44697,
+    "2093-06-18": 45094,
+    "2094-07-19": 45490,
+    "2096-09-21": 46285,
+    "2097-10-22": 46681,
+    "2098-11-23": 47078,
+    "2099-12-24": 47474,
+    "2050-01-25": 29244,
+    "2051-02-26": 29641,
+    "2052-03-27": 30036,
+    "2053-04-28": 30433,
+    "2054-05-01": 30801,
+    "2055-06-02": 31198,
+    "2056-07-03": 31595,
+    "2057-08-04": 31992,
+    "2058-09-05": 32389,
+    "2059-10-06": 32785,
+    "2060-11-07": 33183,
+    "2061-12-08": 33579,
+    "2063-02-10": 34008,
+    "2064-03-11": 34403,
+    "2065-04-12": 34800,
+    "2066-05-13": 35196,
+    "2067-06-14": 35593,
+    "2068-07-15": 35990,
+    "2069-08-16": 36387,
+    "2070-09-17": 36784,
+    "2071-10-18": 37180,
+    "2072-11-19": 37578,
+    "2073-12-20": 37974,
+    "2074-01-21": 38006,
+    "2075-02-22": 38403,
+    "2076-03-23": 38798,
+    "2077-04-24": 39195,
+    "2078-05-25": 39591,
+    "2080-07-27": 40385,
+    "2081-08-28": 40782,
+    "2082-09-01": 41151,
+    "2083-10-02": 41547,
+    "2084-11-03": 41945,
+    "2085-12-04": 42341,
+    "2086-01-05": 42373,
+    "2087-02-06": 42770,
+    "2088-03-07": 43165,
+    "2089-04-08": 43562,
+    "2090-05-09": 43958,
+    "2091-06-10": 44355,
+    "2092-07-11": 44752,
+    "2093-08-12": 45149,
+    "2094-09-13": 45546,
+    "2095-10-14": 45942,
+    "2097-12-16": 46736,
+    "2098-01-17": 46768,
+    "2099-02-18": 47165,
+    "2050-03-19": 29297,
+    "2051-04-20": 29694,
+    "2052-05-21": 30091,
+    "2053-06-22": 30488,
+    "2054-07-23": 30884,
+    "2055-08-24": 31281,
+    "2056-09-25": 31679,
+    "2057-10-26": 32075,
+    "2058-11-27": 32472,
+    "2059-12-28": 32868,
+    "2060-01-01": 32872,
+    "2061-02-02": 33270,
+    "2062-03-03": 33664,
+    "2064-05-05": 34458,
+    "2065-06-06": 34855,
+    "2066-07-07": 35251,
+    "2067-08-08": 35648,
+    "2068-09-09": 36046,
+    "2069-10-10": 36442,
+    "2070-11-11": 36839,
+    "2071-12-12": 37235,
+    "2072-01-13": 37267,
+    "2073-02-14": 37665,
+    "2074-03-15": 38059,
+    "2075-04-16": 38456,
+    "2076-05-17": 38853,
+    "2077-06-18": 39250,
+    "2078-07-19": 39646,
+    "2079-08-20": 40043,
+    "2081-10-22": 40837,
+    "2082-11-23": 41234,
+    "2083-12-24": 41630,
+    "2084-01-25": 41662,
+    "2085-02-26": 42060,
+    "2086-03-27": 42454,
+    "2087-04-28": 42851,
+    "2088-05-01": 43220,
+    "2089-06-02": 43617,
+    "2090-07-03": 44013,
+    "2091-08-04": 44410,
+    "2092-09-05": 44808,
+    "2093-10-06": 45204,
+    "2094-11-07": 45601,
+    "2095-12-08": 45997,
+    "2096-01-09": 46029,
+    "2098-03-11": 46821,
+    "2099-04-12": 47218,
+    "2050-05-13": 29352,
+    "2051-06-14": 29749,
+    "2052-07-15": 30146,
+    "2053-08-16": 30543,
+    "2054-09-17": 30940,
+    "2055-10-18": 31336,
+    "2056-11-19": 31734,
+    "2057-12-20": 32130,
+    "2058-01-21": 32162,
+    "2059-02-22": 32559,
+    "2060-03-23": 32954,
+    "2061-04-24": 33351,
+    "2062-05-25": 33747,
+    "2063-06-26": 34144,
+    "2065-08-28": 34938,
+    "2066-09-01": 35307,
+    "2067-10-02": 35703,
+    "2068-11-03": 36101,
+    "2069-12-04": 36497,
+    "2070-01-05": 36529,
+    "2071-02-06": 36926,
+    "2072-03-07": 37321,
+    "2073-04-08": 37718,
+    "2074-05-09": 38114,
+    "2075-06-10": 38511,
+    "2076-07-11": 38908,
+    "2077-08-12": 39305,
+    "2078-09-13": 39702,
+    "2079-10-14": 40098,
+    "2080-11-15": 40496,
+    "2082-01-17": 40924,
+    "2083-02-18": 41321,
+    "2084-03-19": 41716,
+    "2085-04-20": 42113,
+    "2086-05-21": 42509,
+    "2087-06-22": 42906,
+    "2088-07-23": 43303,
+    "2089-08-24": 43700,
+    "2090-09-25": 44097,
+    "2091-10-26": 44493,
+    "2092-11-27": 44891,
+    "2093-12-28": 45287,
+    "2094-01-01": 45291,
+    "2095-02-02": 45688,
+    "2096-03-03": 46083,
+    "2097-04-04": 46480,
+    "2099-06-06": 47273,
+    "2050-07-07": 29407,
+    "2051-08-08": 29804,
+    "2052-09-09": 30202,
+    "2053-10-10": 30598,
+    "2054-11-11": 30995,
+    "2055-12-12": 31391,
+    "2056-01-13": 31423,
+    "2057-02-14": 31821,
+    "2058-03-15": 32215,
+    "2059-04-16": 32612,
+    "2060-05-17": 33009,
+    "2061-06-18": 33406,
+    "2062-07-19": 33802,
+    "2063-08-20": 34199,
+    "2064-09-21": 34597,
+    "2066-11-23": 35390,
+    "2067-12-24": 35786,
+    "2068-01-25": 35818,
+    "2069-02-26": 36216,
+    "2070-03-27": 36610,
+    "2071-04-28": 37007,
+    "2072-05-01": 37376,
+    "2073-06-02": 37773,
+    "2074-07-03": 38169,
+    "2075-08-04": 38566,
+    "2076-09-05": 38964,
+    "2077-10-06": 39360,
+    "2078-11-07": 39757,
+    "2079-12-08": 40153,
+    "2080-01-09": 40185,
+    "2081-02-10": 40583,
+    "2083-04-12": 41374,
+    "2084-05-13": 41771,
+    "2085-06-14": 42168,
+    "2086-07-15": 42564,
+    "2087-08-16": 42961,
+    "2088-09-17": 43359,
+    "2089-10-18": 43755,
+    "2090-11-19": 44152,
+    "2091-12-20": 44548,
+    "2092-01-21": 44580,
+    "2093-02-22": 44978,
+    "2094-03-23": 45372,
+    "2095-04-24": 45769,
+    "2096-05-25": 46166,
+    "2097-06-26": 46563,
+    "2098-07-27": 46959,
+    "2050-09-01": 29463,
+    "2051-10-02": 29859,
+    "2052-11-03": 30257,
+    "2053-12-04": 30653,
+    "2054-01-05": 30685,
+    "2055-02-06": 31082,
+    "2056-03-07": 31477,
+    "2057-04-08": 31874,
+    "2058-05-09": 32270,
+    "2059-06-10": 32667,
+    "2060-07-11": 33064,
+    "2061-08-12": 33461,
+    "2062-09-13": 33858,
+    "2063-10-14": 34254,
+    "2064-11-15": 34652,
+    "2065-12-16": 35048,
+    "2067-02-18": 35477,
+    "2068-03-19": 35872,
+    "2069-04-20": 36269,
+    "2070-05-21": 36665,
+    "2071-06-22": 37062,
+    "2072-07-23": 37459,
+    "2073-08-24": 37856,
+    "2074-09-25": 38253,
+    "2075-10-26": 38649,
+    "2076-11-27": 39047,
+    "2077-12-28": 39443,
+    "2078-01-01": 39447,
+    "2079-02-02": 39844,
+    "2080-03-03": 40239,
+    "2081-04-04": 40636,
+    "2082-05-05": 41032,
+    "2084-07-07": 41826,
+    "2085-08-08": 42223,
+    "2086-09-09": 42620,
+    "2087-10-10": 43016,
+    "2088-11-11": 43414,
+    "2089-12-12": 43810,
+    "2090-01-13": 43842,
+    "2091-02-14": 44239,
+    "2092-03-15": 44634,
+    "2093-04-16": 45031,
+    "2094-05-17": 45427,
+    "2095-06-18": 45824,
+    "2096-07-19": 46221,
+    "2097-08-20": 46618,
+    "2098-09-21": 47015,
+    "2099-10-22": 47411,
+    "2051-12-24": 29942,
+    "2052-01-25": 29974,
+    "2053-02-26": 30372,
+    "2054-03-27": 30766,
+    "2055-04-28": 31163,
+    "2056-05-01": 31532,
+    "2057-06-02": 31929,
+    "2058-07-03": 32325,
+    "2059-08-04": 32722,
+    "2060-09-05": 33120,
+    "2061-10-06": 33516,
+    "2062-11-07": 33913,
+    "2063-12-08": 34309,
+    "2064-01-09": 34341,
+    "2065-02-10": 34739,
+    "2066-03-11": 35133,
+    "2068-05-13": 35927,
+    "2069-06-14": 36324,
+    "2070-07-15": 36720,
+    "2071-08-16": 37117,
+    "2072-09-17": 37515,
+    "2073-10-18": 37911,
+    "2074-11-19": 38308,
+    "2075-12-20": 38704,
+    "2076-01-21": 38736,
+    "2077-02-22": 39134,
+    "2078-03-23": 39528,
+    "2079-04-24": 39925,
+    "2080-05-25": 40322,
+    "2081-06-26": 40719,
+    "2082-07-27": 41115,
+    "2083-08-28": 41512,
+    "2085-10-02": 42278,
+    "2086-11-03": 42675,
+    "2087-12-04": 43071,
+    "2088-01-05": 43103,
+    "2089-02-06": 43501,
+    "2090-03-07": 43895,
+    "2091-04-08": 44292,
+    "2092-05-09": 44689,
+    "2093-06-10": 45086,
+    "2094-07-11": 45482,
+    "2095-08-12": 45879,
+    "2096-09-13": 46277,
+    "2097-10-14": 46673,
+    "2098-11-15": 47070,
+    "2099-12-16": 47466,
+    "2050-01-17": 29236,
+    "2052-03-19": 30028,
+    "2053-04-20": 30425,
+    "2054-05-21": 30821,
+    "2055-06-22": 31218,
+    "2056-07-23": 31615,
+    "2057-08-24": 32012,
+    "2058-09-25": 32409,
+    "2059-10-26": 32805,
+    "2060-11-27": 33203,
+    "2061-12-28": 33599,
+    "2062-01-01": 33603,
+    "2063-02-02": 34000,
+    "2064-03-03": 34395,
+    "2065-04-04": 34792,
+    "2066-05-05": 35188,
+    "2067-06-06": 35585,
+    "2069-08-08": 36379,
+    "2070-09-09": 36776,
+    "2071-10-10": 37172,
+    "2072-11-11": 37570,
+    "2073-12-12": 37966,
+    "2074-01-13": 37998,
+    "2075-02-14": 38395,
+    "2076-03-15": 38790,
+    "2077-04-16": 39187,
+    "2078-05-17": 39583,
+    "2079-06-18": 39980,
+    "2080-07-19": 40377,
+    "2081-08-20": 40774,
+    "2082-09-21": 41171,
+    "2083-10-22": 41567,
+    "2084-11-23": 41965,
+    "2086-01-25": 42393,
+    "2087-02-26": 42790,
+    "2088-03-27": 43185,
+    "2089-04-28": 43582,
+    "2090-05-01": 43950,
+    "2091-06-02": 44347,
+    "2092-07-03": 44744,
+    "2093-08-04": 45141,
+    "2094-09-05": 45538,
+    "2095-10-06": 45934,
+    "2096-11-07": 46332,
+    "2097-12-08": 46728,
+    "2098-01-09": 46760,
+    "2099-02-10": 47157,
+    "2050-03-11": 29289,
+    "2051-04-12": 29686,
+    "2053-06-14": 30480,
+    "2054-07-15": 30876,
+    "2055-08-16": 31273,
+    "2056-09-17": 31671,
+    "2057-10-18": 32067,
+    "2058-11-19": 32464,
+    "2059-12-20": 32860,
+    "2060-01-21": 32892,
+    "2061-02-22": 33290,
+    "2062-03-23": 33684,
+    "2063-04-24": 34081,
+    "2064-05-25": 34478,
+    "2065-06-26": 34875,
+    "2066-07-27": 35271,
+    "2067-08-28": 35668,
+    "2068-09-01": 36038,
+    "2070-11-03": 36831,
+    "2071-12-04": 37227,
+    "2072-01-05": 37259,
+    "2073-02-06": 37657,
+    "2074-03-07": 38051,
+    "2075-04-08": 38448,
+    "2076-05-09": 38845,
+    "2077-06-10": 39242,
+    "2078-07-11": 39638,
+    "2079-08-12": 40035,
+    "2080-09-13": 40433,
+    "2081-10-14": 40829,
+    "2082-11-15": 41226,
+    "2083-12-16": 41622,
+    "2084-01-17": 41654,
+    "2085-02-18": 42052,
+    "2087-04-20": 42843,
+    "2088-05-21": 43240,
+    "2089-06-22": 43637,
+    "2090-07-23": 44033,
+    "2091-08-24": 44430,
+    "2092-09-25": 44828,
+    "2093-10-26": 45224,
+    "2094-11-27": 45621,
+    "2095-12-28": 46017,
+    "2096-01-01": 46021,
+    "2097-02-02": 46419,
+    "2098-03-03": 46813,
+    "2099-04-04": 47210,
+    "2050-05-05": 29344,
+    "2051-06-06": 29741,
+    "2052-07-07": 30138,
+    "2054-09-09": 30932,
+    "2055-10-10": 31328,
+    "2056-11-11": 31726,
+    "2057-12-12": 32122,
+    "2058-01-13": 32154,
+    "2059-02-14": 32551,
+    "2060-03-15": 32946,
+    "2061-04-16": 33343,
+    "2062-05-17": 33739,
+    "2063-06-18": 34136,
+    "2064-07-19": 34533,
+    "2065-08-20": 34930,
+    "2066-09-21": 35327,
+    "2067-10-22": 35723,
+    "2068-11-23": 36121,
+    "2069-12-24": 36517,
+    "2071-02-26": 36946,
+    "2072-03-27": 37341,
+    "2073-04-28": 37738,
+    "2074-05-01": 38106,
+    "2075-06-02": 38503,
+    "2076-07-03": 38900,
+    "2077-08-04": 39297,
+    "2078-09-05": 39694,
+    "2079-10-06": 40090,
+    "2080-11-07": 40488,
+    "2081-12-08": 40884,
+    "2082-01-09": 40916,
+    "2083-02-10": 41313,
+    "2084-03-11": 41708,
+    "2085-04-12": 42105,
+    "2086-05-13": 42501,
+    "2088-07-15": 43295,
+    "2089-08-16": 43692,
+    "2090-09-17": 44089,
+    "2091-10-18": 44485,
+    "2092-11-19": 44883,
+    "2093-12-20": 45279,
+    "2094-01-21": 45311,
+    "2095-02-22": 45708,
+    "2096-03-23": 46103,
+    "2097-04-24": 46500,
+    "2098-05-25": 46896,
+    "2099-06-26": 47293,
+    "2050-07-27": 29427,
+    "2051-08-28": 29824,
+    "2052-09-01": 30194,
+    "2053-10-02": 30590,
+    "2055-12-04": 31383,
+    "2056-01-05": 31415,
+    "2057-02-06": 31813,
+    "2058-03-07": 32207,
+    "2059-04-08": 32604,
+    "2060-05-09": 33001,
+    "2061-06-10": 33398,
+    "2062-07-11": 33794,
+    "2063-08-12": 34191,
+    "2064-09-13": 34589,
+    "2065-10-14": 34985,
+    "2066-11-15": 35382,
+    "2067-12-16": 35778,
+    "2068-01-17": 35810,
+    "2069-02-18": 36208,
+    "2070-03-19": 36602,
+    "2072-05-21": 37396,
+    "2073-06-22": 37793,
+    "2074-07-23": 38189,
+    "2075-08-24": 38586,
+    "2076-09-25": 38984,
+    "2077-10-26": 39380,
+    "2078-11-27": 39777,
+    "2079-12-28": 40173,
+    "2080-01-01": 40177,
+    "2081-02-02": 40575,
+    "2082-03-03": 40969,
+    "2083-04-04": 41366,
+    "2084-05-05": 41763,
+    "2085-06-06": 42160,
+    "2086-07-07": 42556,
+    "2087-08-08": 42953,
+    "2089-10-10": 43747,
+    "2090-11-11": 44144,
+    "2091-12-12": 44540,
+    "2092-01-13": 44572,
+    "2093-02-14": 44970,
+    "2094-03-15": 45364,
+    "2095-04-16": 45761,
+    "2096-05-17": 46158,
+    "2097-06-18": 46555,
+    "2098-07-19": 46951,
+    "2099-08-20": 47348,
+    "2050-09-21": 29483,
+    "2051-10-22": 29879,
+    "2052-11-23": 30277,
+    "2053-12-24": 30673,
+    "2054-01-25": 30705,
+    "2056-03-27": 31497,
+    "2057-04-28": 31894,
+    "2058-05-01": 32262,
+    "2059-06-02": 32659,
+    "2060-07-03": 33056,
+    "2061-08-04": 33453,
+    "2062-09-05": 33850,
+    "2063-10-06": 34246,
+    "2064-11-07": 34644,
+    "2065-12-08": 35040,
+    "2066-01-09": 35072,
+    "2067-02-10": 35469,
+    "2068-03-11": 35864,
+    "2069-04-12": 36261,
+    "2070-05-13": 36657,
+    "2071-06-14": 37054,
+    "2073-08-16": 37848,
+    "2074-09-17": 38245,
+    "2075-10-18": 38641,
+    "2076-11-19": 39039,
+    "2077-12-20": 39435,
+    "2078-01-21": 39467,
+    "2079-02-22": 39864,
+    "2080-03-23": 40259,
+    "2081-04-24": 40656,
+    "2082-05-25": 41052,
+    "2083-06-26": 41449,
+    "2084-07-27": 41846,
+    "2085-08-28": 42243,
+    "2086-09-01": 42612,
+    "2087-10-02": 43008,
+    "2088-11-03": 43406,
+    "2090-01-05": 43834,
+    "2091-02-06": 44231,
+    "2092-03-07": 44626,
+    "2093-04-08": 45023,
+    "2094-05-09": 45419,
+    "2095-06-10": 45816,
+    "2096-07-11": 46213,
+    "2097-08-12": 46610,
+    "2098-09-13": 47007,
+    "2099-10-14": 47403,
+    "2050-11-15": 29538,
+    "2051-12-16": 29934,
+    "2052-01-17": 29966,
+    "2053-02-18": 30364,
+    "2054-03-19": 30758,
+    "2055-04-20": 31155,
+    "2057-06-22": 31949,
+    "2058-07-23": 32345,
+    "2059-08-24": 32742,
+    "2060-09-25": 33140,
+    "2061-10-26": 33536,
+    "2062-11-27": 33933,
+    "2063-12-28": 34329,
+    "2064-01-01": 34333,
+    "2065-02-02": 34731,
+    "2066-03-03": 35125,
+    "2067-04-04": 35522,
+    "2068-05-05": 35919,
+    "2069-06-06": 36316,
+    "2070-07-07": 36712,
+    "2071-08-08": 37109,
+    "2072-09-09": 37507,
+    "2074-11-11": 38300,
+    "2075-12-12": 38696,
+    "2076-01-13": 38728,
+    "2077-02-14": 39126,
+    "2078-03-15": 39520,
+    "2079-04-16": 39917,
+    "2080-05-17": 40314,
+    "2081-06-18": 40711,
+    "2082-07-19": 41107,
+    "2083-08-20": 41504,
+    "2084-09-21": 41902,
+    "2085-10-22": 42298,
+    "2086-11-23": 42695,
+    "2087-12-24": 43091,
+    "2088-01-25": 43123,
+    "2089-02-26": 43521,
+    "2091-04-28": 44312,
+    "2092-05-01": 44681,
+    "2093-06-02": 45078,
+    "2094-07-03": 45474,
+    "2095-08-04": 45871,
+    "2096-09-05": 46269,
+    "2097-10-06": 46665,
+    "2098-11-07": 47062,
+    "2099-12-08": 47458,
+    "2050-01-09": 29228,
+    "2051-02-10": 29625,
+    "2052-03-11": 30020,
+    "2053-04-12": 30417,
+    "2054-05-13": 30813,
+    "2055-06-14": 31210,
+    "2056-07-15": 31607,
+    "2058-09-17": 32401,
+    "2059-10-18": 32797,
+    "2060-11-19": 33195,
+    "2061-12-20": 33591,
+    "2062-01-21": 33623,
+    "2063-02-22": 34020,
+    "2064-03-23": 34415,
+    "2065-04-24": 34812,
+    "2066-05-25": 35208,
+    "2067-06-26": 35605,
+    "2068-07-27": 36002,
+    "2069-08-28": 36399,
+    "2070-09-01": 36768,
+    "2071-10-02": 37164,
+    "2072-11-03": 37562,
+    "2073-12-04": 37958,
+    "2075-02-06": 38387,
+    "2076-03-07": 38782,
+    "2077-04-08": 39179,
+    "2078-05-09": 39575,
+    "2079-06-10": 39972,
+    "2080-07-11": 40369,
+    "2081-08-12": 40766,
+    "2082-09-13": 41163,
+    "2083-10-14": 41559,
+    "2084-11-15": 41957,
+    "2085-12-16": 42353,
+    "2086-01-17": 42385,
+    "2087-02-18": 42782,
+    "2088-03-19": 43177,
+    "2089-04-20": 43574,
+    "2090-05-21": 43970,
+    "2092-07-23": 44764,
+    "2093-08-24": 45161,
+    "2094-09-25": 45558,
+    "2095-10-26": 45954,
+    "2096-11-27": 46352,
+    "2097-12-28": 46748,
+    "2098-01-01": 46752,
+    "2099-02-02": 47149,
+    "2050-03-03": 29281,
+    "2051-04-04": 29678,
+    "2052-05-05": 30075,
+    "2053-06-06": 30472,
+    "2054-07-07": 30868,
+    "2055-08-08": 31265,
+    "2056-09-09": 31663,
+    "2057-10-10": 32059,
+    "2059-12-12": 32852,
+    "2060-01-13": 32884,
+    "2061-02-14": 33282,
+    "2062-03-15": 33676,
+    "2063-04-16": 34073,
+    "2064-05-17": 34470,
+    "2065-06-18": 34867,
+    "2066-07-19": 35263,
+    "2067-08-20": 35660,
+    "2068-09-21": 36058,
+    "2069-10-22": 36454,
+    "2070-11-23": 36851,
+    "2071-12-24": 37247,
+    "2072-01-25": 37279,
+    "2073-02-26": 37677,
+    "2074-03-27": 38071,
+    "2076-05-01": 38837,
+    "2077-06-02": 39234,
+    "2078-07-03": 39630,
+    "2079-08-04": 40027,
+    "2080-09-05": 40425,
+    "2081-10-06": 40821,
+    "2082-11-07": 41218,
+    "2083-12-08": 41614,
+    "2084-01-09": 41646,
+    "2085-02-10": 42044,
+    "2086-03-11": 42438,
+    "2087-04-12": 42835,
+    "2088-05-13": 43232,
+    "2089-06-14": 43629,
+    "2090-07-15": 44025,
+    "2091-08-16": 44422,
+    "2093-10-18": 45216,
+    "2094-11-19": 45613,
+    "2095-12-20": 46009,
+    "2096-01-21": 46041,
+    "2097-02-22": 46439,
+    "2098-03-23": 46833,
+    "2099-04-24": 47230,
+    "2050-05-25": 29364,
+    "2051-06-26": 29761,
+    "2052-07-27": 30158,
+    "2053-08-28": 30555,
+    "2054-09-01": 30924,
+    "2055-10-02": 31320,
+    "2056-11-03": 31718,
+    "2057-12-04": 32114,
+    "2058-01-05": 32146,
+    "2060-03-07": 32938,
+    "2061-04-08": 33335,
+    "2062-05-09": 33731,
+    "2063-06-10": 34128,
+    "2064-07-11": 34525,
+    "2065-08-12": 34922,
+    "2066-09-13": 35319,
+    "2067-10-14": 35715,
+    "2068-11-15": 36113,
+    "2069-12-16": 36509,
+    "2070-01-17": 36541,
+    "2071-02-18": 36938,
+    "2072-03-19": 37333,
+    "2073-04-20": 37730,
+    "2074-05-21": 38126,
+    "2075-06-22": 38523,
+    "2077-08-24": 39317,
+    "2078-09-25": 39714,
+    "2079-10-26": 40110,
+    "2080-11-27": 40508,
+    "2081-12-28": 40904,
+    "2082-01-01": 40908,
+    "2083-02-02": 41305,
+    "2084-03-03": 41700,
+    "2085-04-04": 42097,
+    "2086-05-05": 42493,
+    "2087-06-06": 42890,
+    "2088-07-07": 43287,
+    "2089-08-08": 43684,
+    "2090-09-09": 44081,
+    "2091-10-10": 44477,
+    "2092-11-11": 44875,
+    "2094-01-13": 45303,
+    "2095-02-14": 45700,
+    "2096-03-15": 46095,
+    "2097-04-16": 46492,
+    "2098-05-17": 46888,
+    "2099-06-18": 47285,
+    "2050-07-19": 29419,
+    "2051-08-20": 29816,
+    "2052-09-21": 30214,
+    "2053-10-22": 30610,
+    "2054-11-23": 31007,
+    "2055-12-24": 31403,
+    "2056-01-25": 31435,
+    "2057-02-26": 31833,
+    "2058-03-27": 32227,
+    "2059-04-28": 32624,
+    "2061-06-02": 33390,
+    "2062-07-03": 33786,
+    "2063-08-04": 34183,
+    "2064-09-05": 34581,
+    "2065-10-06": 34977,
+    "2066-11-07": 35374,
+    "2067-12-08": 35770,
+    "2068-01-09": 35802,
+    "2069-02-10": 36200,
+    "2070-03-11": 36594,
+    "2071-04-12": 36991,
+    "2072-05-13": 37388,
+    "2073-06-14": 37785,
+    "2074-07-15": 38181,
+    "2075-08-16": 38578,
+    "2076-09-17": 38976,
+    "2078-11-19": 39769,
+    "2079-12-20": 40165,
+    "2080-01-21": 40197,
+    "2081-02-22": 40595,
+    "2082-03-23": 40989,
+    "2083-04-24": 41386,
+    "2084-05-25": 41783,
+    "2085-06-26": 42180,
+    "2086-07-27": 42576,
+    "2087-08-28": 42973,
+    "2088-09-01": 43343,
+    "2089-10-02": 43739,
+    "2090-11-03": 44136,
+    "2091-12-04": 44532,
+    "2092-01-05": 44564,
+    "2093-02-06": 44962,
+    "2095-04-08": 45753,
+    "2096-05-09": 46150,
+    "2097-06-10": 46547,
+    "2098-07-11": 46943,
+    "2099-08-12": 47340,
+    "2050-09-13": 29475,
+    "2051-10-14": 29871,
+    "2052-11-15": 30269,
+    "2053-12-16": 30665,
+    "2054-01-17": 30697,
+    "2055-02-18": 31094,
+    "2056-03-19": 31489,
+    "2057-04-20": 31886,
+    "2058-05-21": 32282,
+    "2059-06-22": 32679,
+    "2060-07-23": 33076,
+    "2062-09-25": 33870,
+    "2063-10-26": 34266,
+    "2064-11-27": 34664,
+    "2065-12-28": 35060,
+    "2066-01-01": 35064,
+    "2067-02-02": 35461,
+    "2068-03-03": 35856,
+    "2069-04-04": 36253,
+    "2070-05-05": 36649,
+    "2071-06-06": 37046,
+    "2072-07-07": 37443,
+    "2073-08-08": 37840,
+    "2074-09-09": 38237,
+    "2075-10-10": 38633,
+    "2076-11-11": 39031,
+    "2077-12-12": 39427,
+    "2079-02-14": 39856,
+    "2080-03-15": 40251,
+    "2081-04-16": 40648,
+    "2082-05-17": 41044,
+    "2083-06-18": 41441,
+    "2084-07-19": 41838,
+    "2085-08-20": 42235,
+    "2086-09-21": 42632,
+    "2087-10-22": 43028,
+    "2088-11-23": 43426,
+    "2089-12-24": 43822,
+    "2090-01-25": 43854,
+    "2091-02-26": 44251,
+    "2092-03-27": 44646,
+    "2093-04-28": 45043,
+    "2094-05-01": 45411,
+    "2096-07-03": 46205,
+    "2097-08-04": 46602,
+    "2098-09-05": 46999,
+    "2099-10-06": 47395,
+    "2050-11-07": 29530,
+    "2051-12-08": 29926,
+    "2052-01-09": 29958,
+    "2053-02-10": 30356,
+    "2054-03-11": 30750,
+    "2055-04-12": 31147,
+    "2056-05-13": 31544,
+    "2057-06-14": 31941,
+    "2058-07-15": 32337,
+    "2059-08-16": 32734,
+    "2060-09-17": 33132,
+    "2061-10-18": 33528,
+    "2063-12-20": 34321,
+    "2064-01-21": 34353,
+    "2065-02-22": 34751,
+    "2066-03-23": 35145,
+    "2067-04-24": 35542,
+    "2068-05-25": 35939,
+    "2069-06-26": 36336,
+    "2070-07-27": 36732,
+    "2071-08-28": 37129,
+    "2072-09-01": 37499,
+    "2073-10-02": 37895,
+    "2074-11-03": 38292,
+    "2075-12-04": 38688,
+    "2076-01-05": 38720,
+    "2077-02-06": 39118,
+    "2078-03-07": 39512,
+    "2080-05-09": 40306,
+    "2081-06-10": 40703,
+    "2082-07-11": 41099,
+    "2083-08-12": 41496,
+    "2084-09-13": 41894,
+    "2085-10-14": 42290,
+    "2086-11-15": 42687,
+    "2087-12-16": 43083,
+    "2088-01-17": 43115,
+    "2089-02-18": 43513,
+    "2090-03-19": 43907,
+    "2091-04-20": 44304,
+    "2092-05-21": 44701,
+    "2093-06-22": 45098,
+    "2094-07-23": 45494,
+    "2095-08-24": 45891,
+    "2097-10-26": 46685,
+    "2098-11-27": 47082,
+    "2099-12-28": 47478,
+    "2055-06-06": 31202,
+    "2072-11-23": 37582,
+    "2089-04-12": 43566,
+    "2056-09-01": 31655,
+    "2073-02-18": 37669,
+    "2090-07-07": 44017,
+    "2057-12-24": 32134,
+    "2074-05-13": 38118,
+    "2091-10-02": 44469,
+    "2058-03-19": 32219,
+    "2075-08-08": 38570,
+    "2092-01-25": 44584,
+    "2059-06-14": 32671,
+    "2076-11-03": 39023,
+    "2093-04-20": 45035,
+    "2060-09-09": 33124,
+    "2077-02-26": 39138,
+    "2094-07-15": 45486,
+    "2061-12-04": 33575,
+    "2078-05-21": 39587,
+    "2095-10-10": 45938,
+    "2062-03-27": 33688,
+    "2079-08-16": 40039,
+    "2096-01-05": 46025,
+    "2063-06-22": 34140,
+    "2080-11-11": 40492,
+    "2097-04-28": 46504,
+    "2064-09-17": 34593,
+    "2081-02-06": 40579,
+    "2098-07-23": 46955,
+    "2065-12-12": 35044,
+    "2082-05-01": 41028,
+    "2099-10-18": 47407,
+    "2066-03-07": 35129,
+    "2083-08-24": 41508,
+    "2050-01-13": 29232,
+    "2067-06-02": 35581,
+    "2084-11-19": 41961,
+    "2051-04-08": 29682,
+    "2068-09-25": 36062,
+    "2085-02-14": 42048,
+    "2052-07-03": 30134,
+    "2069-12-20": 36513,
+    "2086-05-09": 42497,
+    "2053-10-26": 30614,
+    "2070-03-15": 36598,
+    "2087-08-04": 42949,
+    "2054-01-21": 30701,
+    "2071-06-10": 37050,
+    "2088-11-27": 43430,
+    "2055-04-16": 31151,
+    "2072-09-05": 37503,
+    "2089-02-22": 43517,
+    "2056-07-11": 31603,
+    "2073-12-28": 37982,
+    "2090-05-17": 43966,
+    "2057-10-06": 32055,
+    "2074-03-23": 38067,
+    "2091-08-12": 44418,
+    "2058-01-01": 32142,
+    "2075-06-18": 38519,
+    "2092-11-07": 44871,
+    "2059-04-24": 32620,
+    "2076-09-13": 38972,
+    "2093-02-02": 44958,
+    "2060-07-19": 33072,
+    "2077-12-08": 39423,
+    "2094-05-25": 45435,
+    "2061-10-14": 33524,
+    "2078-03-03": 39508,
+    "2095-08-20": 45887,
+    "2062-01-09": 33611,
+    "2079-06-26": 39988,
+    "2096-11-15": 46340,
+    "2063-04-04": 34061,
+    "2080-09-21": 40441,
+    "2097-02-10": 46427,
+    "2064-07-27": 34541,
+    "2081-12-16": 40892,
+    "2098-05-05": 46876,
+    "2065-10-22": 34993,
+    "2082-03-11": 40977,
+    "2099-08-28": 47356,
+    "2066-01-17": 35080,
+    "2083-06-06": 41429,
+    "2050-11-23": 29546,
+    "2067-04-12": 35530,
+    "2084-09-01": 41882,
+    "2051-02-18": 29633,
+    "2068-07-07": 35982,
+    "2085-12-24": 42361,
+    "2052-05-13": 30083,
+    "2069-10-02": 36434,
+    "2086-03-19": 42446,
+    "2053-08-08": 30535,
+    "2070-01-25": 36549,
+    "2087-06-14": 42898,
+    "2054-11-03": 30987,
+    "2071-04-20": 36999,
+    "2088-09-09": 43351,
+    "2055-02-26": 31102,
+    "2072-07-15": 37451,
+    "2089-12-04": 43802,
+    "2056-05-21": 31552,
+    "2073-10-10": 37903,
+    "2090-03-27": 43915,
+    "2057-08-16": 32004,
+    "2074-01-05": 37990,
+    "2091-06-22": 44367,
+    "2058-11-11": 32456,
+    "2075-04-28": 38468,
+    "2092-09-17": 44820,
+    "2059-02-06": 32543,
+    "2076-07-23": 38920,
+    "2093-12-12": 45271,
+    "2060-05-01": 32993,
+    "2077-10-18": 39372,
+    "2094-03-07": 45356,
+    "2061-08-24": 33473,
+    "2078-01-13": 39459,
+    "2095-06-02": 45808,
+    "2062-11-19": 33925,
+    "2079-04-08": 39909,
+    "2096-09-25": 46289
+   }
+  },
+  "scan-multi-group-db": {
+   "description": "big node table (134144 rows = 131072 + 3,072) loaded with COPY FROM CSV so two node groups exist; the second group covers the 2,048 + 1,024 vector split",
+   "rowOrderFacts": {
+    "scan-multi-group-db.big": "copy-partitioned (offsets are a permutation of 0..134143; the full-projection capture pairs every offset with its row)"
+   },
+   "header": {
+    "storageVersion": 47,
+    "catalogStart": 1956,
+    "catalogNumPages": 1,
+    "metadataStart": 1957,
+    "metadataNumPages": 2,
+    "databaseId": "f22499faae2b7e8b254fe4815a7fba56",
+    "headerFormatVersion": 2,
+    "dataFileNumPages": 1959,
+    "fileSize": 8024064,
+    "filePages": 1959,
+    "dataFileNumPagesField": "u32 at offset 45; page-zero bytes 49+ are stale uninitialized bytes and must not be decoded"
+   },
+   "dbFile": {
+    "path": "scan-multi-group-db/scan-multi-group-db",
+    "size": 8024064,
+    "sha256": "df8798609a52cb09666c4a37d0a1e10929b50192626171e6be3ebbbf036ede10"
+   },
+   "walOrShadowFiles": [],
+   "tables": {
+    "big": {
+     "tableID": 0,
+     "properties": [
+      {
+       "columnID": 0,
+       "propertyID": 0,
+       "name": "id",
+       "logicalType": "INT64",
+       "physicalType": "INT64"
+      },
+      {
+       "columnID": 1,
+       "propertyID": 1,
+       "name": "v",
+       "logicalType": "INT64",
+       "physicalType": "INT64"
+      }
+     ],
+     "numNodeGroups": 2,
+     "cardinality": 134144,
+     "indexInfos": [
+      {
+       "name": "_PK",
+       "type": "HASH",
+       "tableID": 0,
+       "columnIDs": [
+        0
+       ],
+       "keyDataTypes": [
+        2
+       ],
+       "isPrimary": true,
+       "isBuilt": true,
+       "storageInfoSize": 8
+      }
+     ],
+     "nodeGroups": [
+      {
+       "nodeGroupIdx": 0,
+       "startRowIdxInTable": 0,
+       "numRows": 131072,
+       "numColumns": 2,
+       "startRowIdxInGroup": 0,
+       "versionInfo": {
+        "numVectors": 0,
+        "entries": []
+       },
+       "columns": [
+        {
+         "columnID": 0,
+         "name": "id",
+         "logicalType": "INT64",
+         "physicalType": "INT64",
+         "numSegments": 2,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 1,
+           "numPages": 64,
+           "numValues": 114944,
+           "codec": 1,
+           "codecName": "INTEGER_BITPACKING",
+           "minHex": "00000000000000000000000000000000",
+           "maxHex": "ff0b0200000000000000000000000000",
+           "min": 0,
+           "max": 134143,
+           "nullChunk": {
+            "startPageIdx": 4294967295,
+            "numPages": 0,
+            "numValues": 114944,
+            "codec": 3,
+            "codecName": "CONSTANT"
+           }
+          },
+          {
+           "segmentIndex": 1,
+           "startPageIdx": 65,
+           "numPages": 9,
+           "numValues": 16128,
+           "codec": 1,
+           "codecName": "INTEGER_BITPACKING",
+           "minHex": "f5410000000000000000000000000000",
+           "maxHex": "db0a0200000000000000000000000000",
+           "min": 16885,
+           "max": 133851,
+           "nullChunk": {
+            "startPageIdx": 4294967295,
+            "numPages": 0,
+            "numValues": 16128,
+            "codec": 3,
+            "codecName": "CONSTANT"
+           }
+          }
+         ],
+         "totalValues": 131072,
+         "decodedNullCount": 0,
+         "decodedMin": 0,
+         "decodedMax": 134143
+        },
+        {
+         "columnID": 1,
+         "name": "v",
+         "logicalType": "INT64",
+         "physicalType": "INT64",
+         "numSegments": 2,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 74,
+           "numPages": 64,
+           "numValues": 103616,
+           "codec": 1,
+           "codecName": "INTEGER_BITPACKING",
+           "minHex": "00000000000000000000000000000000",
+           "maxHex": "39420f00000000000000000000000000",
+           "min": 0,
+           "max": 999993,
+           "nullChunk": {
+            "startPageIdx": 4294967295,
+            "numPages": 0,
+            "numValues": 103616,
+            "codec": 3,
+            "codecName": "CONSTANT"
+           }
+          },
+          {
+           "segmentIndex": 1,
+           "startPageIdx": 138,
+           "numPages": 17,
+           "numValues": 27456,
+           "codec": 1,
+           "codecName": "INTEGER_BITPACKING",
+           "minHex": "1a000000000000000000000000000000",
+           "maxHex": "3e420f00000000000000000000000000",
+           "min": 26,
+           "max": 999998,
+           "nullChunk": {
+            "startPageIdx": 4294967295,
+            "numPages": 0,
+            "numValues": 27456,
+            "codec": 3,
+            "codecName": "CONSTANT"
+           }
+          }
+         ],
+         "totalValues": 131072,
+         "decodedNullCount": 0,
+         "decodedMin": 0,
+         "decodedMax": 999998
+        }
+       ]
+      },
+      {
+       "nodeGroupIdx": 1,
+       "startRowIdxInTable": 131072,
+       "numRows": 3072,
+       "numColumns": 2,
+       "startRowIdxInGroup": 0,
+       "versionInfo": {
+        "numVectors": 0,
+        "entries": []
+       },
+       "columns": [
+        {
+         "columnID": 0,
+         "name": "id",
+         "logicalType": "INT64",
+         "physicalType": "INT64",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 155,
+           "numPages": 2,
+           "numValues": 3072,
+           "codec": 1,
+           "codecName": "INTEGER_BITPACKING",
+           "minHex": "6d5a0100000000000000000000000000",
+           "maxHex": "dba90100000000000000000000000000",
+           "min": 88685,
+           "max": 109019,
+           "nullChunk": {
+            "startPageIdx": 4294967295,
+            "numPages": 0,
+            "numValues": 3072,
+            "codec": 3,
+            "codecName": "CONSTANT"
+           }
+          }
+         ],
+         "totalValues": 3072,
+         "decodedNullCount": 0,
+         "decodedMin": 88685,
+         "decodedMax": 109019
+        },
+        {
+         "columnID": 1,
+         "name": "v",
+         "logicalType": "INT64",
+         "physicalType": "INT64",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 157,
+           "numPages": 2,
+           "numValues": 3072,
+           "codec": 1,
+           "codecName": "INTEGER_BITPACKING",
+           "minHex": "465e0000000000000000000000000000",
+           "maxHex": "06cc0d00000000000000000000000000",
+           "min": 24134,
+           "max": 904198,
+           "nullChunk": {
+            "startPageIdx": 4294967295,
+            "numPages": 0,
+            "numValues": 3072,
+            "codec": 3,
+            "codecName": "CONSTANT"
+           }
+          }
+         ],
+         "totalValues": 3072,
+         "decodedNullCount": 0,
+         "decodedMin": 24134,
+         "decodedMax": 904198
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "captures": [
+    {
+     "label": "full-projection-big",
+     "statement": "MATCH (n:big) RETURN id(n), n.id, n.v ORDER BY n.id;",
+     "outputMode": "csv",
+     "rawFile": "scan-multi-group-db/full-projection-big.raw.txt",
+     "normalizedFile": "scan-multi-group-db/full-projection-big.txt",
+     "expectedRowsFile": "scan-multi-group-db/full-projection-big.expected.json",
+     "columns": [
+      "n._ID",
+      "n.id",
+      "n.v"
+     ],
+     "tuples": 134144
+    },
+    {
+     "label": "count-big",
+     "statement": "MATCH (n:big) RETURN count(n);",
+     "outputMode": "csv",
+     "rawFile": "scan-multi-group-db/count-big.raw.txt",
+     "normalizedFile": "scan-multi-group-db/count-big.txt",
+     "expectedRowsFile": "scan-multi-group-db/count-big.expected.json",
+     "columns": [
+      "COUNT(n._ID)"
+     ],
+     "tuples": 1
+    },
+    {
+     "label": "partial-big-v",
+     "statement": "MATCH (n:big) RETURN n.id, n.v ORDER BY n.id;",
+     "outputMode": "csv",
+     "rawFile": "scan-multi-group-db/partial-big-v.raw.txt",
+     "normalizedFile": "scan-multi-group-db/partial-big-v.txt",
+     "expectedRowsFile": "scan-multi-group-db/partial-big-v.expected.json",
+     "columns": [
+      "n.id",
+      "n.v"
+     ],
+     "tuples": 134144
+    }
+   ],
+   "captureSamples": {
+    "full-projection-big": {
+     "firstRows": [
+      [
+       "0:3672",
+       "0",
+       "0"
+      ],
+      [
+       "0:3673",
+       "1",
+       "31"
+      ],
+      [
+       "0:3674",
+       "2",
+       "62"
+      ]
+     ]
+    }
+   },
+   "nullRendering": "CSV output mode renders NULL as a quoted-empty field (\"\"); parsed expected rows use explicit nulls",
+   "internalIdRendering": "id(n) renders as <tableID>:<offset>; the full-projection captures carry it as the first column",
+   "sizeBudget": {
+    "budgetBytes": 50331648,
+    "actualBytes": 8024064,
+    "withinBudget": true,
+    "measuredMiB": 7.65
+   },
+   "loadPath": {
+    "rows": 134144,
+    "csvColumns": [
+     "id",
+     "v"
+    ],
+    "rowPattern": "id = row index; v = (id * 31) % 1000003"
+   },
+   "geometryCheck": {
+    "nodeGroupRows": [
+     131072,
+     3072
+    ],
+    "secondGroupVectorSplit": [
+     2048,
+     1024
+    ],
+    "group0SegmentsPerIdColumn": 2,
+    "note": "group 0 columns split into multiple on-disk segments at MAX_SEGMENT_SIZE (262144 bytes); group 1 covers the 2,048 + 1,024 version-vector split inside one node group"
+   }
+  },
+  "scan-deletes-db": {
+   "description": "dl node table (7000 rows = 4 version vectors) with rows deleted from vector interiors and tails in two separate checkpointed transactions",
+   "rowOrderFacts": {
+    "scan-deletes-db.dl": "insertion order; 137 checkpointed deletions leave ascending survivors with gaps (see versionInfo)"
+   },
+   "header": {
+    "storageVersion": 47,
+    "catalogStart": 524,
+    "catalogNumPages": 1,
+    "metadataStart": 541,
+    "metadataNumPages": 14,
+    "databaseId": "9a8aec0d4ad6f9ba99400ff3ce9c2a54",
+    "headerFormatVersion": 2,
+    "dataFileNumPages": 555,
+    "fileSize": 2273280,
+    "filePages": 555,
+    "dataFileNumPagesField": "u32 at offset 45; page-zero bytes 49+ are stale uninitialized bytes and must not be decoded"
+   },
+   "dbFile": {
+    "path": "scan-deletes-db/scan-deletes-db",
+    "size": 2273280,
+    "sha256": "7ba126d55b91da4855bf659775d38a7722ca50e143b80e9d0d8113d6bbfe24be"
+   },
+   "walOrShadowFiles": [],
+   "tables": {
+    "dl": {
+     "tableID": 0,
+     "properties": [
+      {
+       "columnID": 0,
+       "propertyID": 0,
+       "name": "id",
+       "logicalType": "INT64",
+       "physicalType": "INT64"
+      },
+      {
+       "columnID": 1,
+       "propertyID": 1,
+       "name": "v",
+       "logicalType": "INT64",
+       "physicalType": "INT64"
+      }
+     ],
+     "numNodeGroups": 1,
+     "cardinality": 7000,
+     "indexInfos": [
+      {
+       "name": "_PK",
+       "type": "HASH",
+       "tableID": 0,
+       "columnIDs": [
+        0
+       ],
+       "keyDataTypes": [
+        2
+       ],
+       "isPrimary": true,
+       "isBuilt": true,
+       "storageInfoSize": 8
+      }
+     ],
+     "nodeGroups": [
+      {
+       "nodeGroupIdx": 0,
+       "startRowIdxInTable": 0,
+       "numRows": 7000,
+       "numColumns": 2,
+       "startRowIdxInGroup": 0,
+       "versionInfo": {
+        "numVectors": 3,
+        "entries": [
+         {
+          "vectorIdx": 0,
+          "present": true,
+          "insertionStatus": 2,
+          "insertionStatusName": "ALWAYS_INSERTED",
+          "deletionStatus": 1,
+          "deletionStatusName": "CHECK_VERSION",
+          "sameDeletionVersion": "INVALID_TRANSACTION",
+          "deletedSlots": [
+           {
+            "slot": 10,
+            "version": "0"
+           },
+           {
+            "slot": 11,
+            "version": "0"
+           },
+           {
+            "slot": 12,
+            "version": "0"
+           },
+           {
+            "slot": 13,
+            "version": "0"
+           },
+           {
+            "slot": 14,
+            "version": "0"
+           },
+           {
+            "slot": 15,
+            "version": "0"
+           },
+           {
+            "slot": 16,
+            "version": "0"
+           },
+           {
+            "slot": 17,
+            "version": "0"
+           },
+           {
+            "slot": 18,
+            "version": "0"
+           },
+           {
+            "slot": 19,
+            "version": "0"
+           },
+           {
+            "slot": 100,
+            "version": "0"
+           },
+           {
+            "slot": 101,
+            "version": "0"
+           },
+           {
+            "slot": 102,
+            "version": "0"
+           },
+           {
+            "slot": 103,
+            "version": "0"
+           },
+           {
+            "slot": 104,
+            "version": "0"
+           },
+           {
+            "slot": 105,
+            "version": "0"
+           },
+           {
+            "slot": 106,
+            "version": "0"
+           },
+           {
+            "slot": 107,
+            "version": "0"
+           },
+           {
+            "slot": 108,
+            "version": "0"
+           }
+          ],
+          "deletedSlotCount": 19,
+          "arrayEntries": 2048
+         },
+         {
+          "vectorIdx": 1,
+          "present": true,
+          "insertionStatus": 2,
+          "insertionStatusName": "ALWAYS_INSERTED",
+          "deletionStatus": 1,
+          "deletionStatusName": "CHECK_VERSION",
+          "sameDeletionVersion": "INVALID_TRANSACTION",
+          "deletedSlots": [
+           {
+            "slot": 52,
+            "version": "0"
+           },
+           {
+            "slot": 53,
+            "version": "0"
+           },
+           {
+            "slot": 54,
+            "version": "0"
+           },
+           {
+            "slot": 55,
+            "version": "0"
+           },
+           {
+            "slot": 56,
+            "version": "0"
+           },
+           {
+            "slot": 57,
+            "version": "0"
+           },
+           {
+            "slot": 58,
+            "version": "0"
+           },
+           {
+            "slot": 59,
+            "version": "0"
+           },
+           {
+            "slot": 60,
+            "version": "0"
+           },
+           {
+            "slot": 61,
+            "version": "0"
+           },
+           {
+            "slot": 62,
+            "version": "0"
+           },
+           {
+            "slot": 63,
+            "version": "0"
+           },
+           {
+            "slot": 64,
+            "version": "0"
+           },
+           {
+            "slot": 65,
+            "version": "0"
+           },
+           {
+            "slot": 66,
+            "version": "0"
+           },
+           {
+            "slot": 67,
+            "version": "0"
+           },
+           {
+            "slot": 68,
+            "version": "0"
+           },
+           {
+            "slot": 69,
+            "version": "0"
+           },
+           {
+            "slot": 70,
+            "version": "0"
+           },
+           {
+            "slot": 71,
+            "version": "0"
+           },
+           {
+            "slot": 72,
+            "version": "0"
+           },
+           {
+            "slot": 73,
+            "version": "0"
+           },
+           {
+            "slot": 74,
+            "version": "0"
+           },
+           {
+            "slot": 75,
+            "version": "0"
+           },
+           {
+            "slot": 76,
+            "version": "0"
+           },
+           {
+            "slot": 77,
+            "version": "0"
+           },
+           {
+            "slot": 78,
+            "version": "0"
+           },
+           {
+            "slot": 79,
+            "version": "0"
+           },
+           {
+            "slot": 80,
+            "version": "0"
+           },
+           {
+            "slot": 81,
+            "version": "0"
+           },
+           {
+            "slot": 82,
+            "version": "0"
+           },
+           {
+            "slot": 83,
+            "version": "0"
+           },
+           {
+            "slot": 84,
+            "version": "0"
+           },
+           {
+            "slot": 85,
+            "version": "0"
+           },
+           {
+            "slot": 86,
+            "version": "0"
+           },
+           {
+            "slot": 87,
+            "version": "0"
+           },
+           {
+            "slot": 88,
+            "version": "0"
+           },
+           {
+            "slot": 89,
+            "version": "0"
+           },
+           {
+            "slot": 90,
+            "version": "0"
+           },
+           {
+            "slot": 91,
+            "version": "0"
+           },
+           {
+            "slot": 92,
+            "version": "0"
+           },
+           {
+            "slot": 93,
+            "version": "0"
+           },
+           {
+            "slot": 94,
+            "version": "0"
+           },
+           {
+            "slot": 95,
+            "version": "0"
+           },
+           {
+            "slot": 96,
+            "version": "0"
+           },
+           {
+            "slot": 97,
+            "version": "0"
+           },
+           {
+            "slot": 98,
+            "version": "0"
+           },
+           {
+            "slot": 99,
+            "version": "0"
+           },
+           {
+            "slot": 100,
+            "version": "0"
+           },
+           {
+            "slot": 101,
+            "version": "0"
+           },
+           {
+            "slot": 102,
+            "version": "0"
+           },
+           {
+            "slot": 103,
+            "version": "0"
+           },
+           {
+            "slot": 104,
+            "version": "0"
+           },
+           {
+            "slot": 105,
+            "version": "0"
+           },
+           {
+            "slot": 106,
+            "version": "0"
+           },
+           {
+            "slot": 107,
+            "version": "0"
+           },
+           {
+            "slot": 2038,
+            "version": "0"
+           },
+           {
+            "slot": 2039,
+            "version": "0"
+           },
+           {
+            "slot": 2040,
+            "version": "0"
+           },
+           {
+            "slot": 2041,
+            "version": "0"
+           },
+           {
+            "slot": 2042,
+            "version": "0"
+           },
+           {
+            "slot": 2043,
+            "version": "0"
+           },
+           {
+            "slot": 2044,
+            "version": "0"
+           },
+           {
+            "slot": 2045,
+            "version": "0"
+           },
+           {
+            "slot": 2046,
+            "version": "0"
+           },
+           {
+            "slot": 2047,
+            "version": "0"
+           }
+          ],
+          "deletedSlotCount": 66,
+          "arrayEntries": 2048
+         },
+         {
+          "vectorIdx": 2,
+          "present": true,
+          "insertionStatus": 2,
+          "insertionStatusName": "ALWAYS_INSERTED",
+          "deletionStatus": 1,
+          "deletionStatusName": "CHECK_VERSION",
+          "sameDeletionVersion": "INVALID_TRANSACTION",
+          "deletedSlots": [
+           {
+            "slot": 904,
+            "version": "0"
+           },
+           {
+            "slot": 905,
+            "version": "0"
+           },
+           {
+            "slot": 906,
+            "version": "0"
+           },
+           {
+            "slot": 907,
+            "version": "0"
+           },
+           {
+            "slot": 908,
+            "version": "0"
+           },
+           {
+            "slot": 909,
+            "version": "0"
+           },
+           {
+            "slot": 910,
+            "version": "0"
+           },
+           {
+            "slot": 911,
+            "version": "0"
+           },
+           {
+            "slot": 912,
+            "version": "0"
+           },
+           {
+            "slot": 913,
+            "version": "0"
+           },
+           {
+            "slot": 914,
+            "version": "0"
+           },
+           {
+            "slot": 915,
+            "version": "0"
+           },
+           {
+            "slot": 916,
+            "version": "0"
+           },
+           {
+            "slot": 917,
+            "version": "0"
+           },
+           {
+            "slot": 918,
+            "version": "0"
+           },
+           {
+            "slot": 919,
+            "version": "0"
+           },
+           {
+            "slot": 920,
+            "version": "0"
+           },
+           {
+            "slot": 921,
+            "version": "0"
+           },
+           {
+            "slot": 922,
+            "version": "0"
+           },
+           {
+            "slot": 923,
+            "version": "0"
+           },
+           {
+            "slot": 924,
+            "version": "0"
+           },
+           {
+            "slot": 925,
+            "version": "0"
+           },
+           {
+            "slot": 926,
+            "version": "0"
+           },
+           {
+            "slot": 927,
+            "version": "0"
+           },
+           {
+            "slot": 928,
+            "version": "0"
+           },
+           {
+            "slot": 929,
+            "version": "0"
+           },
+           {
+            "slot": 930,
+            "version": "0"
+           },
+           {
+            "slot": 931,
+            "version": "0"
+           },
+           {
+            "slot": 932,
+            "version": "0"
+           },
+           {
+            "slot": 933,
+            "version": "0"
+           },
+           {
+            "slot": 934,
+            "version": "0"
+           },
+           {
+            "slot": 935,
+            "version": "0"
+           },
+           {
+            "slot": 1884,
+            "version": "0"
+           },
+           {
+            "slot": 1885,
+            "version": "0"
+           },
+           {
+            "slot": 1886,
+            "version": "0"
+           },
+           {
+            "slot": 1887,
+            "version": "0"
+           },
+           {
+            "slot": 1888,
+            "version": "0"
+           },
+           {
+            "slot": 1889,
+            "version": "0"
+           },
+           {
+            "slot": 1890,
+            "version": "0"
+           },
+           {
+            "slot": 1891,
+            "version": "0"
+           },
+           {
+            "slot": 1892,
+            "version": "0"
+           },
+           {
+            "slot": 1893,
+            "version": "0"
+           },
+           {
+            "slot": 1894,
+            "version": "0"
+           },
+           {
+            "slot": 1895,
+            "version": "0"
+           },
+           {
+            "slot": 1896,
+            "version": "0"
+           },
+           {
+            "slot": 1897,
+            "version": "0"
+           },
+           {
+            "slot": 1898,
+            "version": "0"
+           },
+           {
+            "slot": 1899,
+            "version": "0"
+           },
+           {
+            "slot": 1900,
+            "version": "0"
+           },
+           {
+            "slot": 1901,
+            "version": "0"
+           },
+           {
+            "slot": 1902,
+            "version": "0"
+           },
+           {
+            "slot": 1903,
+            "version": "0"
+           }
+          ],
+          "deletedSlotCount": 52,
+          "arrayEntries": 2048
+         }
+        ]
+       },
+       "columns": [
+        {
+         "columnID": 0,
+         "name": "id",
+         "logicalType": "INT64",
+         "physicalType": "INT64",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 1,
+           "numPages": 3,
+           "numValues": 7000,
+           "codec": 1,
+           "codecName": "INTEGER_BITPACKING",
+           "minHex": "00000000000000000000000000000000",
+           "maxHex": "571b0000000000000000000000000000",
+           "min": 0,
+           "max": 6999,
+           "nullChunk": {
+            "startPageIdx": 4294967295,
+            "numPages": 0,
+            "numValues": 7000,
+            "codec": 3,
+            "codecName": "CONSTANT"
+           }
+          }
+         ],
+         "totalValues": 7000,
+         "decodedNullCount": 0,
+         "decodedMin": 0,
+         "decodedMax": 6999
+        },
+        {
+         "columnID": 1,
+         "name": "v",
+         "logicalType": "INT64",
+         "physicalType": "INT64",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 4,
+           "numPages": 3,
+           "numValues": 7000,
+           "codec": 1,
+           "codecName": "INTEGER_BITPACKING",
+           "minHex": "00000000000000000000000000000000",
+           "maxHex": "ae360000000000000000000000000000",
+           "min": 0,
+           "max": 13998,
+           "nullChunk": {
+            "startPageIdx": 4294967295,
+            "numPages": 0,
+            "numValues": 7000,
+            "codec": 3,
+            "codecName": "CONSTANT"
+           }
+          }
+         ],
+         "totalValues": 7000,
+         "decodedNullCount": 0,
+         "decodedMin": 0,
+         "decodedMax": 13998
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "captures": [
+    {
+     "label": "full-projection-dl",
+     "statement": "MATCH (n:dl) RETURN id(n), n.id, n.v ORDER BY n.id;",
+     "outputMode": "csv",
+     "rawFile": "scan-deletes-db/full-projection-dl.raw.txt",
+     "normalizedFile": "scan-deletes-db/full-projection-dl.txt",
+     "expectedRowsFile": "scan-deletes-db/full-projection-dl.expected.json",
+     "columns": [
+      "n._ID",
+      "n.id",
+      "n.v"
+     ],
+     "tuples": 6863
+    },
+    {
+     "label": "count-dl",
+     "statement": "MATCH (n:dl) RETURN count(n);",
+     "outputMode": "csv",
+     "rawFile": "scan-deletes-db/count-dl.raw.txt",
+     "normalizedFile": "scan-deletes-db/count-dl.txt",
+     "expectedRowsFile": "scan-deletes-db/count-dl.expected.json",
+     "columns": [
+      "COUNT(n._ID)"
+     ],
+     "tuples": 1
+    },
+    {
+     "label": "partial-dl-v",
+     "statement": "MATCH (n:dl) RETURN n.id, n.v ORDER BY n.id;",
+     "outputMode": "csv",
+     "rawFile": "scan-deletes-db/partial-dl-v.raw.txt",
+     "normalizedFile": "scan-deletes-db/partial-dl-v.txt",
+     "expectedRowsFile": "scan-deletes-db/partial-dl-v.expected.json",
+     "columns": [
+      "n.id",
+      "n.v"
+     ],
+     "tuples": 6863
+    }
+   ],
+   "captureSamples": {
+    "full-projection-dl": {
+     "firstRows": [
+      [
+       "0:0",
+       "0",
+       "0"
+      ],
+      [
+       "0:1",
+       "1",
+       "2"
+      ],
+      [
+       "0:2",
+       "2",
+       "4"
+      ]
+     ]
+    }
+   },
+   "nullRendering": "CSV output mode renders NULL as a quoted-empty field (\"\"); parsed expected rows use explicit nulls",
+   "internalIdRendering": "id(n) renders as <tableID>:<offset>; the full-projection captures carry it as the first column",
+   "deletesCheck": {
+    "numVectors": 3,
+    "trackedVectors": 3,
+    "perSlotArrayVectors": [
+     0,
+     1,
+     2
+    ],
+    "sameDeletionVersionPaths": [],
+    "untrackedVectors": [],
+    "note": "checkpointed deletions at tag v0.21.1 always serialize the explicit per-slot deletedVersions array (sameDeletionVersion stays INVALID_TRANSACTION); the two delete sessions exercise interior and tail deletions; vectors beyond the serialized vectorsInfo count (vector 3, rows 6144-6999) are untracked and therefore fully visible",
+    "deletionSessions": {
+     "a": [
+      [
+       10,
+       20
+      ],
+      [
+       100,
+       105
+      ],
+      [
+       4086,
+       4096
+      ],
+      [
+       5000,
+       5032
+      ]
+     ],
+     "b": [
+      [
+       105,
+       109
+      ],
+      [
+       2100,
+       2156
+      ],
+      [
+       5980,
+       6000
+      ]
+     ]
+    }
+   }
+  }
+ },
+ "negatives": [
+  {
+   "id": "corrupt-segment-count",
+   "sourceDb": "scan-db",
+   "section": "metadata",
+   "fixtureFile": "negatives/corrupt-segment-count.scan-db",
+   "mutation": {
+    "absoluteOffset": 2764844,
+    "sectionRelativeOffset": 44,
+    "originalBytes": "0100000000000000",
+    "replacementBytes": "0110000000000000",
+    "note": "person.id ColumnChunk numSegments u64 1 -> 4097"
+   },
+   "expectedFailureStage": "metadata decode: the inflated segment count walks the chunked-group column stream past its end",
+   "decoderCheck": {
+    "metadataDecodeRaises": true,
+    "metadataDecodeError": "AssertionError: bad bool 35 at 315"
+   },
+   "oracle": {
+    "exitCode": 1,
+    "observation": "Assertion failed in file \"/__w/ladybug/ladybug/src/storage/table/column_chunk_data.cpp\" on line 1029: UNREACHABLE_CODE"
+   }
+  },
+  {
+   "id": "corrupt-codec-code",
+   "sourceDb": "scan-db",
+   "section": "metadata",
+   "fixtureFile": "negatives/corrupt-codec-code.scan-db",
+   "mutation": {
+    "absoluteOffset": 2765015,
+    "sectionRelativeOffset": 215,
+    "originalBytes": "01",
+    "replacementBytes": "09",
+    "note": "person.i segment 0 compression algorithm byte 1 (INTEGER_BITPACKING) -> 9 (not a v0.21.1 codec code)"
+   },
+   "expectedFailureStage": "page decode: the segment metadata still decodes, but the codec dispatch must reject the unknown code 9 before any values are produced",
+   "decoderCheck": {
+    "metadataDecodeRaises": false,
+    "unknownCodecCode": 9,
+    "knownCodecCodes": [
+     0,
+     1,
+     2,
+     3,
+     4
+    ]
+   },
+   "oracle": {
+    "exitCode": 0,
+    "observation": "Error: Storage exception: Unknown compression type with ID 9"
+   }
+  },
+  {
+   "id": "corrupt-dictionary-offset",
+   "sourceDb": "scan-db",
+   "section": "data-page",
+   "fixtureFile": "negatives/corrupt-dictionary-offset.scan-db",
+   "mutation": {
+    "absoluteOffset": 167936,
+    "sectionRelativeOffset": null,
+    "originalBytes": "00002001001200d8",
+    "replacementBytes": "ffffffffffffffff",
+    "note": "first 8 bytes of the person.s dictionary-offset chunk's first data page (page 41, INTEGER_BITPACKED u64 offsets; the packed words decode to offsets [0, 36, 72, 108]) -> all-ones"
+   },
+   "expectedFailureStage": "dictionary validation: decoded offsets must start at 0, be monotonic, and stay within the dictionary data buffer (345600 bytes)",
+   "decoderCheck": {
+    "offsetsDecodeRaises": false,
+    "validationRaises": true,
+    "validationError": "dictionary offsets must start at 0, got 524287",
+    "firstOffsets": [
+     524287,
+     524287,
+     524287,
+     127
+    ]
+   },
+   "oracle": {
+    "exitCode": 0,
+    "observation": "Error: Storage exception: String dictionary has an invalid first offset."
+   }
+  },
+  {
+   "id": "corrupt-version-status",
+   "sourceDb": "scan-deletes-db",
+   "section": "metadata",
+   "fixtureFile": "negatives/corrupt-version-status.scan-deletes-db",
+   "mutation": {
+    "absoluteOffset": 2216222,
+    "sectionRelativeOffset": 286,
+    "originalBytes": "01",
+    "replacementBytes": "7f",
+    "note": "dl node group version vector 0 deletion status byte 1 (CHECK_VERSION) -> 0x7F (unknown DeletionStatus)"
+   },
+   "expectedFailureStage": "metadata decode: version-info status validation rejects unknown insertion/deletion status codes",
+   "decoderCheck": {
+    "metadataDecodeRaises": true,
+    "metadataDecodeError": "AssertionError: bad bool 255 at 287"
+   },
+   "oracle": {
+    "exitCode": 1,
+    "observation": "Assertion failed in file \"/__w/ladybug/ladybug/src/storage/table/version_info.cpp\" on line 386: UNREACHABLE_CODE"
+   }
+  }
+ ],
+ "files": {
+  "scan-db/scan-db": {
+   "sha256": "9844605f170fe1a42ca2c7472d8f8cc1ad118776a56144963ac92137ec5f1be6",
+   "size": 2772992
+  },
+  "scan-multi-group-db/scan-multi-group-db": {
+   "sha256": "df8798609a52cb09666c4a37d0a1e10929b50192626171e6be3ebbbf036ede10",
+   "size": 8024064
+  },
+  "scan-deletes-db/scan-deletes-db": {
+   "sha256": "7ba126d55b91da4855bf659775d38a7722ca50e143b80e9d0d8113d6bbfe24be",
+   "size": 2273280
+  },
+  "negatives/corrupt-codec-code.scan-db": {
+   "sha256": "76f64b19da757876a21b95038ee9d343945132c6d2077ed54f4f1554837be9e6",
+   "size": 2772992
+  },
+  "negatives/corrupt-dictionary-offset.scan-db": {
+   "sha256": "d67f97e2478f78aec72bc3dfbae258776c45925c0764efb6a252f033e40ff24f",
+   "size": 2772992
+  },
+  "negatives/corrupt-segment-count.scan-db": {
+   "sha256": "c63da2a019d1f4471972793b4fe22ec934d71573ece032ff9d7d53981c77fd96",
+   "size": 2772992
+  },
+  "negatives/corrupt-version-status.scan-deletes-db": {
+   "sha256": "30f95d4baf1e555885dfcfbb5f14e6b4c791b025db0f8888f5d5f752197bf812",
+   "size": 2273280
+  },
+  "scan-db/count-person.expected.json": {
+   "sha256": "63216bea7f281153df7a31d7b4822528f1a7b0e517175336ac5d96cbaac083c3",
+   "size": 72
+  },
+  "scan-db/count-person.raw.txt": {
+   "sha256": "f0011599d31b5d6266646c5d128b9ab14f4b5ed3fcd2c5c5471a487f6e5e28eb",
+   "size": 227
+  },
+  "scan-db/count-person.txt": {
+   "sha256": "3c7b61623f062aa5062d2e339a7f1283ad431f4cf0ddd6366c0473ae3198009d",
+   "size": 98
+  },
+  "scan-db/count-tag.expected.json": {
+   "sha256": "23b41425ef2b83e7ab0337c3426b3be74a8854b255eb4f52b2ca618b0e6570ef",
+   "size": 68
+  },
+  "scan-db/count-tag.raw.txt": {
+   "sha256": "3d11c97e324416d3d9d53d9037afd2499382b38b207de3452be340e1c810cbc1",
+   "size": 223
+  },
+  "scan-db/count-tag.txt": {
+   "sha256": "f7a338692a995485f2895761f0f6ef2659406675417423a45f5a8df792be4cc1",
+   "size": 94
+  },
+  "scan-db/full-projection-person.expected.json": {
+   "sha256": "b6c870cdb5105807882bdf2d447696af75ade915d0e247992cd90418979ade74",
+   "size": 1458556
+  },
+  "scan-db/full-projection-person.raw.txt": {
+   "sha256": "4d8e0bfce6aea471a430fb2644ed95ea9d4d4b56d6dffca020a81da6b531d433",
+   "size": 898696
+  },
+  "scan-db/full-projection-person.txt": {
+   "sha256": "3ede431e533f68f7f8e18be226909dace58b4955c6828daac3f46bb43d55857b",
+   "size": 898567
+  },
+  "scan-db/full-projection-tag.expected.json": {
+   "sha256": "ed1f7d5627f1bf1b0e5ccc8b3d6acb9144f69fc29ccaef981aa928388e233165",
+   "size": 176
+  },
+  "scan-db/full-projection-tag.raw.txt": {
+   "sha256": "ab5680b5ea8e801b6638c03449e849a703c434db52749aaa692585fda6393339",
+   "size": 260
+  },
+  "scan-db/full-projection-tag.txt": {
+   "sha256": "40abc6805e641c8ea51caeb8d2570045aeb28fd34e6ce46f2b4ad43f4a060be3",
+   "size": 130
+  },
+  "scan-db/partial-person-b.expected.json": {
+   "sha256": "681f4709c62dfb25216619d8e776dbf202fef592c5a671ebaef745a70c8b3b5a",
+   "size": 295610
+  },
+  "scan-db/partial-person-b.raw.txt": {
+   "sha256": "853b15cd38f6693c13c96463845e02615248250a507e7bce628902dfb67e885a",
+   "size": 95780
+  },
+  "scan-db/partial-person-b.txt": {
+   "sha256": "776e4e5f58b635308f34d03e0d608afc9c066fe3acaffe26d78d41900b6b7750",
+   "size": 95651
+  },
+  "scan-db/partial-person-d.expected.json": {
+   "sha256": "bb816d55026aa200a25ba74846971aa08ceaebb550f551138d9af43ae7d3da6c",
+   "size": 354239
+  },
+  "scan-db/partial-person-d.raw.txt": {
+   "sha256": "3fbde5b4728bdb9456e0305475496227ad1d7c8d484615f89614530971f1a90e",
+   "size": 154409
+  },
+  "scan-db/partial-person-d.txt": {
+   "sha256": "3c4a21f61c3e9aec038eef4c5fc30aa58556e7d218de1f890779511d1b88c423",
+   "size": 154280
+  },
+  "scan-db/partial-person-i.expected.json": {
+   "sha256": "db4ff9d36989b7247a62bffbdf70dc38abed9bedc31a2c6423d29c813368f352",
+   "size": 287457
+  },
+  "scan-db/partial-person-i.raw.txt": {
+   "sha256": "1c3cc9345cfba2018a61a09577aee586f62f57fcf9c90530d1f052871f6ff6b6",
+   "size": 87627
+  },
+  "scan-db/partial-person-i.txt": {
+   "sha256": "7e4cc24e72df54569e447f6b7fd8211fd9680fad00988deb4366e26a5b19463e",
+   "size": 87498
+  },
+  "scan-db/partial-person-k.expected.json": {
+   "sha256": "303c6b00ad2c52b8f06c26aadbd0f136af6e1286f75375d1c845a3a6ef3b544a",
+   "size": 278943
+  },
+  "scan-db/partial-person-k.raw.txt": {
+   "sha256": "4da347223bc1a08257d19af40d5750882091e3ecfe20a6872201690d51472d2f",
+   "size": 79113
+  },
+  "scan-db/partial-person-k.txt": {
+   "sha256": "0058936903df9b3e08f62ea3eda530d06605efc834c3fff0ff78f81b61ce4574",
+   "size": 78984
+  },
+  "scan-db/partial-person-s.expected.json": {
+   "sha256": "e85f174e2ebac4df2bc02f4fc93931a3c1a824b08d6b91d5a4f8859a7cd00f48",
+   "size": 605343
+  },
+  "scan-db/partial-person-s.raw.txt": {
+   "sha256": "f100d3b0ed82b88a2d907a2c019ddee4e1489e1de4e00383ba4a3f159efdc5f3",
+   "size": 405514
+  },
+  "scan-db/partial-person-s.txt": {
+   "sha256": "e081986db40d497fef40c1a257f75c2ef5eee79f75368c9af5553fe3d92416c4",
+   "size": 405384
+  },
+  "scan-db/partial-person-w.expected.json": {
+   "sha256": "26a65c17d2b43ce07deaf7f28b67cf14c6fedf57ecb979c6202f8ae41a8e0672",
+   "size": 452733
+  },
+  "scan-db/partial-person-w.raw.txt": {
+   "sha256": "ecd1612a30018745e92c889cd813635498cee8b18a9adb7d16999ea166c2f803",
+   "size": 252903
+  },
+  "scan-db/partial-person-w.txt": {
+   "sha256": "1659ae79aa8f8b3895a2aaeb351bdcf42421111338bce45cf65c4349b8c3f02d",
+   "size": 252774
+  },
+  "scan-db/partial-tag-name.expected.json": {
+   "sha256": "e32bb279ac39b7abcff0ba6bc4f471d7ae8878256a380f768638e32879123ea8",
+   "size": 135
+  },
+  "scan-db/partial-tag-name.raw.txt": {
+   "sha256": "7179f64d373c1d89521a8250acf70982319b6d8c8db626e2b7fb7b80c5c7ab1c",
+   "size": 241
+  },
+  "scan-db/partial-tag-name.txt": {
+   "sha256": "657fcd8b7e7d27e52967f9511b7c8db942896e88d505bd75838d2f9bb7170181",
+   "size": 112
+  },
+  "scan-deletes-db/count-dl.expected.json": {
+   "sha256": "c723e6325e1a13128585c7cda79cb3a65475e918a5dfc8dc76916753b4a3d719",
+   "size": 71
+  },
+  "scan-deletes-db/count-dl.raw.txt": {
+   "sha256": "28cf2f18a0c7b15ef3ad1430d59588f00c3f24cfe4e971a9fff714cf04c6c5ee",
+   "size": 234
+  },
+  "scan-deletes-db/count-dl.txt": {
+   "sha256": "af5416acc6597797f9055ffb63010952b06d67c7cf75cf63ae5256d7c6db724f",
+   "size": 97
+  },
+  "scan-deletes-db/full-projection-dl.expected.json": {
+   "sha256": "bf9a9a56cabb8375618e83af04486cca518dda47c631ebbc4c0836ff0ed90d46",
+   "size": 294433
+  },
+  "scan-deletes-db/full-projection-dl.raw.txt": {
+   "sha256": "e9481b8797958550cba5ec073e50ea23fbf7eebc6850ec7e9a86f0b0cc748d68",
+   "size": 116167
+  },
+  "scan-deletes-db/full-projection-dl.txt": {
+   "sha256": "fa7141a76e10d9716ee12195b0b8a4f660712f141dbf31f7b1c60b051de45459",
+   "size": 116030
+  },
+  "scan-deletes-db/partial-dl-v.expected.json": {
+   "sha256": "33326b048548666e3c861d94a465bb63e199e6007d679b44286f92a1bfb6007d",
+   "size": 206284
+  },
+  "scan-deletes-db/partial-dl-v.raw.txt": {
+   "sha256": "fa01cb1f1e81e675e7c0aead9b61655b7c329b66e02cb30bf64f73ed0fcb57d8",
+   "size": 69202
+  },
+  "scan-deletes-db/partial-dl-v.txt": {
+   "sha256": "a79257315ac5859c8f9ae672a54740d5a4cb1aac91f9a5e7087110e07c89ade6",
+   "size": 69064
+  },
+  "scan-multi-group-db/count-big.expected.json": {
+   "sha256": "595a57f5fb2bf6429421a3c0bfc05beae3cc803902ab677815eea086f24692c9",
+   "size": 73
+  },
+  "scan-multi-group-db/count-big.raw.txt": {
+   "sha256": "b04fc9b2f05ba6ecbbc9116401edd060cbfd170d72c19e8e6004b299ac7bb31b",
+   "size": 240
+  },
+  "scan-multi-group-db/count-big.txt": {
+   "sha256": "17f9f11128a85521b7e5d4ae3eea78d3b82489700df2fa1ad2bcb858b88ccf7d",
+   "size": 99
+  },
+  "scan-multi-group-db/full-projection-big.expected.json": {
+   "sha256": "3d6fa19a8fb15ef80ffa7156b11fd47d5cc22a47a8740547f6bca56ac4ef7b95",
+   "size": 6332980
+  },
+  "scan-multi-group-db/full-projection-big.raw.txt": {
+   "sha256": "25d7384c9deff52aaaf53fc4e63586b7d1dd91f07aec2d6ec89b1e5227e57c5c",
+   "size": 2845415
+  },
+  "scan-multi-group-db/full-projection-big.txt": {
+   "sha256": "d2e85cb204bc7754873fc007bf8f9052c33c74a9f10a159f45c181c13adea41f",
+   "size": 2845273
+  },
+  "scan-multi-group-db/partial-big-v.expected.json": {
+   "sha256": "9a5845c85466e41427d65b42c8f82d0070fc5462be9d8b70cd156022f96fb63d",
+   "size": 4431919
+  },
+  "scan-multi-group-db/partial-big-v.raw.txt": {
+   "sha256": "de64b5e76eb48a1e381bfb8e58e7ef4f308e1bb7e1a0e9e30233829d751ad43a",
+   "size": 1749222
+  },
+  "scan-multi-group-db/partial-big-v.txt": {
+   "sha256": "66cce443169e0e00237ed1819a2ed952f20a1b1083fc126153439c2980a64d83",
+   "size": 1749081
+  }
+ },
+ "notes": [
+  "On-disk chunked groups at tag v0.21.1: a checkpointed node table serializes ONE ChunkedNodeGroup per node group (NodeGroup::serialize asserts chunkedGroups.getNumGroups() == 1) whose columns hold the whole node group split into per-column segments of at most MAX_SEGMENT_SIZE = 262144 bytes (ColumnChunkData::split). The 2,048-row CHUNKED_NODE_GROUP_CAPACITY survives as the version-info vector size and the scan morsel size, not as an on-disk grouping; the coverage checks treat vector boundaries as the chunked-group boundaries relevant to scanning.",
+  "Codec selection at tag v0.21.1 (GetCompressionMetadata): min == max -> CONSTANT with zero data pages (startPageIdx = 4294967295); BOOL -> BOOLEAN_BITPACKING; integers -> INTEGER_BITPACKING unless the frame-of-reference bit width reaches the full width, which becomes UNCOMPRESSED; DOUBLE/FLOAT would take ALP (no fixture column triggers it). String columns store an index chunk + cumulative-offset chunk + byte data chunk; the fixtures show index/offset chunks as INTEGER_BITPACKING and the data chunk as UNCOMPRESSED.",
+  "The CONSTANT-with-nulls column k relies on the native constant analysis seeing the repeated value in every slot (null slots keep the last evaluated value of the batch vector); the generator asserts the resulting codec, so a behavior change fails generation instead of shipping wrong fixtures.",
+  "Native null side-chunks store bit 1 = null; Arrow polarity (bit 1 = valid) is the inverse. decodedNullCount values in the manifest count native nulls.",
+  "Oracle captures are read-only (-r), progress-bar-free (-b) sessions in CSV output mode. NULL renders as a quoted-empty CSV field; the corpora contain no empty strings, so quoted-empty is unambiguous. Booleans render True/False, dates render as ISO-8601 calendar dates, and internal ids render as <tableID>:<offset>.",
+  "DATE columns are days since 1970-01-01; the manifest records the oracle's rendered strings, and databases.scan-db.dateDays maps every distinct rendered date to its day count (date.toordinal() - 1970-01-01.toordinal()).",
+  "Parsed expected rows live in per-capture *.expected.json files (columns + rows with explicit JSON nulls) recorded in files[] with sha256+size, mirroring the stage-06 rawFile/normalizedFile convention; the manifest carries row counts and samples inline.",
+  "Negative fixtures are full mutated copies of the database files (the scan consumes whole files, not extracted sections); each records the absolute byte offset, original/replacement bytes, the validation stage expected to reject it, an offline decoder check, and generation-time oracle evidence. Regeneration never reproduces database bytes (random databaseID UUID, wall-clock commit timestamps), so --check verifies everything offline against the shipped bytes instead of re-running the oracle.",
+  "Version-info status codes at tag v0.21.1: insertion NO_INSERTED=0, CHECK_VERSION=1, ALWAYS_INSERTED=2; deletion NO_DELETED=0, CHECK_VERSION=1. deletionStatus CHECK_VERSION serializes sameDeletionVersion; the value 18446744073709551615 (INVALID_TRANSACTION) means the vector carries an explicit 2,048-entry per-slot deletedVersions array.",
+  "Page-zero dataFileNumPages decodes as a u32 at offset 45 (bytes 49+ of the header are stale uninitialized memory and must not be decoded)."
+ ],
+ "coverage": {
+  "checks": [
+   {
+    "id": "multipleChunkedGroups",
+    "satisfied": true,
+    "satisfiedBy": "databases.scan-db.tables.person.nodeGroups[0].numRows = 10000 = 5 version vectors of 2,048 rows",
+    "detail": "scan-db person spans five 2,048-row version vectors and five scan morsels; see manifest notes for the on-disk chunked-group layout at tag v0.21.1 (one ChunkedNodeGroup per node group, per-column segments)"
+   },
+   {
+    "id": "multipleNodeGroups",
+    "satisfied": true,
+    "satisfiedBy": "databases.scan-multi-group-db.tables.big.numNodeGroups = 2",
+    "detail": "node groups hold 131072 and 3072 rows; the second splits 2,048 + 1,024 across version vectors and group 0 columns carry multiple on-disk segments"
+   },
+   {
+    "id": "nullsUnderEveryRequiredCodec",
+    "satisfied": true,
+    "satisfiedBy": "databases.scan-db.codecVerification.requiredCodecCarriers",
+    "detail": "{\"INTEGER_BITPACKING\": [\"i\", \"d\"], \"UNCOMPRESSED\": [\"w\", \"s\"], \"BOOLEAN_BITPACKING\": [\"b\"], \"CONSTANT\": [\"k\"]}"
+   },
+   {
+    "id": "stringsCrossingPages",
+    "satisfied": true,
+    "satisfiedBy": "databases.scan-db.codecVerification.dictionaryDataPages",
+    "detail": "person.s dictionary data spans 85 pages per node group (> 1)"
+   },
+   {
+    "id": "checkpointedDeletedRowsInteriorAndTail",
+    "satisfied": true,
+    "satisfiedBy": "databases.scan-deletes-db.tables.dl.nodeGroups[0].versionInfo",
+    "detail": "two delete transactions checkpointed: vector-interior ranges (10-19, 100-108, 2100-2155, 5000-5031), vector-tail ranges (4086-4095), and the node-group tail (5980-5999)"
+   },
+   {
+    "id": "fullProjectionCaptures",
+    "satisfied": true,
+    "satisfiedBy": "databases.<db>.captures[full-projection-*]",
+    "detail": "full projections include id(n) plus every property, ordered by n.id, captured read-only in CSV output mode with parsed rows + hashes"
+   },
+   {
+    "id": "partialProjectionCaptures",
+    "satisfied": true,
+    "satisfiedBy": "databases.<db>.captures[partial-*]",
+    "detail": "one capture per non-id property projecting only n.id + that property"
+   },
+   {
+    "id": "zoneMapSkippableColumnMinMax",
+    "satisfied": true,
+    "satisfiedBy": "databases.*.tables.*.nodeGroups[*].columns[*].segments[*].min/max",
+    "detail": "per-segment CompressionMetadata min/max recorded for every numeric column (decoded ints), e.g. person.i and big.v; cross-checked against decoded values at generation time"
+   },
+   {
+    "id": "corruptSegmentCountNegative",
+    "satisfied": true,
+    "satisfiedBy": "negatives[id=corrupt-segment-count]",
+    "detail": "metadata decode: inflated ColumnChunk numSegments"
+   },
+   {
+    "id": "corruptCodecCodeNegative",
+    "satisfied": true,
+    "satisfiedBy": "negatives[id=corrupt-codec-code]",
+    "detail": "page decode/codec dispatch: compression algorithm byte 1 -> 9"
+   },
+   {
+    "id": "corruptDictionaryOffsetNegative",
+    "satisfied": true,
+    "satisfiedBy": "negatives[id=corrupt-dictionary-offset]",
+    "detail": "dictionary validation: first 8 bytes of the person.s dictionary-offset chunk data page -> all-ones"
+   },
+   {
+    "id": "corruptVersionStatusNegative",
+    "satisfied": true,
+    "satisfiedBy": "negatives[id=corrupt-version-status]",
+    "detail": "metadata decode: deletion status byte CHECK_VERSION(1) -> 0x7F"
+   },
+   {
+    "id": "multiGroupSizeBudget",
+    "satisfied": true,
+    "satisfiedBy": "databases.scan-multi-group-db.sizeBudget",
+    "detail": "measured file size asserted <= 48 MiB at generation and check time"
+   },
+   {
+    "id": "oracleIdentityRecorded",
+    "satisfied": true,
+    "satisfiedBy": "oracle",
+    "detail": "released asset URL + SHA-256 + reported version + invocation recorded from .build-cache/oracle-v0.21.1/oracle-identity.json"
+   }
+  ]
+ }
+}

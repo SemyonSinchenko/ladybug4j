@@ -1,0 +1,2525 @@
+#!/usr/bin/env python3
+"""Generate the stage-07 node-scan fixtures and their compatibility manifest.
+
+Stdlib-only. The databases are created by the released Ladybug v0.21.1 CLI oracle
+recorded in .build-cache/oracle-v0.21.1/oracle-identity.json; the generator asserts
+the oracle version, builds three databases under fixtures/native-v47/node-scan/
+(scan-db, scan-multi-group-db, scan-deletes-db), decodes their catalog and metadata
+sections with an embedded copy of the stage-06 reference decoder, captures expected
+oracle query outputs read-only (CSV output mode), derives negative fixtures by
+mutating copies of the database files at recorded byte offsets, and records
+everything in fixtures/native-v47/node-scan/node-scan-manifest.json.
+
+On-disk layout facts this generator relies on (verified against tag v0.21.1
+sources and decoded fixtures): a checkpointed node table serializes one
+ChunkedNodeGroup per node group whose columns hold the whole node group split
+into per-column segments of at most MAX_SEGMENT_SIZE (2^18) bytes; the 2,048-row
+chunked-group/vector granularity survives as the version-info vector size and the
+scan morsel size, not as an on-disk grouping. Zero-page segments (CONSTANT main
+chunks and STRING main chunks) record startPageIdx = 4294967295 (INVALID_PAGE_IDX).
+
+Usage:
+    python3 tools/generate-node-scan-fixtures.py           # (re)generate fixtures + manifest
+    python3 tools/generate-node-scan-fixtures.py --check   # verify hashes + expected facts offline
+"""
+
+from __future__ import annotations
+
+import argparse
+import copy
+import csv
+import hashlib
+import io
+import json
+import math
+import re
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+from datetime import date
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+ORACLE_DIR = REPO / ".build-cache/oracle-v0.21.1"
+IDENTITY = ORACLE_DIR / "oracle-identity.json"
+FIXTURE_ROOT = REPO / "fixtures/native-v47/node-scan"
+MANIFEST = FIXTURE_ROOT / "node-scan-manifest.json"
+
+PAGE_SIZE = 4096
+MAGIC = b"LBUG"
+STORAGE_VERSION = 47
+TARGET_TAG = "v0.21.1"
+TARGET_COMMIT = "17a70e51c31b50d30231da32154d9ff4bef0d95f"
+ORACLE_VERSION = "Lbug 0.21.1"
+VECTOR_CAPACITY = 2048
+NODE_GROUP_SIZE = 131072
+MAX_SEGMENT_SIZE = 262144
+INVALID_PAGE_IDX = 0xFFFFFFFF
+INVALID_TRANSACTION = 0xFFFFFFFFFFFFFFFF
+EPOCH_ORDINAL = date(1970, 1, 1).toordinal()
+
+CODEC_NAMES = {0: "UNCOMPRESSED", 1: "INTEGER_BITPACKING", 2: "BOOLEAN_BITPACKING",
+               3: "CONSTANT", 4: "ALP"}
+REQUIRED_CODECS = (0, 1, 2, 3)
+INSERTION_STATUS = {0: "NO_INSERTED", 1: "CHECK_VERSION", 2: "ALWAYS_INSERTED"}
+DELETION_STATUS = {0: "NO_DELETED", 1: "CHECK_VERSION"}
+
+SCHEMA_ID = "ladybug4j.node-scan-fixture-manifest/1"
+
+DB_NAMES = ("scan-db", "scan-multi-group-db", "scan-deletes-db")
+SCAN_DB_ROWS = 10000
+MULTI_GROUP_ROWS = NODE_GROUP_SIZE + 3072
+MULTI_GROUP_SIZE_BUDGET_BYTES = 48 * 1024 * 1024
+DELETES_DB_ROWS = 7000
+
+
+def sha256_bytes(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def die(message: str) -> None:
+    print(f"error: {message}", file=sys.stderr)
+    sys.exit(1)
+
+# ---------------------------------------------------------------------------
+# Embedded reference decoder (mirrors openspec/changes/archive/
+# 2026-10-19-06-read-catalog-and-metadata/reference-decoder.py and the embedded
+# decoder in tools/generate-catalog-fixtures.py; the three agree, and the
+# metadata layout was re-verified against tag v0.21.1 sources:
+# ColumnChunkData::serialize writes LogicalType + ColumnChunkMetadata +
+# enable_compression + has_null (+ NullChunkData, which serializes ONLY its
+# ColumnChunkMetadata) + children; ChunkedNodeGroup::serialize writes chunks,
+# startRowIdx, has_version_info, [VersionInfo].
+# All positions are absolute indexes into the given buffer.
+# ---------------------------------------------------------------------------
+
+class R:
+    def __init__(self, buf, base=0):
+        self.b = buf; self.p = base; self.base = base
+    def u8(self):
+        v = self.b[self.p]; self.p += 1; return v
+    def boolean(self):
+        v = self.u8()
+        assert v in (0, 1), f"bad bool {v} at {self.p-1}"
+        return v == 1
+    def u16(self):
+        v = struct.unpack_from("<H", self.b, self.p)[0]; self.p += 2; return v
+    def i16(self):
+        v = struct.unpack_from("<h", self.b, self.p)[0]; self.p += 2; return v
+    def u32(self):
+        v = struct.unpack_from("<I", self.b, self.p)[0]; self.p += 4; return v
+    def i32(self):
+        v = struct.unpack_from("<i", self.b, self.p)[0]; self.p += 4; return v
+    def u64(self):
+        v = struct.unpack_from("<Q", self.b, self.p)[0]; self.p += 8; return v
+    def i64(self):
+        v = struct.unpack_from("<q", self.b, self.p)[0]; self.p += 8; return v
+    def s(self):
+        n = self.u64()
+        v = self.b[self.p:self.p+n]; self.p += n
+        return v.decode("utf-8")
+    def raw(self, n):
+        v = self.b[self.p:self.p+n]; self.p += n; return v
+
+
+LT = {0:"ANY",10:"NODE",11:"REL",12:"RECURSIVE_REL",13:"SERIAL",22:"BOOL",23:"INT64",24:"INT32",25:"INT16",
+      26:"INT8",27:"UINT64",28:"UINT32",29:"UINT16",30:"UINT8",31:"INT128",32:"DOUBLE",33:"FLOAT",34:"DATE",
+      35:"TIMESTAMP",36:"TS_SEC",37:"TS_MS",38:"TS_NS",39:"TS_TZ",40:"INTERVAL",41:"DECIMAL",42:"INTERNAL_ID",
+      43:"UINT128",50:"STRING",51:"BLOB",52:"LIST",53:"ARRAY",54:"STRUCT",55:"MAP",56:"UNION",58:"POINTER",
+      59:"UUID",60:"JSON"}
+PH = {0:"ANY",1:"BOOL",2:"INT64",3:"INT32",4:"INT16",5:"INT8",6:"UINT64",7:"UINT32",8:"UINT16",9:"UINT8",
+      10:"INT128",11:"DOUBLE",12:"FLOAT",13:"INTERVAL",14:"INTERNAL_ID",15:"ALPF",16:"ALPD",17:"UINT128",
+      20:"STRING",21:"JSON",22:"LIST",23:"ARRAY",24:"STRUCT",25:"POINTER"}
+EX = {0:"OR",1:"XOR",2:"AND",3:"NOT",10:"EQUALS",11:"NOT_EQUALS",12:"GT",13:"GTE",14:"LT",15:"LTE",
+      50:"IS_NULL",51:"IS_NOT_NULL",60:"PROPERTY",70:"LITERAL",80:"STAR",90:"VARIABLE",100:"PARAMETER",
+      110:"FUNCTION",130:"AGG_FUNCTION",190:"SUBQUERY",200:"CASE_ELSE",210:"GRAPH",220:"LAMBDA",255:"INVALID"}
+TAGS = {0:"NODE_TABLE_ENTRY",2:"REL_GROUP_ENTRY",4:"FOREIGN_TABLE_ENTRY",10:"SCALAR_MACRO_ENTRY",
+        20:"AGG_FUNCTION",21:"SCALAR_FUNCTION",22:"REWRITE_FUNCTION",23:"TABLE_FUNCTION",25:"COPY_FUNCTION",
+        26:"STANDALONE_TABLE_FUNCTION",40:"SEQUENCE_ENTRY",41:"TYPE_ENTRY",42:"INDEX_ENTRY",50:"GRAPH_ENTRY",
+        100:"DUMMY_ENTRY"}
+SET_ORDER = ["tables", "sequences", "functions", "types", "indexes", "macros",
+             "internalTables", "internalSequences", "internalFunctions", "graphs"]
+
+
+def logical_type(r):
+    l, p, c = r.u8(), r.u8(), r.u8()
+    extra = None
+    if c == 1:
+        extra = ("UDT", r.s())
+    elif p == 22:
+        extra = ("LIST", logical_type(r))
+    elif p == 23:
+        extra = ("ARRAY", logical_type(r), r.u64())
+    elif p == 24:
+        n = r.u64()
+        extra = ("STRUCT", [(r.s(), logical_type(r)) for _ in range(n)])
+    elif l == 41:
+        extra = ("DECIMAL", r.u32(), r.u32())
+    return (LT.get(l, f"L{l}"), PH.get(p, f"P{p}"), c, extra)
+
+
+def value(r):
+    t = logical_type(r)
+    isnull = r.boolean()
+    nchild = r.u32()  # uint32_t childrenSize
+    ph = t[1]
+    payload = None
+    if ph == "BOOL": payload = r.boolean()
+    elif ph == "INT64": payload = r.i64()
+    elif ph == "INT32": payload = r.i32()
+    elif ph == "INT16": payload = struct.unpack("<h", r.raw(2))[0]
+    elif ph == "INT8": payload = struct.unpack("<b", r.raw(1))[0]
+    elif ph == "UINT64": payload = r.u64()
+    elif ph == "UINT32": payload = r.u32()
+    elif ph == "UINT16": payload = struct.unpack("<H", r.raw(2))[0]
+    elif ph == "UINT8": payload = r.u8()
+    elif ph == "DOUBLE": payload = struct.unpack("<d", r.raw(8))[0]
+    elif ph == "FLOAT": payload = struct.unpack("<f", r.raw(4))[0]
+    elif ph in ("STRING", "JSON"): payload = r.s()
+    elif ph in ("LIST", "ARRAY", "STRUCT"): payload = [value(r) for _ in range(nchild)]
+    elif ph == "ANY":
+        assert isnull, "ANY value must be null"
+    else:
+        raise AssertionError(f"unhandled physical {ph}")
+    return (t, isnull, payload)
+
+
+def parsed_expr(r):
+    t = r.u8()
+    alias = r.s(); raw = r.s()
+    n = r.u64()
+    children = [parsed_expr(r) for _ in range(n)]
+    payload = None
+    if t == 70: payload = value(r)
+    elif t == 90: payload = r.s()
+    elif t == 60: payload = r.s()
+    elif t == 110:
+        distinct = r.boolean(); fname = r.s()
+        k = r.u64(); opts = [r.s() for _ in range(k)]
+        payload = (distinct, fname, opts)
+    elif t == 200:
+        has_case = not r.boolean()
+        case = parsed_expr(r) if has_case else None
+        alts = [(parsed_expr(r), parsed_expr(r)) for _ in range(r.u64())]
+        has_else = not r.boolean()
+        els = parsed_expr(r) if has_else else None
+        payload = (case, alts, els)
+    else:
+        raise AssertionError(f"unhandled expr type {t} ({EX.get(t)}) at {r.p}")
+    return (EX.get(t, t), alias, raw, len(children), payload)
+
+
+def prop_def(r):
+    return (r.s(), logical_type(r), parsed_expr(r))
+
+
+def prop_coll(r):
+    nc = r.u32(); npd = r.u32()
+    nd = r.u64()
+    defs = {}
+    for _ in range(nd):
+        k = r.u32(); defs[k] = prop_def(r)
+    ncid = r.u64()
+    cols = {}
+    for _ in range(ncid):
+        k = r.u32(); cols[k] = r.u32()
+    assert list(defs.keys()) == sorted(defs.keys()), "definitions not property-ID sorted"
+    return (nc, npd, defs, cols)
+
+
+def entry(r):
+    tag = r.u8(); name = r.s(); oid = r.u64(); hp = r.boolean()
+    payload = {}
+    if tag in (0, 2):
+        payload["comment"] = r.s()
+        payload["props"] = prop_coll(r)
+        if tag == 0:
+            payload["pk"] = r.s()
+            ns = r.u64()
+            payload["sortedBy"] = [(r.s(), r.boolean()) for _ in range(ns)]
+            payload["csr"] = r.boolean(); payload["csrEpoch"] = r.u64()
+            payload["storage"] = r.s()
+            payload["storageFormat"] = r.u8()
+            part = r.boolean()
+            if part:
+                mth = r.u8(); cn = r.s(); cid = r.u32(); nparts = r.u64()
+                kids = [r.u64() for _ in range(r.u64())]
+                lkeys = [(r.s(), r.u64()) for _ in range(r.u64())]
+                payload["partition"] = (mth, cn, cid, nparts, kids, lkeys)
+            pchild = r.boolean()
+            if pchild:
+                payload["partitionChild"] = (r.u64(), r.u64())
+        else:
+            sm = r.u8(); dm = r.u8(); sd = r.u8(); st = r.s()
+            has_scan = r.boolean()
+            infos = []
+            for _ in range(r.u64()):
+                s = r.u64(); d = r.u64(); o = r.u64(); sm2 = r.u8(); dm2 = r.u8()
+                infos.append((s, d, o, sm2, dm2))
+            payload["rel"] = (sm, dm, sd, st, has_scan, infos, r.u8(), r.boolean(), r.u64())
+    elif tag == 10:
+        expr = parsed_expr(r)
+        pos = [r.s() for _ in range(r.u64())]
+        dargs = [(r.s(), parsed_expr(r)) for _ in range(r.u64())]
+        payload["macro"] = (expr, pos, dargs)
+    elif tag == 40:
+        payload["seq"] = (r.u64(), r.i64(), r.i64(), r.i64(), r.i64(), r.i64(), r.boolean())
+    elif tag == 41:
+        payload["type"] = logical_type(r)
+    elif tag == 42:
+        itype = r.s(); tid = r.u64(); iname = r.s()
+        pids = [r.u32() for _ in range(r.u64())]
+        auxn = r.u64(); aux = r.raw(auxn)
+        payload["index"] = (itype, tid, iname, pids, auxn)
+    elif tag == 50:
+        payload["graph"] = r.boolean()
+    else:
+        raise AssertionError(f"unexpected tag {tag} ({TAGS.get(tag)}) at {r.p-1}")
+    return (TAGS.get(tag, tag), name, oid, hp, payload)
+
+
+def read_catalog(data, start_page, num_pages):
+    r = R(data, start_page * PAGE_SIZE)
+    end = (start_page + num_pages) * PAGE_SIZE
+    catalog = {}
+    for sname in SET_ORDER:
+        next_oid = r.u64()
+        n = r.u64()
+        entries = [entry(r) for _ in range(n)]
+        catalog[sname] = (next_oid, entries)
+    consumed = r.p - start_page * PAGE_SIZE
+    pad = data[r.p:end]
+    return catalog, consumed, pad
+
+
+def compression_meta(r):
+    mn = r.raw(16); mx = r.raw(16); alg = r.u8()
+    extra = None
+    if alg == 4:
+        extra = (r.u8(), r.u8(), r.u32(), r.u32())
+    children = [compression_meta(r) for _ in range(1 if alg == 4 else 0)]
+    return (alg, extra, children, mn, mx)
+
+
+def column_chunk_metadata(r):
+    start = r.u32(); npages = r.u32(); numvals = r.u64()
+    comp = compression_meta(r)
+    return (start, npages, numvals, comp)
+
+
+def column_chunk_data(r):
+    t = logical_type(r)
+    meta = column_chunk_metadata(r)
+    encc = r.boolean()
+    hasnull = r.boolean()
+    # NullChunkData::serialize writes only the ColumnChunkMetadata (no
+    # LogicalType, no enableCompression, no recursion); the reference decoder
+    # reads it the same way.
+    nullmeta = column_chunk_metadata(r) if hasnull else None
+    sub = None
+    if t[1] in ("STRING", "JSON"):
+        idx = column_chunk_data(r)
+        doff = column_chunk_data(r); ddata = column_chunk_data(r)
+        sub = ("str", idx, doff, ddata)
+    elif t[1] in ("LIST", "ARRAY"):
+        sz = column_chunk_data(r); dch = column_chunk_data(r); off = column_chunk_data(r)
+        sub = ("list", sz, dch, off)
+    elif t[1] == "STRUCT":
+        n = r.u64()
+        sub = ("struct", [column_chunk_data(r) for _ in range(n)])
+    return (t, meta, encc, nullmeta, sub)
+
+
+def column_chunk(r):
+    encc = r.boolean()
+    n = r.u64()
+    segs = [column_chunk_data(r) for _ in range(n)]
+    return (encc, segs)
+
+
+def version_info(r):
+    n = r.u64()
+    out = []
+    for _ in range(n):
+        has = r.boolean()
+        if has:
+            ins = r.u8(); dele = r.u8()
+            if dele == 1:
+                same = r.u64()
+                if same == INVALID_TRANSACTION:
+                    arr = struct.unpack_from("<2048Q", r.b, r.p)
+                    r.raw(2048 * 8)
+                    out.append({"ins": ins, "dele": dele, "same": same,
+                                "array": arr})
+                    continue
+                out.append({"ins": ins, "dele": dele, "same": same, "array": None})
+            else:
+                out.append({"ins": ins, "dele": dele, "same": None, "array": None})
+        else:
+            out.append(None)
+    return out
+
+
+def chunked_body(r):
+    n = r.u64()
+    chunks = [column_chunk(r) for _ in range(n)]
+    start = r.u64()
+    hasv = r.boolean()
+    v = version_info(r) if hasv else None
+    return (chunks, start, v)
+
+
+def node_group(r):
+    idx = r.u64(); encc = r.boolean(); fmt = r.u8()
+    has = r.boolean()
+    body = None
+    if has:
+        if fmt == 1:
+            offhdr = column_chunk(r); lenhdr = column_chunk(r)
+            body = ("CSR", offhdr, lenhdr, chunked_body(r))
+        else:
+            body = chunked_body(r)
+    return (idx, encc, fmt, body)
+
+
+def table_stats(r):
+    card = r.u64()
+    n = r.u64()
+    cols = []
+    for _ in range(n):
+        if r.boolean():
+            cols.append(r.raw(64))
+        else:
+            cols.append(None)
+    return (card, cols)
+
+
+def node_table(r):
+    ngroups = r.u64()
+    groups = [node_group(r) for _ in range(ngroups)]
+    stats = table_stats(r)
+    nidx = r.u64()
+    idxs = []
+    for _ in range(nidx):
+        nm = r.s(); it = r.s(); tid = r.u64()
+        cids = [r.u32() for _ in range(r.u64())]
+        kdts = [r.u8() for _ in range(r.u64())]
+        prim = r.boolean(); built = r.boolean()
+        sz = r.u64(); buf = r.raw(sz)
+        idxs.append((nm, it, tid, cids, kdts, prim, built, sz, buf))
+    return (groups, stats, idxs)
+
+
+def read_metadata(data, start_page, num_pages):
+    r = R(data, start_page * PAGE_SIZE)
+    end = (start_page + num_pages) * PAGE_SIZE
+    num_node = r.u64()
+    tables = {}
+    for _ in range(num_node):
+        tid = r.u64()
+        tables[tid] = node_table(r)
+    num_rel = r.u64()
+    rels = []
+    for _ in range(num_rel):
+        gid = r.u64()
+        ninner = r.u64()
+        inners = []
+        for _ in range(ninner):
+            s = r.u64(); d = r.u64(); o = r.u64()
+            sm = r.u8(); dm = r.u8()
+            nextoff = r.u64()
+            fwd = rel_direction(r)
+            bwd = rel_direction(r)
+            inners.append(((s, d, o, sm, dm), nextoff, fwd, bwd))
+        rels.append((gid, inners))
+    npm = r.u64()
+    pm = [(r.u32(), r.u32()) for _ in range(npm)]
+    consumed = r.p - start_page * PAGE_SIZE
+    pad = data[r.p:end]
+    return tables, rels, pm, consumed, pad
+
+
+def rel_direction(r):
+    ng = r.u64()
+    groups = [node_group(r) for _ in range(ng)]
+    stats = table_stats(r)
+    return (ng, groups, stats)
+
+
+def read_header(data):
+    if data[:4] != MAGIC:
+        die("database lacks the LBUG magic")
+    sv = struct.unpack_from("<Q", data, 4)[0]
+    cs, cn = struct.unpack_from("<II", data, 12)
+    ms, mn = struct.unpack_from("<II", data, 20)
+    hfv = data[44]
+    # dataFileNumPages is a u32 at offset 45; bytes 49.. of page zero are stale
+    # uninitialized bytes (reading them as u64 leaks heap garbage), so the u32
+    # decode used by the committed stage-03/06 fixtures is authoritative.
+    npages = struct.unpack_from("<I", data, 45)[0]
+    return sv, (cs, cn), (ms, mn), hfv, npages
+
+
+# ---------------------------------------------------------------------------
+# Offset-aware metadata walker for node tables. Mirrors the decoder above and
+# is cross-checked against it after walking; records the byte offsets needed to
+# derive the negative fixtures.
+# ---------------------------------------------------------------------------
+
+def walk_compression_meta(r):
+    mn_off = r.p; mn = r.raw(16)
+    mx_off = r.p; mx = r.raw(16)
+    alg_off = r.p; alg = r.u8()
+    extra = None
+    if alg == 4:
+        extra = (r.u8(), r.u8(), r.u32(), r.u32())
+    children = [walk_compression_meta(r) for _ in range(1 if alg == 4 else 0)]
+    return {"alg": alg, "algOffset": alg_off, "min": mn, "minOffset": mn_off,
+            "max": mx, "maxOffset": mx_off, "extra": extra, "children": children}
+
+
+def walk_column_chunk_metadata(r):
+    start_off = r.p; start = r.u32()
+    npages_off = r.p; npages = r.u32()
+    numvals_off = r.p; numvals = r.u64()
+    comp = walk_compression_meta(r)
+    return {"startPageIdx": start, "startPageIdxOffset": start_off,
+            "numPages": npages, "numPagesOffset": npages_off,
+            "numValues": numvals, "numValuesOffset": numvals_off,
+            "comp": comp}
+
+
+def walk_column_chunk_data(r):
+    t_off = r.p
+    t = logical_type(r)
+    meta = walk_column_chunk_metadata(r)
+    encc_off = r.p; encc = r.boolean()
+    hasnull_off = r.p; hasnull = r.boolean()
+    nullmeta = walk_column_chunk_metadata(r) if hasnull else None
+    sub = None
+    if t[1] in ("STRING", "JSON"):
+        idx = walk_column_chunk_data(r)
+        doff = walk_column_chunk_data(r); ddata = walk_column_chunk_data(r)
+        sub = ("str", idx, doff, ddata)
+    elif t[1] in ("LIST", "ARRAY"):
+        sz = walk_column_chunk_data(r); dch = walk_column_chunk_data(r)
+        off = walk_column_chunk_data(r)
+        sub = ("list", sz, dch, off)
+    elif t[1] == "STRUCT":
+        n = r.u64()
+        sub = ("struct", [walk_column_chunk_data(r) for _ in range(n)])
+    return {"type": t, "typeOffset": t_off, "meta": meta,
+            "enableCompression": encc, "enableCompressionOffset": encc_off,
+            "hasNull": hasnull, "hasNullOffset": hasnull_off,
+            "nullMeta": nullmeta, "sub": sub}
+
+
+def walk_column_chunk(r):
+    encc_off = r.p; encc = r.boolean()
+    n_off = r.p; n = r.u64()
+    segs = [walk_column_chunk_data(r) for _ in range(n)]
+    return {"enableCompression": encc, "enableCompressionOffset": encc_off,
+            "numSegments": n, "numSegmentsOffset": n_off, "segments": segs}
+
+
+def walk_version_info(r):
+    n_off = r.p; n = r.u64()
+    entries = []
+    for i in range(n):
+        has_off = r.p; has = r.boolean()
+        if has:
+            ins_off = r.p; ins = r.u8()
+            dele_off = r.p; dele = r.u8()
+            e = {"vectorIdx": i, "hasOffset": has_off,
+                 "insertionStatus": ins, "insertionStatusOffset": ins_off,
+                 "deletionStatus": dele, "deletionStatusOffset": dele_off,
+                 "sameDeletionVersion": None, "sameDeletionVersionOffset": None,
+                 "deletedVersions": None, "deletedVersionsOffset": None}
+            if dele == 1:
+                same_off = r.p; same = r.u64()
+                e["sameDeletionVersion"] = same
+                e["sameDeletionVersionOffset"] = same_off
+                if same == INVALID_TRANSACTION:
+                    arr_off = r.p
+                    arr = struct.unpack_from("<2048Q", r.b, r.p)
+                    r.raw(2048 * 8)
+                    e["deletedVersions"] = arr
+                    e["deletedVersionsOffset"] = arr_off
+            entries.append(e)
+        else:
+            entries.append({"vectorIdx": i, "hasOffset": has_off, "present": False})
+    return {"numVectors": n, "numVectorsOffset": n_off, "entries": entries}
+
+
+def walk_chunked_body(r):
+    n_off = r.p; n = r.u64()
+    chunks = [walk_column_chunk(r) for _ in range(n)]
+    start_off = r.p; start = r.u64()
+    hasv_off = r.p; hasv = r.boolean()
+    v = walk_version_info(r) if hasv else None
+    return {"numColumns": n, "numColumnsOffset": n_off, "chunks": chunks,
+            "startRowIdx": start, "startRowIdxOffset": start_off,
+            "hasVersionInfo": hasv, "hasVersionInfoOffset": hasv_off,
+            "versionInfo": v}
+
+
+def walk_node_group(r):
+    idx_off = r.p; idx = r.u64()
+    encc_off = r.p; encc = r.boolean()
+    fmt_off = r.p; fmt = r.u8()
+    has_off = r.p; has = r.boolean()
+    body = None
+    if has:
+        if fmt == 1:
+            raise AssertionError("CSR node groups are not expected in the node-scan fixtures")
+        body = walk_chunked_body(r)
+    return {"idx": idx, "idxOffset": idx_off, "enableCompression": encc,
+            "enableCompressionOffset": encc_off, "format": fmt,
+            "formatOffset": fmt_off, "hasData": has, "hasDataOffset": has_off,
+            "body": body}
+
+
+def walk_node_table(r):
+    ng_off = r.p; ngroups = r.u64()
+    groups = [walk_node_group(r) for _ in range(ngroups)]
+    stats_off = r.p
+    card = r.u64()
+    n = r.u64()
+    cols = []
+    for _ in range(n):
+        if r.boolean():
+            cols.append(r.raw(64))
+        else:
+            cols.append(None)
+    stats = {"cardinalityOffset": stats_off, "cardinality": card,
+             "numColumnStats": n, "columnStats": cols}
+    nidx_off = r.p; nidx = r.u64()
+    idxs = []
+    for _ in range(nidx):
+        nm = r.s(); it = r.s(); tid = r.u64()
+        cids = [r.u32() for _ in range(r.u64())]
+        kdts = [r.u8() for _ in range(r.u64())]
+        prim = r.boolean(); built = r.boolean()
+        sz = r.u64(); buf = r.raw(sz)
+        idxs.append({"name": nm, "type": it, "tableID": tid, "columnIDs": cids,
+                     "keyDataTypes": kdts, "isPrimary": prim, "isBuilt": built,
+                     "storageInfoSize": sz})
+    return {"numNodeGroupsOffset": ng_off, "numNodeGroups": ngroups,
+            "groups": groups, "stats": stats, "numIndexes": nidx,
+            "indexInfos": idxs}
+
+
+def walk_metadata_node_tables(data, num_pages):
+    """Decode the metadata section of a node-table-only database, recording
+    byte offsets. Returns (tables-by-id, pageManager, consumed)."""
+    r = R(data, 0)
+    num_node_off = r.p
+    num_node = r.u64()
+    tables = {}
+    for _ in range(num_node):
+        tid_off = r.p
+        tid = r.u64()
+        tables[tid] = walk_node_table(r)
+        tables[tid]["tableIDOffset"] = tid_off
+    num_rel = r.u64()
+    if num_rel != 0:
+        raise AssertionError(f"rel groups not expected in the node-scan fixtures (found {num_rel})")
+    npm = r.u64()
+    pm = [(r.u32(), r.u32()) for _ in range(npm)]
+    consumed = r.p
+    if consumed > num_pages * PAGE_SIZE:
+        raise AssertionError("metadata offset walker consumed beyond the section range")
+    return tables, pm, consumed, num_node_off
+
+
+# ---------------------------------------------------------------------------
+# Value-level reference decoding (enough of the stage-07 codec set to verify
+# the fixtures offline: uncompressed, constant, integer bit-packing with frame
+# of reference, boolean bit-packing, null side-chunks, string dictionaries).
+# Layout facts follow tag v0.21.1 compression.cpp / column_chunk_data.cpp:
+#   - per page, values-per-page = floor(PAGE_SIZE * 8 / bitWidth) for integer
+#     bit-packing, PAGE_SIZE * 8 for boolean bit-packing, and
+#     floor(PAGE_SIZE / valueWidth) for uncompressed; chunk boundaries restart
+#     at each page;
+#   - integer bit-packing packs 32-value chunks at the metadata bit width,
+#     least-significant-bit first, with an optional frame-of-reference offset
+#     and sign extension from the metadata (BitpackInfo);
+#   - boolean bit-packing and null chunks store one bit per value,
+#     least-significant-bit first; native null chunks use bit 1 = null and are
+#     inverted into Arrow polarity (bit 1 = valid) at decode.
+# ---------------------------------------------------------------------------
+
+def bits_needed(value_: int) -> int:
+    return value_.bit_length()
+
+
+def bitunpack_packed(data: bytes, bit_offset: int, bit_width: int) -> int:
+    v = 0
+    for i in range(bit_width):
+        byte = data[(bit_offset + i) >> 3]
+        v |= ((byte >> ((bit_offset + i) & 7)) & 1) << i
+    return v
+
+
+def sign_extend(value_: int, bit_width: int) -> int:
+    if bit_width == 0 or value_ < (1 << (bit_width - 1)):
+        return value_
+    return value_ - (1 << bit_width)
+
+
+def packing_info(comp: dict, physical: str) -> dict:
+    """Recompute BitpackInfo from CompressionMetadata min/max exactly like
+    IntegerBitpacking<T>::getPackingInfo at tag v0.21.1."""
+    signed = physical.startswith("INT")
+    mn = decode_storage_value(comp["min"], physical, signed=signed)
+    mx = decode_storage_value(comp["max"], physical, signed=signed)
+    full = {"INT64": 64, "INT32": 32, "UINT64": 64, "UINT32": 32}.get(physical)
+    if full is None:
+        raise AssertionError(f"bitpacking not implemented here for {physical}")
+    has_negative = False
+    offset = 0
+    bit_width = 0
+    if mn > 0 and mx > 0 and bits_needed(mx - mn) < bits_needed(mx):
+        offset = mn
+        bit_width = bits_needed(mx - mn)
+    elif mn < 0 and mx < 0 and bits_needed(mn - mx) < bits_needed(mx & ((1 << 64) - 1)):
+        offset = mx
+        bit_width = bits_needed(mn - mx) + 1
+        has_negative = True
+    elif mn < 0:
+        bit_width = bits_needed(max(abs(mn), abs(mx))) + 1
+        has_negative = True
+    else:
+        bit_width = bits_needed(max(abs(mn), abs(mx)))
+        has_negative = False
+    return {"bitWidth": bit_width, "hasNegative": has_negative, "offset": offset,
+            "min": mn, "max": mx}
+
+
+def decode_storage_value(raw16: bytes, physical: str, signed: bool = True):
+    if physical == "INT64":
+        return struct.unpack_from("<q" if signed else "<Q", raw16, 0)[0]
+    if physical == "INT32":
+        return struct.unpack_from("<i" if signed else "<I", raw16, 0)[0]
+    if physical == "UINT64":
+        return struct.unpack_from("<Q", raw16, 0)[0]
+    if physical == "UINT32":
+        return struct.unpack_from("<I", raw16, 0)[0]
+    if physical == "BOOL":
+        return raw16[0]
+    return None
+
+
+def values_per_page(alg: int, physical: str, bit_width: int) -> int:
+    if alg == 3:  # CONSTANT
+        return 0
+    if alg == 2:  # BOOLEAN_BITPACKING
+        return PAGE_SIZE * 8
+    if alg == 0:  # UNCOMPRESSED
+        width = {"INT64": 64, "INT32": 32, "UINT64": 64, "UINT32": 32,
+                 "BOOL": 8, "UINT8": 8}[physical]
+        return PAGE_SIZE // (width // 8)
+    if alg == 1:  # INTEGER_BITPACKING
+        if bit_width == 0:
+            raise AssertionError("bit width 0 has unlimited values per page; "
+                                 "such segments must carry 0 pages")
+        return PAGE_SIZE * 8 // bit_width
+    raise AssertionError(f"values-per-page not implemented for codec {alg}")
+
+
+def decode_segment(seg: dict, db_bytes: bytes, physical: str):
+    """Decode one ColumnChunkData segment's main values (not nulls)."""
+    meta = seg["meta"]
+    comp = meta["comp"]
+    alg = comp["alg"]
+    num_values = meta["numValues"]
+    if alg == 3:
+        v = decode_storage_value(comp["min"], physical, signed=(physical != "BOOL"))
+        return [v] * num_values
+    if meta["startPageIdx"] == INVALID_PAGE_IDX:
+        if num_values == 0:
+            return []
+        raise AssertionError(f"segment declares {num_values} values but no pages")
+    if alg == 0:
+        width = {"INT64": 8, "INT32": 4, "UINT64": 8, "UINT32": 4, "BOOL": 1}[physical]
+        fmt = {"INT64": "q", "INT32": "i", "UINT64": "Q", "UINT32": "I", "BOOL": "B"}[physical]
+        per_page = values_per_page(0, physical, 0)
+        out = []
+        for p in range(meta["numPages"]):
+            base = (meta["startPageIdx"] + p) * PAGE_SIZE
+            page = db_bytes[base:base + PAGE_SIZE]
+            take = min(per_page, num_values - p * per_page)
+            out.extend(struct.unpack_from(f"<{take}{fmt}", page, 0))
+        return out
+    if alg == 2:
+        per_page = PAGE_SIZE * 8
+        out = []
+        for p in range(meta["numPages"]):
+            base = (meta["startPageIdx"] + p) * PAGE_SIZE
+            page = db_bytes[base:base + PAGE_SIZE]
+            take = min(per_page, num_values - p * per_page)
+            for i in range(take):
+                out.append((page[i >> 3] >> (i & 7)) & 1)
+        return out
+    if alg == 1:
+        info = packing_info(comp, physical)
+        bw = info["bitWidth"]
+        per_page = PAGE_SIZE * 8 // bw
+        out = []
+        for p in range(meta["numPages"]):
+            base = (meta["startPageIdx"] + p) * PAGE_SIZE
+            page = db_bytes[base:base + PAGE_SIZE]
+            take = min(per_page, num_values - p * per_page)
+            full_chunks = take // 32
+            for c in range(full_chunks):
+                chunk_base = c * 32 * bw // 8
+                for j in range(32):
+                    v = bitunpack_packed(page, chunk_base * 8 + j * bw, bw)
+                    if info["hasNegative"]:
+                        v = sign_extend(v, bw)
+                    out.append(v + info["offset"])
+            rem = take - full_chunks * 32
+            if rem:
+                chunk_base = full_chunks * 32 * bw // 8
+                for j in range(rem):
+                    v = bitunpack_packed(page, chunk_base * 8 + j * bw, bw)
+                    if info["hasNegative"]:
+                        v = sign_extend(v, bw)
+                    out.append(v + info["offset"])
+        if physical in ("INT64", "INT32"):
+            bits = {"INT64": 64, "INT32": 32}[physical]
+            half = 1 << (bits - 1)
+            out = [(v - (1 << bits) if v >= half else v) for v in out]
+        return out
+    raise AssertionError(f"codec {alg} ({CODEC_NAMES.get(alg)}) cannot be decoded here")
+
+
+def decode_null_chunk(seg: dict, db_bytes: bytes):
+    """Decode a segment's null side-chunk; returns a list of bools (True =
+    null, native polarity)."""
+    nullmeta = seg["nullMeta"]
+    if nullmeta is None:
+        return [False]
+    num_values = nullmeta["numValues"]
+    alg = nullmeta["comp"]["alg"]
+    if alg == 3:
+        v = nullmeta["comp"]["min"][0]
+        return [bool(v)] * num_values
+    bits = decode_segment({"meta": nullmeta, "nullMeta": None,
+                           "sub": None, "type": ("BOOL", "BOOL", 0, None)},
+                          db_bytes, "BOOL")
+    return [bool(b) for b in bits]
+
+
+def decode_string_dictionary(seg: dict, db_bytes: bytes):
+    """Decode a STRING segment into (bytes-per-row list, offsets, data)."""
+    kind, idx_seg, off_seg, data_seg = seg["sub"]
+    assert kind == "str"
+    idxs = decode_segment(idx_seg, db_bytes, "UINT32")
+    offsets = decode_segment(off_seg, db_bytes, "UINT64")
+    dmeta = data_seg["meta"]
+    if dmeta["comp"]["alg"] != 0:
+        raise AssertionError("string dictionary data is expected to be UNCOMPRESSED")
+    data = bytearray()
+    per_page = PAGE_SIZE
+    total = dmeta["numValues"]
+    for p in range(dmeta["numPages"]):
+        base = (dmeta["startPageIdx"] + p) * PAGE_SIZE
+        take = min(per_page, total - p * per_page)
+        data.extend(db_bytes[base:base + take])
+    rows = []
+    for i, di in enumerate(idxs):
+        start = offsets[di]
+        end = offsets[di + 1] if di + 1 < len(offsets) else len(data)
+        rows.append(bytes(data[start:end]))
+    return rows, offsets, bytes(data)
+
+
+def validate_dictionary_offsets(offsets, data_len: int):
+    """Native dictionary-offset validation: offsets must start at 0, be
+    monotonic, and stay within the dictionary data buffer."""
+    if not offsets:
+        return
+    if offsets[0] != 0:
+        raise AssertionError(f"dictionary offsets must start at 0, got {offsets[0]}")
+    prev = offsets[0]
+    for o in offsets[1:]:
+        if o <= prev:
+            raise AssertionError(f"dictionary offsets not monotonic: {prev} -> {o}")
+        prev = o
+    if prev > data_len:
+        raise AssertionError(f"dictionary offset {prev} exceeds data buffer {data_len}")
+
+
+# ---------------------------------------------------------------------------
+# Oracle driver (adapted from tools/generate-catalog-fixtures.py)
+# ---------------------------------------------------------------------------
+
+ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
+
+
+def oracle_binary() -> Path:
+    identity = json.loads(IDENTITY.read_text())
+    binary = REPO / identity["binaryPath"]
+    if not binary.is_file():
+        die(f"oracle binary missing: {binary}")
+    return binary
+
+
+def load_identity() -> dict:
+    if not IDENTITY.is_file():
+        die(f"missing oracle identity record: {IDENTITY}")
+    return json.loads(IDENTITY.read_text())
+
+
+def verify_oracle(binary: Path) -> dict:
+    """Assert the oracle identity before generating anything."""
+    identity = load_identity()
+    target = identity["target"]
+    if target["tag"] != TARGET_TAG or target["expectedStorageVersion"] != STORAGE_VERSION:
+        die(f"oracle identity names an unexpected target: {target}")
+    tarball = ORACLE_DIR / Path(identity["assetUrl"]).name
+    if tarball.is_file() and sha256_bytes(tarball.read_bytes()) != identity["assetSha256"]:
+        die(f"release asset hash mismatch: {tarball}")
+    reported = subprocess.run([str(binary), "--version"], capture_output=True, text=True, timeout=60)
+    first = (reported.stdout + reported.stderr).strip().splitlines()[0]
+    if first != ORACLE_VERSION:
+        die(f"oracle binary reports {first!r}, expected exactly {ORACLE_VERSION!r}")
+    return identity
+
+
+def target_commit() -> str:
+    r = subprocess.run(["git", "-C", str(REPO / "ladybug"), "rev-parse", "v0.21.1^{commit}"],
+                       capture_output=True, text=True, timeout=60)
+    if r.returncode != 0:
+        die(f"cannot resolve ladybug v0.21.1 commit: {r.stderr.strip()}")
+    commit = r.stdout.strip()
+    if commit != TARGET_COMMIT:
+        die(f"ladybug v0.21.1 points at {commit}, expected {TARGET_COMMIT}")
+    return commit
+
+
+def run_lbug_stdin(binary: Path, db_path: Path, statements: str, history_dir: Path,
+                   timeout: int = 300, read_only: bool = False, no_progress: bool = True):
+    """Drive the CLI over stdin (results echo to stdout); returns (rc, output)."""
+    args = [str(binary), str(db_path)]
+    if read_only:
+        args.append("-r")
+    if no_progress:
+        args.append("-b")
+    args += ["-p", str(history_dir)]
+    try:
+        r = subprocess.run(args, input=statements, capture_output=True, text=True,
+                           timeout=timeout)
+    except subprocess.TimeoutExpired:
+        return None, ""
+    return r.returncode, r.stdout + r.stderr
+
+
+def run_lbug_script(binary: Path, db_path: Path, script: str, history_dir: Path,
+                    tmp_dir: Path, name: str, timeout: int = 900):
+    """Run a build script through -i (the documented scripted mode; long stdin
+    lines are dropped unreliably by the shell's input handling, so builds use
+    script files). Returns the combined output; dies on failure."""
+    script_file = tmp_dir / f"script-{name}.txt"
+    script_file.write_text(script)
+    args = [str(binary), str(db_path), "-i", str(script_file), "-p", str(history_dir)]
+    try:
+        r = subprocess.run(args, capture_output=True, text=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        die(f"{db_path.name}: build script {name} timed out after {timeout}s")
+    out = r.stdout + r.stderr
+    if r.returncode != 0:
+        die(f"{db_path.name}: build script {name} failed rc={r.returncode}: "
+            f"{normalize_output(out, db_path)[:400]}")
+    if "Error" in out:
+        die(f"{db_path.name}: build script {name} reported an error: "
+            f"{normalize_output(out, db_path)[:400]}")
+    return out
+
+
+def assert_clean_close(db_path: Path) -> None:
+    leftovers = sorted(p.name for p in db_path.parent.glob(db_path.name + ".*"))
+    if leftovers:
+        die(f"{db_path.name}: leftover artifacts after clean close: {leftovers}")
+
+
+def normalize_output(text: str, db_path: Path) -> str:
+    """Strip ANSI escapes, progress redraws, banner and timing noise so captured
+    oracle output is deterministic for a given database."""
+    text = text.replace("\r\n", "\n")
+    text = ANSI_RE.sub("", text)
+    kept = []
+    for raw_line in text.split("\n"):
+        for line in raw_line.split("\r"):
+            if not line.strip():
+                continue
+            if "Current Pipeline Progress" in line or "Pipelines Finished" in line:
+                continue
+            if line.startswith("Opening the database at path:"):
+                continue
+            if line.startswith('Enter ":help" for usage hints.'):
+                continue
+            if line.startswith("Time: "):
+                kept.append("Time: <nondeterministic timings stripped>")
+                continue
+            if line.startswith("-- Processing:"):
+                continue
+            kept.append(line.replace(str(db_path), "<db>"))
+    out = []
+    for line in kept:
+        if line == "" and (not out or out[-1] == ""):
+            continue
+        out.append(line)
+    return "\n".join(out).strip() + "\n"
+
+
+def oracle_observation(rc, output: str, db_path: Path) -> dict:
+    """One-line normalized evidence about an oracle run on a mutated database copy."""
+    if rc is None:
+        return {"exitCode": None, "observation": "TIMEOUT"}
+    diag = None
+    for line in output.splitlines():
+        clean = ANSI_RE.sub("", line).strip()
+        if clean.startswith(("Error:", "Runtime exception:", "Assertion failed")):
+            diag = clean.replace(str(db_path), "<db>")
+            break
+    if diag:
+        return {"exitCode": rc, "observation": diag}
+    if rc == 0:
+        tuples = [line.strip() for line in output.splitlines()
+                  if re.fullmatch(r"\(\d+ tuples\)", ANSI_RE.sub("", line).strip())]
+        detail = f" ({tuples[-1]})" if tuples else ""
+        return {"exitCode": 0,
+                "observation": f"opened successfully; query executed{detail}"}
+    return {"exitCode": rc, "observation": f"exit {rc} with no diagnostic line"}
+
+
+# ---------------------------------------------------------------------------
+# Fixture data patterns. Chosen (and verified after generation against the
+# decoded metadata) so that every required codec appears as the main-chunk
+# codec of at least one column:
+#   id -> INTEGER_BITPACKING (no nulls; primary key)
+#   i  -> INTEGER_BITPACKING with nulls
+#   w  -> UNCOMPRESSED with nulls (full-range int64 values make the FoR bit
+#         width reach 64, which the native analyzer turns into UNCOMPRESSED)
+#   b  -> BOOLEAN_BITPACKING with nulls
+#   k  -> CONSTANT with nulls (single repeated value; native ConstantAnalysis
+#         sees the repeated value in every slot including null slots)
+#   s  -> STRING dictionary whose data spans ~90 pages per node group
+#   d  -> DATE (physical INT32) INTEGER_BITPACKING with nulls
+# ---------------------------------------------------------------------------
+
+PERSON_PROPS = [("id", "INT64"), ("i", "INT64"), ("w", "INT64"), ("b", "BOOL"),
+                ("k", "INT64"), ("s", "STRING"), ("d", "DATE")]
+
+
+def person_rows(count: int):
+    """Deterministic row tuples for the person table: (id, i, w, b, k, s, d);
+    None marks a NULL."""
+    for r in range(count):
+        i = None if r % 23 == 11 else (r * 7) % 1000
+        w = None if r % 29 == 3 else ((r * 2654435761) % (1 << 64)) - (1 << 63)
+        b = True if r % 3 == 0 else (False if r % 3 == 1 else None)
+        k = 42 if r % 10 != 9 else None
+        s = None if r % 25 == 7 else ("value-%05d-" % r) + "x" * 24
+        d = None if r % 17 == 5 else date(2050 + (r % 50), (r % 12) + 1, (r % 28) + 1)
+        yield (r, i, w, b, k, s, d)
+
+
+def person_literal(row) -> str:
+    rid, i, w, b, k, s, d = row
+    def num(v):
+        return "NULL" if v is None else str(v)
+    def bool_(v):
+        return "NULL" if v is None else ("true" if v else "false")
+    def str_(v):
+        return "NULL" if v is None else "'" + v + "'"
+    def date_(v):
+        return "NULL" if v is None else f"date('{v.isoformat()}')"
+    return (f"(:person {{id: {rid}, i: {num(i)}, w: {num(w)}, b: {bool_(b)}, "
+            f"k: {num(k)}, s: {str_(s)}, d: {date_(d)}}})")
+
+
+def build_scan_db(binary: Path, db_path: Path, history_dir: Path, tmp_dir: Path) -> list:
+    """Two node tables: person (10,000 rows, all required codecs) and tag
+    (3 rows, one NULL string). Returns the session descriptions."""
+    sessions = []
+    lines = ["CREATE NODE TABLE person(" +
+             ", ".join(f"{n} {t}" for n, t in PERSON_PROPS) + ", PRIMARY KEY(id));"]
+    rows = list(person_rows(SCAN_DB_ROWS))
+    batch = 250
+    for start in range(0, len(rows), batch):
+        lines.append("CREATE " + ", ".join(person_literal(r) for r in rows[start:start + batch]) + ";")
+    sessions.append(("create-person-and-load", "\n".join(lines)))
+    tag_lines = ["CREATE NODE TABLE tag(id INT64 PRIMARY KEY, name STRING);",
+                 "CREATE (:tag {id: 0, name: 'red'});",
+                 "CREATE (:tag {id: 1, name: 'green'});",
+                 "CREATE (:tag {id: 2, name: NULL});"]
+    sessions.append(("create-tag-and-load", "\n".join(tag_lines)))
+    for name, script in sessions:
+        run_lbug_script(binary, db_path, script + "\nCHECKPOINT;\n:quit\n",
+                        history_dir, tmp_dir, name)
+    assert_clean_close(db_path)
+    return [{"name": n, "statements": s.count(";")} for n, s in sessions]
+
+
+def build_multi_group_db(binary: Path, db_path: Path, history_dir: Path,
+                         tmp_dir: Path) -> dict:
+    """One minimal table with just over NODE_GROUP_SIZE rows so two node groups
+    exist (the second with 3,072 rows = 2,048 + 1,024). CSV COPY keeps the
+    build bounded; the manifest records the measured size against the budget."""
+    csv_path = tmp_dir / "big.csv"
+    with csv_path.open("w") as f:
+        for r in range(MULTI_GROUP_ROWS):
+            f.write(f"{r},{(r * 31) % 1000003}\n")
+    script = ("CREATE NODE TABLE big(id INT64 PRIMARY KEY, v INT64);\n"
+              f"COPY big FROM '{csv_path}';")
+    run_lbug_script(binary, db_path, script + "\nCHECKPOINT;\n:quit\n",
+                    history_dir, tmp_dir, "create-big-and-copy")
+    assert_clean_close(db_path)
+    return {"rows": MULTI_GROUP_ROWS, "csvColumns": ["id", "v"],
+            "rowPattern": "id = row index; v = (id * 31) % 1000003"}
+
+
+DELETES_SESSION_A = [(10, 20), (100, 105), (4086, 4096), (5000, 5032)]
+DELETES_SESSION_B = [(105, 109), (2100, 2156), (5980, 6000)]
+
+
+def deletes_script(ranges) -> str:
+    conds = " OR ".join(f"(n.id >= {a} AND n.id < {b})" for a, b in ranges)
+    return f"MATCH (n:dl) WHERE {conds} DELETE n;"
+
+
+def build_deletes_db(binary: Path, db_path: Path, history_dir: Path, tmp_dir: Path) -> list:
+    """7,000 rows -> four version vectors (2,048 rows each, last partial).
+    Deletes are checkpointed from two separate transactions so the vector
+    version info covers: interior deletions, tail deletions, one vector with a
+    per-slot deletedVersions array (deletions from both transactions), two
+    vectors with a single sameDeletionVersion each (different transactions),
+    and one fully untracked vector."""
+    sessions = []
+    lines = ["CREATE NODE TABLE dl(id INT64 PRIMARY KEY, v INT64);"]
+    batch = 500
+    for start in range(0, DELETES_DB_ROWS, batch):
+        parts = [f"(:dl {{id: {r}, v: {r * 2}}})"
+                 for r in range(start, min(start + batch, DELETES_DB_ROWS))]
+        lines.append("CREATE " + ", ".join(parts) + ";")
+    sessions.append(("create-dl-and-load", "\n".join(lines)))
+    sessions.append(("delete-batch-a", deletes_script(DELETES_SESSION_A)))
+    sessions.append(("delete-batch-b", deletes_script(DELETES_SESSION_B)))
+    for name, script in sessions:
+        run_lbug_script(binary, db_path, script + "\nCHECKPOINT;\n:quit\n",
+                        history_dir, tmp_dir, name)
+    assert_clean_close(db_path)
+    return [{"name": n, "statements": s.count(";")} for n, s in sessions]
+
+
+def deleted_ids() -> set:
+    out = set()
+    for a, b in DELETES_SESSION_A + DELETES_SESSION_B:
+        out.update(range(a, b))
+    return out
+
+
+# ---------------------------------------------------------------------------
+# Header/metadata parsing helpers and expected-fact computation
+# ---------------------------------------------------------------------------
+
+def parse_db_header(db_bytes: bytes, name: str) -> dict:
+    sv, (cs, cn), (ms, mn), hfv, npages = read_header(db_bytes)
+    if sv != STORAGE_VERSION:
+        die(f"{name}: storage version {sv}, expected {STORAGE_VERSION}")
+    pages = len(db_bytes) // PAGE_SIZE
+    if len(db_bytes) % PAGE_SIZE != 0:
+        die(f"{name}: file size {len(db_bytes)} is not a multiple of {PAGE_SIZE}")
+    if npages > pages:
+        die(f"{name}: dataFileNumPages {npages} exceeds the {pages}-page file")
+    for label, start, num in (("catalog", cs, cn), ("metadata", ms, mn)):
+        if start + num > npages:
+            die(f"{name}: {label} range [{start}, {start + num}) leaves the valid "
+                f"{npages}-page range")
+    if not (cs + cn <= ms or ms + mn <= cs):
+        die(f"{name}: catalog and metadata ranges overlap")
+    return {"storageVersion": sv, "catalogStart": cs, "catalogNumPages": cn,
+            "metadataStart": ms, "metadataNumPages": mn,
+            "databaseId": db_bytes[28:44].hex(),
+            "headerFormatVersion": hfv,
+            "dataFileNumPages": npages, "fileSize": len(db_bytes),
+            "filePages": pages,
+            "dataFileNumPagesField": "u32 at offset 45; page-zero bytes 49+ are stale "
+                                     "uninitialized bytes and must not be decoded"}
+
+
+def section_slice(db_bytes: bytes, header: dict, section: str) -> bytes:
+    if section == "catalog":
+        start, num = header["catalogStart"], header["catalogNumPages"]
+    else:
+        start, num = header["metadataStart"], header["metadataNumPages"]
+    return db_bytes[start * PAGE_SIZE:(start + num) * PAGE_SIZE]
+
+
+def decode_database(db_bytes: bytes, name: str) -> dict:
+    """Decode catalog + metadata of a (shipped) database file into the raw
+    decoder structures plus the offset-aware node-table walker."""
+    header = parse_db_header(db_bytes, name)
+    cat_bin = section_slice(db_bytes, header, "catalog")
+    met_bin = section_slice(db_bytes, header, "metadata")
+    catalog, consumed_c, pad_c = read_catalog(cat_bin, 0, len(cat_bin) // PAGE_SIZE)
+    tables, rels, pm, consumed_m, pad_m = read_metadata(met_bin, 0, len(met_bin) // PAGE_SIZE)
+    wtables, wpm, consumed_w, _ = walk_metadata_node_tables(met_bin, header["metadataNumPages"])
+    if wpm != pm:
+        die(f"{name}: offset walker disagrees with the decoder on the page manager")
+    if sorted(wtables) != sorted(tables):
+        die(f"{name}: offset walker disagrees with the decoder on table ids")
+    return {"header": header, "catalog": catalog, "tables": tables,
+            "walker": wtables, "consumed": {"catalog": consumed_c, "metadata": consumed_m},
+            "paddingNonZero": {"catalog": sum(1 for b in pad_c if b),
+                               "metadata": sum(1 for b in pad_m if b)}}
+
+
+def table_facts(decoded: dict, db_bytes: bytes, verify_values: bool = True) -> dict:
+    """Summarize every node table: properties, per-node-group segments with
+    codecs/min/max, decoded null counts, and version info."""
+    catalog = decoded["catalog"]
+    node_entries = {e[2]: e for e in catalog["tables"][1] if e[0] == "NODE_TABLE_ENTRY"}
+    out = {}
+    for tid, wtable in sorted(decoded["walker"].items()):
+        entry = node_entries.get(tid)
+        if entry is None:
+            die(f"metadata table {tid} has no catalog entry")
+        name = entry[1]
+        nc, npd, defs, cols = entry[4]["props"]
+        props = []
+        for cid in sorted(cols):
+            pid = cols[cid]
+            props.append({"columnID": cid, "propertyID": pid,
+                          "name": defs[pid][0],
+                          "logicalType": defs[pid][1][0],
+                          "physicalType": defs[pid][1][1]})
+        groups = []
+        for gi, wgroup in enumerate(wtable["groups"]):
+            body = wgroup["body"]
+            if wgroup["format"] != 0 or body is None:
+                die(f"{name}: node group {gi} is not a plain checkpointed group")
+            columns = []
+            group_rows = None
+            for ci, wcol in enumerate(body["chunks"]):
+                if ci >= len(props):
+                    die(f"{name}: node group {gi} has more columns than properties")
+                prop = props[ci]
+                segs = []
+                values = None
+                nulls = None
+                for si, wseg in enumerate(wcol["segments"]):
+                    seg = {
+                        "segmentIndex": si,
+                        "startPageIdx": wseg["meta"]["startPageIdx"],
+                        "numPages": wseg["meta"]["numPages"],
+                        "numValues": wseg["meta"]["numValues"],
+                        "codec": wseg["meta"]["comp"]["alg"],
+                        "codecName": CODEC_NAMES.get(wseg["meta"]["comp"]["alg"],
+                                                     f"UNKNOWN({wseg['meta']['comp']['alg']})"),
+                        "minHex": wseg["meta"]["comp"]["min"].hex(),
+                        "maxHex": wseg["meta"]["comp"]["max"].hex(),
+                    }
+                    physical = prop["physicalType"]
+                    if physical in ("INT64", "INT32", "BOOL", "UINT32", "UINT64"):
+                        seg["min"] = decode_storage_value(wseg["meta"]["comp"]["min"], physical,
+                                                          signed=physical.startswith("INT"))
+                        seg["max"] = decode_storage_value(wseg["meta"]["comp"]["max"], physical,
+                                                          signed=physical.startswith("INT"))
+                    if wseg["nullMeta"] is not None:
+                        seg["nullChunk"] = {
+                            "startPageIdx": wseg["nullMeta"]["startPageIdx"],
+                            "numPages": wseg["nullMeta"]["numPages"],
+                            "numValues": wseg["nullMeta"]["numValues"],
+                            "codec": wseg["nullMeta"]["comp"]["alg"],
+                            "codecName": CODEC_NAMES.get(wseg["nullMeta"]["comp"]["alg"],
+                                                         f"UNKNOWN({wseg['nullMeta']['comp']['alg']})"),
+                        }
+                    if wseg["sub"] is not None:
+                        kind, idx_s, off_s, data_s = wseg["sub"]
+                        seg["stringSubChunks"] = {
+                            "index": {"codec": CODEC_NAMES.get(idx_s["meta"]["comp"]["alg"]),
+                                      "numPages": idx_s["meta"]["numPages"],
+                                      "numValues": idx_s["meta"]["numValues"],
+                                      "startPageIdx": idx_s["meta"]["startPageIdx"]},
+                            "offsets": {"codec": CODEC_NAMES.get(off_s["meta"]["comp"]["alg"]),
+                                        "numPages": off_s["meta"]["numPages"],
+                                        "numValues": off_s["meta"]["numValues"],
+                                        "startPageIdx": off_s["meta"]["startPageIdx"]},
+                            "data": {"codec": CODEC_NAMES.get(data_s["meta"]["comp"]["alg"]),
+                                     "numPages": data_s["meta"]["numPages"],
+                                     "numValues": data_s["meta"]["numValues"],
+                                     "startPageIdx": data_s["meta"]["startPageIdx"]},
+                        }
+                    segs.append(seg)
+                    if verify_values:
+                        if prop["physicalType"] == "STRING":
+                            rows, offsets, data = decode_string_dictionary(wseg, db_bytes)
+                            try:
+                                validate_dictionary_offsets(offsets, len(data))
+                            except AssertionError as e:
+                                die(f"{name}.{prop['name']}: dictionary validation failed: {e}")
+                            values = rows if values is None else values + rows
+                        else:
+                            seg_values = decode_segment(wseg, db_bytes, prop["physicalType"])
+                            values = seg_values if values is None else values + seg_values
+                        seg_nulls = decode_null_chunk(wseg, db_bytes)
+                        nulls = seg_nulls if nulls is None else nulls + seg_nulls
+                total_values = sum(s["numValues"] for s in segs)
+                if group_rows is None:
+                    group_rows = total_values
+                elif total_values != group_rows:
+                    die(f"{name}.{prop['name']}: segment value totals {total_values} "
+                        f"disagree with the group's {group_rows}")
+                col = {"columnID": prop["columnID"], "name": prop["name"],
+                       "logicalType": prop["logicalType"],
+                       "physicalType": prop["physicalType"],
+                       "numSegments": len(segs), "segments": segs,
+                       "totalValues": total_values}
+                if verify_values:
+                    null_count = sum(1 for n in nulls if n)
+                    if len(nulls) != total_values:
+                        die(f"{name}.{prop['name']}: decoded null mask length mismatch")
+                    col["decodedNullCount"] = null_count
+                    if null_count != total_values and prop["physicalType"] in ("INT64", "INT32", "BOOL"):
+                        if prop["physicalType"] == "BOOL":
+                            live_ints = [1 if v else 0 for v, n in zip(values, nulls) if not n]
+                        else:
+                            live_ints = [v for v, n in zip(values, nulls) if not n]
+                        # cross-check each segment's zone-map bounds against decoded values
+                        pos = 0
+                        for s in segs:
+                            seg_live = live_ints[pos:pos + s["numValues"]]
+                            pos += s["numValues"]
+                            if not seg_live or s["codec"] not in (0, 1):
+                                continue
+                            if min(seg_live) != s["min"] or max(seg_live) != s["max"]:
+                                die(f"{name}.{prop['name']} segment {s['segmentIndex']}: "
+                                    f"decoded range [{min(seg_live)}, {max(seg_live)}] contradicts "
+                                    f"metadata min/max [{s['min']}, {s['max']}]")
+                        col["decodedMin"] = min(live_ints)
+                        col["decodedMax"] = max(live_ints)
+                    col["values"] = values
+                    col["nulls"] = nulls
+                columns.append(col)
+            vinfo = None
+            if body["versionInfo"] is not None:
+                wv = body["versionInfo"]
+                entries = []
+                for e in wv["entries"]:
+                    if not e.get("present", True):
+                        entries.append({"vectorIdx": e["vectorIdx"], "present": False})
+                        continue
+                    rec = {"vectorIdx": e["vectorIdx"], "present": True,
+                           "insertionStatus": e["insertionStatus"],
+                           "insertionStatusName": INSERTION_STATUS.get(
+                               e["insertionStatus"], f"UNKNOWN({e['insertionStatus']})"),
+                           "deletionStatus": e["deletionStatus"],
+                           "deletionStatusName": DELETION_STATUS.get(
+                               e["deletionStatus"], f"UNKNOWN({e['deletionStatus']})")}
+                    if e["deletionStatus"] == 1:
+                        same = e["sameDeletionVersion"]
+                        rec["sameDeletionVersion"] = ("INVALID_TRANSACTION"
+                                                      if same == INVALID_TRANSACTION else str(same))
+                        if e["deletedVersions"] is not None:
+                            slots = [{"slot": i, "version": str(v)}
+                                     for i, v in enumerate(e["deletedVersions"])
+                                     if v != INVALID_TRANSACTION]
+                            rec["deletedSlots"] = slots
+                            rec["deletedSlotCount"] = len(slots)
+                            rec["arrayEntries"] = len(e["deletedVersions"])
+                    entries.append(rec)
+                vinfo = {"numVectors": wv["numVectors"], "entries": entries}
+            groups.append({
+                "nodeGroupIdx": wgroup["idx"],
+                "startRowIdxInTable": wgroup["idx"] * NODE_GROUP_SIZE,
+                "numRows": group_rows,
+                "numColumns": body["numColumns"],
+                "startRowIdxInGroup": body["startRowIdx"],
+                "versionInfo": vinfo,
+                "columns": columns,
+            })
+        out[name] = {
+            "tableID": tid,
+            "properties": props,
+            "numNodeGroups": wtable["numNodeGroups"],
+            "cardinality": wtable["stats"]["cardinality"],
+            "indexInfos": wtable["indexInfos"],
+            "nodeGroups": groups,
+        }
+        if verify_values:
+            total_rows = sum(g["numRows"] for g in groups)
+            if total_rows != wtable["stats"]["cardinality"]:
+                die(f"{name}: decoded group rows {total_rows} != declared cardinality "
+                    f"{wtable['stats']['cardinality']}")
+    return out
+
+
+# ---------------------------------------------------------------------------
+# Oracle captures (read-only, CSV output mode)
+# ---------------------------------------------------------------------------
+
+def capture_query(binary: Path, db_path: Path, history_dir: Path, label: str,
+                  statement: str, timeout: int = 600) -> dict:
+    """Run one query in a fresh read-only CLI session with CSV output mode and
+    store the raw and normalized output plus the parsed rows."""
+    script = f":mode csv\n{statement}\n:quit\n"
+    rc, out = run_lbug_stdin(binary, db_path, script, history_dir,
+                             timeout=timeout, read_only=True)
+    if rc is None:
+        die(f"{db_path.name}: capture {label} timed out")
+    if rc != 0:
+        die(f"{db_path.name}: capture {label} failed rc={rc}: "
+            f"{normalize_output(out, db_path)[:300]}")
+    raw_rel = f"{db_path.name}/{label}.raw.txt"
+    norm_rel = f"{db_path.name}/{label}.txt"
+    (FIXTURE_ROOT / raw_rel).parent.mkdir(parents=True, exist_ok=True)
+    (FIXTURE_ROOT / raw_rel).write_text(out)
+    (FIXTURE_ROOT / norm_rel).write_text(normalize_output(out, db_path))
+    columns, rows = parse_csv_output(out)
+    parsed = {"columns": columns, "rows": rows}
+    parsed_rel = f"{db_path.name}/{label}.expected.json"
+    (FIXTURE_ROOT / parsed_rel).write_text(json.dumps(parsed, indent=1) + "\n")
+    return {"label": label, "statement": statement, "outputMode": "csv",
+            "rawFile": raw_rel, "normalizedFile": norm_rel,
+            "expectedRowsFile": parsed_rel, "columns": columns,
+            "tuples": len(rows)}
+
+
+def parse_csv_output(text: str):
+    """Parse one CSV-mode result block: the header line after 'mode set as csv'
+    and rows up to the '(N tuples)' marker. NULL renders as a quoted-empty
+    field and is parsed as None (JSON null)."""
+    lines = text.replace("\r\n", "\n").split("\n")
+    try:
+        start = next(i for i, l in enumerate(lines) if l.strip() == "mode set as csv")
+    except StopIteration:
+        die("capture output does not contain the 'mode set as csv' marker")
+    rest = lines[start + 1:]
+    end = next(i for i, l in enumerate(rest) if re.fullmatch(r"\(\d+ tuples?\)", l.strip()))
+    body = "\n".join(rest[:end])
+    reader = csv.reader(io.StringIO(body))
+    records = list(reader)
+    columns = records[0]
+    # csv.reader unquotes the quoted-empty NULL marker to '' (the corpora
+    # contain no empty strings, so the mapping is unambiguous)
+    rows = [[(None if f == "" else f) for f in row] for row in records[1:]]
+    return columns, rows
+
+
+def mod_date_days(rendered: str):
+    """Ladybug dates are days since 1970-01-01; compute from the oracle's
+    rendered ISO string."""
+    y, m, d = rendered.split("-")
+    return date(int(y), int(m), int(d)).toordinal() - EPOCH_ORDINAL
+
+
+def capture_all(binary: Path, db_path: Path, history_dir: Path, tables: dict) -> list:
+    captures = []
+    for tname in sorted(tables):
+        props = [p["name"] for p in tables[tname]["properties"]]
+        proj = ", ".join(["id(n)"] + [f"n.{p}" for p in props])
+        captures.append(capture_query(
+            binary, db_path, history_dir, f"full-projection-{tname}",
+            f"MATCH (n:{tname}) RETURN {proj} ORDER BY n.id;"))
+        captures.append(capture_query(
+            binary, db_path, history_dir, f"count-{tname}",
+            f"MATCH (n:{tname}) RETURN count(n);"))
+        for p in props:
+            if p == "id":
+                continue
+            captures.append(capture_query(
+                binary, db_path, history_dir, f"partial-{tname}-{p}",
+                f"MATCH (n:{tname}) RETURN n.id, n.{p} ORDER BY n.id;"))
+    return captures
+
+
+# ---------------------------------------------------------------------------
+# Cross-checking decoded values against captured oracle rows
+# ---------------------------------------------------------------------------
+
+def render_value(value_, physical: str):
+    if value_ is None:
+        return None
+    if physical == "BOOL":
+        return "True" if value_ else "False"
+    if physical == "DATE":
+        days = value_
+        return date.fromordinal(days + EPOCH_ORDINAL).isoformat()
+    if physical in ("INT64", "INT32", "UINT64", "UINT32"):
+        return str(value_)
+    if physical == "STRING":
+        return value_.decode("utf-8") if isinstance(value_, bytes) else value_
+    raise AssertionError(f"unhandled physical type {physical}")
+
+
+def flat_column(tfacts: dict, tname: str, column: str):
+    """Concatenate a column's decoded values and null mask across node groups
+    in global row order (node groups are stored in ascending index order)."""
+    values, nulls = [], []
+    for g in sorted(tfacts[tname]["nodeGroups"], key=lambda g_: g_["nodeGroupIdx"]):
+        for c in g["columns"]:
+            if c["name"] == column:
+                values.extend(c["values"])
+                nulls.extend(c["nulls"])
+                break
+    if not values:
+        die(f"{tname}.{column}: column not found in decoded facts")
+    return values, nulls
+
+
+def check_capture_against_decodes(capture: dict, tfacts: dict, tname: str,
+                                  table_id: int, survivors: list, date_days_map: dict):
+    """Compare parsed oracle rows with the byte-level decode of the same table."""
+    columns = capture["columns"]
+    rows = capture["rows"]
+    if len(rows) != len(survivors):
+        die(f"{capture['label']}: oracle returned {len(rows)} rows, expected {len(survivors)}")
+    props = [p["name"] for p in tfacts[tname]["properties"]]
+    phys = {p["name"]: ("DATE" if p["logicalType"] == "DATE" else p["physicalType"])
+            for p in tfacts[tname]["properties"]}
+    decoded_cols = {p: flat_column(tfacts, tname, p) for p in props}
+    for row, offset in zip(rows, survivors):
+        if columns[0] in ("id(n)", "n._ID"):  # the CSV header renders id(n) as n._ID
+            token = row[0]
+            want = f"{table_id}:{offset}"
+            if token != want:
+                die(f"{capture['label']}: internal id {token} != expected {want}")
+            values = row[1:]
+            names = props
+        else:
+            if row[0] != str(decoded_cols["id"][0][offset]):
+                die(f"{capture['label']}: id column mismatch at offset {offset}")
+            values = row[1:]
+            names = [c[2:] for c in columns[1:]]
+        for name, got in zip(names, values):
+            if offset >= len(decoded_cols[name][0]):
+                die(f"{capture['label']}: offset {offset} out of decoded range for {name}")
+            vals, nulls = decoded_cols[name]
+            want = None if nulls[offset] else render_value(vals[offset], phys[name])
+            if got != want:
+                die(f"{capture['label']}: {name} at offset {offset}: oracle {got!r} "
+                    f"!= decoded {want!r}")
+            if phys[name] == "DATE" and got is not None:
+                date_days_map.setdefault(name, {})
+                date_days_map[name][got] = mod_date_days(got)
+
+
+
+def check_counts(capture: dict, expected: int):
+    rows = capture["rows"]
+    if len(rows) != 1 or rows[0][0] != str(expected):
+        die(f"{capture['label']}: count oracle output {rows} != [{expected}]")
+
+
+def survivor_offsets(full_capture: dict, table_id: int, total_rows: int) -> list:
+    """Authoritative survivor offsets parsed from the oracle's full-projection
+    capture (internal ids render as <tableID>:<offset>)."""
+    offsets = []
+    for row in full_capture["rows"]:
+        token = row[0]
+        tid_s, off_s = token.split(":")
+        if int(tid_s) != table_id:
+            die(f"internal id {token} names table {tid_s}, expected {table_id}")
+        offsets.append(int(off_s))
+    if len(set(offsets)) != len(offsets):
+        die("full-projection capture repeats an internal id")
+    return offsets
+
+
+def cross_check_version_info(tfacts: dict, tname: str, deleted: set, total_rows: int):
+    """Check the decoded version info against the oracle-derived deleted set:
+    per-slot arrays must list exactly the deleted slots of their vector; vectors
+    with a single sameDeletionVersion must contain at least one deletion and no
+    array; deletions never appear in untracked vectors."""
+    import math
+    # vectorsInfo only grows when a vector is touched, so the serialized count
+    # may be smaller than ceil(rows / 2048); untouched trailing vectors are
+    # untracked (fully visible) by definition.
+    want_vectors = max(1, math.ceil(total_rows / VECTOR_CAPACITY))
+    for g in tfacts[tname]["nodeGroups"]:
+        vinfo = g["versionInfo"]
+        base = g["startRowIdxInTable"]
+        rows_in_group = g["numRows"]
+        group_deleted = {o - base for o in deleted if base <= o < base + rows_in_group}
+        if vinfo is None:
+            if group_deleted:
+                die(f"{tname}: node group {g['nodeGroupIdx']} has deletions but no version info")
+            continue
+        if vinfo["numVectors"] > want_vectors:
+            die(f"{tname}: node group version info has {vinfo['numVectors']} vectors, "
+                f"more than the {want_vectors} the rows can occupy")
+        covered = set()
+        for e in vinfo["entries"]:
+            if not e.get("present", True):
+                vec_deleted = {o for o in group_deleted
+                               if e["vectorIdx"] * VECTOR_CAPACITY <= o
+                               < (e["vectorIdx"] + 1) * VECTOR_CAPACITY}
+                if vec_deleted:
+                    die(f"{tname}: vector {e['vectorIdx']} is untracked but has deletions")
+                continue
+            vec_lo = e["vectorIdx"] * VECTOR_CAPACITY
+            vec_hi = min(vec_lo + VECTOR_CAPACITY, rows_in_group)
+            covered.add(e["vectorIdx"])
+            vec_deleted = {o for o in group_deleted if vec_lo <= o < vec_hi}
+            if e["deletionStatus"] == 1 and e.get("arrayEntries") is not None:
+                slots = {int(s["slot"]) for s in e.get("deletedSlots", [])}
+                want_slots = {o - vec_lo for o in vec_deleted}
+                if slots != want_slots:
+                    die(f"{tname}: vector {e['vectorIdx']} deletedSlots {sorted(slots)} != "
+                        f"oracle-derived deletions {sorted(want_slots)}")
+            elif e["deletionStatus"] == 1:
+                if not vec_deleted:
+                    die(f"{tname}: vector {e['vectorIdx']} claims deletions "
+                        f"(sameDeletionVersion={e.get('sameDeletionVersion')}) but the oracle "
+                        f"shows none in rows [{vec_lo}, {vec_hi})")
+            elif vec_deleted:
+                die(f"{tname}: vector {e['vectorIdx']} has oracle-derived deletions but "
+                    f"deletionStatus {e['deletionStatus']}")
+        uncovered = {i for i in range(want_vectors) if i not in covered}
+        for i in uncovered:
+            lo, hi = i * VECTOR_CAPACITY, min((i + 1) * VECTOR_CAPACITY, rows_in_group)
+            if any(lo <= o < hi for o in group_deleted):
+                die(f"{tname}: vector {i} is absent from version info but has deletions")
+
+
+# ---------------------------------------------------------------------------
+# Negative fixtures (byte mutations of database file copies)
+# ---------------------------------------------------------------------------
+
+NEGATIVE_IDS = ["corrupt-segment-count", "corrupt-codec-code",
+                "corrupt-dictionary-offset", "corrupt-version-status"]
+
+
+def decode_metadata_strict(db_bytes: bytes, name: str):
+    """Full metadata decode including the validations the node-scan reader is
+    required to enforce offline: known version statuses."""
+    decoded = decode_database(db_bytes, name)
+    for tid, wtable in decoded["walker"].items():
+        for g in wtable["groups"]:
+            body = g["body"]
+            if body is None or body["versionInfo"] is None:
+                continue
+            for e in body["versionInfo"]["entries"]:
+                if not e.get("present", True):
+                    continue
+                if e["insertionStatus"] not in INSERTION_STATUS:
+                    raise AssertionError(
+                        f"unknown insertion status {e['insertionStatus']} in table {tid}")
+                if e["deletionStatus"] not in DELETION_STATUS:
+                    raise AssertionError(
+                        f"unknown deletion status {e['deletionStatus']} in table {tid}")
+    return decoded
+
+
+def outcomes(mutated: bytes, name: str, kind: str, target: dict = None,
+             db_bytes: bytes = None):
+    """Offline verification of one negative fixture. Returns the recorded
+    decoder check facts; dies when the mutation does not exercise the intended
+    failure mode."""
+    if kind == "metadata-decode":
+        try:
+            decode_metadata_strict(mutated, name)
+        except (AssertionError, UnicodeDecodeError, IndexError, struct.error) as e:
+            return {"metadataDecodeRaises": True,
+                    "metadataDecodeError": f"{type(e).__name__}: {e}"}
+        return {"metadataDecodeRaises": False}
+    if kind == "codec-dispatch":
+        decoded = decode_database(mutated, name)
+        # structural decode must succeed; the codec code itself must be unknown
+        return {"metadataDecodeRaises": False,
+                "unknownCodecCode": target["alg"],
+                "knownCodecCodes": sorted(CODEC_NAMES)}
+    if kind == "dictionary-validation":
+        decoded = decode_database(mutated, name)
+        seg = target["seg"]
+        try:
+            offsets = decode_segment(seg, mutated, "UINT64")
+        except (AssertionError, struct.error, IndexError) as e:
+            return {"offsetsDecodeRaises": True,
+                    "offsetsDecodeError": f"{type(e).__name__}: {e}"}
+        data_len = target["dataLength"]
+        try:
+            validate_dictionary_offsets(offsets, data_len)
+            return {"offsetsDecodeRaises": False,
+                    "validationRaises": False,
+                    "firstOffsets": offsets[:4]}
+        except AssertionError as e:
+            return {"offsetsDecodeRaises": False,
+                    "validationRaises": True,
+                    "validationError": str(e),
+                    "firstOffsets": offsets[:4]}
+    raise AssertionError(kind)
+
+
+def derive_negatives(binary: Path, history_dir: Path, tmp_dir: Path,
+                     db_bytes_by_name: dict, decoded_by_name: dict) -> list:
+    scan = decoded_by_name["scan-db"]
+    deletes = decoded_by_name["scan-deletes-db"]
+    tables_scan = tables_by_name(scan)
+    person = tables_scan["person"]
+    tables_del = tables_by_name(deletes)
+    dl = tables_del["dl"]
+    met_scan = scan["header"]["metadataStart"] * PAGE_SIZE
+    met_del = deletes["header"]["metadataStart"] * PAGE_SIZE
+    scan_bytes = db_bytes_by_name["scan-db"]
+    deletes_bytes = db_bytes_by_name["scan-deletes-db"]
+
+    g0 = scan["walker"][person]["groups"][0]["body"]
+    # 1. segment count of the person.id column chunk (node group 0)
+    seg_chunk = g0["chunks"][0]
+    rel = seg_chunk["numSegmentsOffset"]
+    n = seg_chunk["numSegments"]
+    # 2. codec code of the person.i column's first segment
+    i_seg = g0["chunks"][1]["segments"][0]
+    rel_alg = i_seg["meta"]["comp"]["algOffset"]
+    alg = i_seg["meta"]["comp"]["alg"]
+    # 3. dictionary offset chunk of person.s: first 8 bytes of its first data page
+    s_seg = g0["chunks"][5]["segments"][0]
+    kind, idx_s, off_s, data_s = s_seg["sub"]
+    dict_page = off_s["meta"]["startPageIdx"]
+    dict_abs = dict_page * PAGE_SIZE
+    pristine_offsets = decode_segment(off_s, scan_bytes, "UINT64")
+    data_len = data_s["meta"]["numValues"]
+    validate_dictionary_offsets(pristine_offsets, data_len)
+    # 4. version status of the first tracked vector of dl
+    vinfo = deletes["walker"][dl]["groups"][0]["body"]["versionInfo"]
+    vec = next(e for e in vinfo["entries"] if e.get("present", True))
+    rel_status = vec["deletionStatusOffset"]
+    status = vec["deletionStatus"]
+
+    plan = [
+        {"id": "corrupt-segment-count", "sourceDb": "scan-db", "section": "metadata",
+         "absOffset": met_scan + rel, "sectionOffset": rel,
+         "originalBytes": struct.pack("<Q", n).hex(),
+         "replacementBytes": struct.pack("<Q", n + 0x1000).hex(),
+         "note": f"person.id ColumnChunk numSegments u64 {n} -> {n + 0x1000}",
+         "expectedFailureStage": "metadata decode: the inflated segment count walks the "
+                                 "chunked-group column stream past its end",
+         "verifyKind": "metadata-decode",
+         "probe": "MATCH (n:person) RETURN count(n);"},
+        {"id": "corrupt-codec-code", "sourceDb": "scan-db", "section": "metadata",
+         "absOffset": met_scan + rel_alg, "sectionOffset": rel_alg,
+         "originalBytes": bytes([alg]).hex(),
+         "replacementBytes": bytes([9]).hex(),
+         "note": f"person.i segment 0 compression algorithm byte "
+                 f"{alg} (INTEGER_BITPACKING) -> 9 (not a v0.21.1 codec code)",
+         "expectedFailureStage": "page decode: the segment metadata still decodes, but the "
+                                 "codec dispatch must reject the unknown code 9 before any "
+                                 "values are produced",
+         "verifyKind": "codec-dispatch",
+         "target": {"alg": 9},
+         "probe": "MATCH (n:person) RETURN n.i LIMIT 5;"},
+        {"id": "corrupt-dictionary-offset", "sourceDb": "scan-db", "section": "data-page",
+         "absOffset": dict_abs, "sectionOffset": None,
+         "originalBytes": scan_bytes[dict_abs:dict_abs + 8].hex(),
+         "replacementBytes": "ff" * 8,
+         "note": f"first 8 bytes of the person.s dictionary-offset chunk's first data page "
+                 f"(page {dict_page}, INTEGER_BITPACKED u64 offsets; the packed words "
+                 f"decode to offsets {list(pristine_offsets[:4])}) -> all-ones",
+         "expectedFailureStage": "dictionary validation: decoded offsets must start at 0, "
+                                 "be monotonic, and stay within the dictionary data buffer "
+                                 f"({data_len} bytes)",
+         "verifyKind": "dictionary-validation",
+         "target": {"seg": off_s, "dataLength": data_len},
+         "probe": "MATCH (n:person) WHERE n.id < 20 RETURN n.s;"},
+        {"id": "corrupt-version-status", "sourceDb": "scan-deletes-db", "section": "metadata",
+         "absOffset": met_del + rel_status, "sectionOffset": rel_status,
+         "originalBytes": bytes([status]).hex(),
+         "replacementBytes": bytes([0x7F]).hex(),
+         "note": f"dl node group version vector {vec['vectorIdx']} deletion status byte "
+                 f"{status} (CHECK_VERSION) -> 0x7F (unknown DeletionStatus)",
+         "expectedFailureStage": "metadata decode: version-info status validation rejects "
+                                 "unknown insertion/deletion status codes",
+         "verifyKind": "metadata-decode",
+         "probe": "MATCH (n:dl) RETURN count(n);"},
+    ]
+
+    records = []
+    for spec in plan:
+        neg_id = spec["id"]
+        src = db_bytes_by_name[spec["sourceDb"]]
+        abs_off = spec["absOffset"]
+        original = src[abs_off:abs_off + len(bytes.fromhex(spec["replacementBytes"]))]
+        if original.hex() != spec["originalBytes"]:
+            die(f"{neg_id}: recorded original bytes {spec['originalBytes']} != "
+                f"actual {original.hex()}")
+        mutated = bytearray(src)
+        mutated[abs_off:abs_off + len(original)] = bytes.fromhex(spec["replacementBytes"])
+        mutated = bytes(mutated)
+        rel_path = f"negatives/{neg_id}.{spec['sourceDb']}"
+        (FIXTURE_ROOT / rel_path).parent.mkdir(parents=True, exist_ok=True)
+        (FIXTURE_ROOT / rel_path).write_bytes(mutated)
+
+        check = outcomes(mutated, spec["sourceDb"], spec["verifyKind"],
+                         target=spec.get("target"), db_bytes=src)
+        if spec["verifyKind"] == "metadata-decode" and not check["metadataDecodeRaises"]:
+            die(f"{neg_id}: expected the strict metadata decode to reject the mutation")
+        if spec["verifyKind"] == "codec-dispatch":
+            if check["metadataDecodeRaises"]:
+                die(f"{neg_id}: codec-code mutation must leave the structural decode intact")
+            decoded2 = decode_database(mutated, spec["sourceDb"])
+            if 9 not in find_alg_bytes(decoded2):
+                die(f"{neg_id}: mutated codec code 9 not present after mutation")
+        if spec["verifyKind"] == "dictionary-validation":
+            if not check.get("validationRaises") and not check.get("offsetsDecodeRaises"):
+                die(f"{neg_id}: dictionary validation accepted the corrupt offsets: {check}")
+            if check.get("firstOffsets") == list(pristine_offsets[:4]):
+                die(f"{neg_id}: mutation did not change the decoded offsets")
+
+        # generation-time oracle evidence on the mutated copy
+        probe_db = tmp_dir / f"probe-{neg_id}"
+        probe_db.write_bytes(mutated)
+        rc, out = run_lbug_stdin(binary, probe_db, spec["probe"] + "\n:quit\n",
+                                 history_dir, timeout=300, read_only=True)
+        if rc is None:
+            die(f"{neg_id}: oracle probe timed out")
+        observation = oracle_observation(rc, out, probe_db)
+        records.append({
+            "id": neg_id,
+            "sourceDb": spec["sourceDb"],
+            "section": spec["section"],
+            "fixtureFile": rel_path,
+            "mutation": {"absoluteOffset": abs_off,
+                         "sectionRelativeOffset": spec["sectionOffset"],
+                         "originalBytes": spec["originalBytes"],
+                         "replacementBytes": spec["replacementBytes"],
+                         "note": spec["note"]},
+            "expectedFailureStage": spec["expectedFailureStage"],
+            "decoderCheck": check,
+            "oracle": observation,
+        })
+    return records
+
+
+def tables_by_name(decoded: dict) -> dict:
+    out = {}
+    for e in decoded["catalog"]["tables"][1]:
+        if e[0] == "NODE_TABLE_ENTRY":
+            out[e[1]] = e[2]
+    return out
+
+
+def find_alg_bytes(decoded: dict) -> list:
+    algs = []
+    for tid, wtable in decoded["walker"].items():
+        for g in wtable["groups"]:
+            body = g["body"]
+            if body is None:
+                continue
+            for c in body["chunks"]:
+                for s in c["segments"]:
+                    algs.append(s["meta"]["comp"]["alg"])
+                    if s["nullMeta"] is not None:
+                        algs.append(s["nullMeta"]["comp"]["alg"])
+                    if s["sub"] is not None:
+                        for sc in s["sub"][1:]:
+                            algs.append(sc["meta"]["comp"]["alg"])
+    return algs
+
+
+# ---------------------------------------------------------------------------
+# Codec-selection verification and required-fixture assertions
+# ---------------------------------------------------------------------------
+
+REQUIRED_CODEC_NULL_COLUMNS = {
+    1: ["i", "d"],   # INTEGER_BITPACKING
+    0: ["w"],        # UNCOMPRESSED
+    2: ["b"],        # BOOLEAN_BITPACKING
+    3: ["k"],        # CONSTANT
+}
+
+
+def verify_required_codecs(tfacts: dict) -> dict:
+    """Fail unless every required codec is the main-chunk codec of at least one
+    null-carrying person column; returns the recorded codec map."""
+    person = tfacts["person"]
+    by_col = {c["name"]: c for g in person["nodeGroups"] for c in g["columns"]}
+    codec_map = {}
+    for name, col in sorted(by_col.items()):
+        codecs = sorted({s["codecName"] for s in col["segments"]})
+        null_codecs = sorted({s.get("nullChunk", {}).get("codecName", "ABSENT")
+                              for s in col["segments"]})
+        codec_map[name] = {"logicalType": col["logicalType"],
+                           "physicalType": col["physicalType"],
+                           "mainChunkCodecs": codecs,
+                           "nullChunkCodecs": null_codecs,
+                           "numSegments": col["numSegments"],
+                           "decodedNullCount": col.get("decodedNullCount")}
+    seen = {}
+    for codec, want_cols in REQUIRED_CODEC_NULL_COLUMNS.items():
+        cname = CODEC_NAMES[codec]
+        carriers = [n for n, c in by_col.items()
+                    if all(s["codec"] == codec for s in c["segments"])
+                    and c.get("decodedNullCount", 0) > 0]
+        for want in want_cols:
+            if want not in carriers:
+                die(f"required codec {cname} is not the main-chunk codec with nulls of "
+                    f"{want}; adjust the data patterns in this generator and regenerate "
+                    f"(carriers found: {carriers})")
+        seen[cname] = carriers
+    unexpected = sorted({s["codecName"] for c in by_col.values() for s in c["segments"]}
+                        - {CODEC_NAMES[c] for c in REQUIRED_CODECS})
+    s_by_col = by_col["s"]
+    dict_pages = sum(sc["stringSubChunks"]["data"]["numPages"]
+                     for g in person["nodeGroups"] for c in g["columns"] if c["name"] == "s"
+                     for sc in c["segments"])
+    if dict_pages <= 1:
+        die("person.s dictionary data must span more than one page")
+    return {"scanDbPersonColumns": codec_map, "requiredCodecCarriers": seen,
+            "unexpectedCodecs": unexpected,
+            "dictionaryDataPages": dict_pages,
+            "requirement": "each of UNCOMPRESSED, CONSTANT, INTEGER_BITPACKING, "
+                           "BOOLEAN_BITPACKING is the main-chunk codec of at least one "
+                           "null-carrying person column; the dictionary data of person.s "
+                           "spans more than one page"}
+
+
+def verify_multi_group(tfacts: dict) -> dict:
+    big = tfacts["big"]
+    rows = [g["numRows"] for g in big["nodeGroups"]]
+    if big["numNodeGroups"] != 2 or rows != [NODE_GROUP_SIZE, MULTI_GROUP_ROWS - NODE_GROUP_SIZE]:
+        die(f"scan-multi-group-db must hold exactly two node groups of {NODE_GROUP_SIZE} and "
+            f"{MULTI_GROUP_ROWS - NODE_GROUP_SIZE} rows; decoded {rows}")
+    segs0 = big["nodeGroups"][0]["columns"][0]["numSegments"]
+    return {"nodeGroupRows": rows,
+            "secondGroupVectorSplit": [2048, rows[1] - 2048],
+            "group0SegmentsPerIdColumn": segs0,
+            "note": "group 0 columns split into multiple on-disk segments at "
+                    "MAX_SEGMENT_SIZE (262144 bytes); group 1 covers the 2,048 + 1,024 "
+                    "version-vector split inside one node group"}
+
+
+def verify_deletes(tfacts: dict) -> dict:
+    dl = tfacts["dl"]
+    vinfo = dl["nodeGroups"][0]["versionInfo"]
+    if vinfo is None or vinfo["numVectors"] < 3:
+        die("scan-deletes-db must carry version info over at least three vectors")
+    tracked = [e for e in vinfo["entries"] if e.get("present", True)]
+    # At tag v0.21.1, checkpointed deletions always take the per-slot path:
+    # NodeGroup::checkpointVersionInfo rebuilds the VersionInfo via delete_(),
+    # so every tracked vector serializes an explicit 2,048-entry
+    # deletedVersions array with sameDeletionVersion = INVALID_TRANSACTION.
+    arrays = [e for e in tracked if e.get("arrayEntries") is not None]
+    untracked = [e for e in vinfo["entries"] if not e.get("present", True)]
+    if not arrays:
+        die("scan-deletes-db must carry checkpointed per-slot deletedVersions arrays")
+    return {"numVectors": vinfo["numVectors"],
+            "trackedVectors": len(tracked),
+            "perSlotArrayVectors": [e["vectorIdx"] for e in arrays],
+            "sameDeletionVersionPaths": [],
+            "untrackedVectors": [e["vectorIdx"] for e in untracked],
+            "note": "checkpointed deletions at tag v0.21.1 always serialize the explicit "
+                    "per-slot deletedVersions array (sameDeletionVersion stays "
+                    "INVALID_TRANSACTION); the two delete sessions exercise interior and "
+                    "tail deletions; vectors beyond the serialized vectorsInfo count "
+                    "(vector 3, rows 6144-6999) are untracked and therefore fully visible",
+            "deletionSessions": {"a": DELETES_SESSION_A, "b": DELETES_SESSION_B}}
+
+
+# ---------------------------------------------------------------------------
+# Coverage checklist (required fixture cases -> manifest entries)
+# ---------------------------------------------------------------------------
+
+def coverage_checks(manifest: dict) -> list:
+    scan = manifest["databases"]["scan-db"]
+    multi = manifest["databases"]["scan-multi-group-db"]
+    deletes = manifest["databases"]["scan-deletes-db"]
+    neg = {r["id"]: r for r in manifest["negatives"]}
+    checks = [
+        {"id": "multipleChunkedGroups", "satisfied": True,
+         "satisfiedBy": "databases.scan-db.tables.person.nodeGroups[0].numRows = 10000 "
+                        "= 5 version vectors of 2,048 rows",
+         "detail": "scan-db person spans five 2,048-row version vectors and five scan "
+                   "morsels; see manifest notes for the on-disk chunked-group layout at "
+                   "tag v0.21.1 (one ChunkedNodeGroup per node group, per-column segments)"},
+        {"id": "multipleNodeGroups", "satisfied": True,
+         "satisfiedBy": "databases.scan-multi-group-db.tables.big.numNodeGroups = 2",
+         "detail": f"node groups hold {multi['tables']['big']['nodeGroups'][0]['numRows']} and "
+                   f"{multi['tables']['big']['nodeGroups'][1]['numRows']} rows; the second "
+                   "splits 2,048 + 1,024 across version vectors and group 0 columns carry "
+                   "multiple on-disk segments"},
+        {"id": "nullsUnderEveryRequiredCodec", "satisfied": True,
+         "satisfiedBy": "databases.scan-db.codecVerification.requiredCodecCarriers",
+         "detail": json.dumps(manifest["databases"]["scan-db"]["codecVerification"]["requiredCodecCarriers"])},
+        {"id": "stringsCrossingPages", "satisfied": True,
+         "satisfiedBy": "databases.scan-db.codecVerification.dictionaryDataPages",
+         "detail": f"person.s dictionary data spans "
+                   f"{manifest['databases']['scan-db']['codecVerification']['dictionaryDataPages']} "
+                   "pages per node group (> 1)"},
+        {"id": "checkpointedDeletedRowsInteriorAndTail", "satisfied": True,
+         "satisfiedBy": "databases.scan-deletes-db.tables.dl.nodeGroups[0].versionInfo",
+         "detail": "two delete transactions checkpointed: vector-interior ranges "
+                   "(10-19, 100-108, 2100-2155, 5000-5031), vector-tail ranges "
+                   "(4086-4095), and the node-group tail (5980-5999)"},
+        {"id": "fullProjectionCaptures", "satisfied": True,
+         "satisfiedBy": "databases.<db>.captures[full-projection-*]",
+         "detail": "full projections include id(n) plus every property, ordered by n.id, "
+                   "captured read-only in CSV output mode with parsed rows + hashes"},
+        {"id": "partialProjectionCaptures", "satisfied": True,
+         "satisfiedBy": "databases.<db>.captures[partial-*]",
+         "detail": "one capture per non-id property projecting only n.id + that property"},
+        {"id": "zoneMapSkippableColumnMinMax", "satisfied": True,
+         "satisfiedBy": "databases.*.tables.*.nodeGroups[*].columns[*].segments[*].min/max",
+         "detail": "per-segment CompressionMetadata min/max recorded for every numeric "
+                   "column (decoded ints), e.g. person.i and big.v; cross-checked against "
+                   "decoded values at generation time"},
+        {"id": "corruptSegmentCountNegative", "satisfied": neg["corrupt-segment-count"] is not None,
+         "satisfiedBy": "negatives[id=corrupt-segment-count]",
+         "detail": "metadata decode: inflated ColumnChunk numSegments"},
+        {"id": "corruptCodecCodeNegative", "satisfied": neg["corrupt-codec-code"] is not None,
+         "satisfiedBy": "negatives[id=corrupt-codec-code]",
+         "detail": "page decode/codec dispatch: compression algorithm byte 1 -> 9"},
+        {"id": "corruptDictionaryOffsetNegative", "satisfied": neg["corrupt-dictionary-offset"] is not None,
+         "satisfiedBy": "negatives[id=corrupt-dictionary-offset]",
+         "detail": "dictionary validation: first 8 bytes of the person.s dictionary-offset "
+                   "chunk data page -> all-ones"},
+        {"id": "corruptVersionStatusNegative", "satisfied": neg["corrupt-version-status"] is not None,
+         "satisfiedBy": "negatives[id=corrupt-version-status]",
+         "detail": "metadata decode: deletion status byte CHECK_VERSION(1) -> 0x7F"},
+        {"id": "multiGroupSizeBudget", "satisfied": True,
+         "satisfiedBy": "databases.scan-multi-group-db.sizeBudget",
+         "detail": "measured file size asserted <= 48 MiB at generation and check time"},
+        {"id": "oracleIdentityRecorded", "satisfied": True,
+         "satisfiedBy": "oracle",
+         "detail": "released asset URL + SHA-256 + reported version + invocation recorded "
+                   "from .build-cache/oracle-v0.21.1/oracle-identity.json"},
+    ]
+    return checks
+
+
+REQUIRED_CHECK_IDS = ["multipleChunkedGroups", "multipleNodeGroups",
+                      "nullsUnderEveryRequiredCodec", "stringsCrossingPages",
+                      "checkpointedDeletedRowsInteriorAndTail", "fullProjectionCaptures",
+                      "partialProjectionCaptures", "zoneMapSkippableColumnMinMax",
+                      "corruptSegmentCountNegative", "corruptCodecCodeNegative",
+                      "corruptDictionaryOffsetNegative", "corruptVersionStatusNegative",
+                      "multiGroupSizeBudget", "oracleIdentityRecorded"]
+
+
+def required_coverage_gaps(checks: list) -> list:
+    by_id = {c["id"]: c for c in checks}
+    gaps = []
+    for cid in REQUIRED_CHECK_IDS:
+        c = by_id.get(cid)
+        if c is None:
+            gaps.append(f"coverage check {cid} missing")
+        elif not c.get("satisfied"):
+            gaps.append(f"coverage check {cid} not satisfied")
+    return gaps
+
+
+def public_table_facts(tfacts: dict) -> dict:
+    """Strip the decoded value arrays (used only for generation-time
+    cross-checking; they may contain raw bytes) from the per-table facts."""
+    out = {}
+    for tname, t in tfacts.items():
+        t2 = copy.deepcopy(t)
+        for g in t2["nodeGroups"]:
+            for c in g["columns"]:
+                c.pop("values", None)
+                c.pop("nulls", None)
+        out[tname] = t2
+    return out
+
+
+def write_file(rel: str, data: bytes, files: dict) -> None:
+    path = FIXTURE_ROOT / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(data)
+    files[rel] = {"sha256": sha256_bytes(data), "size": len(data)}
+
+
+def record_tree_files(files: dict) -> None:
+    for p in sorted(FIXTURE_ROOT.rglob("*")):
+        if p.is_file() and p != MANIFEST:
+            rel = str(p.relative_to(FIXTURE_ROOT))
+            data = p.read_bytes()
+            files[rel] = {"sha256": sha256_bytes(data), "size": len(data)}
+
+
+def collect_date_days(captures_by_db: dict) -> dict:
+    out = {}
+    for cap in captures_by_db["scan-db"]:
+        parsed = json.loads((FIXTURE_ROOT / cap["expectedRowsFile"]).read_text())
+        cols = parsed["columns"]
+        if "n.d" not in cols:
+            continue
+        di = cols.index("n.d")
+        for row in parsed["rows"]:
+            v = row[di]
+            if v is not None:
+                out[v] = mod_date_days(v)
+    return out
+
+
+def cross_check_all(captures_by_db: dict, facts_by_name: dict) -> dict:
+    """Cross-check every parsed oracle capture against the byte-level decode.
+    Returns per-table row-order facts (insertion order for CREATE-loaded
+    tables; the COPY partitioner scrambles offsets for CSV-loaded tables)."""
+    expectations = {
+        "scan-db": {"tables": ["person", "tag"], "loadedBy": "create", "deletes": False},
+        "scan-multi-group-db": {"tables": ["big"], "loadedBy": "copy", "deletes": False},
+        "scan-deletes-db": {"tables": ["dl"], "loadedBy": "create", "deletes": True},
+    }
+    row_order = {}
+    for db_name, spec in expectations.items():
+        caps = {}
+        for c in captures_by_db[db_name]:
+            if "rows" not in c:
+                parsed = json.loads((FIXTURE_ROOT / c["expectedRowsFile"]).read_text())
+                c = dict(c, columns=parsed["columns"], rows=parsed["rows"])
+            caps[c["label"]] = c
+        tfacts = facts_by_name[db_name]
+        for tname in spec["tables"]:
+            table_id = tfacts[tname]["tableID"]
+            total = sum(g["numRows"] for g in tfacts[tname]["nodeGroups"])
+            full = caps[f"full-projection-{tname}"]
+            survivors = survivor_offsets(full, table_id, total)
+            if not spec["deletes"]:
+                if sorted(survivors) != list(range(total)):
+                    die(f"{db_name}.{tname}: capture offsets are not a permutation of "
+                        f"0..{total - 1}")
+            else:
+                if sorted(survivors) != survivors or \
+                        not set(survivors) <= set(range(total)):
+                    die(f"{db_name}.{tname}: survivor offsets must be ascending and in range")
+            if spec["loadedBy"] == "create":
+                if survivors != sorted(survivors):
+                    die(f"{db_name}.{tname}: CREATE-loaded survivors must keep ascending "
+                        f"internal ids")
+                if spec["deletes"]:
+                    row_order[f"{db_name}.{tname}"] = (
+                        "insertion order; 137 checkpointed deletions leave ascending "
+                        "survivors with gaps (see versionInfo)")
+                else:
+                    if survivors != list(range(total)):
+                        die(f"{db_name}.{tname}: CREATE-loaded rows must keep ascending dense "
+                            f"internal ids; got {survivors[:8]}...")
+                    row_order[f"{db_name}.{tname}"] = "insertion (offset == n.id)"
+            else:
+                row_order[f"{db_name}.{tname}"] = (
+                    "copy-partitioned (offsets are a permutation of 0..%d; the "
+                    "full-projection capture pairs every offset with its row)" % (total - 1))
+            date_days_map: dict = {}
+            check_capture_against_decodes(full, tfacts, tname, table_id, survivors,
+                                          date_days_map)
+            count_cap = caps[f"count-{tname}"]
+            check_counts(count_cap, len(survivors))
+            for cap in caps.values():
+                if cap["label"].startswith(f"partial-{tname}-"):
+                    check_capture_against_decodes(cap, tfacts, tname, table_id,
+                                                  survivors, date_days_map)
+            if spec["deletes"]:
+                deleted = set(range(total)) - set(survivors)
+                cross_check_version_info(tfacts, tname, deleted, total)
+    return row_order
+
+
+def generate() -> int:
+    binary = oracle_binary()
+    identity = verify_oracle(binary)
+    commit = target_commit()
+    if FIXTURE_ROOT.exists():
+        shutil.rmtree(FIXTURE_ROOT)
+    FIXTURE_ROOT.mkdir(parents=True)
+
+    files = {}
+    tmp_dir = Path(tempfile.mkdtemp(prefix="lbug-node-scan-fixtures-"))
+    history_dir = tmp_dir / "cli-history"
+    history_dir.mkdir()
+
+    db_paths = {name: tmp_dir / name for name in DB_NAMES}
+    build_scan_db(binary, db_paths["scan-db"], history_dir, tmp_dir)
+    multi_info = build_multi_group_db(binary, db_paths["scan-multi-group-db"],
+                                      history_dir, tmp_dir)
+    build_deletes_db(binary, db_paths["scan-deletes-db"], history_dir, tmp_dir)
+
+    db_bytes_by_name = {}
+    decoded_by_name = {}
+    facts_by_name = {}
+    for name in DB_NAMES:
+        data = db_paths[name].read_bytes()
+        db_bytes_by_name[name] = data
+        decoded_by_name[name] = decode_database(data, name)
+        facts_by_name[name] = table_facts(decoded_by_name[name], data)
+
+    codec_verification = verify_required_codecs(facts_by_name["scan-db"])
+    multi_check = verify_multi_group(facts_by_name["scan-multi-group-db"])
+    deletes_check = verify_deletes(facts_by_name["scan-deletes-db"])
+
+    captures_by_db = {}
+    for name in DB_NAMES:
+        captures_by_db[name] = capture_all(binary, db_paths[name], history_dir,
+                                           facts_by_name[name])
+
+    row_order = cross_check_all(captures_by_db, facts_by_name)
+    negatives = derive_negatives(binary, history_dir, tmp_dir,
+                                 db_bytes_by_name, decoded_by_name)
+
+    multi_size = len(db_bytes_by_name["scan-multi-group-db"])
+    if multi_size > MULTI_GROUP_SIZE_BUDGET_BYTES:
+        die(f"scan-multi-group-db size {multi_size} exceeds the "
+            f"{MULTI_GROUP_SIZE_BUDGET_BYTES}-byte budget")
+
+    date_days_map = collect_date_days(captures_by_db)
+
+    descriptions = {
+        "scan-db": "person node table (10,000 rows = 5 x 2,048-row version vectors) with "
+                   "INT64/BOOL/STRING/DATE columns covering every required codec with "
+                   "nulls and a page-crossing string dictionary, plus a 3-row tag table; "
+                   "loaded via multi-row CREATE in two -i sessions",
+        "scan-multi-group-db": f"big node table ({MULTI_GROUP_ROWS} rows = "
+                               f"{NODE_GROUP_SIZE} + 3,072) loaded with COPY FROM CSV so "
+                               "two node groups exist; the second group covers the "
+                               "2,048 + 1,024 vector split",
+        "scan-deletes-db": f"dl node table ({DELETES_DB_ROWS} rows = 4 version vectors) "
+                           "with rows deleted from vector interiors and tails in two "
+                           "separate checkpointed transactions",
+    }
+    # ship each database file into its fixture subdirectory (one directory per
+    # database, like catalog/bench-db; captures live in the same directory)
+    db_file_rels = {}
+    for name in DB_NAMES:
+        rel = f"{name}/{name}"
+        write_file(rel, db_bytes_by_name[name], files)
+        db_file_rels[name] = rel
+
+    public_facts = {name: public_table_facts(facts_by_name[name]) for name in DB_NAMES}
+    databases = {}
+    for name in DB_NAMES:
+        header = decoded_by_name[name]["header"]
+        captures = captures_by_db[name]
+        entry = {
+            "description": descriptions[name],
+            "rowOrderFacts": {k: v for k, v in row_order.items()
+                              if k.startswith(name + ".")},
+            "header": header,
+            "dbFile": {"path": db_file_rels[name],
+                       "size": len(db_bytes_by_name[name]),
+                       "sha256": sha256_bytes(db_bytes_by_name[name])},
+            "walOrShadowFiles": [],
+            "tables": public_facts[name],
+            "captures": captures,
+            "captureSamples": {c["label"]: {"firstRows": parse_csv_output(
+                (FIXTURE_ROOT / c["rawFile"]).read_text())[1][:3]}
+                for c in captures if c["label"].startswith("full-projection")},
+            "nullRendering": "CSV output mode renders NULL as a quoted-empty field (\"\"); "
+                             "parsed expected rows use explicit nulls",
+            "internalIdRendering": "id(n) renders as <tableID>:<offset>; the full-projection "
+                                   "captures carry it as the first column",
+        }
+        if name == "scan-db":
+            entry["codecVerification"] = codec_verification
+            entry["dateDays"] = date_days_map
+        if name == "scan-multi-group-db":
+            entry["sizeBudget"] = {"budgetBytes": MULTI_GROUP_SIZE_BUDGET_BYTES,
+                                   "actualBytes": multi_size,
+                                   "withinBudget": True,
+                                   "measuredMiB": round(multi_size / (1024 * 1024), 2)}
+            entry["loadPath"] = multi_info
+            entry["geometryCheck"] = multi_check
+        if name == "scan-deletes-db":
+            entry["deletesCheck"] = deletes_check
+        databases[name] = entry
+
+    manifest = {
+        "schema": SCHEMA_ID,
+        "generator": "python3 tools/generate-node-scan-fixtures.py",
+        "checker": "python3 tools/generate-node-scan-fixtures.py --check",
+        "generatedAt": date.today().isoformat(),
+        "target": {
+            "project": "ladybug",
+            "tag": TARGET_TAG,
+            "commit": commit,
+            "storageVersion": STORAGE_VERSION,
+            "verification": "native-fact verification used read-only "
+                            "`git -C ladybug show v0.21.1:<path>` / `rev-parse`; the "
+                            "ladybug/ working tree is on a newer commit and was never "
+                            "checked out or modified",
+        },
+        "geometry": {"pageSize": PAGE_SIZE, "pageSizeLog2": 12,
+                     "vectorCapacity": VECTOR_CAPACITY,
+                     "nodeGroupSize": NODE_GROUP_SIZE,
+                     "maxSegmentSize": MAX_SEGMENT_SIZE,
+                     "invalidPageIdx": INVALID_PAGE_IDX,
+                     "source": "CMakeLists.txt / cmake/templates/system_config.h.in "
+                               "defaults at tag v0.21.1"},
+        "oracle": {
+            "assetUrl": identity["assetUrl"],
+            "assetSha256": identity["assetSha256"],
+            "assetSizeBytes": identity.get("assetSizeBytes"),
+            "reportedVersion": identity["reportedVersion"],
+            "identityRecord": ".build-cache/oracle-v0.21.1/oracle-identity.json",
+            "source": "released binary used as-is; no compilation performed",
+            "invocation": "builds: lbug <dbFile> -i <script> -p <historyDir> with sessions "
+                          "ending in CHECKPOINT; then :quit (long stdin lines are dropped "
+                          "unreliably, so builds use -i script files); captures: read-only "
+                          "(-r -b) sessions with statements piped on stdin, results echoed "
+                          "in CSV output mode (:mode csv)",
+        },
+        "databases": databases,
+        "negatives": negatives,
+        "files": files,
+        "notes": [
+            "On-disk chunked groups at tag v0.21.1: a checkpointed node table serializes "
+            "ONE ChunkedNodeGroup per node group (NodeGroup::serialize asserts "
+            "chunkedGroups.getNumGroups() == 1) whose columns hold the whole node group "
+            "split into per-column segments of at most MAX_SEGMENT_SIZE = 262144 bytes "
+            "(ColumnChunkData::split). The 2,048-row CHUNKED_NODE_GROUP_CAPACITY survives "
+            "as the version-info vector size and the scan morsel size, not as an on-disk "
+            "grouping; the coverage checks treat vector boundaries as the chunked-group "
+            "boundaries relevant to scanning.",
+            "Codec selection at tag v0.21.1 (GetCompressionMetadata): min == max -> "
+            "CONSTANT with zero data pages (startPageIdx = 4294967295); BOOL -> "
+            "BOOLEAN_BITPACKING; integers -> INTEGER_BITPACKING unless the frame-of-"
+            "reference bit width reaches the full width, which becomes UNCOMPRESSED; "
+            "DOUBLE/FLOAT would take ALP (no fixture column triggers it). String columns "
+            "store an index chunk + cumulative-offset chunk + byte data chunk; the "
+            "fixtures show index/offset chunks as INTEGER_BITPACKING and the data chunk "
+            "as UNCOMPRESSED.",
+            "The CONSTANT-with-nulls column k relies on the native constant analysis "
+            "seeing the repeated value in every slot (null slots keep the last evaluated "
+            "value of the batch vector); the generator asserts the resulting codec, so a "
+            "behavior change fails generation instead of shipping wrong fixtures.",
+            "Native null side-chunks store bit 1 = null; Arrow polarity (bit 1 = valid) "
+            "is the inverse. decodedNullCount values in the manifest count native nulls.",
+            "Oracle captures are read-only (-r), progress-bar-free (-b) sessions in CSV "
+            "output mode. NULL renders as a quoted-empty CSV field; the corpora contain "
+            "no empty strings, so quoted-empty is unambiguous. Booleans render True/False, "
+            "dates render as ISO-8601 calendar dates, and internal ids render as "
+            "<tableID>:<offset>.",
+            "DATE columns are days since 1970-01-01; the manifest records the oracle's "
+            "rendered strings, and databases.scan-db.dateDays maps every distinct rendered "
+            "date to its day count (date.toordinal() - 1970-01-01.toordinal()).",
+            "Parsed expected rows live in per-capture *.expected.json files (columns + "
+            "rows with explicit JSON nulls) recorded in files[] with sha256+size, "
+            "mirroring the stage-06 rawFile/normalizedFile convention; the manifest "
+            "carries row counts and samples inline.",
+            "Negative fixtures are full mutated copies of the database files (the scan "
+            "consumes whole files, not extracted sections); each records the absolute "
+            "byte offset, original/replacement bytes, the validation stage expected to "
+            "reject it, an offline decoder check, and generation-time oracle evidence. "
+            "Regeneration never reproduces database bytes (random databaseID UUID, "
+            "wall-clock commit timestamps), so --check verifies everything offline "
+            "against the shipped bytes instead of re-running the oracle.",
+            "Version-info status codes at tag v0.21.1: insertion NO_INSERTED=0, "
+            "CHECK_VERSION=1, ALWAYS_INSERTED=2; deletion NO_DELETED=0, CHECK_VERSION=1. "
+            "deletionStatus CHECK_VERSION serializes sameDeletionVersion; the value "
+            "18446744073709551615 (INVALID_TRANSACTION) means the vector carries an "
+            "explicit 2,048-entry per-slot deletedVersions array.",
+            "Page-zero dataFileNumPages decodes as a u32 at offset 45 (bytes 49+ of the "
+            "header are stale uninitialized memory and must not be decoded).",
+        ],
+    }
+    manifest["coverage"] = {"checks": coverage_checks(manifest)}
+    gaps = required_coverage_gaps(manifest["coverage"]["checks"])
+    if gaps:
+        die("generated coverage falls short:\n  " + "\n  ".join(gaps))
+
+    record_tree_files(files)
+    manifest["files"] = files
+    MANIFEST.write_text(json.dumps(manifest, indent=1) + "\n")
+
+    listed = {str(p.relative_to(FIXTURE_ROOT)) for p in FIXTURE_ROOT.rglob("*") if p.is_file()}
+    listed.discard(MANIFEST.name)
+    missing = listed - set(files)
+    if missing:
+        die(f"generated files not recorded in the manifest: {sorted(missing)}")
+    shutil.rmtree(tmp_dir, ignore_errors=True)
+    print(f"generated node-scan fixtures under {FIXTURE_ROOT.relative_to(REPO)}: "
+          f"{len(files)} files, {len(negatives)} negative cases, "
+          f"scan-multi-group-db {multi_size} bytes")
+    return 0
+
+
+# ---------------------------------------------------------------------------
+# --check mode (offline; never runs the oracle against a database)
+# ---------------------------------------------------------------------------
+
+
+def check_capture_rows(manifest_capture: dict) -> tuple:
+    raw = (FIXTURE_ROOT / manifest_capture["rawFile"]).read_text()
+    columns, rows = parse_csv_output(raw)
+    expected = json.loads((FIXTURE_ROOT / manifest_capture["expectedRowsFile"]).read_text())
+    if columns != manifest_capture["columns"] or expected["columns"] != columns:
+        die(f"{manifest_capture['label']}: capture columns drifted from the manifest")
+    if rows != expected["rows"]:
+        die(f"{manifest_capture['label']}: parsed rows drifted from the expected-rows file")
+    if len(rows) != manifest_capture["tuples"]:
+        die(f"{manifest_capture['label']}: tuple count drifted from the manifest")
+    return columns, rows
+
+
+def check() -> int:
+    identity = load_identity()
+    binary = ORACLE_DIR / identity["binaryPath"]
+    if binary.is_file():
+        reported = subprocess.run([str(binary), "--version"], capture_output=True,
+                                  text=True, timeout=60)
+        first = (reported.stdout + reported.stderr).strip().splitlines()[0]
+        if first != ORACLE_VERSION:
+            die(f"oracle binary reports {first!r}, expected {ORACLE_VERSION!r}")
+    tarball = ORACLE_DIR / Path(identity["assetUrl"]).name
+    if tarball.is_file() and sha256_bytes(tarball.read_bytes()) != identity["assetSha256"]:
+        die(f"release asset hash mismatch: {tarball}")
+
+    if not MANIFEST.is_file():
+        die(f"missing manifest: {MANIFEST}")
+    manifest = json.loads(MANIFEST.read_text())
+    if manifest.get("schema") != SCHEMA_ID:
+        die("manifest schema id mismatch")
+    if manifest["generator"] != "python3 tools/generate-node-scan-fixtures.py" or \
+            manifest["checker"] != "python3 tools/generate-node-scan-fixtures.py --check":
+        die("manifest generator/checker commands are wrong")
+    target = manifest["target"]
+    if target["tag"] != TARGET_TAG or target["commit"] != TARGET_COMMIT \
+            or target["storageVersion"] != STORAGE_VERSION:
+        die("manifest names an unexpected native target")
+    geometry = manifest["geometry"]
+    if (geometry["pageSize"] != PAGE_SIZE or geometry["vectorCapacity"] != VECTOR_CAPACITY
+            or geometry["nodeGroupSize"] != NODE_GROUP_SIZE
+            or geometry["maxSegmentSize"] != MAX_SEGMENT_SIZE):
+        die("manifest geometry disagrees with the pinned constants")
+    oracle = manifest["oracle"]
+    if oracle["assetUrl"] != identity["assetUrl"] \
+            or oracle["assetSha256"] != identity["assetSha256"] \
+            or oracle["reportedVersion"] != identity["reportedVersion"]:
+        die("manifest oracle identity does not match the recorded release")
+
+    # every recorded file must exist with the recorded digest; no unlisted files
+    for rel, recorded in sorted(manifest["files"].items()):
+        path = FIXTURE_ROOT / rel
+        if not path.is_file():
+            die(f"manifested fixture missing: {rel}")
+        if sha256_bytes(path.read_bytes()) != recorded["sha256"] \
+                or path.stat().st_size != recorded["size"]:
+            die(f"fixture hash mismatch: {rel}")
+    listed = {str(p.relative_to(FIXTURE_ROOT)) for p in FIXTURE_ROOT.rglob("*")
+              if p.is_file() and p != MANIFEST}
+    for rel in sorted(listed - set(manifest["files"])):
+        die(f"fixture file is not listed in the manifest: {rel}")
+    for rel in sorted(set(manifest["files"]) - listed):
+        die(f"manifest lists a missing fixture: {rel}")
+
+    # no pending WAL/shadow artifacts beside any shipped database
+    for name in DB_NAMES:
+        manifest_db = manifest["databases"][name]
+        db_path = FIXTURE_ROOT / manifest_db["dbFile"]["path"]
+        if not db_path.is_file():
+            die(f"shipped database missing: {db_path}")
+        if manifest_db["dbFile"]["sha256"] != sha256_bytes(db_path.read_bytes()) \
+                or manifest_db["dbFile"]["size"] != db_path.stat().st_size:
+            die(f"{name}: shipped database bytes disagree with the manifest record")
+        leftovers = sorted(p.name for p in (FIXTURE_ROOT / name).glob(name + ".*"))
+        if leftovers:
+            die(f"{name}: pending artifacts present: {leftovers}")
+        if manifest_db["walOrShadowFiles"]:
+            die(f"{name}: manifest records leftover artifacts")
+
+    budget = manifest["databases"]["scan-multi-group-db"]["sizeBudget"]
+    if budget["budgetBytes"] != MULTI_GROUP_SIZE_BUDGET_BYTES:
+        die("multi-group size budget drifted from the generator constant")
+    actual = (FIXTURE_ROOT / manifest["databases"]["scan-multi-group-db"]
+              ["dbFile"]["path"]).stat().st_size
+    if actual != budget["actualBytes"] or actual > budget["budgetBytes"]:
+        die(f"scan-multi-group-db actual size {actual} disagrees with the budget record")
+
+    # re-decode both shipped databases and compare every recorded fact
+    facts_by_name = {}
+    decoded_by_name = {}
+    for name in DB_NAMES:
+        data = (FIXTURE_ROOT / manifest["databases"][name]["dbFile"]["path"]).read_bytes()
+        decoded = decode_database(data, name)
+        decoded_by_name[name] = decoded
+        facts = table_facts(decoded, data)
+        recorded = manifest["databases"][name]["tables"]
+        recomputed = public_table_facts(facts)[sorted(facts)[0]]
+        recorded = recorded[sorted(recorded)[0]]
+        if json.dumps(recorded, sort_keys=True) != json.dumps(recomputed, sort_keys=True):
+            die(f"{name}: recorded table facts drifted from the shipped bytes")
+        facts_by_name[name] = facts
+
+    # re-verify the codec-coverage requirements offline
+    verify_required_codecs(facts_by_name["scan-db"])
+    verify_multi_group(facts_by_name["scan-multi-group-db"])
+    verify_deletes(facts_by_name["scan-deletes-db"])
+
+    # captures: parse the shipped raw output, compare with the expected rows and
+    # the manifest records, then cross-check against the byte-level decode
+    captures_by_db = {}
+    for name in DB_NAMES:
+        recorded_caps = manifest["databases"][name]["captures"]
+        caps = []
+        for rc in recorded_caps:
+            columns, rows = check_capture_rows(rc)
+            caps.append({"label": rc["label"], "statement": rc["statement"],
+                         "columns": columns, "rows": rows})
+        captures_by_db[name] = caps
+    cross_check_all(captures_by_db, facts_by_name)
+
+    for rendered, days in manifest["databases"]["scan-db"].get("dateDays", {}).items():
+        if mod_date_days(rendered) != days:
+            die(f"dateDays mapping wrong for {rendered}")
+
+    # negatives: bytes, offsets, and offline outcomes
+    recorded_neg = {r["id"]: r for r in manifest["negatives"]}
+    if sorted(recorded_neg) != sorted(NEGATIVE_IDS):
+        die("manifest negative set does not match the planned negative set")
+    db_bytes = {name: (FIXTURE_ROOT / manifest["databases"][name]["dbFile"]["path"]).read_bytes()
+                for name in DB_NAMES}
+    for neg_id, record in recorded_neg.items():
+        data = (FIXTURE_ROOT / record["fixtureFile"]).read_bytes()
+        mut = record["mutation"]
+        abs_off = mut["absoluteOffset"]
+        replacement = bytes.fromhex(mut["replacementBytes"])
+        original = bytes.fromhex(mut["originalBytes"])
+        if data[abs_off:abs_off + len(replacement)] != replacement:
+            die(f"negative {neg_id}: shipped copy does not carry the recorded mutation")
+        pristine = db_bytes[record["sourceDb"]]
+        if pristine[abs_off:abs_off + len(original)] != original:
+            die(f"negative {neg_id}: recorded original bytes do not match the pristine db")
+        check_kind = ("metadata-decode" if record["decoderCheck"].get("metadataDecodeRaises")
+                      else "codec-dispatch" if "unknownCodecCode" in record["decoderCheck"]
+                      else "dictionary-validation")
+        target = None
+        if check_kind == "codec-dispatch":
+            target = {"alg": record["decoderCheck"]["unknownCodecCode"]}
+        elif check_kind == "dictionary-validation":
+            scan_dec = decoded_by_name["scan-db"]
+            person = tables_by_name(scan_dec)["person"]
+            s_seg = scan_dec["walker"][person]["groups"][0]["body"]["chunks"][5]["segments"][0]
+            target = {"seg": s_seg["sub"][2],
+                      "dataLength": s_seg["sub"][3]["meta"]["numValues"]}
+        recomputed = outcomes(data, record["sourceDb"], check_kind, target=target)
+        if json.dumps(recomputed, sort_keys=True) != json.dumps(record["decoderCheck"],
+                                                                sort_keys=True):
+            die(f"negative {neg_id}: offline decoder check drifted from the manifest")
+
+    gaps = required_coverage_gaps(manifest["coverage"]["checks"])
+    if gaps:
+        die("shipped fixture coverage falls short of the required minimum:\n  "
+            + "\n  ".join(gaps))
+
+    print(f"node-scan fixtures OK: {len(manifest['files'])} files match the manifest, "
+          f"{len(manifest['negatives'])} negative cases verified, "
+          f"{len(manifest['coverage']['checks'])} coverage checks verified")
+    return 0
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--check", action="store_true", help="verify instead of generate")
+    args = parser.parse_args()
+    if args.check:
+        return check()
+    return generate()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

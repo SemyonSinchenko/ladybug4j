@@ -1,0 +1,6 @@
+mode set as csv
+COUNT(n._ID)
+10000
+(1 tuple)
+(1 column)
+Time: <nondeterministic timings stripped>

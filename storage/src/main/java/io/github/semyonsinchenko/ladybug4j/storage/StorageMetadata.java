@@ -298,12 +298,48 @@ public record StorageMetadata(
       int insertionStatusCode,
       int deletionStatusCode,
       Long sameDeletionVersion,
-      boolean deletedVersionsArrayOpaque,
+      long[] deletedVersions,
       String sourceLocation) {
+
+    /** The fixed per-slot deletion array length ({@code DEFAULT_VECTOR_CAPACITY} words). */
+    public static final int DELETED_VERSIONS_SLOTS = 2048;
 
     /** Whether any deletion versions are tracked for this vector. */
     public boolean hasDeletions() {
       return deletionStatusCode == 1;
+    }
+
+    /**
+     * The per-slot deletion version of one vector slot: a committed transaction stamp marks the row
+     * deleted, {@code INVALID_TRANSACTION} (all bits set) marks it not deleted. Only present when
+     * {@code sameDeletionVersion} is {@code INVALID_TRANSACTION}.
+     */
+    public long deletedVersionAt(int slot) {
+      if (deletedVersions == null) {
+        throw new IllegalStateException("vector carries no per-slot deletion array");
+      }
+      return deletedVersions[slot];
+    }
+
+    /** Content equality: array identity would break the repeated-decode snapshot contract. */
+    @Override
+    public boolean equals(Object other) {
+      return other instanceof VectorVersionMetadata that
+          && insertionStatusCode == that.insertionStatusCode
+          && deletionStatusCode == that.deletionStatusCode
+          && java.util.Objects.equals(sameDeletionVersion, that.sameDeletionVersion)
+          && java.util.Arrays.equals(deletedVersions, that.deletedVersions)
+          && sourceLocation.equals(that.sourceLocation);
+    }
+
+    @Override
+    public int hashCode() {
+      int result = insertionStatusCode;
+      result = 31 * result + deletionStatusCode;
+      result = 31 * result + java.util.Objects.hashCode(sameDeletionVersion);
+      result = 31 * result + java.util.Arrays.hashCode(deletedVersions);
+      result = 31 * result + sourceLocation.hashCode();
+      return result;
     }
   }
 

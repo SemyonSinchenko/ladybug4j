@@ -52,6 +52,12 @@ class InspectorTest {
     "relGroups": [
     ],
     "pageManager": {"freeRangeCount": 0, "consumedAsOpaqueTail": true}}
+  ,"nodeScan": {
+    "scope": "node columns of clean v0.21.1 files: INT64/DATE/BOOL/STRING plus other fixed-width bodies under uncompressed, constant, integer bit-packing, and boolean bit-packing codecs; no writes, CSR rows, local storage, nested columns, or index content",
+    "tables": [
+      {"tableName": "Person", "nodeGroups": 1, "rows": 3, "columnCodecs": ["0:CONSTANT/UNCOMPRESSED", "1:CONSTANT/INTEGER_BITPACKING"]}
+    ]
+  }
 }
 """;
   ;
@@ -112,6 +118,7 @@ class InspectorTest {
             1,
             FormatInspector.F0_ONLY_SCOPE,
             java.util.List.of(),
+            null,
             null,
             null);
     assertTrue(report.deliveredScope().contains("F0"));

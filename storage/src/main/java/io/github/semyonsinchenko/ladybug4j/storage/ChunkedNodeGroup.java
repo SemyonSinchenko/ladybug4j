@@ -1,0 +1,387 @@
+package io.github.semyonsinchenko.ladybug4j.storage;
+
+import io.github.semyonsinchenko.ladybug4j.common.compat.InternalId;
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
+import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
+import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
+import io.github.semyonsinchenko.ladybug4j.storage.StorageMetadata.ChunkedGroupBody;
+import io.github.semyonsinchenko.ladybug4j.storage.StorageMetadata.ColumnChunk;
+import java.util.List;
+
+/**
+ * One checkpointed chunked group: a node group's row window of at most {@value
+ * SystemConfig#DEFAULT_VECTOR_CAPACITY} rows, carrying per-column chunks and committed visibility,
+ * mirroring native {@code ChunkedNodeGroup::scan}.
+ *
+ * <p>The morsel order mirrors the native responsibility chain: the chunk-level zone-map check on
+ * merged statistics can skip the morsel before any page read; committed visibility builds the
+ * anchor selection; segment-level zone-map checks drop provably-irrelevant row ranges; the caller's
+ * semi-mask intersection runs before decode; and only surviving rows decode columns. Output morsels
+ * are dense: vectors hold exactly the surviving rows in ascending original order, and the
+ * internal-ID vector carries the original node offsets.
+ *
+ * <p>Lifetime: derived metadata of one open table ({@code EXECUTION_GLOBAL}); the chunked group
+ * owns no buffers or leases.
+ */
+public final class ChunkedNodeGroup {
+
+  private final long startRowIdx;
+  private final long numRows;
+  private final List<ColumnChunk> chunks;
+  private final CommittedVisibility visibility;
+
+  private ChunkedNodeGroup(
+      long startRowIdx, long numRows, List<ColumnChunk> chunks, CommittedVisibility visibility) {
+    this.startRowIdx = startRowIdx;
+    this.numRows = numRows;
+    this.chunks = chunks;
+    this.visibility = visibility;
+  }
+
+  /** The first row of this chunked group inside its node group. */
+  long startRowIdx() {
+    return startRowIdx;
+  }
+
+  /** The declared row count of this chunked group. */
+  long numRows() {
+    return numRows;
+  }
+
+  /** The committed visibility of this chunked group. */
+  CommittedVisibility visibility() {
+    return visibility;
+  }
+
+  /** The per-column chunks in column-id order, for opening projected columns. */
+  List<ColumnChunk> chunks() {
+    return chunks;
+  }
+
+  /**
+   * Validates and builds one checkpointed chunked group from decoded metadata. Validates the body
+   * geometry (chunk count, segment sums, page ranges, start row index) without touching pages.
+   * {@code filePageCount} bounds every declared page range; {@code columnCount} is the node table's
+   * stored column count.
+   */
+  static ChunkedNodeGroup open(
+      String tableName,
+      ChunkedGroupBody body,
+      int columnCount,
+      long filePageCount,
+      long nodeGroupIndex) {
+    String location = "node group " + nodeGroupIndex;
+    long startRowIdx = body.startRowIdx();
+    if (startRowIdx < 0 || startRowIdx >= SystemConfig.NODE_GROUP_SIZE) {
+      throw new FormatException(
+          tableName
+              + " "
+              + location
+              + ": chunked-group start row index "
+              + startRowIdx
+              + " leaves the node group");
+    }
+    if (body.chunks().size() != columnCount) {
+      throw new FormatException(
+          tableName
+              + " "
+              + location
+              + ": chunked group carries "
+              + body.chunks().size()
+              + " column chunks but the table stores "
+              + columnCount);
+    }
+    Long numRows = null;
+    for (int columnId = 0; columnId < body.chunks().size(); columnId++) {
+      ColumnChunk chunk = body.chunks().get(columnId);
+      if (chunk.segments().isEmpty()) {
+        throw new FormatException(
+            tableName + " " + location + " column " + columnId + ": chunk carries no segments");
+      }
+      long sum = 0;
+      for (StorageMetadata.ColumnChunkData segment : chunk.segments()) {
+        sum += segment.numValues();
+        validateSegmentRange(tableName, location, columnId, segment, filePageCount);
+      }
+      if (numRows == null) {
+        numRows = sum;
+      } else if (numRows != sum) {
+        throw new FormatException(
+            tableName
+                + " "
+                + location
+                + " column "
+                + columnId
+                + ": segments cover "
+                + sum
+                + " values but earlier columns declare "
+                + numRows);
+      }
+    }
+    if (numRows > SystemConfig.NODE_GROUP_SIZE) {
+      // v0.21.1 checkpoints merge each node group into one chunked group holding all its rows,
+      // split into segments; only corruption can exceed the node-group size.
+      throw new FormatException(
+          tableName
+              + " "
+              + location
+              + ": chunked group holds "
+              + numRows
+              + " rows over the node-group size "
+              + SystemConfig.NODE_GROUP_SIZE);
+    }
+    // Resolve every segment codec eagerly so unsupported or corrupt codec declarations fail at
+    // open, before any page read or row publication.
+    for (int columnId = 0; columnId < body.chunks().size(); columnId++) {
+      ColumnChunk chunk = body.chunks().get(columnId);
+      for (StorageMetadata.ColumnChunkData segment : chunk.segments()) {
+        int code = segment.metadata().compression().compressionCode();
+        if (segment.dataType().physicalCode() != 20 && segment.dataType().physicalCode() != 21) {
+          Codec.requireKnown(code, segment.sourceLocation());
+        }
+        if (segment.nullData() != null) {
+          Codec.requireKnown(
+              segment.nullData().compression().compressionCode(), segment.sourceLocation());
+        }
+        StorageMetadata.StringChunkData strings = segment.stringData();
+        if (strings != null) {
+          StorageMetadata.ColumnChunkData[] subs = {
+            strings.indexChunk(), strings.dictionaryOffsetChunk(), strings.dictionaryDataChunk()
+          };
+          for (StorageMetadata.ColumnChunkData sub : subs) {
+            Codec.requireKnown(
+                sub.metadata().compression().compressionCode(), sub.sourceLocation());
+          }
+        }
+      }
+    }
+    CommittedVisibility visibility = CommittedVisibility.from(body.versions());
+    return new ChunkedNodeGroup(startRowIdx, numRows, body.chunks(), visibility);
+  }
+
+  private static void validateSegmentRange(
+      String tableName,
+      String location,
+      int columnId,
+      StorageMetadata.ColumnChunkData segment,
+      long filePageCount) {
+    PageRange range = segment.metadata().pageRange();
+    int physical = segment.dataType().physicalCode();
+    if (physical == 20 || physical == 21) {
+      // String/JSON bodies store zero-width values; the dictionary sub-chunks carry the bytes.
+      if (!range.isAbsent()) {
+        throw new FormatException(
+            tableName
+                + " "
+                + location
+                + " column "
+                + columnId
+                + ": string body must occupy zero pages, got "
+                + range);
+      }
+      validateNullRange(tableName, location, columnId, segment, filePageCount);
+      return;
+    }
+    boolean zeroPageConstant =
+        segment.metadata().compression().compressionCode() == Codecs.CONSTANT;
+    if (zeroPageConstant) {
+      if (!range.isAbsent()) {
+        throw new FormatException(
+            tableName
+                + " "
+                + location
+                + " column "
+                + columnId
+                + ": constant segment must occupy zero pages, got "
+                + range);
+      }
+    } else if (range.isAbsent() || range.numPages() == 0) {
+      throw new FormatException(
+          tableName
+              + " "
+              + location
+              + " column "
+              + columnId
+              + ": non-constant segment declares no pages");
+    } else if (range.endPageExclusive() > filePageCount) {
+      throw new FormatException(
+          tableName
+              + " "
+              + location
+              + " column "
+              + columnId
+              + ": page range "
+              + range
+              + " leaves the file's "
+              + filePageCount
+              + " pages");
+    }
+    validateNullRange(tableName, location, columnId, segment, filePageCount);
+  }
+
+  private static void validateNullRange(
+      String tableName,
+      String location,
+      int columnId,
+      StorageMetadata.ColumnChunkData segment,
+      long filePageCount) {
+    if (segment.nullData() != null) {
+      PageRange nullRange = segment.nullData().pageRange();
+      boolean nullConstant = segment.nullData().compression().compressionCode() == Codecs.CONSTANT;
+      if (nullConstant) {
+        if (!nullRange.isAbsent()) {
+          throw new FormatException(
+              tableName
+                  + " "
+                  + location
+                  + " column "
+                  + columnId
+                  + ": constant null segment must occupy zero pages, got "
+                  + nullRange);
+        }
+      } else if (nullRange.isAbsent() || nullRange.endPageExclusive() > filePageCount) {
+        throw new FormatException(
+            tableName
+                + " "
+                + location
+                + " column "
+                + columnId
+                + ": null page range "
+                + nullRange
+                + " is absent or leaves the file's "
+                + filePageCount
+                + " pages");
+      }
+    }
+  }
+
+  /**
+   * Scans the row range {@code [rowIdxInChunk, rowIdxInChunk + numRowsToScan)} of this chunked
+   * group into {@code output} as one dense morsel, applying the chunk-level zone map, committed
+   * visibility, segment-level zone-map drops, and the caller's pre-computed mask positions. Returns
+   * the surviving row count; zero means the morsel was fully dropped with no column page read. The
+   * columns of {@code state} must be open for this chunked group.
+   *
+   * @param maskPositions ascending absolute node offsets the enabled semi mask selects inside this
+   *     morsel, or {@code null} when no mask is enabled
+   */
+  int scan(
+      NodeGroupScanState state,
+      int rowIdxInChunk,
+      int numRowsToScan,
+      long startNodeOffset,
+      long[] maskPositions,
+      DataChunk output) {
+    if (state.zoneMapProvesIrrelevant()) {
+      state.metrics.recordChunkedGroupSkipped();
+      state.metrics.recordPagesSkipped(ScanMetrics.SkipReason.ZONE_MAP, state.projectedPageCount());
+      return 0;
+    }
+    int[] positions = state.positionScratch;
+    int visible = visibility.visiblePositions(rowIdxInChunk, numRowsToScan, positions);
+    state.metrics.recordRowsDroppedByVisibility(numRowsToScan - visible);
+    if (visible == 0) {
+      state.metrics.recordPagesSkipped(
+          ScanMetrics.SkipReason.VISIBILITY_EMPTY, state.projectedPageCount());
+      return 0;
+    }
+    visible = dropIrrelevantSegments(state, positions, visible);
+    if (visible == 0) {
+      state.metrics.recordPagesSkipped(ScanMetrics.SkipReason.ZONE_MAP, state.projectedPageCount());
+      return 0;
+    }
+    if (maskPositions != null) {
+      visible = intersectMask(state, positions, visible, startNodeOffset, maskPositions);
+      if (visible == 0) {
+        return 0;
+      }
+    }
+    decode(state, positions, visible, startNodeOffset, output);
+    return visible;
+  }
+
+  /**
+   * Drops rows whose segment statistics prove the pushed predicates irrelevant; pure metadata, no
+   * page reads.
+   */
+  private int dropIrrelevantSegments(NodeGroupScanState state, int[] positions, int count) {
+    for (int slot = 0; slot < state.columns.length; slot++) {
+      ColumnPredicateSet predicates = state.predicates[slot];
+      if (predicates.isEmpty()) {
+        continue;
+      }
+      Column column = state.columns[slot];
+      int kept = 0;
+      int i = 0;
+      for (Column.Segment segment : column.segmentsView()) {
+        long segmentEnd = segment.startValue() + segment.numValues();
+        boolean skippable = segment.skippableBy(predicates, column);
+        if (skippable) {
+          state.metrics.recordSegmentSkipped();
+        }
+        while (i < count && positions[i] < segmentEnd) {
+          if (!skippable) {
+            positions[kept++] = positions[i];
+          }
+          i++;
+        }
+        if (i >= count) {
+          break;
+        }
+      }
+      if (kept != count) {
+        state.metrics.recordRowsDroppedByPredicates(count - kept);
+      }
+      count = kept;
+      if (count == 0) {
+        return 0;
+      }
+    }
+    return count;
+  }
+
+  /** Keeps only positions whose absolute node offset appears in the mask positions. */
+  private int intersectMask(
+      NodeGroupScanState state,
+      int[] positions,
+      int count,
+      long startNodeOffset,
+      long[] maskPositions) {
+    int kept = 0;
+    int maskIdx = 0;
+    for (int i = 0; i < count; i++) {
+      long offset = startNodeOffset + positions[i];
+      while (maskIdx < maskPositions.length && maskPositions[maskIdx] < offset) {
+        maskIdx++;
+      }
+      if (maskIdx < maskPositions.length && maskPositions[maskIdx] == offset) {
+        positions[kept++] = positions[i];
+      }
+    }
+    return kept;
+  }
+
+  /** Decodes the surviving rows of every projected column into the output chunk vectors. */
+  private void decode(
+      NodeGroupScanState state,
+      int[] positions,
+      int count,
+      long startNodeOffset,
+      DataChunk output) {
+    for (int slot = 0; slot < state.columns.length; slot++) {
+      ValueVector vector = output.vector(slot);
+      if (state.columnIds[slot] == NodeTable.INTERNAL_ID_COLUMN_ID) {
+        for (int i = 0; i < count; i++) {
+          vector.setId(i, new InternalId(state.tableId, startNodeOffset + positions[i]));
+        }
+        continue;
+      }
+      Column column = state.columns[slot];
+      if (column.form() == Column.ValueForm.STRING) {
+        column.scanStringPositions(positions, count, vector, 0);
+      } else {
+        column.scanPositions(positions, count, vector, 0);
+      }
+    }
+  }
+}

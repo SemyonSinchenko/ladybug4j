@@ -1,0 +1,219 @@
+package io.github.semyonsinchenko.ladybug4j.storage;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
+import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
+import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
+import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
+import io.github.semyonsinchenko.ladybug4j.storage.StorageMetadata.VersionInfoMetadata;
+import java.nio.file.Path;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/** Semi-mask intersection tests: the cheap range pre-check and the post-intersection. */
+class NodeScanSemiMaskTest {
+
+  @TempDir Path tempDir;
+
+  private MemoryScope scope;
+  private MemoryGovernor governor;
+
+  @BeforeEach
+  void openExecution() {
+    scope = MemoryScope.create("semimask-test", ScopeRole.QUERY);
+    governor = new MemoryGovernor(512L * 1024 * 1024, new MemoryMetrics());
+  }
+
+  @AfterEach
+  void closeExecution() {
+    scope.close();
+  }
+
+  private DataChunk chunkFor(NodeTableScanState scan) {
+    DataChunk chunk = DataChunk.create(SystemConfig.DEFAULT_VECTOR_CAPACITY, governor, scope);
+    for (int slot = 0; slot < scan.vectorLayouts().size(); slot++) {
+      chunk.setVector(
+          slot,
+          ValueVector.allocate(
+              scan.vectorLayouts().get(slot), chunk.capacity(), chunk.state(), governor, scope));
+    }
+    return chunk;
+  }
+
+  @Test
+  void onlyMaskedRowsAreEmitted() {
+    int rows = 5000;
+    long[] values = new long[rows];
+    for (int i = 0; i < rows; i++) {
+      values[i] = i;
+    }
+    SyntheticScanTable.Opened opened =
+        SyntheticScanTable.named("masked")
+            .column(
+                "v",
+                SyntheticScanTable.INT64_TYPE,
+                values,
+                null,
+                SyntheticScanTable.SegmentCodec.BITPACKED)
+            .build(tempDir);
+    try (PageFile file = opened.file()) {
+      NodeTable table = opened.table();
+      SemiMask mask = SemiMask.create(table.cardinality() - 1);
+      mask.mask(0);
+      mask.mask(17);
+      mask.mask(2048);
+      mask.mask(4999);
+      mask.enable();
+      NodeTableScanState scan =
+          table.scan(List.of(0, NodeTable.INTERNAL_ID_COLUMN_ID), new HashMap<>(), mask);
+      DataChunk chunk = chunkFor(scan);
+      long seen = 0;
+      try {
+        long[] expectedOffsets = {0, 17, 2048, 4999};
+        int emitted = 0;
+        while (scan.next(chunk)) {
+          for (int i = 0; i < chunk.rowCount(); i++) {
+            assertEquals(expectedOffsets[emitted++], chunk.vector(1).getId(i).offset());
+            assertEquals(expectedOffsets[emitted - 1], chunk.vector(0).getLong(i));
+            seen++;
+          }
+        }
+        assertEquals(expectedOffsets.length, emitted);
+      } finally {
+        chunk.close();
+      }
+      assertEquals(4, seen);
+      assertEquals(4, mask.getNumMaskedNodes());
+    }
+  }
+
+  @Test
+  void emptyMaskRangeSkipsPagesWithCountedSkips() {
+    int rows = 5000;
+    long[] values = new long[rows];
+    for (int i = 0; i < rows; i++) {
+      values[i] = i;
+    }
+    SyntheticScanTable.Opened opened =
+        SyntheticScanTable.named("emptymask")
+            .column(
+                "v",
+                SyntheticScanTable.INT64_TYPE,
+                values,
+                null,
+                SyntheticScanTable.SegmentCodec.BITPACKED)
+            .build(tempDir);
+    try (PageFile file = opened.file()) {
+      NodeTable table = opened.table();
+      SemiMask mask = SemiMask.create(table.cardinality() - 1);
+      // No offset masked: every morsel range is empty and every page must be skipped.
+      mask.enable();
+      NodeTableScanState scan = table.scan(List.of(0), new HashMap<>(), mask);
+      DataChunk chunk = chunkFor(scan);
+      try {
+        assertFalse(scan.next(chunk));
+        assertEquals(0, scan.metrics().pagesRead());
+        assertTrue(scan.metrics().pagesSkipped(ScanMetrics.SkipReason.SEMI_MASK_EMPTY) >= 1);
+      } finally {
+        chunk.close();
+      }
+    }
+  }
+
+  @Test
+  void disabledMaskChangesNothing() {
+    int rows = 10;
+    long[] values = new long[rows];
+    for (int i = 0; i < rows; i++) {
+      values[i] = i;
+    }
+    SyntheticScanTable.Opened opened =
+        SyntheticScanTable.named("nomask")
+            .column(
+                "v",
+                SyntheticScanTable.INT64_TYPE,
+                values,
+                null,
+                SyntheticScanTable.SegmentCodec.BITPACKED)
+            .build(tempDir);
+    try (PageFile file = opened.file()) {
+      NodeTable table = opened.table();
+      SemiMask mask = SemiMask.create(table.cardinality() - 1);
+      mask.mask(3);
+      // Not enabled: the scan must ignore it.
+      NodeTableScanState scan = table.scan(List.of(0), new HashMap<>(), mask);
+      DataChunk chunk = chunkFor(scan);
+      try {
+        assertTrue(scan.next(chunk));
+        assertEquals(rows, chunk.rowCount());
+      } finally {
+        chunk.close();
+      }
+    }
+  }
+
+  @Test
+  void visibilityPredicateAndMaskCompose() {
+    // Rows 0..99; rows 5, 25, 55 deleted; predicate v > 10; mask {12, 25, 90}.
+    int rows = 100;
+    long[] values = new long[rows];
+    for (int i = 0; i < rows; i++) {
+      values[i] = i;
+    }
+    long[] deletedVersions = new long[2048];
+    java.util.Arrays.fill(deletedVersions, CommittedVisibility.INVALID_TRANSACTION);
+    deletedVersions[5] = 2L;
+    deletedVersions[25] = 2L;
+    deletedVersions[55] = 2L;
+    VersionInfoMetadata versions =
+        new VersionInfoMetadata(
+            List.of(
+                new StorageMetadata.VectorVersionMetadata(
+                    2, 1, CommittedVisibility.INVALID_TRANSACTION, deletedVersions, "s")),
+            "synthetic");
+    SyntheticScanTable.Opened opened =
+        SyntheticScanTable.named("compose")
+            .column(
+                "v",
+                SyntheticScanTable.INT64_TYPE,
+                values,
+                null,
+                SyntheticScanTable.SegmentCodec.BITPACKED)
+            .versionInfo(versions)
+            .build(tempDir);
+    try (PageFile file = opened.file()) {
+      NodeTable table = opened.table();
+      SemiMask mask = SemiMask.create(table.cardinality() - 1);
+      mask.mask(12);
+      mask.mask(25); // deleted: must not surface despite the mask
+      mask.mask(90);
+      mask.enable();
+      Map<Integer, ColumnPredicateSet> predicates = new HashMap<>();
+      predicates.put(
+          0,
+          ColumnPredicateSet.of(
+              List.of(ColumnPredicate.compare(ColumnPredicate.GREATER_THAN, 10))));
+      NodeTableScanState scan = table.scan(List.of(0), predicates, mask);
+      DataChunk chunk = chunkFor(scan);
+      try {
+        assertTrue(scan.next(chunk));
+        assertEquals(2, chunk.rowCount());
+        assertEquals(12, chunk.vector(0).getLong(0));
+        assertEquals(90, chunk.vector(0).getLong(1));
+        assertFalse(scan.next(chunk));
+      } finally {
+        chunk.close();
+      }
+    }
+  }
+}

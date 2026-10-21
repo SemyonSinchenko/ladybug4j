@@ -181,9 +181,9 @@ class StorageMetadataReaderTest {
 
   @Test
   void versionInfoCarriesUntrackedSlotsAsNullEntries() {
-    var tracked = new StorageMetadata.VectorVersionMetadata(1, 0, 5L, false, "page 1 offset 2");
+    var tracked = new StorageMetadata.VectorVersionMetadata(1, 0, 5L, null, "page 1 offset 2");
     var untrackedSlot =
-        new StorageMetadata.VectorVersionMetadata(2, 0, null, false, "page 1 offset 9");
+        new StorageMetadata.VectorVersionMetadata(2, 0, null, null, "page 1 offset 9");
     var metadata =
         new StorageMetadata.VersionInfoMetadata(
             java.util.Arrays.asList(tracked, null, untrackedSlot), "page 1 offset 0");

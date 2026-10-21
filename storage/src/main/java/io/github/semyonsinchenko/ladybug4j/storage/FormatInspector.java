@@ -1,12 +1,14 @@
 package io.github.semyonsinchenko.ladybug4j.storage;
 
 import io.github.semyonsinchenko.ladybug4j.catalog.Catalog;
+import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatReader;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 
 /**
  * The offline format inspector: validates one read-only database file in two phases and reports
@@ -78,12 +80,14 @@ public final class FormatInspector {
       Catalog catalog = null;
       StorageMetadata storageMetadata = null;
       String deliveredScope = F0_ONLY_SCOPE;
+      NodeScanReport nodeScan = null;
       if (!header.catalogPageRange().isAbsent() && !header.metadataPageRange().isAbsent()) {
         // The catalog/metadata readers lease only the header-declared ranges; data pages are
         // unreachable on this path by construction.
         catalog = CatalogReader.read(file, header);
         storageMetadata = StorageMetadataReader.read(file, header, catalog);
         deliveredScope = F1_METADATA_SCOPE;
+        nodeScan = NodeScanReport.of(catalog, storageMetadata);
       }
       return new Report(
           COMPATIBILITY_LEVEL,
@@ -98,7 +102,8 @@ public final class FormatInspector {
           deliveredScope,
           opaqueRanges,
           catalog,
-          storageMetadata);
+          storageMetadata,
+          nodeScan);
     }
   }
 
@@ -146,7 +151,8 @@ public final class FormatInspector {
       String deliveredScope,
       List<OpaqueRange> opaqueRanges,
       Catalog catalog,
-      StorageMetadata storageMetadata) {
+      StorageMetadata storageMetadata,
+      NodeScanReport nodeScan) {
 
     public Report {
       opaqueRanges = List.copyOf(opaqueRanges);
@@ -160,6 +166,73 @@ public final class FormatInspector {
     /** The opaque ranges ordered by role for deterministic rendering. */
     public List<OpaqueRange> opaqueRangesSorted() {
       return opaqueRanges.stream().sorted(Comparator.comparing(OpaqueRange::role)).toList();
+    }
+  }
+
+  /**
+   * The deterministic node-scan section of one report: the delivered scan scope, per-table codec
+   * usage and geometry, and the support status. Derived purely from the decoded catalog and
+   * metadata; no page is read.
+   */
+  public record NodeScanReport(String scope, List<TableScan> tables) {
+
+    /** The delivered node-scan scope statement. */
+    public static final String SCOPE =
+        "node columns of clean v0.21.1 files: INT64/DATE/BOOL/STRING plus other fixed-width "
+            + "bodies under uncompressed, constant, integer bit-packing, and boolean bit-packing "
+            + "codecs; no writes, CSR rows, local storage, nested columns, or index content";
+
+    /** Builds the section from a decoded catalog and storage-metadata snapshot. */
+    public static NodeScanReport of(Catalog catalog, StorageMetadata metadata) {
+      List<TableScan> tables = new ArrayList<>();
+      Map<Long, String> tableNames = new java.util.TreeMap<>();
+      for (CatalogEntry entry : catalog.nodeTables()) {
+        tableNames.put(entry.oid().value(), entry.name());
+      }
+      for (StorageMetadata.NodeTableStorage storage : metadata.nodeTables()) {
+        String name = tableNames.getOrDefault(storage.tableId(), "table " + storage.tableId());
+        long rows = 0;
+        List<String> columns = new ArrayList<>();
+        for (StorageMetadata.NodeGroupMetadata group : storage.nodeGroups()) {
+          if (group.checkpointed() == null) {
+            continue;
+          }
+          var body = group.checkpointed().body();
+          rows +=
+              body.chunks().isEmpty()
+                  ? 0
+                  : body.chunks().get(0).segments().stream()
+                      .mapToLong(StorageMetadata.ColumnChunkData::numValues)
+                      .sum();
+          for (int columnId = 0; columnId < body.chunks().size(); columnId++) {
+            StorageMetadata.ColumnChunk chunk = body.chunks().get(columnId);
+            var codecs = new java.util.TreeSet<String>();
+            for (StorageMetadata.ColumnChunkData segment : chunk.segments()) {
+              codecs.add(Codecs.name(segment.metadata().compression().compressionCode()));
+              if (segment.nullData() != null) {
+                codecs.add(Codecs.name(segment.nullData().compression().compressionCode()));
+              }
+            }
+            columns.add(columnId + ":" + String.join("/", codecs));
+          }
+        }
+        tables.add(new TableScan(name, storage.nodeGroups().size(), rows, List.copyOf(columns)));
+      }
+      return new NodeScanReport(SCOPE, List.copyOf(tables));
+    }
+
+    /** One table's scan facts: geometry and the codec set per column. */
+    public record TableScan(
+        String tableName, int nodeGroups, long rows, List<String> columnCodecs) {
+
+      public TableScan {
+        columnCodecs = List.copyOf(columnCodecs);
+      }
+    }
+
+    /** Whether any table carried scan facts. */
+    public boolean isEmpty() {
+      return tables.isEmpty();
     }
   }
 

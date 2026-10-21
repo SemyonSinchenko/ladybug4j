@@ -347,14 +347,16 @@ public final class StorageMetadataReader {
             reader.sourceLocation(vectorOffset) + ": unknown deletion status " + deletionStatus);
       }
       Long sameDeletionVersion = null;
-      boolean deletedVersionsArray = false;
+      long[] deletedVersions = null;
       if (deletionStatus == 1) {
         sameDeletionVersion = reader.readU64();
         if (sameDeletionVersion == -1L) {
-          // The full per-slot deletion version array follows (2048 transaction words);
-          // consumed as bounded opaque bytes.
-          reader.skip(2048L * 8);
-          deletedVersionsArray = true;
+          // The full per-slot deletion version array follows: one transaction word per vector
+          // slot, where INVALID_TRANSACTION marks a row that is not deleted.
+          deletedVersions = new long[StorageMetadata.VectorVersionMetadata.DELETED_VERSIONS_SLOTS];
+          for (int slot = 0; slot < deletedVersions.length; slot++) {
+            deletedVersions[slot] = reader.readU64();
+          }
         }
       }
       vectors.add(
@@ -362,7 +364,7 @@ public final class StorageMetadataReader {
               insertionStatus,
               deletionStatus,
               sameDeletionVersion,
-              deletedVersionsArray,
+              deletedVersions,
               reader.sourceLocation(vectorOffset)));
     }
     return new StorageMetadata.VersionInfoMetadata(vectors, reader.sourceLocation(recordOffset));
