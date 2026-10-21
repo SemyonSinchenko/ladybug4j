@@ -1781,17 +1781,21 @@ def _consumed_of(section: str, bin_bytes: bytes) -> int:
 
 
 def check() -> int:
-    identity = load_identity()
-    binary = ORACLE_DIR / identity["binaryPath"]
-    if binary.is_file():
-        reported = subprocess.run([str(binary), "--version"], capture_output=True,
-                                  text=True, timeout=60)
-        first = (reported.stdout + reported.stderr).strip().splitlines()[0]
-        if first != ORACLE_VERSION:
-            die(f"oracle binary reports {first!r}, expected {ORACLE_VERSION!r}")
-    tarball = ORACLE_DIR / Path(identity["assetUrl"]).name
-    if tarball.is_file() and sha256_bytes(tarball.read_bytes()) != identity["assetSha256"]:
-        die(f"release asset hash mismatch: {tarball}")
+    # The oracle identity record lives in the never-committed .build-cache, so a fresh
+    # clone verifies the committed fixtures offline against manifest provenance alone;
+    # the local binary/tarball cross-checks below only run when the cache exists.
+    identity = load_identity() if IDENTITY.is_file() else None
+    if identity is not None:
+        binary = ORACLE_DIR / identity["binaryPath"]
+        if binary.is_file():
+            reported = subprocess.run([str(binary), "--version"], capture_output=True,
+                                      text=True, timeout=60)
+            first = (reported.stdout + reported.stderr).strip().splitlines()[0]
+            if first != ORACLE_VERSION:
+                die(f"oracle binary reports {first!r}, expected {ORACLE_VERSION!r}")
+        tarball = ORACLE_DIR / Path(identity["assetUrl"]).name
+        if tarball.is_file() and sha256_bytes(tarball.read_bytes()) != identity["assetSha256"]:
+            die(f"release asset hash mismatch: {tarball}")
 
     if not MANIFEST.is_file():
         die(f"missing manifest: {MANIFEST}")
@@ -1807,7 +1811,7 @@ def check() -> int:
         die("manifest names an unexpected native target")
     if manifest["geometry"]["pageSize"] != PAGE_SIZE:
         die("manifest geometry disagrees with the pinned page size")
-    if manifest["oracle"]["assetSha256"] != identity["assetSha256"]:
+    if identity is not None and manifest["oracle"]["assetSha256"] != identity["assetSha256"]:
         die("manifest oracle identity does not match the recorded release")
     for name, db in manifest["databases"].items():
         if db["header"]["storageVersion"] != STORAGE_VERSION:
