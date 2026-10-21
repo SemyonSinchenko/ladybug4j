@@ -724,6 +724,24 @@
       },
       {
         "area": "function",
+        "contract": "AsciiVectorKernels",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-function-ascii-vector-kernels",
+        "ownership": [],
+        "supportedScope": "bounded within-value equality and contains over confirmed ASCII bytes"
+      },
+      {
+        "area": "function",
+        "contract": "ByteStringView",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-function-byte-string-view",
+        "ownership": [
+          "BATCH_LOCAL"
+        ],
+        "supportedScope": "retained lease plus checked byte offset and length"
+      },
+      {
+        "area": "function",
         "contract": "FunctionDescriptor",
         "status": "PLACEHOLDER",
         "diagnosticId": "LBJ-function-descriptor",
@@ -731,6 +749,14 @@
           "IMMUTABLE_PLAN"
         ],
         "supportedScope": ""
+      },
+      {
+        "area": "function",
+        "contract": "DictionaryStringFilter",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-function-dictionary-string-filter",
+        "ownership": [],
+        "supportedScope": "evaluate each readable distinct dictionary entry once and map row indexes"
       },
       {
         "area": "function",
@@ -747,6 +773,78 @@
         "diagnosticId": "LBJ-function-kind",
         "ownership": [],
         "supportedScope": "explicit stable codes 10-30; native numeric encodings are fixture-established in later stages"
+      },
+      {
+        "area": "function",
+        "contract": "StringEncodingFact",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-function-string-encoding-fact",
+        "ownership": [],
+        "supportedScope": "ASCII, VALID_UTF8_NON_ASCII, and conservative UNKNOWN dispatch facts"
+      },
+      {
+        "area": "function",
+        "contract": "StringKernelMetrics",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-function-string-kernel-metrics",
+        "ownership": [
+          "WORKER_LOCAL"
+        ],
+        "supportedScope": "rows by path, bytes, comparisons avoided, and fallbacks"
+      },
+      {
+        "area": "function",
+        "contract": "StringKernelPolicy",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-function-string-kernel-policy",
+        "ownership": [
+          "IMMUTABLE_PLAN"
+        ],
+        "supportedScope": "baseline machine facts and margin-gated matrix"
+      },
+      {
+        "area": "function",
+        "contract": "StringKernels",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-function-string-kernels",
+        "ownership": [],
+        "supportedScope": "v0.21.1 equality, inequality, byte length, contains, and native hash"
+      },
+      {
+        "area": "function",
+        "contract": "StringMorselKernels",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-function-string-morsel-kernels",
+        "ownership": [],
+        "supportedScope": "ALL/BITMASK policy dispatch, INDEXED scalar order, and null propagation"
+      },
+      {
+        "area": "function",
+        "contract": "UnsupportedStringOperations",
+        "status": "PLACEHOLDER",
+        "diagnosticId": "LBJ-function-unsupported-string-operations",
+        "ownership": [],
+        "supportedScope": ""
+      },
+      {
+        "area": "function",
+        "contract": "Utf8Constant",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-function-utf8-constant",
+        "ownership": [
+          "IMMUTABLE_PLAN"
+        ],
+        "supportedScope": "one immutable UTF-8 encoding with native hash"
+      },
+      {
+        "area": "function",
+        "contract": "Utf8ConstantPool",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-function-utf8-constant-pool",
+        "ownership": [
+          "IMMUTABLE_PLAN"
+        ],
+        "supportedScope": "one immutable encoding per distinct literal"
       },
       {
         "area": "graph",

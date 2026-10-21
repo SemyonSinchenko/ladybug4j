@@ -1,0 +1,59 @@
+{
+  "schema": "ladybug4j.string-kernel-fixture-manifest/1",
+  "nativeTarget": {
+    "tag": "v0.21.1",
+    "commit": "17a70e51c31b50d30231da32154d9ff4bef0d95f",
+    "storageVersion": 47
+  },
+  "oracle": {
+    "assetUrl": "https://github.com/LadybugDB/ladybug/releases/download/v0.21.1/lbug_cli-linux-x86_64.tar.gz",
+    "assetSha256": "4c33bfaba2c0f835bdfb3fd518585c9515d9e1ab53d942452c1e2e71945dacac",
+    "reportedVersion": "Lbug 0.21.1"
+  },
+  "database": {
+    "path": "string-kernel-db",
+    "rows": 5008,
+    "sha256": "eec999554c6716c5ec118eca5951e060aec1ea597dabd04b6d73f92e6ca65ffc",
+    "notes": "5,000 distinct long entries force dictionary data across pages; edge rows cover empty, null, multibyte, long, and repeated-prefix values"
+  },
+  "queries": {
+    "path": "oracle-queries.txt",
+    "sha256": "ae3e6f7e4525d05a720274801eedbb118e867e709c4d2adba43856691982d7b2",
+    "scope": [
+      "equals",
+      "contains",
+      "hash"
+    ]
+  },
+  "coverage": {
+    "ascii": true,
+    "multibyte": true,
+    "empty": true,
+    "null": true,
+    "long": true,
+    "page-crossing-dictionary": true,
+    "adversarial-repeated-prefix": true,
+    "equals": true,
+    "contains-empty-needle": true,
+    "contains-over-length": true,
+    "native-hashes": true,
+    "invalid-utf8-pure-jvm": true
+  },
+  "pureJvmOnly": {
+    "invalidUtf8": "StringKernelsTest raw byte arrays; native CLI cannot ingest malformed UTF-8"
+  },
+  "files": {
+    "oracle-queries.raw.txt": {
+      "sha256": "ae6da6a5b63c8f435458176b3b1c9de18883a9d33b231855510d3b8d0861ff37",
+      "size": 2815
+    },
+    "oracle-queries.txt": {
+      "sha256": "ae3e6f7e4525d05a720274801eedbb118e867e709c4d2adba43856691982d7b2",
+      "size": 2103
+    },
+    "string-kernel-db": {
+      "sha256": "eec999554c6716c5ec118eca5951e060aec1ea597dabd04b6d73f92e6ca65ffc",
+      "size": 2572288
+    }
+  }
+}

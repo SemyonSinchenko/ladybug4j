@@ -185,6 +185,12 @@ val checkCatalogFixtures = tasks.register<Exec>("checkCatalogFixtures") {
     commandLine("python3", "tools/generate-catalog-fixtures.py", "--check")
 }
 
+val checkStringKernelFixtures = tasks.register<Exec>("checkStringKernelFixtures") {
+    group = "verification"
+    description = "Verifies committed native string-kernel oracle fixtures and coverage."
+    commandLine("python3", "tools/generate-string-kernel-fixtures.py", "--check")
+}
+
 val checkDependencyEdges = tasks.register("checkDependencyEdges") {
     group = "verification"
     description = "Fails when a declared Gradle project dependency is outside the default-deny edge table."
@@ -312,6 +318,7 @@ tasks.named("check") {
         checkNoDynamicVersions,
         checkBuildManifest,
         checkCatalogFixtures,
+        checkStringKernelFixtures,
         checkDependencyEdges,
         ":benchmark:compatibilityFixtures",
     )

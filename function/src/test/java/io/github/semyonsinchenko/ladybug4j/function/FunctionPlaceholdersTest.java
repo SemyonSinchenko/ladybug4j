@@ -27,4 +27,17 @@ class FunctionPlaceholdersTest {
     assertEquals("ArbitraryUserFunctions", failure.contract());
     assertTrue(failure.getMessage().contains("my_udf"));
   }
+
+  @Test
+  void codePointCaseAndCollationOperationsFailWithStableDiagnostic() {
+    UnsupportedFeatureException failure =
+        assertThrows(
+            UnsupportedFeatureException.class,
+            () ->
+                io.github.semyonsinchenko.ladybug4j.function.string.UnsupportedStringOperations
+                    .reject("LOWER"));
+    assertEquals("LBJ-function-unsupported-string-operations", failure.diagnosticId());
+    assertEquals("UnsupportedStringOperations", failure.contract());
+    assertTrue(failure.getMessage().contains("LOWER"));
+  }
 }
