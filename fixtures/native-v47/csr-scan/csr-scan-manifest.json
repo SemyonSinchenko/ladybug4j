@@ -6,6 +6,7 @@
  "target": {
   "project": "ladybug",
   "tag": "v0.21.1",
+  "platform": "linux-x86_64",
   "commit": "17a70e51c31b50d30231da32154d9ff4bef0d95f",
   "storageVersion": 47,
   "verification": "facts re-verified against git show v0.21.1: sources"
@@ -23,6 +24,7 @@
   "assetSha256": "4c33bfaba2c0f835bdfb3fd518585c9515d9e1ab53d942452c1e2e71945dacac",
   "assetSizeBytes": 10064158,
   "reportedVersion": "Lbug 0.21.1",
+  "platform": "linux-x86_64",
   "identityRecord": ".build-cache/oracle-v0.21.1/oracle-identity.json",
   "source": "released binary used as-is; no compilation performed",
   "invocation": "CALL threads=1 for load order and query determinism"

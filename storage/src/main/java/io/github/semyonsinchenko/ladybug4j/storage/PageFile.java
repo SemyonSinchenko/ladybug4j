@@ -28,6 +28,7 @@ import java.util.List;
  */
 public final class PageFile implements AutoCloseable {
 
+  private final Path path;
   private final FileChannel channel;
   private final long fileSizeBytes;
   private final long filePageCount;
@@ -35,7 +36,8 @@ public final class PageFile implements AutoCloseable {
   private boolean closed;
   private int outstandingLeases;
 
-  private PageFile(FileChannel channel, long fileSizeBytes) {
+  private PageFile(Path path, FileChannel channel, long fileSizeBytes) {
+    this.path = path;
     this.channel = channel;
     this.fileSizeBytes = fileSizeBytes;
     this.filePageCount = fileSizeBytes / SystemConfig.PAGE_SIZE;
@@ -73,7 +75,12 @@ public final class PageFile implements AutoCloseable {
               + " is not a non-empty multiple of "
               + SystemConfig.PAGE_SIZE);
     }
-    return new PageFile(channel, size);
+    return new PageFile(path, channel, size);
+  }
+
+  /** The path this source was opened from, for open-boundary guards such as pending artifacts. */
+  public Path path() {
+    return path;
   }
 
   /** The file size in bytes; always a non-empty multiple of {@link SystemConfig#PAGE_SIZE}. */

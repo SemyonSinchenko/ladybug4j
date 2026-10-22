@@ -49,8 +49,10 @@ public final class RelGroup implements StorageTable {
   }
 
   /**
-   * Opens and cross-checks one relationship group. {@code nodeTableRows} maps every metadata node
-   * table ID to its decoded row count.
+   * Opens and cross-checks one relationship group. Refuses before decoding when the database has
+   * pending WAL or shadow siblings. {@code nodeTableRows} maps every metadata node table ID to its
+   * decoded row count, and {@code nodeEntries} supplies the catalog entries used to reject
+   * partitioned endpoints.
    */
   public static RelGroup open(
       CatalogEntry entry,
@@ -58,6 +60,7 @@ public final class RelGroup implements StorageTable {
       PageFile file,
       Map<Long, Long> nodeTableRows,
       Map<Long, CatalogEntry> nodeEntries) {
+    PendingWalArtifacts.requireClean(file.path());
     if (!(entry.payload() instanceof CatalogEntry.RelGroupPayload payload)) {
       throw new FormatException(entry.name() + " is not a relationship-group entry");
     }
@@ -130,7 +133,7 @@ public final class RelGroup implements StorageTable {
           groupName + ": relationship endpoint node table " + nodeTableId + " is absent");
     }
     if (nodeEntry.payload() instanceof CatalogEntry.NodeTablePayload payload
-        && payload.partitioning() != null) {
+        && (payload.partitioning() != null || payload.partitionChild() != null)) {
       throw new UnsupportedFeatureException(
           StorageContracts.STORAGE_TABLE,
           groupName + ": partitioned node endpoint " + nodeTableId + " is not a native CSR read");

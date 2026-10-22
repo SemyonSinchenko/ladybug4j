@@ -163,6 +163,13 @@ class CsrNegativeTest {
   }
 
   @Test
+  void nonUint64HeaderTypeIsRejected() {
+    assertOpenRejected(
+        smallTable("header-int64-type").headerType(SyntheticScanTable.INT64_TYPE),
+        "instead of UINT64");
+  }
+
+  @Test
   void headerValueCountMismatchIsRejected() {
     assertOpenRejected(
         smallTable("header-count").offsetValueCountDelta(1), "header counts disagree");
@@ -196,7 +203,7 @@ class CsrNegativeTest {
   @Test
   void nonMonotonicHeaderOffsetFailsBeforePublication() {
     assertScanRejected(
-        smallTable("header-nonmonotonic").offset(RelDirection.FWD, 1, 0), "corrupt CSR window");
+        threeNodeTable("header-nonmonotonic").offset(RelDirection.FWD, 1, 1), "corrupt CSR window");
   }
 
   @Test
@@ -208,7 +215,31 @@ class CsrNegativeTest {
   @Test
   void headerOffsetPastDataRowsFailsBeforePublication() {
     assertScanRejected(
-        smallTable("header-past-rows").offset(RelDirection.FWD, 1, 99), "leaves region end");
+        threeNodeTable("header-past-rows").offset(RelDirection.FWD, 0, 99), "leaves region end");
+  }
+
+  @Test
+  void shortTerminalOffsetIsRejectedAtOpen() {
+    assertOpenRejected(
+        smallTable("header-short-terminal").offset(RelDirection.FWD, 1, 2),
+        "final CSR region end 2 differs");
+  }
+
+  @Test
+  void highBitHeaderOffsetIsRejectedBeforePublication() {
+    assertScanRejected(
+        threeNodeTable("header-high-bit").offset(RelDirection.FWD, 0, Long.MIN_VALUE),
+        "corrupt CSR window");
+    assertDegreeRejected(
+        threeNodeTable("header-high-bit-degree").offset(RelDirection.FWD, 0, Long.MIN_VALUE),
+        "corrupt CSR list window");
+  }
+
+  @Test
+  void nonConstantDataSegmentWithoutPagesIsRejected() {
+    assertOpenRejected(
+        smallTable("data-no-pages").dataPageRangeAbsent(),
+        "non-constant segment declares no pages");
   }
 
   private SyntheticCsrTable.Builder smallTable(String name) {
@@ -220,9 +251,31 @@ class CsrNegativeTest {
         .nextRelOffset(3);
   }
 
+  private SyntheticCsrTable.Builder threeNodeTable(String name) {
+    long[][] fwd = new long[3][];
+    fwd[0] = new long[] {1, 2};
+    fwd[1] = new long[0];
+    fwd[2] = new long[] {0};
+    return SyntheticCsrTable.relationship(name, 101, 2, 2)
+        .direction(RelDirection.FWD, fwd)
+        .nextRelOffset(3);
+  }
+
   private void assertOpenRejected(SyntheticCsrTable.Builder builder, String expected) {
     try (SyntheticCsrTable.Built built = builder.build(tempDir)) {
       RuntimeException failure = assertThrows(RuntimeException.class, built::open);
+      assertTrue(
+          failure.getMessage().contains(expected),
+          "unexpected diagnostic: " + failure.getMessage());
+      assertEquals(0, built.file().outstandingLeases());
+    }
+  }
+
+  private void assertDegreeRejected(SyntheticCsrTable.Builder builder, String expected) {
+    try (SyntheticCsrTable.Built built = builder.build(tempDir)) {
+      RelTable table = built.open().tables().get(0);
+      FormatException failure =
+          assertThrows(FormatException.class, () -> table.degree(RelDirection.FWD, 0));
       assertTrue(
           failure.getMessage().contains(expected),
           "unexpected diagnostic: " + failure.getMessage());

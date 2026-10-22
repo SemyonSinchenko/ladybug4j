@@ -3,6 +3,7 @@ package io.github.semyonsinchenko.ladybug4j.storage;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Files;
@@ -13,6 +14,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /**
  * Verifies the committed CSR fixture manifest before any scan test consumes a database: oracle
@@ -59,6 +61,7 @@ class CsrFixtureManifestTest {
     assertEquals("ladybug4j.csr-scan-fixture-manifest/1", manifest.get("schema"));
     Map<String, Object> target = (Map<String, Object>) manifest.get("target");
     assertEquals("v0.21.1", target.get("tag"));
+    assertEquals("linux-x86_64", target.get("platform"));
     assertEquals(47, ((Number) target.get("storageVersion")).intValue());
     Map<String, Object> oracle = (Map<String, Object>) manifest.get("oracle");
     assertEquals(
@@ -68,19 +71,19 @@ class CsrFixtureManifestTest {
     assertEquals(
         "4c33bfaba2c0f835bdfb3fd518585c9515d9e1ab53d942452c1e2e71945dacac",
         oracle.get("assetSha256"));
+    assertEquals("linux-x86_64", oracle.get("platform"));
 
     Map<String, Object> files = (Map<String, Object>) manifest.get("files");
     assertFalse(files.isEmpty());
+    for (String consumed :
+        List.of(
+            "csr-scan-db/csr-scan-db",
+            "csr-direction-db/csr-direction-db",
+            "csr-deletes-db/csr-deletes-db")) {
+      assertTrue(files.containsKey(consumed), "manifest omits consumed fixture " + consumed);
+    }
     for (Map.Entry<String, Object> entry : files.entrySet()) {
-      Path path = CsrFixtures.root().resolve(entry.getKey());
-      assertTrue(Files.isRegularFile(path), "missing fixture " + entry.getKey());
-      Map<String, Object> expected = (Map<String, Object>) entry.getValue();
-      assertEquals(
-          expected.get("sha256"), CsrFixtures.sha256(path), "hash mismatch for " + entry.getKey());
-      assertEquals(
-          ((Number) expected.get("size")).longValue(),
-          Files.size(path),
-          "size mismatch for " + entry.getKey());
+      CsrFixtures.verifyManifestEntry(entry.getKey(), CsrFixtures.root().resolve(entry.getKey()));
     }
 
     Map<String, Object> coverage = (Map<String, Object>) manifest.get("coverage");
@@ -100,6 +103,21 @@ class CsrFixtureManifestTest {
         List.of("degree-2049"),
         missingCases(damaged),
         "a removed fixture case must fail coverage before any scan runs");
+  }
+
+  @Test
+  void hashMismatchIsRejected(@TempDir Path tempDir) throws Exception {
+    Map<String, Object> manifest = (Map<String, Object>) CsrFixtures.manifest();
+    Map<String, Object> files = (Map<String, Object>) manifest.get("files");
+    String name = "csr-scan-db/csr-scan-db";
+    byte[] bytes = Files.readAllBytes(CsrFixtures.root().resolve(name));
+    bytes[bytes.length / 2] ^= 1;
+    Path mutated = tempDir.resolve("mutated-db");
+    Files.write(mutated, bytes);
+    AssertionError failure =
+        assertThrows(AssertionError.class, () -> CsrFixtures.verifyManifestEntry(name, mutated));
+    assertTrue(failure.getMessage().contains("hash mismatch"));
+    assertThrows(AssertionError.class, () -> CsrFixtures.openPath(mutated, "knows", name));
   }
 
   private static List<String> missingCases(List<Map<String, Object>> checks) {

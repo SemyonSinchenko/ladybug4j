@@ -4,12 +4,22 @@ import io.github.semyonsinchenko.ladybug4j.catalog.Catalog;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatReader;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 /** Opens a committed CSR fixture relationship group through the production read path. */
 final class CsrFixtures {
+
+  private record VerifiedFile(long size, long modifiedMillis, String expectedSha256) {}
+
+  private static final Map<Path, VerifiedFile> VERIFIED = new ConcurrentHashMap<>();
 
   private CsrFixtures() {}
 
@@ -46,6 +56,17 @@ final class CsrFixtures {
   }
 
   static Opened openPath(Path path, String relName) {
+    verifyPath(path);
+    return openVerified(path, relName);
+  }
+
+  /** Test seam: verifies an explicit manifest entry before opening a copied fixture. */
+  static Opened openPath(Path path, String relName, String manifestKey) {
+    verifyManifestEntry(manifestKey, path);
+    return openVerified(path, relName);
+  }
+
+  private static Opened openVerified(Path path, String relName) {
     String databaseName = path.getFileName().toString();
     PendingWalArtifacts.requireClean(path);
     PageFile file = PageFile.open(path);
@@ -85,6 +106,73 @@ final class CsrFixtures {
       file.close();
       throw failure;
     }
+  }
+
+  /** Verifies a corpus file against its manifest entry before any reader opens it. */
+  static void verifyPath(Path path) {
+    Path absolute = path.toAbsolutePath().normalize();
+    Path root = root().toAbsolutePath().normalize();
+    if (!absolute.startsWith(root)) {
+      throw new AssertionError("fixture " + path + " is outside the CSR fixture corpus " + root);
+    }
+    String manifestKey =
+        root.relativize(absolute).toString().replace(java.io.File.separatorChar, '/');
+    verifyManifestEntry(manifestKey, absolute);
+  }
+
+  /** Verifies one explicitly named manifest entry, including negative fixtures. */
+  @SuppressWarnings("unchecked")
+  static void verifyManifestEntry(String manifestKey, Path path) {
+    Map<String, Object> manifest = (Map<String, Object>) manifest();
+    Map<String, Object> expected = null;
+    Map<String, Object> files = (Map<String, Object>) manifest.get("files");
+    if (files != null) {
+      expected = (Map<String, Object>) files.get(manifestKey);
+    }
+    if (expected == null) {
+      List<Map<String, Object>> negatives = (List<Map<String, Object>>) manifest.get("negatives");
+      for (Map<String, Object> negative : negatives) {
+        if (manifestKey.equals(negative.get("file"))) {
+          expected = negative;
+          break;
+        }
+      }
+    }
+    if (expected == null) {
+      throw new AssertionError("fixture " + manifestKey + " has no manifest entry");
+    }
+    if (!Files.isRegularFile(path)) {
+      throw new AssertionError("missing fixture " + manifestKey);
+    }
+    String expectedSha = (String) expected.get("sha256");
+    if (expectedSha == null) {
+      throw new AssertionError("fixture " + manifestKey + " has no manifest hash");
+    }
+    long size;
+    long modified;
+    try {
+      size = Files.size(path);
+      FileTime lastModified = Files.getLastModifiedTime(path);
+      modified = lastModified.toMillis();
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
+    VerifiedFile cached = VERIFIED.get(path);
+    if (cached != null
+        && cached.size() == size
+        && cached.modifiedMillis() == modified
+        && cached.expectedSha256().equals(expectedSha)) {
+      return;
+    }
+    Object expectedSize = expected.get("size");
+    if (expectedSize != null && ((Number) expectedSize).longValue() != size) {
+      throw new AssertionError("size mismatch for " + manifestKey);
+    }
+    String actual = sha256(path);
+    if (!expectedSha.equals(actual)) {
+      throw new AssertionError("hash mismatch for " + manifestKey);
+    }
+    VERIFIED.put(path.toAbsolutePath().normalize(), new VerifiedFile(size, modified, expectedSha));
   }
 
   record Opened(Path path, PageFile file, RelGroup group, RelTable table) implements AutoCloseable {

@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.catalog.Catalog;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
+import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
 import java.nio.file.Path;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -104,6 +105,29 @@ class StorageMetadataReaderTest {
           failure.getMessage().contains("which the catalog does not declare"),
           failure.getMessage());
       assertTrue(failure.getMessage().contains("page 42"), failure.getMessage());
+    }
+  }
+
+  @Test
+  void nonNativeRelationshipStorageUsesTheStableUnsupportedDiagnostic(@TempDir Path tempDir) {
+    byte[] bytes = CatalogFixtures.database("fixture-db-multi");
+    // The committed fixture's "Knows" rel-group entry stores storageFormatCode at this byte; the
+    // manifest hash pins the surrounding catalog bytes.
+    int storageFormatOffset = 0x290B4;
+    assertEquals(0, bytes[storageFormatOffset]);
+    byte[] mutated = CatalogFixtures.withByte(bytes, storageFormatOffset, 1);
+    Path db = CatalogFixtures.write(mutated, "non-native-rel.bin", tempDir);
+    try (PageFile file = PageFile.open(db)) {
+      DatabaseHeader header = readHeader(file);
+      Catalog catalog = CatalogReader.read(file, header);
+      UnsupportedFeatureException failure =
+          assertThrows(
+              UnsupportedFeatureException.class,
+              () -> StorageMetadataReader.read(file, header, catalog));
+      assertEquals("LBJ-storage-table", failure.diagnosticId());
+      assertTrue(
+          failure.getMessage().contains("non-native storage format 1"), failure.getMessage());
+      assertEquals(0, file.outstandingLeases());
     }
   }
 

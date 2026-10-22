@@ -13,6 +13,7 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
+import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.PackedChildSlices;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionVector;
@@ -244,6 +245,69 @@ class CsrScanDifferentialTest {
   }
 
   @Test
+  void duplicateBoundParentsAreServedOncePerOccurrence() {
+    try (CsrFixtures.Opened opened = CsrFixtures.open("csr-scan-db", "bulkrel")) {
+      RelTable table = opened.table();
+      RelTableScanState scan = table.scan(RelDirection.FWD, List.of(0, 1), governor, scope);
+      DataChunk out = outputFor(table, List.of(0, 1));
+      scan.init(boundVector(2, 0, 0));
+      assertEquals(2, scan.next(out));
+      assertArrayEquals(new int[] {0, 1}, scan.servedParentPositions());
+      assertArrayEquals(new long[] {0, 1, 2}, scan.prefixOffsets());
+      assertEquals(1, out.vector(0).getId(0).offset());
+      assertEquals(1, out.vector(0).getId(1).offset());
+      assertEquals(0, out.vector(1).getId(0).offset());
+      assertEquals(0, out.vector(1).getId(1).offset());
+      assertEquals(-1, scan.next(out));
+    }
+  }
+
+  @Test
+  void projectionWithoutNeighborIdIsRejectedBeforeExpansion() {
+    try (CsrFixtures.Opened opened = CsrFixtures.open("csr-scan-db", "bulkrel")) {
+      RelTable table = opened.table();
+      FormatException failure =
+          assertThrows(
+              FormatException.class,
+              () -> table.scan(RelDirection.FWD, List.of(1), governor, scope));
+      assertTrue(failure.getMessage().contains("neighbor-ID"));
+      assertEquals(0, opened.file().outstandingLeases());
+    }
+  }
+
+  @Test
+  void unprojectedColumnsOpenNoPagesAndUnsupportedBodiesStayClosed() {
+    try (CsrFixtures.Opened opened = CsrFixtures.open("csr-scan-db", "knows")) {
+      RelTable table = opened.table();
+      ScanMetrics.Snapshot plain = accountingFor(table, List.of(0, 1), 1);
+      ScanMetrics.Snapshot property = accountingFor(table, List.of(0, 1, 2), 1);
+      assertTrue(plain.pagesRead() > 0);
+      assertTrue(
+          property.pagesRead() > plain.pagesRead(),
+          "projecting a property must open a property page");
+
+      RelTableScanState unprojected = table.scan(RelDirection.FWD, List.of(0, 1), governor, scope);
+      DataChunk out = outputFor(table, List.of(0, 1));
+      unprojected.init(boundVector(0, 1));
+      assertEquals(1, unprojected.next(out));
+
+      assertThrows(
+          UnsupportedFeatureException.class,
+          () -> table.scan(RelDirection.FWD, List.of(0, 1, 4), governor, scope));
+    }
+  }
+
+  private ScanMetrics.Snapshot accountingFor(RelTable table, List<Integer> projection, long node) {
+    RelTableScanState scan = table.scan(RelDirection.FWD, projection, governor, scope);
+    DataChunk out = outputFor(table, projection);
+    scan.init(boundVector(0, node));
+    while (scan.next(out) >= 0) {
+      // Drain one parent's list.
+    }
+    return scan.metrics().snapshot();
+  }
+
+  @Test
   void zeroChildParentsAreOmittedFromThePackedBatch() {
     try (CsrFixtures.Opened opened = CsrFixtures.open("csr-scan-db", "bulkrel")) {
       RelTable table = opened.table();
@@ -311,6 +375,15 @@ class CsrScanDifferentialTest {
       assertEquals(1, table.degree(RelDirection.FWD, 0));
       assertEquals(2, table.degree(RelDirection.FWD, 1));
     }
+    try (CsrFixtures.Opened opened = CsrFixtures.open("csr-direction-db", "bwd_only")) {
+      RelTable table = opened.table();
+      assertEquals(List.of(RelDirection.BWD), table.storedDirections());
+      assertEquals(0, table.degree(RelDirection.BWD, 0));
+      assertEquals(0, table.count(RelDirection.BWD, 0, 3));
+      assertThrows(
+          UnsupportedFeatureException.class,
+          () -> table.scan(RelDirection.FWD, List.of(0, 1), governor, scope));
+    }
     try (CsrFixtures.Opened opened = CsrFixtures.open("csr-deletes-db", "dr")) {
       RelTable table = opened.table();
       assertEquals(6, table.degree(RelDirection.FWD, 0));
@@ -342,12 +415,11 @@ class CsrScanDifferentialTest {
   void timestampPropertyIsRejectedBeforePages() {
     try (CsrFixtures.Opened opened = CsrFixtures.open("csr-scan-db", "knows")) {
       RelTable table = opened.table();
-      RelTableScanState scan = table.scan(RelDirection.FWD, List.of(0, 1, 4), governor, scope);
-      DataChunk out = outputFor(table, List.of(0, 1, 2));
-      scan.init(boundVector(0, 1));
-      assertThrows(
-          io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException.class,
-          () -> scan.next(out));
+      UnsupportedFeatureException failure =
+          assertThrows(
+              UnsupportedFeatureException.class,
+              () -> table.scan(RelDirection.FWD, List.of(0, 1, 4), governor, scope));
+      assertEquals("LBJ-storage-rel-table", failure.diagnosticId());
     }
   }
 

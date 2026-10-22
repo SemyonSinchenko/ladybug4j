@@ -26,7 +26,7 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
  * header values are decoded into reusable scratch, never retained. The packed descriptor is
  * batch-local and released by the output chunk reset.
  */
-public final class RelTableScanState {
+public final class RelTableScanState implements AutoCloseable {
 
   /** Support entry for the relationship scan contract. */
   public static final SupportEntry SUPPORT =
@@ -68,6 +68,7 @@ public final class RelTableScanState {
   private int servedCount;
   private int childCount;
   private boolean initialized;
+  private boolean closed;
 
   private final long[] rowScratch = new long[BATCH_CAPACITY];
   private final long[] headerScratch = new long[2];
@@ -155,6 +156,7 @@ public final class RelTableScanState {
    * positions are preserved.
    */
   public void init(ValueVector bound) {
+    requireOpen();
     if (bound.layout().form()
         != io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout.Form.INTERNAL_ID) {
       throw new FormatException(table.tableName() + ": bound vector is not an internal-ID column");
@@ -224,6 +226,7 @@ public final class RelTableScanState {
    * the bound batch is exhausted. Output vectors are dense {@code [0, childCount)} child rows.
    */
   public int next(DataChunk output) {
+    requireOpen();
     if (!initialized) {
       throw new IllegalStateException("call init(bound) before next(output)");
     }
@@ -359,6 +362,21 @@ public final class RelTableScanState {
     return childCount;
   }
 
+  /**
+   * Closes this scan state. The state owns no page leases or off-heap buffers; closing is an
+   * idempotent lifecycle marker that prevents later batches from being published.
+   */
+  @Override
+  public void close() {
+    closed = true;
+  }
+
+  private void requireOpen() {
+    if (closed) {
+      throw new IllegalStateException(table.tableName() + ": CSR scan state is closed");
+    }
+  }
+
   private void requireOpenScope() {
     if (scope != null && scope.isClosed()) {
       throw new IllegalStateException(
@@ -392,7 +410,7 @@ public final class RelTableScanState {
             table.tableName()
                 + " group "
                 + openGroup.groupIndex()
-                + " child row "
+                + " data row "
                 + rowScratch[i]
                 + ": relationship ID offset "
                 + offset
@@ -415,7 +433,7 @@ public final class RelTableScanState {
             table.tableName()
                 + " group "
                 + openGroup.groupIndex()
-                + " child row "
+                + " data row "
                 + (start + i)
                 + ": neighbor offset "
                 + neighborOffset
@@ -447,7 +465,7 @@ public final class RelTableScanState {
     }
     lengthColumn.decodeContiguous(nodeInGroup, 1, headerScratch, 0);
     long length = headerScratch[0];
-    if (end < start || length > end - start) {
+    if (start < 0 || end < 0 || length < 0 || end < start || length > end - start) {
       throw new FormatException(
           table.tableName()
               + " group "
@@ -497,7 +515,8 @@ public final class RelTableScanState {
                 file,
                 group.numRows(),
                 metrics,
-                data.neighborTableId());
+                data.neighborTableId(),
+                StorageContracts.REL_TABLE);
       } else if (columnId == 1) {
         column =
             Column.openInternalId(
@@ -509,7 +528,8 @@ public final class RelTableScanState {
                 file,
                 group.numRows(),
                 metrics,
-                data.relTableId());
+                data.relTableId(),
+                StorageContracts.REL_TABLE);
       } else {
         column =
             Column.open(
@@ -520,7 +540,8 @@ public final class RelTableScanState {
                 chunk,
                 file,
                 group.numRows(),
-                metrics);
+                metrics,
+                StorageContracts.REL_TABLE);
       }
       columns[slot] = column;
     }
@@ -541,6 +562,9 @@ public final class RelTableScanState {
       long neighborRowCount,
       PageFile file) {
     if (fromNode >= toNodeExclusive) {
+      return 0;
+    }
+    if (mask != null && mask.isEnabled() && mask.getNumMaskedNodes() == 0) {
       return 0;
     }
     ScanMetrics metrics = new ScanMetrics();
@@ -594,7 +618,12 @@ public final class RelTableScanState {
         long start = node == 0 ? 0 : offsetWindow[base == 0 ? i - 1 : i];
         long end = offsetWindow[i + shift];
         long length = lengthWindow[i];
-        if (end < start || length > end - start || end > group.numRows()) {
+        if (start < 0
+            || end < 0
+            || length < 0
+            || end < start
+            || length > end - start
+            || end > group.numRows()) {
           throw new FormatException(
               group.tableName()
                   + " group "
@@ -627,7 +656,7 @@ public final class RelTableScanState {
                     group.tableName()
                         + " group "
                         + group.groupIndex()
-                        + " child row "
+                        + " data row "
                         + (row + j)
                         + ": neighbor offset "
                         + neighbors[j]

@@ -15,8 +15,10 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Authors synthetic CSR relationship databases for tests: real header/data pages in a
@@ -46,6 +48,15 @@ final class SyntheticCsrTable {
           new SerializedLogicalType(
               42,
               SerializedLogicalType.PHYSICAL_INTERNAL_ID,
+              SerializedLogicalType.CATEGORY_INTERNAL),
+          LogicalTypeFrame.ExtraTypeInfo.None.NONE);
+
+  /** The native {@code UINT8} type of a string dictionary data byte. */
+  static final LogicalTypeFrame UINT8_TYPE =
+      new LogicalTypeFrame(
+          new SerializedLogicalType(
+              SerializedLogicalType.LOGICAL_UINT8,
+              SerializedLogicalType.PHYSICAL_UINT8,
               SerializedLogicalType.CATEGORY_INTERNAL),
           LogicalTypeFrame.ExtraTypeInfo.None.NONE);
 
@@ -99,19 +110,26 @@ final class SyntheticCsrTable {
     private int dstRows;
     private long nextRelOffset = -1;
     private CodecKind headerCodec = CodecKind.UNCOMPRESSED;
+    private LogicalTypeFrame headerType = UINT64_TYPE;
     private CodecKind dataCodec = CodecKind.UNCOMPRESSED;
     private int offsetValueCountDelta;
     private int lengthValueCountDelta;
     private boolean headerNullChunk;
     private boolean headerPageRangePastFile;
     private boolean dataPageRangePastFile;
+    private boolean dataPageRangeAbsent;
     private boolean extraDataColumn;
     private boolean omitIdColumn;
     private long dataRowCountOverride = -1;
     private boolean emptyGroups;
     private boolean partitionedEndpoint;
+    private boolean partitionChildEndpoint;
+    private boolean unknownEndpoint;
+    private boolean scanFunction;
+    private int storageFormatCode;
     private String relationshipPropertyName;
     private LogicalTypeFrame relationshipPropertyType;
+    private final Set<Integer> propertyNullRows = new LinkedHashSet<>();
 
     private Builder(String name, long relTableId, long srcTableId, long dstTableId) {
       this.name = name;
@@ -171,6 +189,12 @@ final class SyntheticCsrTable {
       return this;
     }
 
+    /** Declares both header chunks with a non-{@code UINT64} type (corruption negative). */
+    Builder headerType(LogicalTypeFrame type) {
+      headerType = type;
+      return this;
+    }
+
     /** Makes the neighbor/{@code _ID} data chunks use {@code codec}. */
     Builder dataCodec(CodecKind codec) {
       dataCodec = codec;
@@ -207,6 +231,12 @@ final class SyntheticCsrTable {
       return this;
     }
 
+    /** Declares the neighbor data segment as non-constant with an absent page range. */
+    Builder dataPageRangeAbsent() {
+      dataPageRangeAbsent = true;
+      return this;
+    }
+
     /** Adds a data column the catalog does not declare (column-count negative). */
     Builder extraDataColumn() {
       extraDataColumn = true;
@@ -237,6 +267,30 @@ final class SyntheticCsrTable {
       return this;
     }
 
+    /** Declares both node endpoints as partition children (unsupported placeholder). */
+    Builder partitionChildEndpoint() {
+      partitionChildEndpoint = true;
+      return this;
+    }
+
+    /** Removes the destination endpoint from the catalog/metadata snapshot. */
+    Builder unknownEndpoint() {
+      unknownEndpoint = true;
+      return this;
+    }
+
+    /** Declares the group as a scan-function/foreign storage group. */
+    Builder scanFunction() {
+      scanFunction = true;
+      return this;
+    }
+
+    /** Sets a non-native catalog storage-format code. */
+    Builder storageFormat(int code) {
+      storageFormatCode = code;
+      return this;
+    }
+
     /** Sets the native {@code nextRelOffset} stored in the inner table record. */
     Builder nextRelOffset(long value) {
       nextRelOffset = value;
@@ -252,6 +306,12 @@ final class SyntheticCsrTable {
     Builder property(String propertyName, LogicalTypeFrame type) {
       relationshipPropertyName = propertyName;
       relationshipPropertyType = type;
+      return this;
+    }
+
+    /** Marks one relationship property data row (global, across groups) null. */
+    Builder propertyNull(int row) {
+      propertyNullRows.add(row);
       return this;
     }
 
@@ -324,9 +384,9 @@ final class SyntheticCsrTable {
               0,
               storageDirectionCode(directions),
               "",
-              false,
+              scanFunction,
               List.of(new CatalogEntry.RelTableInfo(srcTableId, dstTableId, relTableId, 0, 0)),
-              0,
+              storageFormatCode,
               false,
               0);
       CatalogEntry entry =
@@ -351,6 +411,10 @@ final class SyntheticCsrTable {
       nodeEntries.put(srcTableId, nodeEntry(srcTableId));
       nodeRows.put(dstTableId, (long) dstRows);
       nodeEntries.put(dstTableId, nodeEntry(dstTableId));
+      if (unknownEndpoint) {
+        nodeRows.remove(dstTableId);
+        nodeEntries.remove(dstTableId);
+      }
       return new Built(path, file, entry, storage, nodeRows, nodeEntries);
     }
 
@@ -378,6 +442,8 @@ final class SyntheticCsrTable {
           partitionedEndpoint
               ? new CatalogEntry.Partitioning(0, "id", 0, 1, List.of(), List.of())
               : null;
+      CatalogEntry.PartitionChild partitionChild =
+          partitionChildEndpoint ? new CatalogEntry.PartitionChild(1, 0) : null;
       CatalogEntry.NodeTablePayload payload =
           new CatalogEntry.NodeTablePayload(
               new CatalogEntry.PropertyCollection(0, 0, List.of(), Map.of()),
@@ -388,7 +454,7 @@ final class SyntheticCsrTable {
               "",
               0,
               partitioning,
-              null);
+              partitionChild);
       return new CatalogEntry(
           CatalogEntryTags.NODE_TABLE,
           CatalogEntryKind.TABLE,
@@ -458,12 +524,14 @@ final class SyntheticCsrTable {
             headerChunk(
                 image,
                 offsets,
+                headerType,
                 headerCodec,
                 offsetValueCountDelta,
                 headerNullChunk,
                 headerPageRangePastFile);
         StorageMetadata.ColumnChunk lengthChunk =
-            headerChunk(image, lengths, headerCodec, lengthValueCountDelta, false, false);
+            headerChunk(
+                image, lengths, headerType, headerCodec, lengthValueCountDelta, false, false);
         List<StorageMetadata.ColumnChunk> dataChunks = new ArrayList<>();
         dataChunks.add(
             dataChunk(
@@ -472,11 +540,24 @@ final class SyntheticCsrTable {
           dataChunks.add(dataChunk(image, ids, INTERNAL_ID_TYPE, false, -1));
         }
         if (relationshipPropertyName != null) {
-          long[] propertyValues = new long[(int) cursor];
-          for (int i = 0; i < propertyValues.length; i++) {
-            propertyValues[i] = i;
+          boolean[] propertyNulls = new boolean[(int) cursor];
+          for (int i = 0; i < propertyNulls.length; i++) {
+            int global = (int) globalRow + i;
+            if (propertyNullRows.contains(global)) {
+              propertyNulls[i] = true;
+            }
           }
-          dataChunks.add(dataChunk(image, propertyValues, relationshipPropertyType, false, -1));
+          if (relationshipPropertyType.physicalCode() == SerializedLogicalType.PHYSICAL_STRING) {
+            dataChunks.add(stringPropertyChunk(image, (int) cursor, propertyNulls));
+          } else {
+            long[] propertyValues = new long[(int) cursor];
+            for (int i = 0; i < propertyValues.length; i++) {
+              propertyValues[i] = i;
+            }
+            dataChunks.add(
+                dataChunk(
+                    image, propertyValues, relationshipPropertyType, false, -1, propertyNulls));
+          }
         }
         if (extraDataColumn) {
           dataChunks.add(dataChunk(image, ids, INTERNAL_ID_TYPE, false, -1));
@@ -537,6 +618,7 @@ final class SyntheticCsrTable {
     private StorageMetadata.ColumnChunk headerChunk(
         PageImage image,
         long[] values,
+        LogicalTypeFrame type,
         CodecKind codec,
         int valueCountDelta,
         boolean nullChunk,
@@ -547,9 +629,9 @@ final class SyntheticCsrTable {
       }
       StorageMetadata.ColumnChunkMetadata metadata =
           switch (codec) {
-            case UNCOMPRESSED -> uncompressed(image, values, UINT64_TYPE, declared, pagePastFile);
-            case INTEGER_BITPACKING -> bitpacked(image, values, UINT64_TYPE, declared, false);
-            case CONSTANT -> constant(values, UINT64_TYPE, declared);
+            case UNCOMPRESSED -> uncompressed(image, values, type, declared, pagePastFile, false);
+            case INTEGER_BITPACKING -> bitpacked(image, values, type, declared, false);
+            case CONSTANT -> constant(values, type, declared);
             case BOOLEAN_BITPACKING, ALP ->
                 new StorageMetadata.ColumnChunkMetadata(
                     PageRange.absent(),
@@ -563,7 +645,7 @@ final class SyntheticCsrTable {
           true,
           List.of(
               new StorageMetadata.ColumnChunkData(
-                  UINT64_TYPE,
+                  type,
                   metadata,
                   true,
                   nullData,
@@ -580,21 +662,127 @@ final class SyntheticCsrTable {
         LogicalTypeFrame type,
         boolean pagePastFile,
         long countOverride) {
+      return dataChunk(image, values, type, pagePastFile, countOverride, null);
+    }
+
+    private StorageMetadata.ColumnChunk dataChunk(
+        PageImage image,
+        long[] values,
+        LogicalTypeFrame type,
+        boolean pagePastFile,
+        long countOverride,
+        boolean[] nulls) {
       long declared = countOverride >= 0 ? countOverride : values.length;
       StorageMetadata.ColumnChunkMetadata metadata =
           switch (dataCodec) {
-            case UNCOMPRESSED -> uncompressed(image, values, type, declared, pagePastFile);
+            case UNCOMPRESSED ->
+                uncompressed(image, values, type, declared, pagePastFile, dataPageRangeAbsent);
             case INTEGER_BITPACKING -> bitpacked(image, values, type, declared, false);
             case CONSTANT -> constant(values, type, declared);
             case BOOLEAN_BITPACKING, ALP ->
                 throw new IllegalStateException(dataCodec + " cannot encode an internal-ID column");
           };
+      StorageMetadata.ColumnChunkMetadata nullData =
+          anyNull(nulls) ? booleanNullChunk(image, nulls) : null;
       return new StorageMetadata.ColumnChunk(
           true,
           List.of(
               new StorageMetadata.ColumnChunkData(
-                  type, metadata, true, null, null, null, List.of(), "synthetic CSR data column")),
+                  type,
+                  metadata,
+                  true,
+                  nullData,
+                  null,
+                  null,
+                  List.of(),
+                  "synthetic CSR data column")),
           "synthetic CSR data column");
+    }
+
+    private StorageMetadata.ColumnChunk stringPropertyChunk(
+        PageImage image, int rows, boolean[] nulls) {
+      long[] indexes = new long[rows];
+      long[] offsets = new long[rows];
+      byte[][] strings = new byte[rows][];
+      int totalBytes = 0;
+      for (int i = 0; i < rows; i++) {
+        strings[i] = ("s" + i).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        offsets[i] = totalBytes;
+        totalBytes += strings[i].length;
+        indexes[i] = nulls != null && nulls[i] ? rows + 1024L : i;
+      }
+      byte[] dataBytes = new byte[totalBytes];
+      int cursor = 0;
+      for (byte[] string : strings) {
+        System.arraycopy(string, 0, dataBytes, cursor, string.length);
+        cursor += string.length;
+      }
+      StorageMetadata.ColumnChunk indexChunk = dataChunk(image, indexes, UINT64_TYPE, false, -1);
+      StorageMetadata.ColumnChunk offsetChunk = dataChunk(image, offsets, UINT64_TYPE, false, -1);
+      StorageMetadata.ColumnChunk dataChunk = rawBytesChunk(image, dataBytes);
+      StorageMetadata.ColumnChunkMetadata bodyMetadata =
+          new StorageMetadata.ColumnChunkMetadata(
+              PageRange.absent(),
+              rows,
+              compression(new Int128(0, 0), new Int128(0, 0), Codecs.UNCOMPRESSED),
+              "synthetic string property body");
+      StorageMetadata.ColumnChunkMetadata nullData =
+          anyNull(nulls) ? booleanNullChunk(image, nulls) : null;
+      return new StorageMetadata.ColumnChunk(
+          true,
+          List.of(
+              new StorageMetadata.ColumnChunkData(
+                  SyntheticScanTable.STRING_TYPE,
+                  bodyMetadata,
+                  true,
+                  nullData,
+                  new StorageMetadata.StringChunkData(
+                      indexChunk.segments().get(0),
+                      offsetChunk.segments().get(0),
+                      dataChunk.segments().get(0)),
+                  null,
+                  List.of(),
+                  "synthetic string property")),
+          "synthetic string property");
+    }
+
+    private static StorageMetadata.ColumnChunk rawBytesChunk(PageImage image, byte[] bytes) {
+      int startPage = image.append(bytes);
+      PageRange range =
+          bytes.length == 0
+              ? PageRange.absent()
+              : new PageRange(startPage, image.pageCountOf(bytes));
+      StorageMetadata.ColumnChunkMetadata metadata =
+          new StorageMetadata.ColumnChunkMetadata(
+              range,
+              bytes.length,
+              compression(new Int128(0, 0), new Int128(0, 0), Codecs.UNCOMPRESSED),
+              "synthetic string dictionary data");
+      return new StorageMetadata.ColumnChunk(
+          true,
+          List.of(
+              new StorageMetadata.ColumnChunkData(
+                  UINT8_TYPE,
+                  metadata,
+                  true,
+                  null,
+                  null,
+                  null,
+                  List.of(),
+                  "synthetic string dictionary data")),
+          "synthetic string dictionary data");
+    }
+
+    private static boolean anyNull(boolean[] nulls) {
+      if (nulls == null) {
+        return false;
+      }
+      for (boolean isNull : nulls) {
+        if (isNull) {
+          return true;
+        }
+      }
+      return false;
     }
 
     private CatalogEntry.PropertyCollection propertyCollection() {
@@ -690,7 +878,12 @@ final class SyntheticCsrTable {
   }
 
   private static StorageMetadata.ColumnChunkMetadata uncompressed(
-      PageImage image, long[] values, LogicalTypeFrame type, long declared, boolean pagePastFile) {
+      PageImage image,
+      long[] values,
+      LogicalTypeFrame type,
+      long declared,
+      boolean pagePastFile,
+      boolean pageAbsent) {
     int width = widthOf(type);
     byte[] bytes = new byte[values.length * width];
     for (int i = 0; i < values.length; i++) {
@@ -701,6 +894,8 @@ final class SyntheticCsrTable {
     PageRange range = pages == 0 ? PageRange.absent() : new PageRange(startPage, pages);
     if (pagePastFile) {
       range = new PageRange(range.startPageIdx(), 1_000_000);
+    } else if (pageAbsent) {
+      range = PageRange.absent();
     }
     return new StorageMetadata.ColumnChunkMetadata(
         range,

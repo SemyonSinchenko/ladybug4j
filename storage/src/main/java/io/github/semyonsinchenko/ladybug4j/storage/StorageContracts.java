@@ -28,8 +28,8 @@ public final class StorageContracts {
               + "inspection; refuses without mutation and names every detected artifact class");
 
   /**
-   * Durable table contract: read-only node-table storage is implemented by {@link NodeTable};
-   * relationship tables stay placeholders behind the same interface.
+   * Durable table contract: read-only node-table storage is implemented by {@link NodeTable}, and
+   * read-only directional relationship storage by {@link RelGroup}/{@link RelTable}.
    */
   public static final SupportEntry STORAGE_TABLE =
       implemented(

@@ -5,6 +5,7 @@ import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.Int128;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.SerializedLogicalType;
 import io.github.semyonsinchenko.ladybug4j.common.memory.CopyReason;
+import io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
@@ -28,6 +29,8 @@ import java.util.List;
  * page lease beyond one segment read.
  */
 final class Column {
+
+  private static final MemorySegment EMPTY_SEGMENT = MemorySegment.ofArray(new byte[0]);
 
   /** The execution value form of one column body. */
   enum ValueForm {
@@ -112,7 +115,29 @@ final class Column {
       PageFile file,
       long expectedRows,
       ScanMetrics metrics) {
-    Pairing pairing = pairing(tableName, columnId, columnName, type);
+    return open(
+        tableName,
+        columnId,
+        columnName,
+        type,
+        chunk,
+        file,
+        expectedRows,
+        metrics,
+        StorageContracts.NODE_TABLE);
+  }
+
+  static Column open(
+      String tableName,
+      int columnId,
+      String columnName,
+      LogicalTypeFrame type,
+      StorageMetadata.ColumnChunk chunk,
+      PageFile file,
+      long expectedRows,
+      ScanMetrics metrics,
+      SupportEntry support) {
+    Pairing pairing = pairing(tableName, columnId, columnName, type, support);
     List<Segment> segments =
         openSegments(tableName, columnId, columnName, pairing, chunk, file, metrics);
     long total = 0;
@@ -157,6 +182,7 @@ final class Column {
               strings.indexChunk(),
               file,
               metrics,
+              support,
               false);
       dictionaryOffset =
           openSingle(
@@ -166,6 +192,7 @@ final class Column {
               strings.dictionaryOffsetChunk(),
               file,
               metrics,
+              support,
               false);
       dictionaryData =
           openSingle(
@@ -175,6 +202,7 @@ final class Column {
               strings.dictionaryDataChunk(),
               file,
               metrics,
+              support,
               true);
     }
     return new Column(
@@ -210,7 +238,31 @@ final class Column {
       long expectedRows,
       ScanMetrics metrics,
       long commonTableId) {
-    Pairing pairing = pairing(tableName, columnId, columnName, type);
+    return openInternalId(
+        tableName,
+        columnId,
+        columnName,
+        type,
+        chunk,
+        file,
+        expectedRows,
+        metrics,
+        commonTableId,
+        StorageContracts.NODE_TABLE);
+  }
+
+  static Column openInternalId(
+      String tableName,
+      int columnId,
+      String columnName,
+      LogicalTypeFrame type,
+      StorageMetadata.ColumnChunk chunk,
+      PageFile file,
+      long expectedRows,
+      ScanMetrics metrics,
+      long commonTableId,
+      SupportEntry support) {
+    Pairing pairing = pairing(tableName, columnId, columnName, type, support);
     if (pairing.form() != ValueForm.INTERNAL_ID) {
       throw new FormatException(
           tableName + " column " + columnName + ": expected an INTERNAL_ID body");
@@ -274,8 +326,9 @@ final class Column {
       StorageMetadata.ColumnChunkData segmentData,
       PageFile file,
       ScanMetrics metrics,
+      SupportEntry support,
       boolean byteBody) {
-    Pairing pairing = pairing(tableName, columnId, columnName, segmentData.dataType());
+    Pairing pairing = pairing(tableName, columnId, columnName, segmentData.dataType(), support);
     ValueForm form = byteBody ? ValueForm.BYTES : pairing.form();
     Segment segment =
         new Segment(
@@ -319,10 +372,18 @@ final class Column {
    */
   static VectorLayout layoutOf(
       LogicalTypeFrame type, String tableName, int columnId, String columnName) {
-    return switch (pairing(tableName, columnId, columnName, type).form()) {
-      case INTEGER ->
-          VectorLayout.fixedWidth(
-              pairing(tableName, columnId, columnName, type).valueWidth(), true);
+    return layoutOf(type, tableName, columnId, columnName, StorageContracts.NODE_TABLE);
+  }
+
+  static VectorLayout layoutOf(
+      LogicalTypeFrame type,
+      String tableName,
+      int columnId,
+      String columnName,
+      SupportEntry support) {
+    Pairing pairing = pairing(tableName, columnId, columnName, type, support);
+    return switch (pairing.form()) {
+      case INTEGER -> VectorLayout.fixedWidth(pairing.valueWidth(), true);
       case BOOLEAN -> VectorLayout.booleanLayout(true);
       case STRING -> VectorLayout.utf8(true);
       case INTERNAL_ID -> VectorLayout.internalId();
@@ -331,7 +392,11 @@ final class Column {
   }
 
   private static Pairing pairing(
-      String tableName, int columnId, String columnName, LogicalTypeFrame type) {
+      String tableName,
+      int columnId,
+      String columnName,
+      LogicalTypeFrame type,
+      SupportEntry support) {
     int logical = type.logicalCode();
     int physical = type.physicalCode();
     String where = tableName + " column " + columnName + " (id " + columnId + ", " + type + ")";
@@ -380,8 +445,7 @@ final class Column {
         return new Pairing(ValueForm.INTERNAL_ID, 8, false);
       default:
         throw new UnsupportedFeatureException(
-            StorageContracts.NODE_TABLE,
-            where + ": no decodable value body for the logical/physical pairing");
+            support, where + ": no decodable value body for the logical/physical pairing");
     }
   }
 
@@ -640,12 +704,35 @@ final class Column {
           tableName + " column " + columnName + ": string run crosses the segment boundary");
     }
 
-    long[] indexes = new long[count];
-    dictionaryIndex.decodeSelected(positions, count, indexes, 0);
+    long first = positions[0] - segment.startValue;
+    int span = positions[count - 1] - positions[0] + 1;
+    long[] nulls = null;
+    boolean decodeNulls = segment.nullCodec != null;
+    if (decodeNulls) {
+      nulls = nullScratch(span);
+      segment.decodeNulls(first, span, nulls, 0);
+    }
+    int[] nonNullPositions = new int[count];
+    int nonNullCount = 0;
+    for (int i = 0; i < count; i++) {
+      if (!decodeNulls || nulls[positions[i] - positions[0]] == 0) {
+        nonNullPositions[nonNullCount++] = positions[i];
+      }
+    }
+    if (nonNullCount == 0) {
+      for (int i = 0; i < count; i++) {
+        int row = outputOffset + i;
+        output.appendUtf8(row, EMPTY_SEGMENT, 0, 0);
+        output.setNull(row);
+      }
+      return;
+    }
 
+    long[] indexes = new long[nonNullCount];
+    dictionaryIndex.decodeSelected(nonNullPositions, nonNullCount, indexes, 0);
     long minIndex = Long.MAX_VALUE;
     long maxIndex = Long.MIN_VALUE;
-    for (int i = 0; i < count; i++) {
+    for (int i = 0; i < nonNullCount; i++) {
       if (indexes[i] < 0 || indexes[i] >= dictionaryOffset.numRows()) {
         throw new FormatException(
             dictionaryLocation
@@ -675,23 +762,16 @@ final class Column {
     int dataLength = (int) (toByte - fromByte);
     byte[] data = new byte[dataLength];
     dictionaryData.readBytes(fromByte, dataLength, data, 0);
-
-    long[] nulls = new long[count];
-    boolean decodeNulls = segment.nullCodec != null;
-    if (decodeNulls) {
-      long first = positions[0] - segment.startValue;
-      int span = positions[count - 1] - positions[0] + 1;
-      segment.decodeNulls(first, span, nulls, 0);
-    }
     MemorySegment dataView = MemorySegment.ofArray(data);
+    int nonNull = 0;
     for (int i = 0; i < count; i++) {
       int row = outputOffset + i;
       if (decodeNulls && nulls[positions[i] - positions[0]] != 0) {
-        output.appendUtf8(row, dataView, 0, 0);
+        output.appendUtf8(row, EMPTY_SEGMENT, 0, 0);
         output.setNull(row);
         continue;
       }
-      int index = (int) (indexes[i] - minIndex);
+      int index = (int) (indexes[nonNull++] - minIndex);
       int start = (int) (offsets[index] - fromByte);
       int end = (int) (offsets[index + 1] - fromByte);
       output.appendUtf8(row, dataView, start, end - start);
@@ -799,11 +879,36 @@ final class Column {
       throw new FormatException(
           tableName + " column " + columnName + ": string run crosses the segment boundary");
     }
-    long[] indexes = new long[count];
-    dictionaryIndex.decodeSelectedLong(positions, count, indexes, 0);
+
+    long first = positions[0] - segment.startValue;
+    int span = (int) (positions[count - 1] - positions[0] + 1);
+    long[] nulls = null;
+    boolean decodeNulls = segment.nullCodec != null;
+    if (decodeNulls) {
+      nulls = nullScratch(span);
+      segment.decodeNulls(first, span, nulls, 0);
+    }
+    long[] nonNullPositions = new long[count];
+    int nonNullCount = 0;
+    for (int i = 0; i < count; i++) {
+      if (!decodeNulls || nulls[(int) (positions[i] - positions[0])] == 0) {
+        nonNullPositions[nonNullCount++] = positions[i];
+      }
+    }
+    if (nonNullCount == 0) {
+      for (int i = 0; i < count; i++) {
+        int row = outputOffset + i;
+        output.appendUtf8(row, EMPTY_SEGMENT, 0, 0);
+        output.setNull(row);
+      }
+      return;
+    }
+
+    long[] indexes = new long[nonNullCount];
+    dictionaryIndex.decodeSelectedLong(nonNullPositions, nonNullCount, indexes, 0);
     long minIndex = Long.MAX_VALUE;
     long maxIndex = Long.MIN_VALUE;
-    for (int i = 0; i < count; i++) {
+    for (int i = 0; i < nonNullCount; i++) {
       if (indexes[i] < 0 || indexes[i] >= dictionaryOffset.numRows()) {
         throw new FormatException(
             dictionaryLocation + ": dictionary index " + indexes[i] + " leaves the offset table");
@@ -825,22 +930,16 @@ final class Column {
     int dataLength = (int) (toByte - fromByte);
     byte[] data = new byte[dataLength];
     dictionaryData.readBytes(fromByte, dataLength, data, 0);
-    long[] nulls = new long[count];
-    boolean decodeNulls = segment.nullCodec != null;
-    if (decodeNulls) {
-      long first = positions[0] - segment.startValue;
-      int span = (int) (positions[count - 1] - positions[0] + 1);
-      segment.decodeNulls(first, span, nulls, 0);
-    }
     MemorySegment dataView = MemorySegment.ofArray(data);
+    int nonNull = 0;
     for (int i = 0; i < count; i++) {
       int row = outputOffset + i;
       if (decodeNulls && nulls[(int) (positions[i] - positions[0])] != 0) {
-        output.appendUtf8(row, dataView, 0, 0);
+        output.appendUtf8(row, EMPTY_SEGMENT, 0, 0);
         output.setNull(row);
         continue;
       }
-      int index = (int) (indexes[i] - minIndex);
+      int index = (int) (indexes[nonNull++] - minIndex);
       int start = (int) (offsets[index] - fromByte);
       int end = (int) (offsets[index + 1] - fromByte);
       output.appendUtf8(row, dataView, start, end - start);

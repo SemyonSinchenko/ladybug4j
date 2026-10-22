@@ -14,6 +14,8 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
+import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -25,6 +27,61 @@ import org.junit.jupiter.api.io.TempDir;
  * serves a later valid batch.
  */
 class CsrFailureDisciplineTest {
+
+  @Test
+  void pendingArtifactsRefuseBeforeAnyRead(@TempDir Path tempDir) throws IOException {
+    long[][] fwd = new long[1][];
+    fwd[0] = new long[] {1};
+    try (SyntheticCsrTable.Built built =
+        SyntheticCsrTable.relationship("pending", 299, 2, 2)
+            .rows(1, 2)
+            .direction(RelDirection.FWD, fwd)
+            .nextRelOffset(1)
+            .build(tempDir)) {
+      String before = CsrFixtures.sha256(built.path());
+      for (String suffix : List.of(".wal", ".wal.checkpoint", ".shadow")) {
+        Path artifact = Path.of(built.path().toString() + suffix);
+        Files.writeString(artifact, "pending");
+        try {
+          assertThrows(PendingWalArtifacts.PendingArtifactException.class, built::open);
+        } finally {
+          Files.deleteIfExists(artifact);
+        }
+        assertEquals(0, built.file().outstandingLeases());
+        assertEquals(before, CsrFixtures.sha256(built.path()));
+      }
+    }
+  }
+
+  @Test
+  void artifactAppearingAfterOpenRefusesEveryReadEntry(@TempDir Path tempDir) throws IOException {
+    long[][] fwd = new long[1][];
+    fwd[0] = new long[] {1};
+    try (SyntheticCsrTable.Built built =
+        SyntheticCsrTable.relationship("late-artifact", 298, 2, 2)
+            .rows(1, 2)
+            .direction(RelDirection.FWD, fwd)
+            .nextRelOffset(1)
+            .build(tempDir)) {
+      RelTable table = built.open().tables().get(0);
+      Path artifact = Path.of(built.path().toString() + ".wal");
+      Files.writeString(artifact, "pending");
+      try {
+        assertThrows(
+            PendingWalArtifacts.PendingArtifactException.class,
+            () -> table.scan(RelDirection.FWD, List.of(0, 1), null, null));
+        assertThrows(
+            PendingWalArtifacts.PendingArtifactException.class,
+            () -> table.degree(RelDirection.FWD, 0));
+        assertThrows(
+            PendingWalArtifacts.PendingArtifactException.class,
+            () -> table.count(RelDirection.FWD, 0, 1));
+      } finally {
+        Files.deleteIfExists(artifact);
+      }
+      assertEquals(0, built.file().outstandingLeases());
+    }
+  }
 
   @Test
   void outOfRangeNeighborIdentifierPublishesNoBatch(@TempDir Path tempDir) {
@@ -140,6 +197,52 @@ class CsrFailureDisciplineTest {
       } finally {
         scanScope.close();
         outputScope.close();
+      }
+    }
+  }
+
+  @Test
+  void emptyMaskDegreeAndCountReadNoPages(@TempDir Path tempDir) {
+    long[][] fwd = new long[2][];
+    fwd[0] = new long[] {1, 2};
+    fwd[1] = new long[] {0};
+    try (SyntheticCsrTable.Built built =
+        SyntheticCsrTable.relationship("empty-mask-count", 305, 2, 2)
+            .direction(RelDirection.FWD, fwd)
+            .nextRelOffset(3)
+            .build(tempDir)) {
+      RelTable table = built.open().tables().get(0);
+      SemiMask mask = SemiMask.create(4);
+      mask.enable();
+      built.file().close();
+      assertEquals(0, table.degree(RelDirection.FWD, 0, mask));
+      assertEquals(0, table.count(RelDirection.FWD, 0, 2, mask));
+    }
+  }
+
+  @Test
+  void scanStateCanBeClosedIdempotentlyAndPublishesNothingAfterward(@TempDir Path tempDir) {
+    long[][] fwd = new long[1][];
+    fwd[0] = new long[] {1};
+    try (MemoryScope scope = MemoryScope.create("csr-close", ScopeRole.QUERY);
+        SyntheticCsrTable.Built built =
+            SyntheticCsrTable.relationship("close-state", 306, 2, 2)
+                .rows(1, 2)
+                .direction(RelDirection.FWD, fwd)
+                .nextRelOffset(1)
+                .build(tempDir)) {
+      MemoryGovernor governor = new MemoryGovernor(64L * 1024 * 1024, new MemoryMetrics());
+      RelTable table = built.open().tables().get(0);
+      DataChunk out = output(governor, scope);
+      try {
+        RelTableScanState scan = table.scan(RelDirection.FWD, List.of(0, 1), governor, scope);
+        scan.close();
+        scan.close();
+        IllegalStateException failure =
+            assertThrows(IllegalStateException.class, () -> scan.next(out));
+        assertTrue(failure.getMessage().contains("closed"));
+      } finally {
+        out.close();
       }
     }
   }

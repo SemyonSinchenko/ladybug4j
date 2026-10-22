@@ -4,15 +4,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import io.github.semyonsinchenko.ladybug4j.common.compat.InternalId;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
-import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
-import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
-import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
-import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
-import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.storage.StorageMetadata.VectorVersionMetadata;
 import io.github.semyonsinchenko.ladybug4j.storage.StorageMetadata.VersionInfoMetadata;
 import java.nio.file.Files;
@@ -66,49 +60,102 @@ class CsrPlaceholdersTest {
   }
 
   @Test
+  void partitionChildNodeEndpointIsRejectedBeforePages(@TempDir Path tempDir) {
+    long[][] fwd = new long[1][];
+    fwd[0] = new long[] {1};
+    try (SyntheticCsrTable.Built built =
+        SyntheticCsrTable.relationship("partition-child", 402, 2, 2)
+            .rows(1, 2)
+            .direction(RelDirection.FWD, fwd)
+            .partitionChildEndpoint()
+            .build(tempDir)) {
+      UnsupportedFeatureException failure =
+          assertThrows(UnsupportedFeatureException.class, built::open);
+      assertEquals("LBJ-storage-table", failure.diagnosticId());
+      assertTrue(failure.getMessage().contains("partitioned node endpoint"));
+      assertEquals(0, built.file().outstandingLeases());
+    }
+  }
+
+  @Test
+  void unknownNodeEndpointIsRejectedBeforePages(@TempDir Path tempDir) {
+    long[][] fwd = new long[1][];
+    fwd[0] = new long[] {1};
+    try (SyntheticCsrTable.Built built =
+        SyntheticCsrTable.relationship("unknown-endpoint", 403, 2, 3)
+            .rows(1, 2)
+            .direction(RelDirection.FWD, fwd)
+            .unknownEndpoint()
+            .build(tempDir)) {
+      RuntimeException failure = assertThrows(RuntimeException.class, built::open);
+      assertTrue(failure.getMessage().contains("references a node table absent"));
+      assertEquals(0, built.file().outstandingLeases());
+    }
+  }
+
+  @Test
+  void foreignAndNonNativeStorageAreRejectedBeforePages(@TempDir Path tempDir) {
+    long[][] fwd = new long[1][];
+    fwd[0] = new long[] {1};
+    for (SyntheticCsrTable.Builder builder :
+        List.of(
+            SyntheticCsrTable.relationship("foreign", 404, 2, 2)
+                .rows(1, 2)
+                .direction(RelDirection.FWD, fwd)
+                .scanFunction(),
+            SyntheticCsrTable.relationship("non-native", 405, 2, 2)
+                .rows(1, 2)
+                .direction(RelDirection.FWD, fwd)
+                .storageFormat(1))) {
+      try (SyntheticCsrTable.Built built = builder.build(tempDir)) {
+        UnsupportedFeatureException failure =
+            assertThrows(UnsupportedFeatureException.class, built::open);
+        assertEquals("LBJ-storage-table", failure.diagnosticId());
+        assertTrue(failure.getMessage().contains("foreign/scan-function"));
+        assertEquals(0, built.file().outstandingLeases());
+      }
+    }
+  }
+
+  @Test
   void timestampPropertyIsRejectedBeforePages(@TempDir Path tempDir) {
     long[][] fwd = new long[1][];
     fwd[0] = new long[] {1};
-    try (MemoryScope scope = MemoryScope.create("csr-timestamp", ScopeRole.QUERY);
-        SyntheticCsrTable.Built built =
-            SyntheticCsrTable.relationship("timestamp", 401, 2, 2)
-                .rows(1, 2)
-                .direction(RelDirection.FWD, fwd)
-                .property("ts", SyntheticCsrTable.TIMESTAMP_TYPE)
-                .nextRelOffset(1)
-                .build(tempDir)) {
+    try (SyntheticCsrTable.Built built =
+        SyntheticCsrTable.relationship("timestamp", 401, 2, 2)
+            .rows(1, 2)
+            .direction(RelDirection.FWD, fwd)
+            .property("ts", SyntheticCsrTable.TIMESTAMP_TYPE)
+            .nextRelOffset(1)
+            .build(tempDir)) {
       MemoryGovernor governor = new MemoryGovernor(64L * 1024 * 1024, new MemoryMetrics());
       RelTable table = built.open().tables().get(0);
-      DataChunk out = DataChunk.create(SystemConfig.DEFAULT_VECTOR_CAPACITY, governor, scope);
-      DataChunk bound = DataChunk.create(SystemConfig.DEFAULT_VECTOR_CAPACITY, governor, scope);
-      try {
-        ValueVector ids =
-            ValueVector.allocate(
-                VectorLayout.internalId(), bound.capacity(), bound.state(), governor, scope);
-        bound.setVector(0, ids);
-        bound.reset(1);
-        ids.setId(0, new InternalId(table.srcTableId(), 0));
-        for (int slot = 0; slot < 2; slot++) {
-          out.setVector(
-              slot,
-              ValueVector.allocate(
-                  VectorLayout.internalId(), out.capacity(), out.state(), governor, scope));
-        }
-        out.setVector(
-            2,
-            ValueVector.allocate(
-                VectorLayout.fixedWidth(8, true), out.capacity(), out.state(), governor, scope));
-        RelTableScanState scan = table.scan(RelDirection.FWD, List.of(0, 1, 2), governor, scope);
-        scan.init(ids);
-        UnsupportedFeatureException failure =
-            assertThrows(UnsupportedFeatureException.class, () -> scan.next(out));
-        assertEquals("LBJ-storage-node-table", failure.diagnosticId());
-        assertEquals(0, out.rowCount());
-        assertEquals(0, built.file().outstandingLeases());
-      } finally {
-        bound.close();
-        out.close();
-      }
+      UnsupportedFeatureException failure =
+          assertThrows(
+              UnsupportedFeatureException.class,
+              () -> table.scan(RelDirection.FWD, List.of(0, 1, 2), governor, null));
+      assertEquals("LBJ-storage-rel-table", failure.diagnosticId());
+      assertEquals(0, built.file().outstandingLeases());
+    }
+  }
+
+  @Test
+  void emptyTableStillRejectsUnsupportedTimestampProjection(@TempDir Path tempDir) {
+    try (SyntheticCsrTable.Built built =
+        SyntheticCsrTable.relationship("empty-timestamp", 406, 2, 2)
+            .rows(1, 2)
+            .direction(RelDirection.FWD, new long[1][])
+            .emptyGroups()
+            .property("ts", SyntheticCsrTable.TIMESTAMP_TYPE)
+            .build(tempDir)) {
+      MemoryGovernor governor = new MemoryGovernor(64L * 1024 * 1024, new MemoryMetrics());
+      RelTable table = built.open().tables().get(0);
+      UnsupportedFeatureException failure =
+          assertThrows(
+              UnsupportedFeatureException.class,
+              () -> table.scan(RelDirection.FWD, List.of(0, 1, 2), governor, null));
+      assertEquals("LBJ-storage-rel-table", failure.diagnosticId());
+      assertEquals(0, built.file().outstandingLeases());
     }
   }
 

@@ -1445,8 +1445,8 @@ def generate() -> int:
             "checker": "python3 tools/generate-csr-scan-fixtures.py --check",
             "generatedAt": "2026-10-22",
             "target": {
-                "project": "ladybug", "tag": TARGET_TAG, "commit": commit,
-                "storageVersion": STORAGE_VERSION,
+                "project": "ladybug", "tag": TARGET_TAG, "platform": "linux-x86_64",
+                "commit": commit, "storageVersion": STORAGE_VERSION,
                 "verification": "facts re-verified against git show v0.21.1: sources",
             },
             "geometry": {
@@ -1461,6 +1461,7 @@ def generate() -> int:
                 "assetSha256": identity["assetSha256"],
                 "assetSizeBytes": identity["assetSizeBytes"],
                 "reportedVersion": ORACLE_VERSION,
+                "platform": "linux-x86_64",
                 "identityRecord": ".build-cache/oracle-v0.21.1/oracle-identity.json",
                 "source": "released binary used as-is; no compilation performed",
                 "invocation": "CALL threads=1 for load order and query determinism",
@@ -1489,6 +1490,10 @@ def check() -> int:
         die(f"missing manifest {MANIFEST}")
     manifest = json.loads(MANIFEST.read_text())
     failures = []
+    if manifest.get("target", {}).get("platform") != "linux-x86_64":
+        failures.append("manifest target platform is missing or not linux-x86_64")
+    if manifest.get("oracle", {}).get("platform") != "linux-x86_64":
+        failures.append("manifest oracle platform is missing or not linux-x86_64")
     for relative, entry in manifest["files"].items():
         path = FIXTURE_ROOT / relative
         if not path.is_file():

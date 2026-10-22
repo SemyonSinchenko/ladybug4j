@@ -2,6 +2,7 @@ package io.github.semyonsinchenko.ladybug4j.storage;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.InternalId;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.SerializedLogicalType;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.storage.StorageMetadata.ChunkedGroupBody;
@@ -101,7 +102,7 @@ public final class ChunkedNodeGroup {
       long sum = 0;
       for (StorageMetadata.ColumnChunkData segment : chunk.segments()) {
         sum += segment.numValues();
-        validateSegmentRange(tableName, location, columnId, segment, filePageCount);
+        validateSegment(tableName, location, columnId, segment, filePageCount);
       }
       if (numRows == null) {
         numRows = sum;
@@ -130,41 +131,36 @@ public final class ChunkedNodeGroup {
               + " rows over the node-group size "
               + SystemConfig.NODE_GROUP_SIZE);
     }
-    // Resolve every segment codec eagerly so unsupported or corrupt codec declarations fail at
-    // open, before any page read or row publication.
-    for (int columnId = 0; columnId < body.chunks().size(); columnId++) {
-      ColumnChunk chunk = body.chunks().get(columnId);
-      for (StorageMetadata.ColumnChunkData segment : chunk.segments()) {
-        int code = segment.metadata().compression().compressionCode();
-        if (segment.dataType().physicalCode() != 20 && segment.dataType().physicalCode() != 21) {
-          Codec.requireKnown(code, segment.sourceLocation());
-        }
-        if (segment.nullData() != null) {
-          Codec.requireKnown(
-              segment.nullData().compression().compressionCode(), segment.sourceLocation());
-        }
-        StorageMetadata.StringChunkData strings = segment.stringData();
-        if (strings != null) {
-          StorageMetadata.ColumnChunkData[] subs = {
-            strings.indexChunk(), strings.dictionaryOffsetChunk(), strings.dictionaryDataChunk()
-          };
-          for (StorageMetadata.ColumnChunkData sub : subs) {
-            Codec.requireKnown(
-                sub.metadata().compression().compressionCode(), sub.sourceLocation());
-          }
-        }
-      }
-    }
     CommittedVisibility visibility = CommittedVisibility.from(body.versions());
     return new ChunkedNodeGroup(startRowIdx, numRows, body.chunks(), visibility);
   }
 
-  private static void validateSegmentRange(
+  static void validateSegment(
       String tableName,
       String location,
       int columnId,
       StorageMetadata.ColumnChunkData segment,
       long filePageCount) {
+    // Resolve every segment codec eagerly so unsupported or corrupt codec declarations fail at
+    // open, before any page read or row publication.
+    int compressionCode = segment.metadata().compression().compressionCode();
+    if (segment.dataType().physicalCode() != SerializedLogicalType.PHYSICAL_STRING
+        && segment.dataType().physicalCode() != SerializedLogicalType.PHYSICAL_JSON) {
+      Codec.requireKnown(compressionCode, segment.sourceLocation());
+    }
+    if (segment.nullData() != null) {
+      Codec.requireKnown(
+          segment.nullData().compression().compressionCode(), segment.sourceLocation());
+    }
+    StorageMetadata.StringChunkData strings = segment.stringData();
+    if (strings != null) {
+      StorageMetadata.ColumnChunkData[] subs = {
+        strings.indexChunk(), strings.dictionaryOffsetChunk(), strings.dictionaryDataChunk()
+      };
+      for (StorageMetadata.ColumnChunkData sub : subs) {
+        Codec.requireKnown(sub.metadata().compression().compressionCode(), sub.sourceLocation());
+      }
+    }
     PageRange range = segment.metadata().pageRange();
     int physical = segment.dataType().physicalCode();
     if (physical == 20 || physical == 21) {
@@ -195,7 +191,7 @@ public final class ChunkedNodeGroup {
                 + ": constant segment must occupy zero pages, got "
                 + range);
       }
-    } else if (range.isAbsent() || range.numPages() == 0) {
+    } else if ((range.isAbsent() || range.numPages() == 0) && segment.numValues() != 0) {
       throw new FormatException(
           tableName
               + " "
@@ -203,7 +199,7 @@ public final class ChunkedNodeGroup {
               + " column "
               + columnId
               + ": non-constant segment declares no pages");
-    } else if (range.endPageExclusive() > filePageCount) {
+    } else if (!range.isAbsent() && range.endPageExclusive() > filePageCount) {
       throw new FormatException(
           tableName
               + " "

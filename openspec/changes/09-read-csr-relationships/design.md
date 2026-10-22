@@ -87,8 +87,10 @@ them the same way; the `ladybug/` working tree is on a newer commit):
 public contracts, with `RelGroup` owning one `RelTable` per inner table, `RelTable` implementing
 `StorageTable`, and each `RelTable` owning the `RelTableData` objects for its persisted directions.
 `RelTableData`, `CsrChunkedNodeGroup`, `CsrNodeGroupScanState`, and the header helpers stay
-package-private. `RelGroup.open(catalogEntry, storage, pageFile, nodeTableRowCounts)` performs the
-catalog/metadata cross-checks, and `RelTable.scan(direction, projection, mask, governor, scope)`
+package-private. `RelGroup.open(catalogEntry, storage, pageFile, nodeTableRowCounts,
+nodeEntries)` performs the catalog/metadata cross-checks including native (unpartitioned) node
+endpoints and the pending-WAL/shadow refusal, and `RelTable.scan(direction, projection, mask,
+governor, scope)`
 returns a reusable worker-local `RelTableScanState`; the governor/scope are the query execution
 owner the packed descriptor uses for its off-heap buffers.
 
@@ -175,10 +177,11 @@ The output chunk is the child domain: `ALL(0, childCount)` with `childCount <= 2
 than the output chunk's capacity. The parent domain is published as a `PackedChildSlices` descriptor
 carrying an ordered parent-position buffer
 (one bound-domain position per served parent, in serving order) and a prefix-offset array
-`[0, ..., childCount]`. A one-parent batch publishes one slice; `setPackedMultiParent(true)` enables
-packing several parents into one batch (the default remains one parent per batch, matching native's
-conservative contract). The descriptor is installed on the output chunk's `DataChunkState`, so a
-batch reset clears it exactly once.
+`[0, ..., childCount]`. Every batch packs the parents whose visible children fit the 2,048-child
+capacity; a one-parent batch publishes one slice. There is no separate one-parent mode: the
+descriptor always records the served parents in serving order, matching the native packed scan. The
+descriptor is installed on the output chunk's `DataChunkState`, so a batch reset clears it exactly
+once.
 
 This exposes a pre-existing stage-05 contract defect. `PackedChildSlices` currently retains a parent
 `SelectionVector`, but native serving order is ascending node offset, which can be arbitrary

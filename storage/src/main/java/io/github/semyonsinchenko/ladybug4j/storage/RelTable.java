@@ -4,6 +4,7 @@ import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntryId;
 import io.github.semyonsinchenko.ladybug4j.catalog.LogicalTypeFrame;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.SerializedLogicalType;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.support.StateOwnership;
@@ -26,6 +27,15 @@ import java.util.Map;
  * metadata snapshots and owns no buffers.
  */
 public final class RelTable implements StorageTable {
+
+  /** The synthesized execution type of the implicit neighbor-ID column. */
+  private static final LogicalTypeFrame INTERNAL_ID_TYPE =
+      new LogicalTypeFrame(
+          new SerializedLogicalType(
+              42,
+              SerializedLogicalType.PHYSICAL_INTERNAL_ID,
+              SerializedLogicalType.CATEGORY_INTERNAL),
+          LogicalTypeFrame.ExtraTypeInfo.None.NONE);
 
   /** Support entry for the relationship table contract. */
   public static final SupportEntry SUPPORT =
@@ -136,6 +146,7 @@ public final class RelTable implements StorageTable {
     String[] names = new String[columnCount];
     LogicalTypeFrame[] types = new LogicalTypeFrame[columnCount];
     names[0] = "NBR_ID";
+    types[0] = INTERNAL_ID_TYPE;
     for (CatalogEntry.PropertyDefinition definition : definitions) {
       int columnId = payload.properties().columnIdOf(definition.propertyId());
       names[columnId] = definition.name();
@@ -208,7 +219,10 @@ public final class RelTable implements StorageTable {
     return columnNames[columnId];
   }
 
-  /** The logical type of one stored column; column 0 is the neighbor internal ID. */
+  /**
+   * The logical type of one stored column; column 0 is the synthesized neighbor internal ID, column
+   * 1 is the catalog {@code _ID} property, and later columns are catalog relationship properties.
+   */
   public LogicalTypeFrame columnType(int columnId) {
     return columnTypes[columnId];
   }
@@ -251,6 +265,7 @@ public final class RelTable implements StorageTable {
       SemiMask mask,
       MemoryGovernor governor,
       MemoryScope scope) {
+    requireCleanArtifacts();
     if (columnIds.isEmpty()) {
       throw new FormatException(tableName + ": a scan must project at least one column");
     }
@@ -276,6 +291,7 @@ public final class RelTable implements StorageTable {
       ids[slot] = columnId;
     }
     RelTableData tableData = requireDirection(direction);
+    validateProjection(ids);
     return new RelTableScanState(
         this,
         tableData,
@@ -287,6 +303,24 @@ public final class RelTable implements StorageTable {
         tableData.nextRelOffset(),
         governor,
         scope);
+  }
+
+  /**
+   * Rejects undecodable projected property bodies before a scan state is built, including over an
+   * empty table or empty CSR group where no data column would otherwise be opened.
+   */
+  private void validateProjection(int[] ids) {
+    for (int columnId : ids) {
+      if (columnId < 2) {
+        continue;
+      }
+      Column.layoutOf(
+          columnType(columnId),
+          tableName,
+          columnId,
+          columnName(columnId),
+          StorageContracts.REL_TABLE);
+    }
   }
 
   /** Convenience overload without a neighbor mask. */
@@ -305,6 +339,7 @@ public final class RelTable implements StorageTable {
 
   /** Exact visible degree with an optional neighbor mask. */
   public long degree(RelDirection direction, long nodeOffset, SemiMask mask) {
+    requireCleanArtifacts();
     RelTableData data = requireDirection(direction);
     long rows = boundRowCount(data);
     if (nodeOffset < 0 || nodeOffset >= rows) {
@@ -338,6 +373,7 @@ public final class RelTable implements StorageTable {
 
   /** Exact visible degree summed over a half-open bound-node range with an optional mask. */
   public long count(RelDirection direction, long start, long endExclusive, SemiMask mask) {
+    requireCleanArtifacts();
     if (endExclusive < start) {
       throw new IllegalArgumentException(
           "count range [" + start + ", " + endExclusive + ") is reversed");
@@ -375,6 +411,10 @@ public final class RelTable implements StorageTable {
       node = groupEnd;
     }
     return total;
+  }
+
+  private void requireCleanArtifacts() {
+    PendingWalArtifacts.requireClean(file.path());
   }
 
   private long boundRowCount(RelTableData data) {

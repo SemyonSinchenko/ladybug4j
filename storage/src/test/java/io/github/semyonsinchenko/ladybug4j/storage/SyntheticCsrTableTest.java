@@ -1,7 +1,9 @@
 package io.github.semyonsinchenko.ladybug4j.storage;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.InternalId;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
@@ -53,6 +55,8 @@ class SyntheticCsrTableTest {
 
       assertEquals("bulkrel", table.tableName());
       assertEquals(nativeTable.columnCount(), table.columnCount());
+      assertEquals(
+          VectorLayout.internalId(), Column.layoutOf(table.columnType(0), "bulkrel", 0, "NBR_ID"));
       for (int column = 0; column < table.columnCount(); column++) {
         assertEquals(nativeTable.columnName(column), table.columnName(column));
         if (column > 0) {
@@ -196,6 +200,143 @@ class SyntheticCsrTableTest {
     }
   }
 
+  @Test
+  void rangeCountMatchesExpandedChildrenWithAndWithoutMask(@TempDir Path tempDir) {
+    long[][] fwd = new long[4][];
+    fwd[0] = new long[] {1, 2};
+    fwd[1] = new long[] {3};
+    fwd[2] = new long[0];
+    fwd[3] = new long[] {0, 1};
+    try (MemoryScope scope = MemoryScope.create("synthetic-count", ScopeRole.QUERY);
+        SyntheticCsrTable.Built built =
+            SyntheticCsrTable.relationship("count", 16, 2, 4)
+                .rows(4, 4)
+                .direction(RelDirection.FWD, fwd)
+                .nextRelOffset(5)
+                .build(tempDir)) {
+      MemoryGovernor governor = new MemoryGovernor(64L * 1024 * 1024, new MemoryMetrics());
+      RelTable table = built.open().tables().get(0);
+      long expanded = 0;
+      for (int node = 0; node < 4; node++) {
+        expanded += expand(table, RelDirection.FWD, node, governor, scope).size();
+      }
+      assertEquals(expanded, table.count(RelDirection.FWD, 0, 4));
+
+      SemiMask mask = SemiMask.create(4);
+      mask.mask(1);
+      mask.enable();
+      long masked = 0;
+      for (int node = 0; node < 4; node++) {
+        masked += expand(table, RelDirection.FWD, node, governor, scope, mask).size();
+      }
+      assertEquals(masked, table.count(RelDirection.FWD, 0, 4, mask));
+    }
+  }
+
+  @Test
+  void nullRelationshipPropertyIsPreserved(@TempDir Path tempDir) {
+    long[][] fwd = new long[2][];
+    fwd[0] = new long[] {1};
+    fwd[1] = new long[] {2};
+    try (MemoryScope scope = MemoryScope.create("synthetic-null-property", ScopeRole.QUERY);
+        SyntheticCsrTable.Built built =
+            SyntheticCsrTable.relationship("null-property", 17, 2, 3)
+                .rows(2, 3)
+                .direction(RelDirection.FWD, fwd)
+                .property("note", SyntheticScanTable.INT64_TYPE)
+                .propertyNull(0)
+                .nextRelOffset(2)
+                .build(tempDir)) {
+      MemoryGovernor governor = new MemoryGovernor(64L * 1024 * 1024, new MemoryMetrics());
+      RelTable table = built.open().tables().get(0);
+      DataChunk bound = DataChunk.create(SystemConfig.DEFAULT_VECTOR_CAPACITY, governor, scope);
+      DataChunk out = DataChunk.create(SystemConfig.DEFAULT_VECTOR_CAPACITY, governor, scope);
+      try {
+        ValueVector ids =
+            ValueVector.allocate(
+                VectorLayout.internalId(), bound.capacity(), bound.state(), governor, scope);
+        bound.setVector(0, ids);
+        bound.reset(1);
+        ids.setId(0, new InternalId(table.srcTableId(), 0));
+        out.setVector(
+            0,
+            ValueVector.allocate(
+                VectorLayout.internalId(), out.capacity(), out.state(), governor, scope));
+        out.setVector(
+            1,
+            ValueVector.allocate(
+                VectorLayout.internalId(), out.capacity(), out.state(), governor, scope));
+        out.setVector(
+            2,
+            ValueVector.allocate(
+                VectorLayout.fixedWidth(8, true), out.capacity(), out.state(), governor, scope));
+        RelTableScanState scan = table.scan(RelDirection.FWD, List.of(0, 1, 2), governor, scope);
+        scan.init(ids);
+        assertEquals(1, scan.next(out));
+        assertTrue(out.vector(2).isNull(0));
+      } finally {
+        bound.close();
+        out.close();
+      }
+    }
+  }
+
+  @Test
+  void nullStringPropertyIsPreservedWithoutDictionaryLookup(@TempDir Path tempDir) {
+    long[][] fwd = new long[2][];
+    fwd[0] = new long[] {1};
+    fwd[1] = new long[] {2};
+    try (MemoryScope scope = MemoryScope.create("synthetic-null-string", ScopeRole.QUERY);
+        SyntheticCsrTable.Built built =
+            SyntheticCsrTable.relationship("null-string", 18, 2, 3)
+                .rows(2, 3)
+                .direction(RelDirection.FWD, fwd)
+                .property("note", SyntheticScanTable.STRING_TYPE)
+                .propertyNull(0)
+                .nextRelOffset(2)
+                .build(tempDir)) {
+      MemoryGovernor governor = new MemoryGovernor(64L * 1024 * 1024, new MemoryMetrics());
+      RelTable table = built.open().tables().get(0);
+      DataChunk bound = DataChunk.create(SystemConfig.DEFAULT_VECTOR_CAPACITY, governor, scope);
+      DataChunk out = DataChunk.create(SystemConfig.DEFAULT_VECTOR_CAPACITY, governor, scope);
+      try {
+        ValueVector ids =
+            ValueVector.allocate(
+                VectorLayout.internalId(), bound.capacity(), bound.state(), governor, scope);
+        bound.setVector(0, ids);
+        bound.reset(2);
+        ids.setId(0, new InternalId(table.srcTableId(), 0));
+        ids.setId(1, new InternalId(table.srcTableId(), 1));
+        out.setVector(
+            0,
+            ValueVector.allocate(
+                VectorLayout.internalId(), out.capacity(), out.state(), governor, scope));
+        out.setVector(
+            1,
+            ValueVector.allocate(
+                VectorLayout.internalId(), out.capacity(), out.state(), governor, scope));
+        out.setVector(
+            2,
+            ValueVector.allocate(
+                VectorLayout.utf8(true), out.capacity(), out.state(), governor, scope));
+        RelTableScanState scan = table.scan(RelDirection.FWD, List.of(0, 1, 2), governor, scope);
+        scan.init(ids);
+        assertEquals(2, scan.next(out));
+        assertTrue(out.vector(2).isNull(0));
+        assertEquals(0, out.vector(2).utf8Length(0));
+        assertFalse(out.vector(2).isNull(1));
+        assertEquals(
+            "s1",
+            new String(
+                out.vector(2).utf8Bytes(1).toArray(java.lang.foreign.ValueLayout.JAVA_BYTE),
+                java.nio.charset.StandardCharsets.UTF_8));
+      } finally {
+        bound.close();
+        out.close();
+      }
+    }
+  }
+
   private static List<long[]> expand(RelTable table, RelDirection direction, long node) {
     try (MemoryScope scope = MemoryScope.create("synthetic-expand", ScopeRole.QUERY)) {
       MemoryGovernor governor = new MemoryGovernor(64L * 1024 * 1024, new MemoryMetrics());
@@ -209,6 +350,16 @@ class SyntheticCsrTableTest {
       long node,
       MemoryGovernor governor,
       MemoryScope scope) {
+    return expand(table, direction, node, governor, scope, null);
+  }
+
+  private static List<long[]> expand(
+      RelTable table,
+      RelDirection direction,
+      long node,
+      MemoryGovernor governor,
+      MemoryScope scope,
+      SemiMask mask) {
     DataChunk bound = DataChunk.create(SystemConfig.DEFAULT_VECTOR_CAPACITY, governor, scope);
     DataChunk out = DataChunk.create(SystemConfig.DEFAULT_VECTOR_CAPACITY, governor, scope);
     try {
@@ -226,7 +377,7 @@ class SyntheticCsrTableTest {
           1,
           ValueVector.allocate(
               VectorLayout.internalId(), out.capacity(), out.state(), governor, scope));
-      RelTableScanState scan = table.scan(direction, List.of(0, 1), governor, scope);
+      RelTableScanState scan = table.scan(direction, List.of(0, 1), mask, governor, scope);
       scan.init(ids);
       List<long[]> children = new ArrayList<>();
       while (true) {

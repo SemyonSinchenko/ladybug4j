@@ -4,6 +4,7 @@ import io.github.semyonsinchenko.ladybug4j.catalog.Catalog;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.Int128;
+import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
@@ -414,7 +415,8 @@ public final class StorageMetadataReader {
       CatalogEntry entry = catalog.tableEntriesById().get(groupId);
       CatalogEntry.RelGroupPayload relPayload = (CatalogEntry.RelGroupPayload) entry.payload();
       if (relPayload.storageFormatCode() != 0) {
-        throw new FormatException(
+        throw new UnsupportedFeatureException(
+            StorageContracts.STORAGE_TABLE,
             reader.sourceLocation(innerOffset)
                 + ": relationship group "
                 + Long.toUnsignedString(groupId)

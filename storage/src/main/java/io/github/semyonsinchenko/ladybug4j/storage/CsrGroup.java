@@ -1,6 +1,8 @@
 package io.github.semyonsinchenko.ladybug4j.storage;
 
+import io.github.semyonsinchenko.ladybug4j.catalog.LogicalTypeFrame;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.SerializedLogicalType;
 import io.github.semyonsinchenko.ladybug4j.common.support.StateOwnership;
 import io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry;
 import io.github.semyonsinchenko.ladybug4j.storage.StorageMetadata.ChunkedGroupBody;
@@ -10,8 +12,9 @@ import java.util.List;
 
 /**
  * One durable checkpointed CSR node group of a relationship direction: an optional chunked body
- * plus the immutable CSR offset/length header chunk metadata. Opening validates group geometry and
- * page ranges only; it reads no data page and retains no decoded header arrays.
+ * plus the immutable CSR offset/length header chunk metadata. Opening validates group geometry,
+ * page ranges, and the terminal header offset; it reads no data page and retains no decoded header
+ * arrays.
  *
  * <p>The header is decoded selectively per bound-parent window by {@link RelTableScanState}, at
  * most {@code 2,049} entries at a time, so a real relationship table never materializes a
@@ -173,16 +176,68 @@ public final class CsrGroup {
                 + rows);
       }
     }
+    long dataRows = rows == null ? 0 : rows;
+    validateTerminalOffset(
+        tableName, metadata.groupIndex(), offsetChunks.get(0), offsetValues, dataRows, file);
     return new CsrGroup(
         tableName,
         direction,
         metadata.groupIndex(),
-        rows == null ? 0 : rows,
+        dataRows,
         offsetChunks.get(0),
         lengthChunks.get(0),
         body.chunks(),
         CommittedVisibility.from(body.versions()),
         file);
+  }
+
+  /**
+   * The final stored region end must equal the data-row count. Packed-density gaps are inside the
+   * final region, so a shorter terminal offset would silently leave trailing rows unaddressed.
+   */
+  private static void validateTerminalOffset(
+      String tableName,
+      long groupIndex,
+      ColumnChunk offsetChunk,
+      long headerValues,
+      long dataRows,
+      PageFile file) {
+    if (headerValues == 0) {
+      if (dataRows != 0) {
+        throw new FormatException(
+            tableName
+                + " group "
+                + groupIndex
+                + ": CSR header holds no offsets but the data body has "
+                + dataRows
+                + " rows");
+      }
+      return;
+    }
+    StorageMetadata.ColumnChunkData first = offsetChunk.segments().get(0);
+    Column offsets =
+        Column.open(
+            tableName,
+            0,
+            "csrOffset",
+            first.dataType(),
+            offsetChunk,
+            file,
+            headerValues,
+            new ScanMetrics());
+    long[] terminal = new long[1];
+    offsets.decodeContiguous(headerValues - 1, 1, terminal, 0);
+    if (terminal[0] < 0 || terminal[0] != dataRows) {
+      throw new FormatException(
+          tableName
+              + " group "
+              + groupIndex
+              + ": final CSR region end "
+              + terminal[0]
+              + " differs from the "
+              + dataRows
+              + " data rows");
+    }
   }
 
   private static long requireHeaderChunk(
@@ -198,6 +253,17 @@ public final class CsrGroup {
     }
     long values = 0;
     for (StorageMetadata.ColumnChunkData segment : chunk.segments()) {
+      LogicalTypeFrame type = segment.dataType();
+      if (type.logicalCode() != SerializedLogicalType.LOGICAL_UINT64
+          || type.physicalCode() != SerializedLogicalType.PHYSICAL_UINT64) {
+        throw new FormatException(
+            segment.sourceLocation()
+                + ": CSR header "
+                + name
+                + " stores "
+                + type
+                + " instead of UINT64");
+      }
       if (segment.numValues() < 0) {
         throw new FormatException(
             segment.sourceLocation() + ": CSR header " + name + " declares negative values");
@@ -216,7 +282,31 @@ public final class CsrGroup {
                 + " uses unsupported codec "
                 + segment.metadata().compression().compressionName());
       }
-      validatePageRange(segment, file);
+      PageRange range = segment.metadata().pageRange();
+      if (code == Codecs.CONSTANT) {
+        if (!range.isAbsent()) {
+          throw new FormatException(
+              segment.sourceLocation()
+                  + ": constant CSR header "
+                  + name
+                  + " segment must occupy zero pages, got "
+                  + range);
+        }
+      } else if (segment.numValues() > 0 && (range.isAbsent() || range.numPages() == 0)) {
+        throw new FormatException(
+            segment.sourceLocation()
+                + ": non-constant CSR header "
+                + name
+                + " segment declares no pages");
+      } else if (!range.isAbsent() && range.endPageExclusive() > file.filePageCount()) {
+        throw new FormatException(
+            segment.sourceLocation()
+                + ": page range "
+                + range
+                + " leaves the file's "
+                + file.filePageCount()
+                + " pages");
+      }
     }
     if (values > MAX_HEADER_VALUES) {
       throw new FormatException(
@@ -243,45 +333,8 @@ public final class CsrGroup {
       throw new FormatException(
           segment.sourceLocation() + ": segment declares a negative value count");
     }
-    int code = segment.metadata().compression().compressionCode();
-    if (segment.dataType().physicalCode() != 20
-        && segment.dataType().physicalCode() != 21
-        && !isInternalId(segment)) {
-      Codec.requireKnown(code, segment.sourceLocation());
-    }
-    validatePageRange(segment, file);
-    if (segment.nullData() != null) {
-      PageRange nullRange = segment.nullData().pageRange();
-      if (!nullRange.isAbsent() && nullRange.endPageExclusive() > file.filePageCount()) {
-        throw new FormatException(
-            segment.nullData().sourceLocation()
-                + ": null page range "
-                + nullRange
-                + " leaves the file's "
-                + file.filePageCount()
-                + " pages");
-      }
-    }
-  }
-
-  private static boolean isInternalId(StorageMetadata.ColumnChunkData segment) {
-    return segment.dataType().logicalCode() == 42 && segment.dataType().physicalCode() == 14;
-  }
-
-  private static void validatePageRange(StorageMetadata.ColumnChunkData segment, PageFile file) {
-    PageRange range = segment.metadata().pageRange();
-    if (range.isAbsent()) {
-      return;
-    }
-    if (range.endPageExclusive() > file.filePageCount()) {
-      throw new FormatException(
-          segment.sourceLocation()
-              + ": page range "
-              + range
-              + " leaves the file's "
-              + file.filePageCount()
-              + " pages");
-    }
+    ChunkedNodeGroup.validateSegment(
+        tableName, "group " + groupIndex, columnId, segment, file.filePageCount());
   }
 
   /** The relationship table's catalog name. */
