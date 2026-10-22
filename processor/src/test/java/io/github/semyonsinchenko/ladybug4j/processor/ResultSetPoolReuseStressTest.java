@@ -121,9 +121,13 @@ class ResultSetPoolReuseStressTest {
             for (int i = 0; i <= capacity; i++) {
               offsets[i] = i;
             }
+            int[] positions = new int[capacity];
+            for (int i = 0; i < capacity; i++) {
+              positions[i] = i;
+            }
             chunk.setPackedSlices(
                 PackedChildSlices.validate(
-                    chunk.state().selection(), offsets, capacity, governor, scope));
+                    positions, offsets, capacity, capacity, governor, scope));
             for (long parent = 0; parent < 3; parent++) {
               assertEquals(1L, chunk.state().packedSlices().parentChildCount(parent));
               assertEquals(parent, chunk.state().packedSlices().parentChildStart(parent));

@@ -1,0 +1,283 @@
+package io.github.semyonsinchenko.ladybug4j.storage;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
+
+import io.github.semyonsinchenko.ladybug4j.common.compat.InternalId;
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
+import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
+import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
+import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
+import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
+import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/**
+ * The deterministic negative CSR corpus must be rejected before any relationship row is published,
+ * and a rejected open must leave no page lease behind.
+ */
+class CsrNegativeTest {
+
+  @TempDir Path tempDir;
+
+  @SuppressWarnings("unchecked")
+  @Test
+  void eachMutatedFixtureFailsBeforePublication() {
+    Map<String, Object> manifest = (Map<String, Object>) CsrFixtures.manifest();
+    List<Map<String, Object>> negatives = (List<Map<String, Object>>) manifest.get("negatives");
+    for (Map<String, Object> negative : negatives) {
+      String name = (String) negative.get("name");
+      String before =
+          NodeScanFixtures.sha256(CsrFixtures.root().resolve((String) negative.get("file")));
+      RuntimeException failure =
+          assertThrows(
+              RuntimeException.class,
+              () -> exerciseDegree(CsrFixtures.root().resolve((String) negative.get("file"))),
+              "negative fixture " + name + " was accepted");
+      assertDeterministicDiagnostic(name, failure);
+      assertEquals(
+          before,
+          NodeScanFixtures.sha256(CsrFixtures.root().resolve((String) negative.get("file"))),
+          "negative fixture " + name + " changed during the read");
+    }
+  }
+
+  @SuppressWarnings("unchecked")
+  @Test
+  void eachMutatedFixtureFailsDuringExpansion() {
+    Map<String, Object> manifest = (Map<String, Object>) CsrFixtures.manifest();
+    List<Map<String, Object>> negatives = (List<Map<String, Object>>) manifest.get("negatives");
+    for (Map<String, Object> negative : negatives) {
+      String name = (String) negative.get("name");
+      java.nio.file.Path path = CsrFixtures.root().resolve((String) negative.get("file"));
+      String before = NodeScanFixtures.sha256(path);
+      RuntimeException failure =
+          assertThrows(
+              RuntimeException.class,
+              () -> exerciseExpansion(path),
+              "negative fixture " + name + " expanded children");
+      assertDeterministicDiagnostic(name, failure);
+      assertEquals(before, NodeScanFixtures.sha256(path), "negative fixture " + name + " changed");
+    }
+  }
+
+  private static void assertDeterministicDiagnostic(String name, RuntimeException failure) {
+    assertTrue(
+        failure instanceof FormatException || failure instanceof UnsupportedFeatureException,
+        "negative fixture " + name + " failed with an unexpected type: " + failure.getClass());
+    assertTrue(
+        failure.getMessage() != null && !failure.getMessage().isBlank(),
+        "negative fixture " + name + " has no deterministic diagnostic");
+  }
+
+  private static void exerciseDegree(java.nio.file.Path path) {
+    try (CsrFixtures.Opened opened = CsrFixtures.openPath(path, "dr")) {
+      for (int node = 0; node < 20; node++) {
+        opened.table().degree(RelDirection.FWD, node);
+      }
+    }
+  }
+
+  private static void exerciseExpansion(java.nio.file.Path path) {
+    try (MemoryScope scope = MemoryScope.create("csr-negative-expansion", ScopeRole.QUERY)) {
+      MemoryGovernor governor = new MemoryGovernor(64L * 1024 * 1024, new MemoryMetrics());
+      DataChunk bound = DataChunk.create(SystemConfig.DEFAULT_VECTOR_CAPACITY, governor, scope);
+      DataChunk out = DataChunk.create(SystemConfig.DEFAULT_VECTOR_CAPACITY, governor, scope);
+      try {
+        ValueVector ids =
+            ValueVector.allocate(
+                VectorLayout.internalId(), bound.capacity(), bound.state(), governor, scope);
+        bound.setVector(0, ids);
+        bound.reset(20);
+        for (int node = 0; node < 20; node++) {
+          ids.setId(node, new InternalId(0, node));
+        }
+        out.setVector(
+            0,
+            ValueVector.allocate(
+                VectorLayout.internalId(), out.capacity(), out.state(), governor, scope));
+        out.setVector(
+            1,
+            ValueVector.allocate(
+                VectorLayout.internalId(), out.capacity(), out.state(), governor, scope));
+        try (CsrFixtures.Opened opened = CsrFixtures.openPath(path, "dr")) {
+          RelTableScanState scan =
+              opened.table().scan(RelDirection.FWD, List.of(0, 1), governor, scope);
+          scan.init(ids);
+          while (scan.next(out) >= 0) {
+            // A negative fixture must not publish even one child.
+          }
+        }
+      } finally {
+        bound.close();
+        out.close();
+      }
+    }
+  }
+
+  @Test
+  void corruptHeaderValueCountIsRejected() {
+    assertThrows(
+        RuntimeException.class,
+        () -> exerciseDegree(CsrFixtures.root().resolve("negatives/header-value-count-mismatch")));
+  }
+
+  @Test
+  void corruptPageRangeIsRejectedByName() {
+    RuntimeException failure =
+        assertThrows(
+            RuntimeException.class,
+            () ->
+                exerciseDegree(
+                    CsrFixtures.root().resolve("negatives/data-page-range-out-of-file")));
+    assertTrue(
+        failure.getMessage().contains("page range"),
+        "unexpected diagnostic: " + failure.getMessage());
+  }
+
+  @Test
+  void unsupportedBooleanHeaderCodecIsRejectedBeforePages() {
+    assertOpenRejected(
+        smallTable("header-boolean").headerCodec(SyntheticCsrTable.CodecKind.BOOLEAN_BITPACKING),
+        "unsupported codec");
+  }
+
+  @Test
+  void unsupportedAlpHeaderCodecIsRejectedBeforePages() {
+    assertOpenRejected(
+        smallTable("header-alp").headerCodec(SyntheticCsrTable.CodecKind.ALP), "unsupported codec");
+  }
+
+  @Test
+  void truncatedHeaderPageRangeIsRejectedBeforePages() {
+    assertOpenRejected(smallTable("header-truncated").headerPageRangePastFile(), "page range");
+  }
+
+  @Test
+  void headerValueCountMismatchIsRejected() {
+    assertOpenRejected(
+        smallTable("header-count").offsetValueCountDelta(1), "header counts disagree");
+  }
+
+  @Test
+  void oversizedHeaderValueCountIsRejected() {
+    assertOpenRejected(
+        smallTable("header-over-max")
+            .offsetValueCountDelta(CsrGroup.MAX_HEADER_VALUES)
+            .lengthValueCountDelta(CsrGroup.MAX_HEADER_VALUES),
+        "over " + CsrGroup.MAX_HEADER_VALUES);
+  }
+
+  @Test
+  void headerNullChunkIsRejected() {
+    assertOpenRejected(smallTable("header-null").headerNullChunk(), "null side-chunk");
+  }
+
+  @Test
+  void dataColumnCountMismatchIsRejected() {
+    assertOpenRejected(smallTable("data-extra-column").extraDataColumn(), "relationship columns");
+    assertOpenRejected(smallTable("data-missing-column").omitIdColumn(), "relationship columns");
+  }
+
+  @Test
+  void dataRowCountMismatchIsRejected() {
+    assertOpenRejected(smallTable("data-rows").dataRowCount(99), "segments cover");
+  }
+
+  @Test
+  void nonMonotonicHeaderOffsetFailsBeforePublication() {
+    assertScanRejected(
+        smallTable("header-nonmonotonic").offset(RelDirection.FWD, 1, 0), "corrupt CSR window");
+  }
+
+  @Test
+  void listOverrunFailsBeforePublication() {
+    assertScanRejected(
+        smallTable("header-overrun").length(RelDirection.FWD, 0, 10), "corrupt CSR window");
+  }
+
+  @Test
+  void headerOffsetPastDataRowsFailsBeforePublication() {
+    assertScanRejected(
+        smallTable("header-past-rows").offset(RelDirection.FWD, 1, 99), "leaves region end");
+  }
+
+  private SyntheticCsrTable.Builder smallTable(String name) {
+    long[][] fwd = new long[2][];
+    fwd[0] = new long[] {1, 2};
+    fwd[1] = new long[] {0};
+    return SyntheticCsrTable.relationship(name, 100, 2, 2)
+        .direction(RelDirection.FWD, fwd)
+        .nextRelOffset(3);
+  }
+
+  private void assertOpenRejected(SyntheticCsrTable.Builder builder, String expected) {
+    try (SyntheticCsrTable.Built built = builder.build(tempDir)) {
+      RuntimeException failure = assertThrows(RuntimeException.class, built::open);
+      assertTrue(
+          failure.getMessage().contains(expected),
+          "unexpected diagnostic: " + failure.getMessage());
+      assertEquals(0, built.file().outstandingLeases());
+    }
+  }
+
+  private void assertScanRejected(SyntheticCsrTable.Builder builder, String expected) {
+    try (MemoryScope scope = MemoryScope.create("csr-header-negative", ScopeRole.QUERY);
+        SyntheticCsrTable.Built built = builder.build(tempDir)) {
+      MemoryGovernor governor = new MemoryGovernor(64L * 1024 * 1024, new MemoryMetrics());
+      RelTable table = built.open().tables().get(0);
+      DataChunk out = DataChunk.create(SystemConfig.DEFAULT_VECTOR_CAPACITY, governor, scope);
+      try {
+        out.setVector(
+            0,
+            ValueVector.allocate(
+                VectorLayout.internalId(), out.capacity(), out.state(), governor, scope));
+        out.setVector(
+            1,
+            ValueVector.allocate(
+                VectorLayout.internalId(), out.capacity(), out.state(), governor, scope));
+        DataChunk bound = DataChunk.create(SystemConfig.DEFAULT_VECTOR_CAPACITY, governor, scope);
+        try {
+          ValueVector ids =
+              ValueVector.allocate(
+                  VectorLayout.internalId(), bound.capacity(), bound.state(), governor, scope);
+          bound.setVector(0, ids);
+          bound.reset(2);
+          ids.setId(0, new InternalId(table.srcTableId(), 0));
+          ids.setId(1, new InternalId(table.srcTableId(), 1));
+          RelTableScanState scan = table.scan(RelDirection.FWD, List.of(0, 1), governor, scope);
+          scan.init(ids);
+          FormatException failure = assertThrows(FormatException.class, () -> scan.next(out));
+          assertTrue(
+              failure.getMessage().contains(expected),
+              "unexpected diagnostic: " + failure.getMessage());
+          assertEquals(0, out.rowCount());
+          assertEquals(0, built.file().outstandingLeases());
+        } finally {
+          bound.close();
+        }
+      } finally {
+        out.close();
+      }
+    }
+  }
+
+  @Test
+  void negativeFixtureDirectoryIsNotEmpty() {
+    try (var stream = java.nio.file.Files.list(CsrFixtures.root().resolve("negatives"))) {
+      long count = stream.filter(java.nio.file.Files::isRegularFile).count();
+      assertEquals(7, count);
+    } catch (java.io.IOException e) {
+      fail(e);
+    }
+  }
+}

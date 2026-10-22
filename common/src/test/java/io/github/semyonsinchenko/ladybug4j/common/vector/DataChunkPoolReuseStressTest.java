@@ -121,11 +121,15 @@ class DataChunkPoolReuseStressTest {
             for (int i = 0; i <= capacity; i++) {
               offsets[i] = i;
             }
+            int[] positions = new int[capacity];
+            for (int i = 0; i < capacity; i++) {
+              positions[i] = i;
+            }
             chunk
                 .state()
                 .setPackedSlices(
                     PackedChildSlices.validate(
-                        chunk.state().selection(), offsets, capacity, governor, scope));
+                        positions, offsets, capacity, capacity, governor, scope));
             chunk.validateForPublication();
           }
         }

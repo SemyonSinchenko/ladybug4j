@@ -1,0 +1,395 @@
+package io.github.semyonsinchenko.ladybug4j.storage;
+
+import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
+import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntryId;
+import io.github.semyonsinchenko.ladybug4j.catalog.LogicalTypeFrame;
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
+import io.github.semyonsinchenko.ladybug4j.common.support.StateOwnership;
+import io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry;
+import java.util.ArrayList;
+import java.util.EnumMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * A stored inner relationship table: one directional CSR collection per persisted direction, over
+ * the catalog-declared relationship columns. Column 0 is the implicit neighbor internal ID, column
+ * 1 is the catalog {@code _ID} property, and later columns are catalog relationship properties.
+ *
+ * <p>Open validation cross-checks the catalog node pair, multiplicities, stored direction set, and
+ * relationship column layout before any page read. Missing directions, foreign/scan-function
+ * storage, and non-native storage formats fail with the stable unsupported-feature diagnostic.
+ *
+ * <p>Lifetime: one open database file ({@code EXECUTION_GLOBAL}); the table borrows the catalog and
+ * metadata snapshots and owns no buffers.
+ */
+public final class RelTable implements StorageTable {
+
+  /** Support entry for the relationship table contract. */
+  public static final SupportEntry SUPPORT =
+      SupportEntry.implemented(
+          "storage",
+          "RelTable",
+          "LBJ-storage-rel-table",
+          java.util.Set.of(StateOwnership.EXECUTION_GLOBAL, StateOwnership.WORKER_LOCAL),
+          "read-only directional CSR relationship reads of clean v0.21.1 files: persisted "
+              + "directions, internal-ID neighbor/_ID columns, projected properties, packed "
+              + "one-hop expansion with an owned descriptor on the output chunk, and exact "
+              + "degree/count helpers; writes, recursive traversal, and index-backed access are "
+              + "not delivered");
+
+  private final String tableName;
+  private final long relTableId;
+  private final long srcTableId;
+  private final long dstTableId;
+  private final String[] columnNames;
+  private final LogicalTypeFrame[] columnTypes;
+  private final Map<RelDirection, RelTableData> directions;
+  private final long srcRows;
+  private final long dstRows;
+  private final PageFile file;
+
+  private RelTable(
+      String tableName,
+      long relTableId,
+      long srcTableId,
+      long dstTableId,
+      String[] columnNames,
+      LogicalTypeFrame[] columnTypes,
+      Map<RelDirection, RelTableData> directions,
+      long srcRows,
+      long dstRows,
+      PageFile file) {
+    this.tableName = tableName;
+    this.relTableId = relTableId;
+    this.srcTableId = srcTableId;
+    this.dstTableId = dstTableId;
+    this.columnNames = columnNames;
+    this.columnTypes = columnTypes;
+    this.directions = directions;
+    this.srcRows = srcRows;
+    this.dstRows = dstRows;
+    this.file = file;
+  }
+
+  static RelTable open(
+      CatalogEntry entry,
+      CatalogEntry.RelTableInfo info,
+      StorageMetadata.InnerRelStorage inner,
+      Map<Long, Long> nodeTableRows,
+      PageFile file) {
+    if (!(entry.payload() instanceof CatalogEntry.RelGroupPayload payload)) {
+      throw new FormatException(entry.name() + " is not a relationship-group entry");
+    }
+    List<RelDirection> stored = RelDirection.storedDirections(payload);
+    if (stored.isEmpty()) {
+      throw new io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException(
+          StorageContracts.STORAGE_TABLE,
+          entry.name()
+              + ": foreign/scan-function or non-native relationship storage is not a native CSR "
+              + "read");
+    }
+    if (inner.srcTableId() != info.srcTableId() || inner.dstTableId() != info.dstTableId()) {
+      throw new FormatException(
+          entry.name() + ": stored inner table node pair differs from the catalog declaration");
+    }
+    if (inner.srcMultiplicityCode() != info.srcMultiplicityCode()
+        || inner.dstMultiplicityCode() != info.dstMultiplicityCode()) {
+      throw new FormatException(
+          entry.name() + ": stored inner table multiplicities differ from the catalog");
+    }
+    if (inner.directions().size() != stored.size()) {
+      throw new FormatException(
+          entry.name()
+              + ": catalog stores "
+              + stored.size()
+              + " direction(s) but metadata carries "
+              + inner.directions().size());
+    }
+    for (int i = 0; i < stored.size(); i++) {
+      if (inner.directions().get(i).direction() != stored.get(i)) {
+        throw new FormatException(
+            entry.name()
+                + ": direction "
+                + inner.directions().get(i).direction()
+                + " is not the catalog's "
+                + stored.get(i));
+      }
+    }
+    List<CatalogEntry.PropertyDefinition> definitions = payload.properties().definitions();
+    int columnCount = 1;
+    for (CatalogEntry.PropertyDefinition definition : definitions) {
+      int columnId = payload.properties().columnIdOf(definition.propertyId());
+      if (columnId < 1) {
+        throw new FormatException(
+            entry.name()
+                + ": relationship property "
+                + definition.name()
+                + " maps to column "
+                + columnId
+                + " before the _ID column");
+      }
+      columnCount = Math.max(columnCount, columnId + 1);
+    }
+    String[] names = new String[columnCount];
+    LogicalTypeFrame[] types = new LogicalTypeFrame[columnCount];
+    names[0] = "NBR_ID";
+    for (CatalogEntry.PropertyDefinition definition : definitions) {
+      int columnId = payload.properties().columnIdOf(definition.propertyId());
+      names[columnId] = definition.name();
+      types[columnId] = definition.type();
+    }
+    for (int columnId = 1; columnId < columnCount; columnId++) {
+      if (types[columnId] == null) {
+        throw new FormatException(
+            entry.name() + ": catalog leaves relationship column " + columnId + " undefined");
+      }
+    }
+    Map<RelDirection, RelTableData> data = new EnumMap<>(RelDirection.class);
+    for (RelDirection direction : stored) {
+      StorageMetadata.RelDirectionStorage directionStorage = inner.direction(direction);
+      if (directionStorage == null) {
+        throw new FormatException(entry.name() + ": missing metadata for " + direction);
+      }
+      RelTableData tableData =
+          RelTableData.open(entry.name(), direction, inner, directionStorage, columnCount, file);
+      RelTableData.validateColumnTypes(
+          entry.name(), tableData.groups(), types, tableData.neighborTableId());
+      data.put(direction, tableData);
+    }
+    Long srcRows = nodeTableRows.get(inner.srcTableId());
+    Long dstRows = nodeTableRows.get(inner.dstTableId());
+    if (srcRows == null || dstRows == null) {
+      throw new FormatException(
+          entry.name() + ": relationship endpoints are absent from the node-table metadata");
+    }
+    return new RelTable(
+        entry.name(),
+        inner.relTableId(),
+        inner.srcTableId(),
+        inner.dstTableId(),
+        names,
+        types,
+        data,
+        srcRows,
+        dstRows,
+        file);
+  }
+
+  /** The catalog name of the relationship table. */
+  public String tableName() {
+    return tableName;
+  }
+
+  /** The relationship table's catalog identifier. */
+  public long relTableId() {
+    return relTableId;
+  }
+
+  /** The source node table identifier. */
+  public long srcTableId() {
+    return srcTableId;
+  }
+
+  /** The destination node table identifier. */
+  public long dstTableId() {
+    return dstTableId;
+  }
+
+  /** The number of stored columns, including the implicit neighbor-ID column. */
+  public int columnCount() {
+    return columnNames.length;
+  }
+
+  /** The catalog name of one stored column. */
+  public String columnName(int columnId) {
+    return columnNames[columnId];
+  }
+
+  /** The logical type of one stored column; column 0 is the neighbor internal ID. */
+  public LogicalTypeFrame columnType(int columnId) {
+    return columnTypes[columnId];
+  }
+
+  /** Whether the catalog stores {@code direction}. */
+  public boolean stores(RelDirection direction) {
+    return directions.containsKey(direction);
+  }
+
+  /** The table's stored directions in native order. */
+  public List<RelDirection> storedDirections() {
+    List<RelDirection> out = new ArrayList<>();
+    for (RelDirection direction : List.of(RelDirection.FWD, RelDirection.BWD)) {
+      if (directions.containsKey(direction)) {
+        out.add(direction);
+      }
+    }
+    return out;
+  }
+
+  /** The persisted collection, or the stable unsupported-feature refusal. */
+  private RelTableData requireDirection(RelDirection direction) {
+    RelTableData data = directions.get(direction);
+    if (data == null) {
+      throw new io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException(
+          StorageContracts.STORAGE_TABLE,
+          tableName + ": direction " + direction + " is not stored by the catalog");
+    }
+    return data;
+  }
+
+  /**
+   * Opens a reusable worker-local scan over {@code columnIds} (relationship column ids in output
+   * order). The projection must include the neighbor-ID column 0. {@code mask} may be {@code null}.
+   * The governor/scope own the packed descriptor's off-heap buffers.
+   */
+  public RelTableScanState scan(
+      RelDirection direction,
+      List<Integer> columnIds,
+      SemiMask mask,
+      MemoryGovernor governor,
+      MemoryScope scope) {
+    if (columnIds.isEmpty()) {
+      throw new FormatException(tableName + ": a scan must project at least one column");
+    }
+    if (!columnIds.contains(0)) {
+      throw new FormatException(
+          tableName + ": a relationship scan must project the neighbor-ID column 0");
+    }
+    int[] ids = new int[columnIds.size()];
+    java.util.Set<Integer> seen = java.util.HashSet.newHashSet(ids.length);
+    for (int slot = 0; slot < ids.length; slot++) {
+      int columnId = columnIds.get(slot);
+      if (columnId < 0 || columnId >= columnNames.length) {
+        throw new FormatException(
+            tableName
+                + ": projection names relationship column "
+                + columnId
+                + " outside 0.."
+                + (columnNames.length - 1));
+      }
+      if (!seen.add(columnId)) {
+        throw new FormatException(tableName + ": projection repeats column " + columnId);
+      }
+      ids[slot] = columnId;
+    }
+    RelTableData tableData = requireDirection(direction);
+    return new RelTableScanState(
+        this,
+        tableData,
+        ids,
+        mask,
+        file,
+        boundRowCount(tableData),
+        neighborRowCount(tableData),
+        tableData.nextRelOffset(),
+        governor,
+        scope);
+  }
+
+  /** Convenience overload without a neighbor mask. */
+  public RelTableScanState scan(
+      RelDirection direction, List<Integer> columnIds, MemoryGovernor governor, MemoryScope scope) {
+    return scan(direction, columnIds, null, governor, scope);
+  }
+
+  /**
+   * The exact visible degree of {@code nodeOffset} in {@code direction}. Header lengths are used
+   * only when the group's visibility tracks no hidden row and no neighbor mask applies.
+   */
+  public long degree(RelDirection direction, long nodeOffset) {
+    return degree(direction, nodeOffset, null);
+  }
+
+  /** Exact visible degree with an optional neighbor mask. */
+  public long degree(RelDirection direction, long nodeOffset, SemiMask mask) {
+    RelTableData data = requireDirection(direction);
+    long rows = boundRowCount(data);
+    if (nodeOffset < 0 || nodeOffset >= rows) {
+      throw new FormatException(
+          tableName
+              + ": degree node offset "
+              + nodeOffset
+              + " leaves the bound table's "
+              + rows
+              + " rows");
+    }
+    CsrGroup group = data.groupFor(nodeOffset);
+    if (group == null || group.isEmpty()) {
+      return 0;
+    }
+    int nodeInGroup = (int) (nodeOffset % SystemConfig.NODE_GROUP_SIZE);
+    return RelTableScanState.countRange(
+        group,
+        nodeInGroup,
+        nodeInGroup + 1,
+        mask,
+        data.neighborTableId(),
+        neighborRowCount(data),
+        file);
+  }
+
+  /** The exact visible degree summed over {@code [start, endExclusive)}. */
+  public long count(RelDirection direction, long start, long endExclusive) {
+    return count(direction, start, endExclusive, null);
+  }
+
+  /** Exact visible degree summed over a half-open bound-node range with an optional mask. */
+  public long count(RelDirection direction, long start, long endExclusive, SemiMask mask) {
+    if (endExclusive < start) {
+      throw new IllegalArgumentException(
+          "count range [" + start + ", " + endExclusive + ") is reversed");
+    }
+    RelTableData data = requireDirection(direction);
+    long boundRows = boundRowCount(data);
+    if (start < 0 || endExclusive > boundRows) {
+      throw new FormatException(
+          tableName
+              + ": count range ["
+              + start
+              + ", "
+              + endExclusive
+              + ") leaves the bound "
+              + "table's "
+              + boundRows
+              + " rows");
+    }
+    long total = 0;
+    long node = start;
+    while (node < endExclusive) {
+      long groupIndex = node / SystemConfig.NODE_GROUP_SIZE;
+      long groupEnd = Math.min(endExclusive, (groupIndex + 1) * SystemConfig.NODE_GROUP_SIZE);
+      CsrGroup group = data.groupFor(node);
+      if (group != null && !group.isEmpty()) {
+        long groupBase = groupIndex * SystemConfig.NODE_GROUP_SIZE;
+        int from = (int) (node - groupBase);
+        int to = (int) (groupEnd - groupBase);
+        total =
+            Math.addExact(
+                total,
+                RelTableScanState.countRange(
+                    group, from, to, mask, data.neighborTableId(), neighborRowCount(data), file));
+      }
+      node = groupEnd;
+    }
+    return total;
+  }
+
+  private long boundRowCount(RelTableData data) {
+    return data.direction() == RelDirection.FWD ? srcRows : dstRows;
+  }
+
+  private long neighborRowCount(RelTableData data) {
+    return data.direction() == RelDirection.FWD ? dstRows : srcRows;
+  }
+
+  PageFile file() {
+    return file;
+  }
+
+  static String unsigned(long value) {
+    return CatalogEntryId.ofUnsigned(value).toUnsignedString();
+  }
+}

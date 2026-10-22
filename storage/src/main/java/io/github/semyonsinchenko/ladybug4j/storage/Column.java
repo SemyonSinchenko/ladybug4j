@@ -39,6 +39,8 @@ final class Column {
     STRING,
     /** Raw one-byte-per-value bodies (string dictionary data). */
     BYTES,
+    /** Eight-byte relationship/node offsets with an injected common table id. */
+    INTERNAL_ID,
   }
 
   private final String tableName;
@@ -52,6 +54,7 @@ final class Column {
   private final List<Segment> segments;
   private final long numRows;
   private final String dictionaryLocation;
+  private final long commonTableId;
   private final Column dictionaryIndex;
   private final Column dictionaryOffset;
   private final Column dictionaryData;
@@ -71,6 +74,7 @@ final class Column {
       List<Segment> segments,
       long numRows,
       String dictionaryLocation,
+      long commonTableId,
       Column dictionaryIndex,
       Column dictionaryOffset,
       Column dictionaryData) {
@@ -89,6 +93,7 @@ final class Column {
     this.segments = segments;
     this.numRows = numRows;
     this.dictionaryLocation = dictionaryLocation;
+    this.commonTableId = commonTableId;
   }
 
   /**
@@ -184,9 +189,68 @@ final class Column {
         segments,
         total,
         dictionaryLocation,
+        -1L,
         dictionaryIndex,
         dictionaryOffset,
         dictionaryData);
+  }
+
+  /**
+   * Opens the implicit internal-ID column of a relationship table. The on-disk body is one
+   * eight-byte offset per row; decoded values carry {@code commonTableId} (the neighbor table for
+   * column 0, the relationship table for column 1). No null side-column is allowed.
+   */
+  static Column openInternalId(
+      String tableName,
+      int columnId,
+      String columnName,
+      LogicalTypeFrame type,
+      StorageMetadata.ColumnChunk chunk,
+      PageFile file,
+      long expectedRows,
+      ScanMetrics metrics,
+      long commonTableId) {
+    Pairing pairing = pairing(tableName, columnId, columnName, type);
+    if (pairing.form() != ValueForm.INTERNAL_ID) {
+      throw new FormatException(
+          tableName + " column " + columnName + ": expected an INTERNAL_ID body");
+    }
+    List<Segment> segments =
+        openSegments(tableName, columnId, columnName, pairing, chunk, file, metrics);
+    long total = 0;
+    for (Segment segment : segments) {
+      if (segment.data().nullData() != null) {
+        throw new FormatException(
+            tableName + " column " + columnName + ": internal-ID column carries a null chunk");
+      }
+      total += segment.numValues();
+    }
+    if (total != expectedRows) {
+      throw new FormatException(
+          tableName
+              + " column "
+              + columnName
+              + ": segments cover "
+              + total
+              + " values but the chunk declares "
+              + expectedRows);
+    }
+    return new Column(
+        tableName,
+        columnId,
+        columnName,
+        pairing.form(),
+        pairing.valueWidth(),
+        pairing.signed(),
+        file,
+        metrics,
+        segments,
+        total,
+        null,
+        commonTableId,
+        null,
+        null,
+        null);
   }
 
   /** The declared value total of a sub-chunk, which its own segments must cover exactly. */
@@ -239,6 +303,7 @@ final class Column {
         List.of(segment),
         segmentData.numValues(),
         null,
+        -1L,
         null,
         null,
         null);
@@ -260,6 +325,7 @@ final class Column {
               pairing(tableName, columnId, columnName, type).valueWidth(), true);
       case BOOLEAN -> VectorLayout.booleanLayout(true);
       case STRING -> VectorLayout.utf8(true);
+      case INTERNAL_ID -> VectorLayout.internalId();
       case BYTES -> throw new IllegalStateException("byte bodies have no execution layout");
     };
   }
@@ -309,6 +375,9 @@ final class Column {
       case SerializedLogicalType.LOGICAL_STRING:
         requirePhysical(where, physical, SerializedLogicalType.PHYSICAL_STRING);
         return new Pairing(ValueForm.STRING, 0, false);
+      case 42: // INTERNAL_ID: on disk one eight-byte unsigned offset
+        requirePhysical(where, physical, SerializedLogicalType.PHYSICAL_INTERNAL_ID);
+        return new Pairing(ValueForm.INTERNAL_ID, 8, false);
       default:
         throw new UnsupportedFeatureException(
             StorageContracts.NODE_TABLE,
@@ -376,6 +445,7 @@ final class Column {
       case INTEGER -> VectorLayout.fixedWidth(valueWidth, true);
       case BOOLEAN -> VectorLayout.booleanLayout(true);
       case STRING -> VectorLayout.utf8(true);
+      case INTERNAL_ID -> VectorLayout.internalId();
       case BYTES -> throw new IllegalStateException("byte bodies have no execution layout");
     };
   }
@@ -529,8 +599,15 @@ final class Column {
           output.setNull(row);
           continue;
         }
-        output.setNonNull(row);
-        if (form == ValueForm.INTEGER) {
+        if (form != ValueForm.INTERNAL_ID) {
+          output.setNonNull(row);
+        }
+        if (form == ValueForm.INTERNAL_ID) {
+          output.setId(
+              row,
+              new io.github.semyonsinchenko.ladybug4j.common.compat.InternalId(
+                  commonTableId, values[valueIndex]));
+        } else if (form == ValueForm.INTEGER) {
           switch (valueWidth) {
             case 8 -> output.setLong(row, values[valueIndex]);
             case 4 -> output.setInt(row, (int) values[valueIndex]);
@@ -645,6 +722,154 @@ final class Column {
             dictionaryLocation + ": dictionary offset " + offset + " decreases below " + previous);
       }
       previous = offset;
+    }
+  }
+
+  /**
+   * Decodes ascending selected positions that may exceed the inline int window (a CSR data group is
+   * not bounded by {@code NODE_GROUP_SIZE}). Each contiguous same-page run is at most one page of
+   * values, so the relative span stays an int.
+   */
+  void scanLongPositions(long[] positions, int count, ValueVector output, int outputOffset) {
+    if (form == ValueForm.STRING) {
+      throw new IllegalStateException("string columns decode through scanStringLongPositions");
+    }
+    int i = 0;
+    while (i < count) {
+      Segment segment = requireSegment(positions[i]);
+      long offsetInSegment = positions[i] - segment.startValue;
+      long valuesPerPage = segment.valuesPerPage();
+      int runEnd = i + 1;
+      while (runEnd < count
+          && positions[runEnd] - segment.startValue < segment.numValues()
+          && (positions[runEnd] - segment.startValue) / valuesPerPage
+              == offsetInSegment / valuesPerPage) {
+        runEnd++;
+      }
+      long first = offsetInSegment;
+      int span = (int) (positions[runEnd - 1] - positions[i] + 1);
+      long[] values = valueScratch(span);
+      segment.decodeValues(first, span, values, 0);
+      long[] nulls = nullScratch(span);
+      boolean decodeNulls = segment.nullCodec != null;
+      if (decodeNulls) {
+        segment.decodeNulls(first, span, nulls, 0);
+      }
+      for (int run = 0; run < runEnd - i; run++) {
+        int row = outputOffset + i + run;
+        int valueIndex = (int) (positions[i + run] - positions[i]);
+        boolean isNull = decodeNulls && nulls[valueIndex] != 0;
+        if (isNull) {
+          output.setNull(row);
+          continue;
+        }
+        if (form != ValueForm.INTERNAL_ID) {
+          output.setNonNull(row);
+        }
+        if (form == ValueForm.INTERNAL_ID) {
+          output.setId(
+              row,
+              new io.github.semyonsinchenko.ladybug4j.common.compat.InternalId(
+                  commonTableId, values[valueIndex]));
+        } else if (form == ValueForm.INTEGER) {
+          switch (valueWidth) {
+            case 8 -> output.setLong(row, values[valueIndex]);
+            case 4 -> output.setInt(row, (int) values[valueIndex]);
+            case 2 -> output.setShort(row, (short) values[valueIndex]);
+            default -> output.setByte(row, (byte) values[valueIndex]);
+          }
+        } else {
+          output.setBoolean(row, values[valueIndex] != 0);
+        }
+      }
+      i = runEnd;
+    }
+  }
+
+  /** String long-base variant of {@link #scanStringPositions}. */
+  void scanStringLongPositions(long[] positions, int count, ValueVector output, int outputOffset) {
+    if (form != ValueForm.STRING) {
+      throw new IllegalStateException("scanStringLongPositions requires a string column");
+    }
+    if (count == 0) {
+      return;
+    }
+    Segment segment = requireSegment(positions[0]);
+    if (positions[count - 1] - segment.startValue >= segment.numValues()) {
+      throw new FormatException(
+          tableName + " column " + columnName + ": string run crosses the segment boundary");
+    }
+    long[] indexes = new long[count];
+    dictionaryIndex.decodeSelectedLong(positions, count, indexes, 0);
+    long minIndex = Long.MAX_VALUE;
+    long maxIndex = Long.MIN_VALUE;
+    for (int i = 0; i < count; i++) {
+      if (indexes[i] < 0 || indexes[i] >= dictionaryOffset.numRows()) {
+        throw new FormatException(
+            dictionaryLocation + ": dictionary index " + indexes[i] + " leaves the offset table");
+      }
+      minIndex = Math.min(minIndex, indexes[i]);
+      maxIndex = Math.max(maxIndex, indexes[i]);
+    }
+    boolean needTerminalOffset = maxIndex + 1 >= dictionaryOffset.numRows();
+    long[] offsets = new long[(int) (maxIndex - minIndex + 2)];
+    dictionaryOffset.decodeContiguous(minIndex, offsets.length - 1, offsets, 0);
+    if (needTerminalOffset) {
+      offsets[offsets.length - 1] = dictionaryData.numRows();
+    } else {
+      dictionaryOffset.decodeContiguous(maxIndex + 1, 1, offsets, offsets.length - 1);
+    }
+    validateOffsets(offsets, dictionaryData.numRows());
+    long fromByte = offsets[0];
+    long toByte = offsets[offsets.length - 1];
+    int dataLength = (int) (toByte - fromByte);
+    byte[] data = new byte[dataLength];
+    dictionaryData.readBytes(fromByte, dataLength, data, 0);
+    long[] nulls = new long[count];
+    boolean decodeNulls = segment.nullCodec != null;
+    if (decodeNulls) {
+      long first = positions[0] - segment.startValue;
+      int span = (int) (positions[count - 1] - positions[0] + 1);
+      segment.decodeNulls(first, span, nulls, 0);
+    }
+    MemorySegment dataView = MemorySegment.ofArray(data);
+    for (int i = 0; i < count; i++) {
+      int row = outputOffset + i;
+      if (decodeNulls && nulls[(int) (positions[i] - positions[0])] != 0) {
+        output.appendUtf8(row, dataView, 0, 0);
+        output.setNull(row);
+        continue;
+      }
+      int index = (int) (indexes[i] - minIndex);
+      int start = (int) (offsets[index] - fromByte);
+      int end = (int) (offsets[index + 1] - fromByte);
+      output.appendUtf8(row, dataView, start, end - start);
+      output.setNonNull(row);
+    }
+  }
+
+  /** Long-base variant of {@link #decodeSelected}. */
+  void decodeSelectedLong(long[] positions, int count, long[] dst, int dstOffset) {
+    int i = 0;
+    while (i < count) {
+      Segment segment = requireSegment(positions[i]);
+      long offsetInSegment = positions[i] - segment.startValue;
+      long valuesPerPage = segment.valuesPerPage();
+      int runEnd = i + 1;
+      while (runEnd < count
+          && positions[runEnd] - segment.startValue < segment.numValues()
+          && (positions[runEnd] - segment.startValue) / valuesPerPage
+              == offsetInSegment / valuesPerPage) {
+        runEnd++;
+      }
+      long first = offsetInSegment;
+      int span = (int) (positions[runEnd - 1] - positions[i] + 1);
+      long[] scratch = valueScratch(span);
+      segment.decodeValues(first, span, scratch, 0);
+      for (int run = 0; run < runEnd - i; run++) {
+        dst[dstOffset + i + run] = scratch[(int) (positions[i + run] - positions[i])];
+      }
+      i = runEnd;
     }
   }
 

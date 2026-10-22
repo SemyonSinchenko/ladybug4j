@@ -1,0 +1,269 @@
+package io.github.semyonsinchenko.ladybug4j.storage;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+
+import io.github.semyonsinchenko.ladybug4j.common.compat.InternalId;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
+import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
+import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
+import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
+import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
+import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/**
+ * The synthetic CSR builder must open through the production catalog/metadata/relationship readers
+ * and reproduce the native fixture's column layout, stored directions, degrees, and adjacency.
+ */
+class SyntheticCsrTableTest {
+
+  @Test
+  void syntheticBulkGraphOpensWithNativeBulkrelFacts(@TempDir Path tempDir) {
+    long[][] fwd = new long[SystemConfig.NODE_GROUP_SIZE + 8][];
+    fwd[0] = new long[] {1};
+    fwd[1023] = new long[] {2};
+    fwd[SystemConfig.NODE_GROUP_SIZE] = new long[] {3};
+    fwd[SystemConfig.NODE_GROUP_SIZE + 3] = new long[] {4};
+    fwd[SystemConfig.NODE_GROUP_SIZE + 7] = new long[] {0};
+    long[][] bwd = new long[SystemConfig.NODE_GROUP_SIZE + 8][];
+    bwd[0] = new long[] {SystemConfig.NODE_GROUP_SIZE + 7};
+    bwd[1] = new long[] {0};
+    bwd[2] = new long[] {1023};
+    bwd[3] = new long[] {SystemConfig.NODE_GROUP_SIZE};
+    bwd[4] = new long[] {SystemConfig.NODE_GROUP_SIZE + 3};
+
+    try (SyntheticCsrTable.Built built =
+            SyntheticCsrTable.relationship("bulkrel", 7, 2, 2)
+                .direction(RelDirection.FWD, fwd)
+                .direction(RelDirection.BWD, bwd)
+                .int64Property("w")
+                .nextRelOffset(5)
+                .build(tempDir);
+        CsrFixtures.Opened nativeOpened = CsrFixtures.open("csr-scan-db", "bulkrel")) {
+      RelGroup group = built.open();
+      RelTable table = group.tables().get(0);
+      RelTable nativeTable = nativeOpened.table();
+
+      assertEquals("bulkrel", table.tableName());
+      assertEquals(nativeTable.columnCount(), table.columnCount());
+      for (int column = 0; column < table.columnCount(); column++) {
+        assertEquals(nativeTable.columnName(column), table.columnName(column));
+        if (column > 0) {
+          assertEquals(nativeTable.columnType(column), table.columnType(column));
+        }
+      }
+      assertEquals(nativeTable.storedDirections(), table.storedDirections());
+
+      for (long node :
+          new long[] {
+            0,
+            1,
+            2,
+            3,
+            4,
+            1023,
+            SystemConfig.NODE_GROUP_SIZE,
+            SystemConfig.NODE_GROUP_SIZE + 3,
+            SystemConfig.NODE_GROUP_SIZE + 7
+          }) {
+        assertEquals(
+            nativeTable.degree(RelDirection.FWD, node), table.degree(RelDirection.FWD, node));
+        assertEquals(
+            nativeTable.degree(RelDirection.BWD, node), table.degree(RelDirection.BWD, node));
+      }
+      assertEquals(5, table.count(RelDirection.FWD, 0, SystemConfig.NODE_GROUP_SIZE + 8));
+      assertEquals(5, table.count(RelDirection.BWD, 0, SystemConfig.NODE_GROUP_SIZE + 8));
+
+      assertEquals(
+          neighbors(expand(nativeTable, RelDirection.FWD, SystemConfig.NODE_GROUP_SIZE + 7)),
+          neighbors(expand(table, RelDirection.FWD, SystemConfig.NODE_GROUP_SIZE + 7)));
+      assertEquals(
+          relationships(expand(nativeTable, RelDirection.FWD, SystemConfig.NODE_GROUP_SIZE + 7)),
+          relationships(expand(table, RelDirection.FWD, SystemConfig.NODE_GROUP_SIZE + 7)));
+      assertEquals(
+          neighbors(expand(nativeTable, RelDirection.BWD, 0)),
+          neighbors(expand(table, RelDirection.BWD, 0)));
+    }
+  }
+
+  @Test
+  void emptyGroupsAndGapRowsYieldZeroChildren(@TempDir Path tempDir) {
+    try (SyntheticCsrTable.Built built =
+        SyntheticCsrTable.relationship("emptyrel", 9, 2, 2)
+            .rows(4, 4)
+            .direction(RelDirection.FWD, new long[4][])
+            .gaps(RelDirection.FWD, 3)
+            .build(tempDir)) {
+      RelTable table = built.open().tables().get(0);
+      for (int node = 0; node < 4; node++) {
+        assertEquals(0, table.degree(RelDirection.FWD, node));
+      }
+      assertEquals(0, table.count(RelDirection.FWD, 0, 4));
+      assertEquals(0, expand(table, RelDirection.FWD, 0).size());
+    }
+    try (SyntheticCsrTable.Built built =
+        SyntheticCsrTable.relationship("no-checkpoint", 10, 2, 2)
+            .rows(4, 4)
+            .direction(RelDirection.FWD, new long[4][])
+            .emptyGroups()
+            .build(tempDir)) {
+      RelTable table = built.open().tables().get(0);
+      assertEquals(0, table.degree(RelDirection.FWD, 0));
+      assertEquals(0, expand(table, RelDirection.FWD, 0).size());
+    }
+  }
+
+  @Test
+  void persistedDirectionVariantsAreHonored(@TempDir Path tempDir) {
+    long[][] fwd = new long[2][];
+    fwd[0] = new long[] {1};
+    long[][] bwd = new long[2][];
+    bwd[1] = new long[] {0};
+    try (SyntheticCsrTable.Built built =
+        SyntheticCsrTable.relationship("fwd_only", 11, 2, 2)
+            .direction(RelDirection.FWD, fwd)
+            .build(tempDir)) {
+      RelTable table = built.open().tables().get(0);
+      assertEquals(List.of(RelDirection.FWD), table.storedDirections());
+      assertEquals(1, table.degree(RelDirection.FWD, 0));
+      assertThrows(
+          UnsupportedFeatureException.class,
+          () -> table.scan(RelDirection.BWD, List.of(0, 1), null, null, null));
+    }
+    try (SyntheticCsrTable.Built built =
+        SyntheticCsrTable.relationship("bwd_only", 12, 2, 2)
+            .direction(RelDirection.BWD, bwd)
+            .build(tempDir)) {
+      RelTable table = built.open().tables().get(0);
+      assertEquals(List.of(RelDirection.BWD), table.storedDirections());
+      assertEquals(1, table.degree(RelDirection.BWD, 1));
+      assertThrows(
+          UnsupportedFeatureException.class,
+          () -> table.scan(RelDirection.FWD, List.of(0, 1), null, null, null));
+    }
+  }
+
+  @Test
+  void versionRecordsHideDataRowsButKeepTheListOrder(@TempDir Path tempDir) {
+    long[][] fwd = new long[1][];
+    fwd[0] = new long[] {1, 2, 3};
+    try (MemoryScope scope = MemoryScope.create("synthetic-csr-versions", ScopeRole.QUERY);
+        SyntheticCsrTable.Built built =
+            SyntheticCsrTable.relationship("hidden", 13, 2, 2)
+                .direction(RelDirection.FWD, fwd)
+                .hideRows(RelDirection.FWD, 1)
+                .build(tempDir)) {
+      MemoryGovernor governor = new MemoryGovernor(64L * 1024 * 1024, new MemoryMetrics());
+      RelTable table = built.open().tables().get(0);
+      assertEquals(2, table.degree(RelDirection.FWD, 0));
+      List<long[]> children = expand(table, RelDirection.FWD, 0, governor, scope);
+      assertEquals(2, children.size());
+      assertEquals(1, children.get(0)[0]);
+      assertEquals(3, children.get(1)[0]);
+    }
+  }
+
+  @Test
+  void supportedHeaderAndDataCodecsDecode(@TempDir Path tempDir) {
+    long[][] fwd = new long[2][];
+    fwd[0] = new long[] {1, 2};
+    try (SyntheticCsrTable.Built built =
+        SyntheticCsrTable.relationship("bitpacked", 14, 2, 2)
+            .direction(RelDirection.FWD, fwd)
+            .headerCodec(SyntheticCsrTable.CodecKind.INTEGER_BITPACKING)
+            .dataCodec(SyntheticCsrTable.CodecKind.INTEGER_BITPACKING)
+            .build(tempDir)) {
+      RelTable table = built.open().tables().get(0);
+      assertEquals(2, table.degree(RelDirection.FWD, 0));
+      assertEquals(0, table.degree(RelDirection.FWD, 1));
+      assertEquals(2, expand(table, RelDirection.FWD, 0).size());
+    }
+    try (SyntheticCsrTable.Built built =
+        SyntheticCsrTable.relationship("constant", 15, 2, 2)
+            .direction(RelDirection.FWD, new long[2][])
+            .headerCodec(SyntheticCsrTable.CodecKind.CONSTANT)
+            .build(tempDir)) {
+      RelTable table = built.open().tables().get(0);
+      assertEquals(0, table.degree(RelDirection.FWD, 0));
+      assertEquals(0, expand(table, RelDirection.FWD, 0).size());
+    }
+  }
+
+  private static List<long[]> expand(RelTable table, RelDirection direction, long node) {
+    try (MemoryScope scope = MemoryScope.create("synthetic-expand", ScopeRole.QUERY)) {
+      MemoryGovernor governor = new MemoryGovernor(64L * 1024 * 1024, new MemoryMetrics());
+      return expand(table, direction, node, governor, scope);
+    }
+  }
+
+  private static List<long[]> expand(
+      RelTable table,
+      RelDirection direction,
+      long node,
+      MemoryGovernor governor,
+      MemoryScope scope) {
+    DataChunk bound = DataChunk.create(SystemConfig.DEFAULT_VECTOR_CAPACITY, governor, scope);
+    DataChunk out = DataChunk.create(SystemConfig.DEFAULT_VECTOR_CAPACITY, governor, scope);
+    try {
+      ValueVector ids =
+          ValueVector.allocate(
+              VectorLayout.internalId(), bound.capacity(), bound.state(), governor, scope);
+      bound.setVector(0, ids);
+      bound.reset(1);
+      ids.setId(0, new InternalId(table.srcTableId(), node));
+      out.setVector(
+          0,
+          ValueVector.allocate(
+              VectorLayout.internalId(), out.capacity(), out.state(), governor, scope));
+      out.setVector(
+          1,
+          ValueVector.allocate(
+              VectorLayout.internalId(), out.capacity(), out.state(), governor, scope));
+      RelTableScanState scan = table.scan(direction, List.of(0, 1), governor, scope);
+      scan.init(ids);
+      List<long[]> children = new ArrayList<>();
+      while (true) {
+        int count = scan.next(out);
+        if (count < 0) {
+          break;
+        }
+        for (int row = 0; row < count; row++) {
+          InternalId neighbor = out.vector(0).getId(row);
+          InternalId relationship = out.vector(1).getId(row);
+          long neighborTableId =
+              direction == RelDirection.FWD ? table.dstTableId() : table.srcTableId();
+          assertEquals(neighborTableId, neighbor.tableId());
+          assertEquals(table.relTableId(), relationship.tableId());
+          children.add(new long[] {neighbor.offset(), relationship.offset()});
+        }
+      }
+      return children;
+    } finally {
+      bound.close();
+      out.close();
+    }
+  }
+
+  private static List<Long> neighbors(List<long[]> children) {
+    List<Long> out = new ArrayList<>();
+    for (long[] child : children) {
+      out.add(child[0]);
+    }
+    return out;
+  }
+
+  private static List<Long> relationships(List<long[]> children) {
+    List<Long> out = new ArrayList<>();
+    for (long[] child : children) {
+      out.add(child[1]);
+    }
+    return out;
+  }
+}

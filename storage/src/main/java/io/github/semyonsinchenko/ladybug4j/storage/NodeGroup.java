@@ -49,8 +49,8 @@ public final class NodeGroup {
   }
 
   /**
-   * Validates and builds one node group from decoded metadata. CSR-format groups are the stage-09
-   * relationship-read placeholder and fail deterministically before any page read.
+   * Validates and builds one node group from decoded metadata. CSR-format groups belong to the
+   * relationship path ({@link CsrGroup}) and fail deterministically here before any page read.
    */
   static NodeGroup open(
       String tableName, NodeGroupMetadata metadata, int columnCount, long filePageCount) {
@@ -60,7 +60,7 @@ public final class NodeGroup {
           tableName
               + " node group "
               + metadata.groupIndex()
-              + ": relationship/CSR column reads are stage-09 scope");
+              + ": CSR relationship groups read through storage.CsrGroup, not the node-table path");
     }
     if (metadata.checkpointed() == null) {
       throw new FormatException(

@@ -37,8 +37,9 @@ public final class StorageContracts {
           "StorageTable",
           "LBJ-storage-table",
           Set.of(StateOwnership.DURABLE),
-          "read-only node-table storage of clean v0.21.1 files (F0 prerequisites, no pending "
-              + "WAL/shadow artifacts); relationship and index-backed tables stay placeholders");
+          "read-only node-table and relationship-table storage of clean v0.21.1 files (F0 "
+              + "prerequisites, no pending WAL/shadow artifacts); index-backed tables stay "
+              + "placeholders");
 
   /**
    * The node-table scan surface: catalog-backed open with full geometry validation, projected
@@ -63,8 +64,8 @@ public final class StorageContracts {
           "LBJ-storage-node-group",
           Set.of(StateOwnership.EXECUTION_GLOBAL),
           "checkpointed REGULAR node groups of v0.21.1 node tables: morsels of at most one vector "
-              + "capacity that never cross a chunked-group boundary; CSR-format groups stay the "
-              + "stage-09 placeholder");
+              + "capacity that never cross a chunked-group boundary; CSR-format relationship "
+              + "groups are opened by CsrGroup/RelTableData");
 
   /** The node groups of one node table in native ID order. */
   public static final SupportEntry NODE_GROUP_COLLECTION =
@@ -89,8 +90,29 @@ public final class StorageContracts {
               + "decode into dense morsels of at most one vector capacity");
 
   /** Durable CSR group contract. */
-  public static final SupportEntry CSR_GROUP =
-      placeholder("storage", "CsrGroup", "LBJ-storage-csr-group", Set.of(StateOwnership.DURABLE));
+  public static final SupportEntry CSR_GROUP = CsrGroup.SUPPORT;
+
+  /** Durable relationship-group contract. */
+  public static final SupportEntry REL_GROUP = RelGroup.SUPPORT;
+
+  /** The inner relationship-table contract. */
+  public static final SupportEntry REL_TABLE = RelTable.SUPPORT;
+
+  /** Persisted directional CSR collection contract. */
+  public static final SupportEntry REL_DIRECTION =
+      implemented(
+          "storage",
+          "RelDirection",
+          "LBJ-storage-rel-direction",
+          Set.of(StateOwnership.IMMUTABLE_PLAN),
+          "native RelDataDirection codes FWD/BWD, bound and neighbor table resolution, and the "
+              + "catalog-declared stored direction set");
+
+  /** The reusable packed relationship-expansion state. */
+  public static final SupportEntry REL_TABLE_SCAN_STATE = RelTableScanState.SUPPORT;
+
+  /** Unsupported CSR operation boundary: writes, recursion, indexes, predicates, local rows. */
+  public static final SupportEntry CSR_PLACEHOLDERS = CsrPlaceholders.SUPPORT;
 
   /** Durable compression codec contract. */
   public static final SupportEntry CODEC =
@@ -411,6 +433,11 @@ public final class StorageContracts {
         NODE_GROUP_COLLECTION,
         CHUNKED_NODE_GROUP,
         CSR_GROUP,
+        REL_GROUP,
+        REL_TABLE,
+        REL_DIRECTION,
+        REL_TABLE_SCAN_STATE,
+        CSR_PLACEHOLDERS,
         CODEC,
         CODECS,
         COLUMN_PREDICATE,

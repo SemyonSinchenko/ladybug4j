@@ -1222,10 +1222,21 @@
       {
         "area": "storage",
         "contract": "CsrGroup",
-        "status": "PLACEHOLDER",
+        "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-storage-csr-group",
         "ownership": [
           "DURABLE"
+        ],
+        "supportedScope": "checkpointed CSR node groups of clean v0.21.1 relationship tables: optional empty groups, offset/length header chunks, data-column geometry, packed-density gaps, and committed visibility; no writes or checkpoint merging"
+      },
+      {
+        "area": "storage",
+        "contract": "CsrPlaceholders",
+        "status": "PLACEHOLDER",
+        "diagnosticId": "LBJ-storage-csr-placeholders",
+        "ownership": [
+          "DURABLE",
+          "EXECUTION_GLOBAL"
         ],
         "supportedScope": ""
       },
@@ -1288,7 +1299,7 @@
         "ownership": [
           "EXECUTION_GLOBAL"
         ],
-        "supportedScope": "checkpointed REGULAR node groups of v0.21.1 node tables: morsels of at most one vector capacity that never cross a chunked-group boundary; CSR-format groups stay the stage-09 placeholder"
+        "supportedScope": "checkpointed REGULAR node groups of v0.21.1 node tables: morsels of at most one vector capacity that never cross a chunked-group boundary; CSR-format relationship groups are opened by CsrGroup/RelTableData"
       },
       {
         "area": "storage",
@@ -1372,6 +1383,48 @@
       },
       {
         "area": "storage",
+        "contract": "RelDirection",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-storage-rel-direction",
+        "ownership": [
+          "IMMUTABLE_PLAN"
+        ],
+        "supportedScope": "native RelDataDirection codes FWD/BWD, bound and neighbor table resolution, and the catalog-declared stored direction set"
+      },
+      {
+        "area": "storage",
+        "contract": "RelGroup",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-storage-rel-group",
+        "ownership": [
+          "EXECUTION_GLOBAL",
+          "WORKER_LOCAL"
+        ],
+        "supportedScope": "read-only relationship groups of clean v0.21.1 files: one RelTable per catalog inner node pair with validated endpoints and persisted directions; no writes, multi-inner collection scans, partitioning, or index-backed access"
+      },
+      {
+        "area": "storage",
+        "contract": "RelTable",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-storage-rel-table",
+        "ownership": [
+          "EXECUTION_GLOBAL",
+          "WORKER_LOCAL"
+        ],
+        "supportedScope": "read-only directional CSR relationship reads of clean v0.21.1 files: persisted directions, internal-ID neighbor/_ID columns, projected properties, packed one-hop expansion with an owned descriptor on the output chunk, and exact degree/count helpers; writes, recursive traversal, and index-backed access are not delivered"
+      },
+      {
+        "area": "storage",
+        "contract": "RelTableScanState",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-storage-rel-table-scan-state",
+        "ownership": [
+          "WORKER_LOCAL"
+        ],
+        "supportedScope": "single-worker packed CSR expansion over ALL/INDEXED/flat bound selections: parents served in node-offset order with an owned packed descriptor (ordered parent positions plus prefix offsets) installed on the output chunk, duplicate parents preserved, zero-child parents omitted, cursor resume inside a long list, optional neighbor semi mask, and exact degree/count helpers"
+      },
+      {
+        "area": "storage",
         "contract": "ScanMetrics",
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-storage-scan-metrics",
@@ -1426,7 +1479,7 @@
         "ownership": [
           "DURABLE"
         ],
-        "supportedScope": "read-only node-table storage of clean v0.21.1 files (F0 prerequisites, no pending WAL/shadow artifacts); relationship and index-backed tables stay placeholders"
+        "supportedScope": "read-only node-table and relationship-table storage of clean v0.21.1 files (F0 prerequisites, no pending WAL/shadow artifacts); index-backed tables stay placeholders"
       },
       {
         "area": "storage",

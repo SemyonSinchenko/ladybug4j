@@ -7,127 +7,145 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryPurpose;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemorySizes;
 import java.lang.foreign.MemorySegment;
+import java.util.Arrays;
 
 /**
- * The packed parent/child slice state of one output batch: the parent selection this batch was
- * produced for plus one owned off-heap int64 prefix-offset buffer with one entry per selected
- * parent and one terminal entry. The children of parent {@code i} occupy the child slice {@code
- * [prefixOffsets[i], prefixOffsets[i + 1])}; {@code prefixOffsets[i] == prefixOffsets[i + 1]} means
- * parent {@code i} produced no children in this batch and consumers skip the zero-length range.
+ * The packed parent/child slice state of one output batch: one ordered parent-position per served
+ * parent plus one owned off-heap int64 prefix-offset buffer with one entry per parent and one
+ * terminal entry. The children of parent {@code i} occupy the child slice {@code [prefixOffsets[i],
+ * prefixOffsets[i + 1])}; {@code prefixOffsets[i] == prefixOffsets[i + 1]} means parent {@code i}
+ * produced no children in this batch and consumers skip the zero-length range.
+ *
+ * <p>Parent positions are positions in the caller's bound domain, in serving order. Native packed
+ * serving order is ascending node offset, which need not match the bound selection's position
+ * order, so the descriptor owns an ordered position buffer instead of borrowing a {@link
+ * SelectionVector}. Positions must be in-domain and unique; the descriptor never compares itself to
+ * the output child selection.
  *
  * <p>Native counterpart: {@code PackedChildSlices} of {@code
  * src/include/common/data_chunk/data_chunk_state.h} (packed multi-parent scan support). The offset
- * buffer has one entry per selected parent plus one terminal entry, and the terminal entry binds to
+ * buffer has one entry per served parent plus one terminal entry, and the terminal entry binds to
  * the selected child count - the total number of children the packed output carries, which is
- * generally different from the number of selected parents. The packed output recovers one ordered
- * child slice per selected parent, including empty slices, without duplicating parent values.
+ * generally different from the number of served parents.
  *
- * <p>Ownership: the descriptor owns its off-heap prefix-offset buffer ({@link #close()} releases
- * it, and a batch reset or chunk close closes it through the {@link DataChunkState}) and retains
- * the parent selection authority for the current batch: a snapshot of the validated selection keeps
- * the selection readable even after the caller's own reference closes, and the snapshot closes with
- * the descriptor. Callers hand in a plain {@code long[]} of entries; rejected requests allocate
- * nothing.
+ * <p>Ownership: the descriptor owns both off-heap buffers ({@link #close()} releases them, and a
+ * batch reset or chunk close closes it through the {@link DataChunkState}). Callers hand in
+ * reusable scratch arrays plus their live counts; rejected requests allocate nothing.
  *
  * <p>Lifetime: synchronous batch state ({@code BATCH_LOCAL}); retaining it across a materialization
  * boundary requires an explicit copy attributed by the later operator.
  */
 public final class PackedChildSlices implements AutoCloseable {
 
-  /** The selection the descriptor was validated for; identity-checked at publication. */
-  private final SelectionVector validatedFor;
-
-  /** The retained parent-selection authority; readable after the caller's reference closes. */
-  private final SelectionVector retainedSelection;
-
-  /**
-   * The parent selection's form, selected count, and first position at validation time. The
-   * retained snapshot shares the parent's representation buffer, so a mid-batch re-morph of that
-   * selection (flat single-value install, in-place scratch op) would silently change the content
-   * the validated offsets describe; publication rejects a changed form, count, or first position.
-   */
-  private final SelectionForm validatedForm;
-
-  private final long validatedSelectedCount;
-  private final int validatedFirstPosition;
-
+  private final MemoryOwner positionsOwner;
+  private final BufferLease positionsLease;
+  private final MemorySegment parentPositions;
   private final MemoryOwner offsetsOwner;
   private final BufferLease offsetsLease;
   private final MemorySegment prefixOffsets;
   private final int parentCount;
   private final long childCount;
+  private final int parentDomain;
   private boolean closed;
 
   private PackedChildSlices(
-      SelectionVector validatedFor,
-      SelectionVector retainedSelection,
-      SelectionForm validatedForm,
-      long validatedSelectedCount,
-      int validatedFirstPosition,
+      MemoryOwner positionsOwner,
+      BufferLease positionsLease,
+      MemorySegment parentPositions,
       MemoryOwner offsetsOwner,
       BufferLease offsetsLease,
       MemorySegment prefixOffsets,
       int parentCount,
-      long childCount) {
-    this.validatedFor = validatedFor;
-    this.retainedSelection = retainedSelection;
-    this.validatedForm = validatedForm;
-    this.validatedSelectedCount = validatedSelectedCount;
-    this.validatedFirstPosition = validatedFirstPosition;
+      long childCount,
+      int parentDomain) {
+    this.positionsOwner = positionsOwner;
+    this.positionsLease = positionsLease;
+    this.parentPositions = parentPositions;
     this.offsetsOwner = offsetsOwner;
     this.offsetsLease = offsetsLease;
     this.prefixOffsets = prefixOffsets;
     this.parentCount = parentCount;
     this.childCount = childCount;
+    this.parentDomain = parentDomain;
+  }
+
+  /** Convenience overload for exact parent-position and prefix-offset arrays. */
+  public static PackedChildSlices validate(
+      int[] parentPositions,
+      long[] prefixOffsets,
+      long childCount,
+      int parentDomain,
+      MemoryGovernor governor,
+      MemoryScope scope) {
+    return validate(
+        parentPositions,
+        parentPositions == null ? 0 : parentPositions.length,
+        prefixOffsets,
+        childCount,
+        parentDomain,
+        governor,
+        scope);
   }
 
   /**
-   * Validates the packed-slice invariants and returns a descriptor owning its off-heap
-   * prefix-offset buffer: {@code parentCount} (derived as {@code prefixOffsets.length - 1}) must
-   * equal the parent selection's selected count, {@code prefixOffsets} must hold {@code parentCount
-   * + 1} entries, the first entry must be zero, entries must be monotonic non-decreasing, and the
-   * terminal entry must equal {@code childCount}, the total number of selected children this packed
-   * output carries. Every violation is rejected with {@link IllegalArgumentException} before any
-   * instance or off-heap buffer exists.
+   * Validates the packed-slice invariants and returns a descriptor owning both off-heap buffers:
+   * {@code parentCount} positions must lie in {@code [0, parentDomain)} and be unique, {@code
+   * prefixOffsets} must hold at least {@code parentCount + 1} entries, the first entry must be
+   * zero, entries must be monotonic non-decreasing, and the terminal entry must equal {@code
+   * childCount}. Every violation is rejected before any instance or off-heap buffer exists.
    *
-   * <p>The parent selection stays the caller's responsibility; only the prefix buffer is owned here
-   * and released by {@link #close()}.
+   * <p>The caller's scratch arrays stay the caller's responsibility; the descriptor copies the live
+   * entries into its own buffers.
    */
   public static PackedChildSlices validate(
-      SelectionVector parentSelection,
+      int[] parentPositions,
+      int parentCount,
       long[] prefixOffsets,
       long childCount,
+      int parentDomain,
       MemoryGovernor governor,
       MemoryScope scope) {
-    if (parentSelection == null) {
-      throw new IllegalArgumentException("parentSelection");
-    }
-    if (parentSelection.isClosed()) {
-      throw new IllegalArgumentException("parentSelection is closed");
+    if (parentPositions == null) {
+      throw new IllegalArgumentException("parentPositions");
     }
     if (prefixOffsets == null) {
       throw new IllegalArgumentException("prefixOffsets");
     }
-    if (childCount < 0) {
-      throw new IllegalArgumentException("negative child count: " + childCount);
-    }
-    int parentCount = prefixOffsets.length - 1;
-    if (parentCount < 0) {
-      throw new IllegalArgumentException("prefix offsets need at least the terminal entry");
-    }
-    if (parentCount != parentSelection.selectedCount()) {
+    if (parentCount < 0 || parentCount > parentPositions.length) {
       throw new IllegalArgumentException(
           "parent count "
               + parentCount
-              + " does not match the parent selection's selected count "
-              + parentSelection.selectedCount());
+              + " outside the position array length "
+              + parentPositions.length);
+    }
+    if (childCount < 0) {
+      throw new IllegalArgumentException("negative child count: " + childCount);
+    }
+    if (parentDomain < 0) {
+      throw new IllegalArgumentException("negative parent domain: " + parentDomain);
+    }
+    if (prefixOffsets.length < parentCount + 1) {
+      throw new IllegalArgumentException(
+          "prefix offsets need " + (parentCount + 1) + " entries, got " + prefixOffsets.length);
+    }
+    int[] sorted = Arrays.copyOf(parentPositions, parentCount);
+    Arrays.sort(sorted);
+    for (int i = 0; i < parentCount; i++) {
+      int position = sorted[i];
+      if (position < 0 || position >= parentDomain) {
+        throw new IllegalArgumentException(
+            "parent position " + position + " outside the bound domain [0, " + parentDomain + ")");
+      }
+      if (i > 0 && position == sorted[i - 1]) {
+        throw new IllegalArgumentException("duplicate parent position " + position);
+      }
     }
     if (prefixOffsets[0] != 0) {
       throw new IllegalArgumentException(
           "first packed offset must be zero, got " + prefixOffsets[0]);
     }
     long previous = prefixOffsets[0];
-    for (int i = 1; i < prefixOffsets.length; i++) {
+    for (int i = 1; i <= parentCount; i++) {
       long current = prefixOffsets[i];
       if (current < previous) {
         throw new IllegalArgumentException(
@@ -142,16 +160,26 @@ public final class PackedChildSlices implements AutoCloseable {
               + " does not match the selected child count "
               + childCount);
     }
-    // Validation is complete: nothing above this line allocated. Everything below is one
-    // transaction - a failure at any step releases the offset owner and the snapshot retain
-    // created so far. The retained snapshot shares the selection's buffers, so the descriptor
-    // keeps parent-selection authority even if the caller closes their own reference during the
-    // batch.
+    // Validation is complete: nothing above this line allocated native memory. Everything below
+    // is one transaction - a failure at any step releases the buffers created so far.
+    MemoryOwner positionsOwner = null;
+    BufferLease positionsLease = null;
+    MemorySegment positionsSegment = null;
     MemoryOwner offsetsOwner = null;
-    SelectionVector retained = null;
-    BufferLease offsetsLease;
-    MemorySegment segment;
+    BufferLease offsetsLease = null;
+    MemorySegment offsetsSegment = null;
     try {
+      if (parentCount > 0) {
+        positionsOwner =
+            MemoryOwner.allocate(
+                VectorAllocators.allocator(),
+                MemorySizes.roundedAllocationBytes(MemorySizes.checkedMultiply(parentCount, 4L)),
+                MemoryPurpose.OFFSET,
+                governor,
+                scope);
+        positionsLease = positionsOwner.lease();
+        positionsSegment = positionsLease.segment();
+      }
       offsetsOwner =
           MemoryOwner.allocate(
               VectorAllocators.allocator(),
@@ -159,41 +187,55 @@ public final class PackedChildSlices implements AutoCloseable {
               MemoryPurpose.OFFSET,
               governor,
               scope);
-      retained = parentSelection.retainSnapshot();
       offsetsLease = offsetsOwner.lease();
-      segment = offsetsLease.segment();
+      offsetsSegment = offsetsLease.segment();
     } catch (RuntimeException | Error failure) {
-      if (retained != null) {
-        retained.close();
+      if (positionsLease != null) {
+        positionsLease.close();
+      }
+      if (positionsOwner != null) {
+        positionsOwner.close();
+      }
+      if (offsetsLease != null) {
+        offsetsLease.close();
       }
       if (offsetsOwner != null) {
         offsetsOwner.close();
       }
       throw failure;
     }
-    for (int i = 0; i < prefixOffsets.length; i++) {
-      segment.setAtIndex(LeLayouts.LONG, i, prefixOffsets[i]);
+    for (int i = 0; i < parentCount; i++) {
+      positionsSegment.setAtIndex(LeLayouts.INT, i, parentPositions[i]);
+    }
+    for (int i = 0; i <= parentCount; i++) {
+      offsetsSegment.setAtIndex(LeLayouts.LONG, i, prefixOffsets[i]);
     }
     return new PackedChildSlices(
-        parentSelection,
-        retained,
-        parentSelection.form(),
-        parentSelection.selectedCount(),
-        firstPositionOf(parentSelection),
+        positionsOwner,
+        positionsLease,
+        positionsSegment,
         offsetsOwner,
         offsetsLease,
-        segment,
+        offsetsSegment,
         parentCount,
-        childCount);
+        childCount,
+        parentDomain);
   }
 
-  /**
-   * The retained parent selection this batch was produced for; readable until {@link #close()},
-   * independently of the reference the caller validated against.
-   */
-  public SelectionVector parentSelection() {
-    requireOpenParentSelection();
-    return retainedSelection;
+  /** The number of served parents; the prefix buffer holds this many entries plus one. */
+  public int parentCount() {
+    ensureOpen();
+    return parentCount;
+  }
+
+  /** The bound-domain position of the served parent at {@code index}. */
+  public int parentPosition(int index) {
+    ensureOpen();
+    if (index < 0 || index >= parentCount) {
+      throw new IndexOutOfBoundsException(
+          "parent index " + index + " outside [0, " + parentCount + ")");
+    }
+    return parentPositions.getAtIndex(LeLayouts.INT, index);
   }
 
   /**
@@ -201,107 +243,76 @@ public final class PackedChildSlices implements AutoCloseable {
    * Reading it after {@link #close()} fails through the closed lease arena.
    */
   public MemorySegment prefixOffsets() {
+    ensureOpen();
     return prefixOffsets;
   }
 
-  /** The number of selected parents; the prefix buffer holds this many entries plus one. */
-  public int parentCount() {
-    return parentCount;
+  /**
+   * The first child position of the slice produced for {@code index}.
+   *
+   * @throws IndexOutOfBoundsException if {@code index} is outside {@code [0, parentCount)}
+   */
+  public long parentChildStart(long index) {
+    requireParentIndex(index);
+    return prefixOffsets.getAtIndex(LeLayouts.LONG, index);
   }
 
   /**
-   * The first child position of the slice produced for {@code parentPosition}.
+   * The number of children produced for {@code index}; zero for parents without children.
    *
-   * @throws IllegalStateException if the parent selection has closed
-   * @throws IndexOutOfBoundsException if {@code parentPosition} is outside {@code [0, parentCount)}
+   * @throws IndexOutOfBoundsException if {@code index} is outside {@code [0, parentCount)}
    */
-  public long parentChildStart(long parentPosition) {
-    requireParentPosition(parentPosition);
-    return prefixOffsets.getAtIndex(LeLayouts.LONG, parentPosition);
-  }
-
-  /**
-   * The number of children produced for {@code parentPosition}; zero for parents without children.
-   *
-   * @throws IllegalStateException if the parent selection has closed
-   * @throws IndexOutOfBoundsException if {@code parentPosition} is outside {@code [0, parentCount)}
-   */
-  public long parentChildCount(long parentPosition) {
-    requireParentPosition(parentPosition);
-    long start = prefixOffsets.getAtIndex(LeLayouts.LONG, parentPosition);
-    long end = prefixOffsets.getAtIndex(LeLayouts.LONG, parentPosition + 1);
+  public long parentChildCount(long index) {
+    requireParentIndex(index);
+    long start = prefixOffsets.getAtIndex(LeLayouts.LONG, index);
+    long end = prefixOffsets.getAtIndex(LeLayouts.LONG, index + 1);
     return end - start;
   }
 
-  /**
-   * The terminal prefix entry: the total number of children in this packed output.
-   *
-   * @throws IllegalStateException if the parent selection has closed
-   */
+  /** The terminal prefix entry: the total number of children in this packed output. */
   public long childCount() {
-    requireOpenParentSelection();
-    return prefixOffsets.getAtIndex(LeLayouts.LONG, parentCount);
+    ensureOpen();
+    return childCount;
   }
 
-  /**
-   * Releases the owned prefix-offset buffer and the retained parent-selection snapshot, exactly
-   * once. The caller's own selection reference stays the caller's responsibility. Accessors
-   * afterwards fail deterministically.
-   */
+  /** Releases both owned buffers exactly once. Accessors afterwards fail deterministically. */
   @Override
   public void close() {
     if (closed) {
       return;
     }
     closed = true;
+    if (positionsLease != null) {
+      positionsLease.close();
+    }
+    if (positionsOwner != null) {
+      positionsOwner.close();
+    }
     offsetsLease.close();
     offsetsOwner.close();
-    retainedSelection.close();
   }
 
   /**
-   * Re-checks the batch invariants at publication time: the descriptor must belong to {@code
-   * currentSelection} (the chunk state's live selection) and the offset content must still satisfy
-   * the validated invariants against the live selection. Stale slices - a different selection
-   * instance, mutated offsets, or a changed selected count - fail before publication.
+   * Re-checks the descriptor invariants at publication time and binds the terminal entry to the
+   * output chunk's current child count. Mutated buffers, a duplicated/out-of-domain position, or a
+   * stale child count fail before publication; the live selection is deliberately not consulted.
    */
-  void validateConsistency(SelectionVector currentSelection) {
-    if (validatedFor != currentSelection) {
-      throw new IllegalStateException(
-          "packed child slices were validated for a different parent selection");
+  void validateConsistency(long publishedChildCount) {
+    ensureOpen();
+    int[] seen = new int[parentCount];
+    for (int i = 0; i < parentCount; i++) {
+      seen[i] = parentPositions.getAtIndex(LeLayouts.INT, i);
     }
-    // The retained snapshot shares the parent's representation buffer, so a mid-batch re-morph
-    // (flat single-value install, in-place conversion) would change the content the validated
-    // offsets describe; a changed form or selected count rejects before publication.
-    boolean positional =
-        validatedForm == SelectionForm.INDEXED
-            && currentSelection.form() == SelectionForm.INDEXED
-            && validatedSelectedCount > 0;
-    if (currentSelection.form() != validatedForm
-        || currentSelection.selectedCount() != validatedSelectedCount
-        || (positional && currentSelection.positionAt(0) != validatedFirstPosition)) {
-      String liveFirst =
-          currentSelection.form() == SelectionForm.INDEXED && currentSelection.selectedCount() > 0
-              ? Integer.toString(currentSelection.positionAt(0))
-              : currentSelection.form().toString();
-      throw new IllegalStateException(
-          "parent selection changed after the packed child slices were validated: validated "
-              + validatedForm
-              + "[count "
-              + validatedSelectedCount
-              + ", first "
-              + validatedFirstPosition
-              + "], live "
-              + currentSelection.form()
-              + "[count "
-              + currentSelection.selectedCount()
-              + ", first "
-              + liveFirst
-              + "]");
-    }
-    if (retainedSelection.isClosed()) {
-      throw new IllegalStateException(
-          "retained parent selection is closed; packed child slices are synchronous batch state");
+    Arrays.sort(seen);
+    for (int i = 0; i < parentCount; i++) {
+      int position = seen[i];
+      if (position < 0 || position >= parentDomain) {
+        throw new IllegalStateException(
+            "parent position " + position + " outside the bound domain [0, " + parentDomain + ")");
+      }
+      if (i > 0 && position == seen[i - 1]) {
+        throw new IllegalStateException("duplicate parent position " + position);
+      }
     }
     long first = prefixOffsets.getAtIndex(LeLayouts.LONG, 0);
     if (first != 0) {
@@ -320,33 +331,29 @@ public final class PackedChildSlices implements AutoCloseable {
       throw new IllegalStateException(
           "terminal packed offset "
               + previous
-              + " does not match the selected child count "
+              + " does not match the descriptor child count "
               + childCount);
+    }
+    if (publishedChildCount != childCount) {
+      throw new IllegalStateException(
+          "packed slices carry "
+              + childCount
+              + " children but the output publishes "
+              + publishedChildCount);
     }
   }
 
-  /** The first position of an {@code INDEXED} parent, or {@code -1} when not positional. */
-  private static int firstPositionOf(SelectionVector selection) {
-    return selection.form() == SelectionForm.INDEXED && selection.selectedCount() > 0
-        ? selection.positionAt(0)
-        : -1;
-  }
-
-  private void requireOpenParentSelection() {
+  private void ensureOpen() {
     if (closed) {
       throw new IllegalStateException("packed child slices are closed");
     }
-    if (retainedSelection.isClosed()) {
-      throw new IllegalStateException(
-          "retained parent selection is closed; packed child slices are synchronous batch state");
-    }
   }
 
-  private void requireParentPosition(long parentPosition) {
-    requireOpenParentSelection();
-    if (parentPosition < 0 || parentPosition >= parentCount) {
+  private void requireParentIndex(long index) {
+    ensureOpen();
+    if (index < 0 || index >= parentCount) {
       throw new IndexOutOfBoundsException(
-          "parent position " + parentPosition + " outside [0, " + parentCount + ")");
+          "parent index " + index + " outside [0, " + parentCount + ")");
     }
   }
 }

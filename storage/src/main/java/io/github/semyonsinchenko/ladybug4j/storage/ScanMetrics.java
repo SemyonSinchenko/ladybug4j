@@ -40,6 +40,9 @@ public final class ScanMetrics {
   private long valuesDecoded;
   private long rowsDroppedByVisibility;
   private long rowsDroppedByPredicates;
+  private long rowsDroppedByNeighborMask;
+  private long parentsServed;
+  private long childrenEmitted;
   private long morselsEmitted;
 
   /** Counts one read page. */
@@ -90,6 +93,21 @@ public final class ScanMetrics {
   /** Counts rows removed from a morsel by pushed predicates. */
   public void recordRowsDroppedByPredicates(long count) {
     rowsDroppedByPredicates += count;
+  }
+
+  /** Counts rows removed by a neighbor semi mask. */
+  public void recordRowsDroppedByNeighborMask(long count) {
+    rowsDroppedByNeighborMask += count;
+  }
+
+  /** Counts one served bound parent (a published parent slice). */
+  public void recordParentsServed(long count) {
+    parentsServed += count;
+  }
+
+  /** Counts emitted children (packed output rows). */
+  public void recordChildrenEmitted(long count) {
+    childrenEmitted += count;
   }
 
   /** Counts one emitted output batch. */
@@ -147,6 +165,21 @@ public final class ScanMetrics {
     return rowsDroppedByPredicates;
   }
 
+  /** Rows dropped by a neighbor semi mask. */
+  public long rowsDroppedByNeighborMask() {
+    return rowsDroppedByNeighborMask;
+  }
+
+  /** Served bound parents. */
+  public long parentsServed() {
+    return parentsServed;
+  }
+
+  /** Emitted children. */
+  public long childrenEmitted() {
+    return childrenEmitted;
+  }
+
   /** Emitted output batches. */
   public long morselsEmitted() {
     return morselsEmitted;
@@ -165,6 +198,9 @@ public final class ScanMetrics {
         valuesDecoded,
         rowsDroppedByVisibility,
         rowsDroppedByPredicates,
+        rowsDroppedByNeighborMask,
+        parentsServed,
+        childrenEmitted,
         morselsEmitted);
   }
 
@@ -184,6 +220,9 @@ public final class ScanMetrics {
     valuesDecoded += other.valuesDecoded;
     rowsDroppedByVisibility += other.rowsDroppedByVisibility;
     rowsDroppedByPredicates += other.rowsDroppedByPredicates;
+    rowsDroppedByNeighborMask += other.rowsDroppedByNeighborMask;
+    parentsServed += other.parentsServed;
+    childrenEmitted += other.childrenEmitted;
     morselsEmitted += other.morselsEmitted;
   }
 
@@ -199,6 +238,9 @@ public final class ScanMetrics {
     valuesDecoded = 0;
     rowsDroppedByVisibility = 0;
     rowsDroppedByPredicates = 0;
+    rowsDroppedByNeighborMask = 0;
+    parentsServed = 0;
+    childrenEmitted = 0;
     morselsEmitted = 0;
   }
 
@@ -214,6 +256,9 @@ public final class ScanMetrics {
       long valuesDecoded,
       long rowsDroppedByVisibility,
       long rowsDroppedByPredicates,
+      long rowsDroppedByNeighborMask,
+      long parentsServed,
+      long childrenEmitted,
       long morselsEmitted) {
 
     public Snapshot {
@@ -254,6 +299,9 @@ public final class ScanMetrics {
           && valuesDecoded == that.valuesDecoded
           && rowsDroppedByVisibility == that.rowsDroppedByVisibility
           && rowsDroppedByPredicates == that.rowsDroppedByPredicates
+          && rowsDroppedByNeighborMask == that.rowsDroppedByNeighborMask
+          && parentsServed == that.parentsServed
+          && childrenEmitted == that.childrenEmitted
           && morselsEmitted == that.morselsEmitted;
     }
 
@@ -269,6 +317,9 @@ public final class ScanMetrics {
       result = 31 * result + Long.hashCode(valuesDecoded);
       result = 31 * result + Long.hashCode(rowsDroppedByVisibility);
       result = 31 * result + Long.hashCode(rowsDroppedByPredicates);
+      result = 31 * result + Long.hashCode(rowsDroppedByNeighborMask);
+      result = 31 * result + Long.hashCode(parentsServed);
+      result = 31 * result + Long.hashCode(childrenEmitted);
       result = 31 * result + Long.hashCode(morselsEmitted);
       return result;
     }
@@ -295,6 +346,12 @@ public final class ScanMetrics {
           + rowsDroppedByVisibility
           + ", rowsDroppedByPredicates="
           + rowsDroppedByPredicates
+          + ", rowsDroppedByNeighborMask="
+          + rowsDroppedByNeighborMask
+          + ", parentsServed="
+          + parentsServed
+          + ", childrenEmitted="
+          + childrenEmitted
           + ", morselsEmitted="
           + morselsEmitted
           + "]";

@@ -58,6 +58,11 @@ class InspectorTest {
       {"tableName": "Person", "nodeGroups": 1, "rows": 3, "columnCodecs": ["0:CONSTANT/UNCOMPRESSED", "1:CONSTANT/INTEGER_BITPACKING"]}
     ]
   }
+  ,"csrScan": {
+    "scope": "directional CSR relationship metadata of clean v0.21.1 files: stored directions, node-group and header geometry, data rows, and per-column codec sets; data pages, writes, recovery, and query execution are not inspected",
+    "supportStatus": "IMPLEMENTED",
+    "groups": []
+  }
 }
 """;
   ;
@@ -100,6 +105,7 @@ class InspectorTest {
     assertTrue(result.out().contains("metadata pages 42..43 (decoded)"));
     assertTrue(result.out().contains("catalog sets:       tables=2, sequences=0, functions=0"));
     assertTrue(result.out().contains("storage metadata:   node tables=1, rel groups=1"));
+    assertTrue(result.out().contains("csr scan:"));
     assertTrue(result.out().contains(FormatInspector.F1_METADATA_SCOPE));
   }
 
@@ -118,6 +124,7 @@ class InspectorTest {
             1,
             FormatInspector.F0_ONLY_SCOPE,
             java.util.List.of(),
+            null,
             null,
             null,
             null);

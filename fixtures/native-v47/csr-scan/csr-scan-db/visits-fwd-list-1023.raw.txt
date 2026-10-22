@@ -1,0 +1,11 @@
+Opening the database at path: /var/home/sem/github/ladybug4j/fixtures/native-v47/csr-scan/csr-scan-db/csr-scan-db in read-only mode.
+Enter ":help" for usage hints.
+(0 tuples)
+(0 columns)
+Time: 4.50ms (compiling), 0.09ms (executing)
+mode set as csv
+a.id,e._ID,p.id,e.w
+1023,5:4,3,5004
+(1 tuple)
+(4 columns)
+Time: 8.15ms (compiling), 1.24ms (executing)

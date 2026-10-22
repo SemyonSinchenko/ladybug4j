@@ -1,0 +1,21 @@
+(0 tuples)
+(0 columns)
+Time: <nondeterministic timings stripped>
+mode set as csv
+a.id,COUNT(e._ID)
+1,1
+2,3
+3,1
+4,3
+6,1
+7,2
+8,2047
+10,2048
+11,2049
+1023,1
+2047,1
+3071,1
+3099,1
+(13 tuples)
+(2 columns)
+Time: <nondeterministic timings stripped>

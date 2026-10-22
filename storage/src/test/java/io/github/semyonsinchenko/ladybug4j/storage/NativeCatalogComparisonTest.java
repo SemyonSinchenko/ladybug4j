@@ -614,13 +614,15 @@ class NativeCatalogComparisonTest {
             ((Number) expectedInner.get("nextRelOffset")).longValue(),
             actualInner.nextRelOffset(),
             name + " rel group " + groupId + " next offset");
+        StorageMetadata.RelDirectionStorage fwd = actualInner.direction(RelDirection.FWD);
+        StorageMetadata.RelDirectionStorage bwd = actualInner.direction(RelDirection.BWD);
         assertEquals(
             ((Number) expectedInner.get("fwdNumNodeGroups")).longValue(),
-            actualInner.forward().nodeGroups().size(),
+            fwd == null ? 0 : fwd.nodeGroups().size(),
             name + " rel group " + groupId + " fwd groups");
         assertEquals(
             ((Number) expectedInner.get("bwdNumNodeGroups")).longValue(),
-            actualInner.backward().nodeGroups().size(),
+            bwd == null ? 0 : bwd.nodeGroups().size(),
             name + " rel group " + groupId + " bwd groups");
       }
     }

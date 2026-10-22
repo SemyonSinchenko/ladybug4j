@@ -142,10 +142,12 @@ public final class Inspector {
             .append(MetadataJson.render(report.storageMetadata()))
             .append("\n");
         out.append("  ,\"nodeScan\": ").append(NodeScanJson.render(report.nodeScan())).append("\n");
+        out.append("  ,\"csrScan\": ").append(CsrScanJson.render(report.csrScan())).append("\n");
       } else {
         out.append("  ,\"catalog\": null\n");
         out.append("  ,\"storageMetadata\": null\n");
         out.append("  ,\"nodeScan\": null\n");
+        out.append("  ,\"csrScan\": null\n");
       }
       out.append("}\n");
       return out.toString();
@@ -224,6 +226,69 @@ public final class Inspector {
     }
   }
 
+  /** Deterministic JSON rendering of the CSR relationship-scan report section. */
+  static final class CsrScanJson {
+
+    private CsrScanJson() {}
+
+    static String render(FormatInspector.CsrScanReport csr) {
+      if (csr == null) {
+        return "null";
+      }
+      StringBuilder out = new StringBuilder();
+      out.append("{\n    \"scope\": \"").append(Json.escape(csr.scope())).append("\",\n");
+      out.append("    \"supportStatus\": \"")
+          .append(Json.escape(csr.supportStatus()))
+          .append("\",\n");
+      out.append("    \"groups\": [");
+      var groups = csr.groups();
+      for (int g = 0; g < groups.size(); g++) {
+        FormatInspector.CsrScanReport.GroupScan group = groups.get(g);
+        out.append("\n      {\"groupName\": \"")
+            .append(Json.escape(group.groupName()))
+            .append("\", \"groupId\": \"")
+            .append(Json.escape(group.groupId()))
+            .append("\", \"inners\": [");
+        var inners = group.inners();
+        for (int i = 0; i < inners.size(); i++) {
+          FormatInspector.CsrScanReport.InnerScan inner = inners.get(i);
+          out.append("\n        {\"relTableId\": \"")
+              .append(Json.escape(inner.relTableId()))
+              .append("\", \"srcTableId\": \"")
+              .append(Json.escape(inner.srcTableId()))
+              .append("\", \"dstTableId\": \"")
+              .append(Json.escape(inner.dstTableId()))
+              .append("\", \"directions\": [");
+          var directions = inner.directions();
+          for (int d = 0; d < directions.size(); d++) {
+            FormatInspector.CsrScanReport.DirectionScan direction = directions.get(d);
+            out.append("\n          {\"direction\": \"")
+                .append(Json.escape(direction.direction()))
+                .append("\", \"nodeGroups\": ")
+                .append(direction.nodeGroups())
+                .append(", \"headerValues\": ")
+                .append(direction.headerValues())
+                .append(", \"dataRows\": ")
+                .append(direction.dataRows())
+                .append(", \"columnCodecs\": [");
+            for (int c = 0; c < direction.columnCodecs().size(); c++) {
+              out.append("\"").append(Json.escape(direction.columnCodecs().get(c))).append("\"");
+              out.append(c == direction.columnCodecs().size() - 1 ? "" : ", ");
+            }
+            out.append("]}");
+            out.append(d == directions.size() - 1 ? "\n          " : ",");
+          }
+          out.append("]}");
+          out.append(i == inners.size() - 1 ? "\n        " : ",");
+        }
+        out.append("]}");
+        out.append(g == groups.size() - 1 ? "\n    " : ",");
+      }
+      out.append("]\n  }");
+      return out.toString();
+    }
+  }
+
   /** Human-readable rendering of one inspection report. */
   static final class Human {
 
@@ -255,6 +320,7 @@ public final class Inspector {
             .append("\n");
         Human.appendStorageDetails(out, report.storageMetadata());
         Human.appendNodeScan(out, report.nodeScan());
+        Human.appendCsrScan(out, report.csrScan());
       }
       out.append("  opaque ranges:      ");
       List<FormatInspector.OpaqueRange> ranges = report.opaqueRangesSorted();
@@ -291,6 +357,42 @@ public final class Inspector {
             .append(", codecs ")
             .append(table.columnCodecs())
             .append("\n");
+      }
+    }
+
+    private static void appendCsrScan(StringBuilder out, FormatInspector.CsrScanReport csr) {
+      if (csr == null) {
+        return;
+      }
+      out.append("  csr scan:           ").append(csr.scope()).append("\n");
+      for (FormatInspector.CsrScanReport.GroupScan group : csr.groups()) {
+        out.append("    group ")
+            .append(group.groupName())
+            .append(" (")
+            .append(group.groupId())
+            .append("):\n");
+        for (FormatInspector.CsrScanReport.InnerScan inner : group.inners()) {
+          out.append("      rel table ")
+              .append(inner.relTableId())
+              .append(" src ")
+              .append(inner.srcTableId())
+              .append(" dst ")
+              .append(inner.dstTableId())
+              .append("\n");
+          for (FormatInspector.CsrScanReport.DirectionScan direction : inner.directions()) {
+            out.append("        ")
+                .append(direction.direction())
+                .append(": node groups ")
+                .append(direction.nodeGroups())
+                .append(", header values ")
+                .append(direction.headerValues())
+                .append(", rows ")
+                .append(direction.dataRows())
+                .append(", codecs ")
+                .append(direction.columnCodecs())
+                .append("\n");
+          }
+        }
       }
     }
 
@@ -472,11 +574,14 @@ public final class Inspector {
               .append(Long.toUnsignedString(inner.srcTableId()))
               .append("->")
               .append(Long.toUnsignedString(inner.dstTableId()))
-              .append(") forward groups ")
-              .append(inner.forward().nodeGroups().size())
-              .append(", backward groups ")
-              .append(inner.backward().nodeGroups().size())
-              .append("\n");
+              .append(")");
+          for (StorageMetadata.RelDirectionStorage direction : inner.directions()) {
+            out.append(" ")
+                .append(direction.direction().lowerName())
+                .append(" groups ")
+                .append(direction.nodeGroups().size());
+          }
+          out.append("\n");
         }
       }
       out.append("    page manager: consumed ")
@@ -736,11 +841,18 @@ public final class Inspector {
               .append(Long.toUnsignedString(inner.relTableId()))
               .append("\", \"nextRelOffset\": \"")
               .append(Long.toUnsignedString(inner.nextRelOffset()))
-              .append("\", \"forwardGroups\": ")
-              .append(inner.forward().nodeGroups().size())
-              .append(", \"backwardGroups\": ")
-              .append(inner.backward().nodeGroups().size())
-              .append("}");
+              .append("\", \"directions\": [");
+          var directions = inner.directions();
+          for (int k = 0; k < directions.size(); k++) {
+            StorageMetadata.RelDirectionStorage direction = directions.get(k);
+            out.append("{\"direction\": \"")
+                .append(direction.direction())
+                .append("\", \"groups\": ")
+                .append(direction.nodeGroups().size())
+                .append("}");
+            out.append(k == directions.size() - 1 ? "" : ", ");
+          }
+          out.append("]}");
           out.append(j == inners.size() - 1 ? "" : ", ");
         }
         out.append("]}");

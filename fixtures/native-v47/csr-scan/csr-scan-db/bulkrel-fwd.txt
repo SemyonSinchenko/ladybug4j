@@ -1,0 +1,13 @@
+(0 tuples)
+(0 columns)
+Time: <nondeterministic timings stripped>
+mode set as csv
+a.id,e._ID,b.id,e.w
+0,7:0,1,7000
+1023,7:1,2,7001
+131072,7:2,3,7002
+131075,7:3,4,7003
+131079,7:4,0,7004
+(5 tuples)
+(4 columns)
+Time: <nondeterministic timings stripped>

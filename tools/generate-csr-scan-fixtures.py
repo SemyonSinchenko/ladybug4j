@@ -1,0 +1,1540 @@
+#!/usr/bin/env python3
+"""Generate the stage-09 CSR relationship fixtures and their compatibility manifest.
+
+Stdlib-only. The databases are created by the released Ladybug v0.21.1 CLI oracle recorded in
+.build-cache/oracle-v0.21.1/oracle-identity.json. The generator builds three databases under
+fixtures/native-v47/csr-scan/ (csr-scan-db, csr-direction-db, csr-deletes-db), decodes their
+catalog/metadata CSR headers and relationship columns with the embedded reference decoder, captures
+expected oracle query outputs read-only (CSV output mode), derives deterministic negative fixtures
+by mutating recorded byte offsets, and records everything in csr-scan-manifest.json.
+
+On-disk layout facts this generator relies on are recorded in
+openspec/changes/09-read-csr-relationships/native-wire-facts.md and were verified against tag
+v0.21.1: a checkpointed CSR relationship direction serializes a `ColumnChunk` offset header, a
+`ColumnChunk` length header, then a `ChunkedNodeGroup` body whose column 0 is the neighbor internal
+ID, column 1 is the relationship `_ID`, and later columns are catalog relationship properties. Both
+ID columns store one eight-byte offset per row; the common table ID is not on disk. Data rows include
+dummy gap rows at packed-CSR region ends; lists address only `[start, start + length)`.
+
+All databases are built with `CALL threads=1` so node offsets preserve load order and `id(prop)`
+equals the internal offset; that equality is verified against the decoded node column and the oracle.
+
+Usage:
+    python3 tools/generate-csr-scan-fixtures.py            # (re)generate fixtures + manifest
+    python3 tools/generate-csr-scan-fixtures.py --check    # verify hashes + expected facts offline
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import importlib.util
+import json
+import re
+import shutil
+import struct
+import sys
+import tempfile
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+ORACLE_DIR = REPO / ".build-cache/oracle-v0.21.1"
+IDENTITY = ORACLE_DIR / "oracle-identity.json"
+FIXTURE_ROOT = REPO / "fixtures/native-v47/csr-scan"
+MANIFEST = FIXTURE_ROOT / "csr-scan-manifest.json"
+
+PAGE_SIZE = 4096
+STORAGE_VERSION = 47
+TARGET_TAG = "v0.21.1"
+TARGET_COMMIT = "17a70e51c31b50d30231da32154d9ff4bef0d95f"
+ORACLE_VERSION = "Lbug 0.21.1"
+NODE_GROUP_SIZE = 131072
+CSR_LEAF_REGION_SIZE = 1024
+PACKED_CSR_DENSITY = 0.8
+SIZE_BUDGET_BYTES = 48 * 1024 * 1024
+
+SCHEMA_ID = "ladybug4j.csr-scan-fixture-manifest/1"
+DB_NAMES = ("csr-scan-db", "csr-direction-db", "csr-deletes-db")
+
+PERSON_ROWS = 3100
+PLACE_ROWS = 5
+BULK_ROWS = NODE_GROUP_SIZE + 8
+DEL_ROWS = 12
+DIRECTION_ROWS = 8
+
+INSERTION_STATUS = {0: "NO_INSERTED", 1: "CHECK_VERSION", 2: "ALWAYS_INSERTED"}
+DELETION_STATUS = {0: "NO_DELETED", 1: "CHECK_VERSION"}
+
+HIGH_DEGREE = {8: 2047, 10: 2048, 11: 2049}
+
+
+def sha256_bytes(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def die(message: str) -> None:
+    print(f"error: {message}", file=sys.stderr)
+    sys.exit(1)
+
+
+def load_node_scan_module():
+    """Import the stage-07 generator for the shared catalog/metadata/codec decoder.
+
+    The stage-07 script is the committed reference for the F0/F1 frames and codec bytes; reusing it
+    keeps the two fixture corpora decoding through one implementation. It only runs under `main()`.
+    """
+    path = REPO / "tools/generate-node-scan-fixtures.py"
+    spec = importlib.util.spec_from_file_location("ladybug_node_scan_fixtures", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+ns = load_node_scan_module()
+
+
+# ---------------------------------------------------------------------------
+# Catalog / metadata CSR reader (direction-aware). Stage-06's committed walker assumed every
+# inner relationship table serializes FWD then BWD; v0.21.1 serializes only the persisted set.
+# ---------------------------------------------------------------------------
+
+def walk_csr_node_group(r):
+    idx_offset = r.p
+    idx = r.u64()
+    compression_offset = r.p
+    compression = r.boolean()
+    format_offset = r.p
+    fmt = r.u8()
+    has_offset = r.p
+    has = r.boolean()
+    group = {
+        "idx": idx, "idxOffset": idx_offset,
+        "enableCompression": compression, "enableCompressionOffset": compression_offset,
+        "format": fmt, "formatOffset": format_offset,
+        "hasData": has, "hasDataOffset": has_offset,
+    }
+    if not has:
+        group["body"] = None
+        return group
+    if fmt == 1:
+        group["offsetChunk"] = ns.walk_column_chunk(r)
+        group["lengthChunk"] = ns.walk_column_chunk(r)
+    elif fmt != 0:
+        raise AssertionError(f"unknown node group format {fmt}")
+    group["body"] = ns.walk_chunked_body(r)
+    return group
+
+
+def walk_direction(r):
+    group_count_offset = r.p
+    group_count = r.u64()
+    groups = [walk_csr_node_group(r) for _ in range(group_count)]
+    stats_offset = r.p
+    cardinality = r.u64()
+    column_stats = r.u64()
+    hyperloglogs = []
+    for _ in range(column_stats):
+        hyperloglogs.append(r.raw(64) if r.boolean() else None)
+    return {
+        "groupCountOffset": group_count_offset,
+        "groups": groups,
+        "stats": {"cardinalityOffset": stats_offset, "cardinality": cardinality,
+                  "numColumnStats": column_stats, "hyperloglogs": hyperloglogs},
+    }
+
+
+def read_csr_metadata(data, start_page, num_pages, catalog):
+    r = ns.R(data, start_page * PAGE_SIZE)
+    section_end = (start_page + num_pages) * PAGE_SIZE
+    node_count = r.u64()
+    node_tables = {}
+    for _ in range(node_count):
+        table_id_offset = r.p
+        table_id = r.u64()
+        node_tables[table_id] = read_node_table_metadata(r)
+        node_tables[table_id]["tableIDOffset"] = table_id_offset
+    rel_groups = []
+    rel_count = r.u64()
+    for _ in range(rel_count):
+        group_offset = r.p
+        group_id = r.u64()
+        inner_count = r.u64()
+        catalog_entry = catalog["tablesById"].get(group_id)
+        if catalog_entry is None or catalog_entry["tag"] != "REL_GROUP_ENTRY":
+            raise AssertionError(f"rel group {group_id} is absent from the catalog")
+        storage_direction = catalog_entry["payload"]["rel"][2]
+        has_scan_function = catalog_entry["payload"]["rel"][4]
+        directions = direction_codes(storage_direction, has_scan_function)
+        inners = []
+        for _ in range(inner_count):
+            inner_offset = r.p
+            src = r.u64()
+            dst = r.u64()
+            oid = r.u64()
+            src_multiplicity = r.u8()
+            dst_multiplicity = r.u8()
+            next_rel_offset = r.u64()
+            dir_storages = [walk_direction(r) for _ in directions]
+            inners.append({
+                "sourceLocation": location(r, inner_offset),
+                "srcTableId": src, "dstTableId": dst, "relTableId": oid,
+                "srcMultiplicity": src_multiplicity,
+                "dstMultiplicity": dst_multiplicity,
+                "nextRelOffset": next_rel_offset,
+                "directions": directions,
+                "directionStorages": dir_storages,
+            })
+        rel_groups.append({
+            "groupId": group_id, "groupOffset": group_offset,
+            "name": catalog_entry["name"], "storageDirection": storage_direction,
+            "hasScanFunction": has_scan_function,
+            "directions": directions, "inners": inners,
+        })
+    page_manager_offset = r.p
+    entry_count = r.u64()
+    free_ranges = [(r.u32(), r.u32()) for _ in range(entry_count)]
+    consumed = r.p - start_page * PAGE_SIZE
+    if r.p > section_end:
+        raise AssertionError("metadata reader consumed beyond the metadata section")
+    return {
+        "nodeTables": node_tables, "relGroups": rel_groups,
+        "pageManagerOffset": page_manager_offset, "freeRanges": free_ranges,
+        "consumedBytes": consumed,
+    }
+
+
+def read_node_table_metadata(r):
+    group_count_offset = r.p
+    group_count = r.u64()
+    groups = [walk_csr_node_group(r) for _ in range(group_count)]
+    stats_offset = r.p
+    cardinality = r.u64()
+    column_stats = r.u64()
+    hyperloglogs = []
+    for _ in range(column_stats):
+        hyperloglogs.append(r.raw(64) if r.boolean() else None)
+    index_count = r.u64()
+    indexes = []
+    for _ in range(index_count):
+        name = r.s()
+        index_type = r.s()
+        table_id = r.u64()
+        column_ids = [r.u32() for _ in range(r.u64())]
+        key_types = [r.u8() for _ in range(r.u64())]
+        primary = r.boolean()
+        builtin = r.boolean()
+        storage_size = r.u64()
+        r.raw(storage_size)
+        indexes.append({"name": name, "type": index_type, "tableID": table_id,
+                        "columnIDs": column_ids, "keyDataTypes": key_types,
+                        "isPrimary": primary, "isBuiltin": builtin,
+                        "storageInfoSize": storage_size})
+    return {
+        "groupCountOffset": group_count_offset, "groups": groups,
+        "stats": {"cardinalityOffset": stats_offset, "cardinality": cardinality,
+                  "numColumnStats": column_stats, "hyperloglogs": hyperloglogs},
+        "numIndexes": index_count, "indexInfos": indexes,
+    }
+
+
+def direction_codes(storage_direction, has_scan_function):
+    if has_scan_function:
+        return []
+    return {0: [0], 1: [1], 2: [0, 1]}.get(storage_direction, [])
+
+
+def location(reader, absolute_offset):
+    page = absolute_offset // PAGE_SIZE
+    offset = absolute_offset % PAGE_SIZE
+    return f"page {page} offset {offset}"
+
+
+def read_catalog_index(data, header):
+    start, count = header["catalogStart"], header["catalogNumPages"]
+    catalog_raw, consumed, pad = ns.read_catalog(data, start, count)
+    entries = []
+    for set_name, (next_oid, for_set) in catalog_raw.items():
+        for tag, name, oid, has_parent, payload in for_set:
+            entries.append({"set": set_name, "tag": tag, "name": name, "oid": oid,
+                            "hasParent": has_parent, "payload": payload})
+    by_id = {entry["oid"]: entry for entry in entries if entry["set"] == "tables"}
+    return {
+        "sets": {name: {"nextOid": value[0], "entryCount": len(value[1])}
+                 for name, value in catalog_raw.items()},
+        "tablesById": by_id,
+        "consumedBytes": consumed,
+        "paddingIsZero": all(byte == 0 for byte in pad),
+    }
+
+
+# ---------------------------------------------------------------------------
+# CSR value decoding: header values, relationship columns, adjacency.
+# ---------------------------------------------------------------------------
+
+INTERNAL_ID_PHYSICAL = "INTERNAL_ID"
+
+
+def chunk_values(data, chunk, physical):
+    values = []
+    for segment in chunk["segments"]:
+        values.extend(ns.decode_segment(segment, data, physical))
+    return values
+
+
+def chunk_rows(chunk):
+    return sum(segment["meta"]["numValues"] for segment in chunk["segments"])
+
+
+def decode_chunk_rows(data, chunk):
+    """Decode one CSR body column into (rows, nulls), including gap rows."""
+    physical = chunk["segments"][0]["type"][1]
+    rows = []
+    nulls = []
+    if physical == "STRING":
+        values, _, _ = decode_string_chunk(data, chunk)
+        rows = values
+        nulls = decode_nulls(data, chunk)
+        return rows, nulls
+    decode_physical = "UINT64" if physical == INTERNAL_ID_PHYSICAL else physical
+    for segment in chunk["segments"]:
+        segment_rows = ns.decode_segment(segment, data, decode_physical)
+        segment_nulls = decode_segment_nulls(data, segment)
+        if len(segment_nulls) == 1 and segment["meta"]["numValues"] > 1:
+            segment_nulls = segment_nulls * segment["meta"]["numValues"]
+        if len(segment_nulls) != len(segment_rows):
+            raise AssertionError(
+                f"null count {len(segment_nulls)} does not match {len(segment_rows)} values")
+        rows.extend(segment_rows)
+        nulls.extend(segment_nulls)
+    return rows, nulls
+
+
+def decode_segment_nulls(data, segment):
+    if segment["nullMeta"] is None:
+        return [False] * segment["meta"]["numValues"]
+    return ns.decode_null_chunk(segment, data)
+
+
+def decode_string_chunk(data, chunk):
+    if len(chunk["segments"]) != 1:
+        raise AssertionError("CSR string column expects exactly one segment")
+    return ns.decode_string_dictionary(chunk["segments"][0], data)
+
+
+def decode_nulls(data, chunk):
+    nulls = []
+    for segment in chunk["segments"]:
+        segment_nulls = decode_segment_nulls(data, segment)
+        if len(segment_nulls) == 1 and segment["meta"]["numValues"] > 1:
+            segment_nulls = segment_nulls * segment["meta"]["numValues"]
+        nulls.extend(segment_nulls)
+    return nulls
+
+
+def decode_csr_group(data, storage):
+    """Validate one checkpointed CSR group and return its decoded lists.
+
+    Returns offsets/lengths (header values), data-row count, per-column values/nulls, and per-node
+    adjacency `[(neighborOffset, relOffset)]`. Gap rows are decoded but never addressed.
+    """
+    if storage["body"] is None:
+        return {"empty": True, "offsetCount": 0, "lengthCount": 0, "dataRows": 0,
+                "columns": [], "adjacency": {}, "gaps": 0, "headerCodecs": {}}
+    offset_chunk = storage["offsetChunk"]
+    length_chunk = storage["lengthChunk"]
+    file_pages = len(data) // PAGE_SIZE
+    for header_chunk in (offset_chunk, length_chunk):
+        for segment in header_chunk["segments"]:
+            metadata = segment["meta"]
+            if metadata["startPageIdx"] != 0xFFFFFFFF and (
+                    metadata["startPageIdx"] + metadata["numPages"] > file_pages):
+                raise AssertionError("CSR header page range leaves the file")
+    offsets = chunk_values(data, offset_chunk, "UINT64")
+    lengths = chunk_values(data, length_chunk, "UINT64")
+    if len(offsets) != len(lengths):
+        raise AssertionError(
+            f"CSR header value counts disagree: {len(offsets)} offsets, {len(lengths)} lengths")
+    if len(offsets) > NODE_GROUP_SIZE:
+        raise AssertionError(f"CSR header holds {len(offsets)} values over {NODE_GROUP_SIZE}")
+    body = storage["body"]
+    if body["startRowIdx"] != 0:
+        raise AssertionError(
+            f"CSR chunked body starts at row {body['startRowIdx']} instead of 0")
+    if body["numColumns"] < 2:
+        raise AssertionError(f"CSR body has {body['numColumns']} columns; expected >= 2")
+    file_pages = len(data) // PAGE_SIZE
+    for chunk_index, chunk in enumerate(body["chunks"]):
+        for segment in chunk["segments"]:
+            metadata = segment["meta"]
+            if metadata["startPageIdx"] != 0xFFFFFFFF:
+                end = metadata["startPageIdx"] + metadata["numPages"]
+                if end > file_pages:
+                    raise AssertionError(
+                        f"CSR column {chunk_index} page range [{metadata['startPageIdx']}, "
+                        f"{end}) leaves the {file_pages}-page file")
+    columns = []
+    for chunk in body["chunks"]:
+        rows, nulls = decode_chunk_rows(data, chunk)
+        columns.append({
+            "type": chunk["segments"][0]["type"],
+            "physical": chunk["segments"][0]["type"][1],
+            "rows": rows, "nulls": nulls,
+        })
+    data_rows = len(columns[0]["rows"])
+    for column_index, column in enumerate(columns):
+        if len(column["rows"]) != data_rows:
+            raise AssertionError(
+                f"CSR column {column_index} holds {len(column['rows'])} rows, expected {data_rows}")
+    if offsets and offsets[-1] != data_rows:
+        raise AssertionError(
+            f"CSR header terminal offset {offsets[-1]} does not match {data_rows} data rows")
+    previous_end = 0
+    adjacency = {}
+    properties = {}
+    gaps = 0
+    for node in range(len(offsets)):
+        start = 0 if node == 0 else offsets[node - 1]
+        end = offsets[node]
+        length = lengths[node]
+        if end < previous_end:
+            raise AssertionError(
+                f"CSR offsets are non-monotonic at node {node}: {end} < {previous_end}")
+        if start < previous_end:
+            raise AssertionError(
+                f"CSR list start at node {node} is {start}, behind the previous end {previous_end}")
+        if length > end - start:
+            raise AssertionError(
+                f"CSR list at node {node} overruns its region: start {start} + length {length}"
+                f" > end {end}")
+        if end > data_rows:
+            raise AssertionError(
+                f"CSR offset at node {node} is {end}, past the {data_rows} data rows")
+        gaps += end - start - length
+        previous_end = end
+        if length == 0:
+            continue
+        entries = []
+        for position in range(start, start + length):
+            neighbor = columns[0]["rows"][position]
+            rel_offset = columns[1]["rows"][position]
+            if columns[0]["nulls"][position] or columns[1]["nulls"][position]:
+                raise AssertionError(
+                    f"CSR internal-ID columns are null at data row {position}")
+            entries.append((neighbor, rel_offset))
+            properties[rel_offset] = [
+                (column["rows"][position], column["nulls"][position])
+                for column in columns[2:]
+            ]
+        adjacency[node] = entries
+    return {
+        "empty": False,
+        "offsetCount": len(offsets),
+        "lengthCount": len(lengths),
+        "offsetCodec": ns.CODEC_NAMES[offset_chunk["segments"][0]["meta"]["comp"]["alg"]],
+        "lengthCodec": ns.CODEC_NAMES[length_chunk["segments"][0]["meta"]["comp"]["alg"]],
+        "dataRows": data_rows,
+        "columns": [{"type": column["type"], "physical": column["physical"]}
+                    for column in columns],
+        "adjacency": adjacency,
+        "properties": properties,
+        "propertyPhysical": [column["physical"] for column in columns[2:]],
+        "gaps": gaps,
+        "maxOffset": offsets[-1] if offsets else 0,
+    }
+
+
+def decode_database(path):
+    data = path.read_bytes()
+    sv, (cs, cn), (ms, mn), hfv, npages = ns.read_header(data)
+    if sv != STORAGE_VERSION:
+        die(f"{path.name}: storage version {sv}, expected {STORAGE_VERSION}")
+    if len(data) % PAGE_SIZE:
+        die(f"{path.name}: file size is not a page multiple")
+    header = {
+        "storageVersion": sv, "catalogStart": cs, "catalogNumPages": cn,
+        "metadataStart": ms, "metadataNumPages": mn, "headerFormatVersion": hfv,
+        "dataFileNumPages": npages, "fileSize": len(data),
+        "filePages": len(data) // PAGE_SIZE,
+        "databaseId": data[28:44].hex(),
+        "sha256": sha256_bytes(data),
+    }
+    catalog = read_catalog_index(data, header)
+    metadata = read_csr_metadata(data, ms, mn, catalog)
+    tables = {}
+    for table_id, node_table in metadata["nodeTables"].items():
+        tables[table_id] = decode_node_table(data, node_table)
+    rel_groups = []
+    for rel_group in metadata["relGroups"]:
+        decoded_group = {
+            "groupId": rel_group["groupId"], "name": rel_group["name"],
+            "storageDirection": rel_group["storageDirection"],
+            "hasScanFunction": rel_group["hasScanFunction"],
+            "directions": rel_group["directions"], "inners": [],
+        }
+        for inner in rel_group["inners"]:
+            decoded_inner = {
+                "relTableId": inner["relTableId"],
+                "srcTableId": inner["srcTableId"], "dstTableId": inner["dstTableId"],
+                "nextRelOffset": inner["nextRelOffset"],
+                "srcMultiplicity": inner["srcMultiplicity"],
+                "dstMultiplicity": inner["dstMultiplicity"],
+                "directions": [],
+            }
+            for direction, storage in zip(inner["directions"],
+                                          inner["directionStorages"]):
+                group_decodes = []
+                for group_storage in storage["groups"]:
+                    group_decodes.append(decode_csr_group(data, group_storage))
+                merged_properties = {}
+                merged_physical = {}
+                for group_decode in group_decodes:
+                    merged_properties.update(group_decode["properties"])
+                    merged_physical.update(
+                        {index: physical for index, physical in
+                         enumerate(group_decode["propertyPhysical"])})
+                decoded_inner["directions"].append({
+                    "direction": direction,
+                    "statsCardinality": storage["stats"]["cardinality"],
+                    "groups": group_decodes,
+                    "properties": merged_properties,
+                    "propertyPhysical": [merged_physical[index]
+                                         for index in sorted(merged_physical)],
+                })
+            decoded_group["inners"].append(decoded_inner)
+        rel_groups.append(decoded_group)
+    return {
+        "header": header, "catalog": catalog, "metadata": metadata,
+        "nodeTables": tables, "relGroups": rel_groups, "bytes": data,
+    }
+
+
+def decode_node_table(data, node_table):
+    groups = []
+    for group in node_table["groups"]:
+        if group["format"] != 0 or group["body"] is None:
+            raise AssertionError("node table group is not a checkpointed regular group")
+        rows_per_column = []
+        for chunk in group["body"]["chunks"]:
+            rows, nulls = decode_chunk_rows(data, chunk)
+            rows_per_column.append((rows, nulls))
+        if not rows_per_column:
+            raise AssertionError("node group carries no columns")
+        row_count = len(rows_per_column[0][0])
+        groups.append({
+            "groupIndex": group["idx"],
+            "dataRows": row_count,
+            "idColumn": rows_per_column[0][0] if len(rows_per_column[0][0]) else [],
+            "columns": rows_per_column,
+        })
+    return {"groups": groups, "cardinality": node_table["stats"]["cardinality"]}
+
+
+def validate_offsets_equal_ids(db):
+    """Verify the threads=1 invariant used by the fixture CSVs: property id == internal offset."""
+    for table_id, table in db["nodeTables"].items():
+        expected = 0
+        for group in table["groups"]:
+            for row_index, value in enumerate(group["idColumn"]):
+                if value != expected + row_index:
+                    raise AssertionError(
+                        f"node table {table_id}: id {value} is not offset {expected + row_index}")
+            expected += group["dataRows"]
+    return True
+
+
+# ---------------------------------------------------------------------------
+# Fixture data. Everything is loaded with one worker so offsets equal ids.
+# ---------------------------------------------------------------------------
+
+def write_csv(path, header, rows):
+    with path.open("w") as handle:
+        handle.write(",".join(header) + "\n")
+        for row in rows:
+            handle.write(",".join("" if value is None else str(value) for value in row) + "\n")
+
+
+def build_knows_edges():
+    edges = []
+
+    def add(src, dst, count=1):
+        for _ in range(count):
+            index = len(edges)
+            edges.append((src, dst, 1000 + index, f"note-{index:05d}",
+                          f"2020-01-{(index % 28) + 1:02d} 00:00:{index % 60:02d}"))
+
+    add(1, 2)
+    add(2, 3)
+    add(2, 4)
+    add(2, 5)
+    add(3, 2)
+    add(4, 5, 3)
+    add(6, 6)
+    add(7, 7, 2)
+    add(8, 9, HIGH_DEGREE[8])
+    add(10, 9, HIGH_DEGREE[10])
+    add(11, 9, HIGH_DEGREE[11])
+    add(1023, 12)
+    add(2047, 13)
+    add(3071, 14)
+    add(3099, 0)
+    return edges
+
+
+def build_scan_db(binary, db_path, history_dir, tmp_dir):
+    person_csv = tmp_dir / "person.csv"
+    place_csv = tmp_dir / "place.csv"
+    bulk_csv = tmp_dir / "bulk.csv"
+    knows_csv = tmp_dir / "knows.csv"
+    visits_csv = tmp_dir / "visits.csv"
+    bulkrel_csv = tmp_dir / "bulkrel.csv"
+    bulkempty_csv = tmp_dir / "bulkempty.csv"
+    write_csv(person_csv, ["id", "name"],
+              [(r, f"p{r:05d}") for r in range(PERSON_ROWS)])
+    write_csv(place_csv, ["id", "name"],
+              [(r, f"city{r}") for r in range(PLACE_ROWS)])
+    write_csv(bulk_csv, ["id"], [(r,) for r in range(BULK_ROWS)])
+    write_csv(knows_csv, ["from", "to", "w", "note", "ts"], build_knows_edges())
+    visits = [(0, 0, 5000), (1, 0, 5001), (1, 1, 5002), (8, 2, 5003),
+              (1023, 3, 5004), (3071, 4, 5005)]
+    write_csv(visits_csv, ["from", "to", "w"], visits)
+    bulkrel = [(0, 1, 7000), (1023, 2, 7001), (131072, 3, 7002),
+               (131075, 4, 7003), (131079, 0, 7004)]
+    write_csv(bulkrel_csv, ["from", "to", "w"], bulkrel)
+    write_csv(bulkempty_csv, ["from", "to", "w"], [(0, 1, 8000)])
+    script = "\n".join([
+        "CALL threads=1;",
+        "CREATE NODE TABLE person(id INT64, name STRING, PRIMARY KEY(id));",
+        "CREATE NODE TABLE place(id INT64, name STRING, PRIMARY KEY(id));",
+        "CREATE NODE TABLE bulk(id INT64, PRIMARY KEY(id));",
+        f"COPY person FROM '{person_csv}';",
+        f"COPY place FROM '{place_csv}';",
+        f"COPY bulk FROM '{bulk_csv}';",
+        "CREATE REL TABLE knows(FROM person TO person, w INT64, note STRING, ts TIMESTAMP, "
+        "MANY_MANY);",
+        "CREATE REL TABLE visits(FROM person TO place, w INT64, MANY_MANY);",
+        "CREATE REL TABLE bulkrel(FROM bulk TO bulk, w INT64, MANY_MANY);",
+        "CREATE REL TABLE bulkempty(FROM bulk TO bulk, w INT64, MANY_MANY);",
+        f"COPY knows FROM '{knows_csv}';",
+        f"COPY visits FROM '{visits_csv}';",
+        f"COPY bulkrel FROM '{bulkrel_csv}';",
+        f"COPY bulkempty FROM '{bulkempty_csv}';",
+        "CHECKPOINT;",
+        ":quit",
+    ])
+    ns.run_lbug_script(binary, db_path, script + "\n", history_dir, tmp_dir, "csr-scan-build")
+    ns.assert_clean_close(db_path)
+    return {
+        "sessions": [{"name": "csr-scan-build", "rollback": False}],
+        "tables": {
+            "person": {"rows": PERSON_ROWS, "idEqualsOffset": True},
+            "place": {"rows": PLACE_ROWS, "idEqualsOffset": True},
+            "bulk": {"rows": BULK_ROWS, "idEqualsOffset": True},
+            "knows": {"rows": len(build_knows_edges())},
+            "visits": {"rows": len(visits)},
+            "bulkrel": {"rows": len(bulkrel)},
+            "bulkempty": {"rows": 1},
+        },
+        "expectedEdgeLists": expected_knows_lists(),
+    }
+
+
+def expected_knows_lists():
+    lists = {}
+    for src, dst, _, _, _ in build_knows_edges():
+        if src in HIGH_DEGREE:
+            continue
+        lists.setdefault(src, []).append(dst)
+    return {str(node): children for node, children in sorted(lists.items())}
+
+
+def build_direction_db(binary, db_path, history_dir, tmp_dir):
+    node_csv = tmp_dir / "direction-nodes.csv"
+    fwd_csv = tmp_dir / "direction-fwd.csv"
+    bwd_csv = tmp_dir / "direction-bwd.csv"
+    write_csv(node_csv, ["id"], [(r,) for r in range(DIRECTION_ROWS)])
+    fwd_edges = [(0, 1, 100), (1, 2, 101), (1, 3, 102), (2, 4, 103)]
+    bwd_edges = [(5, 6, 200), (5, 7, 201), (6, 6, 202)]
+    write_csv(fwd_csv, ["from", "to", "w"], fwd_edges)
+    write_csv(bwd_csv, ["from", "to", "w"], bwd_edges)
+    script = "\n".join([
+        "CALL threads=1;",
+        "CREATE NODE TABLE d(id INT64, PRIMARY KEY(id));",
+        f"COPY d FROM '{node_csv}';",
+        "CREATE REL TABLE fwd_only(FROM d TO d, w INT64, MANY_MANY) "
+        "WITH (storage_direction = 'fwd');",
+        "CREATE REL TABLE bwd_only(FROM d TO d, w INT64, MANY_MANY) "
+        "WITH (storage_direction = 'bwd');",
+        f"COPY fwd_only FROM '{fwd_csv}';",
+        f"COPY bwd_only FROM '{bwd_csv}';",
+        "CHECKPOINT;",
+        ":quit",
+    ])
+    ns.run_lbug_script(binary, db_path, script + "\n", history_dir, tmp_dir,
+                       "csr-direction-build")
+    ns.assert_clean_close(db_path)
+    return {
+        "sessions": [{"name": "csr-direction-build", "rollback": False}],
+        "tables": {
+            "d": {"rows": DIRECTION_ROWS, "idEqualsOffset": True},
+            "fwd_only": {"rows": len(fwd_edges), "storageDirection": "FWD"},
+            "bwd_only": {"rows": len(bwd_edges), "storageDirection": "BWD"},
+        },
+        "expectedFwdLists": {"0": [1], "1": [2, 3], "2": [4]},
+        "expectedBwdLists": {"6": [5, 6], "7": [5]},
+    }
+
+
+DELETED_EDGES = [(0, 3), (0, 8), (1, 2), (2, 3)]
+
+
+def build_deletes_db(binary, db_path, history_dir, tmp_dir):
+    node_csv = tmp_dir / "del-nodes.csv"
+    rel_csv = tmp_dir / "del-rels.csv"
+    write_csv(node_csv, ["id"], [(r,) for r in range(DEL_ROWS)])
+    edges = []
+    for src, dsts in [(0, [1, 2, 3, 4, 5, 6, 7, 8]), (1, [2, 3, 4]), (2, [3]),
+                      (3, [4]), (4, [5]), (6, [7, 8])]:
+        for dst in dsts:
+            edges.append((src, dst, src * 100 + dst))
+    write_csv(rel_csv, ["from", "to", "w"], edges)
+    build_script = "\n".join([
+        "CALL threads=1;",
+        "CREATE NODE TABLE del(id INT64, PRIMARY KEY(id));",
+        f"COPY del FROM '{node_csv}';",
+        "CREATE REL TABLE dr(FROM del TO del, w INT64, MANY_MANY);",
+        f"COPY dr FROM '{rel_csv}';",
+        "CHECKPOINT;",
+        ":quit",
+    ])
+    ns.run_lbug_script(binary, db_path, build_script + "\n", history_dir, tmp_dir,
+                       "csr-deletes-build")
+    deleted_weights = ", ".join(str(src * 100 + dst) for src, dst in DELETED_EDGES)
+    delete_script = "\n".join([
+        f"MATCH ()-[r:dr]->() WHERE r.w IN [{deleted_weights}] DELETE r;",
+        "CHECKPOINT;",
+        ":quit",
+    ])
+    ns.run_lbug_script(binary, db_path, delete_script + "\n", history_dir, tmp_dir,
+                       "csr-deletes-apply")
+    ns.assert_clean_close(db_path)
+    survivors = [(src, dst, src * 100 + dst) for src, dst, _ in edges
+                 if (src, dst) not in DELETED_EDGES]
+    expected_lists = {}
+    for src, dst, _ in survivors:
+        expected_lists.setdefault(str(src), []).append(dst)
+    return {
+        "sessions": [
+            {"name": "csr-deletes-build", "rollback": False},
+            {"name": "csr-deletes-apply", "rollback": False},
+        ],
+        "tables": {
+            "del": {"rows": DEL_ROWS, "idEqualsOffset": True},
+            "dr": {"rows": len(edges), "deleted": len(DELETED_EDGES),
+                   "surviving": len(survivors)},
+        },
+        "deletedEdges": [{"from": src, "to": dst, "w": src * 100 + dst}
+                         for src, dst in DELETED_EDGES],
+        "expectedLists": expected_lists,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Oracle capture.
+# ---------------------------------------------------------------------------
+
+def capture(binary, db_path, history_dir, label, statement, timeout=600):
+    script = f"CALL threads=1;\n:mode csv\n{statement}\n:quit\n"
+    rc, out = ns.run_lbug_stdin(binary, db_path, script, history_dir, timeout=timeout,
+                                read_only=True)
+    if rc is None:
+        die(f"{db_path.name}: capture {label} timed out")
+    if rc != 0:
+        die(f"{db_path.name}: capture {label} failed rc={rc}: "
+            f"{ns.normalize_output(out, db_path)[:400]}")
+    relative = f"{db_path.name}/{label}"
+    raw_path = FIXTURE_ROOT / f"{relative}.raw.txt"
+    normalized_path = FIXTURE_ROOT / f"{relative}.txt"
+    expected_path = FIXTURE_ROOT / f"{relative}.expected.json"
+    for path in (raw_path, normalized_path, expected_path):
+        path.parent.mkdir(parents=True, exist_ok=True)
+    raw_path.write_text(out)
+    normalized_path.write_text(ns.normalize_output(out, db_path))
+    columns, rows = ns.parse_csv_output(out)
+    expected_path.write_text(json.dumps({"columns": columns, "rows": rows}, indent=1) + "\n")
+    return {
+        "label": label, "statement": statement, "columns": columns, "tuples": len(rows),
+        "rawFile": str(raw_path.relative_to(FIXTURE_ROOT)),
+        "normalizedFile": str(normalized_path.relative_to(FIXTURE_ROOT)),
+        "expectedRowsFile": str(expected_path.relative_to(FIXTURE_ROOT)),
+    }
+
+
+def capture_refusal(binary, db_path, history_dir, label, statement):
+    script = f"CALL threads=1;\n:mode csv\n{statement}\n:quit\n"
+    rc, out = ns.run_lbug_stdin(binary, db_path, script, history_dir, timeout=300,
+                                read_only=True)
+    observation = ns.oracle_observation(rc, out, db_path)
+    if not observation["observation"].startswith(
+            ("Error:", "Runtime exception:", "Assertion failed")):
+        die(f"{db_path.name}: expected native refusal for {label}, got "
+            f"{observation['observation']!r}")
+    return {"label": label, "statement": statement, "oracle": observation}
+
+
+def parse_rel_id(rendered):
+    match = re.fullmatch(r"(\d+):(\d+)", rendered.strip())
+    if not match:
+        raise AssertionError(f"unexpected relationship id rendering {rendered!r}")
+    return int(match.group(1)), int(match.group(2))
+
+
+def capture_scan_db(binary, db_path, history_dir):
+    captures = []
+    fwd_nodes = [0, 1, 2, 3, 4, 6, 7, 8, 10, 11, 1023, 2047, 3071, 3099]
+    for node in fwd_nodes:
+        captures.append(capture(
+            binary, db_path, history_dir, f"knows-fwd-list-{node}",
+            f"MATCH (a:person)-[e:knows]->(b:person) WHERE a.id = {node} "
+            f"RETURN a.id, id(e), b.id, e.w, e.note ORDER BY e.w;"))
+    captures.append(capture(
+        binary, db_path, history_dir, "knows-fwd-degree",
+        "MATCH (a:person)-[e:knows]->() RETURN a.id, count(e) ORDER BY a.id;"))
+    bwd_nodes = [0, 1, 2, 8, 9, 12, 13, 14, 3099]
+    for node in bwd_nodes:
+        captures.append(capture(
+            binary, db_path, history_dir, f"knows-bwd-list-{node}",
+            f"MATCH (a:person)<-[e:knows]-(b:person) WHERE a.id = {node} "
+            f"RETURN a.id, id(e), b.id, e.w ORDER BY e.w;"))
+    captures.append(capture(
+        binary, db_path, history_dir, "knows-bwd-degree",
+        "MATCH (a:person)<-[e:knows]-() RETURN a.id, count(e) ORDER BY a.id;"))
+    for node in [0, 1, 8, 1023, 3071]:
+        captures.append(capture(
+            binary, db_path, history_dir, f"visits-fwd-list-{node}",
+            f"MATCH (a:person)-[e:visits]->(p:place) WHERE a.id = {node} "
+            f"RETURN a.id, id(e), p.id, e.w ORDER BY e.w;"))
+    captures.append(capture(
+        binary, db_path, history_dir, "visits-bwd-degree",
+        "MATCH (p:place)<-[e:visits]-(a:person) RETURN p.id, count(e) ORDER BY p.id;"))
+    for node in [0, 1, 2, 3, 4]:
+        captures.append(capture(
+            binary, db_path, history_dir, f"visits-bwd-list-{node}",
+            f"MATCH (p:place)<-[e:visits]-(a:person) WHERE p.id = {node} "
+            f"RETURN p.id, id(e), a.id, e.w ORDER BY e.w;"))
+    captures.append(capture(
+        binary, db_path, history_dir, "bulkrel-fwd",
+        "MATCH (a:bulk)-[e:bulkrel]->(b:bulk) RETURN a.id, id(e), b.id, e.w ORDER BY e.w;"))
+    captures.append(capture(
+        binary, db_path, history_dir, "bulkrel-bwd",
+        "MATCH (a:bulk)<-[e:bulkrel]-(b:bulk) RETURN a.id, id(e), b.id, e.w ORDER BY e.w;"))
+    captures.append(capture(
+        binary, db_path, history_dir, "knows-timestamp-list-1",
+        "MATCH (a:person)-[e:knows]->(b:person) WHERE a.id = 1 "
+        "RETURN a.id, id(e), e.ts ORDER BY e.ts;"))
+    return captures
+
+
+def capture_direction_db(binary, db_path, history_dir):
+    captures = []
+    captures.append(capture(
+        binary, db_path, history_dir, "fwd-only-lists",
+        "MATCH (a:d)-[e:fwd_only]->(b:d) RETURN a.id, id(e), b.id, e.w ORDER BY e.w;"))
+    captures.append(capture(
+        binary, db_path, history_dir, "fwd-only-degree",
+        "MATCH (a:d)-[e:fwd_only]->() RETURN a.id, count(e) ORDER BY a.id;"))
+    refusal = capture_refusal(
+        binary, db_path, history_dir, "bwd-only-fwd-pattern",
+        "MATCH (a:d)-[e:bwd_only]->(b:d) RETURN a.id, id(e), b.id, e.w;")
+    return {"captures": captures, "refusals": [refusal]}
+
+
+def capture_deletes_db(binary, db_path, history_dir):
+    captures = []
+    for node in range(DEL_ROWS):
+        captures.append(capture(
+            binary, db_path, history_dir, f"dr-fwd-list-{node}",
+            f"MATCH (a:del)-[e:dr]->(b:del) WHERE a.id = {node} "
+            f"RETURN a.id, id(e), b.id, e.w ORDER BY e.w;"))
+    captures.append(capture(
+        binary, db_path, history_dir, "dr-fwd-degree",
+        "MATCH (a:del)-[e:dr]->() RETURN a.id, count(e) ORDER BY a.id;"))
+    return captures
+
+
+# ---------------------------------------------------------------------------
+# Expected-fact computation and oracle cross-checks.
+# ---------------------------------------------------------------------------
+
+def find_rel_group(db, name):
+    for group in db["relGroups"]:
+        if group["name"] == name:
+            return group
+    raise AssertionError(f"relationship group {name} not found")
+
+
+def direction_index(group, code):
+    for index, inner in enumerate(group["inners"]):
+        for decoded in inner["directions"]:
+            if decoded["direction"] == code:
+                return index, decoded
+    raise AssertionError(f"direction {code} not stored for {group['name']}")
+
+
+def adjacency_of(db, group, code):
+    _, decoded = direction_index(group, code)
+    adjacency = {}
+    for group_index, group_decode in enumerate(decoded["groups"]):
+        for node, entries in group_decode["adjacency"].items():
+            adjacency[group_index * NODE_GROUP_SIZE + node] = entries
+    return adjacency
+
+
+def group_facts(db):
+    facts = {}
+    for group in db["relGroups"]:
+        inner = group["inners"][0]
+        directions = {}
+        for decoded in inner["directions"]:
+            directions[str(decoded["direction"])] = {
+                "groups": [
+                    {
+                        "groupIndex": group_index,
+                        "offsetCount": group_decode["offsetCount"],
+                        "lengthCount": group_decode["lengthCount"],
+                        "dataRows": group_decode["dataRows"],
+                        "gaps": group_decode["gaps"],
+                        "maxOffset": group_decode["maxOffset"],
+                        "offsetCodec": group_decode["offsetCodec"],
+                        "lengthCodec": group_decode["lengthCodec"],
+                        "lists": len(group_decode["adjacency"]),
+                        "children": sum(len(v) for v in group_decode["adjacency"].values()),
+                        "columns": [
+                            {"logical": column["type"][0], "physical": column["type"][1],
+                             "rows": group_decode["dataRows"]}
+                            for column in group_decode["columns"]
+                        ],
+                    }
+                    for group_index, group_decode in enumerate(decoded["groups"])
+                ],
+                "statsCardinality": decoded["statsCardinality"],
+            }
+        facts[group["name"]] = {
+            "groupId": group["groupId"],
+            "storageDirection": group["storageDirection"],
+            "srcTableId": inner["srcTableId"],
+            "dstTableId": inner["dstTableId"],
+            "relTableId": inner["relTableId"],
+            "nextRelOffset": inner["nextRelOffset"],
+            "directions": directions,
+        }
+    return facts
+
+
+def render_property(value, is_null, physical):
+    if is_null:
+        return None
+    if physical == "STRING":
+        return value.decode("utf-8") if isinstance(value, bytes) else value
+    if physical == "BOOL":
+        return "True" if value else "False"
+    if physical in ("INT64", "INT32", "UINT64", "UINT32", "INTERNAL_ID"):
+        return str(value)
+    raise AssertionError(f"unhandled property physical type {physical}")
+
+
+def cross_check_oracle_lists(captures, db, group_name, direction, label_prefix,
+                             property_columns):
+    """Compare captured lists against the decoded adjacency: exact order, rel ids, properties.
+
+    `property_columns` maps a captured row column index to the CSR body property column index,
+    e.g. [(3, 2), (4, 3)] for RETURN a.id, id(e), b.id, e.w, e.note.
+    """
+    group = find_rel_group(db, group_name)
+    decoded = direction_index(group, direction)[1]
+    adjacency = adjacency_of(db, group, direction)
+    properties = decoded["properties"]
+    physical = decoded["propertyPhysical"]
+    checked = 0
+    for capture_ in captures:
+        label = capture_["label"]
+        if label != label_prefix:
+            continue
+        rows = json.loads((FIXTURE_ROOT / capture_["expectedRowsFile"]).read_text())["rows"]
+        if not rows:
+            parent = int(label_prefix.rsplit("-", 1)[1])
+            if adjacency.get(parent):
+                raise AssertionError(f"{label}: oracle returned no rows but decode has children")
+            continue
+        parent = int(rows[0][0])
+        if any(int(row[0]) != parent for row in rows):
+            raise AssertionError(f"{label}: rows mix parents")
+        expected = adjacency.get(parent, [])
+        if len(expected) != len(rows):
+            raise AssertionError(
+                f"{label}: decoded list has {len(expected)} children, oracle {len(rows)}")
+        for position, row in enumerate(rows):
+            rel_table, rel_offset = parse_rel_id(row[1])
+            if rel_table != group["inners"][0]["relTableId"]:
+                raise AssertionError(f"{label}: relationship table id {rel_table} differs")
+            neighbor = int(row[2])
+            if expected[position] != (neighbor, rel_offset):
+                raise AssertionError(
+                    f"{label}: child {position} is {expected[position]}, oracle "
+                    f"{(neighbor, rel_offset)}")
+            decoded_properties = properties.get(rel_offset)
+            if decoded_properties is None:
+                raise AssertionError(f"{label}: rel {rel_offset} has no decoded properties")
+            for row_column, body_column in property_columns:
+                value, is_null = decoded_properties[body_column - 2]
+                rendered = render_property(value, is_null, physical[body_column - 2])
+                captured = row[row_column] if row[row_column] != "" else None
+                if captured != rendered:
+                    raise AssertionError(
+                        f"{label}: property column {body_column} is {rendered!r}, oracle "
+                        f"{captured!r}")
+        checked += 1
+    return checked
+
+
+def captured_parent(label):
+    return int(label.rsplit("-", 1)[1])
+
+
+# ---------------------------------------------------------------------------
+# Negative fixtures: deterministic mutations at recorded offsets.
+# ---------------------------------------------------------------------------
+
+def packing_info(metadata):
+    return ns.packing_info(metadata["comp"], "UINT64")
+
+
+def header_value_bit_location(metadata, value_index, bit):
+    alg = metadata["comp"]["alg"]
+    if alg == 0:
+        return metadata["startPageIdx"] * PAGE_SIZE + value_index * 8 + bit // 8, \
+            1 << (bit % 8)
+    if alg != 1:
+        raise AssertionError(f"header codec {ns.CODEC_NAMES[alg]} does not support bit mutation")
+    info = packing_info(metadata)
+    bit_width = info["bitWidth"]
+    values_per_page = PAGE_SIZE * 8 // bit_width
+    page = value_index // values_per_page
+    index_in_page = value_index % values_per_page
+    chunk_index = index_in_page // 32
+    bit_in_chunk = (index_in_page % 32) * bit_width
+    bit_offset = chunk_index * 32 * bit_width + bit_in_chunk + bit
+    byte_offset = (metadata["startPageIdx"] + page) * PAGE_SIZE + bit_offset // 8
+    return byte_offset, 1 << (bit_offset % 8)
+
+
+def set_value_bits(data, metadata, value_index, keep_mask):
+    """Set one header value's low `bitWidth` bits to `keep_mask`; return changed bytes."""
+    info = packing_info(metadata)
+    bit_width = info["bitWidth"]
+    changed = {}
+    for bit in range(bit_width):
+        byte_offset, mask = header_value_bit_location(metadata, value_index, bit)
+        old = data[byte_offset]
+        if keep_mask & (1 << bit):
+            data[byte_offset] = old | mask
+        else:
+            data[byte_offset] = old & (~mask & 0xFF)
+        if data[byte_offset] != old:
+            changed.setdefault(byte_offset, {"byteOffset": byte_offset, "oldByte": old,
+                                             "newByte": data[byte_offset]})
+    return list(changed.values())
+
+
+def header_mutation(name, base_bytes, metadata, value_index, keep_mask, field, violation):
+    data = bytearray(base_bytes)
+    changed = set_value_bits(data, metadata, value_index, keep_mask)
+    path = FIXTURE_ROOT / "negatives" / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(data)
+    return {
+        "name": name, "file": f"negatives/{name}", "base": "csr-deletes-db",
+        "table": "dr", "direction": "FWD", "group": 0, "field": field,
+        "valueIndex": value_index, "mutations": changed,
+        "newValue": keep_mask, "expectedViolation": violation,
+        "sha256": sha256_bytes(data),
+    }
+
+
+def byte_mutation(name, base_bytes, byte_offset, new_byte, field, violation,
+                  extra_fields=None):
+    data = bytearray(base_bytes)
+    old = data[byte_offset]
+    data[byte_offset] = new_byte
+    path = FIXTURE_ROOT / "negatives" / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(data)
+    negative = {
+        "name": name, "file": f"negatives/{name}", "base": "csr-deletes-db",
+        "table": "dr", "direction": "FWD", "group": 0, "field": field,
+        "mutations": [{"field": field, "byteOffset": byte_offset,
+                       "oldByte": old, "newByte": new_byte}],
+        "expectedViolation": violation, "sha256": sha256_bytes(data),
+    }
+    if extra_fields:
+        negative.update(extra_fields)
+    return negative
+
+
+def derive_negatives(base_path, db):
+    base_bytes = base_path.read_bytes()
+    metadata_start = db["header"]["metadataStart"] * PAGE_SIZE
+    group = find_rel_group(db, "dr")
+    inner = group["inners"][0]
+    fwd = inner["directions"][0]
+    group0 = fwd["groups"][0]
+    raw_metadata = read_csr_metadata(db["bytes"], db["header"]["metadataStart"],
+                                     db["header"]["metadataNumPages"], db["catalog"])
+    raw_group = next(item for item in raw_metadata["relGroups"]
+                     if item["name"] == "dr")["inners"][0]["directionStorages"][0]["groups"][0]
+    offset_meta = raw_group["offsetChunk"]["segments"][0]["meta"]
+    length_meta = raw_group["lengthChunk"]["segments"][0]["meta"]
+    body_meta = raw_group["body"]["chunks"][0]["segments"][0]["meta"]
+    offset_width = packing_info(offset_meta)["bitWidth"]
+    length_width = packing_info(length_meta)["bitWidth"]
+    populated = sorted(group0["adjacency"])
+    negatives = []
+
+    negatives.append(header_mutation(
+        "header-offset-out-of-range", base_bytes, offset_meta, 1,
+        (1 << offset_width) - 1, "csr header offset",
+        "offset past the data rows or non-monotonic list window"))
+    target = populated[-1] + 1 if populated[-1] + 1 < group0["offsetCount"] else populated[0]
+    negatives.append(header_mutation(
+        "header-offset-nonmonotonic", base_bytes, offset_meta, target, 0,
+        "csr header offset", "offsets descend after a populated list"))
+    negatives.append(header_mutation(
+        "header-length-overrun", base_bytes, length_meta, populated[0],
+        (1 << length_width) - 1, "csr header length",
+        "list start + length crosses the region end offset"))
+
+    start_row_offset = raw_group["body"]["startRowIdxOffset"]
+    negatives.append(byte_mutation(
+        "data-row-count-mismatch", base_bytes, start_row_offset, 1,
+        "chunked body start row", "chunked group starts at row 1 instead of 0"))
+    num_columns_offset = raw_group["body"]["numColumnsOffset"]
+    negatives.append(byte_mutation(
+        "data-column-count-mismatch", base_bytes, num_columns_offset,
+        max(0, raw_group["body"]["numColumns"] - 1), "chunked body column count",
+        "body column count differs from the catalog column count"))
+    page_offset = body_meta["startPageIdxOffset"]
+    outside = db["header"]["dataFileNumPages"] + 64
+    data = bytearray(base_bytes)
+    data[page_offset:page_offset + 4] = struct.pack("<I", outside)
+    path = FIXTURE_ROOT / "negatives/data-page-range-out-of-file"
+    path.write_bytes(data)
+    negatives.append({
+        "name": "data-page-range-out-of-file",
+        "file": "negatives/data-page-range-out-of-file", "base": "csr-deletes-db",
+        "table": "dr", "direction": "FWD", "group": 0,
+        "field": "data segment start page",
+        "mutations": [{"field": "startPageIdx", "byteOffset": page_offset,
+                       "newValue": outside}],
+        "expectedViolation": "page range leaves the data-file page count",
+        "sha256": sha256_bytes(data),
+    })
+    count_offset = raw_group["lengthChunk"]["segments"][0]["meta"]["numValuesOffset"]
+    negatives.append(byte_mutation(
+        "header-value-count-mismatch", base_bytes, count_offset,
+        base_bytes[count_offset] + 1, "csr header length value count",
+        "offset and length header value counts disagree"))
+    return negatives
+
+
+def check_negative(name, data):
+    """Re-derive the deterministic failure from a negative file without the oracle."""
+    try:
+        db = decode_database_bytes(name, data)
+    except AssertionError as error:
+        return f"reference decoder rejected the mutation: {error}"
+    raise AssertionError(f"{name}: reference decoder accepted the mutated database")
+
+
+def decode_database_bytes(name, data):
+    path = Path(tempfile.gettempdir()) / f"csr-negative-{name}"
+    path.write_bytes(data)
+    return decode_database(path)
+
+
+REQUIRED_CASES = [
+    "empty-list", "single-list", "mixed-list", "degree-2047", "degree-2048", "degree-2049",
+    "tail-list", "batch-spanning-list", "both-directions", "fwd-only-storage",
+    "bwd-only-storage", "self-edge", "checkpointed-delete", "multi-node-group",
+    "int64-property", "string-property", "timestamp-placeholder", "packed-csr-gap",
+    "short-header", "constant-header", "bitpacked-header", "header-offset-negative",
+    "header-length-negative", "data-row-negative", "data-column-negative",
+    "page-range-negative", "header-count-negative",
+]
+
+
+def adjacency_entries(manifest_db, relation, direction):
+    groups = manifest_db["adjacency"][relation][str(direction)]
+    nodes = []
+    lengths = []
+    entries_by_node = {}
+    for group_name, entries in groups.items():
+        for node, children in entries:
+            nodes.append(node)
+            lengths.append(len(children))
+            entries_by_node[node] = children
+    return nodes, lengths, entries_by_node
+
+
+def coverage_checks(manifest):
+    scan = manifest["databases"]["csr-scan-db"]
+    direction = manifest["databases"]["csr-direction-db"]
+    deletes = manifest["databases"]["csr-deletes-db"]
+    knows = scan["relations"]["knows"]
+    fwd_groups = knows["directions"]["0"]["groups"]
+    nodes, lengths, entries = adjacency_entries(scan, "knows", 0)
+    bulk_nodes, bulk_lengths, _ = adjacency_entries(scan, "bulkrel", 0)
+    checks = []
+
+    def add(name, present, evidence):
+        checks.append({"case": name, "present": bool(present), "evidence": evidence})
+
+    add("empty-list", 0 not in entries, "person 0 has no relationship in the direction")
+    add("single-list", 1 in lengths, "one-child adjacency list")
+    add("mixed-list", sum(1 for length in lengths if 1 < length < 2047) >= 3,
+        "several short lists")
+    add("degree-2047", 2047 in lengths, "exact 2,047-child list")
+    add("degree-2048", 2048 in lengths, "exact 2,048-child list")
+    add("degree-2049", 2049 in lengths, "exact 2,049-child list")
+    add("tail-list", 3099 in entries, "tail node 3,099 has a list")
+    add("batch-spanning-list", 2049 in lengths, "2,049 children span two batches")
+    add("both-directions",
+        len(knows["directions"]) == 2 and len(knows["directions"]["1"]["groups"]) >= 1,
+        "knows stores and exposes FWD and BWD")
+    add("fwd-only-storage", direction["relations"]["fwd_only"]["storageDirection"] == 0,
+        "fwd_only catalog storage direction FWD")
+    add("bwd-only-storage", direction["relations"]["bwd_only"]["storageDirection"] == 1,
+        "bwd_only catalog storage direction BWD")
+    add("self-edge", any(child[0] == node for node, children in entries.items()
+                         for child in children), "a relationship connects a node to itself")
+    add("checkpointed-delete", deletes["tables"]["dr"]["deleted"] > 0,
+        "dr relationships were deleted and checkpointed")
+    add("multi-node-group",
+        len(scan["relations"]["bulkrel"]["directions"]["0"]["groups"]) == 2,
+        "bulkrel spans two CSR node groups")
+    add("int64-property", any(column["logical"] == "INT64" for column in fwd_groups[0]["columns"]),
+        "knows.w is INT64")
+    add("string-property",
+        any(column["logical"] == "STRING" for column in fwd_groups[0]["columns"]),
+        "knows.note is STRING")
+    add("timestamp-placeholder",
+        any(column["logical"] == "TIMESTAMP" for column in fwd_groups[0]["columns"]),
+        "knows.ts is TIMESTAMP and is not decoded by scans")
+    add("packed-csr-gap", any(group["gaps"] > 0 for group in fwd_groups),
+        "packed-density gap rows follow region lists")
+    add("short-header",
+        any(group["offsetCount"] < NODE_GROUP_SIZE
+            for group in scan["relations"]["bulkempty"]["directions"]["0"]["groups"]),
+        "a CSR header holds fewer than 131,072 values")
+    add("constant-header",
+        any(group["offsetCodec"] == "CONSTANT"
+            for group in scan["relations"]["bulkempty"]["directions"]["0"]["groups"]),
+        "a constant header codec is exercised")
+    add("bitpacked-header",
+        any(group["offsetCodec"] == "INTEGER_BITPACKING"
+            for group in scan["relations"]["bulkrel"]["directions"]["0"]["groups"]),
+        "an integer-bitpacked header codec is exercised")
+    negatives = {negative["name"] for negative in manifest["negatives"]}
+    add("header-offset-negative",
+        "header-offset-out-of-range" in negatives and "header-offset-nonmonotonic" in negatives,
+        "out-of-range and non-monotonic header offset mutations")
+    add("header-length-negative", "header-length-overrun" in negatives,
+        "length crossing the region end")
+    add("data-row-negative", "data-row-count-mismatch" in negatives,
+        "chunked body starts at row 1")
+    add("data-column-negative", "data-column-count-mismatch" in negatives,
+        "body column count mismatch")
+    add("page-range-negative", "data-page-range-out-of-file" in negatives,
+        "page range outside the file")
+    add("header-count-negative", "header-value-count-mismatch" in negatives,
+        "offset/length value counts disagree")
+    return checks
+
+
+def missing_cases(checks):
+    return [check["case"] for check in checks if not check["present"]]
+
+
+def record_files(relative_paths):
+    files = {}
+    for relative in sorted(relative_paths):
+        path = FIXTURE_ROOT / relative
+        if not path.is_file():
+            die(f"missing fixture file {relative}")
+        data = path.read_bytes()
+        files[relative] = {"sha256": sha256_bytes(data), "size": len(data)}
+    return files
+
+
+def fixture_files():
+    return [str(path.relative_to(FIXTURE_ROOT)) for path in FIXTURE_ROOT.rglob("*")
+            if path.is_file() and path != MANIFEST and not path.name.endswith(".pyc")
+            and "__pycache__" not in str(path)]
+
+
+# ---------------------------------------------------------------------------
+# Generate and check.
+# ---------------------------------------------------------------------------
+
+def generate() -> int:
+    binary = ns.oracle_binary()
+    identity = ns.verify_oracle(binary)
+    commit = ns.target_commit()
+    FIXTURE_ROOT.mkdir(parents=True, exist_ok=True)
+    for stale in FIXTURE_ROOT.glob("negatives/*"):
+        stale.unlink()
+    for name in DB_NAMES:
+        stale = FIXTURE_ROOT / name
+        if stale.is_dir():
+            shutil.rmtree(stale)
+        elif stale.is_file():
+            stale.unlink()
+    with tempfile.TemporaryDirectory(prefix="csr-scan-fixtures-") as temp:
+        tmp_dir = Path(temp)
+        history_dir = tmp_dir / "history"
+        history_dir.mkdir()
+        (history_dir / "history.txt").touch()
+        descriptions = {}
+        builders = {
+            "csr-scan-db": build_scan_db,
+            "csr-direction-db": build_direction_db,
+            "csr-deletes-db": build_deletes_db,
+        }
+        for name in DB_NAMES:
+            db_path = FIXTURE_ROOT / name / name
+            db_path.parent.mkdir(parents=True, exist_ok=True)
+            descriptions[name] = builders[name](binary, db_path, history_dir, tmp_dir)
+
+        databases = {}
+        for name in DB_NAMES:
+            path = FIXTURE_ROOT / name / name
+            db = decode_database(path)
+            validate_offsets_equal_ids(db)
+            databases[name] = {
+                "header": db["header"],
+                "tables": descriptions[name]["tables"],
+                "relations": group_facts(db),
+                "catalog": {
+                    "sets": db["catalog"]["sets"],
+                    "consumedBytes": db["catalog"]["consumedBytes"],
+                },
+                "metadata": {
+                    "consumedBytes": db["metadata"]["consumedBytes"],
+                    "pageManagerEntries": len(db["metadata"]["freeRanges"]),
+                },
+                "sessions": descriptions[name]["sessions"],
+            }
+            if name == "csr-scan-db":
+                adjacency_manifest = {}
+                for decoded_group in db["relGroups"]:
+                    inner = decoded_group["inners"][0]
+                    directions_manifest = {}
+                    for decoded_direction in inner["directions"]:
+                        groups_manifest = {}
+                        for group_index, group_decode in enumerate(decoded_direction["groups"]):
+                            groups_manifest[f"group-{group_index}"] = [
+                                [node, [[neighbor, rel] for neighbor, rel in entries]]
+                                for node, entries in sorted(
+                                    group_decode["adjacency"].items())
+                            ]
+                        directions_manifest[str(decoded_direction["direction"])] = \
+                            groups_manifest
+                    adjacency_manifest[decoded_group["name"]] = directions_manifest
+                databases[name]["adjacency"] = adjacency_manifest
+                databases[name]["selfEdges"] = True
+                databases[name]["emptyParents"] = True
+                databases[name]["fixtureCases"] = {
+                    "degreeLists": {str(node): degree
+                                    for node, degree in HIGH_DEGREE.items()},
+                    "batchSize": 2048,
+                    "propertyProjection": ["w", "note"],
+                    "timestampPlaceholder": "ts",
+                }
+            elif name == "csr-direction-db":
+                databases[name]["expectedFwdLists"] = descriptions[name]["expectedFwdLists"]
+                databases[name]["expectedBwdLists"] = descriptions[name]["expectedBwdLists"]
+            elif name == "csr-deletes-db":
+                databases[name]["expectedLists"] = descriptions[name]["expectedLists"]
+                databases[name]["deletedEdges"] = descriptions[name]["deletedEdges"]
+
+        captures = {
+            "csr-scan-db": capture_scan_db(
+                binary, FIXTURE_ROOT / "csr-scan-db/csr-scan-db", history_dir),
+            "csr-direction-db": capture_direction_db(
+                binary, FIXTURE_ROOT / "csr-direction-db/csr-direction-db", history_dir),
+            "csr-deletes-db": capture_deletes_db(
+                binary, FIXTURE_ROOT / "csr-deletes-db/csr-deletes-db", history_dir),
+        }
+        for name in ("csr-scan-db", "csr-deletes-db"):
+            if name == "csr-scan-db":
+                databases[name]["captures"] = captures[name]
+            else:
+                databases[name]["captures"] = captures[name]
+        databases["csr-direction-db"]["captures"] = captures["csr-direction-db"]["captures"]
+        databases["csr-direction-db"]["refusals"] = captures["csr-direction-db"]["refusals"]
+
+        # Differential cross-checks: the decoded adjacency must reproduce every captured list.
+        scan_db = decode_database(FIXTURE_ROOT / "csr-scan-db/csr-scan-db")
+        checked = 0
+        for node in [0, 1, 2, 3, 4, 6, 7, 8, 10, 11, 1023, 2047, 3071, 3099]:
+            checked += cross_check_oracle_lists(
+                captures["csr-scan-db"], scan_db, "knows", 0, f"knows-fwd-list-{node}",
+                [(3, 2), (4, 3)])
+        for node in [0, 1, 2, 8, 9, 12, 13, 14, 3099]:
+            checked += cross_check_oracle_lists(
+                captures["csr-scan-db"], scan_db, "knows", 1, f"knows-bwd-list-{node}",
+                [(3, 2)])
+        for node in [0, 1, 8, 1023, 3071]:
+            checked += cross_check_oracle_lists(
+                captures["csr-scan-db"], scan_db, "visits", 0, f"visits-fwd-list-{node}",
+                [(3, 2)])
+        for node in [0, 1, 2, 3, 4]:
+            checked += cross_check_oracle_lists(
+                captures["csr-scan-db"], scan_db, "visits", 1, f"visits-bwd-list-{node}",
+                [(3, 2)])
+        for label in ("bulkrel-fwd", "bulkrel-bwd"):
+            capture_ = next(item for item in captures["csr-scan-db"] if item["label"] == label)
+            rows = json.loads((FIXTURE_ROOT / capture_["expectedRowsFile"]).read_text())["rows"]
+            if len(rows) != 5:
+                die(f"{label}: expected the multi-group fixture to return 5 rows")
+        direction_db = decode_database(FIXTURE_ROOT / "csr-direction-db/csr-direction-db")
+        fwd_rows = json.loads(
+            (FIXTURE_ROOT / "csr-direction-db/fwd-only-lists.expected.json").read_text())["rows"]
+        fwd_adjacency = adjacency_of(direction_db, find_rel_group(direction_db, "fwd_only"), 0)
+        if len(fwd_rows) != sum(len(value) for value in fwd_adjacency.values()):
+            die("fwd-only capture disagrees with the reference decoder")
+        deletes_db = decode_database(FIXTURE_ROOT / "csr-deletes-db/csr-deletes-db")
+        for node in range(DEL_ROWS):
+            cross_check_oracle_lists(
+                captures["csr-deletes-db"], deletes_db, "dr", 0, f"dr-fwd-list-{node}",
+                [(3, 2)])
+        databases["csr-scan-db"]["captureCrossChecks"] = checked
+
+        negatives = derive_negatives(
+            FIXTURE_ROOT / "csr-deletes-db/csr-deletes-db", deletes_db)
+        for negative in negatives:
+            data = (FIXTURE_ROOT / negative["file"]).read_bytes()
+            negative["reproduced"] = check_negative(negative["name"], data)
+            negative["sha256"] = sha256_bytes(data)
+
+        coverage_stub = {
+            "databases": databases,
+            "negatives": negatives,
+        }
+        checks = coverage_checks(coverage_stub)
+        missing = missing_cases(checks)
+        if missing:
+            die(f"required fixture cases are missing: {missing}")
+
+        files = record_files(fixture_files())
+        total_size = sum(entry["size"] for relative, entry in files.items()
+                         if relative.startswith("csr-"))
+        if total_size > SIZE_BUDGET_BYTES:
+            die(f"fixture corpus is {total_size} bytes, over the {SIZE_BUDGET_BYTES} budget")
+        manifest = {
+            "schema": SCHEMA_ID,
+            "generator": "python3 tools/generate-csr-scan-fixtures.py",
+            "checker": "python3 tools/generate-csr-scan-fixtures.py --check",
+            "generatedAt": "2026-10-22",
+            "target": {
+                "project": "ladybug", "tag": TARGET_TAG, "commit": commit,
+                "storageVersion": STORAGE_VERSION,
+                "verification": "facts re-verified against git show v0.21.1: sources",
+            },
+            "geometry": {
+                "pageSize": PAGE_SIZE, "vectorCapacity": 2048,
+                "nodeGroupSize": NODE_GROUP_SIZE,
+                "csrLeafRegionSize": CSR_LEAF_REGION_SIZE,
+                "packedCsrDensity": PACKED_CSR_DENSITY,
+                "source": "cmake/templates/system_config.h.in and common/constants.h at tag",
+            },
+            "oracle": {
+                "assetUrl": identity["assetUrl"],
+                "assetSha256": identity["assetSha256"],
+                "assetSizeBytes": identity["assetSizeBytes"],
+                "reportedVersion": ORACLE_VERSION,
+                "identityRecord": ".build-cache/oracle-v0.21.1/oracle-identity.json",
+                "source": "released binary used as-is; no compilation performed",
+                "invocation": "CALL threads=1 for load order and query determinism",
+            },
+            "sizeBudgetBytes": SIZE_BUDGET_BYTES,
+            "sizeBytes": total_size,
+            "databases": databases,
+            "negatives": negatives,
+            "files": files,
+            "coverage": {"checks": checks},
+            "notes": [
+                "All databases are built with CALL threads=1, so property id equals internal offset",
+                "CSR data rows include dummy packed-density gap rows; lists address only "
+                "[start, start + length)",
+                "The bwd-only table is loadable but native v0.21.1 refuses to query it; its "
+                "expected adjacency is decoded from the header and data pages",
+            ],
+        }
+        MANIFEST.write_text(json.dumps(manifest, indent=1) + "\n")
+        print(f"wrote {MANIFEST.relative_to(REPO)} ({total_size} fixture bytes)")
+    return 0
+
+
+def check() -> int:
+    if not MANIFEST.is_file():
+        die(f"missing manifest {MANIFEST}")
+    manifest = json.loads(MANIFEST.read_text())
+    failures = []
+    for relative, entry in manifest["files"].items():
+        path = FIXTURE_ROOT / relative
+        if not path.is_file():
+            failures.append(f"missing file {relative}")
+            continue
+        data = path.read_bytes()
+        if sha256_bytes(data) != entry["sha256"]:
+            failures.append(f"hash mismatch for {relative}")
+        if len(data) != entry["size"]:
+            failures.append(f"size mismatch for {relative}")
+    # Re-decode each database and compare the recorded shape facts.
+    for name in DB_NAMES:
+        db = decode_database(FIXTURE_ROOT / name / name)
+        facts = group_facts(db)
+        recorded = manifest["databases"][name]["relations"]
+        if facts != recorded:
+            failures.append(f"{name}: decoded CSR facts differ from the manifest")
+        validate_offsets_equal_ids(db)
+    for negative in manifest["negatives"]:
+        path = FIXTURE_ROOT / negative["file"]
+        if not path.is_file():
+            failures.append(f"missing negative {negative['name']}")
+            continue
+        if sha256_bytes(path.read_bytes()) != negative["sha256"]:
+            failures.append(f"negative hash mismatch {negative['name']}")
+    checks = coverage_checks({"databases": manifest["databases"],
+                              "negatives": manifest["negatives"]})
+    missing = missing_cases(checks)
+    if missing:
+        failures.append(f"missing required fixture cases: {missing}")
+    if failures:
+        for failure in failures:
+            print(f"error: {failure}", file=sys.stderr)
+        return 1
+    print(f"verified {len(manifest['files'])} files and "
+          f"{len(manifest['databases'])} CSR databases")
+    return 0
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--check", action="store_true",
+                        help="verify fixture hashes and expected facts offline")
+    args = parser.parse_args()
+    return check() if args.check else generate()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

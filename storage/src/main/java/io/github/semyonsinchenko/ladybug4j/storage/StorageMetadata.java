@@ -353,7 +353,8 @@ public record StorageMetadata(
 
   /**
    * One stored inner relationship table: the resolved node pair, its relationship table ID, the
-   * endpoint multiplicities, the next relationship offset, and both per-direction CSR collections.
+   * endpoint multiplicities, the next relationship offset, and exactly the per-direction CSR
+   * collections the catalog declares stored (in native {@code FWD}, {@code BWD} order).
    */
   public record InnerRelStorage(
       long srcTableId,
@@ -362,25 +363,36 @@ public record StorageMetadata(
       int srcMultiplicityCode,
       int dstMultiplicityCode,
       long nextRelOffset,
-      RelDirectionStorage forward,
-      RelDirectionStorage backward,
+      List<RelDirectionStorage> directions,
       String sourceLocation) {
 
-    /** The two stored directions in native order (FWD, BWD). */
-    public List<RelDirectionStorage> directions() {
-      return List.of(forward, backward);
+    public InnerRelStorage {
+      directions = List.copyOf(directions);
+    }
+
+    /** The collection for {@code direction}, or {@code null} when the table does not store it. */
+    public RelDirectionStorage direction(RelDirection direction) {
+      for (RelDirectionStorage storage : directions) {
+        if (storage.direction() == direction) {
+          return storage;
+        }
+      }
+      return null;
     }
   }
 
-  /** One per-direction CSR collection: node groups plus table statistics. */
+  /** One per-direction CSR collection: direction tag, node groups, and table statistics. */
   public record RelDirectionStorage(
-      List<NodeGroupMetadata> nodeGroups, TableStatsMetadata stats, String sourceLocation) {
+      RelDirection direction,
+      List<NodeGroupMetadata> nodeGroups,
+      TableStatsMetadata stats,
+      String sourceLocation) {
 
     public RelDirectionStorage {
       nodeGroups = List.copyOf(nodeGroups);
     }
 
-    /** The direction's declared row count from its table statistics. */
+    /** The direction's declared row count from its table statistics (may lag deletes). */
     public long declaredCardinality() {
       return stats.cardinality();
     }

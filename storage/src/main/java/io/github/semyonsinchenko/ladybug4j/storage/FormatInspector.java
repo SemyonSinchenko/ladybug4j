@@ -81,6 +81,7 @@ public final class FormatInspector {
       StorageMetadata storageMetadata = null;
       String deliveredScope = F0_ONLY_SCOPE;
       NodeScanReport nodeScan = null;
+      CsrScanReport csrScan = null;
       if (!header.catalogPageRange().isAbsent() && !header.metadataPageRange().isAbsent()) {
         // The catalog/metadata readers lease only the header-declared ranges; data pages are
         // unreachable on this path by construction.
@@ -88,6 +89,7 @@ public final class FormatInspector {
         storageMetadata = StorageMetadataReader.read(file, header, catalog);
         deliveredScope = F1_METADATA_SCOPE;
         nodeScan = NodeScanReport.of(catalog, storageMetadata);
+        csrScan = CsrScanReport.of(catalog, storageMetadata);
       }
       return new Report(
           COMPATIBILITY_LEVEL,
@@ -103,7 +105,8 @@ public final class FormatInspector {
           opaqueRanges,
           catalog,
           storageMetadata,
-          nodeScan);
+          nodeScan,
+          csrScan);
     }
   }
 
@@ -152,7 +155,8 @@ public final class FormatInspector {
       List<OpaqueRange> opaqueRanges,
       Catalog catalog,
       StorageMetadata storageMetadata,
-      NodeScanReport nodeScan) {
+      NodeScanReport nodeScan,
+      CsrScanReport csrScan) {
 
     public Report {
       opaqueRanges = List.copyOf(opaqueRanges);
@@ -233,6 +237,125 @@ public final class FormatInspector {
     /** Whether any table carried scan facts. */
     public boolean isEmpty() {
       return tables.isEmpty();
+    }
+  }
+
+  /**
+   * The deterministic CSR section of one report: relationship groups, inner tables, stored
+   * directions, node-group/header geometry, data rows, per-column codec sets, and the support
+   * status. Derived purely from the decoded catalog and metadata; no data page is read.
+   */
+  public record CsrScanReport(String scope, String supportStatus, List<GroupScan> groups) {
+
+    /** The delivered CSR inspection scope statement. */
+    public static final String SCOPE =
+        "directional CSR relationship metadata of clean v0.21.1 files: stored directions, "
+            + "node-group and header geometry, data rows, and per-column codec sets; data pages, "
+            + "writes, recovery, and query execution are not inspected";
+
+    /** Builds the section from a decoded catalog and storage-metadata snapshot. */
+    public static CsrScanReport of(Catalog catalog, StorageMetadata metadata) {
+      Map<Long, CatalogEntry> entries = new java.util.TreeMap<>();
+      for (CatalogEntry entry : catalog.relGroups()) {
+        entries.put(entry.oid().value(), entry);
+      }
+      List<GroupScan> groups = new ArrayList<>();
+      for (StorageMetadata.RelGroupStorage storage : metadata.relGroups()) {
+        CatalogEntry entry = entries.get(storage.groupId());
+        String name =
+            entry == null ? "group " + Long.toUnsignedString(storage.groupId()) : entry.name();
+        List<InnerScan> inners = new ArrayList<>();
+        for (StorageMetadata.InnerRelStorage inner : storage.inners()) {
+          List<DirectionScan> directions = new ArrayList<>();
+          for (StorageMetadata.RelDirectionStorage direction : inner.directions()) {
+            long headerValues = 0;
+            long dataRows = 0;
+            java.util.TreeMap<Integer, java.util.TreeSet<String>> codecs =
+                new java.util.TreeMap<>();
+            for (StorageMetadata.NodeGroupMetadata group : direction.nodeGroups()) {
+              if (group.checkpointed() == null) {
+                continue;
+              }
+              for (StorageMetadata.ColumnChunk offsetChunk :
+                  group.checkpointed().csrOffsetChunks()) {
+                for (StorageMetadata.ColumnChunkData segment : offsetChunk.segments()) {
+                  headerValues = Math.addExact(headerValues, segment.numValues());
+                }
+              }
+              var body = group.checkpointed().body();
+              if (!body.chunks().isEmpty()) {
+                for (StorageMetadata.ColumnChunkData segment : body.chunks().get(0).segments()) {
+                  dataRows = Math.addExact(dataRows, segment.numValues());
+                }
+              }
+              for (int columnId = 0; columnId < body.chunks().size(); columnId++) {
+                java.util.TreeSet<String> columnCodecs =
+                    codecs.computeIfAbsent(columnId, ignored -> new java.util.TreeSet<>());
+                for (StorageMetadata.ColumnChunkData segment :
+                    body.chunks().get(columnId).segments()) {
+                  columnCodecs.add(Codecs.name(segment.metadata().compression().compressionCode()));
+                  if (segment.nullData() != null) {
+                    columnCodecs.add(
+                        Codecs.name(segment.nullData().compression().compressionCode()));
+                  }
+                }
+              }
+            }
+            List<String> columnCodecs = new ArrayList<>();
+            for (Map.Entry<Integer, java.util.TreeSet<String>> column : codecs.entrySet()) {
+              columnCodecs.add(column.getKey() + ":" + String.join("/", column.getValue()));
+            }
+            directions.add(
+                new DirectionScan(
+                    direction.direction().lowerName(),
+                    direction.nodeGroups().size(),
+                    headerValues,
+                    dataRows,
+                    List.copyOf(columnCodecs)));
+          }
+          inners.add(
+              new InnerScan(
+                  Long.toUnsignedString(inner.relTableId()),
+                  Long.toUnsignedString(inner.srcTableId()),
+                  Long.toUnsignedString(inner.dstTableId()),
+                  List.copyOf(directions)));
+        }
+        groups.add(
+            new GroupScan(name, Long.toUnsignedString(storage.groupId()), List.copyOf(inners)));
+      }
+      return new CsrScanReport(SCOPE, CsrGroup.SUPPORT.status().name(), List.copyOf(groups));
+    }
+
+    /** Whether any relationship group carried CSR facts. */
+    public boolean isEmpty() {
+      return groups.isEmpty();
+    }
+
+    /** One relationship group's inner tables. */
+    public record GroupScan(String groupName, String groupId, List<InnerScan> inners) {
+      public GroupScan {
+        inners = List.copyOf(inners);
+      }
+    }
+
+    /** One inner relationship table's stored directions. */
+    public record InnerScan(
+        String relTableId, String srcTableId, String dstTableId, List<DirectionScan> directions) {
+      public InnerScan {
+        directions = List.copyOf(directions);
+      }
+    }
+
+    /** One stored direction's CSR geometry and codec sets. */
+    public record DirectionScan(
+        String direction,
+        int nodeGroups,
+        long headerValues,
+        long dataRows,
+        List<String> columnCodecs) {
+      public DirectionScan {
+        columnCodecs = List.copyOf(columnCodecs);
+      }
     }
   }
 

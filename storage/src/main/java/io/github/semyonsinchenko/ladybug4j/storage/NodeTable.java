@@ -34,10 +34,10 @@ public final class NodeTable implements StorageTable {
    */
   public static final int INTERNAL_ID_COLUMN_ID = -1;
 
-  /** The scope statement carried by CSR-read refusals. */
+  /** The scope statement carried by CSR-read refusals from the node-table path. */
   public static final String CSR_READ_LIMIT =
-      "relationship/CSR column reads are stage-09 scope (native-node-scan delivers node columns "
-          + "only)";
+      "relationship/CSR column reads go through storage.RelTable and storage.CsrGroup, not the "
+          + "node-table path";
 
   private final String tableName;
   private final long tableId;

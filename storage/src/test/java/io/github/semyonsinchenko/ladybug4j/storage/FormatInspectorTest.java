@@ -78,6 +78,33 @@ class FormatInspectorTest {
   }
 
   @Test
+  void csrSectionReportsGroupsDirectionsAndGeometryWithoutDataPages() {
+    FormatInspector.Report report = FormatInspector.inspect(CsrFixtures.db("csr-scan-db"));
+    FormatInspector.CsrScanReport csr = report.csrScan();
+    assertTrue(csr != null, "catalog-decoded reports carry a CSR section");
+    assertEquals("IMPLEMENTED", csr.supportStatus());
+    assertTrue(!csr.isEmpty(), "the fixture carries relationship groups");
+    FormatInspector.CsrScanReport.GroupScan knows = null;
+    for (FormatInspector.CsrScanReport.GroupScan group : csr.groups()) {
+      if ("knows".equals(group.groupName())) {
+        knows = group;
+      }
+    }
+    assertTrue(knows != null, "the knows group is reported");
+    assertEquals(1, knows.inners().size());
+    List<String> directions = new java.util.ArrayList<>();
+    for (FormatInspector.CsrScanReport.DirectionScan direction :
+        knows.inners().get(0).directions()) {
+      directions.add(direction.direction());
+      assertTrue(direction.nodeGroups() > 0, direction.direction());
+      assertTrue(direction.headerValues() > 0, direction.direction());
+      assertTrue(direction.dataRows() > 0, direction.direction());
+      assertTrue(!direction.columnCodecs().isEmpty(), direction.direction());
+    }
+    assertEquals(List.of("fwd", "bwd"), directions);
+  }
+
+  @Test
   void corruptFixturesFailDeterministically(@TempDir Path tempDir) {
     assertCorrupt("header/corrupt-magic.bin", "LBUG", FormatException.class, tempDir);
     assertCorrupt(

@@ -192,7 +192,7 @@ class ResultSetTest {
       chunk.setFlatSingleValue(2);
       chunk.setPackedSlices(
           PackedChildSlices.validate(
-              chunk.state().selection(), new long[] {0L, 1L}, 1, governor, scope));
+              new int[] {2}, new long[] {0L, 1L}, 1, chunk.capacity(), governor, scope));
       // The flat batch publishes its single selected parent.
       chunk.setCount(1);
       chunk.validateForPublication();

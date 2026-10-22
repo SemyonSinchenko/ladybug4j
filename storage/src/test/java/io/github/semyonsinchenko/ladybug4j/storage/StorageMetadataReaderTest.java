@@ -67,8 +67,9 @@ class StorageMetadataReaderTest {
       assertEquals(1, inner.relTableId());
       assertEquals(30, inner.nextRelOffset());
       // Both per-direction CSR collections carry one CSR-format node group of 12 values.
-      assertEquals(1, inner.forward().nodeGroups().size());
-      assertEquals(1, inner.backward().nodeGroups().size());
+      assertEquals(2, inner.directions().size());
+      assertEquals(1, inner.direction(RelDirection.FWD).nodeGroups().size());
+      assertEquals(1, inner.direction(RelDirection.BWD).nodeGroups().size());
       for (StorageMetadata.RelDirectionStorage direction : inner.directions()) {
         StorageMetadata.NodeGroupMetadata group = direction.nodeGroups().get(0);
         assertTrue(group.isCsr());

@@ -172,7 +172,7 @@ class DataChunkTest {
           .state()
           .setPackedSlices(
               PackedChildSlices.validate(
-                  chunk.state().selection(), new long[] {0L, 1L}, 1, governor, scope));
+                  new int[] {1}, new long[] {0L, 1L}, 1, chunk.capacity(), governor, scope));
       // The flat batch publishes its single selected parent.
       chunk.state().setCount(1);
       chunk.validateForPublication();

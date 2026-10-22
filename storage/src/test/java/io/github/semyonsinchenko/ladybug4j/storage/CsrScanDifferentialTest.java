@@ -1,0 +1,524 @@
+package io.github.semyonsinchenko.ladybug4j.storage;
+
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import io.github.semyonsinchenko.ladybug4j.common.compat.InternalId;
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
+import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
+import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
+import io.github.semyonsinchenko.ladybug4j.common.vector.PackedChildSlices;
+import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionVector;
+import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
+import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+/**
+ * Differential comparison of the Java CSR reader against the committed reference adjacency of the
+ * stage-09 fixture corpus: exact child order, neighbor and relationship internal IDs, degree
+ * helpers, both directions, the 2,047/2,048/2,049 boundary, multi-node-group batches, and
+ * checkpointed relationship deletes.
+ */
+class CsrScanDifferentialTest {
+
+  private MemoryScope scope;
+  private MemoryGovernor governor;
+
+  @BeforeEach
+  void openExecution() {
+    scope = MemoryScope.create("csr-differential-test", ScopeRole.QUERY);
+    governor = new MemoryGovernor(512L * 1024 * 1024, new MemoryMetrics());
+  }
+
+  @AfterEach
+  void closeExecution() {
+    for (DataChunk chunk : boundChunks) {
+      chunk.close();
+    }
+    boundChunks.clear();
+    scope.close();
+  }
+
+  private ValueVector boundVector(long tableId, long... offsets) {
+    DataChunk chunk = DataChunk.create(SystemConfig.DEFAULT_VECTOR_CAPACITY, governor, scope);
+    ValueVector ids =
+        ValueVector.allocate(
+            VectorLayout.internalId(), chunk.capacity(), chunk.state(), governor, scope);
+    chunk.setVector(0, ids);
+    chunk.reset(offsets.length);
+    for (int i = 0; i < offsets.length; i++) {
+      ids.setId(i, new InternalId(tableId, offsets[i]));
+    }
+    // Keep the bound chunk reachable through the vector; the driver owns no vectors.
+    boundChunks.add(chunk);
+    return ids;
+  }
+
+  private final List<DataChunk> boundChunks = new ArrayList<>();
+
+  private DataChunk outputFor(RelTable table, List<Integer> projection) {
+    DataChunk chunk = DataChunk.create(SystemConfig.DEFAULT_VECTOR_CAPACITY, governor, scope);
+    boundChunks.add(chunk);
+    for (int slot = 0; slot < projection.size(); slot++) {
+      int columnId = projection.get(slot);
+      VectorLayout layout;
+      if (columnId == 0 || columnId == 1) {
+        layout = VectorLayout.internalId();
+      } else {
+        layout =
+            Column.layoutOf(
+                table.columnType(columnId),
+                table.tableName(),
+                columnId,
+                table.columnName(columnId));
+      }
+      chunk.setVector(
+          slot, ValueVector.allocate(layout, chunk.capacity(), chunk.state(), governor, scope));
+    }
+    return chunk;
+  }
+
+  private static List<long[]> expected(String relation, String direction, int node) {
+    Map<String, Object> manifest = (Map<String, Object>) CsrFixtures.manifest();
+    Map<String, Object> databases = (Map<String, Object>) manifest.get("databases");
+    Map<String, Object> scan = (Map<String, Object>) databases.get("csr-scan-db");
+    Map<String, Object> adjacency = (Map<String, Object>) scan.get("adjacency");
+    Map<String, Object> byRelation = (Map<String, Object>) adjacency.get(relation);
+    Map<String, Object> byDirection = (Map<String, Object>) byRelation.get(direction);
+    List<long[]> out = new ArrayList<>();
+    for (Object groupValue : byDirection.values()) {
+      for (Object nodeValue : (List<Object>) groupValue) {
+        List<Object> entry = (List<Object>) nodeValue;
+        if (((Number) entry.get(0)).intValue() == node) {
+          for (Object child : (List<Object>) entry.get(1)) {
+            List<Object> pair = (List<Object>) child;
+            out.add(
+                new long[] {
+                  ((Number) pair.get(0)).longValue(), ((Number) pair.get(1)).longValue()
+                });
+          }
+        }
+      }
+    }
+    return out;
+  }
+
+  @Test
+  void fwdHighDegreeListsMatchReferenceExactly() {
+    try (CsrFixtures.Opened opened = CsrFixtures.open("csr-scan-db", "knows")) {
+      RelTable table = opened.table();
+      for (int node : new int[] {8, 10, 11}) {
+        List<long[]> expected = expected("knows", "0", node);
+        assertEquals(node == 8 ? 2047 : node == 10 ? 2048 : 2049, expected.size());
+        RelTableScanState scan = table.scan(RelDirection.FWD, List.of(0, 1, 2), governor, scope);
+        DataChunk out = outputFor(table, List.of(0, 1, 2));
+        scan.init(boundVector(0, node));
+        int compared = 0;
+        long batchCount = 0;
+        while (true) {
+          int count = scan.next(out);
+          if (count < 0) {
+            break;
+          }
+          assertTrue(count <= 2048);
+          batchCount++;
+          assertEquals(1, scan.servedParentCount());
+          assertEquals(0, scan.servedParentPositions()[0]);
+          assertEquals(0, scan.prefixOffsets()[0]);
+          assertEquals(count, scan.prefixOffsets()[1]);
+          for (int i = 0; i < count; i++) {
+            InternalId neighbor = out.vector(0).getId(i);
+            InternalId rel = out.vector(1).getId(i);
+            long[] expectedChild = expected.get(compared);
+            assertEquals(0, neighbor.tableId());
+            assertEquals(expectedChild[0], neighbor.offset());
+            assertEquals(expectedChild[1], rel.offset());
+            compared++;
+          }
+        }
+        assertEquals(expected.size(), compared);
+        assertEquals(expected.size() > 2048 ? 2 : 1, batchCount);
+        assertEquals(batchCount, scan.metrics().morselsEmitted());
+        assertEquals(expected.size(), scan.metrics().childrenEmitted());
+        assertEquals(batchCount, scan.metrics().parentsServed());
+        PackedChildSlices packed = out.state().packedSlices();
+        assertNotNull(packed);
+        assertEquals(1, packed.parentCount());
+        assertEquals(0, packed.parentPosition(0));
+        assertEquals(0, packed.parentChildStart(0));
+        assertEquals(packed.childCount(), packed.parentChildCount(0));
+        assertTrue(packed.childCount() <= 2048);
+      }
+    }
+  }
+
+  @Test
+  void degreeAndCountAreExactAndAgreeWithExpansion() {
+    try (CsrFixtures.Opened opened = CsrFixtures.open("csr-scan-db", "knows")) {
+      RelTable table = opened.table();
+      assertEquals(0, table.degree(RelDirection.FWD, 0));
+      assertEquals(1, table.degree(RelDirection.FWD, 1));
+      assertEquals(2047, table.degree(RelDirection.FWD, 8));
+      assertEquals(2048, table.degree(RelDirection.FWD, 10));
+      assertEquals(2049, table.degree(RelDirection.FWD, 11));
+      assertEquals(6144, table.degree(RelDirection.BWD, 9));
+      assertEquals(1, table.degree(RelDirection.FWD, 3099));
+      assertEquals(6144, table.count(RelDirection.BWD, 9, 10));
+    }
+  }
+
+  @Test
+  void multiNodeGroupExpansionPublishesOrderedParents() {
+    try (CsrFixtures.Opened opened = CsrFixtures.open("csr-scan-db", "bulkrel")) {
+      RelTable table = opened.table();
+      RelTableScanState scan = table.scan(RelDirection.FWD, List.of(0, 1, 2), governor, scope);
+      DataChunk out = outputFor(table, List.of(0, 1, 2));
+      scan.init(boundVector(2, 0, 1023, 131072, 131075, 131079));
+      int nextParent = 0;
+      while (true) {
+        int count = scan.next(out);
+        if (count < 0) {
+          break;
+        }
+        int[] parents = scan.servedParentPositions();
+        long[] prefix = scan.prefixOffsets();
+        assertEquals(parents.length + 1, prefix.length);
+        assertEquals(0, prefix[0]);
+        assertEquals(count, prefix[parents.length]);
+        PackedChildSlices packed = out.state().packedSlices();
+        assertNotNull(packed);
+        assertEquals(parents.length, packed.parentCount());
+        assertEquals(count, packed.childCount());
+        for (int i = 0; i < parents.length; i++) {
+          assertEquals(nextParent + i, parents[i]);
+          assertEquals(nextParent + i, packed.parentPosition(i));
+          assertEquals(i, packed.parentChildStart(i));
+          assertEquals(1, packed.parentChildCount(i));
+        }
+        nextParent += parents.length;
+      }
+      assertEquals(5, nextParent);
+    }
+  }
+
+  @Test
+  void packedSlicesFlattenToTheReferenceExpansion() {
+    long[] nodes = {0, 1023, 131072, 131075, 131079};
+    long[][] expected = {{1, 0}, {2, 1}, {3, 2}, {4, 3}, {0, 4}};
+    try (CsrFixtures.Opened opened = CsrFixtures.open("csr-scan-db", "bulkrel")) {
+      RelTable table = opened.table();
+      RelTableScanState scan = table.scan(RelDirection.FWD, List.of(0, 1), governor, scope);
+      DataChunk out = outputFor(table, List.of(0, 1));
+      scan.init(boundVector(2, nodes));
+      int child = 0;
+      while (true) {
+        if (scan.next(out) < 0) {
+          break;
+        }
+        PackedChildSlices packed = out.state().packedSlices();
+        assertNotNull(packed);
+        int row = 0;
+        for (int parent = 0; parent < packed.parentCount(); parent++) {
+          int boundPosition = packed.parentPosition(parent);
+          assertEquals(1, packed.parentChildCount(parent));
+          assertEquals(expected[boundPosition][0], out.vector(0).getId(row).offset());
+          assertEquals(expected[boundPosition][1], out.vector(1).getId(row).offset());
+          row++;
+          child++;
+        }
+      }
+      assertEquals(5, child);
+    }
+  }
+
+  @Test
+  void zeroChildParentsAreOmittedFromThePackedBatch() {
+    try (CsrFixtures.Opened opened = CsrFixtures.open("csr-scan-db", "bulkrel")) {
+      RelTable table = opened.table();
+      RelTableScanState scan = table.scan(RelDirection.FWD, List.of(0, 1), governor, scope);
+      DataChunk out = outputFor(table, List.of(0, 1));
+      scan.init(boundVector(2, 0, 1, 1023));
+      assertEquals(2, scan.next(out));
+      assertArrayEquals(new int[] {0, 2}, scan.servedParentPositions());
+      assertArrayEquals(new long[] {0, 1, 2}, scan.prefixOffsets());
+      PackedChildSlices packed = out.state().packedSlices();
+      assertEquals(2, packed.parentCount());
+      assertEquals(0, packed.parentPosition(0));
+      assertEquals(2, packed.parentPosition(1));
+      assertTrue(scan.next(out) < 0);
+    }
+  }
+
+  @Test
+  void indexedAndFlatBoundSelectionsPublishBoundDomainPositions() {
+    try (CsrFixtures.Opened opened = CsrFixtures.open("csr-scan-db", "bulkrel")) {
+      RelTable table = opened.table();
+      DataChunk out = outputFor(table, List.of(0, 1));
+
+      DataChunk indexed = DataChunk.create(SystemConfig.DEFAULT_VECTOR_CAPACITY, governor, scope);
+      boundChunks.add(indexed);
+      ValueVector indexedIds =
+          ValueVector.allocate(
+              VectorLayout.internalId(), indexed.capacity(), indexed.state(), governor, scope);
+      indexed.setVector(0, indexedIds);
+      indexed.reset(4);
+      indexedIds.setId(1, new InternalId(2, 0));
+      indexedIds.setId(3, new InternalId(2, 1023));
+      SelectionVector indexedSelection =
+          SelectionVector.indexed(new int[] {1, 3}, 4, governor, scope);
+      indexed.setSelection(indexedSelection);
+      RelTableScanState scan = table.scan(RelDirection.FWD, List.of(0, 1), governor, scope);
+      scan.init(indexedIds);
+      assertEquals(2, scan.next(out));
+      assertArrayEquals(new int[] {1, 3}, scan.servedParentPositions());
+      assertEquals(1, out.state().packedSlices().parentPosition(0));
+      assertEquals(3, out.state().packedSlices().parentPosition(1));
+      indexedSelection.close();
+
+      DataChunk flat = DataChunk.create(SystemConfig.DEFAULT_VECTOR_CAPACITY, governor, scope);
+      boundChunks.add(flat);
+      ValueVector flatIds =
+          ValueVector.allocate(
+              VectorLayout.internalId(), flat.capacity(), flat.state(), governor, scope);
+      flat.setVector(0, flatIds);
+      flat.reset(4);
+      flatIds.setId(2, new InternalId(2, 0));
+      flat.setFlatSingleValue(2);
+      RelTableScanState flatScan = table.scan(RelDirection.FWD, List.of(0, 1), governor, scope);
+      flatScan.init(flatIds);
+      assertEquals(1, flatScan.next(out));
+      assertEquals(2, out.state().packedSlices().parentPosition(0));
+    }
+  }
+
+  @Test
+  void oneDirectionStorageAndCheckpointedDeletesAreHonored() {
+    try (CsrFixtures.Opened opened = CsrFixtures.open("csr-direction-db", "fwd_only")) {
+      RelTable table = opened.table();
+      assertEquals(List.of(RelDirection.FWD), table.storedDirections());
+      assertEquals(1, table.degree(RelDirection.FWD, 0));
+      assertEquals(2, table.degree(RelDirection.FWD, 1));
+    }
+    try (CsrFixtures.Opened opened = CsrFixtures.open("csr-deletes-db", "dr")) {
+      RelTable table = opened.table();
+      assertEquals(6, table.degree(RelDirection.FWD, 0));
+      assertEquals(2, table.degree(RelDirection.FWD, 1));
+      assertEquals(0, table.degree(RelDirection.FWD, 2));
+      assertEquals(1, table.degree(RelDirection.FWD, 3));
+    }
+  }
+
+  @Test
+  void projectedPropertiesAndNullsMatchOracle() {
+    try (CsrFixtures.Opened opened = CsrFixtures.open("csr-scan-db", "knows")) {
+      RelTable table = opened.table();
+      RelTableScanState scan = table.scan(RelDirection.FWD, List.of(0, 1, 2, 3), governor, scope);
+      DataChunk out = outputFor(table, List.of(0, 1, 2, 3));
+      scan.init(boundVector(0, 1));
+      assertEquals(1, scan.next(out));
+      assertEquals(1000, out.vector(2).getLong(0));
+      org.junit.jupiter.api.Assertions.assertEquals(
+          "note-00000",
+          new String(
+              out.vector(3).utf8Bytes(0).toArray(java.lang.foreign.ValueLayout.JAVA_BYTE),
+              java.nio.charset.StandardCharsets.UTF_8));
+      assertFalse(out.vector(3).isNull(0));
+    }
+  }
+
+  @Test
+  void timestampPropertyIsRejectedBeforePages() {
+    try (CsrFixtures.Opened opened = CsrFixtures.open("csr-scan-db", "knows")) {
+      RelTable table = opened.table();
+      RelTableScanState scan = table.scan(RelDirection.FWD, List.of(0, 1, 4), governor, scope);
+      DataChunk out = outputFor(table, List.of(0, 1, 2));
+      scan.init(boundVector(0, 1));
+      assertThrows(
+          io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException.class,
+          () -> scan.next(out));
+    }
+  }
+
+  @Test
+  void neighborMaskDropsChildrenAndRebuildsPrefixes() {
+    try (CsrFixtures.Opened opened = CsrFixtures.open("csr-scan-db", "knows")) {
+      RelTable table = opened.table();
+      SemiMask mask = SemiMask.create(4000);
+      mask.mask(10);
+      mask.enable();
+      RelTableScanState scan =
+          table.scan(RelDirection.BWD, List.of(0, 1, 2), mask, governor, scope);
+      DataChunk out = outputFor(table, List.of(0, 1, 2));
+      scan.init(boundVector(0, 9));
+      int count = scan.next(out);
+      assertEquals(2048, count);
+      assertEquals(2048, scan.prefixOffsets()[1]);
+      assertEquals(2048, table.degree(RelDirection.BWD, 9, mask));
+      assertTrue(scan.metrics().rowsDroppedByNeighborMask() > 0);
+      assertEquals(0, table.degree(RelDirection.BWD, 9, emptyMask()));
+    }
+  }
+
+  @Test
+  void emptyEnabledMaskSkipsTheBatchBeforeDecoding() {
+    try (CsrFixtures.Opened opened = CsrFixtures.open("csr-scan-db", "knows")) {
+      RelTable table = opened.table();
+      RelTableScanState scan =
+          table.scan(RelDirection.BWD, List.of(0, 1, 2), emptyMask(), governor, scope);
+      DataChunk out = outputFor(table, List.of(0, 1, 2));
+      out.reset(1);
+      out.vector(0).setId(0, new InternalId(0, 123));
+      scan.init(boundVector(0, 9));
+      assertEquals(-1, scan.next(out));
+      assertEquals(0, out.rowCount());
+      assertEquals(null, out.state().packedSlices());
+      assertEquals(0, scan.metrics().pagesRead());
+      assertEquals(1, scan.metrics().pagesSkipped(ScanMetrics.SkipReason.SEMI_MASK_EMPTY));
+    }
+  }
+
+  private static SemiMask emptyMask() {
+    SemiMask mask = SemiMask.create(4000);
+    mask.enable();
+    return mask;
+  }
+
+  @Test
+  void allSelectionHonorsNonZeroStart() {
+    try (CsrFixtures.Opened opened = CsrFixtures.open("csr-scan-db", "bulkrel")) {
+      RelTable table = opened.table();
+      RelTableScanState scan = table.scan(RelDirection.FWD, List.of(0, 1, 2), governor, scope);
+      DataChunk out = outputFor(table, List.of(0, 1, 2));
+      DataChunk chunk = DataChunk.create(SystemConfig.DEFAULT_VECTOR_CAPACITY, governor, scope);
+      boundChunks.add(chunk);
+      ValueVector ids =
+          ValueVector.allocate(
+              VectorLayout.internalId(), chunk.capacity(), chunk.state(), governor, scope);
+      chunk.setVector(0, ids);
+      chunk.reset(4);
+      ids.setId(2, new InternalId(2, 0));
+      ids.setId(3, new InternalId(2, 1023));
+      chunk.setSelection(SelectionVector.all(2, 2));
+      scan.init(ids);
+      assertEquals(2, scan.next(out));
+      assertArrayEquals(new int[] {2, 3}, scan.servedParentPositions());
+      assertArrayEquals(new long[] {0, 1, 2}, scan.prefixOffsets());
+    }
+  }
+
+  @Test
+  void projectionOrderDoesNotChangeMaskedNeighborDecode() {
+    try (CsrFixtures.Opened opened = CsrFixtures.open("csr-scan-db", "knows")) {
+      RelTable table = opened.table();
+      SemiMask mask = SemiMask.create(4000);
+      mask.mask(10);
+      mask.enable();
+      List<Integer> projection = List.of(1, 0, 2);
+      RelTableScanState scan = table.scan(RelDirection.BWD, projection, mask, governor, scope);
+      DataChunk out = outputFor(table, projection);
+      scan.init(boundVector(0, 9));
+      int count = scan.next(out);
+      assertEquals(2048, count);
+      assertEquals(2048, scan.prefixOffsets()[1]);
+      assertEquals(10, out.vector(1).getId(0).offset());
+      assertEquals(0, out.vector(1).getId(0).tableId());
+    }
+  }
+
+  @Test
+  void outOfRangeBoundOffsetIsRejectedBeforeExpansion() {
+    try (CsrFixtures.Opened opened = CsrFixtures.open("csr-scan-db", "knows")) {
+      RelTable table = opened.table();
+      RelTableScanState scan = table.scan(RelDirection.FWD, List.of(0, 1), governor, scope);
+      DataChunk out = outputFor(table, List.of(0, 1));
+      FormatException failure =
+          assertThrows(FormatException.class, () -> scan.init(boundVector(0, 5000)));
+      assertTrue(failure.getMessage().contains("5000"));
+      assertEquals(0, opened.file().outstandingLeases());
+    }
+  }
+
+  @Test
+  void maskedRangeCountMatchesDegreeAcrossGroups() {
+    try (CsrFixtures.Opened opened = CsrFixtures.open("csr-scan-db", "bulkrel")) {
+      RelTable table = opened.table();
+      assertEquals(5, table.count(RelDirection.FWD, 0, 131080));
+    }
+    try (CsrFixtures.Opened opened = CsrFixtures.open("csr-scan-db", "knows")) {
+      RelTable table = opened.table();
+      SemiMask mask = SemiMask.create(4000);
+      mask.mask(10);
+      mask.enable();
+      assertEquals(
+          table.degree(RelDirection.BWD, 9, mask), table.count(RelDirection.BWD, 9, 10, mask));
+    }
+  }
+
+  @Test
+  void interruptedScanPublishesNoBatch() {
+    try (CsrFixtures.Opened opened = CsrFixtures.open("csr-scan-db", "knows")) {
+      RelTable table = opened.table();
+      RelTableScanState scan = table.scan(RelDirection.FWD, List.of(0, 1), governor, scope);
+      DataChunk out = outputFor(table, List.of(0, 1));
+      scan.init(boundVector(0, 8));
+      Thread.currentThread().interrupt();
+      try {
+        IllegalStateException failure =
+            assertThrows(IllegalStateException.class, () -> scan.next(out));
+        assertTrue(failure.getMessage().contains("interrupted"));
+      } finally {
+        Thread.interrupted();
+      }
+      assertEquals(0, out.rowCount());
+      assertEquals(null, out.state().packedSlices());
+    }
+  }
+
+  @Test
+  void repeatedIdenticalReadsReportIdenticalAccounting() {
+    try (CsrFixtures.Opened opened = CsrFixtures.open("csr-scan-db", "knows")) {
+      RelTable table = opened.table();
+      ScanMetrics.Snapshot first = runAccounting(table);
+      ScanMetrics.Snapshot second = runAccounting(table);
+      assertEquals(first, second);
+      assertEquals(2047, first.childrenEmitted());
+      assertEquals(1, first.parentsServed());
+      assertEquals(1, first.morselsEmitted());
+      assertTrue(first.pagesRead() > 0);
+      assertTrue(first.valuesDecoded() > 0);
+      assertEquals(0, first.rowsDroppedByNeighborMask());
+    }
+  }
+
+  private ScanMetrics.Snapshot runAccounting(RelTable table) {
+    RelTableScanState scan = table.scan(RelDirection.FWD, List.of(0, 1), governor, scope);
+    DataChunk out = outputFor(table, List.of(0, 1));
+    scan.init(boundVector(0, 8));
+    while (scan.next(out) >= 0) {
+      // Drain the list; counters are read after the final batch.
+    }
+    return scan.metrics().snapshot();
+  }
+
+  @Test
+  void csrcReadsLeaveTheDatabaseFileUnchanged() {
+    String before = CsrFixtures.sha256(CsrFixtures.db("csr-scan-db"));
+    try (CsrFixtures.Opened opened = CsrFixtures.open("csr-scan-db", "knows")) {
+      opened.table().degree(RelDirection.FWD, 8);
+      assertEquals(0, opened.file().outstandingLeases());
+    }
+    assertEquals(before, CsrFixtures.sha256(CsrFixtures.db("csr-scan-db")));
+  }
+}

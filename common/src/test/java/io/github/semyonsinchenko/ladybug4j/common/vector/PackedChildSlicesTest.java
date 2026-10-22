@@ -1,7 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.common.vector;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -14,9 +13,9 @@ import org.apache.arrow.memory.RootAllocator;
 import org.junit.jupiter.api.Test;
 
 /**
- * Packed parent/child slices: ordered slice recovery including zero-child parents, the
- * first-zero/monotonic/terminal invariants, rejection before any allocation, the owned off-heap
- * prefix buffer, and the synchronous-batch parent lifetime.
+ * Packed parent/child slices: ordered parent positions, ordered slice recovery including zero-child
+ * parents, the first-zero/monotonic/terminal invariants, rejection before any allocation, the owned
+ * off-heap buffers, and the independence from the live output selection.
  */
 class PackedChildSlicesTest {
 
@@ -25,16 +24,14 @@ class PackedChildSlicesTest {
     try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
         MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
-      SelectionVector parents = SelectionVector.indexed(new int[] {1, 4, 7}, 8, governor, scope);
-      // Three selected parents producing 2, 0, and 1 children: the terminal entry binds to the
-      // selected child count (3), which the descriptor validates against the terminal entry.
+      // Three served parents at bound positions 1, 4, and 7 producing 2, 0, and 1 children.
       PackedChildSlices slices =
-          PackedChildSlices.validate(parents, new long[] {0L, 2L, 2L, 3L}, 3, governor, scope);
-      // The retained parent selection is the descriptor's own authority, not the caller's
-      // reference; it reports the same validated selection.
-      assertNotSame(parents, slices.parentSelection());
-      assertEquals(3, slices.parentSelection().selectedCount());
+          PackedChildSlices.validate(
+              new int[] {1, 4, 7}, new long[] {0L, 2L, 2L, 3L}, 3, 8, governor, scope);
       assertEquals(3, slices.parentCount());
+      assertEquals(1, slices.parentPosition(0));
+      assertEquals(4, slices.parentPosition(1));
+      assertEquals(7, slices.parentPosition(2));
       assertEquals(0L, slices.parentChildStart(0));
       assertEquals(2L, slices.parentChildCount(0));
       assertEquals(2L, slices.parentChildStart(1));
@@ -42,7 +39,8 @@ class PackedChildSlicesTest {
       assertEquals(2L, slices.parentChildStart(2));
       assertEquals(1L, slices.parentChildCount(2));
       assertEquals(3L, slices.childCount());
-      // The descriptor owns an off-heap prefix buffer with the exact validated content.
+      // The descriptor owns an off-heap prefix buffer with the exact validated content, and an
+      // off-heap parent-position buffer.
       MemorySegment offsets = slices.prefixOffsets();
       assertTrue(offsets.isNative(), "the prefix buffer must be off-heap");
       assertEquals(0L, offsets.getAtIndex(LeLayouts.LONG, 0));
@@ -50,28 +48,22 @@ class PackedChildSlicesTest {
       assertEquals(2L, offsets.getAtIndex(LeLayouts.LONG, 2));
       assertEquals(3L, offsets.getAtIndex(LeLayouts.LONG, 3));
       slices.close();
-      parents.close();
       assertEquals(0, allocator.getAllocatedMemory());
     }
   }
 
   @Test
-  void deniedOffsetAllocationLeavesNoSnapshotAuthority() {
+  void rejectedOffsetAllocationLeavesNoNativeBytes() {
     try (MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
-      // The limit admits the parent selection (3 int32 positions round to 16 bytes) but not the
-      // offset buffer (4 int64 entries round to 32 bytes), so the owner allocation inside
-      // validate() is denied after validation.
-      MemoryGovernor governor = new MemoryGovernor(20, new MemoryMetrics());
-      SelectionVector parents = SelectionVector.indexed(new int[] {0, 2, 4}, 8, governor, scope);
+      // The limit admits the int32 parent-position buffer (3 entries round to 16 bytes) but not the
+      // int64 offset buffer (4 entries round to 32 bytes).
+      MemoryGovernor governor = new MemoryGovernor(30, new MemoryMetrics());
       try {
         assertThrows(
             IllegalStateException.class,
             () ->
                 PackedChildSlices.validate(
-                    parents, new long[] {0L, 1L, 2L, 3L}, 3, governor, scope));
-        // The failed validate released its snapshot retain: closing the parent selection releases
-        // every byte, and the scope close below is quiet instead of reporting a leaked lease.
-        parents.close();
+                    new int[] {0, 2, 4}, new long[] {0L, 1L, 2L, 3L}, 3, 8, governor, scope));
         assertEquals(0, governor.metrics().snapshot().currentBytes());
       } finally {
         scope.close();
@@ -81,17 +73,16 @@ class PackedChildSlicesTest {
   }
 
   @Test
-  void emptyParentSelectionAcceptsAnAllEmptyPrefix() {
+  void emptyParentSetAcceptsAnAllEmptyPrefix() {
     try (MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
-      // An empty parent selection selects nothing; the single zero terminal entry is valid.
-      SelectionVector parent = SelectionVector.all(0, 0);
       PackedChildSlices slices =
-          PackedChildSlices.validate(parent, new long[] {0L}, 0, governor, scope);
+          PackedChildSlices.validate(new int[0], new long[] {0L}, 0, 8, governor, scope);
       assertEquals(0, slices.parentCount());
       assertEquals(0L, slices.childCount());
+      assertEquals(0L, slices.prefixOffsets().getAtIndex(LeLayouts.LONG, 0));
       slices.close();
-      parent.close();
+      assertEquals(0, governor.metrics().snapshot().currentBytes());
     }
   }
 
@@ -100,146 +91,112 @@ class PackedChildSlicesTest {
     try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
         MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
-      SelectionVector parents = SelectionVector.all(0, 3);
       long baseline = allocator.getAllocatedMemory();
 
       assertThrows(
           IllegalArgumentException.class,
-          () -> PackedChildSlices.validate(null, new long[4], 3, governor, scope));
+          () -> PackedChildSlices.validate(null, new long[4], 3, 8, governor, scope));
       assertThrows(
           IllegalArgumentException.class,
-          () -> PackedChildSlices.validate(parents, null, 3, governor, scope));
-      assertThrows(
-          IllegalArgumentException.class,
-          () -> PackedChildSlices.validate(parents, new long[] {0L, 1L}, -1, governor, scope));
-
-      // The entry count must match the parent selection's selected count (three selected parents
-      // need four entries; two entries declare one parent).
-      assertThrows(
-          IllegalArgumentException.class,
-          () -> PackedChildSlices.validate(parents, new long[] {0L, 1L, 2L}, 2, governor, scope));
-
-      // The first offset must be zero.
+          () -> PackedChildSlices.validate(new int[3], null, 3, 8, governor, scope));
       assertThrows(
           IllegalArgumentException.class,
           () ->
-              PackedChildSlices.validate(parents, new long[] {1L, 2L, 3L, 4L}, 3, governor, scope));
-      // Offsets must be monotonic non-decreasing.
+              PackedChildSlices.validate(new int[3], new long[] {0L, 1L}, -1, 8, governor, scope));
       assertThrows(
           IllegalArgumentException.class,
           () ->
-              PackedChildSlices.validate(parents, new long[] {0L, 2L, 1L, 3L}, 3, governor, scope));
-      // The terminal entry must equal the declared child count.
+              PackedChildSlices.validate(
+                  new int[] {0, 2, 8}, new long[] {0L, 1L, 2L, 3L}, 3, 8, governor, scope));
       assertThrows(
           IllegalArgumentException.class,
           () ->
-              PackedChildSlices.validate(parents, new long[] {0L, 1L, 2L, 5L}, 3, governor, scope));
-
-      // A closed parent selection is rejected before any descriptor exists.
-      SelectionVector closed = SelectionVector.all(0, 2);
-      closed.close();
+              PackedChildSlices.validate(
+                  new int[] {0, 2, 2}, new long[] {0L, 1L, 2L, 3L}, 3, 8, governor, scope));
       assertThrows(
           IllegalArgumentException.class,
-          () -> PackedChildSlices.validate(closed, new long[] {0L, 1L, 2L}, 2, governor, scope));
+          () ->
+              PackedChildSlices.validate(
+                  new int[] {0, 2, 4}, new long[] {1L, 2L, 3L, 4L}, 3, 8, governor, scope));
+      assertThrows(
+          IllegalArgumentException.class,
+          () ->
+              PackedChildSlices.validate(
+                  new int[] {0, 2, 4}, new long[] {0L, 2L, 1L, 3L}, 3, 8, governor, scope));
+      assertThrows(
+          IllegalArgumentException.class,
+          () ->
+              PackedChildSlices.validate(
+                  new int[] {0, 2, 4}, new long[] {0L, 1L, 2L, 5L}, 3, 8, governor, scope));
       // Every rejected request allocated nothing.
       assertEquals(baseline, allocator.getAllocatedMemory());
-      parents.close();
     }
   }
 
   @Test
-  void retainedParentSelectionOutlivesTheCallerReferenceAndCloseIsDeterministic() {
+  void descriptorCopiesScratchSoCallerMutationIsInvisible() {
     try (MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
-      SelectionVector parents = SelectionVector.indexed(new int[] {0, 1}, 2, governor, scope);
+      int[] positions = {0, 1};
+      long[] offsets = {0L, 1L, 2L};
       PackedChildSlices slices =
-          PackedChildSlices.validate(parents, new long[] {0L, 1L, 2L}, 2, governor, scope);
-      // The descriptor retains the parent-selection authority for the batch: closing the caller's
-      // reference does not invalidate the packed reads.
-      parents.close();
-      assertEquals(0L, slices.parentChildStart(0));
+          PackedChildSlices.validate(positions, offsets, 2, 8, governor, scope);
+      positions[0] = 7;
+      offsets[1] = 99L;
+      assertEquals(0, slices.parentPosition(0));
       assertEquals(1L, slices.parentChildCount(0));
-      assertEquals(1L, slices.parentChildStart(1));
-      assertEquals(1L, slices.parentChildCount(1));
       assertEquals(2L, slices.childCount());
-      // Closing the descriptor releases the retained authority with it.
-      slices.close();
-      assertThrows(IllegalStateException.class, () -> slices.parentChildStart(0));
-      assertThrows(IllegalStateException.class, () -> slices.parentChildCount(0));
-      assertThrows(IllegalStateException.class, slices::childCount);
-      assertThrows(IllegalStateException.class, slices::parentSelection);
       slices.close();
     }
   }
 
   @Test
-  void closeReleasesTheOwnedPrefixBufferExactlyOnce() {
+  void closeReleasesBothOwnedBuffersExactlyOnce() {
     try (MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
-      SelectionVector parents = SelectionVector.indexed(new int[] {0, 1}, 2, governor, scope);
       PackedChildSlices slices =
-          PackedChildSlices.validate(parents, new long[] {0L, 1L, 2L}, 2, governor, scope);
-      assertTrue(governor.metrics().snapshot().currentBytes() > 0, "the prefix buffer is live");
+          PackedChildSlices.validate(
+              new int[] {0, 1}, new long[] {0L, 1L, 2L}, 2, 8, governor, scope);
+      assertTrue(governor.metrics().snapshot().currentBytes() > 0, "buffers are live");
       slices.close();
-      // The descriptor's prefix buffer is released; the parent selection's own metadata remains.
-      assertEquals(8, governor.metrics().snapshot().currentBytes());
+      assertEquals(0, governor.metrics().snapshot().currentBytes());
       slices.close();
-      assertEquals(8, governor.metrics().snapshot().currentBytes());
-      parents.close();
       assertEquals(0, governor.metrics().snapshot().currentBytes());
     }
   }
 
   @Test
-  void consistencyCheckRejectsStaleSlices() {
+  void consistencyCheckRejectsMutatedOffsetsAndStaleChildCounts() {
     try (MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
-      SelectionVector parents = SelectionVector.indexed(new int[] {0, 1}, 2, governor, scope);
       PackedChildSlices slices =
-          PackedChildSlices.validate(parents, new long[] {0L, 1L, 2L}, 2, governor, scope);
-      slices.validateConsistency(parents);
-
-      SelectionVector other = SelectionVector.all(0, 2);
-      assertThrows(IllegalStateException.class, () -> slices.validateConsistency(other));
-      other.close();
+          PackedChildSlices.validate(
+              new int[] {0, 1}, new long[] {0L, 1L, 2L}, 2, 8, governor, scope);
+      slices.validateConsistency(2);
+      assertThrows(IllegalStateException.class, () -> slices.validateConsistency(1));
 
       // Offsets rewritten behind the descriptor's back fail the re-check at publication.
       slices.prefixOffsets().setAtIndex(LeLayouts.LONG, 2, 5L);
-      assertThrows(IllegalStateException.class, () -> slices.validateConsistency(parents));
+      assertThrows(IllegalStateException.class, () -> slices.validateConsistency(2));
       slices.close();
-      parents.close();
+      assertThrows(IllegalStateException.class, () -> slices.parentChildStart(0));
     }
   }
 
   @Test
-  void parentSelectionRemorphAfterValidationIsRejectedAtPublication() {
-    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
-        MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
+  void indexAccessorsRejectOutOfRangeAndClosedDescriptors() {
+    try (MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
-      // The realistic hazard: the parent is the chunk state's reusable scratch, which in-place
-      // operations re-morph. The descriptor's snapshot shares the scratch's buffer, so only the
-      // pinned form, count, and first position can detect a silent content change.
-      DataChunkState state = DataChunkState.create(8, governor, scope);
-      state.setFlatSingleValue(2);
-      SelectionVector parent = state.selection();
       PackedChildSlices slices =
-          PackedChildSlices.validate(parent, new long[] {0L, 1L}, 1L, governor, scope);
-      state.setPackedSlices(slices);
-      state.setSelection(parent);
-      state.setCount(1);
-      state.validateForPublication();
-
-      // Re-morph the same scratch instance: same object, same form and count, different content.
-      state.setFlatSingleValue(4);
-      IllegalStateException stale =
-          assertThrows(IllegalStateException.class, state::validateForPublication);
-      assertTrue(stale.getMessage().contains("changed after the packed child slices"));
-
-      // A count change is rejected as well.
-      state.setFlatSingleValue(2);
-      parent.declareRowCount(0);
-      assertThrows(IllegalStateException.class, state::validateForPublication);
-      state.close();
+          PackedChildSlices.validate(
+              new int[] {0, 1}, new long[] {0L, 1L, 2L}, 2, 8, governor, scope);
+      assertThrows(IndexOutOfBoundsException.class, () -> slices.parentPosition(-1));
+      assertThrows(IndexOutOfBoundsException.class, () -> slices.parentPosition(2));
+      assertThrows(IndexOutOfBoundsException.class, () -> slices.parentChildStart(2));
+      slices.close();
+      assertThrows(IllegalStateException.class, () -> slices.parentPosition(0));
+      assertThrows(IllegalStateException.class, slices::parentCount);
+      assertThrows(IllegalStateException.class, slices::prefixOffsets);
     }
   }
 }

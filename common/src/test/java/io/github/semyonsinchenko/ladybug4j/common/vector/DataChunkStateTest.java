@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
@@ -202,30 +203,38 @@ class DataChunkStateTest {
   }
 
   @Test
-  void packedSlicesArePublicationCheckedAgainstTheLiveSelection() {
+  void packedSlicesArePublicationCheckedIndependentlyOfTheLiveSelection() {
     try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
         MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
       DataChunkState state = DataChunkState.create(8, governor, scope);
-      SelectionVector parents = SelectionVector.indexed(new int[] {1, 4}, 8, governor, scope);
       PackedChildSlices slices =
-          PackedChildSlices.validate(parents, new long[] {0L, 1L, 2L}, 2, governor, scope);
-      state.setSelection(parents);
+          PackedChildSlices.validate(
+              new int[] {1, 4}, new long[] {0L, 1L, 2L}, 2, 8, governor, scope);
+      SelectionVector initial = SelectionVector.all(0, 2);
+      state.setSelection(initial);
       state.setPackedSlices(slices);
       state.setCount(2);
       state.validateForPublication();
 
-      // Installing a different selection makes the stored slices stale at publication.
-      SelectionVector other = SelectionVector.all(0, 8);
+      // The packed descriptor is independent of the live selection: a different selection with the
+      // same published count does not invalidate the ordered parent positions.
+      SelectionVector other = SelectionVector.indexed(new int[] {2, 3}, 8, governor, scope);
       state.setSelection(other);
-      assertThrows(IllegalStateException.class, state::validateForPublication);
+      state.validateForPublication();
       other.close();
 
-      // Restoring the parent selection makes the batch publishable again.
-      state.setSelection(parents);
-      state.validateForPublication();
-      parents.close();
-      slices.close();
+      // The terminal child count is bound to the published child count.
+      SelectionVector one = SelectionVector.all(0, 1);
+      state.setSelection(one);
+      state.setCount(1);
+      IllegalStateException stale =
+          assertThrows(IllegalStateException.class, state::validateForPublication);
+      assertTrue(stale.getMessage().contains("children but the output publishes"));
+      state.close();
+      one.close();
+      initial.close();
+      assertEquals(0, allocator.getAllocatedMemory());
     }
   }
 
@@ -272,19 +281,19 @@ class DataChunkStateTest {
         MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
       DataChunkState state = DataChunkState.create(8, governor, scope);
-      SelectionVector parents = SelectionVector.indexed(new int[] {0, 1}, 8, governor, scope);
       long[] offsets = {0L, 4L, 8L};
-      PackedChildSlices first = PackedChildSlices.validate(parents, offsets, 8, governor, scope);
-      PackedChildSlices second = PackedChildSlices.validate(parents, offsets, 8, governor, scope);
+      PackedChildSlices first =
+          PackedChildSlices.validate(new int[] {0, 1}, offsets, 8, 8, governor, scope);
+      PackedChildSlices second =
+          PackedChildSlices.validate(new int[] {0, 1}, offsets, 8, 8, governor, scope);
       state.setPackedSlices(first);
-      // Reinstallation closes the descriptor the state owned before, so the earlier prefix
-      // buffer cannot leak until a manual close.
+      // Reinstallation closes the descriptor the state owned before, so the earlier buffers
+      // cannot leak until a manual close.
       state.setPackedSlices(second);
       state.resetForBatch(0);
-      assertEquals(8, governor.metrics().snapshot().currentBytes());
-      parents.close();
       assertEquals(0, governor.metrics().snapshot().currentBytes());
       state.close();
+      assertEquals(0, allocator.getAllocatedMemory());
     }
   }
 }

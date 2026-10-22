@@ -231,7 +231,9 @@ public final class DataChunkState {
   /**
    * Validates the publication invariants: a flat state selects exactly one position with a count of
    * zero or one, an unflat state's count equals its selected position count, and installed packed
-   * slices are still consistent with the live selection.
+   * slices are internally consistent and carry exactly {@code count} children. The packed
+   * descriptor is independent of the live selection: native serving order need not follow the bound
+   * selection's position order.
    *
    * @throws IllegalStateException if any batch invariant is violated
    */
@@ -255,7 +257,7 @@ public final class DataChunkState {
               + " selected positions");
     }
     if (packedSlices != null) {
-      packedSlices.validateConsistency(selection);
+      packedSlices.validateConsistency(count);
     }
   }
 

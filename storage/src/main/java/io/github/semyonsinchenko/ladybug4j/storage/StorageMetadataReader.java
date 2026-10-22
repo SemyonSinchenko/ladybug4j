@@ -411,8 +411,21 @@ public final class StorageMetadataReader {
                 + dstMultiplicity);
       }
       long nextRelOffset = reader.readU64();
-      StorageMetadata.RelDirectionStorage fwd = readRelDirection(reader, header);
-      StorageMetadata.RelDirectionStorage bwd = readRelDirection(reader, header);
+      CatalogEntry entry = catalog.tableEntriesById().get(groupId);
+      CatalogEntry.RelGroupPayload relPayload = (CatalogEntry.RelGroupPayload) entry.payload();
+      if (relPayload.storageFormatCode() != 0) {
+        throw new FormatException(
+            reader.sourceLocation(innerOffset)
+                + ": relationship group "
+                + Long.toUnsignedString(groupId)
+                + " uses non-native storage format "
+                + relPayload.storageFormatCode());
+      }
+      List<RelDirection> storedDirections = RelDirection.storedDirections(relPayload);
+      List<StorageMetadata.RelDirectionStorage> directions = new ArrayList<>();
+      for (RelDirection direction : storedDirections) {
+        directions.add(readRelDirection(reader, header, direction));
+      }
       inners.add(
           new StorageMetadata.InnerRelStorage(
               srcTableId,
@@ -421,8 +434,7 @@ public final class StorageMetadataReader {
               srcMultiplicity,
               dstMultiplicity,
               nextRelOffset,
-              fwd,
-              bwd,
+              directions,
               reader.sourceLocation(innerOffset)));
     }
     return new StorageMetadata.RelGroupStorage(
@@ -430,17 +442,18 @@ public final class StorageMetadataReader {
   }
 
   private static StorageMetadata.RelDirectionStorage readRelDirection(
-      PageRangeReader reader, DatabaseHeader header) {
+      PageRangeReader reader, DatabaseHeader header, RelDirection direction) {
     long recordOffset = reader.position();
     long groupCount = reader.readVectorCount(MAX_GROUPS, 4);
     List<StorageMetadata.NodeGroupMetadata> groups = new ArrayList<>();
     for (long i = 0; i < groupCount; i++) {
       groups.add(readNodeGroup(reader, header));
     }
-    requireAscendingGroupIndexes(reader, groups, recordOffset, "relationship direction");
+    requireAscendingGroupIndexes(
+        reader, groups, recordOffset, "relationship direction " + direction.lowerName());
     StorageMetadata.TableStatsMetadata stats = readTableStats(reader);
     return new StorageMetadata.RelDirectionStorage(
-        groups, stats, reader.sourceLocation(recordOffset));
+        direction, groups, stats, reader.sourceLocation(recordOffset));
   }
 
   private static void requireAscendingGroupIndexes(

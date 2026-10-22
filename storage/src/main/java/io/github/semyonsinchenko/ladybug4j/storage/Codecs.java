@@ -142,9 +142,9 @@ public final class Codecs {
     int bitWidth;
     if (Long.compareUnsigned(minValue, 0) > 0
         && Long.compareUnsigned(maxValue, 0) > 0
-        && bitWidthUnsigned(minValue - maxValue) < bitWidthUnsigned(maxValue)) {
+        && bitWidthUnsigned(maxValue - minValue) < bitWidthUnsigned(maxValue)) {
       offset = minValue;
-      bitWidth = bitWidthUnsigned(minValue - maxValue);
+      bitWidth = bitWidthUnsigned(maxValue - minValue);
     } else {
       bitWidth = Math.max(bitWidthUnsigned(minValue), bitWidthUnsigned(maxValue));
     }
@@ -202,12 +202,13 @@ public final class Codecs {
     public void decodePage(
         byte[] page, int offsetInPage, int numValues, long[] dst, int dstOffset) {
       long bytesNeeded = (long) numValues * valueWidth;
-      if (offsetInPage < 0 || offsetInPage > page.length - bytesNeeded) {
+      long byteOffset = (long) offsetInPage * valueWidth;
+      if (offsetInPage < 0 || byteOffset > page.length - bytesNeeded) {
         throw new FormatException(
             sourceLocation + ": uncompressed payload of " + bytesNeeded + " bytes leaves the page");
       }
       for (int i = 0; i < numValues; i++) {
-        dst[dstOffset + i] = readLe(page, offsetInPage + i * valueWidth, valueWidth);
+        dst[dstOffset + i] = readLe(page, (int) (byteOffset + (long) i * valueWidth), valueWidth);
       }
     }
   }

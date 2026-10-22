@@ -26,3 +26,5 @@ __pycache__/
 
 # agents
 .agents
+.dsh
+.agent-shell
