@@ -44,7 +44,7 @@
 
 - [x] 6.1 Add the CSR differential test comparing Java expansions, degrees, property projection, deletes, self edges, both directions, one-direction tables, and high-degree cursor resume against captured native oracle results and the reference decoder; verify row-for-row agreement and exact child ordering.
 - [x] 6.2 Verify all CSR placeholders fail before side effects: recursive/path expansion, relationship writes, checkpoint merging, index-backed access, multi-inner collection expansion, partitioned endpoints, relationship-property predicates/predicate-filtered counts, local/transaction-local rows, and unsupported property codecs; confirm each names the stable diagnostic and allocates no durable state.
-- [ ] 6.3 Regenerate `support-matrix.json` and `build-manifest.json`, confirm the support/ownership/architecture docs match the delivered scope, and run the bounded gates `timeout 300s ./gradlew checkFormat --no-daemon` and `timeout 300s ./gradlew check --no-daemon`; confirm `git status --porcelain` shows no untracked stage files and the committed tree alone builds and passes its tests.
+- [x] 6.3 Regenerate `support-matrix.json` and `build-manifest.json`, confirm the support/ownership/architecture docs match the delivered scope, and run the bounded gates `timeout 300s ./gradlew checkFormat --no-daemon` and `timeout 300s ./gradlew check --no-daemon`; confirm `git status --porcelain` shows no untracked stage files and the committed tree alone builds and passes its tests.
 
 ## Workflow follow-up
 
