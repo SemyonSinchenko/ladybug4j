@@ -1,0 +1,446 @@
+package io.github.semyonsinchenko.ladybug4j.storage;
+
+import io.github.semyonsinchenko.ladybug4j.catalog.Catalog;
+import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
+import io.github.semyonsinchenko.ladybug4j.catalog.LogicalTypeFrame;
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
+import io.github.semyonsinchenko.ladybug4j.storage.StorageMetadata.NodeTableStorage;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * Interprets the bounded storage-info buffers already decoded by stage 06 and cross-validates the
+ * per-table declarations with the catalog index entries.
+ *
+ * <p>The stage-06 reader keeps every index buffer opaque; this reader is the first stage-10 step
+ * that interprets exactly 8-byte {@code HASH} and 16-byte {@code ART} buffers. Unknown types and
+ * sizes remain inspectable {@link IndexStorageInfo.Opaque} values. No index page is read here.
+ *
+ * <p>Native counterpart: the per-type {@code IndexStorageInfo::deserialize} and {@code
+ * IndexCatalogEntry} cross-reference performed while native tables load their indexes. The catalog
+ * entry's own name is the internal {@code <tableID>_<userName>} form, so matching uses table ID,
+ * column/property IDs, and type; the user name comes from the catalog payload.
+ *
+ * <p>Lifetime: one decode run ({@code IMMUTABLE_PLAN}); the returned descriptors are immutable.
+ */
+public final class IndexMetadataReader {
+
+  private IndexMetadataReader() {}
+
+  /** Decodes and validates every index declaration with the shipped capability gates. */
+  public static List<IndexDescriptor> read(Catalog catalog, StorageMetadata metadata) {
+    return read(catalog, metadata, IndexCapabilities.defaults());
+  }
+
+  static List<IndexDescriptor> read(
+      Catalog catalog, StorageMetadata metadata, IndexCapabilities capabilities) {
+    if (catalog == null || metadata == null) {
+      throw new IllegalArgumentException("catalog and metadata are required");
+    }
+    Map<Long, CatalogEntry> tableEntries = catalog.tableEntriesById();
+    Map<Long, List<CatalogEntry.IndexPayload>> catalogIndexes = catalogIndexesById(catalog);
+    Set<CatalogEntry.IndexPayload> matchedCatalogEntries =
+        java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+    List<IndexDescriptor> descriptors = new ArrayList<>();
+    for (NodeTableStorage table : metadata.nodeTables()) {
+      CatalogEntry tableEntry = tableEntries.get(table.tableId());
+      if (tableEntry == null) {
+        throw new FormatException(
+            "storage table " + unsigned(table.tableId()) + " has no catalog entry");
+      }
+      CatalogEntry.Payload payload = tableEntry.payload();
+      if (!(payload instanceof CatalogEntry.NodeTablePayload nodePayload)) {
+        throw new FormatException("catalog entry " + tableEntry.name() + " is not a node table");
+      }
+      TableColumns columns = TableColumns.of(nodePayload);
+      Set<String> names = new HashSet<>();
+      boolean sawPrimary = false;
+      List<IndexDescriptor> tableDescriptors = new ArrayList<>();
+      for (StorageMetadata.IndexStorageInfo declaration : table.indexes()) {
+        String location = declaration.sourceLocation();
+        IndexKeyType keyType = null;
+        int keyCode = -1;
+        if (declaration.keyDataTypeCodes().size() == 1) {
+          keyCode = declaration.keyDataTypeCodes().get(0);
+          keyType = IndexKeyType.of(keyCode);
+        }
+        if (!names.add(declaration.name())) {
+          throw new FormatException(
+              location
+                  + ": table "
+                  + tableEntry.name()
+                  + " declares index "
+                  + declaration.name()
+                  + " twice");
+        }
+        if (declaration.primary()) {
+          if (sawPrimary) {
+            throw new FormatException(
+                location
+                    + ": table "
+                    + tableEntry.name()
+                    + " declares more than one primary index");
+          }
+          sawPrimary = true;
+          if (!declaration.builtin()) {
+            throw new FormatException(
+                location + ": primary index " + declaration.name() + " is not builtin");
+          }
+        }
+        if (declaration.columnIds().size() != declaration.keyDataTypeCodes().size()) {
+          throw new FormatException(
+              location
+                  + ": index "
+                  + declaration.name()
+                  + " declares "
+                  + declaration.columnIds().size()
+                  + " columns but "
+                  + declaration.keyDataTypeCodes().size()
+                  + " key types");
+        }
+        if (!declaration.columnIds().isEmpty()) {
+          for (int columnId : declaration.columnIds()) {
+            LogicalTypeFrame columnType = columns.byColumnId().get(columnId);
+            if (columnType == null) {
+              throw new FormatException(
+                  location
+                      + ": index "
+                      + declaration.name()
+                      + " names column "
+                      + columnId
+                      + " absent from "
+                      + tableEntry.name());
+            }
+            int metadataCode =
+                declaration.keyDataTypeCodes().get(declaration.columnIds().indexOf(columnId));
+            if (columnType.physicalCode() != metadataCode) {
+              throw new FormatException(
+                  location
+                      + ": index "
+                      + declaration.name()
+                      + " key type code "
+                      + metadataCode
+                      + " disagrees with "
+                      + tableEntry.name()
+                      + " column "
+                      + columnId
+                      + " physical type "
+                      + columnType.physicalCode());
+            }
+          }
+        }
+        boolean singleKey =
+            declaration.columnIds().size() == 1 && declaration.keyDataTypeCodes().size() == 1;
+        IndexKeyType primaryKeyType = singleKey ? keyType : null;
+        String type = declaration.indexType();
+        boolean knownType = type.equals("HASH") || type.equals("ART");
+        boolean knownSingleKey = knownType && singleKey;
+
+        IndexInfo info =
+            new IndexInfo(
+                declaration.name(),
+                type,
+                declaration.tableId(),
+                declaration.columnIds(),
+                declaration.keyDataTypeCodes(),
+                declaration.primary(),
+                declaration.builtin());
+        IndexStorageInfo decoded;
+        List<IndexStorageEntry> entries;
+        boolean supportsEquality;
+        boolean supportsRange;
+        String unavailable = "";
+        if (type.equals("HASH") && declaration.opaqueStorageBufferSize() == 8) {
+          decoded = decodeHash(declaration.opaqueStorageBuffer());
+          entries = hashEntries((IndexStorageInfo.Hash) decoded);
+          supportsEquality =
+              knownSingleKey && primaryKeyType != null && primaryKeyType.isSupported();
+          supportsRange = false;
+        } else if (type.equals("ART") && declaration.opaqueStorageBufferSize() == 16) {
+          decoded = decodeArt(declaration.opaqueStorageBuffer());
+          entries = artEntries((IndexStorageInfo.Art) decoded);
+          supportsEquality =
+              knownSingleKey && primaryKeyType != null && primaryKeyType.isSupported();
+          supportsRange = supportsEquality;
+        } else if (type.equals("HASH") || type.equals("ART")) {
+          decoded = new IndexStorageInfo.Opaque(type, declaration.opaqueStorageBuffer());
+          entries = List.of();
+          supportsEquality = false;
+          supportsRange = false;
+          unavailable =
+              type
+                  + " storage info has "
+                  + declaration.opaqueStorageBufferSize()
+                  + " bytes; the established "
+                  + (type.equals("HASH") ? "8" : "16")
+                  + "-byte layout is not present";
+        } else {
+          decoded = new IndexStorageInfo.Opaque(type, declaration.opaqueStorageBuffer());
+          entries = List.of();
+          supportsEquality = false;
+          supportsRange = false;
+          unavailable = "unsupported index type " + type;
+        }
+
+        IndexConstraintType constraint =
+            declaration.primary()
+                ? IndexConstraintType.PRIMARY
+                : IndexConstraintType.SECONDARY_NON_UNIQUE;
+        IndexDefinitionType definition =
+            declaration.builtin() ? IndexDefinitionType.BUILTIN : IndexDefinitionType.EXTENSION;
+
+        Planned planned =
+            planned(
+                type, declaration.primary(), primaryKeyType, definition, capabilities, unavailable);
+        long estimate = rebuildEstimate(table.declaredCardinality(), primaryKeyType);
+        IndexDescriptor descriptor =
+            new IndexDescriptor(
+                info,
+                tableEntry.name(),
+                constraint,
+                definition,
+                primaryKeyType == null ? "COMPOSITE" : primaryKeyType.displayName(),
+                keyCode,
+                primaryKeyType != null && primaryKeyType.isSupported(),
+                primaryKeyType != null && primaryKeyType.isFixedWidth(),
+                supportsEquality,
+                supportsRange,
+                decoded,
+                entries,
+                planned.mode(),
+                planned.mode(),
+                planned.selectable(),
+                estimate,
+                planned.reason(),
+                new IndexDescriptor.IndexAccessPath(
+                    planned.mode(), info.name(), planned.reason(), estimate));
+        tableDescriptors.add(descriptor);
+      }
+
+      // Every catalog declaration on this table must match exactly one per-table declaration.
+      Set<IndexDescriptor> matchedDescriptors = new HashSet<>();
+      List<CatalogEntry.IndexPayload> payloads =
+          catalogIndexes.getOrDefault(table.tableId(), List.of());
+      for (CatalogEntry.IndexPayload catalogIndex : payloads) {
+        List<Integer> propertyColumns = new ArrayList<>();
+        boolean resolvable = true;
+        for (int propertyId : catalogIndex.propertyIds()) {
+          int columnId = nodePayload.properties().columnIdOf(propertyId);
+          if (columnId < 0) {
+            resolvable = false;
+            break;
+          }
+          propertyColumns.add(columnId);
+        }
+        if (!resolvable) {
+          throw new FormatException(
+              "catalog index "
+                  + catalogIndex.indexName()
+                  + " names a property absent from "
+                  + tableEntry.name());
+        }
+        IndexDescriptor match = null;
+        int matches = 0;
+        for (IndexDescriptor descriptor : tableDescriptors) {
+          if (descriptor.info().indexType().equalsIgnoreCase(catalogIndex.indexTypeName())
+              && descriptor.info().columnIds().equals(propertyColumns)) {
+            matches++;
+            match = descriptor;
+          }
+        }
+        if (matches != 1) {
+          throw new FormatException(
+              "catalog index "
+                  + catalogIndex.indexName()
+                  + " on "
+                  + tableEntry.name()
+                  + " matches "
+                  + matches
+                  + " per-table declarations (expected exactly one)");
+        }
+        if (!match.info().name().equals(catalogIndex.indexName())) {
+          throw new FormatException(
+              "catalog index "
+                  + catalogIndex.indexName()
+                  + " user name differs from per-table "
+                  + match.info().name());
+        }
+        if (!matchedDescriptors.add(match)) {
+          throw new FormatException(
+              "catalog index "
+                  + catalogIndex.indexName()
+                  + " duplicates another catalog declaration for per-table index "
+                  + match.info().name());
+        }
+        matchedCatalogEntries.add(catalogIndex);
+      }
+      for (IndexDescriptor descriptor : tableDescriptors) {
+        descriptors.add(descriptor);
+      }
+    }
+
+    for (List<CatalogEntry.IndexPayload> payloads : catalogIndexes.values()) {
+      for (CatalogEntry.IndexPayload payload : payloads) {
+        if (!matchedCatalogEntries.contains(payload)) {
+          throw new FormatException(
+              "catalog index "
+                  + payload.indexName()
+                  + " on table "
+                  + unsigned(payload.tableId())
+                  + " has no per-table declaration");
+        }
+      }
+    }
+    return descriptors;
+  }
+
+  private static IndexStorageInfo.Hash decodeHash(byte[] bytes) {
+    // The 8-byte buffer carries two little-endian u32 page indices.
+    int first = readU32(bytes, 0);
+    int overflow = readU32(bytes, 4);
+    return new IndexStorageInfo.Hash(first, overflow);
+  }
+
+  private static IndexStorageInfo.Art decodeArt(byte[] bytes) {
+    int start = readU32(bytes, 0);
+    int pages = readU32(bytes, 4);
+    long size = readU64(bytes, 8);
+    return new IndexStorageInfo.Art(start, pages, size);
+  }
+
+  private static int readU32(byte[] bytes, int offset) {
+    return (bytes[offset] & 0xFF)
+        | ((bytes[offset + 1] & 0xFF) << 8)
+        | ((bytes[offset + 2] & 0xFF) << 16)
+        | ((bytes[offset + 3] & 0xFF) << 24);
+  }
+
+  private static long readU64(byte[] bytes, int offset) {
+    long value = 0;
+    for (int i = 0; i < 8; i++) {
+      value |= (bytes[offset + i] & 0xFFL) << (i * 8);
+    }
+    return value;
+  }
+
+  private static List<IndexStorageEntry> hashEntries(IndexStorageInfo.Hash hash) {
+    if (hash.isEmpty()) {
+      return List.of();
+    }
+    List<IndexStorageEntry> entries = new ArrayList<>(2);
+    PageRange headers = hash.headerPages();
+    entries.add(
+        new IndexStorageEntry(
+            "hash_index_headers", headers, (long) headers.numPages() * SystemConfig.PAGE_SIZE));
+    if (hash.overflowHeaderPage() != PageRange.INVALID_PAGE_IDX) {
+      entries.add(
+          new IndexStorageEntry(
+              "string_overflow_header",
+              PageRange.exact(hash.overflowHeaderPage()),
+              SystemConfig.PAGE_SIZE));
+    }
+    return List.copyOf(entries);
+  }
+
+  private static List<IndexStorageEntry> artEntries(IndexStorageInfo.Art art) {
+    if (art.treeSize() == 0) {
+      return List.of();
+    }
+    return List.of(new IndexStorageEntry("tree", art.treePages(), art.treeSize()));
+  }
+
+  private static Planned planned(
+      String type,
+      boolean primary,
+      IndexKeyType keyType,
+      IndexDefinitionType definition,
+      IndexCapabilities capabilities,
+      String unavailable) {
+    if (definition == IndexDefinitionType.EXTENSION) {
+      return new Planned(IndexAccessMode.SCAN, false, "extension indexes are placeholders");
+    }
+    if (!unavailable.isEmpty()) {
+      return new Planned(IndexAccessMode.SCAN, false, unavailable);
+    }
+    if (type.equals("HASH") && !primary) {
+      return new Planned(
+          IndexAccessMode.SCAN, false, "secondary HASH indexes are not in the accepted matrix");
+    }
+    if (keyType == null || !keyType.isSupported()) {
+      return new Planned(
+          IndexAccessMode.SCAN,
+          false,
+          "unsupported index key type " + (keyType == null ? "COMPOSITE" : keyType.displayName()));
+    }
+    if (type.equals("HASH")) {
+      if (keyType.supportsNativeHash() && capabilities.nativeHash()) {
+        return new Planned(IndexAccessMode.NATIVE, true, "F2-HASH gate open");
+      }
+      if (keyType.supportsRebuild()) {
+        String reason =
+            keyType.supportsNativeHash()
+                ? "F2-HASH gate closed; rebuilt from committed node scan"
+                : "native STRING hash overflow layout is not established; rebuilt from committed"
+                    + " node scan";
+        return new Planned(IndexAccessMode.REBUILT, true, reason);
+      }
+      return new Planned(IndexAccessMode.SCAN, false, "hash key type is not rebuildable");
+    }
+    if (type.equals("ART")) {
+      if (keyType.supportsNativeArt() && capabilities.nativeArt()) {
+        return new Planned(IndexAccessMode.NATIVE, true, "F2-ART gate open");
+      }
+      if (keyType.supportsRebuild()) {
+        return new Planned(
+            IndexAccessMode.REBUILT, true, "F2-ART gate closed; rebuilt from committed node scan");
+      }
+      return new Planned(IndexAccessMode.SCAN, false, "ART key type is not rebuildable");
+    }
+    return new Planned(IndexAccessMode.SCAN, false, "unsupported index type " + type);
+  }
+
+  private static long rebuildEstimate(long cardinality, IndexKeyType keyType) {
+    if (cardinality < 0 || keyType == null || !keyType.supportsRebuild()) {
+      return 0;
+    }
+    long perRow = keyType.isString() ? 64 : 40;
+    try {
+      return Math.addExact(Math.multiplyExact(cardinality, perRow), 4096);
+    } catch (ArithmeticException overflow) {
+      return Long.MAX_VALUE;
+    }
+  }
+
+  private static Map<Long, List<CatalogEntry.IndexPayload>> catalogIndexesById(Catalog catalog) {
+    Map<Long, List<CatalogEntry.IndexPayload>> map = new HashMap<>();
+    for (CatalogEntry entry : catalog.indexes().entries()) {
+      if (entry.payload() instanceof CatalogEntry.IndexPayload payload) {
+        map.computeIfAbsent(payload.tableId(), ignored -> new ArrayList<>()).add(payload);
+      }
+    }
+    return map;
+  }
+
+  private static String unsigned(long value) {
+    return Long.toUnsignedString(value);
+  }
+
+  private record Planned(IndexAccessMode mode, boolean selectable, String reason) {}
+
+  private record TableColumns(Map<Integer, LogicalTypeFrame> byColumnId) {
+    static TableColumns of(CatalogEntry.NodeTablePayload payload) {
+      Map<Integer, LogicalTypeFrame> columns = new HashMap<>();
+      for (CatalogEntry.PropertyDefinition definition : payload.properties().definitions()) {
+        int columnId = payload.properties().columnIdOf(definition.propertyId());
+        if (columnId >= 0) {
+          columns.put(columnId, definition.type());
+        }
+      }
+      return new TableColumns(Map.copyOf(columns));
+    }
+  }
+}

@@ -143,11 +143,13 @@ public final class Inspector {
             .append("\n");
         out.append("  ,\"nodeScan\": ").append(NodeScanJson.render(report.nodeScan())).append("\n");
         out.append("  ,\"csrScan\": ").append(CsrScanJson.render(report.csrScan())).append("\n");
+        out.append("  ,\"indexes\": ").append(IndexJson.render(report.indexReport())).append("\n");
       } else {
         out.append("  ,\"catalog\": null\n");
         out.append("  ,\"storageMetadata\": null\n");
         out.append("  ,\"nodeScan\": null\n");
         out.append("  ,\"csrScan\": null\n");
+        out.append("  ,\"indexes\": null\n");
       }
       out.append("}\n");
       return out.toString();
@@ -290,6 +292,64 @@ public final class Inspector {
   }
 
   /** Human-readable rendering of one inspection report. */
+  /** Deterministic JSON rendering of the metadata-only index section. */
+  static final class IndexJson {
+
+    private IndexJson() {}
+
+    static String render(FormatInspector.IndexReport report) {
+      if (report == null) {
+        return "null";
+      }
+      StringBuilder out = new StringBuilder();
+      out.append("{\n    \"scope\": \"").append(Json.escape(report.scope())).append("\",\n");
+      out.append("    \"indexes\": [");
+      for (int i = 0; i < report.indexes().size(); i++) {
+        FormatInspector.IndexReport.IndexScan index = report.indexes().get(i);
+        out.append("\n      {\"tableName\": \"")
+            .append(Json.escape(index.tableName()))
+            .append("\", \"indexName\": \"")
+            .append(Json.escape(index.indexName()))
+            .append("\", \"indexType\": \"")
+            .append(Json.escape(index.indexType()))
+            .append("\", \"keyType\": \"")
+            .append(Json.escape(index.keyType()))
+            .append("\", \"primary\": ")
+            .append(index.primary())
+            .append(", \"storageForm\": \"")
+            .append(Json.escape(index.storageForm()))
+            .append("\", \"storageInfoBytes\": ")
+            .append(index.storageInfoBytes())
+            .append(", \"treeSize\": ")
+            .append(index.treeSize())
+            .append(", \"storageEntries\": [");
+        for (int e = 0; e < index.storageEntries().size(); e++) {
+          FormatInspector.IndexReport.StorageEntryScan entry = index.storageEntries().get(e);
+          out.append("{\"component\": \"")
+              .append(Json.escape(entry.component()))
+              .append("\", \"startPageIdx\": ")
+              .append(entry.startPageIdx())
+              .append(", \"numPages\": ")
+              .append(entry.numPages())
+              .append(", \"sizeBytes\": ")
+              .append(entry.sizeBytes())
+              .append("}");
+          out.append(e == index.storageEntries().size() - 1 ? "" : ", ");
+        }
+        out.append("], \"capability\": \"")
+            .append(Json.escape(index.capability()))
+            .append("\", \"accessMode\": \"")
+            .append(index.accessMode().name())
+            .append("\", \"unsupportedReason\": \"")
+            .append(Json.escape(index.unsupportedReason()))
+            .append("\"}");
+        out.append(i == report.indexes().size() - 1 ? "\n    " : ",");
+      }
+      out.append("]\n  }");
+      return out.toString();
+    }
+  }
+
   static final class Human {
 
     private Human() {}
@@ -321,6 +381,7 @@ public final class Inspector {
         Human.appendStorageDetails(out, report.storageMetadata());
         Human.appendNodeScan(out, report.nodeScan());
         Human.appendCsrScan(out, report.csrScan());
+        Human.appendIndexScan(out, report.indexReport());
       }
       out.append("  opaque ranges:      ");
       List<FormatInspector.OpaqueRange> ranges = report.opaqueRangesSorted();
@@ -357,6 +418,36 @@ public final class Inspector {
             .append(", codecs ")
             .append(table.columnCodecs())
             .append("\n");
+      }
+    }
+
+    private static void appendIndexScan(StringBuilder out, FormatInspector.IndexReport report) {
+      if (report == null) {
+        return;
+      }
+      out.append("  indexes:            ").append(report.scope()).append("\n");
+      for (FormatInspector.IndexReport.IndexScan index : report.indexes()) {
+        out.append("    ")
+            .append(index.tableName())
+            .append(".")
+            .append(index.indexName())
+            .append(": type ")
+            .append(index.indexType())
+            .append(", key ")
+            .append(index.keyType())
+            .append(", storage ")
+            .append(index.storageForm())
+            .append(", capability ")
+            .append(index.capability())
+            .append(", access ")
+            .append(index.accessMode().name());
+        if (index.treeSize() > 0) {
+          out.append(", tree size ").append(index.treeSize());
+        }
+        if (!index.unsupportedReason().isEmpty()) {
+          out.append(", reason ").append(index.unsupportedReason());
+        }
+        out.append("\n");
       }
     }
 

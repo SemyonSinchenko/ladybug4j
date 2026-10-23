@@ -1,0 +1,447 @@
+package io.github.semyonsinchenko.ladybug4j.storage;
+
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
+import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
+import java.util.Arrays;
+import java.util.List;
+
+/**
+ * A process-local ordered index rebuilt from committed node scans: native order-preserving encoded
+ * keys in one byte arena plus parallel key-offset/length/row arrays and a primitive merge sort.
+ *
+ * <p>Equality and range lookup are binary searches over the sorted permutation; a range returns
+ * encoded-key-then-offset order, preserves duplicates across distinct rows, applies visibility and
+ * cardinality, and reports deterministic cap truncation. No {@code TreeMap<byte[], Long>} or Java
+ * object per key is used.
+ *
+ * <p>Lifetime: owned by one {@link IndexStore} and released by {@link #close()}.
+ */
+final class RebuiltOrderedIndex implements StorageIndex {
+
+  private final IndexInfo info;
+  private final IndexKeyType keyType;
+  private final long cardinality;
+  private final IndexMetrics metrics;
+  private final RebuildMemory memory;
+  private final RebuildMemory.IntStore keyOffsets;
+  private final RebuildMemory.IntStore keyLengths;
+  private final RebuildMemory.LongStore rows;
+  private final RebuildMemory.ByteStore arena;
+  private final RebuildMemory.Allocation orderAllocation;
+  private final RebuildMemory.Allocation tempAllocation;
+  private final int[] order;
+  private final int[] temp;
+  private final int[] sorted;
+  private final int count;
+  private boolean lastRangeTruncated;
+  private boolean closed;
+
+  private RebuiltOrderedIndex(
+      IndexInfo info,
+      IndexKeyType keyType,
+      long cardinality,
+      IndexMetrics metrics,
+      RebuildMemory memory,
+      RebuildMemory.IntStore keyOffsets,
+      RebuildMemory.IntStore keyLengths,
+      RebuildMemory.LongStore rows,
+      RebuildMemory.ByteStore arena,
+      RebuildMemory.Allocation orderAllocation,
+      RebuildMemory.Allocation tempAllocation,
+      int[] order,
+      int[] temp,
+      int[] sorted,
+      int count) {
+    this.info = info;
+    this.keyType = keyType;
+    this.cardinality = cardinality;
+    this.metrics = metrics;
+    this.memory = memory;
+    this.keyOffsets = keyOffsets;
+    this.keyLengths = keyLengths;
+    this.rows = rows;
+    this.arena = arena;
+    this.orderAllocation = orderAllocation;
+    this.tempAllocation = tempAllocation;
+    this.order = order;
+    this.temp = temp;
+    this.sorted = sorted;
+    this.count = count;
+    metrics.setMode(IndexAccessMode.REBUILT);
+    metrics.recordRebuild(count, memory.bytes(), 0);
+  }
+
+  static Builder builder(
+      IndexInfo info,
+      IndexKeyType keyType,
+      long cardinality,
+      IndexMetrics metrics,
+      RebuildMemory memory) {
+    return new Builder(info, keyType, cardinality, metrics, memory);
+  }
+
+  @Override
+  public IndexInfo info() {
+    return info;
+  }
+
+  @Override
+  public boolean supportsEquality() {
+    return true;
+  }
+
+  @Override
+  public boolean supportsRange() {
+    return true;
+  }
+
+  @Override
+  public List<IndexStorageEntry> storageEntries() {
+    return List.of();
+  }
+
+  @Override
+  public long lookupPrimary(ValueVector keys, int position, Visibility visibility) {
+    long[] out = new long[2];
+    int found = lookupAll(keys, position, out, 2, visibility);
+    if (found == 0) {
+      return -1;
+    }
+    if (found > 1) {
+      throw new FormatException(
+          "rebuilt ordered primary index " + info.name() + " has duplicate visible keys");
+    }
+    return out[0];
+  }
+
+  @Override
+  public int lookupAll(
+      ValueVector keys, int position, long[] out, int maxResults, Visibility visibility) {
+    HashIndex.IndexArguments.checkOutput(out, maxResults);
+    ensureOpen();
+    if (keys.isNull(position)) {
+      return 0;
+    }
+    byte[] key = IndexKeyCodec.encode(keys, position, keyType);
+    if (key == null) {
+      return 0;
+    }
+    int index = lowerBound(key);
+    int returned = 0;
+    while (index < count && compareToEntry(key, index) == 0) {
+      long offset = rows.get(sorted[index]);
+      validateOffset(offset);
+      if (!visibility.isVisible(offset)) {
+        metrics.recordEntryHidden();
+      } else {
+        if (returned < maxResults) {
+          out[returned] = offset;
+          metrics.recordEntryReturned();
+        }
+        returned++;
+        if (returned > maxResults) {
+          return maxResults;
+        }
+      }
+      index++;
+    }
+    return Math.min(returned, maxResults);
+  }
+
+  @Override
+  public int scanRange(
+      ValueVector lowerBound,
+      int lowerPosition,
+      boolean lowerInclusive,
+      ValueVector upperBound,
+      int upperPosition,
+      boolean upperInclusive,
+      long[] out,
+      int maxResults,
+      Visibility visibility) {
+    HashIndex.IndexArguments.checkOutput(out, maxResults);
+    ensureOpen();
+    lastRangeTruncated = false;
+    byte[] lower = encodeBound(lowerBound, lowerPosition);
+    byte[] upper = encodeBound(upperBound, upperPosition);
+    if (lower != null && upper != null) {
+      int comparison = IndexKeyCodec.compareUnsigned(lower, upper);
+      if (comparison > 0 || (comparison == 0 && (!lowerInclusive || !upperInclusive))) {
+        return 0;
+      }
+    }
+    int index = lower == null ? 0 : (lowerInclusive ? lowerBound(lower) : upperBound(lower));
+    int returned = 0;
+    while (index < count) {
+      if (upper != null) {
+        int comparison = compareToEntry(upper, index);
+        if (comparison < 0 || (comparison == 0 && !upperInclusive)) {
+          break;
+        }
+      }
+      long offset = rows.get(sorted[index]);
+      validateOffset(offset);
+      if (!visibility.isVisible(offset)) {
+        metrics.recordEntryHidden();
+      } else {
+        if (returned < maxResults) {
+          out[returned] = offset;
+          metrics.recordEntryReturned();
+        }
+        returned++;
+        if (returned > maxResults) {
+          returned = maxResults;
+          lastRangeTruncated = true;
+          metrics.recordTruncation();
+          break;
+        }
+      }
+      index++;
+    }
+    return returned;
+  }
+
+  @Override
+  public boolean lastRangeTruncated() {
+    return lastRangeTruncated;
+  }
+
+  int entryCount() {
+    return count;
+  }
+
+  @Override
+  public IndexMetrics metrics() {
+    return metrics;
+  }
+
+  @Override
+  public synchronized void close() {
+    if (!closed) {
+      closed = true;
+      memory.close();
+    }
+  }
+
+  private void ensureOpen() {
+    if (closed) {
+      throw new FormatException("rebuilt ordered index " + info.name() + " is closed");
+    }
+  }
+
+  private void validateOffset(long offset) {
+    if (offset < 0 || offset >= cardinality) {
+      throw new FormatException(
+          "rebuilt ordered index "
+              + info.name()
+              + " points at row "
+              + offset
+              + " outside table cardinality "
+              + cardinality);
+    }
+  }
+
+  private byte[] encodeBound(ValueVector vector, int position) {
+    if (vector == null || position < 0 || vector.isNull(position)) {
+      return null;
+    }
+    return IndexKeyCodec.encode(vector, position, keyType);
+  }
+
+  private int lowerBound(byte[] key) {
+    int low = 0;
+    int high = count;
+    while (low < high) {
+      int mid = (low + high) >>> 1;
+      int comparison = compareToEntry(key, mid);
+      if (comparison <= 0) {
+        high = mid;
+      } else {
+        low = mid + 1;
+      }
+    }
+    return low;
+  }
+
+  private int upperBound(byte[] key) {
+    int low = 0;
+    int high = count;
+    while (low < high) {
+      int mid = (low + high) >>> 1;
+      int comparison = compareToEntry(key, mid);
+      if (comparison < 0) {
+        high = mid;
+      } else {
+        low = mid + 1;
+      }
+    }
+    return low;
+  }
+
+  private int compareToEntry(byte[] key, int sortedIndex) {
+    metrics.recordKeyComparison();
+    int entry = sorted[sortedIndex];
+    return IndexKeyCodec.compareUnsigned(
+        key, key.length, arena.data(), keyOffsets.get(entry), keyLengths.get(entry));
+  }
+
+  private int compareEntries(int left, int right) {
+    int keyComparison =
+        IndexKeyCodec.compareUnsigned(
+            arena.data(),
+            keyOffsets.get(left),
+            keyLengths.get(left),
+            arena.data(),
+            keyOffsets.get(right),
+            keyLengths.get(right));
+    if (keyComparison != 0) {
+      return keyComparison;
+    }
+    return Long.compare(rows.get(left), rows.get(right));
+  }
+
+  /** Mutable builder; publishes only after the complete scan and sort succeed. */
+  static final class Builder implements AutoCloseable {
+    private final IndexInfo info;
+    private final IndexKeyType keyType;
+    private final long cardinality;
+    private final IndexMetrics metrics;
+    private final RebuildMemory memory;
+    private final RebuildMemory.IntStore keyOffsets;
+    private final RebuildMemory.IntStore keyLengths;
+    private final RebuildMemory.LongStore rows;
+    private final RebuildMemory.ByteStore arena;
+    private boolean published;
+
+    private Builder(
+        IndexInfo info,
+        IndexKeyType keyType,
+        long cardinality,
+        IndexMetrics metrics,
+        RebuildMemory memory) {
+      this.info = info;
+      this.keyType = keyType;
+      this.cardinality = cardinality;
+      this.metrics = metrics;
+      this.memory = memory;
+      this.keyOffsets = new RebuildMemory.IntStore(memory, "rebuild key offsets", 64);
+      this.keyLengths = new RebuildMemory.IntStore(memory, "rebuild key lengths", 64);
+      this.rows = new RebuildMemory.LongStore(memory, "rebuild row offsets", 64);
+      this.arena = new RebuildMemory.ByteStore(memory, "rebuild key arena", 512);
+    }
+
+    void add(ValueVector keys, int position, long rowOffset) {
+      if (keys.isNull(position)) {
+        return;
+      }
+      if (rowOffset < 0 || rowOffset >= cardinality) {
+        throw new FormatException(
+            "rebuilt ordered index "
+                + info.name()
+                + " saw row "
+                + rowOffset
+                + " outside table cardinality "
+                + cardinality);
+      }
+      byte[] key = IndexKeyCodec.encode(keys, position, keyType);
+      if (key == null) {
+        return;
+      }
+      keyOffsets.add(arena.size());
+      keyLengths.add(key.length);
+      arena.add(key);
+      rows.add(rowOffset);
+    }
+
+    RebuiltOrderedIndex build() {
+      int count = rows.size();
+      RebuildMemory.Allocation orderAllocation =
+          memory.allocateIntArray(Math.max(1, count), "rebuild sort order");
+      RebuildMemory.Allocation tempAllocation =
+          memory.allocateIntArray(Math.max(1, count), "rebuild sort scratch");
+      int[] order = orderAllocation.ints();
+      int[] temp = tempAllocation.ints();
+      for (int i = 0; i < count; i++) {
+        order[i] = i;
+      }
+      int[] source = order;
+      int[] destination = temp;
+      Builder sortView = this;
+      for (int width = 1; width < count; width = width > count / 2 ? count : width * 2) {
+        for (int start = 0; start < count; start += width * 2) {
+          int middle = Math.min(start + width, count);
+          int end = Math.min(start + width * 2, count);
+          merge(sortView, source, destination, start, middle, end);
+        }
+        int[] swap = source;
+        source = destination;
+        destination = swap;
+      }
+      if (count == 0) {
+        Arrays.fill(order, 0);
+        source = order;
+      }
+      RebuiltOrderedIndex index =
+          new RebuiltOrderedIndex(
+              info,
+              keyType,
+              cardinality,
+              metrics,
+              memory,
+              keyOffsets,
+              keyLengths,
+              rows,
+              arena,
+              orderAllocation,
+              tempAllocation,
+              order,
+              temp,
+              source,
+              count);
+      published = true;
+      return index;
+    }
+
+    @Override
+    public void close() {
+      if (!published) {
+        memory.close();
+      }
+    }
+
+    private static void merge(
+        Builder view, int[] source, int[] destination, int start, int middle, int end) {
+      int left = start;
+      int right = middle;
+      int out = start;
+      while (left < middle && right < end) {
+        if (view.compareEntries(source[left], source[right]) <= 0) {
+          destination[out++] = source[left++];
+        } else {
+          destination[out++] = source[right++];
+        }
+      }
+      while (left < middle) {
+        destination[out++] = source[left++];
+      }
+      while (right < end) {
+        destination[out++] = source[right++];
+      }
+    }
+
+    private int compareEntries(int left, int right) {
+      int keyComparison =
+          IndexKeyCodec.compareUnsigned(
+              arena.data(),
+              keyOffsets.get(left),
+              keyLengths.get(left),
+              arena.data(),
+              keyOffsets.get(right),
+              keyLengths.get(right));
+      if (keyComparison != 0) {
+        return keyComparison;
+      }
+      return Long.compare(rows.get(left), rows.get(right));
+    }
+  }
+}

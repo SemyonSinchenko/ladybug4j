@@ -16,9 +16,10 @@ import java.util.Map;
  * file length, and the page-zero bounds. Phase two decodes the confirmed header fields and
  * validates every referenced page range against the declared and actual file geometry. When both
  * header ranges are present, the catalog and metadata sections decode through the stage-06 readers
- * and the report states the delivered scope as the F1 catalog/metadata slice on top of F0, with
- * explicit non-claims for column payloads, index content, and queries. With absent ranges the
- * report stays at F0 scope and the sections are reported as bounded opaque ranges.
+ * and the report states the delivered scope as the F1 catalog/metadata slice on top of F0, with an
+ * additional metadata-only index-declaration section and explicit non-claims for column payloads,
+ * index content, and queries. With absent ranges the report stays at F0 scope and the sections are
+ * reported as bounded opaque ranges.
  *
  * <p>Inspection never mutates the file, never reads a column-payload page, never initializes query
  * execution, and never implies WAL/recovery support. Diagnostics are deterministic and distinguish
@@ -82,6 +83,7 @@ public final class FormatInspector {
       String deliveredScope = F0_ONLY_SCOPE;
       NodeScanReport nodeScan = null;
       CsrScanReport csrScan = null;
+      IndexReport indexReport = null;
       if (!header.catalogPageRange().isAbsent() && !header.metadataPageRange().isAbsent()) {
         // The catalog/metadata readers lease only the header-declared ranges; data pages are
         // unreachable on this path by construction.
@@ -90,6 +92,7 @@ public final class FormatInspector {
         deliveredScope = F1_METADATA_SCOPE;
         nodeScan = NodeScanReport.of(catalog, storageMetadata);
         csrScan = CsrScanReport.of(catalog, storageMetadata);
+        indexReport = IndexReport.of(catalog, storageMetadata);
       }
       return new Report(
           COMPATIBILITY_LEVEL,
@@ -106,7 +109,8 @@ public final class FormatInspector {
           catalog,
           storageMetadata,
           nodeScan,
-          csrScan);
+          csrScan,
+          indexReport);
     }
   }
 
@@ -156,7 +160,8 @@ public final class FormatInspector {
       Catalog catalog,
       StorageMetadata storageMetadata,
       NodeScanReport nodeScan,
-      CsrScanReport csrScan) {
+      CsrScanReport csrScan,
+      IndexReport indexReport) {
 
     public Report {
       opaqueRanges = List.copyOf(opaqueRanges);
@@ -377,5 +382,101 @@ public final class FormatInspector {
     public boolean isPresent() {
       return !pages.isAbsent();
     }
+  }
+
+  /**
+   * The deterministic metadata-only index section: declarations, key types, storage forms and
+   * entries, tree sizes, planned capability/access mode, and unsupported reasons. It is derived
+   * from the catalog and storage metadata and never reads an index page.
+   */
+  public record IndexReport(String scope, List<IndexScan> indexes) {
+
+    /** The delivered inspection scope statement. */
+    public static final String SCOPE =
+        "index declarations and bounded storage info of clean v0.21.1 files: key types, storage "
+            + "entries/page ranges, tree sizes, planned access modes, and unsupported reasons; no "
+            + "hash slot or ART tree page is decoded";
+
+    public IndexReport {
+      indexes = List.copyOf(indexes);
+    }
+
+    /** Builds the section without opening a {@link PageFile} or reading index content. */
+    public static IndexReport of(Catalog catalog, StorageMetadata metadata) {
+      List<IndexScan> scans = new ArrayList<>();
+      for (IndexDescriptor descriptor : IndexMetadataReader.read(catalog, metadata)) {
+        List<StorageEntryScan> entries = new ArrayList<>();
+        for (IndexStorageEntry entry : descriptor.storageEntries()) {
+          entries.add(
+              new StorageEntryScan(
+                  entry.component(),
+                  entry.pageRange().isAbsent()
+                      ? 0xFFFFFFFFL
+                      : entry.pageRange().startPageIdx() & 0xFFFFFFFFL,
+                  entry.pageRange().numPages(),
+                  entry.sizeBytes()));
+        }
+        long treeSize =
+            descriptor.storageInfo() instanceof IndexStorageInfo.Art art ? art.treeSize() : 0;
+        int storageInfoBytes =
+            switch (descriptor.storageInfo()) {
+              case IndexStorageInfo.Hash ignored -> 8;
+              case IndexStorageInfo.Art ignored -> 16;
+              case IndexStorageInfo.Opaque opaque -> opaque.bytes().length;
+            };
+        String capability =
+            descriptor.plannedMode() == IndexAccessMode.NATIVE
+                ? "F2-" + descriptor.info().indexType()
+                : descriptor.plannedMode() == IndexAccessMode.REBUILT ? "I0" : "SCAN";
+        String reason =
+            descriptor.unavailableReason().isEmpty()
+                ? descriptor.accessPath().reason()
+                : descriptor.unavailableReason();
+        scans.add(
+            new IndexScan(
+                descriptor.tableName(),
+                descriptor.info().name(),
+                descriptor.info().indexType(),
+                descriptor.keyType(),
+                descriptor.primary(),
+                descriptor.storageInfo().form(),
+                storageInfoBytes,
+                treeSize,
+                List.copyOf(entries),
+                capability,
+                descriptor.effectiveMode(),
+                reason));
+      }
+      return new IndexReport(SCOPE, List.copyOf(scans));
+    }
+
+    /** Whether any declaration was reported. */
+    public boolean isEmpty() {
+      return indexes.isEmpty();
+    }
+
+    /** One index declaration's inspectable facts. */
+    public record IndexScan(
+        String tableName,
+        String indexName,
+        String indexType,
+        String keyType,
+        boolean primary,
+        String storageForm,
+        int storageInfoBytes,
+        long treeSize,
+        List<StorageEntryScan> storageEntries,
+        String capability,
+        IndexAccessMode accessMode,
+        String unsupportedReason) {
+      public IndexScan {
+        storageEntries = List.copyOf(storageEntries);
+        unsupportedReason = unsupportedReason == null ? "" : unsupportedReason;
+      }
+    }
+
+    /** One storage entry/page range. */
+    public record StorageEntryScan(
+        String component, long startPageIdx, long numPages, long sizeBytes) {}
   }
 }

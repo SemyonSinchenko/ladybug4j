@@ -115,6 +115,27 @@ def workload() -> dict:
     }
 
 
+def index_fixtures() -> dict:
+    manifest_path = REPO / "fixtures/native-v47/indexes/index-manifest.json"
+    data = json.loads(manifest_path.read_text())
+    capabilities_source = (
+        REPO
+        / "storage/src/main/java/io/github/semyonsinchenko/ladybug4j/storage/IndexCapabilities.java"
+    ).read_text()
+    native_hash = "NATIVE_HASH = true" in capabilities_source
+    native_art = "NATIVE_ART = true" in capabilities_source
+    claims = ["I0"] + (["F2-HASH"] if native_hash else []) + (["F2-ART"] if native_art else [])
+    required = data["requiredCases"]
+    if not all(required.values()):
+        raise SystemExit("FAIL: index fixture matrix is incomplete; native claims cannot be made")
+    return {
+        "manifest": "fixtures/native-v47/indexes/index-manifest.json",
+        "sha256": sha256(manifest_path),
+        "requiredCases": required,
+        "claimedCompatibility": claims,
+    }
+
+
 def support_matrix() -> dict:
     """The committed generated support matrix (written by :main:writeSupportMatrix)."""
     path = REPO / "support-matrix.json"
@@ -139,6 +160,7 @@ def build_manifest() -> dict:
         "grammar": grammar(),
         "workload": workload(),
         "spike": SPIKE_OUTCOME,
+        "index-fixtures": index_fixtures(),
         "support-matrix": support_matrix(),
     }
 

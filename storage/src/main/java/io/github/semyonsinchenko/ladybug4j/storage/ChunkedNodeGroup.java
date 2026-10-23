@@ -54,6 +54,11 @@ public final class ChunkedNodeGroup {
     return visibility;
   }
 
+  /** Whether the chunked-group-local row is inside this group and committed-visible. */
+  boolean isVisible(long rowInChunk) {
+    return rowInChunk >= 0 && rowInChunk < numRows && visibility.isVisible(rowInChunk);
+  }
+
   /** The per-column chunks in column-id order, for opening projected columns. */
   List<ColumnChunk> chunks() {
     return chunks;

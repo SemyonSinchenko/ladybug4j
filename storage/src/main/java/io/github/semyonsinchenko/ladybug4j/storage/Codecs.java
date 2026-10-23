@@ -318,32 +318,38 @@ public final class Codecs {
 
     /** Reads {@code bitWidth} bits over little-endian {@code fieldBits}-sized fields. */
     private long readField(byte[] page, int chunkStart, int fieldIndex, int shift, int bitWidth) {
+      int fields = (shift + bitWidth + fieldBits - 1) / fieldBits;
       long value;
       if (fieldBits == 32) {
-        int base = chunkStart + fieldIndex * 4;
-        long field =
-            page[base] & 0xFFL
-                | (page[base + 1] & 0xFFL) << 8
-                | (page[base + 2] & 0xFFL) << 16
-                | (page[base + 3] & 0xFFL) << 24;
-        value = field >>> shift;
-        if (shift + bitWidth > 32) {
-          int next = chunkStart + (fieldIndex + 1) * 4;
-          long high =
-              page[next] & 0xFFL
-                  | (page[next + 1] & 0xFFL) << 8
-                  | (page[next + 2] & 0xFFL) << 16
-                  | (page[next + 3] & 0xFFL) << 24;
-          value |= high << (32 - shift);
+        value = readField32(page, chunkStart + fieldIndex * 4) >>> shift;
+        for (int field = 1; field < fields; field++) {
+          long high = readField32(page, chunkStart + (fieldIndex + field) * 4);
+          int left = field * 32 - shift;
+          if (left >= 64) {
+            break;
+          }
+          value |= high << left;
         }
       } else {
-        int base = chunkStart + fieldIndex;
-        value = (page[base] & 0xFFL) >>> shift;
-        if (shift + bitWidth > 8) {
-          value |= (page[base + 1] & 0xFFL) << (8 - shift);
+        value = (page[chunkStart + fieldIndex] & 0xFFL) >>> shift;
+        for (int field = 1; field < fields; field++) {
+          long high = page[chunkStart + fieldIndex + field] & 0xFFL;
+          int left = field * 8 - shift;
+          if (left >= 64) {
+            break;
+          }
+          value |= high << left;
         }
       }
-      return value & ((1L << bitWidth) - 1);
+      long mask = bitWidth >= 64 ? -1L : (1L << bitWidth) - 1;
+      return value & mask;
+    }
+
+    private static long readField32(byte[] page, int offset) {
+      return page[offset] & 0xFFL
+          | (page[offset + 1] & 0xFFL) << 8
+          | (page[offset + 2] & 0xFFL) << 16
+          | (page[offset + 3] & 0xFFL) << 24;
     }
 
     private static long signExtend(long value, int bitWidth) {

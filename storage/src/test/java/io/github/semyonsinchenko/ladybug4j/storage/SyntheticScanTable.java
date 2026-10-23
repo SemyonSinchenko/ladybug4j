@@ -194,15 +194,7 @@ final class SyntheticScanTable {
 
     CatalogEntry.Payload payload =
         new CatalogEntry.NodeTablePayload(
-            propertyCollection(),
-            tableName.replace(' ', '_'),
-            List.of(),
-            false,
-            0,
-            "",
-            0,
-            null,
-            null);
+            propertyCollection(), columns.get(0).name(), List.of(), false, 0, "", 0, null, null);
     CatalogEntry entry =
         new CatalogEntry(
             CatalogEntryTags.NODE_TABLE,

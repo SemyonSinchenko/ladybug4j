@@ -38,8 +38,8 @@ public final class StorageContracts {
           "LBJ-storage-table",
           Set.of(StateOwnership.DURABLE),
           "read-only node-table and relationship-table storage of clean v0.21.1 files (F0 "
-              + "prerequisites, no pending WAL/shadow artifacts); index-backed tables stay "
-              + "placeholders");
+              + "prerequisites, no pending WAL/shadow artifacts); index declarations and read-only "
+              + "index-backed lookups are delivered through IndexStore");
 
   /**
    * The node-table scan surface: catalog-backed open with full geometry validation, projected
@@ -54,7 +54,8 @@ public final class StorageContracts {
           "projected, visibility-aware node-column scans of clean v0.21.1 files: INT64/DATE/BOOL/"
               + "STRING plus other fixed-width bodies under uncompressed, constant, integer "
               + "bit-packing, and boolean bit-packing codecs; no writes, local storage, "
-              + "transaction-local rows, nested columns, CSR rows, or index content");
+              + "transaction-local rows, nested columns, CSR rows, or index page content; "
+              + "IndexStore provides lazy read-only index lookups over the same tables");
 
   /** Durable node group contract: checkpointed chunked groups of one node-group window. */
   public static final SupportEntry NODE_GROUP =
@@ -207,9 +208,112 @@ public final class StorageContracts {
           "single-worker morsel iteration across node-group, chunked-group, and vector "
               + "boundaries into dense stage-05 DataChunks of at most 2048 rows");
 
-  /** Durable index contract. */
+  /** Native-shaped read-only index contract: equality/range lookup and mutation placeholders. */
   public static final SupportEntry STORAGE_INDEX =
-      placeholder("storage", "StorageIndex", "LBJ-storage-index", Set.of(StateOwnership.DURABLE));
+      implemented(
+          "storage",
+          "StorageIndex",
+          "LBJ-storage-index",
+          Set.of(StateOwnership.DURABLE, StateOwnership.EXECUTION_GLOBAL),
+          "read-only native-shaped equality/range contract: INT64 primary HASH, and ART over "
+              + "INT64/DATE/STRING, with insert/delete/update/finalize/checkpoint placeholders; "
+              + "no durable index mutation");
+
+  /** The native IndexInfo declaration record. */
+  public static final SupportEntry INDEX_INFO =
+      implemented(
+          "storage",
+          "IndexInfo",
+          "LBJ-storage-index-info",
+          Set.of(StateOwnership.IMMUTABLE_PLAN),
+          "v0.21.1 IndexInfo fields: user name, type, table ID, column IDs, physical key-type "
+              + "codes, primary and builtin flags; metadata only");
+
+  /** Native index constraint vocabulary. */
+  public static final SupportEntry INDEX_CONSTRAINT_TYPE =
+      implemented(
+          "storage",
+          "IndexConstraintType",
+          "LBJ-storage-index-constraint-type",
+          Set.of(),
+          "native PRIMARY=0 and SECONDARY_NON_UNIQUE=1 codes with checked conversion");
+
+  /** Native index definition vocabulary. */
+  public static final SupportEntry INDEX_DEFINITION_TYPE =
+      implemented(
+          "storage",
+          "IndexDefinitionType",
+          "LBJ-storage-index-definition-type",
+          Set.of(),
+          "native BUILTIN=0 and EXTENSION=1 codes; extension indexes remain unavailable");
+
+  /** Decoded index storage-info vocabulary. */
+  public static final SupportEntry INDEX_STORAGE_INFO =
+      implemented(
+          "storage",
+          "IndexStorageInfo",
+          "LBJ-storage-index-storage-info",
+          Set.of(StateOwnership.IMMUTABLE_PLAN),
+          "8-byte HASH header-page info, 16-byte ART tree info, and bounded opaque bytes for "
+              + "unestablished types; no index page is read");
+
+  /** One named index storage component. */
+  public static final SupportEntry INDEX_STORAGE_ENTRY =
+      implemented(
+          "storage",
+          "IndexStorageEntry",
+          "LBJ-storage-index-storage-entry",
+          Set.of(StateOwnership.IMMUTABLE_PLAN),
+          "native component name, validated PageRange, and logical byte size");
+
+  /** Planning/inspection index descriptor. */
+  public static final SupportEntry INDEX_DESCRIPTOR =
+      implemented(
+          "storage",
+          "IndexDescriptor",
+          "LBJ-storage-index-descriptor",
+          Set.of(StateOwnership.IMMUTABLE_PLAN),
+          "declaration, key type, equality/range capability, storage form/entries, planned and "
+              + "effective access mode, rebuild estimate, and unavailable reason");
+
+  /** Honest index access-path vocabulary. */
+  public static final SupportEntry INDEX_ACCESS_MODE =
+      implemented(
+          "storage",
+          "IndexAccessMode",
+          "LBJ-storage-index-access-mode",
+          Set.of(),
+          "NATIVE, REBUILT, or SCAN disclosure; a native claim requires validated native pages");
+
+  /** The owning lazy index store. */
+  public static final SupportEntry INDEX_STORE =
+      implemented(
+          "storage",
+          "IndexStore",
+          "LBJ-storage-index-store",
+          Set.of(StateOwnership.EXECUTION_GLOBAL),
+          "zero-index-page open, one lazy slot per declaration, native or rebuilt first-use "
+              + "load, idempotent close, and process-local rebuild cache");
+
+  /** Worker-local index accounting. */
+  public static final SupportEntry INDEX_METRICS =
+      implemented(
+          "storage",
+          "IndexMetrics",
+          "LBJ-storage-index-metrics",
+          Set.of(StateOwnership.WORKER_LOCAL),
+          "pages read, slots/chains/nodes visited, key comparisons, entries returned/hidden, "
+              + "truncations, rebuild entries/bytes/nanos, and selected mode");
+
+  /** Index declaration and storage-info reader. */
+  public static final SupportEntry INDEX_METADATA_READER =
+      implemented(
+          "storage",
+          "IndexMetadataReader",
+          "LBJ-storage-index-metadata-reader",
+          Set.of(StateOwnership.IMMUTABLE_PLAN),
+          "catalog/table cross-validation and 8-byte HASH / 16-byte ART storage-info decoding; "
+              + "unknown types remain opaque and no index page is read");
 
   /** Durable WAL manager contract (the native write-side {@code WAL} class). */
   public static final SupportEntry WRITE_AHEAD_LOG =
@@ -448,6 +552,16 @@ public final class StorageContracts {
         NODE_GROUP_SCAN_STATE,
         NODE_TABLE_SCAN_STATE,
         STORAGE_INDEX,
+        INDEX_INFO,
+        INDEX_CONSTRAINT_TYPE,
+        INDEX_DEFINITION_TYPE,
+        INDEX_STORAGE_INFO,
+        INDEX_STORAGE_ENTRY,
+        INDEX_DESCRIPTOR,
+        INDEX_ACCESS_MODE,
+        INDEX_STORE,
+        INDEX_METRICS,
+        INDEX_METADATA_READER,
         WRITE_AHEAD_LOG,
         WAL_INPUT,
         WAL_CHECKSUM,

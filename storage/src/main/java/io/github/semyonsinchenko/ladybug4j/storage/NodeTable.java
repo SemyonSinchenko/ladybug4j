@@ -2,8 +2,10 @@ package io.github.semyonsinchenko.ladybug4j.storage;
 
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntryId;
+import io.github.semyonsinchenko.ladybug4j.catalog.CatalogNames;
 import io.github.semyonsinchenko.ladybug4j.catalog.LogicalTypeFrame;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
+import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import java.util.List;
 import java.util.Map;
 
@@ -21,7 +23,8 @@ import java.util.Map;
  *
  * <p>CSR relationship groups, write columns, local storage, and nested columns stay stable
  * placeholders: opening a scan that requires them fails with the stable unsupported-feature
- * diagnostic before any read.
+ * diagnostic before any read. The stage-10 index surface delegates to the attached {@link
+ * IndexStore} and leaves scans unchanged when no index is used.
  *
  * <p>Lifetime: one open database file ({@code EXECUTION_GLOBAL}); the table borrows the catalog
  * snapshot, the decoded storage metadata, and the page file, and owns no buffers or leases.
@@ -46,6 +49,8 @@ public final class NodeTable implements StorageTable {
   private final NodeGroupCollection nodeGroups;
   private final long cardinality;
   private final PageFile file;
+  private final int primaryKeyColumnId;
+  private IndexStore indexStore;
 
   private NodeTable(
       String tableName,
@@ -54,7 +59,8 @@ public final class NodeTable implements StorageTable {
       LogicalTypeFrame[] columnTypes,
       NodeGroupCollection nodeGroups,
       long cardinality,
-      PageFile file) {
+      PageFile file,
+      int primaryKeyColumnId) {
     this.tableName = tableName;
     this.tableId = tableId;
     this.columnNames = columnNames;
@@ -62,6 +68,7 @@ public final class NodeTable implements StorageTable {
     this.nodeGroups = nodeGroups;
     this.cardinality = cardinality;
     this.file = file;
+    this.primaryKeyColumnId = primaryKeyColumnId;
   }
 
   /**
@@ -106,6 +113,7 @@ public final class NodeTable implements StorageTable {
     }
     NodeGroupCollection nodeGroups =
         NodeGroupCollection.open(entry.name(), storage, columnCount, file.filePageCount());
+    int primaryKeyColumnId = findPrimaryKeyColumnId(entry.name(), nodePayload);
     return new NodeTable(
         entry.name(),
         tableId,
@@ -113,7 +121,8 @@ public final class NodeTable implements StorageTable {
         columnTypes,
         nodeGroups,
         storage.declaredCardinality(),
-        file);
+        file,
+        primaryKeyColumnId);
   }
 
   /** The catalog name of the table. */
@@ -144,6 +153,103 @@ public final class NodeTable implements StorageTable {
   /** The declared cardinality of the table. */
   public long cardinality() {
     return cardinality;
+  }
+
+  /** The stored column ID of the table's primary key. */
+  public int primaryKeyColumnId() {
+    return primaryKeyColumnId;
+  }
+
+  /**
+   * Whether the table-local node offset is inside a checkpointed group and committed-visible.
+   * Out-of-range offsets are not visible here; index readers check cardinality separately so a
+   * corrupt index offset is an error rather than a silently hidden row.
+   */
+  public boolean isVisible(long offset) {
+    return offset >= 0 && offset < cardinality && nodeGroups.isVisible(offset);
+  }
+
+  /** The index descriptors attached by {@link IndexStore}, in declaration order. */
+  public List<IndexDescriptor> indexDescriptors() {
+    return indexStore == null ? List.of() : indexStore.descriptors(tableId);
+  }
+
+  /** The descriptor of one named index, or {@code null} when this table declares no such index. */
+  public IndexDescriptor indexDescriptor(String name) {
+    return indexStore == null ? null : indexStore.descriptor(tableId, name);
+  }
+
+  /**
+   * The loaded storage index for one name, loading/rebuilding it lazily; {@code null} if absent.
+   */
+  public StorageIndex storageIndex(String name) {
+    return indexStore == null ? null : indexStore.storageIndex(tableId, name);
+  }
+
+  /** Looks up the primary key and returns its visible row offset, or {@code -1}. */
+  public long lookupPrimaryKey(ValueVector keys, int position) {
+    return indexStore == null
+        ? -1
+        : indexStore.lookupPrimary(tableId, "_PK", keys, position, this::isVisible);
+  }
+
+  /** Looks up every visible row offset for a secondary key, returning the filled count. */
+  public int lookupSecondary(
+      String indexName, ValueVector keys, int position, long[] out, int maxResults) {
+    return indexStore == null
+        ? -1
+        : indexStore.lookupAll(
+            tableId, indexName, keys, position, out, maxResults, this::isVisible);
+  }
+
+  /** Scans a secondary ordered range in key-then-offset order, returning the filled count. */
+  public int scanSecondaryRange(
+      String indexName,
+      ValueVector lowerBound,
+      int lowerPosition,
+      boolean lowerInclusive,
+      ValueVector upperBound,
+      int upperPosition,
+      boolean upperInclusive,
+      long[] out,
+      int maxResults) {
+    return indexStore == null
+        ? -1
+        : indexStore.scanRange(
+            tableId,
+            indexName,
+            lowerBound,
+            lowerPosition,
+            lowerInclusive,
+            upperBound,
+            upperPosition,
+            upperInclusive,
+            out,
+            maxResults,
+            this::isVisible);
+  }
+
+  void attachIndexStore(IndexStore store) {
+    if (indexStore != null && indexStore != store) {
+      throw new IllegalStateException(tableName + " is already attached to another IndexStore");
+    }
+    indexStore = store;
+  }
+
+  private static int findPrimaryKeyColumnId(
+      String tableName, CatalogEntry.NodeTablePayload payload) {
+    String folded = CatalogNames.fold(payload.primaryKeyName());
+    for (CatalogEntry.PropertyDefinition definition : payload.properties().definitions()) {
+      if (CatalogNames.fold(definition.name()).equals(folded)) {
+        int columnId = payload.properties().columnIdOf(definition.propertyId());
+        if (columnId < 0) {
+          break;
+        }
+        return columnId;
+      }
+    }
+    throw new FormatException(
+        tableName + " primary key " + payload.primaryKeyName() + " has no stored column");
   }
 
   /** The checkpointed node groups in ID order. */

@@ -1,0 +1,325 @@
+package io.github.semyonsinchenko.ladybug4j.storage;
+
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
+import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
+import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
+import java.util.List;
+
+/**
+ * One native v0.21.1 primary hash index: 256 sub-index headers, 512 disk arrays, page-index pages,
+ * and lazily probed 256-byte slot records.
+ *
+ * <p>Structural headers and every used PIP/array page are validated at load; slot contents are read
+ * only when a key is probed. A probe follows the primary slot then its overflow chain, checks
+ * validity bits/fingerprints/keys, applies table cardinality and visibility before publishing, and
+ * rejects duplicate visible primary entries or corrupt/cyclic chains.
+ *
+ * <p>Lifetime: borrows the open {@link PageFile}; every page lease closes before the call returns.
+ */
+final class HashIndex implements StorageIndex {
+
+  private final IndexInfo info;
+  private final IndexStorageInfo.Hash storageInfo;
+  private final HashIndexLayout layout;
+  private final PageFile file;
+  private final long cardinality;
+  private final IndexMetrics metrics;
+  private final List<IndexStorageEntry> storageEntries;
+  private final Header[] headers;
+  private final ArrayGeometry[] arrays;
+  private final boolean empty;
+  private boolean closed;
+
+  HashIndex(
+      IndexInfo info,
+      IndexStorageInfo.Hash storageInfo,
+      HashIndexLayout layout,
+      PageFile file,
+      long cardinality,
+      IndexMetrics metrics,
+      List<IndexStorageEntry> storageEntries,
+      Header[] headers,
+      ArrayGeometry[] arrays,
+      boolean empty) {
+    this.info = info;
+    this.storageInfo = storageInfo;
+    this.layout = layout;
+    this.file = file;
+    this.cardinality = cardinality;
+    this.metrics = metrics;
+    this.storageEntries = List.copyOf(storageEntries);
+    this.headers = headers;
+    this.arrays = arrays;
+    this.empty = empty;
+    metrics.setMode(IndexAccessMode.NATIVE);
+  }
+
+  static HashIndex empty(
+      IndexInfo info,
+      IndexStorageInfo.Hash storageInfo,
+      PageFile file,
+      long cardinality,
+      IndexMetrics metrics) {
+    return new HashIndex(
+        info,
+        storageInfo,
+        HashIndexLayout.of(IndexKeyType.INT64),
+        file,
+        cardinality,
+        metrics,
+        List.of(),
+        new Header[HashIndexLayout.SUB_INDEXES],
+        emptyArrays(),
+        true);
+  }
+
+  private static ArrayGeometry[] emptyArrays() {
+    ArrayGeometry[] arrays = new ArrayGeometry[HashIndexLayout.DISK_ARRAYS];
+    for (int i = 0; i < arrays.length; i++) {
+      arrays[i] = new ArrayGeometry(i, 0, new int[0]);
+    }
+    return arrays;
+  }
+
+  @Override
+  public IndexInfo info() {
+    return info;
+  }
+
+  @Override
+  public boolean supportsEquality() {
+    return true;
+  }
+
+  @Override
+  public boolean supportsRange() {
+    return false;
+  }
+
+  @Override
+  public List<IndexStorageEntry> storageEntries() {
+    return storageEntries;
+  }
+
+  @Override
+  public long lookupPrimary(ValueVector keys, int position, Visibility visibility) {
+    ensureOpen();
+    if (keys.isNull(position)) {
+      return -1;
+    }
+    long hash = IndexKeyCodec.hash(keys, position, layout.keyType());
+    if (hash == IndexKeyCodec.NULL_HASH) {
+      return -1;
+    }
+    int subIndex = (int) IndexKeyCodec.subIndex(hash);
+    Header header = headers[subIndex];
+    if (header == null || header.numEntries == 0) {
+      return -1;
+    }
+    long slotId = IndexKeyCodec.primarySlot(hash, header.currentLevel, header.nextSplitSlotId);
+    ArrayGeometry primary = arrays[subIndex];
+    if (slotId < 0 || slotId >= primary.numElements) {
+      throw new FormatException(
+          "hash sub-index "
+              + subIndex
+              + " names primary slot "
+              + slotId
+              + " but its array holds "
+              + primary.numElements);
+    }
+    long matchedOffset = -1;
+    ArrayGeometry array = primary;
+    boolean primarySlot = true;
+    long[] visited = new long[8];
+    int visitedCount = 0;
+    long chainLength = 0;
+    while (true) {
+      byte[] page =
+          IndexPageReader.readPage(
+              file,
+              (int) HashIndexLayout.slotPage(array.pages, (int) slotId, layout.elementsPerPage()),
+              metrics);
+      if (primarySlot) {
+        metrics.recordSlotProbe();
+      } else {
+        metrics.recordChainSlot();
+      }
+      int slotOffset = (int) (slotId % layout.elementsPerPage()) * layout.slotStride();
+      int validity = IndexKeyCodec.readIntLittleEndian(page, slotOffset + 20);
+      int allowed = (1 << layout.slotCapacity()) - 1;
+      if ((validity & ~allowed) != 0) {
+        throw new FormatException(
+            "hash slot "
+                + slotId
+                + " has validity mask 0x"
+                + Integer.toHexString(validity)
+                + " beyond capacity "
+                + layout.slotCapacity());
+      }
+      long nextOverflow = IndexKeyCodec.readLongLittleEndian(page, slotOffset + 24);
+      for (int entry = 0; entry < layout.slotCapacity(); entry++) {
+        if ((validity & (1 << entry)) == 0) {
+          continue;
+        }
+        int fingerprint = page[slotOffset + entry] & 0xFF;
+        if (fingerprint != IndexKeyCodec.fingerprint(hash)) {
+          continue;
+        }
+        metrics.recordKeyComparison();
+        int entryOffset = slotOffset + 32 + entry * layout.entrySize();
+        if (!IndexKeyCodec.hashKeyEquals(keys, position, layout.keyType(), page, entryOffset)) {
+          continue;
+        }
+        long offset =
+            IndexKeyCodec.readLongLittleEndian(
+                page, entryOffset + IndexKeyCodec.valueOffset(layout.keyType()));
+        if (offset < 0 || offset >= cardinality) {
+          throw new FormatException(
+              "hash index "
+                  + info.name()
+                  + " points at row "
+                  + offset
+                  + " outside table cardinality "
+                  + cardinality);
+        }
+        if (!visibility.isVisible(offset)) {
+          metrics.recordEntryHidden();
+          continue;
+        }
+        if (matchedOffset != -1 && matchedOffset != offset) {
+          throw new FormatException(
+              "hash primary index "
+                  + info.name()
+                  + " has duplicate visible key with rows "
+                  + matchedOffset
+                  + " and "
+                  + offset);
+        }
+        matchedOffset = offset;
+      }
+      if (nextOverflow == HashIndexLayout.INVALID_OVERFLOW_SLOT) {
+        break;
+      }
+      ArrayGeometry overflow = arrays[HashIndexLayout.SUB_INDEXES + subIndex];
+      if (nextOverflow < 0 || nextOverflow >= overflow.numElements) {
+        throw new FormatException(
+            "hash overflow link "
+                + nextOverflow
+                + " leaves sub-index "
+                + subIndex
+                + " overflow array of "
+                + overflow.numElements
+                + " slots");
+      }
+      if (chainLength++ > overflow.numElements) {
+        throw new FormatException("hash overflow chain for sub-index " + subIndex + " is too long");
+      }
+      for (int i = 0; i < visitedCount; i++) {
+        if (visited[i] == nextOverflow) {
+          throw new FormatException(
+              "hash overflow chain for sub-index " + subIndex + " cycles at slot " + nextOverflow);
+        }
+      }
+      if (visitedCount == visited.length) {
+        visited = java.util.Arrays.copyOf(visited, visited.length * 2);
+      }
+      visited[visitedCount++] = nextOverflow;
+      slotId = nextOverflow;
+      array = overflow;
+      primarySlot = false;
+    }
+    if (matchedOffset >= 0) {
+      metrics.recordEntryReturned();
+    }
+    return matchedOffset;
+  }
+
+  @Override
+  public int lookupAll(
+      ValueVector keys, int position, long[] out, int maxResults, Visibility visibility) {
+    IndexArguments.checkOutput(out, maxResults);
+    long offset = lookupPrimary(keys, position, visibility);
+    if (offset < 0 || maxResults == 0) {
+      return 0;
+    }
+    out[0] = offset;
+    return 1;
+  }
+
+  @Override
+  public int scanRange(
+      ValueVector lowerBound,
+      int lowerPosition,
+      boolean lowerInclusive,
+      ValueVector upperBound,
+      int upperPosition,
+      boolean upperInclusive,
+      long[] out,
+      int maxResults,
+      Visibility visibility) {
+    ensureOpen();
+    throw new UnsupportedFeatureException(
+        StorageContracts.STORAGE_INDEX,
+        "hash index "
+            + info.name()
+            + " has equality lookup only; no hash slot is decoded for a range");
+  }
+
+  @Override
+  public IndexMetrics metrics() {
+    return metrics;
+  }
+
+  @Override
+  public synchronized void close() {
+    closed = true;
+  }
+
+  private void ensureOpen() {
+    if (closed) {
+      throw new FormatException("hash index " + info.name() + " is closed");
+    }
+  }
+
+  /** One 32-byte on-disk hash sub-index header. */
+  static final class Header {
+    final long nextSplitSlotId;
+    final long numEntries;
+    final long firstFreeOverflowSlotId;
+    final int currentLevel;
+
+    Header(long nextSplitSlotId, long numEntries, long firstFreeOverflowSlotId, int currentLevel) {
+      this.nextSplitSlotId = nextSplitSlotId;
+      this.numEntries = numEntries;
+      this.firstFreeOverflowSlotId = firstFreeOverflowSlotId;
+      this.currentLevel = currentLevel;
+    }
+  }
+
+  /** One disk array's declared element count and physical array pages. */
+  static final class ArrayGeometry {
+    final int index;
+    final long numElements;
+    final int[] pages;
+
+    ArrayGeometry(int index, long numElements, int[] pages) {
+      this.index = index;
+      this.numElements = numElements;
+      this.pages = pages;
+    }
+  }
+
+  static final class IndexArguments {
+    private IndexArguments() {}
+
+    static void checkOutput(long[] out, int maxResults) {
+      if (out == null) {
+        throw new IllegalArgumentException("output");
+      }
+      if (maxResults < 0 || maxResults > out.length) {
+        throw new IllegalArgumentException(
+            "maxResults " + maxResults + " outside output length " + out.length);
+      }
+    }
+  }
+}

@@ -1,0 +1,190 @@
+package io.github.semyonsinchenko.ladybug4j.storage;
+
+import io.github.semyonsinchenko.ladybug4j.catalog.Catalog;
+import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatReader;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/** Opens the committed stage-10 index fixtures through the production read path. */
+final class IndexFixtures {
+
+  static final Path ROOT = Fixtures.ROOT.resolve("indexes");
+  static final String DATABASE = "index-db";
+  private static boolean manifestVerified;
+
+  private IndexFixtures() {}
+
+  static Path database() {
+    return ROOT.resolve(DATABASE);
+  }
+
+  static Path negative(String name) {
+    return ROOT.resolve("negatives").resolve(name);
+  }
+
+  static Path root() {
+    return ROOT;
+  }
+
+  static Map<String, Object> manifest() {
+    verifyManifest();
+    return asMap(NodeScanFixtures.MiniJson.parse(ROOT.resolve("index-manifest.json")));
+  }
+
+  static synchronized void verifyManifest() {
+    if (manifestVerified) {
+      return;
+    }
+    Path manifestPath = ROOT.resolve("index-manifest.json");
+    Map<String, Object> manifest = asMap(NodeScanFixtures.MiniJson.parse(manifestPath));
+    if (!"ladybug4j.index-fixture-manifest/1".equals(manifest.get("schema"))) {
+      throw new AssertionError("unexpected index manifest schema");
+    }
+    Map<String, Object> required = asMap(manifest.get("requiredCases"));
+    for (Map.Entry<String, Object> entry : required.entrySet()) {
+      if (!Boolean.TRUE.equals(entry.getValue())) {
+        throw new AssertionError("required index fixture case is missing: " + entry.getKey());
+      }
+    }
+    Map<String, Object> databases = asMap(manifest.get("databases"));
+    Map<String, Object> database = asMap(databases.get(DATABASE));
+    Map<String, Object> dbFile = asMap(database.get("dbFile"));
+    long budget = ((Number) database.get("sizeBudgetBytes")).longValue();
+    Path db = ROOT.resolve(String.valueOf(dbFile.get("path")));
+    if (db.toFile().length() > budget) {
+      throw new AssertionError("index database exceeds its recorded size budget");
+    }
+    if (!sha256(db).equals(dbFile.get("sha256"))) {
+      throw new AssertionError("index database hash differs from the manifest");
+    }
+    Map<String, Object> files = asMap(manifest.get("files"));
+    for (Map.Entry<String, Object> entry : files.entrySet()) {
+      Path path = ROOT.resolve(entry.getKey());
+      Map<String, Object> record = asMap(entry.getValue());
+      if (!path.toFile().isFile()) {
+        throw new AssertionError("index fixture file is missing: " + path);
+      }
+      if (!sha256(path).equals(record.get("sha256"))) {
+        throw new AssertionError("index fixture hash mismatch: " + path);
+      }
+    }
+    manifestVerified = true;
+  }
+
+  static Opened open(
+      String databaseName,
+      MemoryGovernor governor,
+      MemoryScope scope,
+      IndexCapabilities capabilities) {
+    verifyManifest();
+    return openAt(ROOT.resolve(databaseName), governor, scope, capabilities);
+  }
+
+  static Opened openAt(
+      Path path, MemoryGovernor governor, MemoryScope scope, IndexCapabilities capabilities) {
+    PendingWalArtifacts.requireClean(path);
+    PageFile file = PageFile.open(path);
+    try {
+      byte[] pageZero;
+      try (PageFile.Lease lease = file.leaseHeaderPage()) {
+        pageZero = lease.readPage(0);
+      }
+      DatabaseHeader header =
+          DatabaseHeader.decode(FormatReader.over(pageZero, 0, DatabaseHeader.NATIVE_BYTE_WIDTH));
+      Catalog catalog = CatalogReader.read(file, header);
+      StorageMetadata metadata = StorageMetadataReader.read(file, header, catalog);
+      Map<Long, NodeTable> tables = new LinkedHashMap<>();
+      for (CatalogEntry entry : catalog.nodeTables()) {
+        StorageMetadata.NodeTableStorage storage = null;
+        for (StorageMetadata.NodeTableStorage candidate : metadata.nodeTables()) {
+          if (candidate.tableId() == entry.oid().value()) {
+            storage = candidate;
+            break;
+          }
+        }
+        if (storage == null) {
+          continue;
+        }
+        tables.put(entry.oid().value(), NodeTable.open(entry, storage, file));
+      }
+      IndexStore store =
+          IndexStore.open(catalog, metadata, tables, file, governor, scope, capabilities);
+      return new Opened(path, file, catalog, metadata, tables, store);
+    } catch (RuntimeException failure) {
+      file.close();
+      throw failure;
+    }
+  }
+
+  static Opened open(String databaseName, MemoryGovernor governor, MemoryScope scope) {
+    return open(databaseName, governor, scope, IndexCapabilities.OPEN);
+  }
+
+  static Opened openNegative(String name, MemoryGovernor governor, MemoryScope scope) {
+    return open("negatives/" + name, governor, scope, IndexCapabilities.OPEN);
+  }
+
+  static List<Object> asList(Object value) {
+    return (List<Object>) value;
+  }
+
+  static String sha256(Path path) {
+    try {
+      byte[] digest =
+          java.security.MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(path));
+      StringBuilder out = new StringBuilder();
+      for (byte value : digest) {
+        out.append(Character.forDigit((value >> 4) & 0xF, 16))
+            .append(Character.forDigit(value & 0xF, 16));
+      }
+      return out.toString();
+    } catch (IOException | java.security.NoSuchAlgorithmException e) {
+      throw new IllegalStateException(e);
+    }
+  }
+
+  @SuppressWarnings("unchecked")
+  static Map<String, Object> asMap(Object value) {
+    return (Map<String, Object>) value;
+  }
+
+  static byte[] readBytes(Path path) {
+    try {
+      return Files.readAllBytes(path);
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
+  }
+
+  record Opened(
+      Path path,
+      PageFile file,
+      Catalog catalog,
+      StorageMetadata metadata,
+      Map<Long, NodeTable> tables,
+      IndexStore store)
+      implements AutoCloseable {
+    NodeTable table(String name) {
+      for (NodeTable table : tables.values()) {
+        if (table.tableName().equals(name)) {
+          return table;
+        }
+      }
+      throw new AssertionError("fixture has no table " + name);
+    }
+
+    @Override
+    public void close() {
+      store.close();
+      file.close();
+    }
+  }
+}

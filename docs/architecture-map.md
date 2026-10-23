@@ -229,7 +229,17 @@ native counterpart to claim.
 | `LBJ-storage-rel-table` | `storage.RelTable` | `src/include/storage/table/rel_table.h`, `src/storage/table/rel_table.cpp` | directional relationship scans, internal-ID columns, and degree helpers |
 | `LBJ-storage-rel-table-scan-state` | `storage.RelTableScanState` | `CSRNodeGroupScanState::tryScanCachedTuplesPacked` | owned packed descriptor (ordered parent positions + prefix offsets) on the output chunk, cursor resume, neighbor mask, and exact degree/count helpers |
 | `LBJ-storage-csr-placeholders` | `storage.CsrPlaceholders` | unsupported CSR write/traversal surface of `src/include/storage` | deterministic refusals for recursive/path expansion, writes, checkpoint merging, index-backed access, multi-inner scans, relationship predicates, local rows, and update overlays before any page read or durable allocation |
-| `LBJ-storage-index` | `storage.StorageIndex` | `src/include/storage/index/index.h` (+ `hash_index.h`, `art_index.h`) | durable hash/ART indexes |
+| `LBJ-storage-index` | `storage.StorageIndex` | `src/include/storage/index/index.h` (+ `hash_index.h`, `art_index.h`) | read-only native-shaped equality/range contract with mutation placeholders |
+| `LBJ-storage-index-info` | `storage.IndexInfo` | `IndexInfo` in `src/include/storage/index/index.h` | decoded declaration fields; metadata only |
+| `LBJ-storage-index-constraint-type` | `storage.IndexConstraintType` | `IndexConstraintType` in `src/include/storage/index/index.h` | PRIMARY and SECONDARY_NON_UNIQUE codes |
+| `LBJ-storage-index-definition-type` | `storage.IndexDefinitionType` | `IndexDefinitionType` in `src/include/storage/index/index.h` | BUILTIN and EXTENSION codes; extension unavailable |
+| `LBJ-storage-index-storage-info` | `storage.IndexStorageInfo` | `IndexStorageInfo` subclasses in `src/include/storage/index` | 8-byte HASH, 16-byte ART, opaque fallback |
+| `LBJ-storage-index-storage-entry` | `storage.IndexStorageEntry` | `IndexStorageEntry` in `src/include/storage/index/index.h` | component/page-range/size metadata |
+| `LBJ-storage-index-descriptor` | `storage.IndexDescriptor` | planner-facing facts derived from native index declarations | capability, modes, estimates, reasons |
+| `LBJ-storage-index-access-mode` | `storage.IndexAccessMode` | JVM disclosure vocabulary over native/rebuilt/scan paths | NATIVE, REBUILT, SCAN |
+| `LBJ-storage-index-store` | `storage.IndexStore` | `PrimaryKeyIndex::load`, `ArtPrimaryKeyIndex::load`, `NodeTable` index lookup surface | lazy native/rebuilt slot owner |
+| `LBJ-storage-index-metrics` | `storage.IndexMetrics` | hash/ART probe and rebuild work counters | worker-local accounting |
+| `LBJ-storage-index-metadata-reader` | `storage.IndexMetadataReader` | index storage-info deserializers and catalog/table cross-check | metadata-only declaration validation |
 | `LBJ-storage-metadata` | `storage.StorageMetadata` | StorageManager::serialize records of src/storage/storage_manager.cpp and node_group/column_chunk metadata | typed metadata records with source page and offset per structure |
 | `LBJ-storage-metadata-reader` | `storage.StorageMetadataReader` | Checkpointer::serializeMetadata, StorageManager::serialize, FreeSpaceManager::deserialize | metadata section decode plus cross-reference validation and the opaque page-manager tail |
 | `LBJ-storage-committed-visibility` | `storage.CommittedVisibility` | `src/storage/table/version_info.cpp` `getSelVectorToScan` | committed visibility from checkpointed version records at the latest committed snapshot; transaction-local reads stay placeholders |

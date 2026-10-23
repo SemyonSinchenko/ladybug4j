@@ -31,6 +31,19 @@ public final class NodeGroupCollection {
     return groups.size();
   }
 
+  /** Whether the table-local node offset is inside a group and committed-visible. */
+  boolean isVisible(long offset) {
+    if (offset < 0) {
+      return false;
+    }
+    long groupIndex = offset / SystemConfig.NODE_GROUP_SIZE;
+    if (groupIndex >= groups.size()) {
+      return false;
+    }
+    NodeGroup group = groups.get((int) groupIndex);
+    return group.isVisible(offset % SystemConfig.NODE_GROUP_SIZE);
+  }
+
   /** The declared row count across all groups. */
   public long numRows() {
     long rows = 0;

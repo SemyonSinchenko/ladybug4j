@@ -40,6 +40,20 @@ public final class NodeGroup {
     return chunkedGroups;
   }
 
+  /** Whether the node-group-local row is committed-visible. */
+  boolean isVisible(long rowInGroup) {
+    if (rowInGroup < 0 || rowInGroup >= numRows()) {
+      return false;
+    }
+    for (ChunkedNodeGroup chunked : chunkedGroups) {
+      long end = chunked.startRowIdx() + chunked.numRows();
+      if (rowInGroup >= chunked.startRowIdx() && rowInGroup < end) {
+        return chunked.isVisible(rowInGroup - chunked.startRowIdx());
+      }
+    }
+    return false;
+  }
+
   /** The declared row count: the last chunked group's end. */
   long numRows() {
     return chunkedGroups.isEmpty()

@@ -980,10 +980,90 @@
     {
       "area": "storage",
       "contract": "StorageIndex",
-      "status": "PLACEHOLDER",
+      "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-storage-index",
-      "ownership": ["DURABLE"],
-      "supportedScope": ""
+      "ownership": ["DURABLE", "EXECUTION_GLOBAL"],
+      "supportedScope": "read-only native-shaped equality/range contract: INT64 primary HASH, and ART over INT64/DATE/STRING, with insert/delete/update/finalize/checkpoint placeholders; no durable index mutation"
+    },
+    {
+      "area": "storage",
+      "contract": "IndexAccessMode",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-storage-index-access-mode",
+      "ownership": [],
+      "supportedScope": "NATIVE, REBUILT, or SCAN disclosure; a native claim requires validated native pages"
+    },
+    {
+      "area": "storage",
+      "contract": "IndexConstraintType",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-storage-index-constraint-type",
+      "ownership": [],
+      "supportedScope": "native PRIMARY=0 and SECONDARY_NON_UNIQUE=1 codes with checked conversion"
+    },
+    {
+      "area": "storage",
+      "contract": "IndexDefinitionType",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-storage-index-definition-type",
+      "ownership": [],
+      "supportedScope": "native BUILTIN=0 and EXTENSION=1 codes; extension indexes remain unavailable"
+    },
+    {
+      "area": "storage",
+      "contract": "IndexDescriptor",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-storage-index-descriptor",
+      "ownership": ["IMMUTABLE_PLAN"],
+      "supportedScope": "declaration, key type, equality/range capability, storage form/entries, planned and effective access mode, rebuild estimate, and unavailable reason"
+    },
+    {
+      "area": "storage",
+      "contract": "IndexInfo",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-storage-index-info",
+      "ownership": ["IMMUTABLE_PLAN"],
+      "supportedScope": "v0.21.1 IndexInfo fields: user name, type, table ID, column IDs, physical key-type codes, primary and builtin flags; metadata only"
+    },
+    {
+      "area": "storage",
+      "contract": "IndexMetadataReader",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-storage-index-metadata-reader",
+      "ownership": ["IMMUTABLE_PLAN"],
+      "supportedScope": "catalog/table cross-validation and 8-byte HASH / 16-byte ART storage-info decoding; unknown types remain opaque and no index page is read"
+    },
+    {
+      "area": "storage",
+      "contract": "IndexMetrics",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-storage-index-metrics",
+      "ownership": ["WORKER_LOCAL"],
+      "supportedScope": "pages read, slots/chains/nodes visited, key comparisons, entries returned/hidden, truncations, rebuild entries/bytes/nanos, and selected mode"
+    },
+    {
+      "area": "storage",
+      "contract": "IndexStorageEntry",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-storage-index-storage-entry",
+      "ownership": ["IMMUTABLE_PLAN"],
+      "supportedScope": "native component name, validated PageRange, and logical byte size"
+    },
+    {
+      "area": "storage",
+      "contract": "IndexStorageInfo",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-storage-index-storage-info",
+      "ownership": ["IMMUTABLE_PLAN"],
+      "supportedScope": "8-byte HASH header-page info, 16-byte ART tree info, and bounded opaque bytes for unestablished types; no index page is read"
+    },
+    {
+      "area": "storage",
+      "contract": "IndexStore",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-storage-index-store",
+      "ownership": ["EXECUTION_GLOBAL"],
+      "supportedScope": "zero-index-page open, one lazy slot per declaration, native or rebuilt first-use load, idempotent close, and process-local rebuild cache"
     },
     {
       "area": "storage",
@@ -1031,7 +1111,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-storage-node-table",
       "ownership": ["EXECUTION_GLOBAL", "WORKER_LOCAL"],
-      "supportedScope": "projected, visibility-aware node-column scans of clean v0.21.1 files: INT64/DATE/BOOL/STRING plus other fixed-width bodies under uncompressed, constant, integer bit-packing, and boolean bit-packing codecs; no writes, local storage, transaction-local rows, nested columns, CSR rows, or index content"
+      "supportedScope": "projected, visibility-aware node-column scans of clean v0.21.1 files: INT64/DATE/BOOL/STRING plus other fixed-width bodies under uncompressed, constant, integer bit-packing, and boolean bit-packing codecs; no writes, local storage, transaction-local rows, nested columns, CSR rows, or index page content; IndexStore provides lazy read-only index lookups over the same tables"
     },
     {
       "area": "storage",
@@ -1151,7 +1231,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-storage-table",
       "ownership": ["DURABLE"],
-      "supportedScope": "read-only node-table and relationship-table storage of clean v0.21.1 files (F0 prerequisites, no pending WAL/shadow artifacts); index-backed tables stay placeholders"
+      "supportedScope": "read-only node-table and relationship-table storage of clean v0.21.1 files (F0 prerequisites, no pending WAL/shadow artifacts); index declarations and read-only index-backed lookups are delivered through IndexStore"
     },
     {
       "area": "storage",
@@ -1247,7 +1327,7 @@
       "status": "PARTIAL",
       "diagnosticId": "LBJ-tools-inspector",
       "ownership": ["EXECUTION_GLOBAL"],
-      "supportedScope": "F1 catalog/metadata and node/CSR inspection on validated F0 headers of Ladybug v0.21.1 storage-version-47 database files; data pages and index content stay unread, and WAL artifacts are inspected by WalInspect instead"
+      "supportedScope": "F1 catalog/metadata and node/CSR inspection on validated F0 headers of Ladybug v0.21.1 storage-version-47 database files; index declarations and storage entries are reported from metadata, data/index content pages stay unread, and WAL artifacts are inspected by WalInspect instead"
     },
     {
       "area": "tools",

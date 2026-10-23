@@ -63,6 +63,12 @@ class InspectorTest {
     "supportStatus": "IMPLEMENTED",
     "groups": []
   }
+  ,"indexes": {
+    "scope": "index declarations and bounded storage info of clean v0.21.1 files: key types, storage entries/page ranges, tree sizes, planned access modes, and unsupported reasons; no hash slot or ART tree page is decoded",
+    "indexes": [
+      {"tableName": "Person", "indexName": "_PK", "indexType": "HASH", "keyType": "STRING", "primary": true, "storageForm": "HASH", "storageInfoBytes": 8, "treeSize": 0, "storageEntries": [{"component": "hash_index_headers", "startPageIdx": 11, "numPages": 2, "sizeBytes": 8192}, {"component": "string_overflow_header", "startPageIdx": 16, "numPages": 1, "sizeBytes": 4096}], "capability": "I0", "accessMode": "REBUILT", "unsupportedReason": "native STRING hash overflow layout is not established; rebuilt from committed node scan"}
+    ]
+  }
 }
 """;
   ;
@@ -144,6 +150,7 @@ class InspectorTest {
             1,
             FormatInspector.F0_ONLY_SCOPE,
             java.util.List.of(),
+            null,
             null,
             null,
             null,

@@ -1,0 +1,365 @@
+# Spec Delta
+
+## Purpose
+
+Defines native-shaped read-only index behavior for Ladybug v0.21.1 storage-version-47 databases: functional primary/equality/range lookup, explicitly disclosed native-versus-rebuilt access, and strictly validated native hash and ART loaders whose binary-compatibility claims remain independent capability gates.
+
+## ADDED Requirements
+
+### Requirement: Pinned read-only index scope
+The system SHALL read index metadata, pages, and tree bytes only from validated normal non-`DESER_DEBUG`, little-endian LP64 Ladybug v0.21.1 storage-version-47 database files with no pending WAL or shadow artifacts, treating every byte as read-only. It MUST refuse pending artifacts and MUST NOT mutate, repair, or rewrite index pages.
+
+#### Scenario: Fixture index lookup
+- **WHEN** an index lookup opens a validated clean fixture database
+- **THEN** it produces results with the F0/F1 validation prerequisites passed
+
+#### Scenario: Pending artifacts block index reads
+- **WHEN** an active WAL, frozen WAL, or shadow artifact is present beside the database
+- **THEN** the index load refuses without mutation, consistent with the W0 open-refusal contract
+
+#### Scenario: Index reads leave the file unchanged
+- **WHEN** any lookup, rebuild, inspection, or failing index read completes over a fixture database
+- **THEN** the database file hash equals its manifest value
+
+### Requirement: Index declaration and storage-info decoding
+The system SHALL decode every per-table index declaration and catalog index declaration, including name, type, target table, indexed column/property IDs, physical key types, primary/builtin flags, and the bounded storage-info buffer, and cross-validate the two declaration sources. Unknown index types and unrecognized storage-info layouts MUST remain inspectable opaque entries that the planner cannot select.
+
+#### Scenario: Benchmark declarations are decoded
+- **WHEN** the benchmark database is opened
+- **THEN** every required primary and secondary index declaration exposes its table, column, key type, constraint, definition type, and storage-info form
+
+#### Scenario: Unknown index type is opaque
+- **WHEN** a fixture declares an index type whose layout is not established
+- **THEN** the declaration and bounded bytes remain inspectable, the index is marked unavailable, and no page or buffer content is guessed
+
+#### Scenario: Declaration sources disagree
+- **WHEN** the catalog declaration and the per-table declaration disagree on table, indexed column, or type
+- **THEN** opening the index fails deterministically with both source locations before reading index pages
+
+### Requirement: Native-shaped read-only index contracts
+The system SHALL expose native-shaped index contracts for constraints, definition types, index info, storage info and entries, index state, equality/range lookup, visibility, finalize, and checkpoint hooks. Read-only lookups MUST be functional; insert, delete, update, and checkpoint operations MUST fail with the stable unsupported-feature diagnostic before durable state is allocated.
+
+#### Scenario: Contract inventory is complete
+- **WHEN** the storage support inventory is inspected
+- **THEN** it names the read-only index contract, its constraint and definition vocabulary, storage info/entries, lookup operations, and lifecycle hooks
+
+#### Scenario: Mutation is a deterministic placeholder
+- **WHEN** a caller invokes index insert, delete, update, finalize-for-write, or checkpoint
+- **THEN** the call fails with the stable unsupported-feature diagnostic before allocating a durable identifier or touching a file
+
+### Requirement: Byte-oriented key domain
+The system SHALL evaluate keys as native physical values and order-preserving byte sequences, without constructing a Java `String` or boxed value per key. It MUST support the fixture-established integer, date, and string key types, reject null keys as non-matching, and reject key types or encodings outside the accepted matrix before reading index content.
+
+#### Scenario: Integer and date keys
+- **WHEN** a lookup uses an `INT64` identifier or an `INT32` date key
+- **THEN** the key is read and compared in its native width without a Java object conversion
+
+#### Scenario: String keys are byte views
+- **WHEN** a lookup or range bound uses a `STRING` key
+- **THEN** equality and ordering use the UTF-8 byte view and the pinned native key encoding
+
+#### Scenario: Null key never matches
+- **WHEN** a key vector position is null
+- **THEN** the lookup reports no match and does not probe index pages
+
+#### Scenario: Unsupported key type is rejected
+- **WHEN** an index declares a key type outside the accepted fixture matrix
+- **THEN** the index is marked unavailable before any index content is read
+
+### Requirement: Primary equality lookup
+The system SHALL return the visible row offset for a primary key, report a deterministic miss without error when the key is absent, and reject duplicate visible primary keys or out-of-range row offsets. A null primary key MUST NOT match.
+
+#### Scenario: Existing primary key
+- **WHEN** a visible row has the requested primary key
+- **THEN** the lookup returns that row offset
+
+#### Scenario: Missing primary key
+- **WHEN** no visible row has the requested primary key
+- **THEN** the lookup reports a miss without an error or a fabricated offset
+
+#### Scenario: Duplicate primary key is corruption
+- **WHEN** a native or rebuilt primary index contains two visible rows for one key
+- **THEN** the lookup fails deterministically instead of choosing one
+
+### Requirement: Secondary equality and duplicate values
+The system SHALL return every visible row offset for a non-unique secondary key, preserving duplicates, and MUST report a miss when no visible row matches. Equal-key results MUST be returned in ascending node-offset order and MUST NOT be deduplicated across distinct rows.
+
+#### Scenario: Duplicate secondary key
+- **WHEN** several visible rows share the requested secondary key
+- **THEN** every row offset is returned in ascending node-offset order
+
+#### Scenario: One duplicate is deleted
+- **WHEN** one row with a shared key is invisible and another is visible
+- **THEN** only the visible row offset is returned
+
+#### Scenario: Missing secondary key
+- **WHEN** no visible row has the requested secondary key
+- **THEN** the lookup reports a miss without an error
+
+### Requirement: Ordered range lookup
+The system SHALL scan an ordered index over inclusive or exclusive lower/upper bounds, where a null bound is unbounded, a lower bound above the upper bound yields no rows, and a finite result cap returns a deterministic prefix. Range support MUST be reported per index; a hash-only primary index MUST NOT emulate ranges.
+
+#### Scenario: Inclusive and exclusive bounds
+- **WHEN** a range scan uses inclusive or exclusive lower and upper bounds
+- **THEN** exactly the visible rows inside the requested interval are returned
+
+#### Scenario: Unbounded bound
+- **WHEN** one range bound is null
+- **THEN** that side is unbounded and the other bound still applies
+
+#### Scenario: Inverted bounds
+- **WHEN** the lower bound is above the upper bound
+- **THEN** the scan returns no rows without error
+
+#### Scenario: Finite result cap
+- **WHEN** the range contains more rows than the requested cap
+- **THEN** a deterministic prefix under the index's key-then-offset order is returned and the truncation is reported
+
+#### Scenario: Hash primary index has no range
+- **WHEN** a range is requested from a hash-only primary index
+- **THEN** the index reports range unsupported and no hash slots are decoded
+
+### Requirement: Visibility and row bounds
+Every index result SHALL be checked against the target table's decoded row range and committed visibility before publication. Invisible rows MUST never surface, and a visible duplicate behind an invisible entry MUST still be returned.
+
+#### Scenario: Deleted row is hidden
+- **WHEN** the index points at a row hidden by checkpointed committed visibility
+- **THEN** the offset is not returned and the hidden-entry count is recorded
+
+#### Scenario: Visible duplicate survives
+- **WHEN** an invisible entry and a visible entry share the requested key
+- **THEN** the visible entry is returned
+
+#### Scenario: Out-of-range offset is rejected
+- **WHEN** an index entry points outside the target table's decoded row range
+- **THEN** the lookup fails deterministically before publishing that result
+
+### Requirement: Native hash layout validation
+The system SHALL decode a primary hash index's eight-byte storage info, two sub-index header pages, disk-array collection pages, page-index pages, and aligned slot records using verified v0.21.1 geometry. It MUST validate sub-index levels, slot counts, entry counts, page ranges, chain links, validity masks, fingerprints, and key widths before publishing the index.
+
+#### Scenario: Valid hash fixture
+- **WHEN** a fixture primary hash index is opened
+- **THEN** its sub-index headers, disk arrays, slot geometry, and entry counts validate before any lookup result is published
+
+#### Scenario: Corrupt sub-index header
+- **WHEN** a derived fixture sets an impossible level, split slot, or entry count
+- **THEN** opening the index fails deterministically with the sub-index and source page
+
+#### Scenario: Out-of-file slot page
+- **WHEN** a page-index page names a slot page outside the file geometry
+- **THEN** opening the index fails before any slot is decoded
+
+### Requirement: Native hash probe semantics
+A native hash lookup SHALL compute the pinned native hash, select the sub-index, slot, and fingerprint exactly as `v0.21.1` does, follow overflow chains with cycle and length bounds, compare keys with native equality, and apply visibility before returning an offset. A failed probe MUST publish no value.
+
+#### Scenario: Hash hit and miss
+- **WHEN** a lookup probes a native hash index for an existing and then a missing key
+- **THEN** the existing key returns its visible offset and the missing key returns a miss
+
+#### Scenario: Overflow chain is followed
+- **WHEN** the primary slot has no matching entry and an overflow chain exists
+- **THEN** the chain is followed in native order until a matching visible entry or the chain end
+
+#### Scenario: Corrupt chain is rejected
+- **WHEN** an overflow link is out of range or forms a cycle
+- **THEN** the lookup fails deterministically and no partial result is published
+
+#### Scenario: Fingerprint collision does not match
+- **WHEN** a slot entry has the requested fingerprint but a different key
+- **THEN** the entry is skipped and the probe continues
+
+### Requirement: Native ART layout validation
+The system SHALL decode a v0.21.1 ART storage info of one page range plus exact tree size and walk the varint-prefixed tree grammar with checked prefix, offset, child-count, child-size, and total-size bounds. Legacy entry-list storage info and any unestablished node layout MUST be rejected as unsupported rather than guessed.
+
+#### Scenario: Valid ART tree
+- **WHEN** a fixture secondary ART index is opened
+- **THEN** its page range, exact tree size, node grammar, and every consumed child size validate before publication
+
+#### Scenario: Duplicate offsets are preserved
+- **WHEN** one ART leaf carries more than one visible row offset
+- **THEN** all of them are returned for equality and range lookup
+
+#### Scenario: Truncated or overrun tree
+- **WHEN** a child size, prefix length, offset count, or terminal stream position contradicts the declared tree size
+- **THEN** opening or traversing the index fails deterministically without a guessed node
+
+### Requirement: Native ART equality and range traversal
+The system SHALL traverse ART nodes in ascending edge order, compare order-preserving encoded keys, return all visible offsets for equality, and evaluate range bounds with the same encoding. Each traversal MUST be iterative or otherwise memory-bounded and MUST reject cycles, impossible child sizes, and out-of-range offsets.
+
+#### Scenario: ART equality
+- **WHEN** an ART equality lookup reaches a leaf for the encoded key
+- **THEN** every visible offset at that leaf is returned in ascending node-offset order
+
+#### Scenario: ART range
+- **WHEN** an ART range scan visits nodes within the encoded bounds
+- **THEN** it returns exactly the visible offsets whose keys satisfy both bounds
+
+#### Scenario: Corrupt ART traversal
+- **WHEN** a node claims a child size that leaves the tree stream or an offset that leaves the table
+- **THEN** the traversal fails deterministically before publishing results
+
+### Requirement: Native index capability gates
+The system SHALL advertise F2-HASH or F2-ART only after that loader's complete fixture matrix passes. While a gate is closed, the loader MUST reject native index bytes before reading their content and the disclosed rebuild/scan path MUST be used; while a gate is open, corruption in a supported layout MUST fail deterministically and MUST NOT silently fall back.
+
+#### Scenario: Closed gate uses fallback
+- **WHEN** the F2-HASH or F2-ART gate is closed
+- **THEN** native index bytes are not read, the index is reported as rebuilt or scan-backed, and the reason names the closed capability
+
+#### Scenario: Open gate reads native pages
+- **WHEN** the fixture matrix has passed and the gate is open
+- **THEN** the index is loaded from validated native pages and reported as `NATIVE`
+
+#### Scenario: Open-gate corruption is fatal
+- **WHEN** a gate is open and a supported index layout is corrupt
+- **THEN** the load or lookup fails deterministically instead of silently rebuilding
+
+#### Scenario: Missing matrix blocks the claim
+- **WHEN** the required fixture matrix is incomplete
+- **THEN** the compatibility report and build manifest do not claim F2-HASH or F2-ART
+
+### Requirement: Deterministic rebuild fallback
+The system SHALL rebuild supported hash and ordered indexes from committed native node scans at open or first use, skipping null and invisible rows and detecting duplicate primary keys. Rebuilds MUST be deterministic, cached only for the process lifetime, and MUST NOT write, checkpoint, or otherwise mutate durable files.
+
+#### Scenario: Rebuilt equality and range agree
+- **WHEN** a supported index is rebuilt from a native node scan
+- **THEN** its equality and range results agree with the native or reference result for the same fixture
+
+#### Scenario: Duplicate rebuilt primary key is rejected
+- **WHEN** a rebuild encounters two visible rows with the same primary key
+- **THEN** the rebuild fails deterministically instead of publishing a non-unique primary index
+
+#### Scenario: Cache is process-local
+- **WHEN** the database is reopened in a new process
+- **THEN** the rebuilt index is absent until that process rebuilds it, and no durable artifact was written
+
+### Requirement: Planning access-path metadata
+The system SHALL expose per-index planning metadata: target table and column, uniqueness, key type, equality/range support, declaration status, planned and effective access mode, and rebuild cost estimate. Opaque, unsupported, or unestablished indexes MUST be marked unavailable for selection.
+
+#### Scenario: Primary equality metadata
+- **WHEN** a planner inspects a primary hash index
+- **THEN** it sees unique equality support and no range support
+
+#### Scenario: Secondary range metadata
+- **WHEN** a planner inspects a benchmark ordered secondary index
+- **THEN** it sees non-unique equality and range support with the declared key type
+
+#### Scenario: Opaque index is unavailable
+- **WHEN** an index type or layout is not established
+- **THEN** its metadata marks it unavailable and the planner cannot select it
+
+#### Scenario: Rebuild estimate is exposed
+- **WHEN** an index is rebuildable but not yet built
+- **THEN** the metadata exposes the planned `REBUILT` mode and a rebuild memory estimate
+
+### Requirement: Access-path disclosure
+Every reported index use SHALL identify `NATIVE`, `REBUILT`, or `SCAN`, name the selected index when one is used, and state the reason for a fallback. Native, rebuilt, and scan results for the same query MUST agree; a report MUST NOT claim a native path that was not loaded from validated native pages.
+
+#### Scenario: Native access is reported
+- **WHEN** a lookup uses a validated native index
+- **THEN** the report identifies `NATIVE` and the index name
+
+#### Scenario: Rebuilt access is reported
+- **WHEN** a lookup uses an in-process rebuilt index
+- **THEN** the report identifies `REBUILT` and the rebuild reason
+
+#### Scenario: Scan fallback is reported
+- **WHEN** no index is usable or a rebuild is denied
+- **THEN** the report identifies `SCAN` and the precise fallback reason
+
+#### Scenario: No silent path switch
+- **WHEN** a native index fails or is unavailable
+- **THEN** the report discloses the resulting path rather than continuing to claim `NATIVE`
+
+### Requirement: Rebuild memory and cost accounting
+Rebuild and lookup SHALL reserve index memory through the memory governor before allocation, attribute rebuild bytes, entries, and elapsed time, and publish no partially built index when admission fails. A denied rebuild MUST fail deterministically or fall back to `SCAN` under the disclosed policy.
+
+#### Scenario: Admitted rebuild is accounted
+- **WHEN** a rebuild is admitted
+- **THEN** its reserved bytes, entry count, elapsed time, and resulting mode are recorded
+
+#### Scenario: Denied rebuild publishes nothing
+- **WHEN** the governor denies a rebuild allocation
+- **THEN** no index is published, owned buffers are released, and the failure or scan fallback is reported
+
+#### Scenario: Repeated reads are stable
+- **WHEN** the same lookup is repeated over one loaded index
+- **THEN** the per-read counters have a deterministic, attributable snapshot
+
+### Requirement: Cancellation, failure cleanup, and lifetime
+Index loads, rebuilds, and traversals SHALL check for interruption or scope closure at bounded intervals, publish no partial result, close every page lease and owned buffer on failure, and permit idempotent close of the index store. A cancelled or failed read MUST NOT leave a usable partial index.
+
+#### Scenario: Cancellation is diagnosed
+- **WHEN** the thread is interrupted or the owning scope closes during a load, rebuild, or traversal
+- **THEN** the operation terminates deterministically without publishing a partial result
+
+#### Scenario: Failing reads release leases
+- **WHEN** any index load or lookup fails
+- **THEN** scope leak checks report no outstanding page leases and owned rebuild buffers are closed
+
+#### Scenario: Store close is idempotent
+- **WHEN** the index store is closed more than once
+- **THEN** every later close is a no-op and no index remains readable
+
+### Requirement: Index inspection reporting
+The system SHALL extend deterministic inspection output with each index's declaration, key type, storage-info form, storage entries and page ranges, tree size where present, capability status, access mode, and unsupported reason, without reading index content for metadata-only inspection.
+
+#### Scenario: Index report is stable
+- **WHEN** the inspector runs twice over one fixture database
+- **THEN** the index section is byte-identical and names each declaration, storage form, page range, capability, and access mode
+
+#### Scenario: Opaque bytes are described, not decoded
+- **WHEN** an index has an unknown type or layout
+- **THEN** the report names its bounded byte size and unsupported reason without interpreting content
+
+#### Scenario: Metadata inspection reads no index pages
+- **WHEN** only the inspection report is requested
+- **THEN** no hash slot or ART tree page is decoded
+
+### Requirement: Native-versus-rebuilt differential coverage
+The index tests SHALL compare native and rebuilt equality/range results with native oracle results for existing, missing, duplicate, null, minimum, maximum, string, and date keys, including corrupt index files, and MUST verify that query results agree regardless of access path.
+
+#### Scenario: Equality differential
+- **WHEN** native and rebuilt indexes are queried for existing, missing, duplicate, null, minimum, and maximum keys
+- **THEN** the returned visible offsets agree exactly
+
+#### Scenario: Range differential
+- **WHEN** ordered indexes are queried with inclusive, exclusive, open, inverted, and capped bounds
+- **THEN** the returned visible offsets agree exactly
+
+#### Scenario: Corrupt index negatives
+- **WHEN** a derived fixture corrupts a header, slot, chain, page range, or tree node
+- **THEN** the index read fails deterministically and no fallback is silently substituted while the capability gate is open
+
+#### Scenario: Access paths agree
+- **WHEN** the same logical predicate is served through `NATIVE`, `REBUILT`, and `SCAN`
+- **THEN** the final visible row sets and query results agree
+
+### Requirement: Index fixture provenance and coverage
+The fixture manifest SHALL record the released v0.21.1 oracle asset URL and SHA-256, platform, generator and checker commands, expected lookup results, hashes, and a required-case checklist covering hash headers/slots/chains, ART single/multi-node trees, duplicate keys, key types, and negative mutations. Missing coverage or a hash mismatch MUST fail before index tests run.
+
+#### Scenario: Manifest is verified
+- **WHEN** index compatibility tests run
+- **THEN** every consumed fixture has provenance, expected facts, and a matching hash
+
+#### Scenario: Missing coverage fails
+- **WHEN** a required index case is absent from the corpus or unused by a test
+- **THEN** fixture verification fails before the index capability is advertised
+
+#### Scenario: Hash mismatch is rejected
+- **WHEN** a fixture file differs from its manifest hash
+- **THEN** verification fails before any index test uses it
+
+### Requirement: Index placeholder boundary
+Index DDL, index insert/delete/update, checkpoint serialization, extension indexes, composite keys outside the accepted matrix, WAL index replay, and unsupported native layouts SHALL remain deterministic placeholders that fail with the stable unsupported-feature diagnostic before reading pages or allocating durable state.
+
+#### Scenario: Index DDL is a placeholder
+- **WHEN** a caller requests index creation or drop
+- **THEN** the call fails with the stable unsupported-feature diagnostic before allocating a durable identifier or mutating the catalog
+
+#### Scenario: Index mutation is a placeholder
+- **WHEN** a caller requests index insert, delete, update, or checkpoint serialization
+- **THEN** the call fails with the stable diagnostic before touching index pages
+
+#### Scenario: Composite or extension index is a placeholder
+- **WHEN** an index declares multiple keys, an extension definition, or WAL replay state
+- **THEN** it remains inspectable but unavailable, and any lookup request fails before reading index content

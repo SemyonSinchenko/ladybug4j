@@ -1,0 +1,134 @@
+package io.github.semyonsinchenko.ladybug4j.storage;
+
+import io.github.semyonsinchenko.ladybug4j.common.compat.InternalId;
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
+import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
+import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
+import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
+import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
+import java.util.List;
+
+/**
+ * Builds a functional index from the committed, visible rows of one node table. The scan is the
+ * production {@link NodeTable#scan} path, so nulls and checkpointed deletes are handled by the same
+ * stage-07 machinery rather than by a second decoder.
+ *
+ * <p>The result is cached only in the owning {@link IndexStore}; no file is written or
+ * checkpointed. Rebuild allocation is admitted through the governor and a failed or denied build
+ * releases every partial array before the slot reports SCAN.
+ */
+final class IndexRebuilder {
+
+  private IndexRebuilder() {}
+
+  static StorageIndex rebuild(
+      IndexInfo info,
+      IndexDescriptor descriptor,
+      NodeTable table,
+      MemoryGovernor governor,
+      MemoryScope parentScope,
+      IndexMetrics metrics) {
+    if (info.indexType().equals("HASH") && !info.primary()) {
+      throw new UnsupportedFeatureException(
+          StorageContracts.STORAGE_INDEX,
+          "secondary HASH index " + info.name() + " is outside the accepted rebuild matrix");
+    }
+    if (!info.indexType().equals("HASH") && !info.indexType().equals("ART")) {
+      throw new UnsupportedFeatureException(
+          StorageContracts.STORAGE_INDEX, "index type " + info.indexType() + " is not rebuildable");
+    }
+    IndexKeyType keyType = IndexKeyType.of(info.keyTypeCode());
+    keyType.requireSupported(info.name());
+    IndexCancellation.check(parentScope);
+    long started = System.nanoTime();
+    RebuildMemory memory = new RebuildMemory(governor);
+    RebuiltHashIndex.Builder hashBuilder = null;
+    RebuiltOrderedIndex.Builder orderedBuilder = null;
+    if (info.indexType().equals("HASH")) {
+      hashBuilder = RebuiltHashIndex.builder(info, keyType, table.cardinality(), metrics, memory);
+    } else {
+      orderedBuilder =
+          RebuiltOrderedIndex.builder(info, keyType, table.cardinality(), metrics, memory);
+    }
+    MemoryScope scanScope = parentScope.createChild("index-rebuild-scan", ScopeRole.WORKER);
+    DataChunk chunk = null;
+    boolean published = false;
+    try {
+      NodeTableScanState scan =
+          table.scan(List.of(NodeTable.INTERNAL_ID_COLUMN_ID, info.columnId()));
+      chunk = DataChunk.create(SystemConfig.DEFAULT_VECTOR_CAPACITY, governor, scanScope);
+      for (int slot = 0; slot < scan.vectorLayouts().size(); slot++) {
+        chunk.setVector(
+            slot,
+            ValueVector.allocate(
+                scan.vectorLayouts().get(slot),
+                chunk.capacity(),
+                chunk.state(),
+                governor,
+                scanScope));
+      }
+      long rows = 0;
+      while (true) {
+        IndexCancellation.check(parentScope);
+        if (!scan.next(chunk)) {
+          break;
+        }
+        for (int row = 0; row < chunk.rowCount(); row++) {
+          if ((rows++ & 255) == 0) {
+            IndexCancellation.check(parentScope);
+          }
+          InternalId id = chunk.vector(0).getId(row);
+          if (id.tableId() != table.tableId()) {
+            throw new FormatException(
+                "rebuild scan for "
+                    + info.name()
+                    + " saw table id "
+                    + id.tableId()
+                    + " instead of "
+                    + table.tableId());
+          }
+          long offset = id.offset();
+          if (!table.isVisible(offset)) {
+            continue;
+          }
+          ValueVector keys = chunk.vector(1);
+          if (hashBuilder != null) {
+            hashBuilder.add(keys, row, offset);
+          } else {
+            orderedBuilder.add(keys, row, offset);
+          }
+        }
+      }
+      StorageIndex index;
+      int entries;
+      if (hashBuilder != null) {
+        RebuiltHashIndex rebuilt = hashBuilder.build();
+        entries = rebuilt.entryCount();
+        index = rebuilt;
+      } else {
+        RebuiltOrderedIndex rebuilt = orderedBuilder.build();
+        entries = rebuilt.entryCount();
+        index = rebuilt;
+      }
+      metrics.recordRebuild(entries, memory.bytes(), System.nanoTime() - started);
+      published = true;
+      return index;
+    } finally {
+      if (chunk != null) {
+        chunk.close();
+      }
+      scanScope.close();
+      if (!published) {
+        if (hashBuilder != null) {
+          hashBuilder.close();
+        }
+        if (orderedBuilder != null) {
+          orderedBuilder.close();
+        }
+        memory.close();
+      }
+    }
+  }
+}
