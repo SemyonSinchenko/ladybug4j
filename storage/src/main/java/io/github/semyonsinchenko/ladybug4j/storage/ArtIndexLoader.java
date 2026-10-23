@@ -56,7 +56,9 @@ final class ArtIndexLoader {
         top--;
         stream.seek(start);
         long prefixSize = stream.readVarUint();
-        if (prefixSize < 0 || prefixSize > end - stream.position()) {
+        if (prefixSize < 0
+            || prefixSize > ArtPageStream.maxPrefixBytes()
+            || prefixSize > end - stream.position()) {
           throw new FormatException(
               "ART node at "
                   + start

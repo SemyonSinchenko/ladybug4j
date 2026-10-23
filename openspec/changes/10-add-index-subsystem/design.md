@@ -121,8 +121,9 @@ use. `IndexDescriptor` is the immutable planning/inspection view: declaration, k
 definition, storage-info form, storage entries, planned/effective `IndexAccessMode`, key
 capabilities, rebuild estimate, and unsupported reason. `IndexSlot` owns the loaded `StorageIndex`
 and its rebuild buffers; `IndexStore.close()` closes every slot exactly once and is idempotent.
-Native page leases are per page read and never outlive the call; rebuilt buffers are owned by the
-store's scope and released on close or load failure.
+Native page leases are scoped to one call and never outlive it; a multi-page ART traversal keeps
+one bounded tree lease for that call. Rebuilt buffers are owned by the index slot and released on
+store close or load failure.
 
 Alternative considered: one fully materialized index map opened at database open. Rejected: it
 forces every index's memory and validation cost on every open, hides corrupt chains that are never
@@ -138,11 +139,13 @@ operators need, and the project preserves recognizable Ladybug responsibilities.
 interprets only the storage-info buffer: exactly 8 bytes for `HASH`, exactly 16 bytes for `ART`,
 and opaque for every other type or size. It cross-validates the per-table declaration against the
 catalog `IndexPayload` by table, indexed column/property, and type; the user name comes from the
-payload while the primary `_PK` index has no catalog entry. A known type with a malformed
-storage-info size is corruption and fails deterministically; an unknown type or unestablished
-layout remains an inspectable `Opaque` entry with `isSelectable = false`. Missing or duplicate
-declarations, a primary flag mismatch, a non-builtin primary, a composite key outside the accepted
-matrix, or a table/column that does not resolve are declaration errors.
+payload while the primary `_PK` index has no catalog entry. A known type with an unrecognized
+storage-info size remains an inspectable `Opaque` entry that is not selectable; the established
+size must still be internally valid (page ranges, tree bounds, and key/column consistency) before
+it can be selected. Missing or duplicate declarations, a declaration whose table ID differs from
+its containing table, a non-builtin primary, or a table/column that does not resolve are
+declaration errors. Composite keys remain inspectable but unavailable, and every non-primary
+declaration must have exactly one catalog entry.
 
 The stage-06 reader stays unchanged: it continues to decode the `IndexInfo` prefix and bounded
 buffer without interpreting index content. This keeps the stage boundary visible and lets stage 10
@@ -160,8 +163,8 @@ and the aligned slot stride from the key width. `HashIndexLoader` reads the two 
 the collection header chain, validates the 256 on-disk headers (`currentLevel <= 63`,
 `nextSplitSlotId < 1 << currentLevel`, entry count against primary/overflow slot capacities, native
 empty-index invariant), validates every used PIP/page index against file geometry and cycle
-bounds, and then publishes a `HashIndex`. Slot contents are read lazily through a reusable 4096-byte
-scratch page buffer.
+bounds, and then publishes a `HashIndex`. Slot contents are read lazily through bounded
+4096-byte scratch copies; no page buffer is retained after a probe.
 
 A probe computes the native hash and sub-index, checks `numEntries == 0` before touching slots,
 walks the primary slot and overflow chain with a visited-slot set and a bound derived from the
@@ -213,12 +216,13 @@ rows, and feeds an index-specific builder:
   permutation without boxing or a per-row object; equality and range lookup are binary searches
   over the sorted permutation.
 
-Both builders allocate through `MemoryOwner` under the store's `MemoryScope`, reserve before
-allocation, grow geometrically, and publish only after the whole build succeeds. A denied
-allocation, interruption, or parse failure closes the partial owners and leaves the slot
-unloaded. The result is cached for the process lifetime only; no file is written or checkpointed.
-If the key type is outside the rebuild matrix or memory admission is denied, the descriptor falls
-back to `SCAN` with the precise reason.
+Both builders reserve their complete heap-array footprint through `MemoryGovernor` before
+allocation, grow geometrically, and publish only after the whole build succeeds. The arrays are
+owned by the index slot's `RebuildMemory` shell for the store lifetime; scope cancellation is
+checked during rebuild and traversal. A denied allocation, interruption, or parse failure closes
+the partial owners and leaves the slot unloaded. The result is cached for the process lifetime
+only; no file is written or checkpointed. If the key type is outside the rebuild matrix or memory
+admission is denied, the descriptor falls back to `SCAN` with the precise reason.
 
 Alternative considered: use `HashMap<String, Long>` and `TreeMap<byte[], Long>`. Rejected: it
 converts every key to a Java object, allocates per row, and mismatches the project's byte-oriented
@@ -273,8 +277,8 @@ visited, result truncations, rebuild entries/bytes/nanos, and the selected mode.
 report `MemoryGovernor` reservations and high-water behavior through the existing memory metrics.
 Loads, rebuilds, and traversals check interruption or scope closure at page/node/entry boundaries
 and throw a deterministic failure before publishing a partial result. Every `PageFile.Lease` is
-closed in a `finally` block; a failed `IndexSlot` remains unusable until explicitly retried or
-closed, and `IndexStore.close()` closes every owned buffer exactly once.
+closed in a `finally` block; a failed `IndexSlot` remains unusable until the store is closed
+(stage 10 has no retry API), and `IndexStore.close()` closes every owned buffer exactly once.
 
 Alternative considered: reuse `ScanMetrics`. Rejected: slot probes, chain visits, and rebuild cost
 are index-specific, and sharing the scan counter would make scan and index reporting ambiguous.

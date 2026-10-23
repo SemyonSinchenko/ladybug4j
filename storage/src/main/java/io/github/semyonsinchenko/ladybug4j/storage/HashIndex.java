@@ -1,6 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.storage;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import java.util.List;
@@ -22,19 +23,21 @@ final class HashIndex implements StorageIndex {
   private final IndexStorageInfo.Hash storageInfo;
   private final HashIndexLayout layout;
   private final PageFile file;
+  private final MemoryScope scope;
   private final long cardinality;
   private final IndexMetrics metrics;
   private final List<IndexStorageEntry> storageEntries;
   private final Header[] headers;
   private final ArrayGeometry[] arrays;
   private final boolean empty;
-  private boolean closed;
+  private volatile boolean closed;
 
   HashIndex(
       IndexInfo info,
       IndexStorageInfo.Hash storageInfo,
       HashIndexLayout layout,
       PageFile file,
+      MemoryScope scope,
       long cardinality,
       IndexMetrics metrics,
       List<IndexStorageEntry> storageEntries,
@@ -45,6 +48,7 @@ final class HashIndex implements StorageIndex {
     this.storageInfo = storageInfo;
     this.layout = layout;
     this.file = file;
+    this.scope = scope;
     this.cardinality = cardinality;
     this.metrics = metrics;
     this.storageEntries = List.copyOf(storageEntries);
@@ -58,6 +62,7 @@ final class HashIndex implements StorageIndex {
       IndexInfo info,
       IndexStorageInfo.Hash storageInfo,
       PageFile file,
+      MemoryScope scope,
       long cardinality,
       IndexMetrics metrics) {
     return new HashIndex(
@@ -65,6 +70,7 @@ final class HashIndex implements StorageIndex {
         storageInfo,
         HashIndexLayout.of(IndexKeyType.INT64),
         file,
+        scope,
         cardinality,
         metrics,
         List.of(),
@@ -108,9 +114,6 @@ final class HashIndex implements StorageIndex {
       return -1;
     }
     long hash = IndexKeyCodec.hash(keys, position, layout.keyType());
-    if (hash == IndexKeyCodec.NULL_HASH) {
-      return -1;
-    }
     int subIndex = (int) IndexKeyCodec.subIndex(hash);
     Header header = headers[subIndex];
     if (header == null || header.numEntries == 0) {
@@ -134,6 +137,7 @@ final class HashIndex implements StorageIndex {
     int visitedCount = 0;
     long chainLength = 0;
     while (true) {
+      IndexCancellation.check(scope);
       byte[] page =
           IndexPageReader.readPage(
               file,
@@ -276,6 +280,7 @@ final class HashIndex implements StorageIndex {
   }
 
   private void ensureOpen() {
+    IndexCancellation.check(scope);
     if (closed) {
       throw new FormatException("hash index " + info.name() + " is closed");
     }

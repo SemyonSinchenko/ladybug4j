@@ -7,8 +7,11 @@ import java.util.List;
  * form/entries, planned and effective access mode, rebuild estimate, and unsupported reason.
  *
  * <p>The descriptor is created from decoded catalog/storage metadata without reading index pages.
- * Loading the index updates the store's descriptor to the actual {@link IndexAccessMode}; a native
- * corruption therefore never leaves a {@code NATIVE} claim behind.
+ * Before first use its effective mode is {@code SCAN} and its access reason names the planned path;
+ * the planned mode names the path a successful first use would take. Loading the index updates the
+ * store's descriptor to the actual {@link IndexAccessMode}; a native corruption therefore never
+ * leaves a {@code NATIVE} claim behind. A declaration-level placeholder is never selectable and
+ * rejects lookups with the stable unsupported-feature diagnostic.
  *
  * <p>Lifetime: immutable plan metadata ({@code IMMUTABLE_PLAN}); {@link IndexStore} replaces its
  * map entry when a lazy load changes the effective mode.
@@ -29,6 +32,7 @@ public record IndexDescriptor(
     IndexAccessMode plannedMode,
     IndexAccessMode effectiveMode,
     boolean selectable,
+    boolean placeholder,
     long estimatedRebuildBytes,
     String unavailableReason,
     IndexAccessPath accessPath) {
@@ -45,6 +49,12 @@ public record IndexDescriptor(
     }
     if (storageInfo == null || plannedMode == null || effectiveMode == null) {
       throw new IllegalArgumentException("index descriptor requires storage info and modes");
+    }
+    if (placeholder && selectable) {
+      throw new IllegalArgumentException("a placeholder index cannot be selectable");
+    }
+    if (placeholder && effectiveMode != IndexAccessMode.SCAN) {
+      throw new IllegalArgumentException("a placeholder index cannot have a loaded access mode");
     }
     if (estimatedRebuildBytes < 0) {
       throw new IllegalArgumentException("negative rebuild estimate");
@@ -81,6 +91,7 @@ public record IndexDescriptor(
         plannedMode,
         mode,
         selectable,
+        placeholder,
         estimatedRebuildBytes,
         unavailableReason,
         new IndexAccessPath(mode, info.name(), text, estimatedRebuildBytes));
@@ -104,6 +115,7 @@ public record IndexDescriptor(
         storageEntries,
         plannedMode,
         IndexAccessMode.SCAN,
+        false,
         false,
         estimatedRebuildBytes,
         text,
@@ -129,6 +141,7 @@ public record IndexDescriptor(
         plannedMode,
         IndexAccessMode.SCAN,
         false,
+        false,
         estimatedRebuildBytes,
         text,
         new IndexAccessPath(IndexAccessMode.SCAN, info.name(), text, estimatedRebuildBytes));
@@ -152,6 +165,7 @@ public record IndexDescriptor(
         plannedMode,
         effectiveMode,
         selectable,
+        placeholder,
         estimatedRebuildBytes,
         unavailableReason,
         accessPath);

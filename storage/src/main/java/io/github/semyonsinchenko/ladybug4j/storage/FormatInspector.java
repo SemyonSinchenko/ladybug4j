@@ -394,8 +394,8 @@ public final class FormatInspector {
     /** The delivered inspection scope statement. */
     public static final String SCOPE =
         "index declarations and bounded storage info of clean v0.21.1 files: key types, storage "
-            + "entries/page ranges, tree sizes, planned access modes, and unsupported reasons; no "
-            + "hash slot or ART tree page is decoded";
+            + "entries/page ranges, tree sizes, planned capabilities, planned/effective access "
+            + "modes, and unsupported reasons; no hash slot or ART tree page is decoded";
 
     public IndexReport {
       indexes = List.copyOf(indexes);
@@ -428,10 +428,6 @@ public final class FormatInspector {
             descriptor.plannedMode() == IndexAccessMode.NATIVE
                 ? "F2-" + descriptor.info().indexType()
                 : descriptor.plannedMode() == IndexAccessMode.REBUILT ? "I0" : "SCAN";
-        String reason =
-            descriptor.unavailableReason().isEmpty()
-                ? descriptor.accessPath().reason()
-                : descriptor.unavailableReason();
         scans.add(
             new IndexScan(
                 descriptor.tableName(),
@@ -444,8 +440,10 @@ public final class FormatInspector {
                 treeSize,
                 List.copyOf(entries),
                 capability,
+                descriptor.plannedMode(),
                 descriptor.effectiveMode(),
-                reason));
+                descriptor.accessPath().reason(),
+                descriptor.unavailableReason()));
       }
       return new IndexReport(SCOPE, List.copyOf(scans));
     }
@@ -467,10 +465,13 @@ public final class FormatInspector {
         long treeSize,
         List<StorageEntryScan> storageEntries,
         String capability,
+        IndexAccessMode plannedMode,
         IndexAccessMode accessMode,
+        String accessReason,
         String unsupportedReason) {
       public IndexScan {
         storageEntries = List.copyOf(storageEntries);
+        accessReason = accessReason == null ? "" : accessReason;
         unsupportedReason = unsupportedReason == null ? "" : unsupportedReason;
       }
     }

@@ -33,12 +33,17 @@ class FormatInspectorIndexTest {
     assertEquals("DATE", birthday.keyType());
     assertTrue(birthday.treeSize() > 0);
     assertEquals("F2-ART", birthday.capability());
-    assertEquals(IndexAccessMode.NATIVE, birthday.accessMode());
+    assertEquals(IndexAccessMode.NATIVE, birthday.plannedMode());
+    assertEquals(IndexAccessMode.SCAN, birthday.accessMode());
+    assertTrue(birthday.accessReason().contains("F2-ART gate open"));
+    assertTrue(birthday.unsupportedReason().isEmpty());
     assertNotNull(stringPk);
     assertEquals("HASH", stringPk.storageForm());
     assertEquals("I0", stringPk.capability());
-    assertEquals(IndexAccessMode.REBUILT, stringPk.accessMode());
-    assertTrue(stringPk.unsupportedReason().contains("STRING hash"));
+    assertEquals(IndexAccessMode.REBUILT, stringPk.plannedMode());
+    assertEquals(IndexAccessMode.SCAN, stringPk.accessMode());
+    assertTrue(stringPk.accessReason().contains("STRING hash"));
+    assertTrue(stringPk.unsupportedReason().isEmpty());
     assertTrue(java.util.Arrays.equals(before, Files.readAllBytes(db)));
   }
 }

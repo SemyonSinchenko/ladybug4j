@@ -62,6 +62,16 @@ public final class IndexMetadataReader {
       List<IndexDescriptor> tableDescriptors = new ArrayList<>();
       for (StorageMetadata.IndexStorageInfo declaration : table.indexes()) {
         String location = declaration.sourceLocation();
+        if (declaration.tableId() != table.tableId()) {
+          throw new FormatException(
+              location
+                  + ": index "
+                  + declaration.name()
+                  + " declares table "
+                  + unsigned(declaration.tableId())
+                  + " inside the storage record for table "
+                  + unsigned(table.tableId()));
+        }
         IndexKeyType keyType = null;
         int keyCode = -1;
         if (declaration.keyDataTypeCodes().size() == 1) {
@@ -197,6 +207,13 @@ public final class IndexMetadataReader {
             planned(
                 type, declaration.primary(), primaryKeyType, definition, capabilities, unavailable);
         long estimate = rebuildEstimate(table.declaredCardinality(), primaryKeyType);
+        boolean placeholder = !planned.selectable();
+        if (placeholder) {
+          supportsEquality = false;
+          supportsRange = false;
+        }
+        String unavailableReason = placeholder ? planned.reason() : "";
+        String accessReason = planned.reason();
         IndexDescriptor descriptor =
             new IndexDescriptor(
                 info,
@@ -212,12 +229,13 @@ public final class IndexMetadataReader {
                 decoded,
                 entries,
                 planned.mode(),
-                planned.mode(),
+                IndexAccessMode.SCAN,
                 planned.selectable(),
+                placeholder,
                 estimate,
-                planned.reason(),
+                unavailableReason,
                 new IndexDescriptor.IndexAccessPath(
-                    planned.mode(), info.name(), planned.reason(), estimate));
+                    IndexAccessMode.SCAN, info.name(), accessReason, estimate));
         tableDescriptors.add(descriptor);
       }
 
@@ -278,7 +296,18 @@ public final class IndexMetadataReader {
         }
         matchedCatalogEntries.add(catalogIndex);
       }
+      if (!sawPrimary) {
+        throw new FormatException(
+            tableEntry.name() + " declares no primary index in its storage metadata");
+      }
       for (IndexDescriptor descriptor : tableDescriptors) {
+        if (!descriptor.info().primary() && !matchedDescriptors.contains(descriptor)) {
+          throw new FormatException(
+              descriptor.info().name()
+                  + " on "
+                  + tableEntry.name()
+                  + " has no catalog index declaration");
+        }
         descriptors.add(descriptor);
       }
     }

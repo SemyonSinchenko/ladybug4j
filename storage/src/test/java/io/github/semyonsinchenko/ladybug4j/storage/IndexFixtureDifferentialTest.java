@@ -61,6 +61,42 @@ class IndexFixtureDifferentialTest {
     }
   }
 
+  @Test
+  void nullKeysAreMissesWithoutNativePageReads() {
+    Map<String, Object> manifest = IndexFixtures.manifest();
+    List<Object> indexes = IndexFixtures.asList(manifest.get("indexes"));
+    try (MemoryScope scope = MemoryScope.create("index-null-key", ScopeRole.QUERY)) {
+      MemoryGovernor governor = new MemoryGovernor(512L * 1024 * 1024, new MemoryMetrics());
+      try (IndexFixtures.Opened nativeStore =
+              IndexFixtures.open("index-db", governor, scope, IndexCapabilities.OPEN);
+          IndexFixtures.Opened rebuiltStore =
+              IndexFixtures.open("index-db", governor, scope, IndexCapabilities.CLOSED)) {
+        for (Object raw : indexes) {
+          Map<String, Object> indexFacts = IndexFixtures.asMap(raw);
+          int tableId = ((Number) indexFacts.get("tableId")).intValue();
+          String name = String.valueOf(indexFacts.get("name"));
+          String keyType = String.valueOf(indexFacts.get("keyType"));
+          for (IndexFixtures.Opened opened : List.of(nativeStore, rebuiltStore)) {
+            StorageIndex index = opened.store().storageIndex(tableId, name);
+            if (index == null) {
+              continue;
+            }
+            long pagesBefore = index.metrics().snapshot().pagesRead();
+            try (ValueVector nullKey = nullVector(keyType, governor, scope)) {
+              long[] out = new long[4];
+              assertEquals(
+                  0, index.lookupAll(nullKey, 0, out, out.length, StorageIndex.Visibility.all()));
+              assertEquals(pagesBefore, index.metrics().snapshot().pagesRead());
+              if (index.isPrimary()) {
+                assertEquals(-1, index.lookupPrimary(nullKey, 0, StorageIndex.Visibility.all()));
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
   private static void verifyLookups(
       IndexFixtures.Opened nativeStore,
       IndexFixtures.Opened rebuiltStore,
@@ -187,6 +223,22 @@ class IndexFixtureDifferentialTest {
   private static ValueVector bound(
       Object value, String keyType, MemoryGovernor governor, MemoryScope scope) {
     return value == null ? null : keyVector(value, keyType, governor, scope);
+  }
+
+  private static ValueVector nullVector(
+      String keyType, MemoryGovernor governor, MemoryScope scope) {
+    DataChunkState state = DataChunkState.create(1, governor, scope);
+    ValueVector vector =
+        switch (keyType) {
+          case "STRING" -> ValueVector.allocate(VectorLayout.utf8(true), 1, state, governor, scope);
+          case "DATE" ->
+              ValueVector.allocate(VectorLayout.fixedWidth(4, true), 1, state, governor, scope);
+          default ->
+              ValueVector.allocate(VectorLayout.fixedWidth(8, true), 1, state, governor, scope);
+        };
+    vector.setNull(0);
+    vector.setBaseAndCount(0, 1);
+    return vector;
   }
 
   private static ValueVector keyVector(

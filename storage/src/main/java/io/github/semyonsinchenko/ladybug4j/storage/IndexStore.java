@@ -27,7 +27,7 @@ public final class IndexStore implements AutoCloseable {
   private final IndexCapabilities capabilities;
   private final Map<Long, LinkedHashMap<String, IndexSlot>> byTable = new LinkedHashMap<>();
   private final List<IndexSlot> slots = new ArrayList<>();
-  private boolean closed;
+  private volatile boolean closed;
 
   private IndexStore(
       PageFile file, MemoryGovernor governor, MemoryScope scope, IndexCapabilities capabilities) {
@@ -64,6 +64,7 @@ public final class IndexStore implements AutoCloseable {
         || scope == null) {
       throw new IllegalArgumentException("catalog, metadata, tables, file, governor, and scope");
     }
+    PendingWalArtifacts.requireClean(file.path());
     IndexStore store = new IndexStore(file, governor, scope, capabilities);
     List<IndexDescriptor> descriptors = IndexMetadataReader.read(catalog, metadata, capabilities);
     for (IndexDescriptor descriptor : descriptors) {
@@ -130,17 +131,18 @@ public final class IndexStore implements AutoCloseable {
       ValueVector keys,
       int position,
       StorageIndex.Visibility visibility) {
+    requireOpen();
     IndexSlot slot = slot(tableId, indexName);
     if (slot == null) {
       return -1;
     }
-    StorageIndex index = slot.get();
+    StorageIndex index = slot.lookupIndex();
     if (index == null) {
       return -1;
     }
     try {
       return index.lookupPrimary(keys, position, visibility);
-    } catch (RuntimeException failure) {
+    } catch (FormatException | IndexCancellation.IndexCancelledException failure) {
       slot.fail(failure);
       throw failure;
     }
@@ -155,17 +157,19 @@ public final class IndexStore implements AutoCloseable {
       long[] out,
       int maxResults,
       StorageIndex.Visibility visibility) {
+    requireOpen();
+    HashIndex.IndexArguments.checkOutput(out, maxResults);
     IndexSlot slot = slot(tableId, indexName);
     if (slot == null) {
       return -1;
     }
-    StorageIndex index = slot.get();
+    StorageIndex index = slot.lookupIndex();
     if (index == null) {
       return -1;
     }
     try {
       return index.lookupAll(keys, position, out, maxResults, visibility);
-    } catch (RuntimeException failure) {
+    } catch (FormatException | IndexCancellation.IndexCancelledException failure) {
       slot.fail(failure);
       throw failure;
     }
@@ -184,11 +188,17 @@ public final class IndexStore implements AutoCloseable {
       long[] out,
       int maxResults,
       StorageIndex.Visibility visibility) {
+    requireOpen();
+    HashIndex.IndexArguments.checkOutput(out, maxResults);
     IndexSlot slot = slot(tableId, indexName);
-    if (slot == null || !slot.descriptor().supportsRange()) {
+    if (slot == null) {
       return -1;
     }
-    StorageIndex index = slot.get();
+    slot.requireLookupSupported();
+    if (!slot.descriptor().supportsRange()) {
+      return -1;
+    }
+    StorageIndex index = slot.lookupIndex();
     if (index == null) {
       return -1;
     }
@@ -203,7 +213,7 @@ public final class IndexStore implements AutoCloseable {
           out,
           maxResults,
           visibility);
-    } catch (RuntimeException failure) {
+    } catch (FormatException | IndexCancellation.IndexCancelledException failure) {
       slot.fail(failure);
       throw failure;
     }
@@ -230,6 +240,12 @@ public final class IndexStore implements AutoCloseable {
   private IndexSlot slot(long tableId, String name) {
     LinkedHashMap<String, IndexSlot> tableSlots = byTable.get(tableId);
     return tableSlots == null ? null : tableSlots.get(name);
+  }
+
+  private void requireOpen() {
+    if (closed) {
+      throw new FormatException("index store is closed");
+    }
   }
 
   private void validateStorageGeometry(IndexDescriptor descriptor) {

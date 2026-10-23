@@ -26,8 +26,30 @@ final class IndexSlot implements AutoCloseable {
     this.table = table;
   }
 
-  IndexDescriptor descriptor() {
+  synchronized IndexDescriptor descriptor() {
     return descriptor;
+  }
+
+  /**
+   * Rejects a lookup on a declaration-level placeholder before it can be mistaken for a miss. SCAN
+   * fallbacks (for example a denied rebuild) are not placeholders and remain reportable.
+   */
+  synchronized void requireLookupSupported() {
+    if (descriptor.placeholder()) {
+      String reason =
+          descriptor.unavailableReason().isEmpty()
+              ? descriptor.accessPath().reason()
+              : descriptor.unavailableReason();
+      throw new UnsupportedFeatureException(
+          StorageContracts.STORAGE_INDEX,
+          "index " + descriptor.info().name() + " is unavailable: " + reason);
+    }
+  }
+
+  /** Loads an index for a lookup, rejecting placeholder declarations first. */
+  synchronized StorageIndex lookupIndex() {
+    requireLookupSupported();
+    return get();
   }
 
   synchronized StorageIndex get() {

@@ -110,6 +110,7 @@ class IndexPlaceholderTest {
         assertEquals("OPAQUE", opaque.storageInfo().form());
         assertEquals(IndexAccessMode.SCAN, opaque.plannedMode());
         assertFalse(opaque.selectable());
+        assertTrue(opaque.placeholder());
         assertTrue(opaque.unavailableReason().contains("MYSTERY"));
 
         List<StorageMetadata.IndexStorageInfo> compositeIndexes = new ArrayList<>();
@@ -150,6 +151,7 @@ class IndexPlaceholderTest {
         assertEquals("HASH", composite.storageInfo().form());
         assertEquals(IndexAccessMode.SCAN, composite.plannedMode());
         assertFalse(composite.selectable());
+        assertTrue(composite.placeholder());
         assertFalse(composite.supportsEquality());
       }
     }
@@ -209,9 +211,43 @@ class IndexPlaceholderTest {
         assertEquals(IndexDefinitionType.EXTENSION, descriptor.definitionType());
         assertEquals(IndexAccessMode.SCAN, descriptor.plannedMode());
         assertFalse(descriptor.selectable());
+        assertTrue(descriptor.placeholder());
+        assertFalse(descriptor.supportsEquality());
+        assertFalse(descriptor.supportsRange());
         assertTrue(descriptor.unavailableReason().contains("extension"));
       }
     }
+  }
+
+  @Test
+  void placeholderLookupsFailWithTheStableUnsupportedDiagnostic() {
+    IndexDescriptor placeholder =
+        new IndexDescriptor(
+            new IndexInfo("composite", "ART", 0, List.of(0, 1), List.of(2, 20), false, true),
+            "Synthetic",
+            IndexConstraintType.SECONDARY_NON_UNIQUE,
+            IndexDefinitionType.BUILTIN,
+            "COMPOSITE",
+            -1,
+            false,
+            false,
+            false,
+            false,
+            new IndexStorageInfo.Art(0, 0, 0),
+            List.of(),
+            IndexAccessMode.SCAN,
+            IndexAccessMode.SCAN,
+            false,
+            true,
+            0,
+            "composite indexes are placeholders",
+            new IndexDescriptor.IndexAccessPath(
+                IndexAccessMode.SCAN, "composite", "composite indexes are placeholders", 0));
+    IndexSlot slot = new IndexSlot(null, placeholder, null);
+    UnsupportedFeatureException failure =
+        assertThrows(UnsupportedFeatureException.class, slot::lookupIndex);
+    assertEquals("LBJ-storage-index", failure.diagnosticId());
+    assertTrue(failure.getMessage().contains("composite indexes are placeholders"));
   }
 
   private static IndexDescriptor descriptor(List<IndexDescriptor> descriptors, String name) {

@@ -33,7 +33,7 @@ final class HashIndexLoader {
     HashIndexLayout layout = HashIndexLayout.of(keyType);
     IndexCancellation.check(scope);
     if (storageInfo.isEmpty()) {
-      return HashIndex.empty(info, storageInfo, file, cardinality, metrics);
+      return HashIndex.empty(info, storageInfo, file, scope, cardinality, metrics);
     }
     int first = storageInfo.firstHeaderPage();
     HashIndexLayout.requirePage("hash index header", first, file.filePageCount());
@@ -72,6 +72,7 @@ final class HashIndexLoader {
     int collectionPage = first + HashIndexLayout.HEADER_PAGES;
     Set<Integer> seenCollection = new HashSet<>();
     while (collectionPage != HashIndexLayout.INVALID_PAGE) {
+      IndexCancellation.check(scope);
       HashIndexLayout.requirePage("disk-array header", collectionPage, file.filePageCount());
       if (!seenCollection.add(collectionPage)) {
         throw new FormatException("disk-array header chain cycles at page " + collectionPage);
@@ -109,6 +110,15 @@ final class HashIndexLoader {
       long numElements = diskHeaders.get(arrayIndex)[0];
       int firstPip = (int) diskHeaders.get(arrayIndex)[1];
       long neededPages = HashIndexLayout.arrayPageCount(numElements, layout.elementsPerPage());
+      if (neededPages > file.filePageCount()) {
+        throw new FormatException(
+            "disk array "
+                + arrayIndex
+                + " needs "
+                + neededPages
+                + " pages but the file holds "
+                + file.filePageCount());
+      }
       if (neededPages > Integer.MAX_VALUE) {
         throw new FormatException("disk array " + arrayIndex + " has too many array pages");
       }
@@ -128,6 +138,7 @@ final class HashIndexLoader {
         int pipIndex = 0;
         int filled = 0;
         while (filled < pages.length) {
+          IndexCancellation.check(scope);
           HashIndexLayout.requirePage("disk array PIP", pip, file.filePageCount());
           if (!seenPips.add(pip)) {
             throw new FormatException(
@@ -249,7 +260,17 @@ final class HashIndexLoader {
       }
     }
     return new HashIndex(
-        info, storageInfo, layout, file, cardinality, metrics, entries, headers, arrays, false);
+        info,
+        storageInfo,
+        layout,
+        file,
+        scope,
+        cardinality,
+        metrics,
+        entries,
+        headers,
+        arrays,
+        false);
   }
 
   private static int readInt(byte[] bytes, int offset) {

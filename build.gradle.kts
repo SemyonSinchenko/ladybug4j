@@ -185,6 +185,12 @@ val checkCatalogFixtures = tasks.register<Exec>("checkCatalogFixtures") {
     commandLine("python3", "tools/generate-catalog-fixtures.py", "--check")
 }
 
+val checkIndexFixtures = tasks.register<Exec>("checkIndexFixtures") {
+    group = "verification"
+    description = "Verifies committed index fixtures, negative mutations, and required coverage."
+    commandLine("python3", "tools/generate-index-fixtures.py", "--check")
+}
+
 val checkStringKernelFixtures = tasks.register<Exec>("checkStringKernelFixtures") {
     group = "verification"
     description = "Verifies committed native string-kernel oracle fixtures and coverage."
@@ -318,6 +324,7 @@ tasks.named("check") {
         checkNoDynamicVersions,
         checkBuildManifest,
         checkCatalogFixtures,
+        checkIndexFixtures,
         checkStringKernelFixtures,
         checkDependencyEdges,
         ":benchmark:compatibilityFixtures",

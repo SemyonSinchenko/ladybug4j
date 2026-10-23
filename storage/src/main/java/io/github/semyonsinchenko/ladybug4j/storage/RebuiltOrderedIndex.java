@@ -1,6 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.storage;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import java.util.Arrays;
 import java.util.List;
@@ -21,6 +22,7 @@ final class RebuiltOrderedIndex implements StorageIndex {
   private final IndexInfo info;
   private final IndexKeyType keyType;
   private final long cardinality;
+  private final MemoryScope scope;
   private final IndexMetrics metrics;
   private final RebuildMemory memory;
   private final RebuildMemory.IntStore keyOffsets;
@@ -34,12 +36,13 @@ final class RebuiltOrderedIndex implements StorageIndex {
   private final int[] sorted;
   private final int count;
   private boolean lastRangeTruncated;
-  private boolean closed;
+  private volatile boolean closed;
 
   private RebuiltOrderedIndex(
       IndexInfo info,
       IndexKeyType keyType,
       long cardinality,
+      MemoryScope scope,
       IndexMetrics metrics,
       RebuildMemory memory,
       RebuildMemory.IntStore keyOffsets,
@@ -55,6 +58,7 @@ final class RebuiltOrderedIndex implements StorageIndex {
     this.info = info;
     this.keyType = keyType;
     this.cardinality = cardinality;
+    this.scope = scope;
     this.metrics = metrics;
     this.memory = memory;
     this.keyOffsets = keyOffsets;
@@ -75,9 +79,10 @@ final class RebuiltOrderedIndex implements StorageIndex {
       IndexInfo info,
       IndexKeyType keyType,
       long cardinality,
+      MemoryScope scope,
       IndexMetrics metrics,
       RebuildMemory memory) {
-    return new Builder(info, keyType, cardinality, metrics, memory);
+    return new Builder(info, keyType, cardinality, scope, metrics, memory);
   }
 
   @Override
@@ -128,7 +133,11 @@ final class RebuiltOrderedIndex implements StorageIndex {
     }
     int index = lowerBound(key);
     int returned = 0;
+    int checked = 0;
     while (index < count && compareToEntry(key, index) == 0) {
+      if ((checked++ & 255) == 0) {
+        IndexCancellation.check(scope);
+      }
       long offset = rows.get(sorted[index]);
       validateOffset(offset);
       if (!visibility.isVisible(offset)) {
@@ -172,7 +181,11 @@ final class RebuiltOrderedIndex implements StorageIndex {
     }
     int index = lower == null ? 0 : (lowerInclusive ? lowerBound(lower) : upperBound(lower));
     int returned = 0;
+    int checked = 0;
     while (index < count) {
+      if ((checked++ & 255) == 0) {
+        IndexCancellation.check(scope);
+      }
       if (upper != null) {
         int comparison = compareToEntry(upper, index);
         if (comparison < 0 || (comparison == 0 && !upperInclusive)) {
@@ -224,6 +237,7 @@ final class RebuiltOrderedIndex implements StorageIndex {
   }
 
   private void ensureOpen() {
+    IndexCancellation.check(scope);
     if (closed) {
       throw new FormatException("rebuilt ordered index " + info.name() + " is closed");
     }
@@ -305,6 +319,7 @@ final class RebuiltOrderedIndex implements StorageIndex {
     private final IndexInfo info;
     private final IndexKeyType keyType;
     private final long cardinality;
+    private final MemoryScope scope;
     private final IndexMetrics metrics;
     private final RebuildMemory memory;
     private final RebuildMemory.IntStore keyOffsets;
@@ -317,11 +332,13 @@ final class RebuiltOrderedIndex implements StorageIndex {
         IndexInfo info,
         IndexKeyType keyType,
         long cardinality,
+        MemoryScope scope,
         IndexMetrics metrics,
         RebuildMemory memory) {
       this.info = info;
       this.keyType = keyType;
       this.cardinality = cardinality;
+      this.scope = scope;
       this.metrics = metrics;
       this.memory = memory;
       this.keyOffsets = new RebuildMemory.IntStore(memory, "rebuild key offsets", 64);
@@ -386,6 +403,7 @@ final class RebuiltOrderedIndex implements StorageIndex {
               info,
               keyType,
               cardinality,
+              scope,
               metrics,
               memory,
               keyOffsets,

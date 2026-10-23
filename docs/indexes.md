@@ -19,12 +19,18 @@ per-key result record.
 
 ## Access modes
 
-Every `IndexDescriptor.IndexAccessPath` reports exactly one of:
+Every `IndexDescriptor` carries a `plannedMode` and an `effectiveMode`:
 
-- `NATIVE`: the result came from validated native index pages.
+- `NATIVE`: the result came from validated native index pages. The effective mode becomes
+  `NATIVE` only after `IndexStore.storageIndex(...)` has loaded and validated those pages.
 - `REBUILT`: the result came from an in-process index built by scanning committed, visible rows.
-- `SCAN`: no index served the request; the caller must scan the table. The descriptor carries the
-  precise fallback reason.
+  The effective mode becomes `REBUILT` only after the rebuild completes.
+- `SCAN`: no index currently serves the request; the caller must scan the table. Before first
+  use, an index that will load natively or be rebuilt still reports `SCAN` with a
+  planned-path reason. A denied rebuild also ends in `SCAN` with the denial reason.
+
+`plannedMode` is the planning capability. `effectiveMode` is the honest current state; a
+metadata-only inspection therefore never claims `NATIVE` before pages are read.
 
 The native gates are independent. `F2-HASH` and `F2-ART` are advertised only after their complete
 fixture matrices pass; a closed gate never reads the corresponding native index pages. While a
@@ -44,10 +50,12 @@ by a rebuild.
 
 ```java
 try (IndexStore store = IndexStore.open(catalog, metadata, tables, pageFile, governor, scope)) {
-  IndexDescriptor descriptor = store.descriptor(tableId, "personFirstName");
-  System.out.println(descriptor.accessPath().mode()); // NATIVE, REBUILT, or SCAN
+  IndexDescriptor planned = store.descriptor(tableId, "personFirstName");
+  System.out.println(planned.plannedMode()); // NATIVE or REBUILT
 
   StorageIndex index = store.storageIndex(tableId, "personFirstName");
+  System.out.println(store.accessPath(tableId, "personFirstName").mode()); // now NATIVE/REBUILT
+
   long[] offsets = new long[128];
   int count = index.lookupAll(nameVector, 0, offsets, offsets.length, table::isVisible);
 }
@@ -71,8 +79,14 @@ node-offset order. A finite cap returns a deterministic prefix and sets
 
 `ladybug4j inspect <database> [--json]` adds an index section with each declaration's table,
 index name/type, key type, storage-info form/bytes, storage entries and page ranges, ART tree size,
-planned capability (`F2-HASH`, `F2-ART`, `I0`, or `SCAN`), access mode, and unsupported reason.
-Metadata-only inspection never reads a hash slot or ART tree page.
+planned capability (`F2-HASH`, `F2-ART`, `I0`, or `SCAN`), planned mode, effective access mode,
+access reason, and unsupported reason. Metadata-only inspection reports `SCAN` as the effective
+mode because it never reads a hash slot or ART tree page; the planned mode and capability still
+identify the path that a first use would take.
+
+Lookups on declaration-level placeholders (extension indexes, composite keys, unknown native
+layouts) throw the stable `UnsupportedFeatureException` instead of looking like a miss. A missing
+key in a selectable index returns a normal miss.
 
 ## Fixtures and verification
 

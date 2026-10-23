@@ -47,6 +47,15 @@ class IndexKeyCodecTest {
     assertTrue(IndexKeyCodec.compareUnsigned(new byte[] {0x01}, new byte[] {0x01, 0x00}) < 0);
   }
 
+  @Test
+  void aKeyThatHashesToTheNullSentinelIsStillARealKey() {
+    long key = 8273811411650234755L;
+    long hash = IndexKeyCodec.murmurHash64(key);
+    assertEquals(IndexKeyCodec.NULL_HASH, hash);
+    assertEquals(0xFF, IndexKeyCodec.subIndex(hash));
+    assertEquals(0xFF, IndexKeyCodec.fingerprint(hash));
+  }
+
   private static String hex(byte[] bytes) {
     return java.util.HexFormat.of().formatHex(bytes);
   }

@@ -39,23 +39,48 @@ final class IndexRebuilder {
       throw new UnsupportedFeatureException(
           StorageContracts.STORAGE_INDEX, "index type " + info.indexType() + " is not rebuildable");
     }
+    if (!info.isSingleKey()) {
+      throw new UnsupportedFeatureException(
+          StorageContracts.STORAGE_INDEX, "composite index " + info.name() + " is not rebuildable");
+    }
     IndexKeyType keyType = IndexKeyType.of(info.keyTypeCode());
     keyType.requireSupported(info.name());
+    int columnId = info.columnId();
+    if (columnId < 0 || columnId >= table.columnCount()) {
+      throw new FormatException(
+          "rebuild for " + info.name() + " names stored column " + columnId + " outside the table");
+    }
+    int columnCode = table.columnType(columnId).physicalCode();
+    if (columnCode != info.keyTypeCode()) {
+      throw new FormatException(
+          "rebuild for "
+              + info.name()
+              + " has key type code "
+              + info.keyTypeCode()
+              + " but column "
+              + columnId
+              + " is physical type "
+              + columnCode);
+    }
     IndexCancellation.check(parentScope);
     long started = System.nanoTime();
     RebuildMemory memory = new RebuildMemory(governor);
     RebuiltHashIndex.Builder hashBuilder = null;
     RebuiltOrderedIndex.Builder orderedBuilder = null;
-    if (info.indexType().equals("HASH")) {
-      hashBuilder = RebuiltHashIndex.builder(info, keyType, table.cardinality(), metrics, memory);
-    } else {
-      orderedBuilder =
-          RebuiltOrderedIndex.builder(info, keyType, table.cardinality(), metrics, memory);
-    }
-    MemoryScope scanScope = parentScope.createChild("index-rebuild-scan", ScopeRole.WORKER);
+    MemoryScope scanScope = null;
     DataChunk chunk = null;
     boolean published = false;
     try {
+      if (info.indexType().equals("HASH")) {
+        hashBuilder =
+            RebuiltHashIndex.builder(
+                info, keyType, table.cardinality(), parentScope, metrics, memory);
+      } else {
+        orderedBuilder =
+            RebuiltOrderedIndex.builder(
+                info, keyType, table.cardinality(), parentScope, metrics, memory);
+      }
+      scanScope = parentScope.createChild("index-rebuild-scan", ScopeRole.WORKER);
       NodeTableScanState scan =
           table.scan(List.of(NodeTable.INTERNAL_ID_COLUMN_ID, info.columnId()));
       chunk = DataChunk.create(SystemConfig.DEFAULT_VECTOR_CAPACITY, governor, scanScope);
@@ -116,18 +141,26 @@ final class IndexRebuilder {
       published = true;
       return index;
     } finally {
-      if (chunk != null) {
-        chunk.close();
-      }
-      scanScope.close();
-      if (!published) {
-        if (hashBuilder != null) {
-          hashBuilder.close();
+      try {
+        if (chunk != null) {
+          chunk.close();
         }
-        if (orderedBuilder != null) {
-          orderedBuilder.close();
+      } finally {
+        try {
+          if (scanScope != null) {
+            scanScope.close();
+          }
+        } finally {
+          if (!published) {
+            if (hashBuilder != null) {
+              hashBuilder.close();
+            }
+            if (orderedBuilder != null) {
+              orderedBuilder.close();
+            }
+            memory.close();
+          }
         }
-        memory.close();
       }
     }
   }

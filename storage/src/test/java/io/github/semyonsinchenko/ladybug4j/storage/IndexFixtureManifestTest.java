@@ -51,4 +51,64 @@ class IndexFixtureManifestTest {
               > 0);
     }
   }
+
+  @Test
+  void requiredCaseFlagsHaveConcreteManifestEvidence() {
+    Map<String, Object> manifest = IndexFixtures.manifest();
+    List<Object> indexes = IndexFixtures.asList(manifest.get("indexes"));
+    boolean duplicateKeys = false;
+    boolean fixedWidthKey = false;
+    boolean dateKey = false;
+    boolean stringKey = false;
+    boolean minKey = false;
+    boolean maxKey = false;
+    boolean hashEmpty = false;
+    boolean hashSingle = false;
+    boolean hashMultiSlot = false;
+    boolean hashChained = false;
+    boolean artSingleNode = false;
+    boolean artMultiNode = false;
+    for (Object raw : indexes) {
+      Map<String, Object> index = IndexFixtures.asMap(raw);
+      String type = String.valueOf(index.get("type"));
+      String keyType = String.valueOf(index.get("keyType"));
+      fixedWidthKey |= keyType.equals("INT64");
+      dateKey |= keyType.equals("DATE");
+      stringKey |= keyType.equals("STRING");
+      Map<String, Object> facts = IndexFixtures.asMap(index.get("facts"));
+      if (type.equals("HASH")) {
+        Number validEntries = (Number) facts.get("validEntryCount");
+        Number nonEmptySubIndices = (Number) facts.get("nonEmptySubIndices");
+        hashEmpty |= validEntries.longValue() == 0;
+        hashSingle |= nonEmptySubIndices.longValue() == 1;
+        hashMultiSlot |= nonEmptySubIndices.longValue() > 1;
+        hashChained |= Boolean.TRUE.equals(facts.get("hasOverflowChain"));
+      } else {
+        artSingleNode |= Boolean.TRUE.equals(facts.get("singleNode"));
+        artMultiNode |= Boolean.TRUE.equals(facts.get("multiNode"));
+      }
+      for (Object caseRaw : IndexFixtures.asList(index.get("lookupCases"))) {
+        Map<String, Object> lookup = IndexFixtures.asMap(caseRaw);
+        duplicateKeys |= IndexFixtures.asList(lookup.get("expectedOffsets")).size() > 1;
+        Object key = lookup.get("key");
+        if (key instanceof Number number) {
+          minKey |= number.longValue() == Long.MIN_VALUE;
+          maxKey |= number.longValue() == Long.MAX_VALUE;
+        }
+      }
+    }
+    assertTrue(duplicateKeys, "duplicateKeys has no lookup with multiple offsets");
+    assertTrue(fixedWidthKey, "fixedWidthKey has no INT64 index");
+    assertTrue(dateKey, "dateKey has no DATE index");
+    assertTrue(stringKey, "stringKey has no STRING index");
+    assertTrue(minKey, "minKey has no minimum INT64 lookup");
+    assertTrue(maxKey, "maxKey has no maximum INT64 lookup");
+    assertTrue(hashEmpty, "hashEmpty has no empty HASH index");
+    assertTrue(hashSingle, "hashSingle has no single-sub-index HASH index");
+    assertTrue(hashMultiSlot, "hashMultiSlot has no multi-sub-index HASH index");
+    assertTrue(hashChained, "hashChained has no overflow chain");
+    assertTrue(artSingleNode, "artSingleNode has no single-node ART index");
+    assertTrue(artMultiNode, "artMultiNode has no multi-node ART index");
+    assertFalse(IndexFixtures.asList(manifest.get("negatives")).isEmpty(), "corruptNegatives");
+  }
 }

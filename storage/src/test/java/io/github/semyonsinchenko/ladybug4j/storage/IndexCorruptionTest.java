@@ -64,7 +64,9 @@ class IndexCorruptionTest {
       try (IndexFixtures.Opened opened =
           IndexFixtures.openNegative("hash-invalid-validity-mask", governor, scope)) {
         NodeTable table = opened.table("Person");
-        assertEquals(IndexAccessMode.NATIVE, table.indexDescriptor("_PK").effectiveMode());
+        IndexDescriptor before = table.indexDescriptor("_PK");
+        assertEquals(IndexAccessMode.NATIVE, before.plannedMode());
+        assertEquals(IndexAccessMode.SCAN, before.effectiveMode());
         try (ValueVector key = vector(trigger.get("key"), "INT64", governor, scope)) {
           assertThrows(RuntimeException.class, () -> table.lookupPrimaryKey(key, 0));
         }
@@ -80,32 +82,24 @@ class IndexCorruptionTest {
   private static RuntimeException triggerFailure(
       String name, Map<String, Object> trigger, MemoryGovernor governor, MemoryScope scope) {
     try (IndexFixtures.Opened opened = IndexFixtures.openNegative(name, governor, scope)) {
-      String tableName = String.valueOf(trigger.get("table"));
-      String indexName = String.valueOf(trigger.get("index"));
-      NodeTable table = opened.table(tableName);
-      StorageIndex index = table.storageIndex(indexName);
-      if (String.valueOf(trigger.get("op")).equals("lookup")) {
-        Object key = trigger.get("key");
-        try (ValueVector vector =
-            vector(key, String.valueOf(trigger.get("keyType")), governor, scope)) {
-          long[] out = new long[8];
-          index.lookupAll(vector, 0, out, out.length, StorageIndex.Visibility.all());
+      try {
+        String tableName = String.valueOf(trigger.get("table"));
+        String indexName = String.valueOf(trigger.get("index"));
+        NodeTable table = opened.table(tableName);
+        StorageIndex index = table.storageIndex(indexName);
+        if (String.valueOf(trigger.get("op")).equals("lookup")) {
+          Object key = trigger.get("key");
+          try (ValueVector vector =
+              vector(key, String.valueOf(trigger.get("keyType")), governor, scope)) {
+            long[] out = new long[8];
+            index.lookupAll(vector, 0, out, out.length, StorageIndex.Visibility.all());
+          }
         }
+        throw new AssertionError(name + " did not fail");
+      } catch (RuntimeException expected) {
+        assertEquals(0, opened.file().outstandingLeases(), name + " leaked a page lease");
+        return expected;
       }
-      throw new AssertionError(name + " did not fail");
-    } catch (RuntimeException expected) {
-      assertTrue(openedLeasesClosed(name, governor, scope), name + " leaked a page lease");
-      return expected;
-    }
-  }
-
-  private static boolean openedLeasesClosed(
-      String name, MemoryGovernor governor, MemoryScope scope) {
-    // The try-with-resources closes the negative database; a fresh open must find no lease.
-    try (IndexFixtures.Opened reopened = IndexFixtures.openNegative(name, governor, scope)) {
-      return reopened.file().outstandingLeases() == 0;
-    } catch (RuntimeException expected) {
-      return true;
     }
   }
 

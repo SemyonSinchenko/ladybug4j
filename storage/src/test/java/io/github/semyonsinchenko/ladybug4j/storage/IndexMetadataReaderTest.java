@@ -130,6 +130,73 @@ class IndexMetadataReaderTest {
     assertTrue(failure.getMessage().contains("key type"), failure.getMessage());
   }
 
+  @Test
+  void indexStorageRecordMustBelongToItsContainingTable() {
+    Fixture fixture = fixture();
+    List<StorageMetadata.IndexStorageInfo> indexes = new ArrayList<>(fixture.person().indexes());
+    for (int i = 0; i < indexes.size(); i++) {
+      StorageMetadata.IndexStorageInfo index = indexes.get(i);
+      if (index.name().equals("personFirstName")) {
+        indexes.set(
+            i,
+            new StorageMetadata.IndexStorageInfo(
+                index.name(),
+                index.indexType(),
+                1,
+                index.columnIds(),
+                index.keyDataTypeCodes(),
+                index.primary(),
+                index.builtin(),
+                index.opaqueStorageBuffer(),
+                "synthetic wrong table"));
+      }
+    }
+    FormatException failure =
+        assertThrows(
+            FormatException.class,
+            () -> IndexMetadataReader.read(fixture.catalog(), fixture.metadata(indexes)));
+    assertTrue(failure.getMessage().contains("inside the storage record"), failure.getMessage());
+  }
+
+  @Test
+  void everyNonPrimaryDeclarationMustHaveACatalogEntry() {
+    Fixture fixture = fixture();
+    List<StorageMetadata.IndexStorageInfo> indexes = new ArrayList<>(fixture.person().indexes());
+    indexes.add(
+        new StorageMetadata.IndexStorageInfo(
+            "extra",
+            "ART",
+            0,
+            List.of(0),
+            List.of(2),
+            false,
+            true,
+            new byte[16],
+            "synthetic extra index"));
+    FormatException failure =
+        assertThrows(
+            FormatException.class,
+            () -> IndexMetadataReader.read(fixture.catalog(), fixture.metadata(indexes)));
+    assertTrue(
+        failure.getMessage().contains("has no catalog index declaration"), failure.getMessage());
+  }
+
+  @Test
+  void everyTableMustDeclareItsPrimaryIndex() {
+    Fixture fixture = fixture();
+    List<StorageMetadata.IndexStorageInfo> indexes = new ArrayList<>();
+    for (StorageMetadata.IndexStorageInfo index : fixture.person().indexes()) {
+      if (!index.primary()) {
+        indexes.add(index);
+      }
+    }
+    FormatException failure =
+        assertThrows(
+            FormatException.class,
+            () -> IndexMetadataReader.read(fixture.catalog(), fixture.metadata(indexes)));
+    assertTrue(failure.getMessage().contains("no primary index"), failure.getMessage());
+  }
+
   private static IndexDescriptor descriptor(List<IndexDescriptor> descriptors, String name) {
     for (IndexDescriptor descriptor : descriptors) {
       if (descriptor.info().name().equals(name)) {

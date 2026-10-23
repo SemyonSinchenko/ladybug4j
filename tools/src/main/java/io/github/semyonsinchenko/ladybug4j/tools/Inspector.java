@@ -291,7 +291,6 @@ public final class Inspector {
     }
   }
 
-  /** Human-readable rendering of one inspection report. */
   /** Deterministic JSON rendering of the metadata-only index section. */
   static final class IndexJson {
 
@@ -338,8 +337,12 @@ public final class Inspector {
         }
         out.append("], \"capability\": \"")
             .append(Json.escape(index.capability()))
+            .append("\", \"plannedMode\": \"")
+            .append(index.plannedMode().name())
             .append("\", \"accessMode\": \"")
             .append(index.accessMode().name())
+            .append("\", \"accessReason\": \"")
+            .append(Json.escape(index.accessReason()))
             .append("\", \"unsupportedReason\": \"")
             .append(Json.escape(index.unsupportedReason()))
             .append("\"}");
@@ -350,6 +353,7 @@ public final class Inspector {
     }
   }
 
+  /** Human-readable rendering of one inspection report. */
   static final class Human {
 
     private Human() {}
@@ -439,13 +443,18 @@ public final class Inspector {
             .append(index.storageForm())
             .append(", capability ")
             .append(index.capability())
+            .append(", planned ")
+            .append(index.plannedMode().name())
             .append(", access ")
             .append(index.accessMode().name());
         if (index.treeSize() > 0) {
           out.append(", tree size ").append(index.treeSize());
         }
+        if (!index.accessReason().isEmpty()) {
+          out.append(", access reason ").append(index.accessReason());
+        }
         if (!index.unsupportedReason().isEmpty()) {
-          out.append(", reason ").append(index.unsupportedReason());
+          out.append(", unsupported ").append(index.unsupportedReason());
         }
         out.append("\n");
       }

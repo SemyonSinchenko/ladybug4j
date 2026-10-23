@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.storage;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -7,7 +8,14 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
+import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunkState;
+import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
+import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
+import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 /** I0 acceptance: every benchmark predicate index works through a disclosed REBUILT path. */
@@ -59,6 +67,114 @@ class IndexI0AcceptanceTest {
         }
       }
     }
+  }
+
+  @Test
+  void benchmarkEqualityAndRangeAreServedThroughNodeTable() {
+    Map<String, Object> manifest = IndexFixtures.manifest();
+    try (MemoryScope scope = MemoryScope.create("index-i0-queries", ScopeRole.QUERY)) {
+      MemoryGovernor governor = new MemoryGovernor(512L * 1024 * 1024, new MemoryMetrics());
+      try (IndexFixtures.Opened opened =
+          IndexFixtures.open("index-db", governor, scope, IndexCapabilities.CLOSED)) {
+        for (Object raw : IndexFixtures.asList(manifest.get("indexes"))) {
+          Map<String, Object> facts = IndexFixtures.asMap(raw);
+          String name = String.valueOf(facts.get("name"));
+          if (!BENCHMARK_INDEXES.contains(name)) {
+            continue;
+          }
+          String tableName = String.valueOf(facts.get("table"));
+          String keyType = String.valueOf(facts.get("keyType"));
+          NodeTable table = opened.table(tableName);
+          Map<String, Object> lookup =
+              IndexFixtures.asMap(IndexFixtures.asList(facts.get("lookupCases")).get(0));
+          long[] expected = offsets(IndexFixtures.asList(lookup.get("expectedOffsets")));
+          try (ValueVector key = keyVector(lookup.get("key"), keyType, governor, scope)) {
+            long[] out = new long[expected.length + 4];
+            assertEquals(
+                expected.length,
+                table.lookupSecondary(name, key, 0, out, out.length),
+                tableName + "." + name);
+            assertArrayEquals(
+                expected, Arrays.copyOf(out, expected.length), tableName + "." + name);
+          }
+          assertEquals(IndexAccessMode.REBUILT, table.indexDescriptor(name).effectiveMode());
+
+          List<Object> ranges = IndexFixtures.asList(facts.get("rangeCases"));
+          if (ranges.isEmpty()) {
+            continue;
+          }
+          Map<String, Object> range = IndexFixtures.asMap(ranges.get(0));
+          int cap = ((Number) range.get("maxResults")).intValue();
+          long[] rangeExpected = offsets(IndexFixtures.asList(range.get("expectedOffsets")));
+          try (ValueVector lower = bound(range.get("lower"), keyType, governor, scope);
+              ValueVector upper = bound(range.get("upper"), keyType, governor, scope)) {
+            long[] out = new long[Math.max(1, cap)];
+            assertEquals(
+                rangeExpected.length,
+                table.scanSecondaryRange(
+                    name,
+                    lower,
+                    0,
+                    Boolean.TRUE.equals(range.get("lowerInclusive")),
+                    upper,
+                    0,
+                    Boolean.TRUE.equals(range.get("upperInclusive")),
+                    out,
+                    cap),
+                tableName + "." + name + " range");
+            assertArrayEquals(
+                rangeExpected,
+                Arrays.copyOf(out, rangeExpected.length),
+                tableName + "." + name + " range");
+            assertEquals(
+                Boolean.TRUE.equals(range.get("truncated")),
+                table.storageIndex(name).lastRangeTruncated(),
+                tableName + "." + name + " truncation");
+          }
+        }
+      }
+    }
+  }
+
+  private static ValueVector keyVector(
+      Object value, String keyType, MemoryGovernor governor, MemoryScope scope) {
+    DataChunkState state = DataChunkState.create(1, governor, scope);
+    if ("STRING".equals(keyType)) {
+      ValueVector vector =
+          ValueVector.allocate(VectorLayout.utf8(false), 1, state, governor, scope);
+      vector.appendUtf8(0, String.valueOf(value).getBytes(StandardCharsets.UTF_8));
+      vector.setBaseAndCount(0, 1);
+      return vector;
+    }
+    if ("DATE".equals(keyType)) {
+      ValueVector vector =
+          ValueVector.allocate(VectorLayout.fixedWidth(4, false), 1, state, governor, scope);
+      int days =
+          value instanceof Number number
+              ? number.intValue()
+              : (int) LocalDate.parse(String.valueOf(value)).toEpochDay();
+      vector.setInt(0, days);
+      vector.setBaseAndCount(0, 1);
+      return vector;
+    }
+    ValueVector vector =
+        ValueVector.allocate(VectorLayout.fixedWidth(8, false), 1, state, governor, scope);
+    vector.setLong(0, ((Number) value).longValue());
+    vector.setBaseAndCount(0, 1);
+    return vector;
+  }
+
+  private static ValueVector bound(
+      Object value, String keyType, MemoryGovernor governor, MemoryScope scope) {
+    return value == null ? null : keyVector(value, keyType, governor, scope);
+  }
+
+  private static long[] offsets(List<Object> values) {
+    long[] out = new long[values.size()];
+    for (int i = 0; i < out.length; i++) {
+      out[i] = ((Number) values.get(i)).longValue();
+    }
+    return out;
   }
 
   private static IndexDescriptor descriptor(IndexFixtures.Opened opened, String name) {

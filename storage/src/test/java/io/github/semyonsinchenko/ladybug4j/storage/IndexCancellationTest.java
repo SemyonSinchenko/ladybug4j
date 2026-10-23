@@ -37,8 +37,24 @@ class IndexCancellationTest {
   }
 
   @Test
-  void scopeClosureRejectsNewLoadsAndPageFailureLeavesNoLease() {
+  void scopeClosureRejectsNewLoads() {
     try (MemoryScope scope = MemoryScope.create("index-close", ScopeRole.QUERY)) {
+      MemoryGovernor governor = new MemoryGovernor(128L * 1024 * 1024, new MemoryMetrics());
+      IndexFixtures.Opened opened =
+          IndexFixtures.open("index-db", governor, scope, IndexCapabilities.OPEN);
+      NodeTable person = opened.table("Person");
+      scope.close();
+      assertThrows(FormatException.class, () -> person.storageIndex("_PK"));
+      assertEquals(0, opened.file().outstandingLeases());
+      opened.store().close();
+      opened.store().close();
+      opened.close();
+    }
+  }
+
+  @Test
+  void pageFailureLeavesNoLease() {
+    try (MemoryScope scope = MemoryScope.create("index-page-failure", ScopeRole.QUERY)) {
       MemoryGovernor governor = new MemoryGovernor(128L * 1024 * 1024, new MemoryMetrics());
       IndexFixtures.Opened opened =
           IndexFixtures.open("index-db", governor, scope, IndexCapabilities.OPEN);
@@ -47,6 +63,36 @@ class IndexCancellationTest {
       assertThrows(FormatException.class, () -> person.storageIndex("_PK"));
       assertEquals(0, opened.file().outstandingLeases());
       opened.store().close();
+      opened.close();
+    }
+  }
+
+  @Test
+  void scopeClosureDuringRebuiltRangeIsDiagnosed() {
+    try (MemoryScope scope = MemoryScope.create("index-cancel-range", ScopeRole.QUERY)) {
+      MemoryGovernor governor = new MemoryGovernor(128L * 1024 * 1024, new MemoryMetrics());
+      IndexFixtures.Opened opened =
+          IndexFixtures.open("index-db", governor, scope, IndexCapabilities.CLOSED);
+      NodeTable person = opened.table("Person");
+      StorageIndex index = person.storageIndex("personFirstName");
+      long[] out = new long[512];
+      assertThrows(
+          IndexCancellation.IndexCancelledException.class,
+          () ->
+              index.scanRange(
+                  null,
+                  -1,
+                  true,
+                  null,
+                  -1,
+                  true,
+                  out,
+                  out.length,
+                  offset -> {
+                    scope.close();
+                    return true;
+                  }));
+      assertEquals(0, opened.file().outstandingLeases());
       opened.store().close();
       opened.close();
     }
@@ -74,6 +120,9 @@ class IndexCancellationTest {
         assertThrows(
             FormatException.class,
             () -> held.lookupAll(key, 0, new long[1], 1, StorageIndex.Visibility.all()));
+        assertThrows(FormatException.class, () -> person.lookupPrimaryKey(key, 0));
+        assertThrows(
+            FormatException.class, () -> person.lookupSecondary("_PK", key, 0, new long[1], 1));
       }
       assertEquals(null, person.storageIndex("_PK"));
       opened.file().close();

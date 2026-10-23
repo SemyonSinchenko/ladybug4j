@@ -27,7 +27,7 @@ final class ArtIndex implements StorageIndex {
   private final List<IndexStorageEntry> storageEntries;
   private final boolean empty;
   private boolean lastRangeTruncated;
-  private boolean closed;
+  private volatile boolean closed;
 
   ArtIndex(
       IndexInfo info,
@@ -450,6 +450,7 @@ final class ArtIndex implements StorageIndex {
   }
 
   private void ensureOpen() {
+    IndexCancellation.check(scope);
     if (closed) {
       throw new FormatException("ART index " + info.name() + " is closed");
     }

@@ -1,6 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.storage;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import java.lang.foreign.MemorySegment;
@@ -22,6 +23,7 @@ final class RebuiltHashIndex implements StorageIndex {
   private final IndexInfo info;
   private final IndexKeyType keyType;
   private final long cardinality;
+  private final MemoryScope scope;
   private final IndexMetrics metrics;
   private final RebuildMemory memory;
   private final RebuildMemory.Allocation hashesAllocation;
@@ -39,12 +41,13 @@ final class RebuiltHashIndex implements StorageIndex {
   private final int[] keyLengths;
   private final int capacity;
   private final int size;
-  private boolean closed;
+  private volatile boolean closed;
 
   private RebuiltHashIndex(
       IndexInfo info,
       IndexKeyType keyType,
       long cardinality,
+      MemoryScope scope,
       IndexMetrics metrics,
       RebuildMemory memory,
       RebuildMemory.Allocation hashesAllocation,
@@ -65,6 +68,7 @@ final class RebuiltHashIndex implements StorageIndex {
     this.info = info;
     this.keyType = keyType;
     this.cardinality = cardinality;
+    this.scope = scope;
     this.metrics = metrics;
     this.memory = memory;
     this.hashesAllocation = hashesAllocation;
@@ -90,9 +94,10 @@ final class RebuiltHashIndex implements StorageIndex {
       IndexInfo info,
       IndexKeyType keyType,
       long cardinality,
+      MemoryScope scope,
       IndexMetrics metrics,
       RebuildMemory memory) {
-    return new Builder(info, keyType, cardinality, metrics, memory);
+    return new Builder(info, keyType, cardinality, scope, metrics, memory);
   }
 
   @Override
@@ -123,7 +128,11 @@ final class RebuiltHashIndex implements StorageIndex {
     }
     long hash = IndexKeyCodec.hash(keysVector, position, keyType);
     int slot = (int) (hash & (capacity - 1));
+    int probes = 0;
     while (used[slot] != 0) {
+      if ((probes++ & 255) == 0) {
+        IndexCancellation.check(scope);
+      }
       metrics.recordSlotProbe();
       if (hashes[slot] == hash) {
         metrics.recordKeyComparison();
@@ -199,6 +208,7 @@ final class RebuiltHashIndex implements StorageIndex {
   }
 
   private void ensureOpen() {
+    IndexCancellation.check(scope);
     if (closed) {
       throw new FormatException("rebuilt hash index " + info.name() + " is closed");
     }
@@ -231,6 +241,7 @@ final class RebuiltHashIndex implements StorageIndex {
     private final IndexInfo info;
     private final IndexKeyType keyType;
     private final long cardinality;
+    private final MemoryScope scope;
     private final IndexMetrics metrics;
     private final RebuildMemory memory;
     private int capacity = 16;
@@ -254,11 +265,13 @@ final class RebuiltHashIndex implements StorageIndex {
         IndexInfo info,
         IndexKeyType keyType,
         long cardinality,
+        MemoryScope scope,
         IndexMetrics metrics,
         RebuildMemory memory) {
       this.info = info;
       this.keyType = keyType;
       this.cardinality = cardinality;
+      this.scope = scope;
       this.metrics = metrics;
       this.memory = memory;
       allocate(capacity);
@@ -323,6 +336,7 @@ final class RebuiltHashIndex implements StorageIndex {
               info,
               keyType,
               cardinality,
+              scope,
               metrics,
               memory,
               hashesAllocation,
