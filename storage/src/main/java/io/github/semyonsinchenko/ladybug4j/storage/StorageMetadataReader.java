@@ -15,17 +15,17 @@ import java.util.Set;
  * Decodes the metadata page range of a validated version-47 database into typed records, in native
  * ID-sorted order: the node-table section (node groups, per-column chunk metadata, statistics, and
  * per-table index storage info whose storage buffer stays opaque), the relationship-group section
- * (per inner table the node pair plus both per-direction CSR node-group collections), and the
- * trailing page-manager section consumed as a validated bounded opaque tail. Every record carries
- * the absolute source page and offset it was decoded from, so reports and stage-07+ readers can
- * navigate without re-deriving layout.
+ * (per inner table the node pair plus its catalog-declared per-direction CSR node-group
+ * collections), and the trailing page-manager section consumed as a validated bounded opaque tail.
+ * Every record carries the absolute source page and offset it was decoded from, so reports and
+ * stage-07+ readers can navigate without re-deriving layout.
  *
  * <p>Validation (before the snapshot publishes): every storage table ID exists in the decoded
  * catalog, every inner relationship info resolves to node tables, node-group and CSR page ranges
- * fit the file geometry, and both per-direction collections of every stored relationship table are
- * present. The sections consume their frames exactly; stale bytes after the section end are
- * unverified page tail (native recycles pages without zeroing). Catalog and metadata inspection
- * never touches a column-payload page.
+ * fit the file geometry, and every catalog-declared direction collection of each stored
+ * relationship table is present. The sections consume their frames exactly; stale bytes after the
+ * section end are unverified page tail (native recycles pages without zeroing). Catalog and
+ * metadata inspection never touches a column-payload page.
  *
  * <p>Compression codec internals, CSR row layout, and statistics semantics decode at the
  * metadata-record level only; interpreting them for data access is later-stage scope.
@@ -428,7 +428,12 @@ public final class StorageMetadataReader {
                 + " uses non-native storage format "
                 + relPayload.storageFormatCode());
       }
-      List<RelDirection> storedDirections = RelDirection.storedDirections(relPayload);
+      List<RelDirection> storedDirections;
+      try {
+        storedDirections = RelDirection.storedDirections(relPayload);
+      } catch (FormatException failure) {
+        throw new FormatException(reader.sourceLocation(innerOffset) + ": " + failure.getMessage());
+      }
       List<StorageMetadata.RelDirectionStorage> directions = new ArrayList<>();
       for (RelDirection direction : storedDirections) {
         directions.add(readRelDirection(reader, header, direction));

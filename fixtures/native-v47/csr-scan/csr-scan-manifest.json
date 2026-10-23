@@ -50949,15 +50949,7 @@
      4
     ]
    },
-   "expectedBwdLists": {
-    "6": [
-     5,
-     6
-    ],
-    "7": [
-     5
-    ]
-   },
+   "bwdOnlyCheckpointed": false,
    "captures": [
     {
      "label": "fwd-only-lists",
@@ -52280,7 +52272,7 @@
    {
     "case": "bwd-only-storage",
     "present": true,
-    "evidence": "bwd_only catalog storage direction BWD"
+    "evidence": "bwd_only catalog storage direction BWD; native v0.21.1 checkpoint carries no groups, and synthetic CSR covers BWD-only reads"
    },
    {
     "case": "self-edge",
@@ -52367,6 +52359,6 @@
  "notes": [
   "All databases are built with CALL threads=1, so property id equals internal offset",
   "CSR data rows include dummy packed-density gap rows; lists address only [start, start + length)",
-  "The bwd-only table is loadable but native v0.21.1 refuses to query it; its expected adjacency is decoded from the header and data pages"
+  "Native v0.21.1 checkpoints no groups for a BWD-only table created by COPY+CHECKPOINT; the fixture proves catalog/metadata direction parsing and the absent-direction refusal, while BWD-only expansion is covered by the synthetic builder"
  ]
 }

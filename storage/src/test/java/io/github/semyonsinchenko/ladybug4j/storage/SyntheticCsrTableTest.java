@@ -315,6 +315,55 @@ class SyntheticCsrTableTest {
   }
 
   @Test
+  void booleanRelationshipPropertyDecodes(@TempDir Path tempDir) {
+    long[][] fwd = new long[2][];
+    fwd[0] = new long[] {1};
+    fwd[1] = new long[] {2};
+    try (MemoryScope scope = MemoryScope.create("synthetic-boolean-property", ScopeRole.QUERY);
+        SyntheticCsrTable.Built built =
+            SyntheticCsrTable.relationship("boolean-property", 21, 2, 3)
+                .rows(2, 3)
+                .direction(RelDirection.FWD, fwd)
+                .property("flag", SyntheticScanTable.BOOL_TYPE)
+                .nextRelOffset(2)
+                .build(tempDir)) {
+      MemoryGovernor governor = new MemoryGovernor(64L * 1024 * 1024, new MemoryMetrics());
+      RelTable table = built.open().tables().get(0);
+      DataChunk bound = DataChunk.create(SystemConfig.DEFAULT_VECTOR_CAPACITY, governor, scope);
+      DataChunk out = DataChunk.create(SystemConfig.DEFAULT_VECTOR_CAPACITY, governor, scope);
+      try {
+        ValueVector ids =
+            ValueVector.allocate(
+                VectorLayout.internalId(), bound.capacity(), bound.state(), governor, scope);
+        bound.setVector(0, ids);
+        bound.reset(2);
+        ids.setId(0, new InternalId(table.srcTableId(), 0));
+        ids.setId(1, new InternalId(table.srcTableId(), 1));
+        out.setVector(
+            0,
+            ValueVector.allocate(
+                VectorLayout.internalId(), out.capacity(), out.state(), governor, scope));
+        out.setVector(
+            1,
+            ValueVector.allocate(
+                VectorLayout.internalId(), out.capacity(), out.state(), governor, scope));
+        out.setVector(
+            2,
+            ValueVector.allocate(
+                VectorLayout.booleanLayout(true), out.capacity(), out.state(), governor, scope));
+        RelTableScanState scan = table.scan(RelDirection.FWD, List.of(0, 1, 2), governor, scope);
+        scan.init(ids);
+        assertEquals(2, scan.next(out));
+        assertFalse(out.vector(2).getBoolean(0));
+        assertTrue(out.vector(2).getBoolean(1));
+      } finally {
+        bound.close();
+        out.close();
+      }
+    }
+  }
+
+  @Test
   void nullStringPropertyIsPreservedWithoutDictionaryLookup(@TempDir Path tempDir) {
     long[][] fwd = new long[2][];
     fwd[0] = new long[] {1};

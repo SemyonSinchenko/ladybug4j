@@ -248,6 +248,33 @@ class CsrFailureDisciplineTest {
   }
 
   @Test
+  void closedOutputChunkTerminatesWithoutAPartialBatch(@TempDir Path tempDir) {
+    long[][] fwd = new long[1][];
+    fwd[0] = new long[] {1};
+    try (MemoryScope scope = MemoryScope.create("csr-closed-output", ScopeRole.QUERY);
+        SyntheticCsrTable.Built built =
+            SyntheticCsrTable.relationship("closed-output", 307, 2, 2)
+                .rows(1, 2)
+                .direction(RelDirection.FWD, fwd)
+                .nextRelOffset(1)
+                .build(tempDir)) {
+      MemoryGovernor governor = new MemoryGovernor(64L * 1024 * 1024, new MemoryMetrics());
+      RelTable table = built.open().tables().get(0);
+      DataChunk out = output(governor, scope);
+      try (DataChunk bound = bound(governor, scope, table.srcTableId(), 0)) {
+        RelTableScanState scan = table.scan(RelDirection.FWD, List.of(0, 1), governor, scope);
+        scan.init(bound.vector(0));
+        out.close();
+        IllegalStateException failure =
+            assertThrows(IllegalStateException.class, () -> scan.next(out));
+        assertTrue(failure.getMessage().contains("output chunk is closed"));
+      } finally {
+        out.close();
+      }
+    }
+  }
+
+  @Test
   void reusableScratchServesAValidBatchAfterAFailedHeaderWindow(@TempDir Path tempDir) {
     long[][] fwd = new long[3][];
     fwd[0] = new long[] {1};

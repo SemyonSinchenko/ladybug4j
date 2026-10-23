@@ -93,7 +93,12 @@ public final class RelTable implements StorageTable {
     if (!(entry.payload() instanceof CatalogEntry.RelGroupPayload payload)) {
       throw new FormatException(entry.name() + " is not a relationship-group entry");
     }
-    List<RelDirection> stored = RelDirection.storedDirections(payload);
+    List<RelDirection> stored;
+    try {
+      stored = RelDirection.storedDirections(payload);
+    } catch (FormatException failure) {
+      throw new FormatException(inner.sourceLocation() + ": " + failure.getMessage());
+    }
     if (stored.isEmpty()) {
       throw new io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException(
           StorageContracts.STORAGE_TABLE,
@@ -103,16 +108,24 @@ public final class RelTable implements StorageTable {
     }
     if (inner.srcTableId() != info.srcTableId() || inner.dstTableId() != info.dstTableId()) {
       throw new FormatException(
-          entry.name() + ": stored inner table node pair differs from the catalog declaration");
+          inner.sourceLocation()
+              + ": "
+              + entry.name()
+              + ": stored inner table node pair differs from the catalog declaration");
     }
     if (inner.srcMultiplicityCode() != info.srcMultiplicityCode()
         || inner.dstMultiplicityCode() != info.dstMultiplicityCode()) {
       throw new FormatException(
-          entry.name() + ": stored inner table multiplicities differ from the catalog");
+          inner.sourceLocation()
+              + ": "
+              + entry.name()
+              + ": stored inner table multiplicities differ from the catalog");
     }
     if (inner.directions().size() != stored.size()) {
       throw new FormatException(
-          entry.name()
+          inner.sourceLocation()
+              + ": "
+              + entry.name()
               + ": catalog stores "
               + stored.size()
               + " direction(s) but metadata carries "
@@ -121,7 +134,9 @@ public final class RelTable implements StorageTable {
     for (int i = 0; i < stored.size(); i++) {
       if (inner.directions().get(i).direction() != stored.get(i)) {
         throw new FormatException(
-            entry.name()
+            inner.directions().get(i).sourceLocation()
+                + ": "
+                + entry.name()
                 + ": direction "
                 + inner.directions().get(i).direction()
                 + " is not the catalog's "
@@ -162,7 +177,8 @@ public final class RelTable implements StorageTable {
     for (RelDirection direction : stored) {
       StorageMetadata.RelDirectionStorage directionStorage = inner.direction(direction);
       if (directionStorage == null) {
-        throw new FormatException(entry.name() + ": missing metadata for " + direction);
+        throw new FormatException(
+            inner.sourceLocation() + ": " + entry.name() + ": missing metadata for " + direction);
       }
       RelTableData tableData =
           RelTableData.open(entry.name(), direction, inner, directionStorage, columnCount, file);
@@ -173,7 +189,10 @@ public final class RelTable implements StorageTable {
     Long dstRows = nodeTableRows.get(inner.dstTableId());
     if (srcRows == null || dstRows == null) {
       throw new FormatException(
-          entry.name() + ": relationship endpoints are absent from the node-table metadata");
+          inner.sourceLocation()
+              + ": "
+              + entry.name()
+              + ": relationship endpoints are absent from the node-table metadata");
     }
     return new RelTable(
         entry.name(),
@@ -333,17 +352,30 @@ public final class RelTable implements StorageTable {
    * only when the group's visibility tracks no hidden row and no neighbor mask applies.
    */
   public long degree(RelDirection direction, long nodeOffset) {
-    return degree(direction, nodeOffset, null);
+    return degree(direction, nodeOffset, null, new ScanMetrics());
   }
 
   /** Exact visible degree with an optional neighbor mask. */
   public long degree(RelDirection direction, long nodeOffset, SemiMask mask) {
+    return degree(direction, nodeOffset, mask, new ScanMetrics());
+  }
+
+  /**
+   * Exact visible degree with an optional neighbor mask and caller-owned decode accounting. The
+   * metrics receive pages read, header/data values decoded, and empty-mask skips for this helper.
+   */
+  public long degree(RelDirection direction, long nodeOffset, SemiMask mask, ScanMetrics metrics) {
+    if (metrics == null) {
+      throw new IllegalArgumentException("metrics");
+    }
     requireCleanArtifacts();
     RelTableData data = requireDirection(direction);
     long rows = boundRowCount(data);
     if (nodeOffset < 0 || nodeOffset >= rows) {
       throw new FormatException(
           tableName
+              + " "
+              + direction.lowerName()
               + ": degree node offset "
               + nodeOffset
               + " leaves the bound table's "
@@ -357,21 +389,35 @@ public final class RelTable implements StorageTable {
     int nodeInGroup = (int) (nodeOffset % SystemConfig.NODE_GROUP_SIZE);
     return RelTableScanState.countRange(
         group,
+        direction,
         nodeInGroup,
         nodeInGroup + 1,
         mask,
         data.neighborTableId(),
         neighborRowCount(data),
-        file);
+        file,
+        metrics);
   }
 
   /** The exact visible degree summed over {@code [start, endExclusive)}. */
   public long count(RelDirection direction, long start, long endExclusive) {
-    return count(direction, start, endExclusive, null);
+    return count(direction, start, endExclusive, null, new ScanMetrics());
   }
 
   /** Exact visible degree summed over a half-open bound-node range with an optional mask. */
   public long count(RelDirection direction, long start, long endExclusive, SemiMask mask) {
+    return count(direction, start, endExclusive, mask, new ScanMetrics());
+  }
+
+  /**
+   * Exact visible degree summed over a half-open bound-node range with an optional mask and
+   * caller-owned decode accounting.
+   */
+  public long count(
+      RelDirection direction, long start, long endExclusive, SemiMask mask, ScanMetrics metrics) {
+    if (metrics == null) {
+      throw new IllegalArgumentException("metrics");
+    }
     requireCleanArtifacts();
     if (endExclusive < start) {
       throw new IllegalArgumentException(
@@ -382,6 +428,8 @@ public final class RelTable implements StorageTable {
     if (start < 0 || endExclusive > boundRows) {
       throw new FormatException(
           tableName
+              + " "
+              + direction.lowerName()
               + ": count range ["
               + start
               + ", "
@@ -405,7 +453,15 @@ public final class RelTable implements StorageTable {
             Math.addExact(
                 total,
                 RelTableScanState.countRange(
-                    group, from, to, mask, data.neighborTableId(), neighborRowCount(data), file));
+                    group,
+                    direction,
+                    from,
+                    to,
+                    mask,
+                    data.neighborTableId(),
+                    neighborRowCount(data),
+                    file,
+                    metrics));
       }
       node = groupEnd;
     }

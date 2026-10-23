@@ -288,7 +288,11 @@ public final class RelTableScanState implements AutoCloseable {
         }
         if (start + length > end || end > group.numRows()) {
           throw new FormatException(
-              table.tableName()
+              group.offsetSourceLocation()
+                  + ": "
+                  + table.tableName()
+                  + " "
+                  + data.direction().lowerName()
                   + " group "
                   + group.groupIndex()
                   + " node "
@@ -396,7 +400,7 @@ public final class RelTableScanState implements AutoCloseable {
       } else {
         column.scanLongPositions(rowScratch, childCount, vector, 0);
       }
-      if (projection[slot] == 1 && nextRelOffset >= 0) {
+      if (projection[slot] == 1) {
         validateRelationshipIds(vector);
       }
     }
@@ -407,7 +411,11 @@ public final class RelTableScanState implements AutoCloseable {
       long offset = ids.getId(i).offset();
       if (offset < 0 || offset >= nextRelOffset) {
         throw new FormatException(
-            table.tableName()
+            openGroup.columnSourceLocation(1)
+                + ": "
+                + table.tableName()
+                + " "
+                + data.direction().lowerName()
                 + " group "
                 + openGroup.groupIndex()
                 + " data row "
@@ -430,7 +438,11 @@ public final class RelTableScanState implements AutoCloseable {
       long neighborOffset = neighborScratch[i];
       if (neighborOffset < 0 || neighborOffset >= neighborRowCount) {
         throw new FormatException(
-            table.tableName()
+            openGroup.columnSourceLocation(0)
+                + ": "
+                + table.tableName()
+                + " "
+                + data.direction().lowerName()
                 + " group "
                 + openGroup.groupIndex()
                 + " data row "
@@ -467,7 +479,11 @@ public final class RelTableScanState implements AutoCloseable {
     long length = headerScratch[0];
     if (start < 0 || end < 0 || length < 0 || end < start || length > end - start) {
       throw new FormatException(
-          table.tableName()
+          openGroup.offsetSourceLocation()
+              + ": "
+              + table.tableName()
+              + " "
+              + data.direction().lowerName()
               + " group "
               + openGroup.groupIndex()
               + " node "
@@ -494,7 +510,11 @@ public final class RelTableScanState implements AutoCloseable {
     headerCount = offsetColumn == null ? 0 : (int) offsetColumn.numRows();
     if (offsetColumn == null || offsetColumn.numRows() != lengthColumn.numRows()) {
       throw new FormatException(
-          table.tableName()
+          group.offsetSourceLocation()
+              + ": "
+              + table.tableName()
+              + " "
+              + data.direction().lowerName()
               + " group "
               + group.groupIndex()
               + ": CSR offset/length header counts disagree");
@@ -555,19 +575,24 @@ public final class RelTableScanState implements AutoCloseable {
    */
   static long countRange(
       CsrGroup group,
+      RelDirection direction,
       int fromNode,
       int toNodeExclusive,
       SemiMask mask,
       long neighborTableId,
       long neighborRowCount,
-      PageFile file) {
+      PageFile file,
+      ScanMetrics metrics) {
+    if (metrics == null) {
+      throw new IllegalArgumentException("metrics");
+    }
     if (fromNode >= toNodeExclusive) {
       return 0;
     }
     if (mask != null && mask.isEnabled() && mask.getNumMaskedNodes() == 0) {
+      metrics.recordPagesSkipped(ScanMetrics.SkipReason.SEMI_MASK_EMPTY, 1);
       return 0;
     }
-    ScanMetrics metrics = new ScanMetrics();
     Column offsets = group.openOffsetColumn(metrics);
     Column lengths = group.openLengthColumn(metrics);
     if (offsets == null) {
@@ -575,7 +600,11 @@ public final class RelTableScanState implements AutoCloseable {
     }
     if (offsets.numRows() != lengths.numRows()) {
       throw new FormatException(
-          group.tableName()
+          group.offsetSourceLocation()
+              + ": "
+              + group.tableName()
+              + " "
+              + direction.lowerName()
               + " group "
               + group.groupIndex()
               + ": CSR offset/length header counts disagree");
@@ -625,7 +654,11 @@ public final class RelTableScanState implements AutoCloseable {
             || length > end - start
             || end > group.numRows()) {
           throw new FormatException(
-              group.tableName()
+              group.offsetSourceLocation()
+                  + ": "
+                  + group.tableName()
+                  + " "
+                  + direction.lowerName()
                   + " group "
                   + group.groupIndex()
                   + " node "
@@ -653,7 +686,11 @@ public final class RelTableScanState implements AutoCloseable {
             for (int j = 0; j < take; j++) {
               if (neighbors[j] < 0 || neighbors[j] >= neighborRowCount) {
                 throw new FormatException(
-                    group.tableName()
+                    group.columnSourceLocation(0)
+                        + ": "
+                        + group.tableName()
+                        + " "
+                        + direction.lowerName()
                         + " group "
                         + group.groupIndex()
                         + " data row "

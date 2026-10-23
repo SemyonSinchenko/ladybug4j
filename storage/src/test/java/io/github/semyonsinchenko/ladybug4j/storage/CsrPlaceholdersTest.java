@@ -98,7 +98,13 @@ class CsrPlaceholdersTest {
             .unknownEndpoint()
             .build(tempDir)) {
       RuntimeException failure = assertThrows(RuntimeException.class, built::open);
-      assertTrue(failure.getMessage().contains("references a node table absent"));
+      assertTrue(failure.getMessage().contains("node table"));
+      assertTrue(
+          failure.getMessage().contains("outside the metadata node section")
+              || failure.getMessage().contains("absent"));
+      assertTrue(
+          failure.getMessage().contains("page ")
+              || failure.getMessage().contains("synthetic inner relationship table"));
       assertEquals(0, built.file().outstandingLeases());
     }
   }

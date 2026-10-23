@@ -45,6 +45,7 @@ class CsrNegativeTest {
               "negative fixture " + name + " was accepted");
       assertDeterministicDiagnostic(name, failure);
       assertExpectedViolation((String) negative.get("expectedViolation"), failure);
+      assertNamesDirectionAndSource(name, failure);
       assertEquals(
           before,
           NodeScanFixtures.sha256(CsrFixtures.root().resolve((String) negative.get("file"))),
@@ -68,6 +69,7 @@ class CsrNegativeTest {
               "negative fixture " + name + " expanded children");
       assertDeterministicDiagnostic(name, failure);
       assertExpectedViolation((String) negative.get("expectedViolation"), failure);
+      assertNamesDirectionAndSource(name, failure);
       assertEquals(before, NodeScanFixtures.sha256(path), "negative fixture " + name + " changed");
     }
   }
@@ -79,6 +81,17 @@ class CsrNegativeTest {
     assertTrue(
         failure.getMessage() != null && !failure.getMessage().isBlank(),
         "negative fixture " + name + " has no deterministic diagnostic");
+  }
+
+  private static void assertNamesDirectionAndSource(String name, RuntimeException failure) {
+    String message = failure.getMessage();
+    assertTrue(
+        message.contains("page "),
+        "negative fixture " + name + " omits the source location: " + message);
+    if (message.contains("group ")) {
+      assertTrue(
+          message.contains("fwd"), "negative fixture " + name + " omits the direction: " + message);
+    }
   }
 
   private static void assertExpectedViolation(String expected, RuntimeException failure) {
@@ -268,10 +281,17 @@ class CsrNegativeTest {
   }
 
   @Test
-  void unsupportedPropertyDataCodecIsRejectedAtOpen() {
-    assertOpenRejected(
-        smallTable("property-codec").int64Property("w").unsupportedPropertyCodec(),
-        "compression code 4");
+  void unsupportedPropertyDataCodecUsesTheStableUnsupportedDiagnostic() {
+    try (SyntheticCsrTable.Built built =
+        smallTable("property-codec").int64Property("w").unsupportedPropertyCodec().build(tempDir)) {
+      UnsupportedFeatureException failure =
+          assertThrows(UnsupportedFeatureException.class, built::open);
+      assertEquals("LBJ-storage-rel-table", failure.diagnosticId());
+      assertTrue(
+          failure.getMessage().contains("unsupported codec"),
+          "unexpected diagnostic: " + failure.getMessage());
+      assertEquals(0, built.file().outstandingLeases());
+    }
   }
 
   @Test
@@ -360,6 +380,43 @@ class CsrNegativeTest {
       } finally {
         out.close();
       }
+    }
+  }
+
+  @Test
+  void negativeNextRelOffsetIsRejectedAtOpen() {
+    long[][] fwd = new long[1][];
+    fwd[0] = new long[] {1};
+    try (SyntheticCsrTable.Built built =
+        SyntheticCsrTable.relationship("negative-next", 500, 2, 2)
+            .direction(RelDirection.FWD, fwd)
+            .nextRelOffset(Long.MIN_VALUE)
+            .build(tempDir)) {
+      FormatException failure = assertThrows(FormatException.class, built::open);
+      assertTrue(
+          failure.getMessage().contains("high bit set"),
+          "unexpected diagnostic: " + failure.getMessage());
+      assertTrue(failure.getMessage().contains("synthetic inner relationship table"));
+    }
+  }
+
+  @Test
+  void corruptDirectionDeclarationFailsWithSourceLocation() {
+    long[][] fwd = new long[1][];
+    fwd[0] = new long[] {1};
+    try (SyntheticCsrTable.Built built =
+        SyntheticCsrTable.relationship("bad-direction", 501, 2, 2)
+            .direction(RelDirection.FWD, fwd)
+            .storageDirectionCode(3)
+            .build(tempDir)) {
+      FormatException failure = assertThrows(FormatException.class, built::open);
+      assertTrue(
+          failure.getMessage().contains("unknown storage direction code 3"),
+          "unexpected diagnostic: " + failure.getMessage());
+      assertTrue(
+          failure.getMessage().contains("page ")
+              || failure.getMessage().contains("synthetic inner relationship table"),
+          "corrupt direction diagnostic omits the source location: " + failure.getMessage());
     }
   }
 

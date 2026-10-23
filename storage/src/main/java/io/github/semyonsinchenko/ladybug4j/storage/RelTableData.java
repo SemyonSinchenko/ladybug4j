@@ -52,12 +52,25 @@ final class RelTableData {
       StorageMetadata.RelDirectionStorage storage,
       int columnCount,
       PageFile file) {
+    if (inner.nextRelOffset() < 0) {
+      throw new FormatException(
+          inner.sourceLocation()
+              + ": "
+              + tableName
+              + " "
+              + direction.lowerName()
+              + ": next relationship offset "
+              + Long.toUnsignedString(inner.nextRelOffset())
+              + " has the high bit set and is not a valid signed offset range");
+    }
     List<CsrGroup> groups = new ArrayList<>();
     long expectedGroup = 0;
     for (StorageMetadata.NodeGroupMetadata group : storage.nodeGroups()) {
       if (group.groupIndex() != expectedGroup) {
         throw new FormatException(
-            tableName
+            group.sourceLocation()
+                + ": "
+                + tableName
                 + " "
                 + direction.lowerName()
                 + ": CSR group index "

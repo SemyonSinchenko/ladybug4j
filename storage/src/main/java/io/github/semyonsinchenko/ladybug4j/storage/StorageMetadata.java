@@ -343,7 +343,9 @@ public record StorageMetadata(
     }
   }
 
-  /** One relationship group's storage: per inner table the node pair and both directions. */
+  /**
+   * One relationship group's storage: per inner table the node pair and its declared directions.
+   */
   public record RelGroupStorage(long groupId, List<InnerRelStorage> inners, String sourceLocation) {
 
     public RelGroupStorage {

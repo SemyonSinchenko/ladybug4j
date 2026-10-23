@@ -114,8 +114,8 @@ chunks are ordinary `ColumnChunk`s of `UINT64`; they are not wrapped in a `Chunk
 - When a list is only partially served because the output is full, the parent cursor and the next
   relationship row are kept, so the following call resumes inside the same list before advancing to
   the next parent.
-- A batch may span node groups: the plan scans one node group at a time and continues with the next
-  group's positions.
+- A non-empty batch does not span node groups: `RelTableScanState::scanNext` returns as soon as a
+  group produces rows, and the next call advances to the next group's positions.
 
 ## Checkpointed deletes and statistics
 

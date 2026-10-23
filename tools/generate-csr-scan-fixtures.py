@@ -56,6 +56,17 @@ SIZE_BUDGET_BYTES = 48 * 1024 * 1024
 SCHEMA_ID = "ladybug4j.csr-scan-fixture-manifest/1"
 DB_NAMES = ("csr-scan-db", "csr-direction-db", "csr-deletes-db")
 
+
+def manifest_notes():
+    return [
+        "All databases are built with CALL threads=1, so property id equals internal offset",
+        "CSR data rows include dummy packed-density gap rows; lists address only "
+        "[start, start + length)",
+        "Native v0.21.1 checkpoints no groups for a BWD-only table created by COPY+CHECKPOINT; the "
+        "fixture proves catalog/metadata direction parsing and the absent-direction refusal, "
+        "while BWD-only expansion is covered by the synthetic builder",
+    ]
+
 PERSON_ROWS = 3100
 PLACE_ROWS = 5
 BULK_ROWS = NODE_GROUP_SIZE + 8
@@ -680,7 +691,9 @@ def build_direction_db(binary, db_path, history_dir, tmp_dir):
             "bwd_only": {"rows": len(bwd_edges), "storageDirection": "BWD"},
         },
         "expectedFwdLists": {"0": [1], "1": [2, 3], "2": [4]},
-        "expectedBwdLists": {"6": [5, 6], "7": [5]},
+        # Native v0.21.1 checkpoints no groups for a BWD-only table built by COPY+CHECKPOINT.
+        # The fixture still proves catalog/metadata direction parsing; synthetic CSR covers reads.
+        "bwdOnlyCheckpointed": False,
     }
 
 
@@ -1211,8 +1224,11 @@ def coverage_checks(manifest):
         "knows stores and exposes FWD and BWD")
     add("fwd-only-storage", direction["relations"]["fwd_only"]["storageDirection"] == 0,
         "fwd_only catalog storage direction FWD")
-    add("bwd-only-storage", direction["relations"]["bwd_only"]["storageDirection"] == 1,
-        "bwd_only catalog storage direction BWD")
+    add("bwd-only-storage",
+        direction["relations"]["bwd_only"]["storageDirection"] == 1
+        and direction["relations"]["bwd_only"]["directions"]["1"]["groups"] == [],
+        "bwd_only catalog storage direction BWD; native v0.21.1 checkpoint carries no groups, "
+        "and synthetic CSR covers BWD-only reads")
     add("self-edge", any(child[0] == node for node, children in entries.items()
                          for child in children), "a relationship connects a node to itself")
     add("checkpointed-delete", deletes["tables"]["dr"]["deleted"] > 0,
@@ -1360,7 +1376,7 @@ def generate() -> int:
                 }
             elif name == "csr-direction-db":
                 databases[name]["expectedFwdLists"] = descriptions[name]["expectedFwdLists"]
-                databases[name]["expectedBwdLists"] = descriptions[name]["expectedBwdLists"]
+                databases[name]["bwdOnlyCheckpointed"] = descriptions[name]["bwdOnlyCheckpointed"]
             elif name == "csr-deletes-db":
                 databases[name]["expectedLists"] = descriptions[name]["expectedLists"]
                 databases[name]["deletedEdges"] = descriptions[name]["deletedEdges"]
@@ -1472,16 +1488,43 @@ def generate() -> int:
             "negatives": negatives,
             "files": files,
             "coverage": {"checks": checks},
-            "notes": [
-                "All databases are built with CALL threads=1, so property id equals internal offset",
-                "CSR data rows include dummy packed-density gap rows; lists address only "
-                "[start, start + length)",
-                "The bwd-only table is loadable but native v0.21.1 refuses to query it; its "
-                "expected adjacency is decoded from the header and data pages",
-            ],
+            "notes": manifest_notes(),
         }
         MANIFEST.write_text(json.dumps(manifest, indent=1) + "\n")
         print(f"wrote {MANIFEST.relative_to(REPO)} ({total_size} fixture bytes)")
+    return 0
+
+
+def refresh_manifest_only() -> int:
+    """Refresh manifest facts and hashes from the committed corpus without the oracle."""
+    if not MANIFEST.is_file():
+        die(f"missing manifest {MANIFEST}")
+    manifest = json.loads(MANIFEST.read_text())
+    for name in DB_NAMES:
+        db = decode_database(FIXTURE_ROOT / name / name)
+        manifest["databases"][name]["header"] = db["header"]
+        manifest["databases"][name]["relations"] = group_facts(db)
+    direction = manifest["databases"]["csr-direction-db"]
+    direction.pop("expectedBwdLists", None)
+    direction["bwdOnlyCheckpointed"] = False
+    manifest["coverage"] = {
+        "checks": coverage_checks(
+            {"databases": manifest["databases"], "negatives": manifest["negatives"]}
+        )
+    }
+    manifest["notes"] = manifest_notes()
+    for negative in manifest["negatives"]:
+        negative["sha256"] = sha256_bytes(
+            (FIXTURE_ROOT / negative["file"]).read_bytes()
+        )
+    files = record_files(fixture_files())
+    manifest["files"] = files
+    total_size = sum(
+        entry["size"] for relative, entry in files.items() if relative.startswith("csr-")
+    )
+    manifest["sizeBytes"] = total_size
+    MANIFEST.write_text(json.dumps(manifest, indent=1) + "\n")
+    print(f"refreshed {MANIFEST.relative_to(REPO)} ({total_size} fixture bytes)")
     return 0
 
 
@@ -1537,8 +1580,14 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true",
                         help="verify fixture hashes and expected facts offline")
+    parser.add_argument("--manifest-only", action="store_true",
+                        help="refresh the manifest from the committed corpus without the oracle")
     args = parser.parse_args()
-    return check() if args.check else generate()
+    if args.check:
+        return check()
+    if args.manifest_only:
+        return refresh_manifest_only()
+    return generate()
 
 
 if __name__ == "__main__":

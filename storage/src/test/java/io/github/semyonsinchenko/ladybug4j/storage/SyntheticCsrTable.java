@@ -109,6 +109,7 @@ final class SyntheticCsrTable {
     private int srcRows;
     private int dstRows;
     private long nextRelOffset = -1;
+    private boolean nextRelOffsetSet;
     private long statsCardinality = -1;
     private boolean splitNeighborSegmentType;
     private boolean unsupportedPropertyCodec;
@@ -130,6 +131,7 @@ final class SyntheticCsrTable {
     private boolean unknownEndpoint;
     private boolean scanFunction;
     private int storageFormatCode;
+    private int storageDirectionOverride = -1;
     private String relationshipPropertyName;
     private LogicalTypeFrame relationshipPropertyType;
     private final Set<Integer> propertyNullRows = new LinkedHashSet<>();
@@ -297,6 +299,7 @@ final class SyntheticCsrTable {
     /** Sets the native {@code nextRelOffset} stored in the inner table record. */
     Builder nextRelOffset(long value) {
       nextRelOffset = value;
+      nextRelOffsetSet = true;
       return this;
     }
 
@@ -309,6 +312,12 @@ final class SyntheticCsrTable {
     /** Appends an empty neighbor segment with a conflicting INT64 type (corruption negative). */
     Builder splitNeighborSegmentType() {
       splitNeighborSegmentType = true;
+      return this;
+    }
+
+    /** Overrides the catalog storage-direction code without changing the serialized directions. */
+    Builder storageDirectionCode(int code) {
+      storageDirectionOverride = code;
       return this;
     }
 
@@ -384,7 +393,7 @@ final class SyntheticCsrTable {
                 "synthetic direction " + direction.lowerName()));
         relationshipRows += built.children;
       }
-      long nextRel = nextRelOffset >= 0 ? nextRelOffset : relationshipRows + 1;
+      long nextRel = nextRelOffsetSet ? nextRelOffset : relationshipRows + 1;
       StorageMetadata.InnerRelStorage inner =
           new StorageMetadata.InnerRelStorage(
               srcTableId,
@@ -404,7 +413,9 @@ final class SyntheticCsrTable {
               propertyCollection(),
               0,
               0,
-              storageDirectionCode(directions),
+              storageDirectionOverride >= 0
+                  ? storageDirectionOverride
+                  : storageDirectionCode(directions),
               "",
               scanFunction,
               List.of(new CatalogEntry.RelTableInfo(srcTableId, dstTableId, relTableId, 0, 0)),

@@ -297,8 +297,9 @@ public final class CommonContracts {
           "PackedChildSlices",
           "LBJ-common-packed-child-slices",
           Set.of(StateOwnership.BATCH_LOCAL),
-          "parent selection reference plus one owned off-heap int64 prefix-offset buffer per "
-              + "batch; synchronous batch state closed by reset or chunk close");
+          "owned ordered parent-position buffer plus an owned off-heap int64 prefix-offset "
+              + "buffer per batch, independent of the output selection; synchronous batch state "
+              + "closed by reset or chunk close");
 
   /** Sealed auxiliary-storage view roles. */
   public static final SupportEntry AUXILIARY_BUFFER =

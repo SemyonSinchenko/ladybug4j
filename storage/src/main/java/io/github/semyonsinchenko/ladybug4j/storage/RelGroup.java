@@ -106,12 +106,14 @@ public final class RelGroup implements StorageTable {
       if (!nodeTableRows.containsKey(info.srcTableId())
           || !nodeTableRows.containsKey(info.dstTableId())) {
         throw new FormatException(
-            entry.name()
+            inner.sourceLocation()
+                + ": "
+                + entry.name()
                 + ": inner table "
                 + RelTable.unsigned(info.relTableOid())
                 + " references a node table absent from the metadata snapshot");
       }
-      requireNativeEndpoints(entry.name(), info, nodeEntries);
+      requireNativeEndpoints(entry.name(), info, inner.sourceLocation(), nodeEntries);
       RelTable table = RelTable.open(entry, info, inner, nodeTableRows, file);
       tables.put(table.relTableId(), table);
       ordered.add(table);
@@ -120,23 +122,39 @@ public final class RelGroup implements StorageTable {
   }
 
   private static void requireNativeEndpoints(
-      String groupName, CatalogEntry.RelTableInfo info, Map<Long, CatalogEntry> nodeEntries) {
-    requireNativeEndpoint(groupName, info.srcTableId(), nodeEntries);
-    requireNativeEndpoint(groupName, info.dstTableId(), nodeEntries);
+      String groupName,
+      CatalogEntry.RelTableInfo info,
+      String sourceLocation,
+      Map<Long, CatalogEntry> nodeEntries) {
+    requireNativeEndpoint(groupName, info.srcTableId(), sourceLocation, nodeEntries);
+    requireNativeEndpoint(groupName, info.dstTableId(), sourceLocation, nodeEntries);
   }
 
   private static void requireNativeEndpoint(
-      String groupName, long nodeTableId, Map<Long, CatalogEntry> nodeEntries) {
+      String groupName,
+      long nodeTableId,
+      String sourceLocation,
+      Map<Long, CatalogEntry> nodeEntries) {
     CatalogEntry nodeEntry = nodeEntries.get(nodeTableId);
     if (nodeEntry == null) {
       throw new FormatException(
-          groupName + ": relationship endpoint node table " + nodeTableId + " is absent");
+          sourceLocation
+              + ": "
+              + groupName
+              + ": relationship endpoint node table "
+              + nodeTableId
+              + " is absent");
     }
     if (nodeEntry.payload() instanceof CatalogEntry.NodeTablePayload payload
         && (payload.partitioning() != null || payload.partitionChild() != null)) {
       throw new UnsupportedFeatureException(
           StorageContracts.STORAGE_TABLE,
-          groupName + ": partitioned node endpoint " + nodeTableId + " is not a native CSR read");
+          sourceLocation
+              + ": "
+              + groupName
+              + ": partitioned node endpoint "
+              + nodeTableId
+              + " is not a native CSR read");
     }
   }
 

@@ -116,6 +116,12 @@ class CsrScanDifferentialTest {
     return out;
   }
 
+  private static Map<String, Object> databaseFacts(String name) {
+    Map<String, Object> manifest = (Map<String, Object>) CsrFixtures.manifest();
+    Map<String, Object> databases = (Map<String, Object>) manifest.get("databases");
+    return (Map<String, Object>) databases.get(name);
+  }
+
   @Test
   void fwdHighDegreeListsMatchReferenceExactly() {
     try (CsrFixtures.Opened opened = CsrFixtures.open("csr-scan-db", "knows")) {
@@ -177,6 +183,44 @@ class CsrScanDifferentialTest {
       assertEquals(6144, table.degree(RelDirection.BWD, 9));
       assertEquals(1, table.degree(RelDirection.FWD, 3099));
       assertEquals(6144, table.count(RelDirection.BWD, 9, 10));
+    }
+  }
+
+  @Test
+  void degreeAndCountReportStableDecodeAccounting() {
+    try (CsrFixtures.Opened opened = CsrFixtures.open("csr-scan-db", "knows")) {
+      RelTable table = opened.table();
+      ScanMetrics first = new ScanMetrics();
+      ScanMetrics second = new ScanMetrics();
+      assertEquals(2047, table.degree(RelDirection.FWD, 8, null, first));
+      assertEquals(2047, table.degree(RelDirection.FWD, 8, null, second));
+      assertEquals(first.snapshot(), second.snapshot());
+      assertTrue(first.pagesRead() > 0);
+      assertTrue(first.valuesDecoded() > 0);
+
+      ScanMetrics empty = new ScanMetrics();
+      assertEquals(0, table.degree(RelDirection.FWD, 8, emptyMask(), empty));
+      assertEquals(0, empty.pagesRead());
+      assertEquals(1, empty.pagesSkipped(ScanMetrics.SkipReason.SEMI_MASK_EMPTY));
+
+      ScanMetrics range = new ScanMetrics();
+      assertEquals(6144, table.count(RelDirection.BWD, 9, 10, null, range));
+      assertTrue(range.pagesRead() > 0);
+    }
+  }
+
+  @Test
+  void shortHeaderTailNodesAreEmpty() {
+    try (CsrFixtures.Opened opened = CsrFixtures.open("csr-scan-db", "bulkempty")) {
+      RelTable table = opened.table();
+      long tail = 100_000;
+      assertEquals(0, table.degree(RelDirection.FWD, tail));
+      assertEquals(0, table.count(RelDirection.FWD, tail, tail + 1));
+      RelTableScanState scan = table.scan(RelDirection.FWD, List.of(0, 1), governor, scope);
+      DataChunk out = outputFor(table, List.of(0, 1));
+      scan.init(boundVector(table.srcTableId(), tail));
+      assertEquals(-1, scan.next(out));
+      assertEquals(0, out.rowCount());
     }
   }
 
@@ -394,6 +438,48 @@ class CsrScanDifferentialTest {
   }
 
   @Test
+  void fwdOnlyExpansionMatchesExpectedLists() {
+    Map<String, Object> expected = databaseFacts("csr-direction-db");
+    Map<String, Object> fwdLists = (Map<String, Object>) expected.get("expectedFwdLists");
+    try (CsrFixtures.Opened opened = CsrFixtures.open("csr-direction-db", "fwd_only")) {
+      RelTable table = opened.table();
+      for (Map.Entry<String, Object> entry : fwdLists.entrySet()) {
+        long node = Long.parseLong(entry.getKey());
+        List<long[]> actual = children(table, RelDirection.FWD, node);
+        List<Object> expectedChildren = (List<Object>) entry.getValue();
+        assertEquals(expectedChildren.size(), actual.size(), "node " + node);
+        for (int i = 0; i < expectedChildren.size(); i++) {
+          assertEquals(
+              ((Number) expectedChildren.get(i)).longValue(),
+              actual.get(i)[0],
+              "node " + node + " child " + i);
+        }
+      }
+    }
+  }
+
+  @Test
+  void deletedExpansionMatchesExpectedLists() {
+    Map<String, Object> expected = databaseFacts("csr-deletes-db");
+    Map<String, Object> lists = (Map<String, Object>) expected.get("expectedLists");
+    try (CsrFixtures.Opened opened = CsrFixtures.open("csr-deletes-db", "dr")) {
+      RelTable table = opened.table();
+      for (Map.Entry<String, Object> entry : lists.entrySet()) {
+        long node = Long.parseLong(entry.getKey());
+        List<long[]> actual = children(table, RelDirection.FWD, node);
+        List<Object> expectedChildren = (List<Object>) entry.getValue();
+        assertEquals(expectedChildren.size(), actual.size(), "node " + node);
+        for (int i = 0; i < expectedChildren.size(); i++) {
+          assertEquals(
+              ((Number) expectedChildren.get(i)).longValue(),
+              actual.get(i)[0],
+              "node " + node + " child " + i);
+        }
+      }
+    }
+  }
+
+  @Test
   void sameNodeSelfEdgeExpandsBothDirections() {
     try (CsrFixtures.Opened opened = CsrFixtures.open("csr-scan-db", "knows")) {
       RelTable table = opened.table();
@@ -449,6 +535,94 @@ class CsrScanDifferentialTest {
               java.nio.charset.StandardCharsets.UTF_8));
       assertFalse(out.vector(3).isNull(0));
     }
+  }
+
+  @Test
+  void capturedOracleRowsMatchExpansion() {
+    int compared = 0;
+    compared +=
+        compareCapturedOracleRows(
+            "csr-scan-db",
+            "knows",
+            RelDirection.FWD,
+            List.of(0, 1, 2, 3),
+            "knows-fwd-",
+            List.of("a.id", "e._ID", "b.id", "e.w", "e.note"));
+    compared +=
+        compareCapturedOracleRows(
+            "csr-deletes-db",
+            "dr",
+            RelDirection.FWD,
+            List.of(0, 1, 2),
+            "dr-fwd-",
+            List.of("a.id", "e._ID", "b.id", "e.w"));
+    assertTrue(compared >= 6, "expected several captured lists, compared " + compared);
+  }
+
+  private int compareCapturedOracleRows(
+      String database,
+      String tableName,
+      RelDirection direction,
+      List<Integer> projection,
+      String labelPrefix,
+      List<String> expectedColumns) {
+    Map<String, Object> facts = databaseFacts(database);
+    List<Map<String, Object>> captures = (List<Map<String, Object>>) facts.get("captures");
+    int compared = 0;
+    try (CsrFixtures.Opened opened = CsrFixtures.open(database, tableName)) {
+      RelTable table = opened.table();
+      RelTableScanState scan = table.scan(direction, projection, governor, scope);
+      DataChunk out = outputFor(table, projection);
+      for (Map<String, Object> capture : captures) {
+        String label = (String) capture.get("label");
+        String expectedFile = (String) capture.get("expectedRowsFile");
+        List<Object> columns = (List<Object>) capture.get("columns");
+        if (label == null
+            || expectedFile == null
+            || !label.startsWith(labelPrefix)
+            || !columns.equals(expectedColumns)) {
+          continue;
+        }
+        Map<String, Object> expected =
+            (Map<String, Object>)
+                NodeScanFixtures.MiniJson.parse(CsrFixtures.root().resolve(expectedFile));
+        List<Object> rows = (List<Object>) expected.get("rows");
+        if (rows.isEmpty() || rows.size() > 8) {
+          continue;
+        }
+        List<Object> first = (List<Object>) rows.get(0);
+        long parent = Long.parseLong((String) first.get(0));
+        scan.init(boundVector(table.srcTableId(), parent));
+        int count = scan.next(out);
+        assertEquals(rows.size(), count, label);
+        for (int row = 0; row < count; row++) {
+          List<Object> captured = (List<Object>) rows.get(row);
+          assertEquals(parent, Long.parseLong((String) captured.get(0)), label);
+          String[] relationship = ((String) captured.get(1)).split(":");
+          assertEquals(Long.parseLong(relationship[1]), out.vector(1).getId(row).offset(), label);
+          assertEquals(
+              Long.parseLong((String) captured.get(2)), out.vector(0).getId(row).offset(), label);
+          assertEquals(Long.parseLong((String) captured.get(3)), out.vector(2).getLong(row), label);
+          if (captured.size() > 4) {
+            String note = (String) captured.get(4);
+            if (note == null || note.isEmpty()) {
+              assertTrue(out.vector(3).isNull(row), label + " row " + row + " should be null");
+            } else {
+              assertEquals(note, utf8(out, 3, row), label);
+            }
+          }
+        }
+        assertEquals(-1, scan.next(out), label + " served more than one batch");
+        compared++;
+      }
+    }
+    return compared;
+  }
+
+  private static String utf8(DataChunk chunk, int slot, int row) {
+    return new String(
+        chunk.vector(slot).utf8Bytes(row).toArray(java.lang.foreign.ValueLayout.JAVA_BYTE),
+        java.nio.charset.StandardCharsets.UTF_8);
   }
 
   @Test
@@ -558,6 +732,18 @@ class CsrScanDifferentialTest {
       FormatException failure =
           assertThrows(FormatException.class, () -> scan.init(boundVector(0, 5000)));
       assertTrue(failure.getMessage().contains("5000"));
+      assertEquals(0, opened.file().outstandingLeases());
+    }
+  }
+
+  @Test
+  void boundNodeFromAnotherTableIsRejectedBeforeExpansion() {
+    try (CsrFixtures.Opened opened = CsrFixtures.open("csr-scan-db", "knows")) {
+      RelTable table = opened.table();
+      RelTableScanState scan = table.scan(RelDirection.FWD, List.of(0, 1), governor, scope);
+      FormatException failure =
+          assertThrows(FormatException.class, () -> scan.init(boundVector(999, 0)));
+      assertTrue(failure.getMessage().contains("not in the bound table"));
       assertEquals(0, opened.file().outstandingLeases());
     }
   }

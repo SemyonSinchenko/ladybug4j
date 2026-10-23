@@ -48,6 +48,14 @@ public final class Codecs {
     return "UNCOMPRESSED(0), INTEGER_BITPACKING(1), BOOLEAN_BITPACKING(2), CONSTANT(3)";
   }
 
+  /** Whether {@code compressionCode} is in the supported set. */
+  static boolean isSupported(int compressionCode) {
+    return compressionCode == UNCOMPRESSED
+        || compressionCode == CONSTANT
+        || compressionCode == INTEGER_BITPACKING
+        || compressionCode == BOOLEAN_BITPACKING;
+  }
+
   /** Rejects a compression code outside the required set. */
   static void requireKnown(int compressionCode, String sourceLocation) {
     switch (compressionCode) {

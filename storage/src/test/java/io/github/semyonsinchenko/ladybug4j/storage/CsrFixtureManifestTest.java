@@ -54,6 +54,76 @@ class CsrFixtureManifestTest {
               "page-range-negative",
               "header-count-negative"));
 
+  /** Every required manifest case names at least one executable test that consumes it. */
+  private static final Map<String, String> CONSUMED_BY =
+      Map.ofEntries(
+          Map.entry(
+              "empty-list", "CsrScanDifferentialTest#zeroChildParentsAreOmittedFromThePackedBatch"),
+          Map.entry("single-list", "CsrScanDifferentialTest#capturedOracleRowsMatchExpansion"),
+          Map.entry(
+              "mixed-list", "CsrScanDifferentialTest#degreeAndCountAreExactAndAgreeWithExpansion"),
+          Map.entry(
+              "degree-2047", "CsrScanDifferentialTest#fwdHighDegreeListsMatchReferenceExactly"),
+          Map.entry(
+              "degree-2048", "CsrScanDifferentialTest#fwdHighDegreeListsMatchReferenceExactly"),
+          Map.entry(
+              "degree-2049", "CsrScanDifferentialTest#fwdHighDegreeListsMatchReferenceExactly"),
+          Map.entry(
+              "tail-list", "CsrScanDifferentialTest#degreeAndCountAreExactAndAgreeWithExpansion"),
+          Map.entry(
+              "batch-spanning-list",
+              "CsrScanDifferentialTest#fwdHighDegreeListsMatchReferenceExactly"),
+          Map.entry(
+              "both-directions", "CsrScanDifferentialTest#sameNodeSelfEdgeExpandsBothDirections"),
+          Map.entry(
+              "fwd-only-storage", "CsrScanDifferentialTest#fwdOnlyExpansionMatchesExpectedLists"),
+          Map.entry(
+              "bwd-only-storage", "SyntheticCsrTableTest#persistedDirectionVariantsAreHonored"),
+          Map.entry("self-edge", "CsrScanDifferentialTest#sameNodeSelfEdgeExpandsBothDirections"),
+          Map.entry(
+              "checkpointed-delete",
+              "CsrScanDifferentialTest#deletedExpansionMatchesExpectedLists"),
+          Map.entry(
+              "multi-node-group",
+              "CsrScanDifferentialTest#multiNodeGroupExpansionPublishesOrderedParents"),
+          Map.entry("int64-property", "CsrScanDifferentialTest#capturedOracleRowsMatchExpansion"),
+          Map.entry("string-property", "CsrScanDifferentialTest#capturedOracleRowsMatchExpansion"),
+          Map.entry(
+              "timestamp-placeholder",
+              "CsrScanDifferentialTest#timestampPropertyIsRejectedBeforePages"),
+          Map.entry(
+              "packed-csr-gap", "CsrScanDifferentialTest#fwdHighDegreeListsMatchReferenceExactly"),
+          Map.entry("short-header", "CsrScanDifferentialTest#shortHeaderTailNodesAreEmpty"),
+          Map.entry("constant-header", "SyntheticCsrTableTest#supportedHeaderAndDataCodecsDecode"),
+          Map.entry("bitpacked-header", "SyntheticCsrTableTest#supportedHeaderAndDataCodecsDecode"),
+          Map.entry(
+              "header-offset-negative", "CsrNegativeTest#eachMutatedFixtureFailsBeforePublication"),
+          Map.entry(
+              "header-length-negative", "CsrNegativeTest#eachMutatedFixtureFailsBeforePublication"),
+          Map.entry(
+              "data-row-negative", "CsrNegativeTest#eachMutatedFixtureFailsBeforePublication"),
+          Map.entry(
+              "data-column-negative", "CsrNegativeTest#eachMutatedFixtureFailsBeforePublication"),
+          Map.entry(
+              "page-range-negative", "CsrNegativeTest#eachMutatedFixtureFailsBeforePublication"),
+          Map.entry(
+              "header-count-negative", "CsrNegativeTest#eachMutatedFixtureFailsBeforePublication"));
+
+  @Test
+  void everyRequiredCaseNamesAnExistingConsumingTest() throws Exception {
+    assertEquals(REQUIRED_CASES, CONSUMED_BY.keySet());
+    String packageName = CsrFixtureManifestTest.class.getPackageName();
+    for (Map.Entry<String, String> entry : CONSUMED_BY.entrySet()) {
+      String[] reference = entry.getValue().split("#");
+      assertEquals(2, reference.length, entry.getKey());
+      Class<?> testClass = Class.forName(packageName + "." + reference[0]);
+      boolean found =
+          java.util.Arrays.stream(testClass.getDeclaredMethods())
+              .anyMatch(method -> method.getName().equals(reference[1]));
+      assertTrue(found, "missing consuming test " + entry.getValue());
+    }
+  }
+
   @SuppressWarnings("unchecked")
   @Test
   void manifestProvenanceHashesAndCoverageAreComplete() throws Exception {

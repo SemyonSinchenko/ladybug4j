@@ -252,9 +252,11 @@ hide rows and the distinction is exactly what the degree tests must pin.
 
 `ScanMetrics` gains counters for served parents, emitted children, and rows dropped by a neighbor
 mask; page/byte/value/copy counters and the emitted-morsel counter reuse the existing vocabulary.
-CSR skips reuse `VISIBILITY_EMPTY` and `SEMI_MASK_EMPTY` (an enabled neighbor mask with no masked
-offset); no value-predicate zone map is claimed this stage. Counters are worker-local and repeated
-identical reads must produce identical snapshots. `FormatInspector.Report` gains a deterministic CSR section built from
+CSR scans reuse `SEMI_MASK_EMPTY` (an enabled neighbor mask with no masked offset) and record
+row-level visibility drops; `VISIBILITY_EMPTY` remains a node-scan page skip. Degree and count
+helpers accept a caller-owned `ScanMetrics` so their reads expose the same stable accounting; no
+value-predicate zone map is claimed this stage. Counters are worker-local and repeated identical
+reads must produce identical snapshots. `FormatInspector.Report` gains a deterministic CSR section built from
 catalog/metadata facts only: group, inner table, stored directions, node-group count, header value
 count, data rows, per-column codecs, support status, and delivered scope.
 

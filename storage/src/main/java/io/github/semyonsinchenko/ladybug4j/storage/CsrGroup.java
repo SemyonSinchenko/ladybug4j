@@ -5,6 +5,7 @@ import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.SerializedLogicalType;
 import io.github.semyonsinchenko.ladybug4j.common.support.StateOwnership;
 import io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry;
+import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
 import io.github.semyonsinchenko.ladybug4j.storage.StorageMetadata.ChunkedGroupBody;
 import io.github.semyonsinchenko.ladybug4j.storage.StorageMetadata.ColumnChunk;
 import io.github.semyonsinchenko.ladybug4j.storage.StorageMetadata.NodeGroupMetadata;
@@ -84,9 +85,10 @@ public final class CsrGroup {
       NodeGroupMetadata metadata,
       int columnCount,
       PageFile file) {
+    String where = tableName + " " + direction.lowerName() + " group " + metadata.groupIndex();
     if (!metadata.isCsr()) {
       throw new FormatException(
-          tableName + " group " + metadata.groupIndex() + ": expected a CSR-format node group");
+          metadata.sourceLocation() + ": " + where + ": expected a CSR-format node group");
     }
     if (metadata.checkpointed() == null) {
       return new CsrGroup(
@@ -105,20 +107,18 @@ public final class CsrGroup {
     List<ColumnChunk> lengthChunks = metadata.checkpointed().csrLengthChunks();
     if (offsetChunks.size() != 1 || lengthChunks.size() != 1) {
       throw new FormatException(
-          tableName
-              + " group "
-              + metadata.groupIndex()
+          metadata.sourceLocation()
+              + ": "
+              + where
               + ": a CSR header carries exactly one offset and one length chunk");
     }
-    long offsetValues =
-        requireHeaderChunk(tableName, metadata, offsetChunks.get(0), "offset", file);
-    long lengthValues =
-        requireHeaderChunk(tableName, metadata, lengthChunks.get(0), "length", file);
+    long offsetValues = requireHeaderChunk(where, offsetChunks.get(0), "offset", file);
+    long lengthValues = requireHeaderChunk(where, lengthChunks.get(0), "length", file);
     if (offsetValues != lengthValues) {
       throw new FormatException(
-          tableName
-              + " group "
-              + metadata.groupIndex()
+          offsetChunks.get(0).sourceLocation()
+              + ": "
+              + where
               + ": CSR offset/length header counts disagree: "
               + offsetValues
               + " vs "
@@ -126,18 +126,18 @@ public final class CsrGroup {
     }
     if (body.startRowIdx() != 0) {
       throw new FormatException(
-          tableName
-              + " group "
-              + metadata.groupIndex()
+          metadata.sourceLocation()
+              + ": "
+              + where
               + ": chunked CSR body starts at row "
               + body.startRowIdx()
               + " instead of 0");
     }
     if (body.chunks().size() != columnCount) {
       throw new FormatException(
-          tableName
-              + " group "
-              + metadata.groupIndex()
+          metadata.sourceLocation()
+              + ": "
+              + where
               + ": body carries "
               + body.chunks().size()
               + " columns but the catalog declares "
@@ -149,9 +149,9 @@ public final class CsrGroup {
       ColumnChunk chunk = body.chunks().get(columnId);
       if (chunk.segments().isEmpty()) {
         throw new FormatException(
-            tableName
-                + " group "
-                + metadata.groupIndex()
+            chunk.sourceLocation()
+                + ": "
+                + where
                 + " column "
                 + columnId
                 + ": chunk carries no segments");
@@ -159,15 +159,18 @@ public final class CsrGroup {
       long sum = 0;
       for (StorageMetadata.ColumnChunkData segment : chunk.segments()) {
         sum = Math.addExact(sum, segment.numValues());
-        validateSegment(tableName, metadata.groupIndex(), columnId, segment, file);
+        if (columnId >= 2) {
+          requireSupportedPropertyCodecs(where, columnId, segment);
+        }
+        validateSegment(where, columnId, segment, file);
       }
       if (rows == null) {
         rows = sum;
       } else if (rows != sum) {
         throw new FormatException(
-            tableName
-                + " group "
-                + metadata.groupIndex()
+            chunk.sourceLocation()
+                + ": "
+                + where
                 + " column "
                 + columnId
                 + ": segments cover "
@@ -177,8 +180,7 @@ public final class CsrGroup {
       }
     }
     long dataRows = rows == null ? 0 : rows;
-    validateTerminalOffset(
-        tableName, metadata.groupIndex(), offsetChunks.get(0), offsetValues, dataRows, file);
+    validateTerminalOffset(tableName, where, offsetChunks.get(0), offsetValues, dataRows, file);
     return new CsrGroup(
         tableName,
         direction,
@@ -192,12 +194,52 @@ public final class CsrGroup {
   }
 
   /**
+   * Rejects an unknown codec on a relationship property column as an unsupported feature, before
+   * any page read. Neighbor and {@code _ID} columns keep the format-level rejection: a corrupt core
+   * column is a malformed database, not an unsupported property body.
+   */
+  private static void requireSupportedPropertyCodecs(
+      String where, int columnId, StorageMetadata.ColumnChunkData segment) {
+    requireSupportedPropertyCodec(where, columnId, segment, segment.metadata());
+    if (segment.nullData() != null) {
+      requireSupportedPropertyCodec(where, columnId, segment, segment.nullData());
+    }
+    StorageMetadata.StringChunkData strings = segment.stringData();
+    if (strings != null) {
+      requireSupportedPropertyCodec(where, columnId, segment, strings.indexChunk().metadata());
+      requireSupportedPropertyCodec(
+          where, columnId, segment, strings.dictionaryOffsetChunk().metadata());
+      requireSupportedPropertyCodec(
+          where, columnId, segment, strings.dictionaryDataChunk().metadata());
+    }
+  }
+
+  private static void requireSupportedPropertyCodec(
+      String where,
+      int columnId,
+      StorageMetadata.ColumnChunkData segment,
+      StorageMetadata.ColumnChunkMetadata metadata) {
+    int code = metadata.compression().compressionCode();
+    if (!Codecs.isSupported(code)) {
+      throw new UnsupportedFeatureException(
+          StorageContracts.REL_TABLE,
+          metadata.sourceLocation()
+              + ": "
+              + where
+              + " relationship property column "
+              + columnId
+              + " uses unsupported codec "
+              + Codecs.name(code));
+    }
+  }
+
+  /**
    * The final stored region end must equal the data-row count. Packed-density gaps are inside the
    * final region, so a shorter terminal offset would silently leave trailing rows unaddressed.
    */
   private static void validateTerminalOffset(
       String tableName,
-      long groupIndex,
+      String where,
       ColumnChunk offsetChunk,
       long headerValues,
       long dataRows,
@@ -205,9 +247,9 @@ public final class CsrGroup {
     if (headerValues == 0) {
       if (dataRows != 0) {
         throw new FormatException(
-            tableName
-                + " group "
-                + groupIndex
+            offsetChunk.sourceLocation()
+                + ": "
+                + where
                 + ": CSR header holds no offsets but the data body has "
                 + dataRows
                 + " rows");
@@ -229,9 +271,9 @@ public final class CsrGroup {
     offsets.decodeContiguous(headerValues - 1, 1, terminal, 0);
     if (terminal[0] < 0 || terminal[0] != dataRows) {
       throw new FormatException(
-          tableName
-              + " group "
-              + groupIndex
+          first.sourceLocation()
+              + ": "
+              + where
               + ": final CSR region end "
               + terminal[0]
               + " differs from the "
@@ -241,12 +283,12 @@ public final class CsrGroup {
   }
 
   private static long requireHeaderChunk(
-      String tableName, NodeGroupMetadata metadata, ColumnChunk chunk, String name, PageFile file) {
+      String where, ColumnChunk chunk, String name, PageFile file) {
     if (chunk.segments().isEmpty()) {
       throw new FormatException(
-          tableName
-              + " group "
-              + metadata.groupIndex()
+          chunk.sourceLocation()
+              + ": "
+              + where
               + ": CSR header "
               + name
               + " chunk carries no segments");
@@ -258,6 +300,8 @@ public final class CsrGroup {
           || type.physicalCode() != SerializedLogicalType.PHYSICAL_UINT64) {
         throw new FormatException(
             segment.sourceLocation()
+                + ": "
+                + where
                 + ": CSR header "
                 + name
                 + " stores "
@@ -266,17 +310,29 @@ public final class CsrGroup {
       }
       if (segment.numValues() < 0) {
         throw new FormatException(
-            segment.sourceLocation() + ": CSR header " + name + " declares negative values");
+            segment.sourceLocation()
+                + ": "
+                + where
+                + ": CSR header "
+                + name
+                + " declares negative values");
       }
       values = Math.addExact(values, segment.numValues());
       if (segment.nullData() != null) {
         throw new FormatException(
-            segment.sourceLocation() + ": CSR header " + name + " carries a null side-chunk");
+            segment.sourceLocation()
+                + ": "
+                + where
+                + ": CSR header "
+                + name
+                + " carries a null side-chunk");
       }
       int code = segment.metadata().compression().compressionCode();
       if (code == Codecs.BOOLEAN_BITPACKING || code == 4) {
         throw new FormatException(
             segment.sourceLocation()
+                + ": "
+                + where
                 + ": CSR header "
                 + name
                 + " uses unsupported codec "
@@ -287,6 +343,8 @@ public final class CsrGroup {
         if (!range.isAbsent()) {
           throw new FormatException(
               segment.sourceLocation()
+                  + ": "
+                  + where
                   + ": constant CSR header "
                   + name
                   + " segment must occupy zero pages, got "
@@ -295,12 +353,16 @@ public final class CsrGroup {
       } else if (segment.numValues() > 0 && (range.isAbsent() || range.numPages() == 0)) {
         throw new FormatException(
             segment.sourceLocation()
+                + ": "
+                + where
                 + ": non-constant CSR header "
                 + name
                 + " segment declares no pages");
       } else if (!range.isAbsent() && range.endPageExclusive() > file.filePageCount()) {
         throw new FormatException(
             segment.sourceLocation()
+                + ": "
+                + where
                 + ": page range "
                 + range
                 + " leaves the file's "
@@ -310,9 +372,9 @@ public final class CsrGroup {
     }
     if (values > MAX_HEADER_VALUES) {
       throw new FormatException(
-          tableName
-              + " group "
-              + metadata.groupIndex()
+          chunk.sourceLocation()
+              + ": "
+              + where
               + ": CSR header "
               + name
               + " holds "
@@ -324,17 +386,17 @@ public final class CsrGroup {
   }
 
   private static void validateSegment(
-      String tableName,
-      long groupIndex,
-      int columnId,
-      StorageMetadata.ColumnChunkData segment,
-      PageFile file) {
+      String where, int columnId, StorageMetadata.ColumnChunkData segment, PageFile file) {
     if (segment.numValues() < 0) {
       throw new FormatException(
-          segment.sourceLocation() + ": segment declares a negative value count");
+          segment.sourceLocation()
+              + ": "
+              + where
+              + " column "
+              + columnId
+              + ": segment declares a negative value count");
     }
-    ChunkedNodeGroup.validateSegment(
-        tableName, "group " + groupIndex, columnId, segment, file.filePageCount());
+    ChunkedNodeGroup.validateSegment(where, "chunk", columnId, segment, file.filePageCount());
   }
 
   /** The relationship table's catalog name. */
@@ -370,6 +432,25 @@ public final class CsrGroup {
   /** The per-column chunks in column-id order. */
   List<ColumnChunk> chunks() {
     return dataChunks;
+  }
+
+  /** The source location of the offset header chunk, or {@code "unknown source"}. */
+  String offsetSourceLocation() {
+    return chunkSource(offsetChunk);
+  }
+
+  /** The source location of the length header chunk, or {@code "unknown source"}. */
+  String lengthSourceLocation() {
+    return chunkSource(lengthChunk);
+  }
+
+  /** The source location of one data column chunk. */
+  String columnSourceLocation(int columnId) {
+    return chunkSource(dataChunks.get(columnId));
+  }
+
+  private static String chunkSource(ColumnChunk chunk) {
+    return chunk == null ? "unknown source" : chunk.sourceLocation();
   }
 
   /** Opens the CSR offset header column for one scan's selective decode. */
