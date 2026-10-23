@@ -123,12 +123,9 @@ final class RelTableData {
     return groups.get((int) groupIndex);
   }
 
-  /** Validates a decoded relationship column layout against the catalog column definitions. */
+  /** Validates every decoded relationship column segment against the catalog column definitions. */
   static void validateColumnTypes(
-      String tableName,
-      List<CsrGroup> groups,
-      LogicalTypeFrame[] columnTypes,
-      long neighborTableId) {
+      String tableName, List<CsrGroup> groups, LogicalTypeFrame[] columnTypes) {
     for (CsrGroup group : groups) {
       if (group.isEmpty()) {
         continue;
@@ -139,28 +136,34 @@ final class RelTableData {
             tableName + " group " + group.groupIndex() + ": column count differs");
       }
       for (int columnId = 0; columnId < chunks.size(); columnId++) {
-        StorageMetadata.ColumnChunkData first = chunks.get(columnId).segments().get(0);
         LogicalTypeFrame expected = columnTypes[columnId];
-        if (columnId == 0) {
-          if (first.dataType().logicalCode() != 42 || first.dataType().physicalCode() != 14) {
+        for (StorageMetadata.ColumnChunkData segment : chunks.get(columnId).segments()) {
+          LogicalTypeFrame actual = segment.dataType();
+          if (columnId == 0) {
+            if (actual.logicalCode() != 42 || actual.physicalCode() != 14) {
+              throw new FormatException(
+                  segment.sourceLocation()
+                      + ": relationship table "
+                      + tableName
+                      + " group "
+                      + group.groupIndex()
+                      + ": neighbor column is not INTERNAL_ID");
+            }
+          } else if (actual.logicalCode() != expected.logicalCode()
+              || actual.physicalCode() != expected.physicalCode()) {
             throw new FormatException(
-                tableName
+                segment.sourceLocation()
+                    + ": relationship table "
+                    + tableName
                     + " group "
                     + group.groupIndex()
-                    + ": neighbor column is not INTERNAL_ID");
+                    + " column "
+                    + columnId
+                    + ": stored "
+                    + actual
+                    + " does not match catalog "
+                    + expected);
           }
-        } else if (first.dataType().logicalCode() != expected.logicalCode()
-            || first.dataType().physicalCode() != expected.physicalCode()) {
-          throw new FormatException(
-              tableName
-                  + " group "
-                  + group.groupIndex()
-                  + " column "
-                  + columnId
-                  + ": stored "
-                  + first.dataType()
-                  + " does not match catalog "
-                  + expected);
         }
       }
     }

@@ -184,8 +184,8 @@ public final class StorageContracts {
           "LBJ-storage-scan-metrics",
           Set.of(StateOwnership.WORKER_LOCAL),
           "pages read/skipped by reason, groups and segments skipped, bytes read/decompressed/"
-              + "copied with reasons, values decoded, rows dropped by visibility and predicates, "
-              + "morsels emitted");
+              + "copied with reasons, values decoded, rows dropped by visibility, predicates, and "
+              + "neighbor masks, parents served, children emitted, and morsels emitted");
 
   /** The per-worker scan state of one node group. */
   public static final SupportEntry NODE_GROUP_SCAN_STATE =
@@ -362,16 +362,16 @@ public final class StorageContracts {
               + "page ranges, int128 database id, uint8 header format version 2, uint32 "
               + "data-file page count (49 bytes total)");
 
-  /** F0 inspection core with validated opaque payload ranges. */
+  /** Catalog/metadata and node/CSR inspection on the validated F0 header. */
   public static final SupportEntry FORMAT_INSPECTOR =
       implemented(
           "storage",
           "FormatInspector",
           "LBJ-storage-format-inspector",
           Set.of(StateOwnership.EXECUTION_GLOBAL),
-          "F0 only: read-only validation of v0.21.1 storage-version-47 headers, geometry, and "
-              + "page references; payloads beyond the header are reported as bounded opaque "
-              + "ranges and never decoded");
+          "F1 catalog/metadata and node/CSR inspection on the validated F0 header: catalog sets, "
+              + "storage metadata, node-scan and CSR relationship geometry/codecs; data pages, "
+              + "index content, WAL replay, writes, and query execution stay unsupported");
 
   /** Out-of-core spilling placeholder. */
   public static final SupportEntry SPILLING =

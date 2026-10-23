@@ -394,6 +394,46 @@ class CsrScanDifferentialTest {
   }
 
   @Test
+  void sameNodeSelfEdgeExpandsBothDirections() {
+    try (CsrFixtures.Opened opened = CsrFixtures.open("csr-scan-db", "knows")) {
+      RelTable table = opened.table();
+      List<long[]> fwd = children(table, RelDirection.FWD, 6);
+      List<long[]> bwd = children(table, RelDirection.BWD, 6);
+      assertEquals(1, fwd.size());
+      assertEquals(1, bwd.size());
+      assertEquals(6, fwd.get(0)[0]);
+      assertEquals(8, fwd.get(0)[1]);
+      assertEquals(6, bwd.get(0)[0]);
+      assertEquals(8, bwd.get(0)[1]);
+      assertEquals(1, table.degree(RelDirection.FWD, 6));
+      assertEquals(1, table.degree(RelDirection.BWD, 6));
+    }
+  }
+
+  private List<long[]> children(RelTable table, RelDirection direction, long node) {
+    RelTableScanState scan = table.scan(direction, List.of(0, 1), governor, scope);
+    DataChunk out = outputFor(table, List.of(0, 1));
+    scan.init(boundVector(0, node));
+    long expectedNeighborTable =
+        direction == RelDirection.FWD ? table.dstTableId() : table.srcTableId();
+    List<long[]> children = new ArrayList<>();
+    while (true) {
+      int count = scan.next(out);
+      if (count < 0) {
+        break;
+      }
+      for (int row = 0; row < count; row++) {
+        InternalId neighbor = out.vector(0).getId(row);
+        InternalId relationship = out.vector(1).getId(row);
+        assertEquals(expectedNeighborTable, neighbor.tableId());
+        assertEquals(table.relTableId(), relationship.tableId());
+        children.add(new long[] {neighbor.offset(), relationship.offset()});
+      }
+    }
+    return children;
+  }
+
+  @Test
   void projectedPropertiesAndNullsMatchOracle() {
     try (CsrFixtures.Opened opened = CsrFixtures.open("csr-scan-db", "knows")) {
       RelTable table = opened.table();

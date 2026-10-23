@@ -166,8 +166,7 @@ public final class RelTable implements StorageTable {
       }
       RelTableData tableData =
           RelTableData.open(entry.name(), direction, inner, directionStorage, columnCount, file);
-      RelTableData.validateColumnTypes(
-          entry.name(), tableData.groups(), types, tableData.neighborTableId());
+      RelTableData.validateColumnTypes(entry.name(), tableData.groups(), types);
       data.put(direction, tableData);
     }
     Long srcRows = nodeTableRows.get(inner.srcTableId());

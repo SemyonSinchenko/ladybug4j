@@ -125,6 +125,39 @@ class SyntheticCsrTableTest {
   }
 
   @Test
+  void zeroRelationshipRowsYieldZeroDegreeAndNoChildren(@TempDir Path tempDir) {
+    long[][] fwd = new long[4][];
+    try (SyntheticCsrTable.Built built =
+        SyntheticCsrTable.relationship("zero-rows", 19, 2, 2)
+            .rows(4, 4)
+            .direction(RelDirection.FWD, fwd)
+            .build(tempDir)) {
+      RelTable table = built.open().tables().get(0);
+      assertEquals(0, table.degree(RelDirection.FWD, 0));
+      assertEquals(0, table.count(RelDirection.FWD, 0, 4));
+      assertEquals(0, expand(table, RelDirection.FWD, 0).size());
+    }
+  }
+
+  @Test
+  void declaredStatisticsDoNotOverrideHeaderGeometry(@TempDir Path tempDir) {
+    long[][] fwd = new long[2][];
+    fwd[0] = new long[] {1};
+    try (SyntheticCsrTable.Built built =
+        SyntheticCsrTable.relationship("stats-lie", 20, 2, 2)
+            .rows(2, 2)
+            .direction(RelDirection.FWD, fwd)
+            .statsCardinality(99)
+            .nextRelOffset(2)
+            .build(tempDir)) {
+      RelTable table = built.open().tables().get(0);
+      assertEquals(1, table.degree(RelDirection.FWD, 0));
+      assertEquals(1, table.count(RelDirection.FWD, 0, 2));
+      assertEquals(1, expand(table, RelDirection.FWD, 0).size());
+    }
+  }
+
+  @Test
   void persistedDirectionVariantsAreHonored(@TempDir Path tempDir) {
     long[][] fwd = new long[2][];
     fwd[0] = new long[] {1};

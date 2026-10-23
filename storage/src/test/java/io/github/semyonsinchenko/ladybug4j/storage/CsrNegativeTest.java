@@ -44,6 +44,7 @@ class CsrNegativeTest {
               () -> exerciseDegree(CsrFixtures.root().resolve((String) negative.get("file"))),
               "negative fixture " + name + " was accepted");
       assertDeterministicDiagnostic(name, failure);
+      assertExpectedViolation((String) negative.get("expectedViolation"), failure);
       assertEquals(
           before,
           NodeScanFixtures.sha256(CsrFixtures.root().resolve((String) negative.get("file"))),
@@ -66,6 +67,7 @@ class CsrNegativeTest {
               () -> exerciseExpansion(path),
               "negative fixture " + name + " expanded children");
       assertDeterministicDiagnostic(name, failure);
+      assertExpectedViolation((String) negative.get("expectedViolation"), failure);
       assertEquals(before, NodeScanFixtures.sha256(path), "negative fixture " + name + " changed");
     }
   }
@@ -79,9 +81,32 @@ class CsrNegativeTest {
         "negative fixture " + name + " has no deterministic diagnostic");
   }
 
+  private static void assertExpectedViolation(String expected, RuntimeException failure) {
+    String message = failure.getMessage();
+    boolean matched =
+        switch (expected) {
+          case "offset past the data rows or non-monotonic list window" ->
+              message.contains("corrupt CSR") || message.contains("leaves region end");
+          case "offsets descend after a populated list",
+              "list start + length crosses the region end offset" ->
+              message.contains("corrupt CSR");
+          case "chunked group starts at row 1 instead of 0" ->
+              message.contains("starts at row 1 instead of 0");
+          case "body column count differs from the catalog column count" ->
+              message.contains("relationship columns") || message.contains("vector element count");
+          case "page range leaves the data-file page count" -> message.contains("data-file pages");
+          case "offset and length header value counts disagree" ->
+              message.contains("header counts disagree") || message.contains("over 131072");
+          default -> false;
+        };
+    assertTrue(matched, "expected violation '" + expected + "' but got: " + message);
+  }
+
   private static void exerciseDegree(java.nio.file.Path path) {
     try (CsrFixtures.Opened opened = CsrFixtures.openPath(path, "dr")) {
-      for (int node = 0; node < 20; node++) {
+      // The deletes fixture has 12 bound source nodes; staying in range reaches the mutated
+      // header window instead of failing on a deliberately out-of-range bound node.
+      for (int node = 0; node < 12; node++) {
         opened.table().degree(RelDirection.FWD, node);
       }
     }
@@ -97,8 +122,8 @@ class CsrNegativeTest {
             ValueVector.allocate(
                 VectorLayout.internalId(), bound.capacity(), bound.state(), governor, scope);
         bound.setVector(0, ids);
-        bound.reset(20);
-        for (int node = 0; node < 20; node++) {
+        bound.reset(12);
+        for (int node = 0; node < 12; node++) {
           ids.setId(node, new InternalId(0, node));
         }
         out.setVector(
@@ -240,6 +265,20 @@ class CsrNegativeTest {
     assertOpenRejected(
         smallTable("data-no-pages").dataPageRangeAbsent(),
         "non-constant segment declares no pages");
+  }
+
+  @Test
+  void unsupportedPropertyDataCodecIsRejectedAtOpen() {
+    assertOpenRejected(
+        smallTable("property-codec").int64Property("w").unsupportedPropertyCodec(),
+        "compression code 4");
+  }
+
+  @Test
+  void laterDataSegmentTypeMismatchIsRejectedAtOpen() {
+    assertOpenRejected(
+        smallTable("data-later-type").splitNeighborSegmentType(),
+        "neighbor column is not INTERNAL_ID");
   }
 
   private SyntheticCsrTable.Builder smallTable(String name) {

@@ -26,7 +26,8 @@ public final class ToolsContracts {
           "Inspector",
           "LBJ-tools-inspector",
           Set.of(StateOwnership.EXECUTION_GLOBAL),
-          "F0: read-only inspection of Ladybug v0.21.1 storage-version-47 database files; "
+          "F1 catalog/metadata and node/CSR inspection on validated F0 headers of Ladybug v0.21.1 "
+              + "storage-version-47 database files; data pages and index content stay unread, and "
               + "WAL artifacts are inspected by WalInspect instead");
 
   /** The read-only W0 WAL inspection command. */

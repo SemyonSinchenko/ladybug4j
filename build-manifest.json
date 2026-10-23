@@ -1258,7 +1258,7 @@
         "ownership": [
           "EXECUTION_GLOBAL"
         ],
-        "supportedScope": "F0 only: read-only validation of v0.21.1 storage-version-47 headers, geometry, and page references; payloads beyond the header are reported as bounded opaque ranges and never decoded"
+        "supportedScope": "F1 catalog/metadata and node/CSR inspection on the validated F0 header: catalog sets, storage metadata, node-scan and CSR relationship geometry/codecs; data pages, index content, WAL replay, writes, and query execution stay unsupported"
       },
       {
         "area": "storage",
@@ -1431,7 +1431,7 @@
         "ownership": [
           "WORKER_LOCAL"
         ],
-        "supportedScope": "pages read/skipped by reason, groups and segments skipped, bytes read/decompressed/copied with reasons, values decoded, rows dropped by visibility and predicates, morsels emitted"
+        "supportedScope": "pages read/skipped by reason, groups and segments skipped, bytes read/decompressed/copied with reasons, values decoded, rows dropped by visibility, predicates, and neighbor masks, parents served, children emitted, and morsels emitted"
       },
       {
         "area": "storage",
@@ -1599,7 +1599,7 @@
         "ownership": [
           "EXECUTION_GLOBAL"
         ],
-        "supportedScope": "F0: read-only inspection of Ladybug v0.21.1 storage-version-47 database files; WAL artifacts are inspected by WalInspect instead"
+        "supportedScope": "F1 catalog/metadata and node/CSR inspection on validated F0 headers of Ladybug v0.21.1 storage-version-47 database files; data pages and index content stay unread, and WAL artifacts are inspected by WalInspect instead"
       },
       {
         "area": "tools",

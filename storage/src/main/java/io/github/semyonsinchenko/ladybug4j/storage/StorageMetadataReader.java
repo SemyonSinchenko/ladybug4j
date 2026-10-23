@@ -391,7 +391,14 @@ public final class StorageMetadataReader {
       PageRangeReader reader, DatabaseHeader header, Catalog catalog) {
     long recordOffset = reader.position();
     long groupId = reader.readU64();
-    requireCatalogTable(reader, catalog, groupId, false, recordOffset);
+    CatalogEntry entry = requireCatalogTable(reader, catalog, groupId, false, recordOffset);
+    if (!(entry.payload() instanceof CatalogEntry.RelGroupPayload relPayload)) {
+      throw new FormatException(
+          reader.sourceLocation(recordOffset)
+              + ": storage rel section names group ID "
+              + Long.toUnsignedString(groupId)
+              + " which is not a relationship group");
+    }
     long innerCount = reader.readVectorCount(CatalogReader.MAX_REL_INFOS, 28);
     List<StorageMetadata.InnerRelStorage> inners = new ArrayList<>();
     for (long i = 0; i < innerCount; i++) {
@@ -412,8 +419,6 @@ public final class StorageMetadataReader {
                 + dstMultiplicity);
       }
       long nextRelOffset = reader.readU64();
-      CatalogEntry entry = catalog.tableEntriesById().get(groupId);
-      CatalogEntry.RelGroupPayload relPayload = (CatalogEntry.RelGroupPayload) entry.payload();
       if (relPayload.storageFormatCode() != 0) {
         throw new UnsupportedFeatureException(
             StorageContracts.STORAGE_TABLE,
@@ -475,7 +480,7 @@ public final class StorageMetadataReader {
     }
   }
 
-  private static void requireCatalogTable(
+  private static CatalogEntry requireCatalogTable(
       PageRangeReader reader, Catalog catalog, long tableId, boolean requireNode, long offset) {
     CatalogEntry entry = catalog.tableEntriesById().get(tableId);
     if (entry == null) {
@@ -492,6 +497,7 @@ public final class StorageMetadataReader {
               + Long.toUnsignedString(tableId)
               + " which is not a node table");
     }
+    return entry;
   }
 
   /**

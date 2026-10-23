@@ -110,6 +110,26 @@ class InspectorTest {
   }
 
   @Test
+  void populatedCsrSectionRendersInJsonAndHuman() {
+    Path db = Fixtures.path("csr-scan/csr-scan-db/csr-scan-db");
+    Output json = run(db.toString(), "--json");
+    assertEquals(0, json.exit(), json.err());
+    assertTrue(json.out().contains("\"csrScan\": {"));
+    assertTrue(json.out().contains("\"groupName\": \"knows\""));
+    assertTrue(json.out().contains("\"direction\": \"fwd\""));
+    assertTrue(json.out().contains("\"direction\": \"bwd\""));
+    assertTrue(json.out().contains("\"headerValues\": "));
+    assertTrue(json.out().contains("\"dataRows\": "));
+    assertTrue(json.out().contains("\"columnCodecs\": ["));
+
+    Output human = run(db.toString());
+    assertEquals(0, human.exit(), human.err());
+    assertTrue(human.out().contains("group knows"));
+    assertTrue(human.out().contains("fwd: node groups"));
+    assertTrue(human.out().contains("bwd: node groups"));
+  }
+
+  @Test
   void absentRangesRenderAsNoOpaquePayloads() {
     var report =
         new FormatInspector.Report(

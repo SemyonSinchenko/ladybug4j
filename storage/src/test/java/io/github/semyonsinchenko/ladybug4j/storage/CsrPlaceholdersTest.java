@@ -4,6 +4,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.semyonsinchenko.ladybug4j.catalog.LogicalTypeFrame;
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.SerializedLogicalType;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
@@ -18,6 +20,14 @@ import org.junit.jupiter.api.io.TempDir;
 
 /** Every CSR operation outside the delivered one-hop read scope fails before side effects. */
 class CsrPlaceholdersTest {
+
+  private static final LogicalTypeFrame NESTED_TYPE =
+      new LogicalTypeFrame(
+          new SerializedLogicalType(
+              SerializedLogicalType.LOGICAL_DECIMAL,
+              SerializedLogicalType.PHYSICAL_LIST,
+              SerializedLogicalType.CATEGORY_INTERNAL),
+          LogicalTypeFrame.ExtraTypeInfo.None.NONE);
 
   @Test
   void everyUnsupportedCsrOperationFailsWithTheStableDiagnostic(@TempDir Path tempDir) {
@@ -127,6 +137,27 @@ class CsrPlaceholdersTest {
             .direction(RelDirection.FWD, fwd)
             .property("ts", SyntheticCsrTable.TIMESTAMP_TYPE)
             .nextRelOffset(1)
+            .build(tempDir)) {
+      MemoryGovernor governor = new MemoryGovernor(64L * 1024 * 1024, new MemoryMetrics());
+      RelTable table = built.open().tables().get(0);
+      UnsupportedFeatureException failure =
+          assertThrows(
+              UnsupportedFeatureException.class,
+              () -> table.scan(RelDirection.FWD, List.of(0, 1, 2), governor, null));
+      assertEquals("LBJ-storage-rel-table", failure.diagnosticId());
+      assertEquals(0, built.file().outstandingLeases());
+    }
+  }
+
+  @Test
+  void nestedRelationshipPropertyIsRejectedBeforePages(@TempDir Path tempDir) {
+    long[][] fwd = new long[1][];
+    try (SyntheticCsrTable.Built built =
+        SyntheticCsrTable.relationship("nested-property", 407, 2, 2)
+            .rows(1, 2)
+            .direction(RelDirection.FWD, fwd)
+            .emptyGroups()
+            .property("nested", NESTED_TYPE)
             .build(tempDir)) {
       MemoryGovernor governor = new MemoryGovernor(64L * 1024 * 1024, new MemoryMetrics());
       RelTable table = built.open().tables().get(0);

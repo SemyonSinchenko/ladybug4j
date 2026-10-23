@@ -132,6 +132,26 @@ class StorageMetadataReaderTest {
   }
 
   @Test
+  void relationshipStorageGroupIdMustReferenceARelationshipGroup(@TempDir Path tempDir) {
+    byte[] bytes = CatalogFixtures.database("fixture-db-multi");
+    // The metadata section starts at page 42; the first rel-group record begins at offset 678.
+    int groupIdOffset = 42 * SystemConfig.PAGE_SIZE + 678;
+    assertEquals(2, bytes[groupIdOffset]);
+    byte[] mutated = CatalogFixtures.withByte(bytes, groupIdOffset, 0);
+    Path db = CatalogFixtures.write(mutated, "wrong-rel-group-kind.bin", tempDir);
+    try (PageFile file = PageFile.open(db)) {
+      DatabaseHeader header = readHeader(file);
+      Catalog catalog = CatalogReader.read(file, header);
+      FormatException failure =
+          assertThrows(
+              FormatException.class, () -> StorageMetadataReader.read(file, header, catalog));
+      assertTrue(
+          failure.getMessage().contains("which is not a relationship group"), failure.getMessage());
+      assertEquals(0, file.outstandingLeases());
+    }
+  }
+
+  @Test
   void chunkPageRangesMustFitTheHeaderGeometry(@TempDir Path tempDir) {
     byte[] bytes = CatalogFixtures.database("fixture-db-multi");
     DatabaseHeader header = headerOf(bytes);

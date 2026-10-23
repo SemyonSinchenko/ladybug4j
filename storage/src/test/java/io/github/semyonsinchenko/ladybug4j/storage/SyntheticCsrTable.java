@@ -109,6 +109,9 @@ final class SyntheticCsrTable {
     private int srcRows;
     private int dstRows;
     private long nextRelOffset = -1;
+    private long statsCardinality = -1;
+    private boolean splitNeighborSegmentType;
+    private boolean unsupportedPropertyCodec;
     private CodecKind headerCodec = CodecKind.UNCOMPRESSED;
     private LogicalTypeFrame headerType = UINT64_TYPE;
     private CodecKind dataCodec = CodecKind.UNCOMPRESSED;
@@ -297,6 +300,24 @@ final class SyntheticCsrTable {
       return this;
     }
 
+    /** Overrides the declared relationship cardinality in the direction statistics. */
+    Builder statsCardinality(long value) {
+      statsCardinality = value;
+      return this;
+    }
+
+    /** Appends an empty neighbor segment with a conflicting INT64 type (corruption negative). */
+    Builder splitNeighborSegmentType() {
+      splitNeighborSegmentType = true;
+      return this;
+    }
+
+    /** Marks the property value body with unsupported compression code 4 (corruption negative). */
+    Builder unsupportedPropertyCodec() {
+      unsupportedPropertyCodec = true;
+      return this;
+    }
+
     /** Adds one catalog INT64 relationship property at column 2, valued by data-row index. */
     Builder int64Property(String propertyName) {
       return property(propertyName, ID_TYPE);
@@ -353,12 +374,13 @@ final class SyntheticCsrTable {
         }
         DirectionBuild built =
             buildDirection(image, direction, perNode, bound, gaps.getOrDefault(direction, 0));
+        long declaredCardinality = statsCardinality >= 0 ? statsCardinality : built.children;
         directions.add(
             new StorageMetadata.RelDirectionStorage(
                 direction,
                 built.groups,
                 new StorageMetadata.TableStatsMetadata(
-                    built.children, List.of(), "synthetic stats of " + direction.lowerName()),
+                    declaredCardinality, List.of(), "synthetic stats of " + direction.lowerName()),
                 "synthetic direction " + direction.lowerName()));
         relationshipRows += built.children;
       }
@@ -533,9 +555,19 @@ final class SyntheticCsrTable {
             headerChunk(
                 image, lengths, headerType, headerCodec, lengthValueCountDelta, false, false);
         List<StorageMetadata.ColumnChunk> dataChunks = new ArrayList<>();
-        dataChunks.add(
+        StorageMetadata.ColumnChunk neighborChunk =
             dataChunk(
-                image, neighbors, INTERNAL_ID_TYPE, dataPageRangePastFile, dataRowCountOverride));
+                image, neighbors, INTERNAL_ID_TYPE, dataPageRangePastFile, dataRowCountOverride);
+        if (splitNeighborSegmentType) {
+          StorageMetadata.ColumnChunk wrongType =
+              dataChunk(image, new long[0], SyntheticScanTable.INT64_TYPE, false, -1);
+          neighborChunk =
+              new StorageMetadata.ColumnChunk(
+                  true,
+                  List.of(neighborChunk.segments().get(0), wrongType.segments().get(0)),
+                  "synthetic split neighbor column");
+        }
+        dataChunks.add(neighborChunk);
         if (!omitIdColumn) {
           dataChunks.add(dataChunk(image, ids, INTERNAL_ID_TYPE, false, -1));
         }
@@ -554,9 +586,13 @@ final class SyntheticCsrTable {
             for (int i = 0; i < propertyValues.length; i++) {
               propertyValues[i] = i;
             }
-            dataChunks.add(
+            StorageMetadata.ColumnChunk propertyChunk =
                 dataChunk(
-                    image, propertyValues, relationshipPropertyType, false, -1, propertyNulls));
+                    image, propertyValues, relationshipPropertyType, false, -1, propertyNulls);
+            if (unsupportedPropertyCodec) {
+              propertyChunk = withUnsupportedCodec(propertyChunk);
+            }
+            dataChunks.add(propertyChunk);
           }
         }
         if (extraDataColumn) {
@@ -697,6 +733,35 @@ final class SyntheticCsrTable {
                   List.of(),
                   "synthetic CSR data column")),
           "synthetic CSR data column");
+    }
+
+    private static StorageMetadata.ColumnChunk withUnsupportedCodec(
+        StorageMetadata.ColumnChunk chunk) {
+      StorageMetadata.ColumnChunkData segment = chunk.segments().get(0);
+      StorageMetadata.ColumnChunkMetadata old = segment.metadata();
+      StorageMetadata.CompressionMetadata compression =
+          new StorageMetadata.CompressionMetadata(
+              old.compression().min(),
+              old.compression().max(),
+              4,
+              null,
+              List.of(),
+              old.compression().sourceLocation());
+      StorageMetadata.ColumnChunkMetadata metadata =
+          new StorageMetadata.ColumnChunkMetadata(
+              old.pageRange(), old.numValues(), compression, old.sourceLocation());
+      StorageMetadata.ColumnChunkData replaced =
+          new StorageMetadata.ColumnChunkData(
+              segment.dataType(),
+              metadata,
+              segment.enableCompression(),
+              segment.nullData(),
+              segment.stringData(),
+              segment.listData(),
+              segment.structChildren(),
+              segment.sourceLocation());
+      return new StorageMetadata.ColumnChunk(
+          chunk.enableCompression(), List.of(replaced), chunk.sourceLocation());
     }
 
     private StorageMetadata.ColumnChunk stringPropertyChunk(
