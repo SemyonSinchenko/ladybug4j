@@ -40,7 +40,8 @@ final class ArtIndexLoader {
       MemoryScope scope,
       IndexMetrics metrics,
       long cardinality) {
-    try (ArtPageStream stream = new ArtPageStream(file, layout, metrics, scope)) {
+    try (ArtPageStream stream =
+        new ArtPageStream(file, layout, metrics, scope, new byte[SystemConfig.PAGE_SIZE])) {
       long[] starts = new long[16];
       long[] ends = new long[16];
       int top = 0;

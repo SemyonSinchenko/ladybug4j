@@ -9,6 +9,7 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -39,11 +40,36 @@ final class IndexFixtures {
     return asMap(NodeScanFixtures.MiniJson.parse(ROOT.resolve("index-manifest.json")));
   }
 
+  /** The coverage checklist every index fixture corpus must declare and satisfy. */
+  static final List<String> REQUIRED_CASES =
+      List.of(
+          "hashEmpty",
+          "hashSingle",
+          "hashMultiSlot",
+          "hashChained",
+          "artSingleNode",
+          "artMultiNode",
+          "duplicateKeys",
+          "fixedWidthKey",
+          "dateKey",
+          "stringKey",
+          "minKey",
+          "maxKey",
+          "corruptNegatives");
+
   static synchronized void verifyManifest() {
     if (manifestVerified) {
       return;
     }
-    Path manifestPath = ROOT.resolve("index-manifest.json");
+    verifyManifestFile(ROOT.resolve("index-manifest.json"), ROOT);
+    manifestVerified = true;
+  }
+
+  /**
+   * Verifies one manifest against the fixture files under {@code root}: schema, target platform,
+   * the complete required-case checklist, the database size budget, and every recorded hash.
+   */
+  static void verifyManifestFile(Path manifestPath, Path root) {
     Map<String, Object> manifest = asMap(NodeScanFixtures.MiniJson.parse(manifestPath));
     if (!"ladybug4j.index-fixture-manifest/1".equals(manifest.get("schema"))) {
       throw new AssertionError("unexpected index manifest schema");
@@ -53,16 +79,16 @@ final class IndexFixtures {
       throw new AssertionError("index fixture target platform is missing or unsupported");
     }
     Map<String, Object> required = asMap(manifest.get("requiredCases"));
-    for (Map.Entry<String, Object> entry : required.entrySet()) {
-      if (!Boolean.TRUE.equals(entry.getValue())) {
-        throw new AssertionError("required index fixture case is missing: " + entry.getKey());
+    for (String name : REQUIRED_CASES) {
+      if (!Boolean.TRUE.equals(required.get(name))) {
+        throw new AssertionError("required index fixture case is missing: " + name);
       }
     }
     Map<String, Object> databases = asMap(manifest.get("databases"));
     Map<String, Object> database = asMap(databases.get(DATABASE));
     Map<String, Object> dbFile = asMap(database.get("dbFile"));
     long budget = ((Number) database.get("sizeBudgetBytes")).longValue();
-    Path db = ROOT.resolve(String.valueOf(dbFile.get("path")));
+    Path db = root.resolve(String.valueOf(dbFile.get("path")));
     if (db.toFile().length() > budget) {
       throw new AssertionError("index database exceeds its recorded size budget");
     }
@@ -71,7 +97,7 @@ final class IndexFixtures {
     }
     Map<String, Object> files = asMap(manifest.get("files"));
     for (Map.Entry<String, Object> entry : files.entrySet()) {
-      Path path = ROOT.resolve(entry.getKey());
+      Path path = root.resolve(entry.getKey());
       Map<String, Object> record = asMap(entry.getValue());
       if (!path.toFile().isFile()) {
         throw new AssertionError("index fixture file is missing: " + path);
@@ -80,7 +106,12 @@ final class IndexFixtures {
         throw new AssertionError("index fixture hash mismatch: " + path);
       }
     }
-    manifestVerified = true;
+  }
+
+  /** The manifest SHA-256 of the main index database. */
+  static String databaseSha256() {
+    Map<String, Object> databases = asMap(manifest().get("databases"));
+    return String.valueOf(asMap(asMap(databases.get(DATABASE)).get("dbFile")).get("sha256"));
   }
 
   static Opened open(
@@ -92,8 +123,27 @@ final class IndexFixtures {
     return openAt(ROOT.resolve(databaseName), governor, scope, capabilities);
   }
 
+  static Opened open(
+      String databaseName,
+      MemoryGovernor governor,
+      MemoryScope scope,
+      IndexCapabilities capabilities,
+      Duration loadWait) {
+    verifyManifest();
+    return openAt(ROOT.resolve(databaseName), governor, scope, capabilities, loadWait);
+  }
+
   static Opened openAt(
       Path path, MemoryGovernor governor, MemoryScope scope, IndexCapabilities capabilities) {
+    return openAt(path, governor, scope, capabilities, IndexStore.DEFAULT_LOAD_WAIT);
+  }
+
+  static Opened openAt(
+      Path path,
+      MemoryGovernor governor,
+      MemoryScope scope,
+      IndexCapabilities capabilities,
+      Duration loadWait) {
     PendingWalArtifacts.requireClean(path);
     PageFile file = PageFile.open(path);
     try {
@@ -120,7 +170,7 @@ final class IndexFixtures {
         tables.put(entry.oid().value(), NodeTable.open(entry, storage, file));
       }
       IndexStore store =
-          IndexStore.open(catalog, metadata, tables, file, governor, scope, capabilities);
+          IndexStore.open(catalog, metadata, tables, file, governor, scope, capabilities, loadWait);
       return new Opened(path, file, catalog, metadata, tables, store);
     } catch (RuntimeException failure) {
       file.close();

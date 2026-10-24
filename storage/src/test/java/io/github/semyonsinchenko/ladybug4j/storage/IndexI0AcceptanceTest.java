@@ -3,12 +3,14 @@ package io.github.semyonsinchenko.ladybug4j.storage;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
+import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunkState;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
@@ -33,6 +35,24 @@ class IndexI0AcceptanceTest {
           "tagName",
           "commentLength");
 
+  private static final Map<String, String> BENCHMARK_KEY_TYPES =
+      Map.of(
+          "personFirstName", "STRING",
+          "personLastName", "STRING",
+          "personBirthday", "DATE",
+          "placeName", "STRING",
+          "tagName", "STRING",
+          "commentLength", "INT64");
+
+  private static final Map<String, String> BENCHMARK_PROPERTIES =
+      Map.of(
+          "personFirstName", "firstName",
+          "personLastName", "lastName",
+          "personBirthday", "birthday",
+          "placeName", "name",
+          "tagName", "name",
+          "commentLength", "length");
+
   @Test
   void allBenchmarkIndexesAreFunctionalOnNativeAndRebuiltPaths() {
     try (MemoryScope scope = MemoryScope.create("index-i0", ScopeRole.QUERY)) {
@@ -55,6 +75,21 @@ class IndexI0AcceptanceTest {
             assertTrue(descriptor.supportsEquality(), name);
             assertEquals(
                 descriptor.info().indexType().equals("ART"), descriptor.supportsRange(), name);
+            assertEquals(IndexDefinitionType.BUILTIN, descriptor.definitionType(), name);
+            assertTrue(descriptor.storageInfo() instanceof IndexStorageInfo.Art, name);
+            assertEquals(BENCHMARK_KEY_TYPES.get(name), descriptor.keyType(), name);
+            NodeTable owner = owner(opened, descriptor);
+            assertEquals(
+                BENCHMARK_PROPERTIES.get(name),
+                owner.columnName(descriptor.info().columnId()),
+                name);
+            assertTrue(descriptor.estimatedRebuildBytes() > 0, name);
+            assertTrue(
+                descriptor
+                    .accessPath()
+                    .reason()
+                    .contains(capabilities.nativeArt() ? "F2-ART gate open" : "F2-ART gate closed"),
+                descriptor.accessPath().reason());
           }
           assertEquals(
               capabilities.nativeHash() ? IndexAccessMode.NATIVE : IndexAccessMode.REBUILT,
@@ -102,11 +137,12 @@ class IndexI0AcceptanceTest {
             Map<String, Object> lookup =
                 IndexFixtures.asMap(IndexFixtures.asList(facts.get("lookupCases")).get(0));
             long[] expected = offsets(IndexFixtures.asList(lookup.get("expectedOffsets")));
-            try (ValueVector key = keyVector(lookup.get("key"), keyType, governor, scope)) {
+            try (ValueVector key = keyVector(lookup.get("key"), keyType, governor, scope);
+                IndexReadContext context = table.newIndexReadContext()) {
               long[] out = new long[expected.length + 4];
               assertEquals(
                   expected.length,
-                  table.lookupSecondary(name, key, 0, out, out.length),
+                  table.lookupSecondary(name, key, 0, out, out.length, context),
                   tableName + "." + name);
               assertArrayEquals(
                   expected, Arrays.copyOf(out, expected.length), tableName + "." + name);
@@ -121,7 +157,8 @@ class IndexI0AcceptanceTest {
             int cap = ((Number) range.get("maxResults")).intValue();
             long[] rangeExpected = offsets(IndexFixtures.asList(range.get("expectedOffsets")));
             try (ValueVector lower = bound(range.get("lower"), keyType, governor, scope);
-                ValueVector upper = bound(range.get("upper"), keyType, governor, scope)) {
+                ValueVector upper = bound(range.get("upper"), keyType, governor, scope);
+                IndexReadContext context = table.newIndexReadContext()) {
               long[] out = new long[Math.max(1, cap)];
               assertEquals(
                   rangeExpected.length,
@@ -134,7 +171,8 @@ class IndexI0AcceptanceTest {
                       0,
                       Boolean.TRUE.equals(range.get("upperInclusive")),
                       out,
-                      cap),
+                      cap,
+                      context),
                   tableName + "." + name + " range");
               assertArrayEquals(
                   rangeExpected,
@@ -142,7 +180,7 @@ class IndexI0AcceptanceTest {
                   tableName + "." + name + " range");
               assertEquals(
                   Boolean.TRUE.equals(range.get("truncated")),
-                  table.storageIndex(name).lastRangeTruncated(),
+                  context.truncated(),
                   tableName + "." + name + " truncation");
             }
           }
@@ -164,9 +202,16 @@ class IndexI0AcceptanceTest {
         assertEquals(IndexAccessMode.SCAN, descriptor.effectiveMode());
         assertTrue(descriptor.accessPath().reason().contains("rebuild denied"));
         MemoryGovernor keyGovernor = new MemoryGovernor(512L * 1024 * 1024, new MemoryMetrics());
-        try (ValueVector key = keyVector("Alice", "STRING", keyGovernor, scope)) {
+        try (ValueVector key = keyVector("Alice", "STRING", keyGovernor, scope);
+            IndexReadContext context = new IndexReadContext(keyGovernor)) {
           long[] out = new long[4];
-          assertEquals(-1, person.lookupSecondary("personFirstName", key, 0, out, out.length));
+          UnsupportedFeatureException failure =
+              assertThrows(
+                  UnsupportedFeatureException.class,
+                  () ->
+                      person.lookupSecondary("personFirstName", key, 0, out, out.length, context));
+          assertEquals("LBJ-storage-index", failure.diagnosticId());
+          assertTrue(failure.getMessage().contains("SCAN"), failure.getMessage());
         }
       }
     }
@@ -211,6 +256,10 @@ class IndexI0AcceptanceTest {
       out[i] = ((Number) values.get(i)).longValue();
     }
     return out;
+  }
+
+  private static NodeTable owner(IndexFixtures.Opened opened, IndexDescriptor descriptor) {
+    return opened.tables().get(descriptor.info().tableId());
   }
 
   private static IndexDescriptor descriptor(IndexFixtures.Opened opened, String name) {

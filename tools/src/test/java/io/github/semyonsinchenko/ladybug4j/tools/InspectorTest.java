@@ -116,7 +116,8 @@ class InspectorTest {
   }
 
   @Test
-  void humanIndexSectionCarriesStorageEntriesAndPageRanges() {
+  void humanIndexSectionCarriesStorageEntriesAndPageRanges() throws Exception {
+    requireIndexDatabaseMatchesManifest();
     Output result = run(Fixtures.path("indexes/index-db").toString());
     assertEquals(0, result.exit(), result.err());
     assertTrue(result.out().contains("indexes:"));
@@ -125,6 +126,18 @@ class InspectorTest {
     assertTrue(result.out().contains("Person.personBirthday"));
     assertTrue(result.out().contains("tree "));
     assertTrue(result.out().contains(" B)"));
+  }
+
+  /** The index fixture is consumed only when its bytes match the manifest hash. */
+  private static void requireIndexDatabaseMatchesManifest() throws Exception {
+    String manifest = Files.readString(Fixtures.path("indexes/index-manifest.json"));
+    java.util.regex.Matcher matcher =
+        java.util.regex.Pattern.compile(
+                "\"dbFile\"\\s*:\\s*\\{[^}]*\"sha256\"\\s*:\\s*\"([0-9a-f]{64})\"")
+            .matcher(manifest);
+    assertTrue(matcher.find(), "index manifest records no database hash");
+    byte[] digest = MessageDigest.getInstance("SHA-256").digest(Fixtures.bytes("indexes/index-db"));
+    assertEquals(matcher.group(1), java.util.HexFormat.of().formatHex(digest));
   }
 
   @Test

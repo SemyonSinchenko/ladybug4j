@@ -2,11 +2,16 @@ package io.github.semyonsinchenko.ladybug4j.storage;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /** Fails before index tests when fixture provenance, hashes, or required cases are incomplete. */
 class IndexFixtureManifestTest {
@@ -25,21 +30,7 @@ class IndexFixtureManifestTest {
         oracle.get("assetSha256"));
     assertEquals("linux x86_64", IndexFixtures.asMap(manifest.get("target")).get("platform"));
     Map<String, Object> required = IndexFixtures.asMap(manifest.get("requiredCases"));
-    for (String name :
-        List.of(
-            "hashEmpty",
-            "hashSingle",
-            "hashMultiSlot",
-            "hashChained",
-            "artSingleNode",
-            "artMultiNode",
-            "duplicateKeys",
-            "fixedWidthKey",
-            "dateKey",
-            "stringKey",
-            "minKey",
-            "maxKey",
-            "corruptNegatives")) {
+    for (String name : IndexFixtures.REQUIRED_CASES) {
       assertEquals(Boolean.TRUE, required.get(name), name);
     }
     assertFalse(IndexFixtures.asList(manifest.get("oracleCaptures")).isEmpty());
@@ -51,6 +42,34 @@ class IndexFixtureManifestTest {
                   .length
               > 0);
     }
+  }
+
+  @Test
+  void changedFixtureHashIsRejected(@TempDir Path tempDir) throws Exception {
+    String text = Files.readString(IndexFixtures.root().resolve("index-manifest.json"));
+    String databaseHash = IndexFixtures.databaseSha256();
+    assertTrue(text.contains(databaseHash));
+    Path manifest = tempDir.resolve("index-manifest.json");
+    Files.writeString(manifest, text.replace(databaseHash, "0".repeat(64)));
+    AssertionError failure =
+        assertThrows(
+            AssertionError.class,
+            () -> IndexFixtures.verifyManifestFile(manifest, IndexFixtures.root()));
+    assertTrue(failure.getMessage().contains("hash"), failure.getMessage());
+  }
+
+  @Test
+  void missingRequiredCaseIsRejected(@TempDir Path tempDir) throws Exception {
+    String text = Files.readString(IndexFixtures.root().resolve("index-manifest.json"));
+    String withoutCase = text.replaceFirst("\"hashChained\"\\s*:\\s*true\\s*,", "");
+    assertNotEquals(text, withoutCase);
+    Path manifest = tempDir.resolve("index-manifest.json");
+    Files.writeString(manifest, withoutCase);
+    AssertionError failure =
+        assertThrows(
+            AssertionError.class,
+            () -> IndexFixtures.verifyManifestFile(manifest, IndexFixtures.root()));
+    assertTrue(failure.getMessage().contains("hashChained"), failure.getMessage());
   }
 
   @Test

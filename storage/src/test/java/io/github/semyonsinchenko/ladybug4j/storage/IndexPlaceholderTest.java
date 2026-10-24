@@ -243,7 +243,7 @@ class IndexPlaceholderTest {
             "composite indexes are placeholders",
             new IndexDescriptor.IndexAccessPath(
                 IndexAccessMode.SCAN, "composite", "composite indexes are placeholders", 0));
-    IndexSlot slot = new IndexSlot(null, placeholder, null);
+    IndexSlot slot = new IndexSlot(null, placeholder, null, IndexStore.DEFAULT_LOAD_WAIT);
     UnsupportedFeatureException failure =
         assertThrows(UnsupportedFeatureException.class, slot::lookupIndex);
     assertEquals("LBJ-storage-index", failure.diagnosticId());

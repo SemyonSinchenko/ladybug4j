@@ -275,6 +275,14 @@
     },
     {
       "area": "common",
+      "contract": "MemoryLimitExceededException",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-common-memory-limit-exceeded-exception",
+      "ownership": [],
+      "supportedScope": "typed hard-limit denial from MemoryGovernor.reserve; no governor state changes"
+    },
+    {
+      "area": "common",
       "contract": "MemoryMetrics",
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-common-memory-metrics",
@@ -1039,7 +1047,15 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-storage-index-metrics",
       "ownership": ["WORKER_LOCAL"],
-      "supportedScope": "pages read, slots/chains/nodes visited, key comparisons, entries returned/hidden, truncations, rebuild entries/bytes/nanos, and selected mode"
+      "supportedScope": "pages read, slots/chains/nodes visited, key comparisons, entries returned/hidden, truncations, rebuild entries/bytes/nanos, and selected mode; one writer per slot load or read context"
+    },
+    {
+      "area": "storage",
+      "contract": "IndexReadContext",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-storage-index-read-context",
+      "ownership": ["WORKER_LOCAL"],
+      "supportedScope": "governor-admitted page, key, offset, and ART frame scratch reused across reads; per-read counters and per-call cap truncation; idempotent close"
     },
     {
       "area": "storage",
@@ -1063,7 +1079,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-storage-index-store",
       "ownership": ["EXECUTION_GLOBAL"],
-      "supportedScope": "zero-index-page open, one lazy slot per declaration, native or rebuilt first-use load, idempotent close, and process-local rebuild cache"
+      "supportedScope": "zero-index-page open, one lazy slot per declaration, native or rebuilt first-use load with a bounded wait for concurrent loaders, lookups that fail with the stable diagnostic (never a miss) on SCAN fallbacks, idempotent close, and process-local rebuild cache"
     },
     {
       "area": "storage",

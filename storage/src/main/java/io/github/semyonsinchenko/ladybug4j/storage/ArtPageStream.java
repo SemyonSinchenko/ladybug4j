@@ -2,12 +2,14 @@ package io.github.semyonsinchenko.ladybug4j.storage;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
-import java.util.Arrays;
 
 /**
  * Bounded random-access stream over the exact {@code treeSize} bytes of one ART tree. The tree
  * usually occupies fewer pages than allocated; reads stop at the logical end, never at the page
- * boundary.
+ * boundary, and a read that crosses a page boundary continues on the next tree page.
+ *
+ * <p>The page buffer is borrowed from the caller (a worker's {@link IndexReadContext} or a loader);
+ * the stream holds one page lease for its lifetime and closes it exactly once.
  */
 final class ArtPageStream implements AutoCloseable {
 
@@ -18,11 +20,20 @@ final class ArtPageStream implements AutoCloseable {
   private final long treeSize;
   private final IndexMetrics metrics;
   private final MemoryScope scope;
-  private final byte[] page = new byte[SystemConfig.PAGE_SIZE];
+  private final byte[] page;
   private int currentPage = -1;
   private long position;
 
-  ArtPageStream(PageFile file, ArtIndexLayout layout, IndexMetrics metrics, MemoryScope scope) {
+  ArtPageStream(
+      PageFile file,
+      ArtIndexLayout layout,
+      IndexMetrics metrics,
+      MemoryScope scope,
+      byte[] pageBuffer) {
+    if (pageBuffer == null || pageBuffer.length < SystemConfig.PAGE_SIZE) {
+      throw new IllegalArgumentException("ART page buffer must hold one page");
+    }
+    this.page = pageBuffer;
     this.lease = file.lease(layout.treePages());
     this.treeSize = layout.treeSize();
     this.metrics = metrics;
@@ -35,10 +46,6 @@ final class ArtPageStream implements AutoCloseable {
 
   long remaining() {
     return treeSize - position;
-  }
-
-  boolean hasRemaining() {
-    return position < treeSize;
   }
 
   void seek(long newPosition) {
@@ -83,16 +90,15 @@ final class ArtPageStream implements AutoCloseable {
     }
   }
 
-  byte[] readBytes(int length) {
+  /** Reads {@code length} prefix bytes into {@code destination} at {@code offset}. */
+  void readInto(byte[] destination, int offset, int length) {
     if (length < 0 || length > MAX_PREFIX_BYTES || length > remaining()) {
       throw new FormatException(
           "ART prefix length " + length + " leaves " + remaining() + " bytes");
     }
-    byte[] out = new byte[length];
     for (int i = 0; i < length; i++) {
-      out[i] = (byte) readByte();
+      destination[offset + i] = (byte) readByte();
     }
-    return out;
   }
 
   void skip(long length) {
@@ -140,9 +146,5 @@ final class ArtPageStream implements AutoCloseable {
 
   static int maxPrefixBytes() {
     return MAX_PREFIX_BYTES;
-  }
-
-  static byte[] copyOf(byte[] bytes, int length) {
-    return Arrays.copyOf(bytes, length);
   }
 }

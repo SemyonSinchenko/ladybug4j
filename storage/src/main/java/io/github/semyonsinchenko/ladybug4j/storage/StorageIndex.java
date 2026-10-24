@@ -12,10 +12,16 @@ import java.util.List;
  * and ordered range lookups are functional, while insert/delete/update/finalize/checkpoint are
  * deterministic placeholders that fail before allocating durable state.
  *
- * <p>Lookup methods take a key vector plus position, a caller-owned output array, a result cap, and
- * a visibility predicate. They never construct a Java {@code String}, boxed value, or per-key
- * result record. A null key is a miss. Equal-key offsets are returned in ascending node-offset
- * order; range results are returned in encoded-key-then-offset order.
+ * <p>Lookup methods take a key vector plus position, a caller-owned output array, a result cap, a
+ * visibility predicate, and a worker-local {@link IndexReadContext}. They never construct a Java
+ * {@code String}, boxed value, per-key array, or per-key result record: probe keys, pages, and
+ * traversal state live in the context. A null key is a miss. Equal-key offsets are returned in
+ * ascending node-offset order; range results are returned in encoded-key-then-offset order. When a
+ * cap cuts off further visible rows the call returns the cap and {@link
+ * IndexReadContext#truncated()} reports it.
+ *
+ * <p>A published index is immutable and may be read by several workers concurrently, each with its
+ * own context.
  *
  * <p>Lifetime: native indexes borrow the open {@link PageFile} and hold no page leases between
  * calls; rebuilt indexes own process-local memory that is released by {@link #close()}. A store
@@ -54,13 +60,20 @@ public interface StorageIndex extends AutoCloseable {
    * Looks up one primary key and returns its visible node offset, or {@code -1} for a miss. A null
    * key never matches. Duplicate visible primary entries are corruption and fail.
    */
-  long lookupPrimary(ValueVector keys, int position, Visibility visibility);
+  long lookupPrimary(
+      ValueVector keys, int position, Visibility visibility, IndexReadContext context);
 
   /**
    * Fills {@code out} with up to {@code maxResults} visible offsets for one key and returns the
-   * count, or {@code -1} when the index is unavailable. The count can be zero for a miss.
+   * count; zero is a miss.
    */
-  int lookupAll(ValueVector keys, int position, long[] out, int maxResults, Visibility visibility);
+  int lookupAll(
+      ValueVector keys,
+      int position,
+      long[] out,
+      int maxResults,
+      Visibility visibility,
+      IndexReadContext context);
 
   /**
    * Fills {@code out} with up to {@code maxResults} visible offsets in key-then-offset order.
@@ -77,14 +90,13 @@ public interface StorageIndex extends AutoCloseable {
       boolean upperInclusive,
       long[] out,
       int maxResults,
-      Visibility visibility);
+      Visibility visibility,
+      IndexReadContext context);
 
-  /** Whether the most recent range scan stopped after filling its cap while more rows remained. */
-  default boolean lastRangeTruncated() {
-    return false;
-  }
-
-  /** The accounting of this index instance. */
+  /**
+   * The load or rebuild accounting of this index instance and its access mode. Per-read counters
+   * are recorded in the caller's {@link IndexReadContext#metrics()}.
+   */
   IndexMetrics metrics();
 
   /** Native insert hook; read-only stage 10 rejects it before any allocation. */

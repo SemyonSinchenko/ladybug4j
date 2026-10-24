@@ -19,9 +19,11 @@ import java.util.List;
  *
  * <p>Ownership follows the project lease contract: {@link #close()} is idempotent, rejects new
  * leases, and defers the physical channel close until every outstanding lease closes; lease close
- * is idempotent; and a close that defers over outstanding leases records a leak report. Neither the
- * source nor its leases are thread-safe; one worker reads at a time, and cross-thread use requires
- * external synchronization before publication.
+ * is idempotent; and a close that defers over outstanding leases records a leak report. The
+ * source's lease accounting (lease, lease close, source close, leak reports) is synchronized, so
+ * several workers may lease and read pages concurrently, as shared read-only indexes do; positioned
+ * channel reads need no shared position. A single lease is not thread-safe and belongs to one
+ * worker.
  *
  * <p>Lifetime: the source owns the channel ({@code DURABLE} file, {@code EXECUTION_GLOBAL} handle);
  * leases live inside one parse ({@code BATCH_LOCAL}) and must close before the file is released.
@@ -94,7 +96,7 @@ public final class PageFile implements AutoCloseable {
   }
 
   /** Leases a validated bounded range of pages. */
-  public Lease lease(PageRange range) {
+  public synchronized Lease lease(PageRange range) {
     if (closed) {
       throw new FormatException("page source is closed; no new leases");
     }
@@ -124,7 +126,7 @@ public final class PageFile implements AutoCloseable {
    * outstanding a leak is reported and the physical close is deferred until their last close.
    */
   @Override
-  public void close() {
+  public synchronized void close() {
     if (closed) {
       return;
     }
@@ -141,15 +143,22 @@ public final class PageFile implements AutoCloseable {
   }
 
   /** Outstanding lease count; a healthy parse reaches zero before close. */
-  public int outstandingLeases() {
+  public synchronized int outstandingLeases() {
     return outstandingLeases;
   }
 
   /** Returns and clears the recorded leak reports. */
-  public List<String> drainLeakReports() {
+  public synchronized List<String> drainLeakReports() {
     List<String> drained = List.copyOf(leakReports);
     leakReports.clear();
     return drained;
+  }
+
+  private synchronized void releaseLease() {
+    outstandingLeases--;
+    if (closed && outstandingLeases == 0) {
+      closeChannel();
+    }
   }
 
   private void closeChannel() {
@@ -244,10 +253,7 @@ public final class PageFile implements AutoCloseable {
         return;
       }
       leaseClosed = true;
-      outstandingLeases--;
-      if (closed && outstandingLeases == 0) {
-        closeChannel();
-      }
+      releaseLease();
     }
   }
 }

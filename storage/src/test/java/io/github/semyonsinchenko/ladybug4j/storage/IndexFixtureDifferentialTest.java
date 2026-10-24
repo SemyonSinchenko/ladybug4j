@@ -7,12 +7,16 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
+import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunkState;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
+import java.lang.foreign.ValueLayout;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
@@ -81,15 +85,19 @@ class IndexFixtureDifferentialTest {
             if (index == null) {
               continue;
             }
-            long pagesBefore = index.metrics().snapshot().pagesRead();
-            try (ValueVector nullKey = nullVector(keyType, governor, scope)) {
+            try (ValueVector nullKey = nullVector(keyType, governor, scope);
+                IndexReadContext context = opened.store().newReadContext()) {
               long[] out = new long[4];
               assertEquals(
-                  0, index.lookupAll(nullKey, 0, out, out.length, StorageIndex.Visibility.all()));
-              assertEquals(pagesBefore, index.metrics().snapshot().pagesRead());
+                  0,
+                  index.lookupAll(
+                      nullKey, 0, out, out.length, StorageIndex.Visibility.all(), context));
               if (index.isPrimary()) {
-                assertEquals(-1, index.lookupPrimary(nullKey, 0, StorageIndex.Visibility.all()));
+                assertEquals(
+                    -1, index.lookupPrimary(nullKey, 0, StorageIndex.Visibility.all(), context));
               }
+              assertEquals(0, context.metrics().snapshot().pagesRead());
+              assertEquals(0, context.metrics().snapshot().keysCompared());
             }
           }
         }
@@ -117,6 +125,15 @@ class IndexFixtureDifferentialTest {
           lookup(rebuiltStore, governor, scope, tableId, name, keyType, key, expected.length + 4);
       assertArrayEquals(expected, actualNative, table + "." + name + " native lookup " + key);
       assertArrayEquals(expected, actualRebuilt, table + "." + name + " rebuilt lookup " + key);
+      List<ScannedRow> rows = scanRows(nativeStore, governor, scope, table, name, keyType);
+      ScannedRow probe = ScannedRow.of(key, keyType);
+      long[] scanned =
+          rows.stream()
+              .filter(row -> row.compareTo(probe) == 0)
+              .mapToLong(ScannedRow::offset)
+              .sorted()
+              .toArray();
+      assertArrayEquals(expected, scanned, table + "." + name + " SCAN lookup " + key);
     }
   }
 
@@ -144,7 +161,9 @@ class IndexFixtureDifferentialTest {
       int nativeCount;
       int rebuiltCount;
       try (ValueVector lowerVector = bound(lower, keyType, governor, scope);
-          ValueVector upperVector = bound(upper, keyType, governor, scope)) {
+          ValueVector upperVector = bound(upper, keyType, governor, scope);
+          IndexReadContext nativeContext = nativeStore.store().newReadContext();
+          IndexReadContext rebuiltContext = rebuiltStore.store().newReadContext()) {
         StorageIndex nativeIndex = nativeStore.store().storageIndex(tableId, name);
         StorageIndex rebuiltIndex = rebuiltStore.store().storageIndex(tableId, name);
         nativeCount =
@@ -155,10 +174,11 @@ class IndexFixtureDifferentialTest {
                 lowerInclusive,
                 upperInclusive,
                 nativeOut,
-                cap);
+                cap,
+                nativeContext);
         assertEquals(
             expectedTruncated,
-            nativeIndex.lastRangeTruncated(),
+            nativeContext.truncated(),
             table + "." + name + " native truncation " + lower + ".." + upper);
         rebuiltCount =
             runRange(
@@ -168,10 +188,11 @@ class IndexFixtureDifferentialTest {
                 lowerInclusive,
                 upperInclusive,
                 rebuiltOut,
-                cap);
+                cap,
+                rebuiltContext);
         assertEquals(
             expectedTruncated,
-            rebuiltIndex.lastRangeTruncated(),
+            rebuiltContext.truncated(),
             table + "." + name + " rebuilt truncation " + lower + ".." + upper);
       }
       long[] nativeActual = Arrays.copyOf(nativeOut, nativeCount);
@@ -180,6 +201,29 @@ class IndexFixtureDifferentialTest {
           expected, nativeActual, table + "." + name + " native range " + lower + ".." + upper);
       assertArrayEquals(
           expected, rebuiltActual, table + "." + name + " rebuilt range " + lower + ".." + upper);
+
+      List<ScannedRow> inRange = new ArrayList<>();
+      ScannedRow lowerRow = lower == null ? null : ScannedRow.of(lower, keyType);
+      ScannedRow upperRow = upper == null ? null : ScannedRow.of(upper, keyType);
+      for (ScannedRow row : scanRows(nativeStore, governor, scope, table, name, keyType)) {
+        boolean aboveLower =
+            lowerRow == null
+                || (lowerInclusive ? row.compareTo(lowerRow) >= 0 : row.compareTo(lowerRow) > 0);
+        boolean belowUpper =
+            upperRow == null
+                || (upperInclusive ? row.compareTo(upperRow) <= 0 : row.compareTo(upperRow) < 0);
+        if (aboveLower && belowUpper) {
+          inRange.add(row);
+        }
+      }
+      inRange.sort(Comparator.<ScannedRow>naturalOrder().thenComparingLong(ScannedRow::offset));
+      long[] scanned = inRange.stream().limit(cap).mapToLong(ScannedRow::offset).toArray();
+      assertArrayEquals(
+          expected, scanned, table + "." + name + " SCAN range " + lower + ".." + upper);
+      assertEquals(
+          expectedTruncated,
+          inRange.size() > cap,
+          table + "." + name + " SCAN truncation " + lower + ".." + upper);
     }
   }
 
@@ -190,7 +234,8 @@ class IndexFixtureDifferentialTest {
       boolean lowerInclusive,
       boolean upperInclusive,
       long[] out,
-      int cap) {
+      int cap,
+      IndexReadContext context) {
     return index.scanRange(
         lower,
         lower == null ? -1 : 0,
@@ -200,7 +245,8 @@ class IndexFixtureDifferentialTest {
         upperInclusive,
         out,
         cap,
-        StorageIndex.Visibility.all());
+        StorageIndex.Visibility.all(),
+        context);
   }
 
   private static long[] lookup(
@@ -213,9 +259,11 @@ class IndexFixtureDifferentialTest {
       Object key,
       int cap) {
     long[] out = new long[cap];
-    try (ValueVector vector = keyVector(key, keyType, governor, scope)) {
+    try (ValueVector vector = keyVector(key, keyType, governor, scope);
+        IndexReadContext context = opened.store().newReadContext()) {
       StorageIndex index = opened.store().storageIndex(tableId, name);
-      int count = index.lookupAll(vector, 0, out, cap, StorageIndex.Visibility.all());
+      int count = index.lookupAll(vector, 0, out, cap, StorageIndex.Visibility.all(), context);
+      assertEquals(false, context.truncated());
       return Arrays.copyOf(out, count);
     }
   }
@@ -267,6 +315,74 @@ class IndexFixtureDifferentialTest {
     vector.setLong(0, ((Number) key).longValue());
     vector.setBaseAndCount(0, 1);
     return vector;
+  }
+
+  /** The SCAN path: every visible non-null row of the index column, decoded by a node scan. */
+  private static List<ScannedRow> scanRows(
+      IndexFixtures.Opened opened,
+      MemoryGovernor governor,
+      MemoryScope scope,
+      String tableName,
+      String indexName,
+      String keyType) {
+    NodeTable table = opened.table(tableName);
+    int columnId = table.indexDescriptor(indexName).info().columnId();
+    List<ScannedRow> rows = new ArrayList<>();
+    NodeTableScanState scan = table.scan(List.of(NodeTable.INTERNAL_ID_COLUMN_ID, columnId));
+    DataChunk chunk = DataChunk.create(SystemConfig.DEFAULT_VECTOR_CAPACITY, governor, scope);
+    for (int slot = 0; slot < scan.vectorLayouts().size(); slot++) {
+      chunk.setVector(
+          slot,
+          ValueVector.allocate(
+              scan.vectorLayouts().get(slot), chunk.capacity(), chunk.state(), governor, scope));
+    }
+    try {
+      while (scan.next(chunk)) {
+        ValueVector values = chunk.vector(1);
+        for (int row = 0; row < chunk.rowCount(); row++) {
+          long offset = chunk.vector(0).getId(row).offset();
+          if (values.isNull(row) || !table.isVisible(offset)) {
+            continue;
+          }
+          rows.add(
+              switch (keyType) {
+                case "STRING" ->
+                    new ScannedRow(offset, 0, values.utf8Bytes(row).toArray(ValueLayout.JAVA_BYTE));
+                case "DATE" -> new ScannedRow(offset, values.getInt(row), null);
+                default -> new ScannedRow(offset, values.getLong(row), null);
+              });
+        }
+      }
+    } finally {
+      chunk.close();
+    }
+    return rows;
+  }
+
+  /** One scanned key: signed integral order, or unsigned UTF-8 byte order for strings. */
+  private record ScannedRow(long offset, long number, byte[] text)
+      implements Comparable<ScannedRow> {
+    static ScannedRow of(Object key, String keyType) {
+      return switch (keyType) {
+        case "STRING" ->
+            new ScannedRow(-1, 0, String.valueOf(key).getBytes(StandardCharsets.UTF_8));
+        case "DATE" ->
+            new ScannedRow(
+                -1,
+                key instanceof Number number
+                    ? number.intValue()
+                    : LocalDate.parse(String.valueOf(key)).toEpochDay(),
+                null);
+        default -> new ScannedRow(-1, ((Number) key).longValue(), null);
+      };
+    }
+
+    @Override
+    public int compareTo(ScannedRow other) {
+      return text != null
+          ? Arrays.compareUnsigned(text, other.text)
+          : Long.compare(number, other.number);
+    }
   }
 
   private static long[] offsets(List<Object> values) {

@@ -179,6 +179,8 @@ The released v0.21.1 oracle produced the fixture database:
 PIPs, 16-byte entries, and 256-byte aligned slots.  The six ART secondary indexes use the 16-byte
 tree info form.  A deliberately colliding primary-key set in the `Chain` table produces primary
 slots with overflow chains; a 400-row Person table produces multi-node ART trees, duplicate
-secondary keys, null keys, and a two-page date tree.  The empty table's ART tree is the three-byte
+secondary keys, and null keys; the largest tree (`personBirthday`, 2569 bytes) still fits in one
+page, so no committed ART tree crosses a page boundary and page-crossing reads are covered by a
+synthetic two-page tree in `ArtIndexMultiPageTest`.  The empty table's ART tree is the three-byte
 empty root.  The fixture manifest records these required cases and the decoder's ordered
 key-to-offset facts.

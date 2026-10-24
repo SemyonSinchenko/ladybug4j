@@ -2,6 +2,7 @@ package io.github.semyonsinchenko.ladybug4j.storage;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.InternalId;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
@@ -28,21 +29,25 @@ class IndexVisibilityTest {
       MemoryGovernor governor = new MemoryGovernor(512L * 1024 * 1024, new MemoryMetrics());
       for (IndexCapabilities capabilities :
           List.of(IndexCapabilities.OPEN, IndexCapabilities.CLOSED)) {
-        try (IndexFixtures.Opened opened =
-            IndexFixtures.openAt(db, governor, scope, capabilities)) {
+        try (IndexFixtures.Opened opened = IndexFixtures.openAt(db, governor, scope, capabilities);
+            IndexReadContext context = opened.store().newReadContext()) {
           NodeTable table = opened.table("dl");
           Set<Long> visible = visibleOffsets(table, governor, scope);
           assertEquals(6863, visible.size());
           try (ValueVector key = longVector(governor, scope, 0)) {
             for (long offset = 0; offset < table.cardinality(); offset++) {
               key.setLong(0, offset);
-              long result = table.lookupPrimaryKey(key, 0);
+              long result = table.lookupPrimaryKey(key, 0, context);
               if (visible.contains(offset)) {
                 assertEquals(offset, result);
               } else {
                 assertEquals(-1, result);
               }
             }
+          }
+          if (capabilities.nativeHash()) {
+            // Deleted rows are still present in the native hash slots and are hidden on probe.
+            assertTrue(context.metrics().snapshot().entriesHidden() > 0);
           }
           IndexDescriptor descriptor = table.indexDescriptor("_PK");
           assertEquals(
@@ -64,11 +69,16 @@ class IndexVisibilityTest {
           NodeTable person = opened.table("Person");
           StorageIndex index = person.storageIndex("personFirstName");
           long[] out = new long[64];
-          try (ValueVector key = stringVector(governor, scope, "Alice")) {
-            int count = index.lookupAll(key, 0, out, out.length, StorageIndex.Visibility.all());
+          try (ValueVector key = stringVector(governor, scope, "Alice");
+              IndexReadContext context = opened.store().newReadContext()) {
+            int count =
+                index.lookupAll(key, 0, out, out.length, StorageIndex.Visibility.all(), context);
             assertEquals(49, count);
             long hidden = out[0];
-            int filtered = index.lookupAll(key, 0, out, out.length, offset -> offset != hidden);
+            context.metrics().reset();
+            int filtered =
+                index.lookupAll(key, 0, out, out.length, offset -> offset != hidden, context);
+            assertEquals(1, context.metrics().snapshot().entriesHidden());
             assertEquals(48, filtered);
             for (int i = 0; i < filtered; i++) {
               assertFalse(out[i] == hidden);

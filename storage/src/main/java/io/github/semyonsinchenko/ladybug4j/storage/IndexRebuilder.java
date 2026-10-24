@@ -3,6 +3,7 @@ package io.github.semyonsinchenko.ladybug4j.storage;
 import io.github.semyonsinchenko.ladybug4j.common.compat.InternalId;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryLimitExceededException;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
@@ -16,8 +17,9 @@ import java.util.List;
  * stage-07 machinery rather than by a second decoder.
  *
  * <p>The result is cached only in the owning {@link IndexStore}; no file is written or
- * checkpointed. Rebuild allocation is admitted through the governor and a failed or denied build
- * releases every partial array before the slot reports SCAN.
+ * checkpointed. Rebuild allocation, including the scan chunk, is admitted through the governor; a
+ * failed or denied build releases every partial array, and a denial surfaces as {@link
+ * IndexRebuildDeniedException} so the slot discloses SCAN.
  */
 final class IndexRebuilder {
 
@@ -125,6 +127,12 @@ final class IndexRebuilder {
           }
         }
       }
+      // Release the scan before building so a scan-scope close failure cannot strand a
+      // published index's reservation, and so the sort's peak does not overlap the scan chunk.
+      chunk.close();
+      chunk = null;
+      scanScope.close();
+      scanScope = null;
       StorageIndex index;
       int entries;
       if (hashBuilder != null) {
@@ -139,6 +147,10 @@ final class IndexRebuilder {
       metrics.recordRebuild(entries, memory.bytes(), System.nanoTime() - started);
       published = true;
       return index;
+    } catch (MemoryLimitExceededException denied) {
+      throw new IndexRebuildDeniedException(
+          "memory governor denied the rebuild scan for " + info.name() + ": " + denied.getMessage(),
+          denied);
     } finally {
       try {
         if (chunk != null) {

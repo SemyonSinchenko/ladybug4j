@@ -293,9 +293,21 @@ public final class StorageContracts {
           "LBJ-storage-index-store",
           Set.of(StateOwnership.EXECUTION_GLOBAL),
           "zero-index-page open, one lazy slot per declaration, native or rebuilt first-use "
-              + "load, idempotent close, and process-local rebuild cache");
+              + "load with a bounded wait for concurrent loaders, lookups that fail with the "
+              + "stable diagnostic (never a miss) on SCAN fallbacks, idempotent close, and "
+              + "process-local rebuild cache");
 
-  /** Worker-local index accounting. */
+  /** Worker-local index read scratch, accounting, and truncation reporting. */
+  public static final SupportEntry INDEX_READ_CONTEXT =
+      implemented(
+          "storage",
+          "IndexReadContext",
+          "LBJ-storage-index-read-context",
+          Set.of(StateOwnership.WORKER_LOCAL),
+          "governor-admitted page, key, offset, and ART frame scratch reused across reads; "
+              + "per-read counters and per-call cap truncation; idempotent close");
+
+  /** Index load and read accounting. */
   public static final SupportEntry INDEX_METRICS =
       implemented(
           "storage",
@@ -303,7 +315,8 @@ public final class StorageContracts {
           "LBJ-storage-index-metrics",
           Set.of(StateOwnership.WORKER_LOCAL),
           "pages read, slots/chains/nodes visited, key comparisons, entries returned/hidden, "
-              + "truncations, rebuild entries/bytes/nanos, and selected mode");
+              + "truncations, rebuild entries/bytes/nanos, and selected mode; one writer per "
+              + "slot load or read context");
 
   /** Index declaration and storage-info reader. */
   public static final SupportEntry INDEX_METADATA_READER =
@@ -560,6 +573,7 @@ public final class StorageContracts {
         INDEX_DESCRIPTOR,
         INDEX_ACCESS_MODE,
         INDEX_STORE,
+        INDEX_READ_CONTEXT,
         INDEX_METRICS,
         INDEX_METADATA_READER,
         WRITE_AHEAD_LOG,

@@ -52,12 +52,15 @@ final class HashIndexLoader {
         int level = page[offset + 24] & 0xFF;
         if (level > 63) {
           throw new FormatException(
-              "hash sub-index " + subIndex + " has impossible current level " + level);
+              "hash sub-index "
+                  + subIndexLocation(first, subIndex)
+                  + " has impossible current level "
+                  + level);
         }
         if (nextSplit < 0 || (level < 63 && nextSplit >= (1L << level))) {
           throw new FormatException(
               "hash sub-index "
-                  + subIndex
+                  + subIndexLocation(first, subIndex)
                   + " has impossible next split "
                   + nextSplit
                   + " at level "
@@ -190,12 +193,14 @@ final class HashIndexLoader {
                 Math.addExact(primary.numElements, overflow.numElements), layout.slotCapacity());
       } catch (ArithmeticException overflowCapacity) {
         throw new FormatException(
-            "hash sub-index " + subIndex + " capacity overflows a signed 64-bit count");
+            "hash sub-index "
+                + subIndexLocation(first, subIndex)
+                + " capacity overflows a signed 64-bit count");
       }
       if (header.numEntries < 0 || header.numEntries > capacity) {
         throw new FormatException(
             "hash sub-index "
-                + subIndex
+                + subIndexLocation(first, subIndex)
                 + " declares "
                 + header.numEntries
                 + " entries with capacity "
@@ -205,13 +210,15 @@ final class HashIndexLoader {
       if (header.numEntries == 0 && primary.numElements == 0) {
         if (header.currentLevel != 1 || header.nextSplitSlotId != 0) {
           throw new FormatException(
-              "empty hash sub-index " + subIndex + " has impossible level/split");
+              "empty hash sub-index "
+                  + subIndexLocation(first, subIndex)
+                  + " has impossible level/split");
         }
       } else {
         if (header.currentLevel >= 63 || slotsAtLevel > primary.numElements) {
           throw new FormatException(
               "hash sub-index "
-                  + subIndex
+                  + subIndexLocation(first, subIndex)
                   + " requires "
                   + Long.toUnsignedString(slotsAtLevel)
                   + " primary slots but has "
@@ -220,7 +227,7 @@ final class HashIndexLoader {
         if (header.nextSplitSlotId > primary.numElements - slotsAtLevel) {
           throw new FormatException(
               "hash sub-index "
-                  + subIndex
+                  + subIndexLocation(first, subIndex)
                   + " next split "
                   + header.nextSplitSlotId
                   + " leaves its "
@@ -233,7 +240,7 @@ final class HashIndexLoader {
               || header.firstFreeOverflowSlotId >= overflow.numElements)) {
         throw new FormatException(
             "hash sub-index "
-                + subIndex
+                + subIndexLocation(first, subIndex)
                 + " first free overflow slot "
                 + header.firstFreeOverflowSlotId
                 + " leaves its overflow array");
@@ -260,6 +267,14 @@ final class HashIndexLoader {
       }
     }
     return new HashIndex(info, layout, file, scope, cardinality, metrics, entries, headers, arrays);
+  }
+
+  /** Names a sub-index together with the header page that stores its 32-byte record. */
+  private static String subIndexLocation(int firstHeaderPage, int subIndex) {
+    return subIndex
+        + " (header page "
+        + (firstHeaderPage + subIndex / HashIndexLayout.HEADERS_PER_PAGE)
+        + ")";
   }
 
   private static int readInt(byte[] bytes, int offset) {

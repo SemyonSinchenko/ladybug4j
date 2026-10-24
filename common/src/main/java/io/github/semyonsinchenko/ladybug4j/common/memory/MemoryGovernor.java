@@ -42,7 +42,7 @@ public final class MemoryGovernor {
    * Reserves {@code bytes} for an imminent allocation of the complete aligned target. Reservation
    * is serialized so the limit decision is exact under concurrent reservers.
    *
-   * @throws IllegalStateException if the reservation would exceed the limit
+   * @throws MemoryLimitExceededException if the reservation would exceed the limit
    */
   public synchronized void reserve(long bytes) {
     checkRequest(bytes);
@@ -53,7 +53,7 @@ public final class MemoryGovernor {
     long current = metrics.currentBytes();
     long total = MemorySizes.checkedAdd(MemorySizes.checkedAdd(reservedNow, current), bytes);
     if (total > limitBytes) {
-      throw new IllegalStateException(
+      throw new MemoryLimitExceededException(
           "memory limit denied: reserved "
               + reservedNow
               + " + current "

@@ -2,6 +2,7 @@ package io.github.semyonsinchenko.ladybug4j.storage;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
@@ -28,11 +29,12 @@ class IndexFullTraversalTest {
     try (MemoryScope scope = MemoryScope.create("index-full", ScopeRole.QUERY)) {
       MemoryGovernor governor = new MemoryGovernor(512L * 1024 * 1024, new MemoryMetrics());
       try (IndexFixtures.Opened opened =
-          IndexFixtures.open("index-db", governor, scope, IndexCapabilities.OPEN)) {
+              IndexFixtures.open("index-db", governor, scope, IndexCapabilities.OPEN);
+          IndexReadContext context = opened.store().newReadContext()) {
         NodeTable person = opened.table("Person");
         for (long id = 1; id <= 400; id++) {
           try (ValueVector key = longVector(governor, scope, id)) {
-            assertEquals(id - 1, person.lookupPrimaryKey(key, 0));
+            assertEquals(id - 1, person.lookupPrimaryKey(key, 0, context));
           }
         }
         NodeTable chain = opened.table("Chain");
@@ -47,10 +49,10 @@ class IndexFullTraversalTest {
             try (ValueVector key =
                 longVector(governor, scope, ((Number) lookup.get("key")).longValue())) {
               if (expectedOffsets.isEmpty()) {
-                assertEquals(-1, chain.lookupPrimaryKey(key, 0));
+                assertEquals(-1, chain.lookupPrimaryKey(key, 0, context));
               } else {
                 long expected = ((Number) expectedOffsets.get(0)).longValue();
-                assertEquals(expected, chain.lookupPrimaryKey(key, 0));
+                assertEquals(expected, chain.lookupPrimaryKey(key, 0, context));
               }
             }
           }
@@ -64,27 +66,71 @@ class IndexFullTraversalTest {
         }
 
         for (String name : List.of("personFirstName", "personLastName", "personBirthday")) {
-          verifyFullArtRange(opened, person, name, governor, scope);
+          verifyFullArtRange(person, name, governor, scope, context);
         }
         for (String name : List.of("placeName")) {
-          verifyFullArtRange(opened, opened.table("Place"), name, governor, scope);
+          verifyFullArtRange(opened.table("Place"), name, governor, scope, context);
         }
         for (String name : List.of("tagName")) {
-          verifyFullArtRange(opened, opened.table("Tag"), name, governor, scope);
+          verifyFullArtRange(opened.table("Tag"), name, governor, scope, context);
         }
         for (String name : List.of("commentLength")) {
-          verifyFullArtRange(opened, opened.table("Comment"), name, governor, scope);
+          verifyFullArtRange(opened.table("Comment"), name, governor, scope, context);
         }
       }
     }
   }
 
+  @Test
+  void fingerprintCollisionWithADifferentKeyIsSkipped() {
+    try (MemoryScope scope = MemoryScope.create("index-fingerprint-collision", ScopeRole.QUERY)) {
+      MemoryGovernor governor = new MemoryGovernor(128L * 1024 * 1024, new MemoryMetrics());
+      try (IndexFixtures.Opened opened =
+              IndexFixtures.open("index-db", governor, scope, IndexCapabilities.OPEN);
+          IndexReadContext context = opened.store().newReadContext()) {
+        NodeTable person = opened.table("Person");
+        HashIndex index = (HashIndex) person.storageIndex("_PK");
+        // Person ids 1..400 are present. Find an absent key that lands in the same sub-index and
+        // primary slot with the same fingerprint as a present key, so the probe must compare keys.
+        Set<Long> occupied = new HashSet<>();
+        for (long id = 1; id <= 400; id++) {
+          occupied.add(probeSignature(index, id));
+        }
+        long collidingKey = -1;
+        for (long candidate = 1_000_000; candidate < 50_000_000; candidate++) {
+          if (occupied.contains(probeSignature(index, candidate))) {
+            collidingKey = candidate;
+            break;
+          }
+        }
+        assertTrue(collidingKey > 0, "no fingerprint collision found in the search window");
+        try (ValueVector key = longVector(governor, scope, collidingKey)) {
+          context.metrics().reset();
+          assertEquals(-1, person.lookupPrimaryKey(key, 0, context));
+          assertTrue(
+              context.metrics().snapshot().keysCompared() >= 1,
+              "the colliding fingerprint must reach a key comparison");
+          assertEquals(0, context.metrics().snapshot().entriesReturned());
+        }
+      }
+    }
+  }
+
+  /** Sub-index, primary slot, and fingerprint packed into one value for collision search. */
+  private static long probeSignature(HashIndex index, long key) {
+    long hash = IndexKeyCodec.murmurHash64(key);
+    int subIndex = (int) IndexKeyCodec.subIndex(hash);
+    HashIndex.Header header = index.headers()[subIndex];
+    long slot = IndexKeyCodec.primarySlot(hash, header.currentLevel, header.nextSplitSlotId);
+    return ((long) subIndex << 48) | (slot << 8) | IndexKeyCodec.fingerprint(hash);
+  }
+
   private static void verifyFullArtRange(
-      IndexFixtures.Opened opened,
       NodeTable table,
       String indexName,
       MemoryGovernor governor,
-      MemoryScope scope) {
+      MemoryScope scope,
+      IndexReadContext context) {
     IndexDescriptor descriptor = table.indexDescriptor(indexName);
     ValueVector lower = null;
     ValueVector upper = null;
@@ -92,13 +138,22 @@ class IndexFullTraversalTest {
     StorageIndex index = table.storageIndex(indexName);
     int count =
         index.scanRange(
-            lower, -1, true, upper, -1, true, out, out.length, StorageIndex.Visibility.all());
+            lower,
+            -1,
+            true,
+            upper,
+            -1,
+            true,
+            out,
+            out.length,
+            StorageIndex.Visibility.all(),
+            context);
     long[] actual = Arrays.copyOf(out, count);
     long[] expected = expectedNonNulOffsets(table, descriptor.info().columnId(), governor, scope);
     Arrays.sort(expected);
     Arrays.sort(actual);
     assertArrayEquals(expected, actual, table.tableName() + "." + indexName);
-    assertEquals(false, index.lastRangeTruncated());
+    assertEquals(false, context.truncated());
   }
 
   private static long[] expectedNonNulOffsets(

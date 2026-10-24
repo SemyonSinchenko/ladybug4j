@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
@@ -12,10 +13,17 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunkState;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /** Every derived negative fixture must fail deterministically while F2 gates are open. */
 class IndexCorruptionTest {
@@ -43,6 +51,11 @@ class IndexCorruptionTest {
         assertTrue(
             failure.getMessage() != null && failure.getMessage().contains(expected),
             name + ": expected message containing " + expected + ", got " + failure);
+        if (name.startsWith("hash-impossible") || name.equals("hash-entry-count-overflow")) {
+          assertTrue(
+              failure.getMessage().contains("header page"),
+              name + ": sub-index failures name their source page: " + failure.getMessage());
+        }
       }
     }
   }
@@ -67,8 +80,9 @@ class IndexCorruptionTest {
         IndexDescriptor before = table.indexDescriptor("_PK");
         assertEquals(IndexAccessMode.NATIVE, before.plannedMode());
         assertEquals(IndexAccessMode.SCAN, before.effectiveMode());
-        try (ValueVector key = vector(trigger.get("key"), "INT64", governor, scope)) {
-          assertThrows(RuntimeException.class, () -> table.lookupPrimaryKey(key, 0));
+        try (ValueVector key = vector(trigger.get("key"), "INT64", governor, scope);
+            IndexReadContext context = opened.store().newReadContext()) {
+          assertThrows(RuntimeException.class, () -> table.lookupPrimaryKey(key, 0, context));
         }
         IndexDescriptor after = table.indexDescriptor("_PK");
         assertEquals(IndexAccessMode.SCAN, after.effectiveMode());
@@ -77,6 +91,137 @@ class IndexCorruptionTest {
         assertEquals(0, opened.file().outstandingLeases());
       }
     }
+  }
+
+  @Test
+  void outOfRangeOverflowLinkFailsTheProbe(@TempDir Path tempDir) throws IOException {
+    Map<String, Object> cycle = negative("hash-broken-overflow");
+    long linkOffset = mutationOffset(cycle);
+    Path db = patchedCopy(tempDir, linkOffset, littleEndian(1L << 40, 8));
+    long key = ((Number) IndexFixtures.asMap(cycle.get("trigger")).get("key")).longValue();
+    RuntimeException failure = lookupPrimaryFailure(db, "Chain", key);
+    assertTrue(failure.getMessage().contains("leaves sub-index"), failure.getMessage());
+  }
+
+  @Test
+  void fingerprintThatDisagreesWithItsKeyIsCorruption(@TempDir Path tempDir) throws IOException {
+    Map<String, Object> mask = negative("hash-invalid-validity-mask");
+    long slotOffset = mutationOffset(mask) - 20;
+    byte[] base = IndexFixtures.readBytes(IndexFixtures.database());
+    byte flipped = (byte) (base[(int) slotOffset] ^ 0xFF);
+    Path db = patchedCopy(tempDir, slotOffset, new byte[] {flipped});
+    long key = ((Number) IndexFixtures.asMap(mask.get("trigger")).get("key")).longValue();
+    RuntimeException failure = lookupPrimaryFailure(db, "Person", key);
+    assertTrue(failure.getMessage().contains("stores fingerprint"), failure.getMessage());
+  }
+
+  @Test
+  void nativeDuplicateVisiblePrimaryKeyIsCorruption(@TempDir Path tempDir) throws IOException {
+    // The Chain overflow slot holds several colliding keys; give entry 1 entry 0's key and
+    // fingerprint so one probe sees two visible rows for the same primary key.
+    long slotOffset = mutationOffset(negative("hash-broken-overflow")) - 24;
+    byte[] base = IndexFixtures.readBytes(IndexFixtures.database());
+    int slot = (int) slotOffset;
+    int validity = IndexKeyCodec.readIntLittleEndian(base, slot + 20);
+    assertEquals(0b11, validity & 0b11, "the overflow slot needs two valid entries");
+    long firstKey = IndexKeyCodec.readLongLittleEndian(base, slot + 32);
+    Path db = tempDir.resolve("index-db");
+    Files.copy(IndexFixtures.database(), db);
+    write(db, slotOffset + 1, new byte[] {base[slot]});
+    write(db, slotOffset + 32 + 16, littleEndian(firstKey, 8));
+    RuntimeException failure = lookupPrimaryFailure(db, "Chain", firstKey);
+    assertTrue(failure.getMessage().contains("duplicate visible key"), failure.getMessage());
+  }
+
+  @Test
+  void outOfRangeHashRowOffsetFailsBeforePublication(@TempDir Path tempDir) throws IOException {
+    Map<String, Object> mask = negative("hash-invalid-validity-mask");
+    long slotOffset = mutationOffset(mask) - 20;
+    Path db = patchedCopy(tempDir, slotOffset + 32 + 8, littleEndian(1L << 40, 8));
+    long key = ((Number) IndexFixtures.asMap(mask.get("trigger")).get("key")).longValue();
+    RuntimeException failure = lookupPrimaryFailure(db, "Person", key);
+    assertTrue(failure.getMessage().contains("cardinality"), failure.getMessage());
+  }
+
+  @Test
+  void artTreeThatEndsBeforeOrAfterItsDeclaredSizeIsRejected() {
+    try (MemoryScope scope = MemoryScope.create("index-art-tree-size", ScopeRole.QUERY)) {
+      MemoryGovernor governor = new MemoryGovernor(128L * 1024 * 1024, new MemoryMetrics());
+      try (IndexFixtures.Opened opened = IndexFixtures.open("index-db", governor, scope)) {
+        NodeTable person = opened.table("Person");
+        IndexDescriptor descriptor = person.indexDescriptor("personFirstName");
+        IndexStorageInfo.Art art = (IndexStorageInfo.Art) descriptor.storageInfo();
+        for (long treeSize : new long[] {art.treeSize() - 1, art.treeSize() + 1}) {
+          IndexStorageInfo.Art wrong =
+              new IndexStorageInfo.Art(art.startPageIdx(), art.numPages(), treeSize);
+          assertThrows(
+              FormatException.class,
+              () ->
+                  ArtIndexLoader.load(
+                      descriptor.info(),
+                      wrong,
+                      IndexKeyType.STRING,
+                      person.cardinality(),
+                      opened.file(),
+                      scope,
+                      new IndexMetrics()),
+              "tree size " + treeSize);
+          assertEquals(0, opened.file().outstandingLeases());
+        }
+      }
+    }
+  }
+
+  private static RuntimeException lookupPrimaryFailure(Path db, String tableName, long key) {
+    try (MemoryScope scope = MemoryScope.create("index-patched", ScopeRole.QUERY)) {
+      MemoryGovernor governor = new MemoryGovernor(128L * 1024 * 1024, new MemoryMetrics());
+      try (IndexFixtures.Opened opened =
+              IndexFixtures.openAt(db, governor, scope, IndexCapabilities.OPEN);
+          IndexReadContext context = opened.store().newReadContext();
+          ValueVector vector = vector(key, "INT64", governor, scope)) {
+        NodeTable table = opened.table(tableName);
+        RuntimeException failure =
+            assertThrows(RuntimeException.class, () -> table.lookupPrimaryKey(vector, 0, context));
+        assertEquals(0, opened.file().outstandingLeases());
+        assertEquals(IndexAccessMode.SCAN, table.indexDescriptor("_PK").effectiveMode());
+        return failure;
+      }
+    }
+  }
+
+  private static Map<String, Object> negative(String name) {
+    for (Object raw : IndexFixtures.asList(IndexFixtures.manifest().get("negatives"))) {
+      Map<String, Object> negative = IndexFixtures.asMap(raw);
+      if (negative.get("name").equals(name)) {
+        return negative;
+      }
+    }
+    throw new AssertionError("manifest has no negative " + name);
+  }
+
+  private static long mutationOffset(Map<String, Object> negative) {
+    return ((Number) IndexFixtures.asMap(negative.get("mutation")).get("offset")).longValue();
+  }
+
+  private static Path patchedCopy(Path tempDir, long offset, byte[] bytes) throws IOException {
+    Path db = tempDir.resolve("index-db");
+    Files.copy(IndexFixtures.database(), db);
+    write(db, offset, bytes);
+    return db;
+  }
+
+  private static void write(Path db, long offset, byte[] bytes) throws IOException {
+    try (FileChannel channel = FileChannel.open(db, StandardOpenOption.WRITE)) {
+      channel.write(ByteBuffer.wrap(bytes), offset);
+    }
+  }
+
+  private static byte[] littleEndian(long value, int width) {
+    byte[] out = new byte[width];
+    for (int i = 0; i < width; i++) {
+      out[i] = (byte) (value >>> (8 * i));
+    }
+    return out;
   }
 
   private static RuntimeException triggerFailure(
@@ -90,9 +235,10 @@ class IndexCorruptionTest {
         if (String.valueOf(trigger.get("op")).equals("lookup")) {
           Object key = trigger.get("key");
           try (ValueVector vector =
-              vector(key, String.valueOf(trigger.get("keyType")), governor, scope)) {
+                  vector(key, String.valueOf(trigger.get("keyType")), governor, scope);
+              IndexReadContext context = opened.store().newReadContext()) {
             long[] out = new long[8];
-            index.lookupAll(vector, 0, out, out.length, StorageIndex.Visibility.all());
+            index.lookupAll(vector, 0, out, out.length, StorageIndex.Visibility.all(), context);
           }
         }
         throw new AssertionError(name + " did not fail");

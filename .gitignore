@@ -28,3 +28,5 @@ __pycache__/
 .agents
 .dsh
 .agent-shell
+.claude
+.claude-container

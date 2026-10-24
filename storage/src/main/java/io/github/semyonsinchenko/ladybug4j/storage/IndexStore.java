@@ -4,8 +4,11 @@ import io.github.semyonsinchenko.ladybug4j.catalog.Catalog;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
+import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
+import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -15,18 +18,28 @@ import java.util.Map;
  * geometry without reading any index page; each declared index gets one slot that loads a native
  * index or rebuilds from committed node scans on first use.
  *
+ * <p>Lookups take a worker-local {@link IndexReadContext} from {@link #newReadContext()}. A lookup
+ * on an index that is not served by an index structure (a placeholder, or a disclosed SCAN fallback
+ * such as a denied rebuild) fails with the stable unsupported-feature diagnostic; it is never
+ * reported as a miss. Callers that plan access paths consult {@link #descriptor} first.
+ *
  * <p>Lifetime: one store per open database ({@code EXECUTION_GLOBAL}); closing it is idempotent and
  * releases every rebuilt index and partial owner. Native indexes borrow the open {@link PageFile}
- * and retain no page lease between calls.
+ * and retain no page lease between calls. Concurrent callers waiting for another worker's first
+ * load wait at most the load-wait timeout.
  */
 public final class IndexStore implements AutoCloseable {
+
+  /** How long a caller waits for another worker's first load or rebuild of the same index. */
+  static final Duration DEFAULT_LOAD_WAIT = Duration.ofMinutes(2);
 
   private final PageFile file;
   private final MemoryGovernor governor;
   private final MemoryScope scope;
   private final IndexCapabilities capabilities;
-  private final Map<Long, LinkedHashMap<String, IndexSlot>> byTable = new LinkedHashMap<>();
-  private final List<IndexSlot> slots = new ArrayList<>();
+  // Assigned once at the end of open() with immutable maps; never mutated afterwards.
+  private volatile Map<Long, Map<String, IndexSlot>> byTable = Map.of();
+  private volatile List<IndexSlot> slots = List.of();
   private volatile boolean closed;
 
   private IndexStore(
@@ -56,6 +69,21 @@ public final class IndexStore implements AutoCloseable {
       MemoryGovernor governor,
       MemoryScope scope,
       IndexCapabilities capabilities) {
+    return open(catalog, metadata, tables, file, governor, scope, capabilities, DEFAULT_LOAD_WAIT);
+  }
+
+  static IndexStore open(
+      Catalog catalog,
+      StorageMetadata metadata,
+      Map<Long, NodeTable> tables,
+      PageFile file,
+      MemoryGovernor governor,
+      MemoryScope scope,
+      IndexCapabilities capabilities,
+      Duration loadWait) {
+    if (loadWait == null || loadWait.isNegative() || loadWait.isZero()) {
+      throw new IllegalArgumentException("load wait must be a positive duration");
+    }
     if (catalog == null
         || metadata == null
         || tables == null
@@ -67,6 +95,8 @@ public final class IndexStore implements AutoCloseable {
     PendingWalArtifacts.requireClean(file.path());
     IndexStore store = new IndexStore(file, governor, scope, capabilities);
     List<IndexDescriptor> descriptors = IndexMetadataReader.read(catalog, metadata, capabilities);
+    Map<Long, LinkedHashMap<String, IndexSlot>> slotsByTable = new LinkedHashMap<>();
+    List<IndexSlot> allSlots = new ArrayList<>();
     for (IndexDescriptor descriptor : descriptors) {
       NodeTable table = tables.get(descriptor.info().tableId());
       if (table == null) {
@@ -78,13 +108,18 @@ public final class IndexStore implements AutoCloseable {
                 + " not present in the open node tables");
       }
       store.validateStorageGeometry(descriptor);
-      IndexSlot slot = new IndexSlot(store, descriptor, table);
-      store
-          .byTable
+      IndexSlot slot = new IndexSlot(store, descriptor, table, loadWait);
+      slotsByTable
           .computeIfAbsent(descriptor.info().tableId(), ignored -> new LinkedHashMap<>())
           .put(descriptor.info().name(), slot);
-      store.slots.add(slot);
+      allSlots.add(slot);
     }
+    Map<Long, Map<String, IndexSlot>> published = new LinkedHashMap<>();
+    for (Map.Entry<Long, LinkedHashMap<String, IndexSlot>> entry : slotsByTable.entrySet()) {
+      published.put(entry.getKey(), Collections.unmodifiableMap(entry.getValue()));
+    }
+    store.byTable = Collections.unmodifiableMap(published);
+    store.slots = List.copyOf(allSlots);
     for (NodeTable table : tables.values()) {
       if (store.byTable.containsKey(table.tableId())) {
         table.attachIndexStore(store);
@@ -101,7 +136,7 @@ public final class IndexStore implements AutoCloseable {
 
   /** Every descriptor of one table in declaration order; empty when the table has none. */
   public List<IndexDescriptor> descriptors(long tableId) {
-    LinkedHashMap<String, IndexSlot> tableSlots = byTable.get(tableId);
+    Map<String, IndexSlot> tableSlots = byTable.get(tableId);
     if (tableSlots == null) {
       return List.of();
     }
@@ -129,31 +164,43 @@ public final class IndexStore implements AutoCloseable {
     return slot == null ? null : slot.get();
   }
 
-  /** Primary-key equality over a table's {@code _PK} index. */
+  /** A new worker-local read context whose scratch is admitted through this store's governor. */
+  public IndexReadContext newReadContext() {
+    requireOpen();
+    return new IndexReadContext(governor);
+  }
+
+  /**
+   * Primary-key equality over one index; returns the visible offset or {@code -1} for a miss.
+   *
+   * @throws IllegalArgumentException if the table declares no such index
+   * @throws UnsupportedFeatureException if the index is a placeholder or a disclosed SCAN fallback
+   */
   public long lookupPrimary(
       long tableId,
       String indexName,
       ValueVector keys,
       int position,
-      StorageIndex.Visibility visibility) {
+      StorageIndex.Visibility visibility,
+      IndexReadContext context) {
     requireOpen();
-    IndexSlot slot = slot(tableId, indexName);
-    if (slot == null) {
-      return -1;
-    }
-    StorageIndex index = slot.lookupIndex();
-    if (index == null) {
-      return -1;
-    }
+    IndexSlot slot = requireSlot(tableId, indexName);
+    StorageIndex index = requireIndex(slot);
     try {
-      return index.lookupPrimary(keys, position, visibility);
-    } catch (FormatException | IndexCancellation.IndexCancelledException failure) {
-      slot.fail(failure);
-      throw failure;
+      return index.lookupPrimary(keys, position, visibility, context);
+    } catch (FormatException corruption) {
+      slot.fail(corruption);
+      throw corruption;
     }
   }
 
-  /** Secondary equality over one named index. */
+  /**
+   * Equality over one index: fills {@code out} with up to {@code maxResults} visible offsets and
+   * returns the count (zero is a miss); {@link IndexReadContext#truncated()} reports a cut-off.
+   *
+   * @throws IllegalArgumentException if the table declares no such index
+   * @throws UnsupportedFeatureException if the index is a placeholder or a disclosed SCAN fallback
+   */
   public int lookupAll(
       long tableId,
       String indexName,
@@ -161,26 +208,29 @@ public final class IndexStore implements AutoCloseable {
       int position,
       long[] out,
       int maxResults,
-      StorageIndex.Visibility visibility) {
+      StorageIndex.Visibility visibility,
+      IndexReadContext context) {
     requireOpen();
     HashIndex.IndexArguments.checkOutput(out, maxResults);
-    IndexSlot slot = slot(tableId, indexName);
-    if (slot == null) {
-      return -1;
-    }
-    StorageIndex index = slot.lookupIndex();
-    if (index == null) {
-      return -1;
-    }
+    IndexSlot slot = requireSlot(tableId, indexName);
+    StorageIndex index = requireIndex(slot);
     try {
-      return index.lookupAll(keys, position, out, maxResults, visibility);
-    } catch (FormatException | IndexCancellation.IndexCancelledException failure) {
-      slot.fail(failure);
-      throw failure;
+      return index.lookupAll(keys, position, out, maxResults, visibility, context);
+    } catch (FormatException corruption) {
+      slot.fail(corruption);
+      throw corruption;
     }
   }
 
-  /** Ordered range over one named index. */
+  /**
+   * Ordered range over one index: fills {@code out} with up to {@code maxResults} visible offsets
+   * in key-then-offset order and returns the count; {@link IndexReadContext#truncated()} reports a
+   * cut-off.
+   *
+   * @throws IllegalArgumentException if the table declares no such index
+   * @throws UnsupportedFeatureException if the index has no range support, is a placeholder, or is
+   *     a disclosed SCAN fallback; no index content is read
+   */
   public int scanRange(
       long tableId,
       String indexName,
@@ -192,21 +242,18 @@ public final class IndexStore implements AutoCloseable {
       boolean upperInclusive,
       long[] out,
       int maxResults,
-      StorageIndex.Visibility visibility) {
+      StorageIndex.Visibility visibility,
+      IndexReadContext context) {
     requireOpen();
     HashIndex.IndexArguments.checkOutput(out, maxResults);
-    IndexSlot slot = slot(tableId, indexName);
-    if (slot == null) {
-      return -1;
-    }
+    IndexSlot slot = requireSlot(tableId, indexName);
     slot.requireLookupSupported();
     if (!slot.descriptor().supportsRange()) {
-      return -1;
+      throw new UnsupportedFeatureException(
+          StorageContracts.STORAGE_INDEX,
+          "index " + indexName + " has no range support; no index content is read");
     }
-    StorageIndex index = slot.lookupIndex();
-    if (index == null) {
-      return -1;
-    }
+    StorageIndex index = requireIndex(slot);
     try {
       return index.scanRange(
           lowerBound,
@@ -217,10 +264,11 @@ public final class IndexStore implements AutoCloseable {
           upperInclusive,
           out,
           maxResults,
-          visibility);
-    } catch (FormatException | IndexCancellation.IndexCancelledException failure) {
-      slot.fail(failure);
-      throw failure;
+          visibility,
+          context);
+    } catch (FormatException corruption) {
+      slot.fail(corruption);
+      throw corruption;
     }
   }
 
@@ -235,16 +283,52 @@ public final class IndexStore implements AutoCloseable {
       return;
     }
     closed = true;
-    for (int i = slots.size() - 1; i >= 0; i--) {
-      slots.get(i).close();
+    RuntimeException first = null;
+    List<IndexSlot> owned = slots;
+    for (int i = owned.size() - 1; i >= 0; i--) {
+      try {
+        owned.get(i).close();
+      } catch (RuntimeException failure) {
+        if (first == null) {
+          first = failure;
+        } else {
+          first.addSuppressed(failure);
+        }
+      }
     }
-    slots.clear();
-    byTable.clear();
+    if (first != null) {
+      throw first;
+    }
   }
 
-  private IndexSlot slot(long tableId, String name) {
-    LinkedHashMap<String, IndexSlot> tableSlots = byTable.get(tableId);
+  IndexSlot slot(long tableId, String name) {
+    Map<String, IndexSlot> tableSlots = byTable.get(tableId);
     return tableSlots == null ? null : tableSlots.get(name);
+  }
+
+  private IndexSlot requireSlot(long tableId, String name) {
+    IndexSlot slot = slot(tableId, name);
+    if (slot == null) {
+      throw new IllegalArgumentException(
+          "table " + Long.toUnsignedString(tableId) + " declares no index " + name);
+    }
+    return slot;
+  }
+
+  private static StorageIndex requireIndex(IndexSlot slot) {
+    StorageIndex index = slot.lookupIndex();
+    if (index == null) {
+      IndexDescriptor descriptor = slot.descriptor();
+      throw new UnsupportedFeatureException(
+          StorageContracts.STORAGE_INDEX,
+          "index "
+              + descriptor.info().name()
+              + " is served by "
+              + descriptor.effectiveMode()
+              + ", not an index structure: "
+              + descriptor.accessPath().reason());
+    }
+    return index;
   }
 
   private void requireOpen() {

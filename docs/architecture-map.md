@@ -143,6 +143,7 @@ native counterpart to claim.
 | `LBJ-common-internal-id` | `common.InternalId` | `src/include/common/types/types.h` (`internalID_t`), `src/include/common/types/internal_id_util.h` | logical `(tableId, offset)`, native AoS bytes `(offset, tableId)` |
 | `LBJ-common-int128` | `common.Int128` | `src/include/common/types/int128_t.h` | system representation: little-endian uint64 low, then int64 high |
 | `LBJ-common-memory-leak-exception` | `common.MemoryLeakException` | JVM-specific (no native counterpart) | names the scope and escaped allocation identifiers after deterministic cleanup |
+| `LBJ-common-memory-limit-exceeded-exception` | `common.MemoryLimitExceededException` | JVM-specific (no native counterpart) | typed hard-limit denial from `MemoryGovernor.reserve`; no governor state changes |
 | `LBJ-common-publication-retain` | `common.PublicationRetain` | JVM-specific (no native counterpart) | the one sanctioned Arrow boundary retain; audited-package address diagnostics, closed exactly once by the wrapper |
 | `LBJ-common-memory-metrics` | `common.MemoryMetrics` | JVM-specific (no native counterpart) | thread-safe instrumentation; snapshots exact after bounded joins |
 | `LBJ-common-memory-owner` | `common.MemoryOwner` | `BufferPool`/`BaseBuffer` ownership of `src/include/common/vector/value_vector.h` | one owner per allocation; idempotent close; physical release at the final lease close |
@@ -238,7 +239,8 @@ native counterpart to claim.
 | `LBJ-storage-index-descriptor` | `storage.IndexDescriptor` | planner-facing facts derived from native index declarations | capability, modes, estimates, reasons |
 | `LBJ-storage-index-access-mode` | `storage.IndexAccessMode` | JVM disclosure vocabulary over native/rebuilt/scan paths | NATIVE, REBUILT, SCAN |
 | `LBJ-storage-index-store` | `storage.IndexStore` | `PrimaryKeyIndex::load`, `ArtPrimaryKeyIndex::load`, `NodeTable` index lookup surface | lazy native/rebuilt slot owner |
-| `LBJ-storage-index-metrics` | `storage.IndexMetrics` | hash/ART probe and rebuild work counters | worker-local accounting |
+| `LBJ-storage-index-read-context` | `storage.IndexReadContext` | JVM-specific (no native counterpart) | worker-local governed read scratch, per-read counters, and per-call truncation |
+| `LBJ-storage-index-metrics` | `storage.IndexMetrics` | hash/ART probe and rebuild work counters | one writer per slot load or read context |
 | `LBJ-storage-index-metadata-reader` | `storage.IndexMetadataReader` | index storage-info deserializers and catalog/table cross-check | metadata-only declaration validation |
 | `LBJ-storage-metadata` | `storage.StorageMetadata` | StorageManager::serialize records of src/storage/storage_manager.cpp and node_group/column_chunk metadata | typed metadata records with source page and offset per structure |
 | `LBJ-storage-metadata-reader` | `storage.StorageMetadataReader` | Checkpointer::serializeMetadata, StorageManager::serialize, FreeSpaceManager::deserialize | metadata section decode plus cross-reference validation and the opaque page-manager tail |

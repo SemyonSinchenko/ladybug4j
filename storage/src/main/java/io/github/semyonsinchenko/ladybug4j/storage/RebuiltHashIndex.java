@@ -121,11 +121,14 @@ final class RebuiltHashIndex implements StorageIndex {
   }
 
   @Override
-  public long lookupPrimary(ValueVector keysVector, int position, Visibility visibility) {
+  public long lookupPrimary(
+      ValueVector keysVector, int position, Visibility visibility, IndexReadContext context) {
     ensureOpen();
+    context.begin();
     if (keysVector.isNull(position)) {
       return -1;
     }
+    IndexMetrics readMetrics = context.metrics();
     long hash = IndexKeyCodec.hash(keysVector, position, keyType);
     int slot = (int) (hash & (capacity - 1));
     int probes = 0;
@@ -133,9 +136,9 @@ final class RebuiltHashIndex implements StorageIndex {
       if ((probes++ & 255) == 0) {
         IndexCancellation.check(scope);
       }
-      metrics.recordSlotProbe();
+      readMetrics.recordSlotProbe();
       if (hashes[slot] == hash) {
-        metrics.recordKeyComparison();
+        readMetrics.recordKeyComparison();
       }
       if (hashes[slot] == hash && keyEquals(keysVector, position, slot)) {
         long offset = rows[slot];
@@ -149,10 +152,10 @@ final class RebuiltHashIndex implements StorageIndex {
                   + cardinality);
         }
         if (!visibility.isVisible(offset)) {
-          metrics.recordEntryHidden();
+          readMetrics.recordEntryHidden();
           return -1;
         }
-        metrics.recordEntryReturned();
+        readMetrics.recordEntryReturned();
         return offset;
       }
       slot = (slot + 1) & (capacity - 1);
@@ -162,14 +165,19 @@ final class RebuiltHashIndex implements StorageIndex {
 
   @Override
   public int lookupAll(
-      ValueVector keysVector, int position, long[] out, int maxResults, Visibility visibility) {
+      ValueVector keysVector,
+      int position,
+      long[] out,
+      int maxResults,
+      Visibility visibility,
+      IndexReadContext context) {
     HashIndex.IndexArguments.checkOutput(out, maxResults);
-    long offset = lookupPrimary(keysVector, position, visibility);
+    long offset = lookupPrimary(keysVector, position, visibility, context);
     if (offset < 0) {
       return 0;
     }
     if (maxResults == 0) {
-      metrics.recordTruncation();
+      context.markTruncated();
       return 0;
     }
     out[0] = offset;
@@ -186,7 +194,8 @@ final class RebuiltHashIndex implements StorageIndex {
       boolean upperInclusive,
       long[] out,
       int maxResults,
-      Visibility visibility) {
+      Visibility visibility,
+      IndexReadContext context) {
     throw new UnsupportedFeatureException(
         StorageContracts.STORAGE_INDEX,
         "rebuilt primary hash index "

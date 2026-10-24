@@ -6,8 +6,10 @@ import io.github.semyonsinchenko.ladybug4j.catalog.LogicalTypeFrame;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
 import io.github.semyonsinchenko.ladybug4j.storage.StorageMetadata.NodeTableStorage;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -29,6 +31,13 @@ import java.util.Set;
  */
 public final class IndexMetadataReader {
 
+  /** Assumed UTF-8 bytes per string key in rebuild estimates. */
+  static final long ESTIMATED_STRING_KEY_BYTES = 32;
+
+  /** Initial rebuild arrays and the bounded scan chunk that a rebuild holds besides its rows. */
+  private static final long REBUILD_FIXED_BYTES =
+      64L * 1024 + (long) SystemConfig.DEFAULT_VECTOR_CAPACITY * 64;
+
   private IndexMetadataReader() {}
 
   /** Decodes and validates every index declaration with the shipped capability gates. */
@@ -42,9 +51,8 @@ public final class IndexMetadataReader {
       throw new IllegalArgumentException("catalog and metadata are required");
     }
     Map<Long, CatalogEntry> tableEntries = catalog.tableEntriesById();
-    Map<Long, List<CatalogEntry.IndexPayload>> catalogIndexes = catalogIndexesById(catalog);
-    Set<CatalogEntry.IndexPayload> matchedCatalogEntries =
-        java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+    Map<Long, List<CatalogEntry>> catalogIndexes = catalogIndexesById(catalog);
+    Set<CatalogEntry> matchedCatalogEntries = Collections.newSetFromMap(new IdentityHashMap<>());
     List<IndexDescriptor> descriptors = new ArrayList<>();
     for (NodeTableStorage table : metadata.nodeTables()) {
       CatalogEntry tableEntry = tableEntries.get(table.tableId());
@@ -60,6 +68,7 @@ public final class IndexMetadataReader {
       Set<String> names = new HashSet<>();
       boolean sawPrimary = false;
       List<IndexDescriptor> tableDescriptors = new ArrayList<>();
+      Map<IndexDescriptor, String> declarationLocations = new IdentityHashMap<>();
       for (StorageMetadata.IndexStorageInfo declaration : table.indexes()) {
         String location = declaration.sourceLocation();
         if (declaration.tableId() != table.tableId()) {
@@ -212,7 +221,7 @@ public final class IndexMetadataReader {
         Planned planned =
             planned(
                 type, declaration.primary(), primaryKeyType, definition, capabilities, unavailable);
-        long estimate = rebuildEstimate(table.declaredCardinality(), primaryKeyType);
+        long estimate = rebuildEstimate(table.declaredCardinality(), type, primaryKeyType);
         boolean placeholder = !planned.selectable();
         if (placeholder) {
           supportsEquality = false;
@@ -243,13 +252,15 @@ public final class IndexMetadataReader {
                 new IndexDescriptor.IndexAccessPath(
                     IndexAccessMode.SCAN, info.name(), accessReason, estimate));
         tableDescriptors.add(descriptor);
+        declarationLocations.put(descriptor, location);
       }
 
       // Every catalog declaration on this table must match exactly one per-table declaration.
       Set<IndexDescriptor> matchedDescriptors = new HashSet<>();
-      List<CatalogEntry.IndexPayload> payloads =
-          catalogIndexes.getOrDefault(table.tableId(), List.of());
-      for (CatalogEntry.IndexPayload catalogIndex : payloads) {
+      List<CatalogEntry> catalogEntries = catalogIndexes.getOrDefault(table.tableId(), List.of());
+      for (CatalogEntry catalogEntry : catalogEntries) {
+        CatalogEntry.IndexPayload catalogIndex = (CatalogEntry.IndexPayload) catalogEntry.payload();
+        String catalogLocation = catalogLocation(catalogEntry);
         List<Integer> propertyColumns = new ArrayList<>();
         boolean resolvable = true;
         for (int propertyId : catalogIndex.propertyIds()) {
@@ -262,7 +273,8 @@ public final class IndexMetadataReader {
         }
         if (!resolvable) {
           throw new FormatException(
-              "catalog index "
+              catalogLocation
+                  + ": catalog index "
                   + catalogIndex.indexName()
                   + " names a property absent from "
                   + tableEntry.name());
@@ -278,29 +290,42 @@ public final class IndexMetadataReader {
         }
         if (matches != 1) {
           throw new FormatException(
-              "catalog index "
+              catalogLocation
+                  + ": catalog index "
                   + catalogIndex.indexName()
-                  + " on "
+                  + " ("
+                  + catalogIndex.indexTypeName()
+                  + " on columns "
+                  + propertyColumns
+                  + ") on "
                   + tableEntry.name()
                   + " matches "
                   + matches
-                  + " per-table declarations (expected exactly one)");
+                  + " per-table declarations (expected exactly one); per-table declarations: "
+                  + describeDeclarations(tableDescriptors, declarationLocations));
         }
+        String matchLocation = declarationLocations.get(match);
         if (!match.info().name().equals(catalogIndex.indexName())) {
           throw new FormatException(
-              "catalog index "
+              catalogLocation
+                  + ": catalog index "
                   + catalogIndex.indexName()
                   + " user name differs from per-table "
-                  + match.info().name());
+                  + match.info().name()
+                  + " at "
+                  + matchLocation);
         }
         if (!matchedDescriptors.add(match)) {
           throw new FormatException(
-              "catalog index "
+              catalogLocation
+                  + ": catalog index "
                   + catalogIndex.indexName()
                   + " duplicates another catalog declaration for per-table index "
-                  + match.info().name());
+                  + match.info().name()
+                  + " at "
+                  + matchLocation);
         }
-        matchedCatalogEntries.add(catalogIndex);
+        matchedCatalogEntries.add(catalogEntry);
       }
       if (!sawPrimary) {
         throw new FormatException(
@@ -309,7 +334,9 @@ public final class IndexMetadataReader {
       for (IndexDescriptor descriptor : tableDescriptors) {
         if (!descriptor.info().primary() && !matchedDescriptors.contains(descriptor)) {
           throw new FormatException(
-              descriptor.info().name()
+              declarationLocations.get(descriptor)
+                  + ": "
+                  + descriptor.info().name()
                   + " on "
                   + tableEntry.name()
                   + " has no catalog index declaration");
@@ -318,11 +345,13 @@ public final class IndexMetadataReader {
       }
     }
 
-    for (List<CatalogEntry.IndexPayload> payloads : catalogIndexes.values()) {
-      for (CatalogEntry.IndexPayload payload : payloads) {
-        if (!matchedCatalogEntries.contains(payload)) {
+    for (List<CatalogEntry> entries : catalogIndexes.values()) {
+      for (CatalogEntry entry : entries) {
+        if (!matchedCatalogEntries.contains(entry)) {
+          CatalogEntry.IndexPayload payload = (CatalogEntry.IndexPayload) entry.payload();
           throw new FormatException(
-              "catalog index "
+              catalogLocation(entry)
+                  + ": catalog index "
                   + payload.indexName()
                   + " on table "
                   + unsigned(payload.tableId())
@@ -443,26 +472,70 @@ public final class IndexMetadataReader {
     return new Planned(IndexAccessMode.SCAN, false, "unsupported index type " + type);
   }
 
-  private static long rebuildEstimate(long cardinality, IndexKeyType keyType) {
+  /**
+   * Peak governed bytes of a rebuild over {@code cardinality} rows, derived from the rebuild
+   * structures. For fixed-width keys this is an upper bound; string keys assume {@link
+   * #ESTIMATED_STRING_KEY_BYTES} UTF-8 bytes per key because no per-column byte total is decoded.
+   *
+   * <ul>
+   *   <li>Hash: open addressing at load factor 0.7 doubles to at most {@code 2n/0.7} slots of 25
+   *       bytes (hash 8, row 8, occupancy 1, key or string offset/length 8); a rehash briefly holds
+   *       the old and new tables, about 107 bytes per row. String keys add an arena that may hold
+   *       old and doubled copies during growth (3x the key bytes).
+   *   <li>Ordered: key offset, key length, and row stores (16 bytes per entry) double to at most
+   *       {@code 2n}, plus one store's old copy during growth; the encoded-key arena peaks at 3x
+   *       its bytes; the merge sort adds two int arrays (8 bytes per row).
+   * </ul>
+   */
+  static long rebuildEstimate(long cardinality, String indexType, IndexKeyType keyType) {
     if (cardinality < 0 || keyType == null || !keyType.supportsRebuild()) {
       return 0;
     }
-    long perRow = keyType.isString() ? 64 : 40;
+    long perRow;
+    if (indexType.equals("HASH")) {
+      perRow = 108 + (keyType.isString() ? 3L * ESTIMATED_STRING_KEY_BYTES : 0);
+    } else {
+      long keyBytes = keyType.isString() ? ESTIMATED_STRING_KEY_BYTES + 1 : keyType.fixedWidth();
+      perRow = 2 * 16 + 16 + 3 * keyBytes + 8;
+    }
     try {
-      return Math.addExact(Math.multiplyExact(cardinality, perRow), 4096);
+      return Math.addExact(Math.multiplyExact(cardinality, perRow), REBUILD_FIXED_BYTES);
     } catch (ArithmeticException overflow) {
       return Long.MAX_VALUE;
     }
   }
 
-  private static Map<Long, List<CatalogEntry.IndexPayload>> catalogIndexesById(Catalog catalog) {
-    Map<Long, List<CatalogEntry.IndexPayload>> map = new HashMap<>();
+  private static Map<Long, List<CatalogEntry>> catalogIndexesById(Catalog catalog) {
+    Map<Long, List<CatalogEntry>> map = new HashMap<>();
     for (CatalogEntry entry : catalog.indexes().entries()) {
       if (entry.payload() instanceof CatalogEntry.IndexPayload payload) {
-        map.computeIfAbsent(payload.tableId(), ignored -> new ArrayList<>()).add(payload);
+        map.computeIfAbsent(payload.tableId(), ignored -> new ArrayList<>()).add(entry);
       }
     }
     return map;
+  }
+
+  private static String catalogLocation(CatalogEntry entry) {
+    return "catalog index entry " + entry.name() + " at catalog offset " + entry.sourceOffset();
+  }
+
+  private static String describeDeclarations(
+      List<IndexDescriptor> descriptors, Map<IndexDescriptor, String> locations) {
+    StringBuilder out = new StringBuilder("[");
+    for (int i = 0; i < descriptors.size(); i++) {
+      IndexDescriptor descriptor = descriptors.get(i);
+      if (i > 0) {
+        out.append(", ");
+      }
+      out.append(descriptor.info().name())
+          .append(' ')
+          .append(descriptor.info().indexType())
+          .append(" columns ")
+          .append(descriptor.info().columnIds())
+          .append(" at ")
+          .append(locations.get(descriptor));
+    }
+    return out.append(']').toString();
   }
 
   private static String unsigned(long value) {

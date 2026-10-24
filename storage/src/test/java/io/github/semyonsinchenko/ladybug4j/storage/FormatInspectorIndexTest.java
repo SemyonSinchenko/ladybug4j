@@ -11,6 +11,7 @@ class FormatInspectorIndexTest {
 
   @Test
   void indexSectionNamesDeclarationsWithoutReadingIndexPages() throws Exception {
+    IndexFixtures.verifyManifest();
     java.nio.file.Path db = IndexFixtures.database();
     byte[] before = Files.readAllBytes(db);
     FormatInspector.Report first = FormatInspector.inspect(db);

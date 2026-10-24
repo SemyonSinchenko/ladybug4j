@@ -232,11 +232,16 @@ execution and ownership rules.
 ### D6: Lookup APIs are allocation-free batch operations
 
 Lookup methods take a `ValueVector` plus a position, a caller-owned `long[]` output, a maximum
-result count, and a `Visibility`; they return a count or `-1` for a primary miss. They never create
-a Java `String`, `Long`, or result record per key. `IndexKeyCodec` provides native hash, native
-order-preserving encoding, unsigned key comparison, null detection, and fixed-width decoding.
-`lookupAll` sorts equal-key offsets ascending; `scanRange` returns key-then-offset order. A null
-key is a miss; a null range bound is unbounded; inverted bounds produce zero rows.
+result count, a `Visibility`, and a worker-local `IndexReadContext`; they return a count or `-1`
+for a primary miss. They never create a Java `String`, `Long`, per-key array, or result record per
+key: the context owns the page buffer, encoded probe/bound keys (`IndexKeyCodec.encodeInto`), leaf
+offsets, and reusable ART range frames, all reserved through the memory governor. The context also
+carries the per-read counters and reports per call whether the cap cut off further visible rows,
+so a published index is immutable and safe for concurrent readers. `lookupAll` sorts equal-key
+offsets ascending; `scanRange` returns key-then-offset order. A null key is a miss; a null range
+bound is unbounded; inverted bounds produce zero rows. A store lookup on an index that is not
+served by an index structure (placeholder or `SCAN` fallback) fails with the stable
+unsupported-feature diagnostic rather than returning a value that looks like a miss.
 
 Alternative considered: return `List<Long>` or a Java record per match. Rejected: it violates the
 no-boxing hot-path rule and makes the later index-lookup operator copy results anyway.
@@ -272,14 +277,18 @@ nondeterministic.
 
 ### D9: Accounting, cancellation, and cleanup are part of the index contract
 
-`IndexMetrics` is a worker-local counter set plus immutable snapshots: pages read, slots probed,
+`IndexMetrics` is a single-writer counter set plus immutable snapshots (one per slot for the load
+or rebuild, one per `IndexReadContext` for reads): pages read, slots probed,
 chain slots visited, keys compared, entries returned, entries hidden by visibility, range nodes
 visited, result truncations, rebuild entries/bytes/nanos, and the selected mode. Rebuilds also
 report `MemoryGovernor` reservations and high-water behavior through the existing memory metrics.
 Loads, rebuilds, and traversals check interruption or scope closure at page/node/entry boundaries
 and throw a deterministic failure before publishing a partial result. Every `PageFile.Lease` is
-closed in a `finally` block; a failed `IndexSlot` remains unusable until the store is closed
-(stage 10 has no retry API), and `IndexStore.close()` closes every owned buffer exactly once.
+closed in a `finally` block. A cancelled load or rebuild publishes nothing and leaves the slot
+retryable; a slot that failed on corruption remains unusable until the store is closed (stage 10
+has no repair or retry API for corrupt bytes). The first load runs under a per-slot lock that other
+callers wait on for at most a bounded timeout, failing deterministically afterwards; descriptor
+reads never wait. `IndexStore.close()` closes every owned buffer exactly once.
 
 Alternative considered: reuse `ScanMetrics`. Rejected: slot probes, chain visits, and rebuild cost
 are index-specific, and sharing the scan counter would make scan and index reporting ambiguous.

@@ -44,6 +44,22 @@ class IndexMetadataReaderTest {
     assertEquals(IndexAccessMode.SCAN, descriptor.plannedMode());
     assertFalse(descriptor.selectable());
     assertTrue(descriptor.unavailableReason().contains("storage info has 4 bytes"));
+
+    FormatInspector.IndexReport report =
+        FormatInspector.IndexReport.of(fixture.catalog(), fixture.metadata(indexes));
+    FormatInspector.IndexReport.IndexScan opaque = null;
+    for (FormatInspector.IndexReport.IndexScan scan : report.indexes()) {
+      if (scan.tableName().equals("Person") && scan.indexName().equals("_PK")) {
+        opaque = scan;
+      }
+    }
+    assertTrue(opaque != null);
+    assertEquals("OPAQUE", opaque.storageForm());
+    assertEquals(4, opaque.storageInfoBytes());
+    assertTrue(opaque.storageEntries().isEmpty(), "opaque bytes are described, not decoded");
+    assertEquals(0, opaque.treeSize());
+    assertEquals("SCAN", opaque.capability());
+    assertTrue(opaque.unsupportedReason().contains("storage info has 4 bytes"));
   }
 
   @Test
@@ -100,6 +116,8 @@ class IndexMetadataReaderTest {
             FormatException.class,
             () -> IndexMetadataReader.read(fixture.catalog(), fixture.metadata(indexes)));
     assertTrue(failure.getMessage().contains("user name differs"), failure.getMessage());
+    assertTrue(failure.getMessage().contains("catalog offset"), failure.getMessage());
+    assertTrue(failure.getMessage().contains("synthetic rename"), failure.getMessage());
   }
 
   @Test
@@ -244,6 +262,9 @@ class IndexMetadataReaderTest {
             FormatException.class,
             () -> IndexMetadataReader.read(fixture.catalog(), fixture.metadata(indexes)));
     assertTrue(failure.getMessage().contains("matches 0"), failure.getMessage());
+    assertTrue(failure.getMessage().contains("catalog offset"), failure.getMessage());
+    assertTrue(
+        failure.getMessage().contains("synthetic catalog type mismatch"), failure.getMessage());
   }
 
   @Test

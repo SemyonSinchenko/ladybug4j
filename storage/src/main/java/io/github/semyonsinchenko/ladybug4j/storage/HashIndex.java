@@ -111,12 +111,21 @@ final class HashIndex implements StorageIndex {
   }
 
   @Override
-  public long lookupPrimary(ValueVector keys, int position, Visibility visibility) {
+  public long lookupPrimary(
+      ValueVector keys, int position, Visibility visibility, IndexReadContext context) {
     ensureOpen();
+    context.begin();
     if (keys.isNull(position)) {
       return -1;
     }
+    return probe(keys, position, visibility, context);
+  }
+
+  private long probe(
+      ValueVector keys, int position, Visibility visibility, IndexReadContext context) {
+    IndexMetrics readMetrics = context.metrics();
     long hash = IndexKeyCodec.hash(keys, position, layout.keyType());
+    int fingerprint = IndexKeyCodec.fingerprint(hash);
     int subIndex = (int) IndexKeyCodec.subIndex(hash);
     Header header = headers[subIndex];
     if (header == null || header.numEntries == 0) {
@@ -133,23 +142,25 @@ final class HashIndex implements StorageIndex {
               + " but its array holds "
               + primary.numElements);
     }
+    byte[] page = context.page();
     long matchedOffset = -1;
     ArrayGeometry array = primary;
     boolean primarySlot = true;
-    long[] visited = new long[8];
+    long[] visited = context.visitedSlots(1, 0);
     int visitedCount = 0;
     long chainLength = 0;
     while (true) {
       IndexCancellation.check(scope);
-      byte[] page =
-          IndexPageReader.readPage(
-              file,
-              (int) HashIndexLayout.slotPage(array.pages, (int) slotId, layout.elementsPerPage()),
-              metrics);
+      IndexPageReader.readPage(
+          file,
+          (int) HashIndexLayout.slotPage(array.pages, (int) slotId, layout.elementsPerPage()),
+          page,
+          0,
+          readMetrics);
       if (primarySlot) {
-        metrics.recordSlotProbe();
+        readMetrics.recordSlotProbe();
       } else {
-        metrics.recordChainSlot();
+        readMetrics.recordChainSlot();
       }
       int slotOffset = (int) (slotId % layout.elementsPerPage()) * layout.slotStride();
       int validity = IndexKeyCodec.readIntLittleEndian(page, slotOffset + 20);
@@ -168,12 +179,28 @@ final class HashIndex implements StorageIndex {
         if ((validity & (1 << entry)) == 0) {
           continue;
         }
-        int fingerprint = page[slotOffset + entry] & 0xFF;
-        if (fingerprint != IndexKeyCodec.fingerprint(hash)) {
+        int entryOffset = slotOffset + 32 + entry * layout.entrySize();
+        int storedFingerprint = page[slotOffset + entry] & 0xFF;
+        // Native insert stores the fingerprint of the entry's own key hash; a mismatch means the
+        // slot is corrupt, and skipping it could hide a present key.
+        long storedHash = IndexKeyCodec.hashStoredKey(layout.keyType(), page, entryOffset);
+        if (IndexKeyCodec.fingerprint(storedHash) != storedFingerprint) {
+          throw new FormatException(
+              "hash slot "
+                  + slotId
+                  + " entry "
+                  + entry
+                  + " of sub-index "
+                  + subIndex
+                  + " stores fingerprint "
+                  + storedFingerprint
+                  + " but its key hashes to "
+                  + IndexKeyCodec.fingerprint(storedHash));
+        }
+        if (storedFingerprint != fingerprint) {
           continue;
         }
-        metrics.recordKeyComparison();
-        int entryOffset = slotOffset + 32 + entry * layout.entrySize();
+        readMetrics.recordKeyComparison();
         if (!IndexKeyCodec.hashKeyEquals(keys, position, layout.keyType(), page, entryOffset)) {
           continue;
         }
@@ -190,7 +217,7 @@ final class HashIndex implements StorageIndex {
                   + cardinality);
         }
         if (!visibility.isVisible(offset)) {
-          metrics.recordEntryHidden();
+          readMetrics.recordEntryHidden();
           continue;
         }
         if (matchedOffset != -1 && matchedOffset != offset) {
@@ -227,30 +254,33 @@ final class HashIndex implements StorageIndex {
               "hash overflow chain for sub-index " + subIndex + " cycles at slot " + nextOverflow);
         }
       }
-      if (visitedCount == visited.length) {
-        visited = java.util.Arrays.copyOf(visited, visited.length * 2);
-      }
+      visited = context.visitedSlots(visitedCount + 1, visitedCount);
       visited[visitedCount++] = nextOverflow;
       slotId = nextOverflow;
       array = overflow;
       primarySlot = false;
     }
     if (matchedOffset >= 0) {
-      metrics.recordEntryReturned();
+      readMetrics.recordEntryReturned();
     }
     return matchedOffset;
   }
 
   @Override
   public int lookupAll(
-      ValueVector keys, int position, long[] out, int maxResults, Visibility visibility) {
+      ValueVector keys,
+      int position,
+      long[] out,
+      int maxResults,
+      Visibility visibility,
+      IndexReadContext context) {
     IndexArguments.checkOutput(out, maxResults);
-    long offset = lookupPrimary(keys, position, visibility);
+    long offset = lookupPrimary(keys, position, visibility, context);
     if (offset < 0) {
       return 0;
     }
     if (maxResults == 0) {
-      metrics.recordTruncation();
+      context.markTruncated();
       return 0;
     }
     out[0] = offset;
@@ -267,7 +297,8 @@ final class HashIndex implements StorageIndex {
       boolean upperInclusive,
       long[] out,
       int maxResults,
-      Visibility visibility) {
+      Visibility visibility,
+      IndexReadContext context) {
     ensureOpen();
     throw new UnsupportedFeatureException(
         StorageContracts.STORAGE_INDEX,

@@ -4,6 +4,7 @@ import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
+import java.nio.ByteOrder;
 
 /**
  * Native key encoding, hashing, and unsigned comparison shared by the hash loader, ART loader, and
@@ -12,12 +13,15 @@ import java.lang.foreign.ValueLayout;
  * <p>Native counterparts: {@code function/hash/hash_functions.h} (murmurhash64 and string hashing),
  * {@code storage/index/hash_index_utils.h} (sub-index/fingerprint/slot derivation), and {@code
  * ArtKey::encode} in {@code storage/index/art_index.cpp} (order-preserving encoding). Values are
- * read through {@link ValueVector}'s primitive accessors; no key is converted to a Java object on
- * the hot path.
+ * read through {@link ValueVector}'s primitive accessors and encoded into caller-owned buffers; no
+ * key is converted to a Java object or a per-key array on the hot path.
  */
 final class IndexKeyCodec {
 
   static final long NULL_HASH = 0xFFFFFFFFFFFFFFFFL;
+  static final int MAX_ENCODED_KEY_BYTES = 1 << 24;
+  private static final ValueLayout.OfLong LONG_LITTLE_ENDIAN =
+      ValueLayout.JAVA_LONG_UNALIGNED.withOrder(ByteOrder.LITTLE_ENDIAN);
   private static final long MURMUR_MULTIPLIER = 0xd6e8feb86659fd93L;
   private static final long COMBINE_MULTIPLIER = 0xbf58476d1ce4e5b9L;
 
@@ -41,8 +45,7 @@ final class IndexKeyCodec {
     long hash = 0;
     long fullBlocks = bytes.byteSize() >>> 3;
     for (long i = 0; i < fullBlocks; i++) {
-      hash =
-          combineHashScalar(hash, murmurHash64(bytes.get(ValueLayout.JAVA_LONG_UNALIGNED, i << 3)));
+      hash = combineHashScalar(hash, murmurHash64(bytes.get(LONG_LITTLE_ENDIAN, i << 3)));
     }
     long last = 0;
     long tailOffset = fullBlocks << 3;
@@ -86,67 +89,69 @@ final class IndexKeyCodec {
   }
 
   /**
-   * Encodes one vector position as the native order-preserving ART key. A null position returns
-   * {@code null}.
+   * The byte length of the native order-preserving ART encoding of one non-null vector position:
+   * the native width for integral keys, and for strings the UTF-8 length plus one escape byte per
+   * {@code 0x00}/{@code 0x01} byte plus the {@code 0x00} terminator.
    */
-  static byte[] encode(ValueVector vector, int position, IndexKeyType type) {
-    if (vector.isNull(position)) {
-      return null;
-    }
+  static int encodedLength(ValueVector vector, int position, IndexKeyType type) {
     return switch (type.physicalCode()) {
-      case IndexKeyType.PHYSICAL_INT64 -> encodeIntegral64(vector.getLong(position));
-      case IndexKeyType.PHYSICAL_INT32 -> encodeIntegral32(vector.getInt(position));
-      case IndexKeyType.PHYSICAL_STRING -> encodeString(vector.utf8Bytes(position));
+      case IndexKeyType.PHYSICAL_INT64 -> 8;
+      case IndexKeyType.PHYSICAL_INT32 -> 4;
+      case IndexKeyType.PHYSICAL_STRING -> encodedStringLength(vector.utf8Bytes(position));
       default -> throw new FormatException("unsupported ART key type " + type.displayName());
     };
   }
 
-  static byte[] encodeIntegral64(long value) {
-    byte[] out = new byte[8];
-    long encoded = value ^ Long.MIN_VALUE;
-    for (int i = 0; i < 8; i++) {
-      out[7 - i] = (byte) (encoded >>> (i * 8));
+  /**
+   * Writes the native order-preserving ART key of one non-null vector position into {@code
+   * destination} at {@code offset}; the caller sized the destination with {@link #encodedLength}.
+   * Integrals are sign-flipped big-endian; strings escape bytes {@code 0x00}/{@code 0x01} with a
+   * leading {@code 0x01} and end with {@code 0x00}.
+   */
+  static void encodeInto(
+      ValueVector vector, int position, IndexKeyType type, byte[] destination, int offset) {
+    switch (type.physicalCode()) {
+      case IndexKeyType.PHYSICAL_INT64 -> {
+        long encoded = vector.getLong(position) ^ Long.MIN_VALUE;
+        for (int i = 0; i < 8; i++) {
+          destination[offset + 7 - i] = (byte) (encoded >>> (i * 8));
+        }
+      }
+      case IndexKeyType.PHYSICAL_INT32 -> {
+        int encoded = vector.getInt(position) ^ Integer.MIN_VALUE;
+        for (int i = 0; i < 4; i++) {
+          destination[offset + 3 - i] = (byte) (encoded >>> (i * 8));
+        }
+      }
+      case IndexKeyType.PHYSICAL_STRING -> {
+        MemorySegment utf8 = vector.utf8Bytes(position);
+        int out = offset;
+        for (long i = 0; i < utf8.byteSize(); i++) {
+          byte b = utf8.get(ValueLayout.JAVA_BYTE, i);
+          if (b == 0 || b == 1) {
+            destination[out++] = 1;
+          }
+          destination[out++] = b;
+        }
+        destination[out] = 0;
+      }
+      default -> throw new FormatException("unsupported ART key type " + type.displayName());
     }
-    return out;
   }
 
-  static byte[] encodeIntegral32(int value) {
-    byte[] out = new byte[4];
-    int encoded = value ^ Integer.MIN_VALUE;
-    for (int i = 0; i < 4; i++) {
-      out[3 - i] = (byte) (encoded >>> (i * 8));
-    }
-    return out;
-  }
-
-  static byte[] encodeString(MemorySegment utf8) {
-    byte[] out = new byte[(int) utf8.byteSize() * 2 + 1];
-    int count = 0;
+  private static int encodedStringLength(MemorySegment utf8) {
+    long length = utf8.byteSize() + 1;
     for (long i = 0; i < utf8.byteSize(); i++) {
       byte b = utf8.get(ValueLayout.JAVA_BYTE, i);
       if (b == 0 || b == 1) {
-        out[count++] = 1;
-      }
-      out[count++] = b;
-    }
-    out[count++] = 0;
-    return java.util.Arrays.copyOf(out, count);
-  }
-
-  static byte[] encodeString(byte[] utf8) {
-    return encodeString(MemorySegment.ofArray(utf8));
-  }
-
-  static int compareUnsigned(byte[] left, byte[] right) {
-    int common = Math.min(left.length, right.length);
-    for (int i = 0; i < common; i++) {
-      int l = left[i] & 0xFF;
-      int r = right[i] & 0xFF;
-      if (l != r) {
-        return l < r ? -1 : 1;
+        length++;
       }
     }
-    return Integer.compare(left.length, right.length);
+    if (length > MAX_ENCODED_KEY_BYTES) {
+      throw new FormatException(
+          "encoded string key of " + length + " bytes exceeds " + MAX_ENCODED_KEY_BYTES);
+    }
+    return (int) length;
   }
 
   static int compareUnsigned(byte[] left, int leftLength, byte[] right, int rightLength) {
@@ -154,19 +159,6 @@ final class IndexKeyCodec {
     for (int i = 0; i < common; i++) {
       int l = left[i] & 0xFF;
       int r = right[i] & 0xFF;
-      if (l != r) {
-        return l < r ? -1 : 1;
-      }
-    }
-    return Integer.compare(leftLength, rightLength);
-  }
-
-  static int compareUnsigned(
-      byte[] left, int leftLength, byte[] right, int rightOffset, int rightLength) {
-    int common = Math.min(leftLength, rightLength);
-    for (int i = 0; i < common; i++) {
-      int l = left[i] & 0xFF;
-      int r = right[rightOffset + i] & 0xFF;
       if (l != r) {
         return l < r ? -1 : 1;
       }
@@ -200,6 +192,16 @@ final class IndexKeyCodec {
         | ((bytes[offset + 1] & 0xFF) << 8)
         | ((bytes[offset + 2] & 0xFF) << 16)
         | ((bytes[offset + 3] & 0xFF) << 24);
+  }
+
+  /** The native hash of one fixed-width key stored little-endian in a hash slot entry. */
+  static long hashStoredKey(IndexKeyType type, byte[] page, int keyOffset) {
+    return switch (type.physicalCode()) {
+      case IndexKeyType.PHYSICAL_INT64 -> murmurHash64(readLongLittleEndian(page, keyOffset));
+      case IndexKeyType.PHYSICAL_INT32 -> murmurHash64((long) readIntLittleEndian(page, keyOffset));
+      default ->
+          throw new FormatException("native " + type.displayName() + " hash slots are not decoded");
+    };
   }
 
   static boolean hashKeyEquals(

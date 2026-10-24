@@ -35,7 +35,6 @@ final class RebuiltOrderedIndex implements StorageIndex {
   private final int[] temp;
   private final int[] sorted;
   private final int count;
-  private boolean lastRangeTruncated;
   private volatile boolean closed;
 
   private RebuiltOrderedIndex(
@@ -106,9 +105,10 @@ final class RebuiltOrderedIndex implements StorageIndex {
   }
 
   @Override
-  public long lookupPrimary(ValueVector keys, int position, Visibility visibility) {
-    long[] out = new long[2];
-    int found = lookupAll(keys, position, out, 2, visibility);
+  public long lookupPrimary(
+      ValueVector keys, int position, Visibility visibility, IndexReadContext context) {
+    long[] pair = context.primaryPair();
+    int found = lookupAll(keys, position, pair, 2, visibility, context);
     if (found == 0) {
       return -1;
     }
@@ -116,46 +116,49 @@ final class RebuiltOrderedIndex implements StorageIndex {
       throw new FormatException(
           "rebuilt ordered primary index " + info.name() + " has duplicate visible keys");
     }
-    return out[0];
+    return pair[0];
   }
 
   @Override
   public int lookupAll(
-      ValueVector keys, int position, long[] out, int maxResults, Visibility visibility) {
+      ValueVector keys,
+      int position,
+      long[] out,
+      int maxResults,
+      Visibility visibility,
+      IndexReadContext context) {
     HashIndex.IndexArguments.checkOutput(out, maxResults);
     ensureOpen();
+    context.begin();
     if (keys.isNull(position)) {
       return 0;
     }
-    byte[] key = IndexKeyCodec.encode(keys, position, keyType);
-    if (key == null) {
-      return 0;
-    }
-    int index = lowerBound(key);
+    int keyLength = IndexKeyCodec.encodedLength(keys, position, keyType);
+    byte[] key = context.probeKey(keyLength);
+    IndexKeyCodec.encodeInto(keys, position, keyType, key, 0);
+    IndexMetrics readMetrics = context.metrics();
+    int index = lowerBound(key, keyLength, readMetrics);
     int returned = 0;
     int checked = 0;
-    while (index < count && compareToEntry(key, index) == 0) {
+    while (index < count && compareToEntry(key, keyLength, index, readMetrics) == 0) {
       if ((checked++ & 255) == 0) {
         IndexCancellation.check(scope);
       }
       long offset = rows.get(sorted[index]);
       validateOffset(offset);
       if (!visibility.isVisible(offset)) {
-        metrics.recordEntryHidden();
+        readMetrics.recordEntryHidden();
       } else {
-        if (returned < maxResults) {
-          out[returned] = offset;
-          metrics.recordEntryReturned();
+        if (returned == maxResults) {
+          context.markTruncated();
+          return returned;
         }
-        returned++;
-        if (returned > maxResults) {
-          metrics.recordTruncation();
-          return maxResults;
-        }
+        out[returned++] = offset;
+        readMetrics.recordEntryReturned();
       }
       index++;
     }
-    return Math.min(returned, maxResults);
+    return returned;
   }
 
   @Override
@@ -168,19 +171,40 @@ final class RebuiltOrderedIndex implements StorageIndex {
       boolean upperInclusive,
       long[] out,
       int maxResults,
-      Visibility visibility) {
+      Visibility visibility,
+      IndexReadContext context) {
     HashIndex.IndexArguments.checkOutput(out, maxResults);
     ensureOpen();
-    lastRangeTruncated = false;
-    byte[] lower = encodeBound(lowerBound, lowerPosition);
-    byte[] upper = encodeBound(upperBound, upperPosition);
+    context.begin();
+    IndexMetrics readMetrics = context.metrics();
+    byte[] lower = null;
+    int lowerLength = 0;
+    if (isBounded(lowerBound, lowerPosition)) {
+      lowerLength = IndexKeyCodec.encodedLength(lowerBound, lowerPosition, keyType);
+      lower = context.probeKey(lowerLength);
+      IndexKeyCodec.encodeInto(lowerBound, lowerPosition, keyType, lower, 0);
+    }
+    byte[] upper = null;
+    int upperLength = 0;
+    if (isBounded(upperBound, upperPosition)) {
+      upperLength = IndexKeyCodec.encodedLength(upperBound, upperPosition, keyType);
+      upper = context.upperKey(upperLength);
+      IndexKeyCodec.encodeInto(upperBound, upperPosition, keyType, upper, 0);
+    }
     if (lower != null && upper != null) {
-      int comparison = IndexKeyCodec.compareUnsigned(lower, upper);
+      int comparison = IndexKeyCodec.compareUnsigned(lower, lowerLength, upper, upperLength);
       if (comparison > 0 || (comparison == 0 && (!lowerInclusive || !upperInclusive))) {
         return 0;
       }
     }
-    int index = lower == null ? 0 : (lowerInclusive ? lowerBound(lower) : upperBound(lower));
+    int index;
+    if (lower == null) {
+      index = 0;
+    } else if (lowerInclusive) {
+      index = lowerBound(lower, lowerLength, readMetrics);
+    } else {
+      index = upperBound(lower, lowerLength, readMetrics);
+    }
     int returned = 0;
     int checked = 0;
     while (index < count) {
@@ -188,7 +212,7 @@ final class RebuiltOrderedIndex implements StorageIndex {
         IndexCancellation.check(scope);
       }
       if (upper != null) {
-        int comparison = compareToEntry(upper, index);
+        int comparison = compareToEntry(upper, upperLength, index, readMetrics);
         if (comparison < 0 || (comparison == 0 && !upperInclusive)) {
           break;
         }
@@ -196,28 +220,18 @@ final class RebuiltOrderedIndex implements StorageIndex {
       long offset = rows.get(sorted[index]);
       validateOffset(offset);
       if (!visibility.isVisible(offset)) {
-        metrics.recordEntryHidden();
+        readMetrics.recordEntryHidden();
       } else {
-        if (returned < maxResults) {
-          out[returned] = offset;
-          metrics.recordEntryReturned();
-        }
-        returned++;
-        if (returned > maxResults) {
-          returned = maxResults;
-          lastRangeTruncated = true;
-          metrics.recordTruncation();
+        if (returned == maxResults) {
+          context.markTruncated();
           break;
         }
+        out[returned++] = offset;
+        readMetrics.recordEntryReturned();
       }
       index++;
     }
     return returned;
-  }
-
-  @Override
-  public boolean lastRangeTruncated() {
-    return lastRangeTruncated;
   }
 
   int entryCount() {
@@ -256,19 +270,16 @@ final class RebuiltOrderedIndex implements StorageIndex {
     }
   }
 
-  private byte[] encodeBound(ValueVector vector, int position) {
-    if (vector == null || position < 0 || vector.isNull(position)) {
-      return null;
-    }
-    return IndexKeyCodec.encode(vector, position, keyType);
+  private static boolean isBounded(ValueVector vector, int position) {
+    return vector != null && position >= 0 && !vector.isNull(position);
   }
 
-  private int lowerBound(byte[] key) {
+  private int lowerBound(byte[] key, int keyLength, IndexMetrics readMetrics) {
     int low = 0;
     int high = count;
     while (low < high) {
       int mid = (low + high) >>> 1;
-      int comparison = compareToEntry(key, mid);
+      int comparison = compareToEntry(key, keyLength, mid, readMetrics);
       if (comparison <= 0) {
         high = mid;
       } else {
@@ -278,12 +289,12 @@ final class RebuiltOrderedIndex implements StorageIndex {
     return low;
   }
 
-  private int upperBound(byte[] key) {
+  private int upperBound(byte[] key, int keyLength, IndexMetrics readMetrics) {
     int low = 0;
     int high = count;
     while (low < high) {
       int mid = (low + high) >>> 1;
-      int comparison = compareToEntry(key, mid);
+      int comparison = compareToEntry(key, keyLength, mid, readMetrics);
       if (comparison < 0) {
         high = mid;
       } else {
@@ -293,26 +304,11 @@ final class RebuiltOrderedIndex implements StorageIndex {
     return low;
   }
 
-  private int compareToEntry(byte[] key, int sortedIndex) {
-    metrics.recordKeyComparison();
+  private int compareToEntry(byte[] key, int keyLength, int sortedIndex, IndexMetrics readMetrics) {
+    readMetrics.recordKeyComparison();
     int entry = sorted[sortedIndex];
     return IndexKeyCodec.compareUnsigned(
-        key, key.length, arena.data(), keyOffsets.get(entry), keyLengths.get(entry));
-  }
-
-  private int compareEntries(int left, int right) {
-    int keyComparison =
-        IndexKeyCodec.compareUnsigned(
-            arena.data(),
-            keyOffsets.get(left),
-            keyLengths.get(left),
-            arena.data(),
-            keyOffsets.get(right),
-            keyLengths.get(right));
-    if (keyComparison != 0) {
-      return keyComparison;
-    }
-    return Long.compare(rows.get(left), rows.get(right));
+        key, 0, keyLength, arena.data(), keyOffsets.get(entry), keyLengths.get(entry));
   }
 
   /** Mutable builder; publishes only after the complete scan and sort succeed. */
@@ -361,13 +357,11 @@ final class RebuiltOrderedIndex implements StorageIndex {
                 + " outside table cardinality "
                 + cardinality);
       }
-      byte[] key = IndexKeyCodec.encode(keys, position, keyType);
-      if (key == null) {
-        return;
-      }
-      keyOffsets.add(arena.size());
-      keyLengths.add(key.length);
-      arena.add(key);
+      int keyLength = IndexKeyCodec.encodedLength(keys, position, keyType);
+      int keyOffset = arena.appendSpace(keyLength);
+      IndexKeyCodec.encodeInto(keys, position, keyType, arena.data(), keyOffset);
+      keyOffsets.add(keyOffset);
+      keyLengths.add(keyLength);
       rows.add(rowOffset);
     }
 

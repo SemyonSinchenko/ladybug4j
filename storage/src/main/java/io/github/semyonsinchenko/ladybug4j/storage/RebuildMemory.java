@@ -273,10 +273,20 @@ final class RebuildMemory implements AutoCloseable {
       allocation.bytesArray()[size++] = value;
     }
 
-    void add(byte[] values) {
-      for (byte value : values) {
-        add(value);
+    /**
+     * Appends {@code length} writable bytes, growing first if needed, and returns their offset in
+     * {@link #data()}. The caller fills them before the next append.
+     */
+    int appendSpace(int length) {
+      if (length < 0) {
+        throw new IllegalArgumentException("negative append length");
       }
+      while (allocation.bytesArray().length - size < length) {
+        grow();
+      }
+      int offset = size;
+      size += length;
+      return offset;
     }
 
     void add(MemorySegment values) {

@@ -443,6 +443,15 @@ public final class CommonContracts {
           Set.of(),
           "names the scope and the escaped allocation identifiers; cleanup precedes the report");
 
+  /** Deterministic governor denial for a reservation that would exceed the hard limit. */
+  public static final SupportEntry MEMORY_LIMIT_EXCEEDED_EXCEPTION =
+      implemented(
+          "common",
+          "MemoryLimitExceededException",
+          "LBJ-common-memory-limit-exceeded-exception",
+          Set.of(),
+          "typed hard-limit denial from MemoryGovernor.reserve; no governor state changes");
+
   private CommonContracts() {}
 
   /** Every {@code common} support entry in catalog order. */
@@ -491,6 +500,7 @@ public final class CommonContracts {
         BUFFER_LEASE,
         MEMORY_SCOPE,
         MEMORY_LEAK_EXCEPTION,
+        MEMORY_LIMIT_EXCEEDED_EXCEPTION,
         PUBLICATION_RETAIN);
   }
 }

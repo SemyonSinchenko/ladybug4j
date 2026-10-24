@@ -50,7 +50,8 @@ public final class NodeTable implements StorageTable {
   private final long cardinality;
   private final PageFile file;
   private final int primaryKeyColumnId;
-  private IndexStore indexStore;
+  private final StorageIndex.Visibility visibility = this::isVisible;
+  private volatile IndexStore indexStore;
 
   private NodeTable(
       String tableName,
@@ -186,23 +187,39 @@ public final class NodeTable implements StorageTable {
     return indexStore == null ? null : indexStore.storageIndex(tableId, name);
   }
 
-  /** Looks up the primary key and returns its visible row offset, or {@code -1}. */
-  public long lookupPrimaryKey(ValueVector keys, int position) {
-    return indexStore == null
-        ? -1
-        : indexStore.lookupPrimary(tableId, "_PK", keys, position, this::isVisible);
+  /** A new worker-local index read context; see {@link IndexStore#newReadContext()}. */
+  public IndexReadContext newIndexReadContext() {
+    return requireIndexStore().newReadContext();
   }
 
-  /** Looks up every visible row offset for a secondary key, returning the filled count. */
+  /**
+   * Looks up the primary key through the {@code _PK} index and returns its visible row offset, or
+   * {@code -1} for a miss. Fails with the stable unsupported-feature diagnostic, never a miss, when
+   * the index is not served by an index structure.
+   */
+  public long lookupPrimaryKey(ValueVector keys, int position, IndexReadContext context) {
+    return requireIndexStore().lookupPrimary(tableId, "_PK", keys, position, visibility, context);
+  }
+
+  /**
+   * Looks up every visible row offset for a secondary key, returning the filled count; {@link
+   * IndexReadContext#truncated()} reports a cap cut-off.
+   */
   public int lookupSecondary(
-      String indexName, ValueVector keys, int position, long[] out, int maxResults) {
-    return indexStore == null
-        ? -1
-        : indexStore.lookupAll(
-            tableId, indexName, keys, position, out, maxResults, this::isVisible);
+      String indexName,
+      ValueVector keys,
+      int position,
+      long[] out,
+      int maxResults,
+      IndexReadContext context) {
+    return requireIndexStore()
+        .lookupAll(tableId, indexName, keys, position, out, maxResults, visibility, context);
   }
 
-  /** Scans a secondary ordered range in key-then-offset order, returning the filled count. */
+  /**
+   * Scans a secondary ordered range in key-then-offset order, returning the filled count; {@link
+   * IndexReadContext#truncated()} reports a cap cut-off.
+   */
   public int scanSecondaryRange(
       String indexName,
       ValueVector lowerBound,
@@ -212,10 +229,10 @@ public final class NodeTable implements StorageTable {
       int upperPosition,
       boolean upperInclusive,
       long[] out,
-      int maxResults) {
-    return indexStore == null
-        ? -1
-        : indexStore.scanRange(
+      int maxResults,
+      IndexReadContext context) {
+    return requireIndexStore()
+        .scanRange(
             tableId,
             indexName,
             lowerBound,
@@ -226,7 +243,16 @@ public final class NodeTable implements StorageTable {
             upperInclusive,
             out,
             maxResults,
-            this::isVisible);
+            visibility,
+            context);
+  }
+
+  private IndexStore requireIndexStore() {
+    IndexStore store = indexStore;
+    if (store == null) {
+      throw new IllegalStateException(tableName + " has no attached IndexStore");
+    }
+    return store;
   }
 
   void attachIndexStore(IndexStore store) {

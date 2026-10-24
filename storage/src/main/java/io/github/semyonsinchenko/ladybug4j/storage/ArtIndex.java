@@ -3,7 +3,6 @@ package io.github.semyonsinchenko.ladybug4j.storage;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
@@ -13,7 +12,9 @@ import java.util.List;
  *
  * <p>Native counterpart: {@code ArtPrimaryKeyIndex} lookup/range methods in {@code
  * src/storage/index/art_index.cpp}. Child edges are sorted before a range descent because the
- * native NODE4/NODE16 serializer preserves insertion order rather than edge order.
+ * native NODE4/NODE16 serializer preserves insertion order rather than edge order. Traversal state
+ * (page buffer, encoded keys, path key, offsets, and frames) is borrowed from the caller's {@link
+ * IndexReadContext}, so a published index is immutable and safe for concurrent readers.
  */
 final class ArtIndex implements StorageIndex {
 
@@ -26,7 +27,6 @@ final class ArtIndex implements StorageIndex {
   private final IndexMetrics metrics;
   private final List<IndexStorageEntry> storageEntries;
   private final boolean empty;
-  private boolean lastRangeTruncated;
   private volatile boolean closed;
 
   ArtIndex(
@@ -83,9 +83,10 @@ final class ArtIndex implements StorageIndex {
   }
 
   @Override
-  public long lookupPrimary(ValueVector keys, int position, Visibility visibility) {
-    long[] out = new long[2];
-    int count = lookupAll(keys, position, out, 2, visibility);
+  public long lookupPrimary(
+      ValueVector keys, int position, Visibility visibility, IndexReadContext context) {
+    long[] pair = context.primaryPair();
+    int count = lookupAll(keys, position, pair, 2, visibility, context);
     if (count == 0) {
       return -1;
     }
@@ -94,56 +95,51 @@ final class ArtIndex implements StorageIndex {
           "ART primary index "
               + info.name()
               + " has duplicate visible key with rows "
-              + out[0]
+              + pair[0]
               + " and "
-              + out[1]);
+              + pair[1]);
     }
-    return out[0];
+    return pair[0];
   }
 
   @Override
   public int lookupAll(
-      ValueVector keys, int position, long[] out, int maxResults, Visibility visibility) {
+      ValueVector keys,
+      int position,
+      long[] out,
+      int maxResults,
+      Visibility visibility,
+      IndexReadContext context) {
     HashIndex.IndexArguments.checkOutput(out, maxResults);
     ensureOpen();
+    context.begin();
     if (empty || keys.isNull(position)) {
       return 0;
     }
-    byte[] key = IndexKeyCodec.encode(keys, position, keyType);
-    if (key == null || key.length == 0) {
-      return 0;
-    }
-    try (ArtPageStream stream = new ArtPageStream(file, layout, metrics, scope)) {
+    int keyLength = IndexKeyCodec.encodedLength(keys, position, keyType);
+    byte[] key = context.probeKey(keyLength);
+    IndexKeyCodec.encodeInto(keys, position, keyType, key, 0);
+    try (ArtPageStream stream =
+        new ArtPageStream(file, layout, context.metrics(), scope, context.page())) {
       int depth = 0;
+      int nodes = 0;
       while (true) {
-        if ((depth & 7) == 0) {
+        if ((nodes++ & 7) == 0) {
           stream.checkCancellation();
         }
-        long prefixSizeLong = stream.readVarUint();
-        if (prefixSizeLong < 0 || prefixSizeLong > Integer.MAX_VALUE) {
-          throw new FormatException("ART prefix size " + prefixSizeLong + " is too large");
-        }
-        int prefixSize = (int) prefixSizeLong;
-        byte[] prefix = stream.readBytes(prefixSize);
-        int matched = 0;
-        while (matched < prefixSize
-            && depth + matched < key.length
-            && prefix[matched] == key[depth + matched]) {
-          matched++;
-        }
-        if (matched != prefixSize) {
-          return 0;
+        int prefixSize = readPrefixSize(stream);
+        for (int i = 0; i < prefixSize; i++) {
+          int prefixByte = stream.readByte();
+          if (depth + i >= keyLength || (byte) prefixByte != key[depth + i]) {
+            return 0;
+          }
         }
         depth += prefixSize;
-        long offsetCountLong = stream.readVarUint();
-        if (offsetCountLong < 0 || offsetCountLong > Integer.MAX_VALUE) {
-          throw new FormatException("ART offset count " + offsetCountLong + " is too large");
-        }
-        int offsetCount = (int) offsetCountLong;
-        if (depth == key.length) {
-          long[] offsets = new long[offsetCount];
+        int offsetCount = readOffsetCount(stream);
+        if (depth == keyLength) {
+          long[] offsets = context.offsets(offsetCount);
           stream.readOffsetsInto(offsets, offsetCount);
-          return collectLeaf(offsets, offsetCount, out, maxResults, visibility);
+          return emitOffsets(offsets, offsetCount, out, maxResults, 0, visibility, context);
         }
         for (int i = 0; i < offsetCount; i++) {
           stream.readVarUint();
@@ -185,86 +181,101 @@ final class ArtIndex implements StorageIndex {
       boolean upperInclusive,
       long[] out,
       int maxResults,
-      Visibility visibility) {
+      Visibility visibility,
+      IndexReadContext context) {
     HashIndex.IndexArguments.checkOutput(out, maxResults);
     ensureOpen();
-    lastRangeTruncated = false;
+    context.begin();
     if (empty) {
       return 0;
     }
-    byte[] lower = encodeBound(lowerBound, lowerPosition);
-    byte[] upper = encodeBound(upperBound, upperPosition);
+    byte[] lower = null;
+    int lowerLength = 0;
+    if (isBounded(lowerBound, lowerPosition)) {
+      lowerLength = IndexKeyCodec.encodedLength(lowerBound, lowerPosition, keyType);
+      lower = context.probeKey(lowerLength);
+      IndexKeyCodec.encodeInto(lowerBound, lowerPosition, keyType, lower, 0);
+    }
+    byte[] upper = null;
+    int upperLength = 0;
+    if (isBounded(upperBound, upperPosition)) {
+      upperLength = IndexKeyCodec.encodedLength(upperBound, upperPosition, keyType);
+      upper = context.upperKey(upperLength);
+      IndexKeyCodec.encodeInto(upperBound, upperPosition, keyType, upper, 0);
+    }
     if (lower != null && upper != null) {
-      int comparison = IndexKeyCodec.compareUnsigned(lower, upper);
+      int comparison = IndexKeyCodec.compareUnsigned(lower, lowerLength, upper, upperLength);
       if (comparison > 0 || (comparison == 0 && (!lowerInclusive || !upperInclusive))) {
         return 0;
       }
     }
-    RangeState state =
-        new RangeState(out, maxResults, visibility, lower, lowerInclusive, upper, upperInclusive);
-    try (ArtPageStream stream = new ArtPageStream(file, layout, metrics, scope)) {
-      ArrayList<Frame> stack = new ArrayList<>();
-      stack.add(new Frame(0, 0, layout.treeSize()));
+    int returned = 0;
+    try (ArtPageStream stream =
+        new ArtPageStream(file, layout, context.metrics(), scope, context.page())) {
+      int top = 0;
+      context.frame(0).reset(0, 0, layout.treeSize());
       int steps = 0;
-      while (!stack.isEmpty()) {
+      while (top >= 0) {
         if ((steps++ & 63) == 0) {
           stream.checkCancellation();
         }
-        Frame frame = stack.get(stack.size() - 1);
+        RangeFrame frame = context.frame(top);
         if (!frame.initialized) {
-          initialize(stream, frame, state);
-          if (frame.truncated) {
-            break;
+          int offsetCount = initialize(stream, frame, context);
+          byte[] path = context.pathKey();
+          if (offsetCount > 0
+              && satisfiesLower(path, frame.nodeKeyLength, lower, lowerLength, lowerInclusive)
+              && satisfiesUpper(path, frame.nodeKeyLength, upper, upperLength, upperInclusive)) {
+            returned =
+                emitOffsets(
+                    context.offsets(offsetCount),
+                    offsetCount,
+                    out,
+                    maxResults,
+                    returned,
+                    visibility,
+                    context);
+            if (context.truncated()) {
+              break;
+            }
           }
         }
         if (frame.nextChild < frame.childCount) {
-          int edge = frame.edges[frame.nextChild] & 0xFF;
-          long childStart = frame.childStarts[frame.nextChild];
-          long childEnd = frame.childEnds[frame.nextChild];
-          frame.nextChild++;
-          int oldLength = frame.nodeKeyLength;
-          ensureKeyCapacity(state, oldLength + 1);
-          state.key[oldLength] = (byte) edge;
-          if ((state.upper == null
-                  || IndexKeyCodec.compareUnsigned(
-                          state.key, oldLength + 1, state.upper, state.upper.length)
-                      <= 0)
-              && (state.lower == null
-                  || prefixCanReachLower(state.key, oldLength + 1, state.lower))) {
-            stack.add(new Frame(childStart, oldLength + 1, childEnd));
+          int child = frame.nextChild++;
+          int childKeyLength = frame.nodeKeyLength + 1;
+          byte[] path = context.pathKey(childKeyLength, frame.nodeKeyLength);
+          path[frame.nodeKeyLength] = frame.edges[child];
+          if ((upper == null
+                  || IndexKeyCodec.compareUnsigned(path, childKeyLength, upper, upperLength) <= 0)
+              && (lower == null || prefixCanReachLower(path, childKeyLength, lower, lowerLength))) {
+            context
+                .frame(top + 1)
+                .reset(frame.childStarts[child], childKeyLength, frame.childEnds[child]);
+            top++;
           }
         } else {
-          stack.remove(stack.size() - 1);
+          top--;
         }
       }
     }
-    lastRangeTruncated = state.truncated;
-    if (state.truncated) {
-      metrics.recordTruncation();
-    }
-    return state.returned;
+    return returned;
   }
 
-  private void initialize(ArtPageStream stream, Frame frame, RangeState state) {
+  /**
+   * Reads one node header into {@code frame}: appends its prefix to the context path key, reads its
+   * offsets into the context offset buffer, and records its children sorted by edge. Returns the
+   * node's offset count.
+   */
+  private int initialize(ArtPageStream stream, RangeFrame frame, IndexReadContext context) {
     stream.seek(frame.start);
-    long prefixSizeLong = stream.readVarUint();
-    if (prefixSizeLong < 0 || prefixSizeLong > Integer.MAX_VALUE) {
-      throw new FormatException("ART prefix size " + prefixSizeLong + " is too large");
-    }
-    int prefixSize = (int) prefixSizeLong;
-    byte[] prefix = stream.readBytes(prefixSize);
-    ensureKeyCapacity(state, frame.entryKeyLength + prefixSize);
-    System.arraycopy(prefix, 0, state.key, frame.entryKeyLength, prefixSize);
-    frame.nodeKeyLength = frame.entryKeyLength + prefixSize;
+    int prefixSize = readPrefixSize(stream);
+    int nodeKeyLength = frame.entryKeyLength + prefixSize;
+    byte[] path = context.pathKey(nodeKeyLength, frame.entryKeyLength);
+    stream.readInto(path, frame.entryKeyLength, prefixSize);
+    frame.nodeKeyLength = nodeKeyLength;
 
-    long offsetCountLong = stream.readVarUint();
-    if (offsetCountLong < 0 || offsetCountLong > ArtPageStream.maxOffsetCount()) {
-      throw new FormatException("ART offset count " + offsetCountLong + " is too large");
-    }
-    int offsetCount = (int) offsetCountLong;
-    frame.offsets = new long[offsetCount];
-    stream.readOffsetsInto(frame.offsets, offsetCount);
-    Arrays.sort(frame.offsets);
+    int offsetCount = readOffsetCount(stream);
+    stream.readOffsetsInto(context.offsets(offsetCount), offsetCount);
 
     long childCountLong = stream.readVarUint();
     if (childCountLong < 0 || childCountLong > 256) {
@@ -272,9 +283,6 @@ final class ArtIndex implements StorageIndex {
     }
     int childCount = (int) childCountLong;
     frame.childCount = childCount;
-    frame.edges = new byte[childCount];
-    frame.childStarts = new long[childCount];
-    frame.childEnds = new long[childCount];
     for (int i = 0; i < childCount; i++) {
       frame.edges[i] = (byte) stream.readByte();
       long childSize = stream.readLongLittleEndian();
@@ -295,113 +303,29 @@ final class ArtIndex implements StorageIndex {
     }
     sortChildren(frame);
     frame.initialized = true;
-    metrics.recordRangeNode();
-    emitOffsets(frame, state);
-  }
-
-  private void emitOffsets(Frame frame, RangeState state) {
-    if (frame.offsets.length == 0) {
-      return;
-    }
-    if (!satisfiesLower(frame, state) || !satisfiesUpper(frame, state)) {
-      return;
-    }
-    long previous = Long.MIN_VALUE;
-    boolean first = true;
-    for (long offset : frame.offsets) {
-      if (!first && offset == previous) {
-        continue;
-      }
-      first = false;
-      previous = offset;
-      if (offset < 0 || offset >= cardinality) {
-        throw new FormatException(
-            "ART index "
-                + info.name()
-                + " points at row "
-                + offset
-                + " outside table cardinality "
-                + cardinality);
-      }
-      if (!state.visibility.isVisible(offset)) {
-        metrics.recordEntryHidden();
-        continue;
-      }
-      if (state.returned < state.cap) {
-        state.out[state.returned] = offset;
-        metrics.recordEntryReturned();
-      }
-      state.returned++;
-      if (state.returned > state.cap) {
-        state.returned = state.cap;
-        state.truncated = true;
-        frame.truncated = true;
-        return;
-      }
-    }
+    context.metrics().recordRangeNode();
+    return offsetCount;
   }
 
   /**
-   * Whether any descendant of a child prefix can still satisfy the lower bound. A prefix above the
-   * lower bound always can; a prefix below it only if it is a prefix of the lower bound.
+   * Publishes one node's visible offsets in ascending order after {@code returned} earlier results.
+   * Stops at the cap and marks the context truncated when a further visible row exists.
    */
-  private static boolean prefixCanReachLower(byte[] key, int length, byte[] lower) {
-    int common = Math.min(length, lower.length);
-    for (int i = 0; i < common; i++) {
-      int keyByte = key[i] & 0xFF;
-      int lowerByte = lower[i] & 0xFF;
-      if (keyByte != lowerByte) {
-        return keyByte > lowerByte;
-      }
-    }
-    return true;
-  }
-
-  private static boolean satisfiesLower(Frame frame, RangeState state) {
-    return state.lower == null
-        || (state.lowerInclusive
-            ? IndexKeyCodec.compareUnsigned(
-                    state.key, frame.nodeKeyLength, state.lower, state.lower.length)
-                >= 0
-            : IndexKeyCodec.compareUnsigned(
-                    state.key, frame.nodeKeyLength, state.lower, state.lower.length)
-                > 0);
-  }
-
-  private static boolean satisfiesUpper(Frame frame, RangeState state) {
-    return state.upper == null
-        || (state.upperInclusive
-            ? IndexKeyCodec.compareUnsigned(
-                    state.key, frame.nodeKeyLength, state.upper, state.upper.length)
-                <= 0
-            : IndexKeyCodec.compareUnsigned(
-                    state.key, frame.nodeKeyLength, state.upper, state.upper.length)
-                < 0);
-  }
-
-  private static void ensureKeyCapacity(RangeState state, int needed) {
-    if (needed <= state.key.length) {
-      return;
-    }
-    int capacity = state.key.length;
-    while (capacity < needed) {
-      capacity = capacity < 1024 ? capacity * 2 : capacity + 1024;
-    }
-    state.key = Arrays.copyOf(state.key, capacity);
-  }
-
-  private int collectLeaf(long[] offsets, int count, long[] out, int cap, Visibility visibility) {
+  private int emitOffsets(
+      long[] offsets,
+      int count,
+      long[] out,
+      int cap,
+      int returned,
+      Visibility visibility,
+      IndexReadContext context) {
     Arrays.sort(offsets, 0, count);
-    int returned = 0;
-    long previous = Long.MIN_VALUE;
-    boolean first = true;
+    IndexMetrics readMetrics = context.metrics();
     for (int i = 0; i < count; i++) {
       long offset = offsets[i];
-      if (!first && offset == previous) {
+      if (i > 0 && offset == offsets[i - 1]) {
         continue;
       }
-      first = false;
-      previous = offset;
       if (offset < 0 || offset >= cardinality) {
         throw new FormatException(
             "ART index "
@@ -412,32 +336,78 @@ final class ArtIndex implements StorageIndex {
                 + cardinality);
       }
       if (!visibility.isVisible(offset)) {
-        metrics.recordEntryHidden();
+        readMetrics.recordEntryHidden();
         continue;
       }
-      if (returned < cap) {
-        out[returned] = offset;
-        metrics.recordEntryReturned();
+      if (returned == cap) {
+        context.markTruncated();
+        return returned;
       }
-      returned++;
-      if (returned > cap) {
-        metrics.recordTruncation();
-        return cap;
-      }
+      out[returned++] = offset;
+      readMetrics.recordEntryReturned();
     }
     return returned;
   }
 
-  private byte[] encodeBound(ValueVector bound, int position) {
-    if (bound == null || position < 0 || bound.isNull(position)) {
-      return null;
+  private static int readPrefixSize(ArtPageStream stream) {
+    long prefixSize = stream.readVarUint();
+    if (prefixSize < 0 || prefixSize > ArtPageStream.maxPrefixBytes()) {
+      throw new FormatException("ART prefix size " + prefixSize + " is too large");
     }
-    return IndexKeyCodec.encode(bound, position, keyType);
+    return (int) prefixSize;
   }
 
-  private static void sortChildren(Frame frame) {
+  private static int readOffsetCount(ArtPageStream stream) {
+    long offsetCount = stream.readVarUint();
+    if (offsetCount < 0 || offsetCount > ArtPageStream.maxOffsetCount()) {
+      throw new FormatException("ART offset count " + offsetCount + " is too large");
+    }
+    return (int) offsetCount;
+  }
+
+  /**
+   * Whether any descendant of a child prefix can still satisfy the lower bound. A prefix above the
+   * lower bound always can; a prefix below it only if it is a prefix of the lower bound.
+   */
+  private static boolean prefixCanReachLower(
+      byte[] key, int length, byte[] lower, int lowerLength) {
+    int common = Math.min(length, lowerLength);
+    for (int i = 0; i < common; i++) {
+      int keyByte = key[i] & 0xFF;
+      int lowerByte = lower[i] & 0xFF;
+      if (keyByte != lowerByte) {
+        return keyByte > lowerByte;
+      }
+    }
+    return true;
+  }
+
+  private static boolean satisfiesLower(
+      byte[] key, int length, byte[] lower, int lowerLength, boolean inclusive) {
+    if (lower == null) {
+      return true;
+    }
+    int comparison = IndexKeyCodec.compareUnsigned(key, length, lower, lowerLength);
+    return inclusive ? comparison >= 0 : comparison > 0;
+  }
+
+  private static boolean satisfiesUpper(
+      byte[] key, int length, byte[] upper, int upperLength, boolean inclusive) {
+    if (upper == null) {
+      return true;
+    }
+    int comparison = IndexKeyCodec.compareUnsigned(key, length, upper, upperLength);
+    return inclusive ? comparison <= 0 : comparison < 0;
+  }
+
+  private static boolean isBounded(ValueVector bound, int position) {
+    return bound != null && position >= 0 && !bound.isNull(position);
+  }
+
+  private static void sortChildren(RangeFrame frame) {
     for (int i = 1; i < frame.childCount; i++) {
-      int edge = frame.edges[i] & 0xFF;
+      byte edgeByte = frame.edges[i];
+      int edge = edgeByte & 0xFF;
       long start = frame.childStarts[i];
       long end = frame.childEnds[i];
       int j = i - 1;
@@ -447,15 +417,10 @@ final class ArtIndex implements StorageIndex {
         frame.childEnds[j + 1] = frame.childEnds[j];
         j--;
       }
-      frame.edges[j + 1] = (byte) edge;
+      frame.edges[j + 1] = edgeByte;
       frame.childStarts[j + 1] = start;
       frame.childEnds[j + 1] = end;
     }
-  }
-
-  @Override
-  public boolean lastRangeTruncated() {
-    return lastRangeTruncated;
   }
 
   @Override
@@ -475,54 +440,32 @@ final class ArtIndex implements StorageIndex {
     }
   }
 
-  private static final class Frame {
-    final long start;
-    final long end;
-    final int entryKeyLength;
-    boolean initialized;
-    boolean truncated;
+  /**
+   * One reusable range-traversal stack frame, owned by an {@link IndexReadContext}. Child arrays
+   * hold the native maximum of 256 children so a frame is never resized.
+   */
+  static final class RangeFrame {
+    static final long BYTES = 256L * (1 + 8 + 8) + 64;
+
+    final byte[] edges = new byte[256];
+    final long[] childStarts = new long[256];
+    final long[] childEnds = new long[256];
+    long start;
+    long end;
+    int entryKeyLength;
     int nodeKeyLength;
-    long[] offsets;
-    byte[] edges;
-    long[] childStarts;
-    long[] childEnds;
     int childCount;
     int nextChild;
+    boolean initialized;
 
-    Frame(long start, int entryKeyLength, long end) {
+    void reset(long start, int entryKeyLength, long end) {
       this.start = start;
       this.end = end;
       this.entryKeyLength = entryKeyLength;
-    }
-  }
-
-  private static final class RangeState {
-    final long[] out;
-    final int cap;
-    final Visibility visibility;
-    final byte[] lower;
-    final boolean lowerInclusive;
-    final byte[] upper;
-    final boolean upperInclusive;
-    byte[] key = new byte[64];
-    int returned;
-    boolean truncated;
-
-    RangeState(
-        long[] out,
-        int cap,
-        Visibility visibility,
-        byte[] lower,
-        boolean lowerInclusive,
-        byte[] upper,
-        boolean upperInclusive) {
-      this.out = out;
-      this.cap = cap;
-      this.visibility = visibility;
-      this.lower = lower;
-      this.lowerInclusive = lowerInclusive;
-      this.upper = upper;
-      this.upperInclusive = upperInclusive;
+      this.nodeKeyLength = entryKeyLength;
+      this.childCount = 0;
+      this.nextChild = 0;
+      this.initialized = false;
     }
   }
 }

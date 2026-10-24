@@ -2,31 +2,43 @@ package io.github.semyonsinchenko.ladybug4j.storage;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
+import java.time.Duration;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.ReentrantLock;
 
 /**
  * One lazy index slot: owns the loaded native/rebuilt index and its rebuild memory, and publishes
  * the effective access mode only after a successful load. A failed native load stays failed; it is
- * never silently converted into a rebuild while the capability gate is open.
+ * never silently converted into a rebuild while the capability gate is open. A cancelled load or
+ * rebuild publishes nothing and may be retried by a later caller.
+ *
+ * <p>Concurrency: the first caller loads under {@code loadLock}; concurrent callers wait at most
+ * the store's load-wait timeout and then fail deterministically. The descriptor and the published
+ * index are volatile, so descriptor reads and lookups on a loaded index never wait.
  */
 final class IndexSlot implements AutoCloseable {
 
   private final IndexStore store;
   private final NodeTable table;
   private final IndexMetrics metrics = new IndexMetrics();
-  private IndexDescriptor descriptor;
-  private StorageIndex index;
+  private final ReentrantLock loadLock = new ReentrantLock();
+  private final Duration loadWaitTimeout;
+  private volatile IndexDescriptor descriptor;
+  private volatile StorageIndex index;
+  private volatile boolean failed;
+  private volatile boolean closed;
+  private volatile String failure;
+  // Guarded by loadLock.
   private boolean attempted;
-  private boolean failed;
-  private boolean closed;
-  private String failure;
 
-  IndexSlot(IndexStore store, IndexDescriptor descriptor, NodeTable table) {
+  IndexSlot(IndexStore store, IndexDescriptor descriptor, NodeTable table, Duration loadWait) {
     this.store = store;
     this.descriptor = descriptor;
     this.table = table;
+    this.loadWaitTimeout = loadWait;
   }
 
-  synchronized IndexDescriptor descriptor() {
+  IndexDescriptor descriptor() {
     return descriptor;
   }
 
@@ -34,68 +46,100 @@ final class IndexSlot implements AutoCloseable {
    * Rejects a lookup on a declaration-level placeholder before it can be mistaken for a miss. SCAN
    * fallbacks (for example a denied rebuild) are not placeholders and remain reportable.
    */
-  synchronized void requireLookupSupported() {
-    if (descriptor.placeholder()) {
+  void requireLookupSupported() {
+    IndexDescriptor current = descriptor;
+    if (current.placeholder()) {
       String reason =
-          descriptor.unavailableReason().isEmpty()
-              ? descriptor.accessPath().reason()
-              : descriptor.unavailableReason();
+          current.unavailableReason().isEmpty()
+              ? current.accessPath().reason()
+              : current.unavailableReason();
       throw new UnsupportedFeatureException(
           StorageContracts.STORAGE_INDEX,
-          "index " + descriptor.info().name() + " is unavailable: " + reason);
+          "index " + current.info().name() + " is unavailable: " + reason);
     }
   }
 
   /** Loads an index for a lookup, rejecting placeholder declarations first. */
-  synchronized StorageIndex lookupIndex() {
+  StorageIndex lookupIndex() {
     requireLookupSupported();
     return get();
   }
 
-  synchronized StorageIndex get() {
-    if (closed) {
-      throw new FormatException("index store is closed");
+  /**
+   * The loaded index, loading or rebuilding it on first use; {@code null} when the slot is a
+   * placeholder or a disclosed SCAN fallback.
+   */
+  StorageIndex get() {
+    StorageIndex published = index;
+    if (published != null && !failed && !closed && !storeClosed()) {
+      return published;
     }
-    if (store.isClosed() || store.scope().isClosed()) {
-      throw new FormatException("index store or owning scope is closed");
-    }
-    if (failed) {
-      throw new FormatException("index " + descriptor.info().name() + " is unusable: " + failure);
-    }
-    if (index != null) {
-      return index;
-    }
-    if (!descriptor.selectable() || attempted) {
-      if (!descriptor.selectable()) {
-        metrics.setMode(IndexAccessMode.SCAN);
-      }
-      return null;
-    }
-    attempted = true;
+    lockForLoad();
     try {
+      if (closed) {
+        throw new FormatException("index store is closed");
+      }
+      if (storeClosed()) {
+        throw new FormatException("index store or owning scope is closed");
+      }
+      if (failed) {
+        throw new FormatException("index " + descriptor.info().name() + " is unusable: " + failure);
+      }
+      if (index != null) {
+        return index;
+      }
+      if (!descriptor.selectable() || attempted) {
+        if (!descriptor.selectable()) {
+          metrics.setMode(IndexAccessMode.SCAN);
+        }
+        return null;
+      }
+      attempted = true;
+      return load();
+    } finally {
+      loadLock.unlock();
+    }
+  }
+
+  private StorageIndex load() {
+    try {
+      // The store refused pending artifacts at open; a WAL or shadow file created since then
+      // must not be read around either.
+      PendingWalArtifacts.requireClean(store.file().path());
+      StorageIndex loaded;
+      IndexDescriptor next;
       if (descriptor.plannedMode() == IndexAccessMode.NATIVE) {
-        index = loadNative();
-        descriptor =
+        loaded = loadNative();
+        next =
             descriptor
-                .withStorageEntries(index.storageEntries())
+                .withStorageEntries(loaded.storageEntries())
                 .withEffectiveMode(
                     IndexAccessMode.NATIVE,
                     "loaded from validated native " + descriptor.info().indexType() + " pages");
-        return index;
-      }
-      if (descriptor.plannedMode() == IndexAccessMode.REBUILT) {
-        index =
+      } else if (descriptor.plannedMode() == IndexAccessMode.REBUILT) {
+        loaded =
             IndexRebuilder.rebuild(
                 descriptor.info(), table, store.governor(), store.scope(), metrics);
-        descriptor =
+        next =
             descriptor.withEffectiveMode(
                 IndexAccessMode.REBUILT,
                 descriptor.accessPath().reason().isEmpty()
                     ? "rebuilt from committed node scan"
                     : descriptor.accessPath().reason());
-        return index;
+      } else {
+        return null;
       }
-      return null;
+      if (closed) {
+        loaded.close();
+        throw new FormatException(
+            "index store closed while index " + descriptor.info().name() + " was loading");
+      }
+      descriptor = next;
+      index = loaded;
+      return loaded;
+    } catch (IndexCancellation.IndexCancelledException cancelled) {
+      attempted = false;
+      throw cancelled;
     } catch (IndexRebuildDeniedException denied) {
       descriptor =
           descriptor.withScanFallback("rebuild denied; scan fallback: " + denied.getMessage());
@@ -110,23 +154,78 @@ final class IndexSlot implements AutoCloseable {
               "unsupported rebuild path; scan fallback: " + unsupported.getMessage());
       metrics.setMode(IndexAccessMode.SCAN);
       return null;
-    } catch (RuntimeException failure) {
-      failed = true;
-      this.failure = failure.getMessage();
-      descriptor = descriptor.withFailure(failure.getMessage());
-      metrics.setMode(IndexAccessMode.SCAN);
-      throw failure;
+    } catch (RuntimeException | Error loadFailure) {
+      markFailed(loadFailure);
+      throw loadFailure;
     }
   }
 
-  synchronized void fail(RuntimeException failure) {
-    if (failed) {
-      return;
+  /** Marks a loaded index unusable after a deterministic read failure such as corruption. */
+  void fail(RuntimeException readFailure) {
+    if (!failed) {
+      markFailed(readFailure);
     }
-    failed = true;
-    this.failure = failure.getMessage();
-    descriptor = descriptor.withFailure(failure.getMessage());
+  }
+
+  private void markFailed(Throwable cause) {
+    String message = cause.getMessage() == null ? cause.toString() : cause.getMessage();
+    failure = message;
+    descriptor = descriptor.withFailure(message);
     metrics.setMode(IndexAccessMode.SCAN);
+    failed = true;
+  }
+
+  private boolean storeClosed() {
+    return store.isClosed() || store.scope().isClosed();
+  }
+
+  private void lockForLoad() {
+    boolean acquired;
+    try {
+      acquired = loadLock.tryLock(loadWaitTimeout.toNanos(), TimeUnit.NANOSECONDS);
+    } catch (InterruptedException interrupted) {
+      Thread.currentThread().interrupt();
+      throw new IndexCancellation.IndexCancelledException(
+          "interrupted while waiting for index " + descriptor.info().name() + " to load");
+    }
+    if (!acquired) {
+      throw new IllegalStateException(
+          "timed out after "
+              + loadWaitTimeout
+              + " waiting for another worker to load index "
+              + descriptor.info().name());
+    }
+  }
+
+  /**
+   * Acquires the load lock for close even on an interrupted thread: cleanup must not be skipped
+   * because the closing worker was cancelled. The interrupt status is restored afterwards.
+   */
+  private void lockForClose() {
+    long deadline = System.nanoTime() + loadWaitTimeout.toNanos();
+    boolean interrupted = false;
+    try {
+      while (true) {
+        long remaining = deadline - System.nanoTime();
+        try {
+          if (loadLock.tryLock(Math.max(0, remaining), TimeUnit.NANOSECONDS)) {
+            return;
+          }
+          throw new IllegalStateException(
+              "timed out after "
+                  + loadWaitTimeout
+                  + " closing index "
+                  + descriptor.info().name()
+                  + " while another worker loads it; that load releases its result itself");
+        } catch (InterruptedException ignored) {
+          interrupted = true;
+        }
+      }
+    } finally {
+      if (interrupted) {
+        Thread.currentThread().interrupt();
+      }
+    }
   }
 
   private StorageIndex loadNative() {
@@ -150,15 +249,31 @@ final class IndexSlot implements AutoCloseable {
         "index " + info.name() + " has no native loader for " + descriptor.storageInfo().form());
   }
 
+  /** Test seam: the lock held while this slot loads or rebuilds. */
+  ReentrantLock loadLock() {
+    return loadLock;
+  }
+
+  /**
+   * Idempotently releases the loaded index. If another worker is still loading, close waits at most
+   * the load-wait timeout; that loader observes the closed flag and releases its result itself, so
+   * nothing is published after close either way.
+   */
   @Override
-  public synchronized void close() {
+  public void close() {
     if (closed) {
       return;
     }
     closed = true;
-    if (index != null) {
-      index.close();
+    lockForClose();
+    try {
+      StorageIndex loaded = index;
       index = null;
+      if (loaded != null) {
+        loaded.close();
+      }
+    } finally {
+      loadLock.unlock();
     }
   }
 }

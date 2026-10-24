@@ -1,16 +1,18 @@
 package io.github.semyonsinchenko.ladybug4j.storage;
 
 /**
- * Worker-local accounting for one index load or lookup. Native and rebuilt readers report the same
- * counter set so a query can separate page/slot work from rebuild cost and attribute a repeated
- * read deterministically.
+ * Accounting for index loads and reads. Native and rebuilt readers report the same counter set so a
+ * query can separate page/slot work from rebuild cost and attribute a repeated read
+ * deterministically.
  *
  * <p>Native counterpart: no single native class; the counters mirror the work performed by {@code
  * HashIndex::lookupInPersistentIndex}, {@code ArtPrimaryKeyIndex::collectDiskRange}, and the
  * rebuild scan used when binary compatibility is not claimed.
  *
- * <p>Lifetime: one index slot or one caller-owned read ({@code WORKER_LOCAL}). The counter object
- * is mutable; {@link #snapshot()} returns an immutable value.
+ * <p>Lifetime and threading: single writer. Each index slot owns one instance written only while
+ * that slot loads or rebuilds (load pages, rebuild entries/bytes/nanos, access mode), and each
+ * {@link IndexReadContext} owns one instance for its worker's reads. Counters are therefore never
+ * shared between concurrent writers; {@link #snapshot()} returns an immutable value.
  */
 public final class IndexMetrics {
 
@@ -25,9 +27,9 @@ public final class IndexMetrics {
   private long rebuildEntries;
   private long rebuildBytes;
   private long rebuildNanos;
-  private IndexAccessMode mode;
+  private volatile IndexAccessMode mode;
 
-  /** Zeroes every counter while retaining the selected access mode. */
+  /** Zeroes the read counters; rebuild accounting and the access mode are retained. */
   public void reset() {
     pagesRead = 0;
     slotsProbed = 0;
@@ -37,9 +39,6 @@ public final class IndexMetrics {
     entriesHidden = 0;
     rangeNodesVisited = 0;
     truncations = 0;
-    rebuildEntries = 0;
-    rebuildBytes = 0;
-    rebuildNanos = 0;
   }
 
   /** The immutable snapshot of the current counters. */
