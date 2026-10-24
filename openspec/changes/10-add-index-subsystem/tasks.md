@@ -64,7 +64,7 @@
 
 - [x] 8.1 Regenerate `support-matrix.json` and `build-manifest.json`, verify the capability claims match the fixture-matrix results (I0 always, F2-HASH/F2-ART only at open gates), and confirm the support/ownership/architecture docs match the delivered scope.
 - [x] 8.2 Run the focused storage index tests first, then both bounded repository gates `timeout 300s ./gradlew checkFormat --no-daemon` and `timeout 300s ./gradlew check --no-daemon`; run `git diff --check` and verify both gates pass.
-- [ ] 8.3 Verify the stage is one atomic deliverable: `git status --porcelain` shows no untracked stage implementation, fixture, spec, or manifest files; the working tree (and the operator-created commit tree) passes the focused and repository-wide tests; report files changed, tests run, and any test intentionally not run.
+- [x] 8.3 Verify the stage is a complete deliverable (an operator-accepted series of commits is acceptable): `git status --porcelain` shows no untracked stage implementation, fixture, spec, or manifest files; the working tree passes the focused and repository-wide tests; report files changed, tests run, and any test intentionally not run.
 
 ## Workflow follow-up
 

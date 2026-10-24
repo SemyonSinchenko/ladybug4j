@@ -182,6 +182,71 @@ class IndexMetadataReaderTest {
   }
 
   @Test
+  void nonIntegerHashFallbackReasonNamesTheNativeMatrix() {
+    Fixture fixture = fixture();
+    List<StorageMetadata.IndexStorageInfo> indexes = new ArrayList<>(fixture.person().indexes());
+    int birthdayColumn = -1;
+    for (StorageMetadata.IndexStorageInfo index : indexes) {
+      if (index.name().equals("personBirthday")) {
+        birthdayColumn = index.columnIds().get(0);
+      }
+    }
+    assertTrue(birthdayColumn >= 0);
+    for (int i = 0; i < indexes.size(); i++) {
+      StorageMetadata.IndexStorageInfo index = indexes.get(i);
+      if (index.name().equals("_PK")) {
+        indexes.set(
+            i,
+            new StorageMetadata.IndexStorageInfo(
+                "_PK",
+                "HASH",
+                0,
+                List.of(birthdayColumn),
+                List.of(3),
+                true,
+                true,
+                index.opaqueStorageBuffer(),
+                "synthetic date hash"));
+      }
+    }
+    IndexDescriptor descriptor =
+        descriptor(IndexMetadataReader.read(fixture.catalog(), fixture.metadata(indexes)), "_PK");
+    assertEquals("DATE", descriptor.keyType());
+    assertEquals(IndexAccessMode.REBUILT, descriptor.plannedMode());
+    assertTrue(
+        descriptor.accessPath().reason().contains("INT64"), descriptor.accessPath().reason());
+    assertFalse(descriptor.accessPath().reason().contains("STRING"));
+  }
+
+  @Test
+  void catalogTypeMismatchFailsBeforeIndexContentIsRead() {
+    Fixture fixture = fixture();
+    List<StorageMetadata.IndexStorageInfo> indexes = new ArrayList<>(fixture.person().indexes());
+    for (int i = 0; i < indexes.size(); i++) {
+      StorageMetadata.IndexStorageInfo index = indexes.get(i);
+      if (index.name().equals("personFirstName")) {
+        indexes.set(
+            i,
+            new StorageMetadata.IndexStorageInfo(
+                index.name(),
+                "HASH",
+                0,
+                index.columnIds(),
+                index.keyDataTypeCodes(),
+                false,
+                true,
+                index.opaqueStorageBuffer(),
+                "synthetic catalog type mismatch"));
+      }
+    }
+    FormatException failure =
+        assertThrows(
+            FormatException.class,
+            () -> IndexMetadataReader.read(fixture.catalog(), fixture.metadata(indexes)));
+    assertTrue(failure.getMessage().contains("matches 0"), failure.getMessage());
+  }
+
+  @Test
   void everyTableMustDeclareItsPrimaryIndex() {
     Fixture fixture = fixture();
     List<StorageMetadata.IndexStorageInfo> indexes = new ArrayList<>();

@@ -146,6 +146,12 @@ public final class IndexMetadataReader {
         boolean singleKey =
             declaration.columnIds().size() == 1 && declaration.keyDataTypeCodes().size() == 1;
         IndexKeyType primaryKeyType = singleKey ? keyType : null;
+        String keyTypeName = "COMPOSITE";
+        if (singleKey) {
+          LogicalTypeFrame columnType = columns.byColumnId().get(declaration.columnIds().get(0));
+          keyTypeName =
+              columnType == null ? keyType.displayName() : columnType.identity().logicalName();
+        }
         String type = declaration.indexType();
         boolean knownType = type.equals("HASH") || type.equals("ART");
         boolean knownSingleKey = knownType && singleKey;
@@ -220,7 +226,7 @@ public final class IndexMetadataReader {
                 tableEntry.name(),
                 constraint,
                 definition,
-                primaryKeyType == null ? "COMPOSITE" : primaryKeyType.displayName(),
+                keyTypeName,
                 keyCode,
                 primaryKeyType != null && primaryKeyType.isSupported(),
                 primaryKeyType != null && primaryKeyType.isFixedWidth(),
@@ -324,7 +330,7 @@ public final class IndexMetadataReader {
         }
       }
     }
-    return descriptors;
+    return List.copyOf(descriptors);
   }
 
   private static IndexStorageInfo.Hash decodeHash(byte[] bytes) {
@@ -410,11 +416,16 @@ public final class IndexMetadataReader {
         return new Planned(IndexAccessMode.NATIVE, true, "F2-HASH gate open");
       }
       if (keyType.supportsRebuild()) {
-        String reason =
-            keyType.supportsNativeHash()
-                ? "F2-HASH gate closed; rebuilt from committed node scan"
-                : "native STRING hash overflow layout is not established; rebuilt from committed"
-                    + " node scan";
+        String reason;
+        if (keyType.supportsNativeHash()) {
+          reason = "F2-HASH gate closed; rebuilt from committed node scan";
+        } else if (keyType.isString()) {
+          reason =
+              "native STRING hash overflow layout is not established; rebuilt from committed"
+                  + " node scan";
+        } else {
+          reason = "native HASH supports INT64 keys only; rebuilt from committed node scan";
+        }
         return new Planned(IndexAccessMode.REBUILT, true, reason);
       }
       return new Planned(IndexAccessMode.SCAN, false, "hash key type is not rebuildable");

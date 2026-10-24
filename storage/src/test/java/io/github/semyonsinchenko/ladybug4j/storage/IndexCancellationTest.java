@@ -9,6 +9,10 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
+import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunkState;
+import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
+import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class IndexCancellationTest {
@@ -34,6 +38,71 @@ class IndexCancellationTest {
       opened.store().close();
       opened.close();
     }
+  }
+
+  @Test
+  void closedScopeDuringOrderedBuildPublishesNothing() {
+    try (MemoryScope scope = MemoryScope.create("index-cancel-sort", ScopeRole.QUERY)) {
+      MemoryGovernor governor = new MemoryGovernor(64L * 1024 * 1024, new MemoryMetrics());
+      RebuildMemory memory = new RebuildMemory(governor);
+      RebuiltOrderedIndex.Builder builder =
+          RebuiltOrderedIndex.builder(
+              new IndexInfo("ordered", "ART", 0, List.of(0), List.of(2), false, true),
+              IndexKeyType.INT64,
+              8,
+              scope,
+              new IndexMetrics(),
+              memory);
+      DataChunkState state = DataChunkState.create(1, governor, scope);
+      try (ValueVector key =
+          ValueVector.allocate(VectorLayout.fixedWidth(8, false), 1, state, governor, scope)) {
+        key.setLong(0, 7);
+        key.setBaseAndCount(0, 1);
+        for (int row = 0; row < 8; row++) {
+          builder.add(key, 0, row);
+        }
+      }
+      state.close();
+      scope.close();
+      assertThrows(IndexCancellation.IndexCancelledException.class, builder::build);
+      builder.close();
+      assertEquals(0, governor.outstandingBytes());
+    }
+  }
+
+  @Test
+  void interruptedHashRehashPublishesNothing() {
+    MemoryGovernor governor = new MemoryGovernor(64L * 1024 * 1024, new MemoryMetrics());
+    try (MemoryScope scope = MemoryScope.create("index-cancel-rehash", ScopeRole.QUERY)) {
+      RebuildMemory memory = new RebuildMemory(governor);
+      RebuiltHashIndex.Builder builder =
+          RebuiltHashIndex.builder(
+              new IndexInfo("_PK", "HASH", 0, List.of(0), List.of(2), true, true),
+              IndexKeyType.INT64,
+              12,
+              scope,
+              new IndexMetrics(),
+              memory);
+      DataChunkState state = DataChunkState.create(1, governor, scope);
+      try (ValueVector key =
+          ValueVector.allocate(VectorLayout.fixedWidth(8, false), 1, state, governor, scope)) {
+        key.setBaseAndCount(0, 1);
+        for (int row = 0; row < 11; row++) {
+          key.setLong(0, row + 1);
+          builder.add(key, 0, row);
+        }
+        Thread.currentThread().interrupt();
+        try {
+          assertThrows(
+              IndexCancellation.IndexCancelledException.class, () -> builder.add(key, 0, 11));
+        } finally {
+          Thread.interrupted();
+        }
+      }
+      state.close();
+      builder.close();
+    }
+    assertEquals(0, governor.outstandingBytes());
   }
 
   @Test

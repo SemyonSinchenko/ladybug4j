@@ -48,6 +48,10 @@ final class IndexFixtures {
     if (!"ladybug4j.index-fixture-manifest/1".equals(manifest.get("schema"))) {
       throw new AssertionError("unexpected index manifest schema");
     }
+    Map<String, Object> target = asMap(manifest.get("target"));
+    if (!"linux x86_64".equals(target.get("platform"))) {
+      throw new AssertionError("index fixture target platform is missing or unsupported");
+    }
     Map<String, Object> required = asMap(manifest.get("requiredCases"));
     for (Map.Entry<String, Object> entry : required.entrySet()) {
       if (!Boolean.TRUE.equals(entry.getValue())) {

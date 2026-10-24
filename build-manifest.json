@@ -108,7 +108,7 @@
   },
   "index-fixtures": {
     "manifest": "fixtures/native-v47/indexes/index-manifest.json",
-    "sha256": "9fc4b51cf8521414a2d4efe6cef6ff01ca4bccb2238674986946cd19edad8de9",
+    "sha256": "5703ee6b68927bd16b0c405957feebc83c91a8df74f9aa60a8a248cd6a54205b",
     "requiredCases": {
       "hashEmpty": true,
       "hashSingle": true,

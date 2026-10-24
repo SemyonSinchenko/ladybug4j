@@ -19,6 +19,20 @@ import org.junit.jupiter.api.io.TempDir;
 class IndexRebuildTest {
 
   @Test
+  void rebuildStoresGrowGeometrically() {
+    MemoryGovernor governor = new MemoryGovernor(64L * 1024 * 1024, new MemoryMetrics());
+    RebuildMemory memory = new RebuildMemory(governor);
+    try (RebuildMemory.IntStore store = new RebuildMemory.IntStore(memory, "growth", 4)) {
+      for (int i = 0; i < 9; i++) {
+        store.add(i);
+      }
+      assertEquals(16, store.data().length);
+    }
+    memory.close();
+    assertEquals(0, governor.outstandingBytes());
+  }
+
+  @Test
   void duplicateVisiblePrimaryKeysAreRejectedWithoutPublication(@TempDir Path tempDir) {
     SyntheticScanTable table = SyntheticScanTable.named("duplicate-pk");
     SyntheticScanTable.Opened opened =
@@ -35,9 +49,7 @@ class IndexRebuildTest {
       IndexInfo info = new IndexInfo("_PK", "HASH", 0, List.of(0), List.of(2), true, true);
       assertThrows(
           FormatException.class,
-          () ->
-              IndexRebuilder.rebuild(
-                  info, null, opened.table(), governor, scope, new IndexMetrics()));
+          () -> IndexRebuilder.rebuild(info, opened.table(), governor, scope, new IndexMetrics()));
       scope.close();
     } finally {
       opened.file().close();
@@ -64,7 +76,7 @@ class IndexRebuildTest {
               FormatException.class,
               () ->
                   IndexRebuilder.rebuild(
-                      info, null, opened.table(), governor, scope, new IndexMetrics()));
+                      info, opened.table(), governor, scope, new IndexMetrics()));
       assertTrue(failure.getMessage().contains("physical type"), failure.getMessage());
       scope.close();
     } finally {

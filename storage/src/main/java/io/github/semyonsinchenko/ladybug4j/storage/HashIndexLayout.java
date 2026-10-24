@@ -67,23 +67,6 @@ final class HashIndexLayout {
     return elementsPerPage;
   }
 
-  static long headerOffset(int firstHeaderPage, int subIndex) {
-    return (long) (firstHeaderPage + subIndex / HEADERS_PER_PAGE) * SystemConfig.PAGE_SIZE
-        + (long) (subIndex % HEADERS_PER_PAGE) * 32;
-  }
-
-  static long diskArrayHeaderOffset(int collectionPage, int indexInPage) {
-    return (long) collectionPage * SystemConfig.PAGE_SIZE + (long) indexInPage * 16;
-  }
-
-  static long collectionTailOffset(int collectionPage) {
-    return (long) collectionPage * SystemConfig.PAGE_SIZE + (long) DISK_ARRAY_HEADERS_PER_PAGE * 16;
-  }
-
-  static long pipPageIndexOffset(int pipPage, int indexInPip) {
-    return (long) pipPage * SystemConfig.PAGE_SIZE + 4 + (long) indexInPip * 4;
-  }
-
   static void requirePage(String what, int page, long filePageCount) {
     if (page == 0 || page == INVALID_PAGE || page < 0 || page >= filePageCount) {
       throw new FormatException(
@@ -105,10 +88,6 @@ final class HashIndexLayout {
     } catch (ArithmeticException overflow) {
       throw new FormatException("disk-array page count overflows for " + numElements + " elements");
     }
-  }
-
-  static long pipCount(long arrayPageCount) {
-    return (arrayPageCount + PIP_PAGE_INDICES - 1) / PIP_PAGE_INDICES;
   }
 
   static long slotPage(int[] arrayPages, int slotId, int elementsPerPage) {

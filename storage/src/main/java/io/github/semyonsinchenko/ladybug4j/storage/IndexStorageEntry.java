@@ -21,6 +21,10 @@ public record IndexStorageEntry(String component, PageRange pageRange, long size
       throw new FormatException(
           "index storage entry " + component + " declares negative size " + sizeBytes);
     }
+    if (!pageRange.isAbsent() && pageRange.startPageIdx() == 0) {
+      throw new FormatException(
+          "index storage entry " + component + " starts at page 0, the database header");
+    }
     if (!pageRange.isAbsent() && sizeBytes > (long) pageRange.numPages() * SystemConfig.PAGE_SIZE) {
       throw new FormatException(
           "index storage entry "

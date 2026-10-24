@@ -118,7 +118,12 @@ public final class IndexStore implements AutoCloseable {
     return descriptor == null ? null : descriptor.accessPath();
   }
 
-  /** Loads or rebuilds one index on first use; {@code null} when the slot is SCAN-only. */
+  /**
+   * Loads or rebuilds one index on first use; {@code null} when the index is absent, a
+   * declaration-level placeholder, or a SCAN-only fallback. The lookup methods still reject a
+   * placeholder through the stable unsupported-feature diagnostic rather than treating it as a
+   * miss.
+   */
   public StorageIndex storageIndex(long tableId, String name) {
     IndexSlot slot = slot(tableId, name);
     return slot == null ? null : slot.get();

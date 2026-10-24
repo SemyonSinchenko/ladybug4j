@@ -33,7 +33,7 @@ final class HashIndexLoader {
     HashIndexLayout layout = HashIndexLayout.of(keyType);
     IndexCancellation.check(scope);
     if (storageInfo.isEmpty()) {
-      return HashIndex.empty(info, storageInfo, file, scope, cardinality, metrics);
+      return HashIndex.empty(info, file, scope, cardinality, metrics);
     }
     int first = storageInfo.firstHeaderPage();
     HashIndexLayout.requirePage("hash index header", first, file.filePageCount());
@@ -259,18 +259,7 @@ final class HashIndexLoader {
             new IndexStorageEntry(component, PageRange.exact(page), SystemConfig.PAGE_SIZE));
       }
     }
-    return new HashIndex(
-        info,
-        storageInfo,
-        layout,
-        file,
-        scope,
-        cardinality,
-        metrics,
-        entries,
-        headers,
-        arrays,
-        false);
+    return new HashIndex(info, layout, file, scope, cardinality, metrics, entries, headers, arrays);
   }
 
   private static int readInt(byte[] bytes, int offset) {

@@ -149,6 +149,7 @@ final class RebuiltOrderedIndex implements StorageIndex {
         }
         returned++;
         if (returned > maxResults) {
+          metrics.recordTruncation();
           return maxResults;
         }
       }
@@ -371,6 +372,7 @@ final class RebuiltOrderedIndex implements StorageIndex {
     }
 
     RebuiltOrderedIndex build() {
+      IndexCancellation.check(scope);
       int count = rows.size();
       RebuildMemory.Allocation orderAllocation =
           memory.allocateIntArray(Math.max(1, count), "rebuild sort order");
@@ -384,8 +386,13 @@ final class RebuiltOrderedIndex implements StorageIndex {
       int[] source = order;
       int[] destination = temp;
       Builder sortView = this;
+      int checks = 0;
       for (int width = 1; width < count; width = width > count / 2 ? count : width * 2) {
+        IndexCancellation.check(scope);
         for (int start = 0; start < count; start += width * 2) {
+          if ((checks++ & 255) == 0) {
+            IndexCancellation.check(scope);
+          }
           int middle = Math.min(start + width, count);
           int end = Math.min(start + width * 2, count);
           merge(sortView, source, destination, start, middle, end);

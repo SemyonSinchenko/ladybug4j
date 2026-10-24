@@ -10,8 +10,9 @@ loads a native index or rebuilds an in-memory index on first use.
 |---|---|---|---|---|
 | Builtin `_PK` `HASH` over `INT64` | yes | no | `F2-HASH` | yes |
 | Builtin `_PK` `HASH` over `STRING` | yes | no | no (overflow-file layout not established) | yes |
+| Builtin `_PK` `HASH` over `DATE` (physical `INT32`) | yes | no | no (native HASH matrix is `INT64`) | yes |
 | Secondary `ART` over `STRING`, `DATE`, or `INT64` | yes | yes | `F2-ART` | yes |
-| Other type, composite key, or unsupported key code | no | no | no | no; descriptor is unavailable/SCAN |
+| Unsupported key code, composite key, extension index, or unestablished layout | no | no | no | no; descriptor is unavailable/SCAN |
 
 A `DATE` key is native physical `INT32`; callers put its epoch-day value in a fixed-width 4-byte
 vector. Strings are evaluated as UTF-8 byte views. No lookup constructs a Java `String`, `Long`, or
@@ -99,10 +100,11 @@ python3 tools/generate-index-fixtures.py --check
 python3 tools/index-reference-decoder.py fixtures/native-v47/indexes/index-db --json
 ```
 
-The manifest records the released `lbug_cli` v0.21.1 asset URL/SHA-256, per-file hashes, native CSV
-captures, reference-decoder key-to-offset facts, required-case coverage, and every negative
-mutation's byte offset. Tests verify manifest coverage/hashes before opening an index fixture and
-run native-versus-rebuilt-versus-reference differentials for every benchmark index.
+The manifest records the released `lbug_cli` v0.21.1 asset URL/SHA-256, target platform,
+per-file hashes, native CSV captures, reference-decoder key-to-offset facts, required-case coverage,
+and every negative mutation's byte offset. Tests verify manifest coverage/hashes before opening an
+index fixture and run native-versus-rebuilt-versus-reference differentials for every benchmark
+index, including visibility filtering.
 
 ## Placeholders
 

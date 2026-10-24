@@ -23,6 +23,7 @@ class IndexFixtureManifestTest {
     assertEquals(
         "4c33bfaba2c0f835bdfb3fd518585c9515d9e1ab53d942452c1e2e71945dacac",
         oracle.get("assetSha256"));
+    assertEquals("linux x86_64", IndexFixtures.asMap(manifest.get("target")).get("platform"));
     Map<String, Object> required = IndexFixtures.asMap(manifest.get("requiredCases"));
     for (String name :
         List.of(

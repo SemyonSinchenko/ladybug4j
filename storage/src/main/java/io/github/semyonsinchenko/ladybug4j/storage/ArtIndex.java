@@ -225,10 +225,12 @@ final class ArtIndex implements StorageIndex {
           int oldLength = frame.nodeKeyLength;
           ensureKeyCapacity(state, oldLength + 1);
           state.key[oldLength] = (byte) edge;
-          if (state.upper == null
-              || IndexKeyCodec.compareUnsigned(
-                      state.key, oldLength + 1, state.upper, state.upper.length)
-                  <= 0) {
+          if ((state.upper == null
+                  || IndexKeyCodec.compareUnsigned(
+                          state.key, oldLength + 1, state.upper, state.upper.length)
+                      <= 0)
+              && (state.lower == null
+                  || prefixCanReachLower(state.key, oldLength + 1, state.lower))) {
             stack.add(new Frame(childStart, oldLength + 1, childEnd));
           }
         } else {
@@ -339,6 +341,22 @@ final class ArtIndex implements StorageIndex {
     }
   }
 
+  /**
+   * Whether any descendant of a child prefix can still satisfy the lower bound. A prefix above the
+   * lower bound always can; a prefix below it only if it is a prefix of the lower bound.
+   */
+  private static boolean prefixCanReachLower(byte[] key, int length, byte[] lower) {
+    int common = Math.min(length, lower.length);
+    for (int i = 0; i < common; i++) {
+      int keyByte = key[i] & 0xFF;
+      int lowerByte = lower[i] & 0xFF;
+      if (keyByte != lowerByte) {
+        return keyByte > lowerByte;
+      }
+    }
+    return true;
+  }
+
   private static boolean satisfiesLower(Frame frame, RangeState state) {
     return state.lower == null
         || (state.lowerInclusive
@@ -403,6 +421,7 @@ final class ArtIndex implements StorageIndex {
       }
       returned++;
       if (returned > cap) {
+        metrics.recordTruncation();
         return cap;
       }
     }

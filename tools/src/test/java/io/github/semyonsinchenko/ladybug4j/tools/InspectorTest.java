@@ -116,6 +116,18 @@ class InspectorTest {
   }
 
   @Test
+  void humanIndexSectionCarriesStorageEntriesAndPageRanges() {
+    Output result = run(Fixtures.path("indexes/index-db").toString());
+    assertEquals(0, result.exit(), result.err());
+    assertTrue(result.out().contains("indexes:"));
+    assertTrue(result.out().contains("Person._PK"));
+    assertTrue(result.out().contains("hash_index_headers "));
+    assertTrue(result.out().contains("Person.personBirthday"));
+    assertTrue(result.out().contains("tree "));
+    assertTrue(result.out().contains(" B)"));
+  }
+
+  @Test
   void populatedCsrSectionRendersInJsonAndHuman() {
     Path db = Fixtures.path("csr-scan/csr-scan-db/csr-scan-db");
     Output json = run(db.toString(), "--json");

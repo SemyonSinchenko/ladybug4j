@@ -39,5 +39,17 @@ class IndexContractTest {
     assertThrows(
         io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException.class,
         () -> new IndexStorageEntry("bad", PageRange.exact(0), 8192));
+    assertThrows(
+        io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException.class,
+        () -> new IndexStorageInfo.Hash(0, -1));
+    assertThrows(
+        io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException.class,
+        () -> new IndexStorageInfo.Hash(4, 0));
+    assertThrows(
+        io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException.class,
+        () -> new IndexStorageInfo.Art(0, 1, 3));
+    assertThrows(
+        io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException.class,
+        () -> new IndexStorageEntry("bad", PageRange.exact(0), 0));
   }
 }

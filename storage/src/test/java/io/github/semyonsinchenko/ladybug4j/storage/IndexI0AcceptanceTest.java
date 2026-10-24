@@ -2,6 +2,7 @@ package io.github.semyonsinchenko.ladybug4j.storage;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
@@ -18,7 +19,9 @@ import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 
-/** I0 acceptance: every benchmark predicate index works through a disclosed REBUILT path. */
+/**
+ * I0 acceptance: every benchmark predicate index works through a disclosed NATIVE or REBUILT path.
+ */
 class IndexI0AcceptanceTest {
 
   private static final List<String> BENCHMARK_INDEXES =
@@ -31,39 +34,46 @@ class IndexI0AcceptanceTest {
           "commentLength");
 
   @Test
-  void allBenchmarkIndexesAreFunctionalWithoutNativeClaims() {
+  void allBenchmarkIndexesAreFunctionalOnNativeAndRebuiltPaths() {
     try (MemoryScope scope = MemoryScope.create("index-i0", ScopeRole.QUERY)) {
       MemoryGovernor governor = new MemoryGovernor(512L * 1024 * 1024, new MemoryMetrics());
-      try (IndexFixtures.Opened opened =
-          IndexFixtures.open("index-db", governor, scope, IndexCapabilities.CLOSED)) {
-        NodeTable person = opened.table("Person");
-        for (String name : BENCHMARK_INDEXES) {
-          IndexDescriptor descriptor = person.indexDescriptor(name);
-          if (descriptor == null) {
-            descriptor = descriptor(opened, name);
+      for (IndexCapabilities capabilities :
+          List.of(IndexCapabilities.OPEN, IndexCapabilities.CLOSED)) {
+        IndexAccessMode expectedArtMode =
+            capabilities.nativeArt() ? IndexAccessMode.NATIVE : IndexAccessMode.REBUILT;
+        try (IndexFixtures.Opened opened =
+            IndexFixtures.open("index-db", governor, scope, capabilities)) {
+          NodeTable person = opened.table("Person");
+          for (String name : BENCHMARK_INDEXES) {
+            IndexDescriptor descriptor = person.indexDescriptor(name);
+            if (descriptor == null) {
+              descriptor = descriptor(opened, name);
+            }
+            assertTrue(descriptor != null, name);
+            assertEquals(expectedArtMode, descriptor.plannedMode(), name);
+            assertTrue(descriptor.selectable(), name);
+            assertTrue(descriptor.supportsEquality(), name);
+            assertEquals(
+                descriptor.info().indexType().equals("ART"), descriptor.supportsRange(), name);
           }
-          assertTrue(descriptor != null, name);
-          assertEquals(IndexAccessMode.REBUILT, descriptor.plannedMode(), name);
-          assertTrue(descriptor.selectable(), name);
-          assertTrue(descriptor.supportsEquality(), name);
           assertEquals(
-              descriptor.info().indexType().equals("ART"), descriptor.supportsRange(), name);
-        }
-        assertEquals(IndexAccessMode.REBUILT, person.indexDescriptor("_PK").plannedMode());
-        assertEquals(IndexConstraintType.PRIMARY, person.indexDescriptor("_PK").constraintType());
-        assertEquals(true, person.indexDescriptor("_PK").supportsEquality());
-        assertEquals(false, person.indexDescriptor("_PK").supportsRange());
-        IndexDescriptor firstName = descriptor(opened, "personFirstName");
-        assertEquals(IndexConstraintType.SECONDARY_NON_UNIQUE, firstName.constraintType());
-        assertEquals(true, firstName.supportsEquality());
-        assertEquals(true, firstName.supportsRange());
-        for (String name : BENCHMARK_INDEXES) {
-          IndexDescriptor descriptor = descriptor(opened, name);
-          StorageIndex index =
-              opened.store().storageIndex(descriptor.info().tableId(), descriptor.info().name());
-          assertTrue(index != null, name);
-          assertEquals(IndexAccessMode.REBUILT, index.metrics().snapshot().mode(), name);
-          assertEquals(IndexAccessMode.REBUILT, descriptor(opened, name).effectiveMode(), name);
+              capabilities.nativeHash() ? IndexAccessMode.NATIVE : IndexAccessMode.REBUILT,
+              person.indexDescriptor("_PK").plannedMode());
+          assertEquals(IndexConstraintType.PRIMARY, person.indexDescriptor("_PK").constraintType());
+          assertEquals(true, person.indexDescriptor("_PK").supportsEquality());
+          assertEquals(false, person.indexDescriptor("_PK").supportsRange());
+          IndexDescriptor firstName = descriptor(opened, "personFirstName");
+          assertEquals(IndexConstraintType.SECONDARY_NON_UNIQUE, firstName.constraintType());
+          assertEquals(true, firstName.supportsEquality());
+          assertEquals(true, firstName.supportsRange());
+          for (String name : BENCHMARK_INDEXES) {
+            IndexDescriptor descriptor = descriptor(opened, name);
+            StorageIndex index =
+                opened.store().storageIndex(descriptor.info().tableId(), descriptor.info().name());
+            assertTrue(index != null, name);
+            assertEquals(expectedArtMode, index.metrics().snapshot().mode(), name);
+            assertEquals(expectedArtMode, descriptor(opened, name).effectiveMode(), name);
+          }
         }
       }
     }
@@ -74,63 +84,89 @@ class IndexI0AcceptanceTest {
     Map<String, Object> manifest = IndexFixtures.manifest();
     try (MemoryScope scope = MemoryScope.create("index-i0-queries", ScopeRole.QUERY)) {
       MemoryGovernor governor = new MemoryGovernor(512L * 1024 * 1024, new MemoryMetrics());
+      for (IndexCapabilities capabilities :
+          List.of(IndexCapabilities.OPEN, IndexCapabilities.CLOSED)) {
+        IndexAccessMode expectedMode =
+            capabilities.nativeArt() ? IndexAccessMode.NATIVE : IndexAccessMode.REBUILT;
+        try (IndexFixtures.Opened opened =
+            IndexFixtures.open("index-db", governor, scope, capabilities)) {
+          for (Object raw : IndexFixtures.asList(manifest.get("indexes"))) {
+            Map<String, Object> facts = IndexFixtures.asMap(raw);
+            String name = String.valueOf(facts.get("name"));
+            if (!BENCHMARK_INDEXES.contains(name)) {
+              continue;
+            }
+            String tableName = String.valueOf(facts.get("table"));
+            String keyType = String.valueOf(facts.get("keyType"));
+            NodeTable table = opened.table(tableName);
+            Map<String, Object> lookup =
+                IndexFixtures.asMap(IndexFixtures.asList(facts.get("lookupCases")).get(0));
+            long[] expected = offsets(IndexFixtures.asList(lookup.get("expectedOffsets")));
+            try (ValueVector key = keyVector(lookup.get("key"), keyType, governor, scope)) {
+              long[] out = new long[expected.length + 4];
+              assertEquals(
+                  expected.length,
+                  table.lookupSecondary(name, key, 0, out, out.length),
+                  tableName + "." + name);
+              assertArrayEquals(
+                  expected, Arrays.copyOf(out, expected.length), tableName + "." + name);
+            }
+            assertEquals(expectedMode, table.indexDescriptor(name).effectiveMode());
+
+            List<Object> ranges = IndexFixtures.asList(facts.get("rangeCases"));
+            if (ranges.isEmpty()) {
+              continue;
+            }
+            Map<String, Object> range = IndexFixtures.asMap(ranges.get(0));
+            int cap = ((Number) range.get("maxResults")).intValue();
+            long[] rangeExpected = offsets(IndexFixtures.asList(range.get("expectedOffsets")));
+            try (ValueVector lower = bound(range.get("lower"), keyType, governor, scope);
+                ValueVector upper = bound(range.get("upper"), keyType, governor, scope)) {
+              long[] out = new long[Math.max(1, cap)];
+              assertEquals(
+                  rangeExpected.length,
+                  table.scanSecondaryRange(
+                      name,
+                      lower,
+                      0,
+                      Boolean.TRUE.equals(range.get("lowerInclusive")),
+                      upper,
+                      0,
+                      Boolean.TRUE.equals(range.get("upperInclusive")),
+                      out,
+                      cap),
+                  tableName + "." + name + " range");
+              assertArrayEquals(
+                  rangeExpected,
+                  Arrays.copyOf(out, rangeExpected.length),
+                  tableName + "." + name + " range");
+              assertEquals(
+                  Boolean.TRUE.equals(range.get("truncated")),
+                  table.storageIndex(name).lastRangeTruncated(),
+                  tableName + "." + name + " truncation");
+            }
+          }
+        }
+      }
+    }
+  }
+
+  @Test
+  void deniedRebuildDisclosesScanAndServesNoIndexResult() {
+    try (MemoryScope scope = MemoryScope.create("index-i0-scan", ScopeRole.QUERY)) {
+      MemoryGovernor governor = new MemoryGovernor(1, new MemoryMetrics());
       try (IndexFixtures.Opened opened =
           IndexFixtures.open("index-db", governor, scope, IndexCapabilities.CLOSED)) {
-        for (Object raw : IndexFixtures.asList(manifest.get("indexes"))) {
-          Map<String, Object> facts = IndexFixtures.asMap(raw);
-          String name = String.valueOf(facts.get("name"));
-          if (!BENCHMARK_INDEXES.contains(name)) {
-            continue;
-          }
-          String tableName = String.valueOf(facts.get("table"));
-          String keyType = String.valueOf(facts.get("keyType"));
-          NodeTable table = opened.table(tableName);
-          Map<String, Object> lookup =
-              IndexFixtures.asMap(IndexFixtures.asList(facts.get("lookupCases")).get(0));
-          long[] expected = offsets(IndexFixtures.asList(lookup.get("expectedOffsets")));
-          try (ValueVector key = keyVector(lookup.get("key"), keyType, governor, scope)) {
-            long[] out = new long[expected.length + 4];
-            assertEquals(
-                expected.length,
-                table.lookupSecondary(name, key, 0, out, out.length),
-                tableName + "." + name);
-            assertArrayEquals(
-                expected, Arrays.copyOf(out, expected.length), tableName + "." + name);
-          }
-          assertEquals(IndexAccessMode.REBUILT, table.indexDescriptor(name).effectiveMode());
-
-          List<Object> ranges = IndexFixtures.asList(facts.get("rangeCases"));
-          if (ranges.isEmpty()) {
-            continue;
-          }
-          Map<String, Object> range = IndexFixtures.asMap(ranges.get(0));
-          int cap = ((Number) range.get("maxResults")).intValue();
-          long[] rangeExpected = offsets(IndexFixtures.asList(range.get("expectedOffsets")));
-          try (ValueVector lower = bound(range.get("lower"), keyType, governor, scope);
-              ValueVector upper = bound(range.get("upper"), keyType, governor, scope)) {
-            long[] out = new long[Math.max(1, cap)];
-            assertEquals(
-                rangeExpected.length,
-                table.scanSecondaryRange(
-                    name,
-                    lower,
-                    0,
-                    Boolean.TRUE.equals(range.get("lowerInclusive")),
-                    upper,
-                    0,
-                    Boolean.TRUE.equals(range.get("upperInclusive")),
-                    out,
-                    cap),
-                tableName + "." + name + " range");
-            assertArrayEquals(
-                rangeExpected,
-                Arrays.copyOf(out, rangeExpected.length),
-                tableName + "." + name + " range");
-            assertEquals(
-                Boolean.TRUE.equals(range.get("truncated")),
-                table.storageIndex(name).lastRangeTruncated(),
-                tableName + "." + name + " truncation");
-          }
+        NodeTable person = opened.table("Person");
+        assertEquals(null, person.storageIndex("personFirstName"));
+        IndexDescriptor descriptor = person.indexDescriptor("personFirstName");
+        assertFalse(descriptor.selectable());
+        assertEquals(IndexAccessMode.SCAN, descriptor.effectiveMode());
+        assertTrue(descriptor.accessPath().reason().contains("rebuild denied"));
+        MemoryGovernor keyGovernor = new MemoryGovernor(512L * 1024 * 1024, new MemoryMetrics());
+        try (ValueVector key = keyVector("Alice", "STRING", keyGovernor, scope)) {
+          long[] out = new long[4];
+          assertEquals(-1, person.lookupSecondary("personFirstName", key, 0, out, out.length));
         }
       }
     }

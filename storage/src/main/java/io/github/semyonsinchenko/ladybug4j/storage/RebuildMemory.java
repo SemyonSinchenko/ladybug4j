@@ -188,7 +188,7 @@ final class RebuildMemory implements AutoCloseable {
 
     private void grow() {
       int oldLength = allocation.longs().length;
-      int newLength = oldLength < 1024 ? oldLength * 2 : oldLength + 1024;
+      int newLength = IndexSizes.grownCapacity(oldLength, what);
       Allocation grown = memory.allocateLongArray(newLength, what);
       System.arraycopy(allocation.longs(), 0, grown.longs(), 0, size);
       memory.release(allocation);
@@ -239,7 +239,7 @@ final class RebuildMemory implements AutoCloseable {
 
     private void grow() {
       int oldLength = allocation.ints().length;
-      int newLength = oldLength < 1024 ? oldLength * 2 : oldLength + 1024;
+      int newLength = IndexSizes.grownCapacity(oldLength, what);
       Allocation grown = memory.allocateIntArray(newLength, what);
       System.arraycopy(allocation.ints(), 0, grown.ints(), 0, size);
       memory.release(allocation);
@@ -302,7 +302,7 @@ final class RebuildMemory implements AutoCloseable {
 
     private void grow() {
       int oldLength = allocation.bytesArray().length;
-      int newLength = oldLength < 1024 ? oldLength * 2 : oldLength + 1024;
+      int newLength = IndexSizes.grownCapacity(oldLength, what);
       Allocation grown = memory.allocateByteArray(newLength, what);
       System.arraycopy(allocation.bytesArray(), 0, grown.bytesArray(), 0, size);
       memory.release(allocation);

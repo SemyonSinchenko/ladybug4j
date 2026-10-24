@@ -25,7 +25,6 @@ final class IndexRebuilder {
 
   static StorageIndex rebuild(
       IndexInfo info,
-      IndexDescriptor descriptor,
       NodeTable table,
       MemoryGovernor governor,
       MemoryScope parentScope,

@@ -450,6 +450,25 @@ public final class Inspector {
         if (index.treeSize() > 0) {
           out.append(", tree size ").append(index.treeSize());
         }
+        if (!index.storageEntries().isEmpty()) {
+          out.append(", storage entries [");
+          for (int e = 0; e < index.storageEntries().size(); e++) {
+            FormatInspector.IndexReport.StorageEntryScan entry = index.storageEntries().get(e);
+            if (e > 0) {
+              out.append("; ");
+            }
+            out.append(entry.component()).append(' ');
+            if (entry.numPages() == 0) {
+              out.append("[invalid]");
+            } else {
+              out.append(entry.startPageIdx())
+                  .append("..")
+                  .append(entry.startPageIdx() + entry.numPages());
+            }
+            out.append(" (").append(entry.sizeBytes()).append(" B)");
+          }
+          out.append(']');
+        }
         if (!index.accessReason().isEmpty()) {
           out.append(", access reason ").append(index.accessReason());
         }

@@ -20,7 +20,6 @@ import java.util.List;
 final class HashIndex implements StorageIndex {
 
   private final IndexInfo info;
-  private final IndexStorageInfo.Hash storageInfo;
   private final HashIndexLayout layout;
   private final PageFile file;
   private final MemoryScope scope;
@@ -29,12 +28,10 @@ final class HashIndex implements StorageIndex {
   private final List<IndexStorageEntry> storageEntries;
   private final Header[] headers;
   private final ArrayGeometry[] arrays;
-  private final boolean empty;
   private volatile boolean closed;
 
   HashIndex(
       IndexInfo info,
-      IndexStorageInfo.Hash storageInfo,
       HashIndexLayout layout,
       PageFile file,
       MemoryScope scope,
@@ -42,10 +39,8 @@ final class HashIndex implements StorageIndex {
       IndexMetrics metrics,
       List<IndexStorageEntry> storageEntries,
       Header[] headers,
-      ArrayGeometry[] arrays,
-      boolean empty) {
+      ArrayGeometry[] arrays) {
     this.info = info;
-    this.storageInfo = storageInfo;
     this.layout = layout;
     this.file = file;
     this.scope = scope;
@@ -54,20 +49,13 @@ final class HashIndex implements StorageIndex {
     this.storageEntries = List.copyOf(storageEntries);
     this.headers = headers;
     this.arrays = arrays;
-    this.empty = empty;
     metrics.setMode(IndexAccessMode.NATIVE);
   }
 
   static HashIndex empty(
-      IndexInfo info,
-      IndexStorageInfo.Hash storageInfo,
-      PageFile file,
-      MemoryScope scope,
-      long cardinality,
-      IndexMetrics metrics) {
+      IndexInfo info, PageFile file, MemoryScope scope, long cardinality, IndexMetrics metrics) {
     return new HashIndex(
         info,
-        storageInfo,
         HashIndexLayout.of(IndexKeyType.INT64),
         file,
         scope,
@@ -75,8 +63,7 @@ final class HashIndex implements StorageIndex {
         metrics,
         List.of(),
         new Header[HashIndexLayout.SUB_INDEXES],
-        emptyArrays(),
-        true);
+        emptyArrays());
   }
 
   private static ArrayGeometry[] emptyArrays() {
@@ -105,6 +92,22 @@ final class HashIndex implements StorageIndex {
   @Override
   public List<IndexStorageEntry> storageEntries() {
     return storageEntries;
+  }
+
+  HashIndexLayout layout() {
+    return layout;
+  }
+
+  Header[] headers() {
+    return headers;
+  }
+
+  ArrayGeometry[] arrays() {
+    return arrays;
+  }
+
+  PageFile file() {
+    return file;
   }
 
   @Override
@@ -243,7 +246,11 @@ final class HashIndex implements StorageIndex {
       ValueVector keys, int position, long[] out, int maxResults, Visibility visibility) {
     IndexArguments.checkOutput(out, maxResults);
     long offset = lookupPrimary(keys, position, visibility);
-    if (offset < 0 || maxResults == 0) {
+    if (offset < 0) {
+      return 0;
+    }
+    if (maxResults == 0) {
+      metrics.recordTruncation();
       return 0;
     }
     out[0] = offset;

@@ -30,6 +30,9 @@ public sealed interface IndexStorageInfo
         throw new FormatException(
             "hash index storage info has an overflow header page but no index headers");
       }
+      if (firstHeaderPage == 0 || overflowHeaderPage == 0) {
+        throw new FormatException("hash index storage info names page 0, the database header");
+      }
     }
 
     @Override
@@ -68,6 +71,9 @@ public sealed interface IndexStorageInfo
       } else {
         if (invalidStart || numPages == 0) {
           throw new FormatException("ART tree declares a size but no page range");
+        }
+        if (startPageIdx == 0) {
+          throw new FormatException("ART tree starts at page 0, the database header");
         }
         if (treeSize > (long) numPages * SystemConfig.PAGE_SIZE) {
           throw new FormatException(

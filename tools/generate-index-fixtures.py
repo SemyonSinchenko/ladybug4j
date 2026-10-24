@@ -547,6 +547,7 @@ def build_manifest(binary: Path, db: Path, history: Path, decoded, rows_by_table
             "project": "ladybug",
             "tag": TARGET_TAG,
             "commit": TARGET_COMMIT,
+            "platform": "linux x86_64",
             "storageVersion": decoded["header"]["storageVersion"],
         },
         "geometry": {
@@ -792,6 +793,8 @@ def check() -> int:
         die("unexpected manifest schema")
     if manifest.get("target", {}).get("tag") != TARGET_TAG:
         die("manifest target tag mismatch")
+    if manifest.get("target", {}).get("platform") != "linux x86_64":
+        die("manifest target platform mismatch")
     if manifest.get("oracle", {}).get("assetSha256") != \
             "4c33bfaba2c0f835bdfb3fd518585c9515d9e1ab53d942452c1e2e71945dacac":
         die("manifest oracle asset hash mismatch")

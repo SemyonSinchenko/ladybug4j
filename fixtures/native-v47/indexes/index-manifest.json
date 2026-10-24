@@ -6,6 +6,7 @@
     "project": "ladybug",
     "tag": "v0.21.1",
     "commit": "17a70e51c31b50d30231da32154d9ff4bef0d95f",
+    "platform": "linux x86_64",
     "storageVersion": 47
   },
   "geometry": {

@@ -165,7 +165,11 @@ final class RebuiltHashIndex implements StorageIndex {
       ValueVector keysVector, int position, long[] out, int maxResults, Visibility visibility) {
     HashIndex.IndexArguments.checkOutput(out, maxResults);
     long offset = lookupPrimary(keysVector, position, visibility);
-    if (offset < 0 || maxResults == 0) {
+    if (offset < 0) {
+      return 0;
+    }
+    if (maxResults == 0) {
+      metrics.recordTruncation();
       return 0;
     }
     out[0] = offset;
@@ -331,6 +335,7 @@ final class RebuiltHashIndex implements StorageIndex {
     }
 
     RebuiltHashIndex build() {
+      IndexCancellation.check(scope);
       RebuiltHashIndex index =
           new RebuiltHashIndex(
               info,
@@ -406,7 +411,8 @@ final class RebuiltHashIndex implements StorageIndex {
     }
 
     private void rehash() {
-      int newCapacity = capacity << 1;
+      IndexCancellation.check(scope);
+      int newCapacity = IndexSizes.grownCapacity(capacity, "rebuild hash capacity");
       RebuildMemory.Allocation newHashesAllocation =
           memory.allocateLongArray(newCapacity, "rebuild hash hashes");
       RebuildMemory.Allocation newRowsAllocation =
@@ -432,6 +438,9 @@ final class RebuiltHashIndex implements StorageIndex {
         newKeyLengths = newKeyLengthsAllocation.ints();
       }
       for (int slot = 0; slot < capacity; slot++) {
+        if ((slot & 255) == 0) {
+          IndexCancellation.check(scope);
+        }
         if (used[slot] == 0) {
           continue;
         }

@@ -86,7 +86,7 @@ final class IndexSlot implements AutoCloseable {
       if (descriptor.plannedMode() == IndexAccessMode.REBUILT) {
         index =
             IndexRebuilder.rebuild(
-                descriptor.info(), descriptor, table, store.governor(), store.scope(), metrics);
+                descriptor.info(), table, store.governor(), store.scope(), metrics);
         descriptor =
             descriptor.withEffectiveMode(
                 IndexAccessMode.REBUILT,

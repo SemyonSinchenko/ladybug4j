@@ -12,8 +12,10 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunkState;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeSet;
 import org.junit.jupiter.api.Test;
 
@@ -51,6 +53,13 @@ class IndexFullTraversalTest {
                 assertEquals(expected, chain.lookupPrimaryKey(key, 0));
               }
             }
+          }
+        }
+
+        for (NodeTable table : opened.tables().values()) {
+          StorageIndex index = table.storageIndex("_PK");
+          if (index instanceof HashIndex hash) {
+            IndexStructureValidator.validateHashSlots(hash);
           }
         }
 
@@ -125,4 +134,106 @@ class IndexFullTraversalTest {
     vector.setBaseAndCount(0, 1);
     return vector;
   }
+}
+
+/**
+ * Test-only structural walk of a loaded native hash index. It validates every reachable primary
+ * slot chain and every overflow slot's validity mask and free chain.
+ */
+final class IndexStructureValidator {
+
+  private IndexStructureValidator() {}
+
+  static void validateHashSlots(HashIndex index) {
+    HashIndexLayout layout = index.layout();
+    HashIndex.Header[] headers = index.headers();
+    if (headers == null) {
+      return;
+    }
+    HashIndex.ArrayGeometry[] arrays = index.arrays();
+    IndexMetrics metrics = new IndexMetrics();
+    int allowed = (1 << layout.slotCapacity()) - 1;
+    for (int subIndex = 0; subIndex < HashIndexLayout.SUB_INDEXES; subIndex++) {
+      HashIndex.Header header = headers[subIndex];
+      if (header == null) {
+        continue;
+      }
+      HashIndex.ArrayGeometry primary = arrays[subIndex];
+      HashIndex.ArrayGeometry overflow = arrays[HashIndexLayout.SUB_INDEXES + subIndex];
+      for (int slotId = 0; slotId < primary.numElements; slotId++) {
+        Slot slot = readSlot(index.file(), primary, slotId, layout, metrics);
+        requireValidMask(subIndex, slotId, slot.validity, allowed);
+        if (slot.validity == 0 && slot.nextOverflow == HashIndexLayout.INVALID_OVERFLOW_SLOT) {
+          continue;
+        }
+        Set<Long> visited = new HashSet<>();
+        long next = slot.nextOverflow;
+        while (next != HashIndexLayout.INVALID_OVERFLOW_SLOT) {
+          if (next < 0 || next >= overflow.numElements) {
+            throw new AssertionError(
+                "hash sub-index " + subIndex + " overflow link " + next + " leaves the array");
+          }
+          if (!visited.add(next)) {
+            throw new AssertionError(
+                "hash sub-index " + subIndex + " overflow chain cycles at " + next);
+          }
+          Slot overflowSlot = readSlot(index.file(), overflow, (int) next, layout, metrics);
+          requireValidMask(subIndex, (int) next, overflowSlot.validity, allowed);
+          next = overflowSlot.nextOverflow;
+        }
+      }
+      for (int slotId = 0; slotId < overflow.numElements; slotId++) {
+        Slot slot = readSlot(index.file(), overflow, slotId, layout, metrics);
+        requireValidMask(subIndex, slotId, slot.validity, allowed);
+      }
+      Set<Long> freeVisited = new HashSet<>();
+      long free = header.firstFreeOverflowSlotId;
+      while (free != HashIndexLayout.INVALID_OVERFLOW_SLOT) {
+        if (free < 0 || free >= overflow.numElements) {
+          throw new AssertionError(
+              "hash sub-index " + subIndex + " free link " + free + " leaves the array");
+        }
+        if (!freeVisited.add(free)) {
+          throw new AssertionError("hash sub-index " + subIndex + " free chain cycles at " + free);
+        }
+        Slot freeSlot = readSlot(index.file(), overflow, (int) free, layout, metrics);
+        requireValidMask(subIndex, (int) free, freeSlot.validity, allowed);
+        if (freeSlot.validity != 0) {
+          throw new AssertionError(
+              "hash sub-index " + subIndex + " free slot " + free + " still has valid entries");
+        }
+        free = freeSlot.nextOverflow;
+      }
+    }
+  }
+
+  private static Slot readSlot(
+      PageFile file,
+      HashIndex.ArrayGeometry array,
+      int slotId,
+      HashIndexLayout layout,
+      IndexMetrics metrics) {
+    int page = (int) HashIndexLayout.slotPage(array.pages, slotId, layout.elementsPerPage());
+    byte[] bytes = IndexPageReader.readPage(file, page, metrics);
+    int offset = (slotId % layout.elementsPerPage()) * layout.slotStride();
+    int validity = IndexKeyCodec.readIntLittleEndian(bytes, offset + 20);
+    long nextOverflow = IndexKeyCodec.readLongLittleEndian(bytes, offset + 24);
+    return new Slot(validity, nextOverflow);
+  }
+
+  private static void requireValidMask(int subIndex, int slotId, int validity, int allowed) {
+    if ((validity & ~allowed) != 0) {
+      throw new AssertionError(
+          "hash sub-index "
+              + subIndex
+              + " slot "
+              + slotId
+              + " has validity mask 0x"
+              + Integer.toHexString(validity)
+              + " beyond capacity 0x"
+              + Integer.toHexString(allowed));
+    }
+  }
+
+  private record Slot(int validity, long nextOverflow) {}
 }

@@ -164,7 +164,8 @@ the collection header chain, validates the 256 on-disk headers (`currentLevel <=
 `nextSplitSlotId < 1 << currentLevel`, entry count against primary/overflow slot capacities, native
 empty-index invariant), validates every used PIP/page index against file geometry and cycle
 bounds, and then publishes a `HashIndex`. Slot contents are read lazily through bounded
-4096-byte scratch copies; no page buffer is retained after a probe.
+4096-byte scratch copies; no page buffer is retained after a probe. Each probe validates the
+slot's validity mask, fingerprint bytes, overflow link, and key width before publishing a result.
 
 A probe computes the native hash and sub-index, checks `numEntries == 0` before touching slots,
 walks the primary slot and overflow chain with a visited-slot set and a bound derived from the

@@ -22,49 +22,61 @@ import org.junit.jupiter.api.Test;
 class IndexVisibilityTest {
 
   @Test
-  void nativeHashLookupsAgreeWithCheckpointedVisibility() {
+  void nativeAndRebuiltHashLookupsAgreeWithCheckpointedVisibility() {
     Path db = Fixtures.ROOT.resolve("node-scan/scan-deletes-db/scan-deletes-db");
     try (MemoryScope scope = MemoryScope.create("index-visibility", ScopeRole.QUERY)) {
       MemoryGovernor governor = new MemoryGovernor(512L * 1024 * 1024, new MemoryMetrics());
-      try (IndexFixtures.Opened opened =
-          IndexFixtures.openAt(db, governor, scope, IndexCapabilities.OPEN)) {
-        NodeTable table = opened.table("dl");
-        Set<Long> visible = visibleOffsets(table, governor, scope);
-        assertEquals(6863, visible.size());
-        for (long offset = 0; offset < table.cardinality(); offset++) {
-          try (ValueVector key = longVector(governor, scope, offset)) {
-            long result = table.lookupPrimaryKey(key, 0);
-            if (visible.contains(offset)) {
-              assertEquals(offset, result);
-            } else {
-              assertEquals(-1, result);
+      for (IndexCapabilities capabilities :
+          List.of(IndexCapabilities.OPEN, IndexCapabilities.CLOSED)) {
+        try (IndexFixtures.Opened opened =
+            IndexFixtures.openAt(db, governor, scope, capabilities)) {
+          NodeTable table = opened.table("dl");
+          Set<Long> visible = visibleOffsets(table, governor, scope);
+          assertEquals(6863, visible.size());
+          try (ValueVector key = longVector(governor, scope, 0)) {
+            for (long offset = 0; offset < table.cardinality(); offset++) {
+              key.setLong(0, offset);
+              long result = table.lookupPrimaryKey(key, 0);
+              if (visible.contains(offset)) {
+                assertEquals(offset, result);
+              } else {
+                assertEquals(-1, result);
+              }
             }
           }
+          IndexDescriptor descriptor = table.indexDescriptor("_PK");
+          assertEquals(
+              capabilities.nativeHash() ? IndexAccessMode.NATIVE : IndexAccessMode.REBUILT,
+              descriptor.effectiveMode());
         }
-        IndexDescriptor descriptor = table.indexDescriptor("_PK");
-        assertEquals(IndexAccessMode.NATIVE, descriptor.effectiveMode());
       }
     }
   }
 
   @Test
-  void hiddenDuplicateDoesNotHideVisibleDuplicate() {
-    try (MemoryScope scope = MemoryScope.create("index-visibility-dup", ScopeRole.QUERY)) {
-      MemoryGovernor governor = new MemoryGovernor(512L * 1024 * 1024, new MemoryMetrics());
-      try (IndexFixtures.Opened opened =
-          IndexFixtures.openAt(IndexFixtures.database(), governor, scope, IndexCapabilities.OPEN)) {
-        NodeTable person = opened.table("Person");
-        StorageIndex index = person.storageIndex("personFirstName");
-        long[] out = new long[64];
-        try (ValueVector key = stringVector(governor, scope, "Alice")) {
-          int count = index.lookupAll(key, 0, out, out.length, StorageIndex.Visibility.all());
-          assertEquals(49, count);
-          long hidden = out[0];
-          int filtered = index.lookupAll(key, 0, out, out.length, offset -> offset != hidden);
-          assertEquals(48, filtered);
-          for (int i = 0; i < filtered; i++) {
-            assertFalse(out[i] == hidden);
+  void hiddenDuplicateDoesNotHideVisibleDuplicateOnEitherPath() {
+    for (IndexCapabilities capabilities :
+        List.of(IndexCapabilities.OPEN, IndexCapabilities.CLOSED)) {
+      try (MemoryScope scope = MemoryScope.create("index-visibility-dup", ScopeRole.QUERY)) {
+        MemoryGovernor governor = new MemoryGovernor(512L * 1024 * 1024, new MemoryMetrics());
+        try (IndexFixtures.Opened opened =
+            IndexFixtures.openAt(IndexFixtures.database(), governor, scope, capabilities)) {
+          NodeTable person = opened.table("Person");
+          StorageIndex index = person.storageIndex("personFirstName");
+          long[] out = new long[64];
+          try (ValueVector key = stringVector(governor, scope, "Alice")) {
+            int count = index.lookupAll(key, 0, out, out.length, StorageIndex.Visibility.all());
+            assertEquals(49, count);
+            long hidden = out[0];
+            int filtered = index.lookupAll(key, 0, out, out.length, offset -> offset != hidden);
+            assertEquals(48, filtered);
+            for (int i = 0; i < filtered; i++) {
+              assertFalse(out[i] == hidden);
+            }
           }
+          assertEquals(
+              capabilities.nativeArt() ? IndexAccessMode.NATIVE : IndexAccessMode.REBUILT,
+              person.indexDescriptor("personFirstName").effectiveMode());
         }
       }
     }

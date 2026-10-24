@@ -135,11 +135,11 @@ Every index result SHALL be checked against the target table's decoded row range
 - **THEN** the lookup fails deterministically before publishing that result
 
 ### Requirement: Native hash layout validation
-The system SHALL decode a primary hash index's eight-byte storage info, two sub-index header pages, disk-array collection pages, page-index pages, and aligned slot records using verified v0.21.1 geometry. It MUST validate sub-index levels, slot counts, entry counts, page ranges, chain links, validity masks, fingerprints, and key widths before publishing the index.
+The system SHALL decode a primary hash index's eight-byte storage info, two sub-index header pages, disk-array collection pages, page-index pages, and aligned slot records using verified v0.21.1 geometry. It MUST validate sub-index levels, slot counts, entry counts, page ranges, and key widths before publishing the index, and MUST validate each probed slot's validity mask, fingerprints, chain links, and key width before publishing a result.
 
 #### Scenario: Valid hash fixture
 - **WHEN** a fixture primary hash index is opened
-- **THEN** its sub-index headers, disk arrays, slot geometry, and entry counts validate before any lookup result is published
+- **THEN** its sub-index headers, disk arrays, slot geometry, entry counts, and probed slot contents validate before any lookup result is published
 
 #### Scenario: Corrupt sub-index header
 - **WHEN** a derived fixture sets an impossible level, split slot, or entry count
@@ -148,6 +148,10 @@ The system SHALL decode a primary hash index's eight-byte storage info, two sub-
 #### Scenario: Out-of-file slot page
 - **WHEN** a page-index page names a slot page outside the file geometry
 - **THEN** opening the index fails before any slot is decoded
+
+#### Scenario: Corrupt probed slot
+- **WHEN** a reachable slot carries an invalid validity mask, an out-of-range overflow link, or a key width inconsistent with the declaration
+- **THEN** the probe fails deterministically before publishing a result and no fallback is substituted while the capability gate is open
 
 ### Requirement: Native hash probe semantics
 A native hash lookup SHALL compute the pinned native hash, select the sub-index, slot, and fingerprint exactly as `v0.21.1` does, follow overflow chains with cycle and length bounds, compare keys with native equality, and apply visibility before returning an offset. A failed probe MUST publish no value.
