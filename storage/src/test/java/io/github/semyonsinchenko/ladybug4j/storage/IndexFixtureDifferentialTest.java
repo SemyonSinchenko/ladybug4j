@@ -2,6 +2,7 @@ package io.github.semyonsinchenko.ladybug4j.storage;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
@@ -226,6 +227,205 @@ class IndexFixtureDifferentialTest {
           table + "." + name + " SCAN truncation " + lower + ".." + upper);
     }
   }
+
+  /**
+   * Range shapes beyond the oracle captures, checked native-versus-rebuilt-versus-SCAN through the
+   * table's visibility: string bounds that are proper prefixes of stored keys, exclusive string
+   * bounds, the empty string, the last-name index, negative and extreme {@code INT64} bounds, and
+   * caps.
+   */
+  @Test
+  void additionalRangeShapesAgreeAcrossNativeRebuiltAndScan() {
+    List<RangeShape> shapes =
+        List.of(
+            new RangeShape("Person", "personFirstName", "STRING", "Ali", "Bob", false, true, 1000),
+            new RangeShape(
+                "Person", "personFirstName", "STRING", "Ali", "Alicf", true, false, 1000),
+            new RangeShape(
+                "Person", "personFirstName", "STRING", "Alice", "Carol", false, false, 1000),
+            new RangeShape("Person", "personFirstName", "STRING", "", "Bo", true, false, 1000),
+            new RangeShape("Person", "personFirstName", "STRING", "B", "C", false, false, 5),
+            new RangeShape(
+                "Person", "personFirstName", "STRING", "Alicez", null, false, true, 1000),
+            new RangeShape(
+                "Person", "personLastName", "STRING", "Jones", "Smith", true, true, 1000),
+            new RangeShape(
+                "Person", "personLastName", "STRING", "Jones", "Smith", false, false, 1000),
+            new RangeShape("Person", "personLastName", "STRING", null, "Smith", true, false, 1000),
+            new RangeShape("Person", "personLastName", "STRING", "Smith", null, false, true, 1000),
+            new RangeShape("Person", "personLastName", "STRING", "J", "T", true, true, 7),
+            new RangeShape("Place", "placeName", "STRING", "London", "Paris", false, false, 1000),
+            new RangeShape("Place", "placeName", "STRING", "L", "P", true, true, 1000),
+            new RangeShape("Tag", "tagName", "STRING", "Tag", "TagB", false, false, 1000),
+            new RangeShape(
+                "Comment", "commentLength", "INT64", Long.MIN_VALUE, 0L, true, true, 1000),
+            new RangeShape("Comment", "commentLength", "INT64", -5L, 17L, false, false, 1000),
+            new RangeShape(
+                "Comment", "commentLength", "INT64", 1000L, Long.MAX_VALUE, false, true, 1000),
+            new RangeShape(
+                "Comment", "commentLength", "INT64", 0L, Long.MAX_VALUE, true, false, 1000),
+            new RangeShape(
+                "Comment", "commentLength", "INT64", Long.MIN_VALUE, Long.MAX_VALUE, true, true, 3),
+            new RangeShape(
+                "Person", "personBirthday", "DATE", "1950-07-05", "1955-01-25", false, false, 1000),
+            new RangeShape("Person", "personBirthday", "DATE", "1960-01-01", null, true, true, 1));
+    try (MemoryScope scope = MemoryScope.create("index-extra-ranges", ScopeRole.QUERY)) {
+      MemoryGovernor governor = new MemoryGovernor(512L * 1024 * 1024, new MemoryMetrics());
+      try (IndexFixtures.Opened nativeStore =
+              IndexFixtures.open("index-db", governor, scope, IndexCapabilities.OPEN);
+          IndexFixtures.Opened rebuiltStore =
+              IndexFixtures.open("index-db", governor, scope, IndexCapabilities.CLOSED)) {
+        for (RangeShape shape : shapes) {
+          String label =
+              shape.table()
+                  + "."
+                  + shape.index()
+                  + " "
+                  + shape.lower()
+                  + ".."
+                  + shape.upper()
+                  + " ("
+                  + shape.lowerInclusive()
+                  + ","
+                  + shape.upperInclusive()
+                  + ") cap "
+                  + shape.cap();
+          NodeTable nativeTable = nativeStore.table(shape.table());
+          NodeTable rebuiltTable = rebuiltStore.table(shape.table());
+          assertEquals(
+              IndexAccessMode.NATIVE, nativeTable.indexDescriptor(shape.index()).plannedMode());
+          assertEquals(
+              IndexAccessMode.REBUILT, rebuiltTable.indexDescriptor(shape.index()).plannedMode());
+          long[] nativeOut = new long[shape.cap()];
+          long[] rebuiltOut = new long[shape.cap()];
+          int nativeCount;
+          int rebuiltCount;
+          boolean nativeTruncated;
+          boolean rebuiltTruncated;
+          try (ValueVector lowerVector = bound(shape.lower(), shape.keyType(), governor, scope);
+              ValueVector upperVector = bound(shape.upper(), shape.keyType(), governor, scope);
+              IndexReadContext nativeContext = nativeTable.newIndexReadContext();
+              IndexReadContext rebuiltContext = rebuiltTable.newIndexReadContext()) {
+            nativeCount =
+                nativeTable.scanSecondaryRange(
+                    shape.index(),
+                    lowerVector,
+                    lowerVector == null ? -1 : 0,
+                    shape.lowerInclusive(),
+                    upperVector,
+                    upperVector == null ? -1 : 0,
+                    shape.upperInclusive(),
+                    nativeOut,
+                    shape.cap(),
+                    nativeContext);
+            nativeTruncated = nativeContext.truncated();
+            rebuiltCount =
+                rebuiltTable.scanSecondaryRange(
+                    shape.index(),
+                    lowerVector,
+                    lowerVector == null ? -1 : 0,
+                    shape.lowerInclusive(),
+                    upperVector,
+                    upperVector == null ? -1 : 0,
+                    shape.upperInclusive(),
+                    rebuiltOut,
+                    shape.cap(),
+                    rebuiltContext);
+            rebuiltTruncated = rebuiltContext.truncated();
+          }
+          List<ScannedRow> inRange = new ArrayList<>();
+          ScannedRow lowerRow =
+              shape.lower() == null ? null : ScannedRow.of(shape.lower(), shape.keyType());
+          ScannedRow upperRow =
+              shape.upper() == null ? null : ScannedRow.of(shape.upper(), shape.keyType());
+          for (ScannedRow row :
+              scanRows(
+                  nativeStore, governor, scope, shape.table(), shape.index(), shape.keyType())) {
+            boolean aboveLower =
+                lowerRow == null
+                    || (shape.lowerInclusive()
+                        ? row.compareTo(lowerRow) >= 0
+                        : row.compareTo(lowerRow) > 0);
+            boolean belowUpper =
+                upperRow == null
+                    || (shape.upperInclusive()
+                        ? row.compareTo(upperRow) <= 0
+                        : row.compareTo(upperRow) < 0);
+            if (aboveLower && belowUpper) {
+              inRange.add(row);
+            }
+          }
+          inRange.sort(Comparator.<ScannedRow>naturalOrder().thenComparingLong(ScannedRow::offset));
+          long[] scanned =
+              inRange.stream().limit(shape.cap()).mapToLong(ScannedRow::offset).toArray();
+          assertArrayEquals(scanned, Arrays.copyOf(nativeOut, nativeCount), "native " + label);
+          assertArrayEquals(scanned, Arrays.copyOf(rebuiltOut, rebuiltCount), "rebuilt " + label);
+          assertEquals(inRange.size() > shape.cap(), nativeTruncated, "native truncation " + label);
+          assertEquals(
+              inRange.size() > shape.cap(), rebuiltTruncated, "rebuilt truncation " + label);
+        }
+      }
+    }
+  }
+
+  /** A present bound holding a null value admits no row, as native {@code rangeScan} does. */
+  @Test
+  void nullValuedRangeBoundsReturnNoRowsWithoutPageReads() {
+    Map<String, Object> manifest = IndexFixtures.manifest();
+    try (MemoryScope scope = MemoryScope.create("index-null-bound", ScopeRole.QUERY)) {
+      MemoryGovernor governor = new MemoryGovernor(512L * 1024 * 1024, new MemoryMetrics());
+      try (IndexFixtures.Opened nativeStore =
+              IndexFixtures.open("index-db", governor, scope, IndexCapabilities.OPEN);
+          IndexFixtures.Opened rebuiltStore =
+              IndexFixtures.open("index-db", governor, scope, IndexCapabilities.CLOSED)) {
+        for (Object raw : IndexFixtures.asList(manifest.get("indexes"))) {
+          Map<String, Object> indexFacts = IndexFixtures.asMap(raw);
+          if (!"ART".equals(indexFacts.get("type"))) {
+            continue;
+          }
+          int tableId = ((Number) indexFacts.get("tableId")).intValue();
+          String name = String.valueOf(indexFacts.get("name"));
+          String keyType = String.valueOf(indexFacts.get("keyType"));
+          for (IndexFixtures.Opened opened : List.of(nativeStore, rebuiltStore)) {
+            StorageIndex index = opened.store().storageIndex(tableId, name);
+            long[] out = new long[16];
+            try (ValueVector nullBound = nullVector(keyType, governor, scope);
+                IndexReadContext context = opened.store().newReadContext()) {
+              assertEquals(0, runRange(index, nullBound, null, true, true, out, 16, context), name);
+              assertEquals(0, runRange(index, null, nullBound, true, true, out, 16, context), name);
+              assertEquals(0, context.metrics().snapshot().pagesRead(), name);
+              assertEquals(false, context.truncated(), name);
+              assertThrows(
+                  IllegalArgumentException.class,
+                  () ->
+                      index.scanRange(
+                          nullBound,
+                          -1,
+                          true,
+                          null,
+                          -1,
+                          true,
+                          out,
+                          16,
+                          StorageIndex.Visibility.all(),
+                          context),
+                  name);
+            }
+          }
+        }
+      }
+    }
+  }
+
+  private record RangeShape(
+      String table,
+      String index,
+      String keyType,
+      Object lower,
+      Object upper,
+      boolean lowerInclusive,
+      boolean upperInclusive,
+      int cap) {}
 
   private static int runRange(
       StorageIndex index,

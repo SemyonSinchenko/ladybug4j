@@ -108,13 +108,16 @@
   },
   "index-fixtures": {
     "manifest": "fixtures/native-v47/indexes/index-manifest.json",
-    "sha256": "5703ee6b68927bd16b0c405957feebc83c91a8df74f9aa60a8a248cd6a54205b",
+    "sha256": "8e3238edf499c16d4f85fe715160301a24aa4438cf5362698f0a34e1e4760c12",
     "requiredCases": {
       "hashEmpty": true,
       "hashSingle": true,
       "hashMultiSlot": true,
       "hashChained": true,
       "artSingleNode": true,
+      "artSingleKey": true,
+      "escapedStringKey": true,
+      "negativeArtKey": true,
       "artMultiNode": true,
       "duplicateKeys": true,
       "fixedWidthKey": true,

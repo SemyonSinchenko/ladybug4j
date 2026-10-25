@@ -63,6 +63,47 @@ class IndexMetadataReaderTest {
   }
 
   @Test
+  void legacyArtEntryListStorageInfoIsRejectedAsOpaque() {
+    Fixture fixture = fixture();
+    List<StorageMetadata.IndexStorageInfo> indexes = new ArrayList<>(fixture.person().indexes());
+    boolean replaced = false;
+    for (int i = 0; i < indexes.size(); i++) {
+      StorageMetadata.IndexStorageInfo index = indexes.get(i);
+      if (index.name().equals("personFirstName")) {
+        // A variable-length entry list (count, then encoded key/offset pairs) is not the
+        // established 16-byte tree form and must never be decoded as one.
+        byte[] entryList = new byte[40];
+        entryList[0] = 2;
+        indexes.set(
+            i,
+            new StorageMetadata.IndexStorageInfo(
+                index.name(),
+                "ART",
+                0,
+                index.columnIds(),
+                index.keyDataTypeCodes(),
+                false,
+                index.builtin(),
+                entryList,
+                "synthetic legacy ART entry list"));
+        replaced = true;
+      }
+    }
+    assertTrue(replaced);
+    IndexDescriptor descriptor =
+        descriptor(
+            IndexMetadataReader.read(fixture.catalog(), fixture.metadata(indexes)),
+            "personFirstName");
+    assertEquals("OPAQUE", descriptor.storageInfo().form());
+    assertEquals(IndexAccessMode.SCAN, descriptor.plannedMode());
+    assertFalse(descriptor.selectable());
+    assertFalse(descriptor.supportsRange());
+    assertTrue(
+        descriptor.unavailableReason().contains("ART storage info has 40 bytes"),
+        descriptor.unavailableReason());
+  }
+
+  @Test
   void duplicateDeclarationNamesFail() {
     Fixture fixture = fixture();
     List<StorageMetadata.IndexStorageInfo> indexes = new ArrayList<>(fixture.person().indexes());

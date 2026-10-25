@@ -15,9 +15,9 @@ import java.util.List;
  * cardinality, and reports deterministic cap truncation. No {@code TreeMap<byte[], Long>} or Java
  * object per key is used.
  *
- * <p>Lifetime: owned by one {@link IndexStore} and released by {@link #close()}.
+ * <p>Lifetime: owned by one {@link IndexStore} and released by {@link #release()}.
  */
-final class RebuiltOrderedIndex implements StorageIndex {
+final class RebuiltOrderedIndex implements OwnedIndex {
 
   private final IndexInfo info;
   private final IndexKeyType keyType;
@@ -176,17 +176,21 @@ final class RebuiltOrderedIndex implements StorageIndex {
     HashIndex.IndexArguments.checkOutput(out, maxResults);
     ensureOpen();
     context.begin();
+    if (HashIndex.IndexArguments.hasNullBound(
+        lowerBound, lowerPosition, upperBound, upperPosition)) {
+      return 0;
+    }
     IndexMetrics readMetrics = context.metrics();
     byte[] lower = null;
     int lowerLength = 0;
-    if (isBounded(lowerBound, lowerPosition)) {
+    if (HashIndex.IndexArguments.hasBound(lowerBound, lowerPosition)) {
       lowerLength = IndexKeyCodec.encodedLength(lowerBound, lowerPosition, keyType);
       lower = context.probeKey(lowerLength);
       IndexKeyCodec.encodeInto(lowerBound, lowerPosition, keyType, lower, 0);
     }
     byte[] upper = null;
     int upperLength = 0;
-    if (isBounded(upperBound, upperPosition)) {
+    if (HashIndex.IndexArguments.hasBound(upperBound, upperPosition)) {
       upperLength = IndexKeyCodec.encodedLength(upperBound, upperPosition, keyType);
       upper = context.upperKey(upperLength);
       IndexKeyCodec.encodeInto(upperBound, upperPosition, keyType, upper, 0);
@@ -239,12 +243,12 @@ final class RebuiltOrderedIndex implements StorageIndex {
   }
 
   @Override
-  public IndexMetrics metrics() {
-    return metrics;
+  public IndexMetrics.Snapshot metrics() {
+    return metrics.snapshot();
   }
 
   @Override
-  public synchronized void close() {
+  public synchronized void release() {
     if (!closed) {
       closed = true;
       memory.close();
@@ -254,7 +258,7 @@ final class RebuiltOrderedIndex implements StorageIndex {
   private void ensureOpen() {
     IndexCancellation.check(scope);
     if (closed) {
-      throw new FormatException("rebuilt ordered index " + info.name() + " is closed");
+      throw new IllegalStateException("rebuilt ordered index " + info.name() + " is closed");
     }
   }
 
@@ -268,10 +272,6 @@ final class RebuiltOrderedIndex implements StorageIndex {
               + " outside table cardinality "
               + cardinality);
     }
-  }
-
-  private static boolean isBounded(ValueVector vector, int position) {
-    return vector != null && position >= 0 && !vector.isNull(position);
   }
 
   private int lowerBound(byte[] key, int keyLength, IndexMetrics readMetrics) {
@@ -357,7 +357,14 @@ final class RebuiltOrderedIndex implements StorageIndex {
                 + " outside table cardinality "
                 + cardinality);
       }
-      int keyLength = IndexKeyCodec.encodedLength(keys, position, keyType);
+      int keyLength;
+      try {
+        keyLength = IndexKeyCodec.encodedLength(keys, position, keyType);
+      } catch (IllegalArgumentException oversized) {
+        throw new IndexRebuildDeniedException(
+            "row " + rowOffset + " of index " + info.name() + ": " + oversized.getMessage(),
+            oversized);
+      }
       int keyOffset = arena.appendSpace(keyLength);
       IndexKeyCodec.encodeInto(keys, position, keyType, arena.data(), keyOffset);
       keyOffsets.add(keyOffset);

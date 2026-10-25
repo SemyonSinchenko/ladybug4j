@@ -56,10 +56,10 @@ class IndexCapabilityGateTest {
 
         StorageIndex hashIndex = person.storageIndex("_PK");
         StorageIndex artIndex = person.storageIndex("personFirstName");
-        assertEquals(IndexAccessMode.REBUILT, hashIndex.metrics().snapshot().mode());
-        assertEquals(IndexAccessMode.REBUILT, artIndex.metrics().snapshot().mode());
-        assertEquals(0, hashIndex.metrics().snapshot().pagesRead());
-        assertEquals(0, artIndex.metrics().snapshot().pagesRead());
+        assertEquals(IndexAccessMode.REBUILT, hashIndex.metrics().mode());
+        assertEquals(IndexAccessMode.REBUILT, artIndex.metrics().mode());
+        assertEquals(0, hashIndex.metrics().pagesRead());
+        assertEquals(0, artIndex.metrics().pagesRead());
         assertEquals(IndexAccessMode.REBUILT, person.indexDescriptor("_PK").effectiveMode());
         assertEquals(
             IndexAccessMode.REBUILT, person.indexDescriptor("personFirstName").effectiveMode());
@@ -77,8 +77,8 @@ class IndexCapabilityGateTest {
         assertEquals(IndexAccessMode.NATIVE, person.indexDescriptor("_PK").plannedMode());
         assertEquals(
             IndexAccessMode.NATIVE, person.indexDescriptor("personFirstName").plannedMode());
-        assertTrue(person.storageIndex("_PK").metrics().snapshot().pagesRead() > 0);
-        assertTrue(person.storageIndex("personFirstName").metrics().snapshot().pagesRead() > 0);
+        assertTrue(person.storageIndex("_PK").metrics().pagesRead() > 0);
+        assertTrue(person.storageIndex("personFirstName").metrics().pagesRead() > 0);
       }
     }
   }

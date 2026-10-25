@@ -17,7 +17,7 @@ import java.util.List;
  *
  * <p>Lifetime: borrows the open {@link PageFile}; every page lease closes before the call returns.
  */
-final class HashIndex implements StorageIndex {
+final class HashIndex implements OwnedIndex {
 
   private final IndexInfo info;
   private final HashIndexLayout layout;
@@ -308,19 +308,19 @@ final class HashIndex implements StorageIndex {
   }
 
   @Override
-  public IndexMetrics metrics() {
-    return metrics;
+  public IndexMetrics.Snapshot metrics() {
+    return metrics.snapshot();
   }
 
   @Override
-  public synchronized void close() {
+  public synchronized void release() {
     closed = true;
   }
 
   private void ensureOpen() {
     IndexCancellation.check(scope);
     if (closed) {
-      throw new FormatException("hash index " + info.name() + " is closed");
+      throw new IllegalStateException("hash index " + info.name() + " is closed");
     }
   }
 
@@ -363,6 +363,31 @@ final class HashIndex implements StorageIndex {
         throw new IllegalArgumentException(
             "maxResults " + maxResults + " outside output length " + out.length);
       }
+    }
+
+    /**
+     * Whether a range bound is present. A {@code null} vector is an absent, unbounded side; a
+     * present vector must name a valid position.
+     */
+    static boolean hasBound(ValueVector bound, int position) {
+      if (bound == null) {
+        return false;
+      }
+      if (position < 0) {
+        throw new IllegalArgumentException("range bound position " + position + " is negative");
+      }
+      return true;
+    }
+
+    /**
+     * Whether either present range bound holds a null value. Like native {@code
+     * ArtPrimaryKeyIndex::rangeScan}, a null bound compares as unknown and admits no row; only an
+     * absent bound vector is unbounded.
+     */
+    static boolean hasNullBound(
+        ValueVector lowerBound, int lowerPosition, ValueVector upperBound, int upperPosition) {
+      return (hasBound(lowerBound, lowerPosition) && lowerBound.isNull(lowerPosition))
+          || (hasBound(upperBound, upperPosition) && upperBound.isNull(upperPosition));
     }
   }
 }

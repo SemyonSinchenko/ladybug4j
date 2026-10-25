@@ -50,10 +50,14 @@ FIRST_NAMES = ["Alice", "Bob", "Carol", "Dave", "Eve", "Frank", "Grace", "Heidi"
 LAST_NAMES = ["Smith", "Jones", "Brown"]
 PLACES = ["Paris", "London", "New York"]
 TAGS = ["TagA", "TagB", "TagA", "TagC"]
-COMMENT_LENGTHS = [0, 1, 17, 17, 1000, 9223372036854775807]
+COMMENT_LENGTHS = [0, 1, 17, 17, 1000, 9223372036854775807, -5, -9223372036854775808]
 EDGE_ROWS = [(-9223372036854775808, "min"), (-1, "minus"), (0, "zero"),
              (9223372036854775807, "max")]
 STRING_PK_ROWS = [("alpha", 1), ("beta", 2), ("gamma", 3), ("delta", 4)]
+# Native rejects a NUL character in a string value, so 0x01 is the only escaped byte a stored
+# ART key can carry.
+ESCAPED_VALUES = ["a", "a\x01", "a\x01b", "ab", "\x01", "b", "a\x01"]
+LONE_VALUES = ["only"]
 SECONDARY_INDEXES = [
     ("personFirstName", "Person", "firstName"),
     ("personLastName", "Person", "lastName"),
@@ -62,6 +66,8 @@ SECONDARY_INDEXES = [
     ("tagName", "Tag", "name"),
     ("commentLength", "Comment", "length"),
     ("emptyValue", "Empty", "value"),
+    ("escapedValue", "Escaped", "value"),
+    ("loneValue", "Lone", "value"),
 ]
 
 
@@ -140,6 +146,11 @@ def person_birthday(i: int) -> dt.date:
     return dt.date(1950, 1, 1) + dt.timedelta(days=(i % 120) * 185)
 
 
+def cypher_escape(value: str) -> str:
+    """A Cypher string literal body; control characters use the \\uXXXX escape."""
+    return "".join(f"\\u{ord(c):04x}" if ord(c) < 0x20 else c for c in value)
+
+
 def build_script() -> str:
     lines = [
         "CREATE NODE TABLE Person(ID INT64 PRIMARY KEY, firstName STRING, lastName STRING, birthday DATE);",
@@ -150,6 +161,8 @@ def build_script() -> str:
         "CREATE NODE TABLE Empty(ID INT64 PRIMARY KEY, value STRING);",
         "CREATE NODE TABLE StringPk(ID STRING PRIMARY KEY, value INT64);",
         "CREATE NODE TABLE Chain(ID INT64 PRIMARY KEY, label STRING);",
+        "CREATE NODE TABLE Escaped(ID INT64 PRIMARY KEY, value STRING);",
+        "CREATE NODE TABLE Lone(ID INT64 PRIMARY KEY, value STRING);",
     ]
     for i in range(1, PERSON_ROWS + 1):
         first = "NULL" if i % 37 == 0 else "'" + FIRST_NAMES[i % len(FIRST_NAMES)] + "'"
@@ -169,6 +182,10 @@ def build_script() -> str:
         lines.append(f"CREATE (:StringPk {{ID: '{value}', value: {name}}});")
     for i, value in enumerate(CHAIN_KEYS):
         lines.append(f"CREATE (:Chain {{ID: {value}, label: 'c{i:02d}'}});")
+    for i, value in enumerate(ESCAPED_VALUES, 1):
+        lines.append(f"CREATE (:Escaped {{ID: {i}, value: '{cypher_escape(value)}'}});")
+    for i, value in enumerate(LONE_VALUES, 1):
+        lines.append(f"CREATE (:Lone {{ID: {i}, value: '{value}'}});")
     for name, table, column in SECONDARY_INDEXES:
         lines.append(f"CREATE ART INDEX {name} FOR (n:{table}) ON (n.{column});")
     lines.append("CHECKPOINT;")
@@ -208,6 +225,8 @@ def table_rows():
         "Empty": [],
         "StringPk": [{"ID": value, "value": value2} for value, value2 in STRING_PK_ROWS],
         "Chain": [{"ID": value, "label": f"c{i:02d}"} for i, value in enumerate(CHAIN_KEYS)],
+        "Escaped": [{"ID": i, "value": value} for i, value in enumerate(ESCAPED_VALUES, 1)],
+        "Lone": [{"ID": i, "value": value} for i, value in enumerate(LONE_VALUES, 1)],
     }
 
 
@@ -385,7 +404,13 @@ def select_cases(facts_by_name, rows_by_table):
     facts_by_name[("Tag", "tagName")]["lookupCases"] = art_lookup_cases(
         decoded_content(facts_by_name, ("Tag", "tagName")), ["TagA", "TagC", "TagZ"])
     facts_by_name[("Comment", "commentLength")]["lookupCases"] = art_lookup_cases(
-        decoded_content(facts_by_name, ("Comment", "commentLength")), [0, 17, 1000, 9223372036854775807, 99])
+        decoded_content(facts_by_name, ("Comment", "commentLength")),
+        [0, 17, 1000, 9223372036854775807, -5, -9223372036854775808, 99])
+    facts_by_name[("Escaped", "escapedValue")]["lookupCases"] = art_lookup_cases(
+        decoded_content(facts_by_name, ("Escaped", "escapedValue")),
+        ["a", "a\x01", "a\x01b", "\x01", "a\x01\x01"])
+    facts_by_name[("Lone", "loneValue")]["lookupCases"] = art_lookup_cases(
+        decoded_content(facts_by_name, ("Lone", "loneValue")), ["only", "on", "other"])
     facts_by_name[("Empty", "emptyValue")]["lookupCases"] = [
         {"key": "anything", "expectedOffsets": []},
     ]
@@ -416,6 +441,22 @@ def select_cases(facts_by_name, rows_by_table):
         art_range_case(comment_length, "INT64", 17, 17, True, False, 1000),
         art_range_case(comment_length, "INT64", 1000, 17, True, True, 1000),
         art_range_case(comment_length, "INT64", 0, 1000, True, True, 2),
+        art_range_case(comment_length, "INT64", -9223372036854775808, 0, True, True, 1000),
+        art_range_case(comment_length, "INT64", -5, 17, False, False, 1000),
+        art_range_case(comment_length, "INT64", None, -5, True, True, 1000),
+    ]
+    escaped = decoded_content(facts_by_name, ("Escaped", "escapedValue"))
+    facts_by_name[("Escaped", "escapedValue")]["rangeCases"] = [
+        art_range_case(escaped, "STRING", "a", "ab", True, True, 1000),
+        art_range_case(escaped, "STRING", "a", "ab", False, False, 1000),
+        art_range_case(escaped, "STRING", "a\x01", None, False, True, 1000),
+        art_range_case(escaped, "STRING", None, "a\x01b", True, False, 1000),
+    ]
+    single = decoded_content(facts_by_name, ("Lone", "loneValue"))
+    facts_by_name[("Lone", "loneValue")]["rangeCases"] = [
+        art_range_case(single, "STRING", None, None, True, True, 10),
+        art_range_case(single, "STRING", "o", "p", True, False, 10),
+        art_range_case(single, "STRING", "only", "only", True, False, 10),
     ]
     place_name = decoded_content(facts_by_name, ("Place", "placeName"))
     facts_by_name[("Place", "placeName")]["rangeCases"] = [
@@ -464,6 +505,10 @@ def build_manifest(binary: Path, db: Path, history: Path, decoded, rows_by_table
         ("stringpk-alpha", "MATCH (n:StringPk) WHERE n.ID = 'alpha' RETURN n.ID;", "StringPk", "lookup", "_PK", "alpha"),
         ("chain-collision", "MATCH (n:Chain) WHERE n.ID = 1745 RETURN n.ID;", "Chain", "lookup", "_PK", 1745),
         ("empty-count", "MATCH (n:Empty) RETURN count(n);", "Empty", "count", None, None),
+        ("comment-length-negative", "MATCH (n:Comment) WHERE n.length < 1 RETURN n.ID ORDER BY n.ID;", "Comment", "range", "commentLength", (None, 1, True, False)),
+        ("escaped-soh-lookup", "MATCH (n:Escaped) WHERE n.value = 'a\\u0001' RETURN n.ID ORDER BY n.ID;", "Escaped", "lookup", "escapedValue", "a\x01"),
+        ("escaped-range", "MATCH (n:Escaped) WHERE n.value > 'a' AND n.value < 'ab' RETURN n.ID ORDER BY n.ID;", "Escaped", "range", "escapedValue", ("a", "ab", False, False)),
+        ("single-lookup", "MATCH (n:Lone) WHERE n.value = 'only' RETURN n.ID;", "Lone", "lookup", "loneValue", "only"),
     ]
     captures_written = []
     for label, statement, table, kind, index_name, expected_key in captures:
@@ -525,6 +570,19 @@ def build_manifest(binary: Path, db: Path, history: Path, decoded, rows_by_table
         "hashChained": any(e["facts"].get("hasOverflowChain", False) for e in facts_by_name.values()),
         "artSingleNode": any(e["table"] == "Empty" and e["name"] == "emptyValue" and
                              e["facts"]["singleNode"] for e in facts_by_name.values()),
+        # Every encoded key is at least one byte, so native never stores offsets on the root: a
+        # one-key tree is an empty root with a single leaf child.
+        "artSingleKey": any(e["table"] == "Lone" and e["name"] == "loneValue" and
+                            e["facts"]["entryCount"] == 1 and e["facts"]["nodeCount"] == 2
+                            for e in facts_by_name.values()),
+        "escapedStringKey": any(e["table"] == "Escaped" and e["name"] == "escapedValue" and
+                                any("\x01" in str(c["key"]) and c["expectedOffsets"]
+                                    for c in e["lookupCases"])
+                                for e in facts_by_name.values()),
+        "negativeArtKey": any(e["name"] == "commentLength" and
+                              any(c["key"] == -9223372036854775808 and c["expectedOffsets"]
+                                  for c in e["lookupCases"])
+                              for e in facts_by_name.values()),
         "artMultiNode": any(e["table"] == "Person" and e["name"] == "personFirstName" and
                             e["facts"]["multiNode"] for e in facts_by_name.values()),
         "duplicateKeys": any(len(c["expectedOffsets"]) > 1
@@ -574,7 +632,7 @@ def build_manifest(binary: Path, db: Path, history: Path, decoded, rows_by_table
         },
         "databases": {
             DB_NAME: {
-                "description": "400-row Person plus Place, Tag, Comment, Edge, Empty, StringPk, and Chain tables; INT64 primary HASH indexes and the six benchmark ART secondary indexes",
+                "description": "400-row Person plus Place, Tag, Comment, Edge, Empty, StringPk, Chain, Escaped, and Lone tables; INT64 primary HASH indexes, the six benchmark ART secondary indexes, and edge-case ART indexes for 0x01-escaped strings and a single-leaf tree",
                 "header": decoded["header"],
                 "fileSizeBytes": decoded["fileSizeBytes"],
                 "sizeBudgetBytes": SIZE_BUDGET,

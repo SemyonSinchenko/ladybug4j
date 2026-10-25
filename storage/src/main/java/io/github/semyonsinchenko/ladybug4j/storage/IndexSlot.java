@@ -24,7 +24,7 @@ final class IndexSlot implements AutoCloseable {
   private final ReentrantLock loadLock = new ReentrantLock();
   private final Duration loadWaitTimeout;
   private volatile IndexDescriptor descriptor;
-  private volatile StorageIndex index;
+  private volatile OwnedIndex index;
   private volatile boolean failed;
   private volatile boolean closed;
   private volatile String failure;
@@ -106,7 +106,7 @@ final class IndexSlot implements AutoCloseable {
       // The store refused pending artifacts at open; a WAL or shadow file created since then
       // must not be read around either.
       PendingWalArtifacts.requireClean(store.file().path());
-      StorageIndex loaded;
+      OwnedIndex loaded;
       IndexDescriptor next;
       if (descriptor.plannedMode() == IndexAccessMode.NATIVE) {
         loaded = loadNative();
@@ -130,7 +130,7 @@ final class IndexSlot implements AutoCloseable {
         return null;
       }
       if (closed) {
-        loaded.close();
+        loaded.release();
         throw new FormatException(
             "index store closed while index " + descriptor.info().name() + " was loading");
       }
@@ -154,9 +154,14 @@ final class IndexSlot implements AutoCloseable {
               "unsupported rebuild path; scan fallback: " + unsupported.getMessage());
       metrics.setMode(IndexAccessMode.SCAN);
       return null;
-    } catch (RuntimeException | Error loadFailure) {
-      markFailed(loadFailure);
-      throw loadFailure;
+    } catch (FormatException corruption) {
+      markFailed(corruption);
+      throw corruption;
+    } catch (RuntimeException | Error transientFailure) {
+      // Pending artifacts, lock timeouts, and resource exhaustion say nothing about the index
+      // bytes: nothing was published, and a later caller may retry the load.
+      attempted = false;
+      throw transientFailure;
     }
   }
 
@@ -228,7 +233,7 @@ final class IndexSlot implements AutoCloseable {
     }
   }
 
-  private StorageIndex loadNative() {
+  private OwnedIndex loadNative() {
     IndexInfo info = descriptor.info();
     IndexKeyType keyType = IndexKeyType.of(descriptor.keyTypeCode());
     if (descriptor.storageInfo() instanceof IndexStorageInfo.Hash hash) {
@@ -267,10 +272,10 @@ final class IndexSlot implements AutoCloseable {
     closed = true;
     lockForClose();
     try {
-      StorageIndex loaded = index;
+      OwnedIndex loaded = index;
       index = null;
       if (loaded != null) {
-        loaded.close();
+        loaded.release();
       }
     } finally {
       loadLock.unlock();

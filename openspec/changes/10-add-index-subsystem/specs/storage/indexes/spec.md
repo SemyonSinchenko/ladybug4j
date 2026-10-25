@@ -97,15 +97,19 @@ The system SHALL return every visible row offset for a non-unique secondary key,
 - **THEN** the lookup reports a miss without an error
 
 ### Requirement: Ordered range lookup
-The system SHALL scan an ordered index over inclusive or exclusive lower/upper bounds, where a null bound is unbounded, a lower bound above the upper bound yields no rows, and a finite result cap returns a deterministic prefix. Range support MUST be reported per index; a hash-only primary index MUST NOT emulate ranges.
+The system SHALL scan an ordered index over inclusive or exclusive lower/upper bounds, where an absent bound is unbounded, a present bound holding a null value yields no rows (matching native `ArtPrimaryKeyIndex::rangeScan`), a lower bound above the upper bound yields no rows, and a finite result cap returns a deterministic prefix. Range support MUST be reported per index; a hash-only primary index MUST NOT emulate ranges.
 
 #### Scenario: Inclusive and exclusive bounds
 - **WHEN** a range scan uses inclusive or exclusive lower and upper bounds
 - **THEN** exactly the visible rows inside the requested interval are returned
 
 #### Scenario: Unbounded bound
-- **WHEN** one range bound is null
+- **WHEN** one range bound is absent
 - **THEN** that side is unbounded and the other bound still applies
+
+#### Scenario: Null-valued bound
+- **WHEN** a range bound is present but its value is null
+- **THEN** the scan returns no rows without reading index content
 
 #### Scenario: Inverted bounds
 - **WHEN** the lower bound is above the upper bound

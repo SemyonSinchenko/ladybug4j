@@ -98,6 +98,19 @@ final class HashIndexLoader {
         diskHeaders.add(new long[] {numElements, firstPip});
       }
       collectionPage = readInt(page, HashIndexLayout.DISK_ARRAY_HEADERS_PER_PAGE * 16);
+      // Native DiskArrayCollection::getDiskArray addresses header i as page i / 255, slot
+      // i % 255, so every page except the last must be full or later arrays would shift.
+      if (collectionPage != HashIndexLayout.INVALID_PAGE
+          && count != HashIndexLayout.DISK_ARRAY_HEADERS_PER_PAGE) {
+        throw new FormatException(
+            "disk-array header page "
+                + collectionPages.getLast()
+                + " holds "
+                + count
+                + " headers but links to page "
+                + collectionPage
+                + "; only the last header page may be partial");
+      }
     }
     if (diskHeaders.size() != HashIndexLayout.DISK_ARRAYS) {
       throw new FormatException(

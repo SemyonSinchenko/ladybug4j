@@ -39,7 +39,7 @@ class NodeScanWideBitpackingTest {
         } finally {
           chunk.close();
         }
-        assertEquals(List.of(0L, 1L, 17L, 17L, 1000L, Long.MAX_VALUE), values);
+        assertEquals(List.of(0L, 1L, 17L, 17L, 1000L, Long.MAX_VALUE, -5L, Long.MIN_VALUE), values);
       }
     }
   }

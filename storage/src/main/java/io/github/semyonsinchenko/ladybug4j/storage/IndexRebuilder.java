@@ -25,7 +25,7 @@ final class IndexRebuilder {
 
   private IndexRebuilder() {}
 
-  static StorageIndex rebuild(
+  static OwnedIndex rebuild(
       IndexInfo info,
       NodeTable table,
       MemoryGovernor governor,
@@ -133,7 +133,7 @@ final class IndexRebuilder {
       chunk = null;
       scanScope.close();
       scanScope = null;
-      StorageIndex index;
+      OwnedIndex index;
       int entries;
       if (hashBuilder != null) {
         RebuiltHashIndex rebuilt = hashBuilder.build();

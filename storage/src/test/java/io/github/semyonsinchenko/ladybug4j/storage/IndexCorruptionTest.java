@@ -134,6 +134,35 @@ class IndexCorruptionTest {
   }
 
   @Test
+  void partialNonLastDiskArrayHeaderPageIsCorruption(@TempDir Path tempDir) throws IOException {
+    // Move one header from the first collection page to the last: the total stays 512, but native
+    // addresses header i at page i / 255, so every later array would shift.
+    List<Object> headerPages = null;
+    for (Object raw : IndexFixtures.asList(IndexFixtures.manifest().get("indexes"))) {
+      Map<String, Object> facts = IndexFixtures.asMap(raw);
+      if (facts.get("table").equals("Person") && facts.get("name").equals("_PK")) {
+        headerPages =
+            IndexFixtures.asList(
+                IndexFixtures.asMap(facts.get("facts")).get("diskArrayHeaderPages"));
+      }
+    }
+    assertEquals(3, headerPages.size());
+    long countField = HashIndexLayout.DISK_ARRAY_HEADERS_PER_PAGE * 16L + 4;
+    long firstCount = ((Number) headerPages.get(0)).longValue() * 4096 + countField;
+    long lastCount = ((Number) headerPages.get(2)).longValue() * 4096 + countField;
+    byte[] base = IndexFixtures.readBytes(IndexFixtures.database());
+    assertEquals(255, IndexKeyCodec.readIntLittleEndian(base, (int) firstCount));
+    assertEquals(2, IndexKeyCodec.readIntLittleEndian(base, (int) lastCount));
+    Path db = tempDir.resolve("index-db");
+    Files.copy(IndexFixtures.database(), db);
+    write(db, firstCount, littleEndian(254, 4));
+    write(db, lastCount, littleEndian(3, 4));
+    RuntimeException failure = lookupPrimaryFailure(db, "Person", 1);
+    assertTrue(failure instanceof FormatException, failure.toString());
+    assertTrue(failure.getMessage().contains("only the last header page"), failure.getMessage());
+  }
+
+  @Test
   void outOfRangeHashRowOffsetFailsBeforePublication(@TempDir Path tempDir) throws IOException {
     Map<String, Object> mask = negative("hash-invalid-validity-mask");
     long slotOffset = mutationOffset(mask) - 20;

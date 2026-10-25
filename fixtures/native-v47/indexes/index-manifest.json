@@ -33,22 +33,22 @@
   },
   "databases": {
     "index-db": {
-      "description": "400-row Person plus Place, Tag, Comment, Edge, Empty, StringPk, and Chain tables; INT64 primary HASH indexes and the six benchmark ART secondary indexes",
+      "description": "400-row Person plus Place, Tag, Comment, Edge, Empty, StringPk, Chain, Escaped, and Lone tables; INT64 primary HASH indexes, the six benchmark ART secondary indexes, and edge-case ART indexes for 0x01-escaped strings and a single-leaf tree",
       "header": {
         "storageVersion": 47,
         "catalog": [
-          537,
+          574,
           1
         ],
         "metadata": [
-          538,
+          575,
           3
         ],
         "headerFormatVersion": 2,
-        "dataFileNumPages": 541,
-        "filePages": 541
+        "dataFileNumPages": 578,
+        "filePages": 578
       },
-      "fileSizeBytes": 2215936,
+      "fileSizeBytes": 2367488,
       "sizeBudgetBytes": 8388608,
       "tables": {
         "Person": {
@@ -61,7 +61,7 @@
           "rows": 4
         },
         "Comment": {
-          "rows": 6
+          "rows": 8
         },
         "Edge": {
           "rows": 4
@@ -74,12 +74,18 @@
         },
         "Chain": {
           "rows": 24
+        },
+        "Escaped": {
+          "rows": 7
+        },
+        "Lone": {
+          "rows": 1
         }
       },
       "dbFile": {
         "path": "index-db",
-        "sha256": "f2446a171911738098b783dfb77a5a106dccc0a80081a01fbe99e9deb2d3687e",
-        "size": 2215936
+        "sha256": "43a6166a596f51aa2fe5637baa3e8ecbe0d6e0493489166950dda9db98a04858",
+        "size": 2367488
       }
     }
   },
@@ -950,6 +956,69 @@
           "0"
         ]
       ]
+    },
+    {
+      "label": "comment-length-negative",
+      "statement": "MATCH (n:Comment) WHERE n.length < 1 RETURN n.ID ORDER BY n.ID;",
+      "columns": [
+        "n.ID"
+      ],
+      "rows": [
+        [
+          "1"
+        ],
+        [
+          "7"
+        ],
+        [
+          "8"
+        ]
+      ]
+    },
+    {
+      "label": "escaped-soh-lookup",
+      "statement": "MATCH (n:Escaped) WHERE n.value = 'a\\u0001' RETURN n.ID ORDER BY n.ID;",
+      "columns": [
+        "n.ID"
+      ],
+      "rows": [
+        [
+          "2"
+        ],
+        [
+          "7"
+        ]
+      ]
+    },
+    {
+      "label": "escaped-range",
+      "statement": "MATCH (n:Escaped) WHERE n.value > 'a' AND n.value < 'ab' RETURN n.ID ORDER BY n.ID;",
+      "columns": [
+        "n.ID"
+      ],
+      "rows": [
+        [
+          "2"
+        ],
+        [
+          "3"
+        ],
+        [
+          "7"
+        ]
+      ]
+    },
+    {
+      "label": "single-lookup",
+      "statement": "MATCH (n:Lone) WHERE n.value = 'only' RETURN n.ID;",
+      "columns": [
+        "n.ID"
+      ],
+      "rows": [
+        [
+          "1"
+        ]
+      ]
     }
   ],
   "requiredCases": {
@@ -958,6 +1027,9 @@
     "hashMultiSlot": true,
     "hashChained": true,
     "artSingleNode": true,
+    "artSingleKey": true,
+    "escapedStringKey": true,
+    "negativeArtKey": true,
     "artMultiNode": true,
     "duplicateKeys": true,
     "fixedWidthKey": true,
@@ -1136,9 +1208,9 @@
       ],
       "rangeCases": [],
       "facts": {
-        "firstHeaderPage": 514,
+        "firstHeaderPage": 542,
         "overflowHeaderPage": 4294967295,
-        "storageInfoHex": "02020000ffffffff",
+        "storageInfoHex": "1e020000ffffffff",
         "headerEntryCount": 24,
         "validEntryCount": 24,
         "nonEmptySubIndices": 1,
@@ -1147,9 +1219,9 @@
         "slotStride": 256,
         "entrySize": 16,
         "diskArrayHeaderPages": [
-          516,
-          517,
-          518
+          544,
+          545,
+          546
         ],
         "arrayCount": 512
       }
@@ -1190,20 +1262,20 @@
       ],
       "rangeCases": [],
       "facts": {
-        "firstHeaderPage": 482,
+        "firstHeaderPage": 510,
         "overflowHeaderPage": 4294967295,
-        "storageInfoHex": "e2010000ffffffff",
-        "headerEntryCount": 6,
-        "validEntryCount": 6,
-        "nonEmptySubIndices": 6,
+        "storageInfoHex": "fe010000ffffffff",
+        "headerEntryCount": 8,
+        "validEntryCount": 8,
+        "nonEmptySubIndices": 8,
         "hasOverflowChain": false,
         "slotCapacity": 14,
         "slotStride": 256,
         "entrySize": 16,
         "diskArrayHeaderPages": [
-          484,
-          485,
-          486
+          512,
+          513,
+          514
         ],
         "arrayCount": 512
       }
@@ -1248,6 +1320,18 @@
           "key": 9223372036854775807,
           "expectedOffsets": [
             5
+          ]
+        },
+        {
+          "key": -5,
+          "expectedOffsets": [
+            6
+          ]
+        },
+        {
+          "key": -9223372036854775808,
+          "expectedOffsets": [
+            7
           ]
         },
         {
@@ -1310,15 +1394,52 @@
             1
           ],
           "truncated": true
+        },
+        {
+          "lower": -9223372036854775808,
+          "upper": 0,
+          "lowerInclusive": true,
+          "upperInclusive": true,
+          "maxResults": 1000,
+          "expectedOffsets": [
+            7,
+            6,
+            0
+          ],
+          "truncated": false
+        },
+        {
+          "lower": -5,
+          "upper": 17,
+          "lowerInclusive": false,
+          "upperInclusive": false,
+          "maxResults": 1000,
+          "expectedOffsets": [
+            0,
+            1
+          ],
+          "truncated": false
+        },
+        {
+          "lower": null,
+          "upper": -5,
+          "lowerInclusive": true,
+          "upperInclusive": true,
+          "maxResults": 1000,
+          "expectedOffsets": [
+            7,
+            6
+          ],
+          "truncated": false
         }
       ],
       "facts": {
-        "startPageIdx": 487,
+        "startPageIdx": 515,
         "numPages": 1,
-        "treeSize": 106,
-        "storageInfoHex": "e7010000010000006a00000000000000",
-        "entryCount": 6,
-        "nodeCount": 8,
+        "treeSize": 146,
+        "storageInfoHex": "03020000010000009200000000000000",
+        "entryCount": 8,
+        "nodeCount": 10,
         "maxDepth": 3,
         "singleNode": false,
         "multiNode": true
@@ -1372,9 +1493,9 @@
       ],
       "rangeCases": [],
       "facts": {
-        "firstHeaderPage": 500,
+        "firstHeaderPage": 528,
         "overflowHeaderPage": 4294967295,
-        "storageInfoHex": "f4010000ffffffff",
+        "storageInfoHex": "10020000ffffffff",
         "headerEntryCount": 4,
         "validEntryCount": 4,
         "nonEmptySubIndices": 4,
@@ -1383,9 +1504,9 @@
         "slotStride": 256,
         "entrySize": 16,
         "diskArrayHeaderPages": [
-          502,
-          503,
-          504
+          530,
+          531,
+          532
         ],
         "arrayCount": 512
       }
@@ -1462,15 +1583,282 @@
         }
       ],
       "facts": {
-        "startPageIdx": 505,
+        "startPageIdx": 533,
         "numPages": 1,
         "treeSize": 3,
-        "storageInfoHex": "f9010000010000000300000000000000",
+        "storageInfoHex": "15020000010000000300000000000000",
         "entryCount": 0,
         "nodeCount": 1,
         "maxDepth": 0,
         "singleNode": true,
         "multiNode": false
+      }
+    },
+    {
+      "table": "Escaped",
+      "tableId": 8,
+      "name": "_PK",
+      "type": "HASH",
+      "primary": true,
+      "builtin": true,
+      "columnIds": [
+        0
+      ],
+      "keyTypeCodes": [
+        2
+      ],
+      "storageInfoSize": 8,
+      "storageForm": "HASH",
+      "keyType": "INT64",
+      "lookupCases": [],
+      "rangeCases": [],
+      "facts": {
+        "firstHeaderPage": 486,
+        "overflowHeaderPage": 4294967295,
+        "storageInfoHex": "e6010000ffffffff",
+        "headerEntryCount": 7,
+        "validEntryCount": 7,
+        "nonEmptySubIndices": 7,
+        "hasOverflowChain": false,
+        "slotCapacity": 14,
+        "slotStride": 256,
+        "entrySize": 16,
+        "diskArrayHeaderPages": [
+          488,
+          489,
+          490
+        ],
+        "arrayCount": 512
+      }
+    },
+    {
+      "table": "Escaped",
+      "tableId": 8,
+      "name": "escapedValue",
+      "type": "ART",
+      "primary": false,
+      "builtin": true,
+      "columnIds": [
+        1
+      ],
+      "keyTypeCodes": [
+        20
+      ],
+      "storageInfoSize": 16,
+      "storageForm": "ART",
+      "keyType": "STRING",
+      "lookupCases": [
+        {
+          "key": "a",
+          "expectedOffsets": [
+            0
+          ]
+        },
+        {
+          "key": "a\u0001",
+          "expectedOffsets": [
+            1,
+            6
+          ]
+        },
+        {
+          "key": "a\u0001b",
+          "expectedOffsets": [
+            2
+          ]
+        },
+        {
+          "key": "\u0001",
+          "expectedOffsets": [
+            4
+          ]
+        },
+        {
+          "key": "a\u0001\u0001",
+          "expectedOffsets": []
+        }
+      ],
+      "rangeCases": [
+        {
+          "lower": "a",
+          "upper": "ab",
+          "lowerInclusive": true,
+          "upperInclusive": true,
+          "maxResults": 1000,
+          "expectedOffsets": [
+            0,
+            1,
+            6,
+            2,
+            3
+          ],
+          "truncated": false
+        },
+        {
+          "lower": "a",
+          "upper": "ab",
+          "lowerInclusive": false,
+          "upperInclusive": false,
+          "maxResults": 1000,
+          "expectedOffsets": [
+            1,
+            6,
+            2
+          ],
+          "truncated": false
+        },
+        {
+          "lower": "a\u0001",
+          "upper": null,
+          "lowerInclusive": false,
+          "upperInclusive": true,
+          "maxResults": 1000,
+          "expectedOffsets": [
+            2,
+            3,
+            5
+          ],
+          "truncated": false
+        },
+        {
+          "lower": null,
+          "upper": "a\u0001b",
+          "lowerInclusive": true,
+          "upperInclusive": false,
+          "maxResults": 1000,
+          "expectedOffsets": [
+            4,
+            0,
+            1,
+            6
+          ],
+          "truncated": false
+        }
+      ],
+      "facts": {
+        "startPageIdx": 491,
+        "numPages": 1,
+        "treeSize": 112,
+        "storageInfoHex": "eb010000010000007000000000000000",
+        "entryCount": 7,
+        "nodeCount": 9,
+        "maxDepth": 3,
+        "singleNode": false,
+        "multiNode": true
+      }
+    },
+    {
+      "table": "Lone",
+      "tableId": 9,
+      "name": "_PK",
+      "type": "HASH",
+      "primary": true,
+      "builtin": true,
+      "columnIds": [
+        0
+      ],
+      "keyTypeCodes": [
+        2
+      ],
+      "storageInfoSize": 8,
+      "storageForm": "HASH",
+      "keyType": "INT64",
+      "lookupCases": [],
+      "rangeCases": [],
+      "facts": {
+        "firstHeaderPage": 568,
+        "overflowHeaderPage": 4294967295,
+        "storageInfoHex": "38020000ffffffff",
+        "headerEntryCount": 1,
+        "validEntryCount": 1,
+        "nonEmptySubIndices": 1,
+        "hasOverflowChain": false,
+        "slotCapacity": 14,
+        "slotStride": 256,
+        "entrySize": 16,
+        "diskArrayHeaderPages": [
+          570,
+          571,
+          572
+        ],
+        "arrayCount": 512
+      }
+    },
+    {
+      "table": "Lone",
+      "tableId": 9,
+      "name": "loneValue",
+      "type": "ART",
+      "primary": false,
+      "builtin": true,
+      "columnIds": [
+        1
+      ],
+      "keyTypeCodes": [
+        20
+      ],
+      "storageInfoSize": 16,
+      "storageForm": "ART",
+      "keyType": "STRING",
+      "lookupCases": [
+        {
+          "key": "only",
+          "expectedOffsets": [
+            0
+          ]
+        },
+        {
+          "key": "on",
+          "expectedOffsets": []
+        },
+        {
+          "key": "other",
+          "expectedOffsets": []
+        }
+      ],
+      "rangeCases": [
+        {
+          "lower": null,
+          "upper": null,
+          "lowerInclusive": true,
+          "upperInclusive": true,
+          "maxResults": 10,
+          "expectedOffsets": [
+            0
+          ],
+          "truncated": false
+        },
+        {
+          "lower": "o",
+          "upper": "p",
+          "lowerInclusive": true,
+          "upperInclusive": false,
+          "maxResults": 10,
+          "expectedOffsets": [
+            0
+          ],
+          "truncated": false
+        },
+        {
+          "lower": "only",
+          "upper": "only",
+          "lowerInclusive": true,
+          "upperInclusive": false,
+          "maxResults": 10,
+          "expectedOffsets": [],
+          "truncated": false
+        }
+      ],
+      "facts": {
+        "startPageIdx": 573,
+        "numPages": 1,
+        "treeSize": 20,
+        "storageInfoHex": "3d020000010000001400000000000000",
+        "entryCount": 1,
+        "nodeCount": 2,
+        "maxDepth": 1,
+        "singleNode": false,
+        "multiNode": true
       }
     },
     {
@@ -3227,9 +3615,9 @@
       ],
       "rangeCases": [],
       "facts": {
-        "firstHeaderPage": 531,
-        "overflowHeaderPage": 536,
-        "storageInfoHex": "1302000018020000",
+        "firstHeaderPage": 559,
+        "overflowHeaderPage": 564,
+        "storageInfoHex": "2f02000034020000",
         "headerEntryCount": 0,
         "validEntryCount": 0,
         "nonEmptySubIndices": 0,
@@ -3373,8 +3761,8 @@
         "table": "Person",
         "index": "_PK"
       },
-      "sha256": "f695616f14a6bf5b8274f02dcecddf440a3bd673d06b34351540475d8dd68c48",
-      "size": 2215936
+      "sha256": "2afc31d25c97bb441a52b3dc65b63081169319ebb30d49b5e803d0e77e6e3b8c",
+      "size": 2367488
     },
     {
       "name": "hash-impossible-split",
@@ -3390,8 +3778,8 @@
         "table": "Person",
         "index": "_PK"
       },
-      "sha256": "761294653a6dc8517c827fa39b8bae968dea7ac4afd99964747de785426f5397",
-      "size": 2215936
+      "sha256": "2df6f10d7ab3ba65e662ecbae6265458c6de8f57e8e16c4427381f45bf1f55a0",
+      "size": 2367488
     },
     {
       "name": "hash-entry-count-overflow",
@@ -3407,8 +3795,8 @@
         "table": "Person",
         "index": "_PK"
       },
-      "sha256": "d1dcf5a2d01e59dd9f6848db7991e2e2bc369b6b049cf528bfaadd7efd1b05f9",
-      "size": 2215936
+      "sha256": "48d0a363351b55af29c1c25df2c7d86fbf3d9ced865079891bce65f9ba11f0ab",
+      "size": 2367488
     },
     {
       "name": "hash-out-of-file-slot",
@@ -3416,7 +3804,7 @@
       "mutation": {
         "offset": 53252,
         "oldHex": "0c000000",
-        "newHex": "81020000"
+        "newHex": "a6020000"
       },
       "expectedErrorContains": "page",
       "trigger": {
@@ -3424,8 +3812,8 @@
         "table": "Person",
         "index": "_PK"
       },
-      "sha256": "ad21262dcbf5678adab077581d602c97a87076d693b6f5438f278237552dfb38",
-      "size": 2215936
+      "sha256": "b149d5b2c13f55d3490d6beff1d014bded34361ce0cb6e1d1895f922f42b937e",
+      "size": 2367488
     },
     {
       "name": "hash-invalid-validity-mask",
@@ -3443,14 +3831,14 @@
         "keyType": "INT64",
         "key": 89
       },
-      "sha256": "783e2cf2f68aba9c947d35a8fca7cdfd9787313be4e0d6df343a9c45f52af00b",
-      "size": 2215936
+      "sha256": "4cba53fa57c475ae10eb530aa73a00530c57d408784544b2094e2f37a31eed5f",
+      "size": 2367488
     },
     {
       "name": "hash-broken-overflow",
       "file": "negatives/hash-broken-overflow",
       "mutation": {
-        "offset": 2097176,
+        "offset": 2211864,
         "oldHex": "ffffffffffffffff",
         "newHex": "0000000000000000"
       },
@@ -3462,14 +3850,14 @@
         "keyType": "INT64",
         "key": 225763
       },
-      "sha256": "35cf2386047b88f15f99a3e6e9f9234b9014f2015a77fc44564d8b95089ae4ad",
-      "size": 2215936
+      "sha256": "254d3627294f34c8637357eeedebe72fb04d19e06ce184af5dcfafce092a36ff",
+      "size": 2367488
     },
     {
       "name": "hash-wrong-key-width",
       "file": "negatives/hash-wrong-key-width",
       "mutation": {
-        "offset": 2204815,
+        "offset": 2356367,
         "oldHex": "02",
         "newHex": "03"
       },
@@ -3479,8 +3867,8 @@
         "table": "Person",
         "index": "_PK"
       },
-      "sha256": "e889f047d0abf0996d4f662537389d899a172f9637769489b63e9530e998c127",
-      "size": 2215936
+      "sha256": "11667be7e69ee0df593015fc6478aec2e4715326fb9dbfa66e283989af8f38e9",
+      "size": 2367488
     },
     {
       "name": "art-truncated-prefix",
@@ -3496,8 +3884,8 @@
         "table": "Person",
         "index": "personFirstName"
       },
-      "sha256": "3cf5d5453ec14e21607a9e0459b2f4b4141c9cae013a167d0f89b6bdaafa3604",
-      "size": 2215936
+      "sha256": "5c690475b3a5075905e313c0db5d33163a8114f2d8ff93b4b00dcdcc7359629b",
+      "size": 2367488
     },
     {
       "name": "art-impossible-child-size",
@@ -3513,8 +3901,8 @@
         "table": "Person",
         "index": "personFirstName"
       },
-      "sha256": "10e11d3143b8d7d23273dd40d989ded17f7c2e107509a96e3d118c59d63c82bd",
-      "size": 2215936
+      "sha256": "197d24848880c9fe340a2123f8d514e8cca91644fbff0aa3431f5141a1b1df81",
+      "size": 2367488
     },
     {
       "name": "art-overrun-offset-count",
@@ -3530,8 +3918,8 @@
         "table": "Person",
         "index": "personFirstName"
       },
-      "sha256": "d91afae2d18c1f60dc751d7afa4cfa1f2c7e2ab9ef0b3afbea2b44db48441b22",
-      "size": 2215936
+      "sha256": "4370eeac6be8e3acaa03a2fb83a42b0f1926ede257e6e2d271c1e9499d3ea5cb",
+      "size": 2367488
     },
     {
       "name": "art-out-of-range-row-offset",
@@ -3547,58 +3935,58 @@
         "table": "Person",
         "index": "personFirstName"
       },
-      "sha256": "1eaa768255daabbc211c7239b18fd1137ab74637120deab462259f1c90f35dda",
-      "size": 2215936
+      "sha256": "807bf2df811594a3229e08546cb52b3311260d0abc0dfc3967bddddebb7d1f64",
+      "size": 2367488
     }
   ],
   "files": {
     "index-db": {
-      "sha256": "f2446a171911738098b783dfb77a5a106dccc0a80081a01fbe99e9deb2d3687e",
-      "size": 2215936
+      "sha256": "43a6166a596f51aa2fe5637baa3e8ecbe0d6e0493489166950dda9db98a04858",
+      "size": 2367488
     },
     "negatives/hash-impossible-level": {
-      "sha256": "f695616f14a6bf5b8274f02dcecddf440a3bd673d06b34351540475d8dd68c48",
-      "size": 2215936
+      "sha256": "2afc31d25c97bb441a52b3dc65b63081169319ebb30d49b5e803d0e77e6e3b8c",
+      "size": 2367488
     },
     "negatives/hash-impossible-split": {
-      "sha256": "761294653a6dc8517c827fa39b8bae968dea7ac4afd99964747de785426f5397",
-      "size": 2215936
+      "sha256": "2df6f10d7ab3ba65e662ecbae6265458c6de8f57e8e16c4427381f45bf1f55a0",
+      "size": 2367488
     },
     "negatives/hash-entry-count-overflow": {
-      "sha256": "d1dcf5a2d01e59dd9f6848db7991e2e2bc369b6b049cf528bfaadd7efd1b05f9",
-      "size": 2215936
+      "sha256": "48d0a363351b55af29c1c25df2c7d86fbf3d9ced865079891bce65f9ba11f0ab",
+      "size": 2367488
     },
     "negatives/hash-out-of-file-slot": {
-      "sha256": "ad21262dcbf5678adab077581d602c97a87076d693b6f5438f278237552dfb38",
-      "size": 2215936
+      "sha256": "b149d5b2c13f55d3490d6beff1d014bded34361ce0cb6e1d1895f922f42b937e",
+      "size": 2367488
     },
     "negatives/hash-invalid-validity-mask": {
-      "sha256": "783e2cf2f68aba9c947d35a8fca7cdfd9787313be4e0d6df343a9c45f52af00b",
-      "size": 2215936
+      "sha256": "4cba53fa57c475ae10eb530aa73a00530c57d408784544b2094e2f37a31eed5f",
+      "size": 2367488
     },
     "negatives/hash-broken-overflow": {
-      "sha256": "35cf2386047b88f15f99a3e6e9f9234b9014f2015a77fc44564d8b95089ae4ad",
-      "size": 2215936
+      "sha256": "254d3627294f34c8637357eeedebe72fb04d19e06ce184af5dcfafce092a36ff",
+      "size": 2367488
     },
     "negatives/hash-wrong-key-width": {
-      "sha256": "e889f047d0abf0996d4f662537389d899a172f9637769489b63e9530e998c127",
-      "size": 2215936
+      "sha256": "11667be7e69ee0df593015fc6478aec2e4715326fb9dbfa66e283989af8f38e9",
+      "size": 2367488
     },
     "negatives/art-truncated-prefix": {
-      "sha256": "3cf5d5453ec14e21607a9e0459b2f4b4141c9cae013a167d0f89b6bdaafa3604",
-      "size": 2215936
+      "sha256": "5c690475b3a5075905e313c0db5d33163a8114f2d8ff93b4b00dcdcc7359629b",
+      "size": 2367488
     },
     "negatives/art-impossible-child-size": {
-      "sha256": "10e11d3143b8d7d23273dd40d989ded17f7c2e107509a96e3d118c59d63c82bd",
-      "size": 2215936
+      "sha256": "197d24848880c9fe340a2123f8d514e8cca91644fbff0aa3431f5141a1b1df81",
+      "size": 2367488
     },
     "negatives/art-overrun-offset-count": {
-      "sha256": "d91afae2d18c1f60dc751d7afa4cfa1f2c7e2ab9ef0b3afbea2b44db48441b22",
-      "size": 2215936
+      "sha256": "4370eeac6be8e3acaa03a2fb83a42b0f1926ede257e6e2d271c1e9499d3ea5cb",
+      "size": 2367488
     },
     "negatives/art-out-of-range-row-offset": {
-      "sha256": "1eaa768255daabbc211c7239b18fd1137ab74637120deab462259f1c90f35dda",
-      "size": 2215936
+      "sha256": "807bf2df811594a3229e08546cb52b3311260d0abc0dfc3967bddddebb7d1f64",
+      "size": 2367488
     }
   }
 }

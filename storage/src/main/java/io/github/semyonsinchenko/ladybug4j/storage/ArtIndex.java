@@ -16,7 +16,7 @@ import java.util.List;
  * (page buffer, encoded keys, path key, offsets, and frames) is borrowed from the caller's {@link
  * IndexReadContext}, so a published index is immutable and safe for concurrent readers.
  */
-final class ArtIndex implements StorageIndex {
+final class ArtIndex implements OwnedIndex {
 
   private final IndexInfo info;
   private final ArtIndexLayout layout;
@@ -186,19 +186,21 @@ final class ArtIndex implements StorageIndex {
     HashIndex.IndexArguments.checkOutput(out, maxResults);
     ensureOpen();
     context.begin();
-    if (empty) {
+    if (empty
+        || HashIndex.IndexArguments.hasNullBound(
+            lowerBound, lowerPosition, upperBound, upperPosition)) {
       return 0;
     }
     byte[] lower = null;
     int lowerLength = 0;
-    if (isBounded(lowerBound, lowerPosition)) {
+    if (HashIndex.IndexArguments.hasBound(lowerBound, lowerPosition)) {
       lowerLength = IndexKeyCodec.encodedLength(lowerBound, lowerPosition, keyType);
       lower = context.probeKey(lowerLength);
       IndexKeyCodec.encodeInto(lowerBound, lowerPosition, keyType, lower, 0);
     }
     byte[] upper = null;
     int upperLength = 0;
-    if (isBounded(upperBound, upperPosition)) {
+    if (HashIndex.IndexArguments.hasBound(upperBound, upperPosition)) {
       upperLength = IndexKeyCodec.encodedLength(upperBound, upperPosition, keyType);
       upper = context.upperKey(upperLength);
       IndexKeyCodec.encodeInto(upperBound, upperPosition, keyType, upper, 0);
@@ -400,10 +402,6 @@ final class ArtIndex implements StorageIndex {
     return inclusive ? comparison <= 0 : comparison < 0;
   }
 
-  private static boolean isBounded(ValueVector bound, int position) {
-    return bound != null && position >= 0 && !bound.isNull(position);
-  }
-
   private static void sortChildren(RangeFrame frame) {
     for (int i = 1; i < frame.childCount; i++) {
       byte edgeByte = frame.edges[i];
@@ -424,19 +422,19 @@ final class ArtIndex implements StorageIndex {
   }
 
   @Override
-  public IndexMetrics metrics() {
-    return metrics;
+  public IndexMetrics.Snapshot metrics() {
+    return metrics.snapshot();
   }
 
   @Override
-  public synchronized void close() {
+  public synchronized void release() {
     closed = true;
   }
 
   private void ensureOpen() {
     IndexCancellation.check(scope);
     if (closed) {
-      throw new FormatException("ART index " + info.name() + " is closed");
+      throw new IllegalStateException("ART index " + info.name() + " is closed");
     }
   }
 

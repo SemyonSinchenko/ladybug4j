@@ -368,7 +368,7 @@ class IndexCancellationTest {
               scope)) {
         key.setLong(0, 1);
         assertThrows(
-            FormatException.class,
+            IllegalStateException.class,
             () -> held.lookupAll(key, 0, new long[1], 1, StorageIndex.Visibility.all(), context));
         assertThrows(FormatException.class, () -> person.lookupPrimaryKey(key, 0, context));
         assertThrows(

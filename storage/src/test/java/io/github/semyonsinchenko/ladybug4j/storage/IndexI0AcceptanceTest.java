@@ -106,7 +106,7 @@ class IndexI0AcceptanceTest {
             StorageIndex index =
                 opened.store().storageIndex(descriptor.info().tableId(), descriptor.info().name());
             assertTrue(index != null, name);
-            assertEquals(expectedArtMode, index.metrics().snapshot().mode(), name);
+            assertEquals(expectedArtMode, index.metrics().mode(), name);
             assertEquals(expectedArtMode, descriptor(opened, name).effectiveMode(), name);
           }
         }

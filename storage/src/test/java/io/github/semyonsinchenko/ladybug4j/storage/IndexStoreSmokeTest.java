@@ -137,6 +137,16 @@ class IndexStoreSmokeTest {
               IllegalArgumentException.class,
               () -> person.lookupSecondary("noSuchIndex", key, 0, out, out.length, context));
         }
+        // An over-long probe key is a caller error, not corruption of the index bytes.
+        byte[] oversized = new byte[IndexKeyCodec.MAX_ENCODED_KEY_BYTES];
+        java.util.Arrays.fill(oversized, (byte) 'a');
+        try (ValueVector key = utf8Vector(governor, scope, oversized);
+            IndexReadContext context = person.newIndexReadContext()) {
+          long[] out = new long[4];
+          assertThrows(
+              IllegalArgumentException.class,
+              () -> person.lookupSecondary("personFirstName", key, 0, out, out.length, context));
+        }
         assertEquals(
             IndexAccessMode.NATIVE, person.indexDescriptor("personFirstName").effectiveMode());
       }
@@ -190,28 +200,78 @@ class IndexStoreSmokeTest {
   }
 
   @Test
-  void walCreatedAfterOpenBlocksTheLazyLoad(@TempDir Path tempDir) throws Exception {
+  void rebuiltIndexIsCachedOnlyByItsOwnStore(@TempDir Path tempDir) throws Exception {
     Path db = tempDir.resolve("index-db");
     Files.copy(IndexFixtures.database(), db);
-    try (MemoryScope scope = MemoryScope.create("index-late-wal", ScopeRole.QUERY)) {
-      MemoryGovernor governor = new MemoryGovernor(128L * 1024 * 1024, new MemoryMetrics());
-      try (IndexFixtures.Opened opened =
-          IndexFixtures.openAt(db, governor, scope, IndexCapabilities.OPEN)) {
-        Files.writeString(Path.of(db + ".wal"), "");
-        NodeTable person = opened.table("Person");
-        assertThrows(
-            PendingWalArtifacts.PendingArtifactException.class, () -> person.storageIndex("_PK"));
-        assertEquals(IndexAccessMode.SCAN, person.indexDescriptor("_PK").effectiveMode());
-        assertEquals(0, opened.file().outstandingLeases());
+    byte[] before = Files.readAllBytes(db);
+    try (MemoryScope scope = MemoryScope.create("index-process-local", ScopeRole.QUERY)) {
+      MemoryGovernor governor = new MemoryGovernor(512L * 1024 * 1024, new MemoryMetrics());
+      try (IndexFixtures.Opened first =
+          IndexFixtures.openAt(db, governor, scope, IndexCapabilities.CLOSED)) {
+        NodeTable person = first.table("Person");
+        assertNotNull(person.storageIndex("personFirstName"));
+        assertEquals(
+            IndexAccessMode.REBUILT, person.indexDescriptor("personFirstName").effectiveMode());
+      }
+      // No static or on-disk cache: a fresh store over the same file starts unbuilt.
+      try (IndexFixtures.Opened second =
+          IndexFixtures.openAt(db, governor, scope, IndexCapabilities.CLOSED)) {
+        IndexDescriptor fresh = second.table("Person").indexDescriptor("personFirstName");
+        assertEquals(IndexAccessMode.REBUILT, fresh.plannedMode());
+        assertEquals(IndexAccessMode.SCAN, fresh.effectiveMode());
+      }
+      assertEquals(0, governor.outstandingBytes());
+    }
+    try (var siblings = Files.list(tempDir)) {
+      assertEquals(java.util.List.of(db), siblings.toList(), "rebuild wrote no durable artifact");
+    }
+    assertTrue(java.util.Arrays.equals(before, Files.readAllBytes(db)));
+  }
+
+  /** The native pending-artifact siblings: active WAL, frozen checkpoint WAL, and shadow file. */
+  private static final String[] PENDING_ARTIFACT_SUFFIXES = {".wal", ".wal.checkpoint", ".shadow"};
+
+  @Test
+  void pendingArtifactCreatedAfterOpenBlocksTheLazyLoadWithoutPoisoningIt(@TempDir Path tempDir)
+      throws Exception {
+    for (String suffix : PENDING_ARTIFACT_SUFFIXES) {
+      Path db = tempDir.resolve("index-db" + suffix.replace('.', '-'));
+      Files.copy(IndexFixtures.database(), db);
+      Path artifact = Path.of(db + suffix);
+      try (MemoryScope scope = MemoryScope.create("index-late-artifact", ScopeRole.QUERY)) {
+        MemoryGovernor governor = new MemoryGovernor(128L * 1024 * 1024, new MemoryMetrics());
+        try (IndexFixtures.Opened opened =
+            IndexFixtures.openAt(db, governor, scope, IndexCapabilities.OPEN)) {
+          Files.writeString(artifact, "");
+          NodeTable person = opened.table("Person");
+          assertThrows(
+              PendingWalArtifacts.PendingArtifactException.class,
+              () -> person.storageIndex("_PK"),
+              suffix);
+          assertEquals(IndexAccessMode.SCAN, person.indexDescriptor("_PK").effectiveMode(), suffix);
+          assertEquals(0, opened.file().outstandingLeases(), suffix);
+
+          // The refusal is not a property of the index bytes, so the slot stays retryable.
+          Files.delete(artifact);
+          assertNotNull(person.storageIndex("_PK"), suffix);
+          assertEquals(
+              IndexAccessMode.NATIVE, person.indexDescriptor("_PK").effectiveMode(), suffix);
+        }
       }
     }
   }
 
   @Test
-  void indexStoreRefusesPendingWalArtifacts(@TempDir Path tempDir) throws Exception {
-    Path db = tempDir.resolve("index-db");
-    Files.copy(IndexFixtures.database(), db);
-    Files.writeString(Path.of(db + ".wal"), "");
+  void indexStoreRefusesEveryPendingArtifactClass(@TempDir Path tempDir) throws Exception {
+    for (String suffix : PENDING_ARTIFACT_SUFFIXES) {
+      Path db = tempDir.resolve("index-db" + suffix.replace('.', '-'));
+      Files.copy(IndexFixtures.database(), db);
+      Files.writeString(Path.of(db + suffix), "");
+      assertStoreOpenRefused(db);
+    }
+  }
+
+  private static void assertStoreOpenRefused(Path db) throws Exception {
     try (MemoryScope scope = MemoryScope.create("index-pending-wal", ScopeRole.QUERY);
         PageFile file = PageFile.open(db)) {
       byte[] pageZero;
@@ -257,9 +317,13 @@ class IndexStoreSmokeTest {
   }
 
   static ValueVector stringVector(MemoryGovernor governor, MemoryScope scope, String value) {
+    return utf8Vector(governor, scope, value.getBytes(StandardCharsets.UTF_8));
+  }
+
+  static ValueVector utf8Vector(MemoryGovernor governor, MemoryScope scope, byte[] utf8) {
     DataChunkState state = DataChunkState.create(1, governor, scope);
     ValueVector vector = ValueVector.allocate(VectorLayout.utf8(false), 1, state, governor, scope);
-    vector.appendUtf8(0, value.getBytes(StandardCharsets.UTF_8));
+    vector.appendUtf8(0, utf8);
     vector.setBaseAndCount(0, 1);
     return vector;
   }

@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.catalog.Catalog;
+import io.github.semyonsinchenko.ladybug4j.catalog.CatalogDdl;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
@@ -16,6 +17,32 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class IndexPlaceholderTest {
+
+  @Test
+  void indexCreateAndDropFailThroughTheCatalogDdlPlaceholder() {
+    byte[] before = IndexFixtures.readBytes(IndexFixtures.database());
+    try (MemoryScope scope = MemoryScope.create("index-ddl", ScopeRole.QUERY)) {
+      MemoryGovernor governor = new MemoryGovernor(128L * 1024 * 1024, new MemoryMetrics());
+      try (IndexFixtures.Opened opened =
+          IndexFixtures.open("index-db", governor, scope, IndexCapabilities.OPEN)) {
+        String declared = opened.table("Person").indexDescriptor("personFirstName").info().name();
+        UnsupportedFeatureException create =
+            assertThrows(
+                UnsupportedFeatureException.class, () -> CatalogDdl.rejectCreate(declared));
+        assertEquals("LBJ-catalog-ddl", create.diagnosticId());
+        UnsupportedFeatureException drop =
+            assertThrows(UnsupportedFeatureException.class, () -> CatalogDdl.rejectDrop(declared));
+        assertEquals("LBJ-catalog-ddl", drop.diagnosticId());
+        assertEquals(
+            IndexAccessMode.SCAN,
+            opened.table("Person").indexDescriptor("personFirstName").effectiveMode(),
+            "DDL rejection loads no index content");
+      }
+    }
+    assertTrue(
+        java.util.Arrays.equals(before, IndexFixtures.readBytes(IndexFixtures.database())),
+        "index DDL rejection leaves the database file unchanged");
+  }
 
   @Test
   void mutationCheckpointAndFinalizeHooksFailBeforeStateAllocation() {
@@ -49,8 +76,8 @@ class IndexPlaceholderTest {
         assertEquals(IndexAccessMode.REBUILT, descriptor.plannedMode());
         assertEquals("HASH", descriptor.storageInfo().form());
         StorageIndex index = stringPk.storageIndex("_PK");
-        assertEquals(IndexAccessMode.REBUILT, index.metrics().snapshot().mode());
-        assertEquals(0, index.metrics().snapshot().pagesRead());
+        assertEquals(IndexAccessMode.REBUILT, index.metrics().mode());
+        assertEquals(0, index.metrics().pagesRead());
       }
     }
   }

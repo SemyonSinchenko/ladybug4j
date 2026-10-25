@@ -23,11 +23,12 @@ import java.util.List;
  * <p>A published index is immutable and may be read by several workers concurrently, each with its
  * own context.
  *
- * <p>Lifetime: native indexes borrow the open {@link PageFile} and hold no page leases between
- * calls; rebuilt indexes own process-local memory that is released by {@link #close()}. A store
- * closes every index exactly once.
+ * <p>Lifetime: an index obtained from {@link IndexStore} is borrowed; the store's slot owns it and
+ * releases it exactly once when the store closes, after which reads fail with {@link
+ * IllegalStateException}. Native indexes borrow the open {@link PageFile} and hold no page leases
+ * between calls; rebuilt indexes own process-local memory.
  */
-public interface StorageIndex extends AutoCloseable {
+public interface StorageIndex {
 
   /** The declaration this index was loaded or rebuilt from. */
   IndexInfo info();
@@ -78,8 +79,9 @@ public interface StorageIndex extends AutoCloseable {
   /**
    * Fills {@code out} with up to {@code maxResults} visible offsets in key-then-offset order.
    *
-   * <p>A {@code null} bound vector, or a bound position that is null, is unbounded. A lower bound
-   * above the upper bound yields zero rows.
+   * <p>A {@code null} bound vector is unbounded. A present bound whose value is null admits no row,
+   * as in native {@code ArtPrimaryKeyIndex::rangeScan}, and a negative bound position is rejected.
+   * A lower bound above the upper bound yields zero rows.
    */
   int scanRange(
       ValueVector lowerBound,
@@ -94,10 +96,11 @@ public interface StorageIndex extends AutoCloseable {
       IndexReadContext context);
 
   /**
-   * The load or rebuild accounting of this index instance and its access mode. Per-read counters
-   * are recorded in the caller's {@link IndexReadContext#metrics()}.
+   * An immutable snapshot of this index instance's load or rebuild accounting and access mode. The
+   * slot is the single writer; per-read counters are recorded in the caller's {@link
+   * IndexReadContext#metrics()}.
    */
-  IndexMetrics metrics();
+  IndexMetrics.Snapshot metrics();
 
   /** Native insert hook; read-only stage 10 rejects it before any allocation. */
   default InsertState initInsertState(Visibility visibility) {
@@ -148,10 +151,6 @@ public interface StorageIndex extends AutoCloseable {
   default void finalizeIndex() {
     throw unsupported("finalize");
   }
-
-  /** Idempotently releases process-local rebuilt storage. */
-  @Override
-  default void close() {}
 
   private static UnsupportedFeatureException unsupported(String operation) {
     return new UnsupportedFeatureException(

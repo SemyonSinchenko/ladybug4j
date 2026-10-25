@@ -64,7 +64,8 @@ them the same way; the `ladybug/` working tree is on a newer commit):
 - The benchmark builds six non-unique ART secondary indexes: `Place.name`, `Tag.name`,
   `Person.firstName`, `Person.lastName`, `Person.birthday`, and `Comment.length`. Every node table
   also carries the builtin primary `_PK` HASH index. Primary-key IDs are `INT64`; `birthday` is
-  `DATE`, whose physical type is `INT32`; the other secondary keys are `STRING`.
+  `DATE`, whose physical type is `INT32`; `Comment.length` is `INT64`; the other secondary keys are
+  `STRING`.
 - Catalog index-entry names are internal `<tableID>_<userName>` names, while `IndexInfo.name` in
   the per-table metadata is the user name. The two sources therefore match by table, indexed
   column/property, and type, not by raw name.
@@ -238,10 +239,17 @@ key: the context owns the page buffer, encoded probe/bound keys (`IndexKeyCodec.
 offsets, and reusable ART range frames, all reserved through the memory governor. The context also
 carries the per-read counters and reports per call whether the cap cut off further visible rows,
 so a published index is immutable and safe for concurrent readers. `lookupAll` sorts equal-key
-offsets ascending; `scanRange` returns key-then-offset order. A null key is a miss; a null range
-bound is unbounded; inverted bounds produce zero rows. A store lookup on an index that is not
+offsets ascending; `scanRange` returns key-then-offset order. A null key is a miss; an absent
+(`null` vector) range bound is unbounded, while a present bound holding a null value yields zero
+rows, as native `ArtPrimaryKeyIndex::rangeScan` does; inverted bounds produce zero rows. A store lookup on an index that is not
 served by an index structure (placeholder or `SCAN` fallback) fails with the stable
 unsupported-feature diagnostic rather than returning a value that looks like a miss.
+
+The no-allocation rule covers key values and results. A native call still takes the page leases D1
+requires: a hash probe leases and copies each probed slot page into the context's scratch page,
+and an ART call opens one bounded tree stream with one lease, re-reading its pages because no page
+cache exists. Each lease is a small handle object per call, never per row or per entry; pooling
+leases or adding a page cache waits until a measured lookup operator needs it.
 
 Alternative considered: return `List<Long>` or a Java record per match. Rejected: it violates the
 no-boxing hot-path rule and makes the later index-lookup operator copy results anyway.

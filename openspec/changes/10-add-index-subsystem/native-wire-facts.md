@@ -83,6 +83,9 @@ with fewer primary slots than `1 << currentLevel`, and rejects
 `u32 firstPIPPageIdx`, `u32 padding`.  `DiskArrayCollection::HeaderPage` holds
 `(4096 - 4 - 4) / 16 = 255` headers, then `u32 nextHeaderPage`, then `u32 numHeaders`.
 `nextHeaderPage == 0xFFFFFFFF` terminates the chain; page 0 is the database header and is invalid.
+`DiskArrayCollection::getDiskArray(idx)` addresses header `idx` as page `idx / 255`, slot
+`idx % 255`, so every header page except the last must hold exactly 255 headers; Java rejects a
+partial non-last page instead of shifting later arrays.
 `NUM_PAGE_IDXS_PER_PIP = (4096 - 4) / 4 = 1023`.  A PIP is `u32 nextPipPageIdx` plus 1023 `u32`
 array-page indices; its next link is `0xFFFFFFFF` at the end.  Array pages store
 `bit_ceil(sizeof(Slot<T>))`-sized aligned records, `4096 / alignedStride` per page.
@@ -148,14 +151,26 @@ sort by unsigned edge before descending.
   final 0 terminator.  Equality and ordering compare the resulting byte sequences as unsigned
   lexicographic sequences with length ordering.
 
-`collectDiskRange` / `collectRange` visit children in ascending edge order, test leaf offsets against
-the lower/upper bounds, and use the upper bound to prune subtrees.  Java must preserve the exact
-encoded-byte ordering, not Java `String` ordering.
+`collectDiskRange` visits disk children in serialized order (see above, not necessarily ascending
+edge order), tests leaf offsets against the lower/upper bounds, and uses the upper bound to prune
+subtrees; native capped disk ranges are therefore not key-ordered.  Ladybug4j deliberately returns
+key-then-offset order by sorting child edges, and must preserve the exact encoded-byte ordering,
+not Java `String` ordering.
+
+`ArtPrimaryKeyIndex::rangeScan` returns no rows when a bound vector is present but its value is
+null (`ArtKey::encode` yields an empty key); only an absent bound vector is unbounded.
+
+Native rejects a NUL character in a string value (`Null character not allowed`, observed with the
+released v0.21.1 CLI), so `0x01` is the only escaped byte a stored ART string key can carry.  Every
+encoded key is at least one byte, so native never stores row offsets on the root node: a one-key
+tree is an empty root with one leaf child.  The fixture `Escaped.escapedValue` and `Lone.loneValue`
+indexes cover both facts.
 
 `ArtPrimaryKeyIndexStorageInfo` current form is `{u32 startPageIdx, u32 numPages, u64 treeSize}`.
-The legacy 0.17 entry-list form (variable-length vector of encoded key/offset pairs) is accepted by
-native deserialization only because the storage version cannot distinguish it; Java rejects that
-form as unsupported rather than guessing.
+The v0.21.1 `ArtPrimaryKeyIndexStorageInfo::deserialize` reads only that 16-byte form; a
+`startPageIdx` of `INVALID_PAGE_IDX` selects the in-memory entry path.  The legacy 0.17
+variable-length entry-list buffer is not a v0.21.1 layout; Java keeps any non-16-byte ART buffer
+opaque and unselectable rather than guessing.
 
 ## 4. Benchmark declarations and visibility
 

@@ -148,7 +148,7 @@ final class IndexKeyCodec {
       }
     }
     if (length > MAX_ENCODED_KEY_BYTES) {
-      throw new FormatException(
+      throw new IllegalArgumentException(
           "encoded string key of " + length + " bytes exceeds " + MAX_ENCODED_KEY_BYTES);
     }
     return (int) length;

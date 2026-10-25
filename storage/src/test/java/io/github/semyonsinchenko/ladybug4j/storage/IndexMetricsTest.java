@@ -25,7 +25,7 @@ class IndexMetricsTest {
           IndexFixtures.open("index-db", governor, scope, IndexCapabilities.OPEN)) {
         NodeTable person = opened.table("Person");
         StorageIndex index = person.storageIndex("_PK");
-        IndexMetrics.Snapshot load = index.metrics().snapshot();
+        IndexMetrics.Snapshot load = index.metrics();
         assertTrue(load.pagesRead() > 0);
         assertEquals(IndexAccessMode.NATIVE, load.mode());
         try (ValueVector key = longVector(governor, scope, 42);
@@ -39,7 +39,7 @@ class IndexMetricsTest {
           assertEquals(first, second);
           assertTrue(first.slotsProbed() > 0);
           assertEquals(1, first.entriesReturned());
-          assertEquals(load, index.metrics().snapshot(), "reads never write the slot metrics");
+          assertEquals(load, index.metrics(), "reads never write the slot metrics");
 
           context.metrics().reset();
           assertEquals(-1, index.lookupPrimary(key, 0, offset -> offset != 41, context));
@@ -57,7 +57,7 @@ class IndexMetricsTest {
           IndexFixtures.open("index-db", governor, scope, IndexCapabilities.CLOSED)) {
         NodeTable person = opened.table("Person");
         StorageIndex index = person.storageIndex("personFirstName");
-        IndexMetrics.Snapshot snapshot = index.metrics().snapshot();
+        IndexMetrics.Snapshot snapshot = index.metrics();
         assertEquals(IndexAccessMode.REBUILT, snapshot.mode());
         assertEquals(390, snapshot.rebuildEntries());
         assertTrue(snapshot.rebuildBytes() > 0);
@@ -124,7 +124,7 @@ class IndexMetricsTest {
                 type.equals("HASH"),
                 true);
         RebuildMemory memory = new RebuildMemory(governor);
-        StorageIndex built;
+        OwnedIndex built;
         if (type.equals("HASH")) {
           RebuiltHashIndex.Builder builder =
               RebuiltHashIndex.builder(
@@ -148,7 +148,7 @@ class IndexMetricsTest {
         long peak = memoryMetrics.highWaterBytes();
         assertTrue(peak <= estimate, type + " peak " + peak + " exceeds estimate " + estimate);
         assertTrue(peak * 3 >= estimate, type + " estimate " + estimate + " is loose: " + peak);
-        built.close();
+        built.release();
       }
       assertEquals(0, governor.outstandingBytes());
     }

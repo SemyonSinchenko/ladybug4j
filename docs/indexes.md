@@ -45,7 +45,9 @@ by a rebuild.
 ## Ownership, lifetime, and concurrency
 
 - Native indexes borrow the open `PageFile`; every page lease closes inside the call. No mapped
-  page or `MemorySegment` is retained in the index. `PageFile` lease accounting is synchronized,
+  page or `MemorySegment` is retained in the index. A native call allocates only its lease handles:
+  one per probed hash slot page, or one tree stream and lease per ART call. Pages are copied into
+  the context's scratch buffer and re-read on every call because there is no page cache yet. `PageFile` lease accounting is synchronized,
   so concurrent readers may share it.
 - Rebuilt indexes own governor-accounted heap arrays/arenas for the store's process lifetime.
 - A published index is immutable. Several workers may read it concurrently, each with its own
@@ -56,8 +58,14 @@ by a rebuild.
   most `IndexStore.DEFAULT_LOAD_WAIT` (two minutes) and then fail deterministically; descriptor
   reads and lookups on an already loaded index never wait.
 - An interrupted or scope-cancelled load, rebuild, or traversal publishes nothing and leaves the
-  slot retryable. Corruption (`FormatException`) marks the slot failed for the store's lifetime.
+  slot retryable. Only corruption (`FormatException`) marks the slot failed for the store's
+  lifetime; a pending-artifact refusal, lock timeout, or resource failure leaves it retryable, and
+  caller errors such as an over-long probe key are `IllegalArgumentException`s that never affect
+  the index.
 - A load that observes a WAL or shadow file created after the store opened refuses, like open.
+- An index returned by `IndexStore.storageIndex(...)` is borrowed: `StorageIndex` has no `close()`,
+  only the owning slot releases it, and reads after store close fail with `IllegalStateException`.
+  `StorageIndex.metrics()` returns an immutable snapshot of the slot's load/rebuild accounting.
 - `IndexStore.close()` is idempotent, closes every index slot, and releases partial rebuilds. It
   closes the remaining slots even if one slot fails to close.
 - A failed load/rebuild publishes no index. A denied rebuild falls back to `SCAN` with the reason.
@@ -100,7 +108,9 @@ The `NodeTable` convenience surface delegates to the store:
 
 Range results are in encoded-key-then-offset order; equal-key equality results are in ascending
 node-offset order. A finite cap returns a deterministic prefix; `IndexReadContext.truncated()`
-reports, per call, whether a further visible row was cut off. An unknown index name fails with
+reports, per call, whether a further visible row was cut off. A `null` bound vector is unbounded;
+a present bound whose value is null returns zero rows without reading index content, as native
+`ArtPrimaryKeyIndex::rangeScan` does. An unknown index name fails with
 `IllegalArgumentException`; a range on an index without range support, a placeholder, or a `SCAN`
 fallback fails with the stable `UnsupportedFeatureException` before reading index content.
 
@@ -134,7 +144,10 @@ and every negative mutation's byte offset. Tests verify manifest coverage/hashes
 index fixture and run native-versus-rebuilt-versus-scan-versus-reference differentials for every
 benchmark index, including visibility filtering. Further runtime corruption cases (out-of-range
 overflow link, fingerprint/key mismatch, duplicate visible primary key, out-of-range row offset)
-patch a temporary copy at offsets recorded in the manifest. Every committed ART tree fits in one
+patch a temporary copy at offsets recorded in the manifest. Besides the benchmark shapes, the
+corpus carries negative and minimum `INT64` ART keys (`Comment.length`), `0x01`-escaped string keys
+(`Escaped.escapedValue`; native rejects NUL in strings), and a one-key tree (`Lone.loneValue`).
+Every committed ART tree fits in one
 page, so page-crossing ART reads are covered by a synthetic two-page tree in
 `ArtIndexMultiPageTest`.
 
@@ -143,4 +156,7 @@ page, so page-crossing ART reads are covered by a synthetic two-page tree in
 Index DDL, insert/delete/update, checkpoint serialization, WAL index replay, extension indexes,
 composite keys outside the accepted matrix, and unestablished native layouts fail deterministically
 through the stable unsupported-feature diagnostic before reading pages or allocating durable state.
+Index creation and drop are catalog-entry mutations, so their boundary is the existing
+`CatalogDdl.rejectCreate`/`rejectDrop` placeholder (`LBJ-catalog-ddl`); the storage subsystem adds
+no second DDL entry point.
 The subsystem never writes, repairs, or rewrites a native index file.

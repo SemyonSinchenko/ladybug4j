@@ -16,9 +16,9 @@ import java.util.List;
  * result record on the lookup path. Inserts detect duplicate visible primary keys, and lookups
  * apply cardinality and visibility before publishing an offset.
  *
- * <p>Lifetime: owned by one {@link IndexStore} and released by {@link #close()}.
+ * <p>Lifetime: owned by one {@link IndexStore} and released by {@link #release()}.
  */
-final class RebuiltHashIndex implements StorageIndex {
+final class RebuiltHashIndex implements OwnedIndex {
 
   private final IndexInfo info;
   private final IndexKeyType keyType;
@@ -208,12 +208,12 @@ final class RebuiltHashIndex implements StorageIndex {
   }
 
   @Override
-  public IndexMetrics metrics() {
-    return metrics;
+  public IndexMetrics.Snapshot metrics() {
+    return metrics.snapshot();
   }
 
   @Override
-  public synchronized void close() {
+  public synchronized void release() {
     if (!closed) {
       closed = true;
       memory.close();
@@ -223,7 +223,7 @@ final class RebuiltHashIndex implements StorageIndex {
   private void ensureOpen() {
     IndexCancellation.check(scope);
     if (closed) {
-      throw new FormatException("rebuilt hash index " + info.name() + " is closed");
+      throw new IllegalStateException("rebuilt hash index " + info.name() + " is closed");
     }
   }
 
