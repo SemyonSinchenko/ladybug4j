@@ -57,7 +57,7 @@
 
 - [x] 9.1 Regenerate `support-matrix.json` and `build-manifest.json`, confirming binder/function entries claim only the benchmark subset and no new compatibility level; verify `checkBuildManifest` passes.
 - [x] 9.2 Run `timeout 300s ./gradlew :function:test :binder:test :catalog:test :storage:test --no-daemon` and the `:main` architecture tests, then `timeout 300s ./gradlew checkFormat --no-daemon`, `timeout 300s ./gradlew check --no-daemon`, and `git diff --check`; verify all pass.
-- [ ] 9.3 Verify the stage is a complete deliverable: `git status --porcelain` shows no untracked stage implementation, fixture, spec, or manifest file; report files changed, tests run, and tests intentionally not run.
+- [x] 9.3 Verify the stage is a complete deliverable: `git status --porcelain` shows no untracked stage implementation, fixture, spec, or manifest file; report files changed, tests run, and tests intentionally not run.
 
 ## Workflow follow-up
 
