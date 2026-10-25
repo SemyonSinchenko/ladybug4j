@@ -1,0 +1,344 @@
+package io.github.semyonsinchenko.ladybug4j.binder;
+
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.AggregateFunctionExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.LiteralExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.NodeExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.RelExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.ScalarFunctionExpression;
+import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
+import io.github.semyonsinchenko.ladybug4j.catalog.CatalogSnapshot;
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
+import io.github.semyonsinchenko.ladybug4j.parser.query.MatchClause;
+import io.github.semyonsinchenko.ladybug4j.parser.query.ReadingClause;
+import io.github.semyonsinchenko.ladybug4j.parser.query.RegularQuery;
+import io.github.semyonsinchenko.ladybug4j.parser.query.SingleQuery;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Optional;
+import java.util.OptionalLong;
+import java.util.Set;
+
+/**
+ * Port of native {@code bind_query.cpp} plus the {@code BoundStatementRewriter} that native {@code
+ * Binder::bind} runs: consecutive {@code MATCH} clauses merge, query-graph labels are pruned by
+ * connectivity (without failing on an empty result), and {@code ANY} projections become {@code
+ * STRING}. Errors native raises only while planning or mapping are raised last, in that order:
+ * invalid {@code SKIP}/{@code LIMIT} values, then aggregates outside the projection. Constructs
+ * native accepts but Ladybug4j does not evaluate (pattern-valued or {@code TIMESTAMP}-keyed
+ * projections) are rejected after every native error check.
+ */
+final class QueryBinder {
+
+  private static final String SKIP_LIMIT_VALUE =
+      "Runtime exception: The number of rows to skip/limit must be a non-negative integer.";
+
+  private final BindingState state;
+  private final ExpressionBinder expressions;
+  private final MatchBinder matches;
+  private final ProjectionBinder projections;
+
+  QueryBinder(BindingState state) {
+    this.state = state;
+    this.expressions = new ExpressionBinder(state);
+    GraphPatternBinder patterns = new GraphPatternBinder(state, expressions);
+    this.matches = new MatchBinder(expressions, patterns);
+    this.projections = new ProjectionBinder(state, expressions);
+  }
+
+  BoundRegularQuery bind(RegularQuery query, CatalogSnapshot snapshot) {
+    if (query.singleQueries().size() != 1 || !query.singleQueries().get(0).queryParts().isEmpty()) {
+      throw new IllegalArgumentException("the parser admits one single query without WITH parts");
+    }
+    SingleQuery single = query.singleQueries().get(0);
+    state.scope.clear();
+    List<MatchBinder.Bound> clauses = new ArrayList<>();
+    for (ReadingClause clause : single.readingClauses()) {
+      clauses.add(matches.bindMatchClause((MatchClause) clause));
+    }
+    ProjectionBinder.Bound projection = projections.bindReturnClause(single.returnClause());
+
+    MatchBinder.Bound match = mergeMatchClauses(clauses);
+    if (match != null) {
+      for (QueryGraphState graph : match.collection.graphs) {
+        pruneLabels(graph);
+      }
+      match.predicate = match.predicate == null ? null : republishPatterns(match.predicate);
+    }
+    OptionalLong skip = rowCount(projection.skip());
+    OptionalLong limit = rowCount(projection.limit());
+    if (match != null && match.predicate != null) {
+      AggregateFunctionExpression aggregate = firstAggregate(match.predicate);
+      if (aggregate != null) {
+        throw new BinderException(
+            "Cannot evaluate expression with type AGGREGATE_FUNCTION.", aggregate.span());
+      }
+    }
+    if (!projection.body().hasAggregates()) {
+      for (BoundExpression key : projection.body().orderByExpressions()) {
+        AggregateFunctionExpression aggregate = firstAggregate(key);
+        if (aggregate != null) {
+          throw new BinderException(
+              "Cannot evaluate expression with type AGGREGATE_FUNCTION.", aggregate.span());
+        }
+      }
+    }
+    BoundProjectionBody body = solveDefaultTypes(republishPatterns(projection.body()), skip, limit);
+    requireEvaluableProjection(body);
+
+    List<BoundStatementResult.Column> columns = new ArrayList<>();
+    for (int i = 0; i < body.projectionExpressions().size(); i++) {
+      BoundExpression expression = body.projectionExpressions().get(i);
+      columns.add(
+          new BoundStatementResult.Column(
+              projection.columnNames().get(i),
+              expression.type(),
+              expression.nullable(),
+              expression));
+    }
+    BoundStatementResult result = new BoundStatementResult(columns);
+    List<BoundMatchClause> readingClauses =
+        match == null
+            ? List.of()
+            : List.of(
+                new BoundMatchClause(
+                    match.collection.snapshot(), Optional.ofNullable(match.predicate), match.type));
+    NormalizedSingleQuery normalized =
+        new NormalizedSingleQuery(List.of(new NormalizedQueryPart(readingClauses, body)), result);
+    return new BoundRegularQuery(
+        List.of(normalized),
+        result,
+        new BindingDependencies(snapshot.version(), state.registry.version()));
+  }
+
+  /** Native {@code NormalizedQueryPartMatchRewriter}: one leading clause absorbs the others. */
+  private MatchBinder.Bound mergeMatchClauses(List<MatchBinder.Bound> clauses) {
+    if (clauses.isEmpty()) {
+      return null;
+    }
+    MatchBinder.Bound leading = clauses.get(0);
+    for (int i = 1; i < clauses.size(); i++) {
+      MatchBinder.Bound other = clauses.get(i);
+      leading.collection.merge(other.collection);
+      leading.predicate = expressions.combineAnd(leading.predicate, other.predicate);
+    }
+    return leading;
+  }
+
+  /**
+   * Native {@code QueryGraphLabelAnalyzer::pruneLabel} with {@code throwOnViolate = false}: each
+   * node keeps the tables its relationships can connect to, then each relationship keeps the groups
+   * that connect its current endpoint tables. Entries may become empty.
+   */
+  private static void pruneLabels(QueryGraphState graph) {
+    for (NodeState node : List.copyOf(graph.nodes)) {
+      for (RelState rel : graph.rels) {
+        boolean isSrc = rel.src.uniqueName.equals(node.uniqueName);
+        boolean isDst = rel.dst.uniqueName.equals(node.uniqueName);
+        Set<Long> candidates = new HashSet<>();
+        for (CatalogEntry entry : rel.entries) {
+          if (rel.undirected ? isSrc || isDst : isSrc) {
+            candidates.addAll(endpointTables(entry, true));
+          }
+          if (rel.undirected ? isSrc || isDst : !isSrc && isDst) {
+            candidates.addAll(endpointTables(entry, false));
+          }
+        }
+        if (candidates.isEmpty()) {
+          continue;
+        }
+        node.entries.removeIf(entry -> !candidates.contains(entry.oid().value()));
+      }
+    }
+    for (RelState rel : graph.rels) {
+      Set<Long> srcTables = tableIds(rel.src.entries);
+      Set<Long> dstTables = tableIds(rel.dst.entries);
+      rel.entries.removeIf(
+          entry -> {
+            Set<Long> relSrc = endpointTables(entry, true);
+            Set<Long> relDst = endpointTables(entry, false);
+            boolean forward = overlaps(srcTables, relSrc) && overlaps(dstTables, relDst);
+            boolean backward = overlaps(dstTables, relSrc) && overlaps(srcTables, relDst);
+            return !(forward || (rel.undirected && backward));
+          });
+    }
+  }
+
+  private static Set<Long> endpointTables(CatalogEntry relGroup, boolean source) {
+    Set<Long> tables = new HashSet<>();
+    for (CatalogEntry.RelTableInfo info :
+        ((CatalogEntry.RelGroupPayload) relGroup.payload()).relTableInfos()) {
+      tables.add(source ? info.srcTableId() : info.dstTableId());
+    }
+    return tables;
+  }
+
+  private static Set<Long> tableIds(List<CatalogEntry> entries) {
+    Set<Long> ids = new HashSet<>();
+    for (CatalogEntry entry : entries) {
+      ids.add(entry.oid().value());
+    }
+    return ids;
+  }
+
+  private static boolean overlaps(Set<Long> left, Set<Long> right) {
+    for (Long id : left) {
+      if (right.contains(id)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * Native shares one mutable pattern object between the query graph and every expression that
+   * references it, so variable reuse, the self-loop rewrite, and label pruning are visible
+   * everywhere. Ladybug4j publishes immutable snapshots while binding, so every node and
+   * relationship reference is replaced by its final state once the patterns stop changing.
+   */
+  private BoundExpression republishPatterns(BoundExpression expression) {
+    return switch (expression) {
+      case NodeExpression node ->
+          state.nodes.get(node.uniqueName()).snapshot(node.alias(), node.span());
+      case RelExpression rel -> state.rels.get(rel.uniqueName()).snapshot(rel.alias(), rel.span());
+      case ScalarFunctionExpression function ->
+          new ScalarFunctionExpression(
+              function.expressionType(),
+              function.overload(),
+              republishPatterns(function.children()),
+              function.type(),
+              function.nullable(),
+              function.alias(),
+              function.span());
+      case AggregateFunctionExpression aggregate ->
+          new AggregateFunctionExpression(
+              aggregate.uniqueName(),
+              aggregate.overload(),
+              republishPatterns(aggregate.children()),
+              aggregate.alias(),
+              aggregate.span());
+      case PropertyExpression property -> property;
+      case LiteralExpression literal -> literal;
+    };
+  }
+
+  private List<BoundExpression> republishPatterns(List<BoundExpression> expressions) {
+    List<BoundExpression> result = new ArrayList<>(expressions.size());
+    for (BoundExpression expression : expressions) {
+      result.add(republishPatterns(expression));
+    }
+    return result;
+  }
+
+  private BoundProjectionBody republishPatterns(BoundProjectionBody body) {
+    return new BoundProjectionBody(
+        body.distinct(),
+        republishPatterns(body.projectionExpressions()),
+        republishPatterns(body.groupByExpressions()),
+        republishPatterns(body.aggregateExpressions()),
+        republishPatterns(body.orderByExpressions()),
+        body.ascending(),
+        body.skip(),
+        body.limit());
+  }
+
+  /** Native {@code ExpressionUtil::evaluateAsSkipLimit}: a non-negative integer literal. */
+  private static OptionalLong rowCount(Optional<ProjectionBinder.RowCount> rowCount) {
+    if (rowCount.isEmpty()) {
+      return OptionalLong.empty();
+    }
+    BoundValue value = rowCount.get().value();
+    if (value instanceof BoundValue.NullValue) {
+      // Native reaches an UNREACHABLE_CODE assertion for an untyped NULL row count.
+      UnsupportedExpressions.reject("NULL as a SKIP/LIMIT row count");
+    }
+    if (value instanceof BoundValue.Int64Value int64 && int64.value() >= 0) {
+      return OptionalLong.of(int64.value());
+    }
+    throw new BinderException(SKIP_LIMIT_VALUE, rowCount.get().span());
+  }
+
+  private static AggregateFunctionExpression firstAggregate(BoundExpression expression) {
+    if (expression instanceof AggregateFunctionExpression aggregate) {
+      return aggregate;
+    }
+    for (BoundExpression child : expression.children()) {
+      AggregateFunctionExpression found = firstAggregate(child);
+      if (found != null) {
+        return found;
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Native {@code DefaultTypeSolver}: projected and ordering expressions still typed {@code ANY}
+   * (untyped NULL literals) become {@code STRING}. Native casts the shared object, so every list
+   * holding the same expression sees the new type.
+   */
+  private static BoundProjectionBody solveDefaultTypes(
+      BoundProjectionBody body, OptionalLong skip, OptionalLong limit) {
+    Set<String> solved = new HashSet<>();
+    for (BoundExpression expression : body.projectionExpressions()) {
+      if (expression.type().id() == LogicalTypeId.ANY) {
+        solved.add(expression.uniqueName());
+      }
+    }
+    for (BoundExpression expression : body.orderByExpressions()) {
+      if (expression.type().id() == LogicalTypeId.ANY) {
+        solved.add(expression.uniqueName());
+      }
+    }
+    return new BoundProjectionBody(
+        body.distinct(),
+        solve(body.projectionExpressions(), solved),
+        solve(body.groupByExpressions(), solved),
+        body.aggregateExpressions(),
+        solve(body.orderByExpressions(), solved),
+        body.ascending(),
+        skip,
+        limit);
+  }
+
+  private static List<BoundExpression> solve(
+      List<BoundExpression> expressions, Set<String> solved) {
+    List<BoundExpression> result = new ArrayList<>();
+    for (BoundExpression expression : expressions) {
+      if (solved.contains(expression.uniqueName())
+          && expression instanceof LiteralExpression literal) {
+        result.add(literal.withType(LogicalType.STRING));
+      } else {
+        result.add(expression);
+      }
+    }
+    return result;
+  }
+
+  /**
+   * Native binds pattern-valued projections and orders, groups, or deduplicates {@code TIMESTAMP}
+   * values; Ladybug4j evaluates none of these yet.
+   */
+  private static void requireEvaluableProjection(BoundProjectionBody body) {
+    for (BoundExpression expression : body.projectionExpressions()) {
+      LogicalTypeId type = expression.type().id();
+      if (type == LogicalTypeId.NODE || type == LogicalTypeId.REL) {
+        UnsupportedTypes.reject("projection of " + type + " value " + expression.render());
+      }
+    }
+    List<BoundExpression> keyed = new ArrayList<>(body.orderByExpressions());
+    keyed.addAll(body.groupByExpressions());
+    if (body.distinct()) {
+      keyed.addAll(body.projectionExpressions());
+    }
+    for (BoundExpression expression : keyed) {
+      LogicalTypeId type = expression.type().id();
+      if (!FunctionRegistry.BENCHMARK_TYPES.contains(type)) {
+        UnsupportedTypes.reject(
+            "ordering, grouping, or DISTINCT over " + type + ": " + expression.render());
+      }
+    }
+  }
+}

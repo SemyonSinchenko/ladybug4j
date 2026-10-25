@@ -1,0 +1,13 @@
+registry ladybug4j-functions-v0.21.1-stage12-1
+MATCH
+  graph 0
+    node _0_c tables=[Comment]
+    node _2_p tables=[Person]
+    node _6_l tables=[Place]
+    rel _4_ tables=[commentHasCreator] src=_0_c dst=_2_p
+    rel _8_ tables=[personIsLocatedIn] src=_2_p dst=_6_l
+  where AND(IS_NOT_NULL(_0_c.content),EQUALS(_6_l.name,_10_Berlin)) : BOOL?
+RETURN
+  item COUNT(DISTINCT _0_c.ID) : INT64 as num_comments
+  aggregate COUNT(DISTINCT _0_c.ID) : INT64 as num_comments
+column num_comments : INT64

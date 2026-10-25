@@ -1,0 +1,13 @@
+registry ladybug4j-functions-v0.21.1-stage12-1
+MATCH
+  graph 0
+    node _0_f tables=[Forum]
+    node _2_p tables=[Person]
+    rel _4_ tables=[hasMember] src=_0_f dst=_2_p
+  where AND(CONTAINS(_0_f.title,_6_John Brown),CONTAINS(_2_p.lastName,_7_Choi)) : BOOL?
+RETURN DISTINCT
+  item _2_p.firstName : STRING?
+  item _2_p.lastName : STRING?
+  limit 10
+column p.firstName : STRING?
+column p.lastName : STRING?

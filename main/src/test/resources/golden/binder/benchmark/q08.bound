@@ -1,0 +1,10 @@
+registry ladybug4j-functions-v0.21.1-stage12-1
+MATCH
+  graph 0
+    node _0_p tables=[Person]
+    node _2_f tables=[Forum]
+    rel _4_ tables=[hasModerator] src=_2_f dst=_0_p
+  where AND(GREATER_THAN(_0_p.birthday,_7_1990-01-01),CONTAINS(_2_f.title,_8_Emilio Fernandez)) : BOOL?
+RETURN DISTINCT
+  item _0_p.ID : INT64?
+column p.ID : INT64?

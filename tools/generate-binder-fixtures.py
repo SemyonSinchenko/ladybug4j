@@ -1,0 +1,522 @@
+#!/usr/bin/env python3
+"""Generate/check the binder oracle fixtures (stage 12, design D10).
+
+Stdlib-only. The oracle is the released v0.21.1 liblbug shared library (shared loading in
+lbug_oracle.py). Each corpus entry runs in its own child process against a throwaway
+in-memory database holding only the benchmark schema: `lbug_connection_prepare` binds and
+plans the exact query text, and a successfully prepared statement is executed on the empty
+tables so the result reports native column names, LogicalTypeID codes, and the native renderings
+of up to MAX_ROWS result rows (constant projections produce one row, which pins folding). Errors
+keep their exact message and the phase (prepare or execute) that raised them.
+
+Usage:
+    python3 tools/generate-binder-fixtures.py            # rerun the oracle, rewrite expected.json + manifest
+    python3 tools/generate-binder-fixtures.py --check    # verify committed fixtures (no oracle)
+    python3 tools/generate-binder-fixtures.py --worker <lib>   # internal: one entry, JSON on stdin/stdout
+"""
+
+from __future__ import annotations
+
+import ctypes
+import json
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+# The worker runs isolated (-I), so name the shared helper's directory explicitly.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from lbug_oracle import (  # noqa: E402
+    NATIVE_TARGET,
+    FlatTuple,
+    Value,
+    ORACLE_ASSET,
+    REPO,
+    SCHEMA_FILE,
+    LogicalType,
+    PreparedStatement,
+    QueryResult,
+    benchmark_schema,
+    close,
+    load,
+    open_in_memory,
+    oracle_library,
+    read_restricted_yaml,
+    sha,
+    version,
+)
+
+ROOT = REPO / "fixtures/native-v47/binder"
+CORPUS = ROOT / "corpus.yaml"
+EXPECTED = ROOT / "expected.json"
+MANIFEST = ROOT / "binder-fixture-manifest.json"
+SCHEMA = "ladybug4j.binder-fixture-manifest/1"
+EXPECTED_SCHEMA = "ladybug4j.binder-oracle-expectations/1"
+ORACLE = {
+    **ORACLE_ASSET,
+    "entryPoint": "lbug_connection_prepare, then lbug_connection_execute, on an in-memory "
+    "database holding only the benchmark schema",
+    "source": "released binary used as-is; no compilation performed",
+}
+
+MAX_ROWS = 3
+
+# Native message prefix -> outcome; a successfully executed statement is `bound`.
+PREFIXES = {
+    "Binder exception: ": "binder-error",
+    "Catalog exception: ": "catalog-error",
+    "Conversion exception: ": "conversion-error",
+    "Runtime exception: ": "runtime-error",
+}
+# A native exception without a class prefix (plain `common::Exception`).
+PLAIN_ERROR = "plain-error"
+INTENTS = {"bound", "unsupported", PLAIN_ERROR, *PREFIXES.values()}
+FIELDS = {"id", "intent", "query", "query-file", "feature", "span", "span-occurrence", "note"}
+UNSUPPORTED_FEATURES = {
+    "LBJ-binder-unsupported-expressions",
+    "LBJ-binder-unsupported-literals",
+    "LBJ-binder-unsupported-casts",
+    "LBJ-binder-unsupported-types",
+    "LBJ-binder-unsupported-patterns",
+    "LBJ-function-unsupported-builtin",
+}
+# Coverage the corpus must keep (task 1.3); prefixes of entry ids.
+REQUIRED_ID_PREFIXES = [
+    "benchmark-q",
+    "cmp-int64-",
+    "cmp-string-",
+    "cmp-date-",
+    "cmp-bool-",
+    "cmp-node-internal-id",
+    "cmp-mismatch-",
+    "cmp-null-",
+    "and-",
+    "is-not-null-",
+    "contains-",
+    "contains-mismatch-",
+    "date-valid-",
+    "date-invalid-",
+    "count-",
+    "count-star",
+    "count-distinct-",
+    "group-",
+    "nested-aggregate",
+    "aggregate-in-where",
+    "order-",
+    "skip-",
+    "limit-",
+    "label-",
+    "rel-type-",
+    "rel-self-loop",
+    "rel-undirected",
+    "variable-unknown",
+    "reuse-",
+    "anonymous-",
+    "disconnected-",
+    "property-",
+    "inline-map-",
+    "literal-null",
+    "unicode-",
+    "shared-constant",
+    "function-unknown",
+    "unsupported-",
+]
+
+# Task 1.1: the v0.21.1 source lines the binder port relies on, as (fact, path, text[, occurrence]);
+# the 1-based occurrence picks among repeated lines. `generate` re-reads each line with
+# `git show v0.21.1:<path>` from the ladybug/ checkout; `--check` only verifies the manifest.
+NATIVE_FACTS = [
+    ("unique expression names", "src/binder/binder.cpp",
+     'return "_" + std::to_string(lastExpressionId++) + "_" + name;'),
+    ("boolean simplification before folding", "src/binder/expression_binder.cpp",
+     "expression = simplifyExpression(expression);"),
+    ("constant folding condition", "src/binder/expression_binder.cpp",
+     "if (ConstantExpressionVisitor::needFold(*expression)) {"),
+    ("folded literal keeps the original rendering as alias", "src/binder/expression_binder.cpp",
+     "result->setAlias(expression->toString());"),
+    ("forceCast allocates a type-name literal", "src/binder/expression_binder.cpp",
+     "expression_vector{expression, createLiteralExpression(Value(targetType.toString()))};"),
+    ("string literal cast to DATE folds", "src/binder/expression_binder.cpp",
+     "expression->dataType == LogicalType::STRING() && LogicalTypeUtils::isDate(targetType)) {"),
+    ("implicit cast message", "src/binder/expression_binder.cpp",
+     '"Expression {} has data type {} but expected {}. Implicit cast is not supported.",'),
+    ("scope insert never overwrites", "src/binder/binder_scope.cpp",
+     "nameToExprIdx.insert({varName, expressions.size()});"),
+    ("node label literal consumes an expression id", "src/binder/bind/bind_graph_pattern.cpp",
+     "queryNode->setLabelExpression(function::LabelFunction::rewriteFunc(input));"),
+    ("rel label literal consumes an expression id", "src/binder/bind/bind_graph_pattern.cpp",
+     "queryRel->setLabelExpression(function::LabelFunction::rewriteFunc(input));"),
+    ("undirected rel direction variable", "src/binder/bind/bind_graph_pattern.cpp",
+     "queryRel->getUniqueName() + InternalKeyword::DIRECTION));"),
+    ("left arrow makes the right node the source", "src/binder/bind/bind_graph_pattern.cpp",
+     "srcNode = rightNode;"),
+    ("reused relationship variable", "src/binder/bind/bind_graph_pattern.cpp",
+     '" to relationship with same name is not supported.");'),
+    ("label reuse replaces entries of an unlabelled node", "src/binder/bind/bind_graph_pattern.cpp",
+     "queryNode->setEntries(otherNodeEntries.first);"),
+    ("node inline map values are force cast", "src/binder/bind/bind_graph_pattern.cpp",
+     "boundRhs = expressionBinder.forceCast(boundRhs, boundLhs->dataType);"),
+    ("rel inline map values are implicitly cast, then stored", "src/binder/bind/bind_graph_pattern.cpp",
+     "queryRel->addPropertyDataExpr(propertyName, std::move(boundRhs));"),
+    ("table entries sorted by table ID", "src/binder/bind/bind_graph_pattern.cpp",
+     "return a->getTableID() < b->getTableID();"),
+    ("unknown table message (node labels; repeated for rel types)",
+     "src/binder/bind/bind_graph_pattern.cpp",
+     'throw BinderException(std::format("Table {} does not exist.", name));', 1),
+    ("node label kind message", "src/binder/bind/bind_graph_pattern.cpp",
+     'std::format("Cannot bind {} as a node pattern label.", entry->getName()));'),
+    ("rel label kind message", "src/binder/bind/bind_graph_pattern.cpp",
+     '"Cannot bind {} as a relationship pattern label.", entry->getName()));'),
+    ("self-loop rewrite", "src/binder/bind/read/bind_match.cpp",
+     "auto newDst = createQueryNode(dst->getVariableName(), dst->getEntries());"),
+    ("self-loop predicates conjoined first", "src/binder/bind/read/bind_match.cpp",
+     "where = expressionBinder.combineBooleanExpressions(ExpressionType::AND, predicate, where);"),
+    ("inline maps conjoined with WHERE after the self-loop predicates",
+     "src/binder/bind/read/bind_match.cpp",
+     "where = expressionBinder.combineBooleanExpressions(ExpressionType::AND, predicate,", 2),
+    ("query graph merge order", "src/binder/query/query_graph.cpp",
+     "queryGraphToAdd.merge(queryGraph);"),
+    ("implicit grouping keys extended by internal IDs", "src/binder/bind/bind_projection_clause.cpp",
+     "augmentedGroupByExpressions.push_back(node.getInternalID());"),
+    ("ORDER BY scope reset after aggregation or DISTINCT", "src/binder/bind/bind_projection_clause.cpp",
+     "if (boundProjectionBody.hasAggregateExpressions() || boundProjectionBody.isDistinct()) {"),
+    ("nested aggregation message", "src/binder/bind/bind_projection_clause.cpp",
+     'std::format("Expression {} contains nested aggregation.", expr.toString()));'),
+    ("SKIP/LIMIT must be literal", "src/binder/bind/bind_projection_clause.cpp",
+     '"The number of rows to skip/limit must be a parameter/literal expression.");'),
+    ("SKIP/LIMIT value check at mapping", "src/binder/expression/expression_util.cpp",
+     'auto errorMsg = "The number of rows to skip/limit must be a non-negative integer.";'),
+    ("comparison type mismatch message", "src/binder/bind_expression/bind_comparison_expression.cpp",
+     'throw BinderException(std::format("Type Mismatch: Cannot compare types {} and {}",'),
+    ("node comparison rewritten to internal IDs", "src/binder/bind_expression/bind_comparison_expression.cpp",
+     "newChildren.push_back(child->constCast<NodeOrRelExpression>().getInternalID());"),
+    ("zero-argument aggregate gets a counter prefix", "src/binder/bind_expression/bind_function_expression.cpp",
+     "uniqueExpressionName = binder->getUniqueExpressionName(uniqueExpressionName);"),
+    ("missing property message", "src/binder/bind_expression/bind_property_expression.cpp",
+     '"Cannot find property " + propertyName + " for " + child.toString() + ".");'),
+    ("unknown variable message", "src/common/exception/message.cpp",
+     'return std::format("Variable {} is not in scope.", varName);'),
+    ("unknown function message", "src/catalog/catalog.cpp",
+     'std::string message = std::format("function {} does not exist.", entryName);'),
+    ("function mismatch message", "src/function/built_in_function_utils.cpp",
+     'std::string result = std::format("Function {} did not receive correct arguments:\\n", name);'),
+    ("COUNT node/rel argument rewrite", "src/function/aggregate/count.cpp",
+     "return arg->constCast<NodeExpression>().getInternalID();"),
+    ("date parsing", "src/common/types/date_t.cpp",
+     'throw ConversionException("Error occurred during parsing date. Given: \\"" +'),
+    ("DATE alias of TO_DATE", "src/include/function/cast/vector_cast_functions.h",
+     "using alias = CastToDateFunction;"),
+]
+
+
+def read_corpus() -> list[dict]:
+    return read_restricted_yaml(CORPUS, FIELDS)
+
+
+def span_offset(query: str, text: str, occurrence: int) -> int:
+    """The code-point offset of the requested occurrence of `text` in `query`, or -1."""
+    position = -1
+    for _ in range(occurrence + 1):
+        position = query.find(text, position + 1)
+        if position < 0:
+            return -1
+    return len(query[:position])
+
+
+def resolve(entry: dict) -> dict:
+    """Validate one corpus entry and return its expectation skeleton with the exact query."""
+    ident = entry.get("id")
+    intent = entry.get("intent")
+    if not ident or intent not in INTENTS:
+        raise SystemExit(f"corpus entry {entry}: needs an id and an intent in {sorted(INTENTS)}")
+    if ("query" in entry) == ("query-file" in entry):
+        raise SystemExit(f"{ident}: needs exactly one of query or query-file")
+    query = entry["query"] if "query" in entry else (REPO / entry["query-file"]).read_text()
+    if "\x00" in query:
+        raise SystemExit(f"{ident}: NUL bytes cannot pass through the C API")
+    if (intent == "unsupported") != ("feature" in entry):
+        raise SystemExit(f"{ident}: feature is required exactly for unsupported entries")
+    if "feature" in entry and entry["feature"] not in UNSUPPORTED_FEATURES:
+        raise SystemExit(f"{ident}: unknown unsupported feature {entry['feature']}")
+    is_error = intent not in {"bound", "unsupported"}
+    if is_error != ("span" in entry):
+        raise SystemExit(f"{ident}: span is required exactly for error entries")
+    result = {"id": ident, "intent": intent, "query": query}
+    if "query-file" in entry:
+        result["queryFile"] = entry["query-file"]
+    if "feature" in entry:
+        result["feature"] = entry["feature"]
+    if is_error:
+        occurrence = int(entry.get("span-occurrence", "0"))
+        offset = span_offset(query, entry["span"], occurrence)
+        if offset < 0:
+            raise SystemExit(f"{ident}: span occurrence {occurrence} not found in the query")
+        if "span-occurrence" not in entry and query.count(entry["span"]) != 1:
+            raise SystemExit(f"{ident}: ambiguous span text needs span-occurrence")
+        result["span"] = {"text": entry["span"], "startOffset": offset}
+    elif "span-occurrence" in entry:
+        raise SystemExit(f"{ident}: span-occurrence without span")
+    return result
+
+
+def classify(answer: dict) -> dict:
+    message = answer["message"]
+    if message is None:
+        return {
+            "outcome": "bound",
+            "phase": None,
+            "message": None,
+            "columns": answer["columns"],
+            "rows": answer["rows"],
+        }
+    outcome = next(
+        (outcome for prefix, outcome in PREFIXES.items() if message.startswith(prefix)), PLAIN_ERROR
+    )
+    return {"outcome": outcome, "phase": answer["phase"], "message": message, "columns": None, "rows": None}
+
+
+# Oracle access
+
+
+def string_result(lib, pointer: int) -> str:
+    text = ctypes.string_at(pointer).decode()
+    lib.lbug_destroy_string(ctypes.c_void_p(pointer))
+    return text
+
+
+def worker(library_path: str) -> None:
+    """Prepare and execute one query on the empty benchmark schema; print the outcome as JSON."""
+    request = json.loads(sys.stdin.read())
+    lib = load(library_path)
+    database, connection = open_in_memory(lib)
+    for ddl in request["schema"]:
+        result = QueryResult()
+        lib.lbug_connection_query(ctypes.byref(connection), ddl.encode(), ctypes.byref(result))
+        ok = lib.lbug_query_result_is_success(ctypes.byref(result))
+        lib.lbug_query_result_destroy(ctypes.byref(result))
+        if not ok:
+            raise SystemExit(f"schema statement failed: {ddl}")
+    answer = {"version": version(lib), "phase": None, "message": None, "columns": None, "rows": None}
+    statement = PreparedStatement()
+    lib.lbug_connection_prepare(
+        ctypes.byref(connection), request["query"].encode(), ctypes.byref(statement)
+    )
+    if not lib.lbug_prepared_statement_is_success(ctypes.byref(statement)):
+        answer["phase"] = "prepare"
+        answer["message"] = string_result(
+            lib, lib.lbug_prepared_statement_get_error_message(ctypes.byref(statement))
+        )
+    else:
+        result = QueryResult()
+        lib.lbug_connection_execute(
+            ctypes.byref(connection), ctypes.byref(statement), ctypes.byref(result)
+        )
+        if lib.lbug_query_result_is_success(ctypes.byref(result)):
+            columns = []
+            for index in range(lib.lbug_query_result_get_num_columns(ctypes.byref(result))):
+                name = ctypes.c_void_p()
+                lib.lbug_query_result_get_column_name(
+                    ctypes.byref(result), ctypes.c_uint64(index), ctypes.byref(name)
+                )
+                data_type = LogicalType()
+                lib.lbug_query_result_get_column_data_type(
+                    ctypes.byref(result), ctypes.c_uint64(index), ctypes.byref(data_type)
+                )
+                type_id = lib.lbug_data_type_get_id(ctypes.byref(data_type))
+                lib.lbug_data_type_destroy(ctypes.byref(data_type))
+                columns.append({"name": string_result(lib, name.value), "typeId": type_id})
+            answer["columns"] = columns
+            rows = []
+            while len(rows) < MAX_ROWS and lib.lbug_query_result_has_next(ctypes.byref(result)):
+                row = FlatTuple()
+                lib.lbug_query_result_get_next(ctypes.byref(result), ctypes.byref(row))
+                values = []
+                for index in range(len(columns)):
+                    value = Value()
+                    lib.lbug_flat_tuple_get_value(
+                        ctypes.byref(row), ctypes.c_uint64(index), ctypes.byref(value)
+                    )
+                    if lib.lbug_value_is_null(ctypes.byref(value)):
+                        values.append(None)
+                    else:
+                        values.append(string_result(lib, lib.lbug_value_to_string(ctypes.byref(value))))
+                    lib.lbug_value_destroy(ctypes.byref(value))
+                lib.lbug_flat_tuple_destroy(ctypes.byref(row))
+                rows.append(values)
+            answer["rows"] = rows
+        else:
+            answer["phase"] = "execute"
+            answer["message"] = string_result(
+                lib, lib.lbug_query_result_get_error_message(ctypes.byref(result))
+            )
+        lib.lbug_query_result_destroy(ctypes.byref(result))
+    lib.lbug_prepared_statement_destroy(ctypes.byref(statement))
+    close(lib, database, connection)
+    print(json.dumps(answer))
+
+
+def run_oracle(library: Path, query: str) -> dict:
+    request = {"query": query, "schema": benchmark_schema()}
+    with tempfile.TemporaryDirectory() as scratch:
+        result = subprocess.run(
+            [sys.executable, "-I", str(Path(__file__).resolve()), "--worker", str(library)],
+            input=json.dumps(request),
+            text=True,
+            capture_output=True,
+            cwd=scratch,
+            timeout=60,
+        )
+    if result.returncode:
+        raise SystemExit(f"oracle worker failed ({result.returncode}): {result.stderr}")
+    answer = json.loads(result.stdout)
+    if answer["version"] != ORACLE["reportedVersion"]:
+        raise SystemExit(f"wrong oracle version {answer['version']!r}")
+    return answer
+
+
+# Generation and checking
+
+
+def native_facts() -> list[dict]:
+    """Locate every cited source line at the pinned tag (needs the ladybug/ checkout)."""
+    facts = []
+    sources: dict[str, list[str]] = {}
+    for fact, path, text, *occurrence in NATIVE_FACTS:
+        if path not in sources:
+            shown = subprocess.run(
+                ["git", "-C", str(REPO / "ladybug"), "show", f"{NATIVE_TARGET['tag']}:{path}"],
+                capture_output=True,
+                text=True,
+                timeout=60,
+            )
+            if shown.returncode:
+                raise SystemExit(f"git show {NATIVE_TARGET['tag']}:{path} failed: {shown.stderr}")
+            sources[path] = shown.stdout.splitlines()
+        lines = [n for n, line in enumerate(sources[path], 1) if text in line]
+        wanted = occurrence[0] if occurrence else 1
+        if len(lines) < wanted or (not occurrence and len(lines) != 1):
+            raise SystemExit(f"native fact {fact!r}: {len(lines)} matching lines in {path}")
+        facts.append({"fact": fact, "path": path, "line": lines[wanted - 1], "text": text})
+    return facts
+
+
+def expectations_document(entries: list[dict]) -> dict:
+    return {
+        "schema": EXPECTED_SCHEMA,
+        "nativeTarget": NATIVE_TARGET,
+        "oracle": ORACLE,
+        "entries": entries,
+    }
+
+
+def check_entries(corpus: list[dict], expected: list[dict]) -> None:
+    ids = [entry["id"] for entry in corpus]
+    if len(set(ids)) != len(ids):
+        raise SystemExit("duplicate corpus ids")
+    if [entry["id"] for entry in expected] != ids:
+        raise SystemExit("expected.json entries do not match corpus.yaml ids in order")
+    for skeleton, entry in zip((resolve(entry) for entry in corpus), expected):
+        oracle = entry.get("oracle")
+        if {key: value for key, value in entry.items() if key != "oracle"} != skeleton:
+            raise SystemExit(f"{entry['id']}: expected.json disagrees with corpus.yaml")
+        wanted = "bound" if entry["intent"] == "unsupported" else entry["intent"]
+        if not oracle or oracle["outcome"] != wanted:
+            raise SystemExit(f"{entry['id']}: oracle outcome disagrees with intent {entry['intent']}")
+        if (oracle["columns"] is None) != (oracle["outcome"] != "bound"):
+            raise SystemExit(f"{entry['id']}: exactly the bound entries record columns")
+        if oracle["rows"] is not None and len(oracle["rows"]) > MAX_ROWS:
+            raise SystemExit(f"{entry['id']}: more than {MAX_ROWS} recorded rows")
+        recomputed = classify(
+            {
+                "message": oracle["message"],
+                "phase": oracle["phase"],
+                "columns": oracle["columns"],
+                "rows": oracle["rows"],
+            }
+        )
+        if oracle != recomputed or (oracle["message"] is not None) != (oracle["phase"] is not None):
+            raise SystemExit(f"{entry['id']}: oracle record is inconsistent with its message")
+    for prefix in REQUIRED_ID_PREFIXES:
+        if not any(ident.startswith(prefix) for ident in ids):
+            raise SystemExit(f"corpus lacks required coverage {prefix}*")
+    features = {entry.get("feature") for entry in corpus} - {None}
+    if features != UNSUPPORTED_FEATURES:
+        raise SystemExit(f"corpus lacks unsupported features {sorted(UNSUPPORTED_FEATURES - features)}")
+    benchmark = sorted(ident for ident in ids if ident.startswith("benchmark-q"))
+    if benchmark != [f"benchmark-q{n:02d}" for n in range(1, 31)]:
+        raise SystemExit("corpus must hold exactly the 30 benchmark queries")
+
+
+def generate() -> None:
+    library = oracle_library()
+    corpus = read_corpus()
+    facts = native_facts()
+    entries = []
+    for entry in corpus:
+        skeleton = resolve(entry)
+        skeleton["oracle"] = classify(run_oracle(library, skeleton["query"]))
+        wanted = "bound" if skeleton["intent"] == "unsupported" else skeleton["intent"]
+        if skeleton["oracle"]["outcome"] != wanted:
+            raise SystemExit(
+                f"{skeleton['id']}: oracle says {skeleton['oracle']} but intent is "
+                f"{skeleton['intent']}; fix the corpus entry"
+            )
+        entries.append(skeleton)
+    check_entries(corpus, entries)
+    EXPECTED.write_text(json.dumps(expectations_document(entries), indent=2, ensure_ascii=False) + "\n")
+    MANIFEST.write_text(json.dumps(manifest(facts), indent=2) + "\n")
+    print(f"wrote {EXPECTED.relative_to(REPO)} ({len(entries)} entries)")
+
+
+def manifest(facts: list[dict]) -> dict:
+    return {
+        "schema": SCHEMA,
+        "checker": "python3 tools/generate-binder-fixtures.py --check",
+        "generator": "python3 tools/generate-binder-fixtures.py",
+        "nativeTarget": NATIVE_TARGET,
+        "oracle": ORACLE,
+        "oracleChoice": (
+            "liblbug C API instead of lbug_cli: the v0.21.1 shell rewrites query text before "
+            "Connection::query, and only the C API reports column LogicalTypeID codes"
+        ),
+        "catalogFixture": (
+            "Java tests bind against fixtures/native-v47/catalog/bench-schema-only-db, built "
+            "from the same schema input"
+        ),
+        "files": {
+            path.name: {"sha256": sha(path), "size": path.stat().st_size}
+            for path in (CORPUS, EXPECTED)
+        },
+        "schemaInput": {
+            "path": str(SCHEMA_FILE.relative_to(REPO)),
+            "sha256": sha(SCHEMA_FILE),
+        },
+        "nativeFacts": facts,
+    }
+
+
+def check() -> None:
+    recorded = json.loads(MANIFEST.read_text())
+    if recorded != manifest(recorded.get("nativeFacts", [])):
+        raise SystemExit("FAIL: binder fixture manifest is stale or the fixtures were hand-edited")
+    cited = [(fact["fact"], fact["path"], fact["text"]) for fact in recorded["nativeFacts"]]
+    if cited != [tuple(fact[:3]) for fact in NATIVE_FACTS]:
+        raise SystemExit("FAIL: manifest nativeFacts do not match the generator's cited facts")
+    document = json.loads(EXPECTED.read_text())
+    if {key: value for key, value in document.items() if key != "entries"} != {
+        key: value for key, value in expectations_document([]).items() if key != "entries"
+    }:
+        raise SystemExit("FAIL: expected.json header does not match the pinned oracle")
+    check_entries(read_corpus(), document["entries"])
+    print(f"binder fixtures OK ({len(document['entries'])} entries)")
+
+
+if __name__ == "__main__":
+    if sys.argv[1:2] == ["--worker"]:
+        worker(sys.argv[2])
+    elif sys.argv[1:] == ["--check"]:
+        check()
+    elif not sys.argv[1:]:
+        generate()
+    else:
+        raise SystemExit(__doc__)

@@ -1,0 +1,16 @@
+registry ladybug4j-functions-v0.21.1-stage12-1
+MATCH
+  graph 0
+    node _4_c tables=[Comment]
+    node _16_place tables=[Place]
+    node _0_p tables=[Person]
+    node _8_post tables=[Post]
+    node _12_t tables=[Tag]
+    rel _18_ tables=[commentIsLocatedIn] src=_4_c dst=_16_place
+    rel _6_ tables=[commentHasCreator] src=_4_c dst=_0_p
+    rel _10_ tables=[replyOfPost] src=_4_c dst=_8_post
+    rel _14_ tables=[postHasTag] src=_8_post dst=_12_t
+  where AND(EQUALS(_0_p.ID,_2_1786706544494),EQUALS(_12_t.name,_20_Jamaica)) : BOOL?
+RETURN DISTINCT
+  item _16_place.name : STRING?
+column place.name : STRING?

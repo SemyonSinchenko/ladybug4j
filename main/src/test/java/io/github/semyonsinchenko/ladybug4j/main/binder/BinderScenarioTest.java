@@ -1,0 +1,457 @@
+package io.github.semyonsinchenko.ladybug4j.main.binder;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import io.github.semyonsinchenko.ladybug4j.binder.Binder;
+import io.github.semyonsinchenko.ladybug4j.binder.BinderException;
+import io.github.semyonsinchenko.ladybug4j.binder.BindingDependencies;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.AggregateFunctionExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.LiteralExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.NodeExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.RelExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.ScalarFunctionExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundMatchClause;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundProjectionBody;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundRegularQuery;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundStatementResult;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundValue;
+import io.github.semyonsinchenko.ladybug4j.binder.QueryGraph;
+import io.github.semyonsinchenko.ladybug4j.binder.StaleBindingException;
+import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
+import io.github.semyonsinchenko.ladybug4j.catalog.CatalogSnapshot;
+import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
+import io.github.semyonsinchenko.ladybug4j.function.Determinism;
+import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
+import io.github.semyonsinchenko.ladybug4j.function.SideEffect;
+import io.github.semyonsinchenko.ladybug4j.function.string.StringEncodingFact;
+import io.github.semyonsinchenko.ladybug4j.function.string.StringKernels;
+import io.github.semyonsinchenko.ladybug4j.parser.Statement;
+import io.github.semyonsinchenko.ladybug4j.parser.expression.ExpressionType;
+import java.io.IOException;
+import java.lang.foreign.MemorySegment;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.OptionalLong;
+import org.junit.jupiter.api.Test;
+
+/** Named binding behaviors of tasks 5.1-7.3 over the benchmark catalog. */
+class BinderScenarioTest {
+
+  private static final FunctionRegistry REGISTRY = FunctionRegistry.builtIn();
+
+  private static BoundRegularQuery bind(String query) {
+    return (BoundRegularQuery)
+        Binder.bind(BinderFixtures.parse(query), BinderFixtures.benchmarkSnapshot(), REGISTRY);
+  }
+
+  private static BoundRegularQuery benchmark(int number) throws IOException {
+    return bind(
+        Files.readString(
+            BinderFixtures.repositoryRoot()
+                .resolve("benchmark/harness/workload/queries/q%02d.cypher".formatted(number))));
+  }
+
+  private static BoundMatchClause match(BoundRegularQuery query) {
+    return query.singleQueries().get(0).queryParts().get(0).readingClauses().get(0);
+  }
+
+  private static BoundProjectionBody projection(BoundRegularQuery query) {
+    return query.singleQueries().get(0).queryParts().get(0).projectionBody();
+  }
+
+  private static List<String> tables(List<CatalogEntry> entries) {
+    return entries.stream().map(CatalogEntry::name).toList();
+  }
+
+  @Test
+  void bindingLeavesItsInputsUnchanged() throws IOException {
+    List<String> texts = new ArrayList<>();
+    for (int number = 1; number <= 30; number++) {
+      texts.add(
+          Files.readString(
+              BinderFixtures.repositoryRoot()
+                  .resolve("benchmark/harness/workload/queries/q%02d.cypher".formatted(number))));
+    }
+    // A binder error and an unsupported feature after part of the statement is bound.
+    texts.add("MATCH (p:Person)-[:knows]->(f:Person) WHERE f.ID = 1 RETURN q.ID");
+    texts.add("MATCH (p:Person)-[:knows]->(f:Person) WHERE f.ID = 1 OR f.ID = 2 RETURN p.ID");
+    CatalogSnapshot snapshot = BinderFixtures.benchmarkSnapshot();
+    CatalogSnapshot before = BinderFixtures.snapshot("bench-schema-only-db");
+    for (String text : texts) {
+      Statement statement = BinderFixtures.parse(text);
+      try {
+        Binder.bind(statement, snapshot, REGISTRY);
+      } catch (BinderException | UnsupportedFeatureException e) {
+        assertTrue(texts.indexOf(text) >= 30, "benchmark query failed: " + e.getMessage());
+      }
+      assertEquals(BinderFixtures.parse(text), statement);
+      assertEquals(before, snapshot);
+      assertEquals(FunctionRegistry.builtIn().descriptors(), REGISTRY.descriptors());
+    }
+  }
+
+  @Test
+  void failedBindsPublishNothingAndLeaveLaterBindsUnaffected() {
+    String valid = "MATCH (p:Person)-[:knows]->(f:Person) WHERE f.ID = 1 RETURN p.ID";
+    String expected = BoundStatementRenderer.render(bind(valid));
+    assertThrows(
+        BinderException.class,
+        () -> bind("MATCH (p:Person)-[:knows]->(f:Person) WHERE f.ID = 1 RETURN q.ID"));
+    assertThrows(
+        UnsupportedFeatureException.class,
+        () -> bind("MATCH (p:Person)-[:knows]->(f:Person) WHERE f.ID = 1 OR f.ID = 2 RETURN p.ID"));
+    assertEquals(expected, BoundStatementRenderer.render(bind(valid)));
+  }
+
+  @Test
+  void unsupportedOperatorsNameTheOperator() {
+    String[][] cases = {
+      {"OR", "p.ID = 1 OR p.ID = 2"},
+      {"XOR", "p.ID = 1 XOR p.ID = 2"},
+      {"NOT", "NOT p.ID = 1"},
+      {"IS_NULL", "p.ID IS NULL"},
+      {"STARTS_WITH", "p.firstName STARTS WITH \"A\""},
+      {"ENDS_WITH", "p.firstName ENDS WITH \"A\""},
+    };
+    for (String[] operatorCase : cases) {
+      UnsupportedFeatureException e =
+          assertThrows(
+              UnsupportedFeatureException.class,
+              () -> bind("MATCH (p:Person) WHERE " + operatorCase[1] + " RETURN p.ID"));
+      assertEquals("LBJ-binder-unsupported-expressions", e.diagnosticId());
+      assertTrue(
+          e.getMessage().contains(": " + operatorCase[0] + " operator: "),
+          operatorCase[0] + " not named in: " + e.getMessage());
+    }
+  }
+
+  @Test
+  void expressionsAreEqualByUniqueName() {
+    BoundRegularQuery query = bind("MATCH (c:Comment) WHERE c.ID = 1 RETURN c.ID");
+    BoundExpression inWhere = match(query).predicate().orElseThrow().children().get(0);
+    BoundExpression returned = projection(query).projectionExpressions().get(0);
+    assertEquals(inWhere, returned);
+    assertEquals(inWhere.hashCode(), returned.hashCode());
+    assertEquals("_0_c.ID", returned.uniqueName());
+    assertNotEquals(inWhere.span(), returned.span());
+  }
+
+  @Test
+  void variablesResolveCaseInsensitively() {
+    BoundRegularQuery query = bind("MATCH (p:Person) RETURN P.ID, p.id");
+    List<BoundExpression> items = projection(query).projectionExpressions();
+    assertEquals(items.get(0), items.get(1));
+    // A property renders with the variable as declared, not as referenced.
+    assertEquals("p.ID", query.statementResult().columns().get(0).name());
+    assertEquals("p.ID", query.statementResult().columns().get(1).name());
+  }
+
+  @Test
+  void labelsResolveToSortedTablesOrEveryNodeTable() {
+    NodeExpression union =
+        match(bind("MATCH (a:Tag:Person) RETURN a.ID")).collection().graphs().get(0).nodes().get(0);
+    assertEquals(List.of("Person", "Tag"), tables(union.entries()));
+    NodeExpression unlabelled =
+        match(bind("MATCH (n) RETURN COUNT(*)")).collection().graphs().get(0).nodes().get(0);
+    assertEquals(
+        List.of("Comment", "Forum", "Organisation", "Person", "Place", "Post", "Tag", "Tagclass"),
+        tables(unlabelled.entries()));
+    NodeExpression person =
+        match(bind("MATCH (p:person) RETURN p.ID")).collection().graphs().get(0).nodes().get(0);
+    assertEquals(List.of("Person"), tables(person.entries()));
+  }
+
+  @Test
+  void reusedNodesFollowNativeLabelRules() {
+    NodeExpression replaced =
+        match(bind("MATCH (a), (a:Person) RETURN a.ID"))
+            .collection()
+            .graphs()
+            .get(0)
+            .nodes()
+            .get(0);
+    assertEquals(List.of("Person"), tables(replaced.entries()));
+    // The property set stays the one of the creation-time tables, as native keeps it.
+    assertTrue(replaced.properties().stream().anyMatch(p -> p.propertyName().equals("title")));
+    NodeExpression kept =
+        match(bind("MATCH (a:Person), (a) RETURN a.ID"))
+            .collection()
+            .graphs()
+            .get(0)
+            .nodes()
+            .get(0);
+    assertEquals(List.of("Person"), tables(kept.entries()));
+  }
+
+  @Test
+  void anonymousPatternsGetFreshUniqueNames() throws IOException {
+    QueryGraph graph = match(benchmark(14)).collection().graphs().get(0);
+    assertEquals(
+        List.of("_0_f", "_2_", "_6_"),
+        graph.nodes().stream().map(NodeExpression::uniqueName).toList());
+    assertEquals(
+        List.of("_4_", "_10_"), graph.rels().stream().map(RelExpression::uniqueName).toList());
+  }
+
+  @Test
+  void leftArrowsMakeTheRightNodeTheSource() throws IOException {
+    RelExpression rel = match(benchmark(2)).collection().graphs().get(0).rels().get(0);
+    assertEquals(List.of("postHasCreator"), tables(rel.entries()));
+    assertEquals("_2_post", rel.srcNodeName());
+    assertEquals("_0_p", rel.dstNodeName());
+    assertEquals("_0_p", rel.leftNodeName());
+    assertFalse(rel.undirected());
+  }
+
+  @Test
+  void undirectedRelsCarryADirectionVariable() {
+    RelExpression rel =
+        match(bind("MATCH (a:Person)-[e:knows]-(b:Person) RETURN COUNT(e)"))
+            .collection()
+            .graphs()
+            .get(0)
+            .rels()
+            .get(0);
+    assertTrue(rel.undirected());
+    assertEquals("_5__4_e_DIRECTION", rel.directionVariableName());
+  }
+
+  @Test
+  void selfLoopsGetAFreshDestinationAndAnIdEquality() {
+    BoundRegularQuery query = bind("MATCH (a:Person)-[:knows]->(a) RETURN a.ID");
+    QueryGraph graph = match(query).collection().graphs().get(0);
+    assertEquals(
+        List.of("_0_a", "_4_a"), graph.nodes().stream().map(NodeExpression::uniqueName).toList());
+    assertEquals("_4_a", graph.rels().get(0).dstNodeName());
+    assertEquals("EQUALS(_0_a._ID,_4_a._ID)", match(query).predicate().orElseThrow().uniqueName());
+  }
+
+  @Test
+  void patternPartsMergeIntoNativeOrderedGraphs() throws IOException {
+    QueryGraph q1 = match(benchmark(1)).collection().graphs().get(0);
+    assertEquals(1, match(benchmark(1)).collection().graphs().size());
+    assertEquals(3, q1.nodes().size());
+    assertEquals(2, q1.rels().size());
+    assertEquals(1, match(benchmark(7)).collection().graphs().size());
+    assertEquals(1, match(benchmark(22)).collection().graphs().size());
+    assertEquals(4, match(benchmark(22)).collection().graphs().get(0).nodes().size());
+    QueryGraph q30 = match(benchmark(30)).collection().graphs().get(0);
+    assertEquals(1, match(benchmark(30)).collection().graphs().size());
+    List<NodeExpression> creators =
+        q30.nodes().stream().filter(node -> node.variableName().equals("creator")).toList();
+    assertEquals(1, creators.size());
+    String creator = creators.get(0).uniqueName();
+    assertEquals(2, q30.rels().stream().filter(rel -> rel.dstNodeName().equals(creator)).count());
+    List<QueryGraph> disconnected =
+        match(bind("MATCH (a:Person), (b:Forum) RETURN a.ID, b.ID")).collection().graphs();
+    assertEquals(2, disconnected.size());
+    assertEquals("_0_a", disconnected.get(0).nodes().get(0).uniqueName());
+    assertEquals("_2_b", disconnected.get(1).nodes().get(0).uniqueName());
+  }
+
+  @Test
+  void propertiesUseCatalogSpellingAndPerTableIds() {
+    BoundRegularQuery query = bind("MATCH (p:Person) RETURN p.firstname, p.birthday");
+    PropertyExpression first =
+        (PropertyExpression) projection(query).projectionExpressions().get(0);
+    assertEquals("firstName", first.propertyName());
+    assertEquals(LogicalType.STRING, first.type());
+    assertEquals(1, first.infos().size());
+    assertEquals(1, first.infos().get(0).propertyId());
+    assertTrue(first.infos().get(0).exists());
+    PropertyExpression birthday =
+        (PropertyExpression) projection(query).projectionExpressions().get(1);
+    assertEquals(LogicalType.DATE, birthday.type());
+    assertEquals("INT32", birthday.type().physicalType().name());
+    PropertyExpression title =
+        (PropertyExpression)
+            projection(bind("MATCH (a:Person:Forum) RETURN a.title"))
+                .projectionExpressions()
+                .get(0);
+    assertEquals(2, title.infos().size());
+    assertFalse(title.infos().get(1).exists());
+    assertTrue(title.infos().get(0).exists());
+  }
+
+  @Test
+  void inlineMapsBecomeNativeOrderedEqualities() throws IOException {
+    ScalarFunctionExpression q3 =
+        (ScalarFunctionExpression) match(benchmark(3)).predicate().orElseThrow();
+    assertEquals(ExpressionType.EQUALS, q3.expressionType());
+    assertEquals(LogicalType.BOOL, q3.type());
+    LiteralExpression id = (LiteralExpression) q3.children().get(1);
+    assertEquals(LogicalType.INT64, id.type());
+    assertEquals(new BoundValue.Int64Value(962077547172L), id.value());
+    ScalarFunctionExpression q7 =
+        (ScalarFunctionExpression) match(benchmark(7)).predicate().orElseThrow();
+    assertEquals(ExpressionType.AND, q7.expressionType());
+    assertEquals("EQUALS(_0_p.ID,_2_1786706544494)", q7.children().get(0).uniqueName());
+    assertEquals("EQUALS(_12_t.name,_20_Jamaica)", q7.children().get(1).uniqueName());
+    assertEquals(
+        "EQUALS(_6_.name,_8_Athlete)", match(benchmark(14)).predicate().orElseThrow().uniqueName());
+  }
+
+  @Test
+  void stringConstantsAreValidatedPooledUtf8() {
+    BoundRegularQuery query =
+        bind(
+            "MATCH (p:Person) WHERE p.firstName = \"Zoë 😀\" AND p.lastName = \"Zoë 😀\""
+                + " RETURN p.ID");
+    BoundExpression where = match(query).predicate().orElseThrow();
+    LiteralExpression first = (LiteralExpression) where.children().get(0).children().get(1);
+    LiteralExpression second = (LiteralExpression) where.children().get(1).children().get(1);
+    BoundValue.StringValue value = (BoundValue.StringValue) first.value();
+    assertTrue(
+        java.util.Arrays.equals(
+            "Zoë 😀".getBytes(StandardCharsets.UTF_8), value.value().copyBytes()));
+    assertEquals(StringEncodingFact.VALID_UTF8_NON_ASCII, value.value().encodingFact());
+    byte[] expected = "Zoë 😀".getBytes(StandardCharsets.UTF_8);
+    assertEquals(
+        StringKernels.hash(MemorySegment.ofArray(expected), 0, expected.length, null),
+        value.value().nativeHash());
+    assertSame(value.value(), ((BoundValue.StringValue) second.value()).value());
+    assertNotEquals(first.uniqueName(), second.uniqueName());
+    LiteralExpression nullLiteral =
+        (LiteralExpression) projection(bind("RETURN NULL")).projectionExpressions().get(0);
+    assertTrue(nullLiteral.isNull());
+    assertEquals(LogicalType.STRING, nullLiteral.type());
+    assertEquals("_0_NULL", nullLiteral.uniqueName());
+  }
+
+  @Test
+  void dateLiteralsFoldToDayCounts() throws IOException {
+    ScalarFunctionExpression q8 =
+        (ScalarFunctionExpression) match(benchmark(8)).predicate().orElseThrow().children().get(0);
+    LiteralExpression date = (LiteralExpression) q8.children().get(1);
+    assertEquals(new BoundValue.DateValue(7305), date.value());
+    assertEquals("TO_DATE(1990-01-01)", date.render());
+    assertEquals(LogicalType.DATE, date.type());
+  }
+
+  @Test
+  void nullabilityFollowsNullRules() throws IOException {
+    BoundRegularQuery q12 = benchmark(12);
+    BoundExpression where = match(q12).predicate().orElseThrow();
+    assertTrue(where.nullable(), "AND over a nullable comparison");
+    assertFalse(where.children().get(0).nullable(), "IS_NOT_NULL is never null");
+    assertTrue(where.children().get(1).nullable(), "property comparison");
+    BoundExpression count = projection(q12).projectionExpressions().get(0);
+    assertFalse(count.nullable(), "COUNT is never null");
+    assertFalse(projection(benchmark(21)).projectionExpressions().get(0).nullable());
+    BoundRegularQuery literals = bind("RETURN 1, NULL, \"a\" CONTAINS NULL AS c");
+    assertFalse(projection(literals).projectionExpressions().get(0).nullable());
+    assertTrue(projection(literals).projectionExpressions().get(1).nullable());
+    assertTrue(projection(literals).projectionExpressions().get(2).nullable());
+    NodeExpression node = match(q12).collection().graphs().get(0).nodes().get(0);
+    assertFalse(node.internalId().nullable());
+    ScalarFunctionExpression contains =
+        (ScalarFunctionExpression) match(benchmark(2)).predicate().orElseThrow().children().get(1);
+    assertEquals(Determinism.DETERMINISTIC, contains.determinism());
+    assertEquals(SideEffect.NONE, contains.sideEffect());
+  }
+
+  @Test
+  void aggregatesAndImplicitGroupingKeys() throws IOException {
+    BoundProjectionBody q11 = projection(benchmark(11));
+    assertEquals(1, q11.aggregateExpressions().size());
+    assertEquals("COUNT(DISTINCT _0_p.ID)", q11.aggregateExpressions().get(0).uniqueName());
+    assertTrue(((AggregateFunctionExpression) q11.aggregateExpressions().get(0)).distinct());
+    assertEquals(
+        List.of("_2_o.name"),
+        q11.groupByExpressions().stream().map(BoundExpression::uniqueName).toList());
+    BoundProjectionBody q17 = projection(benchmark(17));
+    AggregateFunctionExpression star =
+        (AggregateFunctionExpression) q17.aggregateExpressions().get(0);
+    assertEquals("COUNT_STAR", star.overload().name());
+    assertEquals(LogicalType.INT64, star.type());
+    assertEquals(
+        List.of("_6_t.name"),
+        q17.groupByExpressions().stream().map(BoundExpression::uniqueName).toList());
+    BoundProjectionBody q19 = projection(benchmark(19));
+    assertEquals("COUNT(_0_c.ID)", q19.aggregateExpressions().get(0).uniqueName());
+    BoundProjectionBody q21 = projection(benchmark(21));
+    ScalarFunctionExpression liked = (ScalarFunctionExpression) q21.projectionExpressions().get(0);
+    assertEquals(ExpressionType.GREATER_THAN, liked.expressionType());
+    assertInstanceOf(AggregateFunctionExpression.class, liked.children().get(0));
+    assertEquals(LogicalType.INT64, liked.children().get(1).type());
+    assertEquals(LogicalType.INT64, liked.children().get(0).type());
+    assertEquals(LogicalType.BOOL, liked.type());
+    assertTrue(q21.groupByExpressions().isEmpty());
+    BoundProjectionBody nodeCount = projection(bind("MATCH (p:Person) RETURN COUNT(p)"));
+    assertEquals("COUNT(_0_p._ID)", nodeCount.aggregateExpressions().get(0).uniqueName());
+  }
+
+  @Test
+  void distinctOrderingAndRowCounts() throws IOException {
+    BoundProjectionBody q5 = projection(benchmark(5));
+    assertTrue(q5.distinct());
+    assertEquals(2, q5.projectionExpressions().size());
+    assertEquals(OptionalLong.of(10), q5.limit());
+    assertEquals(OptionalLong.empty(), q5.skip());
+    BoundProjectionBody q11 = projection(benchmark(11));
+    assertEquals(List.of(false), q11.ascending());
+    assertEquals(q11.aggregateExpressions().get(0), q11.orderByExpressions().get(0));
+    assertEquals("num_e", q11.orderByExpressions().get(0).alias());
+    assertEquals(OptionalLong.of(1), q11.limit());
+    BoundProjectionBody q17 = projection(benchmark(17));
+    assertEquals(
+        "COUNT_STAR",
+        ((AggregateFunctionExpression) q17.orderByExpressions().get(0)).overload().name());
+    assertEquals(List.of(false), q17.ascending());
+    assertEquals(OptionalLong.of(1), q17.limit());
+    assertEquals(OptionalLong.empty(), q17.skip());
+    BoundProjectionBody skip = projection(bind("MATCH (p:Person) RETURN p.ID SKIP 5 LIMIT 3"));
+    assertEquals(OptionalLong.of(5), skip.skip());
+    assertEquals(OptionalLong.of(3), skip.limit());
+  }
+
+  @Test
+  void statementResultsCarryNativeColumns() throws IOException {
+    List<BoundStatementResult.Column> q1 = benchmark(1).statementResult().columns();
+    assertEquals(
+        List.of("p.firstName", "p.lastName"),
+        q1.stream().map(BoundStatementResult.Column::name).toList());
+    assertEquals(LogicalType.STRING, q1.get(0).type());
+    assertTrue(q1.get(0).nullable());
+    List<BoundStatementResult.Column> q22 = benchmark(22).statementResult().columns();
+    assertEquals(1, q22.size());
+    assertEquals("has_reply_comment", q22.get(0).name());
+    assertEquals(LogicalType.BOOL, q22.get(0).type());
+    BoundStatementResult.Column star =
+        bind("MATCH (p:Person) RETURN COUNT(*)").statementResult().columns().get(0);
+    assertEquals("COUNT_STAR()", star.name());
+    assertEquals(LogicalType.INT64, star.type());
+    assertFalse(star.nullable());
+  }
+
+  @Test
+  void dependenciesRejectAnotherCatalogOrRegistry() {
+    BindingDependencies dependencies = bind("MATCH (p:Person) RETURN p.ID").dependencies();
+    dependencies.requireCompatible(BinderFixtures.benchmarkSnapshot(), REGISTRY);
+    dependencies.requireCompatible(
+        BinderFixtures.snapshot("bench-schema-only-db"), FunctionRegistry.builtIn());
+    StaleBindingException catalog =
+        assertThrows(
+            StaleBindingException.class,
+            () ->
+                dependencies.requireCompatible(
+                    BinderFixtures.snapshot("bench-index-db"), REGISTRY));
+    assertEquals("LBJ-binder-stale-binding", catalog.diagnosticId());
+    BindingDependencies otherRegistry =
+        new BindingDependencies(dependencies.catalogVersion(), "another-registry");
+    assertThrows(
+        StaleBindingException.class,
+        () -> otherRegistry.requireCompatible(BinderFixtures.benchmarkSnapshot(), REGISTRY));
+  }
+}

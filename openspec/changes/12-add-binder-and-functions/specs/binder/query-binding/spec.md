@@ -1,0 +1,302 @@
+# Spec Delta
+
+## Purpose
+
+Turns parsed Cypher statements into fully typed, catalog-resolved bound statements with native
+Ladybug `v0.21.1` scoping, naming, function resolution, null/effect metadata, aggregate analysis,
+and error text, so logical planning never sees a parser node or an unresolved name.
+
+## ADDED Requirements
+
+### Requirement: Binding entry point and snapshot
+The binder SHALL bind one parsed `QUERY` statement against one immutable catalog snapshot and one function registry, and SHALL return an immutable bound statement or throw. Binding MUST NOT mutate the catalog, the registry, or the parsed input, and MUST NOT perform storage access or allocate native memory.
+
+#### Scenario: Benchmark query binds
+- **WHEN** any of the 30 benchmark queries is parsed and bound against the benchmark catalog snapshot
+- **THEN** binding returns a bound statement and the snapshot, registry, and parsed statement are unchanged
+
+#### Scenario: Failure returns nothing
+- **WHEN** binding fails at any point
+- **THEN** an exception is thrown and no partially bound statement is observable
+
+#### Scenario: Deterministic result
+- **WHEN** the same statement is bound repeatedly or concurrently against the same snapshot
+- **THEN** every result is structurally equal, including expression unique names and column names
+
+### Requirement: No parser node after binding
+A bound statement SHALL contain only bound expressions, catalog identities, logical types, and immutable constants. It MUST NOT reference parser AST nodes or unresolved names; `java.lang.String` MAY appear only as diagnostic or column names, never as an executable value.
+
+#### Scenario: Structural audit
+- **WHEN** the bound graph of every benchmark query is walked reflectively
+- **THEN** no parser AST type and no string-typed executable constant is reachable
+
+### Requirement: Node pattern binding
+Node patterns SHALL resolve labels case-insensitively to node table identities, sorted by table ID. No label SHALL bind every node table; several labels SHALL bind the union of their tables. An unknown label MUST fail with the native `Table <name> does not exist.` message and a non-node table with `Cannot bind <name> as a node pattern label.`
+
+#### Scenario: Labelled node
+- **WHEN** `MATCH (p:person) RETURN p.ID` is bound against the benchmark catalog
+- **THEN** `p` resolves to the `Person` node table identity
+
+#### Scenario: Unknown label
+- **WHEN** a node pattern names a label absent from the catalog
+- **THEN** binding fails with the native message text and the label's source span
+
+#### Scenario: Relationship table used as node label
+- **WHEN** a node pattern names a relationship table
+- **THEN** binding fails with the native node-pattern-label message
+
+### Requirement: Shared and anonymous variables
+A node variable reused across pattern parts SHALL bind to the same node expression; label rules on reuse SHALL follow native behavior. Anonymous node and relationship patterns SHALL receive fresh native unique names. Reusing a relationship variable MUST fail with the native message, and reusing a non-node variable as a node MUST fail with `Cannot bind <name> as node pattern.`
+
+#### Scenario: Shared node across parts
+- **WHEN** benchmark query 30 binds `creator` in two pattern parts
+- **THEN** both occurrences reference one node expression with one unique name
+
+#### Scenario: Anonymous nodes
+- **WHEN** benchmark query 14 binds `(:Tag)` and `(:Tagclass {...})`
+- **THEN** each anonymous node gets a distinct unique name of the native `_<id>_` form
+
+#### Scenario: Reused relationship variable
+- **WHEN** a relationship variable occurs in two relationship patterns
+- **THEN** binding fails with the native relationship-reuse message
+
+### Requirement: Relationship pattern binding
+Relationship patterns SHALL resolve types to relationship table identities and record source/destination node expressions by arrow direction (`<-` makes the right node the source). Missing types SHALL bind every relationship table. Unknown or non-relationship types MUST fail with native messages. Undirected patterns MUST be rejected unless the native storage-direction rule permits them.
+
+#### Scenario: Direction normalization
+- **WHEN** `(p:Person)<-[:postHasCreator]-(post:Post)` is bound
+- **THEN** the relationship records `post` as source and `p` as destination of `postHasCreator`
+
+#### Scenario: Unknown relationship type
+- **WHEN** a relationship pattern names a type absent from the catalog
+- **THEN** binding fails with the native message and the type's source span
+
+### Requirement: Query graph collection
+Pattern parts SHALL be merged into connected query graphs inside a query graph collection following native merge order, with node and relationship expressions deduplicated by unique name. Each relationship SHALL expose its internal-ID property of type `INTERNAL_ID`; each node SHALL expose its internal-ID property as well.
+
+#### Scenario: Connected parts merge
+- **WHEN** benchmark query 1 binds two pattern parts sharing `p`
+- **THEN** the collection holds one connected query graph with three nodes and two relationships
+
+#### Scenario: Disconnected parts stay separate
+- **WHEN** a query binds two pattern parts that share no variable
+- **THEN** the collection holds two query graphs in native order
+
+### Requirement: Property binding
+Property access SHALL resolve case-insensitively against every table bound to the variable and produce a property expression with the catalog spelling, per-table property identities, and logical type. A property missing from all tables MUST fail with `Cannot find property <p> for <var>.`; per-table absence SHALL follow native null semantics.
+
+#### Scenario: Catalog spelling
+- **WHEN** `RETURN p.firstname` binds against `Person.firstName`
+- **THEN** the property expression carries the catalog spelling `firstName` and type `STRING`
+
+#### Scenario: Unknown property
+- **WHEN** a query accesses a property no bound table defines
+- **THEN** binding fails with the native message text
+
+### Requirement: Inline property maps
+Node and relationship inline property maps SHALL bind each value against the property type using native cast rules (forced for nodes, implicit for relationships) and SHALL be rewritten into `EQUALS` predicates conjoined with the `WHERE` predicate in native order.
+
+#### Scenario: Inline map becomes predicate
+- **WHEN** benchmark query 3 binds `(post:Post {ID: 962077547172})`
+- **THEN** the match predicate contains `EQUALS(post.ID, 962077547172)` typed `BOOLEAN` with an `INT64` constant
+
+#### Scenario: Inline map conjoined with WHERE
+- **WHEN** benchmark query 7 binds an inline map and a `WHERE` clause
+- **THEN** the bound predicate is the native-ordered `AND` of both
+
+### Requirement: Variable scope
+Variables SHALL resolve through a case-insensitive scope with native insertion rules. An unbound variable MUST fail with `Variable <name> is not in scope.`; scope contents after `RETURN` with aggregation or `DISTINCT` SHALL follow native `ORDER BY` scoping.
+
+#### Scenario: Unknown variable
+- **WHEN** `MATCH (p:Person) RETURN q.ID` is bound
+- **THEN** binding fails with `Variable q is not in scope.` and the span of `q`
+
+#### Scenario: Case-insensitive variable
+- **WHEN** a variable is declared as `p` and referenced as `P`
+- **THEN** both resolve to the same expression
+
+### Requirement: Benchmark logical types
+The binder SHALL type expressions with `INTERNAL_ID`, `INT64`, `STRING`, `DATE`, and `BOOLEAN`, each with nullability. `DATE` values SHALL use the native physical form (signed 32-bit days since 1970-01-01). `TIMESTAMP` properties SHALL bind with their type, but every expression operation on them MUST fail as an explicit unsupported feature.
+
+#### Scenario: DATE property type
+- **WHEN** `p.birthday` is bound
+- **THEN** its logical type is `DATE` with an `INT32` physical representation
+
+#### Scenario: TIMESTAMP operation unsupported
+- **WHEN** a query compares `p.creationDate` with any value
+- **THEN** binding fails with the stable unsupported-feature diagnostic before planning
+
+#### Scenario: Other parsed literal types unsupported
+- **WHEN** a query uses a `DOUBLE`, `INT128`, or `UINT128` literal in an expression
+- **THEN** binding fails with the stable unsupported-feature diagnostic unless native rules would reject it first
+
+### Requirement: Immutable typed constants
+String literals SHALL bind to validated immutable UTF-8 constants interned by one binding-scoped constant pool; integer literals to `INT64` constants; `DATE` constants to their day count; boolean and null literals to typed constants. Literal unique names SHALL follow the native `_<id>_<value>` form.
+
+#### Scenario: Unicode string constant
+- **WHEN** a `WHERE` compares a property with a multibyte string literal
+- **THEN** the bound constant holds the exact UTF-8 bytes, encoding fact, and native hash, and no executable node holds a `String`
+
+#### Scenario: Shared constant
+- **WHEN** the same string literal occurs twice in one statement
+- **THEN** both bound constants reference the same immutable pooled constant
+
+### Requirement: Function registry descriptors
+The function registry SHALL expose scalar, aggregate, and table descriptor families by upper-cased native name. Each resolved overload SHALL declare parameter and return types, null rule, determinism, side effects, error behavior, a scalar implementation identity, vector capability, and a codegen ABI version. Table functions MUST remain an explicit placeholder.
+
+#### Scenario: Resolved overload metadata
+- **WHEN** `CONTAINS(STRING, STRING)` is resolved
+- **THEN** the overload reports return `BOOLEAN`, null-propagating, deterministic, side-effect free, and its scalar implementation identity and ABI version
+
+#### Scenario: Table function placeholder
+- **WHEN** a table function is requested
+- **THEN** the registry fails with the stable unsupported-feature diagnostic
+
+### Requirement: Overload resolution
+Scalar overloads SHALL resolve by native cast-cost matching and tie-breaking; aggregates SHALL match exact types and the `DISTINCT` flag; comparisons SHALL combine operand types by native rules and force-cast both sides. An unknown function MUST fail with `function <NAME> does not exist.` and a mismatch with the native argument-list message.
+
+#### Scenario: Unknown function
+- **WHEN** a query calls `dummy(p.ID)`
+- **THEN** binding fails with the native catalog message naming `DUMMY`
+
+#### Scenario: Argument mismatch
+- **WHEN** a query calls `CONTAINS` with an `INT64` and a `STRING`
+- **THEN** binding fails with the native "did not receive correct arguments" message listing actual and expected signatures, or with the native cast result if native rules accept it
+
+#### Scenario: Comparison type mismatch
+- **WHEN** a query compares operands that native rules cannot combine, such as `DATE` and `INT64`
+- **THEN** binding fails with `Type Mismatch: Cannot compare types <a> and <b>`
+
+#### Scenario: Comparison needing a runtime cast
+- **WHEN** a query compares a `DATE` property with a `STRING` property, which native binds by casting the string at runtime
+- **THEN** binding fails with the stable unsupported-feature diagnostic for casts
+
+### Requirement: Benchmark functions and operators
+The registry SHALL implement `EQUALS`, `NOT_EQUALS`, `LESS_THAN`, `LESS_THAN_EQUALS`, `GREATER_THAN`, `GREATER_THAN_EQUALS` for the benchmark types, three-valued `AND`, `CONTAINS`, `IS_NOT_NULL`, `DATE` string conversion, `COUNT`, `COUNT(DISTINCT)`, and `COUNT_STAR`, each with a scalar implementation matching native semantics. Other parsed operators MUST fail as explicit unsupported features.
+
+#### Scenario: Three-valued AND
+- **WHEN** the `AND` implementation evaluates every combination of true, false, and null
+- **THEN** false dominates, null results only when no operand is false, and true results only when both are true
+
+#### Scenario: Comparison null propagation
+- **WHEN** any comparison has a null operand
+- **THEN** the result is null
+
+#### Scenario: Aggregate result comparison
+- **WHEN** benchmark query 21 binds `COUNT(p.ID) > 0`
+- **THEN** it binds to `GREATER_THAN` over an `INT64` aggregate result and an `INT64` constant, typed `BOOLEAN`
+
+#### Scenario: Unsupported operator
+- **WHEN** a parsed query uses `OR`, `NOT`, `XOR`, `IS NULL`, `STARTS WITH`, or `ENDS WITH`
+- **THEN** binding fails with the stable unsupported-feature diagnostic naming the operator
+
+### Requirement: DATE literal conversion
+`DATE(<string literal>)` SHALL be converted at bind time into a `DATE` constant by the native `v0.21.1` date-parsing rules. Strings native rejects MUST fail with the native conversion message; the folded constant keeps the native column name of the original call.
+
+#### Scenario: Benchmark date literal
+- **WHEN** benchmark query 8 binds `DATE("1990-01-01")`
+- **THEN** the bound value is a `DATE` constant of 7305 days
+
+#### Scenario: Invalid date
+- **WHEN** a query binds `DATE("1990-13-01")`
+- **THEN** binding fails with the native conversion message text
+
+#### Scenario: Non-constant date argument
+- **WHEN** `DATE` receives a non-literal argument
+- **THEN** binding fails with the stable unsupported-feature diagnostic unless native rejects it first
+
+### Requirement: Aggregate and grouping analysis
+Projection binding SHALL identify aggregate expressions, `DISTINCT` aggregate inputs, and grouping keys by native rules: every non-aggregate projection item is a grouping key when aggregates are present. A node or relationship `COUNT` argument SHALL count its internal ID. Nested aggregates MUST fail with the native message.
+
+#### Scenario: Implicit grouping key
+- **WHEN** benchmark query 11 binds `COUNT(DISTINCT p.ID) AS num_e, o.name`
+- **THEN** `COUNT(DISTINCT p.ID)` is the only aggregate and `o.name` is the only grouping key
+
+#### Scenario: COUNT star
+- **WHEN** benchmark query 17 binds `COUNT(*) AS tag_count`
+- **THEN** it binds to `COUNT_STAR` returning `INT64` with `t.name` as grouping key
+
+#### Scenario: Nested aggregate
+- **WHEN** a query binds `COUNT(COUNT(p.ID))`
+- **THEN** binding fails with the native nested-aggregation message
+
+### Requirement: Aggregate outside projection
+An aggregate in a `WHERE` predicate or inline property map MUST fail during binding, before planning, with the exact message native `v0.21.1` reports for that query.
+
+#### Scenario: Aggregate in WHERE
+- **WHEN** `MATCH (p:Person) WHERE COUNT(p.ID) > 0 RETURN p.ID` is bound
+- **THEN** binding fails with the native message text recorded by the oracle
+
+### Requirement: Projection, ordering, and limit
+The bound projection SHALL record items, `DISTINCT`, order keys with direction, and `SKIP`/`LIMIT` as `INT64` literal values. `ORDER BY` SHALL resolve aliases and expressions under native scoping rules. A non-literal `SKIP`/`LIMIT` MUST fail with the native message; negative values MUST fail with the native message.
+
+#### Scenario: Order by alias
+- **WHEN** benchmark query 17 binds `ORDER BY tag_count DESC LIMIT 1`
+- **THEN** the order key is the `COUNT_STAR` aggregate, descending, and the limit is 1
+
+#### Scenario: Distinct projection
+- **WHEN** benchmark query 5 binds `RETURN DISTINCT p.firstName, p.lastName LIMIT 10`
+- **THEN** the projection is distinct over two keys with limit 10
+
+#### Scenario: Order by out of scope after aggregation
+- **WHEN** a query returns only an aggregate and orders by a non-projected variable property
+- **THEN** binding fails with the native out-of-scope message
+
+### Requirement: Native column names and result schema
+The bound statement result SHALL list output columns in projection order with the alias when present, otherwise the native rendering of the bound expression (`var.Property` in catalog spelling, `NAME(args)` for functions, `COUNT_STAR()` for `COUNT(*)`), plus each column's logical type and nullability.
+
+#### Scenario: Unaliased property column
+- **WHEN** benchmark query 1 is bound
+- **THEN** the columns are `p.firstName` and `p.lastName`, both `STRING`
+
+#### Scenario: Aliased aggregate comparison column
+- **WHEN** benchmark query 22 is bound
+- **THEN** the single column is `has_reply_comment` of type `BOOLEAN`
+
+#### Scenario: Unaliased count star
+- **WHEN** `MATCH (p:Person) RETURN COUNT(*)` is bound
+- **THEN** the column name is `COUNT_STAR()` of type `INT64`
+
+### Requirement: Expression identity and metadata
+Every bound expression SHALL carry its native unique name, logical type, nullability, and source span; expression equality SHALL follow unique names. Function expressions SHALL expose their resolved overload's determinism and side-effect metadata to later stages.
+
+#### Scenario: Unique names follow native counters
+- **WHEN** benchmark query 30 is bound
+- **THEN** node, relationship, literal, and function unique names use the native `_<id>_<name>` and `NAME(children)` forms in the allocation order of the `v0.21.1` binder source, pinned by reviewed goldens
+
+#### Scenario: Equality by unique name
+- **WHEN** two references to `c.ID` are bound in one statement
+- **THEN** they compare equal and hash equally
+
+### Requirement: Source-located binder errors
+Binder failures SHALL be raised as a binder exception whose message is the exact native text including its `Binder exception: ` or `Catalog exception: ` prefix, carrying the source span of the offending parsed construct. Otherwise-valid features outside the supported subset MUST fail with `UnsupportedFeatureException` naming a stable feature.
+
+#### Scenario: Error text matches oracle
+- **WHEN** each binder-error entry of the oracle corpus is bound
+- **THEN** the exception message equals the recorded native message and the span points at the offending construct
+
+#### Scenario: Unsupported is not a binder error
+- **WHEN** a natively valid query uses an unsupported operator or type operation
+- **THEN** an `UnsupportedFeatureException` with a stable feature identity is thrown instead of a fabricated binder message
+
+### Requirement: Dependency versions
+A bound statement SHALL record the catalog snapshot identity and the function registry version it was bound against. Checking it against a different catalog snapshot or registry version MUST fail deterministically; catalog mutation and rebinding remain explicit placeholders.
+
+#### Scenario: Same snapshot
+- **WHEN** a bound statement is checked against the snapshot it was bound with
+- **THEN** the check passes
+
+#### Scenario: Changed catalog
+- **WHEN** a bound statement is checked against a snapshot with a different identity
+- **THEN** the check fails with a stable diagnostic and nothing executes
+
+### Requirement: Native differential validation
+Binding outcomes SHALL be differential-tested against the released Ladybug `v0.21.1` library on the benchmark fixture database: accept/reject agreement, exact error text, and output column names and types, covering nulls, Unicode constants, dates, aggregate aliases, and all 30 benchmark queries.
+
+#### Scenario: Benchmark columns match native
+- **WHEN** each of the 30 benchmark queries is executed by the oracle and bound by Ladybug4j
+- **THEN** column names and logical types are identical
+
+#### Scenario: Oracle corpus coverage
+- **WHEN** the binder corpus check runs
+- **THEN** every supported function, every native binder error template in scope, and every unsupported feature identity has at least one corpus entry

@@ -1,0 +1,13 @@
+registry ladybug4j-functions-v0.21.1-stage12-1
+MATCH
+  graph 0
+    node _0_p tables=[Person]
+    node _6_t tables=[Tag]
+    node _2_o tables=[Organisation]
+    rel _8_ tables=[hasInterest] src=_0_p dst=_6_t
+    rel _4_ tables=[studyAt] src=_0_p dst=_2_o
+  where AND(EQUALS(_2_o.name,_10_The_Oxford_Educational_Institutions),EQUALS(_6_t.name,_11_William_Shakespeare)) : BOOL?
+RETURN
+  item COUNT(DISTINCT _0_p.ID) : INT64 as num_p
+  aggregate COUNT(DISTINCT _0_p.ID) : INT64 as num_p
+column num_p : INT64

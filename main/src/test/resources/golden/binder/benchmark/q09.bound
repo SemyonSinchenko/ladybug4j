@@ -1,0 +1,18 @@
+registry ladybug4j-functions-v0.21.1-stage12-1
+MATCH
+  graph 0
+    node _0_p tables=[Person]
+    node _2_p2 tables=[Person]
+    node _6_o tables=[Organisation]
+    node _10_l tables=[Place]
+    rel _4_ tables=[knows] src=_0_p dst=_2_p2
+    rel _8_ tables=[studyAt] src=_2_p2 dst=_6_o
+    rel _12_ tables=[organisationIsLocatedIn] src=_6_o dst=_10_l
+  where AND(EQUALS(_10_l.name,_14_Tallinn),EQUALS(_0_p.lastName,_15_Johansson)) : BOOL?
+RETURN
+  item _0_p.ID : INT64?
+  item _0_p.firstName : STRING?
+  item _0_p.lastName : STRING?
+column p.ID : INT64?
+column p.firstName : STRING?
+column p.lastName : STRING?

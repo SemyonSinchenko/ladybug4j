@@ -120,13 +120,146 @@ public final class FunctionContracts {
       placeholder(
           "function", "UnsupportedStringOperations", "LBJ-function-unsupported-string-operations");
 
-  /** Function descriptor root contract. */
+  /** One function catalog entry with its ordered native overloads. */
   public static final SupportEntry FUNCTION_DESCRIPTOR =
-      placeholder(
+      implemented(
           "function",
           "FunctionDescriptor",
           "LBJ-function-descriptor",
-          Set.of(StateOwnership.IMMUTABLE_PLAN));
+          Set.of(StateOwnership.IMMUTABLE_PLAN),
+          "upper-cased native name, kind, and native-ordered overloads with v0.21.1 cost "
+              + "matching, aggregate exact/DISTINCT matching, and mismatch messages");
+
+  /** One overload with its semantic, effect, and code-generation metadata. */
+  public static final SupportEntry FUNCTION_OVERLOAD =
+      implemented(
+          "function",
+          "FunctionOverload",
+          "LBJ-function-overload",
+          Set.of(StateOwnership.IMMUTABLE_PLAN),
+          "parameter and return types, DISTINCT flag, null rule, determinism, side effects, "
+              + "error behavior, scalar implementation, vector capability, and ABI version");
+
+  /** The built-in registry of the benchmark function subset. */
+  public static final SupportEntry FUNCTION_REGISTRY =
+      implemented(
+          "function",
+          "FunctionRegistry",
+          "LBJ-function-registry",
+          Set.of(StateOwnership.IMMUTABLE_PLAN),
+          "v0.21.1 comparisons over INTERNAL_ID, BOOL, INT64, STRING, and DATE, three-valued AND, "
+              + "IS_NOT_NULL, CONTAINS, TO_DATE/DATE, COUNT, COUNT(DISTINCT), and COUNT_STAR; "
+              + "other native overloads registered unimplemented; native function name list");
+
+  /** Native implicit-cast cost and type-combination rules. */
+  public static final SupportEntry CAST_RULES =
+      implemented(
+          "function",
+          "CastRules",
+          "LBJ-function-cast-rules",
+          Set.of(),
+          "v0.21.1 getCastCost, tryGetMaxLogicalType, and hasImplicitCast for types without "
+              + "extra type information");
+
+  /** Native argument-mismatch failure. */
+  public static final SupportEntry FUNCTION_MISMATCH_EXCEPTION =
+      implemented(
+          "function",
+          "FunctionMismatchException",
+          "LBJ-function-mismatch-exception",
+          Set.of(),
+          "exact v0.21.1 getFunctionMatchFailureMsg text");
+
+  /** Overload null-propagation rules. */
+  public static final SupportEntry NULL_RULE =
+      implemented(
+          "function",
+          "NullRule",
+          "LBJ-function-null-rule",
+          Set.of(),
+          "explicit stable codes 10-40");
+
+  /** Overload determinism. */
+  public static final SupportEntry DETERMINISM =
+      implemented(
+          "function",
+          "Determinism",
+          "LBJ-function-determinism",
+          Set.of(),
+          "explicit stable codes 10-20");
+
+  /** Overload side effects. */
+  public static final SupportEntry SIDE_EFFECT =
+      implemented(
+          "function",
+          "SideEffect",
+          "LBJ-function-side-effect",
+          Set.of(),
+          "explicit stable codes 10-20");
+
+  /** Overload error behavior. */
+  public static final SupportEntry ERROR_BEHAVIOR =
+      implemented(
+          "function",
+          "ErrorBehavior",
+          "LBJ-function-error-behavior",
+          Set.of(),
+          "explicit stable codes 10-20");
+
+  /** Per-value implementation identities. */
+  public static final SupportEntry SCALAR_IMPLEMENTATION =
+      implemented(
+          "function",
+          "ScalarImplementation",
+          "LBJ-function-scalar-implementation",
+          Set.of(),
+          "explicit stable codes 0-60 for the benchmark implementations");
+
+  /** Vector execution capabilities. */
+  public static final SupportEntry VECTOR_CAPABILITY =
+      implemented(
+          "function",
+          "VectorCapability",
+          "LBJ-function-vector-capability",
+          Set.of(),
+          "explicit stable codes 10-30");
+
+  /** Per-value benchmark function semantics. */
+  public static final SupportEntry SCALAR_FUNCTIONS =
+      implemented(
+          "function",
+          "ScalarFunctions",
+          "LBJ-function-scalar-functions",
+          Set.of(),
+          "v0.21.1 per-value comparisons over INT64, DATE, BOOL, INTERNAL_ID, and byte strings, "
+              + "three-valued AND, CONTAINS, and IS_NOT_NULL");
+
+  /** Native date parsing and rendering. */
+  public static final SupportEntry DATE_PARSER =
+      implemented(
+          "function",
+          "DateParser",
+          "LBJ-function-date-parser",
+          Set.of(),
+          "v0.21.1 Date::fromCString/tryConvertDate, isValid, and toString with native "
+              + "conversion messages");
+
+  /** Native conversion failure raised by function evaluation. */
+  public static final SupportEntry FUNCTION_CONVERSION_EXCEPTION =
+      implemented(
+          "function",
+          "FunctionConversionException",
+          "LBJ-function-conversion-exception",
+          Set.of(),
+          "native ConversionException text with the client prefix");
+
+  /** Table functions placeholder. */
+  public static final SupportEntry TABLE_FUNCTIONS =
+      placeholder("function", "TableFunctions", "LBJ-function-table-functions");
+
+  /** Natively known built-in functions not implemented yet. */
+  public static final SupportEntry UNSUPPORTED_BUILTIN =
+      placeholder("function", "UnsupportedBuiltin", "LBJ-function-unsupported-builtin");
 
   /** Loadable extension functions placeholder. */
   public static final SupportEntry EXTENSION_FUNCTIONS =
@@ -154,6 +287,21 @@ public final class FunctionContracts {
         STRING_MORSEL_KERNELS,
         UNSUPPORTED_STRING_OPERATIONS,
         FUNCTION_DESCRIPTOR,
+        FUNCTION_OVERLOAD,
+        FUNCTION_REGISTRY,
+        CAST_RULES,
+        FUNCTION_MISMATCH_EXCEPTION,
+        NULL_RULE,
+        DETERMINISM,
+        SIDE_EFFECT,
+        ERROR_BEHAVIOR,
+        SCALAR_IMPLEMENTATION,
+        VECTOR_CAPABILITY,
+        SCALAR_FUNCTIONS,
+        DATE_PARSER,
+        FUNCTION_CONVERSION_EXCEPTION,
+        TABLE_FUNCTIONS,
+        UNSUPPORTED_BUILTIN,
         EXTENSION_FUNCTIONS,
         ARBITRARY_USER_FUNCTIONS);
   }

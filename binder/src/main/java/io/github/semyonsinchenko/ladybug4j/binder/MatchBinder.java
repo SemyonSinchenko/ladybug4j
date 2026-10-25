@@ -1,0 +1,96 @@
+package io.github.semyonsinchenko.ladybug4j.binder;
+
+import io.github.semyonsinchenko.ladybug4j.parser.query.MatchClause;
+import io.github.semyonsinchenko.ladybug4j.parser.query.MatchClauseType;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Port of native {@code bind_match.cpp} at {@code v0.21.1}: the graph pattern, the {@code WHERE}
+ * predicate cast to {@code BOOL}, and {@code rewriteMatchPattern}, which rewrites self-loops with a
+ * fresh destination node plus an internal-ID equality and turns inline property maps into {@code
+ * EQUALS} predicates. Each new predicate becomes the left side of an {@code AND} with the predicate
+ * built so far, self-loops first, then maps in graph order (nodes, then rels).
+ */
+final class MatchBinder {
+
+  private final ExpressionBinder expressions;
+  private final GraphPatternBinder patterns;
+
+  MatchBinder(ExpressionBinder expressions, GraphPatternBinder patterns) {
+    this.expressions = expressions;
+    this.patterns = patterns;
+  }
+
+  /** One bound {@code MATCH} clause before the statement-level rewriters run. */
+  static final class Bound {
+    final QueryGraphState.Collection collection;
+    BoundExpression predicate;
+    final MatchClauseType type;
+
+    Bound(QueryGraphState.Collection collection, BoundExpression predicate, MatchClauseType type) {
+      this.collection = collection;
+      this.predicate = predicate;
+      this.type = type;
+    }
+  }
+
+  Bound bindMatchClause(MatchClause clause) {
+    QueryGraphState.Collection collection = patterns.bindGraphPattern(clause.patternElements());
+    BoundExpression where = clause.where().map(expressions::bindWhere).orElse(null);
+    return new Bound(collection, rewriteMatchPattern(collection, where), clause.matchClauseType());
+  }
+
+  private BoundExpression rewriteMatchPattern(
+      QueryGraphState.Collection collection, BoundExpression where) {
+    List<BoundExpression> selfLoopPredicates = new ArrayList<>();
+    for (QueryGraphState graph : collection.graphs) {
+      for (RelState rel : List.copyOf(graph.rels)) {
+        if (!rel.isSelfLoop()) {
+          continue;
+        }
+        NodeState newDst =
+            patterns.createQueryNode(rel.dst.variableName, rel.dst.entries, false, rel.span);
+        graph.addNode(newDst);
+        rel.dst = newDst;
+        selfLoopPredicates.add(
+            expressions.equality(rel.src.internalId, newDst.internalId.at(rel.span), rel.span));
+      }
+    }
+    for (BoundExpression predicate : selfLoopPredicates) {
+      where = expressions.combineAnd(predicate, where);
+    }
+    for (QueryGraphState graph : collection.graphs) {
+      for (NodeState node : graph.nodes) {
+        where = inlineMapPredicates(node.snapshot(), node.propertyData, where);
+      }
+      for (RelState rel : graph.rels) {
+        where = inlineMapPredicates(rel.snapshot(), rel.propertyData, where);
+      }
+    }
+    return where;
+  }
+
+  private BoundExpression inlineMapPredicates(
+      BoundExpression pattern,
+      Map<String, NodeState.PropertyData> propertyData,
+      BoundExpression where) {
+    if (propertyData.size() > 1) {
+      // Native iterates an unordered case-insensitive map here, so the predicate order of several
+      // inline properties on one pattern depends on libstdc++ bucket order.
+      UnsupportedPatterns.reject(
+          "several inline properties on pattern "
+              + pattern.render()
+              + ": "
+              + propertyData.keySet());
+    }
+    for (NodeState.PropertyData data : propertyData.values()) {
+      BoundExpression property =
+          expressions.nodeOrRelProperty(pattern, data.propertyName(), data.patternSpan());
+      BoundExpression predicate = expressions.equality(property, data.value(), data.patternSpan());
+      where = expressions.combineAnd(predicate, where);
+    }
+    return where;
+  }
+}

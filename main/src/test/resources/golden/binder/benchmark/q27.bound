@@ -1,0 +1,15 @@
+registry ladybug4j-functions-v0.21.1-stage12-1
+MATCH
+  graph 0
+    node _0_c tables=[Comment]
+    node _10_t tables=[Tag]
+    node _2_p tables=[Person]
+    node _6_l tables=[Place]
+    rel _12_ tables=[commentHasTag] src=_0_c dst=_10_t
+    rel _8_ tables=[personIsLocatedIn] src=_2_p dst=_6_l
+    rel _4_ tables=[commentHasCreator] src=_0_c dst=_2_p
+  where AND(EQUALS(_6_l.name,_14_Toronto),EQUALS(_10_t.name,_15_Winston_Churchill)) : BOOL?
+RETURN
+  item GREATER_THAN(COUNT(DISTINCT _0_c.ID),_16_0) : BOOL as has_comment
+  aggregate COUNT(DISTINCT _0_c.ID) : INT64
+column has_comment : BOOL

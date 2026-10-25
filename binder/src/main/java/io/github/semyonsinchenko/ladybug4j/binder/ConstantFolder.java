@@ -1,0 +1,96 @@
+package io.github.semyonsinchenko.ladybug4j.binder;
+
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.LiteralExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.ScalarFunctionExpression;
+import io.github.semyonsinchenko.ladybug4j.function.ScalarImplementation;
+import io.github.semyonsinchenko.ladybug4j.function.scalar.ScalarFunctions;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Evaluates a constant expression at bind time with the per-value implementations of {@code
+ * function.scalar}, as native {@code ExpressionEvaluatorUtils::evaluateConstantExpression} does for
+ * {@code foldExpression}. Every input is a literal or a constant function of literals.
+ */
+final class ConstantFolder {
+
+  private ConstantFolder() {}
+
+  static BoundValue evaluate(BoundExpression expression) {
+    if (expression instanceof LiteralExpression literal) {
+      return literal.value();
+    }
+    ScalarFunctionExpression function = (ScalarFunctionExpression) expression;
+    List<BoundValue> arguments = new ArrayList<>();
+    boolean anyNull = false;
+    for (BoundExpression child : function.children()) {
+      BoundValue value = evaluate(child);
+      arguments.add(value);
+      anyNull |= value instanceof BoundValue.NullValue;
+    }
+    ScalarImplementation implementation = function.overload().scalarImplementation();
+    return switch (implementation) {
+      case AND ->
+          fromTriState(ScalarFunctions.and(triState(arguments.get(0)), triState(arguments.get(1))));
+      case IS_NOT_NULL ->
+          new BoundValue.BooleanValue(
+              ScalarFunctions.isNotNull(arguments.get(0) instanceof BoundValue.NullValue));
+      case CONTAINS ->
+          anyNull
+              ? new BoundValue.NullValue()
+              : new BoundValue.BooleanValue(
+                  ScalarFunctions.contains(
+                      ((BoundValue.StringValue) arguments.get(0)).value(),
+                      ((BoundValue.StringValue) arguments.get(1)).value()));
+      case TO_DATE ->
+          anyNull
+              ? new BoundValue.NullValue()
+              : ExpressionBinder.parseDate(
+                  (BoundValue.StringValue) arguments.get(0), function.span());
+      case EQUALS, NOT_EQUALS, LESS_THAN, LESS_THAN_EQUALS, GREATER_THAN, GREATER_THAN_EQUALS ->
+          anyNull
+              ? new BoundValue.NullValue()
+              : new BoundValue.BooleanValue(
+                  compare(implementation, arguments.get(0), arguments.get(1)));
+      // Comparisons of two untyped NULLs combine to INT8, which has no implementation; the
+      // result is null regardless of the operator.
+      case UNIMPLEMENTED -> {
+        if (!anyNull) {
+          throw new IllegalStateException("cannot fold " + function.renderInternal());
+        }
+        yield new BoundValue.NullValue();
+      }
+      case AGGREGATE -> throw new IllegalStateException("aggregates are never constant");
+    };
+  }
+
+  private static boolean compare(ScalarImplementation operator, BoundValue left, BoundValue right) {
+    return switch (left) {
+      case BoundValue.Int64Value l ->
+          ScalarFunctions.compareInt64(
+              operator, l.value(), ((BoundValue.Int64Value) right).value());
+      case BoundValue.DateValue l ->
+          ScalarFunctions.compareDate(operator, l.days(), ((BoundValue.DateValue) right).days());
+      case BoundValue.BooleanValue l ->
+          ScalarFunctions.compareBool(
+              operator, l.value(), ((BoundValue.BooleanValue) right).value());
+      case BoundValue.StringValue l ->
+          ScalarFunctions.compareStrings(
+              operator, l.value(), ((BoundValue.StringValue) right).value());
+      case BoundValue.NullValue ignored -> throw new IllegalStateException("null operand");
+    };
+  }
+
+  private static byte triState(BoundValue value) {
+    if (value instanceof BoundValue.BooleanValue bool) {
+      return bool.value() ? ScalarFunctions.TRUE : ScalarFunctions.FALSE;
+    }
+    return ScalarFunctions.NULL;
+  }
+
+  private static BoundValue fromTriState(byte value) {
+    return value == ScalarFunctions.NULL
+        ? new BoundValue.NullValue()
+        : new BoundValue.BooleanValue(value == ScalarFunctions.TRUE);
+  }
+}

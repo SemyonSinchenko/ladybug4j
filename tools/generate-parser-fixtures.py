@@ -16,17 +16,32 @@ Usage:
 from __future__ import annotations
 
 import ctypes
-import hashlib
 import json
 import re
 import subprocess
 import sys
-import tarfile
 import tempfile
-import urllib.request
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parent.parent
+# The worker runs isolated (-I), so name the shared helper's directory explicitly.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from lbug_oracle import (  # noqa: E402
+    NATIVE_TARGET,
+    ORACLE_ASSET,
+    REPO,
+    SCHEMA_FILE,
+    PreparedStatement,
+    QueryResult,
+    benchmark_schema,
+    close,
+    load,
+    open_in_memory,
+    oracle_library,
+    read_restricted_yaml,
+    sha,
+    version,
+)
+
 ROOT = REPO / "fixtures/native-v47/parser"
 CORPUS = ROOT / "corpus.yaml"
 EXPECTED = ROOT / "expected.json"
@@ -34,24 +49,11 @@ MANIFEST = ROOT / "parser-fixture-manifest.json"
 SCHEMA = "ladybug4j.parser-fixture-manifest/1"
 EXPECTED_SCHEMA = "ladybug4j.parser-oracle-expectations/1"
 
-NATIVE_TARGET = {
-    "tag": "v0.21.1",
-    "commit": "17a70e51c31b50d30231da32154d9ff4bef0d95f",
-    "storageVersion": 47,
-}
 ORACLE = {
-    "asset": "liblbug-linux-x86_64.tar.gz",
-    "assetUrl": "https://github.com/LadybugDB/ladybug/releases/download/v0.21.1/liblbug-linux-x86_64.tar.gz",
-    "assetSha256": "3eb1a5c5fa731f169f2d2f007689a0faf53a3cad8efdb1ed091f9a78dbfa0892",
-    "assetSizeBytes": 10171747,
-    "library": "liblbug.so.0.21.1",
-    "reportedVersion": "0.21.1",
+    **ORACLE_ASSET,
     "entryPoint": "lbug_connection_prepare on an in-memory database",
     "source": "released binary used as-is; no compilation performed",
 }
-CACHE = REPO / ".build-cache/liblbug-v0.21.1"
-# The benchmark DDL runs in every throwaway database so benchmark-shaped queries bind.
-SCHEMA_FILE = REPO / "benchmark/harness/workload/schema-generation/schema.cypher"
 
 INTENTS = {"parsed", "unsupported", "parser-error", "conversion-error", "native-assertion"}
 # Oracle outcome each intent must agree with.
@@ -84,36 +86,8 @@ REQUIRED_ID_PREFIXES = [
 POSITION = re.compile(r" \(line: (\d+), offset: (\d+)\)\n")
 
 
-def sha(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
-
-
 def read_corpus() -> list[dict]:
-    """Read corpus.yaml: a restricted YAML subset of `- key: value` maps.
-
-    Values are bare tokens (ids, intents, features, paths) or JSON strings, so
-    queries keep exact whitespace and escapes. Lines starting with `#` are comments.
-    """
-    entries: list[dict] = []
-    for number, raw in enumerate(CORPUS.read_text().splitlines(), 1):
-        line = raw.rstrip()
-        if not line or line.lstrip().startswith("#"):
-            continue
-        if line.startswith("- "):
-            entries.append({})
-            line = "  " + line[2:]
-        if not line.startswith("  ") or not entries:
-            raise SystemExit(f"corpus.yaml:{number}: expected '- key: value' or '  key: value'")
-        key, sep, value = line[2:].partition(": ")
-        if not sep or key not in FIELDS or key in entries[-1]:
-            raise SystemExit(f"corpus.yaml:{number}: bad or repeated key {key!r}")
-        value = value.strip()
-        if value.startswith('"'):
-            value = json.loads(value)
-        elif not re.fullmatch(r"[A-Za-z0-9_./-]+", value):
-            raise SystemExit(f"corpus.yaml:{number}: bare values must be simple tokens, quote others")
-        entries[-1][key] = value
-    return entries
+    return read_restricted_yaml(CORPUS, FIELDS)
 
 
 def resolve(entry: dict) -> dict:
@@ -168,50 +142,6 @@ def classify(success: bool, message: str | None) -> dict:
 # Oracle access
 
 
-def oracle_library() -> Path:
-    library = CACHE / "lib" / ORACLE["library"]
-    archive = CACHE / ORACLE["asset"]
-    if not archive.is_file():
-        CACHE.mkdir(parents=True, exist_ok=True)
-        with urllib.request.urlopen(ORACLE["assetUrl"], timeout=120) as response:
-            archive.write_bytes(response.read())
-    if sha(archive) != ORACLE["assetSha256"] or archive.stat().st_size != ORACLE["assetSizeBytes"]:
-        raise SystemExit(f"{archive}: checksum or size mismatch with the pinned release asset")
-    if not library.is_file():
-        with tarfile.open(archive) as tar:
-            tar.extractall(CACHE / "lib", filter="data")
-    return library
-
-
-class Config(ctypes.Structure):
-    # lbug_system_config from lbug.h at v0.21.1 (non-Apple layout).
-    _fields_ = [
-        ("buffer_pool_size", ctypes.c_uint64),
-        ("max_num_threads", ctypes.c_uint64),
-        ("enable_compression", ctypes.c_bool),
-        ("read_only", ctypes.c_bool),
-        ("max_db_size", ctypes.c_uint64),
-        ("auto_checkpoint", ctypes.c_bool),
-        ("checkpoint_threshold", ctypes.c_uint64),
-        ("throw_on_wal_replay_failure", ctypes.c_bool),
-        ("enable_checksums", ctypes.c_bool),
-        ("enable_multi_writes", ctypes.c_bool),
-        ("enable_default_hash_index", ctypes.c_bool),
-    ]
-
-
-class Handle(ctypes.Structure):
-    _fields_ = [("pointer", ctypes.c_void_p)]
-
-
-class PreparedStatement(ctypes.Structure):
-    _fields_ = [("statement", ctypes.c_void_p), ("bound_values", ctypes.c_void_p)]
-
-
-class QueryResult(ctypes.Structure):
-    _fields_ = [("result", ctypes.c_void_p), ("owned_by_cpp", ctypes.c_bool)]
-
-
 def query_columns(lib, connection, query: str) -> list[str] | None:
     """Run a read-only query on the empty schema; return its column names or None on error."""
     result = QueryResult()
@@ -239,26 +169,8 @@ def worker(library_path: str) -> None:
     """
     request = json.loads(sys.stdin.read())
     query = request["query"]
-    lib = ctypes.CDLL(library_path)
-    lib.lbug_default_system_config.restype = Config
-    lib.lbug_get_version.restype = ctypes.c_void_p
-    lib.lbug_prepared_statement_is_success.restype = ctypes.c_bool
-    lib.lbug_prepared_statement_get_error_message.restype = ctypes.c_void_p
-    lib.lbug_query_result_is_success.restype = ctypes.c_bool
-    lib.lbug_query_result_get_num_columns.restype = ctypes.c_uint64
-    version_pointer = lib.lbug_get_version()
-    # Ownership of the version string is undocumented; the short-lived worker does not free it.
-    version = ctypes.string_at(version_pointer).decode()
-    config = lib.lbug_default_system_config()
-    config.buffer_pool_size = 64 << 20
-    config.max_num_threads = 1
-    config.max_db_size = 1 << 30
-    database = Handle()
-    connection = Handle()
-    if lib.lbug_database_init(b":memory:", config, ctypes.byref(database)) != 0:
-        raise SystemExit("lbug_database_init failed")
-    if lib.lbug_connection_init(ctypes.byref(database), ctypes.byref(connection)) != 0:
-        raise SystemExit("lbug_connection_init failed")
+    lib = load(library_path)
+    database, connection = open_in_memory(lib)
     for ddl in request["schema"]:
         if query_columns(lib, connection, ddl) is None:
             raise SystemExit(f"schema statement failed: {ddl}")
@@ -272,14 +184,8 @@ def worker(library_path: str) -> None:
         lib.lbug_destroy_string(ctypes.c_void_p(pointer))
     lib.lbug_prepared_statement_destroy(ctypes.byref(statement))
     columns = query_columns(lib, connection, query) if success and request["columns"] else None
-    lib.lbug_connection_destroy(ctypes.byref(connection))
-    lib.lbug_database_destroy(ctypes.byref(database))
-    print(json.dumps({"version": version, "success": success, "message": message, "columns": columns}))
-
-
-def benchmark_schema() -> list[str]:
-    text = SCHEMA_FILE.read_text()
-    return [statement.strip() + ";" for statement in text.split(";") if statement.strip()]
+    close(lib, database, connection)
+    print(json.dumps({"version": version(lib), "success": success, "message": message, "columns": columns}))
 
 
 def run_oracle(library: Path, query: str, columns: bool) -> dict:

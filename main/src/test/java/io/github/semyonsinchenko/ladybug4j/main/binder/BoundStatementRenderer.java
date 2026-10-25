@@ -1,0 +1,104 @@
+package io.github.semyonsinchenko.ladybug4j.main.binder;
+
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.NodeExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.RelExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundMatchClause;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundProjectionBody;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundRegularQuery;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundStatement;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundStatementResult;
+import io.github.semyonsinchenko.ladybug4j.binder.NormalizedQueryPart;
+import io.github.semyonsinchenko.ladybug4j.binder.QueryGraph;
+import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
+import java.util.List;
+
+/**
+ * Test-only deterministic text form of a bound statement for the benchmark goldens. Expression
+ * unique names spell out their whole tree, so the golden pins the native allocation order of
+ * expression IDs, operand order, types, and nullability ({@code ?} marks nullable).
+ */
+final class BoundStatementRenderer {
+
+  private BoundStatementRenderer() {}
+
+  static String render(BoundStatement statement) {
+    StringBuilder out = new StringBuilder();
+    BoundRegularQuery query = (BoundRegularQuery) statement;
+    out.append("registry ").append(query.dependencies().functionRegistryVersion()).append('\n');
+    for (NormalizedQueryPart part : query.singleQueries().get(0).queryParts()) {
+      for (BoundMatchClause match : part.readingClauses()) {
+        out.append(match.matchClauseType()).append('\n');
+        List<QueryGraph> graphs = match.collection().graphs();
+        for (int i = 0; i < graphs.size(); i++) {
+          out.append("  graph ").append(i).append('\n');
+          for (NodeExpression node : graphs.get(i).nodes()) {
+            out.append("    node ")
+                .append(node.uniqueName())
+                .append(" tables=")
+                .append(tables(node.entries()))
+                .append('\n');
+          }
+          for (RelExpression rel : graphs.get(i).rels()) {
+            out.append("    rel ")
+                .append(rel.uniqueName())
+                .append(" tables=")
+                .append(tables(rel.entries()))
+                .append(" src=")
+                .append(rel.srcNodeName())
+                .append(" dst=")
+                .append(rel.dstNodeName());
+            if (rel.undirected()) {
+              out.append(" undirected direction=").append(rel.directionVariableName());
+            }
+            out.append('\n');
+          }
+        }
+        match.predicate().ifPresent(p -> out.append("  where ").append(expression(p)).append('\n'));
+      }
+      projection(part.projectionBody(), out);
+    }
+    for (BoundStatementResult.Column column : query.statementResult().columns()) {
+      out.append("column ")
+          .append(column.name())
+          .append(" : ")
+          .append(column.type())
+          .append(column.nullable() ? "?" : "")
+          .append('\n');
+    }
+    return out.toString();
+  }
+
+  private static void projection(BoundProjectionBody body, StringBuilder out) {
+    out.append("RETURN").append(body.distinct() ? " DISTINCT" : "").append('\n');
+    for (BoundExpression expression : body.projectionExpressions()) {
+      out.append("  item ").append(expression(expression)).append('\n');
+    }
+    for (BoundExpression expression : body.groupByExpressions()) {
+      out.append("  group ").append(expression(expression)).append('\n');
+    }
+    for (BoundExpression expression : body.aggregateExpressions()) {
+      out.append("  aggregate ").append(expression(expression)).append('\n');
+    }
+    for (int i = 0; i < body.orderByExpressions().size(); i++) {
+      out.append("  order ")
+          .append(expression(body.orderByExpressions().get(i)))
+          .append(body.ascending().get(i) ? " ASC" : " DESC")
+          .append('\n');
+    }
+    body.skip().ifPresent(skip -> out.append("  skip ").append(skip).append('\n'));
+    body.limit().ifPresent(limit -> out.append("  limit ").append(limit).append('\n'));
+  }
+
+  private static String expression(BoundExpression expression) {
+    return expression.uniqueName()
+        + " : "
+        + expression.type()
+        + (expression.nullable() ? "?" : "")
+        + (expression.alias() == null ? "" : " as " + expression.alias());
+  }
+
+  private static String tables(List<CatalogEntry> entries) {
+    return entries.stream().map(CatalogEntry::name).toList().toString();
+  }
+}

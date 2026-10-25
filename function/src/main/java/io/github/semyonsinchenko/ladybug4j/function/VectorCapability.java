@@ -1,0 +1,34 @@
+package io.github.semyonsinchenko.ladybug4j.function;
+
+import io.github.semyonsinchenko.ladybug4j.common.compat.StableCode;
+
+/**
+ * The execution form a later code-generation stage may use for an overload. Stable codes are
+ * explicit Java-side identities, never ordinals.
+ */
+public enum VectorCapability implements StableCode {
+  /** Evaluated value by value only. */
+  SCALAR_ONLY(10),
+
+  /** Has byte-string kernels over Arrow-layout string buffers. */
+  BYTE_STRING_KERNEL(20),
+
+  /** Maps onto primitive Vector API lanes. */
+  PRIMITIVE_LANES(30);
+
+  private final int stableCode;
+
+  VectorCapability(int stableCode) {
+    this.stableCode = stableCode;
+  }
+
+  @Override
+  public int stableCode() {
+    return stableCode;
+  }
+
+  @Override
+  public String stableName() {
+    return name();
+  }
+}

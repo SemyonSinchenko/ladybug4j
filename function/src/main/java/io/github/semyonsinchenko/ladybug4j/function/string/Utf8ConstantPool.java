@@ -3,7 +3,10 @@ package io.github.semyonsinchenko.ladybug4j.function.string;
 import java.util.HashMap;
 import java.util.Map;
 
-/** Plan-owned interning of immutable UTF-8 literal encodings. */
+/**
+ * Interning of immutable UTF-8 literal encodings. The owner (a plan or one bind call) closes the
+ * pool; constants it produced stay valid after closure because they are heap-backed and immutable.
+ */
 public final class Utf8ConstantPool implements AutoCloseable {
   private final Map<String, Utf8Constant> constants = new HashMap<>();
   private boolean closed;

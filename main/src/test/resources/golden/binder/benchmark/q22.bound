@@ -1,0 +1,15 @@
+registry ladybug4j-functions-v0.21.1-stage12-1
+MATCH
+  graph 0
+    node _6_c tables=[Comment]
+    node _0_p tables=[Person]
+    node _2_o tables=[Organisation]
+    node _8_post tables=[Post]
+    rel _12_ tables=[commentHasCreator] src=_6_c dst=_0_p
+    rel _4_ tables=[workAt] src=_0_p dst=_2_o
+    rel _10_ tables=[replyOfPost] src=_6_c dst=_8_post
+  where EQUALS(_2_o.name,_14_Linxair) : BOOL?
+RETURN
+  item GREATER_THAN(COUNT(DISTINCT _6_c.ID),_15_0) : BOOL as has_reply_comment
+  aggregate COUNT(DISTINCT _6_c.ID) : INT64
+column has_reply_comment : BOOL

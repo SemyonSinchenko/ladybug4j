@@ -13,8 +13,6 @@ import io.github.semyonsinchenko.ladybug4j.catalog.CatalogNames;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
 import java.io.IOException;
 import java.io.UncheckedIOException;
-import java.nio.ByteBuffer;
-import java.nio.ByteOrder;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -719,30 +717,7 @@ class NativeCatalogComparisonTest {
   }
 
   private static Path rebuild(Map<String, Object> header, String name, Path tempDir) {
-    int catalogStart = (int) ((Number) header.get("catalogStart")).longValue();
-    int catalogPages = (int) ((Number) header.get("catalogNumPages")).longValue();
-    int metadataStart = (int) ((Number) header.get("metadataStart")).longValue();
-    int metadataPages = (int) ((Number) header.get("metadataNumPages")).longValue();
-    int dataFilePages = (int) ((Number) header.get("dataFileNumPages")).longValue();
-    byte[] file = new byte[dataFilePages * SystemConfig.PAGE_SIZE];
-    ByteBuffer out = ByteBuffer.wrap(file).order(ByteOrder.LITTLE_ENDIAN);
-    out.put((byte) 'L').put((byte) 'B').put((byte) 'U').put((byte) 'G');
-    out.putLong(((Number) header.get("storageVersion")).longValue());
-    out.putInt(catalogStart).putInt(catalogPages);
-    out.putInt(metadataStart).putInt(metadataPages);
-    byte[] databaseId = java.util.HexFormat.of().parseHex(String.valueOf(header.get("databaseId")));
-    out.position(28);
-    out.put(databaseId);
-    out.position(44);
-    out.put((byte) ((Number) header.get("headerFormatVersion")).longValue());
-    out.putInt(dataFilePages);
-    byte[] catalogBytes = Fixtures.bytes("catalog/" + name + "/catalog.bin");
-    byte[] metadataBytes = Fixtures.bytes("catalog/" + name + "/metadata.bin");
-    System.arraycopy(
-        catalogBytes, 0, file, catalogStart * SystemConfig.PAGE_SIZE, catalogBytes.length);
-    System.arraycopy(
-        metadataBytes, 0, file, metadataStart * SystemConfig.PAGE_SIZE, metadataBytes.length);
-    return CatalogFixtures.write(file, name + ".bin", tempDir);
+    return CatalogFixtures.rebuild(header, name, tempDir);
   }
 
   private static DatabaseHeader readHeader(PageFile file) {

@@ -1,0 +1,10 @@
+registry ladybug4j-functions-v0.21.1-stage12-1
+MATCH
+  graph 0
+    node _0_p tables=[Person]
+    node _2_c tables=[Comment]
+    rel _4_ tables=[commentHasCreator] src=_2_c dst=_0_p
+  where AND(AND(EQUALS(_0_p.firstName,_6_Alfredo),EQUALS(_0_p.lastName,_7_Gomez)),GREATER_THAN(_2_c.length,_8_100)) : BOOL?
+RETURN
+  item _2_c.ID : INT64?
+column c.ID : INT64?

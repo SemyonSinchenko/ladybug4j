@@ -1,13 +1,16 @@
 package io.github.semyonsinchenko.ladybug4j.binder;
 
 /**
- * Root contract of every bound statement.
+ * Root of every bound statement (native {@code BoundStatement}): its result schema and the catalog
+ * and function-registry versions it was bound against.
  *
- * <p>Native counterpart: {@code src/include/binder/statement} statement hierarchy. Binding itself
- * arrives with a later stage; until then the binder provides only this root and deterministic
- * placeholder rejection.
- *
- * <p>Lifetime: a bound statement is immutable plan state fixed after binding ({@code
- * IMMUTABLE_PLAN}).
+ * <p>Lifetime: immutable plan state ({@code IMMUTABLE_PLAN}).
  */
-public interface BoundStatement {}
+public sealed interface BoundStatement permits BoundRegularQuery {
+
+  /** The output columns. */
+  BoundStatementResult statementResult();
+
+  /** The binding inputs a later execution must still match. */
+  BindingDependencies dependencies();
+}

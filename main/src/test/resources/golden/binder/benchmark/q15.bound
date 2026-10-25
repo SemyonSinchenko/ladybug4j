@@ -1,0 +1,13 @@
+registry ladybug4j-functions-v0.21.1-stage12-1
+MATCH
+  graph 0
+    node _0_f tables=[Forum]
+    node _2_p tables=[Person]
+    node _6_o tables=[Organisation]
+    rel _4_ tables=[hasModerator] src=_0_f dst=_2_p
+    rel _8_ tables=[workAt] src=_2_p dst=_6_o
+  where EQUALS(_6_o.name,_10_Air_Tanzania) : BOOL?
+RETURN
+  item COUNT(DISTINCT _0_f.ID) : INT64 as num_forums
+  aggregate COUNT(DISTINCT _0_f.ID) : INT64 as num_forums
+column num_forums : INT64

@@ -6,14 +6,19 @@ import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntryId;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntryTags;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogNames;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogSet;
+import io.github.semyonsinchenko.ladybug4j.catalog.CatalogSnapshot;
+import io.github.semyonsinchenko.ladybug4j.catalog.CatalogVersion;
 import io.github.semyonsinchenko.ladybug4j.catalog.ExtensionTypes;
 import io.github.semyonsinchenko.ladybug4j.catalog.LogicalTypeFrame;
 import io.github.semyonsinchenko.ladybug4j.catalog.NestedTypes;
 import io.github.semyonsinchenko.ladybug4j.catalog.ParsedExpression;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.SerializedLogicalType;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -89,27 +94,52 @@ public final class CatalogReader {
    */
   public static Catalog read(PageFile file, DatabaseHeader header) {
     try (PageRangeReader reader = PageRangeReader.open(file, header.catalogPageRange())) {
-      List<CatalogSet> sets = new ArrayList<>(Catalog.SET_ORDER.size());
-      for (String setName : Catalog.SET_ORDER) {
-        sets.add(readSet(reader, setName));
-      }
-      long consumedBytes = reader.position();
-      Catalog catalog =
-          new Catalog(
-              sets.get(0),
-              sets.get(1),
-              sets.get(2),
-              sets.get(3),
-              sets.get(4),
-              sets.get(5),
-              sets.get(6),
-              sets.get(7),
-              sets.get(8),
-              sets.get(9),
-              consumedBytes);
-      validate(catalog);
-      return catalog;
+      return decode(reader);
     }
+  }
+
+  /**
+   * Decodes the catalog like {@link #read} and pairs it with its durable {@link CatalogVersion}:
+   * the header database ID and the SHA-256 of exactly {@link Catalog#consumedBytes()} section
+   * bytes. The unverified page padding after the consumed bytes never contributes to the identity.
+   */
+  public static CatalogSnapshot readSnapshot(PageFile file, DatabaseHeader header) {
+    MessageDigest digest;
+    try {
+      digest = MessageDigest.getInstance("SHA-256");
+    } catch (NoSuchAlgorithmException e) {
+      throw new IllegalStateException("the JDK must provide SHA-256", e);
+    }
+    try (PageRangeReader reader = PageRangeReader.open(file, header.catalogPageRange())) {
+      Catalog catalog = decode(reader);
+      reader.digestConsumed(digest);
+      return new CatalogSnapshot(
+          catalog,
+          new CatalogVersion(header.databaseIdString(), HexFormat.of().formatHex(digest.digest())));
+    }
+  }
+
+  private static Catalog decode(PageRangeReader reader) {
+    List<CatalogSet> sets = new ArrayList<>(Catalog.SET_ORDER.size());
+    for (String setName : Catalog.SET_ORDER) {
+      sets.add(readSet(reader, setName));
+    }
+    long consumedBytes = reader.position();
+    Catalog catalog =
+        new Catalog(
+            sets.get(0),
+            sets.get(1),
+            sets.get(2),
+            sets.get(3),
+            sets.get(4),
+            sets.get(5),
+            sets.get(6),
+            sets.get(7),
+            sets.get(8),
+            sets.get(9),
+            consumedBytes);
+    validate(catalog);
+    return catalog;
   }
 
   private static CatalogSet readSet(PageRangeReader reader, String setName) {

@@ -5,6 +5,11 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.binder.RecursivePath;
+import io.github.semyonsinchenko.ladybug4j.binder.UnsupportedCasts;
+import io.github.semyonsinchenko.ladybug4j.binder.UnsupportedExpressions;
+import io.github.semyonsinchenko.ladybug4j.binder.UnsupportedLiterals;
+import io.github.semyonsinchenko.ladybug4j.binder.UnsupportedPatterns;
+import io.github.semyonsinchenko.ladybug4j.binder.UnsupportedTypes;
 import io.github.semyonsinchenko.ladybug4j.catalog.ExtensionTypes;
 import io.github.semyonsinchenko.ladybug4j.catalog.NestedTypes;
 import io.github.semyonsinchenko.ladybug4j.common.support.Placeholder;
@@ -13,6 +18,8 @@ import io.github.semyonsinchenko.ladybug4j.common.support.SupportRegistry;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
 import io.github.semyonsinchenko.ladybug4j.function.ArbitraryUserFunctions;
 import io.github.semyonsinchenko.ladybug4j.function.ExtensionFunctions;
+import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
+import io.github.semyonsinchenko.ladybug4j.function.UnsupportedBuiltin;
 import io.github.semyonsinchenko.ladybug4j.main.DdlExecution;
 import io.github.semyonsinchenko.ladybug4j.main.LadybugSupportRegistry;
 import io.github.semyonsinchenko.ladybug4j.main.WritePath;
@@ -78,6 +85,31 @@ class ProposalPlaceholderAuditTest {
         "LBJ-binder-recursive-path",
         () -> RecursivePath.reject("()*")),
     new Row(
+        "binder operators outside the benchmark subset",
+        "binder",
+        "LBJ-binder-unsupported-expressions",
+        () -> UnsupportedExpressions.reject("OR")),
+    new Row(
+        "binder literal types outside the benchmark subset",
+        "binder",
+        "LBJ-binder-unsupported-literals",
+        () -> UnsupportedLiterals.reject("1.5")),
+    new Row(
+        "binder runtime casts",
+        "binder",
+        "LBJ-binder-unsupported-casts",
+        () -> UnsupportedCasts.reject("CAST")),
+    new Row(
+        "binder operations over non-benchmark types",
+        "binder",
+        "LBJ-binder-unsupported-types",
+        () -> UnsupportedTypes.reject("TIMESTAMP")),
+    new Row(
+        "binder pattern forms",
+        "binder",
+        "LBJ-binder-unsupported-patterns",
+        () -> UnsupportedPatterns.reject("several inline properties")),
+    new Row(
         "nested types", "catalog", "LBJ-catalog-nested-types", () -> NestedTypes.reject("STRUCT")),
     new Row(
         "extension types",
@@ -94,6 +126,16 @@ class ProposalPlaceholderAuditTest {
         "function",
         "LBJ-function-arbitrary-user-functions",
         () -> ArbitraryUserFunctions.reject("my_udf")),
+    new Row(
+        "table functions",
+        "function",
+        "LBJ-function-table-functions",
+        () -> FunctionRegistry.builtIn().tableFunction("show_tables")),
+    new Row(
+        "natively known built-ins outside the benchmark subset",
+        "function",
+        "LBJ-function-unsupported-builtin",
+        () -> UnsupportedBuiltin.reject("LOWER")),
     new Row(
         "unsupported statements",
         "parser",

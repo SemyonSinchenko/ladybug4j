@@ -114,6 +114,36 @@ public final class CommonContracts {
           Set.of(StateOwnership.IMMUTABLE_PLAN),
           "explicit Java-side type code and name; no native numeric encoding claimed");
 
+  /** Native logical type identities with their codes and names. */
+  public static final SupportEntry LOGICAL_TYPE_ID =
+      implemented(
+          "common",
+          "LogicalTypeId",
+          "LBJ-common-logical-type-id",
+          Set.of(),
+          "v0.21.1 LogicalTypeID codes, LogicalTypeUtils::toString names, physical mapping, and "
+              + "getAllValidLogicTypeIDs order");
+
+  /** Native physical type identities with their codes. */
+  public static final SupportEntry PHYSICAL_TYPE_ID =
+      implemented(
+          "common",
+          "PhysicalTypeId",
+          "LBJ-common-physical-type-id",
+          Set.of(),
+          "v0.21.1 PhysicalTypeID codes");
+
+  /** Logical types without extra type information. */
+  public static final SupportEntry LOGICAL_TYPE =
+      implemented(
+          "common",
+          "LogicalType",
+          "LBJ-common-logical-type",
+          Set.of(StateOwnership.IMMUTABLE_PLAN),
+          "v0.21.1 logical types without extra type info; benchmark expression types INTERNAL_ID, "
+              + "INT64, STRING, DATE, and BOOL; serialized identities map with nested, decimal, "
+              + "and user-defined types rejected");
+
   /** The one shared serialized native logical-type vocabulary. */
   public static final SupportEntry SERIALIZED_LOGICAL_TYPE =
       implemented(
@@ -469,6 +499,9 @@ public final class CommonContracts {
         STABLE_CODES,
         TYPE_DESCRIPTOR,
         SERIALIZED_LOGICAL_TYPE,
+        LOGICAL_TYPE_ID,
+        PHYSICAL_TYPE_ID,
+        LOGICAL_TYPE,
         FORMAT_READER,
         FORMAT_EXCEPTION,
         UNSUPPORTED_FORMAT_EXCEPTION,

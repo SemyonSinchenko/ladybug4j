@@ -4,6 +4,7 @@ import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 
 /**
  * One bounded little-endian virtual byte stream over a header {@link PageRange} of an open {@link
@@ -288,6 +289,23 @@ public final class PageRangeReader implements AutoCloseable {
    * Idempotently releases the page lease. A decode failure inside a try-with-resources block still
    * closes the lease; leak checks stay clean on every path.
    */
+  /**
+   * Feeds the bytes consumed so far, {@code [0, position())}, to {@code digest} through this
+   * reader's lease. The page tail after the position never contributes. The window is reloaded on
+   * the next read, so decoding may continue afterwards.
+   */
+  void digestConsumed(MessageDigest digest) {
+    long remainingBytes = position;
+    for (int pageIdx = 0; remainingBytes > 0; pageIdx++) {
+      lease.readPage(pageIdx, window, 0);
+      int length = (int) Math.min(remainingBytes, SystemConfig.PAGE_SIZE);
+      digest.update(window, 0, length);
+      remainingBytes -= length;
+    }
+    windowPageIndex = -1;
+    windowFill = 0;
+  }
+
   @Override
   public void close() {
     if (closed) {

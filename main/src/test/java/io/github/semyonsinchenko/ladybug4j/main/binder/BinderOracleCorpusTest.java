@@ -1,0 +1,268 @@
+package io.github.semyonsinchenko.ladybug4j.main.binder;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import io.github.semyonsinchenko.ladybug4j.binder.Binder;
+import io.github.semyonsinchenko.ladybug4j.binder.BinderContracts;
+import io.github.semyonsinchenko.ladybug4j.binder.BinderException;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.LiteralExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundMatchClause;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundProjectionBody;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundRegularQuery;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundStatement;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundStatementResult;
+import io.github.semyonsinchenko.ladybug4j.binder.NormalizedQueryPart;
+import io.github.semyonsinchenko.ladybug4j.binder.NormalizedSingleQuery;
+import io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry;
+import io.github.semyonsinchenko.ladybug4j.common.support.SupportStatus;
+import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
+import io.github.semyonsinchenko.ladybug4j.function.FunctionContracts;
+import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
+import java.util.TreeSet;
+import org.junit.jupiter.api.Test;
+
+/**
+ * Differential binding against the released Ladybug {@code v0.21.1} library (design D10): every
+ * natively bound entry binds with the native column names and type IDs (and, for constant
+ * projections, the native folded values), every error entry fails with the exact native message at
+ * the recorded span, and every unsupported entry fails with its stable feature.
+ */
+class BinderOracleCorpusTest {
+
+  private static final FunctionRegistry REGISTRY = FunctionRegistry.builtIn();
+
+  /** Native message templates in scope; each needs at least one corpus entry. */
+  private static final List<String> TEMPLATES =
+      List.of(
+          "Binder exception: Table ",
+          "Binder exception: Cannot bind ",
+          "Binder exception: Variable ",
+          "Binder exception: Cannot find property ",
+          "Binder exception: Bind relationship ",
+          "Binder exception: Type Mismatch: Cannot compare types ",
+          "Binder exception: Expression ",
+          "Binder exception: Function ",
+          "Binder exception: The number of rows to skip/limit must be a parameter/literal",
+          " is reserved for system usage. External access is not allowed.",
+          " but (NODE,REL,STRUCT,ANY) was expected.",
+          " contains nested aggregation.",
+          "Implicit cast is not supported.",
+          "Scalar function, aggregate function or macro was expected. ",
+          "Catalog exception: function ",
+          "Conversion exception: Error occurred during parsing date.",
+          "Runtime exception: The number of rows to skip/limit must be a non-negative integer.",
+          "Cannot evaluate expression with type AGGREGATE_FUNCTION.");
+
+  /**
+   * Non-implemented binder contracts that never raise their own diagnostic while binding: the
+   * parser rejects recursive patterns first, and the partial {@code Binder} entry describes the
+   * module while its unsupported constructs fail through the specific entries. Every other
+   * non-implemented binder contract needs a corpus entry naming its feature.
+   */
+  private static final Set<String> NOT_REACHABLE_BY_BINDING =
+      Set.of(BinderContracts.RECURSIVE_PATH.diagnosticId(), BinderContracts.BINDER.diagnosticId());
+
+  /** The difference between the binder's outcome and the oracle record, or null when they agree. */
+  static String mismatch(BinderFixtures.Entry entry) {
+    BoundStatement bound;
+    try {
+      bound =
+          Binder.bind(
+              BinderFixtures.parse(entry.query()), BinderFixtures.benchmarkSnapshot(), REGISTRY);
+    } catch (BinderException e) {
+      if (entry.intent().equals("bound") || entry.intent().equals("unsupported")) {
+        return "unexpected binder error: " + e.getMessage();
+      }
+      if (!e.getMessage().equals(entry.message())) {
+        return "message " + e.getMessage() + " but native " + entry.message();
+      }
+      String text = e.span().textOf(entry.query());
+      if (e.span().startOffset() != entry.spanStart() || !text.equals(entry.spanText())) {
+        return "span "
+            + e.span()
+            + " '"
+            + text
+            + "' but expected '"
+            + entry.spanText()
+            + "' at "
+            + entry.spanStart();
+      }
+      return null;
+    } catch (UnsupportedFeatureException e) {
+      if (!entry.intent().equals("unsupported")) {
+        return "unexpected unsupported feature: " + e.getMessage();
+      }
+      if (!entry.outcome().equals("bound")) {
+        return "unsupported, but native does not bind it: " + entry.outcome();
+      }
+      return e.diagnosticId().equals(entry.feature())
+          ? null
+          : "feature " + e.diagnosticId() + " but expected " + entry.feature();
+    }
+    if (!entry.intent().equals("bound")) {
+      return "bound, but native intent is " + entry.intent();
+    }
+    List<BoundStatementResult.Column> columns = bound.statementResult().columns();
+    List<String> actual = new ArrayList<>();
+    for (BoundStatementResult.Column column : columns) {
+      actual.add(column.name() + ":" + column.type().id().stableCode());
+    }
+    List<String> expected = new ArrayList<>();
+    for (BinderFixtures.Column column : entry.columns()) {
+      expected.add(column.name() + ":" + column.typeId());
+    }
+    if (!actual.equals(expected)) {
+      return "columns " + actual + " but native " + expected;
+    }
+    BoundRegularQuery query = (BoundRegularQuery) bound;
+    NormalizedQueryPart part = query.singleQueries().get(0).queryParts().get(0);
+    if (part.readingClauses().isEmpty() && entry.rows().size() == 1) {
+      List<String> values = new ArrayList<>();
+      for (BoundExpression expression : part.projectionBody().projectionExpressions()) {
+        if (!(expression instanceof LiteralExpression literal)) {
+          return "projection " + expression.render() + " is not folded to a constant";
+        }
+        values.add(literal.isNull() ? null : literal.value().render());
+      }
+      if (!values.equals(entry.rows().get(0))) {
+        return "folded values " + values + " but native " + entry.rows().get(0);
+      }
+    }
+    return null;
+  }
+
+  @Test
+  void everyCorpusEntryAgreesWithTheNativeOracle() {
+    List<String> failures = new ArrayList<>();
+    for (BinderFixtures.Entry entry : BinderFixtures.entries()) {
+      String mismatch;
+      try {
+        mismatch = mismatch(entry);
+      } catch (RuntimeException e) {
+        mismatch = "crashed: " + e;
+      }
+      if (mismatch != null) {
+        failures.add(entry.id() + ": " + mismatch);
+      }
+    }
+    assertTrue(
+        failures.isEmpty(), failures.size() + " mismatches:\n" + String.join("\n", failures));
+  }
+
+  @Test
+  void aPerturbedExpectationIsDetected() {
+    BinderFixtures.Entry q1 = BinderFixtures.entry("benchmark-q01");
+    BinderFixtures.Entry renamed =
+        new BinderFixtures.Entry(
+            q1.id(),
+            q1.intent(),
+            q1.query(),
+            q1.feature(),
+            q1.spanText(),
+            q1.spanStart(),
+            q1.outcome(),
+            q1.message(),
+            List.of(new BinderFixtures.Column("p.firstNameX", 50), q1.columns().get(1)),
+            q1.rows());
+    assertNotNull(mismatch(renamed));
+    BinderFixtures.Entry error = BinderFixtures.entry("variable-unknown");
+    BinderFixtures.Entry reworded =
+        new BinderFixtures.Entry(
+            error.id(),
+            error.intent(),
+            error.query(),
+            error.feature(),
+            error.spanText(),
+            error.spanStart(),
+            error.outcome(),
+            error.message() + "!",
+            error.columns(),
+            error.rows());
+    assertNotNull(mismatch(reworded));
+  }
+
+  @Test
+  void coverageOfFunctionsTemplatesAndFeatures() {
+    Set<String> usedFunctions = new TreeSet<>();
+    Set<String> features = new TreeSet<>();
+    List<String> messages = new ArrayList<>();
+    for (BinderFixtures.Entry entry : BinderFixtures.entries()) {
+      if (entry.feature() != null) {
+        features.add(entry.feature());
+      }
+      if (entry.message() != null) {
+        messages.add(entry.message());
+      }
+      if (entry.intent().equals("bound")) {
+        BoundRegularQuery query =
+            (BoundRegularQuery)
+                Binder.bind(
+                    BinderFixtures.parse(entry.query()),
+                    BinderFixtures.benchmarkSnapshot(),
+                    REGISTRY);
+        for (NormalizedSingleQuery single : query.singleQueries()) {
+          for (NormalizedQueryPart part : single.queryParts()) {
+            for (BoundMatchClause match : part.readingClauses()) {
+              match.predicate().ifPresent(p -> collectFunctions(p, usedFunctions));
+            }
+            BoundProjectionBody body = part.projectionBody();
+            List<BoundExpression> expressions = new ArrayList<>(body.projectionExpressions());
+            expressions.addAll(body.aggregateExpressions());
+            expressions.addAll(body.orderByExpressions());
+            for (BoundExpression expression : expressions) {
+              collectFunctions(expression, usedFunctions);
+            }
+          }
+        }
+      }
+    }
+    for (var descriptor : REGISTRY.descriptors()) {
+      if (descriptor.overloads().stream().anyMatch(o -> o.isImplemented())) {
+        String name = descriptor.name().equals("DATE") ? "TO_DATE" : descriptor.name();
+        assertTrue(usedFunctions.contains(name), "no bound corpus entry exercises " + name);
+      }
+    }
+    for (String template : TEMPLATES) {
+      assertTrue(
+          messages.stream().anyMatch(message -> message.contains(template)),
+          "no corpus entry for native message template " + template);
+    }
+    Set<String> reachable = new TreeSet<>();
+    for (SupportEntry contract : BinderContracts.all()) {
+      if (contract.status() != SupportStatus.IMPLEMENTED
+          && !NOT_REACHABLE_BY_BINDING.contains(contract.diagnosticId())) {
+        reachable.add(contract.diagnosticId());
+      }
+    }
+    reachable.add(FunctionContracts.UNSUPPORTED_BUILTIN.diagnosticId());
+    assertEquals(reachable, features);
+  }
+
+  private static void collectFunctions(BoundExpression expression, Set<String> names) {
+    switch (expression) {
+      case BoundExpression.ScalarFunctionExpression function ->
+          names.add(function.overload().name());
+      case BoundExpression.AggregateFunctionExpression aggregate ->
+          names.add(aggregate.overload().name());
+      case LiteralExpression literal -> {
+        if (literal.alias() != null) {
+          // Folded constants keep their call rendering, e.g. LESS_THAN(1,2) or TO_DATE(...).
+          int paren = literal.alias().indexOf('(');
+          if (paren > 0) {
+            names.add(literal.alias().substring(0, paren));
+          }
+        }
+      }
+      default -> {}
+    }
+    for (BoundExpression child : expression.children()) {
+      collectFunctions(child, names);
+    }
+  }
+}

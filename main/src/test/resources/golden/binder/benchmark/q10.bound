@@ -1,0 +1,14 @@
+registry ladybug4j-functions-v0.21.1-stage12-1
+MATCH
+  graph 0
+    node _0_c tables=[Comment]
+    node _10_p tables=[Person]
+    node _2_post tables=[Post]
+    node _6_t tables=[Tag]
+    rel _12_ tables=[commentHasCreator] src=_0_c dst=_10_p
+    rel _4_ tables=[replyOfPost] src=_0_c dst=_2_post
+    rel _8_ tables=[postHasTag] src=_2_post dst=_6_t
+  where EQUALS(_6_t.name,_14_Cate_Blanchett) : BOOL?
+RETURN DISTINCT
+  item _10_p.ID : INT64?
+column p.ID : INT64?

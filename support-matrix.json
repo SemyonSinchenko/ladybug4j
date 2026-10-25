@@ -3,33 +3,169 @@
   "contracts": [
     {
       "area": "binder",
+      "contract": "Binder",
+      "status": "PARTIAL",
+      "diagnosticId": "LBJ-binder-binder",
+      "ownership": [],
+      "supportedScope": "v0.21.1 binding of single-part MATCH ... [WHERE] RETURN queries over INTERNAL_ID, BOOL, INT64, STRING, and DATE with native unique names, scoping, label pruning, folding, and error text; other valid constructs fail with stable diagnostics"
+    },
+    {
+      "area": "binder",
+      "contract": "BindingDependencies",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-binder-binding-dependencies",
+      "ownership": ["IMMUTABLE_PLAN"],
+      "supportedScope": "catalog database ID and section SHA-256 plus registry version, checked by requireCompatible"
+    },
+    {
+      "area": "binder",
       "contract": "BoundExpression",
-      "status": "PLACEHOLDER",
+      "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-binder-bound-expression",
       "ownership": ["IMMUTABLE_PLAN"],
-      "supportedScope": ""
+      "supportedScope": "node, relationship, property, literal, scalar-function, and aggregate expressions with native unique names, types, nullability, spans, and renderings"
+    },
+    {
+      "area": "binder",
+      "contract": "BoundMatchClause",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-binder-bound-match-clause",
+      "ownership": ["IMMUTABLE_PLAN"],
+      "supportedScope": "query graph collection plus the native-ordered self-loop, inline-map, and WHERE predicate"
+    },
+    {
+      "area": "binder",
+      "contract": "BoundProjectionBody",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-binder-bound-projection-body",
+      "ownership": ["IMMUTABLE_PLAN"],
+      "supportedScope": "projection, implicit grouping keys with internal-ID extension, aggregates, order keys, and validated SKIP/LIMIT counts"
+    },
+    {
+      "area": "binder",
+      "contract": "BoundRegularQuery",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-binder-bound-regular-query",
+      "ownership": ["IMMUTABLE_PLAN"],
+      "supportedScope": "one normalized single query (UNION is rejected by the parser)"
     },
     {
       "area": "binder",
       "contract": "BoundStatement",
-      "status": "PLACEHOLDER",
+      "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-binder-bound-statement",
       "ownership": ["IMMUTABLE_PLAN"],
-      "supportedScope": ""
+      "supportedScope": "sealed root with result schema and binding dependencies"
+    },
+    {
+      "area": "binder",
+      "contract": "BoundStatementResult",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-binder-bound-statement-result",
+      "ownership": ["IMMUTABLE_PLAN"],
+      "supportedScope": "native column names, logical types, and nullability"
+    },
+    {
+      "area": "binder",
+      "contract": "BoundValue",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-binder-bound-value",
+      "ownership": ["IMMUTABLE_PLAN"],
+      "supportedScope": "NULL, BOOL, INT64, DATE day counts, and pooled UTF-8 STRING constants"
+    },
+    {
+      "area": "binder",
+      "contract": "BinderException",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-binder-exception",
+      "ownership": [],
+      "supportedScope": "exact v0.21.1 client message with its exception prefix plus the offending span"
+    },
+    {
+      "area": "binder",
+      "contract": "NormalizedQueryPart",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-binder-normalized-query-part",
+      "ownership": ["IMMUTABLE_PLAN"],
+      "supportedScope": "merged MATCH clause and the RETURN projection body"
+    },
+    {
+      "area": "binder",
+      "contract": "NormalizedSingleQuery",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-binder-normalized-single-query",
+      "ownership": ["IMMUTABLE_PLAN"],
+      "supportedScope": "one query part plus the statement result"
     },
     {
       "area": "binder",
       "contract": "QueryGraph",
-      "status": "PLACEHOLDER",
+      "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-binder-query-graph",
       "ownership": ["IMMUTABLE_PLAN"],
-      "supportedScope": ""
+      "supportedScope": "connected node and relationship patterns in native order"
+    },
+    {
+      "area": "binder",
+      "contract": "QueryGraphCollection",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-binder-query-graph-collection",
+      "ownership": ["IMMUTABLE_PLAN"],
+      "supportedScope": "connected components in native merge order"
     },
     {
       "area": "binder",
       "contract": "RecursivePath",
       "status": "PLACEHOLDER",
       "diagnosticId": "LBJ-binder-recursive-path",
+      "ownership": [],
+      "supportedScope": ""
+    },
+    {
+      "area": "binder",
+      "contract": "StaleBindingException",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-binder-stale-binding",
+      "ownership": [],
+      "supportedScope": "deterministic rejection of a bound statement against another catalog version or function registry version"
+    },
+    {
+      "area": "binder",
+      "contract": "UnsupportedCasts",
+      "status": "PLACEHOLDER",
+      "diagnosticId": "LBJ-binder-unsupported-casts",
+      "ownership": [],
+      "supportedScope": ""
+    },
+    {
+      "area": "binder",
+      "contract": "UnsupportedExpressions",
+      "status": "PLACEHOLDER",
+      "diagnosticId": "LBJ-binder-unsupported-expressions",
+      "ownership": [],
+      "supportedScope": ""
+    },
+    {
+      "area": "binder",
+      "contract": "UnsupportedLiterals",
+      "status": "PLACEHOLDER",
+      "diagnosticId": "LBJ-binder-unsupported-literals",
+      "ownership": [],
+      "supportedScope": ""
+    },
+    {
+      "area": "binder",
+      "contract": "UnsupportedPatterns",
+      "status": "PLACEHOLDER",
+      "diagnosticId": "LBJ-binder-unsupported-patterns",
+      "ownership": [],
+      "supportedScope": ""
+    },
+    {
+      "area": "binder",
+      "contract": "UnsupportedTypes",
+      "status": "PLACEHOLDER",
+      "diagnosticId": "LBJ-binder-unsupported-types",
       "ownership": [],
       "supportedScope": ""
     },
@@ -139,11 +275,27 @@
     },
     {
       "area": "catalog",
+      "contract": "CatalogSnapshot",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-catalog-snapshot",
+      "ownership": ["IMMUTABLE_PLAN"],
+      "supportedScope": "immutable v0.21.1 catalog decode paired with its database ID and consumed-section SHA-256"
+    },
+    {
+      "area": "catalog",
       "contract": "CatalogTransactions",
       "status": "PLACEHOLDER",
       "diagnosticId": "LBJ-catalog-transactions",
       "ownership": [],
       "supportedScope": ""
+    },
+    {
+      "area": "catalog",
+      "contract": "CatalogVersion",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-catalog-version",
+      "ownership": ["IMMUTABLE_PLAN"],
+      "supportedScope": "database ID plus SHA-256 of the exact consumed catalog section bytes"
     },
     {
       "area": "codegen",
@@ -259,6 +411,22 @@
     },
     {
       "area": "common",
+      "contract": "LogicalType",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-common-logical-type",
+      "ownership": ["IMMUTABLE_PLAN"],
+      "supportedScope": "v0.21.1 logical types without extra type info; benchmark expression types INTERNAL_ID, INT64, STRING, DATE, and BOOL; serialized identities map with nested, decimal, and user-defined types rejected"
+    },
+    {
+      "area": "common",
+      "contract": "LogicalTypeId",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-common-logical-type-id",
+      "ownership": [],
+      "supportedScope": "v0.21.1 LogicalTypeID codes, LogicalTypeUtils::toString names, physical mapping, and getAllValidLogicTypeIDs order"
+    },
+    {
+      "area": "common",
       "contract": "MemoryGovernor",
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-common-memory-governor",
@@ -344,6 +512,14 @@
       "diagnosticId": "LBJ-common-packed-child-slices",
       "ownership": ["BATCH_LOCAL"],
       "supportedScope": "owned ordered parent-position buffer plus an owned off-heap int64 prefix-offset buffer per batch, independent of the output selection; synchronous batch state closed by reset or chunk close"
+    },
+    {
+      "area": "common",
+      "contract": "PhysicalTypeId",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-common-physical-type-id",
+      "ownership": [],
+      "supportedScope": "v0.21.1 PhysicalTypeID codes"
     },
     {
       "area": "common",
@@ -555,11 +731,43 @@
     },
     {
       "area": "function",
+      "contract": "CastRules",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-function-cast-rules",
+      "ownership": [],
+      "supportedScope": "v0.21.1 getCastCost, tryGetMaxLogicalType, and hasImplicitCast for types without extra type information"
+    },
+    {
+      "area": "function",
+      "contract": "FunctionConversionException",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-function-conversion-exception",
+      "ownership": [],
+      "supportedScope": "native ConversionException text with the client prefix"
+    },
+    {
+      "area": "function",
+      "contract": "DateParser",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-function-date-parser",
+      "ownership": [],
+      "supportedScope": "v0.21.1 Date::fromCString/tryConvertDate, isValid, and toString with native conversion messages"
+    },
+    {
+      "area": "function",
       "contract": "FunctionDescriptor",
-      "status": "PLACEHOLDER",
+      "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-function-descriptor",
       "ownership": ["IMMUTABLE_PLAN"],
-      "supportedScope": ""
+      "supportedScope": "upper-cased native name, kind, and native-ordered overloads with v0.21.1 cost matching, aggregate exact/DISTINCT matching, and mismatch messages"
+    },
+    {
+      "area": "function",
+      "contract": "Determinism",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-function-determinism",
+      "ownership": [],
+      "supportedScope": "explicit stable codes 10-20"
     },
     {
       "area": "function",
@@ -568,6 +776,14 @@
       "diagnosticId": "LBJ-function-dictionary-string-filter",
       "ownership": [],
       "supportedScope": "evaluate each referenced readable dictionary entry once into caller-owned vector output"
+    },
+    {
+      "area": "function",
+      "contract": "ErrorBehavior",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-function-error-behavior",
+      "ownership": [],
+      "supportedScope": "explicit stable codes 10-20"
     },
     {
       "area": "function",
@@ -584,6 +800,62 @@
       "diagnosticId": "LBJ-function-kind",
       "ownership": [],
       "supportedScope": "explicit stable codes 10-30; native numeric encodings are fixture-established in later stages"
+    },
+    {
+      "area": "function",
+      "contract": "FunctionMismatchException",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-function-mismatch-exception",
+      "ownership": [],
+      "supportedScope": "exact v0.21.1 getFunctionMatchFailureMsg text"
+    },
+    {
+      "area": "function",
+      "contract": "NullRule",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-function-null-rule",
+      "ownership": [],
+      "supportedScope": "explicit stable codes 10-40"
+    },
+    {
+      "area": "function",
+      "contract": "FunctionOverload",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-function-overload",
+      "ownership": ["IMMUTABLE_PLAN"],
+      "supportedScope": "parameter and return types, DISTINCT flag, null rule, determinism, side effects, error behavior, scalar implementation, vector capability, and ABI version"
+    },
+    {
+      "area": "function",
+      "contract": "FunctionRegistry",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-function-registry",
+      "ownership": ["IMMUTABLE_PLAN"],
+      "supportedScope": "v0.21.1 comparisons over INTERNAL_ID, BOOL, INT64, STRING, and DATE, three-valued AND, IS_NOT_NULL, CONTAINS, TO_DATE/DATE, COUNT, COUNT(DISTINCT), and COUNT_STAR; other native overloads registered unimplemented; native function name list"
+    },
+    {
+      "area": "function",
+      "contract": "ScalarFunctions",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-function-scalar-functions",
+      "ownership": [],
+      "supportedScope": "v0.21.1 per-value comparisons over INT64, DATE, BOOL, INTERNAL_ID, and byte strings, three-valued AND, CONTAINS, and IS_NOT_NULL"
+    },
+    {
+      "area": "function",
+      "contract": "ScalarImplementation",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-function-scalar-implementation",
+      "ownership": [],
+      "supportedScope": "explicit stable codes 0-60 for the benchmark implementations"
+    },
+    {
+      "area": "function",
+      "contract": "SideEffect",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-function-side-effect",
+      "ownership": [],
+      "supportedScope": "explicit stable codes 10-20"
     },
     {
       "area": "function",
@@ -627,6 +899,22 @@
     },
     {
       "area": "function",
+      "contract": "TableFunctions",
+      "status": "PLACEHOLDER",
+      "diagnosticId": "LBJ-function-table-functions",
+      "ownership": [],
+      "supportedScope": ""
+    },
+    {
+      "area": "function",
+      "contract": "UnsupportedBuiltin",
+      "status": "PLACEHOLDER",
+      "diagnosticId": "LBJ-function-unsupported-builtin",
+      "ownership": [],
+      "supportedScope": ""
+    },
+    {
+      "area": "function",
       "contract": "UnsupportedStringOperations",
       "status": "PLACEHOLDER",
       "diagnosticId": "LBJ-function-unsupported-string-operations",
@@ -648,6 +936,14 @@
       "diagnosticId": "LBJ-function-utf8-constant-pool",
       "ownership": ["IMMUTABLE_PLAN"],
       "supportedScope": "plan-owned immutable encoding per distinct literal"
+    },
+    {
+      "area": "function",
+      "contract": "VectorCapability",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-function-vector-capability",
+      "ownership": [],
+      "supportedScope": "explicit stable codes 10-30"
     },
     {
       "area": "graph",

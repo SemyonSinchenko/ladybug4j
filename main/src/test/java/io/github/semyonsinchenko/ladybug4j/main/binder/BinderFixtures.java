@@ -1,0 +1,338 @@
+package io.github.semyonsinchenko.ladybug4j.main.binder;
+
+import io.github.semyonsinchenko.ladybug4j.catalog.CatalogSnapshot;
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatReader;
+import io.github.semyonsinchenko.ladybug4j.parser.Parser;
+import io.github.semyonsinchenko.ladybug4j.parser.Statement;
+import io.github.semyonsinchenko.ladybug4j.storage.CatalogReader;
+import io.github.semyonsinchenko.ladybug4j.storage.DatabaseHeader;
+import io.github.semyonsinchenko.ladybug4j.storage.PageFile;
+import io.github.semyonsinchenko.ladybug4j.storage.SystemConfig;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HexFormat;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Test access to the binder oracle corpus ({@code fixtures/native-v47/binder/expected.json}) and to
+ * the decoded {@code bench-schema-only-db} catalog fixture it binds against. The binder module may
+ * not depend on storage, so the catalog-backed binder acceptance tests live in {@code :main}.
+ */
+final class BinderFixtures {
+
+  /** One native result column. */
+  record Column(String name, int typeId) {}
+
+  /** One corpus entry with its native outcome. */
+  record Entry(
+      String id,
+      String intent,
+      String query,
+      String feature,
+      String spanText,
+      int spanStart,
+      String outcome,
+      String message,
+      List<Column> columns,
+      List<List<String>> rows) {}
+
+  private static CatalogSnapshot benchmarkSnapshot;
+  private static List<Entry> entries;
+
+  private BinderFixtures() {}
+
+  static Path repositoryRoot() {
+    String root = System.getProperty("ladybug4j.rootDir");
+    return root == null ? Path.of("..").toAbsolutePath().normalize() : Path.of(root);
+  }
+
+  /** Parses one query into its single statement. */
+  static Statement parse(String query) {
+    List<Statement> statements = Parser.parseQuery(query);
+    if (statements.size() != 1) {
+      throw new AssertionError("expected one statement: " + query);
+    }
+    return statements.get(0);
+  }
+
+  /** The decoded benchmark schema catalog, rebuilt once from its committed sections. */
+  static synchronized CatalogSnapshot benchmarkSnapshot() {
+    if (benchmarkSnapshot == null) {
+      benchmarkSnapshot = snapshot("bench-schema-only-db");
+    }
+    return benchmarkSnapshot;
+  }
+
+  /** A freshly decoded snapshot of one catalog fixture database. */
+  @SuppressWarnings("unchecked")
+  static CatalogSnapshot snapshot(String name) {
+    Path fixtures = repositoryRoot().resolve("fixtures/native-v47/catalog");
+    Map<String, Object> manifest =
+        (Map<String, Object>) MiniJson.parse(fixtures.resolve("catalog-manifest.json"));
+    Map<String, Object> database =
+        (Map<String, Object>) ((Map<String, Object>) manifest.get("databases")).get(name);
+    Map<String, Object> header = (Map<String, Object>) database.get("header");
+    try {
+      Path file = Files.createTempFile("ladybug4j-binder-" + name, ".lbdb");
+      file.toFile().deleteOnExit();
+      Files.write(file, rebuild(header, fixtures.resolve(name)));
+      try (PageFile pages = PageFile.open(file)) {
+        byte[] pageZero;
+        try (PageFile.Lease lease = pages.leaseHeaderPage()) {
+          pageZero = lease.readPage(0);
+        }
+        DatabaseHeader decoded =
+            DatabaseHeader.decode(FormatReader.over(pageZero, 0, DatabaseHeader.NATIVE_BYTE_WIDTH));
+        return CatalogReader.readSnapshot(pages, decoded);
+      } finally {
+        Files.deleteIfExists(file);
+      }
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
+  }
+
+  /** The database file of the catalog manifest: header page plus committed sections. */
+  private static byte[] rebuild(Map<String, Object> header, Path sections) throws IOException {
+    int catalogStart = number(header, "catalogStart");
+    int catalogPages = number(header, "catalogNumPages");
+    int metadataStart = number(header, "metadataStart");
+    int metadataPages = number(header, "metadataNumPages");
+    int dataFilePages = number(header, "dataFileNumPages");
+    byte[] file = new byte[dataFilePages * SystemConfig.PAGE_SIZE];
+    ByteBuffer out = ByteBuffer.wrap(file).order(ByteOrder.LITTLE_ENDIAN);
+    out.put((byte) 'L').put((byte) 'B').put((byte) 'U').put((byte) 'G');
+    out.putLong(((Number) header.get("storageVersion")).longValue());
+    out.putInt(catalogStart).putInt(catalogPages);
+    out.putInt(metadataStart).putInt(metadataPages);
+    out.position(28);
+    out.put(HexFormat.of().parseHex(String.valueOf(header.get("databaseId"))));
+    out.position(44);
+    out.put((byte) number(header, "headerFormatVersion"));
+    out.putInt(dataFilePages);
+    byte[] catalog = Files.readAllBytes(sections.resolve("catalog.bin"));
+    byte[] metadata = Files.readAllBytes(sections.resolve("metadata.bin"));
+    System.arraycopy(catalog, 0, file, catalogStart * SystemConfig.PAGE_SIZE, catalog.length);
+    System.arraycopy(metadata, 0, file, metadataStart * SystemConfig.PAGE_SIZE, metadata.length);
+    return file;
+  }
+
+  private static int number(Map<String, Object> map, String key) {
+    return ((Number) map.get(key)).intValue();
+  }
+
+  /** Every corpus entry in corpus order. */
+  static synchronized List<Entry> entries() {
+    if (entries == null) {
+      entries = List.copyOf(readEntries());
+    }
+    return entries;
+  }
+
+  static Entry entry(String id) {
+    for (Entry entry : entries()) {
+      if (entry.id().equals(id)) {
+        return entry;
+      }
+    }
+    throw new AssertionError("no binder corpus entry " + id);
+  }
+
+  @SuppressWarnings("unchecked")
+  private static List<Entry> readEntries() {
+    Map<String, Object> document =
+        (Map<String, Object>)
+            MiniJson.parse(repositoryRoot().resolve("fixtures/native-v47/binder/expected.json"));
+    List<Entry> result = new ArrayList<>();
+    for (Object item : (List<Object>) document.get("entries")) {
+      Map<String, Object> entry = (Map<String, Object>) item;
+      Map<String, Object> oracle = (Map<String, Object>) entry.get("oracle");
+      Map<String, Object> span = (Map<String, Object>) entry.get("span");
+      List<Column> columns = null;
+      if (oracle.get("columns") != null) {
+        columns = new ArrayList<>();
+        for (Object column : (List<Object>) oracle.get("columns")) {
+          Map<String, Object> fields = (Map<String, Object>) column;
+          columns.add(
+              new Column((String) fields.get("name"), ((Number) fields.get("typeId")).intValue()));
+        }
+      }
+      List<List<String>> rows = null;
+      if (oracle.get("rows") != null) {
+        rows = new ArrayList<>();
+        for (Object row : (List<Object>) oracle.get("rows")) {
+          List<String> values = new ArrayList<>();
+          for (Object value : (List<Object>) row) {
+            values.add((String) value);
+          }
+          rows.add(values);
+        }
+      }
+      result.add(
+          new Entry(
+              (String) entry.get("id"),
+              (String) entry.get("intent"),
+              (String) entry.get("query"),
+              (String) entry.get("feature"),
+              span == null ? null : (String) span.get("text"),
+              span == null ? -1 : ((Number) span.get("startOffset")).intValue(),
+              (String) oracle.get("outcome"),
+              (String) oracle.get("message"),
+              columns,
+              rows));
+    }
+    return result;
+  }
+
+  /**
+   * A minimal JSON reader (objects, arrays, strings, numbers, booleans, null) for the fixture
+   * record; no JSON library is pinned.
+   */
+  static final class MiniJson {
+
+    private final String text;
+    private int position;
+
+    private MiniJson(String text) {
+      this.text = text;
+    }
+
+    static Object parse(Path path) {
+      try {
+        return parse(Files.readString(path));
+      } catch (IOException e) {
+        throw new UncheckedIOException(e);
+      }
+    }
+
+    static Object parse(String text) {
+      MiniJson reader = new MiniJson(text);
+      Object value = reader.value();
+      reader.skipWhitespace();
+      if (reader.position != reader.text.length()) {
+        throw new IllegalArgumentException("trailing JSON content");
+      }
+      return value;
+    }
+
+    private Object value() {
+      skipWhitespace();
+      char c = text.charAt(position);
+      return switch (c) {
+        case '{' -> object();
+        case '[' -> array();
+        case '"' -> string();
+        case 't' -> literal("true", Boolean.TRUE);
+        case 'f' -> literal("false", Boolean.FALSE);
+        case 'n' -> literal("null", null);
+        default -> number();
+      };
+    }
+
+    private Map<String, Object> object() {
+      Map<String, Object> result = new LinkedHashMap<>();
+      position++;
+      skipWhitespace();
+      if (text.charAt(position) == '}') {
+        position++;
+        return result;
+      }
+      while (true) {
+        skipWhitespace();
+        String key = string();
+        skipWhitespace();
+        expect(':');
+        result.put(key, value());
+        skipWhitespace();
+        if (text.charAt(position++) == '}') {
+          return result;
+        }
+      }
+    }
+
+    private List<Object> array() {
+      List<Object> result = new ArrayList<>();
+      position++;
+      skipWhitespace();
+      if (text.charAt(position) == ']') {
+        position++;
+        return result;
+      }
+      while (true) {
+        result.add(value());
+        skipWhitespace();
+        if (text.charAt(position++) == ']') {
+          return result;
+        }
+      }
+    }
+
+    private String string() {
+      expect('"');
+      StringBuilder result = new StringBuilder();
+      while (true) {
+        char c = text.charAt(position++);
+        if (c == '"') {
+          return result.toString();
+        }
+        if (c != '\\') {
+          result.append(c);
+          continue;
+        }
+        char escape = text.charAt(position++);
+        switch (escape) {
+          case '"', '\\', '/' -> result.append(escape);
+          case 'b' -> result.append('\b');
+          case 'f' -> result.append('\f');
+          case 'n' -> result.append('\n');
+          case 'r' -> result.append('\r');
+          case 't' -> result.append('\t');
+          case 'u' -> {
+            result.append((char) Integer.parseInt(text.substring(position, position + 4), 16));
+            position += 4;
+          }
+          default -> throw new IllegalArgumentException("bad JSON escape \\" + escape);
+        }
+      }
+    }
+
+    private Number number() {
+      int start = position;
+      while (position < text.length() && "+-0123456789.eE".indexOf(text.charAt(position)) >= 0) {
+        position++;
+      }
+      String digits = text.substring(start, position);
+      if (digits.contains(".") || digits.contains("e") || digits.contains("E")) {
+        return Double.parseDouble(digits);
+      }
+      return Long.parseLong(digits);
+    }
+
+    private Object literal(String word, Object value) {
+      if (!text.startsWith(word, position)) {
+        throw new IllegalArgumentException("bad JSON literal at " + position);
+      }
+      position += word.length();
+      return value;
+    }
+
+    private void expect(char c) {
+      if (text.charAt(position++) != c) {
+        throw new IllegalArgumentException("expected '" + c + "' at " + (position - 1));
+      }
+    }
+
+    private void skipWhitespace() {
+      while (position < text.length() && Character.isWhitespace(text.charAt(position))) {
+        position++;
+      }
+    }
+  }
+}

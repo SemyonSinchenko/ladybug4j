@@ -1,11 +1,19 @@
 package io.github.semyonsinchenko.ladybug4j.binder;
 
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.NodeExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.RelExpression;
+import java.util.List;
+
 /**
- * Query-graph contract: the bound pattern graph of a query.
+ * One connected bound pattern: native {@code QueryGraph} with its nodes and relationships in native
+ * insertion order, each present once by unique name.
  *
- * <p>Native counterpart: {@code src/include/binder/query} query and graph structures. Graph
- * construction arrives with a later stage; until then this is a name-level contract only.
- *
- * <p>Lifetime: a query graph is immutable plan state fixed after binding ({@code IMMUTABLE_PLAN}).
+ * <p>Lifetime: immutable plan state ({@code IMMUTABLE_PLAN}).
  */
-public interface QueryGraph {}
+public record QueryGraph(List<NodeExpression> nodes, List<RelExpression> rels) {
+
+  public QueryGraph {
+    nodes = List.copyOf(nodes);
+    rels = List.copyOf(rels);
+  }
+}

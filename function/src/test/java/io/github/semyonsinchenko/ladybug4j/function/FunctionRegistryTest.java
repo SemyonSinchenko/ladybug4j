@@ -1,0 +1,164 @@
+package io.github.semyonsinchenko.ladybug4j.function;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalTypeId;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.Optional;
+import org.junit.jupiter.api.Test;
+
+/** Built-in registry lookup, metadata, native names, and placeholders (task 3.2). */
+class FunctionRegistryTest {
+
+  private final FunctionRegistry registry = FunctionRegistry.builtIn();
+
+  @Test
+  void registersTheBenchmarkSubsetByUpperCasedName() {
+    assertEquals(
+        List.of(
+            "AND",
+            "CONTAINS",
+            "COUNT",
+            "COUNT_STAR",
+            "DATE",
+            "EQUALS",
+            "GREATER_THAN",
+            "GREATER_THAN_EQUALS",
+            "IS_NOT_NULL",
+            "LESS_THAN",
+            "LESS_THAN_EQUALS",
+            "NOT_EQUALS",
+            "TO_DATE"),
+        registry.descriptors().stream().map(FunctionDescriptor::name).toList());
+    assertEquals(registry.lookup("contains"), registry.lookup("CONTAINS"));
+    assertEquals(registry.lookup("Count_Star"), registry.lookup("COUNT_STAR"));
+    assertEquals(Optional.empty(), registry.lookup("LOWER"));
+    assertEquals(FunctionRegistry.VERSION, registry.version());
+  }
+
+  /**
+   * The registry content {@link FunctionRegistry#VERSION} stands for. A change to any descriptor,
+   * overload, metadata value, or the native name list changes the fingerprint; update both pinned
+   * values together, so stale bound statements are detected by version.
+   */
+  @Test
+  void versionIsBumpedWithEveryRegistryChange() throws IOException, NoSuchAlgorithmException {
+    MessageDigest digest = MessageDigest.getInstance("SHA-256");
+    for (FunctionDescriptor descriptor : registry.descriptors()) {
+      digest.update(descriptor.toString().getBytes(StandardCharsets.UTF_8));
+    }
+    try (InputStream names =
+        FunctionRegistry.class.getResourceAsStream("native-function-names-v0.21.1.txt")) {
+      digest.update(names.readAllBytes());
+    }
+    String fingerprint = HexFormat.of().formatHex(digest.digest());
+    assertEquals(
+        List.of(
+            "ladybug4j-functions-v0.21.1-stage12-1",
+            "6d4e2a2cb31c15f1addd4a316367645af1b18587089f89a0d725267fb9636a13"),
+        List.of(FunctionRegistry.VERSION, fingerprint),
+        "the registry changed: bump FunctionRegistry.VERSION and pin the new fingerprint");
+  }
+
+  @Test
+  void containsOverloadCarriesItsMetadata() {
+    FunctionOverload contains =
+        registry
+            .lookup("CONTAINS")
+            .orElseThrow()
+            .matchScalar(List.of(LogicalTypeId.STRING, LogicalTypeId.STRING));
+    assertEquals(LogicalTypeId.BOOL, contains.returnType());
+    assertEquals(NullRule.PROPAGATE, contains.nullRule());
+    assertEquals(Determinism.DETERMINISTIC, contains.determinism());
+    assertEquals(SideEffect.NONE, contains.sideEffect());
+    assertEquals(ErrorBehavior.NEVER, contains.errorBehavior());
+    assertEquals(ScalarImplementation.CONTAINS, contains.scalarImplementation());
+    assertEquals(VectorCapability.BYTE_STRING_KERNEL, contains.vectorCapability());
+    assertEquals(FunctionOverload.CODEGEN_ABI_VERSION, contains.codegenAbiVersion());
+  }
+
+  @Test
+  void dateIsAnAliasOfToDate() {
+    FunctionOverload date = registry.lookup("DATE").orElseThrow().overloads().get(0);
+    assertEquals(registry.lookup("TO_DATE").orElseThrow().overloads().get(0), date);
+    assertEquals("TO_DATE", date.name());
+    assertEquals(ErrorBehavior.CONVERSION, date.errorBehavior());
+    assertEquals(ScalarImplementation.TO_DATE, date.scalarImplementation());
+  }
+
+  @Test
+  void countRegistersEveryNativeTypeTimesDistinct() {
+    FunctionDescriptor count = registry.lookup("COUNT").orElseThrow();
+    assertEquals(FunctionKind.AGGREGATE, count.kind());
+    assertEquals(2 * LogicalTypeId.ALL_VALID.size(), count.overloads().size());
+    FunctionOverload distinctInt64 = count.matchAggregate(List.of(LogicalTypeId.INT64), true);
+    assertTrue(distinctInt64.distinct());
+    assertEquals(ScalarImplementation.AGGREGATE, distinctInt64.scalarImplementation());
+    assertEquals(NullRule.IGNORE_NULLS, distinctInt64.nullRule());
+    assertFalse(count.matchAggregate(List.of(LogicalTypeId.TIMESTAMP), false).isImplemented());
+    FunctionOverload star =
+        registry.lookup("COUNT_STAR").orElseThrow().matchAggregate(List.of(), false);
+    assertEquals(LogicalTypeId.INT64, star.returnType());
+    assertEquals("() -> INT64", star.signature());
+  }
+
+  @Test
+  void comparisonsImplementOnlyTheBenchmarkTypes() {
+    FunctionDescriptor equals = registry.lookup("EQUALS").orElseThrow();
+    assertEquals(LogicalTypeId.ALL_VALID.size() + 1, equals.overloads().size());
+    for (int i = 0; i < LogicalTypeId.ALL_VALID.size(); i++) {
+      LogicalTypeId type = LogicalTypeId.ALL_VALID.get(i);
+      FunctionOverload overload = equals.overloads().get(i);
+      boolean benchmark =
+          List.of(
+                  LogicalTypeId.INTERNAL_ID,
+                  LogicalTypeId.BOOL,
+                  LogicalTypeId.INT64,
+                  LogicalTypeId.STRING,
+                  LogicalTypeId.DATE)
+              .contains(type);
+      assertEquals(benchmark, overload.isImplemented(), type.name());
+      assertEquals(List.of(type, type), overload.parameterTypes());
+    }
+    assertEquals(
+        List.of(LogicalTypeId.DECIMAL, LogicalTypeId.DECIMAL),
+        equals.overloads().get(LogicalTypeId.ALL_VALID.size()).parameterTypes());
+    FunctionOverload and = registry.lookup("AND").orElseThrow().overloads().get(0);
+    assertEquals(NullRule.THREE_VALUED_AND, and.nullRule());
+    FunctionOverload isNotNull = registry.lookup("IS_NOT_NULL").orElseThrow().overloads().get(0);
+    assertEquals(NullRule.NEVER_NULL_INPUT_SENSITIVE, isNotNull.nullRule());
+  }
+
+  @Test
+  void nativeNamesSeparateUnsupportedFromUnknown() {
+    assertEquals(Optional.of("SCALAR_FUNCTION_ENTRY"), registry.nativeEntryKind("lower"));
+    assertEquals(Optional.of("AGGREGATE_FUNCTION_ENTRY"), registry.nativeEntryKind("SUM"));
+    assertEquals(Optional.of("TABLE_FUNCTION_ENTRY"), registry.nativeEntryKind("show_tables"));
+    assertEquals(Optional.of("SCALAR_FUNCTION_ENTRY"), registry.nativeEntryKind("DATE"));
+    assertEquals(Optional.empty(), registry.nativeEntryKind("DUMMY"));
+    // Operators are expression types natively, not catalog functions.
+    assertEquals(Optional.empty(), registry.nativeEntryKind("AND"));
+    assertEquals(Optional.empty(), registry.nativeEntryKind("IS_NOT_NULL"));
+    UnsupportedFeatureException failure =
+        assertThrows(UnsupportedFeatureException.class, () -> UnsupportedBuiltin.reject("LOWER"));
+    assertEquals("LBJ-function-unsupported-builtin", failure.diagnosticId());
+  }
+
+  @Test
+  void tableFunctionsStayAPlaceholder() {
+    UnsupportedFeatureException failure =
+        assertThrows(
+            UnsupportedFeatureException.class, () -> registry.tableFunction("show_tables"));
+    assertEquals("LBJ-function-table-functions", failure.diagnosticId());
+  }
+}

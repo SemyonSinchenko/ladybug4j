@@ -1,5 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.binder;
 
+import static io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry.implemented;
+import static io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry.partial;
 import static io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry.placeholder;
 
 import io.github.semyonsinchenko.ladybug4j.common.support.StateOwnership;
@@ -9,39 +11,205 @@ import java.util.Set;
 
 /**
  * The {@code binder} contract catalog: exactly one support entry for every public contract type of
- * this module.
+ * this module. The implemented entries claim the v0.21.1 benchmark binding subset only: a single
+ * {@code MATCH ... [WHERE] RETURN} query over the benchmark types; everything else is a stable
+ * placeholder.
  */
 public final class BinderContracts {
 
+  private static final Set<StateOwnership> PLAN = Set.of(StateOwnership.IMMUTABLE_PLAN);
+
+  /** The binder entry point. */
+  public static final SupportEntry BINDER =
+      partial(
+          "binder",
+          "Binder",
+          "LBJ-binder-binder",
+          Set.of(),
+          "v0.21.1 binding of single-part MATCH ... [WHERE] RETURN queries over INTERNAL_ID, BOOL, "
+              + "INT64, STRING, and DATE with native unique names, scoping, label pruning, "
+              + "folding, and error text; other valid constructs fail with stable diagnostics");
+
+  /** Native binder failures with exact text and source span. */
+  public static final SupportEntry BINDER_EXCEPTION =
+      implemented(
+          "binder",
+          "BinderException",
+          "LBJ-binder-exception",
+          Set.of(),
+          "exact v0.21.1 client message with its exception prefix plus the offending span");
+
+  /** Stale catalog or registry dependency failure. */
+  public static final SupportEntry STALE_BINDING_EXCEPTION =
+      implemented(
+          "binder",
+          "StaleBindingException",
+          "LBJ-binder-stale-binding",
+          Set.of(),
+          "deterministic rejection of a bound statement against another catalog version or "
+              + "function registry version");
+
+  /** Catalog and function-registry versions of a bound statement. */
+  public static final SupportEntry BINDING_DEPENDENCIES =
+      implemented(
+          "binder",
+          "BindingDependencies",
+          "LBJ-binder-binding-dependencies",
+          PLAN,
+          "catalog database ID and section SHA-256 plus registry version, checked by "
+              + "requireCompatible");
+
   /** Root contract of every bound statement. */
   public static final SupportEntry BOUND_STATEMENT =
-      placeholder(
+      implemented(
           "binder",
           "BoundStatement",
           "LBJ-binder-bound-statement",
-          Set.of(StateOwnership.IMMUTABLE_PLAN));
+          PLAN,
+          "sealed root with result schema and binding dependencies");
 
-  /** Root contract of every bound expression. */
-  public static final SupportEntry BOUND_EXPRESSION =
-      placeholder(
+  /** A bound QUERY statement. */
+  public static final SupportEntry BOUND_REGULAR_QUERY =
+      implemented(
           "binder",
-          "BoundExpression",
-          "LBJ-binder-bound-expression",
-          Set.of(StateOwnership.IMMUTABLE_PLAN));
+          "BoundRegularQuery",
+          "LBJ-binder-bound-regular-query",
+          PLAN,
+          "one normalized single query (UNION is rejected by the parser)");
+
+  /** One normalized single query. */
+  public static final SupportEntry NORMALIZED_SINGLE_QUERY =
+      implemented(
+          "binder",
+          "NormalizedSingleQuery",
+          "LBJ-binder-normalized-single-query",
+          PLAN,
+          "one query part plus the statement result");
+
+  /** One normalized query part. */
+  public static final SupportEntry NORMALIZED_QUERY_PART =
+      implemented(
+          "binder",
+          "NormalizedQueryPart",
+          "LBJ-binder-normalized-query-part",
+          PLAN,
+          "merged MATCH clause and the RETURN projection body");
+
+  /** A bound MATCH clause. */
+  public static final SupportEntry BOUND_MATCH_CLAUSE =
+      implemented(
+          "binder",
+          "BoundMatchClause",
+          "LBJ-binder-bound-match-clause",
+          PLAN,
+          "query graph collection plus the native-ordered self-loop, inline-map, and WHERE "
+              + "predicate");
+
+  /** A bound projection body. */
+  public static final SupportEntry BOUND_PROJECTION_BODY =
+      implemented(
+          "binder",
+          "BoundProjectionBody",
+          "LBJ-binder-bound-projection-body",
+          PLAN,
+          "projection, implicit grouping keys with internal-ID extension, aggregates, order keys, "
+              + "and validated SKIP/LIMIT counts");
+
+  /** The bound result schema. */
+  public static final SupportEntry BOUND_STATEMENT_RESULT =
+      implemented(
+          "binder",
+          "BoundStatementResult",
+          "LBJ-binder-bound-statement-result",
+          PLAN,
+          "native column names, logical types, and nullability");
 
   /** Query-graph contract. */
   public static final SupportEntry QUERY_GRAPH =
-      placeholder(
-          "binder", "QueryGraph", "LBJ-binder-query-graph", Set.of(StateOwnership.IMMUTABLE_PLAN));
+      implemented(
+          "binder",
+          "QueryGraph",
+          "LBJ-binder-query-graph",
+          PLAN,
+          "connected node and relationship patterns in native order");
+
+  /** Query-graph collection contract. */
+  public static final SupportEntry QUERY_GRAPH_COLLECTION =
+      implemented(
+          "binder",
+          "QueryGraphCollection",
+          "LBJ-binder-query-graph-collection",
+          PLAN,
+          "connected components in native merge order");
+
+  /** Root contract of every bound expression. */
+  public static final SupportEntry BOUND_EXPRESSION =
+      implemented(
+          "binder",
+          "BoundExpression",
+          "LBJ-binder-bound-expression",
+          PLAN,
+          "node, relationship, property, literal, scalar-function, and aggregate expressions with "
+              + "native unique names, types, nullability, spans, and renderings");
+
+  /** Typed bound constants. */
+  public static final SupportEntry BOUND_VALUE =
+      implemented(
+          "binder",
+          "BoundValue",
+          "LBJ-binder-bound-value",
+          PLAN,
+          "NULL, BOOL, INT64, DATE day counts, and pooled UTF-8 STRING constants");
 
   /** Callable rejection path for recursive-path binding. */
   public static final SupportEntry RECURSIVE_PATH =
       placeholder("binder", "RecursivePath", "LBJ-binder-recursive-path");
 
+  /** Parsed operators and expression forms outside the subset. */
+  public static final SupportEntry UNSUPPORTED_EXPRESSIONS =
+      placeholder("binder", "UnsupportedExpressions", "LBJ-binder-unsupported-expressions");
+
+  /** DOUBLE, INT128, and UINT128 literals. */
+  public static final SupportEntry UNSUPPORTED_LITERALS =
+      placeholder("binder", "UnsupportedLiterals", "LBJ-binder-unsupported-literals");
+
+  /** Runtime casts. */
+  public static final SupportEntry UNSUPPORTED_CASTS =
+      placeholder("binder", "UnsupportedCasts", "LBJ-binder-unsupported-casts");
+
+  /** Operations over non-benchmark types. */
+  public static final SupportEntry UNSUPPORTED_TYPES =
+      placeholder("binder", "UnsupportedTypes", "LBJ-binder-unsupported-types");
+
+  /** Pattern forms whose native order or context is not reproducible. */
+  public static final SupportEntry UNSUPPORTED_PATTERNS =
+      placeholder("binder", "UnsupportedPatterns", "LBJ-binder-unsupported-patterns");
+
   private BinderContracts() {}
 
   /** Every {@code binder} support entry in catalog order. */
   public static List<SupportEntry> all() {
-    return List.of(BOUND_STATEMENT, BOUND_EXPRESSION, QUERY_GRAPH, RECURSIVE_PATH);
+    return List.of(
+        BINDER,
+        BINDER_EXCEPTION,
+        STALE_BINDING_EXCEPTION,
+        BINDING_DEPENDENCIES,
+        BOUND_STATEMENT,
+        BOUND_REGULAR_QUERY,
+        NORMALIZED_SINGLE_QUERY,
+        NORMALIZED_QUERY_PART,
+        BOUND_MATCH_CLAUSE,
+        BOUND_PROJECTION_BODY,
+        BOUND_STATEMENT_RESULT,
+        QUERY_GRAPH,
+        QUERY_GRAPH_COLLECTION,
+        BOUND_EXPRESSION,
+        BOUND_VALUE,
+        RECURSIVE_PATH,
+        UNSUPPORTED_EXPRESSIONS,
+        UNSUPPORTED_LITERALS,
+        UNSUPPORTED_CASTS,
+        UNSUPPORTED_TYPES,
+        UNSUPPORTED_PATTERNS);
   }
 }

@@ -1,3 +1,5 @@
+import java.time.Duration
+
 plugins {
     id("ladybug4j.jvm")
     id("ladybug4j.incubator-vector")
@@ -33,4 +35,15 @@ val writeSupportMatrix = tasks.register<JavaExec>("writeSupportMatrix") {
     classpath(sourceSets.named("main").get().runtimeClasspath)
     mainClass = "io.github.semyonsinchenko.ladybug4j.main.SupportMatrix"
     args(layout.projectDirectory.file("../support-matrix.json").asFile.absolutePath)
+}
+
+tasks.named<Test>("test") {
+    timeout = Duration.ofMinutes(10)
+    // The catalog-backed binder acceptance tests read the oracle corpus, the catalog fixtures, and
+    // the benchmark queries from the root project.
+    systemProperty("ladybug4j.rootDir", rootDir.absolutePath)
+    systemProperty("ladybug4j.updateGoldens", System.getProperty("ladybug4j.updateGoldens", "false"))
+    inputs.dir(rootProject.layout.projectDirectory.dir("benchmark/harness/workload/queries"))
+    inputs.dir(rootProject.layout.projectDirectory.dir("fixtures/native-v47/binder"))
+    inputs.dir(rootProject.layout.projectDirectory.dir("fixtures/native-v47/catalog"))
 }

@@ -1,0 +1,16 @@
+registry ladybug4j-functions-v0.21.1-stage12-1
+MATCH
+  graph 0
+    node _0_p tables=[Person]
+    node _2_o tables=[Organisation]
+    rel _4_ tables=[workAt] src=_0_p dst=_2_o
+  where NOT_EQUALS(_2_o.type,_6_university) : BOOL?
+RETURN
+  item COUNT(DISTINCT _0_p.ID) : INT64 as num_e
+  item _2_o.name : STRING?
+  group _2_o.name : STRING?
+  aggregate COUNT(DISTINCT _0_p.ID) : INT64 as num_e
+  order COUNT(DISTINCT _0_p.ID) : INT64 as num_e DESC
+  limit 1
+column num_e : INT64
+column o.name : STRING?

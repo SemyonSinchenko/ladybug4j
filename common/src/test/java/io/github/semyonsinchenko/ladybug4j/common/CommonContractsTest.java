@@ -19,7 +19,8 @@ class CommonContractsTest {
         "io.github.semyonsinchenko.ladybug4j.common.compat",
         "io.github.semyonsinchenko.ladybug4j.common.compat.ser",
         "io.github.semyonsinchenko.ladybug4j.common.memory",
-        "io.github.semyonsinchenko.ladybug4j.common.vector");
+        "io.github.semyonsinchenko.ladybug4j.common.vector",
+        "io.github.semyonsinchenko.ladybug4j.common.types");
   }
 
   @Test

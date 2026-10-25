@@ -1,0 +1,145 @@
+package io.github.semyonsinchenko.ladybug4j.function;
+
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalTypeId;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+
+/** Ports {@code BuiltInFunctionsUtils} overload matching and its mismatch message of v0.21.1. */
+final class FunctionMatcher {
+
+  private FunctionMatcher() {}
+
+  static FunctionOverload matchScalar(FunctionDescriptor function, List<LogicalTypeId> inputs) {
+    List<FunctionOverload> candidates = new ArrayList<>();
+    long minCost = Long.MAX_VALUE;
+    for (FunctionOverload overload : function.overloads()) {
+      long cost = parameterCost(inputs, overload.parameterTypes());
+      if (cost < 0) {
+        continue;
+      }
+      if (cost < minCost) {
+        candidates.clear();
+        candidates.add(overload);
+        minCost = cost;
+      } else if (cost == minCost) {
+        candidates.add(overload);
+      }
+    }
+    if (candidates.isEmpty()) {
+      StringBuilder supported = new StringBuilder();
+      for (FunctionOverload overload : function.overloads()) {
+        if (!overload.parameterTypes().isEmpty()) {
+          supported.append(overload.signature()).append('\n');
+        }
+      }
+      throw new FunctionMismatchException(
+          mismatchMessage(function.name(), inputs, supported.toString(), false));
+    }
+    return candidates.size() > 1 ? bestMatch(candidates) : candidates.get(0);
+  }
+
+  static FunctionOverload matchAggregate(
+      FunctionDescriptor function, List<LogicalTypeId> inputs, boolean distinct) {
+    for (FunctionOverload overload : function.overloads()) {
+      if (aggregateMatches(inputs, distinct, overload, false)) {
+        return overload;
+      }
+    }
+    if (inputs.contains(LogicalTypeId.ANY)) {
+      // Native defers unresolved ANY inputs (parameters, untyped NULL) to the first overload
+      // whose concrete parameter types they could take.
+      for (FunctionOverload overload : function.overloads()) {
+        if (aggregateMatches(inputs, distinct, overload, true)) {
+          return overload;
+        }
+      }
+    }
+    StringBuilder supported = new StringBuilder();
+    for (FunctionOverload overload : function.overloads()) {
+      supported.append(overload.distinct() ? "DISTINCT " : "").append(overload.signature());
+      supported.append('\n');
+    }
+    throw new FunctionMismatchException(
+        mismatchMessage(function.name(), inputs, supported.toString(), distinct));
+  }
+
+  private static boolean aggregateMatches(
+      List<LogicalTypeId> inputs, boolean distinct, FunctionOverload overload, boolean anyInput) {
+    List<LogicalTypeId> parameters = overload.parameterTypes();
+    if (inputs.size() != parameters.size() || distinct != overload.distinct()) {
+      return false;
+    }
+    for (int i = 0; i < inputs.size(); i++) {
+      LogicalTypeId parameter = parameters.get(i);
+      boolean wildcard =
+          parameter == LogicalTypeId.ANY || (anyInput && inputs.get(i) == LogicalTypeId.ANY);
+      if (!wildcard && inputs.get(i) != parameter) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /** Summed cast cost, or -1 when the arity differs or one argument has no implicit cast. */
+  private static long parameterCost(List<LogicalTypeId> inputs, List<LogicalTypeId> parameters) {
+    if (inputs.size() != parameters.size()) {
+      return -1;
+    }
+    long cost = 0;
+    for (int i = 0; i < inputs.size(); i++) {
+      int castCost = CastRules.castCost(inputs.get(i), parameters.get(i));
+      if (castCost == CastRules.UNDEFINED) {
+        return -1;
+      }
+      cost += castCost;
+    }
+    return cost;
+  }
+
+  /** Native {@code getBestMatch}: prefer fewer non-STRING and fewer distinct parameter types. */
+  private static FunctionOverload bestMatch(List<FunctionOverload> candidates) {
+    FunctionOverload result = null;
+    int bestCost = Integer.MAX_VALUE;
+    for (FunctionOverload candidate : candidates) {
+      int cost = 0;
+      Set<LogicalTypeId> distinctTypes = new HashSet<>();
+      for (LogicalTypeId parameter : candidate.parameterTypes()) {
+        if (parameter != LogicalTypeId.STRING) {
+          cost++;
+        }
+        if (distinctTypes.add(parameter)) {
+          cost++;
+        }
+      }
+      if (cost < bestCost) {
+        bestCost = cost;
+        result = candidate;
+      }
+    }
+    return result;
+  }
+
+  /**
+   * Native {@code getFunctionMatchFailureMsg} with its {@code alignedString} continuation lines.
+   */
+  static String mismatchMessage(
+      String name, List<LogicalTypeId> inputs, String supportedInputs, boolean distinct) {
+    StringBuilder out = new StringBuilder();
+    out.append("Function ").append(name).append(" did not receive correct arguments:\n");
+    out.append("Actual:   ").append(distinct ? "DISTINCT " : "");
+    out.append(inputs.isEmpty() ? "()" : FunctionOverload.typeList(inputs)).append('\n');
+    out.append("Expected: ");
+    if (supportedInputs.isEmpty()) {
+      out.append("()");
+    } else {
+      String padding = " ".repeat("Expected: ".length());
+      String[] lines = supportedInputs.split("\n");
+      for (int i = 0; i < lines.length; i++) {
+        out.append(i == 0 ? "" : padding).append(lines[i]).append('\n');
+      }
+    }
+    return out.append('\n').toString();
+  }
+}

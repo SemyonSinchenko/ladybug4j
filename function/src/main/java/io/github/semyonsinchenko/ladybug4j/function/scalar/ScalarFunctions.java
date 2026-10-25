@@ -1,0 +1,122 @@
+package io.github.semyonsinchenko.ladybug4j.function.scalar;
+
+import io.github.semyonsinchenko.ladybug4j.function.ScalarImplementation;
+import io.github.semyonsinchenko.ladybug4j.function.string.StringKernels;
+import io.github.semyonsinchenko.ladybug4j.function.string.Utf8Constant;
+import java.lang.foreign.MemorySegment;
+import java.lang.foreign.ValueLayout;
+
+/**
+ * Per-value implementations of the benchmark functions with native {@code v0.21.1} semantics. They
+ * serve bind-time constant folding and are the semantic reference for later vectorized and
+ * generated evaluation. Inputs are primitives or immutable byte constants with explicit null flags;
+ * nothing is boxed.
+ *
+ * <p>Three-valued boolean results use {@link #FALSE}, {@link #TRUE}, and {@link #NULL}.
+ */
+public final class ScalarFunctions {
+
+  public static final byte FALSE = 0;
+  public static final byte TRUE = 1;
+  public static final byte NULL = -1;
+
+  private ScalarFunctions() {}
+
+  /** A three-valued result: {@link #NULL} when an input is null, else the boolean. */
+  public static byte result(boolean anyNull, boolean value) {
+    return anyNull ? NULL : value ? TRUE : FALSE;
+  }
+
+  /** Comparison of two {@code INT64} values. */
+  public static boolean compareInt64(ScalarImplementation operator, long left, long right) {
+    return holds(operator, Long.compare(left, right));
+  }
+
+  /** Comparison of two {@code DATE} day counts. */
+  public static boolean compareDate(ScalarImplementation operator, int left, int right) {
+    return holds(operator, Integer.compare(left, right));
+  }
+
+  /** Comparison of two {@code BOOL} values; native orders {@code false} before {@code true}. */
+  public static boolean compareBool(ScalarImplementation operator, boolean left, boolean right) {
+    return holds(operator, Boolean.compare(left, right));
+  }
+
+  /**
+   * Comparison of two internal IDs, ordered by table ID, then offset (native {@code internalID_t}).
+   */
+  public static boolean compareInternalId(
+      ScalarImplementation operator,
+      long leftTableId,
+      long leftOffset,
+      long rightTableId,
+      long rightOffset) {
+    int order = Long.compareUnsigned(leftTableId, rightTableId);
+    if (order == 0) {
+      order = Long.compareUnsigned(leftOffset, rightOffset);
+    }
+    return holds(operator, order);
+  }
+
+  /**
+   * Comparison of two byte strings: native {@code string_t} compares the shared prefix bytewise as
+   * unsigned bytes, then the lengths.
+   */
+  public static boolean compareStrings(
+      ScalarImplementation operator, Utf8Constant left, Utf8Constant right) {
+    return holds(
+        operator, compareBytes(left.bytes(), left.length(), right.bytes(), right.length()));
+  }
+
+  /** Native {@code string_t} ordering over two bounded byte ranges starting at offset zero. */
+  public static int compareBytes(
+      MemorySegment left, int leftLength, MemorySegment right, int rightLength) {
+    int shared = Math.min(leftLength, rightLength);
+    for (int i = 0; i < shared; i++) {
+      int order =
+          Integer.compare(
+              Byte.toUnsignedInt(left.get(ValueLayout.JAVA_BYTE, i)),
+              Byte.toUnsignedInt(right.get(ValueLayout.JAVA_BYTE, i)));
+      if (order != 0) {
+        return order;
+      }
+    }
+    return Integer.compare(leftLength, rightLength);
+  }
+
+  /** Native three-valued {@code AND}: false dominates, null only when no input is false. */
+  public static byte and(byte left, byte right) {
+    if (left == FALSE || right == FALSE) {
+      return FALSE;
+    }
+    if (left == NULL || right == NULL) {
+      return NULL;
+    }
+    return TRUE;
+  }
+
+  /**
+   * Native {@code CONTAINS} through the shared byte-string kernel; an empty needle never matches.
+   */
+  public static boolean contains(Utf8Constant haystack, Utf8Constant needle) {
+    return StringKernels.contains(
+        haystack.bytes(), 0, haystack.length(), needle.bytes(), 0, needle.length(), null);
+  }
+
+  /** Native {@code IS_NOT_NULL}: never null itself. */
+  public static boolean isNotNull(boolean isNull) {
+    return !isNull;
+  }
+
+  private static boolean holds(ScalarImplementation operator, int order) {
+    return switch (operator) {
+      case EQUALS -> order == 0;
+      case NOT_EQUALS -> order != 0;
+      case LESS_THAN -> order < 0;
+      case LESS_THAN_EQUALS -> order <= 0;
+      case GREATER_THAN -> order > 0;
+      case GREATER_THAN_EQUALS -> order >= 0;
+      default -> throw new IllegalArgumentException(operator + " is not a comparison");
+    };
+  }
+}

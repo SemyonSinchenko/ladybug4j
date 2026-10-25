@@ -1,0 +1,13 @@
+registry ladybug4j-functions-v0.21.1-stage12-1
+MATCH
+  graph 0
+    node _0_p tables=[Person]
+    node _2_c tables=[Comment]
+    node _6_p2 tables=[Person]
+    rel _4_ tables=[commentHasCreator] src=_2_c dst=_0_p
+    rel _8_ tables=[likeComment] src=_6_p2 dst=_2_c
+  where AND(EQUALS(_0_p.firstName,_10_Rafael),EQUALS(_0_p.lastName,_11_Alonso)) : BOOL?
+RETURN
+  item COUNT(DISTINCT _6_p2.ID) : INT64 as num_persons
+  aggregate COUNT(DISTINCT _6_p2.ID) : INT64 as num_persons
+column num_persons : INT64

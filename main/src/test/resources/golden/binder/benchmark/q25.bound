@@ -1,0 +1,13 @@
+registry ladybug4j-functions-v0.21.1-stage12-1
+MATCH
+  graph 0
+    node _0_amit tables=[Person]
+    node _2_p2 tables=[Person]
+    node _6_o tables=[Organisation]
+    rel _4_ tables=[knows] src=_0_amit dst=_2_p2
+    rel _8_ tables=[studyAt] src=_2_p2 dst=_6_o
+  where AND(AND(EQUALS(_0_amit.firstName,_10_Amit),EQUALS(_0_amit.lastName,_11_Singh)),EQUALS(_6_o.name,_12_MIT_School_of_Engineering)) : BOOL?
+RETURN
+  item GREATER_THAN(COUNT(DISTINCT _2_p2.ID),_13_0) : BOOL as knows_someone
+  aggregate COUNT(DISTINCT _2_p2.ID) : INT64
+column knows_someone : BOOL

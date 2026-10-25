@@ -1,0 +1,18 @@
+registry ladybug4j-functions-v0.21.1-stage12-1
+MATCH
+  graph 0
+    node _0_c tables=[Comment]
+    node _6_l tables=[Place]
+    node _2_t tables=[Tag]
+    rel _8_ tables=[commentIsLocatedIn] src=_0_c dst=_6_l
+    rel _4_ tables=[commentHasTag] src=_0_c dst=_2_t
+  where CONTAINS(_2_t.name,_10_Copernicus) : BOOL?
+RETURN
+  item _6_l.name : STRING?
+  item COUNT(_0_c.ID) : INT64 as comment_count
+  group _6_l.name : STRING?
+  aggregate COUNT(_0_c.ID) : INT64 as comment_count
+  order COUNT(_0_c.ID) : INT64 as comment_count DESC
+  limit 1
+column l.name : STRING?
+column comment_count : INT64

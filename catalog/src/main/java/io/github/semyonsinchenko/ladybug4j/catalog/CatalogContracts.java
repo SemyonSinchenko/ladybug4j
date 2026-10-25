@@ -97,6 +97,25 @@ public final class CatalogContracts {
           "unsigned oid_t carried in two's-complement long with checked construction and "
               + "unsigned diagnostics");
 
+  /** A decoded catalog with its durable identity. */
+  public static final SupportEntry CATALOG_SNAPSHOT =
+      implemented(
+          "catalog",
+          "CatalogSnapshot",
+          "LBJ-catalog-snapshot",
+          Set.of(StateOwnership.IMMUTABLE_PLAN),
+          "immutable v0.21.1 catalog decode paired with its database ID and consumed-section "
+              + "SHA-256");
+
+  /** Durable catalog identity for binding dependency checks. */
+  public static final SupportEntry CATALOG_VERSION =
+      implemented(
+          "catalog",
+          "CatalogVersion",
+          "LBJ-catalog-version",
+          Set.of(StateOwnership.IMMUTABLE_PLAN),
+          "database ID plus SHA-256 of the exact consumed catalog section bytes");
+
   /** Catalog DDL mutation and entry version chains placeholder. */
   public static final SupportEntry CATALOG_DDL =
       placeholder("catalog", "CatalogDdl", "LBJ-catalog-ddl");
@@ -147,6 +166,8 @@ public final class CatalogContracts {
         CATALOG_SCHEMA,
         CATALOG_SET,
         CATALOG_ENTRY_ID,
+        CATALOG_SNAPSHOT,
+        CATALOG_VERSION,
         CATALOG_DDL,
         CATALOG_TRANSACTIONS,
         LOGICAL_TYPE_FRAME,

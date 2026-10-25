@@ -1,0 +1,13 @@
+registry ladybug4j-functions-v0.21.1-stage12-1
+MATCH
+  graph 0
+    node _0_f tables=[Forum]
+    node _2_ tables=[Tag]
+    node _6_ tables=[Tagclass]
+    rel _4_ tables=[forumHasTag] src=_0_f dst=_2_
+    rel _10_ tables=[hasType] src=_2_ dst=_6_
+  where EQUALS(_6_.name,_8_Athlete) : BOOL?
+RETURN
+  item COUNT(DISTINCT _0_f.ID) : INT64 as num_forums
+  aggregate COUNT(DISTINCT _0_f.ID) : INT64 as num_forums
+column num_forums : INT64

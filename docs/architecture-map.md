@@ -108,10 +108,27 @@ native counterpart to claim.
 
 | Diagnostic ID | Java contract | Specific native `v0.21.1` counterpart | Notes |
 |---|---|---|---|
-| `LBJ-binder-bound-expression` | `binder.BoundExpression` | `src/include/binder/expression` | bound expression root |
+| `LBJ-binder-binder` | `binder.Binder` | `src/binder/binder.cpp`, `src/binder/bind/bind_query.cpp`, `src/binder/bound_statement_rewriter.cpp` | single-part MATCH/RETURN binding of the benchmark subset |
+| `LBJ-binder-binding-dependencies` | `binder.BindingDependencies` | JVM prepared-statement dependency check | catalog version plus registry version |
+| `LBJ-binder-bound-expression` | `binder.BoundExpression` | `src/include/binder/expression` | sealed bound expressions with native unique names |
+| `LBJ-binder-bound-match-clause` | `binder.BoundMatchClause` | `src/include/binder/query/reading_clause/bound_match_clause.h` | query graph collection plus predicate |
+| `LBJ-binder-bound-projection-body` | `binder.BoundProjectionBody` | `src/include/binder/query/return_with_clause/bound_projection_body.h` | projection, grouping, aggregates, order, row counts |
+| `LBJ-binder-bound-regular-query` | `binder.BoundRegularQuery` | `src/include/binder/query/bound_regular_query.h` | bound QUERY statement |
 | `LBJ-binder-bound-statement` | `binder.BoundStatement` | `src/include/binder/bound_statement.h` | bound statement root |
-| `LBJ-binder-query-graph` | `binder.QueryGraph` | `src/include/binder/query` | query graph of a bound pattern |
+| `LBJ-binder-bound-statement-result` | `binder.BoundStatementResult` | `src/include/binder/bound_statement_result.h` | native column names, types, nullability |
+| `LBJ-binder-bound-value` | `binder.BoundValue` | `src/include/common/types/value/value.h` (`Value` of a literal) | typed constants without executable strings |
+| `LBJ-binder-exception` | `binder.BinderException` | `src/include/common/exception/binder.h` | exact native message plus span |
+| `LBJ-binder-normalized-query-part` | `binder.NormalizedQueryPart` | `src/include/binder/query/normalized_query_part.h` | reading clauses plus projection |
+| `LBJ-binder-normalized-single-query` | `binder.NormalizedSingleQuery` | `src/include/binder/query/normalized_single_query.h` | query parts plus result |
+| `LBJ-binder-query-graph` | `binder.QueryGraph` | `src/include/binder/query/query_graph.h` | connected pattern graph |
+| `LBJ-binder-query-graph-collection` | `binder.QueryGraphCollection` | `src/include/binder/query/query_graph.h` (`QueryGraphCollection`) | connected components in native merge order |
 | `LBJ-binder-recursive-path` | `binder.RecursivePath` | recursive pattern surface of `src/include/binder` | deferred: recursive path binding placeholder |
+| `LBJ-binder-stale-binding` | `binder.StaleBindingException` | JVM prepared-statement dependency check | stale catalog or registry rejection |
+| `LBJ-binder-unsupported-casts` | `binder.UnsupportedCasts` | `src/binder/expression_binder.cpp` (`forceCast`, `implicitCast`) | deferred: runtime casts |
+| `LBJ-binder-unsupported-expressions` | `binder.UnsupportedExpressions` | `src/binder/bind_expression` boolean, null, and string operators | deferred: operators outside the subset |
+| `LBJ-binder-unsupported-literals` | `binder.UnsupportedLiterals` | `src/binder/bind_expression/bind_literal_expression.cpp` | deferred: DOUBLE/INT128/UINT128 literals |
+| `LBJ-binder-unsupported-patterns` | `binder.UnsupportedPatterns` | `src/binder/bind/bind_graph_pattern.cpp`, `src/binder/bind/read/bind_match.cpp` | deferred: non-reproducible pattern forms |
+| `LBJ-binder-unsupported-types` | `binder.UnsupportedTypes` | `src/include/common/types/types.h` types outside the benchmark set | deferred: non-benchmark type operations |
 | `LBJ-catalog-catalog` | `catalog.Catalog` | src/catalog/catalog.cpp, src/include/catalog/catalog.h | immutable decoded snapshot of the ten version-47 sets; no mutation semantics |
 | `LBJ-catalog-ddl` | `catalog.CatalogDdl` | native Catalog create/alter/drop surface | deferred: DDL mutation and entry version chains placeholder |
 | `LBJ-catalog-entry` | `catalog.CatalogEntry` | `src/include/catalog/catalog_entry/catalog_entry.h` | catalog entry root |
@@ -124,6 +141,8 @@ native counterpart to claim.
 | `LBJ-catalog-nested-types` | `catalog.NestedTypes` | native STRUCT/LIST/MAP/UNION type surface | deferred: nested types placeholder |
 | `LBJ-catalog-parsed-expression` | `catalog.ParsedExpression` | src/include/parser/expression/parsed_expression.h, src/parser/expression/parsed_expression.cpp | unevaluated default-expression frames, never evaluated |
 | `LBJ-catalog-schema` | `catalog.CatalogSchema` | `src/include/catalog` | schema handling |
+| `LBJ-catalog-snapshot` | `catalog.CatalogSnapshot` | `src/include/catalog/catalog.h` (one read transaction's catalog view) | decoded catalog paired with its durable identity |
+| `LBJ-catalog-version` | `catalog.CatalogVersion` | `src/include/storage/storage_version_info.h` database ID plus consumed catalog bytes | identity checked by bound-statement dependencies |
 | `LBJ-catalog-set` | `catalog.CatalogSet` | src/include/catalog/catalog_set.h, src/catalog/catalog_set.cpp | decoded set with next-OID, entries, and the internal boundary 2^63 |
 | `LBJ-catalog-transactions` | `catalog.CatalogTransactions` | native catalog transaction surface | deferred: catalog transactions placeholder |
 | `LBJ-codegen-compiled-stage` | `codegen.CompiledStage` | JVM-specific (no native counterpart) | directly borrows ValueVector, DataChunk, and ResultSet; never owns buffers |
@@ -160,6 +179,9 @@ native counterpart to claim.
 | `LBJ-common-stable-code` | `common.StableCode` | JVM-specific (no native counterpart) | explicit stable identity; never ordinals |
 | `LBJ-common-stable-codes` | `common.StableCodes` | JVM-specific (no native counterpart) | declaration-order-independent lookup |
 | `LBJ-common-platform-support` | `common.PlatformSupport` | JVM-specific (native platform assumptions are compile-time) | runtime gate: little-endian x86-64 Linux/POSIX before any native file access |
+| `LBJ-common-logical-type` | `common.types.LogicalType` | `src/include/common/types/types.h` (`LogicalType` without extra type info) | benchmark expression types; serialized identities map, nested/decimal/UDT rejected |
+| `LBJ-common-logical-type-id` | `common.types.LogicalTypeId` | `src/include/common/types/types.h` (`LogicalTypeID`) | native codes, names, physical mapping, valid-type order |
+| `LBJ-common-physical-type-id` | `common.types.PhysicalTypeId` | `src/include/common/types/types.h` (`PhysicalTypeID`) | native codes |
 | `LBJ-common-type-descriptor` | `common.TypeDescriptor` | `src/include/common/types/types.h` (`LogicalType`, name-level mapping only) | explicit Java-side code/name; no unverified native numeric encoding |
 | `LBJ-common-unsupported-format-exception` | `common.UnsupportedFormatException` | `validateStorageVersion` in `src/storage/database_header.cpp` | stable diagnostic for well-formed input outside the supported version-47 format |
 | `LBJ-common-unsupported-platform-exception` | `common.UnsupportedPlatformException` | JVM-specific | stable diagnostic naming the unmet platform requirement |
@@ -175,7 +197,22 @@ native counterpart to claim.
 | `LBJ-common-nested-vectors` | `common.NestedVectors` | nested physical value vectors of `src/include/common/vector` | deferred: nested/extension layout rejection placeholder with no allocation side effects |
 | `LBJ-expression-evaluator` | `expression.ExpressionEvaluator` | `src/include/expression_evaluator/expression_evaluator.h` (+ evaluators) | renamed layer: scalar/vector evaluator oracle |
 | `LBJ-function-arbitrary-user-functions` | `function.ArbitraryUserFunctions` | JVM-specific deferral (no native counterpart) | deferred: arbitrary UDF registration placeholder |
-| `LBJ-function-descriptor` | `function.FunctionDescriptor` | `src/include/function/function.h` | function descriptor root |
+| `LBJ-function-cast-rules` | `function.CastRules` | `src/function/built_in_function_utils.cpp` (`getCastCost`), `src/common/types/types.cpp` (`tryGetMaxLogicalType`), `src/function/vector_cast_functions.cpp` (`hasImplicitCast`) | native implicit-cast costs and type combination |
+| `LBJ-function-conversion-exception` | `function.scalar.FunctionConversionException` | `src/include/common/exception/conversion.h` | native conversion failure text |
+| `LBJ-function-date-parser` | `function.scalar.DateParser` | `src/common/types/date_t.cpp` (`Date::fromCString`, `toString`) | native date parsing and rendering |
+| `LBJ-function-descriptor` | `function.FunctionDescriptor` | `src/include/catalog/catalog_entry/function_catalog_entry.h` with its `function_set` | upper-cased name, kind, native-ordered overloads, matching |
+| `LBJ-function-determinism` | `function.Determinism` | JVM function metadata | deterministic or not |
+| `LBJ-function-error-behavior` | `function.ErrorBehavior` | JVM function metadata | errors a well-typed evaluation can raise |
+| `LBJ-function-mismatch-exception` | `function.FunctionMismatchException` | `src/function/built_in_function_utils.cpp` (`getFunctionMatchFailureMsg`) | exact native argument-mismatch text |
+| `LBJ-function-null-rule` | `function.NullRule` | JVM function metadata (native `needToHandleNulls` and null-operator semantics) | result nullability rule |
+| `LBJ-function-overload` | `function.FunctionOverload` | `src/include/function/function.h` (`ScalarFunction`), `src/include/function/aggregate_function.h` | one overload with semantic, effect, and code-generation metadata |
+| `LBJ-function-registry` | `function.FunctionRegistry` | `src/function/function_collection.cpp` | benchmark built-ins plus the native name list |
+| `LBJ-function-scalar-functions` | `function.scalar.ScalarFunctions` | `src/include/function/comparison/comparison_functions.h`, `src/include/function/boolean/boolean_functions.h`, `src/include/function/string/functions/contains_function.h` | per-value benchmark semantics |
+| `LBJ-function-scalar-implementation` | `function.ScalarImplementation` | JVM function metadata | per-value implementation identity |
+| `LBJ-function-side-effect` | `function.SideEffect` | JVM function metadata | observable side effects |
+| `LBJ-function-table-functions` | `function.TableFunctions` | `src/include/function/table/table_function.h` | deferred: table function placeholder |
+| `LBJ-function-unsupported-builtin` | `function.UnsupportedBuiltin` | `src/function/function_collection.cpp` entries Ladybug4j does not implement | deferred: natively known built-in placeholder |
+| `LBJ-function-vector-capability` | `function.VectorCapability` | JVM code-generation metadata | vector execution form |
 | `LBJ-function-extension-functions` | `function.ExtensionFunctions` | `src/extension` | deferred: loadable extension functions placeholder |
 | `LBJ-function-kind` | `function.FunctionKind` | `src/include/function/function.h`, `src/include/function/aggregate_function.h` | scalar/aggregate/table kinds |
 | `LBJ-function-ascii-vector-kernels` | `function.string.AsciiVectorKernels` | `src/function/string` | confirmed-ASCII bounded Vector API equality and contains |

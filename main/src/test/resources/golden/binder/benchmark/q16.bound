@@ -1,0 +1,13 @@
+registry ladybug4j-functions-v0.21.1-stage12-1
+MATCH
+  graph 0
+    node _0_p tables=[Person]
+    node _6_post tables=[Post]
+    node _2_l tables=[Place]
+    rel _8_ tables=[postHasCreator] src=_6_post dst=_0_p
+    rel _4_ tables=[personIsLocatedIn] src=_0_p dst=_2_l
+  where AND(EQUALS(_2_l.name,_10_Mumbai),CONTAINS(_6_post.content,_11_Copernicus)) : BOOL?
+RETURN
+  item COUNT(_6_post.ID) : INT64 as num_posts
+  aggregate COUNT(_6_post.ID) : INT64 as num_posts
+column num_posts : INT64

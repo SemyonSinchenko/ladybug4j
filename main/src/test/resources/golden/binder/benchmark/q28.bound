@@ -1,0 +1,15 @@
+registry ladybug4j-functions-v0.21.1-stage12-1
+MATCH
+  graph 0
+    node _6_p tables=[Person]
+    node _10_l tables=[Place]
+    node _0_t tables=[Tag]
+    node _2_tc tables=[Tagclass]
+    rel _12_ tables=[personIsLocatedIn] src=_6_p dst=_10_l
+    rel _8_ tables=[hasInterest] src=_6_p dst=_0_t
+    rel _4_ tables=[hasType] src=_0_t dst=_2_tc
+  where AND(EQUALS(_2_tc.name,_14_BritishRoyalty),EQUALS(_10_l.name,_15_Manila)) : BOOL?
+RETURN
+  item GREATER_THAN(COUNT(DISTINCT _6_p.ID),_16_0) : BOOL as has_people
+  aggregate COUNT(DISTINCT _6_p.ID) : INT64
+column has_people : BOOL

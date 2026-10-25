@@ -1,0 +1,10 @@
+registry ladybug4j-functions-v0.21.1-stage12-1
+MATCH
+  graph 0
+    node _0_p tables=[Person]
+    node _2_post tables=[Post]
+    rel _4_ tables=[postHasCreator] src=_2_post dst=_0_p
+  where AND(AND(EQUALS(_0_p.firstName,_6_Lei),EQUALS(_0_p.lastName,_7_Zhang)),CONTAINS(_2_post.content,_8_Zulu)) : BOOL?
+RETURN
+  item _2_post.ID : INT64?
+column post.ID : INT64?
