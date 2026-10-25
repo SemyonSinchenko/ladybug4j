@@ -45,7 +45,7 @@
 
 - [x] 7.1 Regenerate `support-matrix.json` and `build-manifest.json`, and confirm parser entries claim only the benchmark subset with no new compatibility level claimed; verify `checkBuildManifest` passes.
 - [x] 7.2 Run `timeout 300s ./gradlew :parser:test --no-daemon` and the `:main` architecture tests first, then `timeout 300s ./gradlew checkFormat --no-daemon` and `timeout 300s ./gradlew check --no-daemon`, plus `git diff --check`; verify all pass.
-- [ ] 7.3 Verify the stage is a complete deliverable: `git status --porcelain` shows no untracked stage implementation, fixture, spec, or manifest files; report files changed, tests run, and tests intentionally not run.
+- [x] 7.3 Verify the stage is a complete deliverable: `git status --porcelain` shows no untracked stage implementation, fixture, spec, or manifest files; report files changed, tests run, and tests intentionally not run.
 
 ## Workflow follow-up
 
