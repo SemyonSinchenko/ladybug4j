@@ -22,7 +22,9 @@ import java.util.stream.Stream;
  * not reference Arrow; parser does not reference processor or codegen; generated-code packages do
  * not reference storage internals or the sanctioned buffer-adapter internals; only the sanctioned
  * adapter internals may extract raw addresses (ArrowBuf.memoryAddress, MemorySegment.ofAddress); no
- * package cycle crosses runtime modules.
+ * package cycle crosses runtime modules. Parser code references only parser, common, the ANTLR
+ * runtime, and the JDK, and no public parser type exposes a generated {@code parser.antlr} type in
+ * its public API (supertypes and public/protected member signatures).
  */
 final class DependencyScanner {
 
@@ -30,6 +32,10 @@ final class DependencyScanner {
   static final String ARROW_PREFIX = "org/apache/arrow/";
   static final String STORAGE_INTERNALS = ROOT + "storage/internal/";
   static final String ADAPTER_INTERNALS = ROOT + "common/memory/internal/";
+  static final String PARSER_GENERATED = ROOT + "parser/antlr/";
+
+  /** Non-Ladybug4j packages parser code may reference. */
+  static final List<String> PARSER_EXTERNAL_ALLOWED = List.of("java/", "org/antlr/v4/runtime/");
 
   /** The only packages allowed to reference the audited adapter internals. */
   static final String ADAPTER_INTERNALS_ALLOWED_PREFIX = ROOT + "common/memory";
@@ -87,6 +93,14 @@ final class DependencyScanner {
                 new Violation("adapter-internals-reference", self + " references " + target));
           }
           String targetModule = moduleOf(target);
+          String elementType = arrayElementType(target);
+          if (module.equals("parser")
+              && elementType != null
+              && moduleOf(elementType) == null
+              && PARSER_EXTERNAL_ALLOWED.stream().noneMatch(elementType::startsWith)) {
+            violations.add(
+                new Violation("parser-forbidden-reference", self + " references " + target));
+          }
           if (targetModule == null || targetModule.equals(module)) {
             continue;
           }
@@ -114,6 +128,15 @@ final class DependencyScanner {
                 new Violation("parser-forbidden-reference", self + " references " + target));
           }
         }
+        if (module.equals("parser") && !self.startsWith(PARSER_GENERATED)) {
+          for (String target : ref.publicApiReferences()) {
+            if (target.startsWith(PARSER_GENERATED)) {
+              violations.add(
+                  new Violation(
+                      "parser-public-generated-type", self + " exposes " + target + " publicly"));
+            }
+          }
+        }
         for (String method : ref.methodReferences()) {
           if (FORBIDDEN_ADDRESS_EXTRACTION_METHODS.contains(method)
               && !selfPackage.startsWith(ADAPTER_INTERNALS_ALLOWED_PREFIX)) {
@@ -129,16 +152,34 @@ final class DependencyScanner {
     return violations;
   }
 
+  /**
+   * The element class of an array class entry such as {@code [Lfoo/Bar;}, or null for primitives.
+   */
+  static String arrayElementType(String internalName) {
+    if (!internalName.startsWith("[")) {
+      return internalName;
+    }
+    String element = internalName.replaceFirst("^\\[+", "");
+    return element.startsWith("L") && element.endsWith(";")
+        ? element.substring(1, element.length() - 1)
+        : null;
+  }
+
   private static String packageName(String internalName) {
     int slash = internalName.lastIndexOf('/');
     return slash < 0 ? "" : internalName.substring(0, slash);
   }
 
   /**
-   * One parsed class file: its internal name, every class it mentions, and every referenced method
-   * encoded as {@code ownerInternalName.methodName}.
+   * One parsed class file: its internal name, every class it mentions, every referenced method
+   * encoded as {@code ownerInternalName.methodName}, and, for a public class, the classes named by
+   * its supertypes and its public or protected member descriptors and generic signatures.
    */
-  record ClassFileRef(String internalName, Set<String> references, Set<String> methodReferences) {}
+  record ClassFileRef(
+      String internalName,
+      Set<String> references,
+      Set<String> methodReferences,
+      Set<String> publicApiReferences) {}
 
   /** Class names inside type descriptors, e.g. {@code Ljava/lang/String;}. */
   private static final java.util.regex.Pattern DESCRIPTOR_CLASS =
@@ -174,12 +215,58 @@ final class DependencyScanner {
             }
           }
         }
-        refs.add(new ClassFileRef(self, targets, methodTargets));
+        refs.add(new ClassFileRef(self, targets, methodTargets, publicApiReferences(model)));
       }
     } catch (IOException e) {
       throw new IllegalStateException("cannot scan " + classDir, e);
     }
     return refs;
+  }
+
+  private static Set<String> publicApiReferences(java.lang.classfile.ClassModel model) {
+    Set<String> targets = new TreeSet<>();
+    if (!model.flags().has(java.lang.reflect.AccessFlag.PUBLIC)) {
+      return targets;
+    }
+    model.superclass().ifPresent(superclass -> targets.add(superclass.asInternalName()));
+    for (var anInterface : model.interfaces()) {
+      targets.add(anInterface.asInternalName());
+    }
+    addSignatureClasses(targets, model.attributes());
+    for (var method : model.methods()) {
+      if (isPublicApi(method.flags())) {
+        addDescriptorClasses(targets, method.methodType().stringValue());
+        addSignatureClasses(targets, method.attributes());
+      }
+    }
+    for (var field : model.fields()) {
+      if (isPublicApi(field.flags())) {
+        addDescriptorClasses(targets, field.fieldType().stringValue());
+        addSignatureClasses(targets, field.attributes());
+      }
+    }
+    return targets;
+  }
+
+  private static boolean isPublicApi(java.lang.classfile.AccessFlags flags) {
+    return flags.has(java.lang.reflect.AccessFlag.PUBLIC)
+        || flags.has(java.lang.reflect.AccessFlag.PROTECTED);
+  }
+
+  private static void addSignatureClasses(
+      Set<String> targets, List<java.lang.classfile.Attribute<?>> attributes) {
+    for (var attribute : attributes) {
+      if (attribute instanceof java.lang.classfile.attribute.SignatureAttribute signature) {
+        addDescriptorClasses(targets, signature.signature().stringValue());
+      }
+    }
+  }
+
+  private static void addDescriptorClasses(Set<String> targets, String descriptor) {
+    var names = DESCRIPTOR_CLASS.matcher(descriptor.replace('<', ';').replace('.', ';'));
+    while (names.find()) {
+      targets.add(names.group(1));
+    }
   }
 
   /**

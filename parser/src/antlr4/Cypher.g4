@@ -9,12 +9,12 @@ grammar Cypher;
 // Java methods (see provenance/grammar.yaml). Stage 11's parser subclass
 // overrides these hooks to report the same diagnostics.
 @parser::members {
-    void notifyQueryNotConcludeWithReturn(org.antlr.v4.runtime.Token startToken) {}
-    void notifyNodePatternWithoutParentheses(String nodeName, org.antlr.v4.runtime.Token startToken) {}
-    void notifyInvalidNotEqualOperator(org.antlr.v4.runtime.Token startToken) {}
-    void notifyEmptyToken(org.antlr.v4.runtime.Token startToken) {}
-    void notifyReturnNotAtEnd(org.antlr.v4.runtime.Token startToken) {}
-    void notifyNonBinaryComparison(org.antlr.v4.runtime.Token startToken) {}
+    protected void notifyQueryNotConcludeWithReturn(org.antlr.v4.runtime.Token startToken) {}
+    protected void notifyNodePatternWithoutParentheses(String nodeName, org.antlr.v4.runtime.Token startToken) {}
+    protected void notifyInvalidNotEqualOperator(org.antlr.v4.runtime.Token startToken) {}
+    protected void notifyEmptyToken(org.antlr.v4.runtime.Token startToken) {}
+    protected void notifyReturnNotAtEnd(org.antlr.v4.runtime.Token startToken) {}
+    protected void notifyNonBinaryComparison(org.antlr.v4.runtime.Token startToken) {}
 }
 
 ACYCLIC : ( 'A' | 'a' ) ( 'C' | 'c' ) ( 'Y' | 'y' ) ( 'C' | 'c' ) ( 'L' | 'l' ) ( 'I' | 'i' ) ( 'C' | 'c' ) ;

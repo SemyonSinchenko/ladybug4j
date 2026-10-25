@@ -1,0 +1,31 @@
+(RegularQuery type=QUERY unionAll=[] @9..235 2:8
+  (SingleQuery queryParts=0 @9..235 2:8
+    (MatchClause type=MATCH @9..169 2:8
+      (PatternElement path=- @15..56 2:14
+        (NodePattern variable="p" tables=["Person"] @15..25 2:14)
+        (Chain @25..56 2:24
+          (RelPattern variable=- tables=["postHasCreator"] direction=LEFT relType=NON_RECURSIVE @25..45 2:24)
+          (NodePattern variable="post" tables=["Post"] @45..56 2:44)))
+      where:
+        (Operator AND raw="p.firstName = \"Justine\" AND p.lastName = \"Fenter\" AND post.browserUsed  CONTAINS \"Safari\"" @71..169 3:14
+          (Operator AND raw="p.firstName = \"Justine\" AND p.lastName = \"Fenter\"" @71..120 3:14
+            (Operator EQUALS raw="p.firstName = \"Justine\"" @71..94 3:14
+              (Property name="firstName" raw="p.firstName" @71..82 3:14
+                (Variable name="p" raw="p" @71..72 3:14))
+              (Literal STRING "Justine" raw="\"Justine\"" @85..94 3:28))
+            (Operator EQUALS raw="p.lastName = \"Fenter\"" @99..120 3:42
+              (Property name="lastName" raw="p.lastName" @99..109 3:42
+                (Variable name="p" raw="p" @99..100 3:42))
+              (Literal STRING "Fenter" raw="\"Fenter\"" @112..120 3:55)))
+          (Function name="CONTAINS" distinct=false raw="post.browserUsed  CONTAINS \"Safari\"" @135..169 4:14
+            (Property name="browserUsed" raw="post.browserUsed" @135..151 4:14
+              (Variable name="post" raw="post" @135..139 4:14))
+            (Literal STRING "Safari" raw="\"Safari\"" @161..169 4:40))))
+    (ReturnClause @178..235 5:8
+      (ProjectionBody distinct=false @185..235 5:15
+        (ProjectionItem alias="has_written_post_with_safari" @185..235 5:15
+          (Operator GREATER_THAN raw="COUNT(post.ID) > 0" @185..203 5:15
+            (Function name="COUNT" distinct=false raw="COUNT(post.ID)" @185..199 5:15
+              (Property name="ID" raw="post.ID" @191..198 5:21
+                (Variable name="post" raw="post" @191..195 5:21)))
+            (Literal INT64 0 raw="0" @202..203 5:32)))))))

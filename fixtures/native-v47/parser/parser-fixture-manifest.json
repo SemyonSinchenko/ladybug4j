@@ -1,0 +1,35 @@
+{
+  "schema": "ladybug4j.parser-fixture-manifest/1",
+  "checker": "python3 tools/generate-parser-fixtures.py --check",
+  "generator": "python3 tools/generate-parser-fixtures.py",
+  "nativeTarget": {
+    "tag": "v0.21.1",
+    "commit": "17a70e51c31b50d30231da32154d9ff4bef0d95f",
+    "storageVersion": 47
+  },
+  "oracle": {
+    "asset": "liblbug-linux-x86_64.tar.gz",
+    "assetUrl": "https://github.com/LadybugDB/ladybug/releases/download/v0.21.1/liblbug-linux-x86_64.tar.gz",
+    "assetSha256": "3eb1a5c5fa731f169f2d2f007689a0faf53a3cad8efdb1ed091f9a78dbfa0892",
+    "assetSizeBytes": 10171747,
+    "library": "liblbug.so.0.21.1",
+    "reportedVersion": "0.21.1",
+    "entryPoint": "lbug_connection_prepare on an in-memory database",
+    "source": "released binary used as-is; no compilation performed"
+  },
+  "oracleChoice": "liblbug C API instead of lbug_cli: the v0.21.1 shell right-trims lines, drops blank lines, decodes \\u escapes, and collapses trailing semicolons before Connection::query",
+  "files": {
+    "corpus.yaml": {
+      "sha256": "0ae19bde902462afacdf9eb605fed0a0e57b24cf585d358c821315ca8e4f9757",
+      "size": 21933
+    },
+    "expected.json": {
+      "sha256": "08323df600c2d6ad3e549ff9fa3210eb5391238ebaa4566052bdd498ba9aaf52",
+      "size": 66894
+    }
+  },
+  "schemaInput": {
+    "path": "benchmark/harness/workload/schema-generation/schema.cypher",
+    "sha256": "612129c92c68c6e95775e50724bd2f8985f741cf49e107bf5439404f8852cea8"
+  }
+}

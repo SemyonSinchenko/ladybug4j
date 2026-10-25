@@ -159,6 +159,7 @@ val checkAttributionFiles = tasks.register("checkAttributionFiles") {
             "benchmark/harness/workload/schema-generation/LICENSE",
             "parser/provenance/grammar.yaml",
             "parser/provenance/checksums.json",
+            "parser/provenance/generated-sources.json",
             "benchmark/harness/workload/provenance.yaml",
             "benchmark/harness/workload/checksums.json",
         )
@@ -195,6 +196,12 @@ val checkStringKernelFixtures = tasks.register<Exec>("checkStringKernelFixtures"
     group = "verification"
     description = "Verifies committed native string-kernel oracle fixtures and coverage."
     commandLine("python3", "tools/generate-string-kernel-fixtures.py", "--check")
+}
+
+val checkParserFixtures = tasks.register<Exec>("checkParserFixtures") {
+    group = "verification"
+    description = "Verifies the committed parser oracle corpus, expectations, and manifest."
+    commandLine("timeout", "120", "python3", "tools/generate-parser-fixtures.py", "--check")
 }
 
 val checkDependencyEdges = tasks.register("checkDependencyEdges") {
@@ -326,6 +333,7 @@ tasks.named("check") {
         checkCatalogFixtures,
         checkIndexFixtures,
         checkStringKernelFixtures,
+        checkParserFixtures,
         checkDependencyEdges,
         ":benchmark:compatibilityFixtures",
     )

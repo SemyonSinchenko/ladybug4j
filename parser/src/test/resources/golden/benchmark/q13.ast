@@ -1,0 +1,27 @@
+(RegularQuery type=QUERY unionAll=[] @9..202 2:8
+  (SingleQuery queryParts=0 @9..202 2:8
+    (MatchClause type=MATCH @9..150 2:8
+      (PatternElement path=- @15..87 2:14
+        (NodePattern variable="p" tables=["Person"] @15..25 2:14)
+        (Chain @25..59 2:24
+          (RelPattern variable=- tables=["commentHasCreator"] direction=LEFT relType=NON_RECURSIVE @25..48 2:24)
+          (NodePattern variable="c" tables=["Comment"] @48..59 2:47))
+        (Chain @59..87 2:58
+          (RelPattern variable=- tables=["likeComment"] direction=LEFT relType=NON_RECURSIVE @59..76 2:58)
+          (NodePattern variable="p2" tables=["Person"] @76..87 2:75)))
+      where:
+        (Operator AND raw="p.firstName = \"Rafael\" AND p.lastName = \"Alonso\"" @102..150 3:14
+          (Operator EQUALS raw="p.firstName = \"Rafael\"" @102..124 3:14
+            (Property name="firstName" raw="p.firstName" @102..113 3:14
+              (Variable name="p" raw="p" @102..103 3:14))
+            (Literal STRING "Rafael" raw="\"Rafael\"" @116..124 3:28))
+          (Operator EQUALS raw="p.lastName = \"Alonso\"" @129..150 3:41
+            (Property name="lastName" raw="p.lastName" @129..139 3:41
+              (Variable name="p" raw="p" @129..130 3:41))
+            (Literal STRING "Alonso" raw="\"Alonso\"" @142..150 3:54))))
+    (ReturnClause @159..202 4:8
+      (ProjectionBody distinct=false @166..202 4:15
+        (ProjectionItem alias="num_persons" @166..202 4:15
+          (Function name="COUNT" distinct=true raw="COUNT(DISTINCT p2.ID)" @166..187 4:15
+            (Property name="ID" raw="p2.ID" @181..186 4:30
+              (Variable name="p2" raw="p2" @181..183 4:30))))))))

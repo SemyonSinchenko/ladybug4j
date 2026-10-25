@@ -38,9 +38,22 @@
   },
   "grammar": {
     "path": "parser/src/antlr4/Cypher.g4",
-    "sha256": "8d32d3531f8a595614c307d732eb5fb36000bd89239a6370239e37588775b6fc",
+    "sha256": "d1a9f6e828f2398fde6588a67c53230ab28baaa6493fa2ecb297bd2e670040dc",
     "upstream-sha256": "d5d3b8fdc421eaf0969a2ab45641ee66abc6180aeb9623eea42660a63761ff71",
-    "provenance": "parser/provenance/grammar.yaml"
+    "provenance": "parser/provenance/grammar.yaml",
+    "generated-sources": {
+      "generator": "./gradlew :parser:recordParserGeneration",
+      "antlr": "4.13.2",
+      "arguments": [
+        "-package",
+        "io.github.semyonsinchenko.ladybug4j.parser.antlr",
+        "-no-listener",
+        "-visitor"
+      ],
+      "normalization": "first '// Generated from <path> by ANTLR <version>' line rewritten to '// Generated from Cypher.g4 by ANTLR <version>'",
+      "files": 8,
+      "sha256": "a05d812f22a2e0618e88be1299a632524d3acca36d03e2817a7467bf97a8c145"
+    }
   },
   "workload": {
     "pin": "c8eb87f6fba78aa8658036df2e1ca42377e254ac",
@@ -1016,21 +1029,279 @@
       },
       {
         "area": "parser",
-        "contract": "CypherStatement",
-        "status": "PLACEHOLDER",
-        "diagnosticId": "LBJ-parser-cypher-statement",
+        "contract": "ArrowDirection",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-parser-arrow-direction",
+        "ownership": [],
+        "supportedScope": "Ladybug v0.21.1 native enum codes"
+      },
+      {
+        "area": "parser",
+        "contract": "ConversionException",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-parser-conversion-exception",
+        "ownership": [],
+        "supportedScope": "Ladybug v0.21.1 integer-literal cast failure text"
+      },
+      {
+        "area": "parser",
+        "contract": "ExpressionType",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-parser-expression-type",
+        "ownership": [],
+        "supportedScope": "Ladybug v0.21.1 native enum codes"
+      },
+      {
+        "area": "parser",
+        "contract": "LiteralValue",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-parser-literal-value",
+        "ownership": [],
+        "supportedScope": "Ladybug v0.21.1 literal typing: NULL, BOOL, INT64, INT128, UINT128, DOUBLE, STRING"
+      },
+      {
+        "area": "parser",
+        "contract": "MatchClause",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-parser-match-clause",
+        "ownership": [],
+        "supportedScope": "Ladybug v0.21.1 parser AST shape for the read-only MATCH/WHERE/RETURN benchmark subset"
+      },
+      {
+        "area": "parser",
+        "contract": "MatchClauseType",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-parser-match-clause-type",
+        "ownership": [],
+        "supportedScope": "Ladybug v0.21.1 native enum codes"
+      },
+      {
+        "area": "parser",
+        "contract": "NodePattern",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-parser-node-pattern",
+        "ownership": [],
+        "supportedScope": "Ladybug v0.21.1 parser AST shape for the read-only MATCH/WHERE/RETURN benchmark subset"
+      },
+      {
+        "area": "parser",
+        "contract": "ParsedExpression",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-parser-parsed-expression",
         "ownership": [
           "IMMUTABLE_PLAN"
         ],
+        "supportedScope": "Ladybug v0.21.1 parser AST shape for the read-only MATCH/WHERE/RETURN benchmark subset"
+      },
+      {
+        "area": "parser",
+        "contract": "ParsedFunctionExpression",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-parser-parsed-function-expression",
+        "ownership": [],
+        "supportedScope": "Ladybug v0.21.1 parser AST shape for the read-only MATCH/WHERE/RETURN benchmark subset"
+      },
+      {
+        "area": "parser",
+        "contract": "ParsedLiteralExpression",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-parser-parsed-literal-expression",
+        "ownership": [],
+        "supportedScope": "Ladybug v0.21.1 parser AST shape for the read-only MATCH/WHERE/RETURN benchmark subset"
+      },
+      {
+        "area": "parser",
+        "contract": "ParsedOperatorExpression",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-parser-parsed-operator-expression",
+        "ownership": [],
+        "supportedScope": "Ladybug v0.21.1 parser AST shape for the read-only MATCH/WHERE/RETURN benchmark subset"
+      },
+      {
+        "area": "parser",
+        "contract": "ParsedPropertyExpression",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-parser-parsed-property-expression",
+        "ownership": [],
+        "supportedScope": "Ladybug v0.21.1 parser AST shape for the read-only MATCH/WHERE/RETURN benchmark subset"
+      },
+      {
+        "area": "parser",
+        "contract": "ParsedVariableExpression",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-parser-parsed-variable-expression",
+        "ownership": [],
+        "supportedScope": "Ladybug v0.21.1 parser AST shape for the read-only MATCH/WHERE/RETURN benchmark subset"
+      },
+      {
+        "area": "parser",
+        "contract": "Parser",
+        "status": "PARTIAL",
+        "diagnosticId": "LBJ-parser-parser",
+        "ownership": [],
+        "supportedScope": "Ladybug v0.21.1 grammar and diagnostics; transforms the read-only MATCH/WHERE/RETURN subset of the 30 benchmark queries, other accepted syntax fails as UnsupportedSyntax"
+      },
+      {
+        "area": "parser",
+        "contract": "ParserException",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-parser-parser-exception",
+        "ownership": [],
+        "supportedScope": "Ladybug v0.21.1 parser diagnostic text and positions, oracle-verified"
+      },
+      {
+        "area": "parser",
+        "contract": "PatternElement",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-parser-pattern-element",
+        "ownership": [],
+        "supportedScope": "Ladybug v0.21.1 parser AST shape for the read-only MATCH/WHERE/RETURN benchmark subset"
+      },
+      {
+        "area": "parser",
+        "contract": "PatternElementChain",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-parser-pattern-element-chain",
+        "ownership": [],
+        "supportedScope": "Ladybug v0.21.1 parser AST shape for the read-only MATCH/WHERE/RETURN benchmark subset"
+      },
+      {
+        "area": "parser",
+        "contract": "ProjectionBody",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-parser-projection-body",
+        "ownership": [],
+        "supportedScope": "Ladybug v0.21.1 parser AST shape for the read-only MATCH/WHERE/RETURN benchmark subset"
+      },
+      {
+        "area": "parser",
+        "contract": "ProjectionItem",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-parser-projection-item",
+        "ownership": [],
+        "supportedScope": "Ladybug v0.21.1 parser AST shape for the read-only MATCH/WHERE/RETURN benchmark subset"
+      },
+      {
+        "area": "parser",
+        "contract": "PropertyEntry",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-parser-property-entry",
+        "ownership": [],
+        "supportedScope": "Ladybug v0.21.1 parser AST shape for the read-only MATCH/WHERE/RETURN benchmark subset"
+      },
+      {
+        "area": "parser",
+        "contract": "QueryPart",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-parser-query-part",
+        "ownership": [],
+        "supportedScope": "Ladybug v0.21.1 parser AST shape for the read-only MATCH/WHERE/RETURN benchmark subset"
+      },
+      {
+        "area": "parser",
+        "contract": "QueryRelType",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-parser-query-rel-type",
+        "ownership": [],
+        "supportedScope": "Ladybug v0.21.1 native enum codes"
+      },
+      {
+        "area": "parser",
+        "contract": "ReadingClause",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-parser-reading-clause",
+        "ownership": [],
+        "supportedScope": "Ladybug v0.21.1 parser AST shape for the read-only MATCH/WHERE/RETURN benchmark subset"
+      },
+      {
+        "area": "parser",
+        "contract": "RegularQuery",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-parser-regular-query",
+        "ownership": [],
+        "supportedScope": "Ladybug v0.21.1 parser AST shape for the read-only MATCH/WHERE/RETURN benchmark subset"
+      },
+      {
+        "area": "parser",
+        "contract": "RelPattern",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-parser-rel-pattern",
+        "ownership": [],
+        "supportedScope": "Ladybug v0.21.1 parser AST shape for the read-only MATCH/WHERE/RETURN benchmark subset"
+      },
+      {
+        "area": "parser",
+        "contract": "ReturnClause",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-parser-return-clause",
+        "ownership": [],
+        "supportedScope": "Ladybug v0.21.1 parser AST shape for the read-only MATCH/WHERE/RETURN benchmark subset"
+      },
+      {
+        "area": "parser",
+        "contract": "SingleQuery",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-parser-single-query",
+        "ownership": [],
+        "supportedScope": "Ladybug v0.21.1 parser AST shape for the read-only MATCH/WHERE/RETURN benchmark subset"
+      },
+      {
+        "area": "parser",
+        "contract": "SortItem",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-parser-sort-item",
+        "ownership": [],
+        "supportedScope": "Ladybug v0.21.1 parser AST shape for the read-only MATCH/WHERE/RETURN benchmark subset"
+      },
+      {
+        "area": "parser",
+        "contract": "SourceSpan",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-parser-source-span",
+        "ownership": [],
+        "supportedScope": "JVM-specific code-point spans on the original query text"
+      },
+      {
+        "area": "parser",
+        "contract": "Statement",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-parser-statement",
+        "ownership": [
+          "IMMUTABLE_PLAN"
+        ],
+        "supportedScope": "Ladybug v0.21.1 parser AST shape for the read-only MATCH/WHERE/RETURN benchmark subset"
+      },
+      {
+        "area": "parser",
+        "contract": "StatementType",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-parser-statement-type",
+        "ownership": [],
+        "supportedScope": "Ladybug v0.21.1 native enum codes"
+      },
+      {
+        "area": "parser",
+        "contract": "UnsupportedClauses",
+        "status": "PLACEHOLDER",
+        "diagnosticId": "LBJ-parser-unsupported-clauses",
+        "ownership": [],
         "supportedScope": ""
       },
       {
         "area": "parser",
-        "contract": "StatementCategory",
-        "status": "IMPLEMENTED",
-        "diagnosticId": "LBJ-parser-statement-category",
+        "contract": "UnsupportedExpressions",
+        "status": "PLACEHOLDER",
+        "diagnosticId": "LBJ-parser-unsupported-expressions",
         "ownership": [],
-        "supportedScope": "explicit stable codes 1-3; no native numeric encoding claimed"
+        "supportedScope": ""
+      },
+      {
+        "area": "parser",
+        "contract": "UnsupportedPatterns",
+        "status": "PLACEHOLDER",
+        "diagnosticId": "LBJ-parser-unsupported-patterns",
+        "ownership": [],
+        "supportedScope": ""
       },
       {
         "area": "parser",
@@ -1039,6 +1310,22 @@
         "diagnosticId": "LBJ-parser-unsupported-statements",
         "ownership": [],
         "supportedScope": ""
+      },
+      {
+        "area": "parser",
+        "contract": "UnsupportedSyntax",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-parser-unsupported-syntax",
+        "ownership": [],
+        "supportedScope": "JVM-specific stable identifiers of unsupported parsed syntax"
+      },
+      {
+        "area": "parser",
+        "contract": "UnsupportedSyntaxException",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-parser-unsupported-syntax-exception",
+        "ownership": [],
+        "supportedScope": "JVM-specific source-located unsupported-syntax diagnostic"
       },
       {
         "area": "planner",

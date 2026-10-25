@@ -1,0 +1,758 @@
+package io.github.semyonsinchenko.ladybug4j.parser;
+
+import io.github.semyonsinchenko.ladybug4j.parser.antlr.CypherLexer;
+import io.github.semyonsinchenko.ladybug4j.parser.antlr.CypherParser;
+import io.github.semyonsinchenko.ladybug4j.parser.expression.ExpressionType;
+import io.github.semyonsinchenko.ladybug4j.parser.expression.LiteralValue;
+import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedExpression;
+import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedFunctionExpression;
+import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedLiteralExpression;
+import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedOperatorExpression;
+import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedPropertyExpression;
+import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedVariableExpression;
+import io.github.semyonsinchenko.ladybug4j.parser.query.ArrowDirection;
+import io.github.semyonsinchenko.ladybug4j.parser.query.MatchClause;
+import io.github.semyonsinchenko.ladybug4j.parser.query.MatchClauseType;
+import io.github.semyonsinchenko.ladybug4j.parser.query.NodePattern;
+import io.github.semyonsinchenko.ladybug4j.parser.query.PatternElement;
+import io.github.semyonsinchenko.ladybug4j.parser.query.PatternElementChain;
+import io.github.semyonsinchenko.ladybug4j.parser.query.ProjectionBody;
+import io.github.semyonsinchenko.ladybug4j.parser.query.ProjectionItem;
+import io.github.semyonsinchenko.ladybug4j.parser.query.PropertyEntry;
+import io.github.semyonsinchenko.ladybug4j.parser.query.QueryRelType;
+import io.github.semyonsinchenko.ladybug4j.parser.query.ReadingClause;
+import io.github.semyonsinchenko.ladybug4j.parser.query.RegularQuery;
+import io.github.semyonsinchenko.ladybug4j.parser.query.RelPattern;
+import io.github.semyonsinchenko.ladybug4j.parser.query.ReturnClause;
+import io.github.semyonsinchenko.ladybug4j.parser.query.SingleQuery;
+import io.github.semyonsinchenko.ladybug4j.parser.query.SortItem;
+import java.math.BigInteger;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import org.antlr.v4.runtime.ParserRuleContext;
+import org.antlr.v4.runtime.Token;
+import org.antlr.v4.runtime.TokenStream;
+import org.antlr.v4.runtime.tree.TerminalNode;
+
+/**
+ * Port of native {@code Transformer} for the benchmark subset: converts the generated parse tree
+ * into the immutable AST, reproducing native raw-name rules, and rejects every other accepted
+ * construct with {@link UnsupportedSyntaxException} at its first occurrence in source order.
+ *
+ * <p>Context text ({@code getText()}) concatenates every token of the context, including {@code SP}
+ * tokens and therefore comments, exactly as the C++ runtime does; native raw names depend on that.
+ */
+final class Transformer {
+
+  private static final BigInteger INT64_MIN = BigInteger.valueOf(Long.MIN_VALUE);
+  private static final BigInteger INT64_MAX = BigInteger.valueOf(Long.MAX_VALUE);
+
+  private final InputPositions positions;
+  private final TokenStream tokens;
+
+  Transformer(InputPositions positions, TokenStream tokens) {
+    this.positions = positions;
+    this.tokens = tokens;
+  }
+
+  List<Statement> transform(CypherParser.IC_StatementsContext root) {
+    List<Statement> statements = new ArrayList<>();
+    for (CypherParser.OC_CypherContext cypher : root.oC_Cypher()) {
+      CypherParser.OC_AnyCypherOptionContext option = cypher.oC_AnyCypherOption();
+      if (option != null) {
+        throw unsupported(
+            option.oC_Explain() != null ? UnsupportedSyntax.EXPLAIN : UnsupportedSyntax.PROFILE,
+            option);
+      }
+      statements.add(transformStatement(cypher.oC_Statement()));
+    }
+    return List.copyOf(statements);
+  }
+
+  private Statement transformStatement(CypherParser.OC_StatementContext ctx) {
+    if (ctx.oC_Query() != null) {
+      return transformQuery(ctx.oC_Query());
+    }
+    if (ctx.iC_CreateUser() != null || ctx.iC_CreateRole() != null) {
+      // Native hands these to transformer extensions; with none loaded it raises this error.
+      throw new ParserException(
+          "Failed parse the statement. Do you forget to load the extension?", 0, 0, null);
+    }
+    throw unsupported(statementFeature(ctx), ctx);
+  }
+
+  private static UnsupportedSyntax statementFeature(CypherParser.OC_StatementContext ctx) {
+    if (ctx.iC_Analyze() != null) {
+      return UnsupportedSyntax.ANALYZE;
+    } else if (ctx.iC_CreateNodeTable() != null || ctx.iC_CreateRelTable() != null) {
+      return UnsupportedSyntax.CREATE_TABLE;
+    } else if (ctx.iC_CreateIndex() != null) {
+      return UnsupportedSyntax.CREATE_INDEX;
+    } else if (ctx.iC_CreateSequence() != null) {
+      return UnsupportedSyntax.CREATE_SEQUENCE;
+    } else if (ctx.iC_CreateType() != null) {
+      return UnsupportedSyntax.CREATE_TYPE;
+    } else if (ctx.iC_Drop() != null) {
+      return UnsupportedSyntax.DROP;
+    } else if (ctx.iC_AlterTable() != null || ctx.iC_CommentOn() != null) {
+      return UnsupportedSyntax.ALTER;
+    } else if (ctx.iC_CopyFrom() != null || ctx.iC_CopyFromByColumn() != null) {
+      return UnsupportedSyntax.COPY_FROM;
+    } else if (ctx.iC_CopyTO() != null) {
+      return UnsupportedSyntax.COPY_TO;
+    } else if (ctx.iC_StandaloneCall() != null) {
+      return ctx.iC_StandaloneCall().oC_FunctionInvocation() != null
+          ? UnsupportedSyntax.STANDALONE_CALL_FUNCTION
+          : UnsupportedSyntax.STANDALONE_CALL;
+    } else if (ctx.iC_CreateMacro() != null) {
+      return UnsupportedSyntax.CREATE_MACRO;
+    } else if (ctx.iC_Transaction() != null) {
+      return UnsupportedSyntax.TRANSACTION;
+    } else if (ctx.iC_Extension() != null) {
+      return UnsupportedSyntax.EXTENSION;
+    } else if (ctx.iC_ExportDatabase() != null) {
+      return UnsupportedSyntax.EXPORT_DATABASE;
+    } else if (ctx.iC_ImportDatabase() != null) {
+      return UnsupportedSyntax.IMPORT_DATABASE;
+    } else if (ctx.iC_AttachDatabase() != null) {
+      return UnsupportedSyntax.ATTACH_DATABASE;
+    } else if (ctx.iC_DetachDatabase() != null) {
+      return UnsupportedSyntax.DETACH_DATABASE;
+    } else if (ctx.iC_UseDatabase() != null) {
+      return UnsupportedSyntax.USE_DATABASE;
+    } else if (ctx.iC_CreateGraph() != null) {
+      return UnsupportedSyntax.CREATE_GRAPH;
+    } else if (ctx.iC_UseGraph() != null) {
+      return UnsupportedSyntax.USE_GRAPH;
+    }
+    throw new IllegalStateException("unhandled statement alternative: " + ctx.getText());
+  }
+
+  // Queries and clauses
+
+  private RegularQuery transformQuery(CypherParser.OC_QueryContext ctx) {
+    CypherParser.OC_RegularQueryContext regularQuery = ctx.oC_RegularQuery();
+    if (!regularQuery.oC_Return().isEmpty()) {
+      throw new IllegalStateException("RETURN-not-at-end must have been reported by the parser");
+    }
+    SingleQuery singleQuery = transformSingleQuery(regularQuery.oC_SingleQuery());
+    if (!regularQuery.oC_Union().isEmpty()) {
+      throw unsupported(UnsupportedSyntax.UNION, regularQuery.oC_Union(0));
+    }
+    return new RegularQuery(List.of(singleQuery), List.of(), span(ctx));
+  }
+
+  private SingleQuery transformSingleQuery(CypherParser.OC_SingleQueryContext ctx) {
+    if (ctx.oC_MultiPartQuery() != null) {
+      CypherParser.IC_QueryPartContext queryPart = ctx.oC_MultiPartQuery().iC_QueryPart(0);
+      transformReadingClauses(queryPart.oC_ReadingClause());
+      if (!queryPart.oC_UpdatingClause().isEmpty()) {
+        throw unsupportedUpdatingClause(queryPart.oC_UpdatingClause(0));
+      }
+      throw unsupported(UnsupportedSyntax.WITH, queryPart.oC_With());
+    }
+    CypherParser.OC_SinglePartQueryContext singlePart = ctx.oC_SinglePartQuery();
+    List<ReadingClause> readingClauses = transformReadingClauses(singlePart.oC_ReadingClause());
+    if (!singlePart.oC_UpdatingClause().isEmpty()) {
+      throw unsupportedUpdatingClause(singlePart.oC_UpdatingClause(0));
+    }
+    return new SingleQuery(
+        List.of(), readingClauses, transformReturn(singlePart.oC_Return()), span(ctx));
+  }
+
+  private List<ReadingClause> transformReadingClauses(
+      List<CypherParser.OC_ReadingClauseContext> contexts) {
+    List<ReadingClause> readingClauses = new ArrayList<>(contexts.size());
+    for (CypherParser.OC_ReadingClauseContext readingClause : contexts) {
+      readingClauses.add(transformReadingClause(readingClause));
+    }
+    return readingClauses;
+  }
+
+  private ReadingClause transformReadingClause(CypherParser.OC_ReadingClauseContext ctx) {
+    if (ctx.oC_Match() != null) {
+      return transformMatch(ctx.oC_Match());
+    } else if (ctx.oC_Unwind() != null) {
+      throw unsupported(UnsupportedSyntax.UNWIND, ctx);
+    } else if (ctx.iC_InQueryCall() != null) {
+      throw unsupported(UnsupportedSyntax.IN_QUERY_CALL, ctx);
+    }
+    throw unsupported(UnsupportedSyntax.LOAD_FROM, ctx);
+  }
+
+  private UnsupportedSyntaxException unsupportedUpdatingClause(
+      CypherParser.OC_UpdatingClauseContext ctx) {
+    UnsupportedSyntax feature;
+    if (ctx.oC_Create() != null) {
+      feature = UnsupportedSyntax.CREATE_CLAUSE;
+    } else if (ctx.oC_Merge() != null) {
+      feature = UnsupportedSyntax.MERGE_CLAUSE;
+    } else if (ctx.oC_Set() != null) {
+      feature = UnsupportedSyntax.SET_CLAUSE;
+    } else {
+      feature = UnsupportedSyntax.DELETE_CLAUSE;
+    }
+    return unsupported(feature, ctx);
+  }
+
+  private MatchClause transformMatch(CypherParser.OC_MatchContext ctx) {
+    if (ctx.OPTIONAL() != null) {
+      throw unsupported(UnsupportedSyntax.OPTIONAL_MATCH, ctx);
+    }
+    List<PatternElement> patternElements = transformPattern(ctx.oC_Pattern());
+    Optional<ParsedExpression> where =
+        ctx.oC_Where() == null
+            ? Optional.empty()
+            : Optional.of(transformExpression(ctx.oC_Where().oC_Expression()));
+    if (ctx.iC_Hint() != null) {
+      throw unsupported(UnsupportedSyntax.JOIN_HINT, ctx.iC_Hint());
+    }
+    return new MatchClause(patternElements, MatchClauseType.MATCH, where, span(ctx));
+  }
+
+  // Graph patterns
+
+  private List<PatternElement> transformPattern(CypherParser.OC_PatternContext ctx) {
+    List<PatternElement> patternElements = new ArrayList<>();
+    for (CypherParser.OC_PatternPartContext patternPart : ctx.oC_PatternPart()) {
+      if (patternPart.oC_Variable() != null) {
+        throw unsupported(UnsupportedSyntax.NAMED_PATH, patternPart);
+      }
+      patternElements.add(
+          transformPatternElement(
+              patternPart.oC_AnonymousPatternPart().oC_PatternElement(), span(patternPart)));
+    }
+    return patternElements;
+  }
+
+  private PatternElement transformPatternElement(
+      CypherParser.OC_PatternElementContext ctx, SourceSpan span) {
+    if (ctx.oC_PatternElement() != null) {
+      // Parenthesized pattern element; native unwraps it.
+      return transformPatternElement(ctx.oC_PatternElement(), span);
+    }
+    NodePattern firstNode = transformNodePattern(ctx.oC_NodePattern());
+    List<PatternElementChain> chains = new ArrayList<>();
+    for (CypherParser.OC_PatternElementChainContext chain : ctx.oC_PatternElementChain()) {
+      RelPattern relationship = transformRelationshipPattern(chain.oC_RelationshipPattern());
+      NodePattern node = transformNodePattern(chain.oC_NodePattern());
+      chains.add(new PatternElementChain(relationship, node, span(chain)));
+    }
+    return new PatternElement(Optional.empty(), firstNode, chains, span);
+  }
+
+  private NodePattern transformNodePattern(CypherParser.OC_NodePatternContext ctx) {
+    Optional<String> variable =
+        ctx.oC_Variable() == null
+            ? Optional.empty()
+            : Optional.of(transformVariable(ctx.oC_Variable()));
+    List<String> labels = new ArrayList<>();
+    if (ctx.oC_NodeLabels() != null) {
+      for (CypherParser.OC_LabelNameContext label : ctx.oC_NodeLabels().oC_LabelName()) {
+        labels.add(transformLabelName(label));
+      }
+    }
+    List<PropertyEntry> properties =
+        ctx.iC_Properties() == null ? List.of() : transformProperties(ctx.iC_Properties());
+    return new NodePattern(variable, labels, properties, span(ctx));
+  }
+
+  private RelPattern transformRelationshipPattern(CypherParser.OC_RelationshipPatternContext ctx) {
+    CypherParser.OC_RelationshipDetailContext detail = ctx.oC_RelationshipDetail();
+    Optional<String> variable = Optional.empty();
+    List<String> relTypes = new ArrayList<>();
+    List<PropertyEntry> properties = List.of();
+    if (detail != null) {
+      if (detail.oC_Variable() != null) {
+        variable = Optional.of(transformVariable(detail.oC_Variable()));
+      }
+      if (detail.oC_RelationshipTypes() != null) {
+        for (CypherParser.OC_RelTypeNameContext relType :
+            detail.oC_RelationshipTypes().oC_RelTypeName()) {
+          relTypes.add(transformSchemaName(relType.oC_SchemaName()));
+        }
+      }
+      if (detail.iC_RecursiveDetail() != null) {
+        throw unsupported(UnsupportedSyntax.RECURSIVE_RELATIONSHIP, detail.iC_RecursiveDetail());
+      }
+      if (detail.iC_Properties() != null) {
+        properties = transformProperties(detail.iC_Properties());
+      }
+    }
+    ArrowDirection direction;
+    if (ctx.oC_LeftArrowHead() != null) {
+      direction = ArrowDirection.LEFT;
+    } else if (ctx.oC_RightArrowHead() != null) {
+      direction = ArrowDirection.RIGHT;
+    } else {
+      direction = ArrowDirection.BOTH;
+    }
+    return new RelPattern(
+        variable, relTypes, QueryRelType.NON_RECURSIVE, direction, properties, span(ctx));
+  }
+
+  private List<PropertyEntry> transformProperties(CypherParser.IC_PropertiesContext ctx) {
+    List<PropertyEntry> properties = new ArrayList<>();
+    for (int i = 0; i < ctx.oC_PropertyKeyName().size(); i++) {
+      String key = transformSymbolicName(ctx.oC_PropertyKeyName(i).oC_SymbolicName());
+      properties.add(new PropertyEntry(key, transformExpression(ctx.oC_Expression(i))));
+    }
+    return properties;
+  }
+
+  // Projection
+
+  private ReturnClause transformReturn(CypherParser.OC_ReturnContext ctx) {
+    return new ReturnClause(transformProjectionBody(ctx.oC_ProjectionBody()), span(ctx));
+  }
+
+  private ProjectionBody transformProjectionBody(CypherParser.OC_ProjectionBodyContext ctx) {
+    CypherParser.OC_ProjectionItemsContext itemsContext = ctx.oC_ProjectionItems();
+    if (itemsContext.STAR() != null) {
+      throw unsupported(UnsupportedSyntax.STAR_PROJECTION, itemsContext.STAR());
+    }
+    List<ProjectionItem> items = new ArrayList<>();
+    for (CypherParser.OC_ProjectionItemContext item : itemsContext.oC_ProjectionItem()) {
+      ParsedExpression expression = transformExpression(item.oC_Expression());
+      Optional<String> alias =
+          item.AS() == null ? Optional.empty() : Optional.of(transformVariable(item.oC_Variable()));
+      items.add(new ProjectionItem(expression, alias, span(item)));
+    }
+    List<SortItem> orderBy = new ArrayList<>();
+    if (ctx.oC_Order() != null) {
+      for (CypherParser.OC_SortItemContext sortItem : ctx.oC_Order().oC_SortItem()) {
+        boolean ascending = sortItem.DESC() == null && sortItem.DESCENDING() == null;
+        orderBy.add(
+            new SortItem(transformExpression(sortItem.oC_Expression()), ascending, span(sortItem)));
+      }
+    }
+    Optional<ParsedExpression> skip =
+        ctx.oC_Skip() == null
+            ? Optional.empty()
+            : Optional.of(transformExpression(ctx.oC_Skip().oC_Expression()));
+    Optional<ParsedExpression> limit =
+        ctx.oC_Limit() == null
+            ? Optional.empty()
+            : Optional.of(transformExpression(ctx.oC_Limit().oC_Expression()));
+    return new ProjectionBody(ctx.DISTINCT() != null, items, orderBy, skip, limit, span(ctx));
+  }
+
+  // Expressions, in native precedence order
+
+  private ParsedExpression transformExpression(CypherParser.OC_ExpressionContext ctx) {
+    return transformOrExpression(ctx.oC_OrExpression());
+  }
+
+  private ParsedExpression transformOrExpression(CypherParser.OC_OrExpressionContext ctx) {
+    ParsedExpression expression = null;
+    for (CypherParser.OC_XorExpressionContext xorExpression : ctx.oC_XorExpression()) {
+      ParsedExpression next = transformXorExpression(xorExpression);
+      expression = expression == null ? next : binary(ExpressionType.OR, " OR ", expression, next);
+    }
+    return expression;
+  }
+
+  private ParsedExpression transformXorExpression(CypherParser.OC_XorExpressionContext ctx) {
+    ParsedExpression expression = null;
+    for (CypherParser.OC_AndExpressionContext andExpression : ctx.oC_AndExpression()) {
+      ParsedExpression next = transformAndExpression(andExpression);
+      expression =
+          expression == null ? next : binary(ExpressionType.XOR, " XOR ", expression, next);
+    }
+    return expression;
+  }
+
+  private ParsedExpression transformAndExpression(CypherParser.OC_AndExpressionContext ctx) {
+    ParsedExpression expression = null;
+    for (CypherParser.OC_NotExpressionContext notExpression : ctx.oC_NotExpression()) {
+      ParsedExpression next = transformNotExpression(notExpression);
+      expression =
+          expression == null ? next : binary(ExpressionType.AND, " AND ", expression, next);
+    }
+    return expression;
+  }
+
+  private static ParsedExpression binary(
+      ExpressionType type, String separator, ParsedExpression left, ParsedExpression right) {
+    return new ParsedOperatorExpression(
+        type,
+        List.of(left, right),
+        left.rawName() + separator + right.rawName(),
+        SourceSpan.cover(left.span(), right.span()));
+  }
+
+  private ParsedExpression transformNotExpression(CypherParser.OC_NotExpressionContext ctx) {
+    ParsedExpression result = transformComparisonExpression(ctx.oC_ComparisonExpression());
+    List<TerminalNode> nots = ctx.NOT();
+    // Native wraps once per NOT, innermost first; each wrapper's span starts at its own NOT.
+    for (int i = nots.size() - 1; i >= 0; i--) {
+      SourceSpan span = SourceSpan.cover(positions.span(nots.get(i).getSymbol()), result.span());
+      result =
+          new ParsedOperatorExpression(
+              ExpressionType.NOT, List.of(result), "NOT " + result.rawName(), span);
+    }
+    return result;
+  }
+
+  private ParsedExpression transformComparisonExpression(
+      CypherParser.OC_ComparisonExpressionContext ctx) {
+    List<CypherParser.IC_BitwiseOrOperatorExpressionContext> operands =
+        ctx.iC_BitwiseOrOperatorExpression();
+    if (operands.size() == 1) {
+      return transformBitwiseOrOperatorExpression(operands.get(0));
+    }
+    if (ctx.iC_ComparisonOperator().size() != 1) {
+      throw new IllegalStateException(
+          "non-binary comparison must have been reported by the parser");
+    }
+    ParsedExpression left = transformBitwiseOrOperatorExpression(operands.get(0));
+    ParsedExpression right = transformBitwiseOrOperatorExpression(operands.get(1));
+    ExpressionType type =
+        switch (ctx.iC_ComparisonOperator(0).getText()) {
+          case "=" -> ExpressionType.EQUALS;
+          case "<>" -> ExpressionType.NOT_EQUALS;
+          case ">" -> ExpressionType.GREATER_THAN;
+          case ">=" -> ExpressionType.GREATER_THAN_EQUALS;
+          case "<" -> ExpressionType.LESS_THAN;
+          case "<=" -> ExpressionType.LESS_THAN_EQUALS;
+          default ->
+              throw new IllegalStateException(
+                  "unknown comparison operator " + ctx.iC_ComparisonOperator(0).getText());
+        };
+    return new ParsedOperatorExpression(type, List.of(left, right), ctx.getText(), span(ctx));
+  }
+
+  private ParsedExpression transformBitwiseOrOperatorExpression(
+      CypherParser.IC_BitwiseOrOperatorExpressionContext ctx) {
+    ParsedExpression first =
+        transformBitwiseAndOperatorExpression(ctx.iC_BitwiseAndOperatorExpression(0));
+    if (ctx.iC_BitwiseAndOperatorExpression().size() > 1) {
+      throw unsupported(UnsupportedSyntax.BITWISE_OPERATOR, ctx);
+    }
+    return first;
+  }
+
+  private ParsedExpression transformBitwiseAndOperatorExpression(
+      CypherParser.IC_BitwiseAndOperatorExpressionContext ctx) {
+    ParsedExpression first =
+        transformBitShiftOperatorExpression(ctx.iC_BitShiftOperatorExpression(0));
+    if (ctx.iC_BitShiftOperatorExpression().size() > 1) {
+      throw unsupported(UnsupportedSyntax.BITWISE_OPERATOR, ctx);
+    }
+    return first;
+  }
+
+  private ParsedExpression transformBitShiftOperatorExpression(
+      CypherParser.IC_BitShiftOperatorExpressionContext ctx) {
+    ParsedExpression first = transformAddOrSubtractExpression(ctx.oC_AddOrSubtractExpression(0));
+    if (ctx.oC_AddOrSubtractExpression().size() > 1) {
+      throw unsupported(UnsupportedSyntax.BITWISE_OPERATOR, ctx);
+    }
+    return first;
+  }
+
+  private ParsedExpression transformAddOrSubtractExpression(
+      CypherParser.OC_AddOrSubtractExpressionContext ctx) {
+    ParsedExpression first =
+        transformMultiplyDivideModuloExpression(ctx.oC_MultiplyDivideModuloExpression(0));
+    if (ctx.oC_MultiplyDivideModuloExpression().size() > 1) {
+      throw unsupported(UnsupportedSyntax.ARITHMETIC_OPERATOR, ctx);
+    }
+    return first;
+  }
+
+  private ParsedExpression transformMultiplyDivideModuloExpression(
+      CypherParser.OC_MultiplyDivideModuloExpressionContext ctx) {
+    ParsedExpression first = transformPowerOfExpression(ctx.oC_PowerOfExpression(0));
+    if (ctx.oC_PowerOfExpression().size() > 1) {
+      throw unsupported(UnsupportedSyntax.ARITHMETIC_OPERATOR, ctx);
+    }
+    return first;
+  }
+
+  private ParsedExpression transformPowerOfExpression(
+      CypherParser.OC_PowerOfExpressionContext ctx) {
+    ParsedExpression first =
+        transformStringListNullOperatorExpression(ctx.oC_StringListNullOperatorExpression(0));
+    if (ctx.oC_StringListNullOperatorExpression().size() > 1) {
+      throw unsupported(UnsupportedSyntax.ARITHMETIC_OPERATOR, ctx);
+    }
+    return first;
+  }
+
+  private ParsedExpression transformStringListNullOperatorExpression(
+      CypherParser.OC_StringListNullOperatorExpressionContext ctx) {
+    ParsedExpression left =
+        transformUnaryAddSubtractOrFactorialExpression(
+            ctx.oC_UnaryAddSubtractOrFactorialExpression());
+    CypherParser.OC_NullOperatorExpressionContext nullOperator = ctx.oC_NullOperatorExpression();
+    if (nullOperator != null) {
+      return new ParsedOperatorExpression(
+          nullOperator.NOT() != null ? ExpressionType.IS_NOT_NULL : ExpressionType.IS_NULL,
+          List.of(left),
+          left.rawName() + " " + nullOperator.getText(),
+          SourceSpan.cover(left.span(), span(nullOperator)));
+    }
+    if (!ctx.oC_ListOperatorExpression().isEmpty()) {
+      throw unsupported(UnsupportedSyntax.LIST_OPERATOR, ctx);
+    }
+    CypherParser.OC_StringOperatorExpressionContext stringOperator =
+        ctx.oC_StringOperatorExpression();
+    if (stringOperator == null) {
+      return left;
+    }
+    if (stringOperator.oC_RegularExpression() != null) {
+      throw unsupported(UnsupportedSyntax.REGEX_MATCH, ctx);
+    }
+    String functionName;
+    if (stringOperator.STARTS() != null) {
+      functionName = "STARTS_WITH";
+    } else if (stringOperator.ENDS() != null) {
+      functionName = "ENDS_WITH";
+    } else {
+      functionName = "CONTAINS";
+    }
+    ParsedExpression right =
+        transformPropertyOrLabelsExpression(stringOperator.oC_PropertyOrLabelsExpression());
+    return new ParsedFunctionExpression(
+        functionName,
+        false,
+        List.of(left, right),
+        left.rawName() + " " + stringOperator.getText(),
+        SourceSpan.cover(left.span(), right.span()));
+  }
+
+  private ParsedExpression transformUnaryAddSubtractOrFactorialExpression(
+      CypherParser.OC_UnaryAddSubtractOrFactorialExpressionContext ctx) {
+    CypherParser.OC_AtomContext atom = ctx.oC_PropertyOrLabelsExpression().oC_Atom();
+    boolean isNumberLiteral =
+        atom.oC_Literal() != null && atom.oC_Literal().oC_NumberLiteral() != null;
+    if (!isNumberLiteral && !ctx.MINUS().isEmpty()) {
+      throw unsupported(UnsupportedSyntax.UNARY_OPERATOR, ctx);
+    }
+    ParsedExpression result;
+    if (isNumberLiteral) {
+      // Native folds the minus signs into the literal and, like native, ignores property lookups
+      // written on a number literal (for example the ".x" of "5.x").
+      boolean negative = ctx.MINUS().size() % 2 == 1;
+      SourceSpan span = ctx.MINUS().isEmpty() ? span(atom) : span(ctx.getStart(), atom.getStop());
+      result = transformNumberLiteral(atom.oC_Literal().oC_NumberLiteral(), negative, span);
+    } else {
+      result = transformPropertyOrLabelsExpression(ctx.oC_PropertyOrLabelsExpression());
+    }
+    if (ctx.FACTORIAL() != null) {
+      throw unsupported(UnsupportedSyntax.UNARY_OPERATOR, ctx);
+    }
+    return result;
+  }
+
+  private ParsedExpression transformPropertyOrLabelsExpression(
+      CypherParser.OC_PropertyOrLabelsExpressionContext ctx) {
+    ParsedExpression result = transformAtom(ctx.oC_Atom());
+    for (CypherParser.OC_PropertyLookupContext lookup : ctx.oC_PropertyLookup()) {
+      if (lookup.STAR() != null) {
+        throw unsupported(UnsupportedSyntax.STAR_PROPERTY_LOOKUP, lookup);
+      }
+      String key = transformSymbolicName(lookup.oC_PropertyKeyName().oC_SymbolicName());
+      result =
+          new ParsedPropertyExpression(
+              key,
+              result,
+              result.rawName() + lookup.getText(),
+              SourceSpan.cover(result.span(), span(lookup)));
+    }
+    return result;
+  }
+
+  private ParsedExpression transformAtom(CypherParser.OC_AtomContext ctx) {
+    if (ctx.oC_Literal() != null) {
+      return transformLiteral(ctx.oC_Literal());
+    } else if (ctx.oC_Parameter() != null) {
+      throw unsupported(UnsupportedSyntax.PARAMETER, ctx);
+    } else if (ctx.oC_CaseExpression() != null) {
+      throw unsupported(UnsupportedSyntax.CASE_EXPRESSION, ctx);
+    } else if (ctx.oC_ParenthesizedExpression() != null) {
+      return transformExpression(ctx.oC_ParenthesizedExpression().oC_Expression());
+    } else if (ctx.oC_FunctionInvocation() != null) {
+      return transformFunctionInvocation(ctx.oC_FunctionInvocation());
+    } else if (ctx.oC_PathPatterns() != null) {
+      throw unsupported(UnsupportedSyntax.PATTERN_EXPRESSION, ctx);
+    } else if (ctx.oC_ExistCountSubquery() != null) {
+      throw unsupported(UnsupportedSyntax.SUBQUERY, ctx);
+    } else if (ctx.oC_Quantifier() != null) {
+      throw unsupported(UnsupportedSyntax.QUANTIFIER, ctx);
+    }
+    return new ParsedVariableExpression(
+        transformVariable(ctx.oC_Variable()), ctx.getText(), span(ctx));
+  }
+
+  private ParsedExpression transformFunctionInvocation(
+      CypherParser.OC_FunctionInvocationContext ctx) {
+    if (ctx.STAR() != null) {
+      return new ParsedFunctionExpression("COUNT_STAR", false, List.of(), ctx.getText(), span(ctx));
+    }
+    if (ctx.CAST() != null) {
+      throw unsupported(UnsupportedSyntax.CAST, ctx);
+    }
+    String functionName =
+        ctx.COUNT() != null
+            ? "COUNT"
+            : transformSymbolicName(ctx.oC_FunctionName().oC_SymbolicName());
+    List<ParsedExpression> children = new ArrayList<>();
+    for (CypherParser.IC_FunctionParameterContext parameter : ctx.iC_FunctionParameter()) {
+      if (parameter.iC_LambdaParameter() != null) {
+        throw unsupported(UnsupportedSyntax.LAMBDA, parameter);
+      }
+      if (parameter.oC_SymbolicName() != null) {
+        throw unsupported(UnsupportedSyntax.NAMED_ARGUMENT, parameter);
+      }
+      children.add(transformExpression(parameter.oC_Expression()));
+    }
+    return new ParsedFunctionExpression(
+        functionName, ctx.DISTINCT() != null, children, ctx.getText(), span(ctx));
+  }
+
+  // Literals and names
+
+  private ParsedExpression transformLiteral(CypherParser.OC_LiteralContext ctx) {
+    if (ctx.oC_NumberLiteral() != null) {
+      return transformNumberLiteral(ctx.oC_NumberLiteral(), false, span(ctx));
+    }
+    LiteralValue value;
+    if (ctx.oC_BooleanLiteral() != null) {
+      value = new LiteralValue.BooleanValue(ctx.oC_BooleanLiteral().TRUE() != null);
+    } else if (ctx.StringLiteral() != null) {
+      value =
+          new LiteralValue.StringValue(
+              StringLiterals.unescape(ctx.StringLiteral().getText(), span(ctx)));
+    } else if (ctx.NULL() != null) {
+      value = new LiteralValue.NullValue();
+    } else if (ctx.iC_StructLiteral() != null) {
+      throw unsupported(UnsupportedSyntax.STRUCT_LITERAL, ctx);
+    } else {
+      throw unsupported(UnsupportedSyntax.LIST_LITERAL, ctx);
+    }
+    return new ParsedLiteralExpression(value, ctx.getText(), span(ctx));
+  }
+
+  /** The raw name is the unsigned literal text even when {@code negative}, as in native. */
+  private ParsedExpression transformNumberLiteral(
+      CypherParser.OC_NumberLiteralContext ctx, boolean negative, SourceSpan span) {
+    String sign = negative ? "-" : "";
+    if (ctx.oC_IntegerLiteral() != null) {
+      String text = sign + ctx.oC_IntegerLiteral().DecimalInteger().getText();
+      return new ParsedLiteralExpression(
+          integerValue(text, span), ctx.oC_IntegerLiteral().getText(), span);
+    }
+    CypherParser.OC_DoubleLiteralContext doubleLiteral = ctx.oC_DoubleLiteral();
+    TerminalNode digits =
+        doubleLiteral.ExponentDecimalReal() != null
+            ? doubleLiteral.ExponentDecimalReal()
+            : doubleLiteral.RegularDecimalReal();
+    return new ParsedLiteralExpression(
+        doubleValue(sign + digits.getText(), span), doubleLiteral.getText(), span);
+  }
+
+  /**
+   * Native {@code tryDoubleCast}: rejects a leading zero followed by a digit. The check sees the
+   * signed text, so {@code -01.5} passes it, as in native. The lexer admits only decimal digits,
+   * {@code .}, and an exponent, which {@link Double#parseDouble} and native {@code fast_float} read
+   * alike, including overflow to infinity and underflow to zero.
+   */
+  private static LiteralValue doubleValue(String text, SourceSpan span) {
+    if (text.length() > 1 && text.charAt(0) == '0' && isAsciiDigit(text.charAt(1))) {
+      throw new ConversionException("Cast failed. " + text + " is not in DOUBLE range.", span);
+    }
+    return new LiteralValue.DoubleValue(Double.parseDouble(text));
+  }
+
+  private static boolean isAsciiDigit(char c) {
+    return c >= '0' && c <= '9';
+  }
+
+  /** Native {@code transformIntegerLiteral}: INT64, then INT128, then UINT128. */
+  private static LiteralValue integerValue(String text, SourceSpan span) {
+    BigInteger value = new BigInteger(text);
+    if (value.compareTo(INT64_MIN) >= 0 && value.compareTo(INT64_MAX) <= 0) {
+      return new LiteralValue.Int64Value(value.longValueExact());
+    }
+    if (value.compareTo(LiteralValue.INT128_MIN) >= 0
+        && value.compareTo(LiteralValue.INT128_MAX) <= 0) {
+      return new LiteralValue.Int128Value(value);
+    }
+    if (value.signum() > 0 && value.compareTo(LiteralValue.UINT128_MAX) <= 0) {
+      return new LiteralValue.Uint128Value(value);
+    }
+    throw new ConversionException(
+        "Cast failed. Could not convert \"" + text + "\" to UINT128.", span);
+  }
+
+  private String transformVariable(CypherParser.OC_VariableContext ctx) {
+    return transformSymbolicName(ctx.oC_SymbolicName());
+  }
+
+  private String transformLabelName(CypherParser.OC_LabelNameContext ctx) {
+    List<CypherParser.OC_SchemaNameContext> schemaNames = ctx.oC_SchemaName();
+    if (schemaNames.size() == 1) {
+      return transformSchemaName(schemaNames.get(0));
+    }
+    return transformSchemaName(schemaNames.get(0)) + "." + transformSchemaName(schemaNames.get(1));
+  }
+
+  private String transformSchemaName(CypherParser.OC_SchemaNameContext ctx) {
+    List<CypherParser.OC_SymbolicNameContext> names = ctx.oC_SymbolicName();
+    if (names.size() == 1) {
+      return transformSymbolicName(names.get(0));
+    }
+    return transformSymbolicName(names.get(0)) + "." + transformSymbolicName(names.get(1));
+  }
+
+  /**
+   * Native {@code transformSymbolicName}: an escaped name drops its outer backticks and collapses
+   * each doubled backtick; any other name is its token text.
+   */
+  private static String transformSymbolicName(CypherParser.OC_SymbolicNameContext ctx) {
+    if (ctx.EscapedSymbolicName() == null) {
+      return ctx.getText();
+    }
+    String escaped = ctx.EscapedSymbolicName().getText();
+    String inner = escaped.substring(1, escaped.length() - 1);
+    StringBuilder name = new StringBuilder(inner.length());
+    for (int i = 0; i < inner.length(); i++) {
+      char c = inner.charAt(i);
+      name.append(c);
+      if (c == '`' && i + 1 < inner.length() && inner.charAt(i + 1) == '`') {
+        i++;
+      }
+    }
+    return name.toString();
+  }
+
+  // Spans and diagnostics
+
+  /** The context's span without leading or trailing {@code SP} (whitespace/comment) tokens. */
+  private SourceSpan span(ParserRuleContext ctx) {
+    return span(ctx.getStart(), ctx.getStop());
+  }
+
+  private SourceSpan span(Token start, Token stop) {
+    int first = start.getTokenIndex();
+    int last = stop.getTokenIndex();
+    while (first < last && tokens.get(first).getType() == CypherLexer.SP) {
+      first++;
+    }
+    while (last > first && tokens.get(last).getType() == CypherLexer.SP) {
+      last--;
+    }
+    return positions.span(tokens.get(first), tokens.get(last));
+  }
+
+  private UnsupportedSyntaxException unsupported(UnsupportedSyntax feature, ParserRuleContext ctx) {
+    return new UnsupportedSyntaxException(feature, span(ctx));
+  }
+
+  private UnsupportedSyntaxException unsupported(UnsupportedSyntax feature, TerminalNode node) {
+    return new UnsupportedSyntaxException(feature, positions.span(node.getSymbol()));
+  }
+}

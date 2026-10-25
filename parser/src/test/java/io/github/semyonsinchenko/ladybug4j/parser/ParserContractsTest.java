@@ -1,10 +1,16 @@
 package io.github.semyonsinchenko.ladybug4j.parser;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.StableCodes;
 import io.github.semyonsinchenko.ladybug4j.common.support.ContractCoverage;
+import io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry;
 import io.github.semyonsinchenko.ladybug4j.common.support.SupportRegistry;
+import io.github.semyonsinchenko.ladybug4j.common.support.SupportStatus;
+import java.util.EnumSet;
+import java.util.HashSet;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 
 class ParserContractsTest {
@@ -14,9 +20,11 @@ class ParserContractsTest {
     ContractCoverage.checkPackages(
         "parser",
         getClass().getClassLoader(),
-        ParserContracts.all(),
-        java.util.Set.of(ParserContracts.class),
-        "io.github.semyonsinchenko.ladybug4j.parser");
+        ParserContracts.contracts(),
+        Set.of(ParserContracts.class),
+        "io.github.semyonsinchenko.ladybug4j.parser",
+        "io.github.semyonsinchenko.ladybug4j.parser.query",
+        "io.github.semyonsinchenko.ladybug4j.parser.expression");
   }
 
   @Test
@@ -26,8 +34,41 @@ class ParserContractsTest {
   }
 
   @Test
-  void statementCategoriesUseExplicitStableCodes() {
-    assertEquals(StatementCategory.SUPPORTED, StableCodes.byCode(StatementCategory.class, 1));
-    assertEquals(StatementCategory.BROAD_GQL, StableCodes.byCode(StatementCategory.class, 3));
+  void everyUnsupportedSyntaxCategoryHasOnePlaceholderEntry() {
+    Set<String> diagnosticIds = new HashSet<>();
+    for (UnsupportedSyntax.Category category : UnsupportedSyntax.Category.values()) {
+      SupportEntry entry = ParserContracts.unsupported(category);
+      assertEquals(SupportStatus.PLACEHOLDER, entry.status(), category.name());
+      assertTrue(ParserContracts.all().contains(entry), category.name());
+      assertTrue(diagnosticIds.add(entry.diagnosticId()), category.name());
+    }
+    assertEquals(
+        Set.of(
+            "LBJ-parser-unsupported-statements",
+            "LBJ-parser-unsupported-clauses",
+            "LBJ-parser-unsupported-patterns",
+            "LBJ-parser-unsupported-expressions"),
+        diagnosticIds);
+  }
+
+  @Test
+  void unsupportedSyntaxIdentifiersAreUniqueAndStable() {
+    Set<Integer> codes = new HashSet<>();
+    EnumSet<UnsupportedSyntax.Category> used = EnumSet.noneOf(UnsupportedSyntax.Category.class);
+    for (UnsupportedSyntax feature : UnsupportedSyntax.values()) {
+      assertTrue(codes.add(feature.stableCode()), feature.name());
+      assertEquals(feature.name(), feature.stableName());
+      assertEquals(feature, StableCodes.byCode(UnsupportedSyntax.class, feature.stableCode()));
+      used.add(feature.category());
+    }
+    assertEquals(EnumSet.allOf(UnsupportedSyntax.Category.class), used);
+    // Pinned identities: changing them breaks diagnostics consumers.
+    assertEquals(1, UnsupportedSyntax.CREATE_TABLE.stableCode());
+    assertEquals(48, UnsupportedSyntax.SET_CLAUSE.stableCode());
+    assertEquals(51, UnsupportedSyntax.STAR_PROJECTION.stableCode());
+    assertEquals(61, UnsupportedSyntax.RECURSIVE_RELATIONSHIP.stableCode());
+    assertEquals(95, UnsupportedSyntax.STAR_PROPERTY_LOOKUP.stableCode());
+    assertEquals(96, UnsupportedSyntax.INVALID_UNICODE_ESCAPE.stableCode());
+    assertEquals(54, UnsupportedSyntax.values().length);
   }
 }

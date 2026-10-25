@@ -1,0 +1,637 @@
+# Parser oracle corpus (stage 11). Regenerate expectations with
+#   python3 tools/generate-parser-fixtures.py
+# Format: a restricted YAML subset read by that tool. Each entry is a map of
+# `key: value` lines; values are bare tokens or JSON strings (exact text, JSON escapes).
+# intent: parsed | unsupported | parser-error | conversion-error | native-assertion. `unsupported` entries
+# parse natively and name the UnsupportedSyntax feature and the exact rejected span text;
+# `native-assertion` entries name the feature and span Ladybug4j reports instead of the native assertion.
+
+
+# The 30 committed benchmark queries (benchmark/harness/workload/queries).
+- id: benchmark-q01
+  intent: parsed
+  query-file: benchmark/harness/workload/queries/q01.cypher
+- id: benchmark-q02
+  intent: parsed
+  query-file: benchmark/harness/workload/queries/q02.cypher
+- id: benchmark-q03
+  intent: parsed
+  query-file: benchmark/harness/workload/queries/q03.cypher
+- id: benchmark-q04
+  intent: parsed
+  query-file: benchmark/harness/workload/queries/q04.cypher
+- id: benchmark-q05
+  intent: parsed
+  query-file: benchmark/harness/workload/queries/q05.cypher
+- id: benchmark-q06
+  intent: parsed
+  query-file: benchmark/harness/workload/queries/q06.cypher
+- id: benchmark-q07
+  intent: parsed
+  query-file: benchmark/harness/workload/queries/q07.cypher
+- id: benchmark-q08
+  intent: parsed
+  query-file: benchmark/harness/workload/queries/q08.cypher
+- id: benchmark-q09
+  intent: parsed
+  query-file: benchmark/harness/workload/queries/q09.cypher
+- id: benchmark-q10
+  intent: parsed
+  query-file: benchmark/harness/workload/queries/q10.cypher
+- id: benchmark-q11
+  intent: parsed
+  query-file: benchmark/harness/workload/queries/q11.cypher
+- id: benchmark-q12
+  intent: parsed
+  query-file: benchmark/harness/workload/queries/q12.cypher
+- id: benchmark-q13
+  intent: parsed
+  query-file: benchmark/harness/workload/queries/q13.cypher
+- id: benchmark-q14
+  intent: parsed
+  query-file: benchmark/harness/workload/queries/q14.cypher
+- id: benchmark-q15
+  intent: parsed
+  query-file: benchmark/harness/workload/queries/q15.cypher
+- id: benchmark-q16
+  intent: parsed
+  query-file: benchmark/harness/workload/queries/q16.cypher
+- id: benchmark-q17
+  intent: parsed
+  query-file: benchmark/harness/workload/queries/q17.cypher
+- id: benchmark-q18
+  intent: parsed
+  query-file: benchmark/harness/workload/queries/q18.cypher
+- id: benchmark-q19
+  intent: parsed
+  query-file: benchmark/harness/workload/queries/q19.cypher
+- id: benchmark-q20
+  intent: parsed
+  query-file: benchmark/harness/workload/queries/q20.cypher
+- id: benchmark-q21
+  intent: parsed
+  query-file: benchmark/harness/workload/queries/q21.cypher
+- id: benchmark-q22
+  intent: parsed
+  query-file: benchmark/harness/workload/queries/q22.cypher
+- id: benchmark-q23
+  intent: parsed
+  query-file: benchmark/harness/workload/queries/q23.cypher
+- id: benchmark-q24
+  intent: parsed
+  query-file: benchmark/harness/workload/queries/q24.cypher
+- id: benchmark-q25
+  intent: parsed
+  query-file: benchmark/harness/workload/queries/q25.cypher
+- id: benchmark-q26
+  intent: parsed
+  query-file: benchmark/harness/workload/queries/q26.cypher
+- id: benchmark-q27
+  intent: parsed
+  query-file: benchmark/harness/workload/queries/q27.cypher
+- id: benchmark-q28
+  intent: parsed
+  query-file: benchmark/harness/workload/queries/q28.cypher
+- id: benchmark-q29
+  intent: parsed
+  query-file: benchmark/harness/workload/queries/q29.cypher
+- id: benchmark-q30
+  intent: parsed
+  query-file: benchmark/harness/workload/queries/q30.cypher
+
+# Comment, whitespace, multi-statement, keyword-case, and escape variants.
+- id: variant-comments-between-clauses
+  intent: parsed
+  query: "// leading line comment\nMATCH (p:Person)-[:personIsLocatedIn]->(pl:Place), /* block */ (p)-[:hasInterest]->(t:Tag)\n// between clauses\nWHERE pl.name = \"Glasgow\" AND t.name = \"Napoleon\"\nRETURN p.firstName, p.lastName;"
+- id: variant-leading-newlines-and-indent
+  intent: parsed
+  query: "\n\n\t  MATCH (p:Person)\n    RETURN p.firstName;\n"
+- id: variant-two-statements
+  intent: parsed
+  query: "MATCH (a:Person) RETURN a.firstName; MATCH (b:Person) RETURN b.lastName;"
+  note: "prepare rejects multiple statements only after a successful parse"
+- id: variant-trailing-semicolon-and-space
+  intent: parsed
+  query: "MATCH (a:Person) RETURN a.firstName ;  "
+- id: variant-no-semicolon
+  intent: parsed
+  query: "MATCH (a:Person) RETURN a.firstName"
+- id: variant-lowercase-keywords
+  intent: parsed
+  query: "match (p:Person) where p.age > 1 return distinct p.firstName as n order by n desc skip 1 limit 2"
+- id: variant-ascending-keywords
+  intent: parsed
+  query: "MATCH (p:Person) RETURN p.firstName AS f, p.lastName AS l ORDER BY f ASC, l DESCENDING, f ASCENDING, l"
+- id: variant-escaped-identifier
+  intent: parsed
+  query: "MATCH (p:Person) RETURN p.`first name`"
+- id: variant-escaped-doubled-backtick
+  intent: parsed
+  query: "MATCH (`a``b`:Person) RETURN `a``b`.firstName"
+- id: variant-string-escapes-double-quoted
+  intent: parsed
+  query: "RETURN \"q\\\"s\\'b\\\\n\\nt\\tr\\rf\\fb\\b\\u00e9\\U0001F600\""
+- id: variant-string-escapes-single-quoted
+  intent: parsed
+  query: "RETURN 'q\\'s\\\"b\\\\N\\NT\\TR\\R\\u6F22'"
+- id: variant-string-hex-escape-kept-verbatim
+  intent: parsed
+  query: "RETURN \"\\x41\\X7a\""
+- id: variant-multibyte-string-literal
+  intent: parsed
+  query: "MATCH (p:Person) WHERE p.firstName = 'Ōtsuka 漢字 🙂' RETURN p.ID"
+- id: variant-not-or-xor-and-precedence
+  intent: parsed
+  query: "MATCH (a:Person) WHERE NOT a.x = 1 OR a.y = 2 XOR a.z = 3 AND a.w = 4 RETURN a.ID"
+- id: variant-and-binds-tighter-than-or
+  intent: parsed
+  query: "MATCH (a:Person) WHERE a.x = 1 OR a.y = 2 AND a.z = 3 RETURN a.ID"
+- id: variant-double-not
+  intent: parsed
+  query: "MATCH (a:Person) WHERE NOT NOT a.x = 1 RETURN a.ID"
+- id: variant-six-comparisons-mixed-spacing
+  intent: parsed
+  query: "MATCH (a:Person) WHERE a.x>=1 AND a.y <= 2 AND a.z<3 AND a.w >4 AND a.v<>5 AND a.u   =   6 RETURN a.ID"
+- id: variant-comment-inside-comparison
+  intent: parsed
+  query: "MATCH (a:Person) WHERE a.x /* c */ = 1 RETURN a.ID"
+- id: variant-null-and-string-operators
+  intent: parsed
+  query: "MATCH (a:Person) WHERE a.x IS NULL AND a.y IS NOT NULL AND a.f STARTS WITH 'A' AND a.l ENDS WITH \"z\" AND a.c CONTAINS 'm' RETURN a.ID"
+- id: variant-undirected-rel-with-variable-and-properties
+  intent: parsed
+  query: "MATCH (a:Person)-[r:knows {since: 2010, note: 'x'}]-(b:Person) RETURN r.since"
+- id: variant-left-arrow-anonymous-nodes
+  intent: parsed
+  query: "MATCH ()<-[:knows]-(b) RETURN b.ID"
+- id: variant-multiple-labels-and-rel-types
+  intent: parsed
+  query: "MATCH (a:Person:Organisation)-[:knows|:likes|workAt]->(b) RETURN b.ID"
+- id: variant-qualified-label
+  intent: parsed
+  query: "MATCH (a:db.Person) RETURN a.ID"
+- id: variant-parenthesized-pattern-element
+  intent: parsed
+  query: "MATCH ((a:Person)-[:knows]->(b:Person)) RETURN a.ID"
+- id: variant-parenthesized-expression
+  intent: parsed
+  query: "MATCH (a:Person) WHERE (a.x = 1 OR a.y = 2) AND a.z = 3 RETURN (a.ID)"
+- id: variant-function-distinct-and-count-forms
+  intent: parsed
+  query: "MATCH (a:Person) RETURN count(a.ID), COUNT ( * ), Count(DISTINCT a.ID), collect(DISTINCT a.firstName), DATE(\"2020-01-01\")"
+- id: variant-skip-and-limit-expressions
+  intent: parsed
+  query: "MATCH (a:Person) RETURN a.ID SKIP 2 LIMIT 3"
+- id: variant-property-on-number-literal
+  intent: parsed
+  query: "RETURN 5.x"
+  note: "native folds the number literal and ignores the lookup"
+- id: variant-negative-number-literals
+  intent: parsed
+  query: "RETURN -1, --2, - 3.5, -9223372036854775808"
+
+# Literal typing: INT64 -> INT128 -> UINT128, doubles, booleans, null.
+- id: literal-int64-max
+  intent: parsed
+  query: "RETURN 9223372036854775807"
+- id: literal-int64-overflow-is-int128
+  intent: parsed
+  query: "RETURN 9223372036854775808"
+- id: literal-int128-max
+  intent: parsed
+  query: "RETURN 170141183460469231731687303715884105727"
+- id: literal-int128-overflow-is-uint128
+  intent: parsed
+  query: "RETURN 170141183460469231731687303715884105728"
+- id: literal-uint128-max
+  intent: parsed
+  query: "RETURN 340282366920938463463374607431768211455"
+- id: literal-over-uint128
+  intent: conversion-error
+  query: "RETURN 340282366920938463463374607431768211456"
+- id: literal-negative-below-int128
+  intent: conversion-error
+  query: "RETURN -170141183460469231731687303715884105729"
+- id: literal-doubles
+  intent: parsed
+  query: "RETURN 1.5, .5, 1e10, 1.5E-3, 0.0, 2E5"
+- id: literal-double-overflow
+  intent: parsed
+  query: "RETURN 1e400"
+- id: literal-double-leading-zero
+  intent: conversion-error
+  query: "RETURN 01.5"
+- id: literal-double-leading-zero-exponent
+  intent: conversion-error
+  query: "RETURN 01e5"
+- id: literal-negative-double-leading-zero
+  intent: parsed
+  query: "RETURN -01.5"
+  note: "native checks the leading zero on the signed text, so the minus sign lets it pass"
+- id: literal-unicode-escape-beyond-max
+  intent: native-assertion
+  query: "RETURN \"\\U00110000\""
+  feature: INVALID_UNICODE_ESCAPE
+  span: "\"\\U00110000\""
+  note: "native transformStringLiteral hits UNREACHABLE_CODE; Ladybug4j rejects the literal"
+- id: literal-unicode-escape-short-upper-u
+  intent: native-assertion
+  query: "RETURN \"\\U00E9\""
+  feature: INVALID_UNICODE_ESCAPE
+  span: "\"\\U00E9\""
+  note: "the lexer admits \\U with four digits but native reads eight and hits UNREACHABLE_CODE"
+- id: literal-unicode-escape-upper-u-non-hex
+  intent: native-assertion
+  query: "RETURN \"\\U00E9xyz!\""
+  feature: INVALID_UNICODE_ESCAPE
+  span: "\"\\U00E9xyz!\""
+- id: literal-booleans-and-null
+  intent: parsed
+  query: "RETURN true, FALSE, null, NULL"
+
+# Native custom syntax diagnostics. notifyQueryNotConcludeWithReturn and notifyNodePatternWithoutParentheses are never invoked by the v0.21.1 grammar; their entries record what native reports instead.
+- id: error-not-equal
+  intent: parser-error
+  query: "MATCH (a) WHERE a.x != 1 RETURN a"
+- id: error-empty-token
+  intent: parser-error
+  query: "MATCH (``) RETURN 1"
+- id: error-return-not-at-end
+  intent: parser-error
+  query: "RETURN 1 MATCH (a) RETURN a"
+- id: error-non-binary-comparison
+  intent: parser-error
+  query: "MATCH (a) RETURN a.x = b.y = c.z"
+- id: error-missing-return
+  intent: parser-error
+  query: "MATCH (a:Person)"
+- id: error-node-without-parentheses
+  intent: parser-error
+  query: "MATCH a RETURN a"
+
+# Default ANTLR and no-viable-alternative diagnostics.
+- id: error-no-viable-alternative
+  intent: parser-error
+  query: "MATCH (a) RETURN a.x +"
+- id: error-no-viable-alternative-trailing-operator
+  intent: parser-error
+  query: "RETURN 1 + ;"
+- id: error-end-of-input-open-pattern
+  intent: parser-error
+  query: "MATCH (a)-["
+- id: error-end-of-input-return
+  intent: parser-error
+  query: "MATCH (a) RETURN"
+- id: error-end-of-input-after-comma
+  intent: parser-error
+  query: "MATCH (a) RETURN a,"
+- id: error-end-of-input-after-keyword
+  intent: parser-error
+  query: "CREATE"
+  note: "no v0.21.1 input found that reaches the 'Unexpected end of input' branch of ParserErrorStrategy"
+- id: error-mismatched-token
+  intent: parser-error
+  query: "MATCH (a RETURN a"
+- id: error-unknown-character
+  intent: parser-error
+  query: "MATCH (a) RETURN a ~ 1"
+- id: error-whitespace-only
+  intent: parser-error
+  query: "   \n\t  \n"
+- id: error-comment-only
+  intent: parser-error
+  query: "// only a comment"
+- id: error-block-comment-only
+  intent: parser-error
+  query: "/* nothing */"
+- id: error-later-statement
+  intent: parser-error
+  query: "MATCH (a:Person) RETURN a.ID; MATCH (b RETURN b"
+- id: error-create-user-without-extension
+  intent: parser-error
+  query: "CREATE USER alice"
+
+# Positions: native coordinates are on the input after the leading-whitespace trim and count code points.
+- id: position-leading-blank-lines
+  intent: parser-error
+  query: "\n\n   MATCH (a)\n\n  RETURN a.x != 1;"
+- id: position-multibyte-before-error
+  intent: parser-error
+  query: "RETURN 'éé漢🙂' + ;"
+- id: position-multibyte-on-later-line
+  intent: parser-error
+  query: "MATCH (a:Person)\nWHERE a.name = '漢字🙂' AND a.x != 2\nRETURN a"
+
+# Valid syntax this stage rejects: one entry per UnsupportedSyntax value; span is the exact rejected text.
+- id: unsupported-create-table
+  intent: unsupported
+  query: "CREATE NODE TABLE T(id INT64, PRIMARY KEY(id))"
+  feature: CREATE_TABLE
+  span: "CREATE NODE TABLE T(id INT64, PRIMARY KEY(id))"
+- id: unsupported-create-table-rel-table
+  intent: unsupported
+  query: "CREATE REL TABLE R(FROM Person TO Person, since INT64)"
+  feature: CREATE_TABLE
+  span: "CREATE REL TABLE R(FROM Person TO Person, since INT64)"
+- id: unsupported-drop
+  intent: unsupported
+  query: "DROP TABLE T"
+  feature: DROP
+  span: "DROP TABLE T"
+- id: unsupported-alter
+  intent: unsupported
+  query: "ALTER TABLE T ADD x INT64"
+  feature: ALTER
+  span: "ALTER TABLE T ADD x INT64"
+- id: unsupported-alter-comment-on
+  intent: unsupported
+  query: "COMMENT ON TABLE T IS 'people'"
+  feature: ALTER
+  span: "COMMENT ON TABLE T IS 'people'"
+- id: unsupported-analyze
+  intent: unsupported
+  query: "ANALYZE"
+  feature: ANALYZE
+  span: "ANALYZE"
+- id: unsupported-copy-to
+  intent: unsupported
+  query: "COPY (MATCH (a:Person) RETURN a.ID) TO 'out.csv'"
+  feature: COPY_TO
+  span: "COPY (MATCH (a:Person) RETURN a.ID) TO 'out.csv'"
+- id: unsupported-copy-from
+  intent: unsupported
+  query: "COPY T FROM 'x.csv'"
+  feature: COPY_FROM
+  span: "COPY T FROM 'x.csv'"
+- id: unsupported-copy-from-by-column
+  intent: unsupported
+  query: "COPY T FROM ('a.csv', 'b.csv') BY COLUMN"
+  feature: COPY_FROM
+  span: "COPY T FROM ('a.csv', 'b.csv') BY COLUMN"
+- id: unsupported-standalone-call
+  intent: unsupported
+  query: "CALL threads=4"
+  feature: STANDALONE_CALL
+  span: "CALL threads=4"
+- id: unsupported-standalone-call-function
+  intent: unsupported
+  query: "CALL show_tables()"
+  feature: STANDALONE_CALL_FUNCTION
+  span: "CALL show_tables()"
+- id: unsupported-create-macro
+  intent: unsupported
+  query: "CREATE MACRO add1(x) AS x + 1"
+  feature: CREATE_MACRO
+  span: "CREATE MACRO add1(x) AS x + 1"
+- id: unsupported-transaction
+  intent: unsupported
+  query: "BEGIN TRANSACTION"
+  feature: TRANSACTION
+  span: "BEGIN TRANSACTION"
+- id: unsupported-transaction-commit
+  intent: unsupported
+  query: "COMMIT"
+  feature: TRANSACTION
+  span: "COMMIT"
+- id: unsupported-extension
+  intent: unsupported
+  query: "LOAD EXTENSION 'json'"
+  feature: EXTENSION
+  span: "LOAD EXTENSION 'json'"
+- id: unsupported-export-database
+  intent: unsupported
+  query: "EXPORT DATABASE 'export-dir'"
+  feature: EXPORT_DATABASE
+  span: "EXPORT DATABASE 'export-dir'"
+- id: unsupported-import-database
+  intent: unsupported
+  query: "IMPORT DATABASE 'import-dir'"
+  feature: IMPORT_DATABASE
+  span: "IMPORT DATABASE 'import-dir'"
+- id: unsupported-attach-database
+  intent: unsupported
+  query: "ATTACH 'other.lbdb' AS other (DBTYPE lbug)"
+  feature: ATTACH_DATABASE
+  span: "ATTACH 'other.lbdb' AS other (DBTYPE lbug)"
+- id: unsupported-detach-database
+  intent: unsupported
+  query: "DETACH other"
+  feature: DETACH_DATABASE
+  span: "DETACH other"
+- id: unsupported-use-database
+  intent: unsupported
+  query: "USE other"
+  feature: USE_DATABASE
+  span: "USE other"
+- id: unsupported-create-sequence
+  intent: unsupported
+  query: "CREATE SEQUENCE s"
+  feature: CREATE_SEQUENCE
+  span: "CREATE SEQUENCE s"
+- id: unsupported-create-index
+  intent: unsupported
+  query: "CREATE INDEX idx FOR (p:Person) ON (p.age)"
+  feature: CREATE_INDEX
+  span: "CREATE INDEX idx FOR (p:Person) ON (p.age)"
+- id: unsupported-create-type
+  intent: unsupported
+  query: "CREATE TYPE t AS INT64"
+  feature: CREATE_TYPE
+  span: "CREATE TYPE t AS INT64"
+- id: unsupported-create-graph
+  intent: unsupported
+  query: "CREATE GRAPH g"
+  feature: CREATE_GRAPH
+  span: "CREATE GRAPH g"
+- id: unsupported-use-graph
+  intent: unsupported
+  query: "USE GRAPH g"
+  feature: USE_GRAPH
+  span: "USE GRAPH g"
+- id: unsupported-explain
+  intent: unsupported
+  query: "EXPLAIN MATCH (a:Person) RETURN a.ID"
+  feature: EXPLAIN
+  span: "EXPLAIN"
+- id: unsupported-profile
+  intent: unsupported
+  query: "PROFILE MATCH (a:Person) RETURN a.ID"
+  feature: PROFILE
+  span: "PROFILE"
+- id: unsupported-statement-after-supported
+  intent: unsupported
+  query: "MATCH (a:Person) RETURN a.ID; DROP TABLE T;"
+  feature: DROP
+  span: "DROP TABLE T"
+- id: unsupported-union
+  intent: unsupported
+  query: "MATCH (a:Person) RETURN a.ID UNION MATCH (b:Person) RETURN b.ID"
+  feature: UNION
+  span: "UNION MATCH (b:Person) RETURN b.ID"
+- id: unsupported-with
+  intent: unsupported
+  query: "MATCH (a:Person) WITH a RETURN a.ID"
+  feature: WITH
+  span: "WITH a"
+- id: unsupported-optional-match
+  intent: unsupported
+  query: "OPTIONAL MATCH (a:Person) RETURN a.ID"
+  feature: OPTIONAL_MATCH
+  span: "OPTIONAL MATCH (a:Person)"
+- id: unsupported-unwind
+  intent: unsupported
+  query: "UNWIND [1, 2] AS x RETURN x"
+  feature: UNWIND
+  span: "UNWIND [1, 2] AS x"
+- id: unsupported-in-query-call
+  intent: unsupported
+  query: "CALL show_tables() RETURN name"
+  feature: IN_QUERY_CALL
+  span: "CALL show_tables()"
+- id: unsupported-load-from
+  intent: unsupported
+  query: "LOAD FROM 'x.csv' RETURN x"
+  feature: LOAD_FROM
+  span: "LOAD FROM 'x.csv'"
+- id: unsupported-create-clause
+  intent: unsupported
+  query: "CREATE (a:Person {ID: 1})"
+  feature: CREATE_CLAUSE
+  span: "CREATE (a:Person {ID: 1})"
+- id: unsupported-merge-clause
+  intent: unsupported
+  query: "MERGE (a:Person {ID: 1})"
+  feature: MERGE_CLAUSE
+  span: "MERGE (a:Person {ID: 1})"
+- id: unsupported-set-clause
+  intent: unsupported
+  query: "MATCH (a:Person) SET a.x = 1 RETURN a"
+  feature: SET_CLAUSE
+  span: "SET a.x = 1"
+- id: unsupported-delete-clause
+  intent: unsupported
+  query: "MATCH (a:Person) DELETE a"
+  feature: DELETE_CLAUSE
+  span: "DELETE a"
+- id: unsupported-join-hint
+  intent: unsupported
+  query: "MATCH (a:Person)-[e:knows]->(b:Person) HINT a JOIN (e JOIN b) RETURN a.ID"
+  feature: JOIN_HINT
+  span: "HINT a JOIN (e JOIN b)"
+- id: unsupported-star-projection
+  intent: unsupported
+  query: "MATCH (a:Person) RETURN *"
+  feature: STAR_PROJECTION
+  span: "*"
+- id: unsupported-named-path
+  intent: unsupported
+  query: "MATCH p = (a:Person)-[:knows]->(b:Person) RETURN a.ID"
+  feature: NAMED_PATH
+  span: "p = (a:Person)-[:knows]->(b:Person)"
+- id: unsupported-recursive-relationship
+  intent: unsupported
+  query: "MATCH (a:Person)-[e:knows*1..3]->(b:Person) RETURN b.ID"
+  feature: RECURSIVE_RELATIONSHIP
+  span: "*1..3"
+- id: unsupported-arithmetic-operator
+  intent: unsupported
+  query: "MATCH (a:Person) RETURN a.x + 2"
+  feature: ARITHMETIC_OPERATOR
+  span: "a.x + 2"
+- id: unsupported-unary-operator
+  intent: unsupported
+  query: "MATCH (a:Person) RETURN -a.x"
+  feature: UNARY_OPERATOR
+  span: "-a.x"
+- id: unsupported-bitwise-operator
+  intent: unsupported
+  query: "MATCH (a:Person) RETURN a.x | 2"
+  feature: BITWISE_OPERATOR
+  span: "a.x | 2"
+- id: unsupported-regex-match
+  intent: unsupported
+  query: "MATCH (a:Person) WHERE a.firstName =~ 'A.*' RETURN a.ID"
+  feature: REGEX_MATCH
+  span: "a.firstName =~ 'A.*'"
+- id: unsupported-list-operator
+  intent: unsupported
+  query: "MATCH (a:Person) WHERE a.x IN [1] RETURN a.ID"
+  feature: LIST_OPERATOR
+  span: "a.x IN [1]"
+- id: unsupported-list-literal
+  intent: unsupported
+  query: "RETURN [1, 2]"
+  feature: LIST_LITERAL
+  span: "[1, 2]"
+- id: unsupported-struct-literal
+  intent: unsupported
+  query: "RETURN {a: 1}"
+  feature: STRUCT_LITERAL
+  span: "{a: 1}"
+- id: unsupported-case-expression
+  intent: unsupported
+  query: "RETURN CASE WHEN true THEN 1 END"
+  feature: CASE_EXPRESSION
+  span: "CASE WHEN true THEN 1 END"
+- id: unsupported-cast
+  intent: unsupported
+  query: "RETURN CAST('1' AS INT64)"
+  feature: CAST
+  span: "CAST('1' AS INT64)"
+- id: unsupported-parameter
+  intent: unsupported
+  query: "MATCH (a:Person) WHERE a.x = $p RETURN a.ID"
+  feature: PARAMETER
+  span: "$p"
+- id: unsupported-subquery
+  intent: unsupported
+  query: "MATCH (a:Person) WHERE EXISTS { MATCH (a)-[:knows]->(b) } RETURN a.ID"
+  feature: SUBQUERY
+  span: "EXISTS { MATCH (a)-[:knows]->(b) }"
+- id: unsupported-pattern-expression
+  intent: unsupported
+  query: "MATCH (a:Person) WHERE (a)-[:knows]->() RETURN a.ID"
+  feature: PATTERN_EXPRESSION
+  span: "(a)-[:knows]->()"
+- id: unsupported-quantifier
+  intent: unsupported
+  query: "MATCH (a:Person) RETURN ALL(x IN a.xs WHERE x > 0)"
+  feature: QUANTIFIER
+  span: "ALL(x IN a.xs WHERE x > 0)"
+- id: unsupported-lambda
+  intent: unsupported
+  query: "MATCH (a:Person) RETURN list_transform(a.xs, x -> x)"
+  feature: LAMBDA
+  span: "x -> x"
+- id: unsupported-named-argument
+  intent: unsupported
+  query: "MATCH (a:Person) RETURN f(a.x, y := 1)"
+  feature: NAMED_ARGUMENT
+  span: "y := 1"
+- id: unsupported-star-property-lookup
+  intent: unsupported
+  query: "MATCH (a:Person) RETURN a.*"
+  feature: STAR_PROPERTY_LOOKUP
+  span: ".*"
+- id: unsupported-surrogate-escape
+  intent: unsupported
+  query: "RETURN \"a\\uD800b\""
+  feature: INVALID_UNICODE_ESCAPE
+  span: "\"a\\uD800b\""
+  note: "native emits the CESU-8 bytes ED A0 80, which a Java string cannot represent"
+- id: unsupported-surrogate-pair-escape
+  intent: unsupported
+  query: "RETURN \"\\uD83D\\uDE00\""
+  feature: INVALID_UNICODE_ESCAPE
+  span: "\"\\uD83D\\uDE00\""
+  note: "native encodes each half separately as CESU-8 rather than as U+1F600"
+- id: unsupported-write-after-reading-clause-not-dropped
+  intent: unsupported
+  query: "MATCH (a:Person) WHERE a.x = 1 CREATE (b:Person {ID: 2}) RETURN b.ID"
+  feature: CREATE_CLAUSE
+  span: "CREATE (b:Person {ID: 2})"
+- id: unsupported-first-in-source-order
+  intent: unsupported
+  query: "MATCH (a:Person) WHERE a.x = $p RETURN a.ID + 1"
+  feature: PARAMETER
+  span: "$p"

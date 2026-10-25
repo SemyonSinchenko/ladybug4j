@@ -1,0 +1,26 @@
+(RegularQuery type=QUERY unionAll=[] @9..194 2:8
+  (SingleQuery queryParts=0 @9..194 2:8
+    (MatchClause type=MATCH @9..135 2:8
+      (PatternElement path=- @15..80 2:14
+        (NodePattern variable="post" tables=["Post"] @15..45 2:14
+          property "ID":
+            (Literal INT64 962077547172 raw="962077547172" @31..43 2:30))
+        (Chain @45..80 2:44
+          (RelPattern variable=- tables=["postHasCreator"] direction=RIGHT relType=NON_RECURSIVE @45..65 2:44)
+          (NodePattern variable="person" tables=["Person"] @65..80 2:64)))
+      (PatternElement path=- @96..135 3:14
+        (NodePattern variable="person" tables=[] @96..104 3:14)
+        (Chain @104..135 3:22
+          (RelPattern variable=- tables=["studyAt"] direction=RIGHT relType=NON_RECURSIVE @104..117 3:22)
+          (NodePattern variable="org" tables=["Organisation"] @117..135 3:35))))
+    (ReturnClause @144..194 4:8
+      (ProjectionBody distinct=false @151..194 4:15
+        (ProjectionItem alias=- @151..167 4:15
+          (Property name="firstName" raw="person.firstName" @151..167 4:15
+            (Variable name="person" raw="person" @151..157 4:15)))
+        (ProjectionItem alias=- @169..184 4:33
+          (Property name="lastName" raw="person.lastName" @169..184 4:33
+            (Variable name="person" raw="person" @169..175 4:33)))
+        (ProjectionItem alias=- @186..194 4:50
+          (Property name="name" raw="org.name" @186..194 4:50
+            (Variable name="org" raw="org" @186..189 4:50)))))))

@@ -1,6 +1,6 @@
 {
   "generator": "tools/verify-provenance.py --generate",
   "files": {
-    "parser/src/antlr4/Cypher.g4": "8d32d3531f8a595614c307d732eb5fb36000bd89239a6370239e37588775b6fc"
+    "parser/src/antlr4/Cypher.g4": "d1a9f6e828f2398fde6588a67c53230ab28baaa6493fa2ecb297bd2e670040dc"
   }
 }

@@ -1,0 +1,8 @@
+{
+  "generator": "./gradlew :parser:recordParserGeneration",
+  "antlr": "4.13.2",
+  "arguments": ["-package", "io.github.semyonsinchenko.ladybug4j.parser.antlr", "-no-listener", "-visitor"],
+  "normalization": "first '// Generated from <path> by ANTLR <version>' line rewritten to '// Generated from Cypher.g4 by ANTLR <version>'",
+  "files": 8,
+  "sha256": "a05d812f22a2e0618e88be1299a632524d3acca36d03e2817a7467bf97a8c145"
+}

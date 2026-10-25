@@ -186,6 +186,74 @@ class DependencyScannerTest {
     assertTrue(found.contains("parser-forbidden-reference"));
   }
 
+  /** A class with access {@code classFlags} declaring one method returning {@code returnType}. */
+  private static byte[] classWithMethodReturning(
+      String internalName, int classFlags, int methodFlags, String returnType) {
+    return ClassFile.of()
+        .build(
+            ClassDesc.ofInternalName(internalName),
+            builder ->
+                builder
+                    .withFlags(classFlags)
+                    .withMethodBody(
+                        "fixtureMethod",
+                        MethodTypeDesc.of(ClassDesc.ofInternalName(returnType)),
+                        methodFlags,
+                        code -> {
+                          code.aconst_null();
+                          code.areturn();
+                        }));
+  }
+
+  private static Set<String> rules(List<Violation> violations) {
+    Set<String> found = new HashSet<>();
+    for (Violation violation : violations) {
+      found.add(violation.rule());
+    }
+    return found;
+  }
+
+  @Test
+  void detectsPublicParserApiExposingAGeneratedType() throws IOException {
+    String generated = "io/github/semyonsinchenko/ladybug4j/parser/antlr/CypherParser";
+    Map<String, Path> leaking = fixtureDirs("parser");
+    write(
+        leaking,
+        "io/github/semyonsinchenko/ladybug4j/parser/LeakingApi",
+        classWithMethodReturning(
+            "io/github/semyonsinchenko/ladybug4j/parser/LeakingApi", 0x0001, 0x0009, generated));
+    assertTrue(
+        rules(new DependencyScanner(allowedEdges()).scan(leaking))
+            .contains("parser-public-generated-type"));
+
+    // Package-private classes and private members may use generated types freely.
+    Map<String, Path> internal = fixtureDirs("parser");
+    write(
+        internal,
+        "io/github/semyonsinchenko/ladybug4j/parser/InternalUse",
+        classWithMethodReturning(
+            "io/github/semyonsinchenko/ladybug4j/parser/InternalUse", 0x0000, 0x0009, generated));
+    write(
+        internal,
+        "io/github/semyonsinchenko/ladybug4j/parser/PrivateUse",
+        classWithMethodReturning(
+            "io/github/semyonsinchenko/ladybug4j/parser/PrivateUse", 0x0001, 0x000A, generated));
+    assertEquals(List.of(), new DependencyScanner(allowedEdges()).scan(internal));
+  }
+
+  @Test
+  void detectsParserReferenceOutsideCommonAndTheAntlrRuntime() throws IOException {
+    Map<String, Path> dirs = fixtureDirs("parser");
+    String parserClass = "io/github/semyonsinchenko/ladybug4j/parser/stub/UsesArrow";
+    write(dirs, parserClass, classReferencing(parserClass, "org/apache/arrow/memory/ArrowBuf"));
+    String antlrUser = "io/github/semyonsinchenko/ladybug4j/parser/stub/UsesAntlr";
+    write(dirs, antlrUser, classReferencing(antlrUser, "org/antlr/v4/runtime/Token"));
+    List<Violation> violations = new DependencyScanner(allowedEdges()).scan(dirs);
+    assertEquals(1, violations.size(), violations.toString());
+    assertEquals("parser-forbidden-reference", violations.get(0).rule());
+    assertTrue(violations.get(0).detail().contains("org/apache/arrow"));
+  }
+
   @Test
   void detectsGeneratedCodeReferencingStorageOrAdapterInternals() throws IOException {
     Map<String, Path> dirs = fixtureDirs("codegen");

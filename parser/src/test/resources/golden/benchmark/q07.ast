@@ -1,0 +1,31 @@
+(RegularQuery type=QUERY unionAll=[] @9..269 2:8
+  (SingleQuery queryParts=0 @9..269 2:8
+    (MatchClause type=MATCH @9..234 2:8
+      (PatternElement path=- @15..145 2:14
+        (NodePattern variable="p" tables=["Person"] @15..45 2:14
+          property "ID":
+            (Literal INT64 1786706544494 raw="1786706544494" @30..43 2:29))
+        (Chain @45..79 2:44
+          (RelPattern variable=- tables=["commentHasCreator"] direction=LEFT relType=NON_RECURSIVE @45..68 2:44)
+          (NodePattern variable="c" tables=["Comment"] @68..79 2:67))
+        (Chain @94..122 3:14
+          (RelPattern variable=- tables=["replyOfPost"] direction=RIGHT relType=NON_RECURSIVE @94..111 3:14)
+          (NodePattern variable="post" tables=["Post"] @111..122 3:31))
+        (Chain @122..145 3:42
+          (RelPattern variable=- tables=["postHasTag"] direction=RIGHT relType=NON_RECURSIVE @122..138 3:42)
+          (NodePattern variable="t" tables=["Tag"] @138..145 3:58)))
+      (PatternElement path=- @161..201 4:14
+        (NodePattern variable="c" tables=[] @161..164 4:14)
+        (Chain @164..201 4:17
+          (RelPattern variable=- tables=["commentIsLocatedIn"] direction=RIGHT relType=NON_RECURSIVE @164..188 4:17)
+          (NodePattern variable="place" tables=["Place"] @188..201 4:41)))
+      where:
+        (Operator EQUALS raw="t.name = \"Jamaica\"" @216..234 5:14
+          (Property name="name" raw="t.name" @216..222 5:14
+            (Variable name="t" raw="t" @216..217 5:14))
+          (Literal STRING "Jamaica" raw="\"Jamaica\"" @225..234 5:23)))
+    (ReturnClause @243..269 6:8
+      (ProjectionBody distinct=true @250..269 6:15
+        (ProjectionItem alias=- @259..269 6:24
+          (Property name="name" raw="place.name" @259..269 6:24
+            (Variable name="place" raw="place" @259..264 6:24)))))))

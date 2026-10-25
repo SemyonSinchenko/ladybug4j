@@ -1,0 +1,31 @@
+(RegularQuery type=QUERY unionAll=[] @9..198 2:8
+  (SingleQuery queryParts=0 @9..198 2:8
+    (MatchClause type=MATCH @9..159 2:8
+      (PatternElement path=- @15..58 2:14
+        (NodePattern variable="p" tables=["Person"] @15..25 2:14)
+        (Chain @25..58 2:24
+          (RelPattern variable=- tables=["personIsLocatedIn"] direction=RIGHT relType=NON_RECURSIVE @25..48 2:24)
+          (NodePattern variable="pl" tables=["Place"] @48..58 2:47)))
+      (PatternElement path=- @74..101 3:14
+        (NodePattern variable="p" tables=[] @74..77 3:14)
+        (Chain @77..101 3:17
+          (RelPattern variable=- tables=["hasInterest"] direction=RIGHT relType=NON_RECURSIVE @77..94 3:17)
+          (NodePattern variable="t" tables=["Tag"] @94..101 3:34)))
+      where:
+        (Operator AND raw="pl.name = \"Glasgow\" AND t.name = \"Napoleon\"" @116..159 4:14
+          (Operator EQUALS raw="pl.name = \"Glasgow\"" @116..135 4:14
+            (Property name="name" raw="pl.name" @116..123 4:14
+              (Variable name="pl" raw="pl" @116..118 4:14))
+            (Literal STRING "Glasgow" raw="\"Glasgow\"" @126..135 4:24))
+          (Operator EQUALS raw="t.name = \"Napoleon\"" @140..159 4:38
+            (Property name="name" raw="t.name" @140..146 4:38
+              (Variable name="t" raw="t" @140..141 4:38))
+            (Literal STRING "Napoleon" raw="\"Napoleon\"" @149..159 4:47))))
+    (ReturnClause @168..198 5:8
+      (ProjectionBody distinct=false @175..198 5:15
+        (ProjectionItem alias=- @175..186 5:15
+          (Property name="firstName" raw="p.firstName" @175..186 5:15
+            (Variable name="p" raw="p" @175..176 5:15)))
+        (ProjectionItem alias=- @188..198 5:28
+          (Property name="lastName" raw="p.lastName" @188..198 5:28
+            (Variable name="p" raw="p" @188..189 5:28)))))))

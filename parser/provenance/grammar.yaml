@@ -3,7 +3,9 @@
 # Verification (manual, needs the ladybug checkout; the build never does):
 #   git -C ladybug archive v0.21.1 scripts/antlr4/Cypher.g4   # compare source bytes
 #   sha256sum parser/src/antlr4/Cypher.g4                     # must equal copied.sha256
-# The Gradle task checkGrammarProvenance recomputes the checksums of the
+# Stage 11 re-verified the complete diff against the tag: it consists exactly of the
+# modifications listed below (plus the explanatory comment above @parser::members).
+# The Gradle task checkProvenance recomputes the checksums of the
 # committed copies against this manifest; it cannot see the upstream checkout.
 schema: ladybug4j.grammar-provenance/1
 
@@ -29,11 +31,18 @@ upstream:
 copied:
   - path: parser/src/antlr4/Cypher.g4
     status: modified-source   # upstream-generated grammar, Java-target adjusted
-    sha256: 8d32d3531f8a595614c307d732eb5fb36000bd89239a6370239e37588775b6fc
+    sha256: d1a9f6e828f2398fde6588a67c53230ab28baaa6493fa2ecb297bd2e670040dc
     java-target-modifications:
       - id: declarations-to-members
         reason: the upstream @parser::declarations block is C++ (antlr4::Token*, std::string, virtual methods)
         change: translated to a Java @parser::members block of six no-op notify* methods using org.antlr.v4.runtime.Token; stage 11 overrides them
+      - id: protected-notify-hooks
+        stage: 11
+        reason: >-
+          the generated parser lives in the parser.antlr package while LbugCypherParser
+          (the native lbug_cypher_parser.cpp counterpart) lives in parser; package-private
+          members cannot be overridden across packages, unlike the upstream C++ virtuals
+        change: the six notify* members are declared protected; bodies stay no-op and no rule or action changes
       - id: action-member-access
         reason: C++ pointer syntax is invalid Java
         change: "$ctx->start -> $ctx.start" in two embedded parser actions (oC_SingleQuery/return-check and comparison-chain check)

@@ -1,0 +1,34 @@
+(RegularQuery type=QUERY unionAll=[] @9..254 2:8
+  (SingleQuery queryParts=0 @9..254 2:8
+    (MatchClause type=MATCH @9..196 2:8
+      (PatternElement path=- @15..79 2:14
+        (NodePattern variable="amit" tables=["Person"] @15..28 2:14)
+        (Chain @28..50 2:27
+          (RelPattern variable=- tables=["knows"] direction=RIGHT relType=NON_RECURSIVE @28..39 2:27)
+          (NodePattern variable="p2" tables=["Person"] @39..50 2:38))
+        (Chain @50..79 2:49
+          (RelPattern variable=- tables=["studyAt"] direction=RIGHT relType=NON_RECURSIVE @50..63 2:49)
+          (NodePattern variable="o" tables=["Organisation"] @63..79 2:62)))
+      where:
+        (Operator AND raw="amit.firstName = \"Amit\" AND amit.lastName = \"Singh\" AND o.name = \"MIT_School_of_Engineering\"" @94..196 3:14
+          (Operator AND raw="amit.firstName = \"Amit\" AND amit.lastName = \"Singh\"" @94..145 3:14
+            (Operator EQUALS raw="amit.firstName = \"Amit\"" @94..117 3:14
+              (Property name="firstName" raw="amit.firstName" @94..108 3:14
+                (Variable name="amit" raw="amit" @94..98 3:14))
+              (Literal STRING "Amit" raw="\"Amit\"" @111..117 3:31))
+            (Operator EQUALS raw="amit.lastName = \"Singh\"" @122..145 3:42
+              (Property name="lastName" raw="amit.lastName" @122..135 3:42
+                (Variable name="amit" raw="amit" @122..126 3:42))
+              (Literal STRING "Singh" raw="\"Singh\"" @138..145 3:58)))
+          (Operator EQUALS raw="o.name = \"MIT_School_of_Engineering\"" @160..196 4:14
+            (Property name="name" raw="o.name" @160..166 4:14
+              (Variable name="o" raw="o" @160..161 4:14))
+            (Literal STRING "MIT_School_of_Engineering" raw="\"MIT_School_of_Engineering\"" @169..196 4:23))))
+    (ReturnClause @205..254 5:8
+      (ProjectionBody distinct=false @212..254 5:15
+        (ProjectionItem alias="knows_someone" @212..254 5:15
+          (Operator GREATER_THAN raw="COUNT(DISTINCT p2.ID) > 0" @212..237 5:15
+            (Function name="COUNT" distinct=true raw="COUNT(DISTINCT p2.ID)" @212..233 5:15
+              (Property name="ID" raw="p2.ID" @227..232 5:30
+                (Variable name="p2" raw="p2" @227..229 5:30)))
+            (Literal INT64 0 raw="0" @236..237 5:39)))))))

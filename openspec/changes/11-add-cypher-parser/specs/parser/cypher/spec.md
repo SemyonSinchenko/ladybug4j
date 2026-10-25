@@ -1,0 +1,250 @@
+# Spec Delta
+
+## Purpose
+
+Defines the Ladybug v0.21.1-derived Cypher parser: an attributed, reproducibly generated grammar, a native-shaped immutable AST with source positions and native raw names for the benchmark syntax, and source-located diagnostics for syntax errors and parsed-but-unsupported language features.
+
+## ADDED Requirements
+
+### Requirement: Attributed pinned grammar
+The parser SHALL be generated only from the committed grammar derived from Ladybug `v0.21.1` `scripts/antlr4/Cypher.g4`, with recorded upstream URL, tag, commit, blob, and checksums, the Ladybug MIT and openCypher Apache-2.0 notices, and a modification log naming every Java-target change. The build MUST NOT read the `ladybug/` checkout.
+
+#### Scenario: Provenance matches committed grammar
+- **WHEN** the repository verification gates run
+- **THEN** the committed grammar checksum equals the provenance manifest and every listed modification has a recorded reason
+
+#### Scenario: Unlogged grammar edit is rejected
+- **WHEN** the committed grammar bytes change without a matching manifest checksum and modification entry
+- **THEN** provenance verification fails before any parser test runs
+
+#### Scenario: Notices are shipped
+- **WHEN** the distribution is assembled
+- **THEN** it contains the Ladybug MIT notice, the openCypher Apache-2.0 notice, and the grammar provenance manifest
+
+### Requirement: Recognized syntax matches the pinned grammar
+Java-target adaptations SHALL change only target-language declarations and actions; the set of accepted and rejected inputs MUST equal that of the pinned native parser. Generated parser sources MUST be reproducible build outputs and MUST NOT be hand-edited or committed.
+
+#### Scenario: Acceptance agrees with the native oracle
+- **WHEN** every statement of the committed syntax corpus is parsed
+- **THEN** each one is accepted or rejected by the Java parser exactly as recorded from the released `v0.21.1` native library given the exact, unpreprocessed input
+
+#### Scenario: Regeneration is reproducible
+- **WHEN** the parser sources are generated twice from the same grammar and toolchain
+- **THEN** the generated sources are byte-identical
+
+### Requirement: Statement splitting and lexical handling
+The parser SHALL accept one or more statements separated or terminated by `;`, with surrounding whitespace, line and block comments, and leading blank lines as the native parser does, returning statements in source order. Empty or whitespace-only input MUST fail with a parser diagnostic.
+
+#### Scenario: Multiple statements
+- **WHEN** input contains two read queries separated by `;` and ending with `;`
+- **THEN** two statements are returned in source order, each with its own source span
+
+#### Scenario: Comments and whitespace
+- **WHEN** a benchmark query contains leading newlines, indentation, and line or block comments between clauses
+- **THEN** it produces the same AST as the comment-free form, apart from source positions
+
+#### Scenario: Empty input
+- **WHEN** the input is empty or contains only whitespace and comments
+- **THEN** parsing fails with a parser diagnostic and returns no statement
+
+### Requirement: Identifiers and literals follow native rules
+Keywords SHALL be case-insensitive; backtick-escaped identifiers MUST yield their unescaped name and an empty escaped identifier MUST be rejected. String literals MUST be unescaped with the native escape rules; integer literals MUST be typed as native does (INT64, then INT128, then UINT128) and decimals as DOUBLE.
+
+#### Scenario: Escaped identifier
+- **WHEN** a query uses `` `first name` `` as a property key
+- **THEN** the property name is `first name`
+
+#### Scenario: Empty escaped identifier
+- **WHEN** a query uses ``` `` ``` as a variable
+- **THEN** parsing fails with the native empty-token message at that token
+
+#### Scenario: String escapes
+- **WHEN** string literals use `\"`, `\'`, `\\`, `\n`, `\t`, and `\uHHHH` escapes in single or double quotes
+- **THEN** the literal values equal the native unescaped strings
+
+#### Scenario: Benchmark identifiers are INT64
+- **WHEN** `{ID: 962077547172}` or `p.ID = 1649268446863` is parsed
+- **THEN** the literal is an INT64 value with the exact digits as raw name
+
+### Requirement: Native-shaped statement AST
+A parsed statement SHALL be an immutable tree mirroring native parser concepts: statement type, regular query with union parts, single queries of query parts, reading clauses, match clause with optional flag and WHERE, pattern elements and chains, node and relationship patterns, and the return projection body. Statement types MUST use the native `StatementType` names.
+
+#### Scenario: Single match-return query
+- **WHEN** benchmark query 6 is parsed
+- **THEN** the result is one `QUERY` statement with one single query, one non-optional match clause, one pattern element, a WHERE expression, and a return projection of one item
+
+#### Scenario: AST is immutable
+- **WHEN** a caller obtains child lists from any AST node
+- **THEN** the lists cannot be modified and the node is safe to share between threads
+
+### Requirement: Graph pattern transformation
+The parser SHALL transform comma-separated pattern elements, chained node/relationship patterns, optional and anonymous variables, node labels, relationship types, `->`/`<-`/undirected directions, and inline property maps into pattern nodes in source order. A variable repeated across elements MUST be kept as the same name, never merged or renamed.
+
+#### Scenario: Connected multi-element pattern
+- **WHEN** benchmark query 7 is parsed
+- **THEN** the match clause holds two pattern elements: a chain of four nodes with directions `<-`, `->`, `->`, and a second element starting from the shared variable `c`
+
+#### Scenario: Anonymous nodes and inline property map
+- **WHEN** benchmark query 14 is parsed
+- **THEN** the two `Tag`/`Tagclass` nodes have no variable name and the `Tagclass` node carries the property entry `name` with the string literal `Athlete`
+
+#### Scenario: Anonymous relationship variable
+- **WHEN** a relationship pattern has a type but no variable
+- **THEN** the relationship pattern records the type, direction, and an absent variable name rather than a generated one
+
+### Requirement: Benchmark expression transformation
+The parser SHALL transform property access, variables, literals, function calls, `DATE(...)`, `AND`, comparisons, `CONTAINS`, `IS NULL`/`IS NOT NULL`, `COUNT(*)`, and `COUNT(DISTINCT ...)` into parsed expressions with the native expression type and native function name, preserving argument order and the distinct flag.
+
+#### Scenario: CONTAINS is a function call
+- **WHEN** `post.content CONTAINS "Zulu"` is parsed
+- **THEN** it becomes a function expression named as native `CONTAINS` with children property `post.content` and string literal `Zulu`
+
+#### Scenario: Count star and count distinct
+- **WHEN** `COUNT(*)` and `COUNT(DISTINCT p.ID)` are parsed
+- **THEN** the first is the native count-star function with no children and the second is function `COUNT` with the distinct flag set and one property child
+
+#### Scenario: Null test and inequality
+- **WHEN** `c.content IS NOT NULL` and `o.type <> "university"` are parsed
+- **THEN** they become `IS_NOT_NULL` over the property and `NOT_EQUALS` over the property and literal
+
+#### Scenario: Comparison over an aggregate
+- **WHEN** `COUNT(DISTINCT c.ID) > 0` is parsed
+- **THEN** it becomes `GREATER_THAN` whose left child is the distinct `COUNT` function and whose right child is INT64 `0`
+
+### Requirement: Operator precedence and associativity
+Expression trees SHALL follow the pinned grammar's precedence and associativity: `OR` < `XOR` < `AND` < `NOT` < comparison < string/list/null operators < arithmetic < unary < property/atom. Chained `AND`, `OR`, and `XOR` MUST build left-deep binary trees as native does, and non-binary comparison chains MUST fail with the native diagnostic.
+
+#### Scenario: AND binds tighter than OR
+- **WHEN** `a.x = 1 OR a.y = 2 AND a.z = 3` is parsed
+- **THEN** the root is `OR` whose right child is the `AND` of the two last comparisons
+
+#### Scenario: Benchmark conjunction
+- **WHEN** a WHERE clause joins three comparisons with `AND`
+- **THEN** the root `AND` has the `AND` of the first two comparisons as left child and the third comparison as right child
+
+#### Scenario: Non-binary comparison
+- **WHEN** `a.x = b.y = c.z` is parsed
+- **THEN** parsing fails with the native non-binary comparison message at the native location
+
+### Requirement: Native raw names and aliases
+Every parsed expression SHALL carry the raw name the native transformer derives for it, and every projection item MUST carry its explicit alias when present. Raw names MUST be derived from the native transformer rules, not reconstructed from normalized text.
+
+#### Scenario: Unaliased projection raw names
+- **WHEN** benchmark query 1 is parsed
+- **THEN** the projection items have raw names `p.firstName` and `p.lastName` and no aliases
+
+#### Scenario: Aliased aggregate comparison
+- **WHEN** benchmark query 21 is parsed
+- **THEN** the single projection item has alias `liked` and the raw name the native rules produce for `COUNT(p.ID) > 0`
+
+### Requirement: Projection modifiers
+The parser SHALL transform `RETURN`, `RETURN DISTINCT`, aliases, `ORDER BY` with per-key `ASC`/`DESC`, `SKIP`, and `LIMIT` into the projection body, preserving item and key order. SKIP and LIMIT MUST stay parsed expressions, not evaluated by the parser; `RETURN *` MUST fail as unsupported.
+
+#### Scenario: Order by descending with limit
+- **WHEN** benchmark query 11 is parsed
+- **THEN** the projection body has two items, one order key `num_e` marked descending, and limit expression INT64 `1`
+
+#### Scenario: Distinct projection
+- **WHEN** benchmark query 5 is parsed
+- **THEN** the projection body is marked distinct with two items and limit INT64 `10`
+
+#### Scenario: Star projection is unsupported
+- **WHEN** `MATCH (a:Person) RETURN *` is parsed
+- **THEN** parsing fails with the unsupported-feature diagnostic for star projection and the span of `*`
+
+### Requirement: Every benchmark query has a stable AST
+Each of the 30 committed benchmark queries SHALL parse into exactly one statement whose deterministic AST rendering, including raw names and source spans, equals its committed golden. Any rendering change MUST be visible as a golden diff.
+
+#### Scenario: All benchmark goldens match
+- **WHEN** the benchmark parse test runs over `q01.cypher` through `q30.cypher`
+- **THEN** every query yields one `QUERY` statement and its rendering equals the committed golden
+
+#### Scenario: Parsing is deterministic
+- **WHEN** the same benchmark query is parsed repeatedly and on several threads
+- **THEN** every result renders identically
+
+### Requirement: Source positions
+Every statement, clause, pattern, projection item, and expression node SHALL carry a source span of start and end code-point offsets plus one-based line and zero-based column, measured on the original input. Diagnostics MUST report positions in the same coordinates as the native parser.
+
+#### Scenario: Expression span
+- **WHEN** a WHERE expression in a multi-line benchmark query is parsed
+- **THEN** its span covers exactly the expression's characters and its line/column point at its first token
+
+#### Scenario: Non-ASCII text before an error
+- **WHEN** a string literal containing multi-byte UTF-8 characters precedes a syntax error on the same line
+- **THEN** the reported column counts code points, matching the native oracle
+
+### Requirement: Native syntax diagnostics
+Syntax errors SHALL fail the whole input with a deterministic parser diagnostic carrying the native message text, line, and offset: the native custom messages for `RETURN` not at end, `!=`, empty tokens, and non-binary comparisons, the native no-viable-alternative message, and ANTLR's default messages otherwise. No partial statement list MUST be returned.
+
+#### Scenario: Uninvoked native hooks
+- **WHEN** the parser subclass is built
+- **THEN** all six native `notify*` hooks carry their native messages, even though the `v0.21.1` grammar invokes only the `RETURN`-not-at-end, `!=`, empty-token, and non-binary-comparison hooks
+
+#### Scenario: Missing RETURN
+- **WHEN** `MATCH (a:Person)` is parsed
+- **THEN** parsing fails with the native "Invalid input <MATCH (a:Person)>: expected rule oC_SingleQuery" message and location recorded from the `v0.21.1` oracle
+
+#### Scenario: Invalid not-equal operator
+- **WHEN** `MATCH (a) WHERE a.x != 1 RETURN a` is parsed
+- **THEN** parsing fails with the native `!=` message at the operator
+
+#### Scenario: Error in a later statement
+- **WHEN** a valid statement is followed by `;` and a malformed statement
+- **THEN** parsing fails for the whole input and no statement is returned
+
+#### Scenario: Messages agree with the oracle
+- **WHEN** each committed syntax-error corpus entry is parsed
+- **THEN** the message, line, and offset equal those recorded from the `v0.21.1` oracle
+
+### Requirement: Unsupported syntax fails with source location
+Input the grammar accepts but this stage does not transform SHALL fail with the stable unsupported-feature diagnostic naming a parser feature identifier and the exact source span of the unsupported construct. Writes, DDL, transactions, and other non-query statements MUST NOT be reinterpreted, dropped, or partially parsed.
+
+#### Scenario: Write clause is not ignored
+- **WHEN** `MATCH (a:Person) SET a.x = 1 RETURN a` is parsed
+- **THEN** parsing fails with the unsupported-feature diagnostic for updating clauses and the span of `SET a.x = 1`
+
+#### Scenario: Unsupported statement kind
+- **WHEN** `CREATE NODE TABLE T(id INT64, PRIMARY KEY(id))`, `BEGIN TRANSACTION`, or `COPY T FROM 'x.csv'` is parsed
+- **THEN** parsing fails with a feature identifier for that statement type and the statement's span
+
+#### Scenario: Unsupported expression
+- **WHEN** a read query uses a `CASE` expression, arithmetic, a list literal, a parameter, or an `EXISTS` subquery
+- **THEN** parsing fails with a feature identifier for that expression kind and the expression's span
+
+#### Scenario: Unsupported query structure
+- **WHEN** a read query uses `OPTIONAL MATCH`, `WITH`, `UNION`, `UNWIND`, in-query `CALL`, a named path, or a variable-length relationship
+- **THEN** parsing fails with a feature identifier for that construct and its span
+
+#### Scenario: Failure before later work
+- **WHEN** any statement in the input is unsupported
+- **THEN** no statement is returned to the caller and no binder, catalog, or storage work starts
+
+### Requirement: Valid-but-unsupported corpus
+A committed corpus of Ladybug statements that the native oracle parses successfully SHALL each produce either a supported AST or the expected unsupported feature identifier and span. The corpus MUST cover every statement type and every unsupported clause and expression category the transformer recognizes.
+
+#### Scenario: Corpus outcomes are stable
+- **WHEN** the corpus test runs
+- **THEN** every entry produces its recorded outcome and feature identifier, and no entry is silently accepted with a construct dropped
+
+#### Scenario: Corpus coverage is checked
+- **WHEN** a feature identifier exists without a corpus entry
+- **THEN** the coverage check fails
+
+### Requirement: Original text stays diagnostic-only
+The parser SHALL retain the original query text only to render diagnostics and AST spans. AST values MUST expose typed literals, names, and spans, and nothing in the parser output MAY be intended for interpolation into generated Java source.
+
+#### Scenario: Literal values are typed
+- **WHEN** a string, integer, double, boolean, or null literal is parsed
+- **THEN** its AST value is a typed literal value and its source text is available only through the span and raw name
+
+### Requirement: Parser module boundary
+The parser SHALL depend only on `common` and the ANTLR runtime, and MUST NOT reference catalog, storage, binder, processor, or codegen types. Generated ANTLR types MUST NOT appear in any public parser API signature or support entry.
+
+#### Scenario: Dependency direction
+- **WHEN** the architecture dependency tests run
+- **THEN** no parser class references a module other than `common` and the ANTLR runtime
+
+#### Scenario: Generated classes are not public contracts
+- **WHEN** the public parser API and support inventory are inspected
+- **THEN** no generated ANTLR type appears in any public signature or support entry

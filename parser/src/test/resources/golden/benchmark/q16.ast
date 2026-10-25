@@ -1,0 +1,29 @@
+(RegularQuery type=QUERY unionAll=[] @9..221 2:8
+  (SingleQuery queryParts=0 @9..221 2:8
+    (MatchClause type=MATCH @9..178 2:8
+      (PatternElement path=- @15..57 2:14
+        (NodePattern variable="p" tables=["Person"] @15..25 2:14)
+        (Chain @25..57 2:24
+          (RelPattern variable=- tables=["personIsLocatedIn"] direction=RIGHT relType=NON_RECURSIVE @25..48 2:24)
+          (NodePattern variable="l" tables=["Place"] @48..57 2:47)))
+      (PatternElement path=- @73..107 3:14
+        (NodePattern variable="p" tables=[] @73..76 3:14)
+        (Chain @76..107 3:17
+          (RelPattern variable=- tables=["postHasCreator"] direction=LEFT relType=NON_RECURSIVE @76..96 3:17)
+          (NodePattern variable="post" tables=["Post"] @96..107 3:37)))
+      where:
+        (Operator AND raw="l.name = \"Mumbai\" AND post.content  CONTAINS \"Copernicus\"" @122..178 4:14
+          (Operator EQUALS raw="l.name = \"Mumbai\"" @122..139 4:14
+            (Property name="name" raw="l.name" @122..128 4:14
+              (Variable name="l" raw="l" @122..123 4:14))
+            (Literal STRING "Mumbai" raw="\"Mumbai\"" @131..139 4:23))
+          (Function name="CONTAINS" distinct=false raw="post.content  CONTAINS \"Copernicus\"" @144..178 4:36
+            (Property name="content" raw="post.content" @144..156 4:36
+              (Variable name="post" raw="post" @144..148 4:36))
+            (Literal STRING "Copernicus" raw="\"Copernicus\"" @166..178 4:58))))
+    (ReturnClause @187..221 5:8
+      (ProjectionBody distinct=false @194..221 5:15
+        (ProjectionItem alias="num_posts" @194..221 5:15
+          (Function name="COUNT" distinct=false raw="COUNT(post.ID)" @194..208 5:15
+            (Property name="ID" raw="post.ID" @200..207 5:21
+              (Variable name="post" raw="post" @200..204 5:21))))))))

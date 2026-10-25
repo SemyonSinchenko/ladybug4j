@@ -1,0 +1,31 @@
+(RegularQuery type=QUERY unionAll=[] @9..185 2:8
+  (SingleQuery queryParts=0 @9..185 2:8
+    (MatchClause type=MATCH @9..145 2:8
+      (PatternElement path=- @15..48 2:14
+        (NodePattern variable="p" tables=["Post"] @15..23 2:14)
+        (Chain @23..48 2:22
+          (RelPattern variable=- tables=["likePost"] direction=LEFT relType=NON_RECURSIVE @23..37 2:22)
+          (NodePattern variable="p2" tables=["Person"] @37..48 2:36)))
+      where:
+        (Operator AND raw="p2.firstName = \"Bill\" AND p2.lastName = \"Moore\" AND p.ID = 1649268446863" @63..145 3:14
+          (Operator AND raw="p2.firstName = \"Bill\" AND p2.lastName = \"Moore\"" @63..110 3:14
+            (Operator EQUALS raw="p2.firstName = \"Bill\"" @63..84 3:14
+              (Property name="firstName" raw="p2.firstName" @63..75 3:14
+                (Variable name="p2" raw="p2" @63..65 3:14))
+              (Literal STRING "Bill" raw="\"Bill\"" @78..84 3:29))
+            (Operator EQUALS raw="p2.lastName = \"Moore\"" @89..110 3:40
+              (Property name="lastName" raw="p2.lastName" @89..100 3:40
+                (Variable name="p2" raw="p2" @89..91 3:40))
+              (Literal STRING "Moore" raw="\"Moore\"" @103..110 3:54)))
+          (Operator EQUALS raw="p.ID = 1649268446863" @125..145 4:14
+            (Property name="ID" raw="p.ID" @125..129 4:14
+              (Variable name="p" raw="p" @125..126 4:14))
+            (Literal INT64 1649268446863 raw="1649268446863" @132..145 4:21))))
+    (ReturnClause @154..185 5:8
+      (ProjectionBody distinct=false @161..185 5:15
+        (ProjectionItem alias="liked" @161..185 5:15
+          (Operator GREATER_THAN raw="COUNT(p.ID) > 0" @161..176 5:15
+            (Function name="COUNT" distinct=false raw="COUNT(p.ID)" @161..172 5:15
+              (Property name="ID" raw="p.ID" @167..171 5:21
+                (Variable name="p" raw="p" @167..168 5:21)))
+            (Literal INT64 0 raw="0" @175..176 5:29)))))))

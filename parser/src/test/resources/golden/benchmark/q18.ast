@@ -1,0 +1,29 @@
+(RegularQuery type=QUERY unionAll=[] @9..234 2:8
+  (SingleQuery queryParts=0 @9..234 2:8
+    (MatchClause type=MATCH @9..189 2:8
+      (PatternElement path=- @15..54 2:14
+        (NodePattern variable="p" tables=["Person"] @15..25 2:14)
+        (Chain @25..54 2:24
+          (RelPattern variable=- tables=["studyAt"] direction=RIGHT relType=NON_RECURSIVE @25..38 2:24)
+          (NodePattern variable="o" tables=["Organisation"] @38..54 2:37)))
+      (PatternElement path=- @56..83 2:55
+        (NodePattern variable="p" tables=[] @56..59 2:55)
+        (Chain @59..83 2:58
+          (RelPattern variable=- tables=["hasInterest"] direction=RIGHT relType=NON_RECURSIVE @59..76 2:58)
+          (NodePattern variable="t" tables=["Tag"] @76..83 2:75)))
+      where:
+        (Operator AND raw="o.name = \"The_Oxford_Educational_Institutions\" AND t.name = \"William_Shakespeare\"" @98..189 3:14
+          (Operator EQUALS raw="o.name = \"The_Oxford_Educational_Institutions\"" @98..144 3:14
+            (Property name="name" raw="o.name" @98..104 3:14
+              (Variable name="o" raw="o" @98..99 3:14))
+            (Literal STRING "The_Oxford_Educational_Institutions" raw="\"The_Oxford_Educational_Institutions\"" @107..144 3:23))
+          (Operator EQUALS raw="t.name = \"William_Shakespeare\"" @159..189 4:14
+            (Property name="name" raw="t.name" @159..165 4:14
+              (Variable name="t" raw="t" @159..160 4:14))
+            (Literal STRING "William_Shakespeare" raw="\"William_Shakespeare\"" @168..189 4:23))))
+    (ReturnClause @198..234 5:8
+      (ProjectionBody distinct=false @205..234 5:15
+        (ProjectionItem alias="num_p" @205..234 5:15
+          (Function name="COUNT" distinct=true raw="COUNT(DISTINCT p.ID)" @205..225 5:15
+            (Property name="ID" raw="p.ID" @220..224 5:30
+              (Variable name="p" raw="p" @220..221 5:30))))))))

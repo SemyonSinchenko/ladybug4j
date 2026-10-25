@@ -1,0 +1,31 @@
+(RegularQuery type=QUERY unionAll=[] @9..201 2:8
+  (SingleQuery queryParts=0 @9..201 2:8
+    (MatchClause type=MATCH @9..147 2:8
+      (PatternElement path=- @15..57 2:14
+        (NodePattern variable="p" tables=["Person"] @15..25 2:14)
+        (Chain @25..57 2:24
+          (RelPattern variable=- tables=["personIsLocatedIn"] direction=RIGHT relType=NON_RECURSIVE @25..48 2:24)
+          (NodePattern variable="l" tables=["Place"] @48..57 2:47)))
+      (PatternElement path=- @59..86 2:58
+        (NodePattern variable="p" tables=[] @59..62 2:58)
+        (Chain @62..86 2:61
+          (RelPattern variable=- tables=["hasInterest"] direction=RIGHT relType=NON_RECURSIVE @62..79 2:61)
+          (NodePattern variable="t" tables=["Tag"] @79..86 2:78)))
+      where:
+        (Operator AND raw="l.name = \"Paris\" AND t.name = \"Cate_Blanchett\"" @101..147 3:14
+          (Operator EQUALS raw="l.name = \"Paris\"" @101..117 3:14
+            (Property name="name" raw="l.name" @101..107 3:14
+              (Variable name="l" raw="l" @101..102 3:14))
+            (Literal STRING "Paris" raw="\"Paris\"" @110..117 3:23))
+          (Operator EQUALS raw="t.name = \"Cate_Blanchett\"" @122..147 3:35
+            (Property name="name" raw="t.name" @122..128 3:35
+              (Variable name="t" raw="t" @122..123 3:35))
+            (Literal STRING "Cate_Blanchett" raw="\"Cate_Blanchett\"" @131..147 3:44))))
+    (ReturnClause @156..201 4:8
+      (ProjectionBody distinct=false @163..201 4:15
+        (ProjectionItem alias="has_person" @163..201 4:15
+          (Operator GREATER_THAN raw="COUNT(DISTINCT p.ID) > 0" @163..187 4:15
+            (Function name="COUNT" distinct=true raw="COUNT(DISTINCT p.ID)" @163..183 4:15
+              (Property name="ID" raw="p.ID" @178..182 4:30
+                (Variable name="p" raw="p" @178..179 4:30)))
+            (Literal INT64 0 raw="0" @186..187 4:38)))))))

@@ -1,0 +1,35 @@
+(RegularQuery type=QUERY unionAll=[] @9..236 2:8
+  (SingleQuery queryParts=0 @9..236 2:8
+    (MatchClause type=MATCH @9..191 2:8
+      (PatternElement path=- @15..129 2:14
+        (NodePattern variable="p" tables=["Person"] @15..25 2:14)
+        (Chain @25..47 2:24
+          (RelPattern variable=- tables=["knows"] direction=RIGHT relType=NON_RECURSIVE @25..36 2:24)
+          (NodePattern variable="p2" tables=["Person"] @36..47 2:35))
+        (Chain @47..76 2:46
+          (RelPattern variable=- tables=["studyAt"] direction=RIGHT relType=NON_RECURSIVE @47..60 2:46)
+          (NodePattern variable="o" tables=["Organisation"] @60..76 2:59))
+        (Chain @91..129 3:14
+          (RelPattern variable=- tables=["organisationIsLocatedIn"] direction=RIGHT relType=NON_RECURSIVE @91..120 3:14)
+          (NodePattern variable="l" tables=["Place"] @120..129 3:43)))
+      where:
+        (Operator AND raw="l.name = \"Tallinn\" AND p.lastName = \"Johansson\"" @144..191 4:14
+          (Operator EQUALS raw="l.name = \"Tallinn\"" @144..162 4:14
+            (Property name="name" raw="l.name" @144..150 4:14
+              (Variable name="l" raw="l" @144..145 4:14))
+            (Literal STRING "Tallinn" raw="\"Tallinn\"" @153..162 4:23))
+          (Operator EQUALS raw="p.lastName = \"Johansson\"" @167..191 4:37
+            (Property name="lastName" raw="p.lastName" @167..177 4:37
+              (Variable name="p" raw="p" @167..168 4:37))
+            (Literal STRING "Johansson" raw="\"Johansson\"" @180..191 4:50))))
+    (ReturnClause @200..236 5:8
+      (ProjectionBody distinct=false @207..236 5:15
+        (ProjectionItem alias=- @207..211 5:15
+          (Property name="ID" raw="p.ID" @207..211 5:15
+            (Variable name="p" raw="p" @207..208 5:15)))
+        (ProjectionItem alias=- @213..224 5:21
+          (Property name="firstName" raw="p.firstName" @213..224 5:21
+            (Variable name="p" raw="p" @213..214 5:21)))
+        (ProjectionItem alias=- @226..236 5:34
+          (Property name="lastName" raw="p.lastName" @226..236 5:34
+            (Variable name="p" raw="p" @226..227 5:34)))))))

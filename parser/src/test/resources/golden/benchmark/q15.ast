@@ -1,0 +1,22 @@
+(RegularQuery type=QUERY unionAll=[] @9..168 2:8
+  (SingleQuery queryParts=0 @9..168 2:8
+    (MatchClause type=MATCH @9..118 2:8
+      (PatternElement path=- @15..80 2:14
+        (NodePattern variable="f" tables=["Forum"] @15..24 2:14)
+        (Chain @24..52 2:23
+          (RelPattern variable=- tables=["hasModerator"] direction=RIGHT relType=NON_RECURSIVE @24..42 2:23)
+          (NodePattern variable="p" tables=["Person"] @42..52 2:41))
+        (Chain @52..80 2:51
+          (RelPattern variable=- tables=["workAt"] direction=RIGHT relType=NON_RECURSIVE @52..64 2:51)
+          (NodePattern variable="o" tables=["Organisation"] @64..80 2:63)))
+      where:
+        (Operator EQUALS raw="o.name = \"Air_Tanzania\"" @95..118 3:14
+          (Property name="name" raw="o.name" @95..101 3:14
+            (Variable name="o" raw="o" @95..96 3:14))
+          (Literal STRING "Air_Tanzania" raw="\"Air_Tanzania\"" @104..118 3:23)))
+    (ReturnClause @127..168 4:8
+      (ProjectionBody distinct=false @134..168 4:15
+        (ProjectionItem alias="num_forums" @134..168 4:15
+          (Function name="COUNT" distinct=true raw="COUNT(DISTINCT f.ID)" @134..154 4:15
+            (Property name="ID" raw="f.ID" @149..153 4:30
+              (Variable name="f" raw="f" @149..150 4:30))))))))

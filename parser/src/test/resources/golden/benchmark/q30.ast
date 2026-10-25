@@ -1,0 +1,24 @@
+(RegularQuery type=QUERY unionAll=[] @9..199 2:8
+  (SingleQuery queryParts=0 @9..199 2:8
+    (MatchClause type=MATCH @9..141 2:8
+      (PatternElement path=- @15..65 2:14
+        (NodePattern variable="c" tables=["Comment"] @15..26 2:14)
+        (Chain @26..65 2:25
+          (RelPattern variable=- tables=["commentHasCreator"] direction=RIGHT relType=NON_RECURSIVE @26..49 2:25)
+          (NodePattern variable="creator" tables=["Person"] @49..65 2:48)))
+      (PatternElement path=- @81..141 3:14
+        (NodePattern variable="c" tables=[] @81..84 3:14)
+        (Chain @84..112 3:17
+          (RelPattern variable=- tables=["replyOfPost"] direction=RIGHT relType=NON_RECURSIVE @84..101 3:17)
+          (NodePattern variable="post" tables=["Post"] @101..112 3:34))
+        (Chain @112..141 3:45
+          (RelPattern variable=- tables=["postHasCreator"] direction=RIGHT relType=NON_RECURSIVE @112..132 3:45)
+          (NodePattern variable="creator" tables=[] @132..141 3:65))))
+    (ReturnClause @150..199 4:8
+      (ProjectionBody distinct=false @157..199 4:15
+        (ProjectionItem alias="has_self_reply" @157..199 4:15
+          (Operator GREATER_THAN raw="COUNT(DISTINCT c.ID) > 0" @157..181 4:15
+            (Function name="COUNT" distinct=true raw="COUNT(DISTINCT c.ID)" @157..177 4:15
+              (Property name="ID" raw="c.ID" @172..176 4:30
+                (Variable name="c" raw="c" @172..173 4:30)))
+            (Literal INT64 0 raw="0" @180..181 4:38)))))))

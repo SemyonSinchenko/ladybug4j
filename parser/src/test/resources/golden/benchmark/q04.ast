@@ -1,0 +1,28 @@
+(RegularQuery type=QUERY unionAll=[] @9..181 2:8
+  (SingleQuery queryParts=0 @9..181 2:8
+    (MatchClause type=MATCH @9..161 2:8
+      (PatternElement path=- @15..59 2:14
+        (NodePattern variable="p" tables=["Person"] @15..25 2:14)
+        (Chain @25..59 2:24
+          (RelPattern variable=- tables=["commentHasCreator"] direction=LEFT relType=NON_RECURSIVE @25..48 2:24)
+          (NodePattern variable="c" tables=["Comment"] @48..59 2:47)))
+      where:
+        (Operator AND raw="p.firstName = \"Alfredo\" AND p.lastName = \"Gomez\" AND c.length > 100" @74..161 3:14
+          (Operator AND raw="p.firstName = \"Alfredo\" AND p.lastName = \"Gomez\"" @74..132 3:14
+            (Operator EQUALS raw="p.firstName = \"Alfredo\"" @74..97 3:14
+              (Property name="firstName" raw="p.firstName" @74..85 3:14
+                (Variable name="p" raw="p" @74..75 3:14))
+              (Literal STRING "Alfredo" raw="\"Alfredo\"" @88..97 3:28))
+            (Operator EQUALS raw="p.lastName = \"Gomez\"" @112..132 4:14
+              (Property name="lastName" raw="p.lastName" @112..122 4:14
+                (Variable name="p" raw="p" @112..113 4:14))
+              (Literal STRING "Gomez" raw="\"Gomez\"" @125..132 4:27)))
+          (Operator GREATER_THAN raw="c.length > 100" @147..161 5:14
+            (Property name="length" raw="c.length" @147..155 5:14
+              (Variable name="c" raw="c" @147..148 5:14))
+            (Literal INT64 100 raw="100" @158..161 5:25))))
+    (ReturnClause @170..181 6:8
+      (ProjectionBody distinct=false @177..181 6:15
+        (ProjectionItem alias=- @177..181 6:15
+          (Property name="ID" raw="c.ID" @177..181 6:15
+            (Variable name="c" raw="c" @177..178 6:15)))))))

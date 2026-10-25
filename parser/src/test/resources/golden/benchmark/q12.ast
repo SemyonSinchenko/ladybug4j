@@ -1,0 +1,26 @@
+(RegularQuery type=QUERY unionAll=[] @9..201 2:8
+  (SingleQuery queryParts=0 @9..201 2:8
+    (MatchClause type=MATCH @9..149 2:8
+      (PatternElement path=- @15..91 2:14
+        (NodePattern variable="c" tables=["Comment"] @15..26 2:14)
+        (Chain @26..59 2:25
+          (RelPattern variable=- tables=["commentHasCreator"] direction=RIGHT relType=NON_RECURSIVE @26..49 2:25)
+          (NodePattern variable="p" tables=["Person"] @49..59 2:48))
+        (Chain @59..91 2:58
+          (RelPattern variable=- tables=["personIsLocatedIn"] direction=RIGHT relType=NON_RECURSIVE @59..82 2:58)
+          (NodePattern variable="l" tables=["Place"] @82..91 2:81)))
+      where:
+        (Operator AND raw="c.content  IS NOT NULL AND l.name = \"Berlin\"" @106..149 3:14
+          (Operator IS_NOT_NULL raw="c.content  IS NOT NULL" @106..127 3:14
+            (Property name="content" raw="c.content" @106..115 3:14
+              (Variable name="c" raw="c" @106..107 3:14)))
+          (Operator EQUALS raw="l.name = \"Berlin\"" @132..149 3:40
+            (Property name="name" raw="l.name" @132..138 3:40
+              (Variable name="l" raw="l" @132..133 3:40))
+            (Literal STRING "Berlin" raw="\"Berlin\"" @141..149 3:49))))
+    (ReturnClause @158..201 4:8
+      (ProjectionBody distinct=false @165..201 4:15
+        (ProjectionItem alias="num_comments" @165..201 4:15
+          (Function name="COUNT" distinct=true raw="COUNT(DISTINCT c.ID)" @165..185 4:15
+            (Property name="ID" raw="c.ID" @180..184 4:30
+              (Variable name="c" raw="c" @180..181 4:30))))))))

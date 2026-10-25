@@ -185,6 +185,14 @@ SHA-256 in the fixture manifest. Compile from the pinned source checkout only
 when no release asset fits (for example, a debug or instrumented oracle), and
 say so in the fixture manifest when that happens.
 
+When an oracle must see the exact query text — parser positions, string
+escapes, blank lines, or error messages — use the released `liblbug` shared
+library for the same tag (`liblbug-linux-x86_64.tar.gz`, C API via `ctypes`)
+instead of `lbug_cli`. The `v0.21.1` shell rewrites input before
+`Connection::query`: it right-trims lines, drops blank lines, decodes
+`\uHHHH` escapes, and collapses trailing semicolons. The CLI remains fine for
+building and inspecting databases.
+
 ## Command and async timeouts
 
 Every potentially long-running operation carries a reasonable timeout guard:

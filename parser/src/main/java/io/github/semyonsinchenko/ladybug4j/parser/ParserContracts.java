@@ -1,44 +1,176 @@
 package io.github.semyonsinchenko.ladybug4j.parser;
 
 import static io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry.implemented;
+import static io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry.partial;
 import static io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry.placeholder;
 
 import io.github.semyonsinchenko.ladybug4j.common.support.StateOwnership;
 import io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 
 /**
- * The {@code parser} contract catalog: exactly one support entry for every public contract type of
- * this module.
+ * The {@code parser} contract catalog: one support entry for every public contract type of the
+ * {@code parser}, {@code parser.query}, and {@code parser.expression} packages, plus one
+ * placeholder entry per {@link UnsupportedSyntax.Category}.
  */
 public final class ParserContracts {
 
-  /** Root contract of every parsed statement. */
-  public static final SupportEntry CYPHER_STATEMENT =
-      placeholder(
-          "parser",
-          "CypherStatement",
-          "LBJ-parser-cypher-statement",
-          Set.of(StateOwnership.IMMUTABLE_PLAN));
+  private static final String AREA = "parser";
+  private static final String BENCHMARK_AST =
+      "Ladybug v0.21.1 parser AST shape for the read-only MATCH/WHERE/RETURN benchmark subset";
+  private static final String NATIVE_CODES = "Ladybug v0.21.1 native enum codes";
 
-  /** Explicit statement categories with stable codes. */
-  public static final SupportEntry STATEMENT_CATEGORY =
+  public static final SupportEntry PARSER =
+      partial(
+          AREA,
+          "Parser",
+          "LBJ-parser-parser",
+          Set.of(),
+          "Ladybug v0.21.1 grammar and diagnostics; transforms the read-only MATCH/WHERE/RETURN"
+              + " subset of the 30 benchmark queries, other accepted syntax fails as"
+              + " UnsupportedSyntax");
+  public static final SupportEntry PARSER_EXCEPTION =
       implemented(
-          "parser",
-          "StatementCategory",
-          "LBJ-parser-statement-category",
-          java.util.Set.of(),
-          "explicit stable codes 1-3; no native numeric encoding claimed");
+          AREA,
+          "ParserException",
+          "LBJ-parser-parser-exception",
+          Set.of(),
+          "Ladybug v0.21.1 parser diagnostic text and positions, oracle-verified");
+  public static final SupportEntry CONVERSION_EXCEPTION =
+      implemented(
+          AREA,
+          "ConversionException",
+          "LBJ-parser-conversion-exception",
+          Set.of(),
+          "Ladybug v0.21.1 integer-literal cast failure text");
+  public static final SupportEntry SOURCE_SPAN =
+      implemented(
+          AREA,
+          "SourceSpan",
+          "LBJ-parser-source-span",
+          Set.of(),
+          "JVM-specific code-point spans on the original query text");
+  public static final SupportEntry STATEMENT =
+      implemented(
+          AREA,
+          "Statement",
+          "LBJ-parser-statement",
+          Set.of(StateOwnership.IMMUTABLE_PLAN),
+          BENCHMARK_AST);
+  public static final SupportEntry STATEMENT_TYPE =
+      implemented(AREA, "StatementType", "LBJ-parser-statement-type", Set.of(), NATIVE_CODES);
+  public static final SupportEntry UNSUPPORTED_SYNTAX =
+      implemented(
+          AREA,
+          "UnsupportedSyntax",
+          "LBJ-parser-unsupported-syntax",
+          Set.of(),
+          "JVM-specific stable identifiers of unsupported parsed syntax");
+  public static final SupportEntry UNSUPPORTED_SYNTAX_EXCEPTION =
+      implemented(
+          AREA,
+          "UnsupportedSyntaxException",
+          "LBJ-parser-unsupported-syntax-exception",
+          Set.of(),
+          "JVM-specific source-located unsupported-syntax diagnostic");
 
-  /** Callable rejection path for statements outside the supported subset. */
   public static final SupportEntry UNSUPPORTED_STATEMENTS =
-      placeholder("parser", "UnsupportedStatements", "LBJ-parser-unsupported-statements");
+      placeholder(AREA, "UnsupportedStatements", "LBJ-parser-unsupported-statements");
+  public static final SupportEntry UNSUPPORTED_CLAUSES =
+      placeholder(AREA, "UnsupportedClauses", "LBJ-parser-unsupported-clauses");
+  public static final SupportEntry UNSUPPORTED_PATTERNS =
+      placeholder(AREA, "UnsupportedPatterns", "LBJ-parser-unsupported-patterns");
+  public static final SupportEntry UNSUPPORTED_EXPRESSIONS =
+      placeholder(AREA, "UnsupportedExpressions", "LBJ-parser-unsupported-expressions");
+
+  private static final List<SupportEntry> QUERY_AST =
+      List.of(
+          ast("RegularQuery", "LBJ-parser-regular-query"),
+          ast("SingleQuery", "LBJ-parser-single-query"),
+          ast("QueryPart", "LBJ-parser-query-part"),
+          ast("ReadingClause", "LBJ-parser-reading-clause"),
+          ast("MatchClause", "LBJ-parser-match-clause"),
+          ast("PatternElement", "LBJ-parser-pattern-element"),
+          ast("PatternElementChain", "LBJ-parser-pattern-element-chain"),
+          ast("NodePattern", "LBJ-parser-node-pattern"),
+          ast("RelPattern", "LBJ-parser-rel-pattern"),
+          ast("PropertyEntry", "LBJ-parser-property-entry"),
+          ast("ReturnClause", "LBJ-parser-return-clause"),
+          ast("ProjectionBody", "LBJ-parser-projection-body"),
+          ast("ProjectionItem", "LBJ-parser-projection-item"),
+          ast("SortItem", "LBJ-parser-sort-item"),
+          implemented(
+              AREA, "MatchClauseType", "LBJ-parser-match-clause-type", Set.of(), NATIVE_CODES),
+          implemented(AREA, "ArrowDirection", "LBJ-parser-arrow-direction", Set.of(), NATIVE_CODES),
+          implemented(AREA, "QueryRelType", "LBJ-parser-query-rel-type", Set.of(), NATIVE_CODES));
+
+  private static final List<SupportEntry> EXPRESSION_AST =
+      List.of(
+          implemented(
+              AREA,
+              "ParsedExpression",
+              "LBJ-parser-parsed-expression",
+              Set.of(StateOwnership.IMMUTABLE_PLAN),
+              BENCHMARK_AST),
+          ast("ParsedOperatorExpression", "LBJ-parser-parsed-operator-expression"),
+          ast("ParsedLiteralExpression", "LBJ-parser-parsed-literal-expression"),
+          ast("ParsedVariableExpression", "LBJ-parser-parsed-variable-expression"),
+          ast("ParsedPropertyExpression", "LBJ-parser-parsed-property-expression"),
+          ast("ParsedFunctionExpression", "LBJ-parser-parsed-function-expression"),
+          implemented(AREA, "ExpressionType", "LBJ-parser-expression-type", Set.of(), NATIVE_CODES),
+          implemented(
+              AREA,
+              "LiteralValue",
+              "LBJ-parser-literal-value",
+              Set.of(),
+              "Ladybug v0.21.1 literal typing: NULL, BOOL, INT64, INT128, UINT128, DOUBLE,"
+                  + " STRING"));
 
   private ParserContracts() {}
 
-  /** Every {@code parser} support entry in catalog order. */
+  private static SupportEntry ast(String contract, String diagnosticId) {
+    return implemented(AREA, contract, diagnosticId, Set.of(), BENCHMARK_AST);
+  }
+
+  /** The placeholder entry reported for unsupported syntax of {@code category}. */
+  public static SupportEntry unsupported(UnsupportedSyntax.Category category) {
+    return switch (category) {
+      case STATEMENT -> UNSUPPORTED_STATEMENTS;
+      case CLAUSE -> UNSUPPORTED_CLAUSES;
+      case PATTERN -> UNSUPPORTED_PATTERNS;
+      case EXPRESSION -> UNSUPPORTED_EXPRESSIONS;
+    };
+  }
+
+  /** One entry per public contract type of the parser packages, in catalog order. */
+  public static List<SupportEntry> contracts() {
+    List<SupportEntry> entries = new ArrayList<>();
+    entries.addAll(
+        List.of(
+            PARSER,
+            PARSER_EXCEPTION,
+            CONVERSION_EXCEPTION,
+            SOURCE_SPAN,
+            STATEMENT,
+            STATEMENT_TYPE,
+            UNSUPPORTED_SYNTAX,
+            UNSUPPORTED_SYNTAX_EXCEPTION));
+    entries.addAll(QUERY_AST);
+    entries.addAll(EXPRESSION_AST);
+    return List.copyOf(entries);
+  }
+
+  /** Every {@code parser} support entry: the contracts, then the unsupported-syntax categories. */
   public static List<SupportEntry> all() {
-    return List.of(CYPHER_STATEMENT, STATEMENT_CATEGORY, UNSUPPORTED_STATEMENTS);
+    List<SupportEntry> entries = new ArrayList<>(contracts());
+    entries.addAll(
+        List.of(
+            UNSUPPORTED_STATEMENTS,
+            UNSUPPORTED_CLAUSES,
+            UNSUPPORTED_PATTERNS,
+            UNSUPPORTED_EXPRESSIONS));
+    return List.copyOf(entries);
   }
 }

@@ -1,0 +1,21 @@
+(RegularQuery type=QUERY unionAll=[] @9..143 2:8
+  (SingleQuery queryParts=0 @9..143 2:8
+    (MatchClause type=MATCH @9..94 2:8
+      (PatternElement path=- @15..26 2:14
+        (NodePattern variable="c" tables=["Comment"] @15..26 2:14))
+      where:
+        (Operator AND raw="c.content  CONTAINS \"World War II\" AND c.length > 1000" @41..94 3:14
+          (Function name="CONTAINS" distinct=false raw="c.content  CONTAINS \"World War II\"" @41..74 3:14
+            (Property name="content" raw="c.content" @41..50 3:14
+              (Variable name="c" raw="c" @41..42 3:14))
+            (Literal STRING "World War II" raw="\"World War II\"" @60..74 3:33))
+          (Operator GREATER_THAN raw="c.length > 1000" @79..94 3:52
+            (Property name="length" raw="c.length" @79..87 3:52
+              (Variable name="c" raw="c" @79..80 3:52))
+            (Literal INT64 1000 raw="1000" @90..94 3:63))))
+    (ReturnClause @103..143 4:8
+      (ProjectionBody distinct=false @110..143 4:15
+        (ProjectionItem alias="long_comment_count" @110..143 4:15
+          (Function name="COUNT" distinct=false raw="COUNT(c.ID)" @110..121 4:15
+            (Property name="ID" raw="c.ID" @116..120 4:21
+              (Variable name="c" raw="c" @116..117 4:21))))))))

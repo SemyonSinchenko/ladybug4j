@@ -204,9 +204,43 @@ native counterpart to claim.
 | `LBJ-main-write-path` | `main.WritePath` | write surface of `src/main`/`src/include/main/connection.h` | deferred: API write placeholder |
 | `LBJ-optimizer-pass` | `optimizer.OptimizerPass` | pass surface of `src/include/optimizer` (one `*_optimizer.h` per pass) | one rewrite pass |
 | `LBJ-optimizer-pass-sequence` | `optimizer.PassSequence` | `src/include/optimizer/optimizer.h` | fixed ordered pass pipeline |
-| `LBJ-parser-cypher-statement` | `parser.CypherStatement` | `src/include/parser/statement.h` | statement root |
-| `LBJ-parser-statement-category` | `parser.StatementCategory` | JVM-specific categorization of `src/include/parser` statement kinds | explicit categories; codes 1-3 |
-| `LBJ-parser-unsupported-statements` | `parser.UnsupportedStatements` | unsupported statement dispatch of `src/parser` | callable rejection path for the deferred language surface |
+| `LBJ-parser-arrow-direction` | `parser.query.ArrowDirection` | `ArrowDirection` in `src/include/parser/query/graph_pattern/rel_pattern.h` | native codes LEFT=0, RIGHT=1, BOTH=2 |
+| `LBJ-parser-conversion-exception` | `parser.ConversionException` | `common::ConversionException` raised by `Transformer::transformIntegerLiteral` | integer literal beyond UINT128 |
+| `LBJ-parser-expression-type` | `parser.expression.ExpressionType` | `src/include/common/enums/expression_type.h` | native uint8 codes |
+| `LBJ-parser-literal-value` | `parser.expression.LiteralValue` | `common::Value` built in `src/parser/transform/transform_expression.cpp` | typed literal: NULL, BOOL, INT64, INT128, UINT128, DOUBLE, STRING |
+| `LBJ-parser-match-clause` | `parser.query.MatchClause` | `src/include/parser/query/reading_clause/match_clause.h` | MATCH patterns and WHERE |
+| `LBJ-parser-match-clause-type` | `parser.query.MatchClauseType` | `MatchClauseType` in `src/include/common/enums/clause_type.h` | native codes |
+| `LBJ-parser-node-pattern` | `parser.query.NodePattern` | `src/include/parser/query/graph_pattern/node_pattern.h` | variable, labels, inline properties |
+| `LBJ-parser-parsed-expression` | `parser.expression.ParsedExpression` | `src/include/parser/expression/parsed_expression.h` | sealed unbound expression root with native raw names |
+| `LBJ-parser-parsed-function-expression` | `parser.expression.ParsedFunctionExpression` | `src/include/parser/expression/parsed_function_expression.h` | function call, DISTINCT flag |
+| `LBJ-parser-parsed-literal-expression` | `parser.expression.ParsedLiteralExpression` | `src/include/parser/expression/parsed_literal_expression.h` | typed literal |
+| `LBJ-parser-parsed-operator-expression` | `parser.expression.ParsedOperatorExpression` | base `ParsedExpression` of `src/include/parser/expression/parsed_expression.h` | boolean, comparison, and null-test operators |
+| `LBJ-parser-parsed-property-expression` | `parser.expression.ParsedPropertyExpression` | `src/include/parser/expression/parsed_property_expression.h` | property lookup |
+| `LBJ-parser-parsed-variable-expression` | `parser.expression.ParsedVariableExpression` | `src/include/parser/expression/parsed_variable_expression.h` | variable reference |
+| `LBJ-parser-parser` | `parser.Parser` | `src/include/parser/parser.h`, `src/parser/parser.cpp` | partial: benchmark read subset; other syntax fails as unsupported |
+| `LBJ-parser-parser-exception` | `parser.ParserException` | `src/include/common/exception/parser.h` and `src/parser/antlr_parser/*` | native diagnostic text, line, and offset |
+| `LBJ-parser-pattern-element` | `parser.query.PatternElement` | `src/include/parser/query/graph_pattern/pattern_element.h` | node followed by chains |
+| `LBJ-parser-pattern-element-chain` | `parser.query.PatternElementChain` | `src/include/parser/query/graph_pattern/pattern_element_chain.h` | relationship and next node |
+| `LBJ-parser-projection-body` | `parser.query.ProjectionBody` | `src/include/parser/query/return_with_clause/projection_body.h` | items, ORDER BY, SKIP, LIMIT |
+| `LBJ-parser-projection-item` | `parser.query.ProjectionItem` | alias of `ParsedExpression` in `src/include/parser/expression/parsed_expression.h` | JVM divergence: alias lives on the item |
+| `LBJ-parser-property-entry` | `parser.query.PropertyEntry` | `s_parsed_expr_pair` of `src/include/parser/expression/parsed_expression.h` | inline pattern property entry |
+| `LBJ-parser-query-part` | `parser.query.QueryPart` | `src/include/parser/query/query_part.h` | native shape; WITH is rejected this stage |
+| `LBJ-parser-query-rel-type` | `parser.query.QueryRelType` | `src/include/common/enums/query_rel_type.h` | native codes |
+| `LBJ-parser-reading-clause` | `parser.query.ReadingClause` | `src/include/parser/query/reading_clause/reading_clause.h` | sealed; MATCH only |
+| `LBJ-parser-regular-query` | `parser.query.RegularQuery` | `src/include/parser/query/regular_query.h` | QUERY statement |
+| `LBJ-parser-rel-pattern` | `parser.query.RelPattern` | `src/include/parser/query/graph_pattern/rel_pattern.h` | non-recursive relationship pattern |
+| `LBJ-parser-return-clause` | `parser.query.ReturnClause` | `src/include/parser/query/return_with_clause/return_clause.h` | RETURN projection |
+| `LBJ-parser-single-query` | `parser.query.SingleQuery` | `src/include/parser/query/single_query.h` | reading clauses and return |
+| `LBJ-parser-sort-item` | `parser.query.SortItem` | ORDER BY entries of `src/include/parser/query/return_with_clause/projection_body.h` | key and direction |
+| `LBJ-parser-source-span` | `parser.SourceSpan` | JVM-specific (no native counterpart) | code-point span on the original input |
+| `LBJ-parser-statement` | `parser.Statement` | `src/include/parser/statement.h` | statement root |
+| `LBJ-parser-statement-type` | `parser.StatementType` | `src/include/common/enums/statement_type.h` | native uint8 codes |
+| `LBJ-parser-unsupported-clauses` | `parser.UnsupportedSyntax (clause category)` | clause transforms of `src/parser/transform/` | deferred: UNION, WITH, OPTIONAL MATCH, UNWIND, CALL, LOAD FROM, updating clauses, hints, RETURN * |
+| `LBJ-parser-unsupported-expressions` | `parser.UnsupportedSyntax (expression category)` | `src/parser/transform/transform_expression.cpp` | deferred: arithmetic, unary, bitwise, regex, list, struct, CASE, CAST, parameters, subqueries, patterns, quantifiers, lambdas, named arguments, `.*` |
+| `LBJ-parser-unsupported-patterns` | `parser.UnsupportedSyntax (pattern category)` | `src/parser/transform/transform_graph_pattern.cpp` | deferred: named paths, recursive relationships |
+| `LBJ-parser-unsupported-statements` | `parser.UnsupportedSyntax (statement category)` | statement dispatch of `src/parser/transformer.cpp` | deferred: every non-QUERY statement and EXPLAIN/PROFILE |
+| `LBJ-parser-unsupported-syntax` | `parser.UnsupportedSyntax` | JVM-specific (no native counterpart) | stable feature identifiers |
+| `LBJ-parser-unsupported-syntax-exception` | `parser.UnsupportedSyntaxException` | JVM-specific (no native counterpart) | feature plus source span |
 | `LBJ-planner-logical-operator` | `planner.LogicalOperator` | `src/include/planner/operator/logical_operator.h` | logical operator root |
 | `LBJ-planner-logical-plan` | `planner.LogicalPlan` | `src/include/planner/operator/logical_plan.h` | logical plan root |
 | `LBJ-processor-operator-local-state` | `processor.OperatorLocalState` | `LocalState` in `src/include/processor/operator/physical_operator.h` | worker-local operator state |

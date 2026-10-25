@@ -1,0 +1,23 @@
+(RegularQuery type=QUERY unionAll=[] @9..139 2:8
+  (SingleQuery queryParts=0 @9..139 2:8
+    (MatchClause type=MATCH @9..119 2:8
+      (PatternElement path=- @15..53 2:14
+        (NodePattern variable="p" tables=["Person"] @15..25 2:14)
+        (Chain @25..53 2:24
+          (RelPattern variable=- tables=["workAt"] direction=RIGHT relType=NON_RECURSIVE @25..37 2:24)
+          (NodePattern variable="o" tables=["Organisation"] @37..53 2:36)))
+      where:
+        (Operator AND raw="o.name = \"Nova_Air\" AND p.lastName  CONTAINS \"Bravo\"" @68..119 3:14
+          (Operator EQUALS raw="o.name = \"Nova_Air\"" @68..87 3:14
+            (Property name="name" raw="o.name" @68..74 3:14
+              (Variable name="o" raw="o" @68..69 3:14))
+            (Literal STRING "Nova_Air" raw="\"Nova_Air\"" @77..87 3:23))
+          (Function name="CONTAINS" distinct=false raw="p.lastName  CONTAINS \"Bravo\"" @92..119 3:38
+            (Property name="lastName" raw="p.lastName" @92..102 3:38
+              (Variable name="p" raw="p" @92..93 3:38))
+            (Literal STRING "Bravo" raw="\"Bravo\"" @112..119 3:58))))
+    (ReturnClause @128..139 4:8
+      (ProjectionBody distinct=false @135..139 4:15
+        (ProjectionItem alias=- @135..139 4:15
+          (Property name="ID" raw="p.ID" @135..139 4:15
+            (Variable name="p" raw="p" @135..136 4:15)))))))

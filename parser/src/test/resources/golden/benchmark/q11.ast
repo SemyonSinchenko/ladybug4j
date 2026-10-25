@@ -1,0 +1,26 @@
+(RegularQuery type=QUERY unionAll=[] @9..187 2:8
+  (SingleQuery queryParts=0 @9..187 2:8
+    (MatchClause type=MATCH @9..90 2:8
+      (PatternElement path=- @15..53 2:14
+        (NodePattern variable="p" tables=["Person"] @15..25 2:14)
+        (Chain @25..53 2:24
+          (RelPattern variable=- tables=["workAt"] direction=RIGHT relType=NON_RECURSIVE @25..37 2:24)
+          (NodePattern variable="o" tables=["Organisation"] @37..53 2:36)))
+      where:
+        (Operator NOT_EQUALS raw="o.type <> \"university\"" @68..90 3:14
+          (Property name="type" raw="o.type" @68..74 3:14
+            (Variable name="o" raw="o" @68..69 3:14))
+          (Literal STRING "university" raw="\"university\"" @78..90 3:24)))
+    (ReturnClause @99..187 4:8
+      (ProjectionBody distinct=false @106..187 4:15
+        (ProjectionItem alias="num_e" @106..135 4:15
+          (Function name="COUNT" distinct=true raw="COUNT(DISTINCT p.ID)" @106..126 4:15
+            (Property name="ID" raw="p.ID" @121..125 4:30
+              (Variable name="p" raw="p" @121..122 4:30))))
+        (ProjectionItem alias=- @137..143 4:46
+          (Property name="name" raw="o.name" @137..143 4:46
+            (Variable name="o" raw="o" @137..138 4:46)))
+        (SortItem ascending=false @161..171 5:17
+          (Variable name="num_e" raw="num_e" @161..166 5:17))
+        limit:
+          (Literal INT64 1 raw="1" @186..187 6:14)))))

@@ -97,6 +97,10 @@ def grammar() -> dict:
         "sha256": files[rel],
         "upstream-sha256": upstream,
         "provenance": "parser/provenance/grammar.yaml",
+        # Recorded by :parser:recordParserGeneration and re-verified by checkParserGeneration.
+        "generated-sources": json.loads(
+            (REPO / "parser/provenance/generated-sources.json").read_text()
+        ),
     }
 
 

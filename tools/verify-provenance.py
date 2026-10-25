@@ -71,9 +71,57 @@ def governed_files() -> set[str]:
     return found
 
 
+GRAMMAR_MANIFEST = REPO / "parser/provenance/grammar.yaml"
+
+
+def verify_grammar_manifest() -> list[str]:
+    """Check the human-readable grammar manifest without a YAML dependency.
+
+    The `copied` entry must record the committed grammar's checksum, and every
+    logged Java-target modification must carry an id, a reason, and a change.
+    """
+    import re
+
+    text = GRAMMAR_MANIFEST.read_text()
+    problems = []
+    copied = text.split("\ncopied:\n", 1)
+    if len(copied) != 2:
+        return ["grammar.yaml has no copied section"]
+    body = copied[1]
+    path = re.search(r"^  - path: (\S+)$", body, re.MULTILINE)
+    recorded = re.search(r"^    sha256: ([0-9a-f]{64})$", body, re.MULTILINE)
+    if not path or not recorded:
+        return ["grammar.yaml copied entry lacks path or sha256"]
+    grammar = REPO / path.group(1)
+    if not grammar.is_file():
+        problems.append(f"grammar.yaml names missing grammar {path.group(1)}")
+    elif sha256(grammar) != recorded.group(1):
+        problems.append(
+            f"grammar.yaml sha256 {recorded.group(1)} != committed {path.group(1)} {sha256(grammar)}"
+        )
+    modifications = body.split("    java-target-modifications:\n", 1)
+    if len(modifications) != 2:
+        return problems + ["grammar.yaml lists no java-target-modifications"]
+    entries = re.split(r"^      - ", modifications[1].split("\n    unmodified-notes:", 1)[0], flags=re.MULTILINE)
+    entries = [entry for entry in entries if entry.strip()]
+    if not entries:
+        problems.append("grammar.yaml lists no java-target-modifications")
+    for entry in entries:
+        identifier = re.match(r"id: (\S+)", entry)
+        name = identifier.group(1) if identifier else "<missing id>"
+        for field in ("reason", "change"):
+            if not re.search(rf"^\s+{field}: \S", entry, re.MULTILINE):
+                problems.append(f"grammar modification {name} has no {field}")
+    return problems
+
+
 def verify() -> int:
     failures = 0
     checked = 0
+    for problem in verify_grammar_manifest():
+        print(f"FAIL {problem}")
+        failures += 1
+    checked += 1
     for sidecar in SIDECARS:
         data = json.loads(sidecar.read_text())
         for rel, expected in sorted(data["files"].items()):

@@ -1,0 +1,31 @@
+(RegularQuery type=QUERY unionAll=[] @9..237 2:8
+  (SingleQuery queryParts=0 @9..237 2:8
+    (MatchClause type=MATCH @9..133 2:8
+      (PatternElement path=- @15..52 2:14
+        (NodePattern variable="c" tables=["Comment"] @15..26 2:14)
+        (Chain @26..52 2:25
+          (RelPattern variable=- tables=["commentHasTag"] direction=RIGHT relType=NON_RECURSIVE @26..45 2:25)
+          (NodePattern variable="t" tables=["Tag"] @45..52 2:44)))
+      (PatternElement path=- @54..90 2:53
+        (NodePattern variable="c" tables=[] @54..57 2:53)
+        (Chain @57..90 2:56
+          (RelPattern variable=- tables=["commentIsLocatedIn"] direction=RIGHT relType=NON_RECURSIVE @57..81 2:56)
+          (NodePattern variable="l" tables=["Place"] @81..90 2:80)))
+      where:
+        (Function name="CONTAINS" distinct=false raw="t.name  CONTAINS \"Copernicus\"" @105..133 3:14
+          (Property name="name" raw="t.name" @105..111 3:14
+            (Variable name="t" raw="t" @105..106 3:14))
+          (Literal STRING "Copernicus" raw="\"Copernicus\"" @121..133 3:30)))
+    (ReturnClause @142..237 4:8
+      (ProjectionBody distinct=false @149..237 4:15
+        (ProjectionItem alias=- @149..155 4:15
+          (Property name="name" raw="l.name" @149..155 4:15
+            (Variable name="l" raw="l" @149..150 4:15)))
+        (ProjectionItem alias="comment_count" @157..185 4:23
+          (Function name="COUNT" distinct=false raw="COUNT(c.ID)" @157..168 4:23
+            (Property name="ID" raw="c.ID" @163..167 4:29
+              (Variable name="c" raw="c" @163..164 4:29))))
+        (SortItem ascending=false @203..221 5:17
+          (Variable name="comment_count" raw="comment_count" @203..216 5:17))
+        limit:
+          (Literal INT64 1 raw="1" @236..237 6:14)))))

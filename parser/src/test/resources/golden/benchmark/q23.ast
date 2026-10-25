@@ -1,0 +1,29 @@
+(RegularQuery type=QUERY unionAll=[] @9..196 2:8
+  (SingleQuery queryParts=0 @9..196 2:8
+    (MatchClause type=MATCH @9..139 2:8
+      (PatternElement path=- @15..76 2:14
+        (NodePattern variable="p" tables=["Person"] @15..25 2:14)
+        (Chain @25..52 2:24
+          (RelPattern variable=- tables=["hasModerator"] direction=LEFT relType=NON_RECURSIVE @25..43 2:24)
+          (NodePattern variable="f" tables=["Forum"] @43..52 2:42))
+        (Chain @52..76 2:51
+          (RelPattern variable=- tables=["forumHasTag"] direction=RIGHT relType=NON_RECURSIVE @52..69 2:51)
+          (NodePattern variable="t" tables=["Tag"] @69..76 2:68)))
+      where:
+        (Operator AND raw="t.name = \"Norah_Jones\" AND p.lastName = \"Gurung\"" @91..139 3:14
+          (Operator EQUALS raw="t.name = \"Norah_Jones\"" @91..113 3:14
+            (Property name="name" raw="t.name" @91..97 3:14
+              (Variable name="t" raw="t" @91..92 3:14))
+            (Literal STRING "Norah_Jones" raw="\"Norah_Jones\"" @100..113 3:23))
+          (Operator EQUALS raw="p.lastName = \"Gurung\"" @118..139 3:41
+            (Property name="lastName" raw="p.lastName" @118..128 3:41
+              (Variable name="p" raw="p" @118..119 3:41))
+            (Literal STRING "Gurung" raw="\"Gurung\"" @131..139 3:54))))
+    (ReturnClause @148..196 4:8
+      (ProjectionBody distinct=false @155..196 4:15
+        (ProjectionItem alias="has_moderator" @155..196 4:15
+          (Operator GREATER_THAN raw="COUNT(DISTINCT p.ID) > 0" @155..179 4:15
+            (Function name="COUNT" distinct=true raw="COUNT(DISTINCT p.ID)" @155..175 4:15
+              (Property name="ID" raw="p.ID" @170..174 4:30
+                (Variable name="p" raw="p" @170..171 4:30)))
+            (Literal INT64 0 raw="0" @178..179 4:38)))))))

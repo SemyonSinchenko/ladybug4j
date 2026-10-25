@@ -16,8 +16,7 @@ import io.github.semyonsinchenko.ladybug4j.function.ExtensionFunctions;
 import io.github.semyonsinchenko.ladybug4j.main.DdlExecution;
 import io.github.semyonsinchenko.ladybug4j.main.LadybugSupportRegistry;
 import io.github.semyonsinchenko.ladybug4j.main.WritePath;
-import io.github.semyonsinchenko.ladybug4j.parser.StatementCategory;
-import io.github.semyonsinchenko.ladybug4j.parser.UnsupportedStatements;
+import io.github.semyonsinchenko.ladybug4j.parser.Parser;
 import io.github.semyonsinchenko.ladybug4j.storage.CheckpointApplication;
 import io.github.semyonsinchenko.ladybug4j.storage.Spilling;
 import io.github.semyonsinchenko.ladybug4j.storage.wal.WalReplayer;
@@ -99,12 +98,22 @@ class ProposalPlaceholderAuditTest {
         "unsupported statements",
         "parser",
         "LBJ-parser-unsupported-statements",
-        () -> UnsupportedStatements.reject(StatementCategory.UNSUPPORTED_STATEMENT)),
+        () -> Parser.parseQuery("CREATE NODE TABLE T(id INT64, PRIMARY KEY(id))")),
     new Row(
-        "unsupported broad GQL",
+        "unsupported clauses (writes are never dropped)",
         "parser",
-        "LBJ-parser-unsupported-statements",
-        () -> UnsupportedStatements.reject(StatementCategory.BROAD_GQL)),
+        "LBJ-parser-unsupported-clauses",
+        () -> Parser.parseQuery("MATCH (a:Person) SET a.x = 1 RETURN a")),
+    new Row(
+        "unsupported patterns",
+        "parser",
+        "LBJ-parser-unsupported-patterns",
+        () -> Parser.parseQuery("MATCH (a)-[:knows*1..2]->(b) RETURN b")),
+    new Row(
+        "unsupported expressions",
+        "parser",
+        "LBJ-parser-unsupported-expressions",
+        () -> Parser.parseQuery("MATCH (a) RETURN a.x + 1")),
   };
 
   @Test

@@ -1,0 +1,31 @@
+(RegularQuery type=QUERY unionAll=[] @9..247 2:8
+  (SingleQuery queryParts=0 @9..247 2:8
+    (MatchClause type=MATCH @9..186 2:8
+      (PatternElement path=- @15..53 2:14
+        (NodePattern variable="p" tables=["Person"] @15..25 2:14)
+        (Chain @25..53 2:24
+          (RelPattern variable=- tables=["workAt"] direction=RIGHT relType=NON_RECURSIVE @25..37 2:24)
+          (NodePattern variable="o" tables=["Organisation"] @37..53 2:36)))
+      (PatternElement path=- @69..108 3:14
+        (NodePattern variable="c" tables=["Comment"] @69..80 3:14)
+        (Chain @80..108 3:25
+          (RelPattern variable=- tables=["replyOfPost"] direction=RIGHT relType=NON_RECURSIVE @80..97 3:25)
+          (NodePattern variable="post" tables=["Post"] @97..108 3:42)))
+      (PatternElement path=- @124..153 4:14
+        (NodePattern variable="c" tables=[] @124..127 4:14)
+        (Chain @127..153 4:17
+          (RelPattern variable=- tables=["commentHasCreator"] direction=RIGHT relType=NON_RECURSIVE @127..150 4:17)
+          (NodePattern variable="p" tables=[] @150..153 4:40)))
+      where:
+        (Operator EQUALS raw="o.name = \"Linxair\"" @168..186 5:14
+          (Property name="name" raw="o.name" @168..174 5:14
+            (Variable name="o" raw="o" @168..169 5:14))
+          (Literal STRING "Linxair" raw="\"Linxair\"" @177..186 5:23)))
+    (ReturnClause @195..247 6:8
+      (ProjectionBody distinct=false @202..247 6:15
+        (ProjectionItem alias="has_reply_comment" @202..247 6:15
+          (Operator GREATER_THAN raw="COUNT(DISTINCT c.ID) > 0" @202..226 6:15
+            (Function name="COUNT" distinct=true raw="COUNT(DISTINCT c.ID)" @202..222 6:15
+              (Property name="ID" raw="c.ID" @217..221 6:30
+                (Variable name="c" raw="c" @217..218 6:30)))
+            (Literal INT64 0 raw="0" @225..226 6:38)))))))

@@ -1,0 +1,28 @@
+(RegularQuery type=QUERY unionAll=[] @9..181 2:8
+  (SingleQuery queryParts=0 @9..181 2:8
+    (MatchClause type=MATCH @9..158 2:8
+      (PatternElement path=- @15..56 2:14
+        (NodePattern variable="p" tables=["Person"] @15..25 2:14)
+        (Chain @25..56 2:24
+          (RelPattern variable=- tables=["postHasCreator"] direction=LEFT relType=NON_RECURSIVE @25..45 2:24)
+          (NodePattern variable="post" tables=["Post"] @45..56 2:44)))
+      where:
+        (Operator AND raw="p.firstName = \"Lei\" AND p.lastName = \"Zhang\" AND post.content  CONTAINS \"Zulu\"" @71..158 3:14
+          (Operator AND raw="p.firstName = \"Lei\" AND p.lastName = \"Zhang\"" @71..115 3:14
+            (Operator EQUALS raw="p.firstName = \"Lei\"" @71..90 3:14
+              (Property name="firstName" raw="p.firstName" @71..82 3:14
+                (Variable name="p" raw="p" @71..72 3:14))
+              (Literal STRING "Lei" raw="\"Lei\"" @85..90 3:28))
+            (Operator EQUALS raw="p.lastName = \"Zhang\"" @95..115 3:38
+              (Property name="lastName" raw="p.lastName" @95..105 3:38
+                (Variable name="p" raw="p" @95..96 3:38))
+              (Literal STRING "Zhang" raw="\"Zhang\"" @108..115 3:51)))
+          (Function name="CONTAINS" distinct=false raw="post.content  CONTAINS \"Zulu\"" @130..158 4:14
+            (Property name="content" raw="post.content" @130..142 4:14
+              (Variable name="post" raw="post" @130..134 4:14))
+            (Literal STRING "Zulu" raw="\"Zulu\"" @152..158 4:36))))
+    (ReturnClause @167..181 5:8
+      (ProjectionBody distinct=false @174..181 5:15
+        (ProjectionItem alias=- @174..181 5:15
+          (Property name="ID" raw="post.ID" @174..181 5:15
+            (Variable name="post" raw="post" @174..178 5:15)))))))
