@@ -144,15 +144,10 @@ public final class OptimizerContracts {
             "RemoveUnnecessaryJoinOptimizer",
             "drops a bare property-free scan on the build, then the probe, side of an inner join"),
         placeholder("optimizer", "UnwindDedupOptimizer", id("UnwindDedupOptimizer")),
-        partial(
-            "optimizer",
+        partialPass(
             "CountRelTableOptimizer",
-            id("CountRelTableOptimizer"),
-            Set.of(),
             "first run: the basic COUNT_REL_TABLE rewrite of a keyless COUNT(*) or COUNT(rel._ID) "
-                + "over one unfiltered single-label extension from a property-free scan; the "
-                + "anti-edge, extend-chain, reachable, active-bound, sorted-offset, constant-SUM, "
-                + "and second-run degree top-k rewrites are placeholders"),
+                + "over one unfiltered single-label extension from a property-free scan"),
         placeholder(
             "optimizer", "ForeignJoinPushDownOptimizer", id("ForeignJoinPushDownOptimizer")),
         pass(
@@ -163,34 +158,23 @@ public final class OptimizerContracts {
             "optimizer",
             "GroupKeyPredicatePushDownOptimizer",
             id("GroupKeyPredicatePushDownOptimizer")),
-        partial(
-            "optimizer",
+        partialPass(
             "FilterPushDownOptimizer",
-            id("FilterPushDownOptimizer"),
-            Set.of(),
             "pushes through filters, cross products, and extensions; estimate-ordered "
-                + "re-application; primary-key scans by index mode; zone-map hints; no "
-                + "cross-product-to-hash-join conversion, range or secondary index scans"),
-        partial(
-            "optimizer",
+                + "re-application; primary-key scans by index mode; zone-map hints"),
+        partialPass(
             "ProjectionPushDownOptimizer",
-            id("ProjectionPushDownOptimizer"),
-            Set.of(),
-            "drops unused scan and extension properties and hash-join build payload; no "
-                + "accumulate, order-by, or intersect-build pruning"),
+            "drops unused scan and extension properties and hash-join build payload"),
         placeholder("optimizer", "OrderByPushDownOptimizer", id("OrderByPushDownOptimizer")),
         pass(
             "LimitPushDownOptimizer",
             "a literal limit passes multiplicity reducers, projections, and accumulates and "
                 + "caps a distinct at skip + limit groups"),
-        partial(
-            "optimizer",
+        partialPass(
             "HashJoinSIPOptimizer",
-            id("HashJoinSIPOptimizer"),
-            Set.of(),
             "build-to-probe and probe-to-build semi masks on node scans and neighbour "
                 + "extensions of inner hash joins and probe-to-build node-scan masks of "
-                + "intersections; no probe-to-build limit variant, path, or recursive masks"),
+                + "intersections"),
         pass(
             "TopKOptimizer",
             "folds a literal LIMIT over MULTIPLICITY_REDUCER [-> PROJECTION] -> ORDER_BY into the "
@@ -217,8 +201,47 @@ public final class OptimizerContracts {
     return List.copyOf(all);
   }
 
+  /**
+   * The native rules of a {@code PARTIAL} pass that this stage leaves as placeholders, keyed by
+   * native pass name; empty for a pass that is not partial. Skipping each preserves results.
+   */
+  public static List<String> placeholderSubRules(String nativeName) {
+    return switch (nativeName) {
+      case "CountRelTableOptimizer" ->
+          List.of(
+              "anti-edge count",
+              "extend-chain count",
+              "reachable count",
+              "active-bound count",
+              "sorted-offset count",
+              "constant-SUM count",
+              "second-run degree top-k");
+      case "FilterPushDownOptimizer" ->
+          List.of(
+              "cross-product-to-hash-join conversion",
+              "primary-key range scan",
+              "secondary index scan");
+      case "ProjectionPushDownOptimizer" ->
+          List.of("accumulate pruning", "order-by pruning", "intersect-build pruning");
+      case "HashJoinSIPOptimizer" ->
+          List.of("probe-to-build limit variant", "path masks", "recursive masks");
+      default -> List.of();
+    };
+  }
+
   private static SupportEntry pass(String nativeName, String scope) {
     return implemented("optimizer", nativeName, id(nativeName), Set.of(), scope);
+  }
+
+  private static SupportEntry partialPass(String nativeName, String implementedScope) {
+    return partial(
+        "optimizer",
+        nativeName,
+        id(nativeName),
+        Set.of(),
+        implementedScope
+            + "; placeholder sub-rules: "
+            + String.join(", ", placeholderSubRules(nativeName)));
   }
 
   /** {@code LBJ-optimizer-pass-} and the kebab-case native class name. */

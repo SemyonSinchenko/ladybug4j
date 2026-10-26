@@ -79,6 +79,11 @@ public final class Optimizer {
     LogicalPlan plan = new LogicalPlan(root, reference.result());
     if (context.estimates(root).isPresent()) {
       plan = plan.withEstimates(context.estimates(root).get());
+    } else if (context.estimatesAttached()) {
+      throw new PlannerInvariantException(
+          "optimizer pass "
+              + lastChanged
+              + ": changed the plan after estimate attach, so its estimates would be lost");
     }
     validate(plan, statement, PlanValidator.Checkpoint.PHYSICAL_MAPPING, lastChanged);
     return new OptimizedPlan(plan, new OptimizerTrace(context.statisticsState(), entries));

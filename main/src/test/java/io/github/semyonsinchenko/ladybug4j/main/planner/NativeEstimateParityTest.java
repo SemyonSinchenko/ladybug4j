@@ -156,14 +156,12 @@ class NativeEstimateParityTest {
       List<Step> found = null;
       for (List<LogicalOperator> candidate :
           combinations(JoinOrderEnumerator.enumerate(statement, new CanonicalRetention()))) {
-        List<OptimizerPass> passes = new ArrayList<>(PassSequence.nativeOrder().passes());
-        passes.set(0, forced(candidate));
         OptimizedPlan optimized =
             Optimizer.optimize(
                 statement,
                 Optional.of(statistics),
                 statistics.snapshotId(),
-                PassSequence.of(passes));
+                PassSequence.nativeOrder().replace("JoinOrder", forced(candidate)));
         List<Step> steps = steps(optimized.plan());
         if (shape(steps).equals(shape(expected))) {
           found = steps;

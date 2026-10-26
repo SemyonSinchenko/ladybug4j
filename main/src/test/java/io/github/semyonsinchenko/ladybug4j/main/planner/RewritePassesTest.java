@@ -27,8 +27,10 @@ import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.PrimaryKeyIndex;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ExpressionType;
 import io.github.semyonsinchenko.ladybug4j.planner.BooleanFolding;
+import io.github.semyonsinchenko.ladybug4j.planner.CanonicalRetention;
 import io.github.semyonsinchenko.ladybug4j.planner.Factorization;
 import io.github.semyonsinchenko.ladybug4j.planner.IndexAccessMode;
+import io.github.semyonsinchenko.ladybug4j.planner.JoinOrderEnumerator;
 import io.github.semyonsinchenko.ladybug4j.planner.JoinType;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Accumulate;
@@ -40,6 +42,7 @@ import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Extend;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Filter;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Flatten;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.HashJoin;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Intersect;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Limit;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.MultiplicityReducer;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.OrderBy;
@@ -51,6 +54,7 @@ import io.github.semyonsinchenko.ladybug4j.planner.PlanRewrites;
 import io.github.semyonsinchenko.ladybug4j.planner.PlanValidator;
 import io.github.semyonsinchenko.ladybug4j.planner.PlanValidator.Checkpoint;
 import io.github.semyonsinchenko.ladybug4j.planner.Planner;
+import io.github.semyonsinchenko.ladybug4j.planner.PrimaryKeyScan;
 import io.github.semyonsinchenko.ladybug4j.planner.PushedPredicate;
 import io.github.semyonsinchenko.ladybug4j.planner.ScanNodeTableType;
 import io.github.semyonsinchenko.ladybug4j.planner.SemiMaskPosition;
@@ -60,12 +64,15 @@ import io.github.semyonsinchenko.ladybug4j.planner.SipDependency;
 import io.github.semyonsinchenko.ladybug4j.planner.SipDirection;
 import io.github.semyonsinchenko.ladybug4j.planner.SipInfo;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalLong;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 
-/** The rewrite passes of the stage-17 optimizer, scenario by scenario (tasks 6.1 to 6.11). */
+/** The rewrite passes of the stage-17 optimizer, scenario by scenario. */
 class RewritePassesTest {
 
   private static <T extends LogicalOperator> T first(LogicalOperator root, Class<T> type) {
@@ -95,7 +102,7 @@ class RewritePassesTest {
 
   private static OptimizerPass pass(String name) {
     for (OptimizerPass pass : PassSequence.nativeOrder().passes()) {
-      if (pass.nativeName().equals(name) && pass.status() == OptimizerPass.Status.IMPLEMENTED) {
+      if (pass.nativeName().equals(name) && pass.status() != OptimizerPass.Status.PLACEHOLDER) {
         return pass;
       }
     }
@@ -454,6 +461,56 @@ class RewritePassesTest {
   }
 
   @Test
+  void tiedFiltersKeepNativeOrderEqualitiesFirstThenTopDown() {
+    BoundStatement queryTwenty = PlanEquivalenceTest.bound(20);
+    PlannerStatistics comments = new StatisticsBuilder().node("Comment", 1000).build();
+    for (Optional<PlannerStatistics> statistics :
+        List.of(Optional.of(comments), Optional.<PlannerStatistics>empty())) {
+      LogicalPlan plan = Optimizer.optimize(queryTwenty, statistics, comments.snapshotId()).plan();
+      List<Filter> filters = all(plan.root(), Filter.class);
+      assertEquals(2, filters.size(), plan.explain());
+      // Both estimate 0.1: the first collected top-down, c.length, is applied lowest.
+      assertTrue(filters.get(1).predicate().render().contains("c.length"), plan.explain());
+      assertTrue(filters.get(0).predicate().render().contains("CONTAINS"), plan.explain());
+      assertSameResults(queryTwenty, Planner.plan(queryTwenty), plan, 20);
+    }
+
+    BoundStatement mixed =
+        PlannerFixtures.bind(
+            "MATCH (p:Person) WHERE p.gender <> \"x\" AND p.firstName = \"A\" RETURN p.ID");
+    PlannerStatistics persons =
+        new StatisticsBuilder().node("Person", 1000, "firstName", 10).build();
+    for (Optional<PlannerStatistics> statistics :
+        List.of(Optional.of(persons), Optional.<PlannerStatistics>empty())) {
+      LogicalPlan plan = Optimizer.optimize(mixed, statistics, persons.snapshotId()).plan();
+      List<Filter> filters = all(plan.root(), Filter.class);
+      assertEquals(2, filters.size(), plan.explain());
+      // 1000 / NDV 10 ties 1000 x 0.1: the equality comes first in native order.
+      assertTrue(filters.get(1).predicate().render().contains("firstName"), plan.explain());
+      assertTrue(filters.get(0).predicate().render().contains("gender"), plan.explain());
+    }
+  }
+
+  @Test
+  void anExtensionPropertyComparisonIsHinted() {
+    BoundStatement statement =
+        PlannerFixtures.bind(
+            "MATCH (p:Person)-[s:studyAt]->(o:Organisation) WHERE s.classYear > 2000"
+                + " RETURN o.name");
+    LogicalPlan plan =
+        Optimizer.optimize(statement, Optional.empty(), TestStatistics.SNAPSHOT).plan();
+    Extend extend = first(plan.root(), Extend.class);
+    assertEquals(1, extend.pushedPredicates().size(), plan.explain());
+    PushedPredicate hint = extend.pushedPredicates().getFirst();
+    assertEquals("s.classYear", hint.property().render());
+    assertEquals("GREATER_THAN(s.classYear,2000)", hint.conjunct().render());
+    assertTrue(
+        all(plan.root(), Filter.class).stream()
+            .anyMatch(filter -> filter.predicate().equals(hint.conjunct())),
+        "the filter still applies the hinted conjunct");
+  }
+
+  @Test
   void aFilterAboveAnExtensionReachesItsScan() {
     BoundStatement statement =
         PlannerFixtures.bind(
@@ -724,8 +781,8 @@ class RewritePassesTest {
       while (keySide instanceof SemiMasker below) {
         keySide = below.child();
       }
-      java.util.Set<Object> keys = new java.util.HashSet<>();
-      for (java.util.Map<String, Object> row : LogicalPlanInterpreter.rows(keySide, graph)) {
+      Set<Object> keys = new HashSet<>();
+      for (Map<String, Object> row : LogicalPlanInterpreter.rows(keySide, graph)) {
         keys.add(row.get(masker.key().uniqueName()));
       }
       for (int target : SemiMaskTargets.resolve(plan, id)) {
@@ -781,21 +838,89 @@ class RewritePassesTest {
         "c",
         first(target.child(), ScanNodeTable.class).node().internalId().rawVariableName(),
         plan.explain());
+    // Native compares the planner cardinality an extension keeps from its input scan: 20000 from c
+    // reaches MIN_EXTEND_OUTPUT_FOR_PROBE_TO_BUILD_SIP (10000), 400 from post does not.
     CardinalityEstimator estimator =
         CardinalityEstimator.of(statement, statistics, CardinalityEstimator.Mode.PLANNING);
-    int below = 0;
-    for (Extend extend : all(outer.build(), Extend.class)) {
-      long cardinality = estimator.planningCardinality(Factorization.strip(extend));
-      boolean targeted = extend == target;
-      assertEquals(cardinality >= 10_000, targeted, describe(extend) + " " + cardinality);
-      below += targeted ? 0 : 1;
+    List<Extend> extensions = all(outer.build(), Extend.class);
+    assertEquals(2, extensions.size(), plan.explain());
+    for (Extend extend : extensions) {
+      String from =
+          first(extend.child(), ScanNodeTable.class).node().internalId().rawVariableName();
+      long expected = from.equals("c") ? 20_000 : 400;
+      assertEquals(expected, estimator.planningCardinality(Factorization.strip(extend)), from);
+      assertEquals(from.equals("c"), extend == target, describe(extend));
     }
-    assertEquals(1, below, "one build-side extension stays below the threshold");
     List<String> sip = reasons(optimized, "HashJoinSIPOptimizer");
     assertTrue(
         sip.stream().anyMatch(reason -> reason.startsWith(describe(outer) + ": PROBE_TO_BUILD, ")),
         String.join("\n", sip));
     assertSameResults(statement, Planner.plan(statement), plan, 0);
+  }
+
+  @Test
+  void anIntersectionGetsOnlyProbeToBuildNodeScanMasks() {
+    BoundStatement statement = PlanEquivalenceTest.bound(30);
+    LogicalOperator graphPlan = null;
+    for (LogicalOperator candidate :
+        JoinOrderEnumerator.enumerate(statement, new CanonicalRetention()).getFirst().plans()) {
+      if (first(candidate, Intersect.class) != null) {
+        graphPlan = candidate;
+        break;
+      }
+    }
+    assertTrue(graphPlan != null, "query 30 enumerates an intersection");
+    OptimizedPlan optimized = optimizeForced(statement, graphPlan);
+    Intersect intersect = first(optimized.plan().root(), Intersect.class);
+    String explain = optimized.plan().explain();
+    assertEquals(SipInfo.PROBE_TO_BUILD, intersect.sipInfo(), explain);
+    assertTrue(first(intersect.probe(), Accumulate.class) != null, explain);
+    List<SemiMasker> maskers = all(intersect.probe(), SemiMasker.class);
+    assertFalse(maskers.isEmpty(), explain);
+    for (SemiMasker masker : maskers) {
+      assertEquals(SemiMaskTargetType.SCAN_NODE, masker.targetType(), explain);
+      assertTrue(intersect.keyNodeIds().contains(masker.key()), explain);
+    }
+    for (LogicalOperator build : intersect.builds()) {
+      assertNull(first(build, SemiMasker.class), "builds get no masker\n" + explain);
+    }
+    assertTrue(
+        reasons(optimized, "HashJoinSIPOptimizer").stream()
+            .anyMatch(reason -> reason.endsWith(": PROBE_TO_BUILD node-scan masks")),
+        String.join("\n", reasons(optimized, "HashJoinSIPOptimizer")));
+    assertSameResults(statement, Planner.plan(statement), optimized.plan(), 30);
+
+    Intersect original = first(graphPlan, Intersect.class);
+    Intersect prohibited =
+        new Intersect(
+            original.intersectNodeId(),
+            original.keyNodeIds(),
+            new SipInfo(
+                SemiMaskPosition.PROHIBIT,
+                original.sipInfo().dependency(),
+                original.sipInfo().direction()),
+            original.probe(),
+            original.builds(),
+            null);
+    LogicalOperator prohibitedPlan =
+        PlanRewrites.transformUp(
+            graphPlan, operator -> operator == original ? prohibited : operator);
+    OptimizedPlan declined = optimizeForced(statement, prohibitedPlan);
+    assertNull(first(declined.plan().root(), SemiMasker.class), declined.plan().explain());
+    assertTrue(
+        reasons(declined, "HashJoinSIPOptimizer").stream()
+            .anyMatch(reason -> reason.endsWith(": SIP declined, PROHIBIT")),
+        String.join("\n", reasons(declined, "HashJoinSIPOptimizer")));
+  }
+
+  /** The native pipeline without statistics over a forced graph plan. */
+  private static OptimizedPlan optimizeForced(BoundStatement statement, LogicalOperator graphPlan) {
+    return Optimizer.optimize(
+        statement,
+        Optional.empty(),
+        0,
+        PassSequence.nativeOrder()
+            .replace("JoinOrder", NativeEstimateParityTest.forced(List.of(graphPlan))));
   }
 
   @Test
@@ -1046,7 +1171,7 @@ class RewritePassesTest {
             List.of(),
             ScanNodeTableType.PRIMARY_KEY_SCAN,
             Optional.of(
-                new io.github.semyonsinchenko.ladybug4j.planner.PrimaryKeyScan(
+                new PrimaryKeyScan(
                     (BoundExpression.PropertyExpression) keyFilter.predicate().children().get(0),
                     keyFilter.predicate().children().get(1),
                     IndexAccessMode.NATIVE)),
@@ -1213,7 +1338,7 @@ class RewritePassesTest {
             List.of(),
             ScanNodeTableType.PRIMARY_KEY_SCAN,
             Optional.of(
-                new io.github.semyonsinchenko.ladybug4j.planner.PrimaryKeyScan(
+                new PrimaryKeyScan(
                     (BoundExpression.PropertyExpression) keyEquality.children().get(0),
                     keyEquality.children().get(1),
                     IndexAccessMode.NATIVE)),

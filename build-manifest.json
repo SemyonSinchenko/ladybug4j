@@ -1512,7 +1512,7 @@
         "status": "PARTIAL",
         "diagnosticId": "LBJ-optimizer-pass-count-rel-table-optimizer",
         "ownership": [],
-        "supportedScope": "first run: the basic COUNT_REL_TABLE rewrite of a keyless COUNT(*) or COUNT(rel._ID) over one unfiltered single-label extension from a property-free scan; the anti-edge, extend-chain, reachable, active-bound, sorted-offset, constant-SUM, and second-run degree top-k rewrites are placeholders"
+        "supportedScope": "first run: the basic COUNT_REL_TABLE rewrite of a keyless COUNT(*) or COUNT(rel._ID) over one unfiltered single-label extension from a property-free scan; placeholder sub-rules: anti-edge count, extend-chain count, reachable count, active-bound count, sorted-offset count, constant-SUM count, second-run degree top-k"
       },
       {
         "area": "optimizer",
@@ -1528,7 +1528,7 @@
         "status": "PARTIAL",
         "diagnosticId": "LBJ-optimizer-pass-filter-push-down-optimizer",
         "ownership": [],
-        "supportedScope": "pushes through filters, cross products, and extensions; estimate-ordered re-application; primary-key scans by index mode; zone-map hints; no cross-product-to-hash-join conversion, range or secondary index scans"
+        "supportedScope": "pushes through filters, cross products, and extensions; estimate-ordered re-application; primary-key scans by index mode; zone-map hints; placeholder sub-rules: cross-product-to-hash-join conversion, primary-key range scan, secondary index scan"
       },
       {
         "area": "optimizer",
@@ -1552,7 +1552,7 @@
         "status": "PARTIAL",
         "diagnosticId": "LBJ-optimizer-pass-hash-join-sip-optimizer",
         "ownership": [],
-        "supportedScope": "build-to-probe and probe-to-build semi masks on node scans and neighbour extensions of inner hash joins and probe-to-build node-scan masks of intersections; no probe-to-build limit variant, path, or recursive masks"
+        "supportedScope": "build-to-probe and probe-to-build semi masks on node scans and neighbour extensions of inner hash joins and probe-to-build node-scan masks of intersections; placeholder sub-rules: probe-to-build limit variant, path masks, recursive masks"
       },
       {
         "area": "optimizer",
@@ -1576,7 +1576,7 @@
         "status": "PARTIAL",
         "diagnosticId": "LBJ-optimizer-pass-projection-push-down-optimizer",
         "ownership": [],
-        "supportedScope": "drops unused scan and extension properties and hash-join build payload; no accumulate, order-by, or intersect-build pruning"
+        "supportedScope": "drops unused scan and extension properties and hash-join build payload; placeholder sub-rules: accumulate pruning, order-by pruning, intersect-build pruning"
       },
       {
         "area": "optimizer",

@@ -2,6 +2,7 @@ package io.github.semyonsinchenko.ladybug4j.storage;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -121,6 +122,13 @@ class RelDirectionStatisticsTest {
   }
 
   @Test
+  void boundKeysAreUniqueExactlyUpToDegreeOne() {
+    assertTrue(new RelDirectionStatistics(0, 0, 0).boundKeysUnique(), "no relationships");
+    assertTrue(new RelDirectionStatistics(5, 5, 1).boundKeysUnique(), "degree one");
+    assertFalse(new RelDirectionStatistics(6, 5, 2).boundKeysUnique(), "degree two");
+  }
+
+  @Test
   @Timeout(300)
   void aPassAllocatesNothingPerNode() {
     RelTable small = opened.relTables().get("isSubclassOf");
@@ -232,6 +240,46 @@ class RelDirectionStatisticsTest {
             hideRows ? "hidden rows" : "clean");
         assertBalanced(0, built.file(), hideRows ? "hidden rows" : "clean");
       }
+    }
+  }
+
+  /**
+   * The visibility path, taken when version records hide rows, allocates no more than the clean
+   * path over the same two node groups: only the per-group header column shells, never per node.
+   */
+  @Test
+  @Timeout(300)
+  void aPassOverHiddenRowsAllocatesNothingPerNode(@TempDir Path tempDir) {
+    long clean = multiGroupPassBytes(tempDir.resolve("clean"), new long[0]);
+    long hidden = multiGroupPassBytes(tempDir.resolve("hidden"), new long[] {1, 2050, 4000});
+    AllocationBudget.assertRowCountIndependent(
+        "hidden-row degree pass", clean, hidden, PASS_BUDGET_BYTES);
+  }
+
+  private long multiGroupPassBytes(Path directory, long[] hidden) {
+    long[][] lists = multiGroupLists();
+    SyntheticCsrTable.Builder builder =
+        SyntheticCsrTable.relationship("multiGroup", 21, 2, 3)
+            .direction(RelDirection.FWD, lists)
+            .rows(lists.length, MULTI_GROUP_DESTINATIONS);
+    if (hidden.length > 0) {
+      builder.hideRows(RelDirection.FWD, hidden);
+    }
+    try (SyntheticCsrTable.Built built = build(builder, directory)) {
+      RelTable table = built.open().tables().get(0);
+      long bytes;
+      try (RelTableScanState state =
+          table.scan(
+              built.file().acquireReadSnapshot(), RelDirection.FWD, List.of(0), governor, scope)) {
+        long[] totals = new long[3];
+        Runnable noCancellation = () -> {};
+        bytes =
+            AllocationBudget.bytesPerIteration(
+                2_000, 200, () -> state.accumulateDegreeStatistics(totals, noCancellation));
+        assertEquals(0, state.frames().outstandingPins());
+      }
+      assertBalanced(0, built.file(), "multi-group allocation");
+      return bytes;
     }
   }
 

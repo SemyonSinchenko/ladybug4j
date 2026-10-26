@@ -12,6 +12,15 @@ import io.github.semyonsinchenko.ladybug4j.main.planner.InMemoryGraph.Planted;
 import io.github.semyonsinchenko.ladybug4j.optimizer.OptimizedPlan;
 import io.github.semyonsinchenko.ladybug4j.optimizer.Optimizer;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.CountRelTable;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.CrossProduct;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.DummyScan;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.EmptyResult;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Extend;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.HashJoin;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Intersect;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.ScanNodeTable;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalPlan;
 import io.github.semyonsinchenko.ladybug4j.planner.PlanEstimates;
 import io.github.semyonsinchenko.ladybug4j.planner.PlanValidator;
@@ -41,8 +50,9 @@ class BenchmarkOptimizationTest {
   }
 
   /**
-   * Every operator carries a non-negative estimate, and explain prints exactly one estimate line
-   * per operator. The root cost's value is checked by hand in {@code CardinalityEstimatorTest}.
+   * Every operator carries a non-negative estimate whose cost is the native cost formula over the
+   * final cardinalities and costs of its children, and explain prints exactly one estimate line per
+   * operator.
    */
   static void assertEveryOperatorHasOneEstimate(LogicalPlan plan, String label) {
     PlanEstimates estimates = plan.estimates().orElseThrow();
@@ -52,6 +62,12 @@ class BenchmarkOptimizationTest {
           estimates.cardinality(id) >= 1 && estimates.cost(id) >= 0,
           label + " #" + id + "\n" + plan.explain());
     }
+    for (int id = 0; id < plan.operators().size(); id++) {
+      assertEquals(
+          expectedFinalCost(plan, estimates, plan.operator(id)),
+          estimates.cost(id),
+          label + " cost of #" + id + "\n" + plan.explain());
+    }
     String explain = plan.explain();
     int lines = 0;
     for (String line : explain.split("\n")) {
@@ -60,6 +76,54 @@ class BenchmarkOptimizationTest {
       }
     }
     assertEquals(plan.operators().size(), lines, label + "\n" + explain);
+  }
+
+  /**
+   * Native cost formulas over final estimates, where every group multiplier is one: scans cost
+   * nothing, an extension adds input and output cardinality, a hash join adds probe and output
+   * cardinality and twice the build cardinality, an intersection adds probe cardinality and build
+   * costs, a cross product costs both cardinalities, and any other operator keeps its child's cost.
+   */
+  private static long expectedFinalCost(
+      LogicalPlan plan, PlanEstimates estimates, LogicalOperator operator) {
+    return switch (operator) {
+      case ScanNodeTable ignored -> 0;
+      case CountRelTable ignored -> 0;
+      case DummyScan ignored -> 0;
+      case EmptyResult ignored -> 0;
+      case Extend extend ->
+          cost(plan, estimates, extend.child())
+              + cardinality(plan, estimates, extend.child())
+              + cardinality(plan, estimates, extend);
+      case HashJoin join ->
+          cost(plan, estimates, join.probe())
+              + cost(plan, estimates, join.build())
+              + cardinality(plan, estimates, join.probe())
+              + cardinality(plan, estimates, join)
+              + 2 * cardinality(plan, estimates, join.build());
+      case Intersect intersect -> {
+        long cost =
+            cost(plan, estimates, intersect.probe())
+                + cardinality(plan, estimates, intersect.probe());
+        for (LogicalOperator build : intersect.builds()) {
+          cost += cost(plan, estimates, build);
+        }
+        yield cost;
+      }
+      case CrossProduct crossProduct ->
+          cardinality(plan, estimates, crossProduct.probe())
+              + cardinality(plan, estimates, crossProduct.build());
+      default -> cost(plan, estimates, operator.children().getFirst());
+    };
+  }
+
+  private static long cost(LogicalPlan plan, PlanEstimates estimates, LogicalOperator operator) {
+    return estimates.cost(plan.operatorId(operator));
+  }
+
+  private static long cardinality(
+      LogicalPlan plan, PlanEstimates estimates, LogicalOperator operator) {
+    return estimates.cardinality(plan.operatorId(operator));
   }
 
   @Test

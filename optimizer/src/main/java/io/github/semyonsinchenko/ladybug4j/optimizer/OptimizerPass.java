@@ -15,9 +15,13 @@ import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
  */
 public interface OptimizerPass {
 
-  /** Whether a pass is implemented or a disclosed no-op placeholder. */
+  /**
+   * Whether a pass is implemented, implemented with disclosed placeholder sub-rules ({@link
+   * OptimizerContracts#placeholderSubRules}), or a disclosed no-op placeholder.
+   */
   enum Status {
     IMPLEMENTED,
+    PARTIAL,
     PLACEHOLDER
   }
 

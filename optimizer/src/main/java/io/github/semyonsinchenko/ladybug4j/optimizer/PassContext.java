@@ -101,6 +101,11 @@ public final class PassContext {
     return root == estimatedRoot ? Optional.ofNullable(estimates) : Optional.empty();
   }
 
+  /** Whether estimate attach ran, whatever root it estimated. */
+  boolean estimatesAttached() {
+    return estimatedRoot != null;
+  }
+
   void attachEstimates(LogicalOperator root, PlanEstimates estimates) {
     this.estimatedRoot = root;
     this.estimates = estimates;

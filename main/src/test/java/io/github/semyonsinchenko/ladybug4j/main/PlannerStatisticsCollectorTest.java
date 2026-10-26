@@ -47,10 +47,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 /**
- * Statistics of the optimizer fixture database through {@link PlannerStatisticsCollector} (task
- * 4.4): counts equal the native oracle's, each table is collected once per open database, a failed
- * or cancelled collection publishes nothing, the collection lock wait is bounded, and leases, pins,
- * and governor reservations return to their baseline on success, failure, and cancellation.
+ * Statistics of the optimizer fixture database through {@link PlannerStatisticsCollector}: counts
+ * equal the native oracle's, each table is collected once per open database, a failed or cancelled
+ * collection publishes nothing, the collection lock wait is bounded, and leases, pins, and governor
+ * reservations return to their baseline on success, failure, and cancellation.
  */
 class PlannerStatisticsCollectorTest {
 
@@ -205,11 +205,13 @@ class PlannerStatisticsCollectorTest {
         collector(database.metadata, database.snapshot.catalog(), closed);
     CancellationException scopeClosed =
         assertThrows(CancellationException.class, () -> cancelled.collect(knows));
-    assertTrue(scopeClosed.getMessage().contains("knows"), scopeClosed.getMessage());
-    assertEquals(1, cancelled.nodePasses(), "Person was computed before knows was cancelled");
-    assertEquals(0, cancelled.cachedTables(), "the cancelled call published nothing");
-    cancelled.collect(personOnly);
-    assertEquals(2, cancelled.nodePasses(), "Person is recomputed, so it was not published");
+    assertTrue(scopeClosed.getMessage().contains("cancelled"), scopeClosed.getMessage());
+    CancellationException nodeOnlyClosed =
+        assertThrows(CancellationException.class, () -> cancelled.collect(personOnly));
+    assertTrue(nodeOnlyClosed.getMessage().contains("closed"), nodeOnlyClosed.getMessage());
+    assertEquals(0, cancelled.nodePasses(), "a closed scope is reported before any read");
+    assertEquals(0, cancelled.directionPasses());
+    assertEquals(0, cancelled.cachedTables(), "the cancelled calls published nothing");
     assertBalanced(baseline, "scope cancellation");
 
     PlannerStatisticsCollector fresh =
@@ -396,7 +398,15 @@ class PlannerStatisticsCollectorTest {
                 header.dataFileNumPages() + 3,
                 header.databaseId(),
                 header.storageVersion(),
+                header.headerFormatVersion()),
+            new DatabaseHeader(
+                new PageRange(catalog.startPageIdx(), catalog.numPages() + 1),
+                metadata,
+                header.dataFileNumPages() - 961,
+                header.databaseId(),
+                header.storageVersion(),
                 header.headerFormatVersion()));
+    assertTrue(header.dataFileNumPages() > 961, "the compensating change stays in range");
     for (DatabaseHeader other : checkpointed) {
       assertNotEquals(tag, PlannerStatisticsCollector.snapshotIdOf(other), other.toString());
     }

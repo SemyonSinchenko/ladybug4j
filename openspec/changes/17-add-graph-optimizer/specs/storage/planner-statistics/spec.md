@@ -61,11 +61,15 @@ Statistics SHALL be collected lazily per table, at most once per opened database
 - **WHEN** statistics collection completes, fails, or is cancelled
 - **THEN** lease, pin, and governor balances return to their baseline, and after failure or cancellation no table's statistics are cached
 
+#### Scenario: Closed scope
+- **WHEN** a collection is requested under a closed scope, including one that binds only node tables
+- **THEN** it fails with a cancellation before any table statistics are computed, and nothing is cached
+
 ### Requirement: Statistics snapshot tag
 Statistics SHALL be tagged with a snapshot identity derived from the database ID, the catalog and metadata page ranges, and the data-file page count of the header, which a native checkpoint rewrites.
 
 #### Scenario: Checkpoint changes the tag
-- **WHEN** two headers differ only in the catalog page range, the metadata page range, or the data-file page count
+- **WHEN** two headers differ only in the catalog page range, the metadata page range, or the data-file page count, including changes to two fields that a linear fold would cancel
 - **THEN** their snapshot tags differ
 
 ### Requirement: Concurrent collection

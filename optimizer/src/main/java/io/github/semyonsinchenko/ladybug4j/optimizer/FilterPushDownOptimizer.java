@@ -24,7 +24,8 @@ import java.util.Optional;
  * Filters are collected through filters and cross products, and, unlike native, through extensions
  * to the lowest operator whose scope evaluates them; any other operator starts a new pushdown in
  * each child. Collected filters are re-applied above the operator where they stop, the one with the
- * lowest estimate first, ties in plan order (bottom-up); without statistics plan order is kept.
+ * lowest estimate first, ties in native order: equalities, then the others, each top-down. Without
+ * statistics they are applied in that order, the first lowest.
  *
  * <p>At a single-table node scan a primary-key equality with a constant (the planner's lookup
  * candidate) becomes a primary-key scan when the statistics report its index as {@code NATIVE} or
@@ -43,18 +44,22 @@ final class FilterPushDownOptimizer extends NativePass {
   }
 
   @Override
+  public Status status() {
+    return Status.PARTIAL;
+  }
+
+  @Override
   public LogicalOperator apply(LogicalOperator root, PassContext context) {
     return push(root, List.of(), context);
   }
 
-  /** {@code operator} with {@code predicates} (bottom-up plan order) pushed into it. */
+  /** {@code operator} with {@code predicates} (top-down plan order) pushed into it. */
   private static LogicalOperator push(
       LogicalOperator operator, List<BoundExpression> predicates, PassContext context) {
     return switch (operator) {
       case Filter filter -> {
-        List<BoundExpression> collected = new ArrayList<>();
+        List<BoundExpression> collected = new ArrayList<>(predicates);
         collected.add(filter.predicate());
-        collected.addAll(predicates);
         LogicalOperator pushed = push(filter.child(), collected, context);
         yield predicates.isEmpty() && sameFilterChain(filter, pushed) ? filter : pushed;
       }
@@ -230,12 +235,15 @@ final class FilterPushDownOptimizer extends NativePass {
     context.reason(Describe.operator(operator) + ": zone-map hints " + conjuncts);
   }
 
-  /** Native {@code tryConvert} conjuncts per property, in property then conjunct order. */
+  /**
+   * Native {@code tryConvert} conjuncts per property, in property then {@link #nativeOrder} order.
+   */
   private static List<PushedPredicate> hints(
       List<PropertyExpression> properties, List<BoundExpression> predicates) {
     List<PushedPredicate> result = new ArrayList<>();
+    List<BoundExpression> ordered = nativeOrder(predicates);
     for (PropertyExpression property : properties) {
-      for (BoundExpression predicate : predicates) {
+      for (BoundExpression predicate : ordered) {
         if (PredicateForms.isColumnPredicate(property, predicate)) {
           result.add(new PushedPredicate(property, predicate));
         }
@@ -245,14 +253,35 @@ final class FilterPushDownOptimizer extends NativePass {
   }
 
   /**
+   * Native {@code PredicateSet::getAllPredicates}: equalities first, then the other predicates,
+   * each in collection (top-down plan) order.
+   */
+  private static List<BoundExpression> nativeOrder(List<BoundExpression> predicates) {
+    List<BoundExpression> ordered = new ArrayList<>(predicates.size());
+    for (BoundExpression predicate : predicates) {
+      if (PredicateForms.isEquality(predicate)) {
+        ordered.add(predicate);
+      }
+    }
+    for (BoundExpression predicate : predicates) {
+      if (!PredicateForms.isEquality(predicate)) {
+        ordered.add(predicate);
+      }
+    }
+    return ordered;
+  }
+
+  /**
    * Native {@code appendFiltersStatsAware}: repeatedly applies the predicate with the lowest
-   * estimate over the current root, ties to the first in plan order; plan order without statistics.
+   * estimate over the current root, ties to the first in {@link #nativeOrder}; without statistics
+   * native {@code appendFilters} applies them in that order, the first lowest.
    */
   private static LogicalOperator reapply(
-      LogicalOperator operator, List<BoundExpression> predicates, PassContext context) {
-    if (predicates.isEmpty()) {
+      LogicalOperator operator, List<BoundExpression> collected, PassContext context) {
+    if (collected.isEmpty()) {
       return operator;
     }
+    List<BoundExpression> predicates = nativeOrder(collected);
     if (context.planningEstimator().isEmpty()) {
       LogicalOperator result = operator;
       for (BoundExpression predicate : predicates) {

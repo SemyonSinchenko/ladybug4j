@@ -95,7 +95,7 @@ See `proposal.md` for motivation. The contract is in three spec deltas: `optimiz
 - **Unnecessary distinct.** Native `RemoveUnnecessaryDistinctOptimizer` accepts a key that is the primary key of every bound table, which drops deduplication of colliding values over a multi-table scan. Ladybug4j applies the primary-key rule only to a single-table scan; internal-ID keys are unique on any scan. This is a divergence.
 - **Probe-to-build extension targets.** Native `tryApplySemiMask` erases extensions below `MIN_EXTEND_OUTPUT_FOR_PROBE_TO_BUILD_SIP` from its candidate list, and its masker targets only the rest. A Ladybug4j `EXTEND_NBR_NODE` semi masker therefore names its target extensions, and target resolution respects those names.
 - **Mid-pipeline estimates.** Native passes such as SIP and the re-applied filter order read the cardinalities that planning stored on surviving operators. Ladybug4j plans carry no mutable cardinalities, so these passes use planner-time estimates of the factorization reconstruction of the current plan. The formulas are the same; only operators that native passes create mid-pipeline can differ.
-- **Filter pushdown.** Native pushes through `FILTER` and `CROSS_PRODUCT` and ends at `SCAN_NODE_TABLE`. At an `EXTEND` it only attaches column predicates to the extension's properties and re-applies the collected filters above it. Ladybug4j pushes filters below extensions, as the spec requires. That is a semantics-preserving divergence. Predicates are collected equalities first, then the others, each in top-down order. They are re-applied by ascending estimate, first index on ties.
+- **Filter pushdown.** Native pushes through `FILTER` and `CROSS_PRODUCT` and ends at `SCAN_NODE_TABLE`. At an `EXTEND` it only attaches column predicates to the extension's properties and re-applies the collected filters above it. Ladybug4j pushes filters below extensions, as the spec requires. That is a semantics-preserving divergence. Predicates are collected equalities first, then the others, each in top-down order (`PredicateSet::getAllPredicates`). They are re-applied by ascending estimate, first index on ties; without statistics they are applied in that order, the first lowest (`appendFilters`). Zone-map hints take conjuncts in the same order.
 - **Projection pushdown.** Native does not prune scan properties. It prunes hash-join build payloads, accumulate and order-by inputs, and intersect builds, and it records whether an extension scans the neighbour ID. The scan and extension property pruning the spec requires is a Ladybug4j divergence.
 - **Boolean folding.** Native treats null as false inside `AND` and `NOT`, which is not three-valued under `NOT`. When several conjuncts remain, it keeps only the first. Ladybug4j folds with three-valued logic over literal operands only.
 - **Trivial nodes.** Native DP joins a property-free node through its scan, and `RemoveUnnecessaryJoinOptimizer` drops that join later. Ladybug4j's enumerator never does (stage-13 divergence), so complete-plan costs differ for graphs with trivial nodes. For example, for the fixture query `extend-unique`, native costs scan `c` → extend → join `pl` at 1700 and picks scan `pl` → extend → join `c` at 1350. Ladybug4j costs the first without the join at 800. The estimator parity tests therefore estimate native's chosen shape, found among the enumerated plans, rather than Ladybug4j's choice.
@@ -154,7 +154,7 @@ When a table's statistics are present but one column has no HyperLogLog, native 
 ```java
 interface OptimizerPass {           // existing stage-02 marker, now with a body
   String nativeName();
-  PassStatus status();              // IMPLEMENTED or PLACEHOLDER
+  PassStatus status();              // IMPLEMENTED, PARTIAL, or PLACEHOLDER
   LogicalOperator apply(LogicalOperator root, PassContext context);
 }
 ```
@@ -164,6 +164,7 @@ interface OptimizerPass {           // existing stage-02 marker, now with a body
 - **Changed** means `result != root`. Copy-on-write already guarantees identity for untouched trees, so a pass needs no flag.
 - `PassSequence` becomes the fixed `List<OptimizerPass>` in native order. A test pins it against the manifest's native order.
 - Placeholder passes are singleton instances whose `apply` returns `root`. Each has a support entry `LBJ-optimizer-pass-<name>`.
+- A pass whose support entry is `PARTIAL` reports `PARTIAL`. `OptimizerContracts.placeholderSubRules` lists its placeholder sub-rules, and the entry's scope ends with them. The second `CountRelTableOptimizer` run is a placeholder position of the same partial entry.
 
 **Ladybug4j-only steps and their positions:**
 1. **Join order (step 0).** Runs before pass 1. In native this happens inside the planner. Ladybug4j's planner is statistics-free, so the optimizer re-plans.
@@ -172,13 +173,13 @@ interface OptimizerPass {           // existing stage-02 marker, now with a body
 4. **Estimate attach.** Runs after the last native pass. It replaces `CardinalityUpdater` and runs always, not only for explain.
 
 Checkpoints:
-- `FLATTEN_FREE` after `ExistenceRewriter`;
+- `FLATTEN_FREE` after the position right before `FactorizationRewriter`, the second `CountRelTableOptimizer` run, so that every pass before factorization reconstruction is checked;
 - `FACTORIZED` after `FactorizationRewriter`;
 - `PHYSICAL_MAPPING` at the end.
 
-Checkpoints belong to positions of `PassSequence`, not to pass objects. A replaced pass keeps its position's checkpoint, and a pass inserted after a checkpointed position runs before that checkpoint.
+Checkpoints belong to positions of `PassSequence`, not to pass objects. A replaced pass keeps its position's checkpoint, and a pass inserted after a checkpointed position runs before that checkpoint. `replace(name, occurrence, pass)` addresses a native pass that runs twice; the name-only forms address its first run.
 
-A failure is wrapped with the name of the last pass that changed the plan, keeping the original failure as its cause.
+A failure is wrapped with the name of the last pass that changed the plan, keeping the original failure as its cause. A pass that changes the plan after estimate attach fails the same way, because its estimates would otherwise be dropped silently.
 
 ### D4. Estimator and cost model over immutable plans
 
@@ -186,7 +187,7 @@ A failure is wrapped with the name of the last pass that changed the plan, keepi
 
 Planner flattens are costed as native `appendFlattenIfNecessary` does: the cardinality is multiplied by the flattened group's multiplier. This applies only during join-order selection. Estimates on the final plan are recomputed on the reconstructed plan, as `CardinalityUpdater` does. Costs on the final plan apply the cost formulas to those final cardinalities (task 1.1 correction "Final-plan costs").
 
-Arithmetic is in `double`, rounded and saturated to `long` at each operator, matching native `cardinality_t` multiplication helpers. Task 1.1 records the exact native rounding, and the estimator follows it.
+Arithmetic is in `double`, rounded and saturated to `long` at each operator, matching native `cardinality_t` multiplication helpers. Task 1.1 records the exact native rounding, and the estimator follows it. A hash-join or intersection quotient whose numerator or denominator product overflows is computed exactly and then saturated, so saturating the product first never shrinks the quotient. Every estimate is at least 1, except a final literal `LIMIT 0`, which native `CardinalityUpdater::visitLimit` sets to its count.
 
 `NativeCostModel.cost(plan)` returns the cached cost. It is passed to `CostBasedRetention`, so DP retention and the final choice use one model.
 
@@ -269,7 +270,7 @@ The interpreter gains semantics for both:
 
 - **`HyperLogLog.estimate(byte[] registers)`.** Ports the native `count()` (P=6, M=64, native bias correction and small-range rule), as recorded in task 1.1. It validates the register length (64) and the register range before use.
 - **`RelDirectionStatistics.compute(RelTable, RelDirection, ReadSnapshot)`.** Walks node offsets in node-group batches using the stage-16 batched header decode. It accumulates `numRows`, `numActiveBoundNodes`, and `maxDegree` in worker-local primitives. It allocates nothing per node, holds no lease after return, checks scope closure before opening the scan state, and checks cancellation per node group.
-- **`PlannerStatisticsCollector` (`:main`).** Computes per-table statistics lazily on first request and caches them for the life of the storage handles. Statistics are immutable after publication, and the database is read-only, so the epoch never changes within a handle. A call's statistics reach the cache only after every table it needs is collected. Collection is serialized by a lock waited for at most `DEFAULT_LOCK_WAIT` (2 minutes): `IllegalStateException` on timeout, `CancellationException` on interrupt. The `snapshotId` folds the database ID with the header's catalog page range, metadata page range, and data-file page count, which a `v0.21.1` checkpoint rewrites. PK mode comes from `IndexDescriptor.effectiveMode` without triggering a rebuild.
+- **`PlannerStatisticsCollector` (`:main`).** Computes per-table statistics lazily on first request and caches them for the life of the storage handles. A closed scope is reported as cancellation right after the lock is taken, before any table is read. Statistics are immutable after publication, and the database is read-only, so the epoch never changes within a handle. A call's statistics reach the cache only after every table it needs is collected. Collection is serialized by a lock waited for at most `DEFAULT_LOCK_WAIT` (2 minutes): `IllegalStateException` on timeout, `CancellationException` on interrupt. The `snapshotId` folds the database ID with the header's catalog page range, metadata page range, and data-file page count, which a `v0.21.1` checkpoint rewrites. Each step applies the SplitMix64 finalizer, so compensating changes to two fields do not collide as they would under a linear fold. PK mode comes from `IndexDescriptor.effectiveMode` without triggering a rebuild.
 
 ### D10. Fixtures
 
@@ -295,7 +296,7 @@ Estimator tests compare against those cardinalities. Interpreter tests do not us
   - `PlannerStatistics`.
 - `StorageContracts` gains the statistics entries.
 - `support-matrix.json`, `build-manifest.json`, `docs/architecture-map.md`, and the placeholder audit are updated in the same change.
-- `OptimizedPlan(LogicalPlan plan, OptimizerTrace trace)` is the return type. `trace.render()` prints one line per pass (`<n> <NativeName> IMPLEMENTED|PLACEHOLDER changed|unchanged`), followed by indented reason lines. The plan's explain is the stage-14 explain with estimates.
+- `OptimizedPlan(LogicalPlan plan, OptimizerTrace trace)` is the return type. `trace.render()` prints one line per pass (`<n> <NativeName> IMPLEMENTED|PARTIAL|PLACEHOLDER changed|unchanged`), followed by indented reason lines. The plan's explain is the stage-14 explain with estimates.
 
 ## Risks / Trade-offs
 

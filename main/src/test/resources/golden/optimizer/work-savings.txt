@@ -74,9 +74,10 @@ q19 seed=2 reference rows=101 props=13 edges=32 flattened=6 optimized rows=101 p
   reference: #0 LIMIT=1 #1 MULTIPLICITY_REDUCER=1 #2 PROJECTION=1 #3 ORDER_BY=1 #4 PROJECTION=2 #5 AGGREGATE=2 #6 PROJECTION=9 #7 HASH_JOIN=9 #8 HASH_JOIN=22 #9 EXTEND=22 #10 EXTEND=10 #11 FLATTEN=6 #12 SCAN_NODE_TABLE=6 #13 SCAN_NODE_TABLE=3 #14 FILTER=2 #15 SCAN_NODE_TABLE=4
   optimized: #0 PROJECTION=1 #1 ORDER_BY=1 #2 PROJECTION=2 #3 AGGREGATE=2 #4 PROJECTION=9 #5 HASH_JOIN=9 #6 FLATTEN=3 #7 SCAN_NODE_TABLE=3 #8 SEMI_MASKER=9 #9 HASH_JOIN=9 #10 FLATTEN=3 #11 SCAN_NODE_TABLE=3 #12 SEMI_MASKER=9 #13 PROJECTION=9 #14 EXTEND=9 #15 FLATTEN=6 #16 EXTEND=6 #17 FLATTEN=2 #18 FILTER=2 #19 SCAN_NODE_TABLE=4
   regression: flattened 6->14: the tag-filter-first order flattens every hop and both join probes; property reads drop 13->10 and expanded edges 32->15
-q20 seed=1 reference rows=12 props=21 edges=0 flattened=0 optimized rows=12 props=21 edges=0 flattened=0
+q20 seed=1 reference rows=12 props=21 edges=0 flattened=0 optimized rows=16 props=21 edges=0 flattened=0
   reference: #0 PROJECTION=1 #1 AGGREGATE=1 #2 PROJECTION=1 #3 FILTER=1 #4 FILTER=1 #5 SCAN_NODE_TABLE=7
-  optimized: #0 PROJECTION=1 #1 AGGREGATE=1 #2 PROJECTION=1 #3 FILTER=1 #4 FILTER=1 #5 SCAN_NODE_TABLE=7
+  optimized: #0 PROJECTION=1 #1 AGGREGATE=1 #2 PROJECTION=1 #3 FILTER=1 #4 FILTER=5 #5 SCAN_NODE_TABLE=7
+  regression: rows 12->16: both filters estimate 0.1, so the tie keeps native top-down collection order and applies c.length > 1000 first, which passes 5 of 7 seeded comments where CONTAINS passes 1
 q21 seed=4 reference rows=23 props=14 edges=1 flattened=1 optimized rows=30 props=13 edges=1 flattened=0
   reference: #0 PROJECTION=1 #1 AGGREGATE=1 #2 PROJECTION=1 #3 HASH_JOIN=1 #4 EXTEND=1 #5 FLATTEN=1 #6 FILTER=1 #7 SCAN_NODE_TABLE=2 #8 FILTER=4 #9 FILTER=4 #10 SCAN_NODE_TABLE=6
   optimized: #0 PROJECTION=1 #1 AGGREGATE=1 #2 LIMIT=1 #3 MULTIPLICITY_REDUCER=1 #4 PROJECTION=1 #5 HASH_JOIN=1 #6 EXTEND=1 #7 SCAN_NODE_TABLE=1 #8 SEMI_MASKER=4 #9 PROJECTION=4 #10 FILTER=4 #11 FILTER=4 #12 SCAN_NODE_TABLE=6

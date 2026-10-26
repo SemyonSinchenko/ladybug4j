@@ -29,6 +29,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -69,12 +70,30 @@ class OptimizerPipelineTest {
       if (!pass.isNative()) {
         continue;
       }
-      SupportStatus status = entries.get(pass.nativeName()).status();
-      if (pass.status() == OptimizerPass.Status.IMPLEMENTED) {
-        assertTrue(status != SupportStatus.PLACEHOLDER, pass.nativeName());
-      } else if (!pass.nativeName().equals("CountRelTableOptimizer")) {
+      SupportEntry entry = entries.get(pass.nativeName());
+      List<String> subRules = OptimizerContracts.placeholderSubRules(pass.nativeName());
+      if (pass.status() == OptimizerPass.Status.PLACEHOLDER
+          && entry.status() == SupportStatus.PARTIAL) {
         // CountRelTableOptimizer runs twice: basic rewrite first, degree top-k placeholder second.
-        assertEquals(SupportStatus.PLACEHOLDER, status, pass.nativeName());
+        assertTrue(subRules.contains("second-run degree top-k"), pass.nativeName());
+        continue;
+      }
+      assertEquals(pass.status().name(), entry.status().name(), pass.nativeName());
+      assertEquals(entry.status() == SupportStatus.PARTIAL, !subRules.isEmpty(), pass.nativeName());
+      for (String subRule : subRules) {
+        assertTrue(entry.supportedScope().contains(subRule), entry.supportedScope());
+      }
+    }
+    for (SupportEntry entry : OptimizerContracts.passes()) {
+      if (entry.status() == SupportStatus.PARTIAL) {
+        assertTrue(
+            entry
+                .supportedScope()
+                .endsWith(
+                    "; placeholder sub-rules: "
+                        + String.join(
+                            ", ", OptimizerContracts.placeholderSubRules(entry.contract()))),
+            entry.supportedScope());
       }
     }
     for (String placeholder : REQUIRED_PLACEHOLDERS) {
@@ -182,6 +201,17 @@ class OptimizerPipelineTest {
         PassSequence.nativeOrder()
             .insertBefore("ExistenceRewriter", step("EarlyFlatten", Factorization::reconstruct));
     assertNames(failure(before), "EarlyFlatten", PlanValidator.Checkpoint.FLATTEN_FREE);
+
+    // The second relationship-count run is the last position before factorization.
+    PassSequence secondCount =
+        PassSequence.nativeOrder()
+            .replace("CountRelTableOptimizer", 1, step("LateFlatten", Factorization::reconstruct));
+    assertEquals(
+        "CountRelTableOptimizer", secondCount.passes().get(6).nativeName(), "first run kept");
+    assertNames(failure(secondCount), "LateFlatten", PlanValidator.Checkpoint.FLATTEN_FREE);
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> PassSequence.nativeOrder().replace("CountRelTableOptimizer", 2, step("X", r -> r)));
   }
 
   @Test
@@ -193,6 +223,23 @@ class OptimizerPipelineTest {
             .insertAfter("FactorizationRewriter", step("Unflatten", root -> unflattened(root)))
             .insertAfter("Unflatten", step("Unchanged", root -> root));
     assertNames(failure(sequence), "Unflatten", PlanValidator.Checkpoint.FACTORIZED);
+  }
+
+  @Test
+  void aRewriteAfterEstimateAttachFails() {
+    PassSequence sequence =
+        PassSequence.nativeOrder()
+            .insertAfter(
+                "CardinalityUpdater",
+                step(
+                    "LateRewrite",
+                    root ->
+                        new LogicalOperator.Limit(
+                            OptionalLong.empty(), OptionalLong.of(5), root, null)));
+    PlannerInvariantException failure = failure(sequence);
+    assertTrue(
+        failure.getMessage().startsWith("optimizer pass LateRewrite: changed the plan after"),
+        failure.getMessage());
   }
 
   @Test
@@ -257,6 +304,13 @@ class OptimizerPipelineTest {
             expected,
             render(Optimizer.optimize(statement, Optional.of(statistics), TestStatistics.SNAPSHOT)),
             "q" + query + " repeated");
+        PlannerStatistics equal =
+            TestStatistics.of(BenchmarkOptimizationTest.graph(statement, query, 5));
+        assertEquals(statistics, equal);
+        assertEquals(
+            expected,
+            render(Optimizer.optimize(statement, Optional.of(equal), TestStatistics.SNAPSHOT)),
+            "q" + query + " equal statistics");
         List<Future<String>> runs = new ArrayList<>();
         for (int i = 0; i < 8; i++) {
           runs.add(

@@ -52,6 +52,11 @@ final class HashJoinSipOptimizer extends NativePass {
   }
 
   @Override
+  public Status status() {
+    return Status.PARTIAL;
+  }
+
+  @Override
   public LogicalOperator apply(LogicalOperator root, PassContext context) {
     return PlanRewrites.transformUp(
         root,

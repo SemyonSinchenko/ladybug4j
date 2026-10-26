@@ -114,8 +114,23 @@ class PlannerTableStatisticsTest {
             + ": Person: statistics declare "
             + (person.columnCount() - 1)
             + " columns, the table stores "
-            + person.columnCount(),
+            + person.columnCount()
+            + "; column "
+            + person.columnName(person.columnCount() - 1)
+            + " has no statistics",
         columns.getMessage());
+
+    List<byte[]> extraColumn = new ArrayList<>(storage.stats().hyperLogLogs());
+    extraColumn.add(extraColumn.getLast());
+    FormatException extra =
+        assertThrows(
+            FormatException.class,
+            () -> PlannerTableStatistics.node(person, withRegisters(storage, extraColumn)));
+    assertTrue(
+        extra
+            .getMessage()
+            .endsWith("statistics column " + person.columnCount() + " has no stored column"),
+        extra.getMessage());
   }
 
   @Test

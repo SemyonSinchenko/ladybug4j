@@ -31,6 +31,7 @@ import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.ScanNodeTable
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.SemiMasker;
 import io.github.semyonsinchenko.ladybug4j.planner.PhysicalAlternative.PrimaryKeyLookupCandidate;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -139,7 +140,7 @@ public final class PlanValidator {
     List<QueryGraph> graphs = new ArrayList<>();
     boolean rewrite = checkpoint.allowsRewriteShape();
     try {
-      Set<EmptyResult> standing = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
+      Set<EmptyResult> standing = Collections.newSetFromMap(new IdentityHashMap<>());
       for (BoundMatchClause clause : part.readingClauses()) {
         List<BoundExpression> clauseConjuncts = new ArrayList<>();
         clause.predicate().ifPresent(p -> clauseConjuncts.addAll(PropertyCollector.splitOnAnd(p)));

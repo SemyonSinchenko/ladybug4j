@@ -10,7 +10,6 @@ import io.github.semyonsinchenko.ladybug4j.optimizer.CardinalityEstimator.Mode;
 import io.github.semyonsinchenko.ladybug4j.optimizer.NativeCostModel;
 import io.github.semyonsinchenko.ladybug4j.optimizer.OptimizedPlan;
 import io.github.semyonsinchenko.ladybug4j.optimizer.Optimizer;
-import io.github.semyonsinchenko.ladybug4j.optimizer.OptimizerPass;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PassSequence;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics;
 import io.github.semyonsinchenko.ladybug4j.planner.CanonicalRetention;
@@ -28,27 +27,36 @@ import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperatorType;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalPlan;
 import io.github.semyonsinchenko.ladybug4j.planner.PlanEstimates;
 import io.github.semyonsinchenko.ladybug4j.planner.Planner;
-import java.util.ArrayList;
+import java.math.BigInteger;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 
 /**
- * Native estimator and cost formulas evaluated by hand with fixed statistics (task 4.3): node
- * scans, filters, extensions in planner and final mode, node-ID hash joins, intersections, cross
- * products, aggregates, limits, and saturation instead of overflow.
+ * Native estimator and cost formulas evaluated by hand with fixed statistics: node scans, filters,
+ * extensions in planner and final mode, node-ID hash joins, intersections, cross products,
+ * aggregates, limits, and saturation instead of overflow.
  */
 class CardinalityEstimatorTest {
 
   private static PlannerStatistics statistics() {
+    return statistics(1);
+  }
+
+  /** The fixed statistics with every row and node count multiplied by {@code scale}. */
+  private static PlannerStatistics statistics(long scale) {
     return new StatisticsBuilder()
-        .node("Person", 1000, "firstName", 40, "gender", 2, "lastName", null)
-        .node("Tag", 300)
-        .node("Comment", 5000)
-        .node("Place", 50)
-        .rel("knows", 5000, 900, 40, 800, 30)
-        .rel("personIsLocatedIn", 1500, 1000, 1, 50, 60)
-        .rel("hasInterest", 2000, 700, 9, 250, 30)
+        .node("Person", 1000 * scale, "firstName", 40, "gender", 2, "lastName", null)
+        .node("Tag", 300 * scale)
+        .node("Comment", 5000 * scale)
+        .node("Place", 50 * scale)
+        .node("Post", 3000 * scale)
+        .rel("knows", 5000 * scale, 900 * scale, 40, 800 * scale, 30)
+        .rel("personIsLocatedIn", 1500 * scale, 1000 * scale, 1, 50 * scale, 60)
+        .rel("hasInterest", 2000 * scale, 700 * scale, 9, 250 * scale, 30)
+        .rel("commentHasCreator", 5000 * scale, 5000 * scale, 1, 900 * scale, 40)
+        .rel("replyOfPost", 2000 * scale, 2000 * scale, 1, 1500 * scale, 6)
+        .rel("postHasCreator", 3000 * scale, 3000 * scale, 1, 800 * scale, 20)
         .build();
   }
 
@@ -173,6 +181,7 @@ class CardinalityEstimatorTest {
       denominator *= key.uniqueName().contains("creator") ? 1000 : 5000;
     }
     long expected = Math.max(1, Math.min((long) (probe * 0.1), numerator / denominator));
+    assertTrue(probe > 1 && expected > 1, "query 30's tables have statistics: " + probe);
     assertEquals(expected, last.cardinality(intersect));
     assertEquals(cost, last.cost(intersect));
   }
@@ -267,6 +276,9 @@ class CardinalityEstimatorTest {
     // A literal limit estimates its count on the final plan and adds no cost.
     LogicalPlan limited = optimized("MATCH (p:Person) RETURN p.firstName LIMIT 7").plan();
     assertEstimate(7, 0, limited, LogicalOperatorType.LIMIT);
+    // Native sets LIMIT 0 to its count, the one estimate below one.
+    LogicalPlan empty = optimized("MATCH (p:Person) RETURN p.firstName LIMIT 0").plan();
+    assertEstimate(0, 0, empty, LogicalOperatorType.LIMIT);
   }
 
   @Test
@@ -283,15 +295,14 @@ class CardinalityEstimatorTest {
         break;
       }
     }
-    List<OptimizerPass> passes = new ArrayList<>(PassSequence.nativeOrder().passes());
-    passes.set(0, NativeEstimateParityTest.forced(List.of(graphPlan)));
     PlannerStatistics statistics = statistics();
     LogicalPlan plan =
         Optimizer.optimize(
                 statement,
                 Optional.of(statistics),
                 statistics.snapshotId(),
-                PassSequence.of(passes))
+                PassSequence.nativeOrder()
+                    .replace("JoinOrder", NativeEstimateParityTest.forced(List.of(graphPlan))))
             .plan();
     assertEquals("I(b._ID){E(c)S(a)}{E(b)S(a)}{E(b)S(c)}", plan.encodeJoin());
     // Probe a -> c and builds a -> b and c <- b each extend 1000 persons at rate 5:
@@ -302,6 +313,54 @@ class CardinalityEstimatorTest {
     assertEstimate(500, 23000, plan, LogicalOperatorType.INTERSECT);
     assertEstimate(1, 23000, plan, LogicalOperatorType.AGGREGATE);
     assertEquals(23000, plan.estimates().orElseThrow().cost(0));
+  }
+
+  @Test
+  void joinQuotientsOfOverflowingProductsAreExact() {
+    long persons = 1L << 40;
+    PlannerStatistics statistics =
+        new StatisticsBuilder()
+            .node("Person", persons)
+            .rel("knows", 1L << 50, persons, 2048, persons, 2048)
+            .build();
+    BoundStatement join =
+        PlannerFixtures.bind(
+            "MATCH (p:Person)-[:knows]->(q:Person) RETURN p.firstName, q.firstName");
+    HashJoin hashJoin = first(Planner.plan(join).root(), HashJoin.class);
+    CardinalityEstimator last = CardinalityEstimator.of(join, statistics, Mode.FINAL);
+    // probe 2^50 x flat build 2^40 overflows; divided by dom(q) 2^40 it is 2^50 again.
+    assertEquals(1L << 50, last.cardinality(hashJoin.probe()));
+    assertEquals(1L << 50, last.cardinality(hashJoin));
+
+    long scale = 1L << 20;
+    BoundStatement triangle =
+        PlannerFixtures.bind(
+            "MATCH (a:Person)-[:knows]->(b:Person)-[:knows]->(c:Person), (a)-[:knows]->(c)"
+                + " RETURN COUNT(*)");
+    CardinalityEstimator scaled = CardinalityEstimator.of(triangle, statistics(scale), Mode.FINAL);
+    Intersect intersect = null;
+    for (LogicalOperator plan :
+        JoinOrderEnumerator.enumerate(triangle, new CanonicalRetention()).getFirst().plans()) {
+      intersect = first(plan, Intersect.class);
+      if (intersect != null) {
+        break;
+      }
+    }
+    long probe = scaled.cardinality(intersect.probe());
+    BigInteger numerator = BigInteger.valueOf(probe);
+    for (LogicalOperator build : intersect.builds()) {
+      numerator = numerator.multiply(BigInteger.valueOf(scaled.cardinality(build)));
+    }
+    BigInteger denominator = BigInteger.ONE;
+    for (int i = 0; i < intersect.keyNodeIds().size(); i++) {
+      denominator = denominator.multiply(BigInteger.valueOf(1000 * scale));
+    }
+    assertTrue(numerator.bitLength() >= Long.SIZE, "the build product overflows");
+    long independent = numerator.divide(denominator).longValueExact();
+    // Probe and builds extend 2^20 x 1000 persons at rate 5; min(probe x 0.1, independent).
+    assertEquals(5000 * scale, probe);
+    assertEquals(Math.min((long) (probe * 0.1), independent), scaled.cardinality(intersect));
+    assertEquals(500 * scale, scaled.cardinality(intersect));
   }
 
   @Test

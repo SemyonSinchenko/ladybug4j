@@ -192,8 +192,9 @@ class PlanEquivalenceTest {
   }
 
   /**
-   * Bags compare as sorted lists. Ordered results compare their order keys as sequences, and their
-   * rows as bags unless a tie at the limit boundary allows either row.
+   * Bags compare as sorted lists. Ordered results compare their order keys as sequences, and the
+   * rows of each run of equal keys as bags. A skip or limit may cut a run of equal keys, so the run
+   * at that boundary only needs equal keys.
    */
   static void assertSameResult(
       BoundProjectionBody body, List<List<Object>> naive, List<List<Object>> plan, String label) {
@@ -207,15 +208,33 @@ class PlanEquivalenceTest {
       keyColumns.add(body.projectionExpressions().indexOf(key));
     }
     for (int i = 0; i < naive.size(); i++) {
-      for (int column : keyColumns) {
-        assertEquals(naive.get(i).get(column), plan.get(i).get(column), label + " order key");
+      assertEquals(keys(naive.get(i), keyColumns), keys(plan.get(i), keyColumns), label + " key");
+    }
+    int start = 0;
+    while (start < naive.size()) {
+      List<Object> runKey = keys(naive.get(start), keyColumns);
+      int end = start + 1;
+      while (end < naive.size() && keys(naive.get(end), keyColumns).equals(runKey)) {
+        end++;
       }
+      boolean cutBySkip = start == 0 && body.skip().isPresent();
+      boolean cutByLimit = end == naive.size() && body.limit().isPresent();
+      if (!cutBySkip && !cutByLimit) {
+        assertEquals(
+            sorted(naive.subList(start, end)),
+            sorted(plan.subList(start, end)),
+            label + " rows with order key " + runKey);
+      }
+      start = end;
     }
-    boolean tieless =
-        naive.size() < 2 || !naive.get(naive.size() - 1).equals(naive.get(naive.size() - 2));
-    if (tieless && body.limit().isEmpty()) {
-      assertEquals(sorted(naive), sorted(plan), label);
+  }
+
+  private static List<Object> keys(List<Object> row, List<Integer> keyColumns) {
+    List<Object> result = new ArrayList<>(keyColumns.size());
+    for (int column : keyColumns) {
+      result.add(row.get(column));
     }
+    return result;
   }
 
   static List<String> sorted(List<List<Object>> rows) {

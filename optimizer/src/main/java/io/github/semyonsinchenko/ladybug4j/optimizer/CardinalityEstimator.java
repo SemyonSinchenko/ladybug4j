@@ -34,6 +34,7 @@ import io.github.semyonsinchenko.ladybug4j.planner.LogicalPlan;
 import io.github.semyonsinchenko.ladybug4j.planner.PlanEstimates;
 import io.github.semyonsinchenko.ladybug4j.planner.PredicateForms;
 import io.github.semyonsinchenko.ladybug4j.planner.Schema;
+import java.math.BigInteger;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
@@ -68,8 +69,10 @@ import java.util.TreeSet;
  * </ul>
  *
  * <p>Arithmetic follows native {@code cardinality_t}: products with doubles truncate, divisions are
- * integer divisions, and every estimate is at least one. Unlike native, which wraps on overflow,
- * products, sums, and costs saturate at {@link Long#MAX_VALUE}.
+ * integer divisions, and every estimate is at least one except a final literal {@code LIMIT 0},
+ * which native {@code CardinalityUpdater::visitLimit} sets to its count. Unlike native, which wraps
+ * on overflow, products, sums, and costs saturate at {@link Long#MAX_VALUE}; a quotient of an
+ * overflowing product is computed exactly and then saturated.
  *
  * <p>Lifetime: confined to one optimization on one thread; not thread-safe.
  */
@@ -350,8 +353,14 @@ public final class CardinalityEstimator {
     for (PropertyExpression key : keys) {
       denominator = saturatingMultiply(denominator, domain(key));
     }
+    long product = saturatingMultiply(probe.cardinality(), flatBuild);
     long output =
-        atLeastOne(saturatingMultiply(probe.cardinality(), flatBuild) / atLeastOne(denominator));
+        atLeastOne(
+            product != Long.MAX_VALUE && denominator != Long.MAX_VALUE
+                ? product / atLeastOne(denominator)
+                : exactQuotient(
+                    BigInteger.valueOf(probe.cardinality()).multiply(BigInteger.valueOf(flatBuild)),
+                    domainProduct(keys)));
     long cost =
         add(
             add(add(add(probe.cost(), build.cost()), probe.cardinality()), output),
@@ -418,7 +427,16 @@ public final class CardinalityEstimator {
       numerator = saturatingMultiply(numerator, buildEstimate.cardinality());
       cost = add(cost, buildEstimate.cost());
     }
-    long independent = numerator / atLeastOne(denominator);
+    long independent;
+    if (numerator != Long.MAX_VALUE && denominator != Long.MAX_VALUE) {
+      independent = numerator / atLeastOne(denominator);
+    } else {
+      BigInteger exact = BigInteger.valueOf(probe.cardinality());
+      for (LogicalOperator build : intersect.builds()) {
+        exact = exact.multiply(BigInteger.valueOf(estimate(build).cardinality()));
+      }
+      independent = exactQuotient(exact, domainProduct(intersect.keyNodeIds()));
+    }
     Map<String, Double> multipliers = new HashMap<>();
     for (BoundExpression expression : intersect.probe().schema().expressionsInScope()) {
       put(multipliers, expression.uniqueName(), probe.multipliers().get(expression.uniqueName()));
@@ -607,7 +625,24 @@ public final class CardinalityEstimator {
     }
   }
 
+  private BigInteger domainProduct(List<PropertyExpression> keys) {
+    BigInteger product = BigInteger.ONE;
+    for (PropertyExpression key : keys) {
+      product = product.multiply(BigInteger.valueOf(domain(key)));
+    }
+    return product;
+  }
+
   // cardinality_t arithmetic.
+
+  /**
+   * The integer quotient of products that overflow {@code long}, saturated. Only the overflow path
+   * takes it: saturating each product first would divide the saturated value instead.
+   */
+  static long exactQuotient(BigInteger numerator, BigInteger denominator) {
+    BigInteger quotient = numerator.divide(denominator.max(BigInteger.ONE));
+    return quotient.bitLength() < Long.SIZE ? quotient.longValue() : Long.MAX_VALUE;
+  }
 
   static long atLeastOne(long value) {
     return value == 0 ? 1 : value;

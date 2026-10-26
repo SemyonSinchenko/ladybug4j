@@ -133,7 +133,11 @@ public record PlannerStatistics(
     }
   }
 
-  /** Rows, bound nodes with a relationship, and the maximum degree of one direction. */
+  /**
+   * Rows, bound nodes with a relationship, and the maximum degree of one direction. For a group
+   * with several inner tables, {@code numActiveBoundNodes} is the sum over inner tables, an upper
+   * bound when inner tables share a bound node table; native estimates do not read it.
+   */
   public record DirectionStatistics(long numRows, long numActiveBoundNodes, long maxDegree) {
 
     public DirectionStatistics {

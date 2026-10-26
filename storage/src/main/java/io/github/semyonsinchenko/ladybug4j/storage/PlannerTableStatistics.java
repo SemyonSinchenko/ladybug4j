@@ -50,9 +50,9 @@ public final class PlannerTableStatistics {
   /**
    * The statistics of {@code table} from its storage section.
    *
-   * @throws FormatException naming the table (and column) when the statistics declare a column
-   *     count other than the table's, a register array of the wrong length, or a register outside
-   *     the native range
+   * @throws FormatException naming the table and the first unmatched column when the statistics
+   *     declare a column count other than the table's, and naming the table and column for a
+   *     register array of the wrong length or a register outside the native range
    */
   public static NodeStatistics node(NodeTable table, StorageMetadata.NodeTableStorage storage) {
     if (storage.tableId() != table.tableId()) {
@@ -68,7 +68,10 @@ public final class PlannerTableStatistics {
               + ": statistics declare "
               + stats.columnCount()
               + " columns, the table stores "
-              + table.columnCount());
+              + table.columnCount()
+              + (stats.columnCount() < table.columnCount()
+                  ? "; column " + table.columnName(stats.columnCount()) + " has no statistics"
+                  : "; statistics column " + table.columnCount() + " has no stored column"));
     }
     List<OptionalLong> distinctValues = new ArrayList<>(stats.columnCount());
     for (int columnId = 0; columnId < stats.columnCount(); columnId++) {

@@ -581,7 +581,10 @@ def cli_binary() -> tuple[Path, dict]:
         raise SystemExit(f"oracle binary missing: {binary}")
     reported = subprocess.run([str(binary), "--version"], capture_output=True, text=True,
                               stdin=subprocess.DEVNULL, timeout=60)
-    first = (reported.stdout + reported.stderr).strip().splitlines()[0]
+    lines = (reported.stdout + reported.stderr).strip().splitlines()
+    if not lines:
+        raise SystemExit(f"oracle binary {binary} printed no version (exit {reported.returncode})")
+    first = lines[0]
     if first != CLI_VERSION:
         raise SystemExit(f"oracle binary reports {first!r}, expected {CLI_VERSION!r}")
     return binary, identity

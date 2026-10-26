@@ -25,7 +25,7 @@ The optimizer SHALL run the native `v0.21.1` `Optimizer::optimize` passes in nat
 - **THEN** every native pass appears once, in native order, with its native name and its status
 
 ### Requirement: Validation checkpoints
-Validation SHALL run at the flatten-free checkpoint before factorization reconstruction, at the after-factorization checkpoint after it, and before physical mapping at the end. Checkpoints belong to positions in the sequence, not to pass objects: a replaced pass keeps its position's checkpoint, and a pass inserted after a checkpointed position runs before that checkpoint.
+Validation SHALL run at the flatten-free checkpoint right before factorization reconstruction, at the after-factorization checkpoint after it, and before physical mapping at the end. Checkpoints belong to positions in the sequence, not to pass objects: a replaced pass keeps its position's checkpoint, and a pass inserted after a checkpointed position runs before that checkpoint.
 
 #### Scenario: Checkpoints run
 - **WHEN** a test pass inserted after factorization reconstruction removes a flatten-required operator's input flatness
@@ -55,7 +55,7 @@ A native pass not implemented in this stage SHALL be present in the sequence as 
 
 #### Scenario: Placeholders listed
 - **WHEN** the optimizer support entries are read
-- **THEN** each native pass has exactly one entry, marked implemented, partial, or placeholder, where a partial entry lists its placeholder sub-rules, and the placeholder entries include the correlated-subquery, unwind, foreign-join, group-key predicate, order-by pushdown, and aggregate-key dependency passes
+- **THEN** each native pass has exactly one entry, marked implemented, partial, or placeholder, matching the status the pass reports in the trace, where a partial entry lists its placeholder sub-rules, and the placeholder entries include the correlated-subquery, unwind, foreign-join, group-key predicate, order-by pushdown, and aggregate-key dependency passes
 
 #### Scenario: Placeholder preserves results
 - **WHEN** a benchmark plan is optimized with every placeholder pass
@@ -101,6 +101,10 @@ Cardinality estimates SHALL follow the native `v0.21.1` estimator: node-domain s
 - **WHEN** an estimate's product exceeds the largest non-negative 64-bit value
 - **THEN** the estimate is the largest value and no exception or negative value occurs
 
+#### Scenario: Quotient of an overflowing product
+- **WHEN** a hash-join or intersection product exceeds the largest 64-bit value but its quotient by the key domains does not
+- **THEN** the estimate is the exact quotient, not the saturated product divided by the domains
+
 ### Requirement: Native cost model
 Plan cost SHALL follow the native `v0.21.1` cost model: scans cost nothing, an extension adds input and output cardinality, a hash join adds probe cardinality, output cardinality, and the build penalty times the build's flat key cardinality, an intersection adds probe cardinality and build costs, and a cross product adds both cardinalities. Costs are non-negative and saturate.
 
@@ -138,11 +142,15 @@ The optimizer SHALL constant-fold `NOT`, `AND`, and `OR` over literal Boolean an
 - **THEN** the filter is removed and results are unchanged
 
 ### Requirement: Filter pushdown
-The optimizer SHALL push each filter down through filters, cross products, and extensions to the lowest operator whose output scope evaluates it. Filters re-applied above one operator SHALL be ordered by ascending estimated output cardinality, keeping plan order on ties.
+The optimizer SHALL push each filter down through filters, cross products, and extensions to the lowest operator whose output scope evaluates it. Filters re-applied above one operator SHALL be ordered by ascending estimated output cardinality. Ties, and every filter when statistics are missing, SHALL keep native order: equalities first, then the others, each in top-down plan order, with the first applied lowest.
 
 #### Scenario: Filter reaches its scan
 - **WHEN** a plan applies a filter on `pl.name` above an extension
 - **THEN** after pushdown the filter sits directly above the scan of `pl`
+
+#### Scenario: Tied filters keep native order
+- **WHEN** benchmark query 20's two non-equality filters on `c` are re-applied, with statistics or without them
+- **THEN** `c.length > 1000`, the upper filter of the planner's chain, is applied first, below the `CONTAINS` filter, and results are unchanged
 
 #### Scenario: Filter order by selectivity
 - **WHEN** benchmark query 21's two filters on `p2` are re-applied with statistics where `lastName` has more distinct values than `firstName`
@@ -165,6 +173,10 @@ The optimizer SHALL attach pushed predicates to node scans and extensions for ev
 #### Scenario: Hint attached
 - **WHEN** benchmark query 4 is optimized
 - **THEN** the scan of `c` carries the pushed predicate `c.length > 100`, and a filter still applies it
+
+#### Scenario: Hint on an extension
+- **WHEN** a filter compares a relationship property of an extension with a literal
+- **THEN** the extension carries that pushed predicate, and a filter still applies it
 
 #### Scenario: No hint for non-constant comparison
 - **WHEN** a filter compares two properties or uses `CONTAINS`

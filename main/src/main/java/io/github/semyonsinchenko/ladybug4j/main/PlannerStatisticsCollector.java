@@ -47,11 +47,10 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantLock;
 
 /**
- * Translates native storage statistics into the optimizer's {@link PlannerStatistics} (design D1,
- * D9), the one place that sees both the storage and the optimizer module. Statistics of a table are
- * computed on its first request and cached for the life of the storage handles: the database is
- * read-only, so they never go stale within one open file. The snapshot tag is the opened database's
- * identity.
+ * Translates native storage statistics into the optimizer's {@link PlannerStatistics}, the one
+ * place that sees both the storage and the optimizer module. Statistics of a table are computed on
+ * its first request and cached for the life of the storage handles: the database is read-only, so
+ * they never go stale within one open file. The snapshot tag is the opened database's identity.
  *
  * <p>Node tables report their persisted cardinality, per-property HyperLogLog distinct-value
  * estimates, and primary-key index mode read from the index descriptors without loading or
@@ -142,11 +141,21 @@ public final class PlannerStatisticsCollector {
    */
   public static long snapshotIdOf(DatabaseHeader header) {
     UUID id = UUID.fromString(header.databaseIdString());
-    long tag = id.getMostSignificantBits();
-    tag = 31 * tag + id.getLeastSignificantBits();
-    tag = 31 * tag + pageRangeKey(header.catalogPageRange());
-    tag = 31 * tag + pageRangeKey(header.metadataPageRange());
-    return 31 * tag + Integer.toUnsignedLong(header.dataFileNumPages());
+    long tag = mix(id.getMostSignificantBits());
+    tag = mix(tag ^ id.getLeastSignificantBits());
+    tag = mix(tag ^ pageRangeKey(header.catalogPageRange()));
+    tag = mix(tag ^ pageRangeKey(header.metadataPageRange()));
+    return mix(tag ^ Integer.toUnsignedLong(header.dataFileNumPages()));
+  }
+
+  /**
+   * The SplitMix64 finalizer, a bijection that diffuses every input bit, so that changes to two
+   * header fields cannot cancel out as they can under a linear fold.
+   */
+  private static long mix(long value) {
+    long z = (value ^ (value >>> 30)) * 0xBF58476D1CE4E5B9L;
+    z = (z ^ (z >>> 27)) * 0x94D049BB133111EBL;
+    return z ^ (z >>> 31);
   }
 
   private static long pageRangeKey(PageRange range) {
@@ -162,8 +171,8 @@ public final class PlannerStatisticsCollector {
    * The statistics of every table {@code statement}'s query graphs bind, computing those not
    * collected yet. Waits at most the collector's lock wait for a concurrent collection.
    *
-   * @throws CancellationException when the scope is closed or the thread is interrupted while
-   *     waiting for the lock or reading degrees; nothing is published
+   * @throws CancellationException when the scope is closed before any table is read, or the thread
+   *     is interrupted while waiting for the lock or reading degrees; nothing is published
    * @throws IllegalStateException when a concurrent collection holds the lock past the lock wait
    * @throws FormatException for malformed statistics or CSR headers, or a catalog property without
    *     a stored column; nothing is published
@@ -195,6 +204,10 @@ public final class PlannerStatisticsCollector {
     }
     lock();
     try {
+      if (scope.isClosed()) {
+        throw new CancellationException(
+            "planner statistics scope " + scope.name() + " closed before collection");
+      }
       Map<Long, NodeTableStatistics> nodes = new TreeMap<>();
       Map<Long, NodeTableStatistics> newNodes = new HashMap<>();
       for (long id : nodeIds) {
