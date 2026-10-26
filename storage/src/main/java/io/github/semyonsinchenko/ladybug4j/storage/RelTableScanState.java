@@ -825,6 +825,63 @@ public final class RelTableScanState implements AutoCloseable {
     return countRange(start, endExclusive);
   }
 
+  /**
+   * Adds the native planner degree facts of every bound node of this direction to {@code totals}:
+   * {@code [0]} visible relationship rows, {@code [1]} bound nodes with at least one visible row,
+   * {@code [2]} the maximum visible degree. Header lengths are used directly unless a group's
+   * visibility tracks a hidden row, so a clean direction reads header pages only. {@code
+   * cancellation} runs once per node group; nothing is allocated per node.
+   */
+  void accumulateDegreeStatistics(long[] totals, Runnable cancellation) {
+    requireOpen();
+    if (mask != null) {
+      throw new IllegalStateException(table.tableName() + ": degree statistics ignore masks");
+    }
+    MemorySegment offsets =
+        scratch.segment(DecodeScratch.HEADER_OFFSETS, (long) (BATCH_CAPACITY + 1) * 8);
+    MemorySegment lengths =
+        scratch.segment(DecodeScratch.HEADER_LENGTHS, (long) BATCH_CAPACITY * 8);
+    long rows = totals[0];
+    long active = totals[1];
+    long maxDegree = totals[2];
+    for (CsrGroup group : data.groups()) {
+      cancellation.run();
+      if (group == null || group.isEmpty()) {
+        continue;
+      }
+      openHeaderColumns(group);
+      boolean needsVisibility = group.visibility().tracksAnyRow();
+      for (int window = 0; window < headerCount; window += BATCH_CAPACITY) {
+        int nodes = Math.min(BATCH_CAPACITY, headerCount - window);
+        if (window == 0) {
+          offsets.set(Codecs.LE_LONG, 0, 0L);
+          offsetColumn.decodeTo(0, nodes, offsets, 8, 8);
+        } else {
+          offsetColumn.decodeTo(window - 1L, nodes + 1, offsets, 0, 8);
+        }
+        lengthColumn.decodeTo(window, nodes, lengths, 0, 8);
+        for (int k = 0; k < nodes; k++) {
+          long start = offsets.get(Codecs.LE_LONG, (long) k * 8);
+          long end = offsets.get(Codecs.LE_LONG, (long) (k + 1) * 8);
+          long length = lengths.get(Codecs.LE_LONG, (long) k * 8);
+          validateHeader(group, window + k, start, end, length);
+          long degree =
+              needsVisibility && length > 0
+                  ? countVisible(group, start, start + length, true, false)
+                  : length;
+          if (degree > 0) {
+            rows = Math.addExact(rows, degree);
+            active++;
+            maxDegree = Math.max(maxDegree, degree);
+          }
+        }
+      }
+    }
+    totals[0] = rows;
+    totals[1] = active;
+    totals[2] = maxDegree;
+  }
+
   private long countRange(long start, long endExclusive) {
     if (mask != null && mask.isEnabled() && mask.getNumMaskedNodes() == 0) {
       metrics.recordPagesSkipped(ScanMetrics.SkipReason.SEMI_MASK_EMPTY, 1);

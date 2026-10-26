@@ -1,0 +1,593 @@
+package io.github.semyonsinchenko.ladybug4j.optimizer;
+
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.NodeExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyInfo;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundMatchClause;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundRegularQuery;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundStatement;
+import io.github.semyonsinchenko.ladybug4j.binder.NormalizedQueryPart;
+import io.github.semyonsinchenko.ladybug4j.binder.NormalizedSingleQuery;
+import io.github.semyonsinchenko.ladybug4j.binder.QueryGraph;
+import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.DirectionStatistics;
+import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.NodeTableStatistics;
+import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.RelGroupStatistics;
+import io.github.semyonsinchenko.ladybug4j.planner.ExtendDirection;
+import io.github.semyonsinchenko.ladybug4j.planner.Factorization;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Accumulate;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Aggregate;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.CountRelTable;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.CrossProduct;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.DummyScan;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.EmptyResult;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Extend;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Filter;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Flatten;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.HashJoin;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Intersect;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Limit;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.OrderBy;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.ScanNodeTable;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalPlan;
+import io.github.semyonsinchenko.ladybug4j.planner.PlanEstimates;
+import io.github.semyonsinchenko.ladybug4j.planner.PredicateForms;
+import io.github.semyonsinchenko.ladybug4j.planner.Schema;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.OptionalLong;
+import java.util.SortedSet;
+import java.util.TreeSet;
+
+/**
+ * Port of the native {@code CardinalityEstimator} and {@code CostModel} of Ladybug {@code v0.21.1}
+ * over immutable plans (design D4). Estimates are computed bottom-up and cached by operator
+ * identity for one optimization: plans share subtree objects, and a subtree's estimate does not
+ * depend on where it sits.
+ *
+ * <p>Two modes mirror the two native estimate sites (task 1.1 corrections):
+ *
+ * <ul>
+ *   <li>{@link Mode#PLANNING}, the planner's {@code append*} estimates used for join-order choice,
+ *       planner SIP prohibitions, and mid-pipeline decisions: an extension keeps its input
+ *       cardinality and gives the neighbour group the extension rate as multiplier; a flatten
+ *       multiplies by its group's multiplier, except the explicit flatten of an extension's bound
+ *       group, which native performs inside the extension without changing cardinality.
+ *   <li>{@link Mode#FINAL}, native {@code CardinalityUpdater} after factorization reconstruction
+ *       reset every multiplier to one: an extension estimates rate times input.
+ * </ul>
+ *
+ * <p>Arithmetic follows native {@code cardinality_t}: products with doubles truncate, divisions are
+ * integer divisions, and every estimate is at least one. Unlike native, which wraps on overflow,
+ * products, sums, and costs saturate at {@link Long#MAX_VALUE}.
+ *
+ * <p>Lifetime: confined to one optimization on one thread; not thread-safe.
+ */
+public final class CardinalityEstimator {
+
+  /** Which native estimate site to mirror. */
+  public enum Mode {
+    PLANNING,
+    FINAL
+  }
+
+  /** Native {@code PlannerKnobs::EQUALITY_PREDICATE_SELECTIVITY}. */
+  static final double EQUALITY_SELECTIVITY = 0.01;
+
+  /** Native {@code PlannerKnobs::NON_EQUALITY_PREDICATE_SELECTIVITY}. */
+  static final double NON_EQUALITY_SELECTIVITY = 0.1;
+
+  /** Native {@code PlannerKnobs::BUILD_PENALTY}. */
+  static final long BUILD_PENALTY = 2;
+
+  /** Native {@code PlannerKnobs::SIP_RATIO}. */
+  static final long SIP_RATIO = 5;
+
+  /**
+   * One operator's estimate, with the group multipliers of its output keyed by the unique names of
+   * the in-scope expressions of each group whose multiplier differs from one.
+   */
+  private record Estimate(long cardinality, long cost, Map<String, Double> multipliers) {}
+
+  private final PlannerStatistics statistics;
+  private final Map<String, Long> nodeDomains;
+  private final Mode mode;
+  private final Map<LogicalOperator, Estimate> cache = new IdentityHashMap<>();
+  private final SortedSet<String> heuristics = new TreeSet<>();
+
+  private CardinalityEstimator(
+      PlannerStatistics statistics, Map<String, Long> nodeDomains, Mode mode) {
+    this.statistics = statistics;
+    this.nodeDomains = nodeDomains;
+    this.mode = mode;
+  }
+
+  /**
+   * An estimator over {@code statistics} for the node domains of {@code statement}: native {@code
+   * CardinalityEstimator::init} sums the table cardinalities of every query-graph node.
+   */
+  public static CardinalityEstimator of(
+      BoundStatement statement, PlannerStatistics statistics, Mode mode) {
+    Objects.requireNonNull(statistics, "statistics");
+    Objects.requireNonNull(mode, "mode");
+    Map<String, Long> domains = new HashMap<>();
+    BoundRegularQuery query =
+        switch (statement) {
+          case BoundRegularQuery regular -> regular;
+        };
+    for (NormalizedSingleQuery single : query.singleQueries()) {
+      for (NormalizedQueryPart part : single.queryParts()) {
+        for (BoundMatchClause clause : part.readingClauses()) {
+          for (QueryGraph graph : clause.collection().graphs()) {
+            for (NodeExpression node : graph.nodes()) {
+              long domain = 0;
+              for (PropertyInfo info : node.internalId().infos()) {
+                NodeTableStatistics table = statistics.nodeTables().get(info.tableId());
+                domain = add(domain, table == null ? 0 : table.cardinality());
+              }
+              domains.putIfAbsent(node.internalId().uniqueName(), domain);
+            }
+          }
+        }
+      }
+    }
+    return new CardinalityEstimator(statistics, Map.copyOf(domains), mode);
+  }
+
+  public Mode mode() {
+    return mode;
+  }
+
+  /** The estimated cardinality of {@code operator}. */
+  public long cardinality(LogicalOperator operator) {
+    return estimate(operator).cardinality();
+  }
+
+  /** The native plan cost of {@code operator}'s subtree. */
+  public long cost(LogicalOperator operator) {
+    return estimate(operator).cost();
+  }
+
+  /**
+   * The {@link Mode#PLANNING} cardinality native planning stored on a flatten-free operator: the
+   * estimate of its factorization reconstruction, whose flattens native planning appended.
+   */
+  public long planningCardinality(LogicalOperator flattenFree) {
+    if (mode != Mode.PLANNING) {
+      throw new IllegalStateException("planning cardinalities need a PLANNING estimator");
+    }
+    return cardinality(Factorization.reconstruct(flattenFree));
+  }
+
+  /** The estimate table of every position of {@code plan}. */
+  public PlanEstimates estimates(LogicalPlan plan) {
+    PlanEstimates.Builder builder = PlanEstimates.builder(plan);
+    List<LogicalOperator> operators = plan.operators();
+    for (int id = 0; id < operators.size(); id++) {
+      Estimate estimate = estimate(operators.get(id));
+      builder.set(id, estimate.cardinality(), estimate.cost());
+    }
+    return builder.build();
+  }
+
+  /** The disclosed heuristics used so far, sorted, one line each. */
+  public SortedSet<String> heuristics() {
+    return Collections.unmodifiableSortedSet(heuristics);
+  }
+
+  /**
+   * Native {@code estimateFilter}: the cardinality of {@code predicate} over {@code input} rows.
+   */
+  public long filterCardinality(long input, BoundExpression predicate) {
+    if (PredicateForms.isEquality(predicate)) {
+      BoundExpression left = predicate.children().get(0);
+      BoundExpression right = predicate.children().get(1);
+      if (isPrimaryKey(left) || isPrimaryKey(right)) {
+        return 1;
+      }
+      OptionalLong distinct = distinctValues(left);
+      if (distinct.isPresent()) {
+        return atLeastOne(input / distinct.getAsLong());
+      }
+      heuristics.add("equality " + predicate.render() + ": no distinct count, selectivity 0.01");
+      return atLeastOne(truncate(input * EQUALITY_SELECTIVITY));
+    }
+    return atLeastOne(truncate(input * NON_EQUALITY_SELECTIVITY));
+  }
+
+  /** Native {@code getExtensionRate} of a non-recursive extension. */
+  public double extensionRate(Extend extend) {
+    List<PropertyInfo> rels = extend.rel().internalId().infos();
+    List<PropertyInfo> bound = extend.boundNode().internalId().infos();
+    return switch (extend.direction()) {
+      case FWD -> oneHopRate(rels, bound, ExtendDirection.FWD);
+      case BWD -> oneHopRate(rels, bound, ExtendDirection.BWD);
+      case BOTH ->
+          oneHopRate(rels, bound, ExtendDirection.FWD)
+              + oneHopRate(rels, bound, ExtendDirection.BWD);
+    };
+  }
+
+  /** Native {@code multiply}: the truncated product, at least one. */
+  static long multiply(double rate, long cardinality) {
+    return atLeastOne(truncate(rate * cardinality));
+  }
+
+  // Estimation.
+
+  private Estimate estimate(LogicalOperator operator) {
+    Estimate cached = cache.get(operator);
+    if (cached != null) {
+      return cached;
+    }
+    Estimate result =
+        switch (operator) {
+          case ScanNodeTable scan ->
+              new Estimate(
+                  scan.primaryKeyScan().isPresent()
+                      ? 1
+                      : atLeastOne(domain(scan.node().internalId())),
+                  0,
+                  Map.of());
+          case Filter filter -> {
+            Estimate child = estimate(filter.child());
+            yield new Estimate(
+                filterCardinality(child.cardinality(), filter.predicate()),
+                child.cost(),
+                child.multipliers());
+          }
+          case Flatten flatten -> {
+            Estimate child = estimate(flatten.child());
+            long cardinality =
+                mode == Mode.PLANNING
+                    ? atLeastOne(
+                        truncate(
+                            child.cardinality()
+                                * multiplier(child, flatten.child().schema(), flatten.groupPos())))
+                    : child.cardinality();
+            yield new Estimate(cardinality, child.cost(), child.multipliers());
+          }
+          case Extend extend -> extend(extend);
+          case HashJoin join -> hashJoin(join);
+          case Intersect intersect -> intersect(intersect);
+          case CrossProduct crossProduct -> crossProduct(crossProduct);
+          case Aggregate aggregate -> {
+            Estimate child = estimate(aggregate.child());
+            yield new Estimate(aggregate(aggregate, child.cardinality()), child.cost(), Map.of());
+          }
+          case Limit limit -> {
+            Estimate child = estimate(limit.child());
+            long cardinality =
+                limit.limit().isPresent() ? limit.limit().getAsLong() : child.cardinality();
+            yield new Estimate(cardinality, child.cost(), carried(child, limit));
+          }
+          case CountRelTable ignored -> new Estimate(1, 0, Map.of());
+          case DummyScan ignored -> new Estimate(1, 0, Map.of());
+          case EmptyResult ignored -> new Estimate(1, 0, Map.of());
+          default -> {
+            // Native visitOperatorDefault: a single-child operator keeps its child's estimate.
+            Estimate child = estimate(operator.children().getFirst());
+            yield new Estimate(child.cardinality(), child.cost(), carried(child, operator));
+          }
+        };
+    cache.put(operator, result);
+    return result;
+  }
+
+  /**
+   * An extension: planning keeps the input cardinality below the bound group's flatten and gives
+   * the neighbour group the rate; the final estimate is rate times input. Both cost {@code child
+   * cost + child cardinality + rate-multiplied output}.
+   */
+  private Estimate extend(Extend extend) {
+    LogicalOperator input = extend.child();
+    if (mode == Mode.PLANNING) {
+      int boundGroup = extend.child().schema().groupPos(extend.boundNode().internalId());
+      while (input instanceof Flatten flatten && flatten.groupPos() == boundGroup) {
+        input = flatten.child();
+      }
+    }
+    Estimate child = estimate(input);
+    double rate = extensionRate(extend);
+    long output = multiply(rate, child.cardinality());
+    long cost = add(add(child.cost(), child.cardinality()), output);
+    if (mode == Mode.FINAL) {
+      return new Estimate(output, cost, Map.of());
+    }
+    Map<String, Double> multipliers = new HashMap<>(carried(child, extend));
+    int nbrGroup = extend.schema().groupPos(extend.nbrNode().internalId());
+    for (BoundExpression expression : extend.schema().expressionsInScope(nbrGroup)) {
+      multipliers.put(expression.uniqueName(), rate);
+    }
+    return new Estimate(child.cardinality(), cost, Map.copyOf(multipliers));
+  }
+
+  /** Native {@code estimateHashJoin} for node-ID keys and {@code computeHashJoinCost}. */
+  private Estimate hashJoin(HashJoin join) {
+    Estimate probe = estimate(join.probe());
+    Estimate build = estimate(join.build());
+    List<PropertyExpression> keys = join.joinNodeIds();
+    long flatBuild = flatKeyCardinality(build, join.build().schema(), keys);
+    long denominator = 1;
+    for (PropertyExpression key : keys) {
+      denominator = saturatingMultiply(denominator, domain(key));
+    }
+    long output =
+        atLeastOne(saturatingMultiply(probe.cardinality(), flatBuild) / atLeastOne(denominator));
+    long cost =
+        add(
+            add(add(add(probe.cost(), build.cost()), probe.cardinality()), output),
+            saturatingMultiply(BUILD_PENALTY, flatBuild));
+    Map<String, Double> multipliers = new HashMap<>();
+    Schema probeSchema = join.probe().schema();
+    Schema buildSchema = join.build().schema();
+    for (BoundExpression expression : join.schema().expressionsInScope()) {
+      String name = expression.uniqueName();
+      if (probeSchema.inScope(expression)) {
+        put(multipliers, name, probe.multipliers().get(name));
+        continue;
+      }
+      int buildGroup = buildSchema.groupPos(expression);
+      Integer probeKeyGroup = probeKeyGroup(buildSchema, probeSchema, keys, buildGroup);
+      if (probeKeyGroup != null) {
+        put(multipliers, name, multiplier(probe, probeSchema, probeKeyGroup));
+      } else if (!buildSchema.group(buildGroup).flat()) {
+        put(multipliers, name, build.multipliers().get(name));
+      }
+    }
+    return new Estimate(output, cost, Map.copyOf(multipliers));
+  }
+
+  /** The probe key group a build group merges into, or {@code null} for a materialized group. */
+  private static Integer probeKeyGroup(
+      Schema build, Schema probe, List<PropertyExpression> keys, int buildGroup) {
+    for (PropertyExpression key : keys) {
+      if (build.groupPos(key) == buildGroup && probe.groupPos(key) >= 0) {
+        return probe.groupPos(key);
+      }
+    }
+    return null;
+  }
+
+  /** Native {@code getJoinKeysFlatCardinality}, unflat key groups in ascending position. */
+  private long flatKeyCardinality(Estimate build, Schema schema, List<PropertyExpression> keys) {
+    SortedSet<Integer> unflat = new TreeSet<>();
+    for (PropertyExpression key : keys) {
+      int pos = schema.groupPos(key);
+      if (pos >= 0 && !schema.group(pos).flat()) {
+        unflat.add(pos);
+      }
+    }
+    long cardinality = build.cardinality();
+    for (int pos : unflat) {
+      cardinality = truncate(cardinality * multiplier(build, schema, pos));
+    }
+    return cardinality;
+  }
+
+  /** Native {@code estimateIntersect} and {@code computeIntersectCost}. */
+  private Estimate intersect(Intersect intersect) {
+    Estimate probe = estimate(intersect.probe());
+    long filterLike = truncate(probe.cardinality() * NON_EQUALITY_SELECTIVITY);
+    long denominator = 1;
+    for (PropertyExpression key : intersect.keyNodeIds()) {
+      denominator = saturatingMultiply(denominator, domain(key));
+    }
+    long numerator = probe.cardinality();
+    long cost = add(probe.cost(), probe.cardinality());
+    for (LogicalOperator build : intersect.builds()) {
+      Estimate buildEstimate = estimate(build);
+      numerator = saturatingMultiply(numerator, buildEstimate.cardinality());
+      cost = add(cost, buildEstimate.cost());
+    }
+    long independent = numerator / atLeastOne(denominator);
+    Map<String, Double> multipliers = new HashMap<>();
+    for (BoundExpression expression : intersect.probe().schema().expressionsInScope()) {
+      put(multipliers, expression.uniqueName(), probe.multipliers().get(expression.uniqueName()));
+    }
+    return new Estimate(
+        atLeastOne(Math.min(filterLike, independent)), cost, Map.copyOf(multipliers));
+  }
+
+  /** Native {@code estimateCrossProduct}; the cost is probe plus build cardinality. */
+  private Estimate crossProduct(CrossProduct crossProduct) {
+    Estimate probe = estimate(crossProduct.probe());
+    Estimate build = estimate(crossProduct.build());
+    Map<String, Double> multipliers = new HashMap<>();
+    Schema buildSchema = crossProduct.build().schema();
+    for (BoundExpression expression : crossProduct.schema().expressionsInScope()) {
+      String name = expression.uniqueName();
+      if (crossProduct.probe().schema().inScope(expression)) {
+        put(multipliers, name, probe.multipliers().get(name));
+      } else if (!buildSchema.group(buildSchema.groupPos(expression)).flat()) {
+        put(multipliers, name, build.multipliers().get(name));
+      }
+    }
+    return new Estimate(
+        atLeastOne(saturatingMultiply(probe.cardinality(), build.cardinality())),
+        add(probe.cardinality(), build.cardinality()),
+        Map.copyOf(multipliers));
+  }
+
+  /** Native {@code estimateAggregate}: the key-domain product bounded by the input. */
+  private long aggregate(Aggregate aggregate, long input) {
+    if (aggregate.keys().isEmpty()) {
+      return 1;
+    }
+    double childCardinality = input;
+    double product = 1.0;
+    for (BoundExpression key : aggregate.keys()) {
+      OptionalLong domain = groupKeyDomain(key);
+      if (domain.isEmpty()) {
+        return input;
+      }
+      product *= domain.getAsLong();
+      if (product >= childCardinality) {
+        return input;
+      }
+    }
+    return atLeastOne(truncate(Math.min(product, childCardinality)));
+  }
+
+  /** Native {@code getGroupKeyDomain}: node IDs by domain, single-label properties by count. */
+  private OptionalLong groupKeyDomain(BoundExpression key) {
+    Long domain = nodeDomains.get(key.uniqueName());
+    if (domain != null) {
+      return OptionalLong.of(domain);
+    }
+    if (key instanceof PropertyExpression) {
+      return distinctValues(key);
+    }
+    return OptionalLong.empty();
+  }
+
+  /**
+   * Native {@code getPropertyNumDistinct}: a single-label property of a table with statistics. A
+   * column without HyperLogLog reports 0, raised to 1; no count at all is empty.
+   */
+  private OptionalLong distinctValues(BoundExpression expression) {
+    if (!(expression instanceof PropertyExpression property) || property.infos().size() != 1) {
+      return OptionalLong.empty();
+    }
+    PropertyInfo info = property.infos().getFirst();
+    NodeTableStatistics table = statistics.nodeTables().get(info.tableId());
+    if (table == null || !info.exists()) {
+      return OptionalLong.empty();
+    }
+    OptionalLong distinct = table.distinctValues().get(info.propertyId());
+    if (distinct == null) {
+      return OptionalLong.empty();
+    }
+    if (distinct.isEmpty()) {
+      heuristics.add(property.render() + ": no HyperLogLog, native counts 0 distinct values as 1");
+      return OptionalLong.of(1);
+    }
+    return OptionalLong.of(atLeastOne(distinct.getAsLong()));
+  }
+
+  /** Native {@code PropertyExpression::isPrimaryKey}: primary key on every bound table. */
+  private static boolean isPrimaryKey(BoundExpression expression) {
+    if (!(expression instanceof PropertyExpression property)) {
+      return false;
+    }
+    for (PropertyInfo info : property.infos()) {
+      if (!info.primaryKey()) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /** Native {@code getOneHopExtensionRate}. */
+  private double oneHopRate(
+      List<PropertyInfo> rels, List<PropertyInfo> bound, ExtendDirection direction) {
+    long boundNodes = 0;
+    for (PropertyInfo info : bound) {
+      NodeTableStatistics table = statistics.nodeTables().get(info.tableId());
+      if (table != null) {
+        boundNodes = add(boundNodes, table.cardinality());
+      }
+    }
+    long rows = 0;
+    boolean sawStatistics = false;
+    boolean allUnique = true;
+    for (PropertyInfo info : rels) {
+      RelGroupStatistics group = statistics.relGroups().get(info.tableId());
+      if (group == null) {
+        continue;
+      }
+      java.util.Optional<DirectionStatistics> stats =
+          direction == ExtendDirection.FWD ? group.forward() : group.backward();
+      if (stats.isEmpty()) {
+        continue;
+      }
+      sawStatistics = true;
+      allUnique &= stats.get().boundKeysUnique();
+      rows = add(rows, stats.get().numRows());
+    }
+    double rate = (double) rows / atLeastOne(boundNodes);
+    return sawStatistics && allUnique ? Math.min(rate, 1) : rate;
+  }
+
+  /** The domain of a node internal ID: the summed cardinality of its tables. */
+  private long domain(PropertyExpression nodeId) {
+    Long domain = nodeDomains.get(nodeId.uniqueName());
+    if (domain != null) {
+      return domain;
+    }
+    long result = 0;
+    for (PropertyInfo info : nodeId.infos()) {
+      NodeTableStatistics table = statistics.nodeTables().get(info.tableId());
+      result = add(result, table == null ? 0 : table.cardinality());
+    }
+    return result;
+  }
+
+  // Group multipliers.
+
+  /** The multiplier of group {@code pos} of {@code schema}, the schema of {@code estimate}. */
+  private static double multiplier(Estimate estimate, Schema schema, int pos) {
+    for (BoundExpression expression : schema.expressionsInScope(pos)) {
+      Double multiplier = estimate.multipliers().get(expression.uniqueName());
+      if (multiplier != null) {
+        return multiplier;
+      }
+    }
+    return 1;
+  }
+
+  /**
+   * The child's multipliers of the expressions {@code operator} keeps in scope. A sink that
+   * re-groups its input (order-by, accumulate) gives flat payloads a new group of multiplier one,
+   * as native {@code SinkOperatorUtil::mergeSchema} does.
+   */
+  private static Map<String, Double> carried(Estimate child, LogicalOperator operator) {
+    if (child.multipliers().isEmpty()) {
+      return Map.of();
+    }
+    boolean sink = operator instanceof OrderBy || operator instanceof Accumulate;
+    Schema input = operator.children().getFirst().schema();
+    Map<String, Double> result = new HashMap<>();
+    for (BoundExpression expression : operator.schema().expressionsInScope()) {
+      int pos = input.groupPos(expression);
+      if (sink && pos >= 0 && input.group(pos).flat()) {
+        continue;
+      }
+      put(result, expression.uniqueName(), child.multipliers().get(expression.uniqueName()));
+    }
+    return Map.copyOf(result);
+  }
+
+  private static void put(Map<String, Double> multipliers, String name, Double multiplier) {
+    if (multiplier != null && multiplier != 1.0) {
+      multipliers.put(name, multiplier);
+    }
+  }
+
+  // cardinality_t arithmetic.
+
+  static long atLeastOne(long value) {
+    return value == 0 ? 1 : value;
+  }
+
+  /** A double estimate truncated toward zero; Java's narrowing saturates beyond the long range. */
+  static long truncate(double value) {
+    return (long) value;
+  }
+
+  static long add(long a, long b) {
+    long sum = a + b;
+    return ((a ^ sum) & (b ^ sum)) < 0 ? Long.MAX_VALUE : sum;
+  }
+
+  static long saturatingMultiply(long a, long b) {
+    long high = Math.multiplyHigh(a, b);
+    long low = a * b;
+    return high != 0 || low < 0 ? Long.MAX_VALUE : low;
+  }
+}

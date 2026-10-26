@@ -1,0 +1,94 @@
+package io.github.semyonsinchenko.ladybug4j.main.planner;
+
+import io.github.semyonsinchenko.ladybug4j.catalog.Catalog;
+import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
+import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics;
+import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.DirectionStatistics;
+import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.NodeTableStatistics;
+import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.PrimaryKeyIndex;
+import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.RelGroupStatistics;
+import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.StatisticsSource;
+import io.github.semyonsinchenko.ladybug4j.planner.IndexAccessMode;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.Optional;
+import java.util.OptionalLong;
+import java.util.TreeMap;
+
+/** Hand-written statistics over the benchmark catalog for formula and decision tests. */
+final class StatisticsBuilder {
+
+  private final Catalog catalog = PlanEquivalenceTest.catalog();
+  private final Map<Long, NodeTableStatistics> nodes = new TreeMap<>();
+  private final Map<Long, RelGroupStatistics> rels = new TreeMap<>();
+  private long snapshot = TestStatistics.SNAPSHOT;
+
+  long tableId(String name) {
+    return catalog.tableByName(name).oid().value();
+  }
+
+  /**
+   * A node table of {@code cardinality} rows; {@code distinct} holds property name and count pairs,
+   * a {@code null} count standing for a column without HyperLogLog. Unlisted properties have no
+   * distinct count at all.
+   */
+  StatisticsBuilder node(String table, long cardinality, Object... distinct) {
+    return node(table, cardinality, PrimaryKeyIndex.of(IndexAccessMode.NATIVE), distinct);
+  }
+
+  StatisticsBuilder node(
+      String table, long cardinality, PrimaryKeyIndex primaryKey, Object... distinct) {
+    CatalogEntry entry = catalog.tableByName(table);
+    CatalogEntry.NodeTablePayload payload = (CatalogEntry.NodeTablePayload) entry.payload();
+    Map<Integer, OptionalLong> counts = new HashMap<>();
+    for (int i = 0; i < distinct.length; i += 2) {
+      String name = (String) distinct[i];
+      int propertyId = -1;
+      for (CatalogEntry.PropertyDefinition definition : payload.properties().definitions()) {
+        if (definition.name().equals(name)) {
+          propertyId = definition.propertyId();
+        }
+      }
+      if (propertyId < 0) {
+        throw new AssertionError(table + " has no property " + name);
+      }
+      Object count = distinct[i + 1];
+      counts.put(
+          propertyId,
+          count == null ? OptionalLong.empty() : OptionalLong.of(((Number) count).longValue()));
+    }
+    nodes.put(
+        entry.oid().value(),
+        new NodeTableStatistics(
+            entry.oid().value(), cardinality, counts, primaryKey, StatisticsSource.NATIVE));
+    return this;
+  }
+
+  /** A relationship group with both directions stored. */
+  StatisticsBuilder rel(
+      String group,
+      long rows,
+      long forwardActive,
+      long forwardMax,
+      long backwardActive,
+      long backwardMax) {
+    long id = tableId(group);
+    rels.put(
+        id,
+        new RelGroupStatistics(
+            id,
+            Optional.of(new DirectionStatistics(rows, forwardActive, forwardMax)),
+            Optional.of(new DirectionStatistics(rows, backwardActive, backwardMax)),
+            StatisticsSource.NATIVE));
+    return this;
+  }
+
+  StatisticsBuilder snapshot(long id) {
+    this.snapshot = id;
+    return this;
+  }
+
+  PlannerStatistics build() {
+    return new PlannerStatistics(snapshot, nodes, rels);
+  }
+}

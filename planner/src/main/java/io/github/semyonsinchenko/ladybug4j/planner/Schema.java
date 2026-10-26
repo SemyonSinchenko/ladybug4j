@@ -80,6 +80,25 @@ public record Schema(List<FactorizationGroup> groups, List<ScopeEntry> scope) {
     return result;
   }
 
+  /**
+   * Native {@code Schema::evaluable}: {@code expression} is a literal, in scope, or composed only
+   * of evaluable children.
+   */
+  public boolean evaluable(BoundExpression expression) {
+    if (expression instanceof BoundExpression.LiteralExpression || inScope(expression)) {
+      return true;
+    }
+    if (expression.children().isEmpty()) {
+      return false;
+    }
+    for (BoundExpression child : expression.children()) {
+      if (!evaluable(child)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   /** Native {@code getGroupsPosInScope}, ascending. */
   public SortedSet<Integer> groupsInScope() {
     SortedSet<Integer> result = new TreeSet<>();

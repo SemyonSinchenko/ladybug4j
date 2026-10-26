@@ -1,0 +1,58 @@
+package io.github.semyonsinchenko.ladybug4j.optimizer;
+
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Accumulate;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Distinct;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Limit;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.MultiplicityReducer;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Projection;
+import io.github.semyonsinchenko.ladybug4j.planner.PlanRewrites;
+import java.util.OptionalLong;
+
+/**
+ * Native {@code LimitPushDownOptimizer} for read plans: from the root, a literal limit passes only
+ * row-preserving operators (multiplicity reducer, projection, accumulate) and caps a distinct at
+ * {@code skip + limit} groups, recorded on the distinct; the limit operator stays. A skip without a
+ * limit, or a cap whose sum overflows, records nothing.
+ */
+final class LimitPushDownOptimizer extends NativePass {
+
+  @Override
+  public String nativeName() {
+    return "LimitPushDownOptimizer";
+  }
+
+  @Override
+  public LogicalOperator apply(LogicalOperator root, PassContext context) {
+    return push(root, OptionalLong.empty(), OptionalLong.empty(), context);
+  }
+
+  private static LogicalOperator push(
+      LogicalOperator operator, OptionalLong skip, OptionalLong limit, PassContext context) {
+    return switch (operator) {
+      case Limit next -> descend(next, next.skip(), next.limit(), context);
+      case MultiplicityReducer ignored -> descend(operator, skip, limit, context);
+      case Projection ignored -> descend(operator, skip, limit, context);
+      case Accumulate ignored -> descend(operator, skip, limit, context);
+      case Distinct distinct -> {
+        if (limit.isEmpty() || skip.orElse(0) > Long.MAX_VALUE - limit.getAsLong()) {
+          yield distinct;
+        }
+        context.reason(
+            Describe.operator(distinct)
+                + ": capped at "
+                + (skip.orElse(0) + limit.getAsLong())
+                + " groups");
+        yield new Distinct(distinct.keys(), skip, limit, distinct.child());
+      }
+      default -> operator;
+    };
+  }
+
+  private static LogicalOperator descend(
+      LogicalOperator operator, OptionalLong skip, OptionalLong limit, PassContext context) {
+    LogicalOperator child = operator.children().getFirst();
+    LogicalOperator pushed = push(child, skip, limit, context);
+    return pushed == child ? operator : PlanRewrites.replaceChild(operator, 0, pushed);
+  }
+}

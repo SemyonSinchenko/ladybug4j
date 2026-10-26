@@ -243,6 +243,7 @@ native counterpart to claim.
 | `LBJ-main-connection` | `main.Connection` | `src/include/main/connection.h` | per-session API |
 | `LBJ-main-database` | `main.Database` | `src/include/main/database.h` | opened database entry |
 | `LBJ-main-ddl-execution` | `main.DdlExecution` | DDL surface of `src/main` | deferred: DDL placeholder |
+| `LBJ-main-planner-statistics-collector` | `main.PlannerStatisticsCollector` | `getPlannerStats`/`buildPlannerTableStats` in `src/planner/join_order/cardinality_estimator.cpp` and `src/storage/stats/planner_stats.cpp` | storage statistics to optimizer snapshot, cached per handle |
 | `LBJ-main-launcher` | `main.Launcher` | JVM-specific (native `c_api` is the closest surface) | CLI entry: version, support matrix, startup validation, F0 inspect, W0 wal inspect |
 | `LBJ-storage-pending-artifacts` | `storage.PendingWalArtifacts` | `src/storage/wal/wal_replayer.cpp` open boundary and `StorageUtils` path helpers | pending active/frozen WAL and shadow refusal at page-file open and at read-snapshot acquisition |
 | `LBJ-storage-read-snapshot` | `storage.ReadSnapshot` | JVM-specific: no native counterpart (native reads run inside a transaction) | proof of one pending-artifact check per read, required by node and relationship scans, degree/count helpers, and index-store open |
@@ -252,8 +253,34 @@ native counterpart to claim.
 | `LBJ-main-support-matrix` | `main.SupportMatrix` | JVM-specific (no native counterpart) | deterministic registry-to-JSON serialization |
 | `LBJ-main-support-registry` | `main.LadybugSupportRegistry` | JVM-specific (no native counterpart) | composition root of the support registry |
 | `LBJ-main-write-path` | `main.WritePath` | write surface of `src/main`/`src/include/main/connection.h` | deferred: API write placeholder |
-| `LBJ-optimizer-pass` | `optimizer.OptimizerPass` | pass surface of `src/include/optimizer` (one `*_optimizer.h` per pass) | one rewrite pass |
-| `LBJ-optimizer-pass-sequence` | `optimizer.PassSequence` | `src/include/optimizer/optimizer.h` | fixed ordered pass pipeline |
+| `LBJ-optimizer-pass` | `optimizer.OptimizerPass` | pass surface of `src/include/optimizer` (one `*_optimizer.h` per pass) | one native pass or Ladybug4j step |
+| `LBJ-optimizer-pass-remove-factorization-rewriter` | `optimizer.pass.RemoveFactorizationRewriter` | `src/optimizer/remove_factorization_rewriter.cpp` | implemented: flatten strip |
+| `LBJ-optimizer-pass-correlated-subquery-unnest-solver` | `optimizer.pass.CorrelatedSubqueryUnnestSolver` | `src/optimizer/correlated_subquery_unnest_solver.cpp` | placeholder: no subqueries are planned |
+| `LBJ-optimizer-pass-remove-unnecessary-join-optimizer` | `optimizer.pass.RemoveUnnecessaryJoinOptimizer` | `src/optimizer/remove_unnecessary_join_optimizer.cpp` | implemented: bare-scan join sides dropped |
+| `LBJ-optimizer-pass-unwind-dedup-optimizer` | `optimizer.pass.UnwindDedupOptimizer` | `src/optimizer/unwind_dedup_optimizer.cpp` | placeholder: no UNWIND or MERGE |
+| `LBJ-optimizer-pass-count-rel-table-optimizer` | `optimizer.pass.CountRelTableOptimizer` | `src/optimizer/count_rel_table_optimizer.cpp` | partial: basic COUNT_REL_TABLE; other count rewrites placeholders |
+| `LBJ-optimizer-pass-foreign-join-push-down-optimizer` | `optimizer.pass.ForeignJoinPushDownOptimizer` | `src/optimizer/foreign_join_push_down_optimizer.cpp` | placeholder: no foreign tables |
+| `LBJ-optimizer-pass-bool-folding-optimizer` | `optimizer.pass.BoolFoldingOptimizer` | `src/optimizer/bool_folding_optimizer.cpp` | implemented: three-valued literal folding |
+| `LBJ-optimizer-pass-group-key-predicate-push-down-optimizer` | `optimizer.pass.GroupKeyPredicatePushDownOptimizer` | `src/optimizer/group_key_predicate_push_down_optimizer.cpp` | placeholder: no predicates over aggregates are planned |
+| `LBJ-optimizer-pass-filter-push-down-optimizer` | `optimizer.pass.FilterPushDownOptimizer` | `src/optimizer/filter_push_down_optimizer.cpp` | partial: pushdown, primary-key scans, zone-map hints |
+| `LBJ-optimizer-pass-projection-push-down-optimizer` | `optimizer.pass.ProjectionPushDownOptimizer` | `src/optimizer/projection_push_down_optimizer.cpp` | partial: scan, extension, and build-payload pruning |
+| `LBJ-optimizer-pass-order-by-push-down-optimizer` | `optimizer.pass.OrderByPushDownOptimizer` | `src/optimizer/order_by_push_down_optimizer.cpp` | placeholder: foreign-only |
+| `LBJ-optimizer-pass-limit-push-down-optimizer` | `optimizer.pass.LimitPushDownOptimizer` | `src/optimizer/limit_push_down_optimizer.cpp` | implemented: distinct cap |
+| `LBJ-optimizer-pass-hash-join-sip-optimizer` | `optimizer.pass.HashJoinSIPOptimizer` | `src/optimizer/acc_hash_join_optimizer.cpp` | partial: hash-join and intersect semi masks |
+| `LBJ-optimizer-pass-top-k-optimizer` | `optimizer.pass.TopKOptimizer` | `src/optimizer/top_k_optimizer.cpp` | implemented: limit folded into order-by |
+| `LBJ-optimizer-pass-factorization-rewriter` | `optimizer.pass.FactorizationRewriter` | `src/optimizer/factorization_rewriter.cpp` | implemented: flatten reconstruction |
+| `LBJ-optimizer-pass-agg-key-dependency-optimizer` | `optimizer.pass.AggKeyDependencyOptimizer` | `src/optimizer/agg_key_dependency_optimizer.cpp` | placeholder: no dependent aggregate keys |
+| `LBJ-optimizer-pass-remove-unnecessary-distinct-optimizer` | `optimizer.pass.RemoveUnnecessaryDistinctOptimizer` | `src/optimizer/remove_unnecessary_distinct_optimizer.cpp` | implemented: unique-key distinct removal |
+| `LBJ-optimizer-pass-remove-unnecessary-order-by-optimizer` | `optimizer.pass.RemoveUnnecessaryOrderByOptimizer` | `src/optimizer/remove_unnecessary_order_by_optimizer.cpp` | implemented: order-by under keyless aggregate removed |
+| `LBJ-optimizer-pass-cardinality-updater` | `optimizer.pass.CardinalityUpdater` | `src/optimizer/cardinality_updater.cpp` | implemented: estimate attach, always run |
+| `LBJ-optimizer-pass-sequence` | `optimizer.PassSequence` | `Optimizer::optimize` in `src/optimizer/optimizer.cpp` | native pass order with Ladybug4j steps at fixed positions |
+| `LBJ-optimizer-optimizer` | `optimizer.Optimizer` | `Optimizer::optimize` in `src/optimizer/optimizer.cpp`; join-order choice in `src/planner/plan/plan_join_order.cpp` | cost-based join order, then the native passes |
+| `LBJ-optimizer-pass-context` | `optimizer.PassContext` | JVM-specific (native passes share the client context) | per-optimization statement, statistics, estimator, and reasons |
+| `LBJ-optimizer-trace` | `optimizer.OptimizerTrace` | JVM-specific (native passes report nothing) | deterministic per-pass trace |
+| `LBJ-optimizer-optimized-plan` | `optimizer.OptimizedPlan` | JVM-specific (native optimizes the plan in place) | plan with estimates and trace |
+| `LBJ-optimizer-planner-statistics` | `optimizer.PlannerStatistics` | `PlannerTableStats` in `src/include/storage/stats/planner_stats.h` | immutable snapshot-tagged statistics |
+| `LBJ-optimizer-cardinality-estimator` | `optimizer.CardinalityEstimator` | `src/planner/join_order/cardinality_estimator.cpp`, `src/optimizer/cardinality_updater.cpp` | planner and final estimates |
+| `LBJ-optimizer-native-cost-model` | `optimizer.NativeCostModel` | `src/planner/join_order/cost_model.cpp` | native plan cost |
 | `LBJ-parser-arrow-direction` | `parser.query.ArrowDirection` | `ArrowDirection` in `src/include/parser/query/graph_pattern/rel_pattern.h` | native codes LEFT=0, RIGHT=1, BOTH=2 |
 | `LBJ-parser-conversion-exception` | `parser.ConversionException` | `common::ConversionException` raised by `Transformer::transformIntegerLiteral` | integer literal beyond UINT128 |
 | `LBJ-parser-expression-type` | `parser.expression.ExpressionType` | `src/include/common/enums/expression_type.h` | native uint8 codes |
@@ -313,6 +340,8 @@ native counterpart to claim.
 | `LBJ-planner-plan-validator` | `planner.PlanValidator` | JVM-specific (no native counterpart) | named validation checkpoints |
 | `LBJ-planner-planner` | `planner.Planner` | `src/include/planner/planner.h`, `src/planner/plan` | statistics-free reference plans and plan assembly |
 | `LBJ-planner-primary-key-scan` | `planner.PrimaryKeyScan` | `PrimaryKeyScanInfo` in `src/include/planner/operator/scan/logical_scan_node_table.h` | equality key only |
+| `LBJ-planner-boolean-folding` | `planner.BooleanFolding` | `foldBool` in `src/optimizer/bool_folding_optimizer.cpp` | three-valued literal folding (native folds null as false) |
+| `LBJ-planner-predicate-forms` | `planner.PredicateForms` | `estimateFilter` in `src/planner/join_order/cardinality_estimator.cpp`; `ColumnPredicateUtil::tryConvert` in `src/storage/predicate/column_predicate.cpp` | equality and column-predicate shapes |
 | `LBJ-planner-pushed-predicate` | `planner.PushedPredicate` | `setPropertyPredicates` of scans and extends; `src/storage/predicate/column_predicate.cpp` | zone-map hint, still filtered |
 | `LBJ-planner-retained-plans` | `planner.RetainedPlans` | `SubgraphPlans` in `src/include/planner/subplans_table.h` | plans with fingerprints, keys, costs |
 | `LBJ-planner-scan-node-table-type` | `planner.ScanNodeTableType` | `src/include/planner/operator/scan/logical_scan_node_table.h` | native codes; SCAN planned, PRIMARY_KEY_SCAN by rewrites |
@@ -355,6 +384,9 @@ native counterpart to claim.
 | `LBJ-storage-index-storage-entry` | `storage.IndexStorageEntry` | `IndexStorageEntry` in `src/include/storage/index/index.h` | component/page-range/size metadata |
 | `LBJ-storage-index-descriptor` | `storage.IndexDescriptor` | planner-facing facts derived from native index declarations | capability, modes, estimates, reasons |
 | `LBJ-storage-index-access-mode` | `storage.IndexAccessMode` | JVM disclosure vocabulary over native/rebuilt/scan paths | NATIVE, REBUILT, SCAN |
+| `LBJ-storage-hyper-log-log` | `storage.HyperLogLog` | `src/include/storage/stats/hyperloglog.h`, `src/storage/stats/hyperloglog.cpp` | native `count()` over persisted registers |
+| `LBJ-storage-rel-direction-statistics` | `storage.RelDirectionStatistics` | `computeRelDirectionStats` in `src/storage/stats/planner_stats.cpp`, `RelTable::getDegreeEntries` | per-direction rows, active bound nodes, maximum degree from CSR headers |
+| `LBJ-storage-planner-table-statistics` | `storage.PlannerTableStatistics` | `TableStats`/`ColumnStats` in `src/include/storage/stats`, `appendIndexStats` in `src/storage/stats/planner_stats.cpp` | node cardinality, distinct-value estimates, primary-key availability |
 | `LBJ-storage-index-store` | `storage.IndexStore` | `PrimaryKeyIndex::load`, `ArtPrimaryKeyIndex::load`, `NodeTable` index lookup surface | lazy native/rebuilt slot owner |
 | `LBJ-storage-index-read-context` | `storage.IndexReadContext` | JVM-specific (no native counterpart) | worker-local governed read scratch, per-read counters, and per-call truncation |
 | `LBJ-storage-index-metrics` | `storage.IndexMetrics` | hash/ART probe and rebuild work counters | one writer per slot load or read context |

@@ -1,0 +1,103 @@
+package io.github.semyonsinchenko.ladybug4j.optimizer;
+
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.HashJoin;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Intersect;
+import io.github.semyonsinchenko.ladybug4j.planner.PlanRewrites;
+import io.github.semyonsinchenko.ladybug4j.planner.SemiMaskPosition;
+import io.github.semyonsinchenko.ladybug4j.planner.SipDependency;
+import io.github.semyonsinchenko.ladybug4j.planner.SipDirection;
+import io.github.semyonsinchenko.ladybug4j.planner.SipInfo;
+
+/**
+ * Ladybug4j step 0b: the SIP prohibitions native {@code appendHashJoin} and {@code appendIntersect}
+ * set from planner cardinalities. A hash join whose probe exceeds {@code SIP_RATIO} times its build
+ * is {@code PROHIBIT_PROBE_TO_BUILD}; an intersection with any build whose integer probe/build
+ * ratio exceeds {@code SIP_RATIO} is {@code PROHIBIT}. Skipped without usable statistics.
+ */
+final class PlannerSipProhibitions implements OptimizerPass {
+
+  @Override
+  public String nativeName() {
+    return "PlannerSipProhibitions";
+  }
+
+  @Override
+  public boolean isNative() {
+    return false;
+  }
+
+  @Override
+  public Status status() {
+    return Status.IMPLEMENTED;
+  }
+
+  @Override
+  public LogicalOperator apply(LogicalOperator root, PassContext context) {
+    if (context.planningEstimator().isEmpty()) {
+      context.reason(context.statisticsState() + ": no planner prohibition");
+      return root;
+    }
+    CardinalityEstimator estimator = context.planningEstimator().get();
+    return PlanRewrites.transformUp(
+        root,
+        operator ->
+            switch (operator) {
+              case HashJoin join -> {
+                long probe = estimator.cardinality(join.probe());
+                long build = estimator.cardinality(join.build());
+                if (probe
+                    <= CardinalityEstimator.saturatingMultiply(
+                        build, CardinalityEstimator.SIP_RATIO)) {
+                  yield join;
+                }
+                context.reason(
+                    Describe.operator(join)
+                        + ": probe "
+                        + probe
+                        + " > "
+                        + CardinalityEstimator.SIP_RATIO
+                        + " x build "
+                        + build
+                        + "; PROHIBIT_PROBE_TO_BUILD");
+                yield new HashJoin(
+                    join.joinNodeIds(),
+                    join.joinType(),
+                    prohibition(SemiMaskPosition.PROHIBIT_PROBE_TO_BUILD),
+                    join.probe(),
+                    join.build(),
+                    join.alternatives(),
+                    null);
+              }
+              case Intersect intersect -> {
+                long probe = estimator.cardinality(intersect.probe());
+                for (LogicalOperator build : intersect.builds()) {
+                  long ratio =
+                      probe / CardinalityEstimator.atLeastOne(estimator.cardinality(build));
+                  if (ratio > CardinalityEstimator.SIP_RATIO) {
+                    context.reason(
+                        Describe.operator(intersect)
+                            + ": probe/build ratio "
+                            + ratio
+                            + " > "
+                            + CardinalityEstimator.SIP_RATIO
+                            + "; PROHIBIT");
+                    yield new Intersect(
+                        intersect.intersectNodeId(),
+                        intersect.keyNodeIds(),
+                        prohibition(SemiMaskPosition.PROHIBIT),
+                        intersect.probe(),
+                        intersect.builds(),
+                        null);
+                  }
+                }
+                yield intersect;
+              }
+              default -> operator;
+            });
+  }
+
+  private static SipInfo prohibition(SemiMaskPosition position) {
+    return new SipInfo(position, SipDependency.NONE, SipDirection.NONE);
+  }
+}

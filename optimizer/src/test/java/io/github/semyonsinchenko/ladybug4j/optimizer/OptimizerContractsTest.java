@@ -13,7 +13,7 @@ class OptimizerContractsTest {
     ContractCoverage.checkPackages(
         "optimizer",
         getClass().getClassLoader(),
-        OptimizerContracts.all(),
+        OptimizerContracts.contracts(),
         java.util.Set.of(OptimizerContracts.class),
         "io.github.semyonsinchenko.ladybug4j.optimizer");
   }

@@ -1,0 +1,52 @@
+# Interpreter work per benchmark query on its first matching seeded graph:
+# reference plan, then optimized plan with the graph's statistics.
+# Logical counts (rows summed over operators, property values read,
+# expanded edges, flattened rows), not physical claims. A query whose
+# optimized plan does more of any kind of work records a reviewed reason.
+q01 seed=7 reference rows=43 props=16 edges=15 flattened=5 optimized rows=41 props=9 edges=7 flattened=7
+  regression: flattened 5->7: the cost-chosen order starts from the filtered pl and t scans and flattens the bound group of each extension hop; rows, property reads, and expanded edges all drop
+q02 seed=4 reference rows=19 props=20 edges=2 flattened=1 optimized rows=21 props=20 edges=1 flattened=2
+  regression: rows 19->21, flattened 1->2: the cost-chosen post-first order flattens the filtered post scan, and build-to-probe SIP adds a semi masker and a build-payload projection; the mask halves expanded edges
+q03 seed=1 reference rows=101 props=17 edges=39 flattened=3 optimized rows=53 props=8 edges=8 flattened=8
+  regression: flattened 3->8: the primary-key-first order flattens each extension's bound group and both join probes; property reads drop 17->8 and expanded edges 39->8
+q04 seed=1 reference rows=47 props=24 edges=11 flattened=3 optimized rows=47 props=24 edges=5 flattened=3
+q05 seed=1 reference rows=86 props=21 edges=17 flattened=16 optimized rows=86 props=21 edges=12 flattened=16
+q06 seed=1 reference rows=23 props=10 edges=4 flattened=3 optimized rows=25 props=10 edges=2 flattened=3
+  regression: rows 23->25: build-to-probe SIP adds a semi masker and a build-payload projection; the mask halves expanded edges
+q07 seed=7 reference rows=399 props=15 edges=168 flattened=63 optimized rows=101 props=7 edges=23 flattened=11
+q08 seed=2 reference rows=37 props=17 edges=8 flattened=2 optimized rows=42 props=17 edges=4 flattened=7
+  regression: rows 37->42, flattened 2->7: the forum-first order leaves the person group unflat, so a flatten before the distinct passes 4 rows, and SIP adds masker and projection rows; expanded edges halve
+q09 seed=1 reference rows=50 props=20 edges=20 flattened=13 optimized rows=85 props=17 edges=26 flattened=15
+  regression: rows 50->85, edges 20->26, flattened 13->15: on this tiny graph the Tallinn-first order, which the graph's degree statistics estimate cheaper, fans out through more knows edges than the Johansson-first reference; a cost choice, not a rewrite
+q10 seed=3 reference rows=153 props=12 edges=57 flattened=23 optimized rows=75 props=11 edges=14 flattened=12
+q11 seed=4 reference rows=20 props=10 edges=3 flattened=2 optimized rows=17 props=9 edges=1 flattened=2
+q12 seed=1 reference rows=60 props=13 edges=19 flattened=13 optimized rows=60 props=13 edges=15 flattened=13
+q13 seed=1 reference rows=47 props=21 edges=9 flattened=4 optimized rows=59 props=19 edges=9 flattened=4
+  regression: rows 47->59: probe-to-build SIP accumulates the probe and adds a semi masker (7 rows each); the masked p2 scan reads 5 rows instead of 7, saving two property reads
+q14 seed=1 reference rows=28 props=7 edges=6 flattened=8 optimized rows=27 props=7 edges=3 flattened=8
+q15 seed=1 reference rows=41 props=8 edges=10 flattened=5 optimized rows=62 props=8 edges=12 flattened=12
+  regression: rows 41->62, edges 10->12, flattened 5->12: the organisation-first order, which the statistics estimate cheaper, expands two more edges than the forum-first reference here, and SIP adds masker and projection rows; a cost choice
+q16 seed=1 reference rows=22 props=5 edges=0 flattened=6 optimized rows=33 props=5 edges=10 flattened=13
+  regression: rows 22->33, edges 0->10, flattened 6->13: the reference reaches the empty postHasCreator table before any personIsLocatedIn edge, while the cost-chosen Mumbai-first order expands 10 personIsLocatedIn edges first; a cost choice
+q17 seed=2 reference rows=151 props=12 edges=43 flattened=4 optimized rows=144 props=11 edges=26 flattened=8
+  regression: flattened 4->8: the organisation-first order flattens each extension's bound group; probe-to-build SIP adds accumulate and masker rows, yet total rows drop and expanded edges fall 43->26
+q18 seed=1 reference rows=23 props=9 edges=8 flattened=3 optimized rows=11 props=6 edges=0 flattened=0
+q19 seed=2 reference rows=101 props=13 edges=32 flattened=6 optimized rows=101 props=10 edges=15 flattened=14
+  regression: flattened 6->14: the tag-filter-first order flattens every hop and both join probes; property reads drop 13->10 and expanded edges 32->15
+q20 seed=1 reference rows=12 props=21 edges=0 flattened=0 optimized rows=12 props=21 edges=0 flattened=0
+q21 seed=4 reference rows=23 props=14 edges=1 flattened=1 optimized rows=30 props=13 edges=1 flattened=0
+  regression: rows 23->30: the existence LIMIT 1 and its multiplicity reducer add a row each, and build-to-probe SIP adds a masker and a payload projection (4 rows each); property reads and flattened rows drop
+q22 seed=2 reference rows=330 props=12 edges=176 flattened=18 optimized rows=235 props=6 edges=79 flattened=22
+  regression: flattened 18->22: the Linxair-first order flattens each hop of its build chain; the existence limit stops the probe after one row, and expanded edges fall 176->79
+q23 seed=3 reference rows=50 props=11 edges=16 flattened=9 optimized rows=57 props=7 edges=16 flattened=10
+  regression: rows 50->57, flattened 9->10: build-to-probe SIP adds a masker and a payload projection (9 rows each) and the existence limit adds rows; property reads drop 11->7
+q24 seed=6 reference rows=98 props=14 edges=36 flattened=2 optimized rows=88 props=13 edges=10 flattened=14
+  regression: flattened 2->14: the order from both filtered scans flattens each extension and join probe; expanded edges fall 36->10
+q25 seed=1 reference rows=85 props=21 edges=19 flattened=11 optimized rows=77 props=16 edges=17 flattened=12
+  regression: flattened 11->12: the p2-first probe flattens one more row; masker, payload-projection, and existence-limit rows still leave total rows lower and property reads drop 21->16
+q26 seed=7 reference rows=82 props=16 edges=52 flattened=5 optimized rows=27 props=8 edges=3 flattened=4
+q27 seed=4 reference rows=131 props=15 edges=78 flattened=27 optimized rows=35 props=13 edges=4 flattened=5
+q28 seed=1 reference rows=114 props=14 edges=49 flattened=14 optimized rows=76 props=9 edges=22 flattened=17
+  regression: flattened 14->17: the tag-class-first order flattens each hop of its chain; expanded edges fall 49->22 and property reads 14->9
+q29 seed=4 reference rows=22 props=22 edges=3 flattened=1 optimized rows=22 props=18 edges=1 flattened=1
+q30 seed=1 reference rows=116 props=5 edges=44 flattened=38 optimized rows=42 props=1 edges=23 flattened=10

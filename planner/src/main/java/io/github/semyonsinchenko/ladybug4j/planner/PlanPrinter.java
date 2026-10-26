@@ -2,6 +2,7 @@ package io.github.semyonsinchenko.ladybug4j.planner;
 
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.CrossProduct;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Distinct;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Extend;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Filter;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.HashJoin;
@@ -71,7 +72,7 @@ final class PlanPrinter {
     }
   }
 
-  /** The {@code sip:}, {@code scan:}, and {@code predicates:} lines, each only when set. */
+  /** The {@code sip:}, {@code scan:}, {@code predicates:}, and {@code limit:} lines when set. */
   private static void rewriteFields(LogicalOperator operator, String padding, StringBuilder out) {
     SipInfo sip =
         switch (operator) {
@@ -94,6 +95,13 @@ final class PlanPrinter {
       pushed = scan.pushedPredicates();
     } else if (operator instanceof Extend extend) {
       pushed = extend.pushedPredicates();
+    }
+    if (operator instanceof Distinct distinct
+        && (distinct.skip().isPresent() || distinct.limit().isPresent())) {
+      out.append(padding).append("  limit:");
+      distinct.skip().ifPresent(skip -> out.append(" skip=").append(skip));
+      distinct.limit().ifPresent(limit -> out.append(" limit=").append(limit));
+      out.append('\n');
     }
     if (!pushed.isEmpty()) {
       out.append(padding).append("  predicates: ");

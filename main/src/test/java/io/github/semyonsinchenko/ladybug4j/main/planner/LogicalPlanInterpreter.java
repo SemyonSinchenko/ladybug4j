@@ -13,6 +13,7 @@ import io.github.semyonsinchenko.ladybug4j.planner.JoinType;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Accumulate;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Aggregate;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.CountRelTable;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.CrossProduct;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Distinct;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.DummyScan;
@@ -38,10 +39,12 @@ import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.NoSuchElementException;
 import java.util.Objects;
 import java.util.OptionalLong;
 import java.util.Set;
@@ -49,8 +52,14 @@ import java.util.Set;
 /**
  * A test-only row-at-a-time interpreter of logical plans (design D9): flat rows keyed by unique
  * name, bag semantics, factorization ignored (flatten and multiplicity reducer are identities). It
- * exists to show that plan structure preserves results before any optimizer or physical runtime
- * exists; it is not an execution engine.
+ * exists to show that plan structure preserves results before any physical runtime exists; it is
+ * not an execution engine.
+ *
+ * <p>Streaming operators (scan, extend, filters, projection, flatten, multiplicity reducer, semi
+ * masker, limit, cross-product and hash-join probes) pull rows lazily, so a limit stops its input
+ * early (stage-17 design D8); blocking operators (join builds, accumulate, aggregate, order-by)
+ * materialize their input at their first pull. A distinct pulls until its pushed {@code skip +
+ * limit} cap of groups. A direct relationship count reads the edge count without expanding edges.
  *
  * <p>Each run also reports {@link WorkCounters}, reference measurements of logical work. Semi masks
  * follow native dependency order: the side holding the maskers runs first, and the masks restrict
@@ -130,7 +139,7 @@ final class LogicalPlanInterpreter {
   /** Runs {@code plan} on {@code graph}. */
   static Run run(LogicalPlan plan, InMemoryGraph graph) {
     LogicalPlanInterpreter interpreter = new LogicalPlanInterpreter(plan, graph);
-    List<Map<String, Object>> rows = interpreter.run(0);
+    List<Map<String, Object>> rows = drain(interpreter.pull(0));
     return new Run(
         rows,
         new WorkCounters(
@@ -166,114 +175,213 @@ final class LogicalPlanInterpreter {
     return result;
   }
 
-  private List<Map<String, Object>> run(int id) {
-    List<Map<String, Object>> out = evaluate(id, plan.operator(id));
-    rowsPerOperator[id] += out.size();
+  /**
+   * A lazily computed row stream: {@link #compute()} returns the next row or {@code null} at the
+   * end, and is never called again after the end.
+   */
+  private abstract static class Pull implements Iterator<Map<String, Object>> {
+
+    private Map<String, Object> pending;
+    private boolean done;
+
+    abstract Map<String, Object> compute();
+
+    @Override
+    public boolean hasNext() {
+      if (pending == null && !done) {
+        pending = compute();
+        done = pending == null;
+      }
+      return pending != null;
+    }
+
+    @Override
+    public Map<String, Object> next() {
+      if (!hasNext()) {
+        throw new NoSuchElementException();
+      }
+      Map<String, Object> row = pending;
+      pending = null;
+      return row;
+    }
+  }
+
+  private static List<Map<String, Object>> drain(Iterator<Map<String, Object>> rows) {
+    List<Map<String, Object>> out = new ArrayList<>();
+    rows.forEachRemaining(out::add);
     return out;
   }
 
-  private List<Map<String, Object>> evaluate(int id, LogicalOperator operator) {
-    return switch (operator) {
-      case ScanNodeTable scan -> scan(id, scan);
-      case Extend extend -> extend(id, extend, run(childId(id, 0)));
-      case NodeLabelFilter filter -> {
-        List<Map<String, Object>> out = new ArrayList<>();
-        for (Map<String, Object> row : run(childId(id, 0))) {
-          InternalId nodeId = (InternalId) row.get(filter.nodeId().uniqueName());
-          if (filter.tableIds().contains(nodeId.tableId())) {
-            out.add(row);
-          }
+  private static Iterator<Map<String, Object>> once(Map<String, Object> row) {
+    return List.of(row).iterator();
+  }
+
+  /** The rows of operator {@code id}, counted as its parent pulls them. */
+  private Iterator<Map<String, Object>> pull(int id) {
+    Iterator<Map<String, Object>> rows = evaluate(id, plan.operator(id));
+    return new Pull() {
+      @Override
+      Map<String, Object> compute() {
+        if (!rows.hasNext()) {
+          return null;
         }
-        yield out;
+        rowsPerOperator[id]++;
+        return rows.next();
       }
-      case Flatten ignored -> {
-        List<Map<String, Object>> out = run(childId(id, 0));
-        flattenedRows += out.size();
-        yield out;
-      }
-      case MultiplicityReducer ignored -> run(childId(id, 0));
-      case Accumulate ignored -> run(childId(id, 0));
-      case SemiMasker masker -> {
-        List<Map<String, Object>> out = run(childId(id, 0));
-        Set<Object> keys = new HashSet<>();
-        for (Map<String, Object> row : out) {
-          keys.add(row.get(masker.key().uniqueName()));
-        }
-        for (int target : SemiMaskTargets.resolve(plan, id)) {
-          masks.merge(
-              target,
-              keys,
-              (previous, next) -> {
-                Set<Object> both = new HashSet<>(previous);
-                both.retainAll(next);
-                return both;
-              });
-        }
-        yield out;
-      }
-      case Filter filter -> {
-        List<Map<String, Object>> out = new ArrayList<>();
-        for (Map<String, Object> row : run(childId(id, 0))) {
-          if (RowValues.keeps(RowValues.evaluate(filter.predicate(), row))) {
-            out.add(row);
-          }
-        }
-        yield out;
-      }
-      case Projection projection -> {
-        List<Map<String, Object>> out = new ArrayList<>();
-        for (Map<String, Object> row : run(childId(id, 0))) {
-          Map<String, Object> projected = new HashMap<>();
-          for (BoundExpression expression : projection.expressions()) {
-            projected.put(expression.uniqueName(), RowValues.evaluate(expression, row));
-          }
-          out.add(projected);
-        }
-        yield out;
-      }
-      case Aggregate aggregate -> aggregate(aggregate, run(childId(id, 0)));
-      case Distinct distinct -> {
-        Set<List<Object>> seen = new LinkedHashSet<>();
-        List<Map<String, Object>> out = new ArrayList<>();
-        for (Map<String, Object> row : run(childId(id, 0))) {
-          List<Object> key = NaiveMatcher.values(row, distinct.keys());
-          if (seen.add(key)) {
-            Map<String, Object> kept = new HashMap<>();
-            for (BoundExpression expression : distinct.keys()) {
-              kept.put(expression.uniqueName(), row.get(expression.uniqueName()));
-            }
-            out.add(kept);
-          }
-        }
-        yield out;
-      }
-      case OrderBy orderBy -> {
-        List<Map<String, Object>> out = new ArrayList<>(run(childId(id, 0)));
-        out.sort(order(orderBy.keys(), orderBy.ascending()));
-        yield window(out, orderBy.skip(), orderBy.limit());
-      }
-      case Limit limit -> window(run(childId(id, 0)), limit.skip(), limit.limit());
-      case HashJoin join -> hashJoin(id, join);
-      case Intersect intersect -> intersect(id, intersect);
-      case CrossProduct ignored -> {
-        List<Map<String, Object>> out = new ArrayList<>();
-        List<Map<String, Object>> probe = run(childId(id, 0));
-        List<Map<String, Object>> build = run(childId(id, 1));
-        for (Map<String, Object> left : probe) {
-          for (Map<String, Object> right : build) {
-            Map<String, Object> row = new HashMap<>(left);
-            row.putAll(right);
-            out.add(row);
-          }
-        }
-        yield out;
-      }
-      case DummyScan ignored -> List.of(new HashMap<>());
-      case EmptyResult ignored -> List.of();
     };
   }
 
-  /** Skip, then limit. */
+  /** The child's rows, materialized on the first pull of the returned stream. */
+  private Iterator<Map<String, Object>> materialized(
+      int childId, java.util.function.UnaryOperator<List<Map<String, Object>>> finish) {
+    return new Pull() {
+      private Iterator<Map<String, Object>> rows;
+
+      @Override
+      Map<String, Object> compute() {
+        if (rows == null) {
+          rows = finish.apply(drain(pull(childId))).iterator();
+        }
+        return rows.hasNext() ? rows.next() : null;
+      }
+    };
+  }
+
+  /** Streaming operators return lazy streams; blocking ones materialize their input first. */
+  private Iterator<Map<String, Object>> evaluate(int id, LogicalOperator operator) {
+    return switch (operator) {
+      case ScanNodeTable scan -> scan(id, scan);
+      case Extend extend -> extend(id, extend);
+      case NodeLabelFilter filter ->
+          filtered(
+              pull(childId(id, 0)),
+              row ->
+                  filter
+                      .tableIds()
+                      .contains(((InternalId) row.get(filter.nodeId().uniqueName())).tableId()));
+      case Flatten ignored -> {
+        Iterator<Map<String, Object>> input = pull(childId(id, 0));
+        yield new Pull() {
+          @Override
+          Map<String, Object> compute() {
+            if (!input.hasNext()) {
+              return null;
+            }
+            flattenedRows++;
+            return input.next();
+          }
+        };
+      }
+      case MultiplicityReducer ignored -> pull(childId(id, 0));
+      case Accumulate ignored -> materialized(childId(id, 0), rows -> rows);
+      case SemiMasker masker -> masked(id, masker);
+      case Filter filter ->
+          filtered(
+              pull(childId(id, 0)),
+              row -> RowValues.keeps(RowValues.evaluate(filter.predicate(), row)));
+      case Projection projection -> {
+        Iterator<Map<String, Object>> input = pull(childId(id, 0));
+        yield new Pull() {
+          @Override
+          Map<String, Object> compute() {
+            if (!input.hasNext()) {
+              return null;
+            }
+            Map<String, Object> row = input.next();
+            Map<String, Object> projected = new HashMap<>();
+            for (BoundExpression expression : projection.expressions()) {
+              projected.put(expression.uniqueName(), RowValues.evaluate(expression, row));
+            }
+            return projected;
+          }
+        };
+      }
+      case Aggregate aggregate -> materialized(childId(id, 0), rows -> aggregate(aggregate, rows));
+      case Distinct distinct -> distinct(id, distinct);
+      case OrderBy orderBy ->
+          materialized(
+              childId(id, 0),
+              rows -> {
+                List<Map<String, Object>> sorted = new ArrayList<>(rows);
+                sorted.sort(order(orderBy.keys(), orderBy.ascending()));
+                return window(sorted, orderBy.skip(), orderBy.limit());
+              });
+      case Limit limit -> limited(pull(childId(id, 0)), limit.skip(), limit.limit());
+      case HashJoin join -> hashJoin(id, join);
+      case Intersect intersect -> intersect(id, intersect);
+      case CrossProduct ignored -> {
+        Iterator<Map<String, Object>> probe = pull(childId(id, 0));
+        List<Map<String, Object>> build = drain(pull(childId(id, 1)));
+        yield new Pull() {
+          private Map<String, Object> left;
+          private int next = build.size();
+
+          @Override
+          Map<String, Object> compute() {
+            while (next == build.size()) {
+              if (!probe.hasNext()) {
+                return null;
+              }
+              left = probe.next();
+              next = 0;
+            }
+            Map<String, Object> row = new HashMap<>(left);
+            row.putAll(build.get(next++));
+            return row;
+          }
+        };
+      }
+      case CountRelTable count -> once(countRelTable(count));
+      case DummyScan ignored -> once(new HashMap<>());
+      case EmptyResult ignored -> java.util.Collections.emptyIterator();
+    };
+  }
+
+  private static Iterator<Map<String, Object>> filtered(
+      Iterator<Map<String, Object>> input, java.util.function.Predicate<Map<String, Object>> keep) {
+    return new Pull() {
+      @Override
+      Map<String, Object> compute() {
+        while (input.hasNext()) {
+          Map<String, Object> row = input.next();
+          if (keep.test(row)) {
+            return row;
+          }
+        }
+        return null;
+      }
+    };
+  }
+
+  /** Skip, then limit; stops pulling its input once the limit is reached. */
+  private static Iterator<Map<String, Object>> limited(
+      Iterator<Map<String, Object>> input, OptionalLong skip, OptionalLong limit) {
+    return new Pull() {
+      private long skipped;
+      private long emitted;
+
+      @Override
+      Map<String, Object> compute() {
+        if (limit.isPresent() && emitted >= limit.getAsLong()) {
+          return null;
+        }
+        while (skipped < skip.orElse(0)) {
+          if (!input.hasNext()) {
+            return null;
+          }
+          input.next();
+          skipped++;
+        }
+        if (!input.hasNext()) {
+          return null;
+        }
+        emitted++;
+        return input.next();
+      }
+    };
+  }
+
+  /** Skip, then limit, of a materialized list. */
   private static List<Map<String, Object>> window(
       List<Map<String, Object>> input, OptionalLong skip, OptionalLong limit) {
     int from = (int) Math.min(input.size(), skip.orElse(0));
@@ -282,59 +390,179 @@ final class LogicalPlanInterpreter {
     return input.subList(from, from + count);
   }
 
-  /** A chosen primary-key scan emits only the matching row; its index probe reads no value. */
-  private List<Map<String, Object>> scan(int id, ScanNodeTable scan) {
-    List<Map<String, Object>> out = new ArrayList<>();
-    Set<Object> mask = masks.get(id);
-    Object key =
-        scan.primaryKeyScan().map(pk -> RowValues.evaluate(pk.value(), Map.of())).orElse(null);
-    for (long tableId : scan.tableIds()) {
-      List<Map<String, Object>> tableRows = graph.rows(tableId);
-      for (int offset = 0; offset < tableRows.size(); offset++) {
-        InternalId nodeId = new InternalId(tableId, offset);
-        if (mask != null && !mask.contains(nodeId)) {
-          continue;
+  /**
+   * First occurrences of each key, in input order. A pushed skip and limit cap the distinct groups
+   * at {@code skip + limit}: once that many are found the input is no longer pulled.
+   */
+  private Iterator<Map<String, Object>> distinct(int id, Distinct distinct) {
+    long cap =
+        distinct.limit().isPresent()
+            ? Math.addExact(distinct.skip().orElse(0), distinct.limit().getAsLong())
+            : Long.MAX_VALUE;
+    Iterator<Map<String, Object>> input = pull(childId(id, 0));
+    return new Pull() {
+      private final Set<List<Object>> seen = new LinkedHashSet<>();
+
+      @Override
+      Map<String, Object> compute() {
+        while (seen.size() < cap && input.hasNext()) {
+          Map<String, Object> row = input.next();
+          List<Object> key = NaiveMatcher.values(row, distinct.keys());
+          if (seen.add(key)) {
+            Map<String, Object> kept = new HashMap<>();
+            for (BoundExpression expression : distinct.keys()) {
+              kept.put(expression.uniqueName(), row.get(expression.uniqueName()));
+            }
+            return kept;
+          }
         }
-        if (scan.primaryKeyScan().isPresent()
-            && !key.equals(
-                tableRows.get(offset).get(scan.primaryKeyScan().get().key().propertyName()))) {
-          continue;
-        }
-        Map<String, Object> row = new HashMap<>();
-        row.put(scan.node().internalId().uniqueName(), nodeId);
-        for (PropertyExpression property : scan.properties()) {
-          row.put(property.uniqueName(), tableRows.get(offset).get(property.propertyName()));
-        }
-        propertyValuesRead += scan.properties().size();
-        out.add(row);
+        return null;
       }
-    }
-    return out;
+    };
   }
 
-  private List<Map<String, Object>> extend(int id, Extend extend, List<Map<String, Object>> input) {
-    List<Map<String, Object>> out = new ArrayList<>();
-    Set<Object> mask = masks.get(id);
+  /** Passes rows through and, at the end of its input, publishes the masks of its targets. */
+  private Iterator<Map<String, Object>> masked(int id, SemiMasker masker) {
+    Iterator<Map<String, Object>> input = pull(childId(id, 0));
+    return new Pull() {
+      private final Set<Object> keys = new HashSet<>();
+
+      @Override
+      Map<String, Object> compute() {
+        if (!input.hasNext()) {
+          for (int target : SemiMaskTargets.resolve(plan, id)) {
+            masks.merge(
+                target,
+                keys,
+                (previous, next) -> {
+                  Set<Object> both = new HashSet<>(previous);
+                  both.retainAll(next);
+                  return both;
+                });
+          }
+          return null;
+        }
+        Map<String, Object> row = input.next();
+        keys.add(row.get(masker.key().uniqueName()));
+        return row;
+      }
+    };
+  }
+
+  /**
+   * A chosen primary-key scan emits only the matching row; its index probe reads no value. The mask
+   * is read at the first pull, after the maskers it depends on ran.
+   */
+  private Iterator<Map<String, Object>> scan(int id, ScanNodeTable scan) {
+    Object key =
+        scan.primaryKeyScan().map(pk -> RowValues.evaluate(pk.value(), Map.of())).orElse(null);
+    return new Pull() {
+      private Set<Object> mask;
+      private int table = -1;
+      private int offset;
+
+      @Override
+      Map<String, Object> compute() {
+        if (table < 0) {
+          mask = masks.get(id);
+          table = 0;
+        }
+        while (table < scan.tableIds().size()) {
+          long tableId = scan.tableIds().get(table);
+          List<Map<String, Object>> tableRows = graph.rows(tableId);
+          while (offset < tableRows.size()) {
+            int current = offset++;
+            InternalId nodeId = new InternalId(tableId, current);
+            if (mask != null && !mask.contains(nodeId)) {
+              continue;
+            }
+            if (scan.primaryKeyScan().isPresent()
+                && !key.equals(
+                    tableRows.get(current).get(scan.primaryKeyScan().get().key().propertyName()))) {
+              continue;
+            }
+            Map<String, Object> row = new HashMap<>();
+            row.put(scan.node().internalId().uniqueName(), nodeId);
+            for (PropertyExpression property : scan.properties()) {
+              row.put(property.uniqueName(), tableRows.get(current).get(property.propertyName()));
+            }
+            propertyValuesRead += scan.properties().size();
+            return row;
+          }
+          table++;
+          offset = 0;
+        }
+        return null;
+      }
+    };
+  }
+
+  /** One input row at a time; each emitted neighbour counts as one expanded edge. */
+  private Iterator<Map<String, Object>> extend(int id, Extend extend) {
+    Iterator<Map<String, Object>> input = pull(childId(id, 0));
     String boundKey = extend.boundNode().internalId().uniqueName();
     String nbrKey = extend.nbrNode().internalId().uniqueName();
     boolean forward = extend.direction() != ExtendDirection.BWD;
     boolean backward = extend.direction() != ExtendDirection.FWD;
-    for (Map<String, Object> row : input) {
-      Object bound = row.get(boundKey);
-      for (CatalogEntry entry : extend.rel().entries()) {
-        for (Edge edge : graph.edges(entry.oid().value())) {
-          if (forward && edge.src().equals(bound) && (mask == null || mask.contains(edge.dst()))) {
-            out.add(extended(row, nbrKey, edge.dst(), extend, edge));
+    List<Edge> edges = new ArrayList<>();
+    for (CatalogEntry entry : extend.rel().entries()) {
+      edges.addAll(graph.edges(entry.oid().value()));
+    }
+    return new Pull() {
+      private Set<Object> mask;
+      private boolean started;
+      private Map<String, Object> row;
+      private int edge;
+      private boolean backwardPass;
+
+      @Override
+      Map<String, Object> compute() {
+        if (!started) {
+          mask = masks.get(id);
+          started = true;
+        }
+        while (true) {
+          if (row == null) {
+            if (!input.hasNext()) {
+              return null;
+            }
+            row = input.next();
+            edge = 0;
+            backwardPass = false;
           }
-          if (backward && edge.dst().equals(bound) && (mask == null || mask.contains(edge.src()))) {
-            out.add(extended(row, nbrKey, edge.src(), extend, edge));
+          Object bound = row.get(boundKey);
+          while (edge < edges.size()) {
+            Edge candidate = edges.get(edge);
+            boolean useBackward = backwardPass;
+            if (!useBackward) {
+              backwardPass = backward;
+              if (!backwardPass) {
+                edge++;
+              }
+              if (forward
+                  && candidate.src().equals(bound)
+                  && (mask == null || mask.contains(candidate.dst()))) {
+                return emit(row, candidate.dst(), candidate);
+              }
+            } else {
+              backwardPass = false;
+              edge++;
+              if (candidate.dst().equals(bound)
+                  && (mask == null || mask.contains(candidate.src()))) {
+                return emit(row, candidate.src(), candidate);
+              }
+            }
           }
+          row = null;
         }
       }
-    }
-    edgesExpanded += out.size();
-    propertyValuesRead += (long) out.size() * extend.properties().size();
-    return out;
+
+      private Map<String, Object> emit(Map<String, Object> input, InternalId nbr, Edge edge) {
+        edgesExpanded++;
+        propertyValuesRead += extend.properties().size();
+        return extended(input, nbrKey, nbr, extend, edge);
+      }
+    };
   }
 
   private static Map<String, Object> extended(
@@ -349,39 +577,75 @@ final class LogicalPlanInterpreter {
     return next;
   }
 
-  /** The side holding the semi maskers runs first, as native dependency order requires. */
-  private List<Map<String, Object>> hashJoin(int id, HashJoin join) {
+  /**
+   * The side holding the semi maskers runs first, as native dependency order requires. The build
+   * side is materialized at the first pull; probe rows then stream through it.
+   */
+  private Iterator<Map<String, Object>> hashJoin(int id, HashJoin join) {
     if (join.joinType() != JoinType.INNER) {
       throw new AssertionError("only INNER joins are interpreted, got " + join.joinType());
     }
     boolean probeFirst = join.sipInfo().position() == SemiMaskPosition.ON_PROBE;
-    List<Map<String, Object>> probeRows = probeFirst ? run(childId(id, 0)) : null;
-    Map<List<Object>, List<Map<String, Object>>> table = new HashMap<>();
-    for (Map<String, Object> row : run(childId(id, 1))) {
-      table.computeIfAbsent(keys(row, join.joinNodeIds()), ignored -> new ArrayList<>()).add(row);
-    }
-    if (!probeFirst) {
-      probeRows = run(childId(id, 0));
-    }
-    List<Map<String, Object>> out = new ArrayList<>();
-    for (Map<String, Object> probe : probeRows) {
-      for (Map<String, Object> build :
-          table.getOrDefault(keys(probe, join.joinNodeIds()), List.of())) {
-        Map<String, Object> row = new HashMap<>(probe);
-        row.putAll(build);
-        out.add(row);
+    return new Pull() {
+      private Iterator<Map<String, Object>> probe;
+      private Map<List<Object>, List<Map<String, Object>>> table;
+      private Map<String, Object> left;
+      private List<Map<String, Object>> matches = List.of();
+      private int next;
+
+      @Override
+      Map<String, Object> compute() {
+        if (table == null) {
+          if (probeFirst) {
+            probe = drain(pull(childId(id, 0))).iterator();
+          }
+          table = new HashMap<>();
+          for (Map<String, Object> row : drain(pull(childId(id, 1)))) {
+            table
+                .computeIfAbsent(keys(row, join.joinNodeIds()), ignored -> new ArrayList<>())
+                .add(row);
+          }
+          if (!probeFirst) {
+            probe = pull(childId(id, 0));
+          }
+        }
+        while (next == matches.size()) {
+          if (!probe.hasNext()) {
+            return null;
+          }
+          left = probe.next();
+          matches = table.getOrDefault(keys(left, join.joinNodeIds()), List.of());
+          next = 0;
+        }
+        Map<String, Object> row = new HashMap<>(left);
+        row.putAll(matches.get(next++));
+        return row;
       }
-    }
-    return out;
+    };
   }
 
-  private List<Map<String, Object>> intersect(int id, Intersect intersect) {
+  /** Materialized at the first pull, in native dependency order. */
+  private Iterator<Map<String, Object>> intersect(int id, Intersect intersect) {
+    return new Pull() {
+      private Iterator<Map<String, Object>> rows;
+
+      @Override
+      Map<String, Object> compute() {
+        if (rows == null) {
+          rows = intersectRows(id, intersect).iterator();
+        }
+        return rows.hasNext() ? rows.next() : null;
+      }
+    };
+  }
+
+  private List<Map<String, Object>> intersectRows(int id, Intersect intersect) {
     boolean probeFirst = intersect.sipInfo().position() == SemiMaskPosition.ON_PROBE;
-    List<Map<String, Object>> probeRows = probeFirst ? run(childId(id, 0)) : null;
+    List<Map<String, Object>> probeRows = probeFirst ? drain(pull(childId(id, 0))) : null;
     List<Map<List<Object>, Map<Object, List<Map<String, Object>>>>> builds = new ArrayList<>();
     for (int i = 0; i < intersect.builds().size(); i++) {
       Map<List<Object>, Map<Object, List<Map<String, Object>>>> byKey = new HashMap<>();
-      for (Map<String, Object> row : run(childId(id, i + 1))) {
+      for (Map<String, Object> row : drain(pull(childId(id, i + 1)))) {
         byKey
             .computeIfAbsent(
                 keys(row, List.of(intersect.keyNodeIds().get(i))), ignored -> new LinkedHashMap<>())
@@ -392,7 +656,7 @@ final class LogicalPlanInterpreter {
       builds.add(byKey);
     }
     if (!probeFirst) {
-      probeRows = run(childId(id, 0));
+      probeRows = drain(pull(childId(id, 0)));
     }
     List<Map<String, Object>> out = new ArrayList<>();
     for (Map<String, Object> probe : probeRows) {
@@ -424,6 +688,28 @@ final class LogicalPlanInterpreter {
       }
     }
     return out;
+  }
+
+  /** The number of edges of the counted inner tables, read as metadata: no edge is expanded. */
+  private Map<String, Object> countRelTable(CountRelTable count) {
+    long edges = 0;
+    for (CatalogEntry group : graph.catalog.relGroups()) {
+      CatalogEntry.RelGroupPayload payload = (CatalogEntry.RelGroupPayload) group.payload();
+      for (CatalogEntry.RelTableInfo info : payload.relTableInfos()) {
+        if (!count.relTableIds().contains(info.relTableOid())) {
+          continue;
+        }
+        for (Edge edge : graph.edges(group.oid().value())) {
+          if (edge.src().tableId() == info.srcTableId()
+              && edge.dst().tableId() == info.dstTableId()) {
+            edges++;
+          }
+        }
+      }
+    }
+    Map<String, Object> row = new HashMap<>();
+    row.put(count.countExpression().uniqueName(), edges);
+    return row;
   }
 
   private List<Map<String, Object>> aggregate(

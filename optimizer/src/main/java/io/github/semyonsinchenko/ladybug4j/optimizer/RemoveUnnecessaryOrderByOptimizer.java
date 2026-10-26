@@ -1,0 +1,65 @@
+package io.github.semyonsinchenko.ladybug4j.optimizer;
+
+import io.github.semyonsinchenko.ladybug4j.planner.Factorization;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Aggregate;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Filter;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Limit;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.MultiplicityReducer;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.OrderBy;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Projection;
+import io.github.semyonsinchenko.ladybug4j.planner.PlanRewrites;
+
+/**
+ * Native {@code RemoveUnnecessaryOrderByOptimizer}, after factorization: below a keyless aggregate,
+ * an order-by reached through projections, multiplicity reducers, limits, and filters does not
+ * affect the result and is removed; a fused top-k limit stays as a limit. Any other operator, a
+ * flatten included, stops the search, as natively. The plan is then re-factorized.
+ */
+final class RemoveUnnecessaryOrderByOptimizer extends NativePass {
+
+  @Override
+  public String nativeName() {
+    return "RemoveUnnecessaryOrderByOptimizer";
+  }
+
+  @Override
+  public LogicalOperator apply(LogicalOperator root, PassContext context) {
+    LogicalOperator result =
+        PlanRewrites.transformUp(
+            root,
+            operator -> {
+              if (!(operator instanceof Aggregate aggregate) || !aggregate.keys().isEmpty()) {
+                return operator;
+              }
+              LogicalOperator child = strip(aggregate.child());
+              if (child == aggregate.child()) {
+                return operator;
+              }
+              context.reason(Describe.operator(aggregate) + ": order-by below it removed");
+              return PlanRewrites.replaceChild(aggregate, 0, child);
+            });
+    return result == root ? root : Factorization.reconstruct(Factorization.strip(result));
+  }
+
+  /** Native {@code stripOrderByBelow}. */
+  private static LogicalOperator strip(LogicalOperator operator) {
+    return switch (operator) {
+      case OrderBy orderBy ->
+          orderBy.limit().isPresent()
+              ? new Limit(orderBy.skip(), orderBy.limit(), orderBy.child())
+              : orderBy.child();
+      case Projection ignored -> passThrough(operator);
+      case MultiplicityReducer ignored -> passThrough(operator);
+      case Limit ignored -> passThrough(operator);
+      case Filter ignored -> passThrough(operator);
+      default -> operator;
+    };
+  }
+
+  private static LogicalOperator passThrough(LogicalOperator operator) {
+    LogicalOperator child = operator.children().getFirst();
+    LogicalOperator stripped = strip(child);
+    return stripped == child ? operator : PlanRewrites.replaceChild(operator, 0, stripped);
+  }
+}

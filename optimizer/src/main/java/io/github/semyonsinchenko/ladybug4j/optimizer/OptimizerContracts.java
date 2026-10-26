@@ -1,38 +1,242 @@
 package io.github.semyonsinchenko.ladybug4j.optimizer;
 
+import static io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry.implemented;
+import static io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry.partial;
 import static io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry.placeholder;
 
 import io.github.semyonsinchenko.ladybug4j.common.support.StateOwnership;
 import io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 
 /**
- * The {@code optimizer} contract catalog: exactly one support entry for every public contract type
- * of this module.
+ * The {@code optimizer} contract catalog: one support entry for every public contract type of this
+ * module ({@link #contracts()}), and one entry per native {@code v0.21.1} optimizer pass, named by
+ * its native class, marked implemented, partial, or placeholder ({@link #passes()}).
  */
 public final class OptimizerContracts {
 
+  private static final Set<StateOwnership> PLAN = Set.of(StateOwnership.IMMUTABLE_PLAN);
+  private static final Set<StateOwnership> LOCAL = Set.of(StateOwnership.WORKER_LOCAL);
+
+  /** The optimizer entry point. */
+  public static final SupportEntry OPTIMIZER =
+      implemented(
+          "optimizer",
+          "Optimizer",
+          "LBJ-optimizer-optimizer",
+          Set.of(),
+          "plans one bound read statement and runs the native v0.21.1 pass order over it with "
+              + "cost-based join order from an immutable statistics snapshot; validates at the "
+              + "flatten-free, factorized, and before-physical-mapping checkpoints; no storage "
+              + "access, no native memory, no mutation of its inputs");
+
   /** Optimizer rewrite pass contract. */
   public static final SupportEntry OPTIMIZER_PASS =
-      placeholder(
+      implemented(
           "optimizer",
           "OptimizerPass",
           "LBJ-optimizer-pass",
-          Set.of(StateOwnership.IMMUTABLE_PLAN));
+          PLAN,
+          "one native pass or Ladybug4j step mapping a plan root to a plan root; changed exactly "
+              + "when it returns a different root; placeholders return their input");
 
   /** Ordered rewrite-pass sequence contract. */
   public static final SupportEntry PASS_SEQUENCE =
-      placeholder(
+      implemented(
           "optimizer",
           "PassSequence",
           "LBJ-optimizer-pass-sequence",
-          Set.of(StateOwnership.IMMUTABLE_PLAN));
+          PLAN,
+          "the 20 native Optimizer::optimize positions in native order, with join order and "
+              + "planner SIP prohibitions first and the existence rewrite after top-k");
+
+  /** Per-optimization pass inputs. */
+  public static final SupportEntry PASS_CONTEXT =
+      implemented(
+          "optimizer",
+          "PassContext",
+          "LBJ-optimizer-pass-context",
+          LOCAL,
+          "statement, usable statistics (missing or stale disclosed), one identity-cached "
+              + "planning estimator, and per-pass trace reasons of one optimization");
+
+  /** The deterministic pass trace. */
+  public static final SupportEntry OPTIMIZER_TRACE =
+      implemented(
+          "optimizer",
+          "OptimizerTrace",
+          "LBJ-optimizer-trace",
+          PLAN,
+          "statistics state, then every pass in order with status, changed or unchanged, and "
+              + "one reason per decision taken or declined");
+
+  /** The optimization result. */
+  public static final SupportEntry OPTIMIZED_PLAN =
+      implemented(
+          "optimizer",
+          "OptimizedPlan",
+          "LBJ-optimizer-optimized-plan",
+          PLAN,
+          "a before-physical-mapping plan with per-operator estimates when statistics were "
+              + "usable, and its trace");
+
+  /** The statistics snapshot. */
+  public static final SupportEntry PLANNER_STATISTICS =
+      implemented(
+          "optimizer",
+          "PlannerStatistics",
+          "LBJ-optimizer-planner-statistics",
+          PLAN,
+          "snapshot-tagged node-table cardinalities, distinct-value counts per property, "
+              + "primary-key index mode (NATIVE, REBUILT, or SCAN with its reason), and "
+              + "relationship rows, active bound nodes, and maximum degree per stored direction, "
+              + "each marked native or heuristic; no min/max values");
+
+  /** The native cardinality estimator. */
+  public static final SupportEntry CARDINALITY_ESTIMATOR =
+      implemented(
+          "optimizer",
+          "CardinalityEstimator",
+          "LBJ-optimizer-cardinality-estimator",
+          LOCAL,
+          "v0.21.1 CardinalityEstimator formulas in planner and CardinalityUpdater modes: node "
+              + "domains, primary-key scans, equality 1/NDV or 0.01 and other predicates 0.1, "
+              + "extension rates from direction statistics, node-ID hash join, intersection, "
+              + "flatten multipliers, aggregate key domains; truncating, saturating arithmetic");
+
+  /** The native cost model. */
+  public static final SupportEntry NATIVE_COST_MODEL =
+      implemented(
+          "optimizer",
+          "NativeCostModel",
+          "LBJ-optimizer-native-cost-model",
+          LOCAL,
+          "v0.21.1 CostModel: extend, hash join with build penalty, intersect, and cross "
+              + "product costs over planner estimates; feeds cost-based join-order retention");
 
   private OptimizerContracts() {}
 
+  /** The entries of this module's public contract types. */
+  public static List<SupportEntry> contracts() {
+    return List.of(
+        OPTIMIZER,
+        OPTIMIZER_PASS,
+        PASS_SEQUENCE,
+        PASS_CONTEXT,
+        OPTIMIZER_TRACE,
+        OPTIMIZED_PLAN,
+        PLANNER_STATISTICS,
+        CARDINALITY_ESTIMATOR,
+        NATIVE_COST_MODEL);
+  }
+
+  /** One entry per native optimizer pass, in native order of first appearance. */
+  public static List<SupportEntry> passes() {
+    return List.of(
+        pass(
+            "RemoveFactorizationRewriter",
+            "strips every flatten before the rewrites (Factorization.strip)"),
+        placeholder(
+            "optimizer", "CorrelatedSubqueryUnnestSolver", id("CorrelatedSubqueryUnnestSolver")),
+        pass(
+            "RemoveUnnecessaryJoinOptimizer",
+            "drops a bare property-free scan on the build, then the probe, side of an inner join"),
+        placeholder("optimizer", "UnwindDedupOptimizer", id("UnwindDedupOptimizer")),
+        partial(
+            "optimizer",
+            "CountRelTableOptimizer",
+            id("CountRelTableOptimizer"),
+            Set.of(),
+            "first run: the basic COUNT_REL_TABLE rewrite of a keyless COUNT(*) or COUNT(rel._ID) "
+                + "over one unfiltered single-label extension from a property-free scan; the "
+                + "anti-edge, extend-chain, reachable, active-bound, sorted-offset, constant-SUM, "
+                + "and second-run degree top-k rewrites are placeholders"),
+        placeholder(
+            "optimizer", "ForeignJoinPushDownOptimizer", id("ForeignJoinPushDownOptimizer")),
+        pass(
+            "BoolFoldingOptimizer",
+            "three-valued folding of NOT/AND/OR over literals: true filters removed, false or "
+                + "null filters replaced by an empty result"),
+        placeholder(
+            "optimizer",
+            "GroupKeyPredicatePushDownOptimizer",
+            id("GroupKeyPredicatePushDownOptimizer")),
+        partial(
+            "optimizer",
+            "FilterPushDownOptimizer",
+            id("FilterPushDownOptimizer"),
+            Set.of(),
+            "pushes through filters, cross products, and extensions; estimate-ordered "
+                + "re-application; primary-key scans by index mode; zone-map hints; no "
+                + "cross-product-to-hash-join conversion, range or secondary index scans"),
+        partial(
+            "optimizer",
+            "ProjectionPushDownOptimizer",
+            id("ProjectionPushDownOptimizer"),
+            Set.of(),
+            "drops unused scan and extension properties and hash-join build payload; no "
+                + "accumulate, order-by, or intersect-build pruning"),
+        placeholder("optimizer", "OrderByPushDownOptimizer", id("OrderByPushDownOptimizer")),
+        pass(
+            "LimitPushDownOptimizer",
+            "a literal limit passes multiplicity reducers, projections, and accumulates and "
+                + "caps a distinct at skip + limit groups"),
+        partial(
+            "optimizer",
+            "HashJoinSIPOptimizer",
+            id("HashJoinSIPOptimizer"),
+            Set.of(),
+            "build-to-probe and probe-to-build semi masks on node scans and neighbour "
+                + "extensions of inner hash joins and probe-to-build node-scan masks of "
+                + "intersections; no probe-to-build limit variant, path, or recursive masks"),
+        pass(
+            "TopKOptimizer",
+            "folds a literal LIMIT over MULTIPLICITY_REDUCER [-> PROJECTION] -> ORDER_BY into the "
+                + "order-by"),
+        pass("FactorizationRewriter", "re-inserts flattens by the planner's flatten rules"),
+        placeholder("optimizer", "AggKeyDependencyOptimizer", id("AggKeyDependencyOptimizer")),
+        pass(
+            "RemoveUnnecessaryDistinctOptimizer",
+            "removes a distinct of primary-key or internal-ID keys over a non-multiplying chain to "
+                + "a node scan"),
+        pass(
+            "RemoveUnnecessaryOrderByOptimizer",
+            "removes an order-by under a keyless aggregate, keeping a fused limit"),
+        pass(
+            "CardinalityUpdater",
+            "estimate attach: final-plan cardinality and cost per operator, always run when "
+                + "statistics are usable"));
+  }
+
   /** Every {@code optimizer} support entry in catalog order. */
   public static List<SupportEntry> all() {
-    return List.of(OPTIMIZER_PASS, PASS_SEQUENCE);
+    List<SupportEntry> all = new ArrayList<>(contracts());
+    all.addAll(passes());
+    return List.copyOf(all);
+  }
+
+  private static SupportEntry pass(String nativeName, String scope) {
+    return implemented("optimizer", nativeName, id(nativeName), Set.of(), scope);
+  }
+
+  /** {@code LBJ-optimizer-pass-} and the kebab-case native class name. */
+  static String id(String nativeName) {
+    StringBuilder out = new StringBuilder("LBJ-optimizer-pass");
+    for (int i = 0; i < nativeName.length(); i++) {
+      char c = nativeName.charAt(i);
+      boolean boundary =
+          Character.isUpperCase(c)
+              && (i == 0
+                  || !Character.isUpperCase(nativeName.charAt(i - 1))
+                  || (i + 1 < nativeName.length()
+                      && Character.isLowerCase(nativeName.charAt(i + 1))));
+      if (boundary) {
+        out.append('-');
+      }
+      out.append(Character.toLowerCase(c));
+    }
+    return out.toString();
   }
 }

@@ -4,4 +4,7 @@ plugins {
 
 dependencies {
     implementation(project(":common"))
+    implementation(project(":binder"))
+    implementation(project(":function"))
+    implementation(project(":planner"))
 }

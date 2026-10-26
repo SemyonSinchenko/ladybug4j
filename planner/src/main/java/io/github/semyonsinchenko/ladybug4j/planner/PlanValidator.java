@@ -14,6 +14,7 @@ import io.github.semyonsinchenko.ladybug4j.binder.QueryGraph;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ExpressionType;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Accumulate;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Aggregate;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.CountRelTable;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Distinct;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.EmptyResult;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Extend;
@@ -33,6 +34,7 @@ import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -52,7 +54,8 @@ import java.util.TreeSet;
  * side of a join keyed on its internal ID is the same binding, not a second one. The checkpoints
  * differ in whether flatness is checked, whether {@code FLATTEN} may appear, and whether the
  * rewrite-only shapes (SIP, semi maskers, accumulates, chosen index scans, pushed predicates,
- * top-k, estimates) may appear.
+ * top-k, distinct caps, relationship counts, estimates) may appear. A relationship count stands for
+ * its extension and both endpoints.
  *
  * <p>A violation throws {@link PlannerInvariantException} naming the checkpoint and, for an
  * operator rule, the operator ID. A representable but unsupported kind (a non-inner join, an
@@ -84,7 +87,10 @@ public final class PlanValidator {
     }
   }
 
-  /** Operator types a valid plan may contain: the planner's plus the SIP rewrite operators. */
+  /**
+   * Operator types a valid plan may contain: the planner's plus the SIP rewrite operators and the
+   * direct relationship count.
+   */
   public static final Set<LogicalOperatorType> REPRESENTABLE =
       EnumSet.of(
           LogicalOperatorType.SCAN_NODE_TABLE,
@@ -104,16 +110,8 @@ public final class PlanValidator {
           LogicalOperatorType.DUMMY_SCAN,
           LogicalOperatorType.EMPTY_RESULT,
           LogicalOperatorType.SEMI_MASKER,
-          LogicalOperatorType.ACCUMULATE);
-
-  private static final Set<ExpressionType> COMPARISONS =
-      EnumSet.of(
-          ExpressionType.EQUALS,
-          ExpressionType.NOT_EQUALS,
-          ExpressionType.GREATER_THAN,
-          ExpressionType.GREATER_THAN_EQUALS,
-          ExpressionType.LESS_THAN,
-          ExpressionType.LESS_THAN_EQUALS);
+          LogicalOperatorType.ACCUMULATE,
+          LogicalOperatorType.COUNT_REL_TABLE);
 
   private static final BoundStatementResult NO_RESULT = new BoundStatementResult(List.of());
 
@@ -136,30 +134,51 @@ public final class PlanValidator {
     collectEmptyResults(plan.root(), emptyResults);
     Map<String, List<PropertyExpression>> properties = PropertyCollector.collect(part);
     List<BoundExpression> expectedConjuncts = new ArrayList<>();
+    List<BoundExpression> replacedConjuncts = new ArrayList<>();
+    Set<String> replacedVariables = new HashSet<>();
     List<QueryGraph> graphs = new ArrayList<>();
+    boolean rewrite = checkpoint.allowsRewriteShape();
     try {
-      int replaced = 0;
+      Set<EmptyResult> standing = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
       for (BoundMatchClause clause : part.readingClauses()) {
         List<BoundExpression> clauseConjuncts = new ArrayList<>();
         clause.predicate().ifPresent(p -> clauseConjuncts.addAll(PropertyCollector.splitOnAnd(p)));
+        boolean foldsEmpty = rewrite && foldsEmpty(clauseConjuncts);
         for (PlanBuilder builder : Planner.graphBuilders(clause, properties)) {
           QueryGraph graph = builder.context().graph();
-          if (replacedByEmptyResult(graph, emptyResults)) {
+          EmptyResult empty = replacingEmptyResult(graph, emptyResults, foldsEmpty);
+          if (empty != null) {
+            standing.add(empty);
             // The empty result stands for the graph's plan, including its own conjuncts.
             clauseConjuncts.removeAll(builder.conjuncts());
-            replaced++;
+            replacedConjuncts.addAll(builder.conjuncts());
+            for (NodeExpression node : graph.nodes()) {
+              replacedVariables.add(node.uniqueName());
+            }
+            for (RelExpression rel : graph.rels()) {
+              replacedVariables.add(rel.uniqueName());
+            }
           } else {
             graphs.add(graph);
           }
         }
         expectedConjuncts.addAll(clauseConjuncts);
       }
-      if (replaced != emptyResults.size()) {
+      if (standing.size() != emptyResults.size()) {
         throw new PlannerInvariantException(
             "an EMPTY_RESULT stands for no query graph of the statement");
       }
       requireCoverage(plan.root(), graphs);
-      requireSameConjuncts(plan.root(), expectedConjuncts);
+      if (rewrite) {
+        requireRewrittenConjuncts(
+            plan.root(),
+            expectedConjuncts,
+            replacedConjuncts,
+            !emptyResults.isEmpty(),
+            replacedVariables);
+      } else {
+        requireSameConjuncts(plan.root(), expectedConjuncts);
+      }
       requireResultColumns(plan.root(), plan.result());
     } catch (PlannerInvariantException e) {
       throw new PlannerInvariantException(checkpoint + " checkpoint: " + e.getMessage());
@@ -317,6 +336,10 @@ public final class PlanValidator {
         for (BoundExpression key : distinct.keys()) {
           requireEvaluable(distinct.child().schema(), key);
         }
+        // Native LimitPushDownOptimizer never caps a distinct with SKIP alone.
+        if (distinct.skip().isPresent() && distinct.limit().isEmpty()) {
+          throw new PlannerInvariantException("DISTINCT carries SKIP without LIMIT");
+        }
       }
       case OrderBy orderBy -> {
         for (BoundExpression key : orderBy.keys()) {
@@ -372,12 +395,14 @@ public final class PlanValidator {
     return switch (operator) {
       case SemiMasker ignored -> true;
       case Accumulate ignored -> true;
+      case CountRelTable ignored -> true;
       case HashJoin join -> !plannerSip(join.sipInfo(), SemiMaskPosition.PROHIBIT_PROBE_TO_BUILD);
       case Intersect intersect -> !plannerSip(intersect.sipInfo(), SemiMaskPosition.PROHIBIT);
       case ScanNodeTable scan ->
           scan.scanType() != ScanNodeTableType.SCAN || !scan.pushedPredicates().isEmpty();
       case Extend extend -> !extend.pushedPredicates().isEmpty();
       case OrderBy orderBy -> orderBy.skip().isPresent() || orderBy.limit().isPresent();
+      case Distinct distinct -> distinct.skip().isPresent() || distinct.limit().isPresent();
       default -> false;
     };
   }
@@ -391,20 +416,8 @@ public final class PlanValidator {
         || sip.equals(new SipInfo(prohibition, SipDependency.NONE, SipDirection.NONE));
   }
 
-  /** Native {@code Schema::evaluable}: literals, in-scope expressions, and their compositions. */
   static boolean evaluable(Schema schema, BoundExpression expression) {
-    if (expression instanceof LiteralExpression || schema.inScope(expression)) {
-      return true;
-    }
-    if (expression.children().isEmpty()) {
-      return false;
-    }
-    for (BoundExpression child : expression.children()) {
-      if (!evaluable(schema, child)) {
-        return false;
-      }
-    }
-    return true;
+    return schema.evaluable(expression);
   }
 
   private static void requireEvaluable(Schema schema, BoundExpression expression) {
@@ -520,7 +533,7 @@ public final class PlanValidator {
                 + predicate.property().uniqueName()
                 + ", not a scanned property");
       }
-      if (!convertible(predicate.property(), predicate.conjunct())) {
+      if (!PredicateForms.isColumnPredicate(predicate.property(), predicate.conjunct())) {
         throw new PlannerInvariantException(
             "pushed predicate " + predicate.conjunct().render() + " is not a column predicate");
       }
@@ -529,19 +542,6 @@ public final class PlanValidator {
             "pushed predicate " + predicate.conjunct().render() + " is applied by no filter");
       }
     }
-  }
-
-  private static boolean convertible(PropertyExpression property, BoundExpression conjunct) {
-    List<BoundExpression> children = conjunct.children();
-    if (COMPARISONS.contains(conjunct.expressionType()) && children.size() == 2) {
-      return (property.equals(children.get(0)) && children.get(1) instanceof LiteralExpression)
-          || (property.equals(children.get(1)) && children.get(0) instanceof LiteralExpression);
-    }
-    if (conjunct.expressionType() == ExpressionType.IS_NULL
-        || conjunct.expressionType() == ExpressionType.IS_NOT_NULL) {
-      return children.size() == 1 && property.equals(children.getFirst());
-    }
-    return false;
   }
 
   // Whole-plan rules.
@@ -573,6 +573,19 @@ public final class PlanValidator {
   private static Set<String> boundNodes(LogicalOperator operator) {
     return switch (operator) {
       case ScanNodeTable scan -> new LinkedHashSet<>(List.of(scan.node().uniqueName()));
+      case CountRelTable count ->
+          new LinkedHashSet<>(
+              List.of(count.boundNode().uniqueName(), count.nbrNode().uniqueName()));
+      case EmptyResult empty -> {
+        // An empty result stands for the bindings of the plan it replaced.
+        Set<String> result = new LinkedHashSet<>();
+        for (BoundExpression expression : empty.schema().expressionsInScope()) {
+          if (expression instanceof PropertyExpression property && property.isInternalId()) {
+            result.add(property.variableUniqueName());
+          }
+        }
+        yield result;
+      }
       case Extend extend -> {
         Set<String> result = boundNodes(extend.child());
         addOnce(result, List.of(extend.nbrNode().uniqueName()));
@@ -652,6 +665,49 @@ public final class PlanValidator {
     }
   }
 
+  /**
+   * The rewrite-checkpoint form of {@link #requireSameConjuncts}: every applied conjunct is an
+   * expected one, applied once, and an expected conjunct may be missing only when boolean folding
+   * removed it (it folds to true), or when an empty result stands for the plan that applied it (a
+   * conjunct of a replaced graph, or one reading only replaced variables).
+   */
+  private static void requireRewrittenConjuncts(
+      LogicalOperator root,
+      List<BoundExpression> expected,
+      List<BoundExpression> replaced,
+      boolean anyEmptyResult,
+      Set<String> replacedVariables) {
+    List<BoundExpression> filters = new ArrayList<>();
+    List<PrimaryKeyScan> primaryKeyScans = new ArrayList<>();
+    walk(root, new HashMap<>(), filters);
+    collectPrimaryKeyScans(root, primaryKeyScans);
+    List<BoundExpression> all = new ArrayList<>(expected);
+    all.addAll(replaced);
+    List<String> applied = uniqueNames(filters);
+    for (PrimaryKeyScan primaryKey : primaryKeyScans) {
+      applied.add(primaryKeyConjunct(primaryKey, all));
+    }
+    List<String> remaining = uniqueNames(all);
+    for (String name : applied) {
+      if (!remaining.remove(name)) {
+        throw new PlannerInvariantException(
+            "applied conjunct " + name + " is not a conjunct of the statement or is applied twice");
+      }
+    }
+    for (BoundExpression conjunct : expected) {
+      if (!remaining.remove(conjunct.uniqueName())) {
+        continue;
+      }
+      boolean folded = BooleanFolding.fold(conjunct) == BooleanFolding.Value.TRUE;
+      boolean absorbed =
+          anyEmptyResult && replacedVariables.containsAll(PlanBuilder.variables(conjunct));
+      if (!folded && !absorbed) {
+        throw new PlannerInvariantException(
+            "conjunct " + conjunct.uniqueName() + " is applied by no filter");
+      }
+    }
+  }
+
   private static String primaryKeyConjunct(
       PrimaryKeyScan primaryKey, List<BoundExpression> expected) {
     for (BoundExpression conjunct : expected) {
@@ -711,6 +767,7 @@ public final class PlanValidator {
       LogicalOperator operator, Map<String, Integer> extendedRels, List<BoundExpression> filters) {
     switch (operator) {
       case Extend extend -> extendedRels.merge(extend.rel().uniqueName(), 1, Integer::sum);
+      case CountRelTable count -> extendedRels.merge(count.rel().uniqueName(), 1, Integer::sum);
       case Filter filter -> filters.add(filter.predicate());
       default -> {}
     }
@@ -729,21 +786,39 @@ public final class PlanValidator {
   }
 
   /**
-   * Whether one of {@code emptyResults} replaces the plan of {@code graph}: its schema holds the
-   * graph's first node. Native plans an empty result only for a graph binding no table ({@code
-   * QueryGraph::isEmpty}), so a replaced graph that binds tables is a violation.
+   * The one of {@code emptyResults} that replaces the plan of {@code graph}, or {@code null}: its
+   * schema holds the graph's first node. Native plans an empty result only for a graph binding no
+   * table ({@code QueryGraph::isEmpty}); boolean folding may also replace a subtree of a clause one
+   * of whose conjuncts folds to false or null ({@code foldsEmpty}), since that clause matches
+   * nothing. Any other replaced graph that binds tables is a violation.
    */
-  private static boolean replacedByEmptyResult(QueryGraph graph, List<EmptyResult> emptyResults) {
+  private static EmptyResult replacingEmptyResult(
+      QueryGraph graph, List<EmptyResult> emptyResults, boolean foldsEmpty) {
     for (EmptyResult empty : emptyResults) {
       if (empty.schema().inScope(graph.nodes().getFirst().internalId())) {
-        if (!QueryGraphPlanner.isEmpty(graph)) {
+        if (!foldsEmpty && !QueryGraphPlanner.isEmpty(graph)) {
           throw new PlannerInvariantException(
               "EMPTY_RESULT replaces a query graph that binds tables");
         }
+        return empty;
+      }
+    }
+    return null;
+  }
+
+  /** Whether a conjunct folds to false or null, so the clause matches no row. */
+  private static boolean foldsEmpty(List<BoundExpression> conjuncts) {
+    for (BoundExpression conjunct : conjuncts) {
+      BooleanFolding.Value value = BooleanFolding.fold(conjunct);
+      if (value == BooleanFolding.Value.FALSE || value == BooleanFolding.Value.NULL) {
         return true;
       }
     }
     return false;
+  }
+
+  private static boolean replacedByEmptyResult(QueryGraph graph, List<EmptyResult> emptyResults) {
+    return replacingEmptyResult(graph, emptyResults, false) != null;
   }
 
   private static List<String> uniqueNames(List<BoundExpression> expressions) {

@@ -1,0 +1,122 @@
+package io.github.semyonsinchenko.ladybug4j.optimizer;
+
+import io.github.semyonsinchenko.ladybug4j.planner.IndexAccessMode;
+import java.util.Collections;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.OptionalLong;
+import java.util.TreeMap;
+
+/**
+ * The immutable statistics snapshot one optimization reads (design D1, D2): node-table
+ * cardinalities, distinct-value counts per property, primary-key index availability, and
+ * relationship degree facts per stored direction, keyed by catalog table ID. The snapshot is tagged
+ * with the database snapshot it was collected for; {@link Optimizer} treats a snapshot with another
+ * tag like absent statistics. Min/max values are not part of this stage.
+ *
+ * <p>Lifetime: immutable plan state ({@code IMMUTABLE_PLAN}); safe to share between threads.
+ */
+public record PlannerStatistics(
+    long snapshotId,
+    Map<Long, NodeTableStatistics> nodeTables,
+    Map<Long, RelGroupStatistics> relGroups) {
+
+  /** Whether a value came from native data or from a disclosed heuristic. */
+  public enum StatisticsSource {
+    NATIVE,
+    HEURISTIC
+  }
+
+  public PlannerStatistics {
+    nodeTables = Collections.unmodifiableMap(new TreeMap<>(nodeTables));
+    relGroups = Collections.unmodifiableMap(new TreeMap<>(relGroups));
+    for (Map.Entry<Long, NodeTableStatistics> entry : nodeTables.entrySet()) {
+      if (entry.getKey() != entry.getValue().tableId()) {
+        throw new IllegalArgumentException("node statistics keyed by another table ID");
+      }
+    }
+    for (Map.Entry<Long, RelGroupStatistics> entry : relGroups.entrySet()) {
+      if (entry.getKey() != entry.getValue().groupId()) {
+        throw new IllegalArgumentException("relationship statistics keyed by another group ID");
+      }
+    }
+  }
+
+  /**
+   * Native {@code TableStats} of one node table.
+   *
+   * @param distinctValues per catalog property ID, the HyperLogLog distinct-value estimate; an
+   *     empty value is a column the native writer kept without HyperLogLog, which native reports as
+   *     0 distinct values
+   */
+  public record NodeTableStatistics(
+      long tableId,
+      long cardinality,
+      Map<Integer, OptionalLong> distinctValues,
+      PrimaryKeyIndex primaryKey,
+      StatisticsSource source) {
+
+    public NodeTableStatistics {
+      if (cardinality < 0) {
+        throw new IllegalArgumentException("negative cardinality of table " + tableId);
+      }
+      distinctValues = Collections.unmodifiableMap(new TreeMap<>(distinctValues));
+      Objects.requireNonNull(primaryKey, "primaryKey");
+      Objects.requireNonNull(source, "source");
+    }
+  }
+
+  /**
+   * The primary-key index a lookup would use: {@code NATIVE} or {@code REBUILT}, or empty for a
+   * table scan, with the reason for the scan. The planner's two-valued mode is what a chosen
+   * primary-key scan records; {@code SCAN} is never recorded on a plan.
+   */
+  public record PrimaryKeyIndex(Optional<IndexAccessMode> mode, String reason) {
+
+    public PrimaryKeyIndex {
+      Objects.requireNonNull(mode, "mode");
+      reason = reason == null ? "" : reason;
+    }
+
+    public static PrimaryKeyIndex of(IndexAccessMode mode) {
+      return new PrimaryKeyIndex(Optional.of(mode), "");
+    }
+
+    public static PrimaryKeyIndex scan(String reason) {
+      return new PrimaryKeyIndex(Optional.empty(), reason);
+    }
+  }
+
+  /**
+   * Native {@code PlannerRelDirectionStats} of one catalog relationship group, summed over its
+   * inner tables per stored direction; an absent direction is not stored.
+   */
+  public record RelGroupStatistics(
+      long groupId,
+      Optional<DirectionStatistics> forward,
+      Optional<DirectionStatistics> backward,
+      StatisticsSource source) {
+
+    public RelGroupStatistics {
+      Objects.requireNonNull(forward, "forward");
+      Objects.requireNonNull(backward, "backward");
+      Objects.requireNonNull(source, "source");
+    }
+  }
+
+  /** Rows, bound nodes with a relationship, and the maximum degree of one direction. */
+  public record DirectionStatistics(long numRows, long numActiveBoundNodes, long maxDegree) {
+
+    public DirectionStatistics {
+      if (numRows < 0 || numActiveBoundNodes < 0 || maxDegree < 0) {
+        throw new IllegalArgumentException("negative direction statistics");
+      }
+    }
+
+    /** Native {@code boundKeysUnique}: every bound node has at most one relationship. */
+    public boolean boundKeysUnique() {
+      return maxDegree <= 1;
+    }
+  }
+}

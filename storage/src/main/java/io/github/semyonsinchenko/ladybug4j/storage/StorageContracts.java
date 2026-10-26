@@ -306,6 +306,43 @@ public final class StorageContracts {
           Set.of(),
           "NATIVE, REBUILT, or SCAN disclosure; a native claim requires validated native pages");
 
+  /** The native HyperLogLog distinct-value estimate of one persisted column. */
+  public static final SupportEntry HYPER_LOG_LOG =
+      implemented(
+          "storage",
+          "HyperLogLog",
+          "LBJ-storage-hyper-log-log",
+          Set.of(),
+          "exact port of the v0.21.1 HyperLogLog count() over 64 persisted one-byte registers "
+              + "(P=6, Redis tau/sigma, round half away from zero); validates register count and "
+              + "range and names the table and column on failure; saturates where native is "
+              + "undefined");
+
+  /** Native planner degree statistics of one relationship direction. */
+  public static final SupportEntry REL_DIRECTION_STATISTICS =
+      implemented(
+          "storage",
+          "RelDirectionStatistics",
+          "LBJ-storage-rel-direction-statistics",
+          Set.of(StateOwnership.WORKER_LOCAL),
+          "rows, active bound nodes, maximum degree, and unique bound keys of one stored "
+              + "direction from batched CSR header decode (header pages only when visibility "
+              + "tracks no hidden row), committed visibility otherwise; no per-node allocation, "
+              + "a cancellation check per node group, and no lease or buffer after return");
+
+  /** Native planner node-table statistics and primary-key availability. */
+  public static final SupportEntry PLANNER_TABLE_STATISTICS =
+      implemented(
+          "storage",
+          "PlannerTableStatistics",
+          "LBJ-storage-planner-table-statistics",
+          Set.of(StateOwnership.IMMUTABLE_PLAN),
+          "persisted node-table cardinality, per-column HyperLogLog distinct-value estimates "
+              + "(none for a column without registers), column-count validation, and the "
+              + "primary-key access mode (loaded, else planned) with the SCAN reason, read "
+              + "from decoded metadata and index descriptors without loading or rebuilding an "
+              + "index");
+
   /** The owning lazy index store. */
   public static final SupportEntry INDEX_STORE =
       implemented(
@@ -602,6 +639,9 @@ public final class StorageContracts {
         INDEX_STORAGE_ENTRY,
         INDEX_DESCRIPTOR,
         INDEX_ACCESS_MODE,
+        HYPER_LOG_LOG,
+        REL_DIRECTION_STATISTICS,
+        PLANNER_TABLE_STATISTICS,
         INDEX_STORE,
         INDEX_READ_CONTEXT,
         INDEX_METRICS,

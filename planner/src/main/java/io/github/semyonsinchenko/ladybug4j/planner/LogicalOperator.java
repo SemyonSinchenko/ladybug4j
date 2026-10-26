@@ -5,11 +5,13 @@ import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.AggregateFunct
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.NodeExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.RelExpression;
+import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalLong;
+import java.util.Set;
 import java.util.TreeSet;
 
 /**
@@ -477,21 +479,41 @@ public sealed interface LogicalOperator {
     }
   }
 
-  /** Native {@code LogicalDistinct} over keys without payloads. */
-  record Distinct(List<BoundExpression> keys, LogicalOperator child, Schema schema)
+  /**
+   * Native {@code LogicalDistinct} over keys without payloads. A skip and limit (native {@code
+   * skipNum}/{@code limitNum}) are a limit-pushdown rewrite that caps the distinct at {@code skip +
+   * limit} groups; the planner emits neither, and the limit operator above still applies them.
+   */
+  record Distinct(
+      List<BoundExpression> keys,
+      OptionalLong skip,
+      OptionalLong limit,
+      LogicalOperator child,
+      Schema schema)
       implements LogicalOperator {
 
     public Distinct {
       keys = List.copyOf(keys);
+      Objects.requireNonNull(skip, "skip");
+      Objects.requireNonNull(limit, "limit");
       Objects.requireNonNull(child, "child");
       if (keys.isEmpty()) {
         throw new PlannerInvariantException("DISTINCT without keys");
       }
+      if ((skip.isPresent() && skip.getAsLong() < 0)
+          || (limit.isPresent() && limit.getAsLong() < 0)) {
+        throw new PlannerInvariantException("DISTINCT with a negative skip or limit");
+      }
       schema = checked(schema, OperatorSchemas.distinct(keys), LogicalOperatorType.DISTINCT);
     }
 
+    public Distinct(
+        List<BoundExpression> keys, OptionalLong skip, OptionalLong limit, LogicalOperator child) {
+      this(keys, skip, limit, child, null);
+    }
+
     public Distinct(List<BoundExpression> keys, LogicalOperator child) {
-      this(keys, child, null);
+      this(keys, OptionalLong.empty(), OptionalLong.empty(), child, null);
     }
 
     @Override
@@ -509,9 +531,10 @@ public sealed interface LogicalOperator {
       if (sameChildren(children(), children)) {
         return this;
       }
-      return new Distinct(keys, children.getFirst());
+      return new Distinct(keys, skip, limit, children.getFirst());
     }
 
+    /** Native prints the keys only; the cap shows on its own explain line. */
     @Override
     public String printExpressions() {
       return BoundExpression.renderAll(keys);
@@ -957,6 +980,124 @@ public sealed interface LogicalOperator {
     @Override
     public String printExpressions() {
       return "";
+    }
+  }
+
+  /**
+   * Native {@code LogicalCountRelTable}: the direct relationship count that replaces a keyless
+   * {@code COUNT(*)} or {@code COUNT(rel._ID)} aggregate over one unfiltered extension from a
+   * property-free node scan. It reads the CSR of {@code relTableIds} (the inner tables whose bound
+   * and neighbour tables the pattern binds) and emits one row holding {@code countExpression} in a
+   * single-state group. Ladybug4j keeps the replaced relationship and its neighbour so validation
+   * still sees the pattern covered; both are absent natively.
+   */
+  record CountRelTable(
+      List<Long> relTableIds,
+      List<Long> boundNodeTableIds,
+      RelExpression rel,
+      NodeExpression boundNode,
+      NodeExpression nbrNode,
+      ExtendDirection direction,
+      AggregateFunctionExpression countExpression,
+      Schema schema)
+      implements LogicalOperator {
+
+    public CountRelTable {
+      relTableIds = List.copyOf(relTableIds);
+      boundNodeTableIds = List.copyOf(new TreeSet<>(boundNodeTableIds));
+      Objects.requireNonNull(rel, "rel");
+      Objects.requireNonNull(boundNode, "boundNode");
+      Objects.requireNonNull(nbrNode, "nbrNode");
+      Objects.requireNonNull(direction, "direction");
+      Objects.requireNonNull(countExpression, "countExpression");
+      if (direction == ExtendDirection.BOTH) {
+        throw new PlannerInvariantException("COUNT_REL_TABLE cannot count BOTH directions");
+      }
+      if (relTableIds.isEmpty()) {
+        throw new PlannerInvariantException("COUNT_REL_TABLE without relationship tables");
+      }
+      schema =
+          checked(
+              schema,
+              OperatorSchemas.countRelTable(countExpression),
+              LogicalOperatorType.COUNT_REL_TABLE);
+    }
+
+    public CountRelTable(
+        List<Long> relTableIds,
+        List<Long> boundNodeTableIds,
+        RelExpression rel,
+        NodeExpression boundNode,
+        NodeExpression nbrNode,
+        ExtendDirection direction,
+        AggregateFunctionExpression countExpression) {
+      this(
+          relTableIds,
+          boundNodeTableIds,
+          rel,
+          boundNode,
+          nbrNode,
+          direction,
+          countExpression,
+          null);
+    }
+
+    /**
+     * The count of {@code extend}'s relationship as native {@code CountRelTableOptimizer} builds
+     * it: the inner tables whose bound and neighbour tables both belong to the pattern's nodes, in
+     * catalog order. Empty when no inner table matches.
+     */
+    public static Optional<CountRelTable> of(
+        Extend extend, AggregateFunctionExpression countExpression) {
+      Set<Long> bound = new TreeSet<>(PlanBuilder.tableIds(extend.boundNode().entries()));
+      Set<Long> nbr = new TreeSet<>(PlanBuilder.tableIds(extend.nbrNode().entries()));
+      List<Long> relTableIds = new ArrayList<>();
+      for (CatalogEntry entry : extend.rel().entries()) {
+        CatalogEntry.RelGroupPayload group = (CatalogEntry.RelGroupPayload) entry.payload();
+        for (CatalogEntry.RelTableInfo info : group.relTableInfos()) {
+          boolean matches =
+              extend.extendFromSource()
+                  ? bound.contains(info.srcTableId()) && nbr.contains(info.dstTableId())
+                  : bound.contains(info.dstTableId()) && nbr.contains(info.srcTableId());
+          if (matches) {
+            relTableIds.add(info.relTableOid());
+          }
+        }
+      }
+      if (relTableIds.isEmpty() || extend.direction() == ExtendDirection.BOTH) {
+        return Optional.empty();
+      }
+      return Optional.of(
+          new CountRelTable(
+              relTableIds,
+              List.copyOf(bound),
+              extend.rel(),
+              extend.boundNode(),
+              extend.nbrNode(),
+              extend.direction(),
+              countExpression));
+    }
+
+    @Override
+    public LogicalOperatorType type() {
+      return LogicalOperatorType.COUNT_REL_TABLE;
+    }
+
+    @Override
+    public List<LogicalOperator> children() {
+      return List.of();
+    }
+
+    @Override
+    public LogicalOperator withChildren(List<LogicalOperator> children) {
+      sameChildren(List.of(), children);
+      return this;
+    }
+
+    /** Native {@code countExpr->toString()}. */
+    @Override
+    public String printExpressions() {
+      return countExpression.render();
     }
   }
 

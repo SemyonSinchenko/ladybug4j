@@ -88,9 +88,10 @@ public final class PlannerContracts {
           "LBJ-planner-logical-operator",
           PLAN,
           "native-shaped scan, extend, label filter, flatten, filter, projection, aggregate, "
-              + "distinct, order-by, multiplicity reducer, limit, hash join, intersect, cross "
-              + "product, dummy scan, empty result, semi masker, and accumulate with native "
-              + "schema derivation and copy-on-write children; checks run at checkpoints");
+              + "distinct (with an optional pushed skip/limit cap), order-by, multiplicity "
+              + "reducer, limit, hash join, intersect, cross product, dummy scan, empty result, "
+              + "semi masker, accumulate, and direct relationship count (COUNT_REL_TABLE) with "
+              + "native schema derivation and copy-on-write children; checks run at checkpoints");
 
   /** Native operator type vocabulary. */
   public static final SupportEntry LOGICAL_OPERATOR_TYPE =
@@ -183,7 +184,9 @@ public final class PlannerContracts {
           "LBJ-planner-plan-validator",
           Set.of(),
           "flatten-free, planner-output, factorized, and physical-mapping checkpoints over "
-              + "scope, flatness, coverage, conjuncts, result columns, and rewrite fields");
+              + "scope, flatness, coverage, conjuncts, result columns, and rewrite fields; after a "
+              + "rewrite, conjuncts folded to true may be absent and an empty result may replace "
+              + "a clause with a conjunct folded to false or null");
 
   /** Copy-on-write rewrites. */
   public static final SupportEntry PLAN_REWRITES =
@@ -201,7 +204,8 @@ public final class PlannerContracts {
           "PlanEstimates",
           "LBJ-planner-plan-estimates",
           PLAN,
-          "cardinality and cost per operator ID, outside plan equality; no estimator");
+          "cardinality and cost per operator ID, outside plan equality; filled by the "
+              + "optimizer's estimator");
 
   /** Cost boundary of cost-based retention. */
   public static final SupportEntry PLAN_COST_MODEL =
@@ -325,6 +329,27 @@ public final class PlannerContracts {
           PLAN,
           "zone-map hints in native column-predicate form, always also filtered");
 
+  /** Three-valued constant folding of boolean connectives over literals. */
+  public static final SupportEntry BOOLEAN_FOLDING =
+      implemented(
+          "planner",
+          "BooleanFolding",
+          "LBJ-planner-boolean-folding",
+          java.util.Set.of(),
+          "NOT, AND, and OR over literal BOOL and null operands with three-valued logic; any "
+              + "other predicate is unknown; shared by optimizer boolean folding and validation");
+
+  /** Native predicate shapes for modules above the planner. */
+  public static final SupportEntry PREDICATE_FORMS =
+      implemented(
+          "planner",
+          "PredicateForms",
+          "LBJ-planner-predicate-forms",
+          java.util.Set.of(),
+          "equality comparisons (native estimateFilter) and column predicates (native "
+              + "ColumnPredicateUtil::tryConvert: a comparison of a property with a literal in "
+              + "either order, IS NULL, IS NOT NULL)");
+
   /** Internal planner defect. */
   public static final SupportEntry PLANNER_INVARIANT_EXCEPTION =
       implemented(
@@ -373,6 +398,8 @@ public final class PlannerContracts {
         INDEX_ACCESS_MODE,
         PRIMARY_KEY_SCAN,
         PUSHED_PREDICATE,
+        BOOLEAN_FOLDING,
+        PREDICATE_FORMS,
         PLANNER_INVARIANT_EXCEPTION);
   }
 }

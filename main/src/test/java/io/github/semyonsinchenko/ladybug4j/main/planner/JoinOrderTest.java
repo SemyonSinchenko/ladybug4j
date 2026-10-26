@@ -1,0 +1,273 @@
+package io.github.semyonsinchenko.ladybug4j.main.planner;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import io.github.semyonsinchenko.ladybug4j.binder.BoundStatement;
+import io.github.semyonsinchenko.ladybug4j.optimizer.CardinalityEstimator;
+import io.github.semyonsinchenko.ladybug4j.optimizer.NativeCostModel;
+import io.github.semyonsinchenko.ladybug4j.optimizer.OptimizedPlan;
+import io.github.semyonsinchenko.ladybug4j.optimizer.Optimizer;
+import io.github.semyonsinchenko.ladybug4j.optimizer.OptimizerPass;
+import io.github.semyonsinchenko.ladybug4j.optimizer.PassContext;
+import io.github.semyonsinchenko.ladybug4j.optimizer.PassSequence;
+import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics;
+import io.github.semyonsinchenko.ladybug4j.planner.CanonicalRetention;
+import io.github.semyonsinchenko.ladybug4j.planner.CostBasedRetention;
+import io.github.semyonsinchenko.ladybug4j.planner.EnumeratedPlans;
+import io.github.semyonsinchenko.ladybug4j.planner.JoinOrderEnumerator;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.HashJoin;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Intersect;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.ScanNodeTable;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalPlan;
+import io.github.semyonsinchenko.ladybug4j.planner.Planner;
+import io.github.semyonsinchenko.ladybug4j.planner.SemiMaskPosition;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import org.junit.jupiter.api.Test;
+
+/**
+ * Cost-based join order (task 5.1) and the planner SIP prohibitions (task 5.2): statistics choose
+ * the start node, equal costs keep the first enumerated plan, every choice keeps reference results,
+ * and prohibitions follow the planner estimates.
+ */
+class JoinOrderTest {
+
+  /** The node of the scan at the bottom of the probe-side chain: where execution starts. */
+  private static String startNode(LogicalOperator root) {
+    LogicalOperator current = root;
+    while (!current.children().isEmpty()) {
+      current = current.children().getFirst();
+    }
+    return ((ScanNodeTable) current).node().internalId().rawVariableName();
+  }
+
+  @Test
+  void statisticsChooseTheStartNodeOfQueryTwo() {
+    BoundStatement statement = PlanEquivalenceTest.bound(2);
+    PlannerStatistics fewPersons =
+        new StatisticsBuilder()
+            .node("Person", 10, "firstName", 5, "lastName", 5)
+            .node("Post", 100_000)
+            .rel("postHasCreator", 100_000, 100_000, 1, 10, 50_000)
+            .build();
+    PlannerStatistics fewPosts =
+        new StatisticsBuilder()
+            .node("Person", 100_000, "firstName", 5, "lastName", 5)
+            .node("Post", 10)
+            .rel("postHasCreator", 10, 10, 1, 10, 1)
+            .build();
+    LogicalPlan personFirst =
+        Optimizer.optimize(statement, Optional.of(fewPersons), TestStatistics.SNAPSHOT).plan();
+    LogicalPlan postFirst =
+        Optimizer.optimize(statement, Optional.of(fewPosts), TestStatistics.SNAPSHOT).plan();
+    assertEquals("p", startNode(personFirst.root()), personFirst.explain());
+    assertEquals("post", startNode(postFirst.root()), postFirst.explain());
+    LogicalPlan reference = Planner.plan(statement);
+    for (long seed = 1; seed <= PlanEquivalenceTest.SEEDS; seed++) {
+      InMemoryGraph graph = BenchmarkOptimizationTest.graph(statement, 2, seed);
+      List<String> expected =
+          PlanEquivalenceTest.sorted(LogicalPlanInterpreter.execute(reference, graph));
+      assertEquals(
+          expected, PlanEquivalenceTest.sorted(LogicalPlanInterpreter.execute(personFirst, graph)));
+      assertEquals(
+          expected, PlanEquivalenceTest.sorted(LogicalPlanInterpreter.execute(postFirst, graph)));
+    }
+  }
+
+  @Test
+  void equalCostsKeepTheFirstEnumeratedPlan() {
+    BoundStatement statement =
+        PlannerFixtures.bind(
+            "MATCH (a:Person)-[:knows]->(b:Person) RETURN a.firstName, b.firstName");
+    PlannerStatistics symmetric =
+        new StatisticsBuilder().node("Person", 1000).rel("knows", 4000, 800, 9, 800, 9).build();
+    CardinalityEstimator estimator =
+        CardinalityEstimator.of(statement, symmetric, CardinalityEstimator.Mode.PLANNING);
+    NativeCostModel model = new NativeCostModel(estimator);
+    EnumeratedPlans plans =
+        JoinOrderEnumerator.enumerate(statement, new CostBasedRetention(model)).getFirst();
+    long best = Long.MAX_VALUE;
+    int first = -1;
+    int ties = 0;
+    for (int i = 0; i < plans.plans().size(); i++) {
+      long cost = model.cost(plans.plans().get(i));
+      if (cost < best) {
+        best = cost;
+        first = i;
+        ties = 1;
+      } else if (cost == best) {
+        ties++;
+      }
+    }
+    assertTrue(ties >= 2, "the symmetric statistics tie two plans: " + ties);
+    String expected = "graph 0: plan " + (first + 1) + " of " + plans.plans().size();
+    for (int run = 0; run < 5; run++) {
+      OptimizedPlan optimized =
+          Optimizer.optimize(statement, Optional.of(symmetric), TestStatistics.SNAPSHOT);
+      String reason = optimized.trace().entries().getFirst().reasons().getFirst();
+      assertTrue(reason.startsWith(expected + ","), reason);
+    }
+  }
+
+  /** A join-order step assembling the enumerated plan whose join encoding is {@code encoding}. */
+  static OptimizerPass forced(BoundStatement statement, String encoding) {
+    LogicalOperator chosen = null;
+    for (LogicalOperator plan :
+        JoinOrderEnumerator.enumerate(statement, new CanonicalRetention()).getFirst().plans()) {
+      if (new LogicalPlan(plan, statement.statementResult()).encodeJoin().equals(encoding)) {
+        chosen = plan;
+        break;
+      }
+    }
+    assertNotNull(chosen, "no enumerated plan " + encoding);
+    LogicalOperator graphPlan = chosen;
+    return new OptimizerPass() {
+      @Override
+      public String nativeName() {
+        return "JoinOrder";
+      }
+
+      @Override
+      public boolean isNative() {
+        return false;
+      }
+
+      @Override
+      public Status status() {
+        return Status.IMPLEMENTED;
+      }
+
+      @Override
+      public LogicalOperator apply(LogicalOperator root, PassContext context) {
+        return Planner.assemble(context.statement(), List.of(graphPlan)).root();
+      }
+    };
+  }
+
+  private static PassSequence upToProhibitions(OptimizerPass joinOrder) {
+    return PassSequence.of(List.of(joinOrder, PassSequence.nativeOrder().passes().get(1)));
+  }
+
+  private static <T extends LogicalOperator> T first(LogicalOperator root, Class<T> type) {
+    if (type.isInstance(root)) {
+      return type.cast(root);
+    }
+    for (LogicalOperator child : root.children()) {
+      T found = first(child, type);
+      if (found != null) {
+        return found;
+      }
+    }
+    return null;
+  }
+
+  @Test
+  void aLargeProbeProhibitsProbeToBuildSip() {
+    BoundStatement statement =
+        PlannerFixtures.bind(
+            "MATCH (c:Comment)-[:commentHasCreator]->(p:Person) RETURN c.length, p.firstName");
+    OptimizerPass commentFirst = forced(statement, "HJ(p._ID){E(p)S(c)}{S(p)}");
+    PlannerStatistics manyComments =
+        new StatisticsBuilder()
+            .node("Comment", 10_000)
+            .node("Person", 100)
+            .rel("commentHasCreator", 10_000, 10_000, 1, 100, 500)
+            .build();
+    PlannerStatistics fewComments =
+        new StatisticsBuilder()
+            .node("Comment", 400)
+            .node("Person", 100)
+            .rel("commentHasCreator", 400, 400, 1, 100, 20)
+            .build();
+    for (PlannerStatistics statistics : List.of(manyComments, fewComments)) {
+      LogicalPlan plan =
+          Optimizer.optimize(
+                  statement,
+                  Optional.of(statistics),
+                  TestStatistics.SNAPSHOT,
+                  upToProhibitions(commentFirst))
+              .plan();
+      HashJoin join = first(plan.root(), HashJoin.class);
+      CardinalityEstimator estimator =
+          CardinalityEstimator.of(statement, statistics, CardinalityEstimator.Mode.PLANNING);
+      long probe = estimator.cardinality(join.probe());
+      long build = estimator.cardinality(join.build());
+      assertEquals(
+          probe > 5 * build ? SemiMaskPosition.PROHIBIT_PROBE_TO_BUILD : SemiMaskPosition.NONE,
+          join.sipInfo().position(),
+          probe + " vs " + build);
+    }
+    LogicalPlan allowed =
+        Optimizer.optimize(
+                statement,
+                Optional.of(fewComments),
+                TestStatistics.SNAPSHOT,
+                upToProhibitions(commentFirst))
+            .plan();
+    assertEquals(SemiMaskPosition.NONE, first(allowed.root(), HashJoin.class).sipInfo().position());
+    LogicalPlan prohibited =
+        Optimizer.optimize(
+                statement,
+                Optional.of(manyComments),
+                TestStatistics.SNAPSHOT,
+                upToProhibitions(commentFirst))
+            .plan();
+    assertEquals(
+        SemiMaskPosition.PROHIBIT_PROBE_TO_BUILD,
+        first(prohibited.root(), HashJoin.class).sipInfo().position());
+    List<OptimizerPass> passes = new ArrayList<>(PassSequence.nativeOrder().passes());
+    passes.set(0, commentFirst);
+    OptimizedPlan full =
+        Optimizer.optimize(
+            statement, Optional.of(manyComments), TestStatistics.SNAPSHOT, PassSequence.of(passes));
+    assertNotEquals(
+        SemiMaskPosition.ON_PROBE,
+        first(full.plan().root(), HashJoin.class).sipInfo().position(),
+        "a prohibited join never gets probe-to-build SIP");
+  }
+
+  @Test
+  void aSkewedIntersectionIsProhibited() {
+    BoundStatement statement = PlanEquivalenceTest.bound(30);
+    LogicalOperator intersectPlan = null;
+    for (LogicalOperator plan :
+        JoinOrderEnumerator.enumerate(statement, new CanonicalRetention()).getFirst().plans()) {
+      if (first(plan, Intersect.class) != null) {
+        intersectPlan = plan;
+        break;
+      }
+    }
+    String encoding = new LogicalPlan(intersectPlan, statement.statementResult()).encodeJoin();
+    PlannerStatistics skewed =
+        new StatisticsBuilder()
+            .node("Comment", 1_000_000)
+            .node("Person", 10)
+            .node("Post", 10)
+            .rel("commentHasCreator", 1_000_000, 1_000_000, 1, 10, 100_000)
+            .rel("replyOfPost", 1_000_000, 1_000_000, 1, 10, 100_000)
+            .rel("postHasCreator", 10, 10, 1, 10, 1)
+            .build();
+    LogicalPlan plan =
+        Optimizer.optimize(
+                statement,
+                Optional.of(skewed),
+                TestStatistics.SNAPSHOT,
+                upToProhibitions(forced(statement, encoding)))
+            .plan();
+    Intersect intersect = first(plan.root(), Intersect.class);
+    CardinalityEstimator estimator =
+        CardinalityEstimator.of(statement, skewed, CardinalityEstimator.Mode.PLANNING);
+    long probe = estimator.cardinality(intersect.probe());
+    boolean any = false;
+    for (LogicalOperator build : intersect.builds()) {
+      any |= probe / Math.max(1, estimator.cardinality(build)) > 5;
+    }
+    assertTrue(any, "the skewed statistics make some build ratio exceed SIP_RATIO");
+    assertEquals(SemiMaskPosition.PROHIBIT, intersect.sipInfo().position(), plan.explain());
+  }
+}

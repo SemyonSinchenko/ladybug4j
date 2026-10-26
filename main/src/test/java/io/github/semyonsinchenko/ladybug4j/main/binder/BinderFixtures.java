@@ -196,7 +196,7 @@ public final class BinderFixtures {
    * A minimal JSON reader (objects, arrays, strings, numbers, booleans, null) for the fixture
    * record; no JSON library is pinned.
    */
-  static final class MiniJson {
+  public static final class MiniJson {
 
     private final String text;
     private int position;
@@ -205,7 +205,7 @@ public final class BinderFixtures {
       this.text = text;
     }
 
-    static Object parse(Path path) {
+    public static Object parse(Path path) {
       try {
         return parse(Files.readString(path));
       } catch (IOException e) {

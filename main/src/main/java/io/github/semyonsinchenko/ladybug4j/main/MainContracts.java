@@ -85,6 +85,18 @@ public final class MainContracts {
           Set.of(),
           "byte-identical JSON serialization; contracts ordered by diagnostic identifier");
 
+  /** Storage-to-optimizer statistics translation over open storage handles. */
+  public static final SupportEntry PLANNER_STATISTICS_COLLECTOR =
+      implemented(
+          "main",
+          "PlannerStatisticsCollector",
+          "LBJ-main-planner-statistics-collector",
+          Set.of(StateOwnership.EXECUTION_GLOBAL),
+          "lazy per-table translation of native node-table cardinality, HyperLogLog distinct "
+              + "values, primary-key index mode, and CSR direction degree facts of a clean "
+              + "v0.21.1 file into a snapshot-tagged optimizer statistics snapshot, cached for "
+              + "the life of the storage handles; no lease, pin, or buffer after collection");
+
   private MainContracts() {}
 
   /** Every {@code main} support entry in catalog order. */
@@ -99,6 +111,7 @@ public final class MainContracts {
         LAUNCHER,
         STARTUP_VALIDATOR,
         LADYBUG_SUPPORT_REGISTRY,
-        SUPPORT_MATRIX);
+        SUPPORT_MATRIX,
+        PLANNER_STATISTICS_COLLECTOR);
   }
 }

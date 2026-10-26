@@ -216,6 +216,12 @@ val checkPlannerFixtures = tasks.register<Exec>("checkPlannerFixtures") {
     commandLine("timeout", "60", "python3", "tools/generate-planner-fixtures.py", "--check")
 }
 
+val checkOptimizerFixtures = tasks.register<Exec>("checkOptimizerFixtures") {
+    group = "verification"
+    description = "Verifies the committed optimizer fixture database and manifest offline (hash, size budget, coverage, cited facts)."
+    commandLine("timeout", "60", "python3", "tools/generate-optimizer-fixtures.py", "--check-offline")
+}
+
 val checkMidScaleFixture = tasks.register<Exec>("checkMidScaleFixture") {
     group = "verification"
     description = "Verifies the committed mid-scale fixture against its manifest (size, hash, no pending artifacts, coverage)."
@@ -359,6 +365,7 @@ tasks.named("check") {
         checkParserFixtures,
         checkBinderFixtures,
         checkPlannerFixtures,
+        checkOptimizerFixtures,
         checkMidScaleFixture,
         checkDependencyEdges,
         ":benchmark:compatibilityFixtures",

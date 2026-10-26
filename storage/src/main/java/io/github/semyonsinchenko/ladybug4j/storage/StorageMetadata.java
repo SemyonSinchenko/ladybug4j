@@ -234,12 +234,15 @@ public record StorageMetadata(
   /** The ALP float-compression extras (exponent, factor, exception bookkeeping). */
   public record AlpMetadata(int exponent, int factor, int exceptionCount, int exceptionCapacity) {}
 
-  /** Table statistics: declared cardinality plus one per-column HyperLogLog slot. */
+  /**
+   * Table statistics: declared cardinality plus one per-column HyperLogLog slot, {@code null} for a
+   * column the native writer kept without HyperLogLog (nested types).
+   */
   public record TableStatsMetadata(
       long cardinality, List<byte[]> hyperLogLogs, String sourceLocation) {
 
     public TableStatsMetadata {
-      hyperLogLogs = List.of(hyperLogLogs.toArray(byte[][]::new));
+      hyperLogLogs = Collections.unmodifiableList(new ArrayList<>(hyperLogLogs));
     }
 
     /** The number of per-column statistic slots. */

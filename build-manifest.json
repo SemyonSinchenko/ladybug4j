@@ -1354,6 +1354,16 @@
       },
       {
         "area": "main",
+        "contract": "PlannerStatisticsCollector",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-main-planner-statistics-collector",
+        "ownership": [
+          "EXECUTION_GLOBAL"
+        ],
+        "supportedScope": "lazy per-table translation of native node-table cardinality, HyperLogLog distinct values, primary-key index mode, and CSR direction degree facts of a clean v0.21.1 file into a snapshot-tagged optimizer statistics snapshot, cached for the life of the storage handles; no lease, pin, or buffer after collection"
+      },
+      {
+        "area": "main",
         "contract": "PreparedStatement",
         "status": "PLACEHOLDER",
         "diagnosticId": "LBJ-main-prepared-statement",
@@ -1408,23 +1418,243 @@
       },
       {
         "area": "optimizer",
+        "contract": "CardinalityEstimator",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-optimizer-cardinality-estimator",
+        "ownership": [
+          "WORKER_LOCAL"
+        ],
+        "supportedScope": "v0.21.1 CardinalityEstimator formulas in planner and CardinalityUpdater modes: node domains, primary-key scans, equality 1/NDV or 0.01 and other predicates 0.1, extension rates from direction statistics, node-ID hash join, intersection, flatten multipliers, aggregate key domains; truncating, saturating arithmetic"
+      },
+      {
+        "area": "optimizer",
+        "contract": "NativeCostModel",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-optimizer-native-cost-model",
+        "ownership": [
+          "WORKER_LOCAL"
+        ],
+        "supportedScope": "v0.21.1 CostModel: extend, hash join with build penalty, intersect, and cross product costs over planner estimates; feeds cost-based join-order retention"
+      },
+      {
+        "area": "optimizer",
+        "contract": "OptimizedPlan",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-optimizer-optimized-plan",
+        "ownership": [
+          "IMMUTABLE_PLAN"
+        ],
+        "supportedScope": "a before-physical-mapping plan with per-operator estimates when statistics were usable, and its trace"
+      },
+      {
+        "area": "optimizer",
+        "contract": "Optimizer",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-optimizer-optimizer",
+        "ownership": [],
+        "supportedScope": "plans one bound read statement and runs the native v0.21.1 pass order over it with cost-based join order from an immutable statistics snapshot; validates at the flatten-free, factorized, and before-physical-mapping checkpoints; no storage access, no native memory, no mutation of its inputs"
+      },
+      {
+        "area": "optimizer",
         "contract": "OptimizerPass",
-        "status": "PLACEHOLDER",
+        "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-optimizer-pass",
         "ownership": [
           "IMMUTABLE_PLAN"
         ],
+        "supportedScope": "one native pass or Ladybug4j step mapping a plan root to a plan root; changed exactly when it returns a different root; placeholders return their input"
+      },
+      {
+        "area": "optimizer",
+        "contract": "AggKeyDependencyOptimizer",
+        "status": "PLACEHOLDER",
+        "diagnosticId": "LBJ-optimizer-pass-agg-key-dependency-optimizer",
+        "ownership": [],
         "supportedScope": ""
       },
       {
         "area": "optimizer",
-        "contract": "PassSequence",
+        "contract": "BoolFoldingOptimizer",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-optimizer-pass-bool-folding-optimizer",
+        "ownership": [],
+        "supportedScope": "three-valued folding of NOT/AND/OR over literals: true filters removed, false or null filters replaced by an empty result"
+      },
+      {
+        "area": "optimizer",
+        "contract": "CardinalityUpdater",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-optimizer-pass-cardinality-updater",
+        "ownership": [],
+        "supportedScope": "estimate attach: final-plan cardinality and cost per operator, always run when statistics are usable"
+      },
+      {
+        "area": "optimizer",
+        "contract": "PassContext",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-optimizer-pass-context",
+        "ownership": [
+          "WORKER_LOCAL"
+        ],
+        "supportedScope": "statement, usable statistics (missing or stale disclosed), one identity-cached planning estimator, and per-pass trace reasons of one optimization"
+      },
+      {
+        "area": "optimizer",
+        "contract": "CorrelatedSubqueryUnnestSolver",
         "status": "PLACEHOLDER",
+        "diagnosticId": "LBJ-optimizer-pass-correlated-subquery-unnest-solver",
+        "ownership": [],
+        "supportedScope": ""
+      },
+      {
+        "area": "optimizer",
+        "contract": "CountRelTableOptimizer",
+        "status": "PARTIAL",
+        "diagnosticId": "LBJ-optimizer-pass-count-rel-table-optimizer",
+        "ownership": [],
+        "supportedScope": "first run: the basic COUNT_REL_TABLE rewrite of a keyless COUNT(*) or COUNT(rel._ID) over one unfiltered single-label extension from a property-free scan; the anti-edge, extend-chain, reachable, active-bound, sorted-offset, constant-SUM, and second-run degree top-k rewrites are placeholders"
+      },
+      {
+        "area": "optimizer",
+        "contract": "FactorizationRewriter",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-optimizer-pass-factorization-rewriter",
+        "ownership": [],
+        "supportedScope": "re-inserts flattens by the planner's flatten rules"
+      },
+      {
+        "area": "optimizer",
+        "contract": "FilterPushDownOptimizer",
+        "status": "PARTIAL",
+        "diagnosticId": "LBJ-optimizer-pass-filter-push-down-optimizer",
+        "ownership": [],
+        "supportedScope": "pushes through filters, cross products, and extensions; estimate-ordered re-application; primary-key scans by index mode; zone-map hints; no cross-product-to-hash-join conversion, range or secondary index scans"
+      },
+      {
+        "area": "optimizer",
+        "contract": "ForeignJoinPushDownOptimizer",
+        "status": "PLACEHOLDER",
+        "diagnosticId": "LBJ-optimizer-pass-foreign-join-push-down-optimizer",
+        "ownership": [],
+        "supportedScope": ""
+      },
+      {
+        "area": "optimizer",
+        "contract": "GroupKeyPredicatePushDownOptimizer",
+        "status": "PLACEHOLDER",
+        "diagnosticId": "LBJ-optimizer-pass-group-key-predicate-push-down-optimizer",
+        "ownership": [],
+        "supportedScope": ""
+      },
+      {
+        "area": "optimizer",
+        "contract": "HashJoinSIPOptimizer",
+        "status": "PARTIAL",
+        "diagnosticId": "LBJ-optimizer-pass-hash-join-sip-optimizer",
+        "ownership": [],
+        "supportedScope": "build-to-probe and probe-to-build semi masks on node scans and neighbour extensions of inner hash joins and probe-to-build node-scan masks of intersections; no probe-to-build limit variant, path, or recursive masks"
+      },
+      {
+        "area": "optimizer",
+        "contract": "LimitPushDownOptimizer",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-optimizer-pass-limit-push-down-optimizer",
+        "ownership": [],
+        "supportedScope": "a literal limit passes multiplicity reducers, projections, and accumulates and caps a distinct at skip + limit groups"
+      },
+      {
+        "area": "optimizer",
+        "contract": "OrderByPushDownOptimizer",
+        "status": "PLACEHOLDER",
+        "diagnosticId": "LBJ-optimizer-pass-order-by-push-down-optimizer",
+        "ownership": [],
+        "supportedScope": ""
+      },
+      {
+        "area": "optimizer",
+        "contract": "ProjectionPushDownOptimizer",
+        "status": "PARTIAL",
+        "diagnosticId": "LBJ-optimizer-pass-projection-push-down-optimizer",
+        "ownership": [],
+        "supportedScope": "drops unused scan and extension properties and hash-join build payload; no accumulate, order-by, or intersect-build pruning"
+      },
+      {
+        "area": "optimizer",
+        "contract": "RemoveFactorizationRewriter",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-optimizer-pass-remove-factorization-rewriter",
+        "ownership": [],
+        "supportedScope": "strips every flatten before the rewrites (Factorization.strip)"
+      },
+      {
+        "area": "optimizer",
+        "contract": "RemoveUnnecessaryDistinctOptimizer",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-optimizer-pass-remove-unnecessary-distinct-optimizer",
+        "ownership": [],
+        "supportedScope": "removes a distinct of primary-key or internal-ID keys over a non-multiplying chain to a node scan"
+      },
+      {
+        "area": "optimizer",
+        "contract": "RemoveUnnecessaryJoinOptimizer",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-optimizer-pass-remove-unnecessary-join-optimizer",
+        "ownership": [],
+        "supportedScope": "drops a bare property-free scan on the build, then the probe, side of an inner join"
+      },
+      {
+        "area": "optimizer",
+        "contract": "RemoveUnnecessaryOrderByOptimizer",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-optimizer-pass-remove-unnecessary-order-by-optimizer",
+        "ownership": [],
+        "supportedScope": "removes an order-by under a keyless aggregate, keeping a fused limit"
+      },
+      {
+        "area": "optimizer",
+        "contract": "PassSequence",
+        "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-optimizer-pass-sequence",
         "ownership": [
           "IMMUTABLE_PLAN"
         ],
+        "supportedScope": "the 20 native Optimizer::optimize positions in native order, with join order and planner SIP prohibitions first and the existence rewrite after top-k"
+      },
+      {
+        "area": "optimizer",
+        "contract": "TopKOptimizer",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-optimizer-pass-top-k-optimizer",
+        "ownership": [],
+        "supportedScope": "folds a literal LIMIT over MULTIPLICITY_REDUCER [-> PROJECTION] -> ORDER_BY into the order-by"
+      },
+      {
+        "area": "optimizer",
+        "contract": "UnwindDedupOptimizer",
+        "status": "PLACEHOLDER",
+        "diagnosticId": "LBJ-optimizer-pass-unwind-dedup-optimizer",
+        "ownership": [],
         "supportedScope": ""
+      },
+      {
+        "area": "optimizer",
+        "contract": "PlannerStatistics",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-optimizer-planner-statistics",
+        "ownership": [
+          "IMMUTABLE_PLAN"
+        ],
+        "supportedScope": "snapshot-tagged node-table cardinalities, distinct-value counts per property, primary-key index mode (NATIVE, REBUILT, or SCAN with its reason), and relationship rows, active bound nodes, and maximum degree per stored direction, each marked native or heuristic; no min/max values"
+      },
+      {
+        "area": "optimizer",
+        "contract": "OptimizerTrace",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-optimizer-trace",
+        "ownership": [
+          "IMMUTABLE_PLAN"
+        ],
+        "supportedScope": "statistics state, then every pass in order with status, changed or unchanged, and one reason per decision taken or declined"
       },
       {
         "area": "parser",
@@ -1736,6 +1966,14 @@
       },
       {
         "area": "planner",
+        "contract": "BooleanFolding",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-planner-boolean-folding",
+        "ownership": [],
+        "supportedScope": "NOT, AND, and OR over literal BOOL and null operands with three-valued logic; any other predicate is unknown; shared by optimizer boolean folding and validation"
+      },
+      {
+        "area": "planner",
         "contract": "CanonicalRetention",
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-planner-canonical-retention",
@@ -1834,7 +2072,7 @@
         "ownership": [
           "IMMUTABLE_PLAN"
         ],
-        "supportedScope": "native-shaped scan, extend, label filter, flatten, filter, projection, aggregate, distinct, order-by, multiplicity reducer, limit, hash join, intersect, cross product, dummy scan, empty result, semi masker, and accumulate with native schema derivation and copy-on-write children; checks run at checkpoints"
+        "supportedScope": "native-shaped scan, extend, label filter, flatten, filter, projection, aggregate, distinct (with an optional pushed skip/limit cap), order-by, multiplicity reducer, limit, hash join, intersect, cross product, dummy scan, empty result, semi masker, accumulate, and direct relationship count (COUNT_REL_TABLE) with native schema derivation and copy-on-write children; checks run at checkpoints"
       },
       {
         "area": "planner",
@@ -1880,7 +2118,7 @@
         "ownership": [
           "IMMUTABLE_PLAN"
         ],
-        "supportedScope": "cardinality and cost per operator ID, outside plan equality; no estimator"
+        "supportedScope": "cardinality and cost per operator ID, outside plan equality; filled by the optimizer's estimator"
       },
       {
         "area": "planner",
@@ -1896,7 +2134,7 @@
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-planner-plan-validator",
         "ownership": [],
-        "supportedScope": "flatten-free, planner-output, factorized, and physical-mapping checkpoints over scope, flatness, coverage, conjuncts, result columns, and rewrite fields"
+        "supportedScope": "flatten-free, planner-output, factorized, and physical-mapping checkpoints over scope, flatness, coverage, conjuncts, result columns, and rewrite fields; after a rewrite, conjuncts folded to true may be absent and an empty result may replace a clause with a conjunct folded to false or null"
       },
       {
         "area": "planner",
@@ -1905,6 +2143,14 @@
         "diagnosticId": "LBJ-planner-planner",
         "ownership": [],
         "supportedScope": "deterministic statistics-free reference plans for single-part MATCH ... [WHERE] RETURN queries, and assembly of a complete plan from chosen query-graph plans; cost-based join order and access selection are optimizer scope"
+      },
+      {
+        "area": "planner",
+        "contract": "PredicateForms",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-planner-predicate-forms",
+        "ownership": [],
+        "supportedScope": "equality comparisons (native estimateFilter) and column predicates (native ColumnPredicateUtil::tryConvert: a comparison of a property with a literal in either order, IS NULL, IS NOT NULL)"
       },
       {
         "area": "planner",
@@ -2263,6 +2509,14 @@
       },
       {
         "area": "storage",
+        "contract": "HyperLogLog",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-storage-hyper-log-log",
+        "ownership": [],
+        "supportedScope": "exact port of the v0.21.1 HyperLogLog count() over 64 persisted one-byte registers (P=6, Redis tau/sigma, round half away from zero); validates register count and range and names the table and column on failure; saturates where native is undefined"
+      },
+      {
+        "area": "storage",
         "contract": "StorageIndex",
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-storage-index",
@@ -2490,6 +2744,16 @@
       },
       {
         "area": "storage",
+        "contract": "PlannerTableStatistics",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-storage-planner-table-statistics",
+        "ownership": [
+          "IMMUTABLE_PLAN"
+        ],
+        "supportedScope": "persisted node-table cardinality, per-column HyperLogLog distinct-value estimates (none for a column without registers), column-count validation, and the primary-key access mode (loaded, else planned) with the SCAN reason, read from decoded metadata and index descriptors without loading or rebuilding an index"
+      },
+      {
+        "area": "storage",
         "contract": "ReadSnapshot",
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-storage-read-snapshot",
@@ -2507,6 +2771,16 @@
           "IMMUTABLE_PLAN"
         ],
         "supportedScope": "native RelDataDirection codes FWD/BWD, bound and neighbor table resolution, and the catalog-declared stored direction set"
+      },
+      {
+        "area": "storage",
+        "contract": "RelDirectionStatistics",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-storage-rel-direction-statistics",
+        "ownership": [
+          "WORKER_LOCAL"
+        ],
+        "supportedScope": "rows, active bound nodes, maximum degree, and unique bound keys of one stored direction from batched CSR header decode (header pages only when visibility tracks no hidden row), committed visibility otherwise; no per-node allocation, a cancellation check per node group, and no lease or buffer after return"
       },
       {
         "area": "storage",

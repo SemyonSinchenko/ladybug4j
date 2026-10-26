@@ -269,6 +269,57 @@ class ProposalPlaceholderAuditTest {
     }
   }
 
+  /**
+   * Native optimizer passes stage 17 leaves as placeholders: they cannot fail, since skipping them
+   * preserves results, so they are audited as disclosed no-ops instead of failing paths.
+   */
+  private static final java.util.List<String> OPTIMIZER_PLACEHOLDER_PASSES =
+      java.util.List.of(
+          "CorrelatedSubqueryUnnestSolver",
+          "UnwindDedupOptimizer",
+          "ForeignJoinPushDownOptimizer",
+          "GroupKeyPredicatePushDownOptimizer",
+          "OrderByPushDownOptimizer",
+          "AggKeyDependencyOptimizer");
+
+  @Test
+  void everyOptimizerPlaceholderPassIsADisclosedNoOp() {
+    SupportRegistry registry = LadybugSupportRegistry.build();
+    BoundStatement statement =
+        Binder.bind(
+            BinderFixtures.parse("MATCH (p:Person)<-[:postHasCreator]-(post:Post) RETURN post.ID"),
+            BinderFixtures.benchmarkSnapshot(),
+            FunctionRegistry.builtIn());
+    io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator root =
+        Planner.plan(statement).root();
+    io.github.semyonsinchenko.ladybug4j.optimizer.PassContext context =
+        io.github.semyonsinchenko.ladybug4j.optimizer.PassContext.create(
+            statement, java.util.Optional.empty(), 0);
+    for (String name : OPTIMIZER_PLACEHOLDER_PASSES) {
+      java.util.List<SupportEntry> entries =
+          registry.area("optimizer").stream().filter(e -> e.contract().equals(name)).toList();
+      assertEquals(1, entries.size(), name);
+      assertEquals(
+          io.github.semyonsinchenko.ladybug4j.common.support.SupportStatus.PLACEHOLDER,
+          entries.getFirst().status(),
+          name);
+      assertEquals("", entries.getFirst().supportedScope(), name);
+      int positions = 0;
+      for (io.github.semyonsinchenko.ladybug4j.optimizer.OptimizerPass pass :
+          io.github.semyonsinchenko.ladybug4j.optimizer.PassSequence.nativeOrder().passes()) {
+        if (pass.nativeName().equals(name)) {
+          positions++;
+          assertEquals(
+              io.github.semyonsinchenko.ladybug4j.optimizer.OptimizerPass.Status.PLACEHOLDER,
+              pass.status(),
+              name);
+          assertTrue(pass.apply(root, context) == root, name + " returns its input");
+        }
+      }
+      assertEquals(1, positions, name);
+    }
+  }
+
   @Test
   void theSharedHelperRejectsImplementedContracts() {
     SupportEntry implemented =

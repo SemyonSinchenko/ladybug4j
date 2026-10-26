@@ -1,0 +1,211 @@
+package io.github.semyonsinchenko.ladybug4j.optimizer;
+
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.NodeExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.RelExpression;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Aggregate;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Distinct;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Extend;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Filter;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.HashJoin;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Intersect;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.NodeLabelFilter;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.OrderBy;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Projection;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.ScanNodeTable;
+import io.github.semyonsinchenko.ladybug4j.planner.PushedPredicate;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+
+/**
+ * Native {@code ProjectionPushDownOptimizer} with the stage-17 scope (design D5, task 1.1
+ * corrections). Properties a scan or extension reads but no operator above it uses are dropped;
+ * native keeps scan properties, so this part is a Ladybug4j divergence. As native does, a hash
+ * join's build side gets a projection that drops payload properties no operator above the join
+ * uses. Internal IDs always stay, since joins, masks, and results key on them. Like native, the
+ * properties in use restart at every projection, which bounds what operators above it can read.
+ */
+final class ProjectionPushDownOptimizer extends NativePass {
+
+  @Override
+  public String nativeName() {
+    return "ProjectionPushDownOptimizer";
+  }
+
+  @Override
+  public LogicalOperator apply(LogicalOperator root, PassContext context) {
+    return prune(root, Set.of(), context);
+  }
+
+  /** {@code operator} with the properties no operator in {@code used} reads dropped below it. */
+  private static LogicalOperator prune(
+      LogicalOperator operator, Set<String> used, PassContext context) {
+    return switch (operator) {
+      case ScanNodeTable scan -> {
+        List<PropertyExpression> kept = kept(scan.properties(), used);
+        if (kept.size() == scan.properties().size()) {
+          yield scan;
+        }
+        context.reason(Describe.operator(scan) + ": reads " + names(kept));
+        yield new ScanNodeTable(
+            scan.node(),
+            scan.tableIds(),
+            kept,
+            scan.scanType(),
+            scan.primaryKeyScan(),
+            hints(scan.pushedPredicates(), kept),
+            scan.alternatives(),
+            null);
+      }
+      case Extend extend -> {
+        List<PropertyExpression> kept = kept(extend.properties(), used);
+        LogicalOperator child = prune(extend.child(), used, context);
+        if (kept.size() == extend.properties().size() && child == extend.child()) {
+          yield extend;
+        }
+        if (kept.size() != extend.properties().size()) {
+          context.reason(Describe.operator(extend) + ": reads " + names(kept));
+        }
+        yield new Extend(
+            extend.boundNode(),
+            extend.nbrNode(),
+            extend.rel(),
+            extend.direction(),
+            extend.extendFromSource(),
+            kept,
+            hints(extend.pushedPredicates(), kept),
+            child,
+            extend.alternatives(),
+            null);
+      }
+      case Projection projection -> {
+        Set<String> inUse = new HashSet<>();
+        for (BoundExpression expression : projection.expressions()) {
+          collect(expression, inUse);
+        }
+        yield projection.withChildren(List.of(prune(projection.child(), inUse, context)));
+      }
+      case HashJoin join -> {
+        Set<String> inUse = new HashSet<>(used);
+        for (PropertyExpression key : join.joinNodeIds()) {
+          collect(key, inUse);
+        }
+        LogicalOperator probe = prune(join.probe(), inUse, context);
+        LogicalOperator build = prune(join.build(), inUse, context);
+        yield join.withChildren(List.of(probe, prunedPayload(join, build, used, context)));
+      }
+      default -> {
+        Set<String> inUse = new HashSet<>(used);
+        for (BoundExpression expression : expressions(operator)) {
+          collect(expression, inUse);
+        }
+        List<LogicalOperator> children = new ArrayList<>();
+        for (LogicalOperator child : operator.children()) {
+          children.add(prune(child, inUse, context));
+        }
+        yield operator.withChildren(children);
+      }
+    };
+  }
+
+  /**
+   * The build side under a projection of its join keys and the payload used above the join, when
+   * some payload property is not.
+   */
+  private static LogicalOperator prunedPayload(
+      HashJoin join, LogicalOperator build, Set<String> used, PassContext context) {
+    List<BoundExpression> payload = build.schema().expressionsInScope();
+    List<BoundExpression> kept = new ArrayList<>();
+    for (BoundExpression expression : payload) {
+      boolean property =
+          expression instanceof PropertyExpression candidate && !candidate.isInternalId();
+      if (!property || used.contains(expression.uniqueName())) {
+        kept.add(expression);
+      }
+    }
+    if (kept.size() == payload.size()) {
+      return build;
+    }
+    context.reason(Describe.operator(join) + ": build payload projected to " + names(kept));
+    return new Projection(kept, build);
+  }
+
+  /** The expressions an operator evaluates over its input. */
+  private static List<BoundExpression> expressions(LogicalOperator operator) {
+    List<BoundExpression> result = new ArrayList<>();
+    switch (operator) {
+      case Filter filter -> result.add(filter.predicate());
+      case NodeLabelFilter filter -> result.add(filter.nodeId());
+      case Aggregate aggregate -> {
+        result.addAll(aggregate.keys());
+        result.addAll(aggregate.aggregates());
+      }
+      case Distinct distinct -> result.addAll(distinct.keys());
+      case OrderBy orderBy -> result.addAll(orderBy.keys());
+      case Intersect intersect -> {
+        result.add(intersect.intersectNodeId());
+        result.addAll(intersect.keyNodeIds());
+      }
+      default -> {}
+    }
+    return result;
+  }
+
+  /** Native {@code collectExpressionsInUse}: properties, and every property of a pattern. */
+  private static void collect(BoundExpression expression, Set<String> out) {
+    switch (expression) {
+      case PropertyExpression property -> out.add(property.uniqueName());
+      case NodeExpression node -> {
+        for (PropertyExpression property : node.properties()) {
+          out.add(property.uniqueName());
+        }
+        out.add(node.internalId().uniqueName());
+      }
+      case RelExpression rel -> {
+        for (PropertyExpression property : rel.properties()) {
+          out.add(property.uniqueName());
+        }
+        out.add(rel.internalId().uniqueName());
+      }
+      default -> {
+        for (BoundExpression child : expression.children()) {
+          collect(child, out);
+        }
+      }
+    }
+  }
+
+  private static List<PropertyExpression> kept(
+      List<PropertyExpression> properties, Set<String> used) {
+    List<PropertyExpression> result = new ArrayList<>();
+    for (PropertyExpression property : properties) {
+      if (used.contains(property.uniqueName())) {
+        result.add(property);
+      }
+    }
+    return result;
+  }
+
+  private static List<PushedPredicate> hints(
+      List<PushedPredicate> hints, List<PropertyExpression> kept) {
+    List<PushedPredicate> result = new ArrayList<>();
+    for (PushedPredicate hint : hints) {
+      if (kept.contains(hint.property())) {
+        result.add(hint);
+      }
+    }
+    return result;
+  }
+
+  private static String names(List<? extends BoundExpression> expressions) {
+    List<String> names = new ArrayList<>();
+    for (BoundExpression expression : expressions) {
+      names.add(expression.render());
+    }
+    return names.toString();
+  }
+}

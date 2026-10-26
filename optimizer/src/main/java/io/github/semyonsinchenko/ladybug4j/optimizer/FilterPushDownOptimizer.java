@@ -1,0 +1,270 @@
+package io.github.semyonsinchenko.ladybug4j.optimizer;
+
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpression;
+import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.NodeTableStatistics;
+import io.github.semyonsinchenko.ladybug4j.planner.IndexAccessMode;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.CrossProduct;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Extend;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Filter;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.ScanNodeTable;
+import io.github.semyonsinchenko.ladybug4j.planner.PhysicalAlternative;
+import io.github.semyonsinchenko.ladybug4j.planner.PhysicalAlternative.PrimaryKeyLookupCandidate;
+import io.github.semyonsinchenko.ladybug4j.planner.PredicateForms;
+import io.github.semyonsinchenko.ladybug4j.planner.PrimaryKeyScan;
+import io.github.semyonsinchenko.ladybug4j.planner.PushedPredicate;
+import io.github.semyonsinchenko.ladybug4j.planner.ScanNodeTableType;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+
+/**
+ * Native {@code FilterPushDownOptimizer} with the stage-17 scope (design D5, task 1.1 corrections).
+ * Filters are collected through filters and cross products, and, unlike native, through extensions
+ * to the lowest operator whose scope evaluates them; any other operator starts a new pushdown in
+ * each child. Collected filters are re-applied above the operator where they stop, the one with the
+ * lowest estimate first, ties in plan order (bottom-up); without statistics plan order is kept.
+ *
+ * <p>At a single-table node scan a primary-key equality with a constant (the planner's lookup
+ * candidate) becomes a primary-key scan when the statistics report its index as {@code NATIVE} or
+ * {@code REBUILT}; the scan records the mode, the filter and the candidate go. Under {@code SCAN}
+ * or without statistics scan and filter stay. Native {@code ColumnPredicateUtil::tryConvert}
+ * conjuncts that stay as filters are attached as zone-map hints to the scan's or extension's
+ * properties. Cross products keep their remaining filters; native's conversion to a hash join is
+ * not implemented. No expression is created: filters move, primary-key scans reuse the bound
+ * equality's operands, and hints reuse the bound conjunct.
+ */
+final class FilterPushDownOptimizer extends NativePass {
+
+  @Override
+  public String nativeName() {
+    return "FilterPushDownOptimizer";
+  }
+
+  @Override
+  public LogicalOperator apply(LogicalOperator root, PassContext context) {
+    LogicalOperator result = push(root, List.of(), context);
+    return result.equals(root) ? root : result;
+  }
+
+  /** {@code operator} with {@code predicates} (bottom-up plan order) pushed into it. */
+  private static LogicalOperator push(
+      LogicalOperator operator, List<BoundExpression> predicates, PassContext context) {
+    return switch (operator) {
+      case Filter filter -> {
+        List<BoundExpression> collected = new ArrayList<>();
+        collected.add(filter.predicate());
+        collected.addAll(predicates);
+        yield push(filter.child(), collected, context);
+      }
+      case CrossProduct crossProduct -> {
+        List<BoundExpression> probe = new ArrayList<>();
+        List<BoundExpression> build = new ArrayList<>();
+        List<BoundExpression> remaining = new ArrayList<>();
+        for (BoundExpression predicate : predicates) {
+          boolean inProbe = crossProduct.probe().schema().evaluable(predicate);
+          boolean inBuild = crossProduct.build().schema().evaluable(predicate);
+          if (inProbe && !inBuild) {
+            probe.add(predicate);
+          } else if (inBuild && !inProbe) {
+            build.add(predicate);
+          } else {
+            remaining.add(predicate);
+          }
+        }
+        LogicalOperator pushed =
+            crossProduct.withChildren(
+                List.of(
+                    push(crossProduct.probe(), probe, context),
+                    push(crossProduct.build(), build, context)));
+        yield reapply(pushed, remaining, context);
+      }
+      case Extend extend -> {
+        List<BoundExpression> below = new ArrayList<>();
+        List<BoundExpression> above = new ArrayList<>();
+        for (BoundExpression predicate : predicates) {
+          (extend.child().schema().evaluable(predicate) ? below : above).add(predicate);
+        }
+        LogicalOperator child = push(extend.child(), below, context);
+        List<PushedPredicate> hints = hints(extend.properties(), above);
+        reportHints(extend, extend.pushedPredicates(), hints, context);
+        LogicalOperator pushed =
+            hints.equals(extend.pushedPredicates()) && child == extend.child()
+                ? extend
+                : new Extend(
+                    extend.boundNode(),
+                    extend.nbrNode(),
+                    extend.rel(),
+                    extend.direction(),
+                    extend.extendFromSource(),
+                    extend.properties(),
+                    hints,
+                    child,
+                    extend.alternatives(),
+                    null);
+        yield reapply(pushed, above, context);
+      }
+      case ScanNodeTable scan -> scan(scan, predicates, context);
+      default -> {
+        List<LogicalOperator> children = new ArrayList<>();
+        for (LogicalOperator child : operator.children()) {
+          children.add(push(child, List.of(), context));
+        }
+        yield reapply(operator.withChildren(children), predicates, context);
+      }
+    };
+  }
+
+  /** Primary-key scan choice and zone-map hints at a node scan, then the remaining filters. */
+  private static LogicalOperator scan(
+      ScanNodeTable scan, List<BoundExpression> predicates, PassContext context) {
+    List<BoundExpression> remaining = new ArrayList<>(predicates);
+    Optional<PrimaryKeyScan> primaryKey = scan.primaryKeyScan();
+    List<PhysicalAlternative> alternatives = new ArrayList<>(scan.alternatives());
+    if (primaryKey.isEmpty() && scan.tableIds().size() == 1) {
+      for (PhysicalAlternative alternative : scan.alternatives()) {
+        if (!(alternative instanceof PrimaryKeyLookupCandidate candidate)) {
+          continue;
+        }
+        BoundExpression conjunct = equality(remaining, candidate);
+        if (conjunct == null) {
+          continue;
+        }
+        Optional<IndexAccessMode> mode = indexMode(scan, conjunct, context);
+        if (mode.isPresent()) {
+          primaryKey =
+              Optional.of(new PrimaryKeyScan(candidate.key(), candidate.value(), mode.get()));
+          remaining.remove(conjunct);
+          alternatives.remove(candidate);
+        }
+        break;
+      }
+    }
+    List<PushedPredicate> hints = hints(scan.properties(), remaining);
+    reportHints(scan, scan.pushedPredicates(), hints, context);
+    LogicalOperator chosen =
+        primaryKey.equals(scan.primaryKeyScan()) && hints.equals(scan.pushedPredicates())
+            ? scan
+            : new ScanNodeTable(
+                scan.node(),
+                scan.tableIds(),
+                scan.properties(),
+                primaryKey.isPresent() ? ScanNodeTableType.PRIMARY_KEY_SCAN : scan.scanType(),
+                primaryKey,
+                hints,
+                alternatives,
+                null);
+    return reapply(chosen, remaining, context);
+  }
+
+  /** The collected conjunct a primary-key lookup candidate stands for, either operand order. */
+  private static BoundExpression equality(
+      List<BoundExpression> predicates, PrimaryKeyLookupCandidate candidate) {
+    for (BoundExpression predicate : predicates) {
+      List<BoundExpression> children = predicate.children();
+      if (PredicateForms.isEquality(predicate)
+          && ((children.get(0).equals(candidate.key()) && children.get(1).equals(candidate.value()))
+              || (children.get(1).equals(candidate.key())
+                  && children.get(0).equals(candidate.value())))) {
+        return predicate;
+      }
+    }
+    return null;
+  }
+
+  /** The index mode a primary-key scan would record, with the reason when none applies. */
+  private static Optional<IndexAccessMode> indexMode(
+      ScanNodeTable scan, BoundExpression conjunct, PassContext context) {
+    String what = Describe.operator(scan) + " " + conjunct.render();
+    if (context.statistics().isEmpty()) {
+      context.reason(
+          what + ": scan kept, primary-key index mode unknown (" + context.statisticsState() + ")");
+      return Optional.empty();
+    }
+    NodeTableStatistics table =
+        context.statistics().get().nodeTables().get(scan.tableIds().getFirst());
+    if (table == null) {
+      context.reason(what + ": scan kept, no statistics for the table");
+      return Optional.empty();
+    }
+    if (table.primaryKey().mode().isEmpty()) {
+      context.reason(what + ": scan fallback, " + table.primaryKey().reason());
+      return Optional.empty();
+    }
+    context.reason(what + ": PRIMARY_KEY_SCAN mode=" + table.primaryKey().mode().get());
+    return table.primaryKey().mode();
+  }
+
+  private static void reportHints(
+      LogicalOperator operator,
+      List<PushedPredicate> before,
+      List<PushedPredicate> after,
+      PassContext context) {
+    if (after.equals(before) || after.isEmpty()) {
+      return;
+    }
+    List<String> conjuncts = new ArrayList<>();
+    for (PushedPredicate hint : after) {
+      conjuncts.add(hint.conjunct().render());
+    }
+    context.reason(Describe.operator(operator) + ": zone-map hints " + conjuncts);
+  }
+
+  /** Native {@code tryConvert} conjuncts per property, in property then conjunct order. */
+  private static List<PushedPredicate> hints(
+      List<PropertyExpression> properties, List<BoundExpression> predicates) {
+    List<PushedPredicate> result = new ArrayList<>();
+    for (PropertyExpression property : properties) {
+      for (BoundExpression predicate : predicates) {
+        if (PredicateForms.isColumnPredicate(property, predicate)) {
+          result.add(new PushedPredicate(property, predicate));
+        }
+      }
+    }
+    return result;
+  }
+
+  /**
+   * Native {@code appendFiltersStatsAware}: repeatedly applies the predicate with the lowest
+   * estimate over the current root, ties to the first in plan order; plan order without statistics.
+   */
+  private static LogicalOperator reapply(
+      LogicalOperator operator, List<BoundExpression> predicates, PassContext context) {
+    if (predicates.isEmpty()) {
+      return operator;
+    }
+    if (context.planningEstimator().isEmpty()) {
+      LogicalOperator result = operator;
+      for (BoundExpression predicate : predicates) {
+        result = new Filter(predicate, result);
+      }
+      return result;
+    }
+    CardinalityEstimator estimator = context.planningEstimator().get();
+    List<BoundExpression> pending = new ArrayList<>(predicates);
+    LogicalOperator result = operator;
+    long cardinality = estimator.planningCardinality(operator);
+    List<String> order = new ArrayList<>();
+    while (!pending.isEmpty()) {
+      int best = 0;
+      long bestCardinality = estimator.filterCardinality(cardinality, pending.getFirst());
+      for (int i = 1; i < pending.size(); i++) {
+        long estimate = estimator.filterCardinality(cardinality, pending.get(i));
+        if (estimate < bestCardinality) {
+          best = i;
+          bestCardinality = estimate;
+        }
+      }
+      BoundExpression applied = pending.remove(best);
+      result = new Filter(applied, result);
+      cardinality = bestCardinality;
+      order.add(applied.render() + " -> " + bestCardinality);
+    }
+    if (order.size() > 1) {
+      context.reason(
+          "filters above " + Describe.operator(operator) + " by ascending estimate: " + order);
+    }
+    return result;
+  }
+}

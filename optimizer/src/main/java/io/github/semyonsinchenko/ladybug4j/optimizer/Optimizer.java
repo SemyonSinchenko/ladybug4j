@@ -1,0 +1,98 @@
+package io.github.semyonsinchenko.ladybug4j.optimizer;
+
+import io.github.semyonsinchenko.ladybug4j.binder.BoundStatement;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalPlan;
+import io.github.semyonsinchenko.ladybug4j.planner.PlanValidator;
+import io.github.semyonsinchenko.ladybug4j.planner.Planner;
+import io.github.semyonsinchenko.ladybug4j.planner.PlannerInvariantException;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+
+/**
+ * The optimizer entry point (design D1, D3): plans one bound statement, then runs {@link
+ * PassSequence#nativeOrder()} over it. The returned plan passed the before-physical-mapping
+ * checkpoint, and it carries an estimate per operator when the statistics were usable.
+ *
+ * <p>The optimizer reads statistics only from the immutable snapshot it is given; it reads no
+ * storage, allocates no native memory, and mutates neither the statement, the statistics, nor any
+ * plan. Concurrent optimizations share no state. A checkpoint violation throws {@link
+ * PlannerInvariantException} naming the last pass that changed the plan; no partial plan is
+ * returned.
+ */
+public final class Optimizer {
+
+  private Optimizer() {}
+
+  /**
+   * Optimizes {@code statement} for the database snapshot {@code snapshotId}.
+   *
+   * @throws io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException for an
+   *     unsupported statement
+   * @throws PlannerInvariantException for a pass that produced an invalid plan
+   */
+  public static OptimizedPlan optimize(
+      BoundStatement statement, Optional<PlannerStatistics> statistics, long snapshotId) {
+    return optimize(statement, statistics, snapshotId, PassSequence.nativeOrder());
+  }
+
+  /** {@link #optimize(BoundStatement, Optional, long)} with an explicit pipeline. */
+  public static OptimizedPlan optimize(
+      BoundStatement statement,
+      Optional<PlannerStatistics> statistics,
+      long snapshotId,
+      PassSequence sequence) {
+    PassContext context = PassContext.create(statement, statistics, snapshotId);
+    LogicalPlan reference = Planner.plan(statement);
+    LogicalOperator root = reference.root();
+    String lastChanged = "planner";
+    List<OptimizerTrace.Entry> entries = new ArrayList<>();
+    List<OptimizerPass> passes = sequence.passes();
+    for (int i = 0; i < passes.size(); i++) {
+      OptimizerPass pass = passes.get(i);
+      LogicalOperator before = root;
+      try {
+        root = pass.apply(root, context);
+      } catch (PlannerInvariantException e) {
+        throw new PlannerInvariantException(
+            "optimizer pass " + pass.nativeName() + ": " + e.getMessage());
+      }
+      boolean changed = root != before;
+      if (changed) {
+        lastChanged = pass.nativeName();
+      }
+      entries.add(
+          new OptimizerTrace.Entry(
+              i + 1,
+              pass.nativeName(),
+              pass.isNative(),
+              pass.status(),
+              changed,
+              context.takeReasons()));
+      Optional<PlanValidator.Checkpoint> checkpoint = pass.checkpoint();
+      if (checkpoint.isPresent()) {
+        validate(
+            new LogicalPlan(root, reference.result()), statement, checkpoint.get(), lastChanged);
+      }
+    }
+    LogicalPlan plan = new LogicalPlan(root, reference.result());
+    if (context.estimates(root).isPresent()) {
+      plan = plan.withEstimates(context.estimates(root).get());
+    }
+    validate(plan, statement, PlanValidator.Checkpoint.PHYSICAL_MAPPING, lastChanged);
+    return new OptimizedPlan(plan, new OptimizerTrace(context.statisticsState(), entries));
+  }
+
+  private static void validate(
+      LogicalPlan plan,
+      BoundStatement statement,
+      PlanValidator.Checkpoint checkpoint,
+      String lastChanged) {
+    try {
+      PlanValidator.validate(plan, statement, checkpoint);
+    } catch (PlannerInvariantException e) {
+      throw new PlannerInvariantException("optimizer pass " + lastChanged + ": " + e.getMessage());
+    }
+  }
+}

@@ -236,6 +236,15 @@ final class OperatorSchemas {
     return schema.build();
   }
 
+  /** Native {@code LogicalCountRelTable::computeFactorizedSchema}: one single-state group. */
+  static Schema countRelTable(BoundExpression countExpression) {
+    SchemaBuilder schema = new SchemaBuilder();
+    int pos = schema.createGroup();
+    schema.insertToGroupAndScope(countExpression, pos);
+    schema.setSingleState(pos);
+    return schema.build();
+  }
+
   static Schema distinct(List<BoundExpression> keys) {
     SchemaBuilder schema = new SchemaBuilder();
     int pos = schema.createGroup();
