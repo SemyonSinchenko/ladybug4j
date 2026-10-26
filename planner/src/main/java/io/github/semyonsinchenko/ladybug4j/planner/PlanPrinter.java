@@ -10,26 +10,33 @@ import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.ScanNodeTable
 import java.util.List;
 
 /**
- * Deterministic plan text (design D6): native {@code LogicalOperator::toString} layout with
- * structural operator IDs, schemas by unique name, and alternatives; and native {@code
- * LogicalPlanUtil::encodeJoin}.
+ * Deterministic plan text: native {@code LogicalOperator::toString} layout with structural operator
+ * IDs, schemas by unique name, and alternatives, followed only when set by the rewrite fields (SIP,
+ * chosen scan, pushed predicates) and estimates, so planner output prints as in stage 13; and
+ * native {@code LogicalPlanUtil::encodeJoin}.
  */
 final class PlanPrinter {
 
   private PlanPrinter() {}
 
-  static String explain(LogicalOperator root) {
+  /** {@code estimates} may be {@code null}. */
+  static String explain(LogicalOperator root, PlanEstimates estimates) {
     StringBuilder out = new StringBuilder();
-    explain(root, 0, new int[] {0}, out);
+    explain(root, 0, new int[] {0}, estimates, out);
     return out.toString();
   }
 
   private static void explain(
-      LogicalOperator operator, int depth, int[] nextId, StringBuilder out) {
+      LogicalOperator operator,
+      int depth,
+      int[] nextId,
+      PlanEstimates estimates,
+      StringBuilder out) {
     String padding = " ".repeat(depth * 4);
+    int id = nextId[0]++;
     out.append(padding)
         .append('#')
-        .append(nextId[0]++)
+        .append(id)
         .append(' ')
         .append(operator.type().printName())
         .append('[')
@@ -44,14 +51,59 @@ final class PlanPrinter {
       }
       out.append('\n');
     }
+    rewriteFields(operator, padding, out);
+    if (estimates != null && estimates.has(id)) {
+      out.append(padding)
+          .append("  estimate: cardinality=")
+          .append(estimates.cardinality(id))
+          .append(" cost=")
+          .append(estimates.cost(id))
+          .append('\n');
+    }
     List<LogicalOperator> children = operator.children();
     if (children.size() == 1) {
-      explain(children.getFirst(), depth, nextId, out);
+      explain(children.getFirst(), depth, nextId, estimates, out);
     } else {
       for (LogicalOperator child : children) {
         out.append(padding).append("CHILD:\n");
-        explain(child, depth + 1, nextId, out);
+        explain(child, depth + 1, nextId, estimates, out);
       }
+    }
+  }
+
+  /** The {@code sip:}, {@code scan:}, and {@code predicates:} lines, each only when set. */
+  private static void rewriteFields(LogicalOperator operator, String padding, StringBuilder out) {
+    SipInfo sip =
+        switch (operator) {
+          case HashJoin join -> join.sipInfo();
+          case Intersect intersect -> intersect.sipInfo();
+          default -> SipInfo.NONE;
+        };
+    if (!sip.equals(SipInfo.NONE)) {
+      out.append(padding).append("  sip: ").append(sip.render()).append('\n');
+    }
+    List<PushedPredicate> pushed = List.of();
+    if (operator instanceof ScanNodeTable scan) {
+      if (scan.scanType() != ScanNodeTableType.SCAN) {
+        out.append(padding)
+            .append("  scan: ")
+            .append(
+                scan.primaryKeyScan().map(PrimaryKeyScan::render).orElse(scan.scanType().name()))
+            .append('\n');
+      }
+      pushed = scan.pushedPredicates();
+    } else if (operator instanceof Extend extend) {
+      pushed = extend.pushedPredicates();
+    }
+    if (!pushed.isEmpty()) {
+      out.append(padding).append("  predicates: ");
+      for (int i = 0; i < pushed.size(); i++) {
+        out.append(i == 0 ? "" : "; ")
+            .append(pushed.get(i).property().uniqueName())
+            .append(": ")
+            .append(pushed.get(i).conjunct().render());
+      }
+      out.append('\n');
     }
   }
 

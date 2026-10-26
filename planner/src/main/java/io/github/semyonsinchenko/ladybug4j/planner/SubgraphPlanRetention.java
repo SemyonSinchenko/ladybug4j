@@ -1,26 +1,40 @@
 package io.github.semyonsinchenko.ladybug4j.planner;
 
-import java.util.List;
+import java.util.Objects;
 
 /**
  * Decides which plans the join-order enumerator keeps for one subgraph, the role of native {@code
- * SubgraphPlans::addPlan}. Stage 13 ships the statistics-free {@link CanonicalRetention}; a
- * cost-based retention replaces it once statistics exist.
+ * SubgraphPlans::addPlan}: {@link CanonicalRetention} without statistics, {@link
+ * CostBasedRetention} with a cost model.
  */
 public interface SubgraphPlanRetention {
 
   /**
-   * Offers {@code candidate} for a subgraph whose retained plans are {@code retained} (mutable, in
-   * enumeration order). Returns whether the candidate was kept or was already present; a rejected
-   * candidate is reported as truncation.
+   * One offered plan with the facts retention keys on, computed once by the enumerator.
+   *
+   * @param fingerprint the plan's structural hash code
+   * @param factorizationKey native {@code encodePlan}: bit {@code i} is whether the group of the
+   *     {@code i}-th selected node, in query-graph order, is flat
    */
-  boolean offer(List<LogicalOperator> retained, LogicalOperator candidate);
+  record Candidate(LogicalOperator plan, int fingerprint, long factorizationKey) {
+
+    public Candidate {
+      Objects.requireNonNull(plan, "plan");
+    }
+  }
+
+  /**
+   * Offers {@code candidate} for a subgraph whose retained plans are {@code retained} (mutable, in
+   * enumeration order). Returns whether the candidate was kept, was already present, or lost to a
+   * retained plan; a rejected candidate ({@code false}) is reported as truncation.
+   */
+  boolean offer(RetainedPlans retained, Candidate candidate);
 
   /**
    * Whether every further candidate whose root join operator has type {@code rootType} would be
    * rejected, letting the enumerator skip building it.
    */
-  default boolean isFull(List<LogicalOperator> retained, LogicalOperatorType rootType) {
+  default boolean isFull(RetainedPlans retained, LogicalOperatorType rootType) {
     return false;
   }
 }

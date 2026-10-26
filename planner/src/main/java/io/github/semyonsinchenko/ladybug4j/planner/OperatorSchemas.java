@@ -2,7 +2,6 @@ package io.github.semyonsinchenko.ladybug4j.planner;
 
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.AggregateFunctionExpression;
-import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.LiteralExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.NodeExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.RelExpression;
@@ -16,52 +15,14 @@ import java.util.TreeSet;
 
 /**
  * The native {@code computeFactorizedSchema} and {@code getGroupsPosToFlatten*} rules of each
- * logical operator, plus the scope checks every operator runs on construction (design D2, D4). The
- * flatten rules return only groups that are still unflat, so an operator whose inputs were
- * flattened by the planner sees an empty requirement.
+ * logical operator (design D1, D8). Schema derivation never checks scope or flatness, so a
+ * flatten-free plan derives the schema native derives for it; {@link PlanValidator} runs the
+ * checks. The flatten rules return only groups that are still unflat, so an operator whose inputs
+ * were flattened by the planner sees an empty requirement.
  */
 final class OperatorSchemas {
 
   private OperatorSchemas() {}
-
-  // Scope and flatness checks.
-
-  /** Native {@code Schema::evaluable}: literals, in-scope expressions, and their compositions. */
-  static boolean evaluable(Schema schema, BoundExpression expression) {
-    if (expression instanceof LiteralExpression || schema.inScope(expression)) {
-      return true;
-    }
-    if (expression.children().isEmpty()) {
-      return false;
-    }
-    for (BoundExpression child : expression.children()) {
-      if (!evaluable(schema, child)) {
-        return false;
-      }
-    }
-    return true;
-  }
-
-  static void requireEvaluable(Schema schema, BoundExpression expression, String operator) {
-    if (!evaluable(schema, expression)) {
-      throw new PlannerInvariantException(
-          operator + " consumes " + expression.uniqueName() + " outside its input scope");
-    }
-  }
-
-  static void requireInScope(Schema schema, BoundExpression expression, String operator) {
-    if (!schema.inScope(expression)) {
-      throw new PlannerInvariantException(
-          operator + " requires " + expression.uniqueName() + " in its input scope");
-    }
-  }
-
-  static void requireFlattened(SortedSet<Integer> stillUnflat, String operator) {
-    if (!stillUnflat.isEmpty()) {
-      throw new PlannerInvariantException(
-          operator + " requires flat factorization groups " + stillUnflat);
-    }
-  }
 
   // Flatten rules.
 
@@ -120,13 +81,12 @@ final class OperatorSchemas {
     return result;
   }
 
-  static SortedSet<Integer> hashJoinProbeFlattens(
-      Schema probe, List<PropertyExpression> keys, LogicalOperator build) {
+  static SortedSet<Integer> hashJoinProbeFlattens(Schema probe, LogicalOperator.HashJoin join) {
     SortedSet<Integer> result = new TreeSet<>();
-    if (!requireFlatProbeKeys(keys, build)) {
+    if (!requireFlatProbeKeys(join)) {
       return result;
     }
-    for (PropertyExpression key : keys) {
+    for (PropertyExpression key : join.joinNodeIds()) {
       int pos = probe.groupPos(key);
       if (pos >= 0 && !probe.group(pos).flat()) {
         result.add(pos);
@@ -144,11 +104,15 @@ final class OperatorSchemas {
   }
 
   /**
-   * Native {@code LogicalHashJoin::requireFlatProbeKeys} for inner node-ID joins: several keys, or
-   * a build key that is not the node ID of the scan at the build side's root chain.
+   * Native {@code LogicalHashJoin::requireFlatProbeKeys} for node-ID joins: several keys, a left or
+   * count join, or a build key that is not the node ID of the scan at the build side's root chain.
    */
-  static boolean requireFlatProbeKeys(List<PropertyExpression> keys, LogicalOperator build) {
-    return keys.size() > 1 || !isUnique(build, keys.getFirst());
+  static boolean requireFlatProbeKeys(LogicalOperator.HashJoin join) {
+    List<PropertyExpression> keys = join.joinNodeIds();
+    return keys.size() > 1
+        || join.joinType() == JoinType.LEFT
+        || join.joinType() == JoinType.COUNT
+        || !isUnique(join.build(), keys.getFirst());
   }
 
   /** Native {@code JoinNodeIDUniquenessAnalyzer::isUnique}. */
@@ -158,6 +122,7 @@ final class OperatorSchemas {
       case LogicalOperator.Flatten flatten -> isUnique(flatten.child(), nodeId);
       case LogicalOperator.Limit limit -> isUnique(limit.child(), nodeId);
       case LogicalOperator.Projection projection -> isUnique(projection.child(), nodeId);
+      case LogicalOperator.SemiMasker masker -> isUnique(masker.child(), nodeId);
       case LogicalOperator.ScanNodeTable scan -> scan.node().internalId().equals(nodeId);
       default -> false;
     };
@@ -190,13 +155,16 @@ final class OperatorSchemas {
     return schema.build();
   }
 
+  /**
+   * Native {@code LogicalExtend::computeFactorizedSchema}. Native flattens the bound group inside
+   * this rule; Ladybug4j makes that flatten an explicit operator below, so the rule leaves it
+   * alone.
+   */
   static Schema extend(
       Schema child,
       NodeExpression boundNode,
       NodeExpression nbrNode,
       List<PropertyExpression> properties) {
-    requireInScope(child, boundNode.internalId(), "EXTEND");
-    requireFlattened(extendFlattens(child, boundNode), "EXTEND");
     if (child.inScope(nbrNode.internalId())) {
       throw new PlannerInvariantException(
           "EXTEND rebinds " + nbrNode.internalId().uniqueName() + "; cycles close by join");
@@ -210,33 +178,39 @@ final class OperatorSchemas {
     return schema.build();
   }
 
+  /** A flatten of an already-flat group derives an unchanged schema; validation rejects it. */
   static Schema flatten(Schema child, int groupPos) {
-    if (groupPos < 0 || groupPos >= child.groups().size() || child.group(groupPos).flat()) {
-      throw new PlannerInvariantException("FLATTEN of a flat or missing group " + groupPos);
+    if (groupPos < 0 || groupPos >= child.groups().size()) {
+      throw new PlannerInvariantException("FLATTEN of a missing group " + groupPos);
+    }
+    if (child.group(groupPos).flat()) {
+      return child;
     }
     SchemaBuilder schema = new SchemaBuilder(child);
     schema.flattenGroup(groupPos);
     return schema.build();
   }
 
-  static Schema filter(Schema child, BoundExpression predicate) {
-    requireEvaluable(child, predicate, "FILTER");
-    requireFlattened(filterFlattens(child, predicate), "FILTER");
+  static Schema filter(Schema child) {
     return child;
   }
 
+  /**
+   * Native {@code LogicalProjection::computeFactorizedSchema}: an in-scope expression keeps its
+   * group; a dependent-free expression (a constant, or one the child does not produce) gets a new
+   * single-state group; otherwise the expression joins its leading dependent group, the lowest
+   * unflat one.
+   */
   static Schema projection(Schema child, List<BoundExpression> expressions) {
     SchemaBuilder schema = new SchemaBuilder(child);
     schema.clearScope();
     for (BoundExpression expression : expressions) {
-      requireEvaluable(child, expression, "PROJECTION");
       int childPos = child.groupPos(expression);
       if (childPos >= 0) {
         schema.insertToScopeMayRepeat(expression, childPos);
         continue;
       }
       SortedSet<Integer> dependent = GroupDependencyAnalyzer.dependentGroups(child, expression);
-      GroupDependencyAnalyzer.requireAtMostOneUnflat(child, dependent);
       int pos;
       if (dependent.isEmpty()) {
         pos = schema.createGroup();
@@ -250,16 +224,7 @@ final class OperatorSchemas {
   }
 
   static Schema aggregate(
-      Schema child, List<BoundExpression> keys, List<AggregateFunctionExpression> aggregates) {
-    for (BoundExpression key : keys) {
-      requireEvaluable(child, key, "AGGREGATE");
-    }
-    for (AggregateFunctionExpression aggregate : aggregates) {
-      for (BoundExpression input : aggregate.children()) {
-        requireEvaluable(child, input, "AGGREGATE");
-      }
-    }
-    requireFlattened(aggregateFlattens(child, keys, aggregates), "AGGREGATE");
+      List<BoundExpression> keys, List<AggregateFunctionExpression> aggregates) {
     SchemaBuilder schema = new SchemaBuilder();
     int pos = schema.createGroup();
     for (BoundExpression key : keys) {
@@ -271,11 +236,7 @@ final class OperatorSchemas {
     return schema.build();
   }
 
-  static Schema distinct(Schema child, List<BoundExpression> keys) {
-    for (BoundExpression key : keys) {
-      requireEvaluable(child, key, "DISTINCT");
-    }
-    requireFlattened(distinctFlattens(child, keys), "DISTINCT");
+  static Schema distinct(List<BoundExpression> keys) {
     SchemaBuilder schema = new SchemaBuilder();
     int pos = schema.createGroup();
     for (BoundExpression key : keys) {
@@ -284,36 +245,36 @@ final class OperatorSchemas {
     return schema.build();
   }
 
-  static Schema orderBy(Schema child, List<BoundExpression> keys) {
-    for (BoundExpression key : keys) {
-      requireEvaluable(child, key, "ORDER_BY");
-    }
-    requireFlattened(orderByFlattens(child, keys), "ORDER_BY");
+  static Schema orderBy(Schema child) {
     SchemaBuilder schema = new SchemaBuilder();
     mergeSchema(child, child.expressionsInScope(), schema);
     return schema.build();
   }
 
-  static Schema limit(Schema child) {
-    requireFlattened(limitFlattens(child), "LIMIT");
-    return child;
+  /** Native {@code LogicalAccumulate::computeFactorizedSchema} without a mark. */
+  static Schema accumulate(Schema child) {
+    SchemaBuilder schema = new SchemaBuilder();
+    mergeSchema(child, child.expressionsInScope(), schema);
+    return schema.build();
   }
 
-  static Schema hashJoin(
-      Schema probe, Schema build, List<PropertyExpression> keys, LogicalOperator buildOperator) {
+  /**
+   * Native {@code LogicalHashJoin::computeFactorizedSchema}: build expressions in a key group move
+   * into the probe's key group, the rest are materialized like a sink's payloads. A key missing on
+   * either side maps no group; validation reports it.
+   */
+  static Schema hashJoin(Schema probe, Schema build, List<PropertyExpression> keys) {
     if (keys.isEmpty()) {
       throw new PlannerInvariantException("HASH_JOIN without join keys");
     }
-    for (PropertyExpression key : keys) {
-      requireInScope(probe, key, "HASH_JOIN probe");
-      requireInScope(build, key, "HASH_JOIN build");
-    }
-    requireFlattened(hashJoinProbeFlattens(probe, keys, buildOperator), "HASH_JOIN probe");
-    requireFlattened(hashJoinBuildFlattens(build, keys), "HASH_JOIN build");
     SchemaBuilder schema = new SchemaBuilder(probe);
     Map<Integer, Integer> buildToProbeKeyGroup = new LinkedHashMap<>();
     for (PropertyExpression key : keys) {
-      buildToProbeKeyGroup.putIfAbsent(build.groupPos(key), probe.groupPos(key));
+      int buildPos = build.groupPos(key);
+      int probePos = probe.groupPos(key);
+      if (buildPos >= 0 && probePos >= 0) {
+        buildToProbeKeyGroup.putIfAbsent(buildPos, probePos);
+      }
     }
     List<BoundExpression> toMaterialize = new ArrayList<>();
     for (int buildPos = 0; buildPos < build.groups().size(); buildPos++) {
@@ -340,14 +301,6 @@ final class OperatorSchemas {
     }
     if (probe.inScope(intersectNodeId)) {
       throw new PlannerInvariantException("INTERSECT node already bound on the probe side");
-    }
-    requireFlattened(keyGroupFlattens(probe, keyNodeIds), "INTERSECT probe");
-    for (int i = 0; i < builds.size(); i++) {
-      requireInScope(probe, keyNodeIds.get(i), "INTERSECT probe");
-      requireInScope(builds.get(i), keyNodeIds.get(i), "INTERSECT build");
-      requireInScope(builds.get(i), intersectNodeId, "INTERSECT build");
-      requireFlattened(
-          keyGroupFlattens(builds.get(i), List.of(keyNodeIds.get(i))), "INTERSECT build");
     }
     SchemaBuilder schema = new SchemaBuilder(probe);
     int pos = schema.createGroup();

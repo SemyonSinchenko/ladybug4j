@@ -282,24 +282,41 @@ native counterpart to claim.
 | `LBJ-parser-unsupported-statements` | `parser.UnsupportedSyntax (statement category)` | statement dispatch of `src/parser/transformer.cpp` | deferred: every non-QUERY statement and EXPLAIN/PROFILE |
 | `LBJ-parser-unsupported-syntax` | `parser.UnsupportedSyntax` | JVM-specific (no native counterpart) | stable feature identifiers |
 | `LBJ-parser-unsupported-syntax-exception` | `parser.UnsupportedSyntaxException` | JVM-specific (no native counterpart) | feature plus source span |
+| `LBJ-planner-accumulate-type` | `planner.AccumulateType` | `src/include/common/enums/accumulate_type.h` | native codes; REGULAR supported |
 | `LBJ-planner-canonical-retention` | `planner.CanonicalRetention` | `SubgraphPlans::addPlan` in `src/planner/subplans_table.cpp` | statistics-free, cap per root join kind |
+| `LBJ-planner-cost-based-retention` | `planner.CostBasedRetention` | `SubgraphPlans::addPlan` in `src/planner/subplans_table.cpp` | one plan per factorization key, strictly cheaper replaces |
 | `LBJ-planner-enumerated-plans` | `planner.EnumeratedPlans` | JVM-specific (no native counterpart) | complete plans plus truncation counts |
 | `LBJ-planner-exception` | `planner.PlannerException` | `RuntimeException` raised in `src/planner/plan/plan_join_order.cpp` | native message with prefix |
 | `LBJ-planner-extend-direction` | `planner.ExtendDirection` | `src/include/common/enums/extend_direction.h` | native codes |
+| `LBJ-planner-factorization` | `planner.Factorization` | `src/optimizer/remove_factorization_rewriter.cpp`, `src/optimizer/factorization_rewriter.cpp` | strip and reconstruct with the planner's flatten rules |
 | `LBJ-planner-factorization-group` | `planner.FactorizationGroup` | `src/include/planner/operator/schema.h` | flat and single-state flags, no multiplier |
+| `LBJ-planner-index-access-mode` | `planner.IndexAccessMode` | JVM-specific (no native counterpart) | native or rebuilt index of a chosen scan |
 | `LBJ-planner-invariant` | `planner.PlannerInvariantException` | JVM-specific (no native counterpart) | planner defect, never a user diagnostic |
-| `LBJ-planner-join-order-enumerator` | `planner.JoinOrderEnumerator` | `src/planner/plan/plan_join_order.cpp`, `src/include/planner/join_order_enumerator_context.h` | native DP without costs |
-| `LBJ-planner-join-type` | `planner.JoinType` | `src/include/common/enums/join_type.h` | native codes; INNER planned |
-| `LBJ-planner-logical-operator` | `planner.LogicalOperator` | `src/include/planner/operator/logical_operator.h` and the emitted `logical_*` operators | sealed records with native schema rules |
+| `LBJ-planner-join-order-enumerator` | `planner.JoinOrderEnumerator` | `src/planner/plan/plan_join_order.cpp`, `src/include/planner/join_order_enumerator_context.h` | native DP; canonical or cost-based retention |
+| `LBJ-planner-join-type` | `planner.JoinType` | `src/include/common/enums/join_type.h` | native codes; every kind representable, INNER supported |
+| `LBJ-planner-logical-operator` | `planner.LogicalOperator` | `src/include/planner/operator/logical_operator.h` and the emitted `logical_*` operators | sealed records with native schema derivation; checks at checkpoints |
 | `LBJ-planner-logical-operator-type` | `planner.LogicalOperatorType` | `LogicalOperatorType` in `src/include/planner/operator/logical_operator.h` | 62 native ordinals and print names |
-| `LBJ-planner-logical-plan` | `planner.LogicalPlan` | `src/include/planner/operator/logical_plan.h`, `src/planner/operator/logical_plan_util.cpp` | plan root, explain, encodeJoin |
+| `LBJ-planner-logical-plan` | `planner.LogicalPlan` | `src/include/planner/operator/logical_plan.h`, `src/planner/operator/logical_plan_util.cpp` | plan root, operator IDs, estimates, explain, encodeJoin |
 | `LBJ-planner-physical-alternative` | `planner.PhysicalAlternative` | JVM-specific (no native counterpart) | candidates the optimizer selects from |
-| `LBJ-planner-planner` | `planner.Planner` | `src/include/planner/planner.h`, `src/planner/plan` | statistics-free reference plans |
-| `LBJ-planner-scan-node-table-type` | `planner.ScanNodeTableType` | `src/include/planner/operator/scan/logical_scan_node_table.h` | native codes; SCAN planned |
+| `LBJ-planner-plan-cost-model` | `planner.PlanCostModel` | `LogicalPlan::getCost` in `src/include/planner/operator/logical_plan.h` | cost boundary; estimator is optimizer scope |
+| `LBJ-planner-plan-estimates` | `planner.PlanEstimates` | operator cardinality in `src/include/planner/operator/logical_operator.h`, plan cost in `logical_plan.h` | side table outside plan equality |
+| `LBJ-planner-plan-rewrites` | `planner.PlanRewrites` | `LogicalOperatorVisitor::visitOperatorReplaceSwitch` in `src/optimizer/logical_operator_visitor.cpp` | copy-on-write path rebuilds |
+| `LBJ-planner-plan-validator` | `planner.PlanValidator` | JVM-specific (no native counterpart) | named validation checkpoints |
+| `LBJ-planner-planner` | `planner.Planner` | `src/include/planner/planner.h`, `src/planner/plan` | statistics-free reference plans and plan assembly |
+| `LBJ-planner-primary-key-scan` | `planner.PrimaryKeyScan` | `PrimaryKeyScanInfo` in `src/include/planner/operator/scan/logical_scan_node_table.h` | equality key only |
+| `LBJ-planner-pushed-predicate` | `planner.PushedPredicate` | `setPropertyPredicates` of scans and extends; `src/storage/predicate/column_predicate.cpp` | zone-map hint, still filtered |
+| `LBJ-planner-retained-plans` | `planner.RetainedPlans` | `SubgraphPlans` in `src/include/planner/subplans_table.h` | plans with fingerprints, keys, costs |
+| `LBJ-planner-scan-node-table-type` | `planner.ScanNodeTableType` | `src/include/planner/operator/scan/logical_scan_node_table.h` | native codes; SCAN planned, PRIMARY_KEY_SCAN by rewrites |
 | `LBJ-planner-schema` | `planner.Schema` | `src/include/planner/operator/schema.h` | groups and scope |
+| `LBJ-planner-semi-mask-key-type` | `planner.SemiMaskKeyType` | `src/include/planner/operator/sip/logical_semi_masker.h` | native codes; NODE supported |
+| `LBJ-planner-semi-mask-position` | `planner.SemiMaskPosition` | `src/include/planner/operator/sip/side_way_info_passing.h` | native codes |
 | `LBJ-planner-semi-mask-target-type` | `planner.SemiMaskTargetType` | `src/include/planner/operator/sip/semi_mask_target_type.h` | native codes |
+| `LBJ-planner-semi-mask-targets` | `planner.SemiMaskTargets` | target pointers of `LogicalSemiMasker`, `src/optimizer/acc_hash_join_optimizer.cpp` | structural target resolution |
+| `LBJ-planner-sip-dependency` | `planner.SipDependency` | `src/include/planner/operator/sip/side_way_info_passing.h` | native codes |
+| `LBJ-planner-sip-direction` | `planner.SipDirection` | `src/include/planner/operator/sip/side_way_info_passing.h` | native codes; forced direction unsupported |
+| `LBJ-planner-sip-info` | `planner.SipInfo` | `SIPInfo` in `src/include/planner/operator/sip/side_way_info_passing.h` | hash-join and intersect SIP |
 | `LBJ-planner-subgraph-plan-retention` | `planner.SubgraphPlanRetention` | `src/include/planner/subplans_table.h` | retention boundary |
-| `LBJ-planner-unsupported-plans` | `planner.UnsupportedPlans` | `src/planner/plan` clause planners | deferred: optional match, recursive paths, subqueries, multi-part, UNWIND, UNION, table functions, DDL, writes |
+| `LBJ-planner-unsupported-plans` | `planner.UnsupportedPlans` | `src/planner/plan` clause planners | deferred: optional match, recursive paths, subqueries, multi-part, UNWIND, UNION, table functions, DDL, writes, non-inner joins, optional accumulate, path masks, recursive and GDS mask targets, forced SIP, secondary index scans |
 | `LBJ-processor-operator-local-state` | `processor.OperatorLocalState` | `LocalState` in `src/include/processor/operator/physical_operator.h` | worker-local operator state |
 | `LBJ-processor-operator-shared-state` | `processor.OperatorSharedState` | `SharedState` in `src/include/processor/operator/physical_operator.h` | execution-shared operator state |
 | `LBJ-processor-physical-mapper` | `processor.PhysicalMapper` | `src/include/processor/plan_mapper.h`, `src/processor/map` | logical-to-physical mapping |

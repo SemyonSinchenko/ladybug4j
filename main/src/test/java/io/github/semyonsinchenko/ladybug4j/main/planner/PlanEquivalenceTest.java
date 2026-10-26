@@ -42,17 +42,17 @@ import org.junit.jupiter.api.TestFactory;
 class PlanEquivalenceTest {
 
   /** Enough seeds that every benchmark query has both matching and non-matching graphs. */
-  private static final int SEEDS = 16;
+  static final int SEEDS = 16;
 
-  private static Catalog catalog() {
+  static Catalog catalog() {
     return BinderFixtures.benchmarkSnapshot().catalog();
   }
 
-  private static BoundStatement bound(int query) {
+  static BoundStatement bound(int query) {
     return PlannerFixtures.bind(PlannerFixtures.benchmarkQuery(query));
   }
 
-  private static NormalizedQueryPart part(BoundStatement statement) {
+  static NormalizedQueryPart part(BoundStatement statement) {
     return ((BoundRegularQuery) statement).singleQueries().getFirst().queryParts().getFirst();
   }
 
@@ -183,7 +183,7 @@ class PlanEquivalenceTest {
 
   // Helpers.
 
-  private static EnumeratedPlans alternatives(BoundStatement statement) {
+  static EnumeratedPlans alternatives(BoundStatement statement) {
     return JoinOrderEnumerator.enumerate(statement, new CanonicalRetention()).getFirst();
   }
 
@@ -195,7 +195,7 @@ class PlanEquivalenceTest {
    * Bags compare as sorted lists. Ordered results compare their order keys as sequences, and their
    * rows as bags unless a tie at the limit boundary allows either row.
    */
-  private static void assertSameResult(
+  static void assertSameResult(
       BoundProjectionBody body, List<List<Object>> naive, List<List<Object>> plan, String label) {
     if (body.orderByExpressions().isEmpty()) {
       assertEquals(sorted(naive), sorted(plan), label);
@@ -218,7 +218,7 @@ class PlanEquivalenceTest {
     }
   }
 
-  private static List<String> sorted(List<List<Object>> rows) {
+  static List<String> sorted(List<List<Object>> rows) {
     List<String> result = new ArrayList<>();
     for (List<Object> row : rows) {
       result.add(row.toString());
@@ -227,14 +227,13 @@ class PlanEquivalenceTest {
     return result;
   }
 
-  private static List<Map<String, Object>> naiveBindings(
-      BoundStatement statement, InMemoryGraph graph) {
+  static List<Map<String, Object>> naiveBindings(BoundStatement statement, InMemoryGraph graph) {
     BoundMatchClause clause = part(statement).readingClauses().getFirst();
     return NaiveMatcher.matches(clause, graph);
   }
 
   /** Every node's internal ID per row, in node order. */
-  private static List<List<Object>> bindings(QueryGraph graph, List<Map<String, Object>> rows) {
+  static List<List<Object>> bindings(QueryGraph graph, List<Map<String, Object>> rows) {
     List<List<Object>> result = new ArrayList<>();
     for (Map<String, Object> row : rows) {
       List<Object> ids = new ArrayList<>();

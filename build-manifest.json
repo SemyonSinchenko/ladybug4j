@@ -1653,11 +1653,27 @@
       },
       {
         "area": "planner",
+        "contract": "AccumulateType",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-planner-accumulate-type",
+        "ownership": [],
+        "supportedScope": "native codes; REGULAR is supported"
+      },
+      {
+        "area": "planner",
         "contract": "CanonicalRetention",
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-planner-canonical-retention",
         "ownership": [],
         "supportedScope": "distinct plans in canonical order, native cap of 17 per root join kind"
+      },
+      {
+        "area": "planner",
+        "contract": "CostBasedRetention",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-planner-cost-based-retention",
+        "ownership": [],
+        "supportedScope": "one plan per factorization key, strictly cheaper replaces, native cap of 17"
       },
       {
         "area": "planner",
@@ -1687,6 +1703,14 @@
       },
       {
         "area": "planner",
+        "contract": "Factorization",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-planner-factorization",
+        "ownership": [],
+        "supportedScope": "strip and reconstruct flattens with the planner's flatten rules"
+      },
+      {
+        "area": "planner",
         "contract": "FactorizationGroup",
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-planner-factorization-group",
@@ -1694,6 +1718,14 @@
           "IMMUTABLE_PLAN"
         ],
         "supportedScope": "group expressions with flat and single-state flags; no cardinality multiplier"
+      },
+      {
+        "area": "planner",
+        "contract": "IndexAccessMode",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-planner-index-access-mode",
+        "ownership": [],
+        "supportedScope": "native or rebuilt index, re-checked by the physical mapper"
       },
       {
         "area": "planner",
@@ -1709,7 +1741,7 @@
         "status": "PARTIAL",
         "diagnosticId": "LBJ-planner-join-order-enumerator",
         "ownership": [],
-        "supportedScope": "native DP over base scans, INL extends, node-ID hash joins, and WCOJ intersections with native limits and canonical statistics-free retention; no cost model"
+        "supportedScope": "native DP over base scans, INL extends, node-ID hash joins, and WCOJ intersections with native limits and canonical or cost-based retention; no estimator"
       },
       {
         "area": "planner",
@@ -1717,7 +1749,7 @@
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-planner-join-type",
         "ownership": [],
-        "supportedScope": "native codes; only INNER joins are planned"
+        "supportedScope": "native codes; every kind is representable, only INNER is supported"
       },
       {
         "area": "planner",
@@ -1727,7 +1759,7 @@
         "ownership": [
           "IMMUTABLE_PLAN"
         ],
-        "supportedScope": "native-shaped scan, extend, label filter, flatten, filter, projection, aggregate, distinct, order-by, multiplicity reducer, limit, hash join, intersect, cross product, dummy scan, and empty result with native factorization rules"
+        "supportedScope": "native-shaped scan, extend, label filter, flatten, filter, projection, aggregate, distinct, order-by, multiplicity reducer, limit, hash join, intersect, cross product, dummy scan, empty result, semi masker, and accumulate with native schema derivation and copy-on-write children; checks run at checkpoints"
       },
       {
         "area": "planner",
@@ -1745,7 +1777,7 @@
         "ownership": [
           "IMMUTABLE_PLAN"
         ],
-        "supportedScope": "unoptimized operator tree plus result columns"
+        "supportedScope": "operator tree, result columns, positional operator IDs, and optional estimates"
       },
       {
         "area": "planner",
@@ -1759,11 +1791,73 @@
       },
       {
         "area": "planner",
+        "contract": "PlanCostModel",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-planner-plan-cost-model",
+        "ownership": [],
+        "supportedScope": "plan cost boundary; the estimator is optimizer scope"
+      },
+      {
+        "area": "planner",
+        "contract": "PlanEstimates",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-planner-plan-estimates",
+        "ownership": [
+          "IMMUTABLE_PLAN"
+        ],
+        "supportedScope": "cardinality and cost per operator ID, outside plan equality; no estimator"
+      },
+      {
+        "area": "planner",
+        "contract": "PlanRewrites",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-planner-plan-rewrites",
+        "ownership": [],
+        "supportedScope": "positional replacement and bottom-up transformation rebuilding only the changed path"
+      },
+      {
+        "area": "planner",
+        "contract": "PlanValidator",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-planner-plan-validator",
+        "ownership": [],
+        "supportedScope": "flatten-free, planner-output, factorized, and physical-mapping checkpoints over scope, flatness, coverage, conjuncts, result columns, and rewrite fields"
+      },
+      {
+        "area": "planner",
         "contract": "Planner",
         "status": "PARTIAL",
         "diagnosticId": "LBJ-planner-planner",
         "ownership": [],
-        "supportedScope": "deterministic statistics-free reference plans for single-part MATCH ... [WHERE] RETURN queries; cost-based join order and access selection are optimizer scope"
+        "supportedScope": "deterministic statistics-free reference plans for single-part MATCH ... [WHERE] RETURN queries, and assembly of a complete plan from chosen query-graph plans; cost-based join order and access selection are optimizer scope"
+      },
+      {
+        "area": "planner",
+        "contract": "PrimaryKeyScan",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-planner-primary-key-scan",
+        "ownership": [
+          "IMMUTABLE_PLAN"
+        ],
+        "supportedScope": "single-table primary-key equality with a constant; range keys are not representable"
+      },
+      {
+        "area": "planner",
+        "contract": "PushedPredicate",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-planner-pushed-predicate",
+        "ownership": [
+          "IMMUTABLE_PLAN"
+        ],
+        "supportedScope": "zone-map hints in native column-predicate form, always also filtered"
+      },
+      {
+        "area": "planner",
+        "contract": "RetainedPlans",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-planner-retained-plans",
+        "ownership": [],
+        "supportedScope": "plans with fingerprints, factorization keys, and costs"
       },
       {
         "area": "planner",
@@ -1771,7 +1865,7 @@
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-planner-scan-node-table-type",
         "ownership": [],
-        "supportedScope": "native codes; the planner emits SCAN only"
+        "supportedScope": "native codes; the planner emits SCAN, rewrites choose PRIMARY_KEY_SCAN, SECONDARY_INDEX_SCAN is unsupported"
       },
       {
         "area": "planner",
@@ -1785,11 +1879,61 @@
       },
       {
         "area": "planner",
+        "contract": "SemiMaskKeyType",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-planner-semi-mask-key-type",
+        "ownership": [],
+        "supportedScope": "native codes; NODE keys are supported"
+      },
+      {
+        "area": "planner",
+        "contract": "SemiMaskPosition",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-planner-semi-mask-position",
+        "ownership": [],
+        "supportedScope": "native codes"
+      },
+      {
+        "area": "planner",
         "contract": "SemiMaskTargetType",
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-planner-semi-mask-target-type",
         "ownership": [],
-        "supportedScope": "native codes for semi-mask candidates"
+        "supportedScope": "native codes; SCAN_NODE and EXTEND_NBR_NODE targets are supported"
+      },
+      {
+        "area": "planner",
+        "contract": "SemiMaskTargets",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-planner-semi-mask-targets",
+        "ownership": [],
+        "supportedScope": "scan and extend-neighbour targets of a masker chained from a join root"
+      },
+      {
+        "area": "planner",
+        "contract": "SipDependency",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-planner-sip-dependency",
+        "ownership": [],
+        "supportedScope": "native codes"
+      },
+      {
+        "area": "planner",
+        "contract": "SipDirection",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-planner-sip-direction",
+        "ownership": [],
+        "supportedScope": "native codes; FORCE_BUILD_TO_PROBE is unsupported"
+      },
+      {
+        "area": "planner",
+        "contract": "SipInfo",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-planner-sip-info",
+        "ownership": [
+          "IMMUTABLE_PLAN"
+        ],
+        "supportedScope": "native position, dependency, and direction; build-to-probe and probe-to-build forms"
       },
       {
         "area": "planner",
@@ -1797,7 +1941,7 @@
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-planner-subgraph-plan-retention",
         "ownership": [],
-        "supportedScope": "per-subgraph plan retention boundary; cost-based retention is optimizer scope"
+        "supportedScope": "per-subgraph plan retention boundary over fingerprinted candidates"
       },
       {
         "area": "planner",

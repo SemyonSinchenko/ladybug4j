@@ -1,0 +1,103 @@
+package io.github.semyonsinchenko.ladybug4j.planner;
+
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Aggregate;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Distinct;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Extend;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Filter;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Flatten;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.HashJoin;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Intersect;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Limit;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.OrderBy;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Projection;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.SortedSet;
+import java.util.TreeSet;
+
+/**
+ * The one per-operator table of the groups each operator needs flat in each child (design D8). The
+ * planner places flattens with it, {@link Factorization#reconstruct} re-inserts them with it, and
+ * {@link PlanValidator} checks flatness with it, so {@code reconstruct(strip(p))} equals every
+ * planner-produced {@code p}.
+ */
+final class FlattenRules {
+
+  private FlattenRules() {}
+
+  /**
+   * The still-unflat groups of {@code childSchema} that {@code operator} needs flat in child {@code
+   * childIndex}. For a projection this is every group some expression would flatten against {@code
+   * childSchema} as given; {@link #flattenProjectionInput} applies the rule expression by
+   * expression.
+   */
+  static SortedSet<Integer> childFlattens(
+      LogicalOperator operator, int childIndex, Schema childSchema) {
+    return switch (operator) {
+      case Filter filter -> OperatorSchemas.filterFlattens(childSchema, filter.predicate());
+      case Projection projection -> {
+        SortedSet<Integer> result = new TreeSet<>();
+        for (BoundExpression expression : projection.expressions()) {
+          result.addAll(OperatorSchemas.projectionFlattens(childSchema, expression));
+        }
+        yield result;
+      }
+      case Aggregate aggregate ->
+          OperatorSchemas.aggregateFlattens(childSchema, aggregate.keys(), aggregate.aggregates());
+      case Distinct distinct -> OperatorSchemas.distinctFlattens(childSchema, distinct.keys());
+      case OrderBy orderBy -> OperatorSchemas.orderByFlattens(childSchema, orderBy.keys());
+      case Limit ignored -> OperatorSchemas.limitFlattens(childSchema);
+      case Extend extend -> OperatorSchemas.extendFlattens(childSchema, extend.boundNode());
+      case HashJoin join ->
+          childIndex == 0
+              ? OperatorSchemas.hashJoinProbeFlattens(childSchema, join)
+              : OperatorSchemas.hashJoinBuildFlattens(childSchema, join.joinNodeIds());
+      case Intersect intersect ->
+          OperatorSchemas.keyGroupFlattens(
+              childSchema,
+              childIndex == 0
+                  ? intersect.keyNodeIds()
+                  : List.of(intersect.keyNodeIds().get(childIndex - 1)));
+      default -> new TreeSet<>();
+    };
+  }
+
+  /**
+   * {@code operator} with each child flattened as its rule requires, probe rules before build
+   * rules. Returns {@code operator} itself when nothing needs flattening.
+   */
+  static LogicalOperator flattenChildren(LogicalOperator operator) {
+    List<LogicalOperator> children = operator.children();
+    List<LogicalOperator> flattened = new ArrayList<>(children.size());
+    for (int i = 0; i < children.size(); i++) {
+      LogicalOperator child = children.get(i);
+      flattened.add(
+          operator instanceof Projection projection
+              ? flattenProjectionInput(child, projection.expressions())
+              : flattens(child, childFlattens(operator, i, child.schema())));
+    }
+    return operator.withChildren(flattened);
+  }
+
+  /** Native {@code appendProjection}: FlattenAllButOne one expression at a time. */
+  static LogicalOperator flattenProjectionInput(
+      LogicalOperator child, List<BoundExpression> expressions) {
+    LogicalOperator result = child;
+    for (BoundExpression expression : expressions) {
+      result = flattens(result, OperatorSchemas.projectionFlattens(result.schema(), expression));
+    }
+    return result;
+  }
+
+  /** One {@link Flatten} per still-unflat group, in ascending group order. */
+  static LogicalOperator flattens(LogicalOperator plan, SortedSet<Integer> groups) {
+    LogicalOperator result = plan;
+    for (int pos : groups) {
+      if (!result.schema().group(pos).flat()) {
+        result = new Flatten(pos, result);
+      }
+    }
+    return result;
+  }
+}

@@ -74,15 +74,61 @@ public final class Planner {
    *     construct listed by {@link UnsupportedPlans}, before any plan is built
    */
   public static LogicalPlan plan(BoundStatement statement) {
+    return assemble(statement, referenceGraphPlans(statement));
+  }
+
+  /**
+   * The statistics-free reference plan of each query graph of {@code statement}, in collection
+   * order: the input {@link #plan} passes to {@link #assemble}.
+   *
+   * @throws io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException for an
+   *     unsupported statement shape
+   */
+  public static List<LogicalOperator> referenceGraphPlans(BoundStatement statement) {
+    NormalizedQueryPart part = singlePart(statement);
+    Map<String, List<PropertyExpression>> properties = PropertyCollector.collect(part);
+    List<LogicalOperator> graphPlans = new ArrayList<>();
+    for (BoundMatchClause clause : part.readingClauses()) {
+      for (PlanBuilder builder : graphBuilders(clause, properties)) {
+        graphPlans.add(QueryGraphPlanner.plan(builder));
+      }
+    }
+    return List.copyOf(graphPlans);
+  }
+
+  /**
+   * Completes {@code statement} from one chosen plan per query graph, in collection order (design
+   * D5): native {@code planQueryGraphCollection} combines them by cross products left to right and
+   * filters the leftover conjuncts, then the projection body is planned. Each graph plan is
+   * validated against the conjuncts native assigns to its graph, and the result at {@link
+   * PlanValidator.Checkpoint#PLANNER_OUTPUT}.
+   *
+   * @throws PlannerInvariantException for a wrong number of graph plans, or a graph plan that does
+   *     not cover its graph or applies other conjuncts
+   * @throws io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException for an
+   *     unsupported statement shape
+   */
+  public static LogicalPlan assemble(BoundStatement statement, List<LogicalOperator> graphPlans) {
     NormalizedQueryPart part = singlePart(statement);
     Map<String, List<PropertyExpression>> properties = PropertyCollector.collect(part);
     LogicalOperator root = null;
+    int next = 0;
     for (BoundMatchClause clause : part.readingClauses()) {
-      root = planMatch(clause, properties);
+      List<PlanBuilder> builders = graphBuilders(clause, properties);
+      if (graphPlans.size() != next + builders.size()) {
+        throw new PlannerInvariantException(
+            "expected " + builders.size() + " query-graph plans, got " + graphPlans.size());
+      }
+      root = planMatch(clause, builders, graphPlans.subList(next, next + builders.size()));
+      next += builders.size();
+    }
+    if (graphPlans.size() != next) {
+      throw new PlannerInvariantException(
+          "expected " + next + " query-graph plans, got " + graphPlans.size());
     }
     root = planProjectionBody(part.projectionBody(), root);
     LogicalPlan plan = new LogicalPlan(root, statement.statementResult());
-    PlanValidator.validate(plan, part);
+    PlanValidator.validate(plan, part, PlanValidator.Checkpoint.PLANNER_OUTPUT);
     return plan;
   }
 
@@ -95,7 +141,7 @@ public final class Planner {
     }
   }
 
-  private static String construct(LogicalOperatorType type) {
+  static String construct(LogicalOperatorType type) {
     return switch (type) {
       case RECURSIVE_EXTEND, PATH_PROPERTY_PROBE -> "recursive and shortest paths";
       case UNWIND, UNWIND_DEDUPLICATE -> "UNWIND";
@@ -111,7 +157,8 @@ public final class Planner {
           DROP,
           ALTER ->
           "DDL";
-      case EXPRESSIONS_SCAN, ACCUMULATE -> "subqueries";
+      case EXPRESSIONS_SCAN -> "subqueries";
+      case SEMI_MASKER, ACCUMULATE -> "operator " + type.printName() + " (optimizer rewrites only)";
       default -> "operator " + type.printName() + " (not emitted by the planner)";
     };
   }
@@ -147,11 +194,13 @@ public final class Planner {
 
   /** Native {@code planQueryGraphCollection}: per-graph plans, cross products, leftover filters. */
   private static LogicalOperator planMatch(
-      BoundMatchClause clause, Map<String, List<PropertyExpression>> properties) {
+      BoundMatchClause clause, List<PlanBuilder> builders, List<LogicalOperator> graphPlans) {
     LogicalOperator plan = null;
     List<BoundExpression> assigned = new ArrayList<>();
-    for (PlanBuilder builder : graphBuilders(clause, properties)) {
-      LogicalOperator graphPlan = QueryGraphPlanner.plan(builder);
+    for (int i = 0; i < builders.size(); i++) {
+      PlanBuilder builder = builders.get(i);
+      LogicalOperator graphPlan = graphPlans.get(i);
+      PlanValidator.validateGraphPlan(graphPlan, builder.context().graph(), builder.conjuncts());
       plan = plan == null ? graphPlan : new CrossProduct(plan, graphPlan);
       assigned.addAll(builder.conjuncts());
     }
@@ -230,16 +279,12 @@ public final class Planner {
       inputs.addAll(body.groupByExpressions());
       plan = projection(plan, inputs);
       plan =
-          PlanBuilder.flattens(
-              plan,
-              OperatorSchemas.aggregateFlattens(
-                  plan.schema(), body.groupByExpressions(), aggregates));
-      plan =
-          new Aggregate(
-              body.groupByExpressions(),
-              aggregates,
-              plan,
-              aggregateCandidates(body, aggregates, plan));
+          FlattenRules.flattenChildren(
+              new Aggregate(
+                  body.groupByExpressions(),
+                  aggregates,
+                  plan,
+                  aggregateCandidates(body, aggregates, plan)));
     }
     boolean ordered = !body.orderByExpressions().isEmpty();
     if (body.distinct()) {
@@ -257,8 +302,7 @@ public final class Planner {
     }
     if (body.skip().isPresent() || body.limit().isPresent()) {
       plan = new MultiplicityReducer(plan);
-      plan = PlanBuilder.flattens(plan, OperatorSchemas.limitFlattens(plan.schema()));
-      plan = new Limit(body.skip(), body.limit(), plan);
+      plan = FlattenRules.flattenChildren(new Limit(body.skip(), body.limit(), plan));
     }
     return plan;
   }
@@ -266,19 +310,11 @@ public final class Planner {
   /** Native {@code appendProjection}: FlattenAllButOne per expression, then the projection. */
   private static LogicalOperator projection(
       LogicalOperator plan, List<BoundExpression> expressions) {
-    LogicalOperator result = plan;
-    for (BoundExpression expression : expressions) {
-      result =
-          PlanBuilder.flattens(
-              result, OperatorSchemas.projectionFlattens(result.schema(), expression));
-    }
-    return new Projection(expressions, result);
+    return FlattenRules.flattenChildren(new Projection(expressions, plan));
   }
 
   private static LogicalOperator distinct(LogicalOperator plan, List<BoundExpression> keys) {
-    LogicalOperator flat =
-        PlanBuilder.flattens(plan, OperatorSchemas.distinctFlattens(plan.schema(), keys));
-    return new Distinct(keys, flat);
+    return FlattenRules.flattenChildren(new Distinct(keys, plan));
   }
 
   /** Native {@code planOrderBy}: project the order keys missing from the projection, then sort. */
@@ -291,11 +327,8 @@ public final class Planner {
       }
     }
     LogicalOperator projected = projection(plan, beforeOrderBy);
-    LogicalOperator flat =
-        PlanBuilder.flattens(
-            projected,
-            OperatorSchemas.orderByFlattens(projected.schema(), body.orderByExpressions()));
-    return new OrderBy(body.orderByExpressions(), body.ascending(), flat);
+    return FlattenRules.flattenChildren(
+        new OrderBy(body.orderByExpressions(), body.ascending(), projected));
   }
 
   /** Design D7: keyless count candidates for an existence check or a direct count. */

@@ -9,7 +9,6 @@ import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ExpressionType;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Extend;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Filter;
-import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Flatten;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.HashJoin;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Intersect;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.NodeLabelFilter;
@@ -24,7 +23,6 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.SortedSet;
 import java.util.TreeSet;
 
 /**
@@ -121,22 +119,11 @@ final class PlanBuilder {
     return result;
   }
 
-  static LogicalOperator flattens(LogicalOperator plan, SortedSet<Integer> groups) {
-    LogicalOperator result = plan;
-    for (int pos : groups) {
-      if (!result.schema().group(pos).flat()) {
-        result = new Flatten(pos, result);
-      }
-    }
-    return result;
-  }
-
   /** Native {@code appendFilter}: FlattenAllButOne, then one filter per conjunct. */
   static LogicalOperator filters(LogicalOperator plan, List<BoundExpression> predicates) {
     LogicalOperator result = plan;
     for (BoundExpression predicate : predicates) {
-      result = flattens(result, OperatorSchemas.filterFlattens(result.schema(), predicate));
-      result = new Filter(predicate, result);
+      result = FlattenRules.flattenChildren(new Filter(predicate, result));
     }
     return result;
   }
@@ -242,18 +229,18 @@ final class PlanBuilder {
     if (bound.entries().size() > boundTables.size()) {
       result = new NodeLabelFilter(bound.internalId(), List.copyOf(boundTables), result);
     }
-    result = flattens(result, OperatorSchemas.extendFlattens(result.schema(), bound));
     List<PhysicalAlternative> alternatives =
         direction == ExtendDirection.BOTH ? List.of() : List.of(new PackedExtendCandidate());
     result =
-        new Extend(
-            bound,
-            nbr,
-            rel,
-            direction,
-            properties.getOrDefault(rel.uniqueName(), List.of()),
-            result,
-            alternatives);
+        FlattenRules.flattenChildren(
+            new Extend(
+                bound,
+                nbr,
+                rel,
+                direction,
+                properties.getOrDefault(rel.uniqueName(), List.of()),
+                result,
+                alternatives));
     Set<Long> nbrTables = endpointTables(rel, direction, false);
     if (nbrTables.size() > nbr.entries().size()) {
       result = new NodeLabelFilter(nbr.internalId(), tableIds(nbr.entries()), result);
@@ -287,15 +274,11 @@ final class PlanBuilder {
       LogicalOperator build,
       List<PropertyExpression> keys,
       List<PhysicalAlternative> alternatives) {
-    LogicalOperator flatProbe =
-        flattens(probe, OperatorSchemas.hashJoinProbeFlattens(probe.schema(), keys, build));
-    LogicalOperator flatBuild =
-        flattens(build, OperatorSchemas.hashJoinBuildFlattens(build.schema(), keys));
     List<PhysicalAlternative> all = new ArrayList<>(alternatives);
-    if (keys.size() == 1 && rootScan(flatBuild) != null) {
+    if (keys.size() == 1 && rootScan(build) != null) {
       all.add(new SemiMaskCandidate(keys.getFirst()));
     }
-    return new HashJoin(keys, flatProbe, flatBuild, all);
+    return FlattenRules.flattenChildren(new HashJoin(keys, probe, build, all));
   }
 
   /** The cycle-closing join of {@code rel}, offering an intersection at {@code intersectNode}. */
@@ -313,16 +296,7 @@ final class PlanBuilder {
       List<LogicalOperator> builds,
       PropertyExpression intersectNodeId,
       List<PropertyExpression> keyNodeIds) {
-    LogicalOperator flatProbe =
-        flattens(probe, OperatorSchemas.keyGroupFlattens(probe.schema(), keyNodeIds));
-    List<LogicalOperator> flatBuilds = new ArrayList<>();
-    for (int i = 0; i < builds.size(); i++) {
-      LogicalOperator build = builds.get(i);
-      flatBuilds.add(
-          flattens(
-              build, OperatorSchemas.keyGroupFlattens(build.schema(), List.of(keyNodeIds.get(i)))));
-    }
-    return new Intersect(intersectNodeId, keyNodeIds, flatProbe, flatBuilds);
+    return FlattenRules.flattenChildren(new Intersect(intersectNodeId, keyNodeIds, probe, builds));
   }
 
   /** The scan at the bottom of a single-child chain, or {@code null}. */

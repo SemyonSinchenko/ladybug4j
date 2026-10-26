@@ -1,7 +1,5 @@
 package io.github.semyonsinchenko.ladybug4j.planner;
 
-import java.util.List;
-
 /**
  * Statistics-free retention: keeps distinct plans in canonical enumeration order, up to the native
  * cap per root join kind. Native checks {@code plans.size() > MAX_NUM_PLANS} with {@code
@@ -15,21 +13,21 @@ public final class CanonicalRetention implements SubgraphPlanRetention {
   public static final int MAX_NUM_PLANS = 16;
 
   @Override
-  public boolean offer(List<LogicalOperator> retained, LogicalOperator candidate) {
-    if (retained.contains(candidate)) {
+  public boolean offer(RetainedPlans retained, Candidate candidate) {
+    if (retained.containsDuplicate(candidate)) {
       return true;
     }
-    if (isFull(retained, rootType(candidate))) {
+    if (isFull(retained, rootType(candidate.plan()))) {
       return false;
     }
-    retained.add(candidate);
+    retained.add(candidate, 0);
     return true;
   }
 
   @Override
-  public boolean isFull(List<LogicalOperator> retained, LogicalOperatorType rootType) {
+  public boolean isFull(RetainedPlans retained, LogicalOperatorType rootType) {
     int count = 0;
-    for (LogicalOperator plan : retained) {
+    for (LogicalOperator plan : retained.plans()) {
       count += rootType(plan) == rootType ? 1 : 0;
     }
     return count > MAX_NUM_PLANS;

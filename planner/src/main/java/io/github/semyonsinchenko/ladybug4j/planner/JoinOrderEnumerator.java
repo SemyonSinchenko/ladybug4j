@@ -43,7 +43,7 @@ public final class JoinOrderEnumerator {
   private final PlanBuilder builder;
   private final SubqueryGraph.QueryGraphContext context;
   private final SubgraphPlanRetention retention;
-  private final List<TreeMap<SubqueryGraph, List<LogicalOperator>>> levels = new ArrayList<>();
+  private final List<TreeMap<SubqueryGraph, RetainedPlans>> levels = new ArrayList<>();
   private final int[] truncated;
 
   private JoinOrderEnumerator(PlanBuilder builder, SubgraphPlanRetention retention) {
@@ -101,14 +101,16 @@ public final class JoinOrderEnumerator {
         }
       }
     }
-    List<LogicalOperator> complete = new ArrayList<>();
-    for (TreeMap<SubqueryGraph, List<LogicalOperator>> level : levels) {
-      for (Map.Entry<SubqueryGraph, List<LogicalOperator>> entry : level.entrySet()) {
+    RetainedPlans complete = new RetainedPlans();
+    for (TreeMap<SubqueryGraph, RetainedPlans> level : levels) {
+      for (Map.Entry<SubqueryGraph, RetainedPlans> entry : level.entrySet()) {
         if (context.complete(entry.getKey())) {
-          for (LogicalOperator plan : entry.getValue()) {
-            if (!complete.contains(plan)) {
+          for (LogicalOperator plan : entry.getValue().plans()) {
+            SubgraphPlanRetention.Candidate candidate =
+                new SubgraphPlanRetention.Candidate(plan, plan.hashCode(), 0);
+            if (!complete.containsDuplicate(candidate)) {
               PlanValidator.validateGraphPlan(plan, graph, builder.conjuncts());
-              complete.add(plan);
+              complete.add(candidate, 0);
             }
           }
         }
@@ -118,7 +120,7 @@ public final class JoinOrderEnumerator {
     for (int count : truncated) {
       truncatedPerLevel.add(count);
     }
-    if (complete.isEmpty()) {
+    if (complete.size() == 0) {
       boolean exceeded = truncatedPerLevel.stream().anyMatch(count -> count > 0);
       throw new PlannerException(
           exceeded
@@ -127,32 +129,59 @@ public final class JoinOrderEnumerator {
                   + " using a join hint."
               : "Runtime exception: Unable to construct a complete plan for the query graph.");
     }
-    return new EnumeratedPlans(graph, complete, truncatedPerLevel);
+    return new EnumeratedPlans(graph, complete.plans(), truncatedPerLevel);
   }
 
   // DP table.
 
   private List<LogicalOperator> plans(SubqueryGraph subgraph) {
-    return levels.get(subgraph.level()).getOrDefault(subgraph, List.of());
+    RetainedPlans retained = levels.get(subgraph.level()).get(subgraph);
+    return retained == null ? List.of() : retained.plans();
   }
 
   private boolean full(SubqueryGraph subgraph, LogicalOperatorType rootType) {
-    TreeMap<SubqueryGraph, List<LogicalOperator>> level = levels.get(subgraph.level());
+    TreeMap<SubqueryGraph, RetainedPlans> level = levels.get(subgraph.level());
     return level.size() > MAX_NUM_SUBGRAPH
-        || retention.isFull(level.getOrDefault(subgraph, List.of()), rootType);
+        || retention.isFull(level.getOrDefault(subgraph, new RetainedPlans()), rootType);
   }
 
   /** Native {@code SubPlansTable::addPlan}: a full level rejects even known subgraphs. */
   private void add(SubqueryGraph subgraph, LogicalOperator plan) {
-    TreeMap<SubqueryGraph, List<LogicalOperator>> level = levels.get(subgraph.level());
+    TreeMap<SubqueryGraph, RetainedPlans> level = levels.get(subgraph.level());
     if (level.size() > MAX_NUM_SUBGRAPH) {
       truncated[subgraph.level()]++;
       return;
     }
-    List<LogicalOperator> retained = level.computeIfAbsent(subgraph, ignored -> new ArrayList<>());
-    if (!retention.offer(retained, plan)) {
+    RetainedPlans retained = level.computeIfAbsent(subgraph, ignored -> new RetainedPlans());
+    SubgraphPlanRetention.Candidate candidate =
+        new SubgraphPlanRetention.Candidate(
+            plan, plan.hashCode(), factorizationKey(subgraph, plan));
+    if (!retention.offer(retained, candidate)) {
       truncated[subgraph.level()]++;
     }
+  }
+
+  /**
+   * Native {@code SubgraphPlans::encodePlan}: bit {@code i} is the flatness of the group holding
+   * the internal ID of the {@code i}-th selected node, in query-graph order.
+   */
+  private long factorizationKey(SubqueryGraph subgraph, LogicalOperator plan) {
+    long key = 0;
+    int bit = 0;
+    for (int pos = 0; pos < context.graph().nodes().size(); pos++) {
+      if (!subgraph.hasNode(pos)) {
+        continue;
+      }
+      int group = plan.schema().groupPos(context.graph().nodes().get(pos).internalId());
+      if (group < 0) {
+        throw new PlannerInvariantException("selected node " + pos + " is not bound by its plan");
+      }
+      if (plan.schema().group(group).flat()) {
+        key |= 1L << bit;
+      }
+      bit++;
+    }
+    return key;
   }
 
   private void reject(SubqueryGraph subgraph) {

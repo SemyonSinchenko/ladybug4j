@@ -1,13 +1,19 @@
 package io.github.semyonsinchenko.ladybug4j.planner;
 
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.AggregateFunctionExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.LiteralExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.NodeExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.RelExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundMatchClause;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundStatement;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundStatementResult;
 import io.github.semyonsinchenko.ladybug4j.binder.NormalizedQueryPart;
 import io.github.semyonsinchenko.ladybug4j.binder.QueryGraph;
+import io.github.semyonsinchenko.ladybug4j.parser.expression.ExpressionType;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Accumulate;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Aggregate;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Distinct;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.EmptyResult;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Extend;
@@ -17,46 +23,486 @@ import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.HashJoin;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Intersect;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Limit;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.MultiplicityReducer;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.NodeLabelFilter;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.OrderBy;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Projection;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.ScanNodeTable;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.SemiMasker;
+import io.github.semyonsinchenko.ladybug4j.planner.PhysicalAlternative.PrimaryKeyLookupCandidate;
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.SortedSet;
+import java.util.TreeSet;
 
 /**
- * Whole-plan invariants that no single operator can check (design D4): every relationship of the
- * query graphs is extended exactly once, every node is bound exactly once, every conjunct is
- * filtered exactly once, and the final projection produces the result columns in order. A node
- * scanned again on the build side of a join keyed on its internal ID is the same binding, not a
- * second one. Per-operator scope and flatness checks run when each operator is constructed.
+ * Plan validation at named checkpoints (design D1). Operators derive their schemas without checks,
+ * so every producer of a plan validates it here: the planner at {@link Checkpoint#PLANNER_OUTPUT},
+ * an optimizer after each phase.
+ *
+ * <p>Every checkpoint walks each operator (scope, arity, redundant flattens, and the rules of the
+ * rewrite-only fields) and runs the whole-plan checks: every relationship of the query graphs is
+ * extended exactly once, every node is bound exactly once, every conjunct is applied exactly once,
+ * and the final projection produces the result columns in order. A node scanned again on the build
+ * side of a join keyed on its internal ID is the same binding, not a second one. The checkpoints
+ * differ in whether flatness is checked, whether {@code FLATTEN} may appear, and whether the
+ * rewrite-only shapes (SIP, semi maskers, accumulates, chosen index scans, pushed predicates,
+ * top-k, estimates) may appear.
+ *
+ * <p>A violation throws {@link PlannerInvariantException} naming the checkpoint and, for an
+ * operator rule, the operator ID. A representable but unsupported kind (a non-inner join, an
+ * optional accumulate, a path or node-ID-list mask key, a recursive or GDS mask target, a forced
+ * build-to-probe SIP, a secondary index scan) throws the stable unsupported-plan diagnostic first.
  */
-final class PlanValidator {
+public final class PlanValidator {
+
+  /** Where in the native pass order a plan is validated. */
+  public enum Checkpoint {
+    /** After every {@code FLATTEN} was stripped: flatness is not checked, flattens are rejected. */
+    FLATTEN_FREE,
+    /** A plan the planner returns: no rewrite-only shape. */
+    PLANNER_OUTPUT,
+    /** After flattens were re-inserted by factorization reconstruction. */
+    FACTORIZED,
+    /** Before a physical mapper consumes the plan. */
+    PHYSICAL_MAPPING;
+
+    boolean checksFlatness() {
+      return this != FLATTEN_FREE;
+    }
+
+    boolean allowsRewriteShape() {
+      return this != PLANNER_OUTPUT;
+    }
+  }
+
+  /** Operator types a valid plan may contain: the planner's plus the SIP rewrite operators. */
+  public static final Set<LogicalOperatorType> REPRESENTABLE =
+      EnumSet.of(
+          LogicalOperatorType.SCAN_NODE_TABLE,
+          LogicalOperatorType.EXTEND,
+          LogicalOperatorType.NODE_LABEL_FILTER,
+          LogicalOperatorType.FLATTEN,
+          LogicalOperatorType.FILTER,
+          LogicalOperatorType.PROJECTION,
+          LogicalOperatorType.AGGREGATE,
+          LogicalOperatorType.DISTINCT,
+          LogicalOperatorType.ORDER_BY,
+          LogicalOperatorType.MULTIPLICITY_REDUCER,
+          LogicalOperatorType.LIMIT,
+          LogicalOperatorType.HASH_JOIN,
+          LogicalOperatorType.INTERSECT,
+          LogicalOperatorType.CROSS_PRODUCT,
+          LogicalOperatorType.DUMMY_SCAN,
+          LogicalOperatorType.EMPTY_RESULT,
+          LogicalOperatorType.SEMI_MASKER,
+          LogicalOperatorType.ACCUMULATE);
+
+  private static final Set<ExpressionType> COMPARISONS =
+      EnumSet.of(
+          ExpressionType.EQUALS,
+          ExpressionType.NOT_EQUALS,
+          ExpressionType.GREATER_THAN,
+          ExpressionType.GREATER_THAN_EQUALS,
+          ExpressionType.LESS_THAN,
+          ExpressionType.LESS_THAN_EQUALS);
+
+  private static final BoundStatementResult NO_RESULT = new BoundStatementResult(List.of());
 
   private PlanValidator() {}
 
-  static void validate(LogicalPlan plan, NormalizedQueryPart part) {
+  /**
+   * Validates the complete plan of {@code statement} at {@code checkpoint}.
+   *
+   * @throws PlannerInvariantException naming the checkpoint (and operator ID) of a violation
+   * @throws io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException for an
+   *     unsupported statement shape or a representable but unsupported plan kind
+   */
+  public static void validate(LogicalPlan plan, BoundStatement statement, Checkpoint checkpoint) {
+    validate(plan, Planner.singlePart(statement), checkpoint);
+  }
+
+  static void validate(LogicalPlan plan, NormalizedQueryPart part, Checkpoint checkpoint) {
+    validateOperators(plan, checkpoint);
     List<BoundExpression> expectedConjuncts = new ArrayList<>();
     List<QueryGraph> graphs = new ArrayList<>();
     for (BoundMatchClause clause : part.readingClauses()) {
       clause.predicate().ifPresent(p -> expectedConjuncts.addAll(PropertyCollector.splitOnAnd(p)));
       graphs.addAll(clause.collection().graphs());
     }
-    if (!containsEmptyResult(plan.root())) {
-      requireCoverage(plan.root(), graphs);
-      requireSameConjuncts(plan.root(), expectedConjuncts);
+    try {
+      if (!containsEmptyResult(plan.root())) {
+        requireCoverage(plan.root(), graphs);
+        requireSameConjuncts(plan.root(), expectedConjuncts);
+      }
+      requireResultColumns(plan.root(), plan.result());
+    } catch (PlannerInvariantException e) {
+      throw new PlannerInvariantException(checkpoint + " checkpoint: " + e.getMessage());
     }
-    requireResultColumns(plan.root(), plan.result());
   }
 
-  /** The coverage and conjunct checks of one query graph's plan, used for enumerated plans. */
+  /**
+   * The planner-output operator rules plus coverage and conjunct placement of one query graph's
+   * plan, used for enumerated and assembled graph plans. A graph that binds no table plans to an
+   * empty result, which covers nothing.
+   */
   static void validateGraphPlan(
       LogicalOperator plan, QueryGraph graph, List<BoundExpression> conjuncts) {
-    requireCoverage(plan, List.of(graph));
-    requireSameConjuncts(plan, conjuncts);
+    validateOperators(new LogicalPlan(plan, NO_RESULT), Checkpoint.PLANNER_OUTPUT);
+    if (containsEmptyResult(plan)) {
+      return;
+    }
+    try {
+      requireCoverage(plan, List.of(graph));
+      requireSameConjuncts(plan, conjuncts);
+    } catch (PlannerInvariantException e) {
+      throw new PlannerInvariantException(
+          Checkpoint.PLANNER_OUTPUT + " checkpoint: " + e.getMessage());
+    }
   }
+
+  // Per-operator rules.
+
+  static void validateOperators(LogicalPlan plan, Checkpoint checkpoint) {
+    List<LogicalOperator> operators = plan.operators();
+    for (LogicalOperator operator : operators) {
+      requireSupportedKind(operator);
+    }
+    if (!checkpoint.allowsRewriteShape() && plan.estimates().isPresent()) {
+      throw new PlannerInvariantException(
+          checkpoint + " checkpoint: the plan carries estimates, a rewrite-only shape");
+    }
+    Set<String> filtered = new HashSet<>();
+    for (LogicalOperator operator : operators) {
+      if (operator instanceof Filter filter) {
+        filtered.add(filter.predicate().uniqueName());
+      }
+    }
+    for (int id = 0; id < operators.size(); id++) {
+      LogicalOperator operator = operators.get(id);
+      try {
+        checkOperator(plan, id, operator, checkpoint, filtered);
+      } catch (PlannerInvariantException e) {
+        throw new PlannerInvariantException(
+            checkpoint
+                + " checkpoint, operator #"
+                + id
+                + " "
+                + operator.type()
+                + ": "
+                + e.getMessage());
+      }
+    }
+  }
+
+  /** Representable kinds this prototype cannot execute fail as unsupported features. */
+  private static void requireSupportedKind(LogicalOperator operator) {
+    if (!REPRESENTABLE.contains(operator.type())) {
+      throw UnsupportedPlans.reject(Planner.construct(operator.type()));
+    }
+    switch (operator) {
+      case HashJoin join -> {
+        if (join.joinType() != JoinType.INNER) {
+          throw UnsupportedPlans.reject(join.joinType() + " join");
+        }
+        requireSupportedSip(join.sipInfo());
+      }
+      case Intersect intersect -> requireSupportedSip(intersect.sipInfo());
+      case Accumulate accumulate -> {
+        if (accumulate.accumulateType() != AccumulateType.REGULAR) {
+          throw UnsupportedPlans.reject("optional match (" + accumulate.accumulateType() + ")");
+        }
+      }
+      case SemiMasker masker -> {
+        if (masker.keyType() != SemiMaskKeyType.NODE) {
+          throw UnsupportedPlans.reject(masker.keyType() + " semi-mask key");
+        }
+        if (masker.targetType() != SemiMaskTargetType.SCAN_NODE
+            && masker.targetType() != SemiMaskTargetType.EXTEND_NBR_NODE) {
+          throw UnsupportedPlans.reject(masker.targetType() + " semi-mask target");
+        }
+      }
+      case ScanNodeTable scan -> {
+        if (scan.scanType() == ScanNodeTableType.SECONDARY_INDEX_SCAN) {
+          throw UnsupportedPlans.reject("secondary index scan");
+        }
+      }
+      default -> {}
+    }
+  }
+
+  private static void requireSupportedSip(SipInfo sip) {
+    if (sip.direction() == SipDirection.FORCE_BUILD_TO_PROBE) {
+      throw UnsupportedPlans.reject("forced build-to-probe SIP");
+    }
+  }
+
+  private static void checkOperator(
+      LogicalPlan plan,
+      int id,
+      LogicalOperator operator,
+      Checkpoint checkpoint,
+      Set<String> filtered) {
+    if (!checkpoint.allowsRewriteShape() && rewriteShape(operator)) {
+      throw new PlannerInvariantException("rewrite-only shape in planner output");
+    }
+    switch (operator) {
+      case ScanNodeTable scan -> {
+        scan.primaryKeyScan().ifPresent(primaryKey -> checkPrimaryKeyScan(scan, primaryKey));
+        checkPushedPredicates(scan.pushedPredicates(), scan.properties(), filtered);
+      }
+      case Extend extend -> {
+        requireInScope(extend.child().schema(), extend.boundNode().internalId());
+        checkPushedPredicates(extend.pushedPredicates(), extend.properties(), filtered);
+      }
+      case NodeLabelFilter filter -> requireInScope(filter.child().schema(), filter.nodeId());
+      case Flatten flatten -> {
+        if (checkpoint == Checkpoint.FLATTEN_FREE) {
+          throw new PlannerInvariantException("FLATTEN in a flatten-free plan");
+        }
+        if (flatten.child().schema().group(flatten.groupPos()).flat()) {
+          throw new PlannerInvariantException(
+              "FLATTEN of the already flat group " + flatten.groupPos());
+        }
+      }
+      case Filter filter -> requireEvaluable(filter.child().schema(), filter.predicate());
+      case Projection projection -> {
+        for (BoundExpression expression : projection.expressions()) {
+          requireEvaluable(projection.child().schema(), expression);
+        }
+      }
+      case Aggregate aggregate -> {
+        Schema child = aggregate.child().schema();
+        for (BoundExpression key : aggregate.keys()) {
+          requireEvaluable(child, key);
+        }
+        for (AggregateFunctionExpression function : aggregate.aggregates()) {
+          for (BoundExpression input : function.children()) {
+            requireEvaluable(child, input);
+          }
+        }
+      }
+      case Distinct distinct -> {
+        for (BoundExpression key : distinct.keys()) {
+          requireEvaluable(distinct.child().schema(), key);
+        }
+      }
+      case OrderBy orderBy -> {
+        for (BoundExpression key : orderBy.keys()) {
+          requireEvaluable(orderBy.child().schema(), key);
+        }
+      }
+      case Limit limit -> requireNoTopKBelow(limit);
+      case HashJoin join -> {
+        for (PropertyExpression key : join.joinNodeIds()) {
+          requireInScope(join.probe().schema(), key);
+          requireInScope(join.build().schema(), key);
+        }
+        checkSip(join.sipInfo(), join.probe(), join.build(), false);
+      }
+      case Intersect intersect -> {
+        if (intersect.builds().size() != intersect.keyNodeIds().size()) {
+          throw new PlannerInvariantException("INTERSECT needs one build per key node");
+        }
+        for (int i = 0; i < intersect.builds().size(); i++) {
+          PropertyExpression key = intersect.keyNodeIds().get(i);
+          Schema build = intersect.builds().get(i).schema();
+          requireInScope(intersect.probe().schema(), key);
+          requireInScope(build, key);
+          requireInScope(build, intersect.intersectNodeId());
+        }
+        checkSip(intersect.sipInfo(), intersect.probe(), null, true);
+      }
+      case SemiMasker masker -> {
+        requireInScope(masker.child().schema(), masker.key());
+        checkMaskTargets(plan, id, masker);
+      }
+      default -> {}
+    }
+    if (checkpoint.checksFlatness()) {
+      List<LogicalOperator> children = operator.children();
+      for (int i = 0; i < children.size(); i++) {
+        SortedSet<Integer> unflat =
+            FlattenRules.childFlattens(operator, i, children.get(i).schema());
+        if (!unflat.isEmpty()) {
+          throw new PlannerInvariantException(
+              "child " + i + " requires flat factorization groups " + unflat);
+        }
+      }
+    }
+  }
+
+  /** The fields and operators only a rewrite introduces (design D6). */
+  private static boolean rewriteShape(LogicalOperator operator) {
+    return switch (operator) {
+      case SemiMasker ignored -> true;
+      case Accumulate ignored -> true;
+      case HashJoin join -> !join.sipInfo().equals(SipInfo.NONE);
+      case Intersect intersect -> !intersect.sipInfo().equals(SipInfo.NONE);
+      case ScanNodeTable scan ->
+          scan.scanType() != ScanNodeTableType.SCAN || !scan.pushedPredicates().isEmpty();
+      case Extend extend -> !extend.pushedPredicates().isEmpty();
+      case OrderBy orderBy -> orderBy.skip().isPresent() || orderBy.limit().isPresent();
+      default -> false;
+    };
+  }
+
+  /** Native {@code Schema::evaluable}: literals, in-scope expressions, and their compositions. */
+  static boolean evaluable(Schema schema, BoundExpression expression) {
+    if (expression instanceof LiteralExpression || schema.inScope(expression)) {
+      return true;
+    }
+    if (expression.children().isEmpty()) {
+      return false;
+    }
+    for (BoundExpression child : expression.children()) {
+      if (!evaluable(schema, child)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  private static void requireEvaluable(Schema schema, BoundExpression expression) {
+    if (!evaluable(schema, expression)) {
+      throw new PlannerInvariantException(
+          "consumes " + expression.uniqueName() + " outside its input scope");
+    }
+  }
+
+  private static void requireInScope(Schema schema, BoundExpression expression) {
+    if (!schema.inScope(expression)) {
+      throw new PlannerInvariantException(
+          "requires " + expression.uniqueName() + " in its input scope");
+    }
+  }
+
+  /** A top-k order-by already applies the limit that native {@code TopKOptimizer} folded. */
+  private static void requireNoTopKBelow(Limit limit) {
+    LogicalOperator current = limit.child();
+    while (current instanceof MultiplicityReducer || current instanceof Projection) {
+      current = current.children().getFirst();
+    }
+    if (current instanceof OrderBy orderBy && orderBy.topK()) {
+      throw new PlannerInvariantException("LIMIT remains above a top-k ORDER_BY");
+    }
+  }
+
+  /** Native placements: maskers on the build root, or under an accumulated probe root. */
+  private static void checkSip(
+      SipInfo sip, LogicalOperator probe, LogicalOperator build, boolean intersect) {
+    switch (sip.position()) {
+      case NONE, PROHIBIT, PROHIBIT_PROBE_TO_BUILD -> {
+        if (sip.dependency() != SipDependency.NONE || sip.direction() != SipDirection.NONE) {
+          throw new PlannerInvariantException("SIP " + sip.render() + " passes no information");
+        }
+      }
+      case ON_BUILD -> {
+        if (intersect || !sip.equals(SipInfo.BUILD_TO_PROBE)) {
+          throw new PlannerInvariantException("SIP " + sip.render() + " is not a native form");
+        }
+        if (!(build instanceof SemiMasker)) {
+          throw new PlannerInvariantException("SIP ON_BUILD without a semi masker on the build");
+        }
+      }
+      case ON_PROBE -> {
+        if (!sip.equals(SipInfo.PROBE_TO_BUILD)) {
+          throw new PlannerInvariantException("SIP " + sip.render() + " is not a native form");
+        }
+        if (!(probe instanceof Accumulate accumulate)
+            || !(accumulate.child() instanceof SemiMasker)) {
+          throw new PlannerInvariantException(
+              "SIP ON_PROBE without an accumulated semi masker on the probe");
+        }
+      }
+    }
+  }
+
+  private static void checkMaskTargets(LogicalPlan plan, int maskerId, SemiMasker masker) {
+    List<Integer> targets = SemiMaskTargets.resolve(plan, maskerId);
+    if (targets.isEmpty()) {
+      throw new PlannerInvariantException(
+          "SEMI_MASKER on " + masker.key().uniqueName() + " has no " + masker.targetType());
+    }
+    Set<Long> maskTables = new TreeSet<>(masker.nodeTableIds());
+    for (int target : targets) {
+      Set<Long> targetTables =
+          switch (plan.operator(target)) {
+            case ScanNodeTable scan -> new TreeSet<>(scan.tableIds());
+            case Extend extend -> new TreeSet<>(PlanBuilder.tableIds(extend.nbrNode().entries()));
+            default -> throw new PlannerInvariantException("unexpected mask target");
+          };
+      if (!targetTables.equals(maskTables)) {
+        throw new PlannerInvariantException(
+            "SEMI_MASKER tables " + maskTables + " differ from target tables " + targetTables);
+      }
+    }
+  }
+
+  /** A single-table primary-key equality with a non-null constant, its candidate consumed. */
+  private static void checkPrimaryKeyScan(ScanNodeTable scan, PrimaryKeyScan primaryKey) {
+    PropertyExpression key = primaryKey.key();
+    if (scan.tableIds().size() != 1) {
+      throw new PlannerInvariantException("PRIMARY_KEY_SCAN of a multi-table node");
+    }
+    if (!key.variableUniqueName().equals(scan.node().uniqueName())
+        || key.infos().isEmpty()
+        || !key.infos().getFirst().primaryKey()) {
+      throw new PlannerInvariantException(
+          "PRIMARY_KEY_SCAN key " + key.uniqueName() + " is not the node's primary key");
+    }
+    if (!(primaryKey.value() instanceof LiteralExpression literal) || literal.isNull()) {
+      throw new PlannerInvariantException(
+          "PRIMARY_KEY_SCAN value " + primaryKey.value().uniqueName() + " is not a constant");
+    }
+    for (PhysicalAlternative alternative : scan.alternatives()) {
+      if (alternative instanceof PrimaryKeyLookupCandidate) {
+        throw new PlannerInvariantException(
+            "PRIMARY_KEY_SCAN keeps the primary-key lookup candidate it replaced");
+      }
+    }
+  }
+
+  /** Native {@code ColumnPredicateUtil::tryConvert} forms over the operator's own properties. */
+  private static void checkPushedPredicates(
+      List<PushedPredicate> pushed, List<PropertyExpression> properties, Set<String> filtered) {
+    for (PushedPredicate predicate : pushed) {
+      if (!properties.contains(predicate.property())) {
+        throw new PlannerInvariantException(
+            "pushed predicate on "
+                + predicate.property().uniqueName()
+                + ", not a scanned property");
+      }
+      if (!convertible(predicate.property(), predicate.conjunct())) {
+        throw new PlannerInvariantException(
+            "pushed predicate " + predicate.conjunct().render() + " is not a column predicate");
+      }
+      if (!filtered.contains(predicate.conjunct().uniqueName())) {
+        throw new PlannerInvariantException(
+            "pushed predicate " + predicate.conjunct().render() + " is applied by no filter");
+      }
+    }
+  }
+
+  private static boolean convertible(PropertyExpression property, BoundExpression conjunct) {
+    List<BoundExpression> children = conjunct.children();
+    if (COMPARISONS.contains(conjunct.expressionType()) && children.size() == 2) {
+      return (property.equals(children.get(0)) && children.get(1) instanceof LiteralExpression)
+          || (property.equals(children.get(1)) && children.get(0) instanceof LiteralExpression);
+    }
+    if (conjunct.expressionType() == ExpressionType.IS_NULL
+        || conjunct.expressionType() == ExpressionType.IS_NOT_NULL) {
+      return children.size() == 1 && property.equals(children.getFirst());
+    }
+    return false;
+  }
+
+  // Whole-plan rules.
 
   private static void requireCoverage(LogicalOperator root, List<QueryGraph> graphs) {
     Map<String, Integer> extendedRels = new HashMap<>();
@@ -142,16 +588,50 @@ final class PlanValidator {
     }
   }
 
+  /**
+   * Filters and chosen primary-key scans apply every expected conjunct exactly once. A primary-key
+   * scan applies {@code key = value} in either operand order; pushed predicates apply nothing.
+   */
   private static void requireSameConjuncts(LogicalOperator root, List<BoundExpression> expected) {
-    List<BoundExpression> applied = new ArrayList<>();
-    walk(root, new HashMap<>(), applied);
-    List<String> appliedNames = uniqueNames(applied);
+    List<BoundExpression> filters = new ArrayList<>();
+    List<PrimaryKeyScan> primaryKeyScans = new ArrayList<>();
+    walk(root, new HashMap<>(), filters);
+    collectPrimaryKeyScans(root, primaryKeyScans);
+    List<String> appliedNames = uniqueNames(filters);
+    for (PrimaryKeyScan primaryKey : primaryKeyScans) {
+      appliedNames.add(primaryKeyConjunct(primaryKey, expected));
+    }
     List<String> expectedNames = uniqueNames(expected);
     appliedNames.sort(null);
     expectedNames.sort(null);
     if (!appliedNames.equals(expectedNames)) {
       throw new PlannerInvariantException(
-          "filters " + appliedNames + " differ from the conjuncts " + expectedNames);
+          "applied conjuncts " + appliedNames + " differ from the conjuncts " + expectedNames);
+    }
+  }
+
+  private static String primaryKeyConjunct(
+      PrimaryKeyScan primaryKey, List<BoundExpression> expected) {
+    for (BoundExpression conjunct : expected) {
+      List<BoundExpression> children = conjunct.children();
+      if (conjunct.expressionType() == ExpressionType.EQUALS
+          && children.size() == 2
+          && ((children.get(0).equals(primaryKey.key())
+                  && children.get(1).equals(primaryKey.value()))
+              || (children.get(1).equals(primaryKey.key())
+                  && children.get(0).equals(primaryKey.value())))) {
+        return conjunct.uniqueName();
+      }
+    }
+    return primaryKey.render();
+  }
+
+  private static void collectPrimaryKeyScans(LogicalOperator operator, List<PrimaryKeyScan> out) {
+    if (operator instanceof ScanNodeTable scan) {
+      scan.primaryKeyScan().ifPresent(out::add);
+    }
+    for (LogicalOperator child : operator.children()) {
+      collectPrimaryKeyScans(child, out);
     }
   }
 

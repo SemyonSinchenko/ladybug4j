@@ -1,13 +1,20 @@
 package io.github.semyonsinchenko.ladybug4j.planner;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.StableCode;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class PlannerVocabularyTest {
+
+  private static final String MANIFEST =
+      "fixtures/native-v47/planner/planner-fixture-manifest.json";
 
   /** {@code LogicalOperatorType} of {@code v0.21.1 logical_operator.h}, in declaration order. */
   private static final List<String> NATIVE_OPERATOR_TYPES =
@@ -98,6 +105,42 @@ class PlannerVocabularyTest {
     assertEquals(List.of(0, 1, 2, 3), codes(JoinType.values()));
     assertEquals(List.of(0, 1, 2), codes(ScanNodeTableType.values()));
     assertEquals(List.of(0, 2, 3, 4, 5, 6), codes(SemiMaskTargetType.values()));
+    assertEquals(List.of(0, 1, 2, 3, 4), codes(SemiMaskPosition.values()));
+    assertEquals(List.of(0, 1, 2), codes(SipDependency.values()));
+    assertEquals(List.of(0, 1, 2, 3), codes(SipDirection.values()));
+    assertEquals(List.of(0, 1, 2), codes(SemiMaskKeyType.values()));
+    assertEquals(List.of(0, 1), codes(AccumulateType.values()));
+  }
+
+  /**
+   * Each contiguous enum's last constant is cited in the planner fixture manifest as its native
+   * {@code NAME = code,} line, so codes and names match the tag.
+   */
+  @Test
+  void lastNativeCodesMatchTheManifestFacts() throws IOException {
+    String manifest = Files.readString(repositoryRoot().resolve(MANIFEST));
+    for (StableCode[] values :
+        List.<StableCode[]>of(
+            JoinType.values(),
+            SemiMaskPosition.values(),
+            SipDependency.values(),
+            SipDirection.values(),
+            SemiMaskKeyType.values(),
+            AccumulateType.values())) {
+      StableCode last = values[values.length - 1];
+      String fact = "\"text\": \"" + last.stableName() + " = " + last.stableCode() + ",\"";
+      assertTrue(manifest.contains(fact), fact);
+      assertEquals(values.length - 1, last.stableCode(), last.stableName());
+    }
+  }
+
+  private static Path repositoryRoot() {
+    for (Path dir = Path.of("").toAbsolutePath(); dir != null; dir = dir.getParent()) {
+      if (Files.exists(dir.resolve("settings.gradle.kts"))) {
+        return dir;
+      }
+    }
+    throw new IllegalStateException("cannot locate the repository root");
   }
 
   private static List<Integer> codes(StableCode[] values) {

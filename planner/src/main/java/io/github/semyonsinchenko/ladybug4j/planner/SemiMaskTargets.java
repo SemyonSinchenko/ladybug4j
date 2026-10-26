@@ -1,0 +1,124 @@
+package io.github.semyonsinchenko.ladybug4j.planner;
+
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpression;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Accumulate;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Extend;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.HashJoin;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Intersect;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.ScanNodeTable;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.SemiMasker;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * The operators a semi masker filters, derived from plan structure instead of native raw target
+ * pointers (design D6), so a rewrite that rebuilds operators cannot leave a target stale.
+ *
+ * <p>The owning join is the nearest {@code HashJoin} or {@code Intersect} reached from the masker
+ * through a chain of maskers: directly from the build root for {@code ON_BUILD}, or through an
+ * {@code Accumulate} at the probe root for {@code ON_PROBE}. The targets lie in the opposite
+ * subtree: for {@code SCAN_NODE}, every non-index scan of the key node; for {@code
+ * EXTEND_NBR_NODE}, every extension whose neighbour is the key node.
+ */
+public final class SemiMaskTargets {
+
+  private SemiMaskTargets() {}
+
+  /**
+   * The operator IDs of the targets of the semi masker at {@code maskerId}, in pre-order; empty
+   * when the opposite subtree holds none or the target type is unsupported.
+   *
+   * @throws PlannerInvariantException when the operator is not a semi masker, the masker is not
+   *     chained from a join root on the side its join's SIP position names, or its key is not a
+   *     join node ID
+   */
+  public static List<Integer> resolve(LogicalPlan plan, int maskerId) {
+    if (!(plan.operator(maskerId) instanceof SemiMasker masker)) {
+      throw new PlannerInvariantException("operator #" + maskerId + " is not a SEMI_MASKER");
+    }
+    List<LogicalOperator> operators = plan.operators();
+    int[] parent = new int[operators.size()];
+    int[] size = new int[operators.size()];
+    index(plan.root(), 0, -1, parent, size);
+
+    int below = maskerId;
+    int current = parent[maskerId];
+    while (current >= 0 && operators.get(current) instanceof SemiMasker) {
+      below = current;
+      current = parent[current];
+    }
+    boolean accumulated = current >= 0 && operators.get(current) instanceof Accumulate;
+    if (accumulated) {
+      below = current;
+      current = parent[current];
+    }
+    if (current < 0) {
+      throw new PlannerInvariantException("SEMI_MASKER is not chained from a join root");
+    }
+    List<PropertyExpression> keys;
+    SemiMaskPosition position;
+    switch (operators.get(current)) {
+      case HashJoin join -> {
+        keys = join.joinNodeIds();
+        position = join.sipInfo().position();
+      }
+      case Intersect intersect -> {
+        keys = intersect.keyNodeIds();
+        position = intersect.sipInfo().position();
+      }
+      default -> throw new PlannerInvariantException("SEMI_MASKER is not chained from a join root");
+    }
+    boolean onProbe = below == current + 1;
+    if (onProbe != accumulated
+        || position != (onProbe ? SemiMaskPosition.ON_PROBE : SemiMaskPosition.ON_BUILD)) {
+      throw new PlannerInvariantException(
+          "SEMI_MASKER on the "
+              + (onProbe ? "probe" : "build")
+              + " side of a join with "
+              + position);
+    }
+    if (!keys.contains(masker.key())) {
+      throw new PlannerInvariantException(
+          "SEMI_MASKER key " + masker.key().uniqueName() + " is not a join node ID");
+    }
+
+    List<Integer> result = new ArrayList<>();
+    int child = current + 1;
+    for (int i = 0; i < operators.get(current).children().size(); i++) {
+      boolean opposite = onProbe ? i > 0 : i == 0;
+      if (opposite) {
+        for (int id = child; id < child + size[child]; id++) {
+          if (isTarget(operators.get(id), masker)) {
+            result.add(id);
+          }
+        }
+      }
+      child += size[child];
+    }
+    return result;
+  }
+
+  private static boolean isTarget(LogicalOperator operator, SemiMasker masker) {
+    return switch (masker.targetType()) {
+      case SCAN_NODE ->
+          operator instanceof ScanNodeTable scan
+              && scan.scanType() == ScanNodeTableType.SCAN
+              && scan.node().internalId().equals(masker.key());
+      case EXTEND_NBR_NODE ->
+          operator instanceof Extend extend && extend.nbrNode().internalId().equals(masker.key());
+      default -> false;
+    };
+  }
+
+  /** Fills the parent and subtree size of every pre-order position; returns the next position. */
+  private static int index(
+      LogicalOperator operator, int id, int parentId, int[] parent, int[] size) {
+    parent[id] = parentId;
+    int next = id + 1;
+    for (LogicalOperator child : operator.children()) {
+      next = index(child, next, id, parent, size);
+    }
+    size[id] = next - id;
+    return next;
+  }
+}

@@ -8,6 +8,7 @@ import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.RelExpression;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.TreeSet;
 
@@ -17,10 +18,10 @@ import java.util.TreeSet;
  *
  * <p>Every record derives its output {@link Schema} from its children with the native factorization
  * rule: the convenience constructors compute it, and the canonical constructor rejects a supplied
- * schema that differs. Construction also checks that every consumed expression is in the input
- * scope and that every group the operator's native rule requires flat is flat, throwing {@link
- * PlannerInvariantException} otherwise, so an operator can never consume a factorization domain it
- * has not declared.
+ * schema that differs. Construction fails with {@link PlannerInvariantException} only for a
+ * structurally malformed operator. Scope and required flatness are not enforced here: a
+ * flatten-free intermediate plan must be constructible, as in native {@code Optimizer::optimize}.
+ * {@link PlanValidator} enforces both at named checkpoints.
  *
  * <p>Lifetime: immutable plan state ({@code IMMUTABLE_PLAN}); safe to share between threads.
  */
@@ -43,6 +44,12 @@ public sealed interface LogicalOperator {
     return List.of();
   }
 
+  /**
+   * This operator over {@code children} (same count and order as {@link #children()}), with its
+   * schema re-derived. Returns {@code this} when every child is the identical object.
+   */
+  LogicalOperator withChildren(List<LogicalOperator> children);
+
   private static Schema checked(Schema supplied, Schema derived, LogicalOperatorType type) {
     if (supplied != null && !supplied.equals(derived)) {
       throw new PlannerInvariantException(type + " schema differs from its native rule");
@@ -50,12 +57,32 @@ public sealed interface LogicalOperator {
     return derived;
   }
 
-  /** Native {@code LogicalScanNodeTable}: a node's internal ID plus the scanned properties. */
+  /** Whether {@code next} holds exactly the objects of {@code current}. */
+  private static boolean sameChildren(List<LogicalOperator> current, List<LogicalOperator> next) {
+    if (current.size() != next.size()) {
+      throw new PlannerInvariantException(
+          "expected " + current.size() + " children, got " + next.size());
+    }
+    for (int i = 0; i < current.size(); i++) {
+      if (current.get(i) != next.get(i)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /**
+   * Native {@code LogicalScanNodeTable}: a node's internal ID plus the scanned properties. A chosen
+   * primary-key scan ({@code scanType == PRIMARY_KEY_SCAN} exactly when {@code primaryKeyScan} is
+   * present) and pushed predicates are optimizer rewrites; the planner emits a plain {@code SCAN}.
+   */
   record ScanNodeTable(
       NodeExpression node,
       List<Long> tableIds,
       List<PropertyExpression> properties,
       ScanNodeTableType scanType,
+      Optional<PrimaryKeyScan> primaryKeyScan,
+      List<PushedPredicate> pushedPredicates,
       List<PhysicalAlternative> alternatives,
       Schema schema)
       implements LogicalOperator {
@@ -65,9 +92,15 @@ public sealed interface LogicalOperator {
       tableIds = List.copyOf(tableIds);
       properties = List.copyOf(properties);
       Objects.requireNonNull(scanType, "scanType");
+      Objects.requireNonNull(primaryKeyScan, "primaryKeyScan");
+      pushedPredicates = List.copyOf(pushedPredicates);
       alternatives = List.copyOf(alternatives);
       OperatorSchemas.requireOwnProperties(node.uniqueName(), properties, "SCAN_NODE_TABLE");
       OperatorSchemas.requireNotInternalId(properties, "SCAN_NODE_TABLE");
+      if ((scanType == ScanNodeTableType.PRIMARY_KEY_SCAN) != primaryKeyScan.isPresent()) {
+        throw new PlannerInvariantException(
+            "SCAN_NODE_TABLE has a primary-key scan exactly when its type is PRIMARY_KEY_SCAN");
+      }
       schema =
           checked(
               schema,
@@ -80,7 +113,15 @@ public sealed interface LogicalOperator {
         List<Long> tableIds,
         List<PropertyExpression> properties,
         List<PhysicalAlternative> alternatives) {
-      this(node, tableIds, properties, ScanNodeTableType.SCAN, alternatives, null);
+      this(
+          node,
+          tableIds,
+          properties,
+          ScanNodeTableType.SCAN,
+          Optional.empty(),
+          List.of(),
+          alternatives,
+          null);
     }
 
     @Override
@@ -94,6 +135,12 @@ public sealed interface LogicalOperator {
     }
 
     @Override
+    public LogicalOperator withChildren(List<LogicalOperator> children) {
+      sameChildren(List.of(), children);
+      return this;
+    }
+
+    @Override
     public String printExpressions() {
       return node.internalId().render()
           + " "
@@ -101,7 +148,10 @@ public sealed interface LogicalOperator {
     }
   }
 
-  /** Native {@code LogicalExtend}: one non-recursive relationship hop from a bound node. */
+  /**
+   * Native {@code LogicalExtend}: one non-recursive relationship hop from a bound node, with the
+   * pushed property predicates of an optimizer rewrite.
+   */
   record Extend(
       NodeExpression boundNode,
       NodeExpression nbrNode,
@@ -109,6 +159,7 @@ public sealed interface LogicalOperator {
       ExtendDirection direction,
       boolean extendFromSource,
       List<PropertyExpression> properties,
+      List<PushedPredicate> pushedPredicates,
       LogicalOperator child,
       List<PhysicalAlternative> alternatives,
       Schema schema)
@@ -120,6 +171,7 @@ public sealed interface LogicalOperator {
       Objects.requireNonNull(rel, "rel");
       Objects.requireNonNull(direction, "direction");
       properties = List.copyOf(properties);
+      pushedPredicates = List.copyOf(pushedPredicates);
       Objects.requireNonNull(child, "child");
       alternatives = List.copyOf(alternatives);
       OperatorSchemas.requireOwnProperties(rel.uniqueName(), properties, "EXTEND");
@@ -153,6 +205,7 @@ public sealed interface LogicalOperator {
           direction,
           rel.srcNodeName().equals(boundNode.uniqueName()),
           properties,
+          List.of(),
           child,
           alternatives,
           null);
@@ -166,6 +219,24 @@ public sealed interface LogicalOperator {
     @Override
     public List<LogicalOperator> children() {
       return List.of(child);
+    }
+
+    @Override
+    public LogicalOperator withChildren(List<LogicalOperator> children) {
+      if (sameChildren(children(), children)) {
+        return this;
+      }
+      return new Extend(
+          boundNode,
+          nbrNode,
+          rel,
+          direction,
+          extendFromSource,
+          properties,
+          pushedPredicates,
+          children.getFirst(),
+          alternatives,
+          null);
     }
 
     /** Native {@code BaseLogicalExtend::getExpressionsForPrinting}. */
@@ -192,7 +263,6 @@ public sealed interface LogicalOperator {
       Objects.requireNonNull(nodeId, "nodeId");
       tableIds = List.copyOf(new TreeSet<>(tableIds));
       Objects.requireNonNull(child, "child");
-      OperatorSchemas.requireInScope(child.schema(), nodeId, "NODE_LABEL_FILTER");
       schema = checked(schema, child.schema(), LogicalOperatorType.NODE_LABEL_FILTER);
     }
 
@@ -208,6 +278,14 @@ public sealed interface LogicalOperator {
     @Override
     public List<LogicalOperator> children() {
       return List.of(child);
+    }
+
+    @Override
+    public LogicalOperator withChildren(List<LogicalOperator> children) {
+      if (sameChildren(children(), children)) {
+        return this;
+      }
+      return new NodeLabelFilter(nodeId, tableIds, children.getFirst());
     }
 
     @Override
@@ -243,6 +321,14 @@ public sealed interface LogicalOperator {
     }
 
     @Override
+    public LogicalOperator withChildren(List<LogicalOperator> children) {
+      if (sameChildren(children(), children)) {
+        return this;
+      }
+      return new Flatten(groupPos, children.getFirst());
+    }
+
+    @Override
     public String printExpressions() {
       return "";
     }
@@ -255,11 +341,7 @@ public sealed interface LogicalOperator {
     public Filter {
       Objects.requireNonNull(predicate, "predicate");
       Objects.requireNonNull(child, "child");
-      schema =
-          checked(
-              schema,
-              OperatorSchemas.filter(child.schema(), predicate),
-              LogicalOperatorType.FILTER);
+      schema = checked(schema, OperatorSchemas.filter(child.schema()), LogicalOperatorType.FILTER);
     }
 
     public Filter(BoundExpression predicate, LogicalOperator child) {
@@ -274,6 +356,14 @@ public sealed interface LogicalOperator {
     @Override
     public List<LogicalOperator> children() {
       return List.of(child);
+    }
+
+    @Override
+    public LogicalOperator withChildren(List<LogicalOperator> children) {
+      if (sameChildren(children(), children)) {
+        return this;
+      }
+      return new Filter(predicate, children.getFirst());
     }
 
     @Override
@@ -311,6 +401,14 @@ public sealed interface LogicalOperator {
     }
 
     @Override
+    public LogicalOperator withChildren(List<LogicalOperator> children) {
+      if (sameChildren(children(), children)) {
+        return this;
+      }
+      return new Projection(expressions, children.getFirst());
+    }
+
+    @Override
     public String printExpressions() {
       return BoundExpression.renderAll(expressions);
     }
@@ -335,9 +433,7 @@ public sealed interface LogicalOperator {
       }
       schema =
           checked(
-              schema,
-              OperatorSchemas.aggregate(child.schema(), keys, aggregates),
-              LogicalOperatorType.AGGREGATE);
+              schema, OperatorSchemas.aggregate(keys, aggregates), LogicalOperatorType.AGGREGATE);
     }
 
     public Aggregate(
@@ -356,6 +452,14 @@ public sealed interface LogicalOperator {
     @Override
     public List<LogicalOperator> children() {
       return List.of(child);
+    }
+
+    @Override
+    public LogicalOperator withChildren(List<LogicalOperator> children) {
+      if (sameChildren(children(), children)) {
+        return this;
+      }
+      return new Aggregate(keys, aggregates, children.getFirst(), alternatives);
     }
 
     /** Native {@code LogicalAggregate::getExpressionsForPrinting}, trailing separators included. */
@@ -383,9 +487,7 @@ public sealed interface LogicalOperator {
       if (keys.isEmpty()) {
         throw new PlannerInvariantException("DISTINCT without keys");
       }
-      schema =
-          checked(
-              schema, OperatorSchemas.distinct(child.schema(), keys), LogicalOperatorType.DISTINCT);
+      schema = checked(schema, OperatorSchemas.distinct(keys), LogicalOperatorType.DISTINCT);
     }
 
     public Distinct(List<BoundExpression> keys, LogicalOperator child) {
@@ -403,30 +505,61 @@ public sealed interface LogicalOperator {
     }
 
     @Override
+    public LogicalOperator withChildren(List<LogicalOperator> children) {
+      if (sameChildren(children(), children)) {
+        return this;
+      }
+      return new Distinct(keys, children.getFirst());
+    }
+
+    @Override
     public String printExpressions() {
       return BoundExpression.renderAll(keys);
     }
   }
 
-  /** Native {@code LogicalOrderBy} without a fused limit (top-k is an optimizer rewrite). */
+  /**
+   * Native {@code LogicalOrderBy}. A fused skip/limit (native top-k, {@code isTopK()} when a limit
+   * is present) is an optimizer rewrite; the planner emits neither.
+   */
   record OrderBy(
-      List<BoundExpression> keys, List<Boolean> ascending, LogicalOperator child, Schema schema)
+      List<BoundExpression> keys,
+      List<Boolean> ascending,
+      OptionalLong skip,
+      OptionalLong limit,
+      LogicalOperator child,
+      Schema schema)
       implements LogicalOperator {
 
     public OrderBy {
       keys = List.copyOf(keys);
       ascending = List.copyOf(ascending);
+      Objects.requireNonNull(skip, "skip");
+      Objects.requireNonNull(limit, "limit");
       Objects.requireNonNull(child, "child");
       if (keys.isEmpty() || keys.size() != ascending.size()) {
         throw new PlannerInvariantException("ORDER_BY needs one direction per key");
       }
       schema =
-          checked(
-              schema, OperatorSchemas.orderBy(child.schema(), keys), LogicalOperatorType.ORDER_BY);
+          checked(schema, OperatorSchemas.orderBy(child.schema()), LogicalOperatorType.ORDER_BY);
+    }
+
+    public OrderBy(
+        List<BoundExpression> keys,
+        List<Boolean> ascending,
+        OptionalLong skip,
+        OptionalLong limit,
+        LogicalOperator child) {
+      this(keys, ascending, skip, limit, child, null);
     }
 
     public OrderBy(List<BoundExpression> keys, List<Boolean> ascending, LogicalOperator child) {
-      this(keys, ascending, child, null);
+      this(keys, ascending, OptionalLong.empty(), OptionalLong.empty(), child, null);
+    }
+
+    /** Native {@code isTopK}: a fused limit is present. */
+    public boolean topK() {
+      return limit.isPresent();
     }
 
     @Override
@@ -439,10 +572,25 @@ public sealed interface LogicalOperator {
       return List.of(child);
     }
 
-    /** Native prints the keys followed by a space (and a fused skip/limit, never set here). */
+    @Override
+    public LogicalOperator withChildren(List<LogicalOperator> children) {
+      if (sameChildren(children(), children)) {
+        return this;
+      }
+      return new OrderBy(keys, ascending, skip, limit, children.getFirst());
+    }
+
+    /** Native: the keys and a space, then {@code SKIP n} and {@code LIMIT m} with no separator. */
     @Override
     public String printExpressions() {
-      return BoundExpression.renderAll(keys) + " ";
+      StringBuilder out = new StringBuilder(BoundExpression.renderAll(keys)).append(' ');
+      if (skip.isPresent()) {
+        out.append("SKIP ").append(skip.getAsLong());
+      }
+      if (limit.isPresent()) {
+        out.append("LIMIT ").append(limit.getAsLong());
+      }
+      return out.toString();
     }
   }
 
@@ -469,6 +617,14 @@ public sealed interface LogicalOperator {
     }
 
     @Override
+    public LogicalOperator withChildren(List<LogicalOperator> children) {
+      if (sameChildren(children(), children)) {
+        return this;
+      }
+      return new MultiplicityReducer(children.getFirst());
+    }
+
+    @Override
     public String printExpressions() {
       return "";
     }
@@ -485,7 +641,7 @@ public sealed interface LogicalOperator {
       if (skip.isEmpty() && limit.isEmpty()) {
         throw new PlannerInvariantException("LIMIT without skip or limit");
       }
-      schema = checked(schema, OperatorSchemas.limit(child.schema()), LogicalOperatorType.LIMIT);
+      schema = checked(schema, child.schema(), LogicalOperatorType.LIMIT);
     }
 
     public Limit(OptionalLong skip, OptionalLong limit, LogicalOperator child) {
@@ -503,6 +659,14 @@ public sealed interface LogicalOperator {
     }
 
     @Override
+    public LogicalOperator withChildren(List<LogicalOperator> children) {
+      if (sameChildren(children(), children)) {
+        return this;
+      }
+      return new Limit(skip, limit, children.getFirst());
+    }
+
+    @Override
     public String printExpressions() {
       StringBuilder out = new StringBuilder();
       if (skip.isPresent()) {
@@ -516,12 +680,13 @@ public sealed interface LogicalOperator {
   }
 
   /**
-   * Native {@code LogicalHashJoin} of type {@code INNER} on node internal IDs; probe is the first
-   * child. Several keys close a cycle.
+   * Native {@code LogicalHashJoin} on node internal IDs; probe is the first child. Several keys
+   * close a cycle. Every native join type is representable, but only {@code INNER} is supported.
    */
   record HashJoin(
       List<PropertyExpression> joinNodeIds,
       JoinType joinType,
+      SipInfo sipInfo,
       LogicalOperator probe,
       LogicalOperator build,
       List<PhysicalAlternative> alternatives,
@@ -531,12 +696,10 @@ public sealed interface LogicalOperator {
     public HashJoin {
       joinNodeIds = List.copyOf(joinNodeIds);
       Objects.requireNonNull(joinType, "joinType");
+      Objects.requireNonNull(sipInfo, "sipInfo");
       Objects.requireNonNull(probe, "probe");
       Objects.requireNonNull(build, "build");
       alternatives = List.copyOf(alternatives);
-      if (joinType != JoinType.INNER) {
-        throw new PlannerInvariantException("only INNER hash joins are planned");
-      }
       for (PropertyExpression key : joinNodeIds) {
         if (!key.isInternalId()) {
           throw new PlannerInvariantException("HASH_JOIN keys are internal IDs");
@@ -545,7 +708,7 @@ public sealed interface LogicalOperator {
       schema =
           checked(
               schema,
-              OperatorSchemas.hashJoin(probe.schema(), build.schema(), joinNodeIds, build),
+              OperatorSchemas.hashJoin(probe.schema(), build.schema(), joinNodeIds),
               LogicalOperatorType.HASH_JOIN);
     }
 
@@ -554,7 +717,7 @@ public sealed interface LogicalOperator {
         LogicalOperator probe,
         LogicalOperator build,
         List<PhysicalAlternative> alternatives) {
-      this(joinNodeIds, JoinType.INNER, probe, build, alternatives, null);
+      this(joinNodeIds, JoinType.INNER, SipInfo.NONE, probe, build, alternatives, null);
     }
 
     @Override
@@ -565,6 +728,15 @@ public sealed interface LogicalOperator {
     @Override
     public List<LogicalOperator> children() {
       return List.of(probe, build);
+    }
+
+    @Override
+    public LogicalOperator withChildren(List<LogicalOperator> children) {
+      if (sameChildren(children(), children)) {
+        return this;
+      }
+      return new HashJoin(
+          joinNodeIds, joinType, sipInfo, children.get(0), children.get(1), alternatives, null);
     }
 
     /** Native node-ID-only joins print their ID renderings sorted ({@code toStringOrdered}). */
@@ -583,6 +755,7 @@ public sealed interface LogicalOperator {
   record Intersect(
       PropertyExpression intersectNodeId,
       List<PropertyExpression> keyNodeIds,
+      SipInfo sipInfo,
       LogicalOperator probe,
       List<LogicalOperator> builds,
       Schema schema)
@@ -591,6 +764,7 @@ public sealed interface LogicalOperator {
     public Intersect {
       Objects.requireNonNull(intersectNodeId, "intersectNodeId");
       keyNodeIds = List.copyOf(keyNodeIds);
+      Objects.requireNonNull(sipInfo, "sipInfo");
       Objects.requireNonNull(probe, "probe");
       builds = List.copyOf(builds);
       List<Schema> buildSchemas = new ArrayList<>();
@@ -609,7 +783,7 @@ public sealed interface LogicalOperator {
         List<PropertyExpression> keyNodeIds,
         LogicalOperator probe,
         List<LogicalOperator> builds) {
-      this(intersectNodeId, keyNodeIds, probe, builds, null);
+      this(intersectNodeId, keyNodeIds, SipInfo.NONE, probe, builds, null);
     }
 
     @Override
@@ -623,6 +797,20 @@ public sealed interface LogicalOperator {
       result.add(probe);
       result.addAll(builds);
       return List.copyOf(result);
+    }
+
+    @Override
+    public LogicalOperator withChildren(List<LogicalOperator> children) {
+      if (sameChildren(children(), children)) {
+        return this;
+      }
+      return new Intersect(
+          intersectNodeId,
+          keyNodeIds,
+          sipInfo,
+          children.getFirst(),
+          children.subList(1, children.size()),
+          null);
     }
 
     @Override
@@ -660,6 +848,113 @@ public sealed interface LogicalOperator {
     }
 
     @Override
+    public LogicalOperator withChildren(List<LogicalOperator> children) {
+      if (sameChildren(children(), children)) {
+        return this;
+      }
+      return new CrossProduct(children.get(0), children.get(1));
+    }
+
+    @Override
+    public String printExpressions() {
+      return "";
+    }
+  }
+
+  /**
+   * Native {@code LogicalSemiMasker}: passes its child through and collects the offsets of {@code
+   * key} into the masks of its targets. Native holds raw target pointers; Ladybug4j derives the
+   * targets from plan structure ({@link SemiMaskTargets}), so rewrites cannot leave them stale.
+   */
+  record SemiMasker(
+      SemiMaskKeyType keyType,
+      SemiMaskTargetType targetType,
+      PropertyExpression key,
+      List<Long> nodeTableIds,
+      LogicalOperator child,
+      Schema schema)
+      implements LogicalOperator {
+
+    public SemiMasker {
+      Objects.requireNonNull(keyType, "keyType");
+      Objects.requireNonNull(targetType, "targetType");
+      Objects.requireNonNull(key, "key");
+      nodeTableIds = List.copyOf(nodeTableIds);
+      Objects.requireNonNull(child, "child");
+      schema = checked(schema, child.schema(), LogicalOperatorType.SEMI_MASKER);
+    }
+
+    public SemiMasker(
+        SemiMaskKeyType keyType,
+        SemiMaskTargetType targetType,
+        PropertyExpression key,
+        List<Long> nodeTableIds,
+        LogicalOperator child) {
+      this(keyType, targetType, key, nodeTableIds, child, null);
+    }
+
+    @Override
+    public LogicalOperatorType type() {
+      return LogicalOperatorType.SEMI_MASKER;
+    }
+
+    @Override
+    public List<LogicalOperator> children() {
+      return List.of(child);
+    }
+
+    @Override
+    public LogicalOperator withChildren(List<LogicalOperator> children) {
+      if (sameChildren(children(), children)) {
+        return this;
+      }
+      return new SemiMasker(keyType, targetType, key, nodeTableIds, children.getFirst());
+    }
+
+    @Override
+    public String printExpressions() {
+      return key.render();
+    }
+  }
+
+  /**
+   * Native {@code LogicalAccumulate} without a mark: materializes its child, the probe side of a
+   * probe-to-build SIP join, and keeps every in-scope expression.
+   */
+  record Accumulate(AccumulateType accumulateType, LogicalOperator child, Schema schema)
+      implements LogicalOperator {
+
+    public Accumulate {
+      Objects.requireNonNull(accumulateType, "accumulateType");
+      Objects.requireNonNull(child, "child");
+      schema =
+          checked(
+              schema, OperatorSchemas.accumulate(child.schema()), LogicalOperatorType.ACCUMULATE);
+    }
+
+    public Accumulate(AccumulateType accumulateType, LogicalOperator child) {
+      this(accumulateType, child, null);
+    }
+
+    @Override
+    public LogicalOperatorType type() {
+      return LogicalOperatorType.ACCUMULATE;
+    }
+
+    @Override
+    public List<LogicalOperator> children() {
+      return List.of(child);
+    }
+
+    @Override
+    public LogicalOperator withChildren(List<LogicalOperator> children) {
+      if (sameChildren(children(), children)) {
+        return this;
+      }
+      return new Accumulate(accumulateType, children.getFirst());
+    }
+
+    @Override
     public String printExpressions() {
       return "";
     }
@@ -687,6 +982,12 @@ public sealed interface LogicalOperator {
     }
 
     @Override
+    public LogicalOperator withChildren(List<LogicalOperator> children) {
+      sameChildren(List.of(), children);
+      return this;
+    }
+
+    @Override
     public String printExpressions() {
       return "";
     }
@@ -710,6 +1011,12 @@ public sealed interface LogicalOperator {
     @Override
     public List<LogicalOperator> children() {
       return List.of();
+    }
+
+    @Override
+    public LogicalOperator withChildren(List<LogicalOperator> children) {
+      sameChildren(List.of(), children);
+      return this;
     }
 
     @Override

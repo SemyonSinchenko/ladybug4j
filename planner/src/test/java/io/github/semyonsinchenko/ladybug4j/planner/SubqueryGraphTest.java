@@ -16,7 +16,6 @@ import io.github.semyonsinchenko.ladybug4j.parser.expression.ExpressionType;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Filter;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.ScanNodeTable;
 import io.github.semyonsinchenko.ladybug4j.planner.SubqueryGraph.QueryGraphContext;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
@@ -77,17 +76,25 @@ class SubqueryGraphTest {
   @Test
   void canonicalRetentionDeduplicatesAndCapsEachRootKind() {
     CanonicalRetention retention = new CanonicalRetention();
-    List<LogicalOperator> retained = new ArrayList<>();
+    RetainedPlans retained = new RetainedPlans();
     for (int i = 0; i <= CanonicalRetention.MAX_NUM_PLANS; i++) {
       ScanNodeTable scan = new ScanNodeTable(a, List.of(0L), List.of(prop(a, "ID")), List.of());
       var predicate = comparison(ExpressionType.EQUALS, prop(a, "ID"), int64("_9_" + i, i));
-      assertTrue(retention.offer(retained, new Filter(predicate, scan)));
+      assertTrue(retention.offer(retained, candidate(new Filter(predicate, scan))));
     }
     assertEquals(17, retained.size());
-    assertTrue(retention.offer(retained, retained.getFirst()), "a duplicate is not truncation");
+    assertTrue(
+        retention.offer(retained, candidate(retained.plans().getFirst())),
+        "a duplicate is not truncation");
     ScanNodeTable another = new ScanNodeTable(a, List.of(0L), List.of(prop(a, "name")), List.of());
-    assertFalse(retention.offer(retained, another), "the 18th scan-rooted plan is rejected");
-    assertEquals(LogicalOperatorType.SCAN_NODE_TABLE, CanonicalRetention.rootType(retained.get(3)));
+    assertFalse(
+        retention.offer(retained, candidate(another)), "the 18th scan-rooted plan is rejected");
+    assertEquals(
+        LogicalOperatorType.SCAN_NODE_TABLE, CanonicalRetention.rootType(retained.plans().get(3)));
     assertFalse(retention.isFull(retained, LogicalOperatorType.HASH_JOIN));
+  }
+
+  private static SubgraphPlanRetention.Candidate candidate(LogicalOperator plan) {
+    return new SubgraphPlanRetention.Candidate(plan, plan.hashCode(), 0);
   }
 }

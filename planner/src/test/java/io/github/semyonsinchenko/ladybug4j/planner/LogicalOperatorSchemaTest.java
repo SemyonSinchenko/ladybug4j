@@ -25,6 +25,7 @@ import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.OrderBy;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Projection;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.ScanNodeTable;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 
@@ -63,10 +64,11 @@ class LogicalOperatorSchemaTest {
   }
 
   @Test
-  void extendRequiresItsBoundGroupFlattenedExplicitly() {
-    assertThrows(
-        PlannerInvariantException.class,
-        () -> new Extend(a, b, ab, ExtendDirection.FWD, List.of(), scanA(), List.of()));
+  void extendOverAnUnflatBoundGroupIsConstructibleAndNeedsAFlatten() {
+    Extend unflat = new Extend(a, b, ab, ExtendDirection.FWD, List.of(), scanA(), List.of());
+    assertFalse(unflat.schema().group(0).flat());
+    assertEquals(Set.of(0), FlattenRules.childFlattens(unflat, 0, scanA().schema()));
+    assertEquals(extendAToB(), FlattenRules.flattenChildren(unflat));
   }
 
   @Test
@@ -97,20 +99,21 @@ class LogicalOperatorSchemaTest {
   }
 
   @Test
-  void outOfScopeExpressionIsRejected() {
+  void outOfScopeExpressionIsDerivedAsNativeWouldPlaceIt() {
     BoundExpression predicate = comparison(ExpressionType.EQUALS, prop(b, "ID"), int64("_9_1", 1));
-    assertThrows(PlannerInvariantException.class, () -> new Filter(predicate, scanA()));
-    assertThrows(
-        PlannerInvariantException.class, () -> new Projection(List.of(prop(b, "name")), scanA()));
+    assertEquals(scanA().schema(), new Filter(predicate, scanA()).schema());
+    Schema projected = new Projection(List.of(prop(b, "name")), scanA()).schema();
+    assertTrue(projected.group(projected.groupPos(prop(b, "name"))).singleState());
   }
 
   @Test
   void distinctRequiresEveryDependentGroupFlat() {
     List<BoundExpression> keys = List.of(prop(a, "name"));
     assertEquals(Set.of(0), OperatorSchemas.distinctFlattens(scanA().schema(), keys));
-    assertThrows(PlannerInvariantException.class, () -> new Distinct(keys, scanA()));
+    Distinct unflat = new Distinct(keys, scanA());
     Distinct distinct = new Distinct(keys, new Flatten(0, scanA()));
-    assertEquals(1, distinct.schema().groups().size());
+    assertEquals(distinct.schema(), unflat.schema());
+    assertEquals(distinct, FlattenRules.flattenChildren(unflat));
   }
 
   @Test
@@ -158,6 +161,40 @@ class LogicalOperatorSchemaTest {
     assertThrows(
         PlannerInvariantException.class,
         () ->
-            new ScanNodeTable(a, List.of(0L), List.of(), ScanNodeTableType.SCAN, List.of(), wrong));
+            new ScanNodeTable(
+                a,
+                List.of(0L),
+                List.of(),
+                ScanNodeTableType.SCAN,
+                Optional.empty(),
+                List.of(),
+                List.of(),
+                wrong));
+  }
+
+  @Test
+  void malformedOperatorsAreRejectedAtConstruction() {
+    assertThrows(PlannerInvariantException.class, () -> new Flatten(1, scanA()));
+    assertThrows(PlannerInvariantException.class, () -> new Distinct(List.of(), scanA()));
+    assertThrows(
+        PlannerInvariantException.class,
+        () ->
+            new Extend(
+                b,
+                a,
+                ab,
+                ExtendDirection.FWD,
+                true,
+                List.of(),
+                List.of(),
+                scanA(),
+                List.of(),
+                null));
+  }
+
+  @Test
+  void flattenOfAFlatGroupDerivesAnUnchangedSchema() {
+    Flatten flat = new Flatten(0, scanA());
+    assertEquals(flat.schema(), new Flatten(0, flat).schema());
   }
 }

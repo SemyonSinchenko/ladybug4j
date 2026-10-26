@@ -12,8 +12,8 @@ import java.util.Set;
 /**
  * The {@code planner} contract catalog: exactly one support entry for every public contract type of
  * this module. The implemented entries claim unoptimized read-only planning of the binder's
- * benchmark subset only; join-order choice by cost and physical access selection belong to later
- * stages.
+ * benchmark subset only, plus the plan representation an optimizer rewrites; join-order choice by
+ * cost and physical access selection belong to later stages.
  */
 public final class PlannerContracts {
 
@@ -27,7 +27,8 @@ public final class PlannerContracts {
           "LBJ-planner-planner",
           Set.of(),
           "deterministic statistics-free reference plans for single-part MATCH ... [WHERE] "
-              + "RETURN queries; cost-based join order and access selection are optimizer scope");
+              + "RETURN queries, and assembly of a complete plan from chosen query-graph plans; "
+              + "cost-based join order and access selection are optimizer scope");
 
   /** Native planning errors. */
   public static final SupportEntry PLANNER_EXCEPTION =
@@ -50,7 +51,7 @@ public final class PlannerContracts {
           "LBJ-planner-join-order-enumerator",
           Set.of(),
           "native DP over base scans, INL extends, node-ID hash joins, and WCOJ intersections "
-              + "with native limits and canonical statistics-free retention; no cost model");
+              + "with native limits and canonical or cost-based retention; no estimator");
 
   /** Enumerated complete plans of one query graph. */
   public static final SupportEntry ENUMERATED_PLANS =
@@ -68,7 +69,7 @@ public final class PlannerContracts {
           "SubgraphPlanRetention",
           "LBJ-planner-subgraph-plan-retention",
           Set.of(),
-          "per-subgraph plan retention boundary; cost-based retention is optimizer scope");
+          "per-subgraph plan retention boundary over fingerprinted candidates");
 
   /** Statistics-free retention. */
   public static final SupportEntry CANONICAL_RETENTION =
@@ -88,7 +89,8 @@ public final class PlannerContracts {
           PLAN,
           "native-shaped scan, extend, label filter, flatten, filter, projection, aggregate, "
               + "distinct, order-by, multiplicity reducer, limit, hash join, intersect, cross "
-              + "product, dummy scan, and empty result with native factorization rules");
+              + "product, dummy scan, empty result, semi masker, and accumulate with native "
+              + "schema derivation and copy-on-write children; checks run at checkpoints");
 
   /** Native operator type vocabulary. */
   public static final SupportEntry LOGICAL_OPERATOR_TYPE =
@@ -106,7 +108,7 @@ public final class PlannerContracts {
           "LogicalPlan",
           "LBJ-planner-logical-plan",
           PLAN,
-          "unoptimized operator tree plus result columns");
+          "operator tree, result columns, positional operator IDs, and optional estimates");
 
   /** Factorization schema. */
   public static final SupportEntry SCHEMA =
@@ -152,7 +154,7 @@ public final class PlannerContracts {
           "JoinType",
           "LBJ-planner-join-type",
           Set.of(),
-          "native codes; only INNER joins are planned");
+          "native codes; every kind is representable, only INNER is supported");
 
   /** Scan type vocabulary. */
   public static final SupportEntry SCAN_NODE_TABLE_TYPE =
@@ -161,7 +163,8 @@ public final class PlannerContracts {
           "ScanNodeTableType",
           "LBJ-planner-scan-node-table-type",
           Set.of(),
-          "native codes; the planner emits SCAN only");
+          "native codes; the planner emits SCAN, rewrites choose PRIMARY_KEY_SCAN, "
+              + "SECONDARY_INDEX_SCAN is unsupported");
 
   /** Semi-mask target vocabulary. */
   public static final SupportEntry SEMI_MASK_TARGET_TYPE =
@@ -170,7 +173,157 @@ public final class PlannerContracts {
           "SemiMaskTargetType",
           "LBJ-planner-semi-mask-target-type",
           Set.of(),
-          "native codes for semi-mask candidates");
+          "native codes; SCAN_NODE and EXTEND_NBR_NODE targets are supported");
+
+  /** Checkpoint validation. */
+  public static final SupportEntry PLAN_VALIDATOR =
+      implemented(
+          "planner",
+          "PlanValidator",
+          "LBJ-planner-plan-validator",
+          Set.of(),
+          "flatten-free, planner-output, factorized, and physical-mapping checkpoints over "
+              + "scope, flatness, coverage, conjuncts, result columns, and rewrite fields");
+
+  /** Copy-on-write rewrites. */
+  public static final SupportEntry PLAN_REWRITES =
+      implemented(
+          "planner",
+          "PlanRewrites",
+          "LBJ-planner-plan-rewrites",
+          Set.of(),
+          "positional replacement and bottom-up transformation rebuilding only the changed path");
+
+  /** Estimate side table. */
+  public static final SupportEntry PLAN_ESTIMATES =
+      implemented(
+          "planner",
+          "PlanEstimates",
+          "LBJ-planner-plan-estimates",
+          PLAN,
+          "cardinality and cost per operator ID, outside plan equality; no estimator");
+
+  /** Cost boundary of cost-based retention. */
+  public static final SupportEntry PLAN_COST_MODEL =
+      implemented(
+          "planner",
+          "PlanCostModel",
+          "LBJ-planner-plan-cost-model",
+          Set.of(),
+          "plan cost boundary; the estimator is optimizer scope");
+
+  /** Native cost-based retention. */
+  public static final SupportEntry COST_BASED_RETENTION =
+      implemented(
+          "planner",
+          "CostBasedRetention",
+          "LBJ-planner-cost-based-retention",
+          Set.of(),
+          "one plan per factorization key, strictly cheaper replaces, native cap of 17");
+
+  /** Retained plans of one subgraph. */
+  public static final SupportEntry RETAINED_PLANS =
+      implemented(
+          "planner",
+          "RetainedPlans",
+          "LBJ-planner-retained-plans",
+          Set.of(),
+          "plans with fingerprints, factorization keys, and costs");
+
+  /** Flatten strip and reconstruction. */
+  public static final SupportEntry FACTORIZATION =
+      implemented(
+          "planner",
+          "Factorization",
+          "LBJ-planner-factorization",
+          Set.of(),
+          "strip and reconstruct flattens with the planner's flatten rules");
+
+  /** Structural semi-mask target resolution. */
+  public static final SupportEntry SEMI_MASK_TARGETS =
+      implemented(
+          "planner",
+          "SemiMaskTargets",
+          "LBJ-planner-semi-mask-targets",
+          Set.of(),
+          "scan and extend-neighbour targets of a masker chained from a join root");
+
+  /** Hash-join and intersection SIP information. */
+  public static final SupportEntry SIP_INFO =
+      implemented(
+          "planner",
+          "SipInfo",
+          "LBJ-planner-sip-info",
+          PLAN,
+          "native position, dependency, and direction; build-to-probe and probe-to-build forms");
+
+  /** Semi-mask position vocabulary. */
+  public static final SupportEntry SEMI_MASK_POSITION =
+      implemented(
+          "planner",
+          "SemiMaskPosition",
+          "LBJ-planner-semi-mask-position",
+          Set.of(),
+          "native codes");
+
+  /** SIP dependency vocabulary. */
+  public static final SupportEntry SIP_DEPENDENCY =
+      implemented(
+          "planner", "SipDependency", "LBJ-planner-sip-dependency", Set.of(), "native codes");
+
+  /** SIP direction vocabulary. */
+  public static final SupportEntry SIP_DIRECTION =
+      implemented(
+          "planner",
+          "SipDirection",
+          "LBJ-planner-sip-direction",
+          Set.of(),
+          "native codes; FORCE_BUILD_TO_PROBE is unsupported");
+
+  /** Semi-mask key vocabulary. */
+  public static final SupportEntry SEMI_MASK_KEY_TYPE =
+      implemented(
+          "planner",
+          "SemiMaskKeyType",
+          "LBJ-planner-semi-mask-key-type",
+          Set.of(),
+          "native codes; NODE keys are supported");
+
+  /** Accumulate vocabulary. */
+  public static final SupportEntry ACCUMULATE_TYPE =
+      implemented(
+          "planner",
+          "AccumulateType",
+          "LBJ-planner-accumulate-type",
+          Set.of(),
+          "native codes; REGULAR is supported");
+
+  /** Index mode of a chosen primary-key scan. */
+  public static final SupportEntry INDEX_ACCESS_MODE =
+      implemented(
+          "planner",
+          "IndexAccessMode",
+          "LBJ-planner-index-access-mode",
+          Set.of(),
+          "native or rebuilt index, re-checked by the physical mapper");
+
+  /** Chosen primary-key scan. */
+  public static final SupportEntry PRIMARY_KEY_SCAN =
+      implemented(
+          "planner",
+          "PrimaryKeyScan",
+          "LBJ-planner-primary-key-scan",
+          PLAN,
+          "single-table primary-key equality with a constant; range keys are not representable");
+
+  /** Pushed scan and extend predicates. */
+  public static final SupportEntry PUSHED_PREDICATE =
+      implemented(
+          "planner",
+          "PushedPredicate",
+          "LBJ-planner-pushed-predicate",
+          PLAN,
+          "zone-map hints in native column-predicate form, always also filtered");
 
   /** Internal planner defect. */
   public static final SupportEntry PLANNER_INVARIANT_EXCEPTION =
@@ -203,6 +356,23 @@ public final class PlannerContracts {
         JOIN_TYPE,
         SCAN_NODE_TABLE_TYPE,
         SEMI_MASK_TARGET_TYPE,
+        PLAN_VALIDATOR,
+        PLAN_REWRITES,
+        PLAN_ESTIMATES,
+        PLAN_COST_MODEL,
+        COST_BASED_RETENTION,
+        RETAINED_PLANS,
+        FACTORIZATION,
+        SEMI_MASK_TARGETS,
+        SIP_INFO,
+        SEMI_MASK_POSITION,
+        SIP_DEPENDENCY,
+        SIP_DIRECTION,
+        SEMI_MASK_KEY_TYPE,
+        ACCUMULATE_TYPE,
+        INDEX_ACCESS_MODE,
+        PRIMARY_KEY_SCAN,
+        PUSHED_PREDICATE,
         PLANNER_INVARIANT_EXCEPTION);
   }
 }

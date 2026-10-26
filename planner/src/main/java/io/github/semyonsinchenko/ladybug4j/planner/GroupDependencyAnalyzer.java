@@ -132,11 +132,4 @@ final class GroupDependencyAnalyzer {
     }
     return leading;
   }
-
-  /** Native {@code validateAtMostOneUnFlatGroup}. */
-  static void requireAtMostOneUnflat(Schema schema, SortedSet<Integer> groups) {
-    if (unflat(schema, groups).size() > 1) {
-      throw new PlannerInvariantException("more than one unflat factorization group " + groups);
-    }
-  }
 }

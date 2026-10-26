@@ -6,23 +6,34 @@ import static io.github.semyonsinchenko.ladybug4j.planner.TestExpressions.node;
 import static io.github.semyonsinchenko.ladybug4j.planner.TestExpressions.prop;
 import static io.github.semyonsinchenko.ladybug4j.planner.TestExpressions.rel;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.NodeExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.RelExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundStatementResult;
 import io.github.semyonsinchenko.ladybug4j.binder.QueryGraph;
+import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ExpressionType;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.CrossProduct;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Distinct;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Extend;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Filter;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Flatten;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.HashJoin;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Limit;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.MultiplicityReducer;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.OrderBy;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Projection;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.ScanNodeTable;
+import io.github.semyonsinchenko.ladybug4j.planner.PhysicalAlternative.PrimaryKeyLookupCandidate;
+import io.github.semyonsinchenko.ladybug4j.planner.PlanValidator.Checkpoint;
 import java.util.List;
+import java.util.Optional;
+import java.util.OptionalLong;
 import org.junit.jupiter.api.Test;
 
 class PlanValidatorTest {
@@ -73,11 +84,229 @@ class PlanValidatorTest {
         () -> PlanValidator.validateGraphPlan(unfiltered, graph, List.of(predicate)));
   }
 
+  // Checkpoints.
+
+  private static final BoundStatementResult NO_RESULT = new BoundStatementResult(List.of());
+
+  private static void validate(LogicalOperator root, Checkpoint checkpoint) {
+    PlanValidator.validateOperators(new LogicalPlan(root, NO_RESULT), checkpoint);
+  }
+
+  /** Validation fails at {@code checkpoint}, naming it and the operator ID. */
+  private static void assertRejected(LogicalOperator root, Checkpoint checkpoint, int id) {
+    PlannerInvariantException e =
+        assertThrows(PlannerInvariantException.class, () -> validate(root, checkpoint));
+    assertTrue(
+        e.getMessage().startsWith(checkpoint + " checkpoint, operator #" + id + " "),
+        e.getMessage());
+  }
+
   @Test
-  void unflattenedGroupIsRejectedAtConstruction() {
+  void outOfScopeExpressionIsRejectedAtEveryCheckpoint() {
+    BoundExpression foreign = comparison(ExpressionType.EQUALS, prop(b, "ID"), int64("_9_1", 1));
+    LogicalOperator filter =
+        new Filter(foreign, new ScanNodeTable(a, List.of(0L), List.of(), List.of()));
+    for (Checkpoint checkpoint : Checkpoint.values()) {
+      assertRejected(filter, checkpoint, 0);
+    }
+  }
+
+  @Test
+  void unflatInputIsConstructibleButOnlyFlattenFreeAcceptsIt() {
+    LogicalOperator unflat =
+        new Extend(a, b, ab, ExtendDirection.FWD, List.of(), scanA(), List.of());
+    Distinct distinct = new Distinct(List.of(b.internalId()), unflat);
+    assertEquals(1, distinct.schema().groups().size());
+    assertDoesNotThrow(() -> validate(distinct, Checkpoint.FLATTEN_FREE));
+    for (Checkpoint checkpoint :
+        List.of(Checkpoint.PLANNER_OUTPUT, Checkpoint.FACTORIZED, Checkpoint.PHYSICAL_MAPPING)) {
+      assertRejected(distinct, checkpoint, 0);
+    }
+  }
+
+  @Test
+  void flattensAreRejectedInFlattenFreePlansAndWhenRedundant() {
+    LogicalOperator flat = new Flatten(0, scanA());
+    assertRejected(flat, Checkpoint.FLATTEN_FREE, 0);
+    assertDoesNotThrow(() -> validate(flat, Checkpoint.FACTORIZED));
+    LogicalOperator redundant = new Flatten(0, flat);
+    for (Checkpoint checkpoint : Checkpoint.values()) {
+      assertRejected(redundant, checkpoint, 0);
+    }
+  }
+
+  @Test
+  void nonInnerJoinIsPrintableButUnsupported() {
+    LogicalOperator nbrScan = new ScanNodeTable(b, List.of(1L), List.of(), List.of());
+    HashJoin left =
+        new HashJoin(
+            List.of(b.internalId()),
+            JoinType.LEFT,
+            SipInfo.NONE,
+            extended(scanA()),
+            nbrScan,
+            List.of(),
+            null);
+    assertTrue(new LogicalPlan(left, NO_RESULT).explain().startsWith("#0 HASH_JOIN[b._ID]\n"));
+    for (Checkpoint checkpoint : Checkpoint.values()) {
+      UnsupportedFeatureException e =
+          assertThrows(UnsupportedFeatureException.class, () -> validate(left, checkpoint));
+      assertTrue(e.getMessage().contains("LEFT join"), e.getMessage());
+    }
+  }
+
+  @Test
+  void plannerOutputRejectsEstimates() {
+    LogicalPlan plan = new LogicalPlan(scanA(), NO_RESULT);
+    LogicalPlan estimated = plan.withEstimates(PlanEstimates.builder(plan).set(0, 1, 1).build());
     assertThrows(
         PlannerInvariantException.class,
-        () -> new Extend(a, b, ab, ExtendDirection.FWD, List.of(), scanA(), List.of()));
+        () -> PlanValidator.validateOperators(estimated, Checkpoint.PLANNER_OUTPUT));
+    assertDoesNotThrow(() -> PlanValidator.validateOperators(estimated, Checkpoint.FACTORIZED));
+  }
+
+  // Top-k.
+
+  @Test
+  void topKOrderByPrintsNativelyAndReplacesTheLimit() {
+    LogicalOperator scan = new ScanNodeTable(a, List.of(0L), List.of(prop(a, "name")), List.of());
+    OrderBy topK =
+        new OrderBy(
+            List.of(prop(a, "name")),
+            List.of(true),
+            OptionalLong.empty(),
+            OptionalLong.of(1),
+            scan);
+    assertEquals("a.name LIMIT 1", topK.printExpressions());
+    OrderBy skipped =
+        new OrderBy(
+            List.of(prop(a, "name")), List.of(true), OptionalLong.of(2), OptionalLong.of(1), scan);
+    assertEquals("a.name SKIP 2LIMIT 1", skipped.printExpressions());
+    assertDoesNotThrow(() -> validate(topK, Checkpoint.FACTORIZED));
+    assertRejected(topK, Checkpoint.PLANNER_OUTPUT, 0);
+    LogicalOperator limited =
+        new Limit(OptionalLong.empty(), OptionalLong.of(1), new MultiplicityReducer(topK));
+    assertRejected(limited, Checkpoint.PHYSICAL_MAPPING, 0);
+  }
+
+  // Chosen primary-key scans.
+
+  private ScanNodeTable primaryKeyScan(
+      NodeExpression node, List<Long> tables, PrimaryKeyScan key, List<PhysicalAlternative> alts) {
+    return new ScanNodeTable(
+        node,
+        tables,
+        List.of(prop(node, "name")),
+        ScanNodeTableType.PRIMARY_KEY_SCAN,
+        Optional.of(key),
+        List.of(),
+        alts,
+        null);
+  }
+
+  @Test
+  void primaryKeyScanRulesHoldAtEveryRewriteCheckpoint() {
+    PrimaryKeyScan key =
+        new PrimaryKeyScan(prop(a, "ID"), int64("_6_1", 1), IndexAccessMode.REBUILT);
+    ScanNodeTable valid = primaryKeyScan(a, List.of(0L), key, List.of());
+    assertTrue(valid.schema().group(0).singleState());
+    LogicalPlan plan = new LogicalPlan(valid, NO_RESULT);
+    assertTrue(plan.explain().contains("  scan: PRIMARY_KEY_SCAN(_0_a.ID=1) mode=REBUILT\n"));
+    assertEquals("IndexScan(a)", plan.encodeJoin());
+    List<ScanNodeTable> invalid =
+        List.of(
+            primaryKeyScan(
+                a,
+                List.of(0L),
+                new PrimaryKeyScan(prop(a, "name"), int64("_6_1", 1), IndexAccessMode.NATIVE),
+                List.of()),
+            primaryKeyScan(a, List.of(0L, 1L), key, List.of()),
+            primaryKeyScan(
+                a,
+                List.of(0L),
+                new PrimaryKeyScan(prop(a, "ID"), prop(a, "name"), IndexAccessMode.NATIVE),
+                List.of()),
+            primaryKeyScan(
+                a,
+                List.of(0L),
+                key,
+                List.of(new PrimaryKeyLookupCandidate(prop(a, "ID"), int64("_6_1", 1)))));
+    for (Checkpoint checkpoint : Checkpoint.values()) {
+      if (checkpoint != Checkpoint.PLANNER_OUTPUT) {
+        assertDoesNotThrow(() -> validate(valid, checkpoint));
+      }
+      for (ScanNodeTable scan : invalid) {
+        assertRejected(scan, checkpoint, 0);
+      }
+    }
+    assertRejected(valid, Checkpoint.PLANNER_OUTPUT, 0);
+    assertThrows(
+        PlannerInvariantException.class,
+        () ->
+            new ScanNodeTable(
+                a,
+                List.of(0L),
+                List.of(),
+                ScanNodeTableType.SCAN,
+                Optional.of(key),
+                List.of(),
+                List.of(),
+                null));
+  }
+
+  @Test
+  void secondaryIndexScanIsUnsupported() {
+    ScanNodeTable secondary =
+        new ScanNodeTable(
+            a,
+            List.of(0L),
+            List.of(),
+            ScanNodeTableType.SECONDARY_INDEX_SCAN,
+            Optional.empty(),
+            List.of(),
+            List.of(),
+            null);
+    UnsupportedFeatureException e =
+        assertThrows(
+            UnsupportedFeatureException.class, () -> validate(secondary, Checkpoint.FACTORIZED));
+    assertTrue(e.getMessage().contains("secondary index scan"), e.getMessage());
+  }
+
+  // Pushed predicates.
+
+  private LogicalOperator pushed(BoundExpression conjunct, boolean filtered) {
+    ScanNodeTable scan =
+        new ScanNodeTable(
+            a,
+            List.of(0L),
+            List.of(prop(a, "ID"), prop(a, "name")),
+            ScanNodeTableType.SCAN,
+            Optional.empty(),
+            List.of(new PushedPredicate(prop(a, "ID"), conjunct)),
+            List.of(),
+            null);
+    return filtered ? new Filter(conjunct, scan) : scan;
+  }
+
+  @Test
+  void pushedPredicatesAreConvertibleHintsThatAFilterStillApplies() {
+    BoundExpression reversed =
+        comparison(ExpressionType.LESS_THAN, int64("_6_3", 3), prop(a, "ID"));
+    LogicalOperator valid = pushed(reversed, true);
+    assertDoesNotThrow(() -> validate(valid, Checkpoint.PHYSICAL_MAPPING));
+    assertTrue(
+        new LogicalPlan(valid, NO_RESULT)
+            .explain()
+            .contains("  predicates: _0_a.ID: LESS_THAN(3,a.ID)\n"));
+    BoundExpression twoProperties = comparison(ExpressionType.EQUALS, prop(a, "ID"), prop(a, "ID"));
+    BoundExpression otherProperty =
+        comparison(ExpressionType.EQUALS, prop(a, "name"), int64("_6_3", 3));
+    for (Checkpoint checkpoint : Checkpoint.values()) {
+      assertRejected(pushed(reversed, false), checkpoint, 0);
+      assertRejected(pushed(twoProperties, true), checkpoint, 1);
+      assertRejected(pushed(otherProperty, true), checkpoint, 1);
+    }
+    assertRejected(valid, Checkpoint.PLANNER_OUTPUT, 1);
   }
 
   @Test

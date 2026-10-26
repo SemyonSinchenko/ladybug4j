@@ -4,6 +4,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.semyonsinchenko.ladybug4j.binder.Binder;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundStatement;
 import io.github.semyonsinchenko.ladybug4j.binder.RecursivePath;
 import io.github.semyonsinchenko.ladybug4j.binder.UnsupportedCasts;
 import io.github.semyonsinchenko.ladybug4j.binder.UnsupportedExpressions;
@@ -23,8 +25,14 @@ import io.github.semyonsinchenko.ladybug4j.function.UnsupportedBuiltin;
 import io.github.semyonsinchenko.ladybug4j.main.DdlExecution;
 import io.github.semyonsinchenko.ladybug4j.main.LadybugSupportRegistry;
 import io.github.semyonsinchenko.ladybug4j.main.WritePath;
+import io.github.semyonsinchenko.ladybug4j.main.binder.BinderFixtures;
 import io.github.semyonsinchenko.ladybug4j.parser.Parser;
+import io.github.semyonsinchenko.ladybug4j.planner.JoinType;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.HashJoin;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperatorType;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalPlan;
+import io.github.semyonsinchenko.ladybug4j.planner.PlanRewrites;
+import io.github.semyonsinchenko.ladybug4j.planner.PlanValidator;
 import io.github.semyonsinchenko.ladybug4j.planner.Planner;
 import io.github.semyonsinchenko.ladybug4j.storage.CheckpointApplication;
 import io.github.semyonsinchenko.ladybug4j.storage.Spilling;
@@ -193,7 +201,43 @@ class ProposalPlaceholderAuditTest {
         "planner",
         "LBJ-planner-unsupported-plans",
         () -> Planner.requireSupported(LogicalOperatorType.INSERT)),
+    new Row(
+        "planner optimizer-only operators",
+        "planner",
+        "LBJ-planner-unsupported-plans",
+        () -> Planner.requireSupported(LogicalOperatorType.SEMI_MASKER)),
+    new Row(
+        "planner non-inner joins",
+        "planner",
+        "LBJ-planner-unsupported-plans",
+        ProposalPlaceholderAuditTest::validateLeftJoin),
   };
+
+  /** Query 2's reference plan with its hash join turned into a left join. */
+  private static void validateLeftJoin() {
+    BoundStatement statement =
+        Binder.bind(
+            BinderFixtures.parse("MATCH (p:Person)<-[:postHasCreator]-(post:Post) RETURN post.ID"),
+            BinderFixtures.benchmarkSnapshot(),
+            FunctionRegistry.builtIn());
+    LogicalPlan plan = Planner.plan(statement);
+    int joinId = 0;
+    while (!(plan.operator(joinId) instanceof HashJoin)) {
+      joinId++;
+    }
+    HashJoin join = (HashJoin) plan.operator(joinId);
+    HashJoin left =
+        new HashJoin(
+            join.joinNodeIds(),
+            JoinType.LEFT,
+            join.sipInfo(),
+            join.probe(),
+            join.build(),
+            join.alternatives(),
+            null);
+    PlanValidator.validate(
+        PlanRewrites.replace(plan, joinId, left), statement, PlanValidator.Checkpoint.FACTORIZED);
+  }
 
   @Test
   void everyProposalPlaceholderAreaResolvesToOneCorrectlyLocatedEntry(@TempDir Path tempDir) {

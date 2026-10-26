@@ -6,7 +6,6 @@ import static io.github.semyonsinchenko.ladybug4j.planner.TestExpressions.int64;
 import static io.github.semyonsinchenko.ladybug4j.planner.TestExpressions.node;
 import static io.github.semyonsinchenko.ladybug4j.planner.TestExpressions.prop;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.NodeExpression;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ExpressionType;
@@ -71,9 +70,6 @@ class GroupDependencyAnalyzerTest {
     Schema schema = threeGroups();
     assertEquals(1, GroupDependencyAnalyzer.leadingGroup(schema, new TreeSet<>(Set.of(0, 1))));
     assertEquals(0, GroupDependencyAnalyzer.leadingGroup(schema, new TreeSet<>(Set.of(0))));
-    assertThrows(
-        PlannerInvariantException.class,
-        () -> GroupDependencyAnalyzer.requireAtMostOneUnflat(schema, new TreeSet<>(Set.of(1, 2))));
   }
 
   @Test
