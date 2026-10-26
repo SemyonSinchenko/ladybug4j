@@ -42,7 +42,10 @@ public final class StringKernelPolicy {
     }
   }
 
-  /** One measured shape bucket. Bounds are inclusive. */
+  /**
+   * One shape bucket. Bounds are inclusive. {@code note} names the measurement behind the row, or
+   * why a row whose margin was met stays scalar.
+   */
   public record MatrixRow(
       Operation operation,
       int minimumHaystackLength,
@@ -57,13 +60,16 @@ public final class StringKernelPolicy {
       double medianImprovementPercent,
       double requiredMarginPercent,
       Path path,
-      String id) {
+      String id,
+      String note) {
     public MatrixRow {
       if (operation == null
           || selectionForm == null
           || path == null
           || id == null
-          || id.isBlank()) {
+          || id.isBlank()
+          || note == null
+          || note.isBlank()) {
         throw new IllegalArgumentException("matrix row fields must be present");
       }
       if (minimumHaystackLength < 0
@@ -85,21 +91,42 @@ public final class StringKernelPolicy {
       }
     }
 
-    boolean matches(Shape shape) {
-      return operation == shape.operation()
-          && selectionForm == shape.selectionForm()
-          && shape.haystackLength() >= minimumHaystackLength
-          && shape.haystackLength() <= maximumHaystackLength
-          && shape.needleLength() >= minimumNeedleLength
-          && shape.needleLength() <= maximumNeedleLength
-          && shape.selectedPercent() >= minimumSelectedPercent
-          && shape.selectedPercent() <= maximumSelectedPercent
-          && shape.nullPercent() >= minimumNullPercent
-          && shape.nullPercent() <= maximumNullPercent;
+    boolean matches(
+        Operation shapeOperation,
+        int haystackLength,
+        int needleLength,
+        SelectionForm shapeSelection,
+        int selectedPercent,
+        int nullPercent) {
+      return operation == shapeOperation
+          && selectionForm == shapeSelection
+          && haystackLength >= minimumHaystackLength
+          && haystackLength <= maximumHaystackLength
+          && needleLength >= minimumNeedleLength
+          && needleLength <= maximumNeedleLength
+          && selectedPercent >= minimumSelectedPercent
+          && selectedPercent <= maximumSelectedPercent
+          && nullPercent >= minimumNullPercent
+          && nullPercent <= maximumNullPercent;
     }
   }
 
+  /**
+   * One dispatch outcome. Every decision {@link #decide} returns is precomputed - one per matrix
+   * row and path plus one per fixed scalar reason - so dispatch allocates nothing and callers may
+   * record decisions by reference.
+   */
   public record Decision(Path path, String reason, String matrixRow) {}
+
+  private static final Decision INDEXED_SCALAR =
+      scalar("indexed selection requires scalar row order", "none");
+  private static final Decision UNCONFIRMED_SCALAR =
+      scalar("operands are not confirmed ASCII", "none");
+  private static final Decision EVERYWHERE_SCALAR = scalar("scalar-everywhere policy", "none");
+  private static final Decision MACHINE_SCALAR =
+      scalar("current machine does not match measured machine", "none");
+  private static final Decision UNMATCHED_SCALAR =
+      scalar("no measured matrix row matches the input shape", "none");
 
   /** Facts of the stage-08 measurement target, not facts detected while this class initializes. */
   public static final MachineFacts BASELINE = new MachineFacts("x86_64-linux", 25, 256);
@@ -112,6 +139,8 @@ public final class StringKernelPolicy {
 
   private final MachineFacts measuredMachine;
   private final List<MatrixRow> matrix;
+  private final MatrixRow[] rows;
+  private final Decision[] rowDecisions;
   private final boolean scalarEverywhere;
 
   public StringKernelPolicy() {
@@ -125,6 +154,22 @@ public final class StringKernelPolicy {
     }
     this.measuredMachine = measuredMachine;
     this.matrix = List.copyOf(matrix);
+    this.rows = this.matrix.toArray(new MatrixRow[0]);
+    this.rowDecisions = new Decision[rows.length];
+    for (int i = 0; i < rows.length; i++) {
+      MatrixRow row = rows[i];
+      boolean marginMet = row.medianImprovementPercent() >= row.requiredMarginPercent();
+      if (row.path() == Path.VECTOR && marginMet) {
+        rowDecisions[i] =
+            new Decision(
+                Path.VECTOR, "measured median improvement met the required margin", row.id());
+      } else if (marginMet) {
+        rowDecisions[i] = scalar("measured row pinned to scalar: " + row.note(), row.id());
+      } else {
+        rowDecisions[i] =
+            scalar("measured median improvement did not meet the required margin", row.id());
+      }
+    }
     this.scalarEverywhere = scalarEverywhere;
   }
 
@@ -150,29 +195,61 @@ public final class StringKernelPolicy {
       Shape shape,
       StringEncodingFact haystackFact,
       StringEncodingFact needleFact) {
-    if (machine == null || shape == null || haystackFact == null || needleFact == null) {
+    if (shape == null) {
       throw new IllegalArgumentException("decision inputs must be non-null");
     }
-    if (shape.selectionForm() == SelectionForm.INDEXED) {
-      return scalar("indexed selection requires scalar row order", "none");
+    return decide(
+        machine,
+        shape.operation(),
+        shape.haystackLength(),
+        shape.needleLength(),
+        shape.selectionForm(),
+        shape.selectedPercent(),
+        shape.nullPercent(),
+        haystackFact,
+        needleFact);
+  }
+
+  /**
+   * {@link #decide(MachineFacts, Shape, StringEncodingFact, StringEncodingFact)} over the shape's
+   * components, for per-morsel dispatch without a {@link Shape} object. Returns a precomputed
+   * decision and allocates nothing.
+   */
+  public Decision decide(
+      MachineFacts machine,
+      Operation operation,
+      int haystackLength,
+      int needleLength,
+      SelectionForm selectionForm,
+      int selectedPercent,
+      int nullPercent,
+      StringEncodingFact haystackFact,
+      StringEncodingFact needleFact) {
+    if (machine == null
+        || operation == null
+        || selectionForm == null
+        || haystackFact == null
+        || needleFact == null) {
+      throw new IllegalArgumentException("decision inputs must be non-null");
+    }
+    if (selectionForm == SelectionForm.INDEXED) {
+      return INDEXED_SCALAR;
     }
     if (!haystackFact.permitsAsciiFastPath() || !needleFact.permitsAsciiFastPath()) {
-      return scalar("operands are not confirmed ASCII", "none");
+      return UNCONFIRMED_SCALAR;
     }
-    if (scalarEverywhere) return scalar("scalar-everywhere policy", "none");
+    if (scalarEverywhere) return EVERYWHERE_SCALAR;
     if (!measuredMachine.equals(machine)) {
-      return scalar("current machine does not match measured machine", "none");
+      return MACHINE_SCALAR;
     }
-    for (MatrixRow row : matrix) {
-      if (!row.matches(shape)) continue;
-      if (row.path() == Path.VECTOR
-          && row.medianImprovementPercent() >= row.requiredMarginPercent()) {
-        return new Decision(
-            Path.VECTOR, "measured median improvement met the required margin", row.id());
+    for (int i = 0; i < rows.length; i++) {
+      MatrixRow row = rows[i];
+      if (row.matches(
+          operation, haystackLength, needleLength, selectionForm, selectedPercent, nullPercent)) {
+        return rowDecisions[i];
       }
-      return scalar("measured median improvement did not meet the required margin", row.id());
     }
-    return scalar("no measured matrix row matches the input shape", "none");
+    return UNMATCHED_SCALAR;
   }
 
   public List<MatrixRow> matrix() {
@@ -196,8 +273,39 @@ public final class StringKernelPolicy {
     return normalizedArchitecture + "-" + normalizedOs;
   }
 
+  /** One focused-measurement result for an {@code ALL}, null-free bucket. */
+  private record Measured(
+      Operation operation, int haystackBucket, int needleBucket, double improvement, String note) {}
+
+  /**
+   * Median improvements of the vector over the scalar path from the stage-15 JMH smoke run (one
+   * 2,048-row ASCII morsel, {@code ALL}, no nulls; see that change's design "Measurements"). All
+   * stay scalar: the vector kernels' masked tail loads and mask comparisons allocate per row on
+   * this JDK, and only exact multiples of the 32-byte vector avoid them.
+   */
+  private static List<Measured> smokeMeasurements() {
+    return List.of(
+        new Measured(Operation.EQUALS, 0, 1, -220.0, "jmh smoke: length 8"),
+        new Measured(Operation.EQUALS, 1, 2, -27.9, "jmh smoke: lengths 20, 32, 40"),
+        new Measured(
+            Operation.EQUALS,
+            2,
+            2,
+            54.3,
+            "jmh smoke: lengths 100, 128; the vector path allocates per row at lengths that are"
+                + " not multiples of the vector width"),
+        new Measured(Operation.CONTAINS, 0, 1, -158.0, "jmh smoke: haystack 8, needle 3"),
+        new Measured(Operation.CONTAINS, 1, 1, -14.9, "jmh smoke: haystack 32, needle 3"),
+        new Measured(Operation.CONTAINS, 1, 2, -135.0, "jmh smoke: haystack 32, needle 20"),
+        new Measured(Operation.CONTAINS, 2, 1, -5.1, "jmh smoke: haystack 128, needle 3"),
+        new Measured(Operation.CONTAINS, 2, 2, -88.1, "jmh smoke: haystack 128, needle 20"));
+  }
+
+  private static final String SMOKE_ID = "smoke-20261026";
+
   private static List<MatrixRow> conservativeMatrix() {
     ArrayList<MatrixRow> rows = new ArrayList<>();
+    List<Measured> measurements = smokeMeasurements();
     int[][] haystackBuckets = {{0, 15}, {16, 63}, {64, Integer.MAX_VALUE}};
     int[][] needleBuckets = {{0, 0}, {1, 15}, {16, Integer.MAX_VALUE}};
     int[][] nullBuckets = {{0, 0}, {1, 100}};
@@ -208,6 +316,16 @@ public final class StringKernelPolicy {
             for (int nulls = 0; nulls < nullBuckets.length; nulls++) {
               int minimumSelected = selection == SelectionForm.ALL ? 100 : 0;
               int maximumSelected = 100;
+              Measured measured = null;
+              if (selection == SelectionForm.ALL && nulls == 0) {
+                for (Measured candidate : measurements) {
+                  if (candidate.operation() == operation
+                      && candidate.haystackBucket() == haystack
+                      && candidate.needleBucket() == needle) {
+                    measured = candidate;
+                  }
+                }
+              }
               String id =
                   operation.name().toLowerCase(java.util.Locale.ROOT)
                       + "-h"
@@ -218,7 +336,8 @@ public final class StringKernelPolicy {
                       + selection.name().toLowerCase(java.util.Locale.ROOT)
                       + "-null"
                       + nulls
-                      + "-unmeasured";
+                      + "-"
+                      + (measured == null ? "unmeasured" : SMOKE_ID);
               rows.add(
                   new MatrixRow(
                       operation,
@@ -231,10 +350,11 @@ public final class StringKernelPolicy {
                       maximumSelected,
                       nullBuckets[nulls][0],
                       nullBuckets[nulls][1],
-                      0.0,
+                      measured == null ? 0.0 : measured.improvement(),
                       MINIMUM_MARGIN_PERCENT,
                       Path.SCALAR,
-                      id));
+                      id,
+                      measured == null ? "not measured" : measured.note()));
             }
           }
         }

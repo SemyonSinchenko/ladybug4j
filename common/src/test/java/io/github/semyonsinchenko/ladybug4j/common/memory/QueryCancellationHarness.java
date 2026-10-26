@@ -40,9 +40,10 @@ final class QueryCancellationHarness {
       MemoryMetrics metrics,
       String name,
       int workerCount,
-      int inputRows) {
+      int inputRows,
+      SegmentLifetimeMode mode) {
     this.allocator = allocator;
-    this.governor = new MemoryGovernor(Long.MAX_VALUE, metrics);
+    this.governor = new MemoryGovernor(Long.MAX_VALUE, metrics, mode);
     this.queryScope = MemoryScope.create(name, ScopeRole.QUERY);
     this.resultScope = queryScope.createChild(name + "-result", ScopeRole.RESULT);
     this.inputOwner =
@@ -61,14 +62,17 @@ final class QueryCancellationHarness {
     final BufferLease scratchLease;
     final MemoryOwner output;
     final BufferLease outputLease;
+    final WorkerMemoryCredit credit;
 
     Worker(int index) {
       this.scope = queryScope.createChild("worker-" + index, ScopeRole.WORKER);
       this.sink = scope.createChild("sink-" + index, ScopeRole.SINK);
+      this.credit = scope.createWorkerCredit(governor);
       this.input = inputOwner.lease();
-      this.scratch = MemoryOwner.allocate(allocator, 64, MemoryPurpose.DATA, governor, scope);
+      this.scratch =
+          MemoryOwner.allocate(allocator, 64, MemoryPurpose.DATA, governor, credit, scope);
       this.scratchLease = scratch.lease();
-      this.output = MemoryOwner.allocate(allocator, 64, MemoryPurpose.DATA, governor, sink);
+      this.output = MemoryOwner.allocate(allocator, 64, MemoryPurpose.DATA, governor, credit, sink);
       this.outputLease = output.lease();
     }
 
@@ -81,6 +85,10 @@ final class QueryCancellationHarness {
       sink.close();
       scope.close();
     }
+  }
+
+  MemoryGovernor governor() {
+    return governor;
   }
 
   MemoryScope queryScope() {

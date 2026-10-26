@@ -40,32 +40,32 @@ class StringDifferentialHarnessTest {
         SelectionVector selection =
             SelectionVector.indexed(
                 selectedRows(values.size()), values.size(), fixture.governor, fixture.scope)) {
-      ValueVector plain = fixture.output(Math.toIntExact(selection.selectedCount()));
-      StringMorselKernels.Morsel morsel =
-          new StringMorselKernels.Morsel(
-              fixture.input,
-              selection,
+      ValueVector plain = fixture.projectionOutput();
+      fixture.chunk.setSelection(selection);
+      StringMorselKernels.project(
+          new StringMorselKernels.Context(
               new Utf8Constant("aaaaab"),
               StringKernelPolicy.Operation.CONTAINS,
               StringKernelPolicy.scalarEverywhere(),
               StringKernelPolicy.currentMachineFacts(),
-              new StringMorselKernels.EncodingFacts(),
-              1,
-              plain,
-              new StringKernelMetrics());
-      StringMorselKernels.evaluate(morsel);
+              new StringKernelMetrics()),
+          fixture.input,
+          selection,
+          StringEncodingFact.UNKNOWN,
+          plain);
 
-      int outputRow = 0;
+      // Results stay in the input row domain: selected row r is output row r.
+      assertEquals(values.size(), plain.count());
       for (int row : selectedRows(values.size())) {
-        assertEquals(nulls[row], plain.isNull(outputRow), failure("plain validity", row));
+        assertEquals(nulls[row], plain.isNull(row), failure("plain validity", row));
         if (!nulls[row]) {
           assertEquals(
               scalarContains(values.get(row), needle),
-              plain.getBoolean(outputRow),
+              plain.getBoolean(row),
               failure("plain value", row));
         }
-        outputRow++;
       }
+      assertEquals(0, fixture.governor.metrics().snapshot().compactions(), "kernels never compact");
 
       ValueVector dictionary = fixture.output(values.size());
       DictionaryStringFilter.evaluate(
@@ -109,7 +109,6 @@ class StringDifferentialHarnessTest {
                 leftSegment, leftPad, left.length, rightSegment, rightPad, right.length, null),
             failure("vector contains", trial));
       }
-      plain.close();
       dictionary.close();
     }
   }
@@ -259,12 +258,23 @@ class StringDifferentialHarnessTest {
     }
 
     ValueVector output(int capacity) {
-      return ValueVector.allocate(
-          VectorLayout.booleanLayout(true),
-          capacity,
-          DataChunkState.create(capacity, governor, scope),
-          governor,
-          scope);
+      ValueVector output =
+          ValueVector.allocate(
+              VectorLayout.booleanLayout(true),
+              capacity,
+              DataChunkState.create(capacity, governor, scope),
+              governor,
+              scope);
+      return output;
+    }
+
+    /** A Boolean output column of the input's chunk, so it shares the input's selection. */
+    ValueVector projectionOutput() {
+      ValueVector output =
+          ValueVector.allocate(
+              VectorLayout.booleanLayout(true), input.capacity(), chunk.state(), governor, scope);
+      chunk.setVector(chunk.vectorSlots(), output);
+      return output;
     }
 
     @Override
@@ -288,26 +298,28 @@ class StringDifferentialHarnessTest {
         values.add(ascii(random, random.nextInt(96)));
         nulls[row] = row % 7 == 3;
       }
-      try (Harness fixture = new Harness(values, nulls);
-          SelectionVector all = SelectionVector.all(0, rows)) {
-        ValueVector output = fixture.output(rows);
+      try (Harness fixture = new Harness(values, nulls)) {
+        ValueVector output = fixture.projectionOutput();
+        fixture.chunk.selectAll(rows);
         StringKernelMetrics metrics = new StringKernelMetrics();
         StringKernelPolicy policy =
             StringKernelPolicy.measuredForTests(
                 StringKernelPolicy.currentMachineFacts(),
                 StringKernelPolicyTest.vectorRow(StringKernelPolicy.Operation.CONTAINS));
-        StringMorselKernels.evaluate(
-            new StringMorselKernels.Morsel(
-                fixture.input,
-                all,
+        StringMorselKernels.Context context =
+            new StringMorselKernels.Context(
                 new Utf8Constant("ab"),
                 StringKernelPolicy.Operation.CONTAINS,
                 policy,
                 StringKernelPolicy.currentMachineFacts(),
-                new StringMorselKernels.EncodingFacts(),
-                trial + 1L,
-                output,
-                metrics));
+                metrics);
+        // The generator writes only ASCII, so the producer declares the batch ASCII.
+        StringMorselKernels.project(
+            context,
+            fixture.input,
+            fixture.chunk.state().selection(),
+            StringEncodingFact.ASCII,
+            output);
         byte[] needle = "ab".getBytes(StandardCharsets.UTF_8);
         for (int row = 0; row < rows; row++) {
           assertEquals(
@@ -321,7 +333,19 @@ class StringDifferentialHarnessTest {
         assertEquals(
             rows - java.util.stream.IntStream.range(0, rows).filter(i -> nulls[i]).count(),
             metrics.snapshot().vectorRows());
-        output.close();
+
+        // The vector filter keeps exactly the true, non-null rows, in the same row domain.
+        StringMorselKernels.filter(context, fixture.input, fixture.chunk, StringEncodingFact.ASCII);
+        SelectionVector survivors = fixture.chunk.state().selection();
+        int survivor = 0;
+        for (int row = 0; row < rows; row++) {
+          if (!nulls[row] && scalarContains(values.get(row), needle)) {
+            assertEquals(
+                row, survivors.positionAt(survivor++), failure("filter", trial * 1000 + row));
+          }
+        }
+        assertEquals(survivor, survivors.selectedCount());
+        assertEquals(0, fixture.governor.metrics().snapshot().compactions());
       }
     }
   }

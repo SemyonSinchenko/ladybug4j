@@ -1,0 +1,171 @@
+package io.github.semyonsinchenko.ladybug4j.common.vector;
+
+import java.lang.foreign.MemorySegment;
+
+/**
+ * The in-place selection writer of one chunk's {@link DataChunkState}: a filter reads the chunk's
+ * current selection, of any form, writes the surviving positions into the state's spare scratch
+ * buffer, and publishes them as the chunk's new selection. The state keeps two scratch selections,
+ * so the current selection stays readable until publication; steady-state refinement reuses both
+ * buffers and allocates nothing.
+ *
+ * <p>Protocol: {@link #beginIndexed(int, int)} or {@link #beginBitmask(int)} returns the writable
+ * spare buffer for a row domain; the caller writes little-endian int32 positions or LSB-first int64
+ * words into it; {@link #publishIndexed(int)} or {@link #publishBitmask()} validates the written
+ * representation in one pass and installs it. Indexed positions must be strictly ascending and
+ * inside the row domain; bitmask bits at or above the domain are cleared at publication, so a
+ * writer may store whole words without tail masking. A rejected publication leaves the previously
+ * published selection installed and observable, and ends the write.
+ *
+ * <p>Publication also sets an unflat chunk's row count to the selected count, matching the
+ * publication invariant. Caller-installed selections are only read, never written or closed.
+ *
+ * <p>Lifetime: one writer per batch state, reused for every batch ({@code BATCH_LOCAL}); one thread
+ * writes at a time.
+ */
+public final class SelectionWriter {
+
+  private final DataChunkState state;
+  private SelectionForm pendingForm;
+  private int pendingDomain;
+  private int pendingCapacity;
+  private MemorySegment pendingBuffer;
+
+  SelectionWriter(DataChunkState state) {
+    this.state = state;
+  }
+
+  /**
+   * Begins an {@code INDEXED} selection of at most {@code maxCount} positions over rows {@code [0,
+   * rowDomain)} and returns the writable buffer; position {@code i} goes at byte {@code 4 * i},
+   * little-endian.
+   *
+   * @throws IllegalArgumentException if {@code rowDomain} exceeds the batch capacity or {@code
+   *     maxCount} exceeds {@code rowDomain}
+   */
+  public MemorySegment beginIndexed(int rowDomain, int maxCount) {
+    checkDomain(rowDomain);
+    if (maxCount < 0 || maxCount > rowDomain) {
+      throw new IllegalArgumentException(
+          "indexed capacity " + maxCount + " outside the row domain [0, " + rowDomain + "]");
+    }
+    return begin(SelectionForm.INDEXED, rowDomain, maxCount);
+  }
+
+  /**
+   * Begins a {@code BITMASK} selection over rows {@code [0, rowDomain)} and returns the writable
+   * buffer, zeroed: domain bit {@code i} is bit {@code i & 63} of the little-endian word at byte
+   * {@code 8 * (i >>> 6)}. The buffer holds whole words; bits beyond the domain may be written and
+   * are cleared at publication.
+   *
+   * @throws IllegalArgumentException if {@code rowDomain} exceeds the batch capacity
+   */
+  public MemorySegment beginBitmask(int rowDomain) {
+    checkDomain(rowDomain);
+    MemorySegment buffer = begin(SelectionForm.BITMASK, rowDomain, rowDomain);
+    long words = (rowDomain + 63L) >>> 6;
+    for (long word = 0; word < words; word++) {
+      buffer.set(LeLayouts.LONG, word << 3, 0L);
+    }
+    return buffer;
+  }
+
+  /**
+   * Validates the first {@code count} written positions - strictly ascending, inside the row
+   * domain, and within the begun capacity - and installs them as the chunk's selection.
+   *
+   * @throws IllegalStateException if no indexed write was begun
+   * @throws IllegalArgumentException if the written positions are invalid; the previous selection
+   *     stays installed
+   */
+  public void publishIndexed(int count) {
+    MemorySegment buffer = takePending(SelectionForm.INDEXED);
+    if (count < 0 || count > pendingCapacity) {
+      throw new IllegalArgumentException(
+          "written count " + count + " exceeds the begun capacity " + pendingCapacity);
+    }
+    int previous = -1;
+    for (int i = 0; i < count; i++) {
+      int position = buffer.get(LeLayouts.INT, (long) i << 2);
+      if (position <= previous || position >= pendingDomain) {
+        throw invalidPosition(i, previous, position);
+      }
+      previous = position;
+    }
+    state.installWrittenSelection(SelectionForm.INDEXED, count);
+  }
+
+  /**
+   * Clears every written bit at or above the row domain, counts the selected positions, and
+   * installs the bitmask as the chunk's selection.
+   *
+   * @throws IllegalStateException if no bitmask write was begun
+   */
+  public void publishBitmask() {
+    MemorySegment buffer = takePending(SelectionForm.BITMASK);
+    long words = (pendingDomain + 63L) >>> 6;
+    int tailBits = pendingDomain & 63;
+    if (tailBits != 0) {
+      long last = (words - 1) << 3;
+      buffer.set(LeLayouts.LONG, last, buffer.get(LeLayouts.LONG, last) & ((1L << tailBits) - 1));
+    }
+    long selected = 0;
+    for (long word = 0; word < words; word++) {
+      selected += Long.bitCount(buffer.get(LeLayouts.LONG, word << 3));
+    }
+    // Words past the domain belong to the scratch buffer, not the selection: keep them zero so
+    // whole-buffer readers see no stale bits.
+    long storedWords = buffer.byteSize() >>> 3;
+    for (long word = words; word < storedWords; word++) {
+      buffer.set(LeLayouts.LONG, word << 3, 0L);
+    }
+    state.installWrittenSelection(SelectionForm.BITMASK, selected);
+  }
+
+  private MemorySegment begin(SelectionForm form, int rowDomain, int capacity) {
+    MemorySegment buffer = state.spareScratchBuffer();
+    pendingForm = form;
+    pendingDomain = rowDomain;
+    pendingCapacity = capacity;
+    pendingBuffer = buffer;
+    return buffer;
+  }
+
+  private MemorySegment takePending(SelectionForm form) {
+    if (pendingForm != form) {
+      throw new IllegalStateException(
+          "publish" + form + " without a matching begin; pending write: " + pendingForm);
+    }
+    MemorySegment buffer = pendingBuffer;
+    pendingForm = null;
+    pendingBuffer = null;
+    return buffer;
+  }
+
+  private void checkDomain(int rowDomain) {
+    if (rowDomain < 0 || rowDomain > state.capacity()) {
+      throw new IllegalArgumentException(
+          "row domain " + rowDomain + " outside the batch capacity [0, " + state.capacity() + "]");
+    }
+  }
+
+  private IllegalArgumentException invalidPosition(int index, int previous, int position) {
+    if (position >= pendingDomain || position < 0) {
+      return new IllegalArgumentException(
+          "written position "
+              + position
+              + " at index "
+              + index
+              + " outside the row domain [0, "
+              + pendingDomain
+              + ")");
+    }
+    return new IllegalArgumentException(
+        "written positions must be strictly ascending at index "
+            + index
+            + ": "
+            + previous
+            + " >= "
+            + position);
+  }
+}

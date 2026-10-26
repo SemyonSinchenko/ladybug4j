@@ -6,14 +6,16 @@ import org.apache.arrow.memory.ArrowBuf;
 
 /**
  * A retained, bounded authority to access one allocation of its {@link MemoryOwner}. The lease
- * carries its own Arrow reference and its own FFM arena; {@link #close()} is idempotent, first
- * invalidates every segment it ever handed out, and then releases the Arrow reference. Access
- * through a closed lease, or through a segment obtained from it, fails deterministically.
+ * carries its own Arrow reference; {@link #close()} is idempotent and fails every later request for
+ * a segment, slice, or retain through this lease deterministically.
  *
- * <p>The authority of a handed-out {@link MemorySegment} never exceeds the lease: saving a segment
- * and using it after {@link #close()} is rejected by the closed arena, never reads released memory.
- * A lease is independently retainable through {@link #retain()}; resettable generation handles stay
- * inside the pooled implementations.
+ * <p>A handed-out {@link MemorySegment} must not be used after its lease closes. In the default
+ * {@link SegmentLifetimeMode#OWNER} mode the segment is the owner's shared view and stays readable
+ * while other authority keeps the allocation alive; it fails once the allocation is physically
+ * released. In {@link SegmentLifetimeMode#CHECKED_LEASE} mode the lease has its own arena and the
+ * segment fails as soon as the lease closes. In no mode can a segment read released memory. A lease
+ * is independently retainable through {@link #retain()}; resettable generation handles stay inside
+ * the pooled implementations.
  *
  * <p>Lifetime: registered in exactly one {@link MemoryScope} at creation.
  */
@@ -21,10 +23,17 @@ public final class BufferLease implements AutoCloseable {
 
   private final MemoryOwner owner;
   private final ArrowBuf retainedBuffer;
+
+  /** The per-lease arena of {@code CHECKED_LEASE} mode; {@code null} in {@code OWNER} mode. */
   private final Arena arena;
+
   private final MemorySegment segment;
   private final long size;
   volatile MemoryScope registrationScope;
+
+  /** This lease's slot in its registration scope's resident table; guarded by that scope. */
+  int scopeSlot = -1;
+
   boolean closed;
 
   BufferLease(MemoryOwner owner, ArrowBuf retainedBuffer, Arena arena, MemorySegment segment) {
@@ -108,8 +117,13 @@ public final class BufferLease implements AutoCloseable {
       scopeToUnregister = registrationScope;
       registrationScope = null;
       try {
-        // Invalidate handed-out segments before dropping the Arrow reference.
-        arena.close();
+        // Invalidate handed-out segments before dropping the Arrow reference: the lease's own
+        // arena in checked mode, and the owner's shared arena when this is the final authority.
+        if (arena != null) {
+          arena.close();
+          owner.governorMetrics().recordArenaClosed();
+        }
+        owner.authorityClosing();
       } finally {
         try {
           retainedBuffer.close();

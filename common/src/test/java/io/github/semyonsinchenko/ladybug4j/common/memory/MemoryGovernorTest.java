@@ -6,12 +6,15 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Random;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import org.apache.arrow.memory.RootAllocator;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
@@ -170,6 +173,131 @@ class MemoryGovernorTest {
           0, limitViolations.get(), "the live byte total must never exceed the hard limit");
       assertEquals(0, metrics.reservedBytes());
       assertEquals(0, metrics.currentBytes());
+    } finally {
+      executor.shutdownNow();
+      assertTrue(executor.awaitTermination(10, TimeUnit.SECONDS));
+    }
+  }
+
+  @Test
+  void workerCreditIsReusedWithoutTouchingTheSharedTotal() {
+    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
+      MemoryGovernor governor = new MemoryGovernor(64L << 20, new MemoryMetrics());
+      MemoryScope worker = MemoryScope.create("worker", ScopeRole.WORKER);
+      WorkerMemoryCredit credit = worker.createWorkerCredit(governor);
+      credit.reserve(100);
+      long chunk = governor.outstandingBytes();
+      assertEquals(1L << 20, chunk, "one credit chunk was drawn");
+      assertEquals(chunk - 100, credit.availableBytes());
+      credit.reserve(200);
+      assertEquals(chunk, governor.outstandingBytes(), "local credit admits without the total");
+      assertEquals(300, governor.metrics().reservedBytes());
+      assertEquals(chunk - 300, governor.metrics().creditBytes());
+      governor.abandonReservation(300);
+      MemoryOwner owner =
+          MemoryOwner.allocate(allocator, 4096, MemoryPurpose.DATA, governor, credit, worker);
+      assertEquals(chunk - 300 - 4096, credit.availableBytes());
+      assertEquals(4096, governor.metrics().currentBytes());
+      owner.close();
+      worker.close();
+      assertEquals(0, governor.metrics().creditBytes());
+      assertEquals(0, governor.outstandingBytes());
+      assertThrows(IllegalStateException.class, () -> credit.reserve(1));
+    }
+  }
+
+  @Test
+  void deniedWorkerReturnsItsCreditRetriesOnceAndNamesOtherWorkersCredit() {
+    MemoryGovernor governor = new MemoryGovernor(65_536, new MemoryMetrics());
+    MemoryScope first = MemoryScope.create("first", ScopeRole.WORKER);
+    MemoryScope second = MemoryScope.create("second", ScopeRole.WORKER);
+    WorkerMemoryCredit a = first.createWorkerCredit(governor);
+    WorkerMemoryCredit b = second.createWorkerCredit(governor);
+    a.reserve(10);
+    b.reserve(10);
+    assertEquals(4096 * 2, governor.outstandingBytes(), "a chunk is a sixteenth of the limit");
+    MemoryLimitExceededException denied =
+        assertThrows(MemoryLimitExceededException.class, () -> a.reserve(61_500));
+    assertTrue(denied.getMessage().contains("held by other workers: 4086"), denied.getMessage());
+    assertTrue(denied.getMessage().contains("returning 4086"), denied.getMessage());
+    assertEquals(0, a.availableBytes(), "the denied worker returned its credit");
+    assertEquals(20, governor.metrics().reservedBytes(), "a denial reserves nothing");
+    second.close();
+    a.reserve(61_500);
+    assertEquals(20 + 61_500, governor.outstandingBytes());
+    governor.abandonReservation(61_510);
+    governor.abandonReservation(10);
+    first.close();
+    assertEquals(0, governor.outstandingBytes());
+    assertEquals(0, governor.metrics().creditBytes());
+  }
+
+  @Test
+  @Timeout(60)
+  void workersWithCreditNeverExceedTheHardLimit() throws Exception {
+    long limit = 64 * 1024;
+    MemoryGovernor governor = new MemoryGovernor(limit, new MemoryMetrics());
+    ExecutorService executor = Executors.newFixedThreadPool(9);
+    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
+      CountDownLatch start = new CountDownLatch(1);
+      AtomicBoolean done = new AtomicBoolean();
+      AtomicInteger violations = new AtomicInteger();
+      AtomicInteger denials = new AtomicInteger();
+      List<Future<?>> workers = new ArrayList<>();
+      for (int w = 0; w < 8; w++) {
+        int seed = w;
+        workers.add(
+            executor.submit(
+                () -> {
+                  start.await();
+                  Random random = new Random(seed);
+                  try (MemoryScope scope = MemoryScope.create("worker-" + seed, ScopeRole.WORKER)) {
+                    WorkerMemoryCredit credit = scope.createWorkerCredit(governor);
+                    List<MemoryOwner> held = new ArrayList<>();
+                    for (int i = 0; i < 5_000; i++) {
+                      try {
+                        held.add(
+                            MemoryOwner.allocate(
+                                allocator,
+                                256L << random.nextInt(5),
+                                MemoryPurpose.DATA,
+                                governor,
+                                credit,
+                                scope));
+                      } catch (MemoryLimitExceededException denied) {
+                        denials.incrementAndGet();
+                      }
+                      if (held.size() > 3 || (!held.isEmpty() && random.nextBoolean())) {
+                        held.remove(0).close();
+                      }
+                    }
+                  }
+                  return null;
+                }));
+      }
+      Future<?> sampler =
+          executor.submit(
+              () -> {
+                start.await();
+                while (!done.get()) {
+                  if (governor.outstandingBytes() > limit) {
+                    violations.incrementAndGet();
+                  }
+                }
+                return null;
+              });
+      start.countDown();
+      for (Future<?> worker : workers) {
+        worker.get(50, TimeUnit.SECONDS);
+      }
+      done.set(true);
+      sampler.get(10, TimeUnit.SECONDS);
+      assertEquals(0, violations.get(), "outstanding bytes including credit exceeded the limit");
+      assertTrue(denials.get() > 0, "the workload must press against the limit");
+      assertEquals(0, governor.outstandingBytes());
+      assertEquals(0, governor.metrics().creditBytes());
+      assertEquals(0, governor.metrics().currentBytes());
+      assertEquals(0, governor.metrics().reservedBytes());
     } finally {
       executor.shutdownNow();
       assertTrue(executor.awaitTermination(10, TimeUnit.SECONDS));

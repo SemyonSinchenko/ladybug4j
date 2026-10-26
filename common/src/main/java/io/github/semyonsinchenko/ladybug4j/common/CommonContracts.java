@@ -482,6 +482,75 @@ public final class CommonContracts {
           Set.of(),
           "typed hard-limit denial from MemoryGovernor.reserve; no governor state changes");
 
+  /** Per-execution segment lifetime mode. */
+  public static final SupportEntry SEGMENT_LIFETIME_MODE =
+      implemented(
+          "common",
+          "SegmentLifetimeMode",
+          "LBJ-common-segment-lifetime-mode",
+          Set.of(),
+          "per-governor OWNER (shared arena per owner) or CHECKED_LEASE (arena per lease) segment"
+              + " scoping");
+
+  /** Per-worker allocation credit. */
+  public static final SupportEntry WORKER_MEMORY_CREDIT =
+      implemented(
+          "common",
+          "WorkerMemoryCredit",
+          "LBJ-common-worker-memory-credit",
+          Set.of(StateOwnership.WORKER_LOCAL),
+          "bounded per-worker admission credit drawn from the governor in chunks; returned at"
+              + " worker scope close and before a denial");
+
+  /** Validated per-batch vector view. */
+  public static final SupportEntry VECTOR_VIEW =
+      implemented(
+          "common",
+          "VectorView",
+          "LBJ-common-vector-view",
+          Set.of(StateOwnership.BATCH_LOCAL),
+          "per-batch validated view: closed, generation, and storage checks once; unchecked typed"
+              + " row helpers; may-have-nulls flag");
+
+  /** In-place selection writer of one batch state. */
+  public static final SupportEntry SELECTION_WRITER =
+      implemented(
+          "common",
+          "SelectionWriter",
+          "LBJ-common-selection-writer",
+          Set.of(StateOwnership.BATCH_LOCAL),
+          "in-place INDEXED/BITMASK refinement into the state's spare scratch; validated publish,"
+              + " tail bits cleared, prior selection kept on failure");
+
+  /** Constant-time selection iteration. */
+  public static final SupportEntry SELECTION_CURSOR =
+      implemented(
+          "common",
+          "SelectionCursor",
+          "LBJ-common-selection-cursor",
+          Set.of(StateOwnership.BATCH_LOCAL),
+          "reusable amortized constant-time iteration over ALL, INDEXED, and BITMASK selections");
+
+  /** Reusable packed parent/child slice writer. */
+  public static final SupportEntry PACKED_SLICE_WRITER =
+      implemented(
+          "common",
+          "PackedSliceWriter",
+          "LBJ-common-packed-slice-writer",
+          Set.of(StateOwnership.BATCH_LOCAL),
+          "validated packed parent/child slice publication into state-owned buffers retained across"
+              + " batches");
+
+  /** Explicit counted compaction. */
+  public static final SupportEntry COMPACTION =
+      implemented(
+          "common",
+          "Compaction",
+          "LBJ-common-compaction",
+          Set.of(),
+          "explicit counted copy of selected rows into a dense window under CopyReason.COMPACT;"
+              + " never implicit");
+
   private CommonContracts() {}
 
   /** Every {@code common} support entry in catalog order. */
@@ -534,6 +603,13 @@ public final class CommonContracts {
         MEMORY_SCOPE,
         MEMORY_LEAK_EXCEPTION,
         MEMORY_LIMIT_EXCEEDED_EXCEPTION,
-        PUBLICATION_RETAIN);
+        PUBLICATION_RETAIN,
+        SEGMENT_LIFETIME_MODE,
+        WORKER_MEMORY_CREDIT,
+        VECTOR_VIEW,
+        SELECTION_WRITER,
+        SELECTION_CURSOR,
+        PACKED_SLICE_WRITER,
+        COMPACTION);
   }
 }

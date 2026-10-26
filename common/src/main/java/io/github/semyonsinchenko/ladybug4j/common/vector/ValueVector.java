@@ -35,6 +35,13 @@ import java.util.List;
  * non-slice vectors anchored at offset zero; growth is geometric under the governor and recorded as
  * a resize, not as a copy.
  *
+ * <p>Hot loops take a {@link VectorView} once per batch through {@link #view()} or {@link
+ * #openWriteView(int, int)}: the closed, pool-generation, and storage-bound checks run once there,
+ * and row access through the view is unchecked primitive access. The per-row getters and setters
+ * here keep their full checks on every call and are meant for tests, API boundaries, and
+ * diagnostics, not for kernels. The vector tracks a conservative may-have-nulls flag (see {@link
+ * VectorView#mayHaveNulls()}) shared with its slices and pool borrow shells.
+ *
  * <p>Lifetime: a vector belongs to one {@link DataChunk} batch ({@code BATCH_LOCAL}); its leases
  * close exactly once, underlying buffers at scope or pool close.
  */
@@ -66,6 +73,8 @@ public final class ValueVector implements AutoCloseable {
   private MemorySegment tableIds;
   private MemorySegment idOffsets;
 
+  private final NullTracking nulls;
+
   private int base;
   private int count;
   private long utf8Cursor;
@@ -87,7 +96,8 @@ public final class ValueVector implements AutoCloseable {
       MemoryOwner validityOwner,
       MemoryOwner offsetOwner,
       MemoryOwner tableIdOwner,
-      MemoryOwner idOffsetOwner) {
+      MemoryOwner idOffsetOwner,
+      NullTracking nulls) {
     this.layout = layout;
     this.capacity = capacity;
     this.state = state;
@@ -100,6 +110,7 @@ public final class ValueVector implements AutoCloseable {
     this.offsetOwner = offsetOwner;
     this.tableIdOwner = tableIdOwner;
     this.idOffsetOwner = idOffsetOwner;
+    this.nulls = nulls;
   }
 
   /**
@@ -187,7 +198,8 @@ public final class ValueVector implements AutoCloseable {
             validityOwner,
             offsetOwner,
             tableIdOwner,
-            idOffsetOwner);
+            idOffsetOwner,
+            new NullTracking(false));
     try {
       vector.leaseAndCache();
     } catch (RuntimeException | Error failure) {
@@ -294,7 +306,9 @@ public final class ValueVector implements AutoCloseable {
             validityOwner,
             offsetOwner,
             tableIdOwner,
-            idOffsetOwner);
+            idOffsetOwner,
+            // Adopted validity is unknown until proven otherwise.
+            new NullTracking(layout.nullable()));
     try {
       vector.leaseAndCache();
     } catch (RuntimeException | Error failure) {
@@ -483,16 +497,120 @@ public final class ValueVector implements AutoCloseable {
   }
 
   /**
-   * The Arrow-polarity validity segment.
+   * The raw, writable Arrow-polarity validity segment. Because a caller may write null bits through
+   * it, the vector conservatively assumes it may have nulls afterwards; kernels use {@link #view()}
+   * instead.
    *
    * @throws IllegalStateException for non-nullable layouts
    */
   public MemorySegment validityData() {
+    MemorySegment segment = validitySegment();
+    nulls.mayHaveNulls = true;
+    return segment;
+  }
+
+  /** The validity segment for read-only or tail-clearing internal use; leaves the flag alone. */
+  MemorySegment validitySegment() {
     ensureOpen();
     if (!layout.nullable()) {
       throw new IllegalStateException("non-nullable layouts have no validity buffer");
     }
     return validity;
+  }
+
+  /**
+   * Whether any row may be null; see {@link VectorView#mayHaveNulls()}. {@code false} guarantees
+   * every validity bit of the exposed window is one.
+   */
+  public boolean mayHaveNulls() {
+    ensureOpen();
+    return nulls.mayHaveNulls;
+  }
+
+  /**
+   * The validated read view of this batch: rows {@code [0, count())} of the logical window. Checks
+   * closure, the pool generation, and that every component covers the window - for UTF-8, that the
+   * window's first and terminal offsets are ordered and inside the data region - once, before any
+   * segment is exposed.
+   *
+   * @throws IllegalStateException if the vector is closed, belongs to a returned pool borrow, or
+   *     its window exceeds its storage
+   */
+  public VectorView view() {
+    ensureOpen();
+    return checkedView(base, count);
+  }
+
+  /**
+   * A validated view for a producer writing rows {@code [fromRow, toRowExclusive)} of the logical
+   * window; view row {@code r} is window row {@code fromRow + r}. Null writes through the view set
+   * the may-have-nulls flag; a producer that writes validity any other way calls {@link
+   * VectorView#declareMayHaveNulls()}. The producer publishes its rows with {@link
+   * #setBaseAndCount(int, int)} as usual.
+   *
+   * @throws IndexOutOfBoundsException if the range is not inside {@code [0, capacity]}
+   * @throws IllegalStateException if the vector is closed or belongs to a returned pool borrow
+   */
+  public VectorView openWriteView(int fromRow, int toRowExclusive) {
+    ensureOpen();
+    if (fromRow < 0
+        || toRowExclusive < fromRow
+        || MemorySizes.checkedAdd((long) base, (long) toRowExclusive) > capacity) {
+      throw new IndexOutOfBoundsException(
+          "write view ["
+              + fromRow
+              + ", "
+              + toRowExclusive
+              + ") outside the window of capacity "
+              + capacity
+              + " at base "
+              + base);
+    }
+    return checkedView(base + fromRow, toRowExclusive - fromRow);
+  }
+
+  private VectorView checkedView(int viewBase, int rows) {
+    long end = (long) viewBase + rows;
+    if (layout.nullable()) {
+      requireCovered("validity", validity, (end + 7) >>> 3);
+    }
+    switch (layout.form()) {
+      case FIXED_WIDTH ->
+          requireCovered("data", value, MemorySizes.checkedMultiply(end, layout.byteWidth()));
+      case BOOLEAN -> requireCovered("data", value, (end + 7) >>> 3);
+      case UTF8 -> {
+        requireCovered("offsets", offsets, MemorySizes.checkedMultiply(end + 1, 4L));
+        long first = readOffset(viewBase);
+        long terminal = readOffset(end);
+        if (first > terminal || terminal > value.byteSize()) {
+          throw new IllegalStateException(
+              "UTF-8 offsets ["
+                  + first
+                  + ", "
+                  + terminal
+                  + "] of rows ["
+                  + viewBase
+                  + ", "
+                  + end
+                  + ") exceed the data region "
+                  + value.byteSize());
+        }
+      }
+      case INTERNAL_ID -> {
+        requireCovered("table IDs", tableIds, end << 3);
+        requireCovered("ID offsets", idOffsets, end << 3);
+      }
+      case UNSUPPORTED -> throw new AssertionError("unsupported layouts are never constructed");
+    }
+    return new VectorView(
+        layout, viewBase, rows, value, validity, offsets, tableIds, idOffsets, nulls);
+  }
+
+  private static void requireCovered(String component, MemorySegment segment, long bytes) {
+    if (segment.byteSize() < bytes) {
+      throw new IllegalStateException(
+          component + " storage of " + segment.byteSize() + " bytes cannot cover " + bytes);
+    }
   }
 
   /**
@@ -699,6 +817,7 @@ public final class ValueVector implements AutoCloseable {
     checkRowIndex(index);
     requireNullable();
     Validity.setNull(validity, base + index);
+    nulls.mayHaveNulls = true;
   }
 
   /**
@@ -719,7 +838,65 @@ public final class ValueVector implements AutoCloseable {
     }
   }
 
-  /** Reads the internal identifier at {@code index}; only defined for internal-ID layouts. */
+  /** The table-ID component of the internal identifier at {@code index}, without an object. */
+  public long tableIdAt(int index) {
+    ensureOpen();
+    requireInternalId();
+    return tableIds.get(LeLayouts.LONG, ((long) base + checkRowIndex(index)) << 3);
+  }
+
+  /** The offset component of the internal identifier at {@code index}, without an object. */
+  public long offsetAt(int index) {
+    ensureOpen();
+    requireInternalId();
+    return idOffsets.get(LeLayouts.LONG, ((long) base + checkRowIndex(index)) << 3);
+  }
+
+  /**
+   * Copies {@code count} internal identifiers from window rows {@code [sourceRow, sourceRow +
+   * count)} of {@code source} to window rows starting at {@code targetRow} of {@code target}: both
+   * struct-of-arrays components as two bulk copies, with every bound checked once and no object per
+   * row. Overlapping ranges of one buffer copy as if through a temporary.
+   *
+   * @throws IllegalStateException if either vector is closed, stale, or not an internal-ID vector
+   * @throws IndexOutOfBoundsException if either range leaves its vector's capacity
+   */
+  public static void copyIds(
+      ValueVector source, int sourceRow, ValueVector target, int targetRow, int count) {
+    source.ensureOpen();
+    source.requireInternalId();
+    target.ensureOpen();
+    target.requireInternalId();
+    if (count < 0
+        || sourceRow < 0
+        || targetRow < 0
+        || (long) sourceRow + count > source.capacity
+        || (long) targetRow + count > target.capacity) {
+      throw new IndexOutOfBoundsException(
+          "copy of "
+              + count
+              + " IDs from row "
+              + sourceRow
+              + " (capacity "
+              + source.capacity
+              + ") to row "
+              + targetRow
+              + " (capacity "
+              + target.capacity
+              + ")");
+    }
+    long from = ((long) source.base + sourceRow) << 3;
+    long to = ((long) target.base + targetRow) << 3;
+    long bytes = (long) count << 3;
+    MemorySegment.copy(source.tableIds, from, target.tableIds, to, bytes);
+    MemorySegment.copy(source.idOffsets, from, target.idOffsets, to, bytes);
+  }
+
+  /**
+   * Reads the internal identifier at {@code index}; only defined for internal-ID layouts. Creates
+   * one object per call: an API, result, and diagnostic boundary accessor. Execution paths use
+   * {@link #tableIdAt(int)}, {@link #offsetAt(int)}, or a {@link VectorView}.
+   */
   public InternalId getId(int index) {
     ensureOpen();
     requireInternalId();
@@ -769,6 +946,35 @@ public final class ValueVector implements AutoCloseable {
       long record = MemorySizes.checkedMultiply((long) i, InternalId.NATIVE_BYTE_WIDTH);
       idOffsets.set(LeLayouts.LONG, row << 3, nativeBytes.get(LeLayouts.LONG, record));
       tableIds.set(LeLayouts.LONG, row << 3, nativeBytes.get(LeLayouts.LONG, record + 8));
+    }
+  }
+
+  /**
+   * Imports {@code rowCount} Ladybug null-mask bits starting at bit {@code sourceBit} of {@code
+   * nativeNulls} as Arrow validity for window rows {@code [fromRow, fromRow + rowCount)}, inverting
+   * polarity once. The may-have-nulls flag is set when any imported bit is null, decided a word at
+   * a time over the source mask.
+   *
+   * @throws IllegalStateException for non-nullable layouts
+   * @throws IndexOutOfBoundsException if the rows leave the capacity
+   */
+  public void importNativeNullMask(
+      MemorySegment nativeNulls, long sourceBit, int fromRow, int rowCount) {
+    ensureOpen();
+    requireNullable();
+    if (fromRow < 0 || rowCount < 0 || (long) fromRow + rowCount > capacity) {
+      throw new IndexOutOfBoundsException(
+          "null-mask import ["
+              + fromRow
+              + ", "
+              + ((long) fromRow + rowCount)
+              + ") outside the capacity "
+              + capacity);
+    }
+    Validity.invertNativeNullMask(
+        nativeNulls, sourceBit, validity, (long) base + fromRow, rowCount);
+    if (Validity.countSetBits(nativeNulls, sourceBit, sourceBit + rowCount) > 0) {
+      nulls.mayHaveNulls = true;
     }
   }
 
@@ -937,7 +1143,8 @@ public final class ValueVector implements AutoCloseable {
             validityOwner,
             offsetOwner,
             tableIdOwner,
-            idOffsetOwner);
+            idOffsetOwner,
+            nulls);
     try {
       sliced.leaseAndCache();
     } catch (RuntimeException | Error failure) {
@@ -973,10 +1180,10 @@ public final class ValueVector implements AutoCloseable {
       Validity.fillRange(validity, 0, capacity, true);
       Validity.clearPublicationTail(validity, capacity, validity.byteSize() << 3);
     }
+    nulls.mayHaveNulls = false;
     if (layout.form() == VectorLayout.Form.UTF8) {
-      for (int i = 0; i <= capacity; i++) {
-        writeOffset(i, 0);
-      }
+      // The whole offsets buffer covers capacity + 1 entries; zeroing all of it allocates nothing.
+      offsets.fill((byte) 0);
       utf8Cursor = 0;
     }
   }
@@ -1113,6 +1320,7 @@ public final class ValueVector implements AutoCloseable {
     this.offsets = source.offsets;
     this.tableIds = source.tableIds;
     this.idOffsets = source.idOffsets;
+    this.nulls = source.nulls;
     this.poolGuard = guard;
     this.poolGeneration = generation;
   }

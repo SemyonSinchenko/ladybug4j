@@ -10,16 +10,18 @@ import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
 import org.apache.arrow.memory.ArrowBuf;
 import org.apache.arrow.memory.RootAllocator;
-import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 /** Owner/lease lifecycle: bounds, close orders, invalidation, and exactly-once release. */
 class MemoryOwnerLeaseTest {
 
-  @Test
-  void leaseSegmentsExposeTheSameBytesAsArrow() {
+  @ParameterizedTest
+  @EnumSource(SegmentLifetimeMode.class)
+  void leaseSegmentsExposeTheSameBytesAsArrow(SegmentLifetimeMode mode) {
     try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
         MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
-      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
+      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics(), mode);
       MemoryOwner owner = MemoryOwner.allocate(allocator, 64, MemoryPurpose.DATA, governor, scope);
       assertEquals(64, owner.size());
       assertEquals(MemoryPurpose.DATA, owner.purpose());
@@ -41,8 +43,9 @@ class MemoryOwnerLeaseTest {
     }
   }
 
-  @Test
-  void retainedSlicesAreBounded() {
+  @ParameterizedTest
+  @EnumSource(SegmentLifetimeMode.class)
+  void retainedSlicesAreBounded(SegmentLifetimeMode mode) {
     try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
         MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER);
         MemoryOwner owner =
@@ -50,7 +53,7 @@ class MemoryOwnerLeaseTest {
                 allocator,
                 64,
                 MemoryPurpose.DATA,
-                new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics()),
+                new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics(), mode),
                 scope);
         BufferLease lease = owner.lease()) {
       MemorySegment slice = lease.slice(8, 16);
@@ -65,8 +68,9 @@ class MemoryOwnerLeaseTest {
     }
   }
 
-  @Test
-  void zeroLengthOwnersUseExplicitEmptySegments() {
+  @ParameterizedTest
+  @EnumSource(SegmentLifetimeMode.class)
+  void zeroLengthOwnersUseExplicitEmptySegments(SegmentLifetimeMode mode) {
     try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
         MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER);
         MemoryOwner owner =
@@ -74,7 +78,7 @@ class MemoryOwnerLeaseTest {
                 allocator,
                 0,
                 MemoryPurpose.SCRATCH,
-                new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics()),
+                new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics(), mode),
                 scope);
         BufferLease lease = owner.lease()) {
       assertEquals(0, owner.size());
@@ -86,12 +90,13 @@ class MemoryOwnerLeaseTest {
     }
   }
 
-  @Test
-  void ownerCloseRejectsNewLeasesButExistingLeasesStayValid() {
+  @ParameterizedTest
+  @EnumSource(SegmentLifetimeMode.class)
+  void ownerCloseRejectsNewLeasesButExistingLeasesStayValid(SegmentLifetimeMode mode) {
     RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
     try {
       MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER);
-      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
+      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics(), mode);
       MemoryOwner owner = MemoryOwner.allocate(allocator, 256, MemoryPurpose.DATA, governor, scope);
       BufferLease lease = owner.lease();
       MemorySegment handedOut = lease.segment();
@@ -120,12 +125,13 @@ class MemoryOwnerLeaseTest {
     }
   }
 
-  @Test
-  void memoryIsReleasedOnlyAtPhysicalRelease() {
+  @ParameterizedTest
+  @EnumSource(SegmentLifetimeMode.class)
+  void memoryIsReleasedOnlyAtPhysicalRelease(SegmentLifetimeMode mode) {
     RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
     try {
       MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER);
-      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
+      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics(), mode);
       MemoryOwner owner = MemoryOwner.allocate(allocator, 512, MemoryPurpose.DATA, governor, scope);
       BufferLease first = owner.lease();
       BufferLease second = owner.lease();
@@ -145,12 +151,13 @@ class MemoryOwnerLeaseTest {
     }
   }
 
-  @Test
-  void leaseCloseBeforeOwnerCloseDefersReleaseToTheOwner() {
+  @ParameterizedTest
+  @EnumSource(SegmentLifetimeMode.class)
+  void leaseCloseBeforeOwnerCloseDefersReleaseToTheOwner(SegmentLifetimeMode mode) {
     RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
     try {
       MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER);
-      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
+      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics(), mode);
       MemoryOwner owner = MemoryOwner.allocate(allocator, 128, MemoryPurpose.DATA, governor, scope);
       BufferLease lease = owner.lease();
       lease.close();
@@ -165,11 +172,12 @@ class MemoryOwnerLeaseTest {
     }
   }
 
-  @Test
-  void adoptReservesForExistingBuffersAndRejectsOverLimit() {
+  @ParameterizedTest
+  @EnumSource(SegmentLifetimeMode.class)
+  void adoptReservesForExistingBuffersAndRejectsOverLimit(SegmentLifetimeMode mode) {
     try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
       MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER);
-      MemoryGovernor tinyLimit = new MemoryGovernor(64, new MemoryMetrics());
+      MemoryGovernor tinyLimit = new MemoryGovernor(64, new MemoryMetrics(), mode);
       ArrowBuf buffer = allocator.buffer(128);
       // Denial keeps ownership with the caller.
       assertThrows(
@@ -178,7 +186,7 @@ class MemoryOwnerLeaseTest {
       buffer.close();
       assertEquals(0, tinyLimit.metrics().currentBytes());
 
-      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
+      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics(), mode);
       ArrowBuf adopted = allocator.buffer(128);
       try (MemoryOwner owner =
           MemoryOwner.adopt(adopted, MemoryPurpose.VALIDITY, governor, scope)) {
@@ -190,11 +198,12 @@ class MemoryOwnerLeaseTest {
     }
   }
 
-  @Test
-  void failedAllocationRollsBackTheReservation() {
+  @ParameterizedTest
+  @EnumSource(SegmentLifetimeMode.class)
+  void failedAllocationRollsBackTheReservation(SegmentLifetimeMode mode) {
     try (RootAllocator allocator = new RootAllocator(64)) {
       MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER);
-      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
+      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics(), mode);
       assertThrows(
           RuntimeException.class,
           () -> MemoryOwner.allocate(allocator, 4096, MemoryPurpose.DATA, governor, scope));
@@ -205,11 +214,12 @@ class MemoryOwnerLeaseTest {
     }
   }
 
-  @Test
-  void publicationRetainParticipatesInLeaseAccounting() {
+  @ParameterizedTest
+  @EnumSource(SegmentLifetimeMode.class)
+  void publicationRetainParticipatesInLeaseAccounting(SegmentLifetimeMode mode) {
     try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
         MemoryScope scope = MemoryScope.create("test", ScopeRole.QUERY)) {
-      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
+      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics(), mode);
       MemoryOwner owner = MemoryOwner.allocate(allocator, 16, MemoryPurpose.DATA, governor, scope);
       PublicationRetain retain = owner.retainForPublication();
       owner.close();
@@ -225,22 +235,24 @@ class MemoryOwnerLeaseTest {
     }
   }
 
-  @Test
-  void retainAfterOwnerCloseIsRejected() {
+  @ParameterizedTest
+  @EnumSource(SegmentLifetimeMode.class)
+  void retainAfterOwnerCloseIsRejected(SegmentLifetimeMode mode) {
     try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
         MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
-      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
+      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics(), mode);
       MemoryOwner owner = MemoryOwner.allocate(allocator, 16, MemoryPurpose.DATA, governor, scope);
       owner.close();
       assertThrows(IllegalStateException.class, owner::retainForPublication);
     }
   }
 
-  @Test
-  void leaseRetainKeepsBytesReadableAfterTheSourceCloses() {
+  @ParameterizedTest
+  @EnumSource(SegmentLifetimeMode.class)
+  void leaseRetainKeepsBytesReadableAfterTheSourceCloses(SegmentLifetimeMode mode) {
     try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
         MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
-      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
+      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics(), mode);
       MemoryOwner owner = MemoryOwner.allocate(allocator, 64, MemoryPurpose.DATA, governor, scope);
       BufferLease source = owner.lease();
       source.segment().setAtIndex(ValueLayout.JAVA_LONG, 0, 0x0102030405060708L);
@@ -258,11 +270,12 @@ class MemoryOwnerLeaseTest {
     }
   }
 
-  @Test
-  void retainFromAClosedLeaseOrClosedOwnerFails() {
+  @ParameterizedTest
+  @EnumSource(SegmentLifetimeMode.class)
+  void retainFromAClosedLeaseOrClosedOwnerFails(SegmentLifetimeMode mode) {
     try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
         MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
-      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
+      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics(), mode);
       MemoryOwner closedOwner =
           MemoryOwner.allocate(allocator, 16, MemoryPurpose.DATA, governor, scope);
       BufferLease fromClosedOwner = closedOwner.lease();
@@ -277,6 +290,105 @@ class MemoryOwnerLeaseTest {
       assertThrows(IllegalStateException.class, closedLease::retain);
       openOwner.close();
       assertEquals(0, allocator.getAllocatedMemory());
+    }
+  }
+
+  @ParameterizedTest
+  @EnumSource(SegmentLifetimeMode.class)
+  void savedSegmentFailsAfterPhysicalReleaseInEveryMode(SegmentLifetimeMode mode) {
+    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
+        MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
+      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics(), mode);
+      MemoryOwner owner = MemoryOwner.allocate(allocator, 64, MemoryPurpose.DATA, governor, scope);
+      BufferLease first = owner.lease();
+      BufferLease second = owner.lease();
+      MemorySegment saved = first.segment();
+      MemorySegment savedSlice = second.slice(8, 8);
+      first.close();
+      owner.close();
+      second.close();
+      assertEquals(0, allocator.getAllocatedMemory());
+      assertThrows(IllegalStateException.class, () -> saved.get(ValueLayout.JAVA_BYTE, 0));
+      assertThrows(IllegalStateException.class, () -> savedSlice.get(ValueLayout.JAVA_BYTE, 0));
+      assertThrows(IllegalStateException.class, first::segment);
+      assertThrows(IllegalStateException.class, () -> second.slice(0, 1));
+      assertThrows(IllegalStateException.class, first::retain);
+    }
+  }
+
+  @ParameterizedTest
+  @EnumSource(SegmentLifetimeMode.class)
+  void savedSegmentAfterItsLeaseClosedWhileOtherAuthorityRemains(SegmentLifetimeMode mode) {
+    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
+        MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
+      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics(), mode);
+      MemoryOwner owner = MemoryOwner.allocate(allocator, 64, MemoryPurpose.DATA, governor, scope);
+      BufferLease keeper = owner.lease();
+      keeper.segment().setAtIndex(ValueLayout.JAVA_LONG, 0, 77L);
+      BufferLease misused = owner.lease();
+      MemorySegment saved = misused.segment();
+      misused.close();
+      if (mode == SegmentLifetimeMode.CHECKED_LEASE) {
+        // Checked mode detects the contract violation immediately.
+        assertThrows(IllegalStateException.class, () -> saved.getAtIndex(ValueLayout.JAVA_LONG, 0));
+      } else {
+        // Owner mode shares one segment: the bytes are still allocated, so the read is safe.
+        assertEquals(77L, saved.getAtIndex(ValueLayout.JAVA_LONG, 0));
+      }
+      assertThrows(IllegalStateException.class, misused::segment);
+      keeper.close();
+      owner.close();
+      assertThrows(IllegalStateException.class, () -> saved.getAtIndex(ValueLayout.JAVA_LONG, 0));
+      assertEquals(0, allocator.getAllocatedMemory());
+    }
+  }
+
+  @ParameterizedTest
+  @EnumSource(SegmentLifetimeMode.class)
+  void arenaCountsFollowTheLifetimeMode(SegmentLifetimeMode mode) {
+    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
+        MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
+      MemoryMetrics metrics = new MemoryMetrics();
+      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, metrics, mode);
+      MemoryOwner owner = MemoryOwner.allocate(allocator, 64, MemoryPurpose.DATA, governor, scope);
+      long afterAllocation = metrics.snapshot().arenasCreated();
+      int leases = 50;
+      for (int i = 0; i < leases; i++) {
+        BufferLease lease = owner.lease();
+        BufferLease retained = lease.retain();
+        lease.close();
+        retained.close();
+      }
+      MemoryMetrics.Snapshot open = metrics.snapshot();
+      if (mode == SegmentLifetimeMode.OWNER) {
+        assertEquals(1, afterAllocation, "one shared arena per owner");
+        assertEquals(1, open.arenasCreated(), "leases create no arena");
+        assertEquals(0, open.arenasClosed(), "lease close closes no arena");
+      } else {
+        assertEquals(0, afterAllocation, "checked mode scopes segments per lease");
+        assertEquals(2L * leases, open.arenasCreated());
+        assertEquals(2L * leases, open.arenasClosed());
+      }
+      owner.close();
+      MemoryMetrics.Snapshot closed = metrics.snapshot();
+      assertEquals(closed.arenasCreated(), closed.arenasClosed());
+      assertEquals(0, closed.arenasOutstanding());
+    }
+  }
+
+  @ParameterizedTest
+  @EnumSource(SegmentLifetimeMode.class)
+  void emptyOwnersCreateNoArena(SegmentLifetimeMode mode) {
+    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
+        MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
+      MemoryMetrics metrics = new MemoryMetrics();
+      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, metrics, mode);
+      try (MemoryOwner owner =
+              MemoryOwner.allocate(allocator, 0, MemoryPurpose.SCRATCH, governor, scope);
+          BufferLease lease = owner.lease()) {
+        assertEquals(0, lease.segment().byteSize());
+      }
+      assertEquals(0, metrics.snapshot().arenasCreated());
     }
   }
 }

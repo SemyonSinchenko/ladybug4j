@@ -10,6 +10,7 @@
     "google-java-format": "1.37.0",
     "guava": "33.6.0-jre",
     "janino": "3.1.12",
+    "jmh": "1.37",
     "junit-jupiter": "5.14.4",
     "junit-platform-launcher": "1.14.4",
     "spotless": "8.9.0",
@@ -546,6 +547,14 @@
       },
       {
         "area": "common",
+        "contract": "Compaction",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-common-compaction",
+        "ownership": [],
+        "supportedScope": "explicit counted copy of selected rows into a dense window under CopyReason.COMPACT; never implicit"
+      },
+      {
+        "area": "common",
         "contract": "ContractCoverage",
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-common-contract-coverage",
@@ -751,6 +760,16 @@
       },
       {
         "area": "common",
+        "contract": "PackedSliceWriter",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-common-packed-slice-writer",
+        "ownership": [
+          "BATCH_LOCAL"
+        ],
+        "supportedScope": "validated packed parent/child slice publication into state-owned buffers retained across batches"
+      },
+      {
+        "area": "common",
         "contract": "PhysicalTypeId",
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-common-physical-type-id",
@@ -804,6 +823,24 @@
       },
       {
         "area": "common",
+        "contract": "SegmentLifetimeMode",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-common-segment-lifetime-mode",
+        "ownership": [],
+        "supportedScope": "per-governor OWNER (shared arena per owner) or CHECKED_LEASE (arena per lease) segment scoping"
+      },
+      {
+        "area": "common",
+        "contract": "SelectionCursor",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-common-selection-cursor",
+        "ownership": [
+          "BATCH_LOCAL"
+        ],
+        "supportedScope": "reusable amortized constant-time iteration over ALL, INDEXED, and BITMASK selections"
+      },
+      {
+        "area": "common",
         "contract": "SelectionForm",
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-common-selection-form",
@@ -819,6 +856,16 @@
           "BATCH_LOCAL"
         ],
         "supportedScope": "contiguous ALL, ordered INDEXED, and ascending BITMASK forms over off-heap metadata"
+      },
+      {
+        "area": "common",
+        "contract": "SelectionWriter",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-common-selection-writer",
+        "ownership": [
+          "BATCH_LOCAL"
+        ],
+        "supportedScope": "in-place INDEXED/BITMASK refinement into the state's spare scratch; validated publish, tail bits cleared, prior selection kept on failure"
       },
       {
         "area": "common",
@@ -941,6 +988,26 @@
         "diagnosticId": "LBJ-common-vector-layout",
         "ownership": [],
         "supportedScope": "bit-packed Boolean, checked fixed width, int32-offset UTF-8, and named internal-ID forms; nested/extension forms are explicit metadata that reject before allocation"
+      },
+      {
+        "area": "common",
+        "contract": "VectorView",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-common-vector-view",
+        "ownership": [
+          "BATCH_LOCAL"
+        ],
+        "supportedScope": "per-batch validated view: closed, generation, and storage checks once; unchecked typed row helpers; may-have-nulls flag"
+      },
+      {
+        "area": "common",
+        "contract": "WorkerMemoryCredit",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-common-worker-memory-credit",
+        "ownership": [
+          "WORKER_LOCAL"
+        ],
+        "supportedScope": "bounded per-worker admission credit drawn from the governor in chunks; returned at worker scope close and before a denial"
       },
       {
         "area": "common",

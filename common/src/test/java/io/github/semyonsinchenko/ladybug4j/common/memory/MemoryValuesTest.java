@@ -74,13 +74,16 @@ class MemoryValuesTest {
     metrics.recordLeaseRetained();
     metrics.recordResize();
     metrics.recordSegmentView();
+    metrics.recordArenaCreated();
+    metrics.recordArenaCreated();
+    metrics.recordArenaClosed();
     metrics.recordArrowWrapper();
     metrics.recordPagePin();
     metrics.recordPageUnpin();
     metrics.recordPoolAllocation();
     metrics.recordPoolReuse();
     metrics.recordPoolDiscard();
-    metrics.recordCompaction(128);
+    metrics.recordCompaction(4, 128);
     metrics.recordCopy(CopyReason.DECODE, 16);
     metrics.recordCopy(CopyReason.INTEROP, 32);
     metrics.recordCopy(CopyReason.SPILL, 64);
@@ -93,6 +96,9 @@ class MemoryValuesTest {
     assertEquals(1, snapshot.leasesOutstanding());
     assertEquals(1, snapshot.resizes());
     assertEquals(1, snapshot.segmentViews());
+    assertEquals(2, snapshot.arenasCreated());
+    assertEquals(1, snapshot.arenasClosed());
+    assertEquals(1, snapshot.arenasOutstanding());
     assertEquals(1, snapshot.arrowWrappers());
     assertEquals(1, snapshot.pagePins());
     assertEquals(1, snapshot.pageUnpins());
@@ -100,6 +106,7 @@ class MemoryValuesTest {
     assertEquals(1, snapshot.poolReuses());
     assertEquals(1, snapshot.poolDiscards());
     assertEquals(1, snapshot.compactions());
+    assertEquals(4, snapshot.compactedRows());
     assertEquals(128, snapshot.compactedBytes());
     assertEquals(16, snapshot.decodedCopyBytes());
     assertEquals(32, snapshot.interopCopyBytes());

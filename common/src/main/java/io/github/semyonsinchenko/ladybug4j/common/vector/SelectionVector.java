@@ -27,6 +27,12 @@ import java.lang.foreign.ValueLayout;
  * returns the selection to {@code ALL(0, rowCount)} and releases its owned metadata buffers, so
  * pooled selections can be reused without growing native bytes.
  *
+ * <p>Consumers read the representation through {@link #positionsSegment()} and {@link
+ * #bitmaskWords()}, or iterate with a {@link SelectionCursor}; {@link #nextPosition(int)} and
+ * {@link #positionAt(int)} are random-access helpers for tests and cold paths. The heap-array
+ * factories {@link #indexed} and {@link #bitmask} are test conveniences: execution writes
+ * selections in place through a chunk's {@link SelectionWriter}.
+ *
  * <p>Lifetime: a selection belongs to one batch ({@code BATCH_LOCAL}); buffers it allocates are
  * registered with the scope given at creation, and {@link #close()} releases them (idempotent).
  */
@@ -43,6 +49,10 @@ public final class SelectionVector implements AutoCloseable {
   private MemoryOwner owner;
   private BufferLease lease;
   private MemorySegment segment;
+
+  /** A read-only view of {@link #segment}, created once per owned buffer. */
+  private MemorySegment readOnly;
+
   private boolean closed;
 
   private SelectionVector(
@@ -134,6 +144,7 @@ public final class SelectionVector implements AutoCloseable {
     if (owner != null) {
       snapshot.lease = owner.lease();
       snapshot.segment = snapshot.lease.segment();
+      snapshot.readOnly = snapshot.segment.asReadOnly();
     }
     return snapshot;
   }
@@ -182,7 +193,8 @@ public final class SelectionVector implements AutoCloseable {
   /**
    * An off-heap little-endian {@code INDEXED} selection over {@code positions}, which must be
    * strictly increasing (no duplicates, no descending pairs) and inside {@code [0, domainCount)}.
-   * An empty array is valid. Rejected requests allocate nothing.
+   * An empty array is valid. Rejected requests allocate nothing. A test convenience: execution
+   * writes selections in place through {@link SelectionWriter}.
    */
   public static SelectionVector indexed(
       int[] positions, int domainCount, MemoryGovernor governor, MemoryScope scope) {
@@ -230,7 +242,8 @@ public final class SelectionVector implements AutoCloseable {
   /**
    * An off-heap LSB-first {@code BITMASK} selection from {@code words}. Every bit at or above
    * {@code domainCount} must be zero, and the popcount of the in-domain bits must equal {@code
-   * selectedCount}. An empty mask is valid. Rejected requests allocate nothing.
+   * selectedCount}. An empty mask is valid. Rejected requests allocate nothing. A test convenience:
+   * execution writes selections in place through {@link SelectionWriter}.
    */
   public static SelectionVector bitmask(
       long[] words,
@@ -273,7 +286,7 @@ public final class SelectionVector implements AutoCloseable {
     }
     SelectionVector selection =
         new SelectionVector(SelectionForm.BITMASK, 0, 0, domainCount, governor, scope);
-    selection.allocateOwned((domainCount + 7L) >>> 3);
+    selection.allocateOwned(bitmaskStorageBytes(domainCount));
     for (int i = 0; i < words.length; i++) {
       long word = words[i];
       while (word != 0) {
@@ -356,8 +369,78 @@ public final class SelectionVector implements AutoCloseable {
   }
 
   /**
-   * The smallest selected position {@code >= fromInclusive}, or {@code -1} when none remains. Hot
-   * iteration loops from {@code nextPosition(0)} forward.
+   * The read-only little-endian int32 positions of an {@code INDEXED} selection: entries {@code [0,
+   * selectedCount())} are the selected positions in strictly ascending order; the segment may be
+   * longer, and entries past the count are unspecified. Writes through it fail. The segment is
+   * created once per buffer, so reading it allocates nothing.
+   *
+   * @throws IllegalStateException for other forms or a closed selection
+   */
+  public MemorySegment positionsSegment() {
+    ensureOpen();
+    if (form != SelectionForm.INDEXED) {
+      throw new IllegalStateException("positions are only defined for INDEXED, got " + form);
+    }
+    return readOnly;
+  }
+
+  /**
+   * The read-only LSB-first words of a {@code BITMASK} selection, readable as little-endian int64:
+   * domain bit {@code i} is bit {@code i & 63} of word {@code i >>> 6}, at bit offset zero. The
+   * segment holds at least {@code ceil(domainCount() / 64)} whole words, so word-sized and
+   * vector-sized loads inside it need no tail handling, and every bit at or above the domain is
+   * zero. Writes through it fail.
+   *
+   * @throws IllegalStateException for other forms or a closed selection
+   */
+  public MemorySegment bitmaskWords() {
+    ensureOpen();
+    if (form != SelectionForm.BITMASK) {
+      throw new IllegalStateException("bitmask words are only defined for BITMASK, got " + form);
+    }
+    return readOnly;
+  }
+
+  /** The writable representation buffer for {@link SelectionCursor} and the writer. */
+  MemorySegment representation() {
+    return segment;
+  }
+
+  /**
+   * Package-private writer support: makes sure the owned buffer holds at least {@code bytes} and
+   * returns it writable. The buffer is reused while it fits; growth is a one-time transactional
+   * allocation, so steady-state refinement allocates nothing.
+   */
+  MemorySegment scratchBuffer(long bytes) {
+    ensureOpen();
+    if (owner == null || segment.byteSize() < bytes) {
+      releaseOwned();
+      allocateOwned(bytes);
+    }
+    return segment;
+  }
+
+  /**
+   * Package-private writer support: installs the representation the writer validated in this
+   * selection's own buffer.
+   */
+  void installWritten(SelectionForm writtenForm, long writtenCount) {
+    form = writtenForm;
+    selectedCount = writtenCount;
+    start = 0;
+    count = 0;
+  }
+
+  /** The bytes a bitmask over {@code domainCount} rows occupies: whole little-endian words. */
+  static long bitmaskStorageBytes(int domainCount) {
+    return ((domainCount + 63L) >>> 6) << 3;
+  }
+
+  /**
+   * The smallest selected position {@code >= fromInclusive}, or {@code -1} when none remains. A
+   * random-access helper for tests and cold paths: {@code INDEXED} searches from the start, so
+   * iterating with it costs {@code O(n log n)}; hot loops use {@link SelectionCursor} or the raw
+   * segments.
    */
   public int nextPosition(int fromInclusive) {
     ensureOpen();
@@ -490,10 +573,13 @@ public final class SelectionVector implements AutoCloseable {
           case BITMASK -> (domainCount + 7L) >>> 3;
           case ALL -> throw new IllegalArgumentException("cannot convert to ALL");
         };
+    // Bitmasks are stored as whole words, so word and vector loads never need tail handling.
+    long storageBytes =
+        targetForm == SelectionForm.BITMASK ? bitmaskStorageBytes(domainCount) : metadataBytes;
     // A destination whose parked representation already fits the target form is rewritten in
     // place, so stable-shape conversion loops perform no native allocation after their first
     // batch. Anything else takes the transactional allocation path.
-    if (destination.owner != null && destination.segment.byteSize() >= metadataBytes) {
+    if (destination.owner != null && destination.segment.byteSize() >= storageBytes) {
       MemorySegment reused = destination.segment;
       VectorAllocators.zero(reused);
       writeRepresentation(targetForm, reused);
@@ -513,7 +599,7 @@ public final class SelectionVector implements AutoCloseable {
       newOwner =
           MemoryOwner.allocate(
               VectorAllocators.allocator(),
-              VectorAllocators.allocationBytes(metadataBytes),
+              VectorAllocators.allocationBytes(storageBytes),
               MemoryPurpose.SELECTION,
               destination.governor,
               destination.scope);
@@ -563,6 +649,7 @@ public final class SelectionVector implements AutoCloseable {
     owner = newOwner;
     lease = newLease;
     segment = newSegment;
+    readOnly = newSegment.asReadOnly();
     selectedCount = newSelectedCount;
     start = 0;
     count = 0;
@@ -574,6 +661,7 @@ public final class SelectionVector implements AutoCloseable {
       lease.close();
       lease = null;
       segment = null;
+      readOnly = null;
     }
     if (owner != null) {
       owner.close();
@@ -592,7 +680,13 @@ public final class SelectionVector implements AutoCloseable {
     try {
       lease = newOwner.lease();
       segment = lease.segment();
+      readOnly = segment.asReadOnly();
     } catch (RuntimeException | Error failure) {
+      if (lease != null) {
+        lease.close();
+        lease = null;
+        segment = null;
+      }
       newOwner.close();
       throw failure;
     }

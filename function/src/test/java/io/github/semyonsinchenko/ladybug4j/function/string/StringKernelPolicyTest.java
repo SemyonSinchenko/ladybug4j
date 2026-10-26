@@ -81,6 +81,51 @@ class StringKernelPolicyTest {
             .path());
   }
 
+  @Test
+  void everyRowTracesToTheSmokeMeasurementOrIsUnmeasured() {
+    StringKernelPolicy policy = new StringKernelPolicy();
+    int measured = 0;
+    for (StringKernelPolicy.MatrixRow row : policy.matrix()) {
+      assertEquals(StringKernelPolicy.Path.SCALAR, row.path(), row.id());
+      if (row.id().endsWith("-unmeasured")) {
+        assertEquals("not measured", row.note());
+      } else {
+        assertTrue(row.id().endsWith("-smoke-20261026"), row.id());
+        assertTrue(row.note().startsWith("jmh smoke"), row.note());
+        assertEquals(SelectionForm.ALL, row.selectionForm());
+        assertEquals(0, row.maximumNullPercent());
+        measured++;
+      }
+    }
+    assertEquals(8, measured);
+  }
+
+  @Test
+  void measuredRowsReportTheirMeasurementInTheScalarReason() {
+    StringKernelPolicy policy = new StringKernelPolicy();
+    var pinned =
+        policy.decide(
+            StringKernelPolicy.BASELINE,
+            new StringKernelPolicy.Shape(
+                StringKernelPolicy.Operation.EQUALS, 100, 100, SelectionForm.ALL, 100, 0),
+            StringEncodingFact.ASCII,
+            StringEncodingFact.ASCII);
+    assertEquals(StringKernelPolicy.Path.SCALAR, pinned.path());
+    assertEquals("equals-h2-n2-all-null0-smoke-20261026", pinned.matrixRow());
+    assertTrue(pinned.reason().contains("pinned to scalar"), pinned.reason());
+    assertTrue(pinned.reason().contains("allocates per row"), pinned.reason());
+    var slower =
+        policy.decide(
+            StringKernelPolicy.BASELINE,
+            new StringKernelPolicy.Shape(
+                StringKernelPolicy.Operation.CONTAINS, 128, 3, SelectionForm.ALL, 100, 0),
+            StringEncodingFact.ASCII,
+            StringEncodingFact.ASCII);
+    assertEquals(StringKernelPolicy.Path.SCALAR, slower.path());
+    assertEquals("contains-h2-n1-all-null0-smoke-20261026", slower.matrixRow());
+    assertTrue(slower.reason().contains("did not meet the required margin"), slower.reason());
+  }
+
   static StringKernelPolicy.MatrixRow vectorRow(StringKernelPolicy.Operation operation) {
     return new StringKernelPolicy.MatrixRow(
         operation,
@@ -96,6 +141,7 @@ class StringKernelPolicyTest {
         20.0,
         10.0,
         StringKernelPolicy.Path.VECTOR,
-        "test-vector-row");
+        "test-vector-row",
+        "test row");
   }
 }

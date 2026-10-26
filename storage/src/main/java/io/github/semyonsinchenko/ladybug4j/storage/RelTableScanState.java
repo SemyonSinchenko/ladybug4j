@@ -1,13 +1,12 @@
 package io.github.semyonsinchenko.ladybug4j.storage;
 
-import io.github.semyonsinchenko.ladybug4j.common.compat.InternalId;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.support.StateOwnership;
 import io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
-import io.github.semyonsinchenko.ladybug4j.common.vector.PackedChildSlices;
+import io.github.semyonsinchenko.ladybug4j.common.vector.PackedSliceWriter;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionForm;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
@@ -173,30 +172,31 @@ public final class RelTableScanState implements AutoCloseable {
     int allStart = selection.form() == SelectionForm.ALL ? selection.start() : 0;
     for (int i = 0; i < selected; i++) {
       int position = selection.form() == SelectionForm.ALL ? allStart + i : selection.positionAt(i);
-      InternalId id = bound.getId(position);
-      if (id.tableId() != boundTableId) {
+      long tableId = bound.tableIdAt(position);
+      long offset = bound.offsetAt(position);
+      if (tableId != boundTableId) {
         throw new FormatException(
             table.tableName()
                 + ": bound node "
-                + id.tableId()
+                + tableId
                 + ":"
-                + id.offset()
+                + offset
                 + " is not in the bound table "
                 + boundTableId);
       }
-      if (id.offset() < 0 || id.offset() >= boundRowCount) {
+      if (offset < 0 || offset >= boundRowCount) {
         throw new FormatException(
             table.tableName()
                 + " "
                 + data.direction().lowerName()
                 + ": bound node offset "
-                + id.offset()
+                + offset
                 + " leaves the bound table's "
                 + boundRowCount
                 + " rows");
       }
       boundPositions[captured] = position;
-      boundOffsets[captured] = id.offset();
+      boundOffsets[captured] = offset;
       captured++;
     }
     sortByOffset(captured);
@@ -350,10 +350,15 @@ public final class RelTableScanState implements AutoCloseable {
     output.reset(childCount);
     try {
       decodeBatch(output);
-      PackedChildSlices slices =
-          PackedChildSlices.validate(
-              servedParents, servedCount, prefixOffsets, childCount, parentDomain, governor, scope);
-      output.setPackedSlices(slices);
+      PackedSliceWriter packed = output.packedSliceWriter();
+      packed.begin(servedCount, parentDomain);
+      for (int i = 0; i < servedCount; i++) {
+        packed.setParentPosition(i, servedParents[i]);
+      }
+      for (int i = 0; i <= servedCount; i++) {
+        packed.setPrefixOffset(i, prefixOffsets[i]);
+      }
+      packed.publish(childCount);
       output.validateForPublication();
     } catch (RuntimeException | Error failure) {
       // No partial batch is observable: the child rows were only written after reset, so a failed
@@ -408,7 +413,7 @@ public final class RelTableScanState implements AutoCloseable {
 
   private void validateRelationshipIds(ValueVector ids) {
     for (int i = 0; i < childCount; i++) {
-      long offset = ids.getId(i).offset();
+      long offset = ids.offsetAt(i);
       if (offset < 0 || offset >= nextRelOffset) {
         throw new FormatException(
             openGroup.columnSourceLocation(1)

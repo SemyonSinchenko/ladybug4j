@@ -4,30 +4,36 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.lang.foreign.MemorySegment;
+import java.lang.foreign.ValueLayout;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.apache.arrow.memory.RootAllocator;
-import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 /** Race safety of owner close, lease retain, and final release under bounded concurrent stress. */
 class MemoryOwnerRaceTest {
 
-  @Test
+  @ParameterizedTest
+  @EnumSource(SegmentLifetimeMode.class)
   @Timeout(60)
-  void noLeaseIsCreatedAfterClosureWinsAndReleaseHappensExactlyOnce() throws Exception {
+  void noLeaseIsCreatedAfterClosureWinsAndReleaseHappensExactlyOnce(SegmentLifetimeMode mode)
+      throws Exception {
     for (int round = 0; round < 20; round++) {
       RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
       try {
         MemoryScope scope = MemoryScope.create("race-" + round, ScopeRole.WORKER);
         MemoryMetrics metrics = new MemoryMetrics();
-        MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, metrics);
+        MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, metrics, mode);
         MemoryOwner owner =
             MemoryOwner.allocate(allocator, 256, MemoryPurpose.DATA, governor, scope);
         ExecutorService executor = Executors.newFixedThreadPool(6);
@@ -82,14 +88,15 @@ class MemoryOwnerRaceTest {
     }
   }
 
-  @Test
+  @ParameterizedTest
+  @EnumSource(SegmentLifetimeMode.class)
   @Timeout(60)
-  void concurrentFinalReleaseReleasesExactlyOnce() throws Exception {
+  void concurrentFinalReleaseReleasesExactlyOnce(SegmentLifetimeMode mode) throws Exception {
     RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
     try {
       MemoryScope scope = MemoryScope.create("final-release", ScopeRole.WORKER);
       MemoryMetrics metrics = new MemoryMetrics();
-      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, metrics);
+      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, metrics, mode);
       MemoryOwner owner = MemoryOwner.allocate(allocator, 512, MemoryPurpose.DATA, governor, scope);
       List<BufferLease> leases = new ArrayList<>();
       for (int i = 0; i < 8; i++) {
@@ -118,6 +125,66 @@ class MemoryOwnerRaceTest {
       scope.close();
     } finally {
       allocator.close();
+    }
+  }
+
+  @ParameterizedTest
+  @EnumSource(SegmentLifetimeMode.class)
+  @Timeout(60)
+  void savedSegmentRacingTheFinalCloseNeverReadsReleasedMemory(SegmentLifetimeMode mode)
+      throws Exception {
+    for (int round = 0; round < 50; round++) {
+      RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
+      try {
+        MemoryScope scope = MemoryScope.create("saved-" + round, ScopeRole.WORKER);
+        MemoryMetrics metrics = new MemoryMetrics();
+        MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, metrics, mode);
+        MemoryOwner owner =
+            MemoryOwner.allocate(allocator, 4096, MemoryPurpose.DATA, governor, scope);
+        BufferLease lease = owner.lease();
+        MemorySegment saved = lease.segment();
+        saved.fill((byte) 7);
+        owner.close();
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        CountDownLatch start = new CountDownLatch(1);
+        AtomicBoolean wrongByte = new AtomicBoolean();
+        Future<Integer> reader =
+            executor.submit(
+                () -> {
+                  start.await();
+                  int reads = 0;
+                  try {
+                    while (true) {
+                      for (long i = 0; i < saved.byteSize(); i += 64) {
+                        if (saved.get(ValueLayout.JAVA_BYTE, i) != 7) {
+                          wrongByte.set(true);
+                        }
+                      }
+                      reads++;
+                    }
+                  } catch (IllegalStateException closedScope) {
+                    // The segment scope closed before the bytes were released.
+                    return reads;
+                  }
+                });
+        executor.submit(
+            () -> {
+              start.await();
+              lease.close();
+              return null;
+            });
+        start.countDown();
+        executor.shutdown();
+        assertTrue(executor.awaitTermination(30, TimeUnit.SECONDS), "race must not hang");
+        assertTrue(reader.get(1, TimeUnit.SECONDS) >= 0);
+        assertFalse(wrongByte.get(), "a saved segment observed released or reused memory");
+        assertEquals(1, metrics.snapshot().ownersReleased());
+        assertEquals(0, metrics.snapshot().arenasOutstanding());
+        assertEquals(0, allocator.getAllocatedMemory());
+        scope.close();
+      } finally {
+        allocator.close();
+      }
     }
   }
 }

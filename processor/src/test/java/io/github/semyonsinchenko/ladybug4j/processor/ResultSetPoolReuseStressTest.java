@@ -7,6 +7,7 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
+import io.github.semyonsinchenko.ladybug4j.common.memory.SegmentLifetimeMode;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunkState;
 import io.github.semyonsinchenko.ladybug4j.common.vector.PackedChildSlices;
@@ -14,8 +15,9 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionForm;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import java.util.List;
-import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 /**
  * Deterministic result-slot reuse stress (task 7.4): many alternating result shapes (row domains,
@@ -24,11 +26,12 @@ import org.junit.jupiter.api.Timeout;
  */
 class ResultSetPoolReuseStressTest {
 
-  @Test
+  @ParameterizedTest
+  @EnumSource(SegmentLifetimeMode.class)
   @Timeout(120)
-  void alternatingResultShapesReuseBoundedShellsWithReconcilingCounters() {
+  void alternatingResultShapesReuseBoundedShellsWithReconcilingCounters(SegmentLifetimeMode mode) {
     try (MemoryScope scope = MemoryScope.create("stress", ScopeRole.WORKER)) {
-      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
+      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics(), mode);
       int capacity = 64;
       ResultSetPool pool = ResultSetPool.create("results", 1, capacity, governor, scope);
       pool.defineShape(
@@ -44,6 +47,21 @@ class ResultSetPoolReuseStressTest {
       // The flat single-value scratch allocates once for the slot's lifetime; warming it here
       // makes every measured round share one stable footprint.
       warmup.resultSet().chunks().get(0).setFlatSingleValue(0);
+      // Packed-slice buffers are state-owned and retained across batches once grown; warm them to
+      // the largest packed shape the rounds publish.
+      int[] warmPositions = new int[capacity];
+      long[] warmOffsets = new long[capacity + 1];
+      for (int i = 0; i < capacity; i++) {
+        warmPositions[i] = i;
+        warmOffsets[i + 1] = i + 1;
+      }
+      warmup
+          .resultSet()
+          .chunks()
+          .get(0)
+          .setPackedSlices(
+              PackedChildSlices.validate(
+                  warmPositions, warmOffsets, capacity, capacity, governor, scope));
       warmup.close();
 
       long stableBytes = -1;

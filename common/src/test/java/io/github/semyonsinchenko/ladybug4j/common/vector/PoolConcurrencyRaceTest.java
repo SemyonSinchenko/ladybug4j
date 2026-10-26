@@ -12,6 +12,7 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryOwner;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
+import io.github.semyonsinchenko.ladybug4j.common.memory.SegmentLifetimeMode;
 import java.lang.foreign.MemorySegment;
 import java.util.ArrayList;
 import java.util.List;
@@ -24,8 +25,9 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import org.apache.arrow.memory.RootAllocator;
-import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 /**
  * Multi-worker races over the bounded chunk-slot pool: publication, retain, batch return,
@@ -47,15 +49,16 @@ class PoolConcurrencyRaceTest {
 
   private static final VectorLayout NUMBERS = VectorLayout.fixedWidth(8, true);
 
-  @Test
+  @ParameterizedTest
+  @EnumSource(SegmentLifetimeMode.class)
   @Timeout(120)
-  void publishedSlotDiscardsRacingCompetingAcquireAndTheConsumerLeaseStaysReadable()
-      throws Exception {
+  void publishedSlotDiscardsRacingCompetingAcquireAndTheConsumerLeaseStaysReadable(
+      SegmentLifetimeMode mode) throws Exception {
     int rounds = 10;
     for (int round = 0; round < rounds; round++) {
       try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
         long baseline = allocator.getAllocatedMemory();
-        MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
+        MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics(), mode);
         try (MemoryScope scope = MemoryScope.create("race-a-" + round, ScopeRole.WORKER)) {
           DataChunkPool pool = DataChunkPool.create("chunks", 1, CAPACITY, governor, scope);
           pool.defineShape(List.of(NUMBERS));
@@ -172,12 +175,14 @@ class PoolConcurrencyRaceTest {
     }
   }
 
-  @Test
+  @ParameterizedTest
+  @EnumSource(SegmentLifetimeMode.class)
   @Timeout(120)
-  void racingAcquireAndReacquireAwardTheIdleSlotExactlyOnceAndStaleViewsFail() throws Exception {
+  void racingAcquireAndReacquireAwardTheIdleSlotExactlyOnceAndStaleViewsFail(
+      SegmentLifetimeMode mode) throws Exception {
     try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
       long baseline = allocator.getAllocatedMemory();
-      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
+      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics(), mode);
       try (MemoryScope scope = MemoryScope.create("race-b", ScopeRole.WORKER)) {
         DataChunkPool pool = DataChunkPool.create("chunks", 1, 8, governor, scope);
         pool.defineShape(List.of(NUMBERS));
@@ -282,16 +287,17 @@ class PoolConcurrencyRaceTest {
     }
   }
 
-  @Test
+  @ParameterizedTest
+  @EnumSource(SegmentLifetimeMode.class)
   @Timeout(120)
-  void retainRacingPublishedReturnAndOwnerCloseKeepsAuthorityAndReconcilesMetrics()
-      throws Exception {
+  void retainRacingPublishedReturnAndOwnerCloseKeepsAuthorityAndReconcilesMetrics(
+      SegmentLifetimeMode mode) throws Exception {
     int rounds = 15;
     int successfulRetains = 0;
     for (int round = 0; round < rounds; round++) {
       try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
         long baseline = allocator.getAllocatedMemory();
-        MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
+        MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics(), mode);
         try (MemoryScope scope = MemoryScope.create("race-c-" + round, ScopeRole.WORKER)) {
           DataChunkPool pool = DataChunkPool.create("chunks", 1, CAPACITY, governor, scope);
           pool.defineShape(List.of(NUMBERS));

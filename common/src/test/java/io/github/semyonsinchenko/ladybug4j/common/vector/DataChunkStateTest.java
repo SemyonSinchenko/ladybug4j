@@ -2,6 +2,7 @@ package io.github.semyonsinchenko.ladybug4j.common.vector;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -276,7 +277,7 @@ class DataChunkStateTest {
   }
 
   @Test
-  void replacingPackedSlicesClosesTheEarlierDescriptor() {
+  void installedPackedSlicesAreCopiedIntoRetainedStateBuffers() {
     try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
         MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
@@ -284,15 +285,23 @@ class DataChunkStateTest {
       long[] offsets = {0L, 4L, 8L};
       PackedChildSlices first =
           PackedChildSlices.validate(new int[] {0, 1}, offsets, 8, 8, governor, scope);
-      PackedChildSlices second =
-          PackedChildSlices.validate(new int[] {0, 1}, offsets, 8, 8, governor, scope);
       state.setPackedSlices(first);
-      // Reinstallation closes the descriptor the state owned before, so the earlier buffers
-      // cannot leak until a manual close.
+      // Installation copies into the state's buffers and closes the given descriptor at once.
+      assertThrows(IllegalStateException.class, first::parentCount);
+      PackedChildSlices installed = state.packedSlices();
+      long retained = governor.metrics().snapshot().currentBytes();
+      PackedChildSlices second =
+          PackedChildSlices.validate(new int[] {1, 0}, offsets, 8, 8, governor, scope);
       state.setPackedSlices(second);
+      assertThrows(IllegalStateException.class, second::parentCount);
+      assertSame(installed, state.packedSlices(), "the state reuses one descriptor");
+      assertEquals(1, installed.parentPosition(0));
+      assertEquals(retained, governor.metrics().snapshot().currentBytes(), "no growth on reuse");
       state.resetForBatch(0);
-      assertEquals(0, governor.metrics().snapshot().currentBytes());
+      assertNull(state.packedSlices());
+      assertEquals(retained, governor.metrics().snapshot().currentBytes(), "buffers are kept");
       state.close();
+      assertEquals(0, governor.metrics().snapshot().currentBytes());
       assertEquals(0, allocator.getAllocatedMemory());
     }
   }

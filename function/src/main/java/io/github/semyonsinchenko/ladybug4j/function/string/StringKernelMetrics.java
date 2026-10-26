@@ -16,6 +16,7 @@ public final class StringKernelMetrics {
   private long comparisonsAvoided;
   private long fallbacks;
   private String decisionReason = "not-dispatched";
+  private StringKernelPolicy.Decision decision;
 
   public void recordVectorRow() {
     vectorRows = Math.addExact(vectorRows, 1);
@@ -23,6 +24,18 @@ public final class StringKernelMetrics {
 
   public void recordScalarRow() {
     scalarRows = Math.addExact(scalarRows, 1);
+  }
+
+  /** Adds a morsel's vector-path row count at once; kernels count locally per morsel. */
+  public void recordVectorRows(long rows) {
+    if (rows < 0) throw new IllegalArgumentException("negative rows: " + rows);
+    vectorRows = Math.addExact(vectorRows, rows);
+  }
+
+  /** Adds a morsel's scalar-path row count at once; kernels count locally per morsel. */
+  public void recordScalarRows(long rows) {
+    if (rows < 0) throw new IllegalArgumentException("negative rows: " + rows);
+    scalarRows = Math.addExact(scalarRows, rows);
   }
 
   public void recordBytesExamined(long bytes) {
@@ -44,10 +57,22 @@ public final class StringKernelMetrics {
   public void recordDecision(String reason) {
     if (reason == null || reason.isBlank()) throw new IllegalArgumentException("decision reason");
     decisionReason = reason;
+    decision = null;
+  }
+
+  /**
+   * Records a policy decision by reference; the reason text with its matrix row is built only when
+   * a snapshot is taken, so per-morsel dispatch builds no string.
+   */
+  public void recordDecision(StringKernelPolicy.Decision decision) {
+    if (decision == null) throw new IllegalArgumentException("decision");
+    this.decision = decision;
   }
 
   public Snapshot snapshot() {
+    String reason =
+        decision == null ? decisionReason : decision.reason() + " [" + decision.matrixRow() + "]";
     return new Snapshot(
-        vectorRows, scalarRows, bytesExamined, comparisonsAvoided, fallbacks, decisionReason);
+        vectorRows, scalarRows, bytesExamined, comparisonsAvoided, fallbacks, reason);
   }
 }

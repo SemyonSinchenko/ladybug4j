@@ -10,6 +10,7 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryOwner;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
+import io.github.semyonsinchenko.ladybug4j.common.memory.SegmentLifetimeMode;
 import java.lang.foreign.MemorySegment;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -18,8 +19,9 @@ import java.util.concurrent.Future;
 import java.util.concurrent.SynchronousQueue;
 import java.util.concurrent.TimeUnit;
 import org.apache.arrow.memory.RootAllocator;
-import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 /**
  * Publication retain through a {@link java.util.concurrent} queue: the producer retains the buffer
@@ -34,12 +36,14 @@ class CrossThreadPublicationTest {
 
   private static final int ROWS = 4;
 
-  @Test
+  @ParameterizedTest
+  @EnumSource(SegmentLifetimeMode.class)
   @Timeout(60)
-  void publishedLeaseOutlivesTheProducerScopeAndShowsItsWrites() throws Exception {
+  void publishedLeaseOutlivesTheProducerScopeAndShowsItsWrites(SegmentLifetimeMode mode)
+      throws Exception {
     try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
       MemoryMetrics metrics = new MemoryMetrics();
-      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, metrics);
+      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, metrics, mode);
       MemoryScope producerScope = MemoryScope.create("producer", ScopeRole.WORKER);
       MemoryScope consumerScope = MemoryScope.create("consumer", ScopeRole.WORKER);
       DataChunkState state = DataChunkState.create(ROWS, governor, producerScope);
@@ -106,12 +110,14 @@ class CrossThreadPublicationTest {
     }
   }
 
-  @Test
+  @ParameterizedTest
+  @EnumSource(SegmentLifetimeMode.class)
   @Timeout(60)
-  void consumerLeaseCloseReturnsTheBytesToBaselineBeforeTheProducerScopeCloses() throws Exception {
+  void consumerLeaseCloseReturnsTheBytesToBaselineBeforeTheProducerScopeCloses(
+      SegmentLifetimeMode mode) throws Exception {
     try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
       MemoryMetrics metrics = new MemoryMetrics();
-      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, metrics);
+      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, metrics, mode);
       MemoryScope producerScope = MemoryScope.create("producer", ScopeRole.WORKER);
       MemoryScope consumerScope = MemoryScope.create("consumer", ScopeRole.WORKER);
       DataChunkState state = DataChunkState.create(ROWS, governor, producerScope);

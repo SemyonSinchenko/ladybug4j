@@ -9,9 +9,11 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
+import io.github.semyonsinchenko.ladybug4j.common.memory.SegmentLifetimeMode;
 import java.util.List;
-import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 /**
  * Deterministic reuse stress (task 7.4): default and non-default capacities, nullable fixed-width,
@@ -20,11 +22,12 @@ import org.junit.jupiter.api.Timeout;
  */
 class DataChunkPoolReuseStressTest {
 
-  @Test
+  @ParameterizedTest
+  @EnumSource(SegmentLifetimeMode.class)
   @Timeout(120)
-  void defaultCapacityStressKeepsAllocationBoundedAcrossFormsAndSlices() {
+  void defaultCapacityStressKeepsAllocationBoundedAcrossFormsAndSlices(SegmentLifetimeMode mode) {
     try (MemoryScope scope = MemoryScope.create("stress", ScopeRole.WORKER)) {
-      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
+      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics(), mode);
       int capacity = VectorLayout.DEFAULT_CAPACITY;
       DataChunkPool pool = DataChunkPool.create("chunks", 1, capacity, governor, scope);
       pool.defineShape(
@@ -154,11 +157,12 @@ class DataChunkPoolReuseStressTest {
     }
   }
 
-  @Test
+  @ParameterizedTest
+  @EnumSource(SegmentLifetimeMode.class)
   @Timeout(120)
-  void nonDefaultCapacityStressCoversInternalIdsAndNullableColumns() {
+  void nonDefaultCapacityStressCoversInternalIdsAndNullableColumns(SegmentLifetimeMode mode) {
     try (MemoryScope scope = MemoryScope.create("stress", ScopeRole.WORKER)) {
-      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
+      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics(), mode);
       int capacity = 97;
       DataChunkPool pool = DataChunkPool.create("chunks", 1, capacity, governor, scope);
       pool.defineShape(
@@ -229,11 +233,12 @@ class DataChunkPoolReuseStressTest {
     }
   }
 
-  @Test
+  @ParameterizedTest
+  @EnumSource(SegmentLifetimeMode.class)
   @Timeout(120)
-  void oversizedBatchesDiscardWithoutRaisingTheRetainedFootprint() {
+  void oversizedBatchesDiscardWithoutRaisingTheRetainedFootprint(SegmentLifetimeMode mode) {
     try (MemoryScope scope = MemoryScope.create("stress", ScopeRole.WORKER)) {
-      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
+      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics(), mode);
       // Explicit ceiling: a UTF-8 data region above 64 bytes may not be retained.
       DataChunkPool pool = DataChunkPool.create("chunks", 1, 32, governor, scope, 64);
       pool.defineShape(List.of(VectorLayout.utf8(true)));

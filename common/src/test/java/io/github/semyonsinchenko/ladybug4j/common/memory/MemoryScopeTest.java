@@ -6,27 +6,35 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.lang.foreign.ValueLayout;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Random;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import org.apache.arrow.memory.RootAllocator;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 /** Hierarchical scopes, reverse-order cleanup, leak diagnostics, and result transfer. */
 class MemoryScopeTest {
 
-  private static MemoryGovernor governor(MemoryMetrics metrics) {
-    return new MemoryGovernor(Long.MAX_VALUE, metrics);
+  private static MemoryGovernor governor(MemoryMetrics metrics, SegmentLifetimeMode mode) {
+    return new MemoryGovernor(Long.MAX_VALUE, metrics, mode);
   }
 
-  @Test
-  void normalCloseIsQuietAndIdempotent() {
+  @ParameterizedTest
+  @EnumSource(SegmentLifetimeMode.class)
+  void normalCloseIsQuietAndIdempotent(SegmentLifetimeMode mode) {
     try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
       MemoryMetrics metrics = new MemoryMetrics();
       MemoryScope scope = MemoryScope.create("query", ScopeRole.QUERY);
       MemoryOwner owner =
-          MemoryOwner.allocate(allocator, 64, MemoryPurpose.DATA, governor(metrics), scope);
+          MemoryOwner.allocate(allocator, 64, MemoryPurpose.DATA, governor(metrics, mode), scope);
       try (BufferLease lease = owner.lease()) {
         lease.segment().setAtIndex(ValueLayout.JAVA_INT, 0, 7);
       }
@@ -38,17 +46,18 @@ class MemoryScopeTest {
     }
   }
 
-  @Test
-  void childrenCloseInReverseRegistrationOrderAndParentsCleanUp() {
+  @ParameterizedTest
+  @EnumSource(SegmentLifetimeMode.class)
+  void childrenCloseInReverseRegistrationOrderAndParentsCleanUp(SegmentLifetimeMode mode) {
     try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
       MemoryMetrics metrics = new MemoryMetrics();
       MemoryScope parent = MemoryScope.create("parent", ScopeRole.QUERY);
       MemoryScope first = parent.createChild("first", ScopeRole.WORKER);
       MemoryScope second = parent.createChild("second", ScopeRole.WORKER);
       MemoryOwner owner =
-          MemoryOwner.allocate(allocator, 32, MemoryPurpose.DATA, governor(metrics), parent);
+          MemoryOwner.allocate(allocator, 32, MemoryPurpose.DATA, governor(metrics, mode), parent);
       MemoryOwner childOwner =
-          MemoryOwner.allocate(allocator, 32, MemoryPurpose.DATA, governor(metrics), second);
+          MemoryOwner.allocate(allocator, 32, MemoryPurpose.DATA, governor(metrics, mode), second);
       // A child already closed stays closed and is not closed twice by the parent.
       first.close();
       parent.close();
@@ -62,13 +71,15 @@ class MemoryScopeTest {
     }
   }
 
-  @Test
-  void escapedLeasesAreReportedWithAllocationAndScopeIdentityAfterCleanup() {
+  @ParameterizedTest
+  @EnumSource(SegmentLifetimeMode.class)
+  void escapedLeasesAreReportedWithAllocationAndScopeIdentityAfterCleanup(
+      SegmentLifetimeMode mode) {
     try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
       MemoryMetrics metrics = new MemoryMetrics();
       MemoryScope scope = MemoryScope.create("leaky", ScopeRole.WORKER);
       MemoryOwner owner =
-          MemoryOwner.allocate(allocator, 64, MemoryPurpose.DATA, governor(metrics), scope);
+          MemoryOwner.allocate(allocator, 64, MemoryPurpose.DATA, governor(metrics, mode), scope);
       BufferLease escaped = owner.lease();
       BufferLease closed = owner.lease();
       closed.close();
@@ -91,13 +102,14 @@ class MemoryScopeTest {
     }
   }
 
-  @Test
-  void resultScopesDoNotReportHandoffLeakDiagnostics() {
+  @ParameterizedTest
+  @EnumSource(SegmentLifetimeMode.class)
+  void resultScopesDoNotReportHandoffLeakDiagnostics(SegmentLifetimeMode mode) {
     try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
       MemoryMetrics metrics = new MemoryMetrics();
       MemoryScope result = MemoryScope.create("result", ScopeRole.RESULT);
       MemoryOwner owner =
-          MemoryOwner.allocate(allocator, 64, MemoryPurpose.DATA, governor(metrics), result);
+          MemoryOwner.allocate(allocator, 64, MemoryPurpose.DATA, governor(metrics, mode), result);
       BufferLease retained = owner.lease();
       // A result scope closing with an outstanding lease reports no leak.
       result.close();
@@ -107,19 +119,21 @@ class MemoryScopeTest {
     }
   }
 
-  @Test
-  void childFailureBecomesRootCauseAndSiblingLeakDiagnosticsAreSuppressed() {
+  @ParameterizedTest
+  @EnumSource(SegmentLifetimeMode.class)
+  void childFailureBecomesRootCauseAndSiblingLeakDiagnosticsAreSuppressed(
+      SegmentLifetimeMode mode) {
     try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
       MemoryMetrics metrics = new MemoryMetrics();
       MemoryScope parent = MemoryScope.create("parent", ScopeRole.QUERY);
       MemoryScope child = parent.createChild("child", ScopeRole.WORKER);
       MemoryOwner childOwner =
-          MemoryOwner.allocate(allocator, 32, MemoryPurpose.DATA, governor(metrics), child);
+          MemoryOwner.allocate(allocator, 32, MemoryPurpose.DATA, governor(metrics, mode), child);
       BufferLease childLeak = childOwner.lease();
       MemoryScope parentScopeOwnerHolder = parent;
       MemoryOwner parentOwner =
           MemoryOwner.allocate(
-              allocator, 32, MemoryPurpose.DATA, governor(metrics), parentScopeOwnerHolder);
+              allocator, 32, MemoryPurpose.DATA, governor(metrics, mode), parentScopeOwnerHolder);
       BufferLease parentLeak = parentOwner.lease();
 
       RuntimeException failure = assertThrows(RuntimeException.class, parent::close);
@@ -149,13 +163,14 @@ class MemoryScopeTest {
     }
   }
 
-  @Test
-  void transferredBuffersStayReadableUntilResultClose() {
+  @ParameterizedTest
+  @EnumSource(SegmentLifetimeMode.class)
+  void transferredBuffersStayReadableUntilResultClose(SegmentLifetimeMode mode) {
     try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
       MemoryMetrics metrics = new MemoryMetrics();
       MemoryScope query = MemoryScope.create("query", ScopeRole.QUERY);
       MemoryScope result = MemoryScope.create("result", ScopeRole.RESULT);
-      MemoryGovernor governor = governor(metrics);
+      MemoryGovernor governor = governor(metrics, mode);
       MemoryOwner owner = MemoryOwner.allocate(allocator, 64, MemoryPurpose.DATA, governor, query);
       try (BufferLease producerLease = owner.lease()) {
         producerLease.segment().setAtIndex(ValueLayout.JAVA_LONG, 0, 0xABL);
@@ -179,13 +194,14 @@ class MemoryScopeTest {
     }
   }
 
-  @Test
-  void midTransferFailureRollsBackRetainsAndKeepsQueryResponsibility() {
+  @ParameterizedTest
+  @EnumSource(SegmentLifetimeMode.class)
+  void midTransferFailureRollsBackRetainsAndKeepsQueryResponsibility(SegmentLifetimeMode mode) {
     try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
       MemoryMetrics metrics = new MemoryMetrics();
       MemoryScope query = MemoryScope.create("query", ScopeRole.QUERY);
       MemoryScope result = MemoryScope.create("result", ScopeRole.RESULT);
-      MemoryGovernor governor = governor(metrics);
+      MemoryGovernor governor = governor(metrics, mode);
       MemoryOwner good = MemoryOwner.allocate(allocator, 64, MemoryPurpose.DATA, governor, query);
       MemoryOwner other = MemoryOwner.allocate(allocator, 64, MemoryPurpose.DATA, governor, query);
       // The injection: the result scope closes before the transfer registers anything, so the
@@ -207,13 +223,14 @@ class MemoryScopeTest {
     }
   }
 
-  @Test
-  void closedOwnersLeaveTheScopeAndNeverBlockATransfer() {
+  @ParameterizedTest
+  @EnumSource(SegmentLifetimeMode.class)
+  void closedOwnersLeaveTheScopeAndNeverBlockATransfer(SegmentLifetimeMode mode) {
     try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
       MemoryMetrics metrics = new MemoryMetrics();
       MemoryScope query = MemoryScope.create("query", ScopeRole.QUERY);
       MemoryScope result = MemoryScope.create("result", ScopeRole.RESULT);
-      MemoryGovernor governor = governor(metrics);
+      MemoryGovernor governor = governor(metrics, mode);
       MemoryOwner transferred =
           MemoryOwner.allocate(allocator, 64, MemoryPurpose.DATA, governor, query);
       MemoryOwner closed = MemoryOwner.allocate(allocator, 64, MemoryPurpose.DATA, governor, query);
@@ -235,11 +252,13 @@ class MemoryScopeTest {
     }
   }
 
-  @Test
-  void resultScopeCloseRacingTheTransferStaysTransactional() throws Exception {
+  @ParameterizedTest
+  @EnumSource(SegmentLifetimeMode.class)
+  void resultScopeCloseRacingTheTransferStaysTransactional(SegmentLifetimeMode mode)
+      throws Exception {
     try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
       for (int round = 0; round < 200; round++) {
-        MemoryGovernor governor = governor(new MemoryMetrics());
+        MemoryGovernor governor = governor(new MemoryMetrics(), mode);
         MemoryScope query = MemoryScope.create("query", ScopeRole.QUERY);
         MemoryScope result = MemoryScope.create("result", ScopeRole.RESULT);
         MemoryOwner owner =
@@ -290,13 +309,15 @@ class MemoryScopeTest {
     }
   }
 
-  @Test
-  void aPublicationRetainIsClosedExactlyOnceAndCountsTowardTheOwnersAuthority() {
+  @ParameterizedTest
+  @EnumSource(SegmentLifetimeMode.class)
+  void aPublicationRetainIsClosedExactlyOnceAndCountsTowardTheOwnersAuthority(
+      SegmentLifetimeMode mode) {
     try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
       MemoryMetrics metrics = new MemoryMetrics();
       MemoryScope scope = MemoryScope.create("query", ScopeRole.QUERY);
       MemoryOwner owner =
-          MemoryOwner.allocate(allocator, 64, MemoryPurpose.DATA, governor(metrics), scope);
+          MemoryOwner.allocate(allocator, 64, MemoryPurpose.DATA, governor(metrics, mode), scope);
       PublicationRetain retain = owner.retainForPublication();
       assertEquals(1, owner.activeLeases());
       // Owner close defers physical release while the retain is open (design D2/R4).
@@ -308,6 +329,32 @@ class MemoryScopeTest {
       assertEquals(0L, metrics.currentBytes());
       scope.close();
       assertEquals(0, allocator.getAllocatedMemory());
+    }
+  }
+
+  @ParameterizedTest
+  @EnumSource(SegmentLifetimeMode.class)
+  @Timeout(60)
+  void fiftyThousandLeasesUnregisterInRandomOrder(SegmentLifetimeMode mode) {
+    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
+      MemoryMetrics metrics = new MemoryMetrics();
+      MemoryScope scope = MemoryScope.create("many", ScopeRole.WORKER);
+      MemoryOwner owner =
+          MemoryOwner.allocate(allocator, 64, MemoryPurpose.DATA, governor(metrics, mode), scope);
+      List<BufferLease> leases = new ArrayList<>();
+      for (int i = 0; i < 50_000; i++) {
+        leases.add(owner.lease());
+      }
+      assertEquals(50_000, scope.registeredLeases());
+      Collections.shuffle(leases, new Random(50_000));
+      for (BufferLease lease : leases) {
+        lease.close();
+      }
+      assertEquals(0, scope.registeredLeases());
+      assertEquals(1, scope.registeredOwners());
+      scope.close();
+      assertEquals(0, allocator.getAllocatedMemory());
+      assertEquals(0, metrics.snapshot().arenasOutstanding());
     }
   }
 }

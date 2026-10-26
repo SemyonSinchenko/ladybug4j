@@ -12,8 +12,9 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 import org.apache.arrow.memory.RootAllocator;
-import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 /**
  * Query-shaped cancellation: the first failure wins, siblings stop and join within a finite
@@ -26,14 +27,15 @@ class QueryCancellationHarnessTest {
 
   private static final int INPUT_ROWS = 8;
 
-  @Test
+  @ParameterizedTest
+  @EnumSource(SegmentLifetimeMode.class)
   @Timeout(60)
-  void failingResultHolderPublishesNoResultAndReturnsToBaseline() {
+  void failingResultHolderPublishesNoResultAndReturnsToBaseline(SegmentLifetimeMode mode) {
     try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
       long baseline = allocator.getAllocatedMemory();
       MemoryMetrics metrics = new MemoryMetrics();
       QueryCancellationHarness harness =
-          new QueryCancellationHarness(allocator, metrics, "query", 4, INPUT_ROWS);
+          new QueryCancellationHarness(allocator, metrics, "query", 4, INPUT_ROWS, mode);
       Throwable injected = new IllegalStateException("result holder failed");
 
       QueryCancellationHarness.Worker holder = harness.addWorker();
@@ -51,9 +53,10 @@ class QueryCancellationHarnessTest {
     }
   }
 
-  @Test
+  @ParameterizedTest
+  @EnumSource(SegmentLifetimeMode.class)
   @Timeout(300)
-  void cancellationRacingAnInFlightTransferRollsBackAndReturnsToBaseline() {
+  void cancellationRacingAnInFlightTransferRollsBackAndReturnsToBaseline(SegmentLifetimeMode mode) {
     int rounds = 30;
     int rolledBackRounds = 0;
     for (int round = 0; round < rounds; round++) {
@@ -61,7 +64,7 @@ class QueryCancellationHarnessTest {
         long baseline = allocator.getAllocatedMemory();
         MemoryMetrics metrics = new MemoryMetrics();
         QueryCancellationHarness harness =
-            new QueryCancellationHarness(allocator, metrics, "query-" + round, 2, INPUT_ROWS);
+            new QueryCancellationHarness(allocator, metrics, "query-" + round, 2, INPUT_ROWS, mode);
         Throwable injected = new IllegalStateException("sibling failed");
         // Several query buffers widen the transfer loop; the kill targets the last one, so the
         // window between the first retain and the killed lease spans the whole loop.
@@ -129,9 +132,42 @@ class QueryCancellationHarnessTest {
     assertEquals(0, snapshot.ownersOutstanding());
     assertEquals(snapshot.leasesRetained(), snapshot.leasesReleased());
     assertEquals(0, snapshot.leasesOutstanding());
+    assertEquals(snapshot.arenasCreated(), snapshot.arenasClosed());
+    assertEquals(0, snapshot.arenasOutstanding());
     assertEquals(0, snapshot.currentBytes());
     assertEquals(0, snapshot.reservedBytes());
+    assertEquals(0, snapshot.creditBytes(), "worker credit must return to the governor");
+    assertEquals(0, harness.governor().outstandingBytes());
     assertEquals(baseline, allocator.getAllocatedMemory(), "native bytes must return to baseline");
+  }
+
+  @ParameterizedTest
+  @EnumSource(SegmentLifetimeMode.class)
+  @Timeout(60)
+  void normalRunReturnsCreditAndBytesToBaseline(SegmentLifetimeMode mode) {
+    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
+      long baseline = allocator.getAllocatedMemory();
+      MemoryMetrics metrics = new MemoryMetrics();
+      QueryCancellationHarness harness =
+          new QueryCancellationHarness(allocator, metrics, "query", 2, INPUT_ROWS, mode);
+      QueryCancellationHarness.Worker first = harness.addWorker();
+      harness.addWorker();
+      assertTrue(first.credit.availableBytes() > 0, "the worker drew a credit chunk");
+      assertTrue(metrics.creditBytes() > 0);
+      MemoryOwner intermediate = harness.addQueryBuffer(64);
+      intermediate.lease().close();
+      harness.publishResult(harness.queryScope().transferToResult(harness.resultScope()));
+      assertTrue(harness.cancelJoinAndCleanup(null), "the executor must shut down");
+      assertNull(harness.firstFailure());
+      MemoryMetrics.Snapshot snapshot = metrics.snapshot();
+      assertEquals(0, snapshot.currentBytes());
+      assertEquals(0, snapshot.reservedBytes());
+      assertEquals(0, snapshot.creditBytes());
+      assertEquals(0, snapshot.leasesOutstanding());
+      assertEquals(0, snapshot.arenasOutstanding());
+      assertEquals(0, harness.governor().outstandingBytes());
+      assertEquals(baseline, allocator.getAllocatedMemory());
+    }
   }
 
   private static Callable<Void> loopingWorker(

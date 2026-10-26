@@ -262,7 +262,8 @@ class DictionaryAndPolicyTest {
             12.5,
             10.0,
             StringKernelPolicy.Path.VECTOR,
-            "measured-test-row");
+            "measured-test-row",
+            "test row");
     StringKernelPolicy policy = StringKernelPolicy.measuredForTests(machine, measured);
     StringKernelPolicy.Shape match =
         new StringKernelPolicy.Shape(
@@ -294,13 +295,15 @@ class DictionaryAndPolicyTest {
   }
 
   @Test
-  void currentMachineFactsAreExplicitAndDefaultRowsAreUnmeasuredBelowMargin() {
+  void currentMachineFactsAreExplicitAndDefaultRowsAreScalar() {
     StringKernelPolicy.MachineFacts current = StringKernelPolicy.currentMachineFacts();
     assertFalse(current.cpu().isBlank());
     assertTrue(current.jdkFeature() > 0);
     assertTrue(current.vectorBits() > 0);
     for (StringKernelPolicy.MatrixRow row : new StringKernelPolicy().matrix()) {
-      assertEquals(0.0, row.medianImprovementPercent());
+      if (row.id().endsWith("-unmeasured")) {
+        assertEquals(0.0, row.medianImprovementPercent());
+      }
       assertEquals(StringKernelPolicy.MINIMUM_MARGIN_PERCENT, row.requiredMarginPercent());
       assertEquals(StringKernelPolicy.Path.SCALAR, row.path());
     }

@@ -137,6 +137,11 @@ public final class DataChunk implements AutoCloseable {
     return java.util.Collections.unmodifiableList(new ArrayList<>(vectors));
   }
 
+  /** The live slot list without a copy; package-private for the pool's per-borrow paths. */
+  List<ValueVector> liveVectors() {
+    return vectors;
+  }
+
   /** The number of filled slots. */
   public int filledSlots() {
     int filled = 0;
@@ -173,6 +178,39 @@ public final class DataChunk implements AutoCloseable {
   }
 
   /**
+   * The shared state's reusable {@link SelectionWriter}, for refining this chunk's selection in
+   * place.
+   *
+   * @throws IllegalStateException if the chunk has closed or its pool borrow was returned
+   */
+  public SelectionWriter selectionWriter() {
+    ensureOpen();
+    return state.selectionWriter();
+  }
+
+  /**
+   * The shared state's reusable {@link PackedSliceWriter}, for publishing packed parent/child
+   * slices without per-batch native allocation.
+   *
+   * @throws IllegalStateException if the chunk has closed or its pool borrow was returned
+   */
+  public PackedSliceWriter packedSliceWriter() {
+    ensureOpen();
+    return state.packedSliceWriter();
+  }
+
+  /**
+   * Selects every row of {@code [0, rowCount)} with the state-owned {@code ALL} selection and sets
+   * the row count, without resetting vectors; a producer's per-batch dense declaration.
+   *
+   * @throws IllegalArgumentException if {@code rowCount} is outside {@code [0, capacity]}
+   */
+  public void selectAll(int rowCount) {
+    ensureOpen();
+    state.selectAll(rowCount);
+  }
+
+  /**
    * Sets the flat/unflat domain state of the shared state; see {@link
    * DataChunkState#setDomainState}.
    */
@@ -197,8 +235,9 @@ public final class DataChunk implements AutoCloseable {
   }
 
   /**
-   * Installs packed parent/child slices on the shared state; see {@link
-   * DataChunkState#setPackedSlices}.
+   * Installs the content of packed parent/child slices on the shared state, copying them into the
+   * state's reusable buffers and closing the given descriptor; see {@link
+   * DataChunkState#setPackedSlices}. Producers use {@link #packedSliceWriter()} instead.
    */
   public void setPackedSlices(PackedChildSlices packedSlices) {
     ensureOpen();
@@ -275,7 +314,7 @@ public final class DataChunk implements AutoCloseable {
       // The vector-level reset only guarantees a clean tail above the vector capacity; the batch
       // knows the exposed row count, so the publication tail above it is cleared here as well.
       if (vector.layout().nullable()) {
-        MemorySegment validity = vector.validityData();
+        MemorySegment validity = vector.validitySegment();
         Validity.clearPublicationTail(validity, rowCount, validity.byteSize() << 3);
       }
     }

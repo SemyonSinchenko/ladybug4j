@@ -1,6 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.common.vector;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -198,5 +199,97 @@ class PackedChildSlicesTest {
       assertThrows(IllegalStateException.class, slices::parentCount);
       assertThrows(IllegalStateException.class, slices::prefixOffsets);
     }
+  }
+
+  @Test
+  void writerReusesStateBuffersAndClearsStaleSlices() {
+    try (MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
+      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
+      DataChunk chunk = DataChunk.create(128, governor, scope);
+      chunk.reset(5);
+      PackedSliceWriter writer = chunk.packedSliceWriter();
+      write(writer, new int[] {9, 2, 30}, new long[] {0, 2, 2, 5}, 64);
+      PackedChildSlices first = chunk.state().packedSlices();
+      assertEquals(3, first.parentCount());
+      assertEquals(2, first.parentPosition(1));
+      chunk.validateForPublication();
+      long retained = governor.metrics().snapshot().currentBytes();
+
+      // The next batch serves fewer parents: the stale third parent is gone.
+      chunk.reset(1);
+      assertEquals(null, chunk.state().packedSlices());
+      write(writer, new int[] {4}, new long[] {0, 1}, 64);
+      PackedChildSlices second = chunk.state().packedSlices();
+      assertSame(first, second, "one reusable descriptor per state");
+      assertEquals(1, second.parentCount());
+      assertThrows(IndexOutOfBoundsException.class, () -> second.parentPosition(1));
+      assertEquals(1L, second.childCount());
+      chunk.validateForPublication();
+      assertEquals(retained, governor.metrics().snapshot().currentBytes(), "buffers are reused");
+
+      // Growth past the retained capacity reallocates once, geometrically.
+      int parents = 100;
+      int[] many = new int[parents];
+      long[] prefix = new long[parents + 1];
+      for (int p = 0; p < parents; p++) {
+        many[p] = parents - 1 - p;
+        prefix[p + 1] = p + 1;
+      }
+      chunk.reset(parents);
+      write(writer, many, prefix, parents);
+      assertEquals(parents, chunk.state().packedSlices().parentCount());
+      assertEquals(0, chunk.state().packedSlices().parentPosition(parents - 1));
+      chunk.validateForPublication();
+      chunk.close();
+      assertEquals(0, governor.metrics().snapshot().currentBytes());
+    }
+  }
+
+  @Test
+  void rejectedWriterPublicationInstallsNothing() {
+    try (MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
+      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
+      DataChunk chunk = DataChunk.create(8, governor, scope);
+      chunk.reset(3);
+      PackedSliceWriter writer = chunk.packedSliceWriter();
+      write(writer, new int[] {0, 2, 4}, new long[] {0, 1, 2, 3}, 8);
+      int[][] badPositions = {{0, 2, 8}, {0, 2, 2}, {-1, 2, 4}, {0, 2, 4}, {0, 2, 4}, {0, 2, 4}};
+      long[][] badOffsets = {
+        {0, 1, 2, 3}, {0, 1, 2, 3}, {0, 1, 2, 3}, {1, 2, 3, 3}, {0, 2, 1, 3}, {0, 1, 2, 5}
+      };
+      long[] childCounts = {3, 3, 3, 3, 3, 3};
+      for (int c = 0; c < badPositions.length; c++) {
+        int[] positions = badPositions[c];
+        long[] offsets = badOffsets[c];
+        long children = childCounts[c];
+        assertThrows(
+            IllegalArgumentException.class, () -> write(writer, positions, offsets, 8, children));
+        assertEquals(null, chunk.state().packedSlices(), "case " + c);
+      }
+      // The duplicate check leaves no stale marks behind: a valid write still publishes.
+      write(writer, new int[] {2, 0, 4}, new long[] {0, 1, 2, 3}, 8);
+      chunk.validateForPublication();
+      assertThrows(IllegalStateException.class, () -> writer.publish(3));
+      writer.begin(1, 8);
+      assertThrows(IndexOutOfBoundsException.class, () -> writer.setParentPosition(1, 0));
+      assertThrows(IndexOutOfBoundsException.class, () -> writer.setPrefixOffset(2, 0));
+      chunk.close();
+    }
+  }
+
+  private static void write(PackedSliceWriter writer, int[] positions, long[] offsets, int domain) {
+    write(writer, positions, offsets, domain, offsets[positions.length]);
+  }
+
+  private static void write(
+      PackedSliceWriter writer, int[] positions, long[] offsets, int domain, long children) {
+    writer.begin(positions.length, domain);
+    for (int i = 0; i < positions.length; i++) {
+      writer.setParentPosition(i, positions[i]);
+    }
+    for (int i = 0; i <= positions.length; i++) {
+      writer.setPrefixOffset(i, offsets[i]);
+    }
+    writer.publish(children);
   }
 }

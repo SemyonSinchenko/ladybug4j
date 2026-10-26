@@ -28,6 +28,7 @@ public final class MemoryMetrics {
   public record Snapshot(
       long currentBytes,
       long reservedBytes,
+      long creditBytes,
       long highWaterBytes,
       long ownersAllocated,
       long ownersReleased,
@@ -37,6 +38,9 @@ public final class MemoryMetrics {
       long leasesOutstanding,
       long resizes,
       long segmentViews,
+      long arenasCreated,
+      long arenasClosed,
+      long arenasOutstanding,
       long arrowWrappers,
       long pagePins,
       long pageUnpins,
@@ -46,6 +50,7 @@ public final class MemoryMetrics {
       long selectionConversions,
       long selectionConversionMetadataBytes,
       long compactions,
+      long compactedRows,
       long compactedBytes,
       long decodedCopyBytes,
       long interopCopyBytes,
@@ -55,6 +60,7 @@ public final class MemoryMetrics {
 
   private final AtomicLong currentBytes = new AtomicLong();
   private final AtomicLong reservedBytes = new AtomicLong();
+  private final AtomicLong creditBytes = new AtomicLong();
   private final AtomicLong highWaterBytes = new AtomicLong();
 
   private final LongAdder ownersAllocated = new LongAdder();
@@ -63,6 +69,8 @@ public final class MemoryMetrics {
   private final LongAdder leasesReleased = new LongAdder();
   private final LongAdder resizes = new LongAdder();
   private final LongAdder segmentViews = new LongAdder();
+  private final LongAdder arenasCreated = new LongAdder();
+  private final LongAdder arenasClosed = new LongAdder();
   private final LongAdder arrowWrappers = new LongAdder();
   private final LongAdder pagePins = new LongAdder();
   private final LongAdder pageUnpins = new LongAdder();
@@ -72,6 +80,7 @@ public final class MemoryMetrics {
   private final LongAdder selectionConversions = new LongAdder();
   private final LongAdder selectionConversionMetadataBytes = new LongAdder();
   private final LongAdder compactions = new LongAdder();
+  private final LongAdder compactedRows = new LongAdder();
   private final LongAdder compactedBytes = new LongAdder();
   private final LongAdder[] copiedBytes = new LongAdder[CopyReason.values().length];
 
@@ -130,6 +139,11 @@ public final class MemoryMetrics {
     currentBytes.addAndGet(-bytes);
   }
 
+  /** Adjusts the unused worker-credit gauge by {@code delta}. */
+  void addCreditBytes(long delta) {
+    creditBytes.addAndGet(delta);
+  }
+
   private void touchHighWater(long total) {
     highWaterBytes.accumulateAndGet(total, Math::max);
   }
@@ -162,6 +176,16 @@ public final class MemoryMetrics {
   /** Records one bounded segment view handed out by a lease. */
   public void recordSegmentView() {
     segmentViews.increment();
+  }
+
+  /** Records one FFM arena created for a bounded segment scope. */
+  void recordArenaCreated() {
+    arenasCreated.increment();
+  }
+
+  /** Records one FFM arena closed; reconciles with {@link #recordArenaCreated()} at quiescence. */
+  void recordArenaClosed() {
+    arenasClosed.increment();
   }
 
   /** Records one Arrow wrapper created at an interop boundary. */
@@ -215,15 +239,16 @@ public final class MemoryMetrics {
   }
 
   /**
-   * Records one explicit compaction of {@code bytes} copied data bytes. Compaction is the one
-   * sanctioned source of {@link CopyReason#COMPACT} copied bytes; conversion and adapter code
-   * cannot compact implicitly.
+   * Records one explicit compaction of {@code rows} rows and {@code bytes} copied data bytes.
+   * Compaction is the one sanctioned source of {@link CopyReason#COMPACT} copied bytes; conversion
+   * and adapter code cannot compact implicitly.
    */
-  public void recordCompaction(long bytes) {
-    if (bytes < 0) {
-      throw new IllegalArgumentException("negative compaction size: " + bytes);
+  public void recordCompaction(long rows, long bytes) {
+    if (rows < 0 || bytes < 0) {
+      throw new IllegalArgumentException("negative compaction: " + rows + " rows, " + bytes);
     }
     compactions.increment();
+    compactedRows.add(rows);
     compactedBytes.add(bytes);
     copiedBytes[CopyReason.COMPACT.ordinal()].add(bytes);
   }
@@ -231,7 +256,7 @@ public final class MemoryMetrics {
   /**
    * Records {@code bytes} copied data bytes attributed to {@code reason}. This is the only path
    * that can increase copied-byte totals, and {@link CopyReason#COMPACT} is rejected here: only an
-   * explicit {@link #recordCompaction(long)} call may grow the compaction counters.
+   * explicit {@link #recordCompaction(long, long)} call may grow the compaction counters.
    */
   public void recordCopy(CopyReason reason, long bytes) {
     if (reason == CopyReason.COMPACT) {
@@ -254,6 +279,11 @@ public final class MemoryMetrics {
     return reservedBytes.get();
   }
 
+  /** The current sum of worker credit admitted by the governor and not yet used or returned. */
+  public long creditBytes() {
+    return creditBytes.get();
+  }
+
   /** The maximum of live-plus-reserved bytes ever observed. */
   public long highWaterBytes() {
     return highWaterBytes.get();
@@ -267,6 +297,8 @@ public final class MemoryMetrics {
     long ownersReleased = this.ownersReleased.sum();
     long leasesRetained = this.leasesRetained.sum();
     long leasesReleased = this.leasesReleased.sum();
+    long arenasCreated = this.arenasCreated.sum();
+    long arenasClosed = this.arenasClosed.sum();
     long decoded = copiedBytes[CopyReason.DECODE.ordinal()].sum();
     long compactCopied = copiedBytes[CopyReason.COMPACT.ordinal()].sum();
     long interop = copiedBytes[CopyReason.INTEROP.ordinal()].sum();
@@ -275,6 +307,7 @@ public final class MemoryMetrics {
     return new Snapshot(
         current,
         reserved,
+        creditBytes.get(),
         highWaterBytes.get(),
         ownersAllocated,
         ownersReleased,
@@ -284,6 +317,9 @@ public final class MemoryMetrics {
         leasesRetained - leasesReleased,
         resizes.sum(),
         segmentViews.sum(),
+        arenasCreated,
+        arenasClosed,
+        arenasCreated - arenasClosed,
         arrowWrappers.sum(),
         pagePins.sum(),
         pageUnpins.sum(),
@@ -293,6 +329,7 @@ public final class MemoryMetrics {
         selectionConversions.sum(),
         selectionConversionMetadataBytes.sum(),
         compactions.sum(),
+        compactedRows.sum(),
         compactedBytes.sum(),
         decoded,
         interop,

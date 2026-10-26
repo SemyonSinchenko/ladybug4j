@@ -54,6 +54,9 @@ public final class DataChunkPool implements AutoCloseable {
 
   private static final int DEFAULT_RETENTION_FACTOR = 4;
 
+  private static final long BORROW_SHELL_BASE_BYTES = 256;
+  private static final long BORROW_SHELL_PER_VECTOR_BYTES = 320;
+
   private final String name;
   private final int maxSlots;
   private final int chunkCapacity;
@@ -160,6 +163,21 @@ public final class DataChunkPool implements AutoCloseable {
     this.metrics = governor.metrics();
     this.poolScope = poolScope;
     this.explicitCeilingBytes = explicitCeilingBytes;
+  }
+
+  /**
+   * The documented per-borrow shell constant: the most heap bytes one steady-state acquire, use
+   * through {@link VectorView}s, and return of a slot with {@code vectors} vectors may allocate,
+   * independent of the row count. It covers the fresh chunk shell and its slot list, the {@link
+   * PooledBatch}, one fresh vector shell per vector, and a read and a write view per vector - the
+   * objects the fresh-shell-per-borrow rule requires. Allocation-budget tests assert against it; it
+   * is not a runtime limit.
+   */
+  public static long borrowShellBudgetBytes(int vectors) {
+    if (vectors < 0) {
+      throw new IllegalArgumentException("negative vector count: " + vectors);
+    }
+    return BORROW_SHELL_BASE_BYTES + BORROW_SHELL_PER_VECTOR_BYTES * vectors;
   }
 
   /** Pins the vector-layout shape of every slot; must match a shape fixed earlier. */
@@ -300,8 +318,8 @@ public final class DataChunkPool implements AutoCloseable {
     // Fresh shells per acquisition: each borrow carries an immutable expected generation, so
     // references saved from any earlier borrow fail with a stale-batch diagnostic instead of
     // silently touching the live generation.
-    List<ValueVector> borrowVectors = new ArrayList<>(slot.chunk.vectors().size());
-    for (ValueVector current : slot.chunk.vectors()) {
+    List<ValueVector> borrowVectors = new ArrayList<>(slot.chunk.liveVectors().size());
+    for (ValueVector current : slot.chunk.liveVectors()) {
       borrowVectors.add(current.freshBorrowShell(slot.guard, slot.generation));
     }
     slot.chunk =
@@ -378,12 +396,12 @@ public final class DataChunkPool implements AutoCloseable {
       // generation; retiring the guard token afterwards makes every later access through the
       // returned batch's references fail, and only the owner-side close paths may touch the
       // chunk.
-      boolean oversize = dataRegionBytes(slot.chunk.vectors()) > ceilingBytes;
+      boolean oversize = dataRegionBytes(slot.chunk.liveVectors()) > ceilingBytes;
       // Design D10: cross-thread retains increment the generation's authority, and a slot with
       // outstanding foreign authority - a publication retain, a consumer lease, or a slice the
       // borrower never closed - must not be reacquired. Declared publications discard explicitly;
       // this check discards undeclared ones instead of silently reusing aliased storage.
-      boolean foreignAuthority = hasForeignAuthority(slot.chunk.vectors());
+      boolean foreignAuthority = hasForeignAuthority(slot.chunk.liveVectors());
       slot.guard.retire();
       if (closed) {
         closeSlotQuietly(slot);

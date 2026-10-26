@@ -22,7 +22,7 @@ Stage 05 built a correct, well-tested ownership model, but several of its mechan
 - **No objects per row.** Add primitive internal-ID accessors (table ID and offset by row) and bulk copy helpers. `InternalId` is created only at API and result boundaries.
 - **Position-preserving string kernels.** String predicates refine the input selection in the input row domain. String projections write outputs at input positions. Any compaction a consumer requires is explicit and counted by reason. Remove the per-batch full rescan, the separate pre-pass, and per-morsel string building.
 - **Evidence.**
-  - Add allocation-budget tests (JDK `ThreadMXBean` allocated bytes) asserting zero heap allocation per batch for steady-state pooled fixed-width scans, selection refinement, and packed-slice reuse, and zero arena creation per batch.
+  - Add allocation-budget tests (JDK `ThreadMXBean` allocated bytes) asserting no heap allocation per row and zero native allocation and arena creation per batch for steady-state pooled fixed-width scans, selection refinement, and packed-slice reuse. Heap allocation per batch is zero for selection refinement and otherwise bounded by the documented per-borrow shell constant that the stage-05 fresh-shell rule requires.
   - Add a small, focused JMH suite with a pinned, locked version, runnable locally in minutes, covering accessor versus raw-view loops, selection iteration, and arena-mode cost.
   - Record the results in the design, using them to justify or revise stage-08 `StringKernelPolicy` rows that are still `unmeasured`.
 

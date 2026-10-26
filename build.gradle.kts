@@ -242,6 +242,11 @@ val checkDependencyEdges = tasks.register("checkDependencyEdges") {
             for (configuration in project.configurations) {
                 for (dependency in configuration.dependencies.withType(ProjectDependency::class.java)) {
                     val target = dependency.path.removePrefix(":")
+                    // java-test-fixtures makes a project's fixtures depend on its own main output;
+                    // that is not a cross-layer edge.
+                    if (target == name) {
+                        continue
+                    }
                     declaredEdges++
                     if (target !in (allowed[name] ?: emptyList())) {
                         offenders += ":$name -> :$target is not an allowed runtime edge"

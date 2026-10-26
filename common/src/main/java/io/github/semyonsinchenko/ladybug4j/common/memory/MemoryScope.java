@@ -17,6 +17,10 @@ import java.util.List;
  * Leases unregister outside their owner lock; a lease closing concurrently with scope close may
  * therefore be reported as a leak even though its cleanup also completes deterministically.
  *
+ * <p>Registration and unregistration of owners and leases are constant time: each resident keeps
+ * its slot in the scope's {@link ResidentSlots} table, and close paths still visit residents in
+ * registration order.
+ *
  * <p>Lifetime: query scopes live for one execution, worker scopes for one task ({@code
  * EXECUTION_GLOBAL}/{@code WORKER_LOCAL}).
  */
@@ -26,8 +30,9 @@ public final class MemoryScope implements AutoCloseable {
   private final ScopeRole role;
   private final MemoryScope parent;
   private final List<MemoryScope> children = new ArrayList<>();
-  private final List<MemoryOwner> owners = new ArrayList<>();
-  private final List<BufferLease> leases = new ArrayList<>();
+  private final ResidentSlots<MemoryOwner> owners = new ResidentSlots<>();
+  private final ResidentSlots<BufferLease> leases = new ResidentSlots<>();
+  private final List<WorkerMemoryCredit> credits = new ArrayList<>();
   private boolean closed;
 
   private MemoryScope(String name, ScopeRole role, MemoryScope parent) {
@@ -74,6 +79,27 @@ public final class MemoryScope implements AutoCloseable {
     return leases.size();
   }
 
+  /**
+   * Creates the bounded allocation credit of this worker scope, drawing on {@code governor}. The
+   * scope returns the credit's unused bytes to the governor when it closes, on every close path,
+   * after its owners have closed.
+   *
+   * @throws IllegalStateException if this scope has closed
+   * @throws IllegalArgumentException if this scope is not a {@code WORKER} scope
+   */
+  public synchronized WorkerMemoryCredit createWorkerCredit(MemoryGovernor governor) {
+    ensureOpen();
+    if (role != ScopeRole.WORKER) {
+      throw new IllegalArgumentException("worker credit requires a WORKER scope, got " + role);
+    }
+    if (governor == null) {
+      throw new IllegalArgumentException("governor");
+    }
+    WorkerMemoryCredit credit = new WorkerMemoryCredit(governor);
+    credits.add(credit);
+    return credit;
+  }
+
   /** The number of owners currently registered; diagnostic only. */
   public synchronized int registeredOwners() {
     return owners.size();
@@ -81,21 +107,21 @@ public final class MemoryScope implements AutoCloseable {
 
   synchronized void register(MemoryOwner owner) {
     ensureOpen();
-    owners.add(owner);
+    owner.scopeSlot = owners.add(owner);
   }
 
   synchronized void register(BufferLease lease) {
     ensureOpen();
-    leases.add(lease);
+    lease.scopeSlot = leases.add(lease);
     lease.registeredIn(this);
   }
 
   synchronized void unregister(MemoryOwner owner) {
-    owners.remove(owner);
+    owners.remove(owner.scopeSlot, owner);
   }
 
   synchronized void unregister(BufferLease lease) {
-    leases.remove(lease);
+    leases.remove(lease.scopeSlot, lease);
   }
 
   /**
@@ -118,7 +144,7 @@ public final class MemoryScope implements AutoCloseable {
     List<MemoryOwner> transferred;
     synchronized (this) {
       ensureOpen();
-      transferred = new ArrayList<>(owners);
+      transferred = owners.inRegistrationOrder();
     }
     List<BufferLease> resultRetains = new ArrayList<>(transferred.size());
     RuntimeException failure = null;
@@ -129,15 +155,17 @@ public final class MemoryScope implements AutoCloseable {
       }
       // Phase two: move the ownership records as one critical section under both scope monitors
       // (result scope first, the only nested scope order). A result-scope close therefore
-      // observes the move all-or-nothing: either it runs entirely (every owner registered here
-      // and removed from the source), or the result scope had already closed before the monitor
-      // was acquired and the very first registration fails, so no ownership record has moved.
+      // observes the move all-or-nothing: either it runs entirely (every owner removed from the
+      // source and registered there), or the result scope had already closed before the monitor
+      // was acquired and the up-front check fails, so no ownership record has moved.
       synchronized (resultScope) {
         synchronized (this) {
+          resultScope.ensureOpen();
           for (MemoryOwner owner : transferred) {
+            // Remove first: the owner's slot field moves to its new scope's table.
+            owners.remove(owner.scopeSlot, owner);
             resultScope.register(owner);
             owner.transferScope(resultScope);
-            owners.remove(owner);
           }
         }
       }
@@ -164,6 +192,7 @@ public final class MemoryScope implements AutoCloseable {
     RuntimeException primaryFailure = null;
     List<MemoryScope> childrenToClose;
     List<MemoryOwner> ownersToClose;
+    List<WorkerMemoryCredit> creditsToClose;
     synchronized (this) {
       if (closed) {
         return;
@@ -171,8 +200,10 @@ public final class MemoryScope implements AutoCloseable {
       closed = true;
       childrenToClose = List.copyOf(children);
       children.clear();
-      ownersToClose = List.copyOf(owners);
+      ownersToClose = owners.inRegistrationOrder();
       owners.clear();
+      creditsToClose = List.copyOf(credits);
+      credits.clear();
     }
     // Close children first (reverse registration order), then owners (reverse registration order),
     // keeping the first failure as the root and attaching the rest as suppressed diagnostics.
@@ -189,6 +220,10 @@ public final class MemoryScope implements AutoCloseable {
       } catch (Throwable failure) {
         primaryFailure = attach(primaryFailure, failure);
       }
+    }
+    // Credit returns after the owners closed, and on every path: it holds budget, not bytes.
+    for (WorkerMemoryCredit credit : creditsToClose) {
+      credit.close();
     }
     List<Long> leakedAllocations = closeAndCollectLeakedLeases(primaryFailure);
     if (primaryFailure != null) {
@@ -213,7 +248,7 @@ public final class MemoryScope implements AutoCloseable {
   private List<Long> closeAndCollectLeakedLeases(RuntimeException primaryFailure) {
     List<BufferLease> outstanding;
     synchronized (this) {
-      outstanding = List.copyOf(leases);
+      outstanding = leases.inRegistrationOrder();
       leases.clear();
     }
     List<Long> leaked = new ArrayList<>();

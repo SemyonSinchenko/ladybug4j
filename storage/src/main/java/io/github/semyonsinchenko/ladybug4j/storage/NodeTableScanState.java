@@ -1,7 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.storage;
 
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
-import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import java.util.ArrayList;
 import java.util.List;
@@ -111,8 +110,7 @@ public final class NodeTableScanState {
 
   /** Declares the dense output window and validates the chunk for publication. */
   private void finish(DataChunk output, int rows) {
-    output.setSelection(SelectionVector.all(0, rows));
-    output.setCount(rows);
+    output.selectAll(rows);
     for (int slot = 0; slot < output.vectorSlots(); slot++) {
       output.vector(slot).setBaseAndCount(0, rows);
     }

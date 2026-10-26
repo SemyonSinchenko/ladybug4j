@@ -28,45 +28,45 @@ import java.util.Arrays;
  * the selected child count - the total number of children the packed output carries, which is
  * generally different from the number of served parents.
  *
- * <p>Ownership: the descriptor owns both off-heap buffers ({@link #close()} releases them, and a
- * batch reset or chunk close closes it through the {@link DataChunkState}). Callers hand in
- * reusable scratch arrays plus their live counts; rejected requests allocate nothing.
+ * <p>Ownership: the descriptor owns both off-heap buffers and {@link #close()} releases them. A
+ * chunk's {@link DataChunkState} owns one reusable descriptor whose buffers grow geometrically
+ * under the governor and are retained across batches; producers fill it through the chunk's {@link
+ * PackedSliceWriter}, so a stable-shape packed scan allocates no native memory per batch. The
+ * {@link #validate} factories build a standalone descriptor from caller arrays - a test convenience
+ * whose content {@link DataChunk#setPackedSlices} copies into the state's buffers. Rejected
+ * requests allocate nothing.
  *
  * <p>Lifetime: synchronous batch state ({@code BATCH_LOCAL}); retaining it across a materialization
  * boundary requires an explicit copy attributed by the later operator.
  */
 public final class PackedChildSlices implements AutoCloseable {
 
-  private final MemoryOwner positionsOwner;
-  private final BufferLease positionsLease;
-  private final MemorySegment parentPositions;
-  private final MemoryOwner offsetsOwner;
-  private final BufferLease offsetsLease;
-  private final MemorySegment prefixOffsets;
-  private final int parentCount;
-  private final long childCount;
-  private final int parentDomain;
+  private static final int MIN_REUSABLE_PARENTS = 16;
+
+  private final MemoryGovernor governor;
+  private final MemoryScope scope;
+  private MemoryOwner positionsOwner;
+  private BufferLease positionsLease;
+  private MemorySegment parentPositions;
+  private MemoryOwner offsetsOwner;
+  private BufferLease offsetsLease;
+  private MemorySegment prefixOffsets;
+  private int parentCount;
+  private long childCount;
+  private int parentDomain;
   private boolean closed;
 
-  private PackedChildSlices(
-      MemoryOwner positionsOwner,
-      BufferLease positionsLease,
-      MemorySegment parentPositions,
-      MemoryOwner offsetsOwner,
-      BufferLease offsetsLease,
-      MemorySegment prefixOffsets,
-      int parentCount,
-      long childCount,
-      int parentDomain) {
-    this.positionsOwner = positionsOwner;
-    this.positionsLease = positionsLease;
-    this.parentPositions = parentPositions;
-    this.offsetsOwner = offsetsOwner;
-    this.offsetsLease = offsetsLease;
-    this.prefixOffsets = prefixOffsets;
-    this.parentCount = parentCount;
-    this.childCount = childCount;
-    this.parentDomain = parentDomain;
+  /** Reusable bitset for the duplicate-position check; grows with the largest domain seen. */
+  private long[] seenPositions = new long[0];
+
+  private PackedChildSlices(MemoryGovernor governor, MemoryScope scope) {
+    this.governor = governor;
+    this.scope = scope;
+  }
+
+  /** A reusable, empty descriptor for one batch state; buffers are allocated on first use. */
+  static PackedChildSlices reusable(MemoryGovernor governor, MemoryScope scope) {
+    return new PackedChildSlices(governor, scope);
   }
 
   /** Convenience overload for exact parent-position and prefix-offset arrays. */
@@ -88,11 +88,12 @@ public final class PackedChildSlices implements AutoCloseable {
   }
 
   /**
-   * Validates the packed-slice invariants and returns a descriptor owning both off-heap buffers:
-   * {@code parentCount} positions must lie in {@code [0, parentDomain)} and be unique, {@code
-   * prefixOffsets} must hold at least {@code parentCount + 1} entries, the first entry must be
-   * zero, entries must be monotonic non-decreasing, and the terminal entry must equal {@code
-   * childCount}. Every violation is rejected before any instance or off-heap buffer exists.
+   * Validates the packed-slice invariants and returns a standalone descriptor owning both off-heap
+   * buffers: {@code parentCount} positions must lie in {@code [0, parentDomain)} and be unique,
+   * {@code prefixOffsets} must hold at least {@code parentCount + 1} entries, the first entry must
+   * be zero, entries must be monotonic non-decreasing, and the terminal entry must equal {@code
+   * childCount}. Every violation is rejected before any instance or off-heap buffer exists. A test
+   * convenience: producers write through {@link PackedSliceWriter}.
    *
    * <p>The caller's scratch arrays stay the caller's responsibility; the descriptor copies the live
    * entries into its own buffers.
@@ -160,66 +161,19 @@ public final class PackedChildSlices implements AutoCloseable {
               + " does not match the selected child count "
               + childCount);
     }
-    // Validation is complete: nothing above this line allocated native memory. Everything below
-    // is one transaction - a failure at any step releases the buffers created so far.
-    MemoryOwner positionsOwner = null;
-    BufferLease positionsLease = null;
-    MemorySegment positionsSegment = null;
-    MemoryOwner offsetsOwner = null;
-    BufferLease offsetsLease = null;
-    MemorySegment offsetsSegment = null;
-    try {
-      if (parentCount > 0) {
-        positionsOwner =
-            MemoryOwner.allocate(
-                VectorAllocators.allocator(),
-                MemorySizes.roundedAllocationBytes(MemorySizes.checkedMultiply(parentCount, 4L)),
-                MemoryPurpose.OFFSET,
-                governor,
-                scope);
-        positionsLease = positionsOwner.lease();
-        positionsSegment = positionsLease.segment();
-      }
-      offsetsOwner =
-          MemoryOwner.allocate(
-              VectorAllocators.allocator(),
-              MemorySizes.roundedAllocationBytes(MemorySizes.checkedMultiply(parentCount + 1L, 8L)),
-              MemoryPurpose.OFFSET,
-              governor,
-              scope);
-      offsetsLease = offsetsOwner.lease();
-      offsetsSegment = offsetsLease.segment();
-    } catch (RuntimeException | Error failure) {
-      if (positionsLease != null) {
-        positionsLease.close();
-      }
-      if (positionsOwner != null) {
-        positionsOwner.close();
-      }
-      if (offsetsLease != null) {
-        offsetsLease.close();
-      }
-      if (offsetsOwner != null) {
-        offsetsOwner.close();
-      }
-      throw failure;
-    }
+    // Validation is complete: nothing above this line allocated native memory.
+    PackedChildSlices slices = new PackedChildSlices(governor, scope);
+    slices.allocateExact(parentCount);
     for (int i = 0; i < parentCount; i++) {
-      positionsSegment.setAtIndex(LeLayouts.INT, i, parentPositions[i]);
+      slices.parentPositions.setAtIndex(LeLayouts.INT, i, parentPositions[i]);
     }
     for (int i = 0; i <= parentCount; i++) {
-      offsetsSegment.setAtIndex(LeLayouts.LONG, i, prefixOffsets[i]);
+      slices.prefixOffsets.setAtIndex(LeLayouts.LONG, i, prefixOffsets[i]);
     }
-    return new PackedChildSlices(
-        positionsOwner,
-        positionsLease,
-        positionsSegment,
-        offsetsOwner,
-        offsetsLease,
-        offsetsSegment,
-        parentCount,
-        childCount,
-        parentDomain);
+    slices.parentCount = parentCount;
+    slices.childCount = childCount;
+    slices.parentDomain = parentDomain;
+    return slices;
   }
 
   /** The number of served parents; the prefix buffer holds this many entries plus one. */
@@ -239,8 +193,9 @@ public final class PackedChildSlices implements AutoCloseable {
   }
 
   /**
-   * The owned off-heap int64 prefix-offset buffer; {@code parentCount + 1} little-endian entries.
-   * Reading it after {@link #close()} fails through the closed lease arena.
+   * The off-heap int64 prefix-offset buffer: entries {@code [0, parentCount + 1)} are the published
+   * little-endian offsets; a reusable buffer may be longer. Reading it after {@link #close()}
+   * fails.
    */
   public MemorySegment prefixOffsets() {
     ensureOpen();
@@ -269,6 +224,12 @@ public final class PackedChildSlices implements AutoCloseable {
     return end - start;
   }
 
+  /** The bound domain the parent positions index into. */
+  int parentDomain() {
+    ensureOpen();
+    return parentDomain;
+  }
+
   /** The terminal prefix entry: the total number of children in this packed output. */
   public long childCount() {
     ensureOpen();
@@ -282,14 +243,7 @@ public final class PackedChildSlices implements AutoCloseable {
       return;
     }
     closed = true;
-    if (positionsLease != null) {
-      positionsLease.close();
-    }
-    if (positionsOwner != null) {
-      positionsOwner.close();
-    }
-    offsetsLease.close();
-    offsetsOwner.close();
+    releaseBuffers();
   }
 
   /**
@@ -299,40 +253,9 @@ public final class PackedChildSlices implements AutoCloseable {
    */
   void validateConsistency(long publishedChildCount) {
     ensureOpen();
-    int[] seen = new int[parentCount];
-    for (int i = 0; i < parentCount; i++) {
-      seen[i] = parentPositions.getAtIndex(LeLayouts.INT, i);
-    }
-    Arrays.sort(seen);
-    for (int i = 0; i < parentCount; i++) {
-      int position = seen[i];
-      if (position < 0 || position >= parentDomain) {
-        throw new IllegalStateException(
-            "parent position " + position + " outside the bound domain [0, " + parentDomain + ")");
-      }
-      if (i > 0 && position == seen[i - 1]) {
-        throw new IllegalStateException("duplicate parent position " + position);
-      }
-    }
-    long first = prefixOffsets.getAtIndex(LeLayouts.LONG, 0);
-    if (first != 0) {
-      throw new IllegalStateException("first packed offset must be zero, got " + first);
-    }
-    long previous = first;
-    for (int i = 1; i <= parentCount; i++) {
-      long current = prefixOffsets.getAtIndex(LeLayouts.LONG, i);
-      if (current < previous) {
-        throw new IllegalStateException(
-            "packed offsets must be monotonic at " + i + ": " + previous + " > " + current);
-      }
-      previous = current;
-    }
-    if (previous != childCount) {
-      throw new IllegalStateException(
-          "terminal packed offset "
-              + previous
-              + " does not match the descriptor child count "
-              + childCount);
+    String violation = invariantViolation(parentCount, childCount, parentDomain);
+    if (violation != null) {
+      throw new IllegalStateException(violation);
     }
     if (publishedChildCount != childCount) {
       throw new IllegalStateException(
@@ -340,6 +263,167 @@ public final class PackedChildSlices implements AutoCloseable {
               + childCount
               + " children but the output publishes "
               + publishedChildCount);
+    }
+  }
+
+  /** Writer support: grows the reusable buffers to hold {@code parents} served parents. */
+  void ensureCapacity(int parents) {
+    ensureOpen();
+    long neededOffsets = MemorySizes.checkedMultiply(parents + 1L, 8L);
+    long neededPositions = MemorySizes.checkedMultiply(parents, 4L);
+    if (prefixOffsets != null
+        && prefixOffsets.byteSize() >= neededOffsets
+        && (parents == 0
+            || (parentPositions != null && parentPositions.byteSize() >= neededPositions))) {
+      return;
+    }
+    int current = prefixOffsets == null ? 0 : (int) (prefixOffsets.byteSize() >>> 3) - 1;
+    int grown =
+        (int)
+            Math.min(
+                Integer.MAX_VALUE - 1L,
+                Math.max(parents, Math.max(MIN_REUSABLE_PARENTS, 2L * current)));
+    releaseBuffers();
+    parentCount = 0;
+    childCount = 0;
+    allocateExact(grown);
+  }
+
+  /** Writer support: stores served parent {@code index}'s bound-domain position. */
+  void writePosition(int index, int position) {
+    parentPositions.setAtIndex(LeLayouts.INT, index, position);
+  }
+
+  /** Writer support: stores prefix entry {@code index}. */
+  void writeOffset(int index, long offset) {
+    prefixOffsets.setAtIndex(LeLayouts.LONG, index, offset);
+  }
+
+  /**
+   * Writer support: validates the written entries and makes them this descriptor's published
+   * content.
+   *
+   * @throws IllegalArgumentException naming the violated invariant
+   */
+  void publishWritten(int writtenParents, long writtenChildren, int domain) {
+    String violation = invariantViolation(writtenParents, writtenChildren, domain);
+    if (violation != null) {
+      throw new IllegalArgumentException(violation);
+    }
+    parentCount = writtenParents;
+    childCount = writtenChildren;
+    parentDomain = domain;
+  }
+
+  /**
+   * Checks positions (in domain, unique) and offsets (zero first, monotonic, terminal equals the
+   * child count) in one pass each, using the reusable bitset; returns {@code null} when valid and
+   * builds a message only on failure.
+   */
+  private String invariantViolation(int parents, long children, int domain) {
+    int words = (int) ((domain + 63L) >>> 6);
+    if (seenPositions.length < words) {
+      seenPositions = new long[words];
+    }
+    String violation = null;
+    int marked = 0;
+    for (; marked < parents; marked++) {
+      int position = parentPositions.getAtIndex(LeLayouts.INT, marked);
+      if (position < 0 || position >= domain) {
+        violation = "parent position " + position + " outside the bound domain [0, " + domain + ")";
+        break;
+      }
+      long bit = 1L << (position & 63);
+      if ((seenPositions[position >>> 6] & bit) != 0) {
+        violation = "duplicate parent position " + position;
+        break;
+      }
+      seenPositions[position >>> 6] |= bit;
+    }
+    // Clear exactly the bits this check set, so the bitset is clean for the next batch.
+    for (int i = 0; i < marked; i++) {
+      int position = parentPositions.getAtIndex(LeLayouts.INT, i);
+      seenPositions[position >>> 6] &= ~(1L << (position & 63));
+    }
+    if (violation != null) {
+      return violation;
+    }
+    long first = prefixOffsets.getAtIndex(LeLayouts.LONG, 0);
+    if (first != 0) {
+      return "first packed offset must be zero, got " + first;
+    }
+    long previous = first;
+    for (int i = 1; i <= parents; i++) {
+      long current = prefixOffsets.getAtIndex(LeLayouts.LONG, i);
+      if (current < previous) {
+        return "packed offsets must be monotonic at " + i + ": " + previous + " > " + current;
+      }
+      previous = current;
+    }
+    if (previous != children) {
+      return "terminal packed offset "
+          + previous
+          + " does not match the selected child count "
+          + children;
+    }
+    return null;
+  }
+
+  /** Allocates buffers for exactly {@code parents} served parents, transactionally. */
+  private void allocateExact(int parents) {
+    MemoryOwner newPositionsOwner = null;
+    BufferLease newPositionsLease = null;
+    MemoryOwner newOffsetsOwner = null;
+    BufferLease newOffsetsLease = null;
+    try {
+      if (parents > 0) {
+        newPositionsOwner =
+            MemoryOwner.allocate(
+                VectorAllocators.allocator(),
+                MemorySizes.roundedAllocationBytes(MemorySizes.checkedMultiply(parents, 4L)),
+                MemoryPurpose.OFFSET,
+                governor,
+                scope);
+        newPositionsLease = newPositionsOwner.lease();
+      }
+      newOffsetsOwner =
+          MemoryOwner.allocate(
+              VectorAllocators.allocator(),
+              MemorySizes.roundedAllocationBytes(MemorySizes.checkedMultiply(parents + 1L, 8L)),
+              MemoryPurpose.OFFSET,
+              governor,
+              scope);
+      newOffsetsLease = newOffsetsOwner.lease();
+    } catch (RuntimeException | Error failure) {
+      closeQuietly(newPositionsLease, newPositionsOwner);
+      closeQuietly(newOffsetsLease, newOffsetsOwner);
+      throw failure;
+    }
+    positionsOwner = newPositionsOwner;
+    positionsLease = newPositionsLease;
+    parentPositions = newPositionsLease == null ? null : newPositionsLease.segment();
+    offsetsOwner = newOffsetsOwner;
+    offsetsLease = newOffsetsLease;
+    prefixOffsets = newOffsetsLease.segment();
+  }
+
+  private void releaseBuffers() {
+    closeQuietly(positionsLease, positionsOwner);
+    closeQuietly(offsetsLease, offsetsOwner);
+    positionsLease = null;
+    positionsOwner = null;
+    parentPositions = null;
+    offsetsLease = null;
+    offsetsOwner = null;
+    prefixOffsets = null;
+  }
+
+  private static void closeQuietly(BufferLease lease, MemoryOwner owner) {
+    if (lease != null) {
+      lease.close();
+    }
+    if (owner != null) {
+      owner.close();
     }
   }
 

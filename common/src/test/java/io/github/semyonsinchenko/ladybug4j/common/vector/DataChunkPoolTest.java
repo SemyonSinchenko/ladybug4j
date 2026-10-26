@@ -14,11 +14,13 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryLeakException;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
+import io.github.semyonsinchenko.ladybug4j.common.memory.SegmentLifetimeMode;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
-import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 /**
  * The bounded chunk-slot pool: generation guards, deterministic return, published-slot discard,
@@ -30,10 +32,11 @@ class DataChunkPoolTest {
   private static final VectorLayout NUMBERS = VectorLayout.fixedWidth(8, true);
   private static final VectorLayout NAMES = VectorLayout.utf8(true);
 
-  @Test
-  void shapeFixesOnFirstAcquireAndRejectsMismatches() {
+  @ParameterizedTest
+  @EnumSource(SegmentLifetimeMode.class)
+  void shapeFixesOnFirstAcquireAndRejectsMismatches(SegmentLifetimeMode mode) {
     try (MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
-      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
+      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics(), mode);
       DataChunkPool pool = DataChunkPool.create("chunks", 2, 8, governor, scope);
       assertThrows(
           IllegalStateException.class,
@@ -63,10 +66,11 @@ class DataChunkPoolTest {
     }
   }
 
-  @Test
-  void reuseKeepsTheShellAndDefersTheResetToTheNextAcquire() {
+  @ParameterizedTest
+  @EnumSource(SegmentLifetimeMode.class)
+  void reuseKeepsTheShellAndDefersTheResetToTheNextAcquire(SegmentLifetimeMode mode) {
     try (MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
-      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
+      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics(), mode);
       DataChunkPool pool = DataChunkPool.create("chunks", 1, 8, governor, scope);
 
       PooledBatch first = pool.acquire(List.of(NUMBERS, NAMES));
@@ -100,10 +104,11 @@ class DataChunkPoolTest {
     }
   }
 
-  @Test
-  void staleGenerationAccessAndDoubleReturnFail() {
+  @ParameterizedTest
+  @EnumSource(SegmentLifetimeMode.class)
+  void staleGenerationAccessAndDoubleReturnFail(SegmentLifetimeMode mode) {
     try (MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
-      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
+      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics(), mode);
       DataChunkPool pool = DataChunkPool.create("chunks", 2, 8, governor, scope);
       PooledBatch stale = pool.acquire(List.of(NUMBERS));
       long staleDataAddress = stale.chunk().vector(0).dataSnapshot().address();
@@ -135,10 +140,11 @@ class DataChunkPoolTest {
     }
   }
 
-  @Test
-  void staleReferencesFromAnEarlierGenerationFailAfterReacquire() {
+  @ParameterizedTest
+  @EnumSource(SegmentLifetimeMode.class)
+  void staleReferencesFromAnEarlierGenerationFailAfterReacquire(SegmentLifetimeMode mode) {
     try (MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
-      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
+      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics(), mode);
       DataChunkPool pool = DataChunkPool.create("chunks", 1, 8, governor, scope);
       PooledBatch first = pool.acquire(List.of(NUMBERS));
       ValueVector savedVector = first.chunk().vector(0);
@@ -161,10 +167,11 @@ class DataChunkPoolTest {
     }
   }
 
-  @Test
-  void reacquireReturnsTheSameSlotAndRejectsDiscardedSlots() {
+  @ParameterizedTest
+  @EnumSource(SegmentLifetimeMode.class)
+  void reacquireReturnsTheSameSlotAndRejectsDiscardedSlots(SegmentLifetimeMode mode) {
     try (MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
-      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
+      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics(), mode);
       DataChunkPool pool = DataChunkPool.create("chunks", 1, 8, governor, scope);
       PooledBatch first = pool.acquire(List.of(NUMBERS));
       long shellDataAddress = first.chunk().vector(0).dataSnapshot().address();
@@ -190,10 +197,11 @@ class DataChunkPoolTest {
     }
   }
 
-  @Test
-  void publishedBatchDiscardsTheSlotAndConsumerLeaseOutlivesIt() {
+  @ParameterizedTest
+  @EnumSource(SegmentLifetimeMode.class)
+  void publishedBatchDiscardsTheSlotAndConsumerLeaseOutlivesIt(SegmentLifetimeMode mode) {
     try (MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
-      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
+      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics(), mode);
       DataChunkPool pool = DataChunkPool.create("chunks", 1, 8, governor, scope);
       PooledBatch batch = pool.acquire(List.of(NUMBERS));
       batch.chunk().vector(0).setLong(0, 4242L);
@@ -225,9 +233,10 @@ class DataChunkPoolTest {
     }
   }
 
-  @Test
-  void poolCloseReportsActiveSlotsAsLeaksAndIsIdempotent() {
-    MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
+  @ParameterizedTest
+  @EnumSource(SegmentLifetimeMode.class)
+  void poolCloseReportsActiveSlotsAsLeaksAndIsIdempotent(SegmentLifetimeMode mode) {
+    MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics(), mode);
     MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER);
     DataChunkPool pool = DataChunkPool.create("chunks", 2, 8, governor, scope);
     PooledBatch held = pool.acquire(List.of(NUMBERS));
@@ -245,9 +254,11 @@ class DataChunkPoolTest {
     assertEquals(0L, governor.metrics().snapshot().currentBytes());
   }
 
-  @Test
-  void poolCloseFromAnotherWorkerIsBoundedAndStillReportsTheLeak() throws Exception {
-    MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
+  @ParameterizedTest
+  @EnumSource(SegmentLifetimeMode.class)
+  void poolCloseFromAnotherWorkerIsBoundedAndStillReportsTheLeak(SegmentLifetimeMode mode)
+      throws Exception {
+    MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics(), mode);
     MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER);
     DataChunkPool pool = DataChunkPool.create("chunks", 1, 8, governor, scope);
     PooledBatch held = pool.acquire(List.of(NUMBERS));
@@ -272,11 +283,12 @@ class DataChunkPoolTest {
     scope.close();
   }
 
-  @Test
-  void slotBoundAndGovernorDenialLeavePriorSlotsUsable() {
+  @ParameterizedTest
+  @EnumSource(SegmentLifetimeMode.class)
+  void slotBoundAndGovernorDenialLeavePriorSlotsUsable(SegmentLifetimeMode mode) {
     long slotBytes;
     MemoryMetrics metrics = new MemoryMetrics();
-    MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, metrics);
+    MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, metrics, mode);
     MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER);
     DataChunkPool probe = DataChunkPool.create("probe", 4, 8, governor, scope);
     PooledBatch probeBatch = probe.acquire(List.of(NUMBERS));
@@ -285,7 +297,7 @@ class DataChunkPoolTest {
     probe.close();
     assertEquals(0L, metrics.snapshot().currentBytes());
 
-    MemoryGovernor tight = new MemoryGovernor(slotBytes, new MemoryMetrics());
+    MemoryGovernor tight = new MemoryGovernor(slotBytes, new MemoryMetrics(), mode);
     DataChunkPool pool = DataChunkPool.create("chunks", 1, 8, tight, scope);
     PooledBatch batch = pool.acquire(List.of(NUMBERS));
     assertEquals(slotBytes, tight.metrics().snapshot().currentBytes());
@@ -308,10 +320,11 @@ class DataChunkPoolTest {
     assertEquals(0L, tight.metrics().snapshot().currentBytes());
   }
 
-  @Test
-  void oversizedUtf8StorageIsDiscardedOnReturn() {
+  @ParameterizedTest
+  @EnumSource(SegmentLifetimeMode.class)
+  void oversizedUtf8StorageIsDiscardedOnReturn(SegmentLifetimeMode mode) {
     try (MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
-      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
+      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics(), mode);
       // Default ceiling: 4 * capacity(8) * max row bytes(1) = 32 data bytes for one UTF-8 column.
       DataChunkPool pool = DataChunkPool.create("chunks", 1, 8, governor, scope);
       PooledBatch normal = pool.acquire(List.of(NAMES));
@@ -339,10 +352,11 @@ class DataChunkPoolTest {
     }
   }
 
-  @Test
-  void stableShapeLoopsKeepNativeAndShellAllocationBounded() {
+  @ParameterizedTest
+  @EnumSource(SegmentLifetimeMode.class)
+  void stableShapeLoopsKeepNativeAndShellAllocationBounded(SegmentLifetimeMode mode) {
     try (MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
-      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
+      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics(), mode);
       DataChunkPool pool = DataChunkPool.create("chunks", 1, 16, governor, scope);
       PooledBatch warmup = pool.acquire(List.of(NUMBERS, NAMES));
       long warmupDataAddress = warmup.chunk().vector(0).dataSnapshot().address();
@@ -371,10 +385,11 @@ class DataChunkPoolTest {
     }
   }
 
-  @Test
-  void nonDefaultCapacityAndInternalIdShapesRoundTrip() {
+  @ParameterizedTest
+  @EnumSource(SegmentLifetimeMode.class)
+  void nonDefaultCapacityAndInternalIdShapesRoundTrip(SegmentLifetimeMode mode) {
     try (MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
-      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
+      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics(), mode);
       VectorLayout ids = VectorLayout.internalId();
       DataChunkPool pool = DataChunkPool.create("chunks", 1, 97, governor, scope);
       PooledBatch batch = pool.acquire(List.of(ids, VectorLayout.booleanLayout(true)));
@@ -397,10 +412,11 @@ class DataChunkPoolTest {
     }
   }
 
-  @Test
-  void returnedWindowRejectsSavedShellsBeforeAnyReacquire() {
+  @ParameterizedTest
+  @EnumSource(SegmentLifetimeMode.class)
+  void returnedWindowRejectsSavedShellsBeforeAnyReacquire(SegmentLifetimeMode mode) {
     try (MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
-      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
+      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics(), mode);
       DataChunkPool pool = DataChunkPool.create("chunks", 1, 8, governor, scope);
       PooledBatch batch = pool.acquire(List.of(NUMBERS));
       DataChunk savedChunk = batch.chunk();
@@ -426,10 +442,11 @@ class DataChunkPoolTest {
     }
   }
 
-  @Test
-  void undeclaredPublicationDiscardsTheSlotAtReturn() {
+  @ParameterizedTest
+  @EnumSource(SegmentLifetimeMode.class)
+  void undeclaredPublicationDiscardsTheSlotAtReturn(SegmentLifetimeMode mode) {
     try (MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
-      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
+      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics(), mode);
       DataChunkPool pool = DataChunkPool.create("chunks", 1, 8, governor, scope);
       PooledBatch batch = pool.acquire(List.of(NUMBERS));
       batch.chunk().vector(0).setLong(0, 99L);
@@ -459,10 +476,11 @@ class DataChunkPoolTest {
     }
   }
 
-  @Test
-  void createValidatesItsArguments() {
+  @ParameterizedTest
+  @EnumSource(SegmentLifetimeMode.class)
+  void createValidatesItsArguments(SegmentLifetimeMode mode) {
     try (MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
-      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
+      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics(), mode);
       assertThrows(
           IllegalArgumentException.class, () -> DataChunkPool.create(" ", 1, 8, governor, scope));
       assertThrows(

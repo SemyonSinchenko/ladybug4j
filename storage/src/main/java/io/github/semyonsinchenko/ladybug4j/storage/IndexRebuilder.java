@@ -1,6 +1,5 @@
 package io.github.semyonsinchenko.ladybug4j.storage;
 
-import io.github.semyonsinchenko.ladybug4j.common.compat.InternalId;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryLimitExceededException;
@@ -105,17 +104,18 @@ final class IndexRebuilder {
           if ((rows++ & 255) == 0) {
             IndexCancellation.check(parentScope);
           }
-          InternalId id = chunk.vector(0).getId(row);
-          if (id.tableId() != table.tableId()) {
+          ValueVector ids = chunk.vector(0);
+          long tableId = ids.tableIdAt(row);
+          if (tableId != table.tableId()) {
             throw new FormatException(
                 "rebuild scan for "
                     + info.name()
                     + " saw table id "
-                    + id.tableId()
+                    + tableId
                     + " instead of "
                     + table.tableId());
           }
-          long offset = id.offset();
+          long offset = ids.offsetAt(row);
           if (!table.isVisible(offset)) {
             continue;
           }

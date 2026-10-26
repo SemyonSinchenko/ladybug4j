@@ -380,7 +380,7 @@ class SelectionVectorTest {
 
       // Only the explicit compaction boundary moves the COMPACT counters; its bytes are
       // attributed as COMPACT copied bytes inside the total.
-      metrics.recordCompaction(24);
+      metrics.recordCompaction(3, 24);
       metrics.recordCopy(io.github.semyonsinchenko.ladybug4j.common.memory.CopyReason.DECODE, 8);
       assertEquals(1, metrics.snapshot().compactions());
       assertEquals(24, metrics.snapshot().compactedBytes());

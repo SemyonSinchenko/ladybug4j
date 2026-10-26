@@ -2,6 +2,7 @@ package io.github.semyonsinchenko.ladybug4j.common.support;
 
 import java.io.IOException;
 import java.lang.reflect.Modifier;
+import java.net.JarURLConnection;
 import java.net.URISyntaxException;
 import java.net.URL;
 import java.nio.file.Files;
@@ -12,6 +13,8 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.jar.JarEntry;
+import java.util.jar.JarFile;
 
 /**
  * Test-side validation that one module's public contract types and its support catalog agree.
@@ -80,24 +83,38 @@ public final class ContractCoverage {
       Enumeration<URL> resources = loader.getResources(resourcePath);
       while (resources.hasMoreElements()) {
         URL url = resources.nextElement();
-        if (!"file".equals(url.getProtocol())) {
-          continue;
+        List<String> classFileNames = new ArrayList<>();
+        switch (url.getProtocol()) {
+          case "file" -> {
+            try (var stream = Files.list(Path.of(url.toURI()))) {
+              stream.forEach(file -> classFileNames.add(file.getFileName().toString()));
+            }
+          }
+          case "jar" -> {
+            // The main classes arrive as a jar when a test-fixtures source set depends on them.
+            JarURLConnection connection = (JarURLConnection) url.openConnection();
+            connection.setUseCaches(false);
+            try (JarFile jar = connection.getJarFile()) {
+              String prefix = resourcePath + "/";
+              for (Enumeration<JarEntry> entries = jar.entries(); entries.hasMoreElements(); ) {
+                String entry = entries.nextElement().getName();
+                if (entry.startsWith(prefix) && entry.indexOf('/', prefix.length()) < 0) {
+                  classFileNames.add(entry.substring(prefix.length()));
+                }
+              }
+            }
+          }
+          default -> {}
         }
-        Path dir = Path.of(url.toURI());
-        try (var stream = Files.list(dir)) {
-          List<Path> classFiles =
-              stream.filter(f -> f.getFileName().toString().endsWith(".class")).toList();
-          for (Path file : classFiles) {
-            String name = file.getFileName().toString();
-            if (name.contains("$") || name.contains("package-info")) {
-              continue;
-            }
-            Class<?> type =
-                Class.forName(
-                    packageName + "." + name.substring(0, name.length() - 6), false, loader);
-            if (Modifier.isPublic(type.getModifiers()) && !type.isMemberClass()) {
-              types.add(type);
-            }
+        for (String name : classFileNames) {
+          if (!name.endsWith(".class") || name.contains("$") || name.contains("package-info")) {
+            continue;
+          }
+          Class<?> type =
+              Class.forName(
+                  packageName + "." + name.substring(0, name.length() - 6), false, loader);
+          if (Modifier.isPublic(type.getModifiers()) && !type.isMemberClass()) {
+            types.add(type);
           }
         }
       }

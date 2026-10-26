@@ -10,14 +10,16 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryLeakException;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
+import io.github.semyonsinchenko.ladybug4j.common.memory.SegmentLifetimeMode;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ArrowVectorView;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionForm;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import java.util.List;
-import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 /**
  * The bounded result-slot pool: shell-paired generations on the common chunk-pool protocol,
@@ -28,10 +30,11 @@ class ResultSetPoolTest {
   private static final VectorLayout NUMBERS = VectorLayout.fixedWidth(8, true);
   private static final VectorLayout NAMES = VectorLayout.utf8(true);
 
-  @Test
-  void slotsPairAResultShellWithOneChunkSlotAcrossGenerations() {
+  @ParameterizedTest
+  @EnumSource(SegmentLifetimeMode.class)
+  void slotsPairAResultShellWithOneChunkSlotAcrossGenerations(SegmentLifetimeMode mode) {
     try (MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
-      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
+      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics(), mode);
       ResultSetPool pool = ResultSetPool.create("results", 1, 16, governor, scope);
       pool.defineShape(List.of(NUMBERS, NAMES));
       PooledResult first = pool.acquire();
@@ -56,10 +59,11 @@ class ResultSetPoolTest {
     }
   }
 
-  @Test
-  void shapeFixesAndMismatchesAreRejected() {
+  @ParameterizedTest
+  @EnumSource(SegmentLifetimeMode.class)
+  void shapeFixesAndMismatchesAreRejected(SegmentLifetimeMode mode) {
     try (MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
-      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
+      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics(), mode);
       ResultSetPool pool = ResultSetPool.create("results", 2, 8, governor, scope);
       assertThrows(IllegalStateException.class, pool::acquire);
       assertThrows(IllegalArgumentException.class, () -> pool.defineShape(null));
@@ -79,10 +83,11 @@ class ResultSetPoolTest {
     }
   }
 
-  @Test
-  void doubleReturnAndStaleAccessFail() {
+  @ParameterizedTest
+  @EnumSource(SegmentLifetimeMode.class)
+  void doubleReturnAndStaleAccessFail(SegmentLifetimeMode mode) {
     try (MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
-      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
+      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics(), mode);
       ResultSetPool pool = ResultSetPool.create("results", 1, 8, governor, scope);
       pool.defineShape(List.of(NUMBERS));
       PooledResult result = pool.acquire();
@@ -94,10 +99,11 @@ class ResultSetPoolTest {
     }
   }
 
-  @Test
-  void publishedResultsDiscardBothSlotsAndConsumerLeasesOutliveThem() {
+  @ParameterizedTest
+  @EnumSource(SegmentLifetimeMode.class)
+  void publishedResultsDiscardBothSlotsAndConsumerLeasesOutliveThem(SegmentLifetimeMode mode) {
     try (MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
-      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
+      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics(), mode);
       ResultSetPool pool = ResultSetPool.create("results", 1, 8, governor, scope);
       pool.defineShape(List.of(NUMBERS));
       PooledResult result = pool.acquire();
@@ -126,9 +132,10 @@ class ResultSetPoolTest {
     }
   }
 
-  @Test
-  void poolCloseReportsActiveResultsAsLeaksAndReturnsBytesToBaseline() {
-    MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
+  @ParameterizedTest
+  @EnumSource(SegmentLifetimeMode.class)
+  void poolCloseReportsActiveResultsAsLeaksAndReturnsBytesToBaseline(SegmentLifetimeMode mode) {
+    MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics(), mode);
     MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER);
     ResultSetPool pool = ResultSetPool.create("results", 1, 8, governor, scope);
     pool.defineShape(List.of(NUMBERS));
@@ -145,11 +152,12 @@ class ResultSetPoolTest {
     assertEquals(0L, governor.metrics().snapshot().currentBytes());
   }
 
-  @Test
-  void chunkPoolCeilingDiscardRetiresTheResultShellAtNextAcquire() {
+  @ParameterizedTest
+  @EnumSource(SegmentLifetimeMode.class)
+  void chunkPoolCeilingDiscardRetiresTheResultShellAtNextAcquire(SegmentLifetimeMode mode) {
     try (MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
       // Default ceiling: 4 * capacity(4) * row bytes(1) = 16 data bytes for one UTF-8 column.
-      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
+      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics(), mode);
       ResultSetPool pool = ResultSetPool.create("results", 1, 4, governor, scope);
       pool.defineShape(List.of(VectorLayout.utf8(true)));
       PooledResult normal = pool.acquire();
@@ -173,10 +181,11 @@ class ResultSetPoolTest {
     }
   }
 
-  @Test
-  void slotBoundIsEnforcedWithoutBlocking() {
+  @ParameterizedTest
+  @EnumSource(SegmentLifetimeMode.class)
+  void slotBoundIsEnforcedWithoutBlocking(SegmentLifetimeMode mode) {
     try (MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
-      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
+      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics(), mode);
       ResultSetPool pool = ResultSetPool.create("results", 1, 8, governor, scope);
       pool.defineShape(List.of(NUMBERS));
       PooledResult held = pool.acquire();
@@ -188,11 +197,12 @@ class ResultSetPoolTest {
     }
   }
 
-  @Test
+  @ParameterizedTest
+  @EnumSource(SegmentLifetimeMode.class)
   @Timeout(60)
-  void alternatingResultShapesReuseTheBoundedShells() {
+  void alternatingResultShapesReuseTheBoundedShells(SegmentLifetimeMode mode) {
     try (MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
-      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
+      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics(), mode);
       ResultSetPool pool = ResultSetPool.create("results", 1, 16, governor, scope);
       pool.defineShape(List.of(NUMBERS, NAMES));
       PooledResult warmup = pool.acquire();

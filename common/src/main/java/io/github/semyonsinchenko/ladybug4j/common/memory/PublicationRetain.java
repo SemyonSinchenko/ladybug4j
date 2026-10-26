@@ -54,11 +54,16 @@ public final class PublicationRetain {
       }
       closed = true;
       try {
-        buffer.close();
+        // The owner's shared arena closes before the final Arrow reference drops.
+        owner.authorityClosing();
       } finally {
         // Accounting and physical release must survive a failed close step; otherwise the retain
         // stays marked closed while its authority is never decremented.
-        owner.publicationClosed();
+        try {
+          buffer.close();
+        } finally {
+          owner.publicationClosed();
+        }
       }
     }
   }

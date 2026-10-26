@@ -369,7 +369,7 @@ public final class ArrowVectorView implements AutoCloseable {
     }
     long validityBytes = (count + 7L) >>> 3;
     MemorySegment validityWindow =
-        vector.validityData().asSlice(vector.base() >>> 3, validityBytes);
+        vector.validitySegment().asSlice(vector.base() >>> 3, validityBytes);
     if (tailBitsAreContaminated(validityWindow, count)) {
       throw new IllegalStateException(
           "validity bits above the exposed count "

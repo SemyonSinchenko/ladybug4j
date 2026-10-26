@@ -17,6 +17,9 @@ import java.lang.foreign.ValueLayout;
  */
 public final class Validity {
 
+  /** LSB-first bitmaps are little-endian words: bit {@code k} of the word is bit {@code k}. */
+  private static final ValueLayout.OfLong WORD = LeLayouts.LONG;
+
   private Validity() {}
 
   /** Whether the validity bit at {@code bitIndex} is set (valid). */
@@ -41,21 +44,53 @@ public final class Validity {
 
   /**
    * Fills {@code [fromBit, toBitExclusive)} with valid or null bits. An empty range is a no-op;
-   * every bit outside the range is preserved.
+   * every bit outside the range is preserved. Whole 64-bit words inside the range are written at
+   * once; only the unaligned edges are written bit by bit.
    */
   public static void fillRange(
       MemorySegment validity, long fromBit, long toBitExclusive, boolean valid) {
-    if (fromBit < 0 || toBitExclusive < fromBit) {
-      throw new IllegalArgumentException(
-          "invalid validity range [" + fromBit + ", " + toBitExclusive + ")");
+    checkRange(fromBit, toBitExclusive);
+    long bit = fromBit;
+    for (; bit < toBitExclusive && (bit & 63) != 0; bit++) {
+      setBit(validity, bit, valid);
     }
-    for (long bit = fromBit; bit < toBitExclusive; bit++) {
-      if (valid) {
-        setValid(validity, bit);
-      } else {
-        setNull(validity, bit);
+    long word = valid ? -1L : 0L;
+    for (; bit + 64 <= toBitExclusive; bit += 64) {
+      validity.set(WORD, bit >>> 3, word);
+    }
+    for (; bit < toBitExclusive; bit++) {
+      setBit(validity, bit, valid);
+    }
+  }
+
+  /**
+   * The number of set bits in {@code [fromBit, toBitExclusive)}, counted a 64-bit word at a time
+   * with bit-by-bit unaligned edges. For validity bitmaps this is the valid-row count; for native
+   * null masks it is the null count.
+   */
+  public static long countSetBits(MemorySegment bitmap, long fromBit, long toBitExclusive) {
+    checkRange(fromBit, toBitExclusive);
+    long count = 0;
+    long bit = fromBit;
+    for (; bit < toBitExclusive && (bit & 63) != 0; bit++) {
+      if (isValid(bitmap, bit)) {
+        count++;
       }
     }
+    for (; bit + 64 <= toBitExclusive; bit += 64) {
+      count += Long.bitCount(bitmap.get(WORD, bit >>> 3));
+    }
+    for (; bit < toBitExclusive; bit++) {
+      if (isValid(bitmap, bit)) {
+        count++;
+      }
+    }
+    return count;
+  }
+
+  /** Whether every validity bit in {@code [fromBit, toBitExclusive)} is valid. */
+  public static boolean allValid(MemorySegment validity, long fromBit, long toBitExclusive) {
+    return countSetBits(validity, fromBit, toBitExclusive) == toBitExclusive - fromBit;
   }
 
   /**
@@ -103,6 +138,21 @@ public final class Validity {
           "invalid publication tail: exposed " + exposedCount + ", capacity bits " + capacityBits);
     }
     fillRange(validity, exposedCount, capacityBits, false);
+  }
+
+  private static void setBit(MemorySegment validity, long bitIndex, boolean valid) {
+    if (valid) {
+      setValid(validity, bitIndex);
+    } else {
+      setNull(validity, bitIndex);
+    }
+  }
+
+  private static void checkRange(long fromBit, long toBitExclusive) {
+    if (fromBit < 0 || toBitExclusive < fromBit) {
+      throw new IllegalArgumentException(
+          "invalid validity range [" + fromBit + ", " + toBitExclusive + ")");
+    }
   }
 
   private static void checkBits(long bits) {

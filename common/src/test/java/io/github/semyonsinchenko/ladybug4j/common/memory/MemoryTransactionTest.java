@@ -6,7 +6,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.apache.arrow.memory.ArrowBuf;
 import org.apache.arrow.memory.RootAllocator;
-import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 /**
  * The admission and rollback contract the review hardening pinned: reservation covers the complete
@@ -15,11 +16,12 @@ import org.junit.jupiter.api.Test;
  */
 class MemoryTransactionTest {
 
-  @Test
-  void roundedOverheadCannotExceedTheHardLimit() {
+  @ParameterizedTest
+  @EnumSource(SegmentLifetimeMode.class)
+  void roundedOverheadCannotExceedTheHardLimit(SegmentLifetimeMode mode) {
     try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
       MemoryMetrics metrics = new MemoryMetrics();
-      MemoryGovernor governor = new MemoryGovernor(3, metrics);
+      MemoryGovernor governor = new MemoryGovernor(3, metrics, mode);
       // A 3-byte request rounds to a 4-byte target; admission reserves the rounded target, so the
       // reservation is denied and no state changes.
       IllegalStateException denied =
@@ -39,11 +41,12 @@ class MemoryTransactionTest {
     }
   }
 
-  @Test
-  void allocationIntoAClosedScopeRollsEverythingBack() {
+  @ParameterizedTest
+  @EnumSource(SegmentLifetimeMode.class)
+  void allocationIntoAClosedScopeRollsEverythingBack(SegmentLifetimeMode mode) {
     try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
       MemoryMetrics metrics = new MemoryMetrics();
-      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, metrics);
+      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, metrics, mode);
       MemoryScope scope = MemoryScope.create("closed", ScopeRole.WORKER);
       scope.close();
       assertThrows(
@@ -55,11 +58,12 @@ class MemoryTransactionTest {
     }
   }
 
-  @Test
-  void adoptionIntoAClosedScopeClosesTheCallerBufferAndRollsBack() {
+  @ParameterizedTest
+  @EnumSource(SegmentLifetimeMode.class)
+  void adoptionIntoAClosedScopeClosesTheCallerBufferAndRollsBack(SegmentLifetimeMode mode) {
     try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
       MemoryMetrics metrics = new MemoryMetrics();
-      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, metrics);
+      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, metrics, mode);
       MemoryScope scope = MemoryScope.create("closed", ScopeRole.WORKER);
       scope.close();
       ArrowBuf adopted = allocator.buffer(16);
@@ -72,11 +76,12 @@ class MemoryTransactionTest {
     }
   }
 
-  @Test
-  void leaseRegistrationFailureRollsTheRetainBack() {
+  @ParameterizedTest
+  @EnumSource(SegmentLifetimeMode.class)
+  void leaseRegistrationFailureRollsTheRetainBack(SegmentLifetimeMode mode) {
     try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
       MemoryMetrics metrics = new MemoryMetrics();
-      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, metrics);
+      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, metrics, mode);
       MemoryScope ownerScope = MemoryScope.create("owner", ScopeRole.WORKER);
       MemoryScope deadScope = MemoryScope.create("dead", ScopeRole.WORKER);
       MemoryOwner owner =

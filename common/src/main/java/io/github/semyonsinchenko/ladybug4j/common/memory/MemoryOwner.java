@@ -21,6 +21,13 @@ import org.apache.arrow.memory.BufferAllocator;
  * allocation is physically released exactly once. Zero-length allocations are owned normally and
  * hand out explicit empty segments.
  *
+ * <p>Segment scoping follows the governor's {@link SegmentLifetimeMode}. In {@code OWNER} mode the
+ * owner creates one shared arena and one bounded segment at allocation or adoption, and every lease
+ * shares that segment; in {@code CHECKED_LEASE} mode every lease gets its own arena. In both modes
+ * the arena that scopes a segment closes before the last Arrow reference keeping the bytes alive is
+ * dropped, so no saved segment can read released memory. Leases always take their own Arrow
+ * reference, so Arrow reference counts stay authoritative.
+ *
  * <p>Lifetime: owners live inside exactly one {@link MemoryScope}, for query, worker, batch, pool,
  * sink, page-pin, or result lifetimes.
  */
@@ -34,6 +41,13 @@ public final class MemoryOwner implements AutoCloseable {
   private final MemoryGovernor governor;
 
   private final ArrowBuf buffer;
+  private final SegmentLifetimeMode segmentLifetimeMode;
+
+  /** The shared arena of {@code OWNER} mode; {@code null} when closed, empty, or checked mode. */
+  private Arena ownerArena;
+
+  /** The shared segment of {@code OWNER} mode and of empty allocations; else {@code null}. */
+  private final MemorySegment sharedSegment;
 
   /** Outstanding {@link BufferLease} and {@link PublicationRetain} authority on this allocation. */
   private int activeLeases;
@@ -42,6 +56,9 @@ public final class MemoryOwner implements AutoCloseable {
   private boolean released;
   private volatile MemoryScope scope;
 
+  /** This owner's slot in its scope's resident table; guarded by that scope's monitor. */
+  int scopeSlot = -1;
+
   private MemoryOwner(
       ArrowBuf buffer, MemoryPurpose purpose, MemoryGovernor governor, MemoryScope scope) {
     this.buffer = buffer;
@@ -49,7 +66,29 @@ public final class MemoryOwner implements AutoCloseable {
     this.size = buffer.capacity();
     this.governor = governor;
     this.scope = scope;
-    scope.register(this);
+    this.segmentLifetimeMode = governor.segmentLifetimeMode();
+    if (size == 0) {
+      this.sharedSegment = ArrowSegments.boundedSegment(buffer, null);
+    } else if (segmentLifetimeMode == SegmentLifetimeMode.OWNER) {
+      Arena arena = Arena.ofShared();
+      try {
+        this.sharedSegment = ArrowSegments.boundedSegment(buffer, arena);
+      } catch (RuntimeException | Error failure) {
+        arena.close();
+        throw failure;
+      }
+      this.ownerArena = arena;
+      governor.metrics().recordArenaCreated();
+    } else {
+      this.sharedSegment = null;
+    }
+    try {
+      scope.register(this);
+    } catch (RuntimeException | Error failure) {
+      // The caller closes the buffer next; the arena must close before that.
+      closeOwnerArena();
+      throw failure;
+    }
   }
 
   /**
@@ -65,11 +104,34 @@ public final class MemoryOwner implements AutoCloseable {
       MemoryPurpose purpose,
       MemoryGovernor governor,
       MemoryScope scope) {
+    return allocate(allocator, size, purpose, governor, null, scope);
+  }
+
+  /**
+   * Allocates like {@link #allocate(BufferAllocator, long, MemoryPurpose, MemoryGovernor,
+   * MemoryScope)}, admitting the reservation through the calling worker's {@code credit} instead of
+   * the governor's shared total when {@code credit} is not {@code null}. The credit must draw on
+   * {@code governor}. Rollback and physical release return bytes to the governor directly.
+   */
+  public static MemoryOwner allocate(
+      BufferAllocator allocator,
+      long size,
+      MemoryPurpose purpose,
+      MemoryGovernor governor,
+      WorkerMemoryCredit credit,
+      MemoryScope scope) {
     if (size < 0) {
       throw new IllegalArgumentException("negative allocation size: " + size);
     }
+    if (credit != null && credit.governor() != governor) {
+      throw new IllegalArgumentException("worker credit draws on a different governor");
+    }
     long target = MemorySizes.roundedAllocationBytes(size);
-    governor.reserve(target);
+    if (credit != null) {
+      credit.reserve(target);
+    } else {
+      governor.reserve(target);
+    }
     ArrowBuf buffer;
     try {
       buffer = allocator.buffer(size);
@@ -204,18 +266,22 @@ public final class MemoryOwner implements AutoCloseable {
             "buffer lease for allocation " + allocationId + " is closed");
       }
       ArrowBuf retained = ArrowSegments.retain(buffer);
-      Arena arena = Arena.ofShared();
-      MemorySegment segment;
-      try {
-        segment = ArrowSegments.boundedSegment(buffer, arena);
-      } catch (RuntimeException | Error failure) {
-        arena.close();
-        retained.close();
-        throw failure;
+      Arena leaseArena = null;
+      MemorySegment segment = sharedSegment;
+      if (segment == null) {
+        leaseArena = Arena.ofShared();
+        try {
+          segment = ArrowSegments.boundedSegment(buffer, leaseArena);
+        } catch (RuntimeException | Error failure) {
+          leaseArena.close();
+          retained.close();
+          throw failure;
+        }
+        governor.metrics().recordArenaCreated();
       }
       activeLeases++;
       governor.metrics().recordLeaseRetained();
-      return new BufferLease(this, retained, arena, segment);
+      return new BufferLease(this, retained, leaseArena, segment);
     }
   }
 
@@ -259,6 +325,20 @@ public final class MemoryOwner implements AutoCloseable {
     }
   }
 
+  /**
+   * Called by lease and publication-retain close under the owner monitor, before the closing
+   * authority drops its Arrow reference: when that authority is the final one of a closed owner,
+   * the shared arena closes now, while the bytes are still alive, so no saved segment can ever read
+   * released memory.
+   */
+  void authorityClosing() {
+    synchronized (this) {
+      if (closed && activeLeases == 1) {
+        closeOwnerArena();
+      }
+    }
+  }
+
   /** Called by {@link PublicationRetain#close()}; callers hold the owner monitor. */
   void publicationClosed() {
     synchronized (this) {
@@ -282,9 +362,16 @@ public final class MemoryOwner implements AutoCloseable {
         return;
       }
       closed = true;
-      buffer.close();
-      if (activeLeases == 0 && !released) {
-        physicallyRelease();
+      try {
+        if (activeLeases == 0) {
+          // The root reference is the last one: invalidate segments before the bytes go.
+          closeOwnerArena();
+        }
+      } finally {
+        buffer.close();
+        if (activeLeases == 0 && !released) {
+          physicallyRelease();
+        }
       }
       registeredScope = scope;
     }
@@ -304,6 +391,16 @@ public final class MemoryOwner implements AutoCloseable {
     released = true;
     governor.releaseAllocation(size);
     governor.metrics().recordOwnerReleased();
+  }
+
+  private void closeOwnerArena() {
+    // Callers hold the owner monitor or are still constructing the owner.
+    if (ownerArena != null) {
+      Arena arena = ownerArena;
+      ownerArena = null;
+      arena.close();
+      governor.metrics().recordArenaClosed();
+    }
   }
 
   private void ensureOpen() {
