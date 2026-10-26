@@ -122,6 +122,19 @@ accepting subgraphs above 128, as native does. Every rejected candidate is count
 reference join order is always among the enumerated plans, and every enumerated plan passes the
 same validation as the reference plan.
 
+## Validation
+
+`Planner.plan` validates every finished plan, and the enumerator validates every complete
+alternative. Every relationship is extended exactly once, and every node is bound exactly once.
+Re-scanning a node on the build side of a join or intersection keyed on its internal ID counts as
+the same binding. Every conjunct is filtered exactly once, and the final projection (or the
+distinct ending an unordered `DISTINCT` body) lists the result columns in order.
+
+The semantic tests in `:main` run reference plans and alternatives with a test-only row
+interpreter against a naive matcher. They compare full statement results for reference plans and
+pattern bindings for alternatives, since alternatives are query-graph plans below an identical
+projection body.
+
 ## Divergences from native
 
 - **Deterministic orders.** Native leaves conjunct assignment, flatten order, the FlattenAllButOne
@@ -133,6 +146,8 @@ same validation as the reference plan.
   and the optimizer later removes those joins; Ladybug4j never plans them.
 - **No selectivity heuristics.** The native filter-inside-chain gate on extension chains, the
   packed-extend flag, and cost-based plan choice belong to the optimizer.
+- **No SIP state on hash joins.** Native `LogicalHashJoin` carries `SIPInfo`; the planner records
+  semi-mask eligibility as `SemiMaskCandidate` instead, and the optimizer adds SIP state.
 - **No `_DIRECTION` column.** An undirected extension does not materialize the direction variable;
   no supported expression reads it.
 

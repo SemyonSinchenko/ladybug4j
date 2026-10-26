@@ -91,7 +91,7 @@ A statement without a reading clause SHALL start from a dummy scan.
 
 #### Scenario: Implicit grouping with order and limit
 - **WHEN** benchmark query 11 is planned
-- **THEN** the plan aggregates `COUNT(DISTINCT p.ID)` grouped by `o.name` (extended by the binder's internal-ID keys), then orders by `num_e` descending, projects, and applies limit 1
+- **THEN** the plan aggregates `COUNT(DISTINCT p.ID)` grouped by exactly `o.name` (the binder adds internal-ID keys only for grouped node or relationship variables, and query 11 groups by neither), then orders by `num_e` descending, projects, and applies limit 1
 
 #### Scenario: Result distinct with limit
 - **WHEN** benchmark query 5 is planned
@@ -180,11 +180,11 @@ Every plan SHALL render deterministic explain text. The text lists each operator
 - **THEN** it uses the native `HJ`/`E`/`S`/`Filter`/`CP`/`I` encoding forms
 
 ### Requirement: Semantic equivalence before optimization
-On deterministic small in-memory graphs, executing every benchmark reference plan and every enumerated alternative with a test row interpreter SHALL return the same result as a naive evaluation of the bound statement. Bag results SHALL compare as bags. Ordered results SHALL compare as sequences.
+On deterministic small in-memory graphs, a test row interpreter SHALL agree with a naive evaluation of the bound statement. Each reference plan SHALL return the same statement result, with bags compared as bags and ordered results as sequences. Each enumerated alternative is a query-graph plan, so it SHALL return the same multiset of pattern bindings.
 
 #### Scenario: Reference and alternatives agree
 - **WHEN** each benchmark query runs on seeded small graphs (including empty tables, nulls, and cycles) through its reference plan, its alternatives, and the naive evaluator
-- **THEN** all results agree
+- **THEN** the reference plan's statement result and every alternative's bindings agree with the naive evaluator
 
 #### Scenario: Self-reply cycle
 - **WHEN** query 30 runs on a graph with and without a comment that replies to its creator's own post

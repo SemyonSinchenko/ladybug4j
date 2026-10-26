@@ -143,7 +143,7 @@ There is one record per operator the planner emits:
 - `MultiplicityReducer`.
 - `Limit`: skip and limit.
 - `Flatten`: group position.
-- `HashJoin`: join node IDs, `JoinType.INNER`, and `SipInfo` with native defaults.
+- `HashJoin`: join node IDs and `JoinType.INNER`. Native `SipInfo` is not carried: the planner never sets it, and nothing before stage 14 reads it. Semi-mask eligibility is the `SemiMaskCandidate` annotation (D7), and stage 14 adds the SIP state together with the rewrite that sets it.
 - `Intersect`: intersect node, key node IDs, and probe/build children.
 - `CrossProduct`.
 - `DummyScan`.
@@ -196,9 +196,11 @@ The package-private `PlanValidator` runs while records are constructed and again
 - every consumed expression is in input scope;
 - the required groups are flat;
 - children match the operator's arity;
-- every query-graph node and rel is bound exactly once;
+- every query-graph rel is extended exactly once;
+- every query-graph node is bound exactly once. A node scanned again on the build side of a hash join or intersection keyed on its internal ID is the same binding, so neighbour-property and cycle-closing builds are legal. Any other second binding is rejected, including one hidden from the schema by a narrowing projection;
+- every join and intersection build binds its key nodes;
 - every conjunct is applied exactly once;
-- the root output equals the result columns.
+- the final output operator lists exactly the result columns' expressions, in result order. It sits below only `Limit`, `MultiplicityReducer`, and `Flatten`, and is the final `Projection`, or the `Distinct` that ends an unordered `DISTINCT` body.
 
 A violation throws `PlannerInvariantException`, an internal error that is never shown as a user diagnostic. Enumerated alternatives pass through the same validator.
 
@@ -279,9 +281,9 @@ Semantic tests need the catalog fixture and `function.scalar`, so they live in `
 - `LogicalPlanInterpreter` executes logical operators row-at-a-time over maps keyed by unique name. It honors bag semantics, `DISTINCT`, order, and limit, and evaluates scalar expressions with `function.scalar`.
 - `NaiveMatcher` evaluates the bound statement directly: every assignment of nodes and rels consistent with the query graph, then the predicate, then the projection body.
 
-Each benchmark query's reference plan and every enumerated alternative are compared with the oracle:
-- bags as multisets;
-- `ORDER BY … LIMIT` as sequences, with fixtures chosen so ties cannot change the top-k.
+Each benchmark query is compared with the oracle at two levels:
+- the reference plan's full statement result: bags as multisets, and `ORDER BY … LIMIT` as sequences, with fixtures chosen so ties cannot change the top-k;
+- every enumerated alternative's match bindings (one row of node and rel IDs per match, compared as a multiset) against the oracle's pattern matches. An alternative is a plan of the query graph only (`EnumeratedPlans`), and the projection body above it is identical for every join order, so this binding level is where alternatives can differ.
 
 Neither class is in `src/main`, so stage 15 keeps sole ownership of evaluators.
 

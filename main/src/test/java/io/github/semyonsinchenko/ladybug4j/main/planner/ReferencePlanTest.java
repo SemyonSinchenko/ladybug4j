@@ -8,6 +8,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundStatement;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundStatementResult;
 import io.github.semyonsinchenko.ladybug4j.planner.ExtendDirection;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Aggregate;
@@ -24,6 +26,7 @@ import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Projection;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.ScanNodeTable;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperatorType;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalPlan;
+import io.github.semyonsinchenko.ladybug4j.planner.Planner;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -61,6 +64,33 @@ class ReferencePlanTest {
   /** The operator directly below {@code operator}. */
   static LogicalOperator below(LogicalOperator operator) {
     return operator.children().getFirst();
+  }
+
+  // Entry point.
+
+  @Test
+  void planningLeavesTheBoundStatementUnchanged() {
+    for (int q = 1; q <= 30; q++) {
+      BoundStatement bound = PlannerFixtures.bind(PlannerFixtures.benchmarkQuery(q));
+      BoundStatement untouched = PlannerFixtures.bind(PlannerFixtures.benchmarkQuery(q));
+      Planner.plan(bound);
+      assertEquals(untouched, bound, "q" + q);
+    }
+  }
+
+  @Test
+  void finalProjectionListsTheResultColumnsInOrder() {
+    LogicalPlan q1 = benchmark(1);
+    Projection projection = assertInstanceOf(Projection.class, q1.root());
+    assertEquals(List.of("p.firstName", "p.lastName"), names(projection.expressions()));
+    List<BoundExpression> columns = new ArrayList<>();
+    for (BoundStatementResult.Column column : q1.result().columns()) {
+      columns.add(column.expression());
+    }
+    assertEquals(columns, projection.expressions());
+    assertEquals(
+        List.of("p.firstName", "p.lastName"),
+        q1.result().columns().stream().map(BoundStatementResult.Column::name).toList());
   }
 
   // 3.1 Property collection and conjunct order.
