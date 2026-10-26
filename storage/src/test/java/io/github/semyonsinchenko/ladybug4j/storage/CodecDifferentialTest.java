@@ -278,6 +278,10 @@ class CodecDifferentialTest {
               continue;
             }
             compareRun(codec, reference, page, bytes, run[0], run[1], dst, valueWidth);
+            if (valueWidth < 8) {
+              compareWidened(
+                  codec, reference, bytes, page, run[0], run[1], dst, valueWidth, signed);
+            }
           }
           assertThrows(
               FormatException.class,
@@ -314,6 +318,35 @@ class CodecDifferentialTest {
           "run at " + offsetInPage + " value " + i + " width " + width);
     }
     assertEquals(narrow(expected[0], width), narrow(codec.decodeOne(page, offsetInPage), width));
+  }
+
+  /**
+   * Decoding into eight-byte scratch slots (dictionary indexes, CSR headers) yields the stored-type
+   * value extended by its signedness, the reference's value narrowed to the stored width.
+   */
+  private static void compareWidened(
+      Codec codec,
+      ReferenceCodecs.ReferenceCodec reference,
+      byte[] bytes,
+      MemorySegment page,
+      int offsetInPage,
+      int count,
+      MemorySegment dst,
+      int width,
+      boolean signed) {
+    long[] expected = new long[count];
+    reference.decodePage(bytes, offsetInPage, count, expected, 0);
+    codec.decode(page, offsetInPage, count, dst, 0, 8);
+    int shift = 64 - width * 8;
+    for (int i = 0; i < count; i++) {
+      long extended = signed ? (expected[i] << shift) >> shift : (expected[i] << shift) >>> shift;
+      assertEquals(
+          extended,
+          dst.get(Codecs.LE_LONG, (long) i * 8),
+          "widened run at " + offsetInPage + " value " + i + " width " + width);
+    }
+    long one = signed ? (expected[0] << shift) >> shift : (expected[0] << shift) >>> shift;
+    assertEquals(one, codec.decodeOne(page, offsetInPage));
   }
 
   @Test

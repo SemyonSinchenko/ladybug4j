@@ -1,8 +1,5 @@
 package io.github.semyonsinchenko.ladybug4j.storage;
 
-import java.util.ArrayList;
-import java.util.List;
-
 /**
  * The node-offset semi mask a scan intersects with, mirroring the native {@code SemiMask} contract
  * of {@code src/include/common/mask.h}: the build side masks node offsets, enables the mask, and
@@ -84,44 +81,30 @@ public final class SemiMask {
   }
 
   /**
-   * The masked offsets inside {@code [start, end)} in ascending order, like the native {@code
-   * range} intersection the scan side applies after decoding.
+   * Whether any offset inside {@code [start, end)} is masked; a word-at-a-time range test with no
+   * allocation, for the scan-side morsel pre-check.
    */
-  public List<Long> range(long start, long end) {
+  public boolean anyMasked(long start, long end) {
     long from = Math.max(0, start);
     long to = Math.min(end, maxOffset + 1);
-    List<Long> found = new ArrayList<>();
     if (from >= to || maskedCount == 0) {
-      return found;
+      return false;
     }
     int firstWord = (int) (from >>> 6);
     int lastWord = (int) ((to - 1) >>> 6);
     for (int word = firstWord; word <= lastWord; word++) {
       long bits = words[word];
-      if (bits == 0) {
-        continue;
+      if (word == firstWord) {
+        bits &= -1L << (from & 63);
       }
-      long wordStart = (long) word << 6;
-      for (int bit = 0; bit < 64; bit++) {
-        if ((bits & (1L << bit)) != 0) {
-          long offset = wordStart + bit;
-          if (offset >= from && offset < to) {
-            found.add(offset);
-          }
-        }
+      if (word == lastWord) {
+        bits &= -1L >>> (63 - ((to - 1) & 63));
+      }
+      if (bits != 0) {
+        return true;
       }
     }
-    return found;
-  }
-
-  /** The masked offsets of {@code [start, end)} as a primitive array in ascending order. */
-  public long[] rangeToArray(long start, long end) {
-    List<Long> found = range(start, end);
-    long[] out = new long[found.size()];
-    for (int i = 0; i < out.length; i++) {
-      out[i] = found.get(i);
-    }
-    return out;
+    return false;
   }
 
   private void requireInRange(long offset) {

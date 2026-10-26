@@ -57,7 +57,12 @@ final class NodeScanFixtures {
    * validation. The caller closes the file.
    */
   static Opened open(String databaseName, String tableName) {
-    Path path = db(databaseName);
+    return openPath(db(databaseName), tableName);
+  }
+
+  /** {@link #open(String, String)} over an explicit path, such as a temporary fixture copy. */
+  static Opened openPath(Path path, String tableName) {
+    String databaseName = path.getFileName().toString();
     PageFile file = PageFile.open(path);
     try {
       byte[] pageZero;

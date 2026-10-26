@@ -44,6 +44,16 @@ class MidScaleCsrTest {
 
   private Expansion expand(
       MidScaleFixtures.Opened opened, RelTable table, RelDirection direction, long[] nodes) {
+    return expand(opened, table, direction, nodes, SystemConfig.DEFAULT_VECTOR_CAPACITY);
+  }
+
+  /** Expands {@code nodes} in bound batches of at most {@code boundBatch} parents. */
+  private Expansion expand(
+      MidScaleFixtures.Opened opened,
+      RelTable table,
+      RelDirection direction,
+      long[] nodes,
+      int boundBatch) {
     long boundTableId = direction == RelDirection.FWD ? table.srcTableId() : table.dstTableId();
     List<Integer> projection = new ArrayList<>();
     for (int columnId = 0; columnId < table.columnCount(); columnId++) {
@@ -75,8 +85,8 @@ class MidScaleCsrTest {
         out.setVector(
             slot, ValueVector.allocate(layout, out.capacity(), out.state(), governor, scope));
       }
-      for (int from = 0; from < nodes.length; from += SystemConfig.DEFAULT_VECTOR_CAPACITY) {
-        int count = Math.min(SystemConfig.DEFAULT_VECTOR_CAPACITY, nodes.length - from);
+      for (int from = 0; from < nodes.length; from += boundBatch) {
+        int count = Math.min(boundBatch, nodes.length - from);
         bound.reset(count);
         for (int i = 0; i < count; i++) {
           ids.setId(i, new InternalId(boundTableId, nodes[from + i]));
@@ -200,6 +210,26 @@ class MidScaleCsrTest {
         }
       }
       assertTrue(hubsSpanningBatches >= 2, "hub lists longer than one batch in both relationships");
+    }
+  }
+
+  @Test
+  void stridedBoundBatchesSpanningSeveralHeaderWindowsMatchSingleParentExpansion() {
+    // Every second node: each 2,048-parent bound batch spans 4,095 node offsets, so the dense
+    // header path decodes two windows per batch and maps parents into both.
+    long[] strided = new long[2 * SystemConfig.DEFAULT_VECTOR_CAPACITY];
+    for (int i = 0; i < strided.length; i++) {
+      strided[i] = 2L * i;
+    }
+    try (MidScaleFixtures.Opened opened = MidScaleFixtures.open()) {
+      RelTable knows = opened.relTable("KNOWS");
+      for (RelDirection direction : new RelDirection[] {RelDirection.FWD, RelDirection.BWD}) {
+        Expansion batched = expand(opened, knows, direction, strided);
+        Expansion single = expand(opened, knows, direction, strided, 1);
+        assertTrue(batched.children() > 0, direction.lowerName());
+        assertEquals(single.children(), batched.children(), direction.lowerName());
+        assertEquals(single.neighborChecksum(), batched.neighborChecksum(), direction.lowerName());
+      }
     }
   }
 }

@@ -92,14 +92,17 @@ class PageFramesTest {
   @Test
   void everyFramePinnedFailsWithTheBudgetDiagnostic(@TempDir Path dir) throws Exception {
     MemoryGovernor governor = new MemoryGovernor(1L << 20, new MemoryMetrics());
+    ScanMetrics metrics = new ScanMetrics();
     try (MemoryScope scope = MemoryScope.create("frames-pinned", ScopeRole.WORKER);
         PageFile file = PageFile.open(numberedPages(dir));
-        PageFrames frames = new PageFrames(file, 2, governor, scope, new ScanMetrics())) {
+        PageFrames frames = new PageFrames(file, 2, governor, scope, metrics)) {
       int a = frames.pin(0, ALL);
       int b = frames.pin(1, ALL);
+      long pinsBefore = metrics.pagePins();
       MemoryLimitExceededException denied =
           assertThrows(MemoryLimitExceededException.class, () -> frames.pin(2, ALL));
       assertTrue(denied.getMessage().contains("page-access budget of 2 frames"));
+      assertEquals(pinsBefore, metrics.pagePins(), "a failed pin is not counted");
       frames.unpin(a);
       frames.unpin(b);
       frames.unpin(frames.pin(2, ALL));
@@ -113,7 +116,10 @@ class PageFramesTest {
     try (MemoryScope scope = MemoryScope.create("frames-bounds", ScopeRole.WORKER);
         PageFile file = PageFile.open(path);
         PageFrames frames = new PageFrames(file, 4, governor, scope, new ScanMetrics())) {
-      assertThrows(FormatException.class, () -> frames.pin(3, new PageRange(0, 3)));
+      FormatException outside =
+          assertThrows(FormatException.class, () -> frames.pin(3, new PageRange(0, 3)));
+      assertTrue(outside.getMessage().contains("page 3 leaves the declared range"));
+      assertTrue(outside.getMessage().contains(new PageRange(0, 3).toString()));
       assertThrows(FormatException.class, () -> frames.pin(-1, ALL));
       assertThrows(FormatException.class, () -> frames.pin(PAGES, new PageRange(0, PAGES + 1)));
       assertThrows(FormatException.class, () -> frames.pin(0, PageRange.absent()));
@@ -136,11 +142,14 @@ class PageFramesTest {
         PageFile file = PageFile.open(numberedPages(dir))) {
       PageFrames frames = new PageFrames(file, 4, governor, scope, new ScanMetrics());
       assertEquals(4L * SystemConfig.PAGE_SIZE, governor.outstandingBytes());
+      assertTrue(memoryMetrics.snapshot().highWaterBytes() >= 4L * SystemConfig.PAGE_SIZE);
       assertEquals(1, file.outstandingLeases());
       int frame = frames.pin(5, ALL);
       frames.close();
       frames.close();
-      assertEquals(1, frames.drainLeakReports().size());
+      java.util.List<String> leaks = file.drainLeakReports();
+      assertEquals(1, leaks.size());
+      assertTrue(leaks.get(0).contains("1 outstanding pin"), leaks.get(0));
       assertFalse(frames.isReleased());
       assertEquals(4L * SystemConfig.PAGE_SIZE, governor.outstandingBytes());
       assertEquals(6, frames.page(frame).get(ValueLayout.JAVA_BYTE, 0));
@@ -148,6 +157,7 @@ class PageFramesTest {
       frames.unpin(frame);
       assertTrue(frames.isReleased());
       assertEquals(0, governor.outstandingBytes());
+      assertTrue(memoryMetrics.snapshot().highWaterBytes() >= 4L * SystemConfig.PAGE_SIZE);
       assertEquals(0, file.outstandingLeases());
       assertEquals(0, scope.registeredOwners());
     }
@@ -179,6 +189,26 @@ class PageFramesTest {
           () -> new PageFrames(file, 4, governor, scope, new ScanMetrics()));
       assertEquals(0, governor.outstandingBytes());
       assertEquals(0, file.outstandingLeases());
+    }
+  }
+
+  @Test
+  void aPinnedPageKeepsItsBytesWhileOtherPagesCycleThroughTheFrames(@TempDir Path dir)
+      throws Exception {
+    MemoryGovernor governor = new MemoryGovernor(1L << 20, new MemoryMetrics());
+    try (MemoryScope scope = MemoryScope.create("frames-pinned-stable", ScopeRole.WORKER);
+        PageFile file = PageFile.open(numberedPages(dir));
+        PageFrames frames = new PageFrames(file, 2, governor, scope, new ScanMetrics())) {
+      int held = frames.pin(0, ALL);
+      for (int page = 1; page < PAGES; page++) {
+        int frame = frames.pin(page, ALL);
+        assertTrue(frame != held, "page " + page + " reused the pinned frame");
+        assertEquals(page + 1, frames.page(frame).get(ValueLayout.JAVA_BYTE, 9));
+        frames.unpin(frame);
+        assertEquals(1, frames.page(held).get(ValueLayout.JAVA_BYTE, 9));
+      }
+      assertEquals(PAGES - 2, frames.evictions());
+      frames.unpin(held);
     }
   }
 }

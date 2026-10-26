@@ -41,7 +41,7 @@ API (no object per call):
 - `int pin(int pageIdx, PageRange allowed)`: validates `pageIdx` against `allowed` and the file page count, returns the frame on a hit, and on a miss evicts an unpinned frame by clock and reads into it. Fails with `MemoryLimitExceededException` naming the page-access budget when every frame is pinned.
 - `MemorySegment page(int frame)`: a read-only 4,096-byte slice created once per frame at construction. It is never stored beyond the pin.
 - `void unpin(int frame)`.
-- `close()`: idempotent. Rejects pins, records a leak report for outstanding pins, and releases the lease and owner when the pin count reaches zero.
+- `close()`: idempotent. Rejects pins, records a leak report for outstanding pins on the `PageFile` (where every leak of the file drains), and releases the lease and owner when the pin count reaches zero.
 
 Decoders pin, decode a whole run from the page, and unpin. Pins are held for one run, not one value. Counters (pins, hits, misses, reads, evictions, resident, high-water) are plain `long` fields merged into `ScanMetrics`.
 
@@ -82,10 +82,14 @@ The pairing table (`Column.Pairing`) already knows the physical width. `INT64`/`
 
 Per morsel, over reusable state owned by the column (not per batch):
 
-1. Decode the referenced index values for the selected rows into a reusable off-heap scratch of 8-byte slots (≤ 2,048 entries, so a 64-bit index is never truncated) and track the min and max index over non-null rows.
-2. Decode dictionary offsets for `[min-1, max]` into a reusable off-heap `long` scratch. It is governor-accounted and grows geometrically up to the dictionary's offset count, which validation already bounds. Validate the range as monotonic and within the data chunk.
+1. Decode the referenced index values for the selected rows into a reusable off-heap scratch of 8-byte slots (≤ 2,048 entries, so a 64-bit index is never truncated). Validate each against the offset table and track the min and max index and the count of non-null rows.
+2. Resolve each non-null row's `[start, end)` byte range into a reusable per-row range scratch:
+   - Dense span (`max - min + 2 ≤ 4 × non-null rows`): decode dictionary offsets for `[min, max + 1]` into a reusable off-heap `long` scratch. It is governor-accounted and grows geometrically up to the dictionary's offset count, which validation already bounds. Validate the window as monotonic and within the data chunk, then pick each row's pair.
+   - Sparse span: read each row's own offset pair from pinned pages (`valueAt`) and validate `0 ≤ start ≤ end ≤ data bytes`. A morsel referencing a few values of a large dictionary therefore costs work proportional to its rows, not to the dictionary.
 3. Sum the per-row lengths with checked arithmetic, and reserve the vector's UTF-8 data buffer once through the existing string write path.
 4. For each row, copy its bytes from the data pages (pin per page run, `MemorySegment.copy`) into the data buffer. Count `CopyReason.DECODE` bytes, which equal the emitted value bytes.
+
+The dictionary data body must be uncompressed, as native `DictionaryChunk` writes it. Any other declared codec is rejected at column open, because its bytes would otherwise be copied raw as string data.
 
 The `long[]`/`byte[]` per-morsel arrays and `Column.readBytes(byte[])` are removed.
 
@@ -105,6 +109,10 @@ Validation is unchanged (monotonic, `length ≤ end - start`, `end ≤ numRows`)
 Expansion then loops parents with no header reads, resuming via `resumeRow` as today. For each run, the neighbour column decodes directly into the output's neighbour offset buffer at the child cursor and is validated against `neighborRowCount` in place. When a mask is enabled, survivors are kept by in-place forward compaction of the just-written run (write index ≤ read index) together with `rowScratch`. Property columns then decode from `rowScratch` as today. `decodeBatch` skips the neighbour slot. `neighborScratch` is removed.
 
 `countRange` moves onto a reusable `RelTableScanState`-owned path (`state.count(from, to)`, `state.degree(offset)`) over the same scratch and frames. When visibility tracks no hidden row and no mask is set, it sums lengths from header windows only. `RelTable.degree`/`count` remain as non-hot boundary helpers that open a temporary state; they are documented as allocating and used by tests and inspection.
+
+Header columns and projected columns are cached per CSR group separately. Count and degree open only the header columns, plus the neighbor-ID column when a mask applies. A cached group or header window is marked valid only after it opened and validated, and a failed batch marks the state failed: `next` refuses until the next `init`, because the cursor may already have advanced past parents of the failed batch. Expansion and the count helpers share one header validation rule and diagnostic; a list end past the group's data rows is rejected whether or not the list is empty.
+
+Every column segment is checked at open: its declared value count must fit its page range (and its null side-chunk's), and segment value positions must not overflow. Page indexes derived from value positions therefore never wrap into the range.
 
 ### D8. Mechanism measurement and decision rule
 
@@ -136,18 +144,20 @@ Allocation-budget tests in `storage` (`testImplementation(testFixtures(project("
 
 Each asserts per-batch bytes ≤ `DataChunkPool.borrowShellBudgetBytes(vectors)` + a documented `SCAN_STATE_BUDGET_BYTES` constant, plus row-count independence, plus zero native allocation and arena creation per batch from `MemoryMetrics` deltas.
 
-JMH smoke cases cover node-column scan (INT64 bit-packed, nullable DATE, dictionary STRING), CSR expansion (hub and sparse), and a range count. A "before" run on the parent commit uses the same benchmark sources, with a temporary adapter kept only in the worktree used for that run. The "after" run uses this change. Both record page reads, syscalls, copies, and B/op.
+A batch or helper call that enters a CSR group other than the cached one also pays `RelTableScanState.COLUMN_OPEN_BUDGET_BYTES` (512 bytes) for each column it opens. A measured group-switching batch over three projected columns allocated 3,144 bytes: five column opens of about 384 bytes each plus the shell. An alternating degree allocated 768 bytes (two header columns), and a count over three groups 2,208 bytes. Keeping column shells across groups is left for stage 19. A masked node scan meets the plain node-scan budget: the semi-mask intersection tests bits in place instead of building a boxed position list.
+
+JMH smoke cases cover node-column scan (INT64 bit-packed, nullable DATE, dictionary STRING), CSR expansion (hub and sparse), and a range count. A "before" run on the parent commit uses the same benchmark sources, with a temporary adapter kept only in the separate source tree used for that run (a `git archive` export, because the container's `.git` is read-only). The "after" run uses this change. Both record page reads, syscalls, copies, and B/op.
 
 ### D11. Mid-scale fixture
 
 Extend `tools/generate-node-scan-fixtures.py` (and the CSR generator) with a `mid-scale` profile driven by the released v0.21.1 `lbug_cli`. It is a deterministic seeded LDBC-shaped schema:
 
 - `Person` with about 300k rows, so it spans 3 node groups, with string first/last name and city, a nullable DATE, and INT64 columns;
-- `Comment` with about 400k rows and a dictionary-heavy `browserUsed`/`locationIP`;
+- `Comment` with 300k rows and a dictionary-heavy `browserUsed`/`locationIP`;
 - `KNOWS` (Person→Person) with one hub of more than 5,000 edges;
 - `HAS_CREATOR` (Comment→Person) with both directions stored and an INT64/DATE property.
 
-Target size is 20–60 MB. The manifest records the oracle asset URL and SHA-256, the command, the seed, the hashes, and oracle-computed facts: per-column row, null, and checksum values; degrees for recorded bound sets; and neighbour-ID checksums. A `checkMidScaleFixture` verification consumes them. The generator is bounded (`timeout`) and is a one-off local run, not part of `check`.
+Target size is 20–60 MB. The manifest records the oracle asset URL and SHA-256, the command, the seed, the hashes, and oracle-computed facts: per-column row, null, and checksum values; degrees for recorded bound sets; and neighbour-ID checksums. The `checkMidScaleFixture` Gradle task (part of `check`) runs `tools/generate-node-scan-fixtures.py --profile mid-scale --check`, which verifies size, hash, the absence of pending artifacts, and coverage offline. `MidScaleNodeScanTest` and `MidScaleCsrTest` verify the facts through the Java readers. Generation is bounded (`timeout`) and is a one-off local run, not part of `check`.
 
 ## Risks / Trade-offs
 
@@ -157,7 +167,7 @@ Target size is 20–60 MB. The manifest records the oracle asset URL and SHA-256
 - [`ReadSnapshot` parameter ripples through many tests] → mechanical update in the same change. Test fixtures (`NodeScanFixtures`, `CsrFixtures`, `IndexFixtures`) gain a helper that acquires one.
 - [In-place mask compaction of neighbour runs could be mistaken for hidden compaction] → it is the defined packed-children semantics of neighbour masks (stage 09), not selection compaction. It is documented at the call site and the drops are counted.
 - [Mid-scale fixture inflates the repository] → capped at 60 MB, similar to existing node-scan and index fixtures. The generator is reproducible from the manifest.
-- [JMH "before" numbers need old code] → run on the parent commit in a separate worktree with a temporary adapter. Only results are recorded, not the adapter.
+- [JMH "before" numbers need old code] → run on the parent commit in a separate exported source tree with a temporary adapter. Only results are recorded, not the adapter.
 
 ## Migration Plan
 
@@ -187,7 +197,7 @@ Scope label: **local smoke measurement on one developer machine. It is not a ben
 
 - **Machine:** 13th Gen Intel Core i5-1335U, 12 hardware threads, 38 GiB RAM, Linux 7.2.11 (Fedora 44 kernel), inside the dev container. The fixture file was in the page cache.
 - **JDK:** Temurin 25.0.4.1+1, the Gradle toolchain, with `--enable-native-access=ALL-UNNAMED` and default heap.
-- **Command:** `timeout 900s ./gradlew :storage:pageAccessProbe -PpageSource=<pool|mapped> --no-daemon -q`. Each candidate ran twice, each time in a fresh JVM.
+- **Command:** `timeout 900s ./gradlew :storage:pageAccessProbe -PpageSource=<pool|mapped> --no-daemon -q`. Each candidate ran twice, each time in a fresh JVM. The mapped candidate and the `-PpageSource` switch were deleted after the decision, so only the pool run is reproducible from this tree.
 - **Workload:** the mid-scale fixture (48,672,768 bytes). Each run does a full scan of every column of `Person` and `Comment`, plus an expansion of every bound node of `KNOWS` and `HAS_CREATOR` in both directions with every relationship column. That is 1,682,268 rows plus children per run. One warmup run is followed by 5 timed runs.
 - **Reads:** frame misses (pool) or window mappings (mapped).
 - **RSS:** peak `RssAnon`/`RssFile` growth from `/proc/self/status`, sampled while scan states were open.
@@ -226,5 +236,5 @@ Notes:
 - **Copy accounting:**
   - **STRING:** "after" counts 12,245 DECODE bytes per batch, which is every emitted string byte, copied exactly once. "Before" counted 240 bytes: only the dictionary range it staged into a heap array. Its per-row append into the vector was an uncounted second copy.
   - **INT64 and DATE:** these columns are bit-packed in this fixture, so neither run counts a copy.
-- **Sparse CSR expansion:** each of its batches lands in a different CSR node group, and every group switch reopens that group's column objects. That costs about 4 KB of column, segment, and codec shells per switch. It is bounded per batch and does not grow with batch size, but it is above the shell-plus-scan-state constant that holds within one group (`ScanAllocationBudgetTest`). Keeping column shells across groups is left for stage 19.
+- **Sparse CSR expansion:** each of its batches lands in a different CSR node group, and every group switch reopens that group's column objects. At the time of this smoke run that cost about 4 KB of column, segment, and codec shells per switch. Verification follow-ups then removed the eagerly built column diagnostic string and limited count/degree to header columns; `ScanAllocationBudgetTest` now measures 3,144 bytes per group-switching batch and asserts the documented per-column open allowance (D10). The JMH table was not re-run after those follow-ups.
 - **Not run:** the full AWS matrix, SF1, and any longer JMH campaign. These numbers are a local smoke comparison, not a benchmark conclusion.

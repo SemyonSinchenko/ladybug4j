@@ -13,10 +13,11 @@ import java.lang.foreign.MemorySegment;
  *
  * <p>Decoders read straight from a pinned read-only page segment and write little-endian values at
  * the destination's physical width into execution or scratch memory, without an intermediate
- * per-value buffer. Narrower stored values zero-extend into wider destinations. One-bit bodies
- * (booleans and null side-chunks) decode through {@link #decodeBits}, which copies or inverts whole
- * words into an Arrow bitmap. Constant segments occupy zero data pages, so their decoders never
- * touch the page argument.
+ * per-value buffer. A value narrower than its destination extends by its stored type's signedness:
+ * unsigned values zero-extend, signed values sign-extend. One-bit bodies (booleans and null
+ * side-chunks) decode through {@link #decodeBits}, which copies or inverts whole words into an
+ * Arrow bitmap. Constant segments occupy zero data pages, so their decoders never touch the page
+ * argument.
  *
  * <p>Lifetime: one codec instance per segment ({@code IMMUTABLE_PLAN} metadata bound); decoders
  * retain no pages, leases, or decoded bytes, so instances are reusable across scans.
@@ -68,14 +69,16 @@ public interface Codec {
 
   /**
    * Decodes the single value at value offset {@code offsetInPage} of one pinned {@code page},
-   * zero-extended from its stored width, for open-time checks and sparse header reads.
+   * extended from its stored width like {@link #decode}, for open-time checks and sparse header
+   * reads.
    */
   long decodeOne(MemorySegment page, int offsetInPage);
 
   /**
    * Decodes {@code count} one-bit values starting at value offset {@code offsetInPage} into the
    * bitmap {@code dst} at bit {@code dstBit}, inverted when {@code invert} is set (native null bits
-   * into Arrow validity). Returns whether any written bit is zero. Only boolean bit-packing and
+   * into Arrow validity). When inverting, returns whether any written bit is zero, that is whether
+   * any row is null; without inversion it returns {@code false}. Only boolean bit-packing and
    * constant codecs have one-bit bodies.
    */
   boolean decodeBits(

@@ -65,6 +65,14 @@ For each expansion batch, the system SHALL decode CSR offset and length headers 
 - **WHEN** a derived fixture makes one header entry inside a batch's decoded range non-monotonic or out of the group's data rows
 - **THEN** the read fails with a deterministic diagnostic naming the group, node offset, and source location before any child of that batch is published
 
+#### Scenario: A failed batch is not resumed
+- **WHEN** an expansion batch fails and the caller requests the next batch from the same scan state
+- **THEN** the request is refused until the bound batch is re-initialized, and a re-initialized expansion decodes and validates its headers again instead of serving cached windows
+
+#### Scenario: Expansion and helpers share one header rule
+- **WHEN** a header entry is corrupt
+- **THEN** expansion, degree, and count helpers reject it with the same diagnostic, so no helper accepts a header the expansion refuses
+
 ### Requirement: Neighbor IDs are decoded once
 The system SHALL decode each served relationship row's neighbor offset exactly once per expansion, validate it against the neighbor table's row range, and write it directly into the packed output's neighbor-ID offset buffer with the neighbor table ID in the table-ID buffer. Neighbor-mask intersection MUST use the same decoded offsets.
 
@@ -86,6 +94,13 @@ A steady-state CSR expansion and a repeated degree or count helper SHALL allocat
 #### Scenario: Count helper allocates nothing per call
 - **WHEN** a warm range count runs repeatedly over the same scan state
 - **THEN** per-call allocated bytes stay within the documented constant
+
+### Requirement: CSR group-switch allocation allowance
+A batch or helper call that enters a CSR node group other than the scan state's cached one MAY additionally allocate a documented per-column open allowance for each column it opens in that group. Degree and count helpers MUST open only the header columns, plus the neighbor-ID column when a mask applies.
+
+#### Scenario: Group switches stay within the open allowance
+- **WHEN** steady-state batches alternate between bound parents in different CSR node groups, and degree and count helpers alternate between or span several groups
+- **THEN** per-batch and per-call allocated bytes stay within the shell and scan-state budget plus the per-column open allowance for the columns each group switch opens
 
 ### Requirement: Mid-scale CSR fixture
 The mid-scale fixture SHALL include relationship tables spanning multiple CSR node groups with at least one high-degree hub whose list exceeds one output batch, both stored directions, and relationship property columns. Its manifest MUST record expected degrees and expansion checksums from the native oracle, and CSR tests MUST verify them.

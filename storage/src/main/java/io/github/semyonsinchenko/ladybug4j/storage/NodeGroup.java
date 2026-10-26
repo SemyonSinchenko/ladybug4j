@@ -141,12 +141,10 @@ public final class NodeGroup {
       // Opening resolves metadata and codecs only; no page is read.
       state.openColumnsFor(chunked, state.chunkedGroupIdx, chunked.chunks());
       // Cheap semi-mask range pre-check: skip column I/O when the morsel holds no masked offset.
-      long[] maskPositions = null;
-      if (state.semiMask != null && state.semiMask.isEnabled()) {
-        maskPositions =
-            state.semiMask.rangeToArray(
-                startNodeOffset + rowIdxInChunk, startNodeOffset + rowIdxInChunk + numRowsToScan);
-        if (maskPositions.length == 0) {
+      SemiMask mask = state.semiMask != null && state.semiMask.isEnabled() ? state.semiMask : null;
+      if (mask != null) {
+        long morselStart = startNodeOffset + rowIdxInChunk;
+        if (!mask.anyMasked(morselStart, morselStart + numRowsToScan)) {
           state.metrics.recordPagesSkipped(
               ScanMetrics.SkipReason.SEMI_MASK_EMPTY, state.projectedPageCount());
           state.nextRowToScan += numRowsToScan;
@@ -154,7 +152,7 @@ public final class NodeGroup {
         }
       }
       int emitted =
-          chunked.scan(state, rowIdxInChunk, numRowsToScan, startNodeOffset, maskPositions, output);
+          chunked.scan(state, rowIdxInChunk, numRowsToScan, startNodeOffset, mask, output);
       state.nextRowToScan += numRowsToScan;
       if (emitted > 0) {
         return emitted;

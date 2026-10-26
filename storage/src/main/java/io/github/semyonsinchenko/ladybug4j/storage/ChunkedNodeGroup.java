@@ -264,15 +264,15 @@ public final class ChunkedNodeGroup {
    * the surviving row count; zero means the morsel was fully dropped with no column page read. The
    * columns of {@code state} must be open for this chunked group.
    *
-   * @param maskPositions ascending absolute node offsets the enabled semi mask selects inside this
-   *     morsel, or {@code null} when no mask is enabled
+   * @param mask the enabled semi mask over absolute node offsets, or {@code null} when no mask is
+   *     enabled
    */
   int scan(
       NodeGroupScanState state,
       int rowIdxInChunk,
       int numRowsToScan,
       long startNodeOffset,
-      long[] maskPositions,
+      SemiMask mask,
       DataChunk output) {
     if (state.zoneMapProvesIrrelevant()) {
       state.metrics.recordChunkedGroupSkipped();
@@ -292,8 +292,8 @@ public final class ChunkedNodeGroup {
       state.metrics.recordPagesSkipped(ScanMetrics.SkipReason.ZONE_MAP, state.projectedPageCount());
       return 0;
     }
-    if (maskPositions != null) {
-      visible = intersectMask(state, positions, visible, startNodeOffset, maskPositions);
+    if (mask != null) {
+      visible = intersectMask(positions, visible, startNodeOffset, mask);
       if (visible == 0) {
         return 0;
       }
@@ -342,21 +342,15 @@ public final class ChunkedNodeGroup {
     return count;
   }
 
-  /** Keeps only positions whose absolute node offset appears in the mask positions. */
-  private int intersectMask(
-      NodeGroupScanState state,
-      int[] positions,
-      int count,
-      long startNodeOffset,
-      long[] maskPositions) {
+  /** Keeps, in place, only positions whose absolute node offset is masked. */
+  private static int intersectMask(
+      int[] positions, int count, long startNodeOffset, SemiMask mask) {
+    long maxOffset = mask.getMaxOffset();
     int kept = 0;
-    int maskIdx = 0;
     for (int i = 0; i < count; i++) {
       long offset = startNodeOffset + positions[i];
-      while (maskIdx < maskPositions.length && maskPositions[maskIdx] < offset) {
-        maskIdx++;
-      }
-      if (maskIdx < maskPositions.length && maskPositions[maskIdx] == offset) {
+      // Offsets past the mask's domain are unmasked, as in the native range intersection.
+      if (offset <= maxOffset && mask.isMasked(offset)) {
         positions[kept++] = positions[i];
       }
     }

@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.semyonsinchenko.ladybug4j.common.compat.InternalId;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
@@ -11,6 +12,7 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
+import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -138,6 +140,92 @@ class ReadSnapshotTest {
           FormatException.class, () -> rels.table().degree(nodeSnapshot, RelDirection.FWD, 0));
       assertThrows(
           FormatException.class, () -> rels.table().count(nodeSnapshot, RelDirection.FWD, 0, 1));
+    }
+  }
+
+  /**
+   * A pending artifact created after acquisition must not interrupt reads of that snapshot: no
+   * table open, scan batch, expansion, degree, or count re-checks the file system. The next
+   * acquisition then refuses. A per-call check anywhere on these paths fails this test.
+   */
+  @Test
+  void artifactAppearingInsideASnapshotIsSeenOnlyByTheNextAcquisition(@TempDir Path tempDir)
+      throws Exception {
+    Path nodeDb =
+        Fixtures.copy("node-scan/scan-db/scan-db", Files.createDirectory(tempDir.resolve("n")));
+    Path relDb =
+        Fixtures.copy(
+            "csr-scan/csr-scan-db/csr-scan-db", Files.createDirectory(tempDir.resolve("r")));
+    MemoryGovernor governor = new MemoryGovernor(64L << 20, new MemoryMetrics());
+    try (MemoryScope scope = MemoryScope.create("snapshot-artifact", ScopeRole.QUERY);
+        NodeScanFixtures.Opened nodes = NodeScanFixtures.openPath(nodeDb, "person");
+        CsrFixtures.Opened rels = CsrFixtures.openPath(relDb, "knows", "csr-scan-db/csr-scan-db")) {
+      ReadSnapshot nodeSnapshot = nodes.file().acquireReadSnapshot();
+      ReadSnapshot relSnapshot = rels.file().acquireReadSnapshot();
+      Path nodeWal = Path.of(nodeDb + ".wal");
+      Path relWal = Path.of(relDb + ".wal");
+      Files.writeString(nodeWal, "pending");
+      Files.writeString(relWal, "pending");
+
+      assertEquals(nodes.table().cardinality(), scanAllRows(nodes.table(), nodeSnapshot, scope));
+
+      RelTable knows = rels.table();
+      long children = 0;
+      try (RelTableScanState scan =
+              knows.scan(relSnapshot, RelDirection.FWD, List.of(0, 1), governor, scope);
+          DataChunk bound =
+              DataChunk.create(SystemConfig.DEFAULT_VECTOR_CAPACITY, governor, scope);
+          DataChunk out = DataChunk.create(SystemConfig.DEFAULT_VECTOR_CAPACITY, governor, scope)) {
+        ValueVector ids =
+            ValueVector.allocate(
+                VectorLayout.internalId(), bound.capacity(), bound.state(), governor, scope);
+        bound.setVector(0, ids);
+        bound.reset(1);
+        ids.setId(0, new InternalId(knows.srcTableId(), 11));
+        for (int slot = 0; slot < 2; slot++) {
+          out.setVector(
+              slot,
+              ValueVector.allocate(
+                  VectorLayout.internalId(), out.capacity(), out.state(), governor, scope));
+        }
+        scan.init(ids);
+        for (int produced = scan.next(out); produced >= 0; produced = scan.next(out)) {
+          children += produced;
+        }
+        assertEquals(scan.degree(11), children);
+        assertEquals(scan.count(11, 12), children);
+      }
+      assertEquals(knows.degree(relSnapshot, RelDirection.FWD, 11), children);
+      // Node 11 holds 2,049 children, so the expansion spans two batches.
+      assertEquals(2049, children);
+
+      assertThrows(
+          PendingWalArtifacts.PendingArtifactException.class, nodes.file()::acquireReadSnapshot);
+      assertThrows(
+          PendingWalArtifacts.PendingArtifactException.class, rels.file()::acquireReadSnapshot);
+      assertEquals("pending", Files.readString(nodeWal));
+      assertEquals("pending", Files.readString(relWal));
+      Files.delete(nodeWal);
+      Files.delete(relWal);
+    }
+  }
+
+  private static long scanAllRows(NodeTable table, ReadSnapshot snapshot, MemoryScope scope) {
+    MemoryGovernor governor = new MemoryGovernor(64L << 20, new MemoryMetrics());
+    try (NodeTableScanState scan =
+            table.scan(snapshot, List.of(NodeTable.INTERNAL_ID_COLUMN_ID, 0), governor, scope);
+        DataChunk chunk = DataChunk.create(SystemConfig.DEFAULT_VECTOR_CAPACITY, governor, scope)) {
+      for (int slot = 0; slot < scan.vectorLayouts().size(); slot++) {
+        chunk.setVector(
+            slot,
+            ValueVector.allocate(
+                scan.vectorLayouts().get(slot), chunk.capacity(), chunk.state(), governor, scope));
+      }
+      long rows = 0;
+      while (scan.next(chunk)) {
+        rows += chunk.rowCount();
+      }
+      return rows;
     }
   }
 }

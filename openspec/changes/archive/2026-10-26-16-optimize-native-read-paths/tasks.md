@@ -32,7 +32,7 @@
 
 ## 6. Mid-scale fixture (D11)
 
-- [x] 6.1 Add the seeded `mid-scale` profile to the node-scan and CSR fixture generators using the released v0.21.1 `lbug_cli` (asset URL and SHA-256 verified), run it once under `timeout`, and commit the database (≤ 60 MB) and manifest entries with provenance, seed, hashes, and oracle facts; verify `verify-provenance.py` and the fixture manifest tests pass
+- [x] 6.1 Add the seeded `mid-scale` profile to the node-scan and CSR fixture generators using the released v0.21.1 `lbug_cli` (asset URL and SHA-256 verified), run it once under `timeout`, and commit the database (≤ 60 MB) and manifest entries with provenance, seed, hashes, and oracle facts; verify the offline fixture checker (`checkMidScaleFixture`) and the fixture manifest tests pass (`verify-provenance.py` covers grammar and workload sidecars, not native fixtures)
 - [x] 6.2 Add `MidScaleNodeScanTest` and `MidScaleCsrTest` that check row/null counts, value checksums, degrees, child counts, and neighbour-ID checksums against the manifest, plus coverage checks for multiple node groups, a batch-spanning hub, both directions, and dictionary-heavy strings; verify they pass under `timeout 300s ./gradlew :storage:test --no-daemon`
 
 ## 7. Mechanism measurement and decision (D2, D8)
@@ -45,12 +45,21 @@
 
 - [x] 8.1 Add `testFixtures(project(":common"))` to `storage` tests and allocation-budget tests for steady-state node scans (fixed-width, nullable, string), CSR expansion (hub and low-degree), and repeated `state.count`, asserting the per-batch budget, row-count independence, and zero native allocations and arena creations per batch; verify they pass and fail when a per-row allocation is injected
 - [x] 8.2 Apply `ladybug4j.jmh` to `storage` and add smoke cases for node-column scan (bit-packed INT64, nullable DATE, dictionary STRING), CSR expansion (hub, sparse), and range count, reporting page reads, syscalls, copies, and B/op; verify `timeout 1500s ./gradlew :storage:jmhSmoke --no-daemon` completes
-- [x] 8.3 Run the same cases on the parent commit in a separate worktree with a temporary adapter (not committed) and append before/after results with exact scope to the "Measurements" section; verify the section states that the full AWS matrix was not run
+- [x] 8.3 Run the same cases on the parent commit in a separate exported source tree (`git archive`; the container's `.git` is read-only) with a temporary adapter (not committed) and append before/after results with exact scope to the "Measurements" section; verify the section states that the full AWS matrix was not run
 
 ## 9. Integration gates
 
 - [x] 9.1 Update support-matrix entries (page access, node scan, CSR scan, WAL refusal boundary) and regenerate `support-matrix.json` and `build-manifest.json`; verify the generators produce no diff on a second run
 - [x] 9.2 Run `timeout 300s ./gradlew checkFormat --no-daemon`, `timeout 300s ./gradlew check --no-daemon`, `git diff --check`, and `openspec validate 16-optimize-native-read-paths --strict`; verify all pass and list intentionally skipped heavy runs in the Measurements section
+
+## 10. Verification follow-ups
+
+- [x] 10.1 Reject at column open any segment or null side-chunk whose declared value count its page range cannot hold, and any overflowing segment chain; reject a dictionary data body that is not uncompressed; verify `ColumnOpenValidationTest`
+- [x] 10.2 Publish CSR header and column caches only after validation, refuse `next` after a failed batch until `init`, share one header rule between expansion and count, re-anchor a batch after zero-child groups, and open only header columns (plus the neighbor column under a mask) for degree/count; verify the strengthened `CsrNegativeTest` helper and `MidScaleCsrTest` strided multi-window expansion
+- [x] 10.3 Replace the boxing semi-mask range list with an allocation-free word test and in-place bit intersection; build column diagnostics only on failure; document the per-column group-open allowance; verify masked and cross-group cases in `ScanAllocationBudgetTest`
+- [x] 10.4 Resolve sparse dictionary references per row instead of decoding the spanning offset window; wrap bit-packed values to their stored width before widening; verify `ScanCopyAccountingTest` and the widened `CodecDifferentialTest` runs
+- [x] 10.5 Add `StorageReadPathContractTest` (boundary-only pending-artifact checks, lock- and file-system-free decode classes, no output/frame aliasing, page-free internal-ID column), the in-snapshot artifact case in `ReadSnapshotTest`, pinned-frame stability and high-water checks in `PageFramesTest`, and recompute copy reconciliation from emitted batches
+- [x] 10.6 Wire `checkMidScaleFixture` into `check`, describe the page-frame layer in the `PageFile` support scope (`PageFrames` is package-private, so it has no entry of its own), and regenerate `support-matrix.json` and `build-manifest.json`
 
 ## Workflow follow-up
 

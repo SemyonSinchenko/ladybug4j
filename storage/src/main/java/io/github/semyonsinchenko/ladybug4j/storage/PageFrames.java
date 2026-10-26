@@ -12,9 +12,7 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ScratchBuffers;
 import java.lang.foreign.MemorySegment;
 import java.nio.ByteBuffer;
-import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.List;
 
 /**
  * The worker-local page-access frames of one scan state: a fixed budget of {@value
@@ -31,7 +29,7 @@ import java.util.List;
  *
  * <p>Ownership follows the project owner/lease contract: {@link #close()} is idempotent, rejects
  * new pins, and releases the frame memory and the file lease once the last pin is released; a close
- * over outstanding pins records a leak report and defers the release.
+ * over outstanding pins records a leak report on the {@link PageFile} and defers the release.
  *
  * <p>Lifetime: one scan state ({@code WORKER_LOCAL}).
  */
@@ -42,6 +40,7 @@ final class PageFrames implements AutoCloseable {
 
   private static final int EMPTY = -1;
 
+  private final PageFile file;
   private final PageFile.Lease lease;
   private final long filePageCount;
   private final MemoryOwner owner;
@@ -54,9 +53,8 @@ final class PageFrames implements AutoCloseable {
   private final int[] tablePages;
   private final int[] tableFrames;
   private final int tableMask;
-  private ScanMetrics metrics;
+  private final ScanMetrics metrics;
   private MemoryScope ownedScope;
-  private List<String> leakReports;
   private int clockHand;
   private int resident;
   private int highWaterResident;
@@ -80,6 +78,7 @@ final class PageFrames implements AutoCloseable {
     if (frameCount <= 0) {
       throw new IllegalArgumentException("frame count must be positive: " + frameCount);
     }
+    this.file = file;
     this.metrics = metrics;
     this.filePageCount = file.filePageCount();
     long bytes = (long) frameCount * SystemConfig.PAGE_SIZE;
@@ -140,11 +139,6 @@ final class PageFrames implements AutoCloseable {
     }
   }
 
-  /** Redirects the counters, for scan states whose per-group accounting object changes. */
-  void recordInto(ScanMetrics target) {
-    this.metrics = target;
-  }
-
   /**
    * Pins page {@code pageIdx}, reading it into a frame on a miss, and returns the frame index. The
    * page must lie inside {@code allowed} and the file.
@@ -170,9 +164,9 @@ final class PageFrames implements AutoCloseable {
               + filePageCount
               + " pages");
     }
-    metrics.recordPagePin();
     int frame = lookup(pageIdx);
     if (frame != EMPTY) {
+      metrics.recordPagePin();
       metrics.recordPageHit();
       pinCount[frame]++;
       referenced[frame] = true;
@@ -209,6 +203,7 @@ final class PageFrames implements AutoCloseable {
     pinCount[frame] = 1;
     referenced[frame] = true;
     outstandingPins++;
+    metrics.recordPagePin();
     metrics.recordPageRead();
     metrics.recordBytesRead(SystemConfig.PAGE_SIZE);
     return frame;
@@ -261,16 +256,6 @@ final class PageFrames implements AutoCloseable {
     return released;
   }
 
-  /** Returns and clears the recorded leak reports. */
-  List<String> drainLeakReports() {
-    if (leakReports == null) {
-      return List.of();
-    }
-    List<String> drained = List.copyOf(leakReports);
-    leakReports.clear();
-    return drained;
-  }
-
   @Override
   public void close() {
     if (closed) {
@@ -280,10 +265,7 @@ final class PageFrames implements AutoCloseable {
     if (outstandingPins == 0) {
       release();
     } else {
-      if (leakReports == null) {
-        leakReports = new ArrayList<>(1);
-      }
-      leakReports.add(
+      file.recordLeak(
           "page frames closed with " + outstandingPins + " outstanding pin(s); release deferred");
     }
   }

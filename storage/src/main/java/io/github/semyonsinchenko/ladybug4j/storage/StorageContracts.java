@@ -485,9 +485,17 @@ public final class StorageContracts {
           "storage",
           "PageFile",
           "LBJ-storage-page-file",
-          Set.of(StateOwnership.EXECUTION_GLOBAL, StateOwnership.BATCH_LOCAL),
-          "read-only positioned access to v0.21.1 storage-version-47 database files; leases "
-              + "close exactly once and close-order cleanup is reported");
+          Set.of(
+              StateOwnership.EXECUTION_GLOBAL,
+              StateOwnership.BATCH_LOCAL,
+              StateOwnership.WORKER_LOCAL),
+          "read-only positioned access to v0.21.1 storage-version-47 database files: open refuses"
+              + " pending WAL/shadow artifacts, read snapshots repeat that check once per"
+              + " acquisition, and leases close exactly once with close-order cleanup reported."
+              + " Scan states read through worker-local page frames over one whole-file lease: a"
+              + " governor-accounted frame budget, validated pins, read-only page views, clock"
+              + " eviction, deterministic budget exhaustion, and frame leaks reported on the file;"
+              + " no shared cross-worker pool and no mapped pages");
 
   /** Strict version-47 database page-zero header codec. */
   public static final SupportEntry DATABASE_HEADER =

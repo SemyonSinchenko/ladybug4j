@@ -68,6 +68,12 @@ final class Column {
   private final Column dictionaryData;
   private int lastSegment;
 
+  /**
+   * A string morsel decodes its referenced dictionary offsets as one window when the index span is
+   * at most this many times its non-null row count; sparser morsels read each row's offset pair.
+   */
+  private static final int STRING_DENSE_SPAN_FACTOR = 4;
+
   private Column(
       String tableName,
       int columnId,
@@ -312,12 +318,21 @@ final class Column {
       boolean byteBody) {
     Pairing pairing = pairing(tableName, columnId, columnName, segmentData.dataType(), support);
     ValueForm form = byteBody ? ValueForm.BYTES : pairing.form();
+    int compressionCode = segmentData.metadata().compression().compressionCode();
+    // Native DictionaryChunk always writes its data body uncompressed; bytes are copied raw.
+    if (byteBody && compressionCode != Codecs.UNCOMPRESSED) {
+      throw new FormatException(
+          segmentData.sourceLocation()
+              + ": dictionary data body uses "
+              + Codecs.name(compressionCode)
+              + " but must be uncompressed");
+    }
     Segment segment =
         new Segment(
             segmentData,
             0,
             Codec.open(
-                segmentData.metadata().compression().compressionCode(),
+                compressionCode,
                 pairing.valueWidth(),
                 pairing.signed(),
                 segmentData.metadata(),
@@ -382,61 +397,97 @@ final class Column {
       SupportEntry support) {
     int logical = type.logicalCode();
     int physical = type.physicalCode();
-    String where = tableName + " column " + columnName + " (id " + columnId + ", " + type + ")";
     switch (logical) {
       case SerializedLogicalType.LOGICAL_INT64:
-        requirePhysical(where, physical, SerializedLogicalType.PHYSICAL_INT64);
+        requirePhysical(
+            tableName, columnId, columnName, type, physical, SerializedLogicalType.PHYSICAL_INT64);
         return new Pairing(ValueForm.INTEGER, 8, true);
       case SerializedLogicalType.LOGICAL_INT32:
-        requirePhysical(where, physical, SerializedLogicalType.PHYSICAL_INT32);
+        requirePhysical(
+            tableName, columnId, columnName, type, physical, SerializedLogicalType.PHYSICAL_INT32);
         return new Pairing(ValueForm.INTEGER, 4, true);
       case SerializedLogicalType.LOGICAL_INT16:
-        requirePhysical(where, physical, SerializedLogicalType.PHYSICAL_INT16);
+        requirePhysical(
+            tableName, columnId, columnName, type, physical, SerializedLogicalType.PHYSICAL_INT16);
         return new Pairing(ValueForm.INTEGER, 2, true);
       case SerializedLogicalType.LOGICAL_INT8:
-        requirePhysical(where, physical, SerializedLogicalType.PHYSICAL_INT8);
+        requirePhysical(
+            tableName, columnId, columnName, type, physical, SerializedLogicalType.PHYSICAL_INT8);
         return new Pairing(ValueForm.INTEGER, 1, true);
       case SerializedLogicalType.LOGICAL_UINT64:
-        requirePhysical(where, physical, SerializedLogicalType.PHYSICAL_UINT64);
+        requirePhysical(
+            tableName, columnId, columnName, type, physical, SerializedLogicalType.PHYSICAL_UINT64);
         return new Pairing(ValueForm.INTEGER, 8, false);
       case SerializedLogicalType.LOGICAL_UINT32:
-        requirePhysical(where, physical, SerializedLogicalType.PHYSICAL_UINT32);
+        requirePhysical(
+            tableName, columnId, columnName, type, physical, SerializedLogicalType.PHYSICAL_UINT32);
         return new Pairing(ValueForm.INTEGER, 4, false);
       case SerializedLogicalType.LOGICAL_UINT16:
-        requirePhysical(where, physical, SerializedLogicalType.PHYSICAL_UINT16);
+        requirePhysical(
+            tableName, columnId, columnName, type, physical, SerializedLogicalType.PHYSICAL_UINT16);
         return new Pairing(ValueForm.INTEGER, 2, false);
       case SerializedLogicalType.LOGICAL_UINT8:
-        requirePhysical(where, physical, SerializedLogicalType.PHYSICAL_UINT8);
+        requirePhysical(
+            tableName, columnId, columnName, type, physical, SerializedLogicalType.PHYSICAL_UINT8);
         return new Pairing(ValueForm.INTEGER, 1, false);
       case SerializedLogicalType.LOGICAL_DOUBLE:
-        requirePhysical(where, physical, SerializedLogicalType.PHYSICAL_DOUBLE);
+        requirePhysical(
+            tableName, columnId, columnName, type, physical, SerializedLogicalType.PHYSICAL_DOUBLE);
         return new Pairing(ValueForm.INTEGER, 8, true);
       case SerializedLogicalType.LOGICAL_FLOAT:
-        requirePhysical(where, physical, SerializedLogicalType.PHYSICAL_FLOAT);
+        requirePhysical(
+            tableName, columnId, columnName, type, physical, SerializedLogicalType.PHYSICAL_FLOAT);
         return new Pairing(ValueForm.INTEGER, 4, true);
       case 34: // DATE decodes as INT32 day counts through the shared value vocabulary
-        requirePhysical(where, physical, SerializedLogicalType.PHYSICAL_INT32);
+        requirePhysical(
+            tableName, columnId, columnName, type, physical, SerializedLogicalType.PHYSICAL_INT32);
         return new Pairing(ValueForm.INTEGER, 4, true);
       case SerializedLogicalType.LOGICAL_BOOL:
-        requirePhysical(where, physical, SerializedLogicalType.PHYSICAL_BOOL);
+        requirePhysical(
+            tableName, columnId, columnName, type, physical, SerializedLogicalType.PHYSICAL_BOOL);
         return new Pairing(ValueForm.BOOLEAN, 1, false);
       case SerializedLogicalType.LOGICAL_STRING:
-        requirePhysical(where, physical, SerializedLogicalType.PHYSICAL_STRING);
+        requirePhysical(
+            tableName, columnId, columnName, type, physical, SerializedLogicalType.PHYSICAL_STRING);
         return new Pairing(ValueForm.STRING, 0, false);
       case 42: // INTERNAL_ID: on disk one eight-byte unsigned offset
-        requirePhysical(where, physical, SerializedLogicalType.PHYSICAL_INTERNAL_ID);
+        requirePhysical(
+            tableName,
+            columnId,
+            columnName,
+            type,
+            physical,
+            SerializedLogicalType.PHYSICAL_INTERNAL_ID);
         return new Pairing(ValueForm.INTERNAL_ID, 8, false);
       default:
         throw new UnsupportedFeatureException(
-            support, where + ": no decodable value body for the logical/physical pairing");
+            support,
+            where(tableName, columnId, columnName, type)
+                + ": no decodable value body for the logical/physical pairing");
     }
   }
 
-  private static void requirePhysical(String where, int actual, int expected) {
+  private static void requirePhysical(
+      String tableName,
+      int columnId,
+      String columnName,
+      LogicalTypeFrame type,
+      int actual,
+      int expected) {
     if (actual != expected) {
       throw new FormatException(
-          where + ": physical type " + actual + " does not match the decodable body " + expected);
+          where(tableName, columnId, columnName, type)
+              + ": physical type "
+              + actual
+              + " does not match the decodable body "
+              + expected);
     }
+  }
+
+  /** The diagnostic location of one column; built only on failure paths. */
+  private static String where(
+      String tableName, int columnId, String columnName, LogicalTypeFrame type) {
+    return tableName + " column " + columnName + " (id " + columnId + ", " + type + ")";
   }
 
   /** Opens and validates the segment chain of one column chunk. */
@@ -452,9 +503,6 @@ final class Column {
     long startValue = 0;
     for (StorageMetadata.ColumnChunkData data : chunk.segments()) {
       String location = data.sourceLocation();
-      if (data.numValues() < 0) {
-        throw new FormatException(location + ": segment declares a negative value count");
-      }
       boolean isStringBody = pairing.form() == ValueForm.STRING;
       boolean isByteBody = pairing.form() == ValueForm.BYTES;
       int decodeWidth = isStringBody ? 0 : pairing.valueWidth();
@@ -751,7 +799,10 @@ final class Column {
     }
   }
 
-  /** The single value at {@code position}, zero-extended; for open-time and sparse header reads. */
+  /**
+   * The single value at {@code position}, extended by its stored type's signedness; for open-time
+   * checks, sparse header reads, and scattered dictionary offsets.
+   */
   long valueAt(long position) {
     Segment segment = requireSegment(position);
     return segment.decodeOne(position - segment.startValue);
@@ -799,13 +850,19 @@ final class Column {
     copyStrings(out, indexes, count, output);
   }
 
-  /** Validates the referenced dictionary range, then copies every non-null value's bytes once. */
+  /**
+   * Resolves each non-null row's dictionary byte range, validated before any byte is copied, then
+   * copies every non-null value's bytes once. A referenced index span that is dense relative to the
+   * row count decodes its offsets as one contiguous window; a sparse span decodes only each row's
+   * own offset pair, so the cost follows the morsel, not the dictionary size.
+   */
   private void copyStrings(VectorView out, MemorySegment indexes, int count, ValueVector output) {
     MemorySegment validity = out.validity();
     long validityBase = out.base();
     long offsetRows = dictionaryOffset.numRows();
     long minIndex = Long.MAX_VALUE;
     long maxIndex = -1;
+    int validRows = 0;
     for (int row = 0; row < count; row++) {
       if (!Validity.isValid(validity, validityBase + row)) {
         continue;
@@ -822,27 +879,23 @@ final class Column {
       }
       minIndex = Math.min(minIndex, index);
       maxIndex = Math.max(maxIndex, index);
+      validRows++;
     }
-    MemorySegment offsets = null;
-    long dataBytes = dictionaryData.numRows();
+    // Per-row [start, end) byte ranges, two slots per row.
+    MemorySegment ranges = scratch.segment(DecodeScratch.DICTIONARY_RANGES, (long) count * 16);
     if (maxIndex >= 0) {
-      // The offset table holds one start offset per dictionary string; the last string's end is
-      // the dictionary data length (native DictionaryChunk::getStringRange).
-      int span = Math.toIntExact(maxIndex - minIndex + 2);
-      offsets = scratch.segment(DecodeScratch.DICTIONARY_OFFSETS, (long) span * 8);
-      dictionaryOffset.decodeTo(minIndex, span - 1, offsets, 0, 8);
-      if (maxIndex + 1 >= offsetRows) {
-        offsets.set(Codecs.LE_LONG, (long) (span - 1) * 8, dataBytes);
+      long span = maxIndex - minIndex + 2;
+      if (span <= (long) STRING_DENSE_SPAN_FACTOR * validRows) {
+        resolveDenseRanges(indexes, validity, validityBase, count, minIndex, maxIndex, ranges);
       } else {
-        dictionaryOffset.decodeTo(maxIndex + 1, 1, offsets, (long) (span - 1) * 8, 8);
+        resolveSparseRanges(indexes, validity, validityBase, count, ranges);
       }
-      validateOffsets(offsets, span, dataBytes);
     }
     long totalBytes = 0;
     for (int row = 0; row < count; row++) {
       if (Validity.isValid(validity, validityBase + row)) {
-        long slot = (indexes.get(Codecs.LE_LONG, (long) row * 8) - minIndex) * 8;
-        long length = offsets.get(Codecs.LE_LONG, slot + 8) - offsets.get(Codecs.LE_LONG, slot);
+        long slot = (long) row * 16;
+        long length = ranges.get(Codecs.LE_LONG, slot + 8) - ranges.get(Codecs.LE_LONG, slot);
         totalBytes = MemorySizes.checkedAdd(totalBytes, length);
       }
     }
@@ -854,15 +907,87 @@ final class Column {
     long offsetBase = write.base();
     for (int row = 0; row < count; row++) {
       if (Validity.isValid(validity, validityBase + row)) {
-        long slot = (indexes.get(Codecs.LE_LONG, (long) row * 8) - minIndex) * 8;
-        long start = offsets.get(Codecs.LE_LONG, slot);
-        long length = offsets.get(Codecs.LE_LONG, slot + 8) - start;
+        long slot = (long) row * 16;
+        long start = ranges.get(Codecs.LE_LONG, slot);
+        long length = ranges.get(Codecs.LE_LONG, slot + 8) - start;
         dictionaryData.copyBytes(start, length, data, cursor);
         cursor += length;
       }
       endOffsets.set(Codecs.LE_INT, (offsetBase + row + 1) << 2, (int) cursor);
     }
     output.commitUtf8(0, count);
+  }
+
+  /**
+   * Decodes the offsets of indexes {@code [minIndex, maxIndex + 1]} as one window, validates the
+   * window monotonic and inside the data buffer, and writes each non-null row's byte range.
+   */
+  private void resolveDenseRanges(
+      MemorySegment indexes,
+      MemorySegment validity,
+      long validityBase,
+      int count,
+      long minIndex,
+      long maxIndex,
+      MemorySegment ranges) {
+    long offsetRows = dictionaryOffset.numRows();
+    long dataBytes = dictionaryData.numRows();
+    // The offset table holds one start offset per dictionary string; the last string's end is the
+    // dictionary data length (native DictionaryChunk::getStringRange).
+    int span = Math.toIntExact(maxIndex - minIndex + 2);
+    MemorySegment offsets = scratch.segment(DecodeScratch.DICTIONARY_OFFSETS, (long) span * 8);
+    dictionaryOffset.decodeTo(minIndex, span - 1, offsets, 0, 8);
+    if (maxIndex + 1 >= offsetRows) {
+      offsets.set(Codecs.LE_LONG, (long) (span - 1) * 8, dataBytes);
+    } else {
+      dictionaryOffset.decodeTo(maxIndex + 1, 1, offsets, (long) (span - 1) * 8, 8);
+    }
+    validateOffsets(offsets, span, dataBytes);
+    for (int row = 0; row < count; row++) {
+      if (Validity.isValid(validity, validityBase + row)) {
+        long slot = (indexes.get(Codecs.LE_LONG, (long) row * 8) - minIndex) * 8;
+        ranges.set(Codecs.LE_LONG, (long) row * 16, offsets.get(Codecs.LE_LONG, slot));
+        ranges.set(Codecs.LE_LONG, (long) row * 16 + 8, offsets.get(Codecs.LE_LONG, slot + 8));
+      }
+    }
+  }
+
+  /**
+   * Reads each non-null row's own offset pair from pinned pages and validates it inside the data
+   * buffer with a non-negative length, for morsels whose referenced indexes are scattered.
+   */
+  private void resolveSparseRanges(
+      MemorySegment indexes,
+      MemorySegment validity,
+      long validityBase,
+      int count,
+      MemorySegment ranges) {
+    long offsetRows = dictionaryOffset.numRows();
+    long dataBytes = dictionaryData.numRows();
+    for (int row = 0; row < count; row++) {
+      if (!Validity.isValid(validity, validityBase + row)) {
+        continue;
+      }
+      long index = indexes.get(Codecs.LE_LONG, (long) row * 8);
+      long start = dictionaryOffset.valueAt(index);
+      long end = index + 1 >= offsetRows ? dataBytes : dictionaryOffset.valueAt(index + 1);
+      if (start < 0 || end > dataBytes || end < start) {
+        throw new FormatException(
+            dictionaryLocation
+                + ": dictionary string "
+                + index
+                + " spans offsets ["
+                + start
+                + ", "
+                + end
+                + ") outside the data buffer of "
+                + dataBytes
+                + " bytes");
+      }
+      ranges.set(Codecs.LE_LONG, (long) row * 16, start);
+      ranges.set(Codecs.LE_LONG, (long) row * 16 + 8, end);
+      metrics.recordBytesDecodedToScratch(16);
+    }
   }
 
   /** Rejects non-monotonic or out-of-buffer dictionary offsets before any byte is copied. */
@@ -941,6 +1066,21 @@ final class Column {
         int decodeWidth,
         PageFrames frames,
         ScanMetrics metrics) {
+      String location = data.sourceLocation();
+      if (data.numValues() < 0) {
+        throw new FormatException(location + ": segment declares a negative value count");
+      }
+      if (startValue > Long.MAX_VALUE - data.numValues()) {
+        throw new FormatException(
+            location + ": segment value range overflows at start value " + startValue);
+      }
+      if (codec != null) {
+        requirePagesHold(codec, data.numValues(), data.metadata().pageRange(), location, "data");
+      }
+      if (nullCodec != null) {
+        requirePagesHold(
+            nullCodec, data.numValues(), data.nullData().pageRange(), location, "null");
+      }
       this.data = data;
       this.startValue = startValue;
       this.endValue = startValue + data.numValues();
@@ -949,6 +1089,34 @@ final class Column {
       this.decodeWidth = decodeWidth;
       this.frames = frames;
       this.metrics = metrics;
+    }
+
+    /**
+     * Rejects a declared value count that the page range cannot hold, so every page index derived
+     * from a value position stays inside the range and inside the {@code int} page domain.
+     */
+    private static void requirePagesHold(
+        Codec codec, long numValues, PageRange range, String location, String body) {
+      long valuesPerPage = codec.numValuesPerPage(SystemConfig.PAGE_SIZE);
+      if (valuesPerPage == Long.MAX_VALUE || numValues == 0) {
+        return;
+      }
+      long pagesNeeded = (numValues - 1) / valuesPerPage + 1;
+      long pagesDeclared = range.isAbsent() ? 0 : range.numPages();
+      if (pagesNeeded > pagesDeclared) {
+        throw new FormatException(
+            location
+                + ": "
+                + body
+                + " body declares "
+                + numValues
+                + " values needing "
+                + pagesNeeded
+                + " pages but its page range "
+                + range
+                + " holds "
+                + pagesDeclared);
+      }
     }
 
     long numValues() {
@@ -1092,11 +1260,8 @@ final class Column {
           frames.unpin(frame);
         }
         metrics.recordValuesDecoded(inPage);
-        if (codec.code() == Codecs.UNCOMPRESSED) {
-          metrics.recordBytesCopied(CopyReason.DECODE, (long) inPage * decodeWidth);
-        } else {
-          metrics.recordBytesDecompressed((long) inPage * decodeWidth);
-        }
+        // One stored byte becomes one output bit: a conversion, never a byte copy.
+        metrics.recordBytesDecompressed((long) inPage * decodeWidth);
         position += inPage;
         decoded += inPage;
       }

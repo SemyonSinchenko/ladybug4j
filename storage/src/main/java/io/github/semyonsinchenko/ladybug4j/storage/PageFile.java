@@ -25,8 +25,10 @@ import java.util.List;
  * channel reads need no shared position. A single lease is not thread-safe and belongs to one
  * worker.
  *
- * <p>Lifetime: the source owns the channel ({@code DURABLE} file, {@code EXECUTION_GLOBAL} handle);
- * leases live inside one parse ({@code BATCH_LOCAL}) and must close before the file is released.
+ * <p>Lifetime: the source owns the channel ({@code DURABLE} file, {@code EXECUTION_GLOBAL} handle).
+ * Parse leases live inside one parse ({@code BATCH_LOCAL}); the whole-file lease of a scan state's
+ * page frames lives as long as that scan state ({@code WORKER_LOCAL}). Every lease must close
+ * before the file is released.
  */
 public final class PageFile implements AutoCloseable {
 
@@ -184,6 +186,14 @@ public final class PageFile implements AutoCloseable {
   /** Outstanding lease count; a healthy parse reaches zero before close. */
   public synchronized int outstandingLeases() {
     return outstandingLeases;
+  }
+
+  /**
+   * Records a leak observed by a borrower of this file, such as page frames closed over pins, so
+   * every leak of one file drains from one place.
+   */
+  synchronized void recordLeak(String report) {
+    leakReports.add(report);
   }
 
   /** Returns and clears the recorded leak reports. */

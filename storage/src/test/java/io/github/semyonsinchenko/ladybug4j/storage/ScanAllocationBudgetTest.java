@@ -108,8 +108,10 @@ class ScanAllocationBudgetTest {
         PageFile largeFile = large.file()) {
       for (List<Integer> projection :
           List.of(List.of(0), List.of(1), List.of(2), List.of(-1, 0, 1, 2))) {
-        runNodeBudget(small, large, smallFile, largeFile, projection, governor, metrics);
+        runNodeBudget(small, large, smallFile, largeFile, projection, null, governor, metrics);
       }
+      // A semi mask keeps every third row; intersecting it allocates nothing per row or batch.
+      runNodeBudget(small, large, smallFile, largeFile, List.of(-1, 0, 1, 2), 3, governor, metrics);
     }
   }
 
@@ -119,13 +121,30 @@ class ScanAllocationBudgetTest {
       PageFile smallFile,
       PageFile largeFile,
       List<Integer> projection,
+      Integer maskStride,
       MemoryGovernor governor,
       MemoryMetrics metrics) {
     try (MemoryScope scope = MemoryScope.create("node-budget", ScopeRole.WORKER);
         NodeTableScanState smallScan =
-            small.table().scan(smallFile.acquireReadSnapshot(), projection, governor, scope);
+            small
+                .table()
+                .scan(
+                    smallFile.acquireReadSnapshot(),
+                    projection,
+                    java.util.Map.of(),
+                    mask(16, maskStride),
+                    governor,
+                    scope);
         NodeTableScanState largeScan =
-            large.table().scan(largeFile.acquireReadSnapshot(), projection, governor, scope);
+            large
+                .table()
+                .scan(
+                    largeFile.acquireReadSnapshot(),
+                    projection,
+                    java.util.Map.of(),
+                    mask(2 * SystemConfig.DEFAULT_VECTOR_CAPACITY, maskStride),
+                    governor,
+                    scope);
         DataChunkPool smallPool =
             DataChunkPool.create(
                 "small", 1, SystemConfig.DEFAULT_VECTOR_CAPACITY, governor, scope);
@@ -144,7 +163,7 @@ class ScanAllocationBudgetTest {
       long fewBytes = AllocationBudget.bytesPerIteration(few);
       long manyBytes = AllocationBudget.bytesPerIteration(many);
       MemoryMetrics.Snapshot after = metrics.snapshot();
-      String what = "node scan " + projection;
+      String what = "node scan " + projection + (maskStride == null ? "" : " masked");
       assertEquals(before.ownersAllocated(), after.ownersAllocated(), what + " native allocation");
       assertEquals(before.arenasCreated(), after.arenasCreated(), what + " arena creation");
       AllocationBudget.assertRowCountIndependent(
@@ -157,6 +176,19 @@ class ScanAllocationBudgetTest {
           what + " allocated " + manyBytes + " heap bytes per batch; budget " + budget);
       assertTrue(many.rows > few.rows);
     }
+  }
+
+  /** An enabled mask over {@code rows} offsets keeping every {@code stride}-th, or none. */
+  private static SemiMask mask(int rows, Integer stride) {
+    if (stride == null) {
+      return null;
+    }
+    SemiMask mask = SemiMask.create(rows - 1);
+    for (int offset = 0; offset < rows; offset += stride) {
+      mask.mask(offset);
+    }
+    mask.enable();
+    return mask;
   }
 
   /** One expansion batch per call; re-initializes the bound batch once it is exhausted. */
@@ -288,6 +320,85 @@ class ScanAllocationBudgetTest {
                   }
                 });
         assertTrue(counted <= 16, "repeated range count allocated " + counted + " bytes per call");
+      }
+    }
+  }
+
+  @Test
+  @Timeout(300)
+  void crossGroupExpansionAndCountsStayWithinTheGroupOpenBudget() {
+    // Two bound parents with children in different CSR node groups: every batch serves one group,
+    // so every batch reopens that group's header and projected columns.
+    long[] sparse = {70_001, 150_005};
+    MemoryMetrics metrics = new MemoryMetrics();
+    MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, metrics);
+    try (MidScaleFixtures.Opened opened = MidScaleFixtures.open();
+        MemoryScope scope = MemoryScope.create("csr-group-budget", ScopeRole.WORKER)) {
+      RelTable knows = opened.relTable("KNOWS");
+      long persons =
+          MidScaleFixtures.longValue(
+              MidScaleFixtures.object(MidScaleFixtures.manifest(), "nodeTables", "Person"), "rows");
+      List<Integer> projection = List.of(0, 1, 2);
+      List<VectorLayout> layouts = new ArrayList<>();
+      layouts.add(VectorLayout.internalId());
+      layouts.add(VectorLayout.internalId());
+      layouts.add(Column.layoutOf(knows.columnType(2), "KNOWS", 2, knows.columnName(2)));
+      try (RelTableScanState scan =
+              knows.scan(
+                  opened.file().acquireReadSnapshot(),
+                  RelDirection.FWD,
+                  projection,
+                  governor,
+                  scope);
+          DataChunk bound =
+              DataChunk.create(SystemConfig.DEFAULT_VECTOR_CAPACITY, governor, scope);
+          DataChunkPool pool =
+              DataChunkPool.create(
+                  "csr-groups", 1, SystemConfig.DEFAULT_VECTOR_CAPACITY, governor, scope)) {
+        pool.defineShape(layouts);
+        ValueVector ids = boundBatch(bound, knows.srcTableId(), sparse, governor, scope);
+        scan.init(ids);
+        CsrBatch batch = new CsrBatch(scan, ids, pool);
+        for (int i = 0; i < AllocationBudget.DEFAULT_WARMUP; i++) {
+          batch.run();
+        }
+        MemoryMetrics.Snapshot before = metrics.snapshot();
+        long batchBytes = AllocationBudget.bytesPerIteration(batch);
+        long[] alternate = {0};
+        long degreeBytes =
+            AllocationBudget.bytesPerIteration(
+                () -> {
+                  if (scan.degree(sparse[(int) (alternate[0]++ & 1)]) < 0) {
+                    throw new AssertionError();
+                  }
+                });
+        long countBytes =
+            AllocationBudget.bytesPerIteration(
+                () -> {
+                  if (scan.count(0, persons) < 0) {
+                    throw new AssertionError();
+                  }
+                });
+        MemoryMetrics.Snapshot after = metrics.snapshot();
+        assertEquals(before.ownersAllocated(), after.ownersAllocated(), "native allocation");
+        assertEquals(before.arenasCreated(), after.arenasCreated(), "arena creation");
+        long batchBudget =
+            DataChunkPool.borrowShellBudgetBytes(projection.size())
+                + NodeTableScanState.SCAN_STATE_BUDGET_BYTES
+                + RelTableScanState.groupOpenBudgetBytes(2 + projection.size());
+        assertTrue(
+            batchBytes <= batchBudget,
+            "group-switching CSR batch allocated " + batchBytes + "; budget " + batchBudget);
+        // Degree and count open only the two header columns of each group they touch.
+        long headerBudget = RelTableScanState.groupOpenBudgetBytes(2);
+        assertTrue(
+            degreeBytes <= headerBudget,
+            "group-switching degree allocated " + degreeBytes + "; budget " + headerBudget);
+        long groups = (persons + SystemConfig.NODE_GROUP_SIZE - 1) / SystemConfig.NODE_GROUP_SIZE;
+        assertTrue(
+            countBytes <= groups * headerBudget,
+            "multi-group count allocated " + countBytes + "; budget " + groups * headerBudget);
+        assertTrue(batch.children > 0);
       }
     }
   }

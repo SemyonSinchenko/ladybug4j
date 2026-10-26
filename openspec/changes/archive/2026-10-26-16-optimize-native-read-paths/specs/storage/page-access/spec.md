@@ -73,6 +73,10 @@ The page-access layer SHALL validate every requested page index against the file
 - **WHEN** the file yields fewer bytes than one page for a requested page
 - **THEN** the read fails deterministically and the frame is not published as holding that page
 
+#### Scenario: Value counts the page range cannot hold are rejected at open
+- **WHEN** a segment or its null side-chunk declares more values than its page range can hold, or a segment chain's value positions overflow
+- **THEN** column open fails with a deterministic diagnostic naming the segment before any page is read, so no derived page index can wrap into the range
+
 ### Requirement: Lock-free per-value page path
 Thread coordination in the page-access layer SHALL occur only when a frame is pinned, unpinned, filled, or evicted. Decoding values from a pinned page MUST NOT take a lock, perform a volatile access, or call the file system.
 

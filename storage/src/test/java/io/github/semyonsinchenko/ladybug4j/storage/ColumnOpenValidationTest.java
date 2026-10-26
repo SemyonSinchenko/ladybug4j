@@ -1,0 +1,195 @@
+package io.github.semyonsinchenko.ladybug4j.storage;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import io.github.semyonsinchenko.ladybug4j.catalog.LogicalTypeFrame;
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.Int128;
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.SerializedLogicalType;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
+import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+
+/**
+ * Open-time segment geometry checks that keep every page index derived from a value position inside
+ * the segment's declared page range. The columns are opened without frames: these checks run before
+ * any page is pinned.
+ */
+class ColumnOpenValidationTest {
+
+  private static final int INT64_PER_PAGE = SystemConfig.PAGE_SIZE / 8;
+
+  @Test
+  void valueCountTheDataPagesCannotHoldIsRejected() {
+    // Before the check, 2^40 values over one page wrapped page indexes back into the range.
+    FormatException failure =
+        assertThrows(
+            FormatException.class,
+            () -> openInt64(segment(metadata(1L << 40, new PageRange(1, 1)), null), 1L << 40));
+    assertTrue(failure.getMessage().contains("data body declares"), failure.getMessage());
+    assertTrue(failure.getMessage().contains("synthetic segment"), failure.getMessage());
+  }
+
+  @Test
+  void valueCountOnePageShortIsRejected() {
+    long values = INT64_PER_PAGE * 2L + 1;
+    FormatException failure =
+        assertThrows(
+            FormatException.class,
+            () -> openInt64(segment(metadata(values, new PageRange(1, 2)), null), values));
+    assertTrue(failure.getMessage().contains("needing 3 pages"), failure.getMessage());
+  }
+
+  @Test
+  void exactlyFullPagesAreAccepted() {
+    long values = INT64_PER_PAGE * 2L;
+    Column column = openInt64(segment(metadata(values, new PageRange(1, 2)), null), values);
+    assertEquals(values, column.numRows());
+  }
+
+  @Test
+  void nullBodyThePagesCannotHoldIsRejected() {
+    long values = SystemConfig.PAGE_SIZE * 8L + 1;
+    long dataPages = (values + INT64_PER_PAGE - 1) / INT64_PER_PAGE;
+    StorageMetadata.ColumnChunkMetadata nulls =
+        new StorageMetadata.ColumnChunkMetadata(
+            new PageRange(1, 1),
+            values,
+            compression(Codecs.BOOLEAN_BITPACKING, 0, 1),
+            "synthetic null chunk");
+    FormatException failure =
+        assertThrows(
+            FormatException.class,
+            () ->
+                openInt64(
+                    segment(metadata(values, new PageRange(2, (int) dataPages)), nulls), values));
+    assertTrue(failure.getMessage().contains("null body declares"), failure.getMessage());
+  }
+
+  @Test
+  void overflowingSegmentChainIsRejected() {
+    long half = Long.MAX_VALUE / 2 + 1;
+    StorageMetadata.ColumnChunkMetadata constant =
+        new StorageMetadata.ColumnChunkMetadata(
+            PageRange.absent(), half, compression(Codecs.CONSTANT, 7, 7), "synthetic constant");
+    StorageMetadata.ColumnChunk chunk =
+        new StorageMetadata.ColumnChunk(
+            true, List.of(data(constant, null), data(constant, null)), "synthetic chunk");
+    FormatException failure =
+        assertThrows(FormatException.class, () -> openInt64(chunk, Long.MAX_VALUE));
+    assertTrue(failure.getMessage().contains("overflows"), failure.getMessage());
+  }
+
+  @Test
+  void compressedDictionaryDataIsRejected() {
+    StorageMetadata.ColumnChunkData index =
+        sub(
+            type(SerializedLogicalType.LOGICAL_UINT32, SerializedLogicalType.PHYSICAL_UINT32),
+            new StorageMetadata.ColumnChunkMetadata(
+                PageRange.absent(), 4, compression(Codecs.CONSTANT, 0, 0), "index"));
+    StorageMetadata.ColumnChunkData offsets =
+        sub(
+            type(SerializedLogicalType.LOGICAL_UINT64, SerializedLogicalType.PHYSICAL_UINT64),
+            new StorageMetadata.ColumnChunkMetadata(
+                PageRange.absent(), 1, compression(Codecs.CONSTANT, 0, 0), "offsets"));
+    // Native DictionaryChunk writes the data body uncompressed; a bit-packed one must not be
+    // copied as raw string bytes.
+    StorageMetadata.ColumnChunkData bytes =
+        sub(
+            type(SerializedLogicalType.LOGICAL_UINT8, SerializedLogicalType.PHYSICAL_UINT8),
+            new StorageMetadata.ColumnChunkMetadata(
+                new PageRange(1, 1),
+                16,
+                compression(Codecs.INTEGER_BITPACKING, 0, 255),
+                "dictionary data"));
+    StorageMetadata.ColumnChunkData body =
+        new StorageMetadata.ColumnChunkData(
+            SyntheticScanTable.STRING_TYPE,
+            new StorageMetadata.ColumnChunkMetadata(
+                PageRange.absent(), 4, compression(Codecs.UNCOMPRESSED, 0, 0), "string body"),
+            true,
+            null,
+            new StorageMetadata.StringChunkData(index, offsets, bytes),
+            null,
+            List.of(),
+            "synthetic string segment");
+    MemoryGovernor governor = new MemoryGovernor(1L << 20, new MemoryMetrics());
+    try (MemoryScope scope = MemoryScope.create("column-open-validation", ScopeRole.QUERY);
+        DecodeScratch scratch = new DecodeScratch(governor, scope)) {
+      FormatException failure =
+          assertThrows(
+              FormatException.class,
+              () ->
+                  Column.open(
+                      "t",
+                      0,
+                      "s",
+                      SyntheticScanTable.STRING_TYPE,
+                      new StorageMetadata.ColumnChunk(true, List.of(body), "synthetic chunk"),
+                      null,
+                      scratch,
+                      4,
+                      new ScanMetrics()));
+      assertTrue(failure.getMessage().contains("must be uncompressed"), failure.getMessage());
+      assertTrue(failure.getMessage().contains("dictionary sub-chunk"), failure.getMessage());
+    }
+  }
+
+  private static Column openInt64(StorageMetadata.ColumnChunk chunk, long expectedRows) {
+    return Column.open(
+        "t",
+        0,
+        "c",
+        SyntheticScanTable.INT64_TYPE,
+        chunk,
+        null,
+        null,
+        expectedRows,
+        new ScanMetrics());
+  }
+
+  private static StorageMetadata.ColumnChunk segment(
+      StorageMetadata.ColumnChunkMetadata metadata, StorageMetadata.ColumnChunkMetadata nulls) {
+    return new StorageMetadata.ColumnChunk(true, List.of(data(metadata, nulls)), "synthetic chunk");
+  }
+
+  private static StorageMetadata.ColumnChunkData data(
+      StorageMetadata.ColumnChunkMetadata metadata, StorageMetadata.ColumnChunkMetadata nulls) {
+    return new StorageMetadata.ColumnChunkData(
+        SyntheticScanTable.INT64_TYPE,
+        metadata,
+        true,
+        nulls,
+        null,
+        null,
+        List.of(),
+        "synthetic segment");
+  }
+
+  private static StorageMetadata.ColumnChunkData sub(
+      LogicalTypeFrame type, StorageMetadata.ColumnChunkMetadata metadata) {
+    return new StorageMetadata.ColumnChunkData(
+        type, metadata, true, null, null, null, List.of(), "synthetic dictionary sub-chunk");
+  }
+
+  private static StorageMetadata.ColumnChunkMetadata metadata(long values, PageRange range) {
+    return new StorageMetadata.ColumnChunkMetadata(
+        range, values, compression(Codecs.UNCOMPRESSED, 0, 0), "synthetic metadata");
+  }
+
+  private static StorageMetadata.CompressionMetadata compression(int code, long min, long max) {
+    return new StorageMetadata.CompressionMetadata(
+        new Int128(min, 0), new Int128(max, 0), code, null, List.of(), "synthetic compression");
+  }
+
+  private static LogicalTypeFrame type(int logical, int physical) {
+    return new LogicalTypeFrame(
+        new SerializedLogicalType(logical, physical, SerializedLogicalType.CATEGORY_INTERNAL),
+        LogicalTypeFrame.ExtraTypeInfo.None.NONE);
+  }
+}

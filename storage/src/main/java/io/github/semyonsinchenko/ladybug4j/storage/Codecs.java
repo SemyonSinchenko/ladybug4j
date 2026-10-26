@@ -107,6 +107,7 @@ public final class Codecs {
           new IntegerBitpacking(
               bitpackInfo(metadata.compression().min(), metadata.compression().max(), signed),
               valueWidth,
+              signed,
               sourceLocation);
       case BOOLEAN_BITPACKING -> new BooleanBitpacking(sourceLocation);
       default ->
@@ -388,13 +389,18 @@ public final class Codecs {
     private final boolean hasNegative;
     private final long offset;
     private final long mask;
+    private final boolean signed;
+    private final int widthShift;
     private final String sourceLocation;
 
-    IntegerBitpacking(CodecBitpackInfo info, int valueWidth, String sourceLocation) {
+    IntegerBitpacking(
+        CodecBitpackInfo info, int valueWidth, boolean signed, String sourceLocation) {
       this.bitWidth = info.bitWidth();
       this.hasNegative = info.hasNegative();
       this.offset = info.offset();
       this.mask = bitWidth >= 64 ? -1L : (1L << bitWidth) - 1;
+      this.signed = signed;
+      this.widthShift = 64 - valueWidth * 8;
       this.sourceLocation = sourceLocation;
     }
 
@@ -413,8 +419,9 @@ public final class Codecs {
 
     private long checkedFirstBit(MemorySegment page, int offsetInPage, int count) {
       if (bitWidth == 0) {
-        // Zero-width packing stores no pages; the scanner never calls this, and a call would
-        // only be reachable through a corrupt zero-page declaration.
+        // Native v0.21.1 chooses CONSTANT whenever every value of a chunk is byte-identical
+        // (compression.cpp, ConstantCompression::analyze), so it never writes a zero-width
+        // bit-packed body; one is a corrupt declaration and fails here.
         throw new FormatException(sourceLocation + ": zero-width bit-packed segment has no pages");
       }
       long bitsNeeded = (long) count * bitWidth;
@@ -514,7 +521,9 @@ public final class Codecs {
       if (hasNegative && bitWidth < 64) {
         value = (value << (64 - bitWidth)) >> (64 - bitWidth);
       }
-      return value + offset;
+      value += offset;
+      // Native adds the offset in the stored type: wrap to its width, then extend by signedness.
+      return signed ? (value << widthShift) >> widthShift : (value << widthShift) >>> widthShift;
     }
   }
 

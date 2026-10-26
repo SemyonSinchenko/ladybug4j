@@ -275,10 +275,11 @@ class CsrNegativeTest {
   void highBitHeaderOffsetIsRejectedBeforePublication() {
     assertScanRejected(
         threeNodeTable("header-high-bit").offset(RelDirection.FWD, 0, Long.MIN_VALUE),
-        "corrupt CSR window");
+        "group 0 node 0: corrupt CSR window");
+    // Expansion and degree share one header rule and diagnostic.
     assertDegreeRejected(
         threeNodeTable("header-high-bit-degree").offset(RelDirection.FWD, 0, Long.MIN_VALUE),
-        "corrupt CSR list window");
+        "group 0 node 0: corrupt CSR window");
   }
 
   @Test
@@ -384,6 +385,16 @@ class CsrNegativeTest {
             assertTrue(
                 failure.getMessage().contains(expected),
                 "unexpected diagnostic: " + failure.getMessage());
+            assertTrue(
+                failure.getMessage().contains(" group ") && failure.getMessage().contains(" node "),
+                "diagnostic names no group and node: " + failure.getMessage());
+            assertEquals(0, out.rowCount());
+            assertEquals(0, scan.frames().outstandingPins());
+            // A failed batch is not resumable, and a fresh init never serves unvalidated headers.
+            assertThrows(IllegalStateException.class, () -> scan.next(out));
+            scan.init(ids);
+            FormatException again = assertThrows(FormatException.class, () -> scan.next(out));
+            assertEquals(failure.getMessage(), again.getMessage());
             assertEquals(0, out.rowCount());
             assertEquals(0, scan.frames().outstandingPins());
           }

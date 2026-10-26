@@ -42,6 +42,10 @@ class MidScaleNodeScanTest {
         }
         long[] nulls = new long[names.size()];
         long[] checksums = new long[names.size()];
+        List<java.util.Set<Long>> distinct = new ArrayList<>();
+        for (int c = 0; c < names.size(); c++) {
+          distinct.add(new java.util.HashSet<>());
+        }
         long rows = 0;
         try (NodeTableScanState scan =
                 table.scan(opened.file().acquireReadSnapshot(), projection, governor, scope);
@@ -79,6 +83,9 @@ class MidScaleNodeScanTest {
                       default -> view.getInt(row);
                     };
                 checksums[c] += MidScaleFixtures.mix(hash, ids.offsetAt(row));
+                if (physical.equals("STRING")) {
+                  distinct.get(c).add(hash);
+                }
               }
             }
             rows += chunk.rowCount();
@@ -92,17 +99,34 @@ class MidScaleNodeScanTest {
           assertEquals(MidScaleFixtures.longValue(column, "nulls"), nulls[c], where + " nulls");
           assertEquals(
               MidScaleFixtures.checksum(column, "checksum"), checksums[c], where + " checksum");
+          if (column.containsKey("distinctValues")) {
+            // Measured from the scan: few distinct values over many rows is dictionary-heavy.
+            long measured = distinct.get(c).size();
+            assertEquals(
+                MidScaleFixtures.longValue(column, "distinctValues"),
+                measured,
+                where + " distinct");
+            assertTrue(measured * 100 <= rows, where + " is dictionary-heavy");
+          }
+        }
+        if (tableName.equals("Person")) {
+          assertTrue(nulls[names.indexOf("birthday")] > 0, "birthday carries nulls");
+          // The benchmark and measurements rely on these bodies being bit-packed.
+          assertBitpacked(table, "creationDate");
+          assertBitpacked(table, "birthday");
         }
       }
-      Map<String, Object> person = MidScaleFixtures.object(tables, "Person", "columns");
-      assertTrue(
-          MidScaleFixtures.longValue(MidScaleFixtures.object(person, "city"), "distinctValues")
-              <= 64,
-          "dictionary-heavy string column");
-      assertTrue(
-          MidScaleFixtures.longValue(MidScaleFixtures.object(person, "birthday"), "nulls") > 0);
     }
     assertEquals(before, CsrFixtures.sha256(MidScaleFixtures.root().resolve("mid-scale-db")));
+  }
+
+  private static void assertBitpacked(NodeTable table, String name) {
+    boolean bitpacked = false;
+    for (StorageMetadata.ColumnChunkData segment :
+        ReferenceDecoder.segments(table, columnId(table, name))) {
+      bitpacked |= segment.metadata().compression().compressionCode() == Codecs.INTEGER_BITPACKING;
+    }
+    assertTrue(bitpacked, table.tableName() + "." + name + " has a bit-packed segment");
   }
 
   private static int columnId(NodeTable table, String name) {

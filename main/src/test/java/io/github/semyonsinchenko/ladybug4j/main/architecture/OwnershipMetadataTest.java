@@ -141,7 +141,7 @@ class OwnershipMetadataTest {
           owns("LBJ-storage-index-read-context", WORKER_LOCAL),
           owns("LBJ-storage-index-metrics", WORKER_LOCAL),
           owns("LBJ-storage-index-metadata-reader", IMMUTABLE_PLAN),
-          owns("LBJ-storage-page-file", EXECUTION_GLOBAL, BATCH_LOCAL),
+          owns("LBJ-storage-page-file", EXECUTION_GLOBAL, BATCH_LOCAL, WORKER_LOCAL),
           owns("LBJ-storage-page-range-reader", BATCH_LOCAL),
           owns("LBJ-storage-catalog-reader", EXECUTION_GLOBAL),
           owns("LBJ-storage-metadata-reader", EXECUTION_GLOBAL),

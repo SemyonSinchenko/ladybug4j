@@ -32,7 +32,10 @@ final class DecodeScratch implements AutoCloseable {
   /** Neighbor offsets examined by a masked CSR count. */
   static final int NEIGHBOR_OFFSETS = 4;
 
-  private static final int SLOTS = 5;
+  /** Per-row dictionary byte ranges of one string morsel. */
+  static final int DICTIONARY_RANGES = 5;
+
+  private static final int SLOTS = 6;
   private static final long MIN_BYTES = 4096;
 
   private final MemoryGovernor governor;
