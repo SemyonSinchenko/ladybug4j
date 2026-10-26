@@ -49,7 +49,14 @@ class IndexRebuildTest {
       IndexInfo info = new IndexInfo("_PK", "HASH", 0, List.of(0), List.of(2), true, true);
       assertThrows(
           FormatException.class,
-          () -> IndexRebuilder.rebuild(info, opened.table(), governor, scope, new IndexMetrics()));
+          () ->
+              IndexRebuilder.rebuild(
+                  TestReads.snapshot(opened.table()),
+                  info,
+                  opened.table(),
+                  governor,
+                  scope,
+                  new IndexMetrics()));
       scope.close();
     } finally {
       opened.file().close();
@@ -76,7 +83,12 @@ class IndexRebuildTest {
               FormatException.class,
               () ->
                   IndexRebuilder.rebuild(
-                      info, opened.table(), governor, scope, new IndexMetrics()));
+                      TestReads.snapshot(opened.table()),
+                      info,
+                      opened.table(),
+                      governor,
+                      scope,
+                      new IndexMetrics()));
       assertTrue(failure.getMessage().contains("physical type"), failure.getMessage());
       scope.close();
     } finally {

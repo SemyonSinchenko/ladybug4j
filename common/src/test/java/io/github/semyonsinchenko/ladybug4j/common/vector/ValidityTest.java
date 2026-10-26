@@ -223,4 +223,126 @@ class ValidityTest {
     assertEquals(2, targetBytes[1]);
     assertEquals(3, targetBytes[2]);
   }
+
+  private static final int[] MATRIX_LENGTHS = matrixLengths();
+
+  private static int[] matrixLengths() {
+    int[] lengths = new int[71 + 12];
+    for (int i = 0; i <= 70; i++) {
+      lengths[i] = i;
+    }
+    int[] edges = {127, 128, 129, 191, 192, 193, 255, 256, 257, 299, 300, 64 * 4};
+    System.arraycopy(edges, 0, lengths, 71, edges.length);
+    return lengths;
+  }
+
+  /**
+   * copyInverted over source offsets 0-127, destination offsets 0-127, and lengths 0-300 (every
+   * length up to 70 plus word edges), on sliced segments at odd byte addresses, against a
+   * bit-by-bit reference: copied bits invert, bits before the range survive, bits after it up to
+   * the next 64-bit boundary are zero, later words survive, and the result names any null.
+   */
+  @Test
+  void copyInvertedMatchesABitByBitReferenceOverTheOffsetMatrix() {
+    Random random = new Random(31_161L);
+    try (Arena arena = Arena.ofConfined()) {
+      MemorySegment srcBacking = arena.allocate(64 + 1);
+      MemorySegment dstBacking = arena.allocate(80 + 3);
+      // Odd byte offsets make both segments unaligned slices.
+      MemorySegment src = srcBacking.asSlice(1, 64);
+      MemorySegment dst = dstBacking.asSlice(3, 80);
+      byte[] srcBytes = new byte[64];
+      byte[] dstBytes = new byte[80];
+      for (int srcBit = 0; srcBit < 128; srcBit++) {
+        for (int dstBit = srcBit % 9; dstBit < 128; dstBit += 9) {
+          for (int length : MATRIX_LENGTHS) {
+            if (srcBit + length > 512 || dstBit + length > 640) {
+              continue;
+            }
+            random.nextBytes(srcBytes);
+            random.nextBytes(dstBytes);
+            MemorySegment.copy(MemorySegment.ofArray(srcBytes), 0, src, 0, 64);
+            MemorySegment.copy(MemorySegment.ofArray(dstBytes), 0, dst, 0, 80);
+            boolean anyNull = Validity.copyInverted(src, srcBit, dst, dstBit, length);
+            boolean expectedNull = false;
+            long tailEnd = length == 0 ? dstBit : ((dstBit + length + 63L) >>> 6) << 6;
+            for (int bit = 0; bit < 640; bit++) {
+              boolean before = (dstBytes[bit >>> 3] >>> (bit & 7) & 1) != 0;
+              boolean expected;
+              if (bit >= dstBit && bit < dstBit + length) {
+                boolean nativeNull =
+                    (srcBytes[(srcBit + bit - dstBit) >>> 3] >>> ((srcBit + bit - dstBit) & 7) & 1)
+                        != 0;
+                expectedNull |= nativeNull;
+                expected = !nativeNull;
+              } else if (bit >= dstBit + length && bit < tailEnd) {
+                expected = false;
+              } else {
+                expected = before;
+              }
+              assertEquals(
+                  expected,
+                  Validity.isValid(dst, bit),
+                  "src " + srcBit + " dst " + dstBit + " length " + length + " bit " + bit);
+            }
+            assertEquals(expectedNull, anyNull);
+          }
+        }
+      }
+    }
+  }
+
+  @Test
+  void copyRangeMatchesABitByBitReferenceAndPreservesEveryOtherBit() {
+    Random random = new Random(42_042L);
+    try (Arena arena = Arena.ofConfined()) {
+      MemorySegment src = arena.allocate(64 + 5).asSlice(5, 64);
+      MemorySegment dst = arena.allocate(80 + 1).asSlice(1, 80);
+      byte[] srcBytes = new byte[64];
+      byte[] dstBytes = new byte[80];
+      for (int trial = 0; trial < 4000; trial++) {
+        int srcBit = random.nextInt(128);
+        int dstBit = random.nextInt(128);
+        int length = random.nextInt(301);
+        random.nextBytes(srcBytes);
+        random.nextBytes(dstBytes);
+        MemorySegment.copy(MemorySegment.ofArray(srcBytes), 0, src, 0, 64);
+        MemorySegment.copy(MemorySegment.ofArray(dstBytes), 0, dst, 0, 80);
+        Validity.copyRange(src, srcBit, dst, dstBit, length);
+        for (int bit = 0; bit < 640; bit++) {
+          boolean expected =
+              bit >= dstBit && bit < dstBit + length
+                  ? (srcBytes[(srcBit + bit - dstBit) >>> 3] >>> ((srcBit + bit - dstBit) & 7) & 1)
+                      != 0
+                  : (dstBytes[bit >>> 3] >>> (bit & 7) & 1) != 0;
+          assertEquals(expected, Validity.isValid(dst, bit), "trial " + trial + " bit " + bit);
+        }
+      }
+    }
+  }
+
+  @Test
+  void copyInvertedRejectsOutOfRangeCopiesBeforeWriting() {
+    try (Arena arena = Arena.ofConfined()) {
+      MemorySegment src = bits(arena, 2);
+      MemorySegment dst = bits(arena, 2);
+      dst.set(ValueLayout.JAVA_BYTE, 0, (byte) 0x5A);
+      assertThrows(
+          IndexOutOfBoundsException.class, () -> Validity.copyInverted(src, 10, dst, 0, 7));
+      assertThrows(
+          IndexOutOfBoundsException.class, () -> Validity.copyInverted(src, 0, dst, 10, 7));
+      assertThrows(IllegalArgumentException.class, () -> Validity.copyInverted(src, 0, dst, 0, -1));
+      assertEquals(0x5A, byteAt(dst, 0));
+      // A two-byte bitmap has no whole word: the tail is zeroed only inside the bitmap.
+      assertFalse(Validity.copyInverted(src, 0, dst, 3, 0));
+      assertEquals(0x5A, byteAt(dst, 0), "an empty copy writes nothing");
+      dst.set(ValueLayout.JAVA_BYTE, 1, (byte) 0xFF);
+      Validity.setValid(src, 1);
+      assertTrue(Validity.copyInverted(src, 0, dst, 3, 4));
+      // Bits 0-2 survive (0x5A), bits 3-6 are the inverted native bits 1,0,1,1, and the rest of
+      // the bitmap is zeroed: 0b0110_1010.
+      assertEquals(0b0110_1010, byteAt(dst, 0));
+      assertEquals(0, byteAt(dst, 1));
+    }
+  }
 }

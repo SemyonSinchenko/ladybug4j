@@ -159,26 +159,28 @@ class IndexFullTraversalTest {
   private static long[] expectedNonNulOffsets(
       NodeTable table, int columnId, MemoryGovernor governor, MemoryScope scope) {
     TreeSet<Long> offsets = new TreeSet<>();
-    NodeTableScanState scan = table.scan(List.of(NodeTable.INTERNAL_ID_COLUMN_ID, columnId));
-    DataChunk chunk = DataChunk.create(SystemConfig.DEFAULT_VECTOR_CAPACITY, governor, scope);
-    for (int slot = 0; slot < scan.vectorLayouts().size(); slot++) {
-      chunk.setVector(
-          slot,
-          ValueVector.allocate(
-              scan.vectorLayouts().get(slot), chunk.capacity(), chunk.state(), governor, scope));
-    }
-    try {
-      while (scan.next(chunk)) {
-        for (int row = 0; row < chunk.rowCount(); row++) {
-          if (!chunk.vector(1).isNull(row)) {
-            offsets.add(chunk.vector(0).getId(row).offset());
+    try (NodeTableScanState scan =
+        TestReads.scan(table, List.of(NodeTable.INTERNAL_ID_COLUMN_ID, columnId))) {
+      DataChunk chunk = DataChunk.create(SystemConfig.DEFAULT_VECTOR_CAPACITY, governor, scope);
+      for (int slot = 0; slot < scan.vectorLayouts().size(); slot++) {
+        chunk.setVector(
+            slot,
+            ValueVector.allocate(
+                scan.vectorLayouts().get(slot), chunk.capacity(), chunk.state(), governor, scope));
+      }
+      try {
+        while (scan.next(chunk)) {
+          for (int row = 0; row < chunk.rowCount(); row++) {
+            if (!chunk.vector(1).isNull(row)) {
+              offsets.add(chunk.vector(0).getId(row).offset());
+            }
           }
         }
+      } finally {
+        chunk.close();
       }
-    } finally {
-      chunk.close();
+      return offsets.stream().mapToLong(Long::longValue).toArray();
     }
-    return offsets.stream().mapToLong(Long::longValue).toArray();
   }
 
   private static ValueVector longVector(MemoryGovernor governor, MemoryScope scope, long value) {

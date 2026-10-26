@@ -2,6 +2,10 @@ package io.github.semyonsinchenko.ladybug4j.storage;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.Int128;
+import io.github.semyonsinchenko.ladybug4j.common.vector.Validity;
+import java.lang.foreign.MemorySegment;
+import java.lang.foreign.ValueLayout;
+import java.nio.ByteOrder;
 
 /**
  * The version-47 codec set required by benchmark fixtures: uncompressed, constant, integer
@@ -29,6 +33,13 @@ public final class Codecs {
 
   /** Native {@code CompressionType::CONSTANT}. */
   public static final int CONSTANT = 3;
+
+  static final ValueLayout.OfLong LE_LONG =
+      ValueLayout.JAVA_LONG_UNALIGNED.withOrder(ByteOrder.LITTLE_ENDIAN);
+  static final ValueLayout.OfInt LE_INT =
+      ValueLayout.JAVA_INT_UNALIGNED.withOrder(ByteOrder.LITTLE_ENDIAN);
+  static final ValueLayout.OfShort LE_SHORT =
+      ValueLayout.JAVA_SHORT_UNALIGNED.withOrder(ByteOrder.LITTLE_ENDIAN);
 
   private Codecs() {}
 
@@ -186,6 +197,44 @@ public final class Codecs {
   /** The derived integer-bit-packing parameters of one segment. */
   public record CodecBitpackInfo(int bitWidth, boolean hasNegative, long offset) {}
 
+  /** Stores the low {@code width} bytes of {@code value} little-endian at {@code offset}. */
+  static void store(MemorySegment dst, long offset, int width, long value) {
+    switch (width) {
+      case 8 -> dst.set(LE_LONG, offset, value);
+      case 4 -> dst.set(LE_INT, offset, (int) value);
+      case 2 -> dst.set(LE_SHORT, offset, (short) value);
+      case 1 -> dst.set(ValueLayout.JAVA_BYTE, offset, (byte) value);
+      default -> throw new IllegalArgumentException("unsupported destination width " + width);
+    }
+  }
+
+  /** Loads a {@code width}-byte little-endian value at {@code offset}, zero-extended. */
+  static long loadUnsigned(MemorySegment src, long offset, int width) {
+    return switch (width) {
+      case 8 -> src.get(LE_LONG, offset);
+      case 4 -> src.get(LE_INT, offset) & 0xFFFFFFFFL;
+      case 2 -> src.get(LE_SHORT, offset) & 0xFFFFL;
+      case 1 -> src.get(ValueLayout.JAVA_BYTE, offset) & 0xFFL;
+      default -> {
+        long value = 0;
+        for (int i = 0; i < width; i++) {
+          value |= (src.get(ValueLayout.JAVA_BYTE, offset + i) & 0xFFL) << (8 * i);
+        }
+        yield value;
+      }
+    };
+  }
+
+  /** Writes one 0/1 bit per nonzero/zero value, inverted on request; returns any set source bit. */
+  private static boolean storeBit(MemorySegment dst, long bit, boolean set, boolean invert) {
+    if (set != invert) {
+      Validity.setValid(dst, bit);
+    } else {
+      Validity.setNull(dst, bit);
+    }
+    return set;
+  }
+
   /** Copies raw little-endian values; {@code pageSize / valueWidth} values per page. */
   private static final class Uncompressed implements Codec {
     private final int valueWidth;
@@ -206,29 +255,67 @@ public final class Codecs {
       return pageSize / valueWidth;
     }
 
-    @Override
-    public void decodePage(
-        byte[] page, int offsetInPage, int numValues, long[] dst, int dstOffset) {
-      long bytesNeeded = (long) numValues * valueWidth;
+    private long checkedByteOffset(MemorySegment page, int offsetInPage, int count) {
+      long bytesNeeded = (long) count * valueWidth;
       long byteOffset = (long) offsetInPage * valueWidth;
-      if (offsetInPage < 0 || byteOffset > page.length - bytesNeeded) {
+      if (offsetInPage < 0 || count < 0 || byteOffset > page.byteSize() - bytesNeeded) {
         throw new FormatException(
             sourceLocation + ": uncompressed payload of " + bytesNeeded + " bytes leaves the page");
       }
-      for (int i = 0; i < numValues; i++) {
-        dst[dstOffset + i] = readLe(page, (int) (byteOffset + (long) i * valueWidth), valueWidth);
+      return byteOffset;
+    }
+
+    @Override
+    public void decode(
+        MemorySegment page,
+        int offsetInPage,
+        int count,
+        MemorySegment dst,
+        long dstByteOffset,
+        int dstWidth) {
+      long byteOffset = checkedByteOffset(page, offsetInPage, count);
+      if (dstWidth == valueWidth) {
+        MemorySegment.copy(page, byteOffset, dst, dstByteOffset, (long) count * valueWidth);
+        return;
       }
+      for (int i = 0; i < count; i++) {
+        store(
+            dst,
+            dstByteOffset + (long) i * dstWidth,
+            dstWidth,
+            loadUnsigned(page, byteOffset + (long) i * valueWidth, valueWidth));
+      }
+    }
+
+    @Override
+    public long decodeOne(MemorySegment page, int offsetInPage) {
+      return loadUnsigned(page, checkedByteOffset(page, offsetInPage, 1), valueWidth);
+    }
+
+    @Override
+    public boolean decodeBits(
+        MemorySegment page,
+        int offsetInPage,
+        int count,
+        MemorySegment dst,
+        long dstBit,
+        boolean invert) {
+      long byteOffset = checkedByteOffset(page, offsetInPage, count);
+      boolean anySet = false;
+      for (int i = 0; i < count; i++) {
+        long value = loadUnsigned(page, byteOffset + (long) i * valueWidth, valueWidth);
+        anySet |= storeBit(dst, dstBit + i, value != 0, invert);
+      }
+      return invert && anySet;
     }
   }
 
   /** Fills the statistics minimum; constant segments occupy zero pages. */
   private static final class Constant implements Codec {
     private final long value;
-    private final String sourceLocation;
 
     Constant(int valueWidth, Int128 min, String sourceLocation) {
       this.value = readLe(min.toNativeBytes(), 0, valueWidth);
-      this.sourceLocation = sourceLocation;
     }
 
     @Override
@@ -242,33 +329,72 @@ public final class Codecs {
     }
 
     @Override
-    public void decodePage(
-        byte[] page, int offsetInPage, int numValues, long[] dst, int dstOffset) {
-      // The scanner calls this for zero-page segments with a null page; the constant never reads
-      // it.
-      for (int i = 0; i < numValues; i++) {
-        dst[dstOffset + i] = value;
+    public void decode(
+        MemorySegment page,
+        int offsetInPage,
+        int count,
+        MemorySegment dst,
+        long dstByteOffset,
+        int dstWidth) {
+      // Zero-page segments: the page argument is null and never read.
+      long end = dstByteOffset + (long) count * dstWidth;
+      switch (dstWidth) {
+        case 8 -> {
+          for (long at = dstByteOffset; at < end; at += 8) {
+            dst.set(LE_LONG, at, value);
+          }
+        }
+        case 4 -> {
+          for (long at = dstByteOffset; at < end; at += 4) {
+            dst.set(LE_INT, at, (int) value);
+          }
+        }
+        default -> {
+          for (long at = dstByteOffset; at < end; at += dstWidth) {
+            store(dst, at, dstWidth, value);
+          }
+        }
       }
+    }
+
+    @Override
+    public long decodeOne(MemorySegment page, int offsetInPage) {
+      return value;
+    }
+
+    @Override
+    public boolean decodeBits(
+        MemorySegment page,
+        int offsetInPage,
+        int count,
+        MemorySegment dst,
+        long dstBit,
+        boolean invert) {
+      boolean set = value != 0;
+      Validity.fillRange(dst, dstBit, dstBit + count, set != invert);
+      return invert && set && count > 0;
     }
   }
 
   /**
-   * The fastpfor layout: 32-value chunks, values packed LSB-first over little-endian fields, with
-   * the frame-of-reference offset and sign handling from {@link CodecBitpackInfo}.
+   * The fastpfor layout: 32-value chunks of {@code 32 * bitWidth} bits whose values are packed
+   * LSB-first over little-endian fields. Because every chunk is exactly {@code 32 * bitWidth} bits
+   * and the fields are little-endian, a page is one LSB-first bit stream in which value {@code v}
+   * occupies bits {@code [v * bitWidth, (v + 1) * bitWidth)}; the decoder walks that stream with
+   * 64-bit little-endian loads and applies the frame of reference from {@link CodecBitpackInfo}.
    */
   private static final class IntegerBitpacking implements Codec {
-    private static final int CHUNK_SIZE = 32;
-    private static final int FULL_CHUNK_BYTES = CHUNK_SIZE / 8;
-
-    private final CodecBitpackInfo info;
-    private final int fieldBits;
+    private final int bitWidth;
+    private final boolean hasNegative;
+    private final long offset;
+    private final long mask;
     private final String sourceLocation;
 
     IntegerBitpacking(CodecBitpackInfo info, int valueWidth, String sourceLocation) {
-      this.info = info;
-      // Physical types narrower than 32 bits pack over 8-bit fields; 4- and 8-byte types over
-      // 32-bit fields (native CompressedType selection).
-      this.fieldBits = valueWidth >= 4 ? 32 : 8;
+      this.bitWidth = info.bitWidth();
+      this.hasNegative = info.hasNegative();
+      this.offset = info.offset();
+      this.mask = bitWidth >= 64 ? -1L : (1L << bitWidth) - 1;
       this.sourceLocation = sourceLocation;
     }
 
@@ -279,84 +405,116 @@ public final class Codecs {
 
     @Override
     public long numValuesPerPage(int pageSize) {
-      if (info.bitWidth() == 0) {
+      if (bitWidth == 0) {
         return Long.MAX_VALUE;
       }
-      return (long) pageSize * 8 / info.bitWidth();
+      return (long) pageSize * 8 / bitWidth;
     }
 
-    @Override
-    public void decodePage(
-        byte[] page, int offsetInPage, int numValues, long[] dst, int dstOffset) {
-      if (info.bitWidth() == 0) {
+    private long checkedFirstBit(MemorySegment page, int offsetInPage, int count) {
+      if (bitWidth == 0) {
         // Zero-width packing stores no pages; the scanner never calls this, and a call would
         // only be reachable through a corrupt zero-page declaration.
         throw new FormatException(sourceLocation + ": zero-width bit-packed segment has no pages");
       }
-      int bytesPerChunk = FULL_CHUNK_BYTES * info.bitWidth();
-      long bitsNeeded = (long) numValues * info.bitWidth();
+      long bitsNeeded = (long) count * bitWidth;
       if (offsetInPage < 0
-          || (long) offsetInPage * info.bitWidth() > (long) page.length * 8 - bitsNeeded) {
+          || count < 0
+          || (long) offsetInPage * bitWidth > page.byteSize() * 8 - bitsNeeded) {
         throw new FormatException(
             sourceLocation + ": bit-packed payload of " + bitsNeeded + " bits leaves the page");
       }
-      for (int i = 0; i < numValues; i++) {
-        long valuePosition = offsetInPage + i;
-        int chunkIndex = (int) (valuePosition / CHUNK_SIZE);
-        int posInChunk = (int) (valuePosition % CHUNK_SIZE);
-        int chunkStart = chunkIndex * bytesPerChunk;
-        long bitPosition = (long) posInChunk * info.bitWidth();
-        int fieldIndex = (int) (bitPosition / fieldBits);
-        int shift = (int) (bitPosition % fieldBits);
-        long value = readField(page, chunkStart, fieldIndex, shift, info.bitWidth());
-        if (info.hasNegative()) {
-          value = signExtend(value, info.bitWidth());
-        }
-        dst[dstOffset + i] = value + info.offset();
-      }
+      return (long) offsetInPage * bitWidth;
     }
 
-    /** Reads {@code bitWidth} bits over little-endian {@code fieldBits}-sized fields. */
-    private long readField(byte[] page, int chunkStart, int fieldIndex, int shift, int bitWidth) {
-      int fields = (shift + bitWidth + fieldBits - 1) / fieldBits;
-      long value;
-      if (fieldBits == 32) {
-        value = readField32(page, chunkStart + fieldIndex * 4) >>> shift;
-        for (int field = 1; field < fields; field++) {
-          long high = readField32(page, chunkStart + (fieldIndex + field) * 4);
-          int left = field * 32 - shift;
-          if (left >= 64) {
-            break;
+    @Override
+    public void decode(
+        MemorySegment page,
+        int offsetInPage,
+        int count,
+        MemorySegment dst,
+        long dstByteOffset,
+        int dstWidth) {
+      long bit = checkedFirstBit(page, offsetInPage, count);
+      // Values whose 9-byte window stays inside the page take the fast path; only the last few
+      // values of a page can need the bounded tail load.
+      long fastEndBit = page.byteSize() >= 9 ? (page.byteSize() - 9) * 8 : -1;
+      long end = dstByteOffset + (long) count * dstWidth;
+      switch (dstWidth) {
+        case 8 -> {
+          for (long at = dstByteOffset; at < end; at += 8, bit += bitWidth) {
+            dst.set(LE_LONG, at, bit <= fastEndBit ? unpack(page, bit) : unpackTail(page, bit));
           }
-          value |= high << left;
         }
-      } else {
-        value = (page[chunkStart + fieldIndex] & 0xFFL) >>> shift;
-        for (int field = 1; field < fields; field++) {
-          long high = page[chunkStart + fieldIndex + field] & 0xFFL;
-          int left = field * 8 - shift;
-          if (left >= 64) {
-            break;
+        case 4 -> {
+          for (long at = dstByteOffset; at < end; at += 4, bit += bitWidth) {
+            long value = bit <= fastEndBit ? unpack(page, bit) : unpackTail(page, bit);
+            dst.set(LE_INT, at, (int) value);
           }
-          value |= high << left;
+        }
+        default -> {
+          for (long at = dstByteOffset; at < end; at += dstWidth, bit += bitWidth) {
+            long value = bit <= fastEndBit ? unpack(page, bit) : unpackTail(page, bit);
+            store(dst, at, dstWidth, value);
+          }
         }
       }
-      long mask = bitWidth >= 64 ? -1L : (1L << bitWidth) - 1;
-      return value & mask;
     }
 
-    private static long readField32(byte[] page, int offset) {
-      return page[offset] & 0xFFL
-          | (page[offset + 1] & 0xFFL) << 8
-          | (page[offset + 2] & 0xFFL) << 16
-          | (page[offset + 3] & 0xFFL) << 24;
+    @Override
+    public long decodeOne(MemorySegment page, int offsetInPage) {
+      return unpackTail(page, checkedFirstBit(page, offsetInPage, 1));
     }
 
-    private static long signExtend(long value, int bitWidth) {
-      if (bitWidth >= 64) {
-        return value;
+    @Override
+    public boolean decodeBits(
+        MemorySegment page,
+        int offsetInPage,
+        int count,
+        MemorySegment dst,
+        long dstBit,
+        boolean invert) {
+      long bit = checkedFirstBit(page, offsetInPage, count);
+      boolean anySet = false;
+      for (int i = 0; i < count; i++, bit += bitWidth) {
+        anySet |= storeBit(dst, dstBit + i, unpackTail(page, bit) != 0, invert);
       }
-      return (value << (64 - bitWidth)) >> (64 - bitWidth);
+      return invert && anySet;
+    }
+
+    /** The value at stream bit {@code bit}; the 9 bytes from its first byte lie in the page. */
+    private long unpack(MemorySegment page, long bit) {
+      long byteIndex = bit >>> 3;
+      int shift = (int) (bit & 7);
+      long raw = page.get(LE_LONG, byteIndex) >>> shift;
+      if (shift + bitWidth > 64) {
+        raw |= (page.get(ValueLayout.JAVA_BYTE, byteIndex + 8) & 0xFFL) << (64 - shift);
+      }
+      return finish(raw);
+    }
+
+    /** The value at stream bit {@code bit}, reading only the bytes the value occupies. */
+    private long unpackTail(MemorySegment page, long bit) {
+      long byteIndex = bit >>> 3;
+      int shift = (int) (bit & 7);
+      int bytes = (shift + bitWidth + 7) >>> 3;
+      long raw = 0;
+      for (int i = 0; i < bytes && i < 8; i++) {
+        raw |= (page.get(ValueLayout.JAVA_BYTE, byteIndex + i) & 0xFFL) << (i << 3);
+      }
+      raw >>>= shift;
+      if (bytes > 8) {
+        raw |= (page.get(ValueLayout.JAVA_BYTE, byteIndex + 8) & 0xFFL) << (64 - shift);
+      }
+      return finish(raw);
+    }
+
+    private long finish(long raw) {
+      long value = raw & mask;
+      if (hasNegative && bitWidth < 64) {
+        value = (value << (64 - bitWidth)) >> (64 - bitWidth);
+      }
+      return value + offset;
     }
   }
 
@@ -378,29 +536,51 @@ public final class Codecs {
       return (long) pageSize * 8;
     }
 
-    @Override
-    public void decodePage(
-        byte[] page, int offsetInPage, int numValues, long[] dst, int dstOffset) {
-      long bitsNeeded = (long) offsetInPage + numValues;
-      if (offsetInPage < 0 || bitsNeeded > (long) page.length * 8) {
+    private void checkBits(MemorySegment page, int offsetInPage, int count) {
+      if (offsetInPage < 0 || count < 0 || (long) offsetInPage + count > page.byteSize() * 8) {
         throw new FormatException(
-            sourceLocation + ": bit payload of " + numValues + " values leaves the page");
+            sourceLocation + ": bit payload of " + count + " values leaves the page");
       }
-      for (int i = 0; i < numValues; i++) {
-        long bit = offsetInPage + i;
-        int wordBase = (int) (bit >>> 6) * 8;
-        int indexInWord = (int) (bit & 63);
-        long word =
-            (page[wordBase] & 0xFFL)
-                | (page[wordBase + 1] & 0xFFL) << 8
-                | (page[wordBase + 2] & 0xFFL) << 16
-                | (page[wordBase + 3] & 0xFFL) << 24
-                | (page[wordBase + 4] & 0xFFL) << 32
-                | (page[wordBase + 5] & 0xFFL) << 40
-                | (page[wordBase + 6] & 0xFFL) << 48
-                | (page[wordBase + 7] & 0xFFL) << 56;
-        dst[dstOffset + i] = (word >>> indexInWord) & 1L;
+    }
+
+    @Override
+    public void decode(
+        MemorySegment page,
+        int offsetInPage,
+        int count,
+        MemorySegment dst,
+        long dstByteOffset,
+        int dstWidth) {
+      checkBits(page, offsetInPage, count);
+      for (int i = 0; i < count; i++) {
+        store(
+            dst,
+            dstByteOffset + (long) i * dstWidth,
+            dstWidth,
+            Validity.isValid(page, (long) offsetInPage + i) ? 1 : 0);
       }
+    }
+
+    @Override
+    public long decodeOne(MemorySegment page, int offsetInPage) {
+      checkBits(page, offsetInPage, 1);
+      return Validity.isValid(page, offsetInPage) ? 1 : 0;
+    }
+
+    @Override
+    public boolean decodeBits(
+        MemorySegment page,
+        int offsetInPage,
+        int count,
+        MemorySegment dst,
+        long dstBit,
+        boolean invert) {
+      checkBits(page, offsetInPage, count);
+      if (invert) {
+        return Validity.copyInverted(page, offsetInPage, dst, dstBit, count);
+      }
+      Validity.copyRange(page, offsetInPage, dst, dstBit, count);
+      return false;
     }
   }
 }

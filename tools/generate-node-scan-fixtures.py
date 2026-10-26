@@ -2515,7 +2515,15 @@ def check() -> int:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true", help="verify instead of generate")
+    parser.add_argument("--profile", choices=["stage", "mid-scale"], default="stage",
+                        help="stage: the stage fixtures; mid-scale: the shared mid-scale database")
     args = parser.parse_args()
+    if args.profile == "mid-scale":
+        import mid_scale_fixture
+
+        if args.check:
+            return mid_scale_fixture.check()
+        return mid_scale_fixture.generate(f"tools/{Path(__file__).name}")
     if args.check:
         return check()
     return generate()

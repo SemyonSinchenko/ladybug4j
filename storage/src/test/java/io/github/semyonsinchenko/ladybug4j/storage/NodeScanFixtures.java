@@ -58,7 +58,6 @@ final class NodeScanFixtures {
    */
   static Opened open(String databaseName, String tableName) {
     Path path = db(databaseName);
-    PendingWalArtifacts.requireClean(path);
     PageFile file = PageFile.open(path);
     try {
       byte[] pageZero;

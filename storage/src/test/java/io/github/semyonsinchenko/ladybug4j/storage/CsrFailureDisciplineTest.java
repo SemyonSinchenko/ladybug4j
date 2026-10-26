@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import io.github.semyonsinchenko.ladybug4j.common.compat.InternalId;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryLeakException;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
@@ -43,7 +44,12 @@ class CsrFailureDisciplineTest {
         Path artifact = Path.of(built.path().toString() + suffix);
         Files.writeString(artifact, "pending");
         try {
-          assertThrows(PendingWalArtifacts.PendingArtifactException.class, built::open);
+          assertThrows(
+              PendingWalArtifacts.PendingArtifactException.class,
+              () -> PageFile.open(built.path()));
+          assertThrows(
+              PendingWalArtifacts.PendingArtifactException.class,
+              () -> built.file().acquireReadSnapshot());
         } finally {
           Files.deleteIfExists(artifact);
         }
@@ -69,13 +75,14 @@ class CsrFailureDisciplineTest {
       try {
         assertThrows(
             PendingWalArtifacts.PendingArtifactException.class,
-            () -> table.scan(RelDirection.FWD, List.of(0, 1), null, null));
+            () ->
+                table.scan(TestReads.snapshot(table), RelDirection.FWD, List.of(0, 1), null, null));
         assertThrows(
             PendingWalArtifacts.PendingArtifactException.class,
-            () -> table.degree(RelDirection.FWD, 0));
+            () -> table.degree(TestReads.snapshot(table), RelDirection.FWD, 0));
         assertThrows(
             PendingWalArtifacts.PendingArtifactException.class,
-            () -> table.count(RelDirection.FWD, 0, 1));
+            () -> table.count(TestReads.snapshot(table), RelDirection.FWD, 0, 1));
       } finally {
         Files.deleteIfExists(artifact);
       }
@@ -97,12 +104,15 @@ class CsrFailureDisciplineTest {
       RelTable table = built.open().tables().get(0);
       DataChunk out = output(governor, scope);
       try (DataChunk bound = bound(governor, scope, table.srcTableId(), 0)) {
-        RelTableScanState scan = table.scan(RelDirection.FWD, List.of(0, 1), governor, scope);
-        scan.init(bound.vector(0));
-        FormatException failure = assertThrows(FormatException.class, () -> scan.next(out));
-        assertTrue(failure.getMessage().contains("neighbor offset 9"));
-        assertEquals(0, out.rowCount());
-        assertNull(out.state().packedSlices());
+        try (RelTableScanState scan =
+            table.scan(
+                TestReads.snapshot(table), RelDirection.FWD, List.of(0, 1), governor, scope)) {
+          scan.init(bound.vector(0));
+          FormatException failure = assertThrows(FormatException.class, () -> scan.next(out));
+          assertTrue(failure.getMessage().contains("neighbor offset 9"));
+          assertEquals(0, out.rowCount());
+          assertNull(out.state().packedSlices());
+        }
       } finally {
         out.close();
       }
@@ -125,11 +135,14 @@ class CsrFailureDisciplineTest {
       RelTable table = built.open().tables().get(0);
       DataChunk out = output(governor, scope);
       try (DataChunk bound = bound(governor, scope, table.srcTableId(), 0)) {
-        RelTableScanState scan = table.scan(RelDirection.FWD, List.of(0, 1), governor, scope);
-        scan.init(bound.vector(0));
-        FormatException failure = assertThrows(FormatException.class, () -> scan.next(out));
-        assertTrue(failure.getMessage().contains("relationship ID offset 0"));
-        assertEquals(0, out.rowCount());
+        try (RelTableScanState scan =
+            table.scan(
+                TestReads.snapshot(table), RelDirection.FWD, List.of(0, 1), governor, scope)) {
+          scan.init(bound.vector(0));
+          FormatException failure = assertThrows(FormatException.class, () -> scan.next(out));
+          assertTrue(failure.getMessage().contains("relationship ID offset 0"));
+          assertEquals(0, out.rowCount());
+        }
       } finally {
         out.close();
       }
@@ -152,12 +165,15 @@ class CsrFailureDisciplineTest {
       RelTable table = built.open().tables().get(0);
       DataChunk out = output(governor, scope);
       try (DataChunk bound = bound(governor, scope, table.srcTableId(), 0)) {
-        RelTableScanState scan = table.scan(RelDirection.FWD, List.of(0, 1), governor, scope);
-        scan.init(bound.vector(0));
-        built.file().close();
-        assertThrows(RuntimeException.class, () -> scan.next(out));
-        assertEquals(0, out.rowCount());
-        assertNull(out.state().packedSlices());
+        try (RelTableScanState scan =
+            table.scan(
+                TestReads.snapshot(table), RelDirection.FWD, List.of(0, 1), governor, scope)) {
+          scan.init(bound.vector(0));
+          built.file().close();
+          assertThrows(RuntimeException.class, () -> scan.next(out));
+          assertEquals(0, out.rowCount());
+          assertNull(out.state().packedSlices());
+        }
       } finally {
         out.close();
       }
@@ -181,19 +197,23 @@ class CsrFailureDisciplineTest {
         MemoryGovernor governor = new MemoryGovernor(64L * 1024 * 1024, new MemoryMetrics());
         RelTable table = built.open().tables().get(0);
         DataChunk out = output(governor, outputScope);
-        RelTableScanState scan = table.scan(RelDirection.FWD, List.of(0, 1), governor, scanScope);
-        DataChunk bound = bound(governor, scanScope, table.srcTableId(), 0);
-        try {
-          scan.init(bound.vector(0));
-        } finally {
-          bound.close();
+        try (RelTableScanState scan =
+            table.scan(
+                TestReads.snapshot(table), RelDirection.FWD, List.of(0, 1), governor, scanScope)) {
+          DataChunk bound = bound(governor, scanScope, table.srcTableId(), 0);
+          try {
+            scan.init(bound.vector(0));
+          } finally {
+            bound.close();
+          }
+          // The open scan state still holds its page frames, so closing its scope reports them.
+          assertThrows(MemoryLeakException.class, scanScope::close);
+          IllegalStateException failure =
+              assertThrows(IllegalStateException.class, () -> scan.next(out));
+          assertTrue(failure.getMessage().contains("scope is closed"));
+          assertNull(out.state().packedSlices());
+          out.close();
         }
-        scanScope.close();
-        IllegalStateException failure =
-            assertThrows(IllegalStateException.class, () -> scan.next(out));
-        assertTrue(failure.getMessage().contains("scope is closed"));
-        assertNull(out.state().packedSlices());
-        out.close();
       } finally {
         scanScope.close();
         outputScope.close();
@@ -214,9 +234,10 @@ class CsrFailureDisciplineTest {
       RelTable table = built.open().tables().get(0);
       SemiMask mask = SemiMask.create(4);
       mask.enable();
+      ReadSnapshot snapshot = TestReads.snapshot(table);
       built.file().close();
-      assertEquals(0, table.degree(RelDirection.FWD, 0, mask));
-      assertEquals(0, table.count(RelDirection.FWD, 0, 2, mask));
+      assertEquals(0, table.degree(snapshot, RelDirection.FWD, 0, mask));
+      assertEquals(0, table.count(snapshot, RelDirection.FWD, 0, 2, mask));
     }
   }
 
@@ -235,12 +256,15 @@ class CsrFailureDisciplineTest {
       RelTable table = built.open().tables().get(0);
       DataChunk out = output(governor, scope);
       try {
-        RelTableScanState scan = table.scan(RelDirection.FWD, List.of(0, 1), governor, scope);
-        scan.close();
-        scan.close();
-        IllegalStateException failure =
-            assertThrows(IllegalStateException.class, () -> scan.next(out));
-        assertTrue(failure.getMessage().contains("closed"));
+        try (RelTableScanState scan =
+            table.scan(
+                TestReads.snapshot(table), RelDirection.FWD, List.of(0, 1), governor, scope)) {
+          scan.close();
+          scan.close();
+          IllegalStateException failure =
+              assertThrows(IllegalStateException.class, () -> scan.next(out));
+          assertTrue(failure.getMessage().contains("closed"));
+        }
       } finally {
         out.close();
       }
@@ -262,12 +286,15 @@ class CsrFailureDisciplineTest {
       RelTable table = built.open().tables().get(0);
       DataChunk out = output(governor, scope);
       try (DataChunk bound = bound(governor, scope, table.srcTableId(), 0)) {
-        RelTableScanState scan = table.scan(RelDirection.FWD, List.of(0, 1), governor, scope);
-        scan.init(bound.vector(0));
-        out.close();
-        IllegalStateException failure =
-            assertThrows(IllegalStateException.class, () -> scan.next(out));
-        assertTrue(failure.getMessage().contains("output chunk is closed"));
+        try (RelTableScanState scan =
+            table.scan(
+                TestReads.snapshot(table), RelDirection.FWD, List.of(0, 1), governor, scope)) {
+          scan.init(bound.vector(0));
+          out.close();
+          IllegalStateException failure =
+              assertThrows(IllegalStateException.class, () -> scan.next(out));
+          assertTrue(failure.getMessage().contains("output chunk is closed"));
+        }
       } finally {
         out.close();
       }
@@ -293,16 +320,22 @@ class CsrFailureDisciplineTest {
       DataChunk out = output(governor, scope);
       try (DataChunk bad = bound(governor, scope, table.srcTableId(), 1);
           DataChunk good = bound(governor, scope, table.srcTableId(), 0)) {
-        RelTableScanState failed = table.scan(RelDirection.FWD, List.of(0, 1), governor, scope);
-        failed.init(bad.vector(0));
-        assertThrows(FormatException.class, () -> failed.next(out));
-        assertEquals(0, out.rowCount());
+        try (RelTableScanState failed =
+            table.scan(
+                TestReads.snapshot(table), RelDirection.FWD, List.of(0, 1), governor, scope)) {
+          failed.init(bad.vector(0));
+          assertThrows(FormatException.class, () -> failed.next(out));
+          assertEquals(0, out.rowCount());
 
-        RelTableScanState reused = table.scan(RelDirection.FWD, List.of(0, 1), governor, scope);
-        reused.init(good.vector(0));
-        assertEquals(1, reused.next(out));
-        assertEquals(1, out.vector(0).getId(0).offset());
-        assertEquals(0, out.vector(1).getId(0).offset());
+          try (RelTableScanState reused =
+              table.scan(
+                  TestReads.snapshot(table), RelDirection.FWD, List.of(0, 1), governor, scope)) {
+            reused.init(good.vector(0));
+            assertEquals(1, reused.next(out));
+            assertEquals(1, out.vector(0).getId(0).offset());
+            assertEquals(0, out.vector(1).getId(0).offset());
+          }
+        }
       } finally {
         out.close();
       }

@@ -95,23 +95,25 @@ class IndexVisibilityTest {
   private static Set<Long> visibleOffsets(
       NodeTable table, MemoryGovernor governor, MemoryScope scope) {
     Set<Long> visible = new HashSet<>();
-    NodeTableScanState scan = table.scan(List.of(NodeTable.INTERNAL_ID_COLUMN_ID));
-    DataChunk chunk = DataChunk.create(SystemConfig.DEFAULT_VECTOR_CAPACITY, governor, scope);
-    chunk.setVector(
-        0,
-        ValueVector.allocate(
-            scan.vectorLayouts().get(0), chunk.capacity(), chunk.state(), governor, scope));
-    try {
-      while (scan.next(chunk)) {
-        for (int row = 0; row < chunk.rowCount(); row++) {
-          InternalId id = chunk.vector(0).getId(row);
-          visible.add(id.offset());
+    try (NodeTableScanState scan =
+        TestReads.scan(table, List.of(NodeTable.INTERNAL_ID_COLUMN_ID))) {
+      DataChunk chunk = DataChunk.create(SystemConfig.DEFAULT_VECTOR_CAPACITY, governor, scope);
+      chunk.setVector(
+          0,
+          ValueVector.allocate(
+              scan.vectorLayouts().get(0), chunk.capacity(), chunk.state(), governor, scope));
+      try {
+        while (scan.next(chunk)) {
+          for (int row = 0; row < chunk.rowCount(); row++) {
+            InternalId id = chunk.vector(0).getId(row);
+            visible.add(id.offset());
+          }
         }
+      } finally {
+        chunk.close();
       }
-    } finally {
-      chunk.close();
+      return visible;
     }
-    return visible;
   }
 
   private static ValueVector longVector(MemoryGovernor governor, MemoryScope scope, long value) {

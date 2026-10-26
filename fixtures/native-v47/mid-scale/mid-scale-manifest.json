@@ -1,0 +1,353 @@
+{
+  "schema": "ladybug4j.mid-scale-fixture-manifest/1",
+  "generator": "python3 tools/generate-node-scan-fixtures.py --profile mid-scale",
+  "checker": "python3 tools/generate-node-scan-fixtures.py --profile mid-scale --check",
+  "target": {
+    "project": "ladybug",
+    "tag": "v0.21.1",
+    "commit": "17a70e51c31b50d30231da32154d9ff4bef0d95f",
+    "storageVersion": 47
+  },
+  "oracle": {
+    "assetUrl": "https://github.com/LadybugDB/ladybug/releases/download/v0.21.1/lbug_cli-linux-x86_64.tar.gz",
+    "assetSha256": "4c33bfaba2c0f835bdfb3fd518585c9515d9e1ab53d942452c1e2e71945dacac",
+    "assetSizeBytes": 10064158,
+    "reportedVersion": "Lbug 0.21.1",
+    "source": "released lbug_cli binary used as-is; no compilation performed"
+  },
+  "seed": 160016,
+  "build": {
+    "schema": [
+      "CREATE NODE TABLE Person(id INT64, firstName STRING, lastName STRING, city STRING, birthday DATE, creationDate INT64, PRIMARY KEY(id));",
+      "CREATE NODE TABLE Comment(id INT64, browserUsed STRING, locationIP STRING, length INT32, creationDate INT64, PRIMARY KEY(id));",
+      "CREATE REL TABLE KNOWS(FROM Person TO Person, creationDate INT64);",
+      "CREATE REL TABLE HAS_CREATOR(FROM Comment TO Person, creationDate INT64, since DATE);"
+    ],
+    "load": "seeded CSV files loaded with COPY ... (HEADER=true), then CHECKPOINT",
+    "persons": 300000,
+    "comments": 300000,
+    "knowsEdges": 241134,
+    "hasCreatorEdges": 300000,
+    "reproducibility": "single-threaded COPY assigns offsets in CSV order (offset == id); regeneration reproduces every recorded fact and the file size, while the file bytes differ in the page-zero database ID and the checkpointed catalog/metadata page that records it"
+  },
+  "checksums": "wrapping 64-bit sums of mix(a, b) = a * 0x9E3779B97F4A7C15 + b, unsigned decimal; see tools/mid_scale_fixture.py",
+  "sizeBudgetBytes": 62914560,
+  "dbFile": {
+    "path": "mid-scale-db",
+    "size": 48672768,
+    "sha256": "1ba085cdf78751efac8a754884db74c4ba6725938740a62ab6376b97524e6542",
+    "pages": 11883
+  },
+  "walOrShadowFiles": [],
+  "nodeTables": {
+    "Person": {
+      "rows": 300000,
+      "columns": {
+        "id": {
+          "physical": "INT64",
+          "nulls": 0,
+          "checksum": "11934225950019850592"
+        },
+        "firstName": {
+          "physical": "STRING",
+          "nulls": 0,
+          "checksum": "1097862603182209545",
+          "distinctValues": 200
+        },
+        "lastName": {
+          "physical": "STRING",
+          "nulls": 0,
+          "checksum": "17223617817980515258",
+          "distinctValues": 500
+        },
+        "city": {
+          "physical": "STRING",
+          "nulls": 0,
+          "checksum": "6580386701081299583",
+          "distinctValues": 40
+        },
+        "birthday": {
+          "physical": "DATE",
+          "nulls": 29866,
+          "checksum": "16216271399116923275"
+        },
+        "creationDate": {
+          "physical": "INT64",
+          "nulls": 0,
+          "checksum": "9024571892764161908"
+        }
+      },
+      "nodeGroups": 3
+    },
+    "Comment": {
+      "rows": 300000,
+      "columns": {
+        "id": {
+          "physical": "INT64",
+          "nulls": 0,
+          "checksum": "11934225950019850592"
+        },
+        "browserUsed": {
+          "physical": "STRING",
+          "nulls": 0,
+          "checksum": "10573780660875914346",
+          "distinctValues": 5
+        },
+        "locationIP": {
+          "physical": "STRING",
+          "nulls": 0,
+          "checksum": "15194570429803356400",
+          "distinctValues": 2000
+        },
+        "length": {
+          "physical": "INT32",
+          "nulls": 15075,
+          "checksum": "14550650676633590457"
+        },
+        "creationDate": {
+          "physical": "INT64",
+          "nulls": 0,
+          "checksum": "2435028722648319000"
+        }
+      },
+      "nodeGroups": 3
+    }
+  },
+  "relationships": {
+    "KNOWS": {
+      "src": "Person",
+      "dst": "Person",
+      "properties": [
+        "creationDate"
+      ],
+      "directions": {
+        "fwd": {
+          "boundTable": "Person",
+          "hubNode": 7,
+          "hubDegree": 6000,
+          "boundNodesWithChildren": 134986,
+          "children": 241134,
+          "neighborChecksum": "6330334029908397925",
+          "boundSets": {
+            "hub": {
+              "children": 6000,
+              "neighborChecksum": "6243674267272536311",
+              "degreeChecksum": "3761890624173517879",
+              "nodes": [
+                7
+              ],
+              "degrees": [
+                6000
+              ]
+            },
+            "dense": {
+              "children": 7617,
+              "neighborChecksum": "5346307513392040742",
+              "degreeChecksum": "10420423833945499861",
+              "firstNode": 0,
+              "nodeCount": 2048
+            },
+            "sparse": {
+              "children": 5,
+              "neighborChecksum": "20966749038076383",
+              "degreeChecksum": "1663341875487861684",
+              "nodes": [
+                3,
+                4099,
+                70001,
+                150005,
+                299999
+              ],
+              "degrees": [
+                0,
+                0,
+                3,
+                2,
+                0
+              ]
+            },
+            "laterGroup": {
+              "children": 1615,
+              "neighborChecksum": "3472732828163132060",
+              "degreeChecksum": "2303847645374055547",
+              "firstNode": 263144,
+              "nodeCount": 2048
+            }
+          }
+        },
+        "bwd": {
+          "boundTable": "Person",
+          "hubNode": 140439,
+          "hubDegree": 8,
+          "boundNodesWithChildren": 165888,
+          "children": 241134,
+          "neighborChecksum": "6019648796970993089",
+          "boundSets": {
+            "hub": {
+              "children": 8,
+              "neighborChecksum": "13912128487920652251",
+              "degreeChecksum": "17418742259747521855",
+              "nodes": [
+                140439
+              ],
+              "degrees": [
+                8
+              ]
+            },
+            "dense": {
+              "children": 1613,
+              "neighborChecksum": "10539211676782679327",
+              "degreeChecksum": "16395906153607842897",
+              "firstNode": 0,
+              "nodeCount": 2048
+            },
+            "sparse": {
+              "children": 7,
+              "neighborChecksum": "6461446773350420477",
+              "degreeChecksum": "6018027440424707038",
+              "nodes": [
+                3,
+                4099,
+                70001,
+                150005,
+                299999
+              ],
+              "degrees": [
+                3,
+                0,
+                0,
+                2,
+                2
+              ]
+            },
+            "laterGroup": {
+              "children": 1660,
+              "neighborChecksum": "607760283089060300",
+              "degreeChecksum": "17273924524760093740",
+              "firstNode": 263144,
+              "nodeCount": 2048
+            }
+          }
+        }
+      }
+    },
+    "HAS_CREATOR": {
+      "src": "Comment",
+      "dst": "Person",
+      "properties": [
+        "creationDate",
+        "since"
+      ],
+      "directions": {
+        "fwd": {
+          "boundTable": "Comment",
+          "hubNode": 0,
+          "hubDegree": 1,
+          "boundNodesWithChildren": 300000,
+          "children": 300000,
+          "neighborChecksum": "15997437258439772633",
+          "boundSets": {
+            "hub": {
+              "children": 1,
+              "neighborChecksum": "2336747058491443071",
+              "degreeChecksum": "11400714819323198485",
+              "nodes": [
+                0
+              ],
+              "degrees": [
+                1
+              ]
+            },
+            "dense": {
+              "children": 2048,
+              "neighborChecksum": "17125307444236795428",
+              "degreeChecksum": "13532696731329799168",
+              "firstNode": 0,
+              "nodeCount": 2048
+            },
+            "sparse": {
+              "children": 5,
+              "neighborChecksum": "5179241734136678389",
+              "degreeChecksum": "1663341875487861684",
+              "nodes": [
+                3,
+                4099,
+                70001,
+                150005,
+                299999
+              ],
+              "degrees": [
+                1,
+                1,
+                1,
+                1,
+                1
+              ]
+            },
+            "laterGroup": {
+              "children": 2048,
+              "neighborChecksum": "10327333103323264659",
+              "degreeChecksum": "13532696731868718080",
+              "firstNode": 263144,
+              "nodeCount": 2048
+            }
+          }
+        },
+        "bwd": {
+          "boundTable": "Person",
+          "hubNode": 11,
+          "hubDegree": 3002,
+          "boundNodesWithChildren": 165656,
+          "children": 300000,
+          "neighborChecksum": "11934225941048418613",
+          "boundSets": {
+            "hub": {
+              "children": 3002,
+              "neighborChecksum": "7212640957479725318",
+              "degreeChecksum": "6235630877023604301",
+              "nodes": [
+                11
+              ],
+              "degrees": [
+                3002
+              ]
+            },
+            "dense": {
+              "children": 61442,
+              "neighborChecksum": "4863844756861896180",
+              "degreeChecksum": "4507217883159897130",
+              "firstNode": 0,
+              "nodeCount": 2048
+            },
+            "sparse": {
+              "children": 70,
+              "neighborChecksum": "8600814286637703973",
+              "degreeChecksum": "4840042183113698569",
+              "nodes": [
+                3,
+                4099,
+                70001,
+                150005,
+                299999
+              ],
+              "degrees": [
+                68,
+                0,
+                1,
+                0,
+                1
+              ]
+            },
+            "laterGroup": {
+              "children": 1601,
+              "neighborChecksum": "3560165729727541041",
+              "degreeChecksum": "8714536838235241301",
+              "firstNode": 263144,
+              "nodeCount": 2048
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -5,6 +5,8 @@ import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntryId;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogNames;
 import io.github.semyonsinchenko.ladybug4j.catalog.LogicalTypeFrame;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import java.util.List;
 import java.util.Map;
@@ -283,14 +285,46 @@ public final class NodeTable implements StorageTable {
     return nodeGroups;
   }
 
+  /** The page file this table reads. */
+  PageFile file() {
+    return file;
+  }
+
   /**
-   * Opens a scan over {@code columnIds} in output order. A column id is either a stored column
-   * ({@code 0..columnCount-1}) or {@link #INTERNAL_ID_COLUMN_ID}; duplicates and unknown ids fail
-   * before any page read. {@code predicates} attaches an optional {@link ColumnPredicateSet} to an
-   * output slot (keyed by slot, not column id); {@code semiMask} may be {@code null}.
+   * Opens a scan over {@code columnIds} in output order inside {@code snapshot}, which must have
+   * been acquired on this table's file. A column id is either a stored column ({@code
+   * 0..columnCount-1}) or {@link #INTERNAL_ID_COLUMN_ID}; duplicates and unknown ids fail before
+   * any page read. {@code predicates} attaches an optional {@link ColumnPredicateSet} to an output
+   * slot (keyed by slot, not column id); {@code semiMask} may be {@code null}. The scan state's
+   * page-access frames are allocated through {@code governor} and registered in {@code scope}; the
+   * caller closes the returned state.
    */
   public NodeTableScanState scan(
-      List<Integer> columnIds, Map<Integer, ColumnPredicateSet> predicates, SemiMask semiMask) {
+      ReadSnapshot snapshot,
+      List<Integer> columnIds,
+      Map<Integer, ColumnPredicateSet> predicates,
+      SemiMask semiMask,
+      MemoryGovernor governor,
+      MemoryScope scope) {
+    return scan(snapshot, columnIds, predicates, semiMask, governor, scope, 0);
+  }
+
+  /**
+   * {@link #scan(ReadSnapshot, List, Map, SemiMask, MemoryGovernor, MemoryScope)} with an explicit
+   * page-access frame budget; {@code 0} selects the default sizing from the projection.
+   */
+  NodeTableScanState scan(
+      ReadSnapshot snapshot,
+      List<Integer> columnIds,
+      Map<Integer, ColumnPredicateSet> predicates,
+      SemiMask semiMask,
+      MemoryGovernor governor,
+      MemoryScope scope,
+      int frameCount) {
+    if (snapshot == null || governor == null || scope == null) {
+      throw new IllegalArgumentException("snapshot, governor, and scope");
+    }
+    snapshot.requireFile(file, tableName);
     if (columnIds.isEmpty()) {
       throw new FormatException(tableName + ": a scan must project at least one column");
     }
@@ -328,12 +362,13 @@ public final class NodeTable implements StorageTable {
     }
     NodeGroupScanState groupState =
         new NodeGroupScanState(
-            tableName, tableId, columnNames, columnTypes, ids, predicateSets, semiMask, file);
-    return new NodeTableScanState(this, groupState);
+            tableName, tableId, columnNames, columnTypes, ids, predicateSets, semiMask);
+    return new NodeTableScanState(this, groupState, file, governor, scope, frameCount);
   }
 
   /** Convenience overload: a full-table scan of the given columns without predicates or mask. */
-  public NodeTableScanState scan(List<Integer> columnIds) {
-    return scan(columnIds, Map.of(), null);
+  public NodeTableScanState scan(
+      ReadSnapshot snapshot, List<Integer> columnIds, MemoryGovernor governor, MemoryScope scope) {
+    return scan(snapshot, columnIds, Map.of(), null, governor, scope);
   }
 }

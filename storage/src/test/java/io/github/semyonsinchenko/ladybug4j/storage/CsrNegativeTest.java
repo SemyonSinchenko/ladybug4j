@@ -120,7 +120,7 @@ class CsrNegativeTest {
       // The deletes fixture has 12 bound source nodes; staying in range reaches the mutated
       // header window instead of failing on a deliberately out-of-range bound node.
       for (int node = 0; node < 12; node++) {
-        opened.table().degree(RelDirection.FWD, node);
+        opened.table().degree(TestReads.snapshot(opened.table()), RelDirection.FWD, node);
       }
     }
   }
@@ -148,11 +148,19 @@ class CsrNegativeTest {
             ValueVector.allocate(
                 VectorLayout.internalId(), out.capacity(), out.state(), governor, scope));
         try (CsrFixtures.Opened opened = CsrFixtures.openPath(path, "dr")) {
-          RelTableScanState scan =
-              opened.table().scan(RelDirection.FWD, List.of(0, 1), governor, scope);
-          scan.init(ids);
-          while (scan.next(out) >= 0) {
-            // A negative fixture must not publish even one child.
+          try (RelTableScanState scan =
+              opened
+                  .table()
+                  .scan(
+                      TestReads.snapshot(opened.table()),
+                      RelDirection.FWD,
+                      List.of(0, 1),
+                      governor,
+                      scope)) {
+            scan.init(ids);
+            while (scan.next(out) >= 0) {
+              // A negative fixture must not publish even one child.
+            }
           }
         }
       } finally {
@@ -334,7 +342,9 @@ class CsrNegativeTest {
     try (SyntheticCsrTable.Built built = builder.build(tempDir)) {
       RelTable table = built.open().tables().get(0);
       FormatException failure =
-          assertThrows(FormatException.class, () -> table.degree(RelDirection.FWD, 0));
+          assertThrows(
+              FormatException.class,
+              () -> table.degree(TestReads.snapshot(table), RelDirection.FWD, 0));
       assertTrue(
           failure.getMessage().contains(expected),
           "unexpected diagnostic: " + failure.getMessage());
@@ -366,13 +376,17 @@ class CsrNegativeTest {
           bound.reset(2);
           ids.setId(0, new InternalId(table.srcTableId(), 0));
           ids.setId(1, new InternalId(table.srcTableId(), 1));
-          RelTableScanState scan = table.scan(RelDirection.FWD, List.of(0, 1), governor, scope);
-          scan.init(ids);
-          FormatException failure = assertThrows(FormatException.class, () -> scan.next(out));
-          assertTrue(
-              failure.getMessage().contains(expected),
-              "unexpected diagnostic: " + failure.getMessage());
-          assertEquals(0, out.rowCount());
+          try (RelTableScanState scan =
+              table.scan(
+                  TestReads.snapshot(table), RelDirection.FWD, List.of(0, 1), governor, scope)) {
+            scan.init(ids);
+            FormatException failure = assertThrows(FormatException.class, () -> scan.next(out));
+            assertTrue(
+                failure.getMessage().contains(expected),
+                "unexpected diagnostic: " + failure.getMessage());
+            assertEquals(0, out.rowCount());
+            assertEquals(0, scan.frames().outstandingPins());
+          }
           assertEquals(0, built.file().outstandingLeases());
         } finally {
           bound.close();

@@ -31,11 +31,15 @@ public final class ScanMetrics {
   }
 
   private long pagesRead;
+  private long pagePins;
+  private long pageHits;
+  private long pageEvictions;
   private final long[] pagesSkipped = new long[SkipReason.values().length];
   private long chunkedGroupsSkipped;
   private long segmentsSkipped;
   private long bytesRead;
   private long bytesDecompressed;
+  private long bytesDecodedToScratch;
   private final long[] bytesCopied = new long[CopyReason.values().length];
   private long valuesDecoded;
   private long rowsDroppedByVisibility;
@@ -45,9 +49,24 @@ public final class ScanMetrics {
   private long childrenEmitted;
   private long morselsEmitted;
 
-  /** Counts one read page. */
+  /** Counts one page read from the file into a page-access frame (a frame miss). */
   public void recordPageRead() {
     pagesRead++;
+  }
+
+  /** Counts one page pin, whether it hit a resident frame or read the page. */
+  public void recordPagePin() {
+    pagePins++;
+  }
+
+  /** Counts one page pin served by an already resident frame. */
+  public void recordPageHit() {
+    pageHits++;
+  }
+
+  /** Counts one resident frame evicted to make room for another page. */
+  public void recordPageEviction() {
+    pageEvictions++;
   }
 
   /** Counts {@code count} pages skipped for {@code reason}. */
@@ -73,6 +92,14 @@ public final class ScanMetrics {
   /** Counts bytes produced by decompression (bit-packing expansion, constant fill). */
   public void recordBytesDecompressed(long bytes) {
     bytesDecompressed += bytes;
+  }
+
+  /**
+   * Counts bytes decoded from pages into reusable decode scratch (CSR header windows, dictionary
+   * indexes and offsets) rather than into execution buffers.
+   */
+  public void recordBytesDecodedToScratch(long bytes) {
+    bytesDecodedToScratch += bytes;
   }
 
   /** Attributes {@code bytes} of copying to {@code reason}. */
@@ -115,9 +142,24 @@ public final class ScanMetrics {
     morselsEmitted++;
   }
 
-  /** Pages read from the file. */
+  /** Pages read from the file; equal to page-access misses. */
   public long pagesRead() {
     return pagesRead;
+  }
+
+  /** Page pins, hits plus reads. */
+  public long pagePins() {
+    return pagePins;
+  }
+
+  /** Page pins served without a file read. */
+  public long pageHits() {
+    return pageHits;
+  }
+
+  /** Frames evicted to make room for another page. */
+  public long pageEvictions() {
+    return pageEvictions;
   }
 
   /** Pages skipped for {@code reason}. */
@@ -143,6 +185,11 @@ public final class ScanMetrics {
   /** Bytes produced by decompression. */
   public long bytesDecompressed() {
     return bytesDecompressed;
+  }
+
+  /** Bytes decoded into decode scratch rather than execution buffers. */
+  public long bytesDecodedToScratch() {
+    return bytesDecodedToScratch;
   }
 
   /** Bytes copied for {@code reason}. */
@@ -189,11 +236,15 @@ public final class ScanMetrics {
   public Snapshot snapshot() {
     return new Snapshot(
         pagesRead,
+        pagePins,
+        pageHits,
+        pageEvictions,
         pagesSkipped.clone(),
         chunkedGroupsSkipped,
         segmentsSkipped,
         bytesRead,
         bytesDecompressed,
+        bytesDecodedToScratch,
         bytesCopied.clone(),
         valuesDecoded,
         rowsDroppedByVisibility,
@@ -207,6 +258,9 @@ public final class ScanMetrics {
   /** Adds every counter of {@code other} into this instance. */
   public void accumulate(ScanMetrics other) {
     pagesRead += other.pagesRead;
+    pagePins += other.pagePins;
+    pageHits += other.pageHits;
+    pageEvictions += other.pageEvictions;
     for (int i = 0; i < pagesSkipped.length; i++) {
       pagesSkipped[i] += other.pagesSkipped[i];
     }
@@ -214,6 +268,7 @@ public final class ScanMetrics {
     segmentsSkipped += other.segmentsSkipped;
     bytesRead += other.bytesRead;
     bytesDecompressed += other.bytesDecompressed;
+    bytesDecodedToScratch += other.bytesDecodedToScratch;
     for (int i = 0; i < bytesCopied.length; i++) {
       bytesCopied[i] += other.bytesCopied[i];
     }
@@ -229,11 +284,15 @@ public final class ScanMetrics {
   /** Zeroes every counter so a scan state can run again with clean accounting. */
   public void reset() {
     pagesRead = 0;
+    pagePins = 0;
+    pageHits = 0;
+    pageEvictions = 0;
     Arrays.fill(pagesSkipped, 0L);
     chunkedGroupsSkipped = 0;
     segmentsSkipped = 0;
     bytesRead = 0;
     bytesDecompressed = 0;
+    bytesDecodedToScratch = 0;
     Arrays.fill(bytesCopied, 0L);
     valuesDecoded = 0;
     rowsDroppedByVisibility = 0;
@@ -247,11 +306,15 @@ public final class ScanMetrics {
   /** An immutable counter snapshot with value equality for reproducibility assertions. */
   public record Snapshot(
       long pagesRead,
+      long pagePins,
+      long pageHits,
+      long pageEvictions,
       long[] pagesSkippedByReason,
       long chunkedGroupsSkipped,
       long segmentsSkipped,
       long bytesRead,
       long bytesDecompressed,
+      long bytesDecodedToScratch,
       long[] bytesCopiedByReason,
       long valuesDecoded,
       long rowsDroppedByVisibility,
@@ -290,11 +353,15 @@ public final class ScanMetrics {
         return false;
       }
       return pagesRead == that.pagesRead
+          && pagePins == that.pagePins
+          && pageHits == that.pageHits
+          && pageEvictions == that.pageEvictions
           && Arrays.equals(pagesSkippedByReason, that.pagesSkippedByReason)
           && chunkedGroupsSkipped == that.chunkedGroupsSkipped
           && segmentsSkipped == that.segmentsSkipped
           && bytesRead == that.bytesRead
           && bytesDecompressed == that.bytesDecompressed
+          && bytesDecodedToScratch == that.bytesDecodedToScratch
           && Arrays.equals(bytesCopiedByReason, that.bytesCopiedByReason)
           && valuesDecoded == that.valuesDecoded
           && rowsDroppedByVisibility == that.rowsDroppedByVisibility
@@ -308,11 +375,15 @@ public final class ScanMetrics {
     @Override
     public int hashCode() {
       int result = Long.hashCode(pagesRead);
+      result = 31 * result + Long.hashCode(pagePins);
+      result = 31 * result + Long.hashCode(pageHits);
+      result = 31 * result + Long.hashCode(pageEvictions);
       result = 31 * result + Arrays.hashCode(pagesSkippedByReason);
       result = 31 * result + Long.hashCode(chunkedGroupsSkipped);
       result = 31 * result + Long.hashCode(segmentsSkipped);
       result = 31 * result + Long.hashCode(bytesRead);
       result = 31 * result + Long.hashCode(bytesDecompressed);
+      result = 31 * result + Long.hashCode(bytesDecodedToScratch);
       result = 31 * result + Arrays.hashCode(bytesCopiedByReason);
       result = 31 * result + Long.hashCode(valuesDecoded);
       result = 31 * result + Long.hashCode(rowsDroppedByVisibility);
@@ -328,6 +399,12 @@ public final class ScanMetrics {
     public String toString() {
       return "Snapshot[pagesRead="
           + pagesRead
+          + ", pagePins="
+          + pagePins
+          + ", pageHits="
+          + pageHits
+          + ", pageEvictions="
+          + pageEvictions
           + ", pagesSkipped="
           + pagesSkippedTotal()
           + ", chunkedGroupsSkipped="
@@ -338,6 +415,8 @@ public final class ScanMetrics {
           + bytesRead
           + ", bytesDecompressed="
           + bytesDecompressed
+          + ", bytesDecodedToScratch="
+          + bytesDecodedToScratch
           + ", bytesCopied="
           + bytesCopiedTotal()
           + ", valuesDecoded="

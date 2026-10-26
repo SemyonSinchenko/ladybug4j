@@ -74,15 +74,16 @@ class NodeScanZoneMapTest {
           0,
           ColumnPredicateSet.of(
               List.of(ColumnPredicate.compare(ColumnPredicate.GREATER_THAN, 500))));
-      NodeTableScanState scan = table.scan(List.of(0), predicates, null);
-      DataChunk chunk = chunkFor(scan);
-      try {
-        assertFalse(scan.next(chunk));
-        assertEquals(0, scan.metrics().pagesRead());
-        assertEquals(1, scan.metrics().pagesSkipped(ScanMetrics.SkipReason.ZONE_MAP));
-        assertEquals(1, scan.metrics().chunkedGroupsSkipped());
-      } finally {
-        chunk.close();
+      try (NodeTableScanState scan = TestReads.scan(table, List.of(0), predicates, null)) {
+        DataChunk chunk = chunkFor(scan);
+        try {
+          assertFalse(scan.next(chunk));
+          assertEquals(0, scan.metrics().pagesRead());
+          assertEquals(1, scan.metrics().pagesSkipped(ScanMetrics.SkipReason.ZONE_MAP));
+          assertEquals(1, scan.metrics().chunkedGroupsSkipped());
+        } finally {
+          chunk.close();
+        }
       }
     }
   }
@@ -110,18 +111,19 @@ class NodeScanZoneMapTest {
           0,
           ColumnPredicateSet.of(
               List.of(ColumnPredicate.compare(ColumnPredicate.GREATER_THAN, 90))));
-      NodeTableScanState scan = table.scan(List.of(0), predicates, null);
-      DataChunk chunk = chunkFor(scan);
-      try {
-        // The zone map cannot prove the morsel irrelevant, so the scan emits all visible rows;
-        // row-level filtering belongs to later-stage filter operators.
-        assertTrue(scan.next(chunk));
-        assertEquals(rows, chunk.rowCount());
-        assertFalse(scan.next(chunk));
-        assertEquals(0, scan.metrics().chunkedGroupsSkipped());
-        assertEquals(0, scan.metrics().rowsDroppedByPredicates());
-      } finally {
-        chunk.close();
+      try (NodeTableScanState scan = TestReads.scan(table, List.of(0), predicates, null)) {
+        DataChunk chunk = chunkFor(scan);
+        try {
+          // The zone map cannot prove the morsel irrelevant, so the scan emits all visible rows;
+          // row-level filtering belongs to later-stage filter operators.
+          assertTrue(scan.next(chunk));
+          assertEquals(rows, chunk.rowCount());
+          assertFalse(scan.next(chunk));
+          assertEquals(0, scan.metrics().chunkedGroupsSkipped());
+          assertEquals(0, scan.metrics().rowsDroppedByPredicates());
+        } finally {
+          chunk.close();
+        }
       }
     }
   }
@@ -151,26 +153,27 @@ class NodeScanZoneMapTest {
           0,
           ColumnPredicateSet.of(
               List.of(ColumnPredicate.compare(ColumnPredicate.GREATER_THAN, 4500))));
-      NodeTableScanState scan = table.scan(List.of(0), predicates, null);
-      DataChunk chunk = chunkFor(scan);
-      try {
-        // Windows [0,2048) and [2048,4096) lie entirely inside the two skipped segments; the
-        // first emitted morsel is the kept tail of window 2, then window 3 scans segment 3.
-        assertTrue(scan.next(chunk));
-        assertEquals(96, chunk.rowCount());
-        assertEquals(4000, chunk.vector(0).getLong(0));
-        assertTrue(scan.next(chunk));
-        assertEquals(1904, chunk.rowCount());
-        assertEquals(4096, chunk.vector(0).getLong(0));
-        assertFalse(scan.next(chunk));
-        // Segments 1 and 2 were proven irrelevant; every morsel re-checks them, so three windows
-        // count two skipped segments each.
-        assertEquals(6, scan.metrics().segmentsSkipped());
-        assertTrue(scan.metrics().pagesRead() > 0);
-        assertTrue(scan.metrics().pagesRead() <= 3);
-        assertEquals(4000, scan.metrics().rowsDroppedByPredicates());
-      } finally {
-        chunk.close();
+      try (NodeTableScanState scan = TestReads.scan(table, List.of(0), predicates, null)) {
+        DataChunk chunk = chunkFor(scan);
+        try {
+          // Windows [0,2048) and [2048,4096) lie entirely inside the two skipped segments; the
+          // first emitted morsel is the kept tail of window 2, then window 3 scans segment 3.
+          assertTrue(scan.next(chunk));
+          assertEquals(96, chunk.rowCount());
+          assertEquals(4000, chunk.vector(0).getLong(0));
+          assertTrue(scan.next(chunk));
+          assertEquals(1904, chunk.rowCount());
+          assertEquals(4096, chunk.vector(0).getLong(0));
+          assertFalse(scan.next(chunk));
+          // Segments 1 and 2 were proven irrelevant; every morsel re-checks them, so three windows
+          // count two skipped segments each.
+          assertEquals(6, scan.metrics().segmentsSkipped());
+          assertTrue(scan.metrics().pagesRead() > 0);
+          assertTrue(scan.metrics().pagesRead() <= 3);
+          assertEquals(4000, scan.metrics().rowsDroppedByPredicates());
+        } finally {
+          chunk.close();
+        }
       }
     }
   }
@@ -194,26 +197,28 @@ class NodeScanZoneMapTest {
       Map<Integer, ColumnPredicateSet> predicates = new HashMap<>();
       predicates.put(
           0, ColumnPredicateSet.of(List.of(ColumnPredicate.compare(ColumnPredicate.EQUALS, 5))));
-      NodeTableScanState scan = table.scan(List.of(0), predicates, null);
-      DataChunk chunk = chunkFor(scan);
-      try {
-        assertTrue(scan.next(chunk));
-        assertEquals(rows, chunk.rowCount());
-        assertFalse(scan.next(chunk));
-      } finally {
-        chunk.close();
-      }
-      // The same group under a contradicting equality skips.
-      Map<Integer, ColumnPredicateSet> contradicting = new HashMap<>();
-      contradicting.put(
-          0, ColumnPredicateSet.of(List.of(ColumnPredicate.compare(ColumnPredicate.EQUALS, 6))));
-      NodeTableScanState skipped = table.scan(List.of(0), contradicting, null);
-      DataChunk skippedChunk = chunkFor(skipped);
-      try {
-        assertFalse(skipped.next(skippedChunk));
-        assertEquals(0, skipped.metrics().pagesRead());
-      } finally {
-        skippedChunk.close();
+      try (NodeTableScanState scan = TestReads.scan(table, List.of(0), predicates, null)) {
+        DataChunk chunk = chunkFor(scan);
+        try {
+          assertTrue(scan.next(chunk));
+          assertEquals(rows, chunk.rowCount());
+          assertFalse(scan.next(chunk));
+        } finally {
+          chunk.close();
+        }
+        // The same group under a contradicting equality skips.
+        Map<Integer, ColumnPredicateSet> contradicting = new HashMap<>();
+        contradicting.put(
+            0, ColumnPredicateSet.of(List.of(ColumnPredicate.compare(ColumnPredicate.EQUALS, 6))));
+        try (NodeTableScanState skipped = TestReads.scan(table, List.of(0), contradicting, null)) {
+          DataChunk skippedChunk = chunkFor(skipped);
+          try {
+            assertFalse(skipped.next(skippedChunk));
+            assertEquals(0, skipped.metrics().pagesRead());
+          } finally {
+            skippedChunk.close();
+          }
+        }
       }
     }
   }
@@ -241,38 +246,40 @@ class NodeScanZoneMapTest {
       // IS NOT NULL keeps the non-null rows; the packed null chunk must be read for the mask.
       Map<Integer, ColumnPredicateSet> keep = new HashMap<>();
       keep.put(0, ColumnPredicateSet.of(List.of(ColumnPredicate.isNotNull())));
-      NodeTableScanState scan = table.scan(List.of(0), keep, null);
-      DataChunk chunk = chunkFor(scan);
-      try {
-        // The null zone map cannot skip (the column has nulls), so all rows scan; row-level
-        // filtering belongs to later stages.
-        assertTrue(scan.next(chunk));
-        assertEquals(rows, chunk.rowCount());
-        assertFalse(scan.next(chunk));
-      } finally {
-        chunk.close();
-      }
-      // IS NULL on a column without a null chunk skips the group entirely.
-      SyntheticScanTable.Opened noNulls =
-          SyntheticScanTable.named("nonnulls")
-              .column(
-                  "v",
-                  SyntheticScanTable.INT64_TYPE,
-                  values,
-                  null,
-                  SyntheticScanTable.SegmentCodec.BITPACKED)
-              .build(tempDir);
-      try (PageFile file2 = noNulls.file()) {
-        NodeTable table2 = noNulls.table();
-        Map<Integer, ColumnPredicateSet> isNull = new HashMap<>();
-        isNull.put(0, ColumnPredicateSet.of(List.of(ColumnPredicate.isNull())));
-        NodeTableScanState scan2 = table2.scan(List.of(0), isNull, null);
-        DataChunk chunk2 = chunkFor(scan2);
+      try (NodeTableScanState scan = TestReads.scan(table, List.of(0), keep, null)) {
+        DataChunk chunk = chunkFor(scan);
         try {
-          assertFalse(scan2.next(chunk2));
-          assertEquals(0, scan2.metrics().pagesRead());
+          // The null zone map cannot skip (the column has nulls), so all rows scan; row-level
+          // filtering belongs to later stages.
+          assertTrue(scan.next(chunk));
+          assertEquals(rows, chunk.rowCount());
+          assertFalse(scan.next(chunk));
         } finally {
-          chunk2.close();
+          chunk.close();
+        }
+        // IS NULL on a column without a null chunk skips the group entirely.
+        SyntheticScanTable.Opened noNulls =
+            SyntheticScanTable.named("nonnulls")
+                .column(
+                    "v",
+                    SyntheticScanTable.INT64_TYPE,
+                    values,
+                    null,
+                    SyntheticScanTable.SegmentCodec.BITPACKED)
+                .build(tempDir);
+        try (PageFile file2 = noNulls.file()) {
+          NodeTable table2 = noNulls.table();
+          Map<Integer, ColumnPredicateSet> isNull = new HashMap<>();
+          isNull.put(0, ColumnPredicateSet.of(List.of(ColumnPredicate.isNull())));
+          try (NodeTableScanState scan2 = TestReads.scan(table2, List.of(0), isNull, null)) {
+            DataChunk chunk2 = chunkFor(scan2);
+            try {
+              assertFalse(scan2.next(chunk2));
+              assertEquals(0, scan2.metrics().pagesRead());
+            } finally {
+              chunk2.close();
+            }
+          }
         }
       }
     }

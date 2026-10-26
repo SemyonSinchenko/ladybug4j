@@ -1,12 +1,13 @@
 package io.github.semyonsinchenko.ladybug4j.storage;
 
-import io.github.semyonsinchenko.ladybug4j.common.compat.InternalId;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.SerializedLogicalType;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
+import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import io.github.semyonsinchenko.ladybug4j.storage.StorageMetadata.ChunkedGroupBody;
 import io.github.semyonsinchenko.ladybug4j.storage.StorageMetadata.ColumnChunk;
+import java.lang.foreign.MemorySegment;
 import java.util.List;
 
 /**
@@ -362,7 +363,11 @@ public final class ChunkedNodeGroup {
     return kept;
   }
 
-  /** Decodes the surviving rows of every projected column into the output chunk vectors. */
+  /**
+   * Decodes the surviving rows of every projected column into the output chunk vectors. The
+   * internal-ID column is written as table-ID and offset struct-of-arrays buffers with no object
+   * per row.
+   */
   private void decode(
       NodeGroupScanState state,
       int[] positions,
@@ -372,17 +377,19 @@ public final class ChunkedNodeGroup {
     for (int slot = 0; slot < state.columns.length; slot++) {
       ValueVector vector = output.vector(slot);
       if (state.columnIds[slot] == NodeTable.INTERNAL_ID_COLUMN_ID) {
+        VectorView ids = vector.openWriteView(0, count);
+        MemorySegment tableIds = ids.tableIds();
+        MemorySegment offsets = ids.idOffsets();
+        long base = (long) ids.base() << 3;
+        long tableId = state.tableId;
         for (int i = 0; i < count; i++) {
-          vector.setId(i, new InternalId(state.tableId, startNodeOffset + positions[i]));
+          long at = base + ((long) i << 3);
+          tableIds.set(Codecs.LE_LONG, at, tableId);
+          offsets.set(Codecs.LE_LONG, at, startNodeOffset + positions[i]);
         }
         continue;
       }
-      Column column = state.columns[slot];
-      if (column.form() == Column.ValueForm.STRING) {
-        column.scanStringPositions(positions, count, vector, 0);
-      } else {
-        column.scanPositions(positions, count, vector, 0);
-      }
+      state.columns[slot].scan(positions, count, vector);
     }
   }
 }

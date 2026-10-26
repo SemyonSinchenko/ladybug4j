@@ -150,6 +150,7 @@ class OwnershipMetadataTest {
           owns("LBJ-storage-node-group", EXECUTION_GLOBAL),
           owns("LBJ-storage-spilling", WORKER_LOCAL),
           owns("LBJ-storage-table", DURABLE),
+          owns("LBJ-storage-read-snapshot", EXECUTION_GLOBAL),
           owns("LBJ-storage-wal", DURABLE),
           owns("LBJ-storage-wal-input", EXECUTION_GLOBAL),
           owns("LBJ-storage-wal-checksum", IMMUTABLE_PLAN),

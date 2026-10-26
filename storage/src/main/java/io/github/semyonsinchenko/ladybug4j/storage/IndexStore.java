@@ -33,6 +33,7 @@ public final class IndexStore implements AutoCloseable {
   /** How long a caller waits for another worker's first load or rebuild of the same index. */
   static final Duration DEFAULT_LOAD_WAIT = Duration.ofMinutes(2);
 
+  private final ReadSnapshot snapshot;
   private final PageFile file;
   private final MemoryGovernor governor;
   private final MemoryScope scope;
@@ -43,40 +44,49 @@ public final class IndexStore implements AutoCloseable {
   private volatile boolean closed;
 
   private IndexStore(
-      PageFile file, MemoryGovernor governor, MemoryScope scope, IndexCapabilities capabilities) {
-    this.file = file;
+      ReadSnapshot snapshot,
+      MemoryGovernor governor,
+      MemoryScope scope,
+      IndexCapabilities capabilities) {
+    this.snapshot = snapshot;
+    this.file = snapshot.file();
     this.governor = governor;
     this.scope = scope;
     this.capabilities = capabilities;
   }
 
-  /** Opens the store with the shipped capability gates. */
+  /**
+   * Opens the store with the shipped capability gates inside {@code snapshot}; every table must
+   * read the snapshot's file. Lazy index loads read the same file without repeating the
+   * pending-artifact check.
+   */
   public static IndexStore open(
+      ReadSnapshot snapshot,
       Catalog catalog,
       StorageMetadata metadata,
       Map<Long, NodeTable> tables,
-      PageFile file,
       MemoryGovernor governor,
       MemoryScope scope) {
-    return open(catalog, metadata, tables, file, governor, scope, IndexCapabilities.defaults());
+    return open(snapshot, catalog, metadata, tables, governor, scope, IndexCapabilities.defaults());
   }
 
   static IndexStore open(
+      ReadSnapshot snapshot,
       Catalog catalog,
       StorageMetadata metadata,
       Map<Long, NodeTable> tables,
-      PageFile file,
       MemoryGovernor governor,
       MemoryScope scope,
       IndexCapabilities capabilities) {
-    return open(catalog, metadata, tables, file, governor, scope, capabilities, DEFAULT_LOAD_WAIT);
+    return open(
+        snapshot, catalog, metadata, tables, governor, scope, capabilities, DEFAULT_LOAD_WAIT);
   }
 
   static IndexStore open(
+      ReadSnapshot snapshot,
       Catalog catalog,
       StorageMetadata metadata,
       Map<Long, NodeTable> tables,
-      PageFile file,
       MemoryGovernor governor,
       MemoryScope scope,
       IndexCapabilities capabilities,
@@ -84,16 +94,19 @@ public final class IndexStore implements AutoCloseable {
     if (loadWait == null || loadWait.isNegative() || loadWait.isZero()) {
       throw new IllegalArgumentException("load wait must be a positive duration");
     }
-    if (catalog == null
+    if (snapshot == null
+        || catalog == null
         || metadata == null
         || tables == null
-        || file == null
         || governor == null
         || scope == null) {
-      throw new IllegalArgumentException("catalog, metadata, tables, file, governor, and scope");
+      throw new IllegalArgumentException(
+          "snapshot, catalog, metadata, tables, governor, and scope");
     }
-    PendingWalArtifacts.requireClean(file.path());
-    IndexStore store = new IndexStore(file, governor, scope, capabilities);
+    for (NodeTable table : tables.values()) {
+      snapshot.requireFile(table.file(), "index store over " + table.tableName());
+    }
+    IndexStore store = new IndexStore(snapshot, governor, scope, capabilities);
     List<IndexDescriptor> descriptors = IndexMetadataReader.read(catalog, metadata, capabilities);
     Map<Long, LinkedHashMap<String, IndexSlot>> slotsByTable = new LinkedHashMap<>();
     List<IndexSlot> allSlots = new ArrayList<>();
@@ -372,6 +385,11 @@ public final class IndexStore implements AutoCloseable {
 
   IndexCapabilities capabilities() {
     return capabilities;
+  }
+
+  /** The read snapshot the store was opened in; lazy loads and rebuilds read inside it. */
+  ReadSnapshot snapshot() {
+    return snapshot;
   }
 
   PageFile file() {

@@ -149,7 +149,13 @@ class CsrPlaceholdersTest {
       UnsupportedFeatureException failure =
           assertThrows(
               UnsupportedFeatureException.class,
-              () -> table.scan(RelDirection.FWD, List.of(0, 1, 2), governor, null));
+              () ->
+                  table.scan(
+                      TestReads.snapshot(table),
+                      RelDirection.FWD,
+                      List.of(0, 1, 2),
+                      governor,
+                      null));
       assertEquals("LBJ-storage-rel-table", failure.diagnosticId());
       assertEquals(0, built.file().outstandingLeases());
     }
@@ -170,7 +176,13 @@ class CsrPlaceholdersTest {
       UnsupportedFeatureException failure =
           assertThrows(
               UnsupportedFeatureException.class,
-              () -> table.scan(RelDirection.FWD, List.of(0, 1, 2), governor, null));
+              () ->
+                  table.scan(
+                      TestReads.snapshot(table),
+                      RelDirection.FWD,
+                      List.of(0, 1, 2),
+                      governor,
+                      null));
       assertEquals("LBJ-storage-rel-table", failure.diagnosticId());
       assertEquals(0, built.file().outstandingLeases());
     }
@@ -190,7 +202,13 @@ class CsrPlaceholdersTest {
       UnsupportedFeatureException failure =
           assertThrows(
               UnsupportedFeatureException.class,
-              () -> table.scan(RelDirection.FWD, List.of(0, 1, 2), governor, null));
+              () ->
+                  table.scan(
+                      TestReads.snapshot(table),
+                      RelDirection.FWD,
+                      List.of(0, 1, 2),
+                      governor,
+                      null));
       assertEquals("LBJ-storage-rel-table", failure.diagnosticId());
       assertEquals(0, built.file().outstandingLeases());
     }

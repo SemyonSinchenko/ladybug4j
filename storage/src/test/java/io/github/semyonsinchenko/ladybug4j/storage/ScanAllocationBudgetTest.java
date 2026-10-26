@@ -1,0 +1,294 @@
+package io.github.semyonsinchenko.ladybug4j.storage;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import io.github.semyonsinchenko.ladybug4j.common.compat.InternalId;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
+import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
+import io.github.semyonsinchenko.ladybug4j.common.testing.AllocationBudget;
+import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
+import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunkPool;
+import io.github.semyonsinchenko.ladybug4j.common.vector.PooledBatch;
+import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
+import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.io.TempDir;
+
+/**
+ * Steady-state allocation budgets of the storage read paths: a warm node scan over pooled chunks
+ * and a warm CSR expansion allocate per batch at most the stage-15 per-borrow shell constant plus
+ * the documented scan-state allowance, independent of the batch row count, with no native
+ * allocation or arena creation per batch; a repeated range count allocates nothing per call.
+ */
+class ScanAllocationBudgetTest {
+
+  /**
+   * Row-count independence tolerance: the small and full batches run different code paths (bound
+   * re-initialization, run grouping), whose escape-analysis outcome can differ by a few shells
+   * under parallel test load; a single object per row would cost at least 32 KiB per full batch.
+   */
+  private static final long ROW_COUNT_TOLERANCE_BYTES = 256;
+
+  /** A scan table of {@code rows} rows: bit-packed INT64, nullable DATE, and dictionary STRING. */
+  private static SyntheticScanTable.Opened table(Path dir, String name, int rows)
+      throws java.io.IOException {
+    java.nio.file.Files.createDirectories(dir);
+    long[] ints = new long[rows];
+    long[] dates = new long[rows];
+    boolean[] dateNulls = new boolean[rows];
+    long[] strings = new long[rows];
+    for (int i = 0; i < rows; i++) {
+      ints[i] = 1_000 + i * 7L;
+      dates[i] = 18_000 + i % 400;
+      dateNulls[i] = i % 5 == 0;
+      strings[i] = SyntheticScanTable.encodeString("v" + (i % 37));
+    }
+    return SyntheticScanTable.named(name)
+        .column(
+            "i",
+            SyntheticScanTable.INT64_TYPE,
+            ints,
+            null,
+            SyntheticScanTable.SegmentCodec.BITPACKED)
+        .column(
+            "d",
+            SyntheticScanTable.DATE_TYPE,
+            dates,
+            dateNulls,
+            SyntheticScanTable.SegmentCodec.UNCOMPRESSED)
+        .column(
+            "s",
+            SyntheticScanTable.STRING_TYPE,
+            strings,
+            null,
+            SyntheticScanTable.SegmentCodec.DICTIONARY)
+        .build(dir);
+  }
+
+  /** One node-scan batch per call over a pooled chunk; rewinds the scan at the end of a pass. */
+  private static final class NodeBatch implements Runnable {
+    private final NodeTableScanState scan;
+    private final DataChunkPool pool;
+    private long rows;
+
+    NodeBatch(NodeTableScanState scan, DataChunkPool pool) {
+      this.scan = scan;
+      this.pool = pool;
+    }
+
+    @Override
+    public void run() {
+      PooledBatch batch = pool.acquire();
+      DataChunk chunk = batch.chunk();
+      if (!scan.next(chunk)) {
+        scan.restart();
+        scan.next(chunk);
+      }
+      rows += chunk.rowCount();
+      batch.close();
+    }
+  }
+
+  @Test
+  @Timeout(300)
+  void nodeScanBatchesStayWithinTheBudget(@TempDir Path dir) throws Exception {
+    SyntheticScanTable.Opened small = table(dir.resolve("small"), "small", 16);
+    SyntheticScanTable.Opened large =
+        table(dir.resolve("large"), "large", 2 * SystemConfig.DEFAULT_VECTOR_CAPACITY);
+    MemoryMetrics metrics = new MemoryMetrics();
+    MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, metrics);
+    try (PageFile smallFile = small.file();
+        PageFile largeFile = large.file()) {
+      for (List<Integer> projection :
+          List.of(List.of(0), List.of(1), List.of(2), List.of(-1, 0, 1, 2))) {
+        runNodeBudget(small, large, smallFile, largeFile, projection, governor, metrics);
+      }
+    }
+  }
+
+  private static void runNodeBudget(
+      SyntheticScanTable.Opened small,
+      SyntheticScanTable.Opened large,
+      PageFile smallFile,
+      PageFile largeFile,
+      List<Integer> projection,
+      MemoryGovernor governor,
+      MemoryMetrics metrics) {
+    try (MemoryScope scope = MemoryScope.create("node-budget", ScopeRole.WORKER);
+        NodeTableScanState smallScan =
+            small.table().scan(smallFile.acquireReadSnapshot(), projection, governor, scope);
+        NodeTableScanState largeScan =
+            large.table().scan(largeFile.acquireReadSnapshot(), projection, governor, scope);
+        DataChunkPool smallPool =
+            DataChunkPool.create(
+                "small", 1, SystemConfig.DEFAULT_VECTOR_CAPACITY, governor, scope);
+        DataChunkPool largePool =
+            DataChunkPool.create(
+                "large", 1, SystemConfig.DEFAULT_VECTOR_CAPACITY, governor, scope)) {
+      smallPool.defineShape(smallScan.vectorLayouts());
+      largePool.defineShape(largeScan.vectorLayouts());
+      NodeBatch few = new NodeBatch(smallScan, smallPool);
+      NodeBatch many = new NodeBatch(largeScan, largePool);
+      for (int i = 0; i < AllocationBudget.DEFAULT_WARMUP; i++) {
+        few.run();
+        many.run();
+      }
+      MemoryMetrics.Snapshot before = metrics.snapshot();
+      long fewBytes = AllocationBudget.bytesPerIteration(few);
+      long manyBytes = AllocationBudget.bytesPerIteration(many);
+      MemoryMetrics.Snapshot after = metrics.snapshot();
+      String what = "node scan " + projection;
+      assertEquals(before.ownersAllocated(), after.ownersAllocated(), what + " native allocation");
+      assertEquals(before.arenasCreated(), after.arenasCreated(), what + " arena creation");
+      AllocationBudget.assertRowCountIndependent(
+          what, fewBytes, manyBytes, ROW_COUNT_TOLERANCE_BYTES);
+      long budget =
+          DataChunkPool.borrowShellBudgetBytes(projection.size())
+              + NodeTableScanState.SCAN_STATE_BUDGET_BYTES;
+      assertTrue(
+          manyBytes <= budget,
+          what + " allocated " + manyBytes + " heap bytes per batch; budget " + budget);
+      assertTrue(many.rows > few.rows);
+    }
+  }
+
+  /** One expansion batch per call; re-initializes the bound batch once it is exhausted. */
+  private static final class CsrBatch implements Runnable {
+    private final RelTableScanState scan;
+    private final ValueVector bound;
+    private final DataChunkPool pool;
+    private long children;
+
+    CsrBatch(RelTableScanState scan, ValueVector bound, DataChunkPool pool) {
+      this.scan = scan;
+      this.bound = bound;
+      this.pool = pool;
+    }
+
+    @Override
+    public void run() {
+      PooledBatch batch = pool.acquire();
+      DataChunk chunk = batch.chunk();
+      int produced = scan.next(chunk);
+      if (produced < 0) {
+        scan.init(bound);
+        produced = scan.next(chunk);
+      }
+      children += produced;
+      batch.close();
+    }
+  }
+
+  private static ValueVector boundBatch(
+      DataChunk chunk, long tableId, long[] nodes, MemoryGovernor governor, MemoryScope scope) {
+    ValueVector ids =
+        ValueVector.allocate(
+            VectorLayout.internalId(), chunk.capacity(), chunk.state(), governor, scope);
+    chunk.setVector(0, ids);
+    chunk.reset(nodes.length);
+    for (int i = 0; i < nodes.length; i++) {
+      ids.setId(i, new InternalId(tableId, nodes[i]));
+    }
+    return ids;
+  }
+
+  @Test
+  @Timeout(300)
+  void csrExpansionBatchesAndCountsStayWithinTheBudget() {
+    long[] hub = {7};
+    long[] lowDegree = new long[SystemConfig.DEFAULT_VECTOR_CAPACITY];
+    for (int i = 0; i < lowDegree.length; i++) {
+      lowDegree[i] = 20_000 + i;
+    }
+    MemoryMetrics metrics = new MemoryMetrics();
+    MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, metrics);
+    try (MidScaleFixtures.Opened opened = MidScaleFixtures.open();
+        MemoryScope scope = MemoryScope.create("csr-budget", ScopeRole.WORKER)) {
+      RelTable knows = opened.relTable("KNOWS");
+      List<Integer> projection = List.of(0, 1, 2);
+      List<VectorLayout> layouts = new ArrayList<>();
+      layouts.add(VectorLayout.internalId());
+      layouts.add(VectorLayout.internalId());
+      layouts.add(Column.layoutOf(knows.columnType(2), "KNOWS", 2, knows.columnName(2)));
+      try (RelTableScanState hubScan =
+              knows.scan(
+                  opened.file().acquireReadSnapshot(),
+                  RelDirection.FWD,
+                  projection,
+                  governor,
+                  scope);
+          RelTableScanState lowScan =
+              knows.scan(
+                  opened.file().acquireReadSnapshot(),
+                  RelDirection.FWD,
+                  projection,
+                  governor,
+                  scope);
+          RelTableScanState small =
+              knows.scan(
+                  opened.file().acquireReadSnapshot(),
+                  RelDirection.FWD,
+                  projection,
+                  governor,
+                  scope);
+          DataChunk hubBound =
+              DataChunk.create(SystemConfig.DEFAULT_VECTOR_CAPACITY, governor, scope);
+          DataChunk lowBound =
+              DataChunk.create(SystemConfig.DEFAULT_VECTOR_CAPACITY, governor, scope);
+          DataChunk smallBound =
+              DataChunk.create(SystemConfig.DEFAULT_VECTOR_CAPACITY, governor, scope);
+          DataChunkPool pool =
+              DataChunkPool.create(
+                  "csr", 1, SystemConfig.DEFAULT_VECTOR_CAPACITY, governor, scope)) {
+        pool.defineShape(layouts);
+        ValueVector hubIds = boundBatch(hubBound, knows.srcTableId(), hub, governor, scope);
+        ValueVector lowIds = boundBatch(lowBound, knows.srcTableId(), lowDegree, governor, scope);
+        ValueVector smallIds =
+            boundBatch(smallBound, knows.srcTableId(), new long[] {3}, governor, scope);
+        hubScan.init(hubIds);
+        lowScan.init(lowIds);
+        small.init(smallIds);
+        CsrBatch hubBatch = new CsrBatch(hubScan, hubIds, pool);
+        CsrBatch lowBatch = new CsrBatch(lowScan, lowIds, pool);
+        CsrBatch smallBatch = new CsrBatch(small, smallIds, pool);
+        for (int i = 0; i < AllocationBudget.DEFAULT_WARMUP; i++) {
+          hubBatch.run();
+          lowBatch.run();
+          smallBatch.run();
+        }
+        MemoryMetrics.Snapshot before = metrics.snapshot();
+        long hubBytes = AllocationBudget.bytesPerIteration(hubBatch);
+        long lowBytes = AllocationBudget.bytesPerIteration(lowBatch);
+        long smallBytes = AllocationBudget.bytesPerIteration(smallBatch);
+        MemoryMetrics.Snapshot after = metrics.snapshot();
+        assertEquals(before.ownersAllocated(), after.ownersAllocated(), "native allocation");
+        assertEquals(before.arenasCreated(), after.arenasCreated(), "arena creation");
+        long budget =
+            DataChunkPool.borrowShellBudgetBytes(projection.size())
+                + NodeTableScanState.SCAN_STATE_BUDGET_BYTES;
+        for (long measured : new long[] {hubBytes, lowBytes, smallBytes}) {
+          assertTrue(measured <= budget, "CSR batch allocated " + measured + "; budget " + budget);
+        }
+        AllocationBudget.assertRowCountIndependent(
+            "CSR expansion", smallBytes, hubBytes, ROW_COUNT_TOLERANCE_BYTES);
+        assertTrue(hubBatch.children > smallBatch.children);
+
+        long counted =
+            AllocationBudget.bytesPerIteration(
+                () -> {
+                  if (lowScan.count(20_000, 20_000 + SystemConfig.DEFAULT_VECTOR_CAPACITY) < 0) {
+                    throw new AssertionError();
+                  }
+                });
+        assertTrue(counted <= 16, "repeated range count allocated " + counted + " bytes per call");
+      }
+    }
+  }
+}

@@ -23,23 +23,25 @@ class NodeScanWideBitpackingTest {
           IndexFixtures.openAt(
               IndexFixtures.database(), governor, scope, IndexCapabilities.CLOSED)) {
         NodeTable comment = opened.table("Comment");
-        NodeTableScanState scan = comment.scan(List.of(1));
-        DataChunk chunk = DataChunk.create(SystemConfig.DEFAULT_VECTOR_CAPACITY, governor, scope);
-        chunk.setVector(
-            0,
-            ValueVector.allocate(
-                scan.vectorLayouts().get(0), chunk.capacity(), chunk.state(), governor, scope));
-        List<Long> values = new ArrayList<>();
-        try {
-          while (scan.next(chunk)) {
-            for (int row = 0; row < chunk.rowCount(); row++) {
-              values.add(chunk.vector(0).getLong(row));
+        try (NodeTableScanState scan = TestReads.scan(comment, List.of(1))) {
+          DataChunk chunk = DataChunk.create(SystemConfig.DEFAULT_VECTOR_CAPACITY, governor, scope);
+          chunk.setVector(
+              0,
+              ValueVector.allocate(
+                  scan.vectorLayouts().get(0), chunk.capacity(), chunk.state(), governor, scope));
+          List<Long> values = new ArrayList<>();
+          try {
+            while (scan.next(chunk)) {
+              for (int row = 0; row < chunk.rowCount(); row++) {
+                values.add(chunk.vector(0).getLong(row));
+              }
             }
+          } finally {
+            chunk.close();
           }
-        } finally {
-          chunk.close();
+          assertEquals(
+              List.of(0L, 1L, 17L, 17L, 1000L, Long.MAX_VALUE, -5L, Long.MIN_VALUE), values);
         }
-        assertEquals(List.of(0L, 1L, 17L, 17L, 1000L, Long.MAX_VALUE, -5L, Long.MIN_VALUE), values);
       }
     }
   }

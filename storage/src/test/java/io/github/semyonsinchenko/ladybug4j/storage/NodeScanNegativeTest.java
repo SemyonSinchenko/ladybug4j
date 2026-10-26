@@ -106,21 +106,23 @@ class NodeScanNegativeTest {
       }
       assertNotNull(storage);
       NodeTable table = NodeTable.open(entry, storage, copy);
-      NodeTableScanState scan = table.scan(List.of(5));
-      DataChunk chunk = DataChunk.create(SystemConfig.DEFAULT_VECTOR_CAPACITY, governor, scope);
-      chunk.setVector(
-          0,
-          ValueVector.allocate(
-              scan.vectorLayouts().get(0), chunk.capacity(), chunk.state(), governor, scope));
-      try {
-        // The mutated offset fails the dictionary validation before any row is published.
-        assertThrows(FormatException.class, () -> assertTrue(scan.next(chunk)));
-        assertEquals(0, copy.outstandingLeases());
-      } finally {
-        chunk.close();
-        copy.close();
+      try (NodeTableScanState scan = TestReads.scan(table, List.of(5))) {
+        DataChunk chunk = DataChunk.create(SystemConfig.DEFAULT_VECTOR_CAPACITY, governor, scope);
+        chunk.setVector(
+            0,
+            ValueVector.allocate(
+                scan.vectorLayouts().get(0), chunk.capacity(), chunk.state(), governor, scope));
+        try {
+          // The mutated offset fails the dictionary validation before any row is published.
+          assertThrows(FormatException.class, () -> assertTrue(scan.next(chunk)));
+          assertEquals(0, scan.frames().outstandingPins());
+        } finally {
+          chunk.close();
+          copy.close();
+        }
+        assertEquals(before, NodeScanFixtures.sha256(file));
       }
-      assertEquals(before, NodeScanFixtures.sha256(file));
+      assertEquals(0, copy.outstandingLeases());
     } finally {
       if (copy.outstandingLeases() > 0) {
         copy.close();

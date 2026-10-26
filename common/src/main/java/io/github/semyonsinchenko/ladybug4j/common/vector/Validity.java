@@ -95,17 +95,75 @@ public final class Validity {
 
   /**
    * Copies {@code bits} bits from {@code src} at {@code srcBit} into {@code dst} at {@code dstBit}.
-   * Both ranges may be unaligned; only the copied bits are written.
+   * Both ranges may be unaligned; only the copied bits are written, up to 64 bits per step.
    */
   public static void copyRange(
       MemorySegment src, long srcBit, MemorySegment dst, long dstBit, long bits) {
     checkBits(bits);
-    for (long i = 0; i < bits; i++) {
-      if (isValid(src, srcBit + i)) {
-        setValid(dst, dstBit + i);
-      } else {
-        setNull(dst, dstBit + i);
+    checkCopy(src, srcBit, dst, dstBit, bits);
+    long done = 0;
+    while (done < bits) {
+      long to = dstBit + done;
+      int step = (int) Math.min(64 - (to & 63), bits - done);
+      storeBits(dst, to, step, loadBits(src, srcBit + done, step));
+      done += step;
+    }
+  }
+
+  /**
+   * Copies {@code bits} native Ladybug null bits ({@code 1} = null) from {@code nativeNulls} at
+   * {@code srcBit} into Arrow-polarity {@code validity} at {@code dstBit}, inverting each bit once
+   * and a word at a time. Both ranges may be unaligned. The destination bits after the copied range
+   * up to the next 64-bit boundary are zeroed, so a producer that writes rows in ascending order
+   * always leaves a clean publication tail. Returns whether any written validity bit is zero (a
+   * null).
+   */
+  public static boolean copyInverted(
+      MemorySegment nativeNulls, long srcBit, MemorySegment validity, long dstBit, long bits) {
+    checkBits(bits);
+    checkCopy(nativeNulls, srcBit, validity, dstBit, bits);
+    long nullBits = 0;
+    long done = 0;
+    while (done < bits) {
+      long to = dstBit + done;
+      int step = (int) Math.min(64 - (to & 63), bits - done);
+      long nativeWord = loadBits(nativeNulls, srcBit + done, step);
+      nullBits |= nativeWord;
+      done += step;
+      long end = to + step;
+      int tail = 0;
+      if (done == bits && (end & 63) != 0) {
+        // Final partial word: zero the rest of the word (inside the bitmap) in the same store.
+        tail = (int) Math.min(64 - (end & 63), (validity.byteSize() << 3) - end);
       }
+      storeBits(validity, to, step + tail, ~nativeWord & mask(step));
+    }
+    return nullBits != 0;
+  }
+
+  private static long mask(int bits) {
+    return bits == 64 ? -1L : (1L << bits) - 1;
+  }
+
+  private static void checkCopy(
+      MemorySegment src, long srcBit, MemorySegment dst, long dstBit, long bits) {
+    if (srcBit < 0 || dstBit < 0) {
+      throw new IllegalArgumentException("negative bit index: " + srcBit + ", " + dstBit);
+    }
+    // Both ranges are checked before the first write, so a rejected copy changes nothing.
+    if (srcBit + bits > src.byteSize() << 3 || dstBit + bits > dst.byteSize() << 3) {
+      throw new IndexOutOfBoundsException(
+          "bit copy of "
+              + bits
+              + " bits from bit "
+              + srcBit
+              + " to bit "
+              + dstBit
+              + " leaves a "
+              + src.byteSize()
+              + "-byte source or "
+              + dst.byteSize()
+              + "-byte target");
     }
   }
 

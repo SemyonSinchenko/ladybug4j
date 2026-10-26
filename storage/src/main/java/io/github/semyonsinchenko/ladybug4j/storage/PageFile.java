@@ -37,6 +37,7 @@ public final class PageFile implements AutoCloseable {
   private final List<String> leakReports = new ArrayList<>();
   private boolean closed;
   private int outstandingLeases;
+  private long snapshotChecks;
 
   private PageFile(Path path, FileChannel channel, long fileSizeBytes) {
     this.path = path;
@@ -46,13 +47,17 @@ public final class PageFile implements AutoCloseable {
   }
 
   /**
-   * Opens {@code path} read-only after the platform gate. The file must be a non-empty multiple of
-   * the pinned page size, exactly like a native checkpointed database file.
+   * Opens {@code path} read-only after the platform gate and the pending-artifact guard. The file
+   * must be a non-empty multiple of the pinned page size, exactly like a native checkpointed
+   * database file.
    *
+   * @throws PendingWalArtifacts.PendingArtifactException when a WAL or shadow sibling exists; the
+   *     channel is never opened
    * @throws FormatException when the file cannot be read or is not page-structured
    */
   public static PageFile open(Path path) {
     PlatformSupport.requireSupported();
+    PendingWalArtifacts.requireClean(path);
     FileChannel channel;
     long size;
     try {
@@ -95,6 +100,32 @@ public final class PageFile implements AutoCloseable {
     return filePageCount;
   }
 
+  /**
+   * Acquires a read snapshot: repeats the pending-artifact existence check exactly once and returns
+   * the token that every storage read entry point requires. Reads inside the snapshot perform no
+   * further file-system checks, so an artifact that appears later is detected no later than the
+   * next acquisition.
+   *
+   * @throws PendingWalArtifacts.PendingArtifactException with the same diagnostic as {@link #open}
+   */
+  public ReadSnapshot acquireReadSnapshot() {
+    synchronized (this) {
+      if (closed) {
+        throw new FormatException("page source is closed; no new read snapshots");
+      }
+    }
+    PendingWalArtifacts.requireClean(path);
+    synchronized (this) {
+      snapshotChecks++;
+      return new ReadSnapshot(this, snapshotChecks);
+    }
+  }
+
+  /** The number of pending-artifact checks run by {@link #acquireReadSnapshot()}. */
+  public synchronized long snapshotChecks() {
+    return snapshotChecks;
+  }
+
   /** Leases a validated bounded range of pages. */
   public synchronized Lease lease(PageRange range) {
     if (closed) {
@@ -114,6 +145,14 @@ public final class PageFile implements AutoCloseable {
   /** Leases exactly one page. */
   public Lease leasePage(int pageIdx) {
     return lease(PageRange.exact(pageIdx));
+  }
+
+  /** Leases every page of the file, for a scan state's long-lived page-access frames. */
+  public Lease leaseWholeFile() {
+    if (filePageCount > Integer.MAX_VALUE) {
+      throw new FormatException("file of " + filePageCount + " pages exceeds the page index range");
+    }
+    return lease(new PageRange(0, (int) filePageCount));
   }
 
   /** Leases the page range holding the page-zero header. */
@@ -200,6 +239,19 @@ public final class PageFile implements AutoCloseable {
 
     /** Reads one leased page into {@code dest} at {@code destOffset}. */
     public void readPage(int indexWithinLease, byte[] dest, int destOffset) {
+      if (destOffset < 0 || destOffset > dest.length - SystemConfig.PAGE_SIZE) {
+        throw new FormatException("destination holds no room for one page at offset " + destOffset);
+      }
+      readPage(indexWithinLease, ByteBuffer.wrap(dest, destOffset, SystemConfig.PAGE_SIZE));
+    }
+
+    /**
+     * Reads one leased page into the {@value SystemConfig#PAGE_SIZE} bytes remaining in {@code
+     * dest}, which may be a reused direct buffer over governed native frame memory. Takes no
+     * monitor: positioned channel reads share no position, and the lease range was validated when
+     * the lease was granted.
+     */
+    public void readPage(int indexWithinLease, ByteBuffer dest) {
       if (leaseClosed) {
         throw new FormatException("page lease is closed");
       }
@@ -207,13 +259,12 @@ public final class PageFile implements AutoCloseable {
         throw new FormatException(
             "page index " + indexWithinLease + " leaves the leased range " + range);
       }
-      if (destOffset < 0 || destOffset > dest.length - SystemConfig.PAGE_SIZE) {
-        throw new FormatException("destination holds no room for one page at offset " + destOffset);
+      if (dest.remaining() != SystemConfig.PAGE_SIZE) {
+        throw new FormatException("destination holds " + dest.remaining() + " bytes, not one page");
       }
       long fileOffset =
           (long) range.startPageIdx() * SystemConfig.PAGE_SIZE
               + (long) indexWithinLease * SystemConfig.PAGE_SIZE;
-      ByteBuffer buffer = ByteBuffer.wrap(dest, destOffset, SystemConfig.PAGE_SIZE);
       try {
         long expectedEnd = fileOffset + SystemConfig.PAGE_SIZE;
         if (expectedEnd > fileSizeBytes) {
@@ -221,8 +272,8 @@ public final class PageFile implements AutoCloseable {
               "page read [" + fileOffset + ", " + expectedEnd + ") leaves the file");
         }
         int totalRead = 0;
-        while (buffer.hasRemaining()) {
-          int read = channel.read(buffer, fileOffset + totalRead);
+        while (dest.hasRemaining()) {
+          int read = channel.read(dest, fileOffset + totalRead);
           if (read < 0) {
             break;
           }

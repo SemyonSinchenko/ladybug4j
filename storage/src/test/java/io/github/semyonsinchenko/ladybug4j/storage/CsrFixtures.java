@@ -68,7 +68,6 @@ final class CsrFixtures {
 
   private static Opened openVerified(Path path, String relName) {
     String databaseName = path.getFileName().toString();
-    PendingWalArtifacts.requireClean(path);
     PageFile file = PageFile.open(path);
     try {
       byte[] pageZero;

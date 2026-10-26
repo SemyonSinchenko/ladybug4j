@@ -6,7 +6,9 @@ import io.github.semyonsinchenko.ladybug4j.catalog.LogicalTypeFrame;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.SerializedLogicalType;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
+import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
 import io.github.semyonsinchenko.ladybug4j.common.support.StateOwnership;
 import io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry;
 import java.util.ArrayList;
@@ -47,8 +49,11 @@ public final class RelTable implements StorageTable {
           "read-only directional CSR relationship reads of clean v0.21.1 files: persisted "
               + "directions, internal-ID neighbor/_ID columns, projected properties, packed "
               + "one-hop expansion with an owned descriptor on the output chunk, and exact "
-              + "degree/count helpers; writes, recursive traversal, and index-backed access are "
-              + "not delivered");
+              + "degree/count helpers, all inside a read snapshot; writes, recursive traversal, "
+              + "and index-backed access are not delivered");
+
+  /** The private governor limit of one allocating degree/count boundary helper call. */
+  private static final long BOUNDARY_HELPER_LIMIT_BYTES = 64L << 20;
 
   private final String tableName;
   private final long relTableId;
@@ -261,6 +266,11 @@ public final class RelTable implements StorageTable {
     return out;
   }
 
+  /** The persisted collection of one stored direction, for storage-internal inspection. */
+  RelTableData directionData(RelDirection direction) {
+    return requireDirection(direction);
+  }
+
   /** The persisted collection, or the stable unsupported-feature refusal. */
   private RelTableData requireDirection(RelDirection direction) {
     RelTableData data = directions.get(direction);
@@ -274,16 +284,19 @@ public final class RelTable implements StorageTable {
 
   /**
    * Opens a reusable worker-local scan over {@code columnIds} (relationship column ids in output
-   * order). The projection must include the neighbor-ID column 0. {@code mask} may be {@code null}.
-   * The governor/scope own the packed descriptor's off-heap buffers.
+   * order) inside {@code snapshot}, which must have been acquired on this table's file. The
+   * projection must include the neighbor-ID column 0. {@code mask} may be {@code null}. The
+   * governor/scope own the scan state's page-access frames and the packed descriptor's off-heap
+   * buffers.
    */
   public RelTableScanState scan(
+      ReadSnapshot snapshot,
       RelDirection direction,
       List<Integer> columnIds,
       SemiMask mask,
       MemoryGovernor governor,
       MemoryScope scope) {
-    requireCleanArtifacts();
+    requireSnapshot(snapshot);
     if (columnIds.isEmpty()) {
       throw new FormatException(tableName + ": a scan must project at least one column");
     }
@@ -343,32 +356,45 @@ public final class RelTable implements StorageTable {
 
   /** Convenience overload without a neighbor mask. */
   public RelTableScanState scan(
-      RelDirection direction, List<Integer> columnIds, MemoryGovernor governor, MemoryScope scope) {
-    return scan(direction, columnIds, null, governor, scope);
+      ReadSnapshot snapshot,
+      RelDirection direction,
+      List<Integer> columnIds,
+      MemoryGovernor governor,
+      MemoryScope scope) {
+    return scan(snapshot, direction, columnIds, null, governor, scope);
   }
 
   /**
    * The exact visible degree of {@code nodeOffset} in {@code direction}. Header lengths are used
-   * only when the group's visibility tracks no hidden row and no neighbor mask applies.
+   * only when the group's visibility tracks no hidden row and no neighbor mask applies. This and
+   * the other degree/count overloads are allocating boundary helpers that open a temporary scan
+   * state per call; hot paths use {@link RelTableScanState#degree} and {@link
+   * RelTableScanState#count}.
    */
-  public long degree(RelDirection direction, long nodeOffset) {
-    return degree(direction, nodeOffset, null, new ScanMetrics());
+  public long degree(ReadSnapshot snapshot, RelDirection direction, long nodeOffset) {
+    return degree(snapshot, direction, nodeOffset, null, new ScanMetrics());
   }
 
   /** Exact visible degree with an optional neighbor mask. */
-  public long degree(RelDirection direction, long nodeOffset, SemiMask mask) {
-    return degree(direction, nodeOffset, mask, new ScanMetrics());
+  public long degree(
+      ReadSnapshot snapshot, RelDirection direction, long nodeOffset, SemiMask mask) {
+    return degree(snapshot, direction, nodeOffset, mask, new ScanMetrics());
   }
 
   /**
    * Exact visible degree with an optional neighbor mask and caller-owned decode accounting. The
    * metrics receive pages read, header/data values decoded, and empty-mask skips for this helper.
    */
-  public long degree(RelDirection direction, long nodeOffset, SemiMask mask, ScanMetrics metrics) {
+  public long degree(
+      ReadSnapshot snapshot,
+      RelDirection direction,
+      long nodeOffset,
+      SemiMask mask,
+      ScanMetrics metrics) {
     if (metrics == null) {
       throw new IllegalArgumentException("metrics");
     }
-    requireCleanArtifacts();
+    requireSnapshot(snapshot);
     RelTableData data = requireDirection(direction);
     long rows = boundRowCount(data);
     if (nodeOffset < 0 || nodeOffset >= rows) {
@@ -382,31 +408,26 @@ public final class RelTable implements StorageTable {
               + rows
               + " rows");
     }
+    if (mask != null && mask.isEnabled() && mask.getNumMaskedNodes() == 0) {
+      metrics.recordPagesSkipped(ScanMetrics.SkipReason.SEMI_MASK_EMPTY, 1);
+      return 0;
+    }
     CsrGroup group = data.groupFor(nodeOffset);
     if (group == null || group.isEmpty()) {
       return 0;
     }
-    int nodeInGroup = (int) (nodeOffset % SystemConfig.NODE_GROUP_SIZE);
-    return RelTableScanState.countRange(
-        group,
-        direction,
-        nodeInGroup,
-        nodeInGroup + 1,
-        mask,
-        data.neighborTableId(),
-        neighborRowCount(data),
-        file,
-        metrics);
+    return countWithTemporaryState(data, mask, metrics, nodeOffset, nodeOffset + 1);
   }
 
   /** The exact visible degree summed over {@code [start, endExclusive)}. */
-  public long count(RelDirection direction, long start, long endExclusive) {
-    return count(direction, start, endExclusive, null, new ScanMetrics());
+  public long count(ReadSnapshot snapshot, RelDirection direction, long start, long endExclusive) {
+    return count(snapshot, direction, start, endExclusive, null, new ScanMetrics());
   }
 
   /** Exact visible degree summed over a half-open bound-node range with an optional mask. */
-  public long count(RelDirection direction, long start, long endExclusive, SemiMask mask) {
-    return count(direction, start, endExclusive, mask, new ScanMetrics());
+  public long count(
+      ReadSnapshot snapshot, RelDirection direction, long start, long endExclusive, SemiMask mask) {
+    return count(snapshot, direction, start, endExclusive, mask, new ScanMetrics());
   }
 
   /**
@@ -414,11 +435,16 @@ public final class RelTable implements StorageTable {
    * caller-owned decode accounting.
    */
   public long count(
-      RelDirection direction, long start, long endExclusive, SemiMask mask, ScanMetrics metrics) {
+      ReadSnapshot snapshot,
+      RelDirection direction,
+      long start,
+      long endExclusive,
+      SemiMask mask,
+      ScanMetrics metrics) {
     if (metrics == null) {
       throw new IllegalArgumentException("metrics");
     }
-    requireCleanArtifacts();
+    requireSnapshot(snapshot);
     if (endExclusive < start) {
       throw new IllegalArgumentException(
           "count range [" + start + ", " + endExclusive + ") is reversed");
@@ -439,37 +465,48 @@ public final class RelTable implements StorageTable {
               + boundRows
               + " rows");
     }
-    long total = 0;
-    long node = start;
-    while (node < endExclusive) {
-      long groupIndex = node / SystemConfig.NODE_GROUP_SIZE;
-      long groupEnd = Math.min(endExclusive, (groupIndex + 1) * SystemConfig.NODE_GROUP_SIZE);
-      CsrGroup group = data.groupFor(node);
-      if (group != null && !group.isEmpty()) {
-        long groupBase = groupIndex * SystemConfig.NODE_GROUP_SIZE;
-        int from = (int) (node - groupBase);
-        int to = (int) (groupEnd - groupBase);
-        total =
-            Math.addExact(
-                total,
-                RelTableScanState.countRange(
-                    group,
-                    direction,
-                    from,
-                    to,
-                    mask,
-                    data.neighborTableId(),
-                    neighborRowCount(data),
-                    file,
-                    metrics));
-      }
-      node = groupEnd;
+    if (start == endExclusive) {
+      return 0;
     }
-    return total;
+    if (mask != null && mask.isEnabled() && mask.getNumMaskedNodes() == 0) {
+      metrics.recordPagesSkipped(ScanMetrics.SkipReason.SEMI_MASK_EMPTY, 1);
+      return 0;
+    }
+    return countWithTemporaryState(data, mask, metrics, start, endExclusive);
   }
 
-  private void requireCleanArtifacts() {
-    PendingWalArtifacts.requireClean(file.path());
+  /**
+   * Runs one degree or range count on a temporary single-use scan state under a private governor
+   * and scope. These helpers sit at the inspection and test boundary and allocate a state per call;
+   * hot callers keep a {@link RelTableScanState} and call its {@code count}/{@code degree}.
+   */
+  private long countWithTemporaryState(
+      RelTableData data, SemiMask mask, ScanMetrics metrics, long start, long endExclusive) {
+    MemoryGovernor governor = new MemoryGovernor(BOUNDARY_HELPER_LIMIT_BYTES, new MemoryMetrics());
+    try (MemoryScope scope = MemoryScope.create(tableName + "-count", ScopeRole.WORKER);
+        RelTableScanState state =
+            new RelTableScanState(
+                this,
+                data,
+                new int[] {0},
+                mask,
+                file,
+                boundRowCount(data),
+                neighborRowCount(data),
+                data.nextRelOffset(),
+                governor,
+                scope)) {
+      long result = state.count(start, endExclusive);
+      metrics.accumulate(state.metrics());
+      return result;
+    }
+  }
+
+  private void requireSnapshot(ReadSnapshot snapshot) {
+    if (snapshot == null) {
+      throw new IllegalArgumentException("snapshot");
+    }
+    snapshot.requireFile(file, tableName);
   }
 
   private long boundRowCount(RelTableData data) {

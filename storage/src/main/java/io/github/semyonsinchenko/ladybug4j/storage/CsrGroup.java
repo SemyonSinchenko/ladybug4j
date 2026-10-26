@@ -257,25 +257,28 @@ public final class CsrGroup {
       return;
     }
     StorageMetadata.ColumnChunkData first = offsetChunk.segments().get(0);
-    Column offsets =
-        Column.open(
-            tableName,
-            0,
-            "csrOffset",
-            first.dataType(),
-            offsetChunk,
-            file,
-            headerValues,
-            new ScanMetrics());
-    long[] terminal = new long[1];
-    offsets.decodeContiguous(headerValues - 1, 1, terminal, 0);
-    if (terminal[0] < 0 || terminal[0] != dataRows) {
+    long terminal;
+    try (PageFrames frames = PageFrames.transientFrames(file, 1, new ScanMetrics())) {
+      Column offsets =
+          Column.open(
+              tableName,
+              0,
+              "csrOffset",
+              first.dataType(),
+              offsetChunk,
+              frames,
+              null,
+              headerValues,
+              new ScanMetrics());
+      terminal = offsets.valueAt(headerValues - 1);
+    }
+    if (terminal < 0 || terminal != dataRows) {
       throw new FormatException(
           first.sourceLocation()
               + ": "
               + where
               + ": final CSR region end "
-              + terminal[0]
+              + terminal
               + " differs from the "
               + dataRows
               + " data rows");
@@ -439,6 +442,16 @@ public final class CsrGroup {
     return chunkSource(offsetChunk);
   }
 
+  /** The CSR offset header chunk, or {@code null} for an empty group. */
+  ColumnChunk offsetChunk() {
+    return offsetChunk;
+  }
+
+  /** The CSR length header chunk, or {@code null} for an empty group. */
+  ColumnChunk lengthChunk() {
+    return lengthChunk;
+  }
+
   /** The source location of the length header chunk, or {@code "unknown source"}. */
   String lengthSourceLocation() {
     return chunkSource(lengthChunk);
@@ -453,17 +466,18 @@ public final class CsrGroup {
     return chunk == null ? "unknown source" : chunk.sourceLocation();
   }
 
-  /** Opens the CSR offset header column for one scan's selective decode. */
-  Column openOffsetColumn(ScanMetrics metrics) {
-    return openHeaderColumn("csrOffset", offsetChunk, metrics);
+  /** Opens the CSR offset header column over one scan's page frames. */
+  Column openOffsetColumn(PageFrames frames, ScanMetrics metrics) {
+    return openHeaderColumn("csrOffset", offsetChunk, frames, metrics);
   }
 
-  /** Opens the CSR length header column for one scan's selective decode. */
-  Column openLengthColumn(ScanMetrics metrics) {
-    return openHeaderColumn("csrLength", lengthChunk, metrics);
+  /** Opens the CSR length header column over one scan's page frames. */
+  Column openLengthColumn(PageFrames frames, ScanMetrics metrics) {
+    return openHeaderColumn("csrLength", lengthChunk, frames, metrics);
   }
 
-  private Column openHeaderColumn(String name, ColumnChunk chunk, ScanMetrics metrics) {
+  private Column openHeaderColumn(
+      String name, ColumnChunk chunk, PageFrames frames, ScanMetrics metrics) {
     if (chunk == null) {
       return null;
     }
@@ -472,6 +486,6 @@ public final class CsrGroup {
     for (StorageMetadata.ColumnChunkData segment : chunk.segments()) {
       rows += segment.numValues();
     }
-    return Column.open(tableName, 0, name, first.dataType(), chunk, file, rows, metrics);
+    return Column.open(tableName, 0, name, first.dataType(), chunk, frames, null, rows, metrics);
   }
 }

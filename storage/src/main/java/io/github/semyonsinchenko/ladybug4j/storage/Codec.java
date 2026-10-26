@@ -1,5 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.storage;
 
+import java.lang.foreign.MemorySegment;
+
 /**
  * A compression codec contract for durable column and CSR chunks: one prepared decoder per native
  * {@code CompressionType} that turns segment pages back into values.
@@ -9,11 +11,12 @@ package io.github.semyonsinchenko.ladybug4j.storage;
  * unknown codes are rejected deterministically, never guessed. Pages hold an integral number of
  * values, so every decode call reads values that are fully contained in one page.
  *
- * <p>Decoded values land in a reusable {@code long[]} destination in value order: 64-bit slots
- * carry signed 64-bit, 32-bit, and boolean (0/1) payloads without boxing. Null handling is not a
- * codec concern; null side-chunks decode through the boolean-bit-packing or constant codec and
- * invert into Arrow-polarity validity in the column scanner. Constant segments occupy zero data
- * pages, so their decoders never touch the page argument.
+ * <p>Decoders read straight from a pinned read-only page segment and write little-endian values at
+ * the destination's physical width into execution or scratch memory, without an intermediate
+ * per-value buffer. Narrower stored values zero-extend into wider destinations. One-bit bodies
+ * (booleans and null side-chunks) decode through {@link #decodeBits}, which copies or inverts whole
+ * words into an Arrow bitmap. Constant segments occupy zero data pages, so their decoders never
+ * touch the page argument.
  *
  * <p>Lifetime: one codec instance per segment ({@code IMMUTABLE_PLAN} metadata bound); decoders
  * retain no pages, leases, or decoded bytes, so instances are reusable across scans.
@@ -49,10 +52,37 @@ public interface Codec {
   long numValuesPerPage(int pageSize);
 
   /**
-   * Decodes {@code numValues} values starting at value offset {@code offsetInPage} of one
-   * already-read {@code page} into {@code dst[dstOffset..]}. Implementations bound every read
-   * against the page before acting on it and fail deterministically with a diagnostic naming the
-   * segment's source location on truncated or impossible payloads.
+   * Decodes {@code count} values starting at value offset {@code offsetInPage} of one pinned {@code
+   * page} into {@code dst} at {@code dstByteOffset}, one {@code dstWidth}-byte little-endian value
+   * per row. Implementations bound every read against the page before acting on it and fail
+   * deterministically with a diagnostic naming the segment's source location on truncated or
+   * impossible payloads; they never form an address past the page.
    */
-  void decodePage(byte[] page, int offsetInPage, int numValues, long[] dst, int dstOffset);
+  void decode(
+      MemorySegment page,
+      int offsetInPage,
+      int count,
+      MemorySegment dst,
+      long dstByteOffset,
+      int dstWidth);
+
+  /**
+   * Decodes the single value at value offset {@code offsetInPage} of one pinned {@code page},
+   * zero-extended from its stored width, for open-time checks and sparse header reads.
+   */
+  long decodeOne(MemorySegment page, int offsetInPage);
+
+  /**
+   * Decodes {@code count} one-bit values starting at value offset {@code offsetInPage} into the
+   * bitmap {@code dst} at bit {@code dstBit}, inverted when {@code invert} is set (native null bits
+   * into Arrow validity). Returns whether any written bit is zero. Only boolean bit-packing and
+   * constant codecs have one-bit bodies.
+   */
+  boolean decodeBits(
+      MemorySegment page,
+      int offsetInPage,
+      int count,
+      MemorySegment dst,
+      long dstBit,
+      boolean invert);
 }

@@ -10,7 +10,7 @@ import java.util.List;
  * decode accounting. Mirrors the per-chunked-group part of the native {@code NodeGroupScanState}.
  *
  * <p>Only projected columns are ever opened here, which is the observable projection contract: an
- * unprojected column never resolves a codec, never leases a page, and never decodes a value.
+ * unprojected column never resolves a codec, never pins a page, and never decodes a value.
  *
  * <p>Lifetime: one open scan, single worker ({@code WORKER_LOCAL}); columns are reopened whenever
  * the scan advances to the next chunked group.
@@ -44,7 +44,12 @@ public final class NodeGroupScanState {
   private final String tableName;
   private final String[] columnNames;
   private final LogicalTypeFrame[] columnTypes;
-  private final PageFile file;
+
+  /** The scan's page-access frames; set by the owning table scan state. */
+  PageFrames frames;
+
+  /** The scan's reusable decode scratch; set by the owning table scan state. */
+  DecodeScratch scratch;
 
   private CommittedVisibility visibility = CommittedVisibility.FULLY_VISIBLE;
   private ChunkedNodeGroup openedForChunkedGroup;
@@ -62,8 +67,7 @@ public final class NodeGroupScanState {
       LogicalTypeFrame[] columnTypes,
       int[] columnIds,
       ColumnPredicateSet[] predicates,
-      SemiMask semiMask,
-      PageFile file) {
+      SemiMask semiMask) {
     this.columns = new Column[columnIds.length];
     this.tableName = tableName;
     this.tableId = tableId;
@@ -72,7 +76,25 @@ public final class NodeGroupScanState {
     this.columnIds = columnIds;
     this.predicates = predicates;
     this.semiMask = semiMask;
-    this.file = file;
+  }
+
+  /**
+   * The page streams one chunked group of this projection may read at once: a value and a null
+   * stream per stored column, plus the three dictionary sub-chunks of a string column.
+   */
+  int streamCount() {
+    int streams = 0;
+    for (int columnId : columnIds) {
+      if (columnId == NodeTable.INTERNAL_ID_COLUMN_ID) {
+        continue;
+      }
+      streams +=
+          Column.layoutOf(columnTypes[columnId], tableName, columnId, columnNames[columnId]).form()
+                  == io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout.Form.UTF8
+              ? 5
+              : 2;
+    }
+    return streams;
   }
 
   /**
@@ -95,7 +117,8 @@ public final class NodeGroupScanState {
               columnNames[columnIds[slot]],
               columnTypes[columnIds[slot]],
               chunks.get(columnIds[slot]),
-              file,
+              frames,
+              scratch,
               chunkedGroup.numRows(),
               metrics);
     }

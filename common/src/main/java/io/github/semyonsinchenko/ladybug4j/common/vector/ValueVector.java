@@ -78,6 +78,7 @@ public final class ValueVector implements AutoCloseable {
   private int base;
   private int count;
   private long utf8Cursor;
+  private long utf8ReservedEnd = -1;
   private boolean closed;
   private PoolGuard poolGuard;
   private long poolGeneration;
@@ -1072,6 +1073,80 @@ public final class ValueVector implements AutoCloseable {
     }
   }
 
+  /**
+   * Starts a bulk UTF-8 append of rows from the sequential append row {@code index}: grows the data
+   * region (geometrically, under the governor) so that {@code bytes} bytes are writable from the
+   * returned start offset. The producer then writes the rows' bytes into the data region and their
+   * end offsets (entries {@code index + 1} onward) through a write view obtained after this call,
+   * and publishes them with {@link #commitUtf8}. Unlike per-row {@link #appendUtf8} calls, the
+   * terminal offset is extended over the following rows once per commit.
+   *
+   * @return the data offset at which row {@code index}'s bytes start
+   */
+  public long reserveUtf8(int index, long bytes) {
+    ensureOpen();
+    requireUtf8();
+    requireAppendableRow(index);
+    if (bytes < 0) {
+      throw new IllegalArgumentException("negative UTF-8 reservation: " + bytes);
+    }
+    long end = MemorySizes.checkedAdd(utf8Cursor, bytes);
+    if (end > Integer.MAX_VALUE) {
+      throw new IllegalArgumentException("UTF-8 data exceeds the int32 offset range");
+    }
+    ensureDataCapacity(end);
+    utf8ReservedEnd = end;
+    return utf8Cursor;
+  }
+
+  /**
+   * Publishes rows {@code [index, index + rows)} written after {@link #reserveUtf8}: checks that
+   * their end offsets ascend from the append cursor and stay inside the reservation, advances the
+   * cursor to the last end offset, and extends it over every later row so the offsets stay
+   * monotonic.
+   *
+   * @throws IllegalStateException if no reservation is open or an offset leaves it
+   */
+  public void commitUtf8(int index, int rows) {
+    ensureOpen();
+    requireUtf8();
+    requireAppendableRow(index);
+    if (utf8ReservedEnd < 0) {
+      throw new IllegalStateException("commitUtf8 without an open reserveUtf8");
+    }
+    if (rows < 0 || (long) index + rows > capacity) {
+      throw new IndexOutOfBoundsException(
+          "UTF-8 commit of rows ["
+              + index
+              + ", "
+              + ((long) index + rows)
+              + ") outside "
+              + capacity);
+    }
+    long previous = utf8Cursor;
+    for (int row = 1; row <= rows; row++) {
+      long end = readOffset((long) index + row);
+      if (end < previous || end > utf8ReservedEnd) {
+        throw new IllegalStateException(
+            "UTF-8 end offset "
+                + end
+                + " of row "
+                + (index + row - 1)
+                + " is outside ["
+                + previous
+                + ", "
+                + utf8ReservedEnd
+                + "]");
+      }
+      previous = end;
+    }
+    utf8Cursor = previous;
+    utf8ReservedEnd = -1;
+    for (long row = (long) index + rows + 1; row <= capacity; row++) {
+      writeOffset(row, (int) utf8Cursor);
+    }
+  }
+
   /** Byte-array variant of {@link #appendUtf8(int, MemorySegment, long, long)}. */
   public void appendUtf8(int index, byte[] bytes) {
     appendUtf8(index, MemorySegment.ofArray(bytes), 0, bytes.length);
@@ -1218,6 +1293,7 @@ public final class ValueVector implements AutoCloseable {
       // The whole offsets buffer covers capacity + 1 entries; zeroing all of it allocates nothing.
       offsets.fill((byte) 0);
       utf8Cursor = 0;
+      utf8ReservedEnd = -1;
     }
   }
 

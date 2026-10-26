@@ -232,7 +232,7 @@ class IndexStoreSmokeTest {
   private static final String[] PENDING_ARTIFACT_SUFFIXES = {".wal", ".wal.checkpoint", ".shadow"};
 
   @Test
-  void pendingArtifactCreatedAfterOpenBlocksTheLazyLoadWithoutPoisoningIt(@TempDir Path tempDir)
+  void pendingArtifactCreatedAfterOpenIsRefusedAtTheNextSnapshot(@TempDir Path tempDir)
       throws Exception {
     for (String suffix : PENDING_ARTIFACT_SUFFIXES) {
       Path db = tempDir.resolve("index-db" + suffix.replace('.', '-'));
@@ -244,18 +244,17 @@ class IndexStoreSmokeTest {
             IndexFixtures.openAt(db, governor, scope, IndexCapabilities.OPEN)) {
           Files.writeString(artifact, "");
           NodeTable person = opened.table("Person");
-          assertThrows(
-              PendingWalArtifacts.PendingArtifactException.class,
-              () -> person.storageIndex("_PK"),
-              suffix);
-          assertEquals(IndexAccessMode.SCAN, person.indexDescriptor("_PK").effectiveMode(), suffix);
-          assertEquals(0, opened.file().outstandingLeases(), suffix);
-
-          // The refusal is not a property of the index bytes, so the slot stays retryable.
-          Files.delete(artifact);
+          // The lazy load reads inside the store's snapshot and performs no file-system check.
           assertNotNull(person.storageIndex("_PK"), suffix);
           assertEquals(
               IndexAccessMode.NATIVE, person.indexDescriptor("_PK").effectiveMode(), suffix);
+          // The next snapshot acquisition sees the artifact and refuses without touching it.
+          assertThrows(
+              PendingWalArtifacts.PendingArtifactException.class,
+              () -> opened.file().acquireReadSnapshot(),
+              suffix);
+          assertEquals("", Files.readString(artifact), suffix);
+          assertEquals(0, opened.file().outstandingLeases(), suffix);
         }
       }
     }
@@ -266,12 +265,16 @@ class IndexStoreSmokeTest {
     for (String suffix : PENDING_ARTIFACT_SUFFIXES) {
       Path db = tempDir.resolve("index-db" + suffix.replace('.', '-'));
       Files.copy(IndexFixtures.database(), db);
-      Files.writeString(Path.of(db + suffix), "");
-      assertStoreOpenRefused(db);
+      Path artifact = Path.of(db + suffix);
+      Files.writeString(artifact, "");
+      assertThrows(PendingWalArtifacts.PendingArtifactException.class, () -> PageFile.open(db));
+      Files.delete(artifact);
+      assertStoreOpenRefused(db, artifact);
     }
   }
 
-  private static void assertStoreOpenRefused(Path db) throws Exception {
+  /** Opens the file cleanly, then lets {@code artifact} appear before the store's snapshot. */
+  private static void assertStoreOpenRefused(Path db, Path artifact) throws Exception {
     try (MemoryScope scope = MemoryScope.create("index-pending-wal", ScopeRole.QUERY);
         PageFile file = PageFile.open(db)) {
       byte[] pageZero;
@@ -292,9 +295,12 @@ class IndexStoreSmokeTest {
         }
       }
       MemoryGovernor governor = new MemoryGovernor(128L * 1024 * 1024, new MemoryMetrics());
+      Files.writeString(artifact, "");
       assertThrows(
           PendingWalArtifacts.PendingArtifactException.class,
-          () -> IndexStore.open(catalog, metadata, tables, file, governor, scope));
+          () ->
+              IndexStore.open(
+                  file.acquireReadSnapshot(), catalog, metadata, tables, governor, scope));
     }
   }
 

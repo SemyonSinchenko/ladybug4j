@@ -96,16 +96,20 @@ class NodeTableScanTest {
     try (PageFile file = opened.file()) {
       NodeTable table = opened.table();
       assertEquals(5000, table.cardinality());
-      NodeTableScanState scan = table.scan(List.of(NodeTable.INTERNAL_ID_COLUMN_ID, 0, 1));
-      long[] firstScanCounters = drainAndVerify(scan, ages, ageNulls, ids);
-      NodeTableScanState second = table.scan(List.of(NodeTable.INTERNAL_ID_COLUMN_ID, 0, 1));
-      DataChunk chunk = chunkFor(second);
-      while (second.next(chunk)) {
-        // drain
+      try (NodeTableScanState scan =
+          TestReads.scan(table, List.of(NodeTable.INTERNAL_ID_COLUMN_ID, 0, 1))) {
+        long[] firstScanCounters = drainAndVerify(scan, ages, ageNulls, ids);
+        try (NodeTableScanState second =
+            TestReads.scan(table, List.of(NodeTable.INTERNAL_ID_COLUMN_ID, 0, 1))) {
+          DataChunk chunk = chunkFor(second);
+          while (second.next(chunk)) {
+            // drain
+          }
+          chunk.close();
+          // Two identical scans over one fixture report identical counters.
+          assertEquals(second.metrics().snapshot(), scan.metrics().snapshot());
+        }
       }
-      chunk.close();
-      // Two identical scans over one fixture report identical counters.
-      assertEquals(second.metrics().snapshot(), scan.metrics().snapshot());
     }
   }
 
@@ -159,24 +163,25 @@ class NodeTableScanTest {
             .build(tempDir);
     try (PageFile file = opened.file()) {
       NodeTable table = opened.table();
-      NodeTableScanState scan = table.scan(List.of(0));
-      DataChunk chunk = chunkFor(scan);
-      int morsels = 0;
-      long expected = 0;
-      try {
-        while (scan.next(chunk)) {
-          morsels++;
-          int expectedSize = Math.min(2048, rows - (morsels - 1) * 2048);
-          assertEquals(expectedSize, chunk.rowCount());
-          for (int i = 0; i < chunk.rowCount(); i++) {
-            assertEquals(expected++, chunk.vector(0).getLong(i));
+      try (NodeTableScanState scan = TestReads.scan(table, List.of(0))) {
+        DataChunk chunk = chunkFor(scan);
+        int morsels = 0;
+        long expected = 0;
+        try {
+          while (scan.next(chunk)) {
+            morsels++;
+            int expectedSize = Math.min(2048, rows - (morsels - 1) * 2048);
+            assertEquals(expectedSize, chunk.rowCount());
+            for (int i = 0; i < chunk.rowCount(); i++) {
+              assertEquals(expected++, chunk.vector(0).getLong(i));
+            }
           }
+        } finally {
+          chunk.close();
         }
-      } finally {
-        chunk.close();
+        assertEquals(4, morsels);
+        assertEquals(rows, expected);
       }
-      assertEquals(4, morsels);
-      assertEquals(rows, expected);
     }
   }
 
@@ -199,23 +204,25 @@ class NodeTableScanTest {
     try (PageFile file = opened.file()) {
       NodeTable table = opened.table();
       assertEquals(2, table.nodeGroups().numGroups());
-      NodeTableScanState scan = table.scan(List.of(NodeTable.INTERNAL_ID_COLUMN_ID, 0));
-      DataChunk chunk = chunkFor(scan);
-      long row = 0;
-      try {
-        while (scan.next(chunk)) {
-          for (int i = 0; i < chunk.rowCount(); i++) {
-            InternalId id = chunk.vector(0).getId(i);
-            assertEquals(0L, id.tableId());
-            assertEquals(row, id.offset());
-            assertEquals(values[(int) row], chunk.vector(1).getLong(i));
-            row++;
+      try (NodeTableScanState scan =
+          TestReads.scan(table, List.of(NodeTable.INTERNAL_ID_COLUMN_ID, 0))) {
+        DataChunk chunk = chunkFor(scan);
+        long row = 0;
+        try {
+          while (scan.next(chunk)) {
+            for (int i = 0; i < chunk.rowCount(); i++) {
+              InternalId id = chunk.vector(0).getId(i);
+              assertEquals(0L, id.tableId());
+              assertEquals(row, id.offset());
+              assertEquals(values[(int) row], chunk.vector(1).getLong(i));
+              row++;
+            }
           }
+        } finally {
+          chunk.close();
         }
-      } finally {
-        chunk.close();
+        assertEquals(rows, row);
       }
-      assertEquals(rows, row);
     }
   }
 
@@ -233,12 +240,13 @@ class NodeTableScanTest {
     try (PageFile file = opened.file()) {
       NodeTable table = opened.table();
       assertEquals(0, table.cardinality());
-      NodeTableScanState scan = table.scan(List.of(0));
-      DataChunk chunk = chunkFor(scan);
-      try {
-        assertFalse(scan.next(chunk));
-      } finally {
-        chunk.close();
+      try (NodeTableScanState scan = TestReads.scan(table, List.of(0))) {
+        DataChunk chunk = chunkFor(scan);
+        try {
+          assertFalse(scan.next(chunk));
+        } finally {
+          chunk.close();
+        }
       }
     }
   }
@@ -261,16 +269,17 @@ class NodeTableScanTest {
             .build(tempDir);
     try (PageFile file = opened.file()) {
       NodeTable table = opened.table();
-      NodeTableScanState scan = table.scan(List.of(0));
-      DataChunk chunk = chunkFor(scan);
-      try {
-        assertTrue(scan.next(chunk));
-        assertEquals(2048, chunk.rowCount());
-        assertTrue(scan.next(chunk));
-        assertEquals(2, chunk.rowCount());
-        assertFalse(scan.next(chunk));
-      } finally {
-        chunk.close();
+      try (NodeTableScanState scan = TestReads.scan(table, List.of(0))) {
+        DataChunk chunk = chunkFor(scan);
+        try {
+          assertTrue(scan.next(chunk));
+          assertEquals(2048, chunk.rowCount());
+          assertTrue(scan.next(chunk));
+          assertEquals(2, chunk.rowCount());
+          assertFalse(scan.next(chunk));
+        } finally {
+          chunk.close();
+        }
       }
     }
   }
@@ -301,21 +310,22 @@ class NodeTableScanTest {
             .build(tempDir);
     try (PageFile file = opened.file()) {
       NodeTable table = opened.table();
-      NodeTableScanState scan = table.scan(List.of(1));
-      DataChunk chunk = chunkFor(scan);
-      try {
-        assertTrue(scan.next(chunk));
-        assertEquals(rows, chunk.rowCount());
-        for (int i = 0; i < rows; i++) {
-          assertEquals(projected[i], chunk.vector(0).getLong(i));
+      try (NodeTableScanState scan = TestReads.scan(table, List.of(1))) {
+        DataChunk chunk = chunkFor(scan);
+        try {
+          assertTrue(scan.next(chunk));
+          assertEquals(rows, chunk.rowCount());
+          for (int i = 0; i < rows; i++) {
+            assertEquals(projected[i], chunk.vector(0).getLong(i));
+          }
+          assertFalse(scan.next(chunk));
+        } finally {
+          chunk.close();
         }
-        assertFalse(scan.next(chunk));
-      } finally {
-        chunk.close();
+        // Column a (one uncompressed page) was never read; only column b's single packed page.
+        assertEquals(1, scan.metrics().pagesRead());
+        assertEquals(rows, scan.metrics().valuesDecoded());
       }
-      // Column a (one uncompressed page) was never read; only column b's single packed page.
-      assertEquals(1, scan.metrics().pagesRead());
-      assertEquals(rows, scan.metrics().valuesDecoded());
     }
   }
 
@@ -471,7 +481,7 @@ class NodeTableScanTest {
             .build(tempDir);
     try (PageFile file = opened.file()) {
       NodeTable table = opened.table();
-      assertThrows(UnsupportedFeatureException.class, () -> table.scan(List.of(0)));
+      assertThrows(UnsupportedFeatureException.class, () -> TestReads.scan(table, List.of(0)));
     }
   }
 
@@ -527,7 +537,7 @@ class NodeTableScanTest {
     try (PageFile file = opened.file()) {
       NodeTable table = opened.table();
       UnsupportedFeatureException failure =
-          assertThrows(UnsupportedFeatureException.class, () -> table.scan(List.of(0)));
+          assertThrows(UnsupportedFeatureException.class, () -> TestReads.scan(table, List.of(0)));
       assertEquals("LBJ-storage-node-table", failure.diagnosticId());
     }
   }
@@ -546,11 +556,12 @@ class NodeTableScanTest {
             .build(tempDir);
     try (PageFile file = opened.file()) {
       NodeTable table = opened.table();
-      assertThrows(FormatException.class, () -> table.scan(List.of()));
-      assertThrows(FormatException.class, () -> table.scan(List.of(7)));
-      assertThrows(FormatException.class, () -> table.scan(List.of(0, 0)));
+      assertThrows(FormatException.class, () -> TestReads.scan(table, List.of()));
+      assertThrows(FormatException.class, () -> TestReads.scan(table, List.of(7)));
+      assertThrows(FormatException.class, () -> TestReads.scan(table, List.of(0, 0)));
       assertThrows(
-          FormatException.class, () -> table.scan(List.of(0, NodeTable.INTERNAL_ID_COLUMN_ID, 0)));
+          FormatException.class,
+          () -> TestReads.scan(table, List.of(0, NodeTable.INTERNAL_ID_COLUMN_ID, 0)));
     }
   }
 
@@ -590,29 +601,30 @@ class NodeTableScanTest {
             .build(tempDir);
     try (PageFile file = opened.file()) {
       NodeTable table = opened.table();
-      NodeTableScanState scan = table.scan(List.of(0, 1, 2));
-      DataChunk chunk = chunkFor(scan);
-      int seen = 0;
-      try {
-        while (scan.next(chunk)) {
-          for (int i = 0; i < chunk.rowCount(); i++) {
-            assertEquals(42, chunk.vector(0).getLong(i));
-            assertEquals(raw[seen + i], chunk.vector(1).getLong(i));
-            if (flagNulls[seen + i]) {
-              assertTrue(chunk.vector(2).isNull(i));
-            } else {
-              assertEquals(flags[seen + i] != 0, chunk.vector(2).getBoolean(i));
+      try (NodeTableScanState scan = TestReads.scan(table, List.of(0, 1, 2))) {
+        DataChunk chunk = chunkFor(scan);
+        int seen = 0;
+        try {
+          while (scan.next(chunk)) {
+            for (int i = 0; i < chunk.rowCount(); i++) {
+              assertEquals(42, chunk.vector(0).getLong(i));
+              assertEquals(raw[seen + i], chunk.vector(1).getLong(i));
+              if (flagNulls[seen + i]) {
+                assertTrue(chunk.vector(2).isNull(i));
+              } else {
+                assertEquals(flags[seen + i] != 0, chunk.vector(2).getBoolean(i));
+              }
             }
+            seen += chunk.rowCount();
           }
-          seen += chunk.rowCount();
+        } finally {
+          chunk.close();
         }
-      } finally {
-        chunk.close();
+        assertEquals(rows, seen);
+        // Constant occupies zero pages; the raw page, the flag page, and the flag null page were
+        // read.
+        assertEquals(3, scan.metrics().pagesRead());
       }
-      assertEquals(rows, seen);
-      // Constant occupies zero pages; the raw page, the flag page, and the flag null page were
-      // read.
-      assertEquals(3, scan.metrics().pagesRead());
     }
   }
 
@@ -630,17 +642,18 @@ class NodeTableScanTest {
             .build(tempDir);
     try (PageFile file = opened.file()) {
       NodeTable table = opened.table();
-      NodeTableScanState scan = table.scan(List.of(0));
-      DataChunk chunk = chunkFor(scan);
-      try {
-        assertTrue(scan.next(chunk));
-        assertEquals(days.length, chunk.rowCount());
-        for (int i = 0; i < days.length; i++) {
-          assertEquals(days[i], chunk.vector(0).getInt(i));
+      try (NodeTableScanState scan = TestReads.scan(table, List.of(0))) {
+        DataChunk chunk = chunkFor(scan);
+        try {
+          assertTrue(scan.next(chunk));
+          assertEquals(days.length, chunk.rowCount());
+          for (int i = 0; i < days.length; i++) {
+            assertEquals(days[i], chunk.vector(0).getInt(i));
+          }
+          assertFalse(scan.next(chunk));
+        } finally {
+          chunk.close();
         }
-        assertFalse(scan.next(chunk));
-      } finally {
-        chunk.close();
       }
     }
   }
@@ -667,25 +680,26 @@ class NodeTableScanTest {
             .build(tempDir);
     try (PageFile file = opened.file()) {
       NodeTable table = opened.table();
-      NodeTableScanState scan = table.scan(List.of(0));
-      DataChunk chunk = chunkFor(scan);
-      int seen = 0;
-      try {
-        while (scan.next(chunk)) {
-          for (int i = 0; i < chunk.rowCount(); i++) {
-            if (nulls[seen + i]) {
-              assertTrue(chunk.vector(0).isNull(i));
-            } else {
-              assertFalse(chunk.vector(0).isNull(i));
-              assertEquals(expected[seen + i], utf8(chunk.vector(0), i));
+      try (NodeTableScanState scan = TestReads.scan(table, List.of(0))) {
+        DataChunk chunk = chunkFor(scan);
+        int seen = 0;
+        try {
+          while (scan.next(chunk)) {
+            for (int i = 0; i < chunk.rowCount(); i++) {
+              if (nulls[seen + i]) {
+                assertTrue(chunk.vector(0).isNull(i));
+              } else {
+                assertFalse(chunk.vector(0).isNull(i));
+                assertEquals(expected[seen + i], utf8(chunk.vector(0), i));
+              }
             }
+            seen += chunk.rowCount();
           }
-          seen += chunk.rowCount();
+        } finally {
+          chunk.close();
         }
-      } finally {
-        chunk.close();
+        assertEquals(rows, seen);
       }
-      assertEquals(rows, seen);
     }
   }
 }

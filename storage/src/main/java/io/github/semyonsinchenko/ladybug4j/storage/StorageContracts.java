@@ -24,8 +24,23 @@ public final class StorageContracts {
           "PendingWalArtifacts",
           "LBJ-storage-pending-artifacts",
           Set.of(),
-          "v0.21.1 sibling-path existence check before database open or decoded-content "
-              + "inspection; refuses without mutation and names every detected artifact class");
+          "v0.21.1 sibling-path existence check at database page-file open and at every "
+              + "read-snapshot acquisition; refuses without mutation and names every detected "
+              + "artifact class");
+
+  /**
+   * The read-snapshot token: proof that the pending-artifact check ran once for one read; required
+   * by node scans, relationship scans and degree/count helpers, and index-store open.
+   */
+  public static final SupportEntry READ_SNAPSHOT =
+      implemented(
+          "storage",
+          "ReadSnapshot",
+          "LBJ-storage-read-snapshot",
+          Set.of(StateOwnership.EXECUTION_GLOBAL),
+          "storage-local read snapshot over one open read-only page file: one pending-artifact "
+              + "check per acquisition, identity-checked by every read entry point, and no "
+              + "per-call file-system checks; not an MVCC snapshot");
 
   /**
    * Durable table contract: read-only node-table storage is implemented by {@link NodeTable}, and
@@ -53,7 +68,8 @@ public final class StorageContracts {
           Set.of(StateOwnership.EXECUTION_GLOBAL, StateOwnership.WORKER_LOCAL),
           "projected, visibility-aware node-column scans of clean v0.21.1 files: INT64/DATE/BOOL/"
               + "STRING plus other fixed-width bodies under uncompressed, constant, integer "
-              + "bit-packing, and boolean bit-packing codecs; no writes, local storage, "
+              + "bit-packing, and boolean bit-packing codecs, STRING only as single-segment "
+              + "dictionary chunks; no writes, local storage, "
               + "transaction-local rows, nested columns, CSR rows, or index page content; "
               + "IndexStore provides lazy read-only index lookups over the same tables");
 
@@ -184,8 +200,9 @@ public final class StorageContracts {
           "ScanMetrics",
           "LBJ-storage-scan-metrics",
           Set.of(StateOwnership.WORKER_LOCAL),
-          "pages read/skipped by reason, groups and segments skipped, bytes read/decompressed/"
-              + "copied with reasons, values decoded, rows dropped by visibility, predicates, and "
+          "page pins, frame hits, page reads, and frame evictions; pages skipped by reason, "
+              + "groups and segments skipped, bytes read/decompressed/decoded into scratch/copied "
+              + "with reasons, values decoded, rows dropped by visibility, predicates, and "
               + "neighbor masks, parents served, children emitted, and morsels emitted");
 
   /** The per-worker scan state of one node group. */
@@ -206,7 +223,11 @@ public final class StorageContracts {
           "LBJ-storage-node-table-scan-state",
           Set.of(StateOwnership.WORKER_LOCAL),
           "single-worker morsel iteration across node-group, chunked-group, and vector "
-              + "boundaries into dense stage-05 DataChunks of at most 2048 rows");
+              + "boundaries into dense stage-05 DataChunks of at most 2048 rows, inside a read "
+              + "snapshot, over governed worker-local page-access frames (one whole-file lease, "
+              + "clock eviction, read-only pinned pages) and reusable decode scratch; values, "
+              + "validity, internal IDs, and dictionary strings decode directly into vector "
+              + "memory with no per-row objects");
 
   /** Native-shaped read-only index contract: equality/range lookup and mutation placeholders. */
   public static final SupportEntry STORAGE_INDEX =
@@ -544,6 +565,7 @@ public final class StorageContracts {
   public static List<SupportEntry> all() {
     return List.of(
         PENDING_ARTIFACTS,
+        READ_SNAPSHOT,
         STORAGE_TABLE,
         NODE_TABLE,
         NODE_GROUP,

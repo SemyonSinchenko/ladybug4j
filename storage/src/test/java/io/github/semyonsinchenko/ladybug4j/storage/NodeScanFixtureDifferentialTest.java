@@ -72,62 +72,63 @@ class NodeScanFixtureDifferentialTest {
       NodeScanFixtures.Capture capture =
           NodeScanFixtures.capture("scan-db/full-projection-person.txt");
       assertEquals(8, capture.columns().size());
-      NodeTableScanState scan =
-          table.scan(List.of(NodeTable.INTERNAL_ID_COLUMN_ID, 0, 1, 2, 3, 4, 5, 6));
-      DataChunk chunk = chunkFor(scan);
-      try {
-        long offset = 0;
-        int compared = 0;
-        while (scan.next(chunk)) {
-          for (int i = 0; i < chunk.rowCount(); i++) {
-            String[] expected = capture.rows().get(compared);
-            InternalId id = chunk.vector(0).getId(i);
-            assertEquals(0, id.tableId());
-            assertEquals(offset, id.offset());
-            assertEquals(expected[0], id.tableId() + ":" + id.offset());
-            assertEquals(Long.parseLong(expected[1]), chunk.vector(1).getLong(i));
-            if (expected[2] == null) {
-              assertTrue(chunk.vector(2).isNull(i));
-            } else {
-              assertFalse(chunk.vector(2).isNull(i));
-              assertEquals(Long.parseLong(expected[2]), chunk.vector(2).getLong(i));
+      try (NodeTableScanState scan =
+          TestReads.scan(table, List.of(NodeTable.INTERNAL_ID_COLUMN_ID, 0, 1, 2, 3, 4, 5, 6))) {
+        DataChunk chunk = chunkFor(scan);
+        try {
+          long offset = 0;
+          int compared = 0;
+          while (scan.next(chunk)) {
+            for (int i = 0; i < chunk.rowCount(); i++) {
+              String[] expected = capture.rows().get(compared);
+              InternalId id = chunk.vector(0).getId(i);
+              assertEquals(0, id.tableId());
+              assertEquals(offset, id.offset());
+              assertEquals(expected[0], id.tableId() + ":" + id.offset());
+              assertEquals(Long.parseLong(expected[1]), chunk.vector(1).getLong(i));
+              if (expected[2] == null) {
+                assertTrue(chunk.vector(2).isNull(i));
+              } else {
+                assertFalse(chunk.vector(2).isNull(i));
+                assertEquals(Long.parseLong(expected[2]), chunk.vector(2).getLong(i));
+              }
+              if (expected[3] == null) {
+                assertTrue(chunk.vector(3).isNull(i));
+              } else {
+                assertFalse(chunk.vector(3).isNull(i));
+                assertEquals(Long.parseLong(expected[3]), chunk.vector(4 - 1).getLong(i));
+              }
+              if (expected[4] == null) {
+                assertTrue(chunk.vector(4).isNull(i));
+              } else {
+                assertFalse(chunk.vector(4).isNull(i));
+                assertEquals(expected[4].equals("True"), chunk.vector(4).getBoolean(i));
+              }
+              if (expected[5] == null) {
+                assertTrue(chunk.vector(5).isNull(i));
+              } else {
+                assertEquals(42, chunk.vector(5).getLong(i));
+              }
+              if (expected[6] == null) {
+                assertTrue(chunk.vector(6).isNull(i));
+              } else {
+                assertFalse(chunk.vector(6).isNull(i));
+                assertEquals(expected[6], utf8(chunk.vector(6), i));
+              }
+              if (expected[7] == null) {
+                assertTrue(chunk.vector(7).isNull(i));
+              } else {
+                assertFalse(chunk.vector(7).isNull(i));
+                assertEquals(dateDays(expected[7]), chunk.vector(7).getInt(i));
+              }
+              offset++;
+              compared++;
             }
-            if (expected[3] == null) {
-              assertTrue(chunk.vector(3).isNull(i));
-            } else {
-              assertFalse(chunk.vector(3).isNull(i));
-              assertEquals(Long.parseLong(expected[3]), chunk.vector(4 - 1).getLong(i));
-            }
-            if (expected[4] == null) {
-              assertTrue(chunk.vector(4).isNull(i));
-            } else {
-              assertFalse(chunk.vector(4).isNull(i));
-              assertEquals(expected[4].equals("True"), chunk.vector(4).getBoolean(i));
-            }
-            if (expected[5] == null) {
-              assertTrue(chunk.vector(5).isNull(i));
-            } else {
-              assertEquals(42, chunk.vector(5).getLong(i));
-            }
-            if (expected[6] == null) {
-              assertTrue(chunk.vector(6).isNull(i));
-            } else {
-              assertFalse(chunk.vector(6).isNull(i));
-              assertEquals(expected[6], utf8(chunk.vector(6), i));
-            }
-            if (expected[7] == null) {
-              assertTrue(chunk.vector(7).isNull(i));
-            } else {
-              assertFalse(chunk.vector(7).isNull(i));
-              assertEquals(dateDays(expected[7]), chunk.vector(7).getInt(i));
-            }
-            offset++;
-            compared++;
           }
+          assertEquals(10000, compared);
+        } finally {
+          chunk.close();
         }
-        assertEquals(10000, compared);
-      } finally {
-        chunk.close();
       }
     }
     assertEquals(before, NodeScanFixtures.sha256(NodeScanFixtures.db("scan-db")));
@@ -140,54 +141,57 @@ class NodeScanFixtureDifferentialTest {
       // Projecting only the constant column k proves the contract sharply: k occupies zero pages,
       // so the whole scan must read zero pages and decode exactly k's values.
       NodeScanFixtures.Capture kCapture = NodeScanFixtures.capture("scan-db/partial-person-k.txt");
-      NodeTableScanState constantScan = table.scan(List.of(4));
-      DataChunk chunk = chunkFor(constantScan);
-      try {
-        int compared = 0;
-        while (constantScan.next(chunk)) {
-          for (int i = 0; i < chunk.rowCount(); i++) {
-            String[] expected = kCapture.rows().get(compared);
-            if (expected[1] == null) {
-              assertTrue(chunk.vector(0).isNull(i));
-            } else {
-              assertFalse(chunk.vector(0).isNull(i));
-              assertEquals(Long.parseLong(expected[1]), chunk.vector(0).getLong(i));
+      try (NodeTableScanState constantScan = TestReads.scan(table, List.of(4))) {
+        DataChunk chunk = chunkFor(constantScan);
+        try {
+          int compared = 0;
+          while (constantScan.next(chunk)) {
+            for (int i = 0; i < chunk.rowCount(); i++) {
+              String[] expected = kCapture.rows().get(compared);
+              if (expected[1] == null) {
+                assertTrue(chunk.vector(0).isNull(i));
+              } else {
+                assertFalse(chunk.vector(0).isNull(i));
+                assertEquals(Long.parseLong(expected[1]), chunk.vector(0).getLong(i));
+              }
+              compared++;
             }
-            compared++;
           }
+          assertEquals(10000, compared);
+        } finally {
+          chunk.close();
         }
-        assertEquals(10000, compared);
-      } finally {
-        chunk.close();
-      }
-      // k's body occupies zero pages; only its one null side-chunk page is (re-)read, at most
-      // once per morsel window.
-      assertTrue(constantScan.metrics().pagesRead() <= 5);
-      assertEquals(10000, constantScan.metrics().valuesDecoded());
-      // A different single-column projection decodes only that column's values and pages.
-      NodeTableScanState intScan = table.scan(List.of(1));
-      NodeScanFixtures.Capture iCapture = NodeScanFixtures.capture("scan-db/partial-person-i.txt");
-      DataChunk intChunk = chunkFor(intScan);
-      try {
-        int compared = 0;
-        while (intScan.next(intChunk)) {
-          for (int i = 0; i < intChunk.rowCount(); i++) {
-            String[] expected = iCapture.rows().get(compared);
-            if (expected[1] == null) {
-              assertTrue(intChunk.vector(0).isNull(i));
-            } else {
-              assertFalse(intChunk.vector(0).isNull(i));
-              assertEquals(Long.parseLong(expected[1]), intChunk.vector(0).getLong(i));
+        // k's body occupies zero pages; only its one null side-chunk page is (re-)read, at most
+        // once per morsel window.
+        assertTrue(constantScan.metrics().pagesRead() <= 5);
+        assertEquals(10000, constantScan.metrics().valuesDecoded());
+        // A different single-column projection decodes only that column's values and pages.
+        try (NodeTableScanState intScan = TestReads.scan(table, List.of(1))) {
+          NodeScanFixtures.Capture iCapture =
+              NodeScanFixtures.capture("scan-db/partial-person-i.txt");
+          DataChunk intChunk = chunkFor(intScan);
+          try {
+            int compared = 0;
+            while (intScan.next(intChunk)) {
+              for (int i = 0; i < intChunk.rowCount(); i++) {
+                String[] expected = iCapture.rows().get(compared);
+                if (expected[1] == null) {
+                  assertTrue(intChunk.vector(0).isNull(i));
+                } else {
+                  assertFalse(intChunk.vector(0).isNull(i));
+                  assertEquals(Long.parseLong(expected[1]), intChunk.vector(0).getLong(i));
+                }
+                compared++;
+              }
             }
-            compared++;
+            assertEquals(10000, compared);
+          } finally {
+            intChunk.close();
           }
+          assertTrue(intScan.metrics().pagesRead() > 0);
+          assertEquals(10000, intScan.metrics().valuesDecoded());
         }
-        assertEquals(10000, compared);
-      } finally {
-        intChunk.close();
       }
-      assertTrue(intScan.metrics().pagesRead() > 0);
-      assertEquals(10000, intScan.metrics().valuesDecoded());
     }
   }
 
@@ -207,25 +211,27 @@ class NodeScanFixtureDifferentialTest {
         long at = Long.parseLong(row[0].split(":")[1]);
         byOffset.put(at, row);
       }
-      NodeTableScanState scan = table.scan(List.of(NodeTable.INTERNAL_ID_COLUMN_ID, 0, 1));
-      DataChunk chunk = chunkFor(scan);
-      try {
-        long previousOffset = -1;
-        long compared = 0;
-        while (scan.next(chunk)) {
-          for (int i = 0; i < chunk.rowCount(); i++) {
-            InternalId id = chunk.vector(0).getId(i);
-            assertTrue(id.offset() > previousOffset);
-            previousOffset = id.offset();
-            String[] expected = byOffset.get(id.offset());
-            assertEquals(Long.parseLong(expected[1]), chunk.vector(1).getLong(i));
-            assertEquals(Long.parseLong(expected[2]), chunk.vector(2).getLong(i));
-            compared++;
+      try (NodeTableScanState scan =
+          TestReads.scan(table, List.of(NodeTable.INTERNAL_ID_COLUMN_ID, 0, 1))) {
+        DataChunk chunk = chunkFor(scan);
+        try {
+          long previousOffset = -1;
+          long compared = 0;
+          while (scan.next(chunk)) {
+            for (int i = 0; i < chunk.rowCount(); i++) {
+              InternalId id = chunk.vector(0).getId(i);
+              assertTrue(id.offset() > previousOffset);
+              previousOffset = id.offset();
+              String[] expected = byOffset.get(id.offset());
+              assertEquals(Long.parseLong(expected[1]), chunk.vector(1).getLong(i));
+              assertEquals(Long.parseLong(expected[2]), chunk.vector(2).getLong(i));
+              compared++;
+            }
           }
+          assertEquals(134144, compared);
+        } finally {
+          chunk.close();
         }
-        assertEquals(134144, compared);
-      } finally {
-        chunk.close();
       }
     }
     assertEquals(before, NodeScanFixtures.sha256(NodeScanFixtures.db("scan-multi-group-db")));
@@ -237,27 +243,29 @@ class NodeScanFixtureDifferentialTest {
       NodeTable table = opened.table();
       NodeScanFixtures.Capture capture =
           NodeScanFixtures.capture("scan-deletes-db/full-projection-dl.txt");
-      NodeTableScanState scan = table.scan(List.of(NodeTable.INTERNAL_ID_COLUMN_ID, 0, 1));
-      DataChunk chunk = chunkFor(scan);
-      try {
-        int compared = 0;
-        long previousOffset = -1;
-        while (scan.next(chunk)) {
-          for (int i = 0; i < chunk.rowCount(); i++) {
-            String[] expected = capture.rows().get(compared);
-            InternalId id = chunk.vector(0).getId(i);
-            assertTrue(id.offset() > previousOffset);
-            previousOffset = id.offset();
-            assertEquals(expected[0], id.tableId() + ":" + id.offset());
-            assertEquals(Long.parseLong(expected[1]), chunk.vector(1).getLong(i));
-            assertEquals(Long.parseLong(expected[2]), chunk.vector(2).getLong(i));
-            compared++;
+      try (NodeTableScanState scan =
+          TestReads.scan(table, List.of(NodeTable.INTERNAL_ID_COLUMN_ID, 0, 1))) {
+        DataChunk chunk = chunkFor(scan);
+        try {
+          int compared = 0;
+          long previousOffset = -1;
+          while (scan.next(chunk)) {
+            for (int i = 0; i < chunk.rowCount(); i++) {
+              String[] expected = capture.rows().get(compared);
+              InternalId id = chunk.vector(0).getId(i);
+              assertTrue(id.offset() > previousOffset);
+              previousOffset = id.offset();
+              assertEquals(expected[0], id.tableId() + ":" + id.offset());
+              assertEquals(Long.parseLong(expected[1]), chunk.vector(1).getLong(i));
+              assertEquals(Long.parseLong(expected[2]), chunk.vector(2).getLong(i));
+              compared++;
+            }
           }
+          assertEquals(capture.rows().size(), compared);
+          assertTrue(scan.metrics().rowsDroppedByVisibility() >= 137);
+        } finally {
+          chunk.close();
         }
-        assertEquals(capture.rows().size(), compared);
-        assertTrue(scan.metrics().rowsDroppedByVisibility() >= 137);
-      } finally {
-        chunk.close();
       }
     }
   }

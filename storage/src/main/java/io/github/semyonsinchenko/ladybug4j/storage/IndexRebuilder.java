@@ -26,6 +26,7 @@ final class IndexRebuilder {
   private IndexRebuilder() {}
 
   static OwnedIndex rebuild(
+      ReadSnapshot snapshot,
       IndexInfo info,
       NodeTable table,
       MemoryGovernor governor,
@@ -69,6 +70,7 @@ final class IndexRebuilder {
     RebuiltHashIndex.Builder hashBuilder = null;
     RebuiltOrderedIndex.Builder orderedBuilder = null;
     MemoryScope scanScope = null;
+    NodeTableScanState scan = null;
     DataChunk chunk = null;
     boolean published = false;
     try {
@@ -82,8 +84,12 @@ final class IndexRebuilder {
                 info, keyType, table.cardinality(), parentScope, metrics, memory);
       }
       scanScope = parentScope.createChild("index-rebuild-scan", ScopeRole.WORKER);
-      NodeTableScanState scan =
-          table.scan(List.of(NodeTable.INTERNAL_ID_COLUMN_ID, info.columnId()));
+      scan =
+          table.scan(
+              snapshot,
+              List.of(NodeTable.INTERNAL_ID_COLUMN_ID, info.columnId()),
+              governor,
+              scanScope);
       chunk = DataChunk.create(SystemConfig.DEFAULT_VECTOR_CAPACITY, governor, scanScope);
       for (int slot = 0; slot < scan.vectorLayouts().size(); slot++) {
         chunk.setVector(
@@ -143,6 +149,8 @@ final class IndexRebuilder {
       // published index's reservation, and so the sort's peak does not overlap the scan chunk.
       chunk.close();
       chunk = null;
+      scan.close();
+      scan = null;
       scanScope.close();
       scanScope = null;
       OwnedIndex index;
@@ -167,6 +175,9 @@ final class IndexRebuilder {
       try {
         if (chunk != null) {
           chunk.close();
+        }
+        if (scan != null) {
+          scan.close();
         }
       } finally {
         try {

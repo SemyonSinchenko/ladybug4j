@@ -528,35 +528,38 @@ class IndexFixtureDifferentialTest {
     NodeTable table = opened.table(tableName);
     int columnId = table.indexDescriptor(indexName).info().columnId();
     List<ScannedRow> rows = new ArrayList<>();
-    NodeTableScanState scan = table.scan(List.of(NodeTable.INTERNAL_ID_COLUMN_ID, columnId));
-    DataChunk chunk = DataChunk.create(SystemConfig.DEFAULT_VECTOR_CAPACITY, governor, scope);
-    for (int slot = 0; slot < scan.vectorLayouts().size(); slot++) {
-      chunk.setVector(
-          slot,
-          ValueVector.allocate(
-              scan.vectorLayouts().get(slot), chunk.capacity(), chunk.state(), governor, scope));
-    }
-    try {
-      while (scan.next(chunk)) {
-        ValueVector values = chunk.vector(1);
-        for (int row = 0; row < chunk.rowCount(); row++) {
-          long offset = chunk.vector(0).getId(row).offset();
-          if (values.isNull(row) || !table.isVisible(offset)) {
-            continue;
-          }
-          rows.add(
-              switch (keyType) {
-                case "STRING" ->
-                    new ScannedRow(offset, 0, values.utf8Bytes(row).toArray(ValueLayout.JAVA_BYTE));
-                case "DATE" -> new ScannedRow(offset, values.getInt(row), null);
-                default -> new ScannedRow(offset, values.getLong(row), null);
-              });
-        }
+    try (NodeTableScanState scan =
+        TestReads.scan(table, List.of(NodeTable.INTERNAL_ID_COLUMN_ID, columnId))) {
+      DataChunk chunk = DataChunk.create(SystemConfig.DEFAULT_VECTOR_CAPACITY, governor, scope);
+      for (int slot = 0; slot < scan.vectorLayouts().size(); slot++) {
+        chunk.setVector(
+            slot,
+            ValueVector.allocate(
+                scan.vectorLayouts().get(slot), chunk.capacity(), chunk.state(), governor, scope));
       }
-    } finally {
-      chunk.close();
+      try {
+        while (scan.next(chunk)) {
+          ValueVector values = chunk.vector(1);
+          for (int row = 0; row < chunk.rowCount(); row++) {
+            long offset = chunk.vector(0).getId(row).offset();
+            if (values.isNull(row) || !table.isVisible(offset)) {
+              continue;
+            }
+            rows.add(
+                switch (keyType) {
+                  case "STRING" ->
+                      new ScannedRow(
+                          offset, 0, values.utf8Bytes(row).toArray(ValueLayout.JAVA_BYTE));
+                  case "DATE" -> new ScannedRow(offset, values.getInt(row), null);
+                  default -> new ScannedRow(offset, values.getLong(row), null);
+                });
+          }
+        }
+      } finally {
+        chunk.close();
+      }
+      return rows;
     }
-    return rows;
   }
 
   /** One scanned key: signed integral order, or unsigned UTF-8 byte order for strings. */

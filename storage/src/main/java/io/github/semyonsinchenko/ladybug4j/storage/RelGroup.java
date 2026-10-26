@@ -49,10 +49,10 @@ public final class RelGroup implements StorageTable {
   }
 
   /**
-   * Opens and cross-checks one relationship group. Refuses before decoding when the database has
-   * pending WAL or shadow siblings. {@code nodeTableRows} maps every metadata node table ID to its
-   * decoded row count, and {@code nodeEntries} supplies the catalog entries used to reject
-   * partitioned endpoints.
+   * Opens and cross-checks one relationship group; the pending-artifact refusal already ran when
+   * {@code file} was opened, and reads re-check at read-snapshot acquisition. {@code nodeTableRows}
+   * maps every metadata node table ID to its decoded row count, and {@code nodeEntries} supplies
+   * the catalog entries used to reject partitioned endpoints.
    */
   public static RelGroup open(
       CatalogEntry entry,
@@ -60,7 +60,6 @@ public final class RelGroup implements StorageTable {
       PageFile file,
       Map<Long, Long> nodeTableRows,
       Map<Long, CatalogEntry> nodeEntries) {
-    PendingWalArtifacts.requireClean(file.path());
     if (!(entry.payload() instanceof CatalogEntry.RelGroupPayload payload)) {
       throw new FormatException(entry.name() + " is not a relationship-group entry");
     }

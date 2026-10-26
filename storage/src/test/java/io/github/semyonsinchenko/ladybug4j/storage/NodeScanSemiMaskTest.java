@@ -74,26 +74,28 @@ class NodeScanSemiMaskTest {
       mask.mask(2048);
       mask.mask(4999);
       mask.enable();
-      NodeTableScanState scan =
-          table.scan(List.of(0, NodeTable.INTERNAL_ID_COLUMN_ID), new HashMap<>(), mask);
-      DataChunk chunk = chunkFor(scan);
-      long seen = 0;
-      try {
-        long[] expectedOffsets = {0, 17, 2048, 4999};
-        int emitted = 0;
-        while (scan.next(chunk)) {
-          for (int i = 0; i < chunk.rowCount(); i++) {
-            assertEquals(expectedOffsets[emitted++], chunk.vector(1).getId(i).offset());
-            assertEquals(expectedOffsets[emitted - 1], chunk.vector(0).getLong(i));
-            seen++;
+      try (NodeTableScanState scan =
+          TestReads.scan(
+              table, List.of(0, NodeTable.INTERNAL_ID_COLUMN_ID), new HashMap<>(), mask)) {
+        DataChunk chunk = chunkFor(scan);
+        long seen = 0;
+        try {
+          long[] expectedOffsets = {0, 17, 2048, 4999};
+          int emitted = 0;
+          while (scan.next(chunk)) {
+            for (int i = 0; i < chunk.rowCount(); i++) {
+              assertEquals(expectedOffsets[emitted++], chunk.vector(1).getId(i).offset());
+              assertEquals(expectedOffsets[emitted - 1], chunk.vector(0).getLong(i));
+              seen++;
+            }
           }
+          assertEquals(expectedOffsets.length, emitted);
+        } finally {
+          chunk.close();
         }
-        assertEquals(expectedOffsets.length, emitted);
-      } finally {
-        chunk.close();
+        assertEquals(4, seen);
+        assertEquals(4, mask.getNumMaskedNodes());
       }
-      assertEquals(4, seen);
-      assertEquals(4, mask.getNumMaskedNodes());
     }
   }
 
@@ -118,14 +120,15 @@ class NodeScanSemiMaskTest {
       SemiMask mask = SemiMask.create(table.cardinality() - 1);
       // No offset masked: every morsel range is empty and every page must be skipped.
       mask.enable();
-      NodeTableScanState scan = table.scan(List.of(0), new HashMap<>(), mask);
-      DataChunk chunk = chunkFor(scan);
-      try {
-        assertFalse(scan.next(chunk));
-        assertEquals(0, scan.metrics().pagesRead());
-        assertTrue(scan.metrics().pagesSkipped(ScanMetrics.SkipReason.SEMI_MASK_EMPTY) >= 1);
-      } finally {
-        chunk.close();
+      try (NodeTableScanState scan = TestReads.scan(table, List.of(0), new HashMap<>(), mask)) {
+        DataChunk chunk = chunkFor(scan);
+        try {
+          assertFalse(scan.next(chunk));
+          assertEquals(0, scan.metrics().pagesRead());
+          assertTrue(scan.metrics().pagesSkipped(ScanMetrics.SkipReason.SEMI_MASK_EMPTY) >= 1);
+        } finally {
+          chunk.close();
+        }
       }
     }
   }
@@ -151,13 +154,14 @@ class NodeScanSemiMaskTest {
       SemiMask mask = SemiMask.create(table.cardinality() - 1);
       mask.mask(3);
       // Not enabled: the scan must ignore it.
-      NodeTableScanState scan = table.scan(List.of(0), new HashMap<>(), mask);
-      DataChunk chunk = chunkFor(scan);
-      try {
-        assertTrue(scan.next(chunk));
-        assertEquals(rows, chunk.rowCount());
-      } finally {
-        chunk.close();
+      try (NodeTableScanState scan = TestReads.scan(table, List.of(0), new HashMap<>(), mask)) {
+        DataChunk chunk = chunkFor(scan);
+        try {
+          assertTrue(scan.next(chunk));
+          assertEquals(rows, chunk.rowCount());
+        } finally {
+          chunk.close();
+        }
       }
     }
   }
@@ -203,16 +207,17 @@ class NodeScanSemiMaskTest {
           0,
           ColumnPredicateSet.of(
               List.of(ColumnPredicate.compare(ColumnPredicate.GREATER_THAN, 10))));
-      NodeTableScanState scan = table.scan(List.of(0), predicates, mask);
-      DataChunk chunk = chunkFor(scan);
-      try {
-        assertTrue(scan.next(chunk));
-        assertEquals(2, chunk.rowCount());
-        assertEquals(12, chunk.vector(0).getLong(0));
-        assertEquals(90, chunk.vector(0).getLong(1));
-        assertFalse(scan.next(chunk));
-      } finally {
-        chunk.close();
+      try (NodeTableScanState scan = TestReads.scan(table, List.of(0), predicates, mask)) {
+        DataChunk chunk = chunkFor(scan);
+        try {
+          assertTrue(scan.next(chunk));
+          assertEquals(2, chunk.rowCount());
+          assertEquals(12, chunk.vector(0).getLong(0));
+          assertEquals(90, chunk.vector(0).getLong(1));
+          assertFalse(scan.next(chunk));
+        } finally {
+          chunk.close();
+        }
       }
     }
   }

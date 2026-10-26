@@ -238,8 +238,19 @@ public final class CommonContracts {
           "Validity",
           "LBJ-common-validity",
           Set.of(),
-          "LSB-first bit access, range fill/copy, one native-null inversion, and publication-tail "
-              + "clearing over Arrow-polarity validity bitmaps");
+          "LSB-first bit access, word-at-a-time range fill/copy, native-null inversion (with "
+              + "tail zeroing for decoders), and publication-tail clearing over Arrow-polarity "
+              + "validity bitmaps");
+
+  /** Governed native scratch allocation for reusable off-heap state outside vectors. */
+  public static final SupportEntry SCRATCH_BUFFERS =
+      implemented(
+          "common",
+          "ScratchBuffers",
+          "LBJ-common-scratch-buffers",
+          Set.of(),
+          "zeroed governor-admitted scratch owners through the shared vector allocator, for "
+              + "storage page frames and decode scratch");
 
   /**
    * Explicit Arrow publication boundary over supported fixed-width vectors. Partial because UTF-8
@@ -580,6 +591,7 @@ public final class CommonContracts {
         UNSUPPORTED_PLATFORM_EXCEPTION,
         VECTOR_LAYOUT,
         VALIDITY,
+        SCRATCH_BUFFERS,
         SELECTION_FORM,
         ARROW_VECTOR_VIEW,
         VALUE_VECTOR,

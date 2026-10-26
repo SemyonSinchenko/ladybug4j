@@ -160,32 +160,33 @@ class NodeScanVisibilityTest {
             .build(tempDir);
     try (PageFile file = opened.file()) {
       NodeTable table = opened.table();
-      NodeTableScanState scan = table.scan(List.of(0));
-      DataChunk chunk = DataChunk.create(SystemConfig.DEFAULT_VECTOR_CAPACITY, governor, scope);
-      chunk.setVector(
-          0,
-          ValueVector.allocate(
-              scan.vectorLayouts().get(0), chunk.capacity(), chunk.state(), governor, scope));
-      try {
-        assertTrue(scan.next(chunk));
-        assertEquals(rows - 5, chunk.rowCount());
-        ValueVector vector = chunk.vector(0);
-        long expectedValue = 0;
-        for (int i = 0; i < chunk.rowCount(); i++) {
-          while (expectedValue == 3
-              || expectedValue == 10
-              || expectedValue == 11
-              || expectedValue == 98
-              || expectedValue == 99) {
+      try (NodeTableScanState scan = TestReads.scan(table, List.of(0))) {
+        DataChunk chunk = DataChunk.create(SystemConfig.DEFAULT_VECTOR_CAPACITY, governor, scope);
+        chunk.setVector(
+            0,
+            ValueVector.allocate(
+                scan.vectorLayouts().get(0), chunk.capacity(), chunk.state(), governor, scope));
+        try {
+          assertTrue(scan.next(chunk));
+          assertEquals(rows - 5, chunk.rowCount());
+          ValueVector vector = chunk.vector(0);
+          long expectedValue = 0;
+          for (int i = 0; i < chunk.rowCount(); i++) {
+            while (expectedValue == 3
+                || expectedValue == 10
+                || expectedValue == 11
+                || expectedValue == 98
+                || expectedValue == 99) {
+              expectedValue++;
+            }
+            assertEquals(expectedValue, vector.getLong(i));
             expectedValue++;
           }
-          assertEquals(expectedValue, vector.getLong(i));
-          expectedValue++;
+          assertFalse(scan.next(chunk));
+          assertEquals(5, scan.metrics().rowsDroppedByVisibility());
+        } finally {
+          chunk.close();
         }
-        assertFalse(scan.next(chunk));
-        assertEquals(5, scan.metrics().rowsDroppedByVisibility());
-      } finally {
-        chunk.close();
       }
     }
   }
@@ -215,20 +216,21 @@ class NodeScanVisibilityTest {
             .build(tempDir);
     try (PageFile file = opened.file()) {
       NodeTable table = opened.table();
-      NodeTableScanState scan = table.scan(List.of(0));
-      DataChunk chunk = DataChunk.create(SystemConfig.DEFAULT_VECTOR_CAPACITY, governor, scope);
-      chunk.setVector(
-          0,
-          ValueVector.allocate(
-              scan.vectorLayouts().get(0), chunk.capacity(), chunk.state(), governor, scope));
-      try {
-        assertFalse(scan.next(chunk));
-        assertEquals(0, scan.metrics().pagesRead());
-        // The projected column's one segment spans 4 uncompressed pages.
-        assertEquals(4, scan.metrics().pagesSkipped(ScanMetrics.SkipReason.VISIBILITY_EMPTY));
-        assertEquals(rows, scan.metrics().rowsDroppedByVisibility());
-      } finally {
-        chunk.close();
+      try (NodeTableScanState scan = TestReads.scan(table, List.of(0))) {
+        DataChunk chunk = DataChunk.create(SystemConfig.DEFAULT_VECTOR_CAPACITY, governor, scope);
+        chunk.setVector(
+            0,
+            ValueVector.allocate(
+                scan.vectorLayouts().get(0), chunk.capacity(), chunk.state(), governor, scope));
+        try {
+          assertFalse(scan.next(chunk));
+          assertEquals(0, scan.metrics().pagesRead());
+          // The projected column's one segment spans 4 uncompressed pages.
+          assertEquals(4, scan.metrics().pagesSkipped(ScanMetrics.SkipReason.VISIBILITY_EMPTY));
+          assertEquals(rows, scan.metrics().rowsDroppedByVisibility());
+        } finally {
+          chunk.close();
+        }
       }
     }
   }

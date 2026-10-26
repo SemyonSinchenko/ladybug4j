@@ -103,9 +103,6 @@ final class IndexSlot implements AutoCloseable {
 
   private StorageIndex load() {
     try {
-      // The store refused pending artifacts at open; a WAL or shadow file created since then
-      // must not be read around either.
-      PendingWalArtifacts.requireClean(store.file().path());
       OwnedIndex loaded;
       IndexDescriptor next;
       if (descriptor.plannedMode() == IndexAccessMode.NATIVE) {
@@ -119,7 +116,12 @@ final class IndexSlot implements AutoCloseable {
       } else if (descriptor.plannedMode() == IndexAccessMode.REBUILT) {
         loaded =
             IndexRebuilder.rebuild(
-                descriptor.info(), table, store.governor(), store.scope(), metrics);
+                store.snapshot(),
+                descriptor.info(),
+                table,
+                store.governor(),
+                store.scope(),
+                metrics);
         next =
             descriptor.withEffectiveMode(
                 IndexAccessMode.REBUILT,

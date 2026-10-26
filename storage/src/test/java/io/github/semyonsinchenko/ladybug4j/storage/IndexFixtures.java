@@ -147,7 +147,6 @@ final class IndexFixtures {
       MemoryScope scope,
       IndexCapabilities capabilities,
       Duration loadWait) {
-    PendingWalArtifacts.requireClean(path);
     PageFile file = PageFile.open(path);
     try {
       byte[] pageZero;
@@ -173,7 +172,15 @@ final class IndexFixtures {
         tables.put(entry.oid().value(), NodeTable.open(entry, storage, file));
       }
       IndexStore store =
-          IndexStore.open(catalog, metadata, tables, file, governor, scope, capabilities, loadWait);
+          IndexStore.open(
+              file.acquireReadSnapshot(),
+              catalog,
+              metadata,
+              tables,
+              governor,
+              scope,
+              capabilities,
+              loadWait);
       return new Opened(path, file, catalog, metadata, tables, store);
     } catch (RuntimeException failure) {
       file.close();

@@ -56,7 +56,6 @@ public final class FormatInspector {
    * content is exposed and nothing is mutated.
    */
   public static Report inspect(Path databaseFile) {
-    PendingWalArtifacts.requireClean(databaseFile);
     try (PageFile file = PageFile.open(databaseFile)) {
       byte[] pageZero;
       try (PageFile.Lease lease = file.leaseHeaderPage()) {

@@ -579,6 +579,14 @@
     },
     {
       "area": "common",
+      "contract": "ScratchBuffers",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-common-scratch-buffers",
+      "ownership": [],
+      "supportedScope": "zeroed governor-admitted scratch owners through the shared vector allocator, for storage page frames and decode scratch"
+    },
+    {
+      "area": "common",
       "contract": "SegmentLifetimeMode",
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-common-segment-lifetime-mode",
@@ -711,7 +719,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-common-validity",
       "ownership": [],
-      "supportedScope": "LSB-first bit access, range fill/copy, one native-null inversion, and publication-tail clearing over Arrow-polarity validity bitmaps"
+      "supportedScope": "LSB-first bit access, word-at-a-time range fill/copy, native-null inversion (with tail zeroing for decoders), and publication-tail clearing over Arrow-polarity validity bitmaps"
     },
     {
       "area": "common",
@@ -2015,7 +2023,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-storage-node-table",
       "ownership": ["EXECUTION_GLOBAL", "WORKER_LOCAL"],
-      "supportedScope": "projected, visibility-aware node-column scans of clean v0.21.1 files: INT64/DATE/BOOL/STRING plus other fixed-width bodies under uncompressed, constant, integer bit-packing, and boolean bit-packing codecs; no writes, local storage, transaction-local rows, nested columns, CSR rows, or index page content; IndexStore provides lazy read-only index lookups over the same tables"
+      "supportedScope": "projected, visibility-aware node-column scans of clean v0.21.1 files: INT64/DATE/BOOL/STRING plus other fixed-width bodies under uncompressed, constant, integer bit-packing, and boolean bit-packing codecs, STRING only as single-segment dictionary chunks; no writes, local storage, transaction-local rows, nested columns, CSR rows, or index page content; IndexStore provides lazy read-only index lookups over the same tables"
     },
     {
       "area": "storage",
@@ -2023,7 +2031,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-storage-node-table-scan-state",
       "ownership": ["WORKER_LOCAL"],
-      "supportedScope": "single-worker morsel iteration across node-group, chunked-group, and vector boundaries into dense stage-05 DataChunks of at most 2048 rows"
+      "supportedScope": "single-worker morsel iteration across node-group, chunked-group, and vector boundaries into dense stage-05 DataChunks of at most 2048 rows, inside a read snapshot, over governed worker-local page-access frames (one whole-file lease, clock eviction, read-only pinned pages) and reusable decode scratch; values, validity, internal IDs, and dictionary strings decode directly into vector memory with no per-row objects"
     },
     {
       "area": "storage",
@@ -2055,7 +2063,15 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-storage-pending-artifacts",
       "ownership": [],
-      "supportedScope": "v0.21.1 sibling-path existence check before database open or decoded-content inspection; refuses without mutation and names every detected artifact class"
+      "supportedScope": "v0.21.1 sibling-path existence check at database page-file open and at every read-snapshot acquisition; refuses without mutation and names every detected artifact class"
+    },
+    {
+      "area": "storage",
+      "contract": "ReadSnapshot",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-storage-read-snapshot",
+      "ownership": ["EXECUTION_GLOBAL"],
+      "supportedScope": "storage-local read snapshot over one open read-only page file: one pending-artifact check per acquisition, identity-checked by every read entry point, and no per-call file-system checks; not an MVCC snapshot"
     },
     {
       "area": "storage",
@@ -2079,7 +2095,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-storage-rel-table",
       "ownership": ["EXECUTION_GLOBAL", "WORKER_LOCAL"],
-      "supportedScope": "read-only directional CSR relationship reads of clean v0.21.1 files: persisted directions, internal-ID neighbor/_ID columns, projected properties, packed one-hop expansion with an owned descriptor on the output chunk, and exact degree/count helpers; writes, recursive traversal, and index-backed access are not delivered"
+      "supportedScope": "read-only directional CSR relationship reads of clean v0.21.1 files: persisted directions, internal-ID neighbor/_ID columns, projected properties, packed one-hop expansion with an owned descriptor on the output chunk, and exact degree/count helpers, all inside a read snapshot; writes, recursive traversal, and index-backed access are not delivered"
     },
     {
       "area": "storage",
@@ -2087,7 +2103,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-storage-rel-table-scan-state",
       "ownership": ["WORKER_LOCAL"],
-      "supportedScope": "single-worker packed CSR expansion over ALL/INDEXED/BITMASK/flat bound selections: parents served in node-offset order with an owned packed descriptor (ordered parent positions plus prefix offsets) installed on the output chunk, duplicate parents preserved, zero-child parents omitted, cursor resume inside a long list, optional neighbor semi mask, and exact degree/count helpers"
+      "supportedScope": "single-worker packed CSR expansion over ALL/INDEXED/BITMASK/flat bound selections: parents served in node-offset order with an owned packed descriptor (ordered parent positions plus prefix offsets) installed on the output chunk, duplicate parents preserved, zero-child parents omitted, cursor resume inside a long list, optional neighbor semi mask, batch-decoded CSR headers (dense windows or sparse entries), neighbor IDs decoded once into the output, governed page-access frames, and reusable exact degree/count helpers that read only header pages when no row is hidden and no mask applies"
     },
     {
       "area": "storage",
@@ -2095,7 +2111,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-storage-scan-metrics",
       "ownership": ["WORKER_LOCAL"],
-      "supportedScope": "pages read/skipped by reason, groups and segments skipped, bytes read/decompressed/copied with reasons, values decoded, rows dropped by visibility, predicates, and neighbor masks, parents served, children emitted, and morsels emitted"
+      "supportedScope": "page pins, frame hits, page reads, and frame evictions; pages skipped by reason, groups and segments skipped, bytes read/decompressed/decoded into scratch/copied with reasons, values decoded, rows dropped by visibility, predicates, and neighbor masks, parents served, children emitted, and morsels emitted"
     },
     {
       "area": "storage",
