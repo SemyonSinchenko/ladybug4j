@@ -125,9 +125,12 @@ public final class StringMorselKernels {
    * be the selection of the output's chunk, so the output publishes the input selection unchanged.
    * Unselected output rows are not written and stay logically invisible.
    *
-   * @throws IllegalArgumentException if {@code output} is not an unsliced nullable Boolean vector
-   *     at base 0 covering the input rows, its chunk does not carry {@code selection}, or the
-   *     selection reaches past the input's rows; the output window is then empty
+   * @throws IllegalArgumentException if an argument is null or {@code output} is not a nullable
+   *     Boolean vector at base 0, before {@code output} is touched; or if {@code input} is not
+   *     UTF-8, {@code output} cannot hold the input rows, its chunk does not carry {@code
+   *     selection}, or the selection reaches past the input's rows, after which the output window
+   *     is empty. Any later failure, such as an overlapping writer or an evaluation error, also
+   *     leaves the output window empty.
    */
   public static void project(
       Context context,
@@ -154,24 +157,17 @@ public final class StringMorselKernels {
       StringKernelPolicy.Decision decision = decide(context, in, selection, inputFact);
       try (WritableRegion ignored = output.openWrite(0, in.count())) {
         VectorView out = output.openWriteView(0, in.count());
-        boolean vector = decision.path() == StringKernelPolicy.Path.VECTOR;
-        boolean nulls = in.mayHaveNulls();
-        MemorySegment data = in.data();
-        SelectionCursor cursor = context.cursor;
-        cursor.reset(selection);
-        long evaluated = 0;
-        for (int row = cursor.next(); row >= 0; row = cursor.next()) {
-          if (nulls && !in.isValid(row)) {
-            out.setNull(row);
-            continue;
-          }
-          out.setBoolean(row, evaluate(context, vector, data, in.utf8Start(row), in.utf8End(row)));
-          out.setValid(row);
-          evaluated++;
-        }
+        context.cursor.reset(selection);
+        long evaluated =
+            switch (Kernel.of(context.operation, decision.path())) {
+              case SCALAR_EQUALS -> projectScalarEquals(context, in, out);
+              case SCALAR_CONTAINS -> projectScalarContains(context, in, out);
+              case VECTOR_EQUALS -> projectVectorEquals(context, in, out);
+              case VECTOR_CONTAINS -> projectVectorContains(context, in, out);
+            };
         output.setBaseAndCount(0, in.count());
         output.clearPublicationTail();
-        recordRows(context.metrics, vector, evaluated);
+        recordRows(context.metrics, decision.path(), evaluated);
       }
     } catch (RuntimeException | Error failure) {
       if (!output.isClosed()) {
@@ -187,8 +183,9 @@ public final class StringMorselKernels {
    * published selection is {@code INDEXED} in ascending row order, and an unflat chunk's count
    * becomes the survivor count. A selection with no valid rows examines no bytes.
    *
-   * @throws IllegalArgumentException if {@code input} is not a UTF-8 vector of {@code chunk} or the
-   *     selection reaches past its rows; the chunk's selection is then unchanged
+   * @throws IllegalArgumentException if {@code input} is not a UTF-8 vector of {@code chunk} at
+   *     base 0, so its rows are not the chunk's rows, or the selection reaches past its rows; the
+   *     chunk's selection is then unchanged
    */
   public static void filter(
       Context context, ValueVector input, DataChunk chunk, StringEncodingFact inputFact) {
@@ -199,18 +196,147 @@ public final class StringMorselKernels {
     if (input.state() != chunk.state()) {
       throw new IllegalArgumentException("filter input must belong to the filtered chunk");
     }
+    if (input.base() != 0) {
+      throw new IllegalArgumentException(
+          "filter input must be an unsliced vector at base 0, so survivors are chunk rows");
+    }
     SelectionVector selection = chunk.state().selection();
     VectorView in = input.view();
     requireSelectionInside(selection, in.count());
     StringKernelPolicy.Decision decision = decide(context, in, selection, inputFact);
-    boolean vector = decision.path() == StringKernelPolicy.Path.VECTOR;
-    boolean nulls = in.mayHaveNulls();
-    MemorySegment data = in.data();
     SelectionWriter writer = chunk.selectionWriter();
     MemorySegment survivors =
         writer.beginIndexed(in.count(), (int) Math.min(selection.selectedCount(), in.count()));
+    context.cursor.reset(selection);
+    int written =
+        switch (Kernel.of(context.operation, decision.path())) {
+          case SCALAR_EQUALS -> filterScalarEquals(context, in, survivors);
+          case SCALAR_CONTAINS -> filterScalarContains(context, in, survivors);
+          case VECTOR_EQUALS -> filterVectorEquals(context, in, survivors);
+          case VECTOR_CONTAINS -> filterVectorContains(context, in, survivors);
+        };
+    writer.publishIndexed(written);
+  }
+
+  /** The kernel of one morsel, chosen once from the operation and the dispatch decision. */
+  private enum Kernel {
+    SCALAR_EQUALS,
+    SCALAR_CONTAINS,
+    VECTOR_EQUALS,
+    VECTOR_CONTAINS;
+
+    static Kernel of(StringKernelPolicy.Operation operation, StringKernelPolicy.Path path) {
+      boolean vector = path == StringKernelPolicy.Path.VECTOR;
+      return switch (operation) {
+        case EQUALS -> vector ? VECTOR_EQUALS : SCALAR_EQUALS;
+        case CONTAINS -> vector ? VECTOR_CONTAINS : SCALAR_CONTAINS;
+      };
+    }
+  }
+
+  // One straight-line loop per kernel and consumer: the kernel is chosen once per morsel, and the
+  // loops differ only in the kernel they call. A null row is never evaluated. Projection loops
+  // return the evaluated row count; filter loops record it and return the survivor count.
+
+  private static long projectScalarEquals(Context context, VectorView in, VectorView out) {
     SelectionCursor cursor = context.cursor;
-    cursor.reset(selection);
+    boolean nulls = in.mayHaveNulls();
+    MemorySegment data = in.data();
+    MemorySegment needle = context.constant.bytes();
+    int needleLength = context.constant.length();
+    StringKernelMetrics metrics = context.metrics;
+    long evaluated = 0;
+    for (int row = cursor.next(); row >= 0; row = cursor.next()) {
+      if (nulls && !in.isValid(row)) {
+        out.setNull(row);
+        continue;
+      }
+      long start = in.utf8Start(row);
+      int length = (int) (in.utf8End(row) - start);
+      out.setBoolean(
+          row, StringKernels.equals(data, start, length, needle, 0, needleLength, metrics));
+      out.setValid(row);
+      evaluated++;
+    }
+    return evaluated;
+  }
+
+  private static long projectScalarContains(Context context, VectorView in, VectorView out) {
+    SelectionCursor cursor = context.cursor;
+    boolean nulls = in.mayHaveNulls();
+    MemorySegment data = in.data();
+    MemorySegment needle = context.constant.bytes();
+    int needleLength = context.constant.length();
+    StringKernelMetrics metrics = context.metrics;
+    long evaluated = 0;
+    for (int row = cursor.next(); row >= 0; row = cursor.next()) {
+      if (nulls && !in.isValid(row)) {
+        out.setNull(row);
+        continue;
+      }
+      long start = in.utf8Start(row);
+      int length = (int) (in.utf8End(row) - start);
+      out.setBoolean(
+          row, StringKernels.contains(data, start, length, needle, 0, needleLength, metrics));
+      out.setValid(row);
+      evaluated++;
+    }
+    return evaluated;
+  }
+
+  private static long projectVectorEquals(Context context, VectorView in, VectorView out) {
+    SelectionCursor cursor = context.cursor;
+    boolean nulls = in.mayHaveNulls();
+    MemorySegment data = in.data();
+    MemorySegment needle = context.constant.bytes();
+    int needleLength = context.constant.length();
+    StringKernelMetrics metrics = context.metrics;
+    long evaluated = 0;
+    for (int row = cursor.next(); row >= 0; row = cursor.next()) {
+      if (nulls && !in.isValid(row)) {
+        out.setNull(row);
+        continue;
+      }
+      long start = in.utf8Start(row);
+      int length = (int) (in.utf8End(row) - start);
+      out.setBoolean(
+          row, AsciiVectorKernels.equals(data, start, length, needle, 0, needleLength, metrics));
+      out.setValid(row);
+      evaluated++;
+    }
+    return evaluated;
+  }
+
+  private static long projectVectorContains(Context context, VectorView in, VectorView out) {
+    SelectionCursor cursor = context.cursor;
+    boolean nulls = in.mayHaveNulls();
+    MemorySegment data = in.data();
+    MemorySegment needle = context.constant.bytes();
+    int needleLength = context.constant.length();
+    StringKernelMetrics metrics = context.metrics;
+    long evaluated = 0;
+    for (int row = cursor.next(); row >= 0; row = cursor.next()) {
+      if (nulls && !in.isValid(row)) {
+        out.setNull(row);
+        continue;
+      }
+      long start = in.utf8Start(row);
+      int length = (int) (in.utf8End(row) - start);
+      out.setBoolean(
+          row, AsciiVectorKernels.contains(data, start, length, needle, 0, needleLength, metrics));
+      out.setValid(row);
+      evaluated++;
+    }
+    return evaluated;
+  }
+
+  private static int filterScalarEquals(Context context, VectorView in, MemorySegment survivors) {
+    SelectionCursor cursor = context.cursor;
+    boolean nulls = in.mayHaveNulls();
+    MemorySegment data = in.data();
+    MemorySegment needle = context.constant.bytes();
+    int needleLength = context.constant.length();
+    StringKernelMetrics metrics = context.metrics;
     int written = 0;
     long evaluated = 0;
     for (int row = cursor.next(); row >= 0; row = cursor.next()) {
@@ -218,32 +344,86 @@ public final class StringMorselKernels {
         continue;
       }
       evaluated++;
-      if (evaluate(context, vector, data, in.utf8Start(row), in.utf8End(row))) {
+      long start = in.utf8Start(row);
+      int length = (int) (in.utf8End(row) - start);
+      if (StringKernels.equals(data, start, length, needle, 0, needleLength, metrics)) {
         survivors.setAtIndex(INT_LE, written++, row);
       }
     }
-    writer.publishIndexed(written);
-    recordRows(context.metrics, vector, evaluated);
+    metrics.recordScalarRows(evaluated);
+    return written;
   }
 
-  private static boolean evaluate(
-      Context context, boolean vector, MemorySegment data, long start, long end) {
-    int length = (int) (end - start);
-    Utf8Constant constant = context.constant;
-    MemorySegment needle = constant.bytes();
+  private static int filterScalarContains(Context context, VectorView in, MemorySegment survivors) {
+    SelectionCursor cursor = context.cursor;
+    boolean nulls = in.mayHaveNulls();
+    MemorySegment data = in.data();
+    MemorySegment needle = context.constant.bytes();
+    int needleLength = context.constant.length();
     StringKernelMetrics metrics = context.metrics;
-    return switch (context.operation) {
-      case EQUALS ->
-          vector
-              ? AsciiVectorKernels.equals(
-                  data, start, length, needle, 0, constant.length(), metrics)
-              : StringKernels.equals(data, start, length, needle, 0, constant.length(), metrics);
-      case CONTAINS ->
-          vector
-              ? AsciiVectorKernels.contains(
-                  data, start, length, needle, 0, constant.length(), metrics)
-              : StringKernels.contains(data, start, length, needle, 0, constant.length(), metrics);
-    };
+    int written = 0;
+    long evaluated = 0;
+    for (int row = cursor.next(); row >= 0; row = cursor.next()) {
+      if (nulls && !in.isValid(row)) {
+        continue;
+      }
+      evaluated++;
+      long start = in.utf8Start(row);
+      int length = (int) (in.utf8End(row) - start);
+      if (StringKernels.contains(data, start, length, needle, 0, needleLength, metrics)) {
+        survivors.setAtIndex(INT_LE, written++, row);
+      }
+    }
+    metrics.recordScalarRows(evaluated);
+    return written;
+  }
+
+  private static int filterVectorEquals(Context context, VectorView in, MemorySegment survivors) {
+    SelectionCursor cursor = context.cursor;
+    boolean nulls = in.mayHaveNulls();
+    MemorySegment data = in.data();
+    MemorySegment needle = context.constant.bytes();
+    int needleLength = context.constant.length();
+    StringKernelMetrics metrics = context.metrics;
+    int written = 0;
+    long evaluated = 0;
+    for (int row = cursor.next(); row >= 0; row = cursor.next()) {
+      if (nulls && !in.isValid(row)) {
+        continue;
+      }
+      evaluated++;
+      long start = in.utf8Start(row);
+      int length = (int) (in.utf8End(row) - start);
+      if (AsciiVectorKernels.equals(data, start, length, needle, 0, needleLength, metrics)) {
+        survivors.setAtIndex(INT_LE, written++, row);
+      }
+    }
+    metrics.recordVectorRows(evaluated);
+    return written;
+  }
+
+  private static int filterVectorContains(Context context, VectorView in, MemorySegment survivors) {
+    SelectionCursor cursor = context.cursor;
+    boolean nulls = in.mayHaveNulls();
+    MemorySegment data = in.data();
+    MemorySegment needle = context.constant.bytes();
+    int needleLength = context.constant.length();
+    StringKernelMetrics metrics = context.metrics;
+    int written = 0;
+    long evaluated = 0;
+    for (int row = cursor.next(); row >= 0; row = cursor.next()) {
+      if (nulls && !in.isValid(row)) {
+        continue;
+      }
+      evaluated++;
+      long start = in.utf8Start(row);
+      int length = (int) (in.utf8End(row) - start);
+      if (AsciiVectorKernels.contains(data, start, length, needle, 0, needleLength, metrics)) {
+        survivors.setAtIndex(INT_LE, written++, row);
+      }
+    }
+    metrics.recordVectorRows(evaluated);
+    return written;
   }
 
   /**
@@ -284,8 +464,9 @@ public final class StringMorselKernels {
     return decision;
   }
 
-  private static void recordRows(StringKernelMetrics metrics, boolean vector, long rows) {
-    if (vector) {
+  private static void recordRows(
+      StringKernelMetrics metrics, StringKernelPolicy.Path path, long rows) {
+    if (path == StringKernelPolicy.Path.VECTOR) {
       metrics.recordVectorRows(rows);
     } else {
       metrics.recordScalarRows(rows);

@@ -22,7 +22,11 @@ import java.util.List;
  * registration order.
  *
  * <p>Lifetime: query scopes live for one execution, worker scopes for one task ({@code
- * EXECUTION_GLOBAL}/{@code WORKER_LOCAL}).
+ * EXECUTION_GLOBAL}/{@code WORKER_LOCAL}). A worker scope, and any ancestor whose close reaches it,
+ * may close on another thread only after the worker has finished using it, in particular after its
+ * last {@link WorkerMemoryCredit#reserve(long)}, and only once a happens-before edge such as a
+ * successful join orders that use before the close. If the worker cannot be joined, leave the scope
+ * open and report the failure rather than closing it under a running worker.
  */
 public final class MemoryScope implements AutoCloseable {
 
@@ -82,7 +86,8 @@ public final class MemoryScope implements AutoCloseable {
   /**
    * Creates the bounded allocation credit of this worker scope, drawing on {@code governor}. The
    * scope returns the credit's unused bytes to the governor when it closes, on every close path,
-   * after its owners have closed.
+   * after its owners have closed. The credit is not thread-safe: close this scope only after the
+   * worker's last reserve has happened-before the close (see the class documentation).
    *
    * @throws IllegalStateException if this scope has closed
    * @throws IllegalArgumentException if this scope is not a {@code WORKER} scope

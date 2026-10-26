@@ -125,6 +125,7 @@ public final class PackedChildSlices implements AutoCloseable {
     if (parentDomain < 0) {
       throw new IllegalArgumentException("negative parent domain: " + parentDomain);
     }
+    checkParentDomain(parentDomain);
     if (prefixOffsets.length < parentCount + 1) {
       throw new IllegalArgumentException(
           "prefix offsets need " + (parentCount + 1) + " entries, got " + prefixOffsets.length);
@@ -174,6 +175,20 @@ public final class PackedChildSlices implements AutoCloseable {
     slices.childCount = childCount;
     slices.parentDomain = parentDomain;
     return slices;
+  }
+
+  /**
+   * Rejects a bound domain larger than any vector can be: the duplicate check sizes a heap bitset
+   * from the domain, so an unbounded declared domain would be an unbounded allocation.
+   */
+  static void checkParentDomain(int parentDomain) {
+    if (parentDomain > VectorLayout.MAX_CAPACITY) {
+      throw new IllegalArgumentException(
+          "parent domain "
+              + parentDomain
+              + " exceeds the largest vector capacity "
+              + VectorLayout.MAX_CAPACITY);
+    }
   }
 
   /** The number of served parents; the prefix buffer holds this many entries plus one. */

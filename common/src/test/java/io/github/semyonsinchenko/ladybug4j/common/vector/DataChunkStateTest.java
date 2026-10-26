@@ -240,6 +240,30 @@ class DataChunkStateTest {
   }
 
   @Test
+  void reinstallingTheStatesOwnPackedDescriptorIsRejected() {
+    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE);
+        MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
+      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
+      DataChunkState state = DataChunkState.create(8, governor, scope);
+      state.setPackedSlices(
+          PackedChildSlices.validate(
+              new int[] {0, 3}, new long[] {0L, 1L, 2L}, 2, 8, governor, scope));
+      PackedChildSlices own = state.packedSlices();
+      // After a batch reset the state's descriptor holds the previous batch's content; installing
+      // it again would publish stale slices without validation.
+      state.resetForBatch(2);
+      IllegalArgumentException rejected =
+          assertThrows(IllegalArgumentException.class, () -> state.setPackedSlices(own));
+      assertTrue(rejected.getMessage().contains("packedSliceWriter"));
+      assertNull(state.packedSlices());
+      // The rejected call neither closed nor uninstalled-and-freed the reusable descriptor.
+      assertEquals(2, own.parentCount());
+      state.close();
+      assertEquals(0, allocator.getAllocatedMemory());
+    }
+  }
+
+  @Test
   void invalidCapacityAndMissingRuntimeAreRejected() {
     MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
     MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER);

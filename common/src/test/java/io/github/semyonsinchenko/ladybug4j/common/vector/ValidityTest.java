@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
+import java.util.Random;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -163,5 +164,63 @@ class ValidityTest {
       assertThrows(
           IllegalArgumentException.class, () -> Validity.clearPublicationTail(validity, 17, 16));
     }
+  }
+
+  @Test
+  void wordAtATimeInversionMatchesBitwiseReferenceAtEveryOffsetAndTail() {
+    Random random = new Random(42);
+    // Odd segment sizes exercise the partial-word paths at both segment ends.
+    int sourceBytes = 37;
+    int targetBytes = 45;
+    for (int trial = 0; trial < 2_000; trial++) {
+      byte[] source = new byte[sourceBytes];
+      byte[] target = new byte[targetBytes];
+      random.nextBytes(source);
+      random.nextBytes(target);
+      if (trial % 4 == 0) {
+        java.util.Arrays.fill(source, (byte) 0);
+      }
+      long srcBit = random.nextInt(sourceBytes * 8);
+      long dstBit = random.nextInt(targetBytes * 8);
+      long maxBits = Math.min(sourceBytes * 8L - srcBit, targetBytes * 8L - dstBit);
+      long bits = trial % 7 == 0 ? maxBits : random.nextInt((int) maxBits + 1);
+      byte[] expected = target.clone();
+      MemorySegment expectedSegment = MemorySegment.ofArray(expected);
+      MemorySegment sourceSegment = MemorySegment.ofArray(source);
+      boolean expectedNull = false;
+      for (long i = 0; i < bits; i++) {
+        boolean isNull = Validity.isValid(sourceSegment, srcBit + i);
+        expectedNull |= isNull;
+        if (isNull) {
+          Validity.setNull(expectedSegment, dstBit + i);
+        } else {
+          Validity.setValid(expectedSegment, dstBit + i);
+        }
+      }
+      boolean anyNull =
+          Validity.invertNativeNullMask(
+              sourceSegment, srcBit, MemorySegment.ofArray(target), dstBit, bits);
+      String context = "src " + srcBit + ", dst " + dstBit + ", bits " + bits;
+      assertEquals(expectedNull, anyNull, context);
+      for (int i = 0; i < targetBytes; i++) {
+        assertEquals(expected[i], target[i], context + ", byte " + i);
+      }
+    }
+  }
+
+  @Test
+  void inversionRejectsRangesPastEitherSegment() {
+    MemorySegment source = MemorySegment.ofArray(new byte[3]);
+    byte[] targetBytes = {1, 2, 3};
+    MemorySegment target = MemorySegment.ofArray(targetBytes);
+    assertThrows(
+        IndexOutOfBoundsException.class,
+        () -> Validity.invertNativeNullMask(source, 1, target, 0, 24));
+    assertThrows(
+        IndexOutOfBoundsException.class,
+        () -> Validity.invertNativeNullMask(source, 0, target, 1, 24));
+    assertEquals(1, targetBytes[0], "a rejected inversion writes nothing");
+    assertEquals(2, targetBytes[1]);
+    assertEquals(3, targetBytes[2]);
   }
 }

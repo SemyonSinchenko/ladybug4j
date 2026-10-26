@@ -28,7 +28,7 @@ public final class VectorLayout {
   public static final int DEFAULT_CAPACITY = 2048;
 
   /** The largest supported capacity; rejected capacities never reserve memory. */
-  private static final int MAX_CAPACITY = 1_000_000_000;
+  static final int MAX_CAPACITY = 1_000_000_000;
 
   /** The largest accepted fixed byte width. */
   private static final int MAX_BYTE_WIDTH = 64;

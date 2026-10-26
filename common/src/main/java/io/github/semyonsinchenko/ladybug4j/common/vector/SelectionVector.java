@@ -39,6 +39,13 @@ import java.lang.foreign.ValueLayout;
 public final class SelectionVector implements AutoCloseable {
 
   private int domainCount;
+
+  /**
+   * The fixed capacity domain of a state-owned reusable scratch, or {@code -1}. Written selections
+   * narrow {@link #domainCount} to the writer's row domain; the scratch operations restore it.
+   */
+  private final int reusableDomain;
+
   private final MemoryGovernor governor;
   private final MemoryScope scope;
 
@@ -60,12 +67,14 @@ public final class SelectionVector implements AutoCloseable {
       int start,
       int count,
       int domainCount,
+      int reusableDomain,
       MemoryGovernor governor,
       MemoryScope scope) {
     this.form = form;
     this.start = start;
     this.count = count;
     this.domainCount = domainCount;
+    this.reusableDomain = reusableDomain;
     this.selectedCount = count;
     this.governor = governor;
     this.scope = scope;
@@ -85,7 +94,7 @@ public final class SelectionVector implements AutoCloseable {
       throw new IllegalArgumentException(
           "ALL selection range overflows int: " + start + "+" + count);
     }
-    return new SelectionVector(SelectionForm.ALL, start, count, (int) end, null, null);
+    return new SelectionVector(SelectionForm.ALL, start, count, (int) end, -1, null, null);
   }
 
   /**
@@ -103,7 +112,7 @@ public final class SelectionVector implements AutoCloseable {
     if (scope == null) {
       throw new IllegalArgumentException("scope");
     }
-    return new SelectionVector(SelectionForm.ALL, 0, domainCount, domainCount, governor, scope);
+    return new SelectionVector(SelectionForm.ALL, 0, domainCount, domainCount, -1, governor, scope);
   }
 
   /**
@@ -127,26 +136,8 @@ public final class SelectionVector implements AutoCloseable {
     if (scope == null) {
       throw new IllegalArgumentException("scope");
     }
-    return new SelectionVector(SelectionForm.ALL, 0, initialCount, domainCount, governor, scope);
-  }
-
-  /**
-   * Package-private snapshot for descriptors that must retain parent-selection authority: returns
-   * an independent selection sharing this selection's representation buffers, with the current form
-   * and counts captured. Closing this selection does not invalidate the snapshot; closing the
-   * snapshot releases only its own leases.
-   */
-  SelectionVector retainSnapshot() {
-    ensureOpen();
-    SelectionVector snapshot =
-        new SelectionVector(form, start, count, domainCount, governor, scope);
-    snapshot.selectedCount = selectedCount;
-    if (owner != null) {
-      snapshot.lease = owner.lease();
-      snapshot.segment = snapshot.lease.segment();
-      snapshot.readOnly = snapshot.segment.asReadOnly();
-    }
-    return snapshot;
+    return new SelectionVector(
+        SelectionForm.ALL, 0, initialCount, domainCount, domainCount, governor, scope);
   }
 
   /**
@@ -155,6 +146,7 @@ public final class SelectionVector implements AutoCloseable {
    */
   void declareRowCount(int rowCount) {
     ensureOpen();
+    restoreReusableDomain();
     if (rowCount < 0 || rowCount > domainCount) {
       throw new IllegalArgumentException(
           "row count " + rowCount + " outside the domain [0, " + domainCount + "]");
@@ -171,6 +163,7 @@ public final class SelectionVector implements AutoCloseable {
    */
   void installSinglePosition(int position) {
     ensureOpen();
+    restoreReusableDomain();
     if (position < 0 || position >= domainCount) {
       throw new IllegalArgumentException(
           "indexed position " + position + " outside the row domain [0, " + domainCount + ")");
@@ -230,7 +223,7 @@ public final class SelectionVector implements AutoCloseable {
       }
     }
     SelectionVector selection =
-        new SelectionVector(SelectionForm.INDEXED, 0, 0, domainCount, governor, scope);
+        new SelectionVector(SelectionForm.INDEXED, 0, 0, domainCount, -1, governor, scope);
     selection.allocateOwned(MemorySizes.checkedMultiply((long) positions.length, 4L));
     for (int i = 0; i < positions.length; i++) {
       selection.segment.setAtIndex(LeLayouts.INT, i, positions[i]);
@@ -285,7 +278,7 @@ public final class SelectionVector implements AutoCloseable {
           "bitmask popcount " + popcount + " does not match selected count " + selectedCount);
     }
     SelectionVector selection =
-        new SelectionVector(SelectionForm.BITMASK, 0, 0, domainCount, governor, scope);
+        new SelectionVector(SelectionForm.BITMASK, 0, 0, domainCount, -1, governor, scope);
     selection.allocateOwned(bitmaskStorageBytes(domainCount));
     for (int i = 0; i < words.length; i++) {
       long word = words[i];
@@ -422,11 +415,12 @@ public final class SelectionVector implements AutoCloseable {
 
   /**
    * Package-private writer support: installs the representation the writer validated in this
-   * selection's own buffer.
+   * selection's own buffer, over the writer's row domain {@code [0, rowDomain)}.
    */
-  void installWritten(SelectionForm writtenForm, long writtenCount) {
+  void installWritten(SelectionForm writtenForm, long writtenCount, int rowDomain) {
     form = writtenForm;
     selectedCount = writtenCount;
+    domainCount = rowDomain;
     start = 0;
     count = 0;
   }
@@ -490,9 +484,16 @@ public final class SelectionVector implements AutoCloseable {
   /**
    * Returns the selection to {@code ALL(0, rowCount)} and releases its owned metadata buffers, so
    * native bytes return to their baseline while the object stays reusable.
+   *
+   * @throws IllegalStateException for a chunk state's own scratch selection, whose domain is the
+   *     batch capacity; reset the chunk instead
    */
   public void reset(int rowCount) {
     ensureOpen();
+    if (reusableDomain >= 0) {
+      throw new IllegalStateException(
+          "a chunk state's scratch selection is reset through DataChunk.reset, not directly");
+    }
     if (rowCount < 0) {
       throw new IllegalArgumentException("negative row count: " + rowCount);
     }
@@ -706,6 +707,12 @@ public final class SelectionVector implements AutoCloseable {
   private void ensureOpen() {
     if (closed) {
       throw new IllegalStateException("selection vector is closed");
+    }
+  }
+
+  private void restoreReusableDomain() {
+    if (reusableDomain >= 0) {
+      domainCount = reusableDomain;
     }
   }
 

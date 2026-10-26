@@ -113,7 +113,8 @@ public final class FunctionContracts {
           "StringMorselKernels",
           "LBJ-function-string-morsel-kernels",
           Set.of(),
-          "ALL/BITMASK policy dispatch, INDEXED scalar order, and null propagation");
+          "position-preserving projection and selection-refining filter with per-morsel policy"
+              + " dispatch and null propagation; never compacts");
 
   /** Deferred code-point, case, and collation string operations. */
   public static final SupportEntry UNSUPPORTED_STRING_OPERATIONS =

@@ -18,10 +18,6 @@ public final class StringKernelMetrics {
   private String decisionReason = "not-dispatched";
   private StringKernelPolicy.Decision decision;
 
-  public void recordVectorRow() {
-    vectorRows = Math.addExact(vectorRows, 1);
-  }
-
   public void recordScalarRow() {
     scalarRows = Math.addExact(scalarRows, 1);
   }

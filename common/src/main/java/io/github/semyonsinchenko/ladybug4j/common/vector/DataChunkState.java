@@ -179,9 +179,9 @@ public final class DataChunkState {
    * Installs the spare scratch, which the writer has validated, as the shared selection and makes
    * the previous active scratch the new spare. An unflat state's count becomes the selected count.
    */
-  void installWrittenSelection(SelectionForm form, long selectedCount) {
+  void installWrittenSelection(SelectionForm form, long selectedCount, int rowDomain) {
     ensureAcquired();
-    spare.installWritten(form, selectedCount);
+    spare.installWritten(form, selectedCount, rowDomain);
     SelectionVector published = spare;
     spare = scratch;
     scratch = published;
@@ -267,8 +267,10 @@ public final class DataChunkState {
       throw new IllegalArgumentException("packedSlices; batch reset clears packed slices");
     }
     if (packedSlices == reusablePacked) {
-      this.packedSlices = packedSlices;
-      return;
+      // The state's own descriptor may hold a previous batch's stale content; producers publish
+      // through the packed-slice writer, which validates what it installs.
+      throw new IllegalArgumentException(
+          "cannot reinstall the state's own packed descriptor; publish through packedSliceWriter");
     }
     try {
       int parents = packedSlices.parentCount();

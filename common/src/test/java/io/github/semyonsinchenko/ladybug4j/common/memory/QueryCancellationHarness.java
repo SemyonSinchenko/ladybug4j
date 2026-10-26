@@ -165,6 +165,11 @@ final class QueryCancellationHarness {
    * attaches cleanup failures as suppressed diagnostics of the first failure. Records {@code
    * failureIfNone} first when no worker recorded a failure. Returns whether the join met the
    * timeout.
+   *
+   * <p>A worker scope and its credit may close only after the worker's last reserve, which the
+   * successful join establishes. When the join times out, nothing is closed: the timeout is
+   * attached to the first failure (or becomes it) and the method returns {@code false}, so the
+   * caller fails deterministically instead of racing a still-running worker.
    */
   boolean cancelJoinAndCleanup(Throwable failureIfNone) {
     firstFailure.compareAndSet(null, failureIfNone);
@@ -176,6 +181,17 @@ final class QueryCancellationHarness {
     } catch (InterruptedException interrupted) {
       Thread.currentThread().interrupt();
       joined = false;
+    }
+    if (!joined) {
+      IllegalStateException timeout =
+          new IllegalStateException(
+              "workers did not join within "
+                  + JOIN_TIMEOUT_SECONDS
+                  + " s; worker and query scopes were left open");
+      if (!firstFailure.compareAndSet(null, timeout)) {
+        firstFailure.get().addSuppressed(timeout);
+      }
+      return false;
     }
     Throwable cleanupFailure = null;
     for (Worker worker : workers) {

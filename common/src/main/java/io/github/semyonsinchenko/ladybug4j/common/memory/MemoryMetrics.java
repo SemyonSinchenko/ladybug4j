@@ -4,9 +4,9 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.LongAdder;
 
 /**
- * Thread-safe native-memory instrumentation. Byte gauges use exact atomics so limit decisions and
- * high-water marks stay correct under contention; event counters use low-contention adders whose
- * sums are exact once workers are joined.
+ * Thread-safe native-memory instrumentation. Byte gauges use exact atomics so limit decisions stay
+ * correct under contention; event counters use low-contention adders whose sums are exact once
+ * workers are joined. The high-water mark is diagnostic only (see {@link #highWaterBytes()}).
  *
  * <p>Copied bytes are attributable only through {@link #recordCopy(CopyReason, long)}: there is no
  * unattributed copy recording. {@code INTEROP} copies must stay zero across Arrow/FFM/Vector API
@@ -284,7 +284,12 @@ public final class MemoryMetrics {
     return creditBytes.get();
   }
 
-  /** The maximum of live-plus-reserved bytes ever observed. */
+  /**
+   * The maximum of live-plus-reserved bytes ever observed. Diagnostic only: each update sums two
+   * separate atomic reads, so under concurrent reserve, commit, and release it is approximate: it
+   * may overstate the true peak (one reservation can be counted in both gauges at once). It is
+   * exact for single-threaded use and is never used for admission.
+   */
   public long highWaterBytes() {
     return highWaterBytes.get();
   }

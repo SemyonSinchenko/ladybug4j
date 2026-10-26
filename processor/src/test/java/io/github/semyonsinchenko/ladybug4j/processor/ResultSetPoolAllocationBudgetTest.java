@@ -8,7 +8,6 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
 import io.github.semyonsinchenko.ladybug4j.common.testing.AllocationBudget;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
-import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunkPool;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import java.util.List;
@@ -17,7 +16,7 @@ import org.junit.jupiter.api.Timeout;
 
 /**
  * Steady-state budget of a pooled result loop: per batch, no native allocation, no arena, and heap
- * allocation within the chunk pool's per-borrow shell constant, independent of the row count.
+ * allocation within the pool's per-acquire shell constant, independent of the row count.
  */
 class ResultSetPoolAllocationBudgetTest {
 
@@ -47,7 +46,7 @@ class ResultSetPoolAllocationBudgetTest {
       assertEquals(before.arenasCreated(), after.arenasCreated(), "no arena creation");
       assertEquals(before.currentBytes(), after.currentBytes());
       AllocationBudget.assertRowCountIndependent("pooled result batch", few, many, 64);
-      long budget = DataChunkPool.borrowShellBudgetBytes(SHAPE.size());
+      long budget = ResultSetPool.acquireShellBudgetBytes(SHAPE.size());
       if (many > budget) {
         throw new AssertionError(
             "pooled result batch allocated " + many + " heap bytes; shell budget is " + budget);

@@ -27,13 +27,15 @@ public final class PackedSliceWriter {
    * Begins a descriptor for {@code parentCount} served parents over the bound domain {@code [0,
    * parentDomain)}; the prefix has {@code parentCount + 1} entries.
    *
-   * @throws IllegalArgumentException for negative counts
+   * @throws IllegalArgumentException for negative counts or a domain above the largest supported
+   *     vector capacity
    */
   public void begin(int parentCount, int parentDomain) {
     if (parentCount < 0 || parentDomain < 0) {
       throw new IllegalArgumentException(
           "negative packed shape: " + parentCount + " parents over domain " + parentDomain);
     }
+    PackedChildSlices.checkParentDomain(parentDomain);
     target = state.packedSlicesForWriting(parentCount);
     pendingParents = parentCount;
     pendingDomain = parentDomain;

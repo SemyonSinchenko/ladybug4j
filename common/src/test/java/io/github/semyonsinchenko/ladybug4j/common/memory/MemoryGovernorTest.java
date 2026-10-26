@@ -279,7 +279,10 @@ class MemoryGovernorTest {
           executor.submit(
               () -> {
                 start.await();
-                while (!done.get()) {
+                long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(55);
+                while (!done.get()
+                    && System.nanoTime() < deadline
+                    && !Thread.currentThread().isInterrupted()) {
                   if (governor.outstandingBytes() > limit) {
                     violations.incrementAndGet();
                   }
@@ -287,10 +290,13 @@ class MemoryGovernorTest {
                 return null;
               });
       start.countDown();
-      for (Future<?> worker : workers) {
-        worker.get(50, TimeUnit.SECONDS);
+      try {
+        for (Future<?> worker : workers) {
+          worker.get(50, TimeUnit.SECONDS);
+        }
+      } finally {
+        done.set(true);
       }
-      done.set(true);
       sampler.get(10, TimeUnit.SECONDS);
       assertEquals(0, violations.get(), "outstanding bytes including credit exceeded the limit");
       assertTrue(denials.get() > 0, "the workload must press against the limit");

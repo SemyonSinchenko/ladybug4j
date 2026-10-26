@@ -8,6 +8,7 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
+import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import java.util.List;
 
 /**
@@ -100,11 +101,23 @@ final class IndexRebuilder {
         if (!scan.next(chunk)) {
           break;
         }
-        for (int row = 0; row < chunk.rowCount(); row++) {
+        int batchRows = chunk.rowCount();
+        VectorView ids = chunk.vector(0).view();
+        if (ids.count() < batchRows) {
+          throw new IllegalStateException(
+              "rebuild scan for "
+                  + info.name()
+                  + " published "
+                  + ids.count()
+                  + " internal IDs for "
+                  + batchRows
+                  + " rows");
+        }
+        ValueVector keys = chunk.vector(1);
+        for (int row = 0; row < batchRows; row++) {
           if ((rows++ & 255) == 0) {
             IndexCancellation.check(parentScope);
           }
-          ValueVector ids = chunk.vector(0);
           long tableId = ids.tableIdAt(row);
           if (tableId != table.tableId()) {
             throw new FormatException(
@@ -119,7 +132,6 @@ final class IndexRebuilder {
           if (!table.isVisible(offset)) {
             continue;
           }
-          ValueVector keys = chunk.vector(1);
           if (hashBuilder != null) {
             hashBuilder.add(keys, row, offset);
           } else {

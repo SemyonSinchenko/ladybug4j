@@ -41,6 +41,9 @@ import java.util.Set;
  */
 public final class ResultSetPool implements AutoCloseable {
 
+  // The PooledResult handle and the acquired-set entry; calibrated with -XX:-DoEscapeAnalysis.
+  private static final long RESULT_SHELL_BYTES = 160;
+
   private final String name;
   private final int maxSlots;
   private final DataChunkPool chunkPool;
@@ -115,6 +118,17 @@ public final class ResultSetPool implements AutoCloseable {
     this.maxSlots = maxSlots;
     this.chunkPool = chunkPool;
     this.metrics = metrics;
+  }
+
+  /**
+   * The documented per-acquire shell constant: the most heap bytes one steady-state acquire, use
+   * through views, and close of a result with {@code vectors} vectors may allocate, independent of
+   * the row count. It is the chunk pool's {@link DataChunkPool#borrowShellBudgetBytes(int)} plus
+   * this pool's own result shell. Allocation-budget tests assert against it; it is not a runtime
+   * limit.
+   */
+  public static long acquireShellBudgetBytes(int vectors) {
+    return DataChunkPool.borrowShellBudgetBytes(vectors) + RESULT_SHELL_BYTES;
   }
 
   /** Pins the vector-layout shape of every slot; must match a shape fixed earlier. */

@@ -92,7 +92,7 @@ public final class SelectionWriter {
       }
       previous = position;
     }
-    state.installWrittenSelection(SelectionForm.INDEXED, count);
+    state.installWrittenSelection(SelectionForm.INDEXED, count, pendingDomain);
   }
 
   /**
@@ -119,7 +119,7 @@ public final class SelectionWriter {
     for (long word = words; word < storedWords; word++) {
       buffer.set(LeLayouts.LONG, word << 3, 0L);
     }
-    state.installWrittenSelection(SelectionForm.BITMASK, selected);
+    state.installWrittenSelection(SelectionForm.BITMASK, selected, pendingDomain);
   }
 
   private MemorySegment begin(SelectionForm form, int rowDomain, int capacity) {

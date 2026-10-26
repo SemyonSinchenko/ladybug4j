@@ -2,7 +2,6 @@ package io.github.semyonsinchenko.ladybug4j.common.vector;
 
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
-import java.lang.foreign.MemorySegment;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -313,9 +312,10 @@ public final class DataChunk implements AutoCloseable {
       vector.setBaseAndCount(0, rowCount);
       // The vector-level reset only guarantees a clean tail above the vector capacity; the batch
       // knows the exposed row count, so the publication tail above it is cleared here as well.
+      // A producer that later widens the window past rowCount must write those validity bits
+      // (VectorView.fillAllValid, for example); otherwise publication reports possible nulls.
       if (vector.layout().nullable()) {
-        MemorySegment validity = vector.validitySegment();
-        Validity.clearPublicationTail(validity, rowCount, validity.byteSize() << 3);
+        vector.clearValidityFrom(rowCount);
       }
     }
   }

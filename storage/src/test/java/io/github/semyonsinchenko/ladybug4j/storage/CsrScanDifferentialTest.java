@@ -412,6 +412,91 @@ class CsrScanDifferentialTest {
   }
 
   @Test
+  void bitmaskIndexedAndAllBoundSelectionsExpandTheSameParents() {
+    try (CsrFixtures.Opened opened = CsrFixtures.open("csr-scan-db", "bulkrel")) {
+      RelTable table = opened.table();
+      int[] selected = {1, 3, 4};
+      long[] domainOffsets = {1, 1023, 1, 0, 1, 0};
+
+      ValueVector indexedIds = boundVector(2, domainOffsets);
+      SelectionVector indexedSelection =
+          SelectionVector.indexed(selected, domainOffsets.length, governor, scope);
+      DataChunk indexedChunk = boundChunks.get(boundChunks.size() - 1);
+      indexedChunk.setSelection(indexedSelection);
+      indexedChunk.setCount(selected.length);
+      Expansion indexed = expandAll(table, indexedIds);
+      indexedSelection.close();
+
+      // The production filter path: a BITMASK written in place through the chunk's writer.
+      ValueVector bitmaskIds = boundVector(2, domainOffsets);
+      DataChunk bitmaskChunk = boundChunks.get(boundChunks.size() - 1);
+      java.lang.foreign.MemorySegment words =
+          bitmaskChunk.selectionWriter().beginBitmask(domainOffsets.length);
+      long word = 0;
+      for (int position : selected) {
+        word |= 1L << position;
+      }
+      words.set(java.lang.foreign.ValueLayout.JAVA_LONG_UNALIGNED, 0, word);
+      bitmaskChunk.selectionWriter().publishBitmask();
+      assertEquals(domainOffsets.length, bitmaskChunk.state().selection().domainCount());
+      Expansion bitmask = expandAll(table, bitmaskIds);
+
+      long[] denseOffsets = new long[selected.length];
+      for (int i = 0; i < selected.length; i++) {
+        denseOffsets[i] = domainOffsets[selected[i]];
+      }
+      Expansion all = expandAll(table, boundVector(2, denseOffsets));
+
+      assertFalse(indexed.children().isEmpty());
+      // Zero-child parents are omitted; nodes 0 and 1023 (positions 3 and 1) have children, and
+      // parents are served in node-offset order.
+      assertEquals(3, indexed.positions()[0]);
+      assertEquals(1, indexed.positions()[indexed.positions().length - 1]);
+      assertArrayEquals(indexed.positions(), bitmask.positions());
+      assertEquals(indexed.children().size(), bitmask.children().size());
+      assertEquals(indexed.children().size(), all.children().size());
+      for (int i = 0; i < indexed.children().size(); i++) {
+        assertArrayEquals(indexed.children().get(i), bitmask.children().get(i), "child " + i);
+        assertArrayEquals(indexed.children().get(i), all.children().get(i), "child " + i);
+      }
+      int[] allAsSparse = new int[all.positions().length];
+      for (int i = 0; i < allAsSparse.length; i++) {
+        allAsSparse[i] = selected[all.positions()[i]];
+      }
+      assertArrayEquals(indexed.positions(), allAsSparse);
+    }
+  }
+
+  private record Expansion(int[] positions, List<long[]> children) {}
+
+  private Expansion expandAll(RelTable table, ValueVector bound) {
+    RelTableScanState scan = table.scan(RelDirection.FWD, List.of(0, 1), governor, scope);
+    DataChunk out = outputFor(table, List.of(0, 1));
+    scan.init(bound);
+    List<Integer> positions = new ArrayList<>();
+    List<long[]> children = new ArrayList<>();
+    int previousLast = -1;
+    while (true) {
+      int count = scan.next(out);
+      if (count < 0) {
+        break;
+      }
+      for (int position : scan.servedParentPositions()) {
+        // A parent resumed across batches is reported again; record it once.
+        if (positions.isEmpty() || position != previousLast) {
+          positions.add(position);
+        }
+        previousLast = position;
+      }
+      for (int row = 0; row < count; row++) {
+        children.add(
+            new long[] {out.vector(0).getId(row).offset(), out.vector(1).getId(row).offset()});
+      }
+    }
+    return new Expansion(positions.stream().mapToInt(Integer::intValue).toArray(), children);
+  }
+
+  @Test
   void oneDirectionStorageAndCheckpointedDeletesAreHonored() {
     try (CsrFixtures.Opened opened = CsrFixtures.open("csr-direction-db", "fwd_only")) {
       RelTable table = opened.table();

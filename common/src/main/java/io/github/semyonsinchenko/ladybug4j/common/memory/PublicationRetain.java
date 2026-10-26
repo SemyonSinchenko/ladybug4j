@@ -45,7 +45,7 @@ public final class PublicationRetain {
   /**
    * Releases this retain's Arrow reference and its claim on the owner, exactly once. The owner's
    * physical release and the governor's byte accounting complete when this was the last outstanding
-   * authority.
+   * authority. A failed owner-arena close is rethrown with the reference deliberately leaked.
    */
   public void close() {
     synchronized (owner) {
@@ -53,17 +53,14 @@ public final class PublicationRetain {
         return;
       }
       closed = true;
+      // The owner's shared arena closes before the final Arrow reference drops. If that close
+      // fails, it throws before the reference drops: the retain deliberately leaks its reference
+      // and its authority on the owner, so the bytes stay alive and accounted.
+      owner.authorityClosing();
       try {
-        // The owner's shared arena closes before the final Arrow reference drops.
-        owner.authorityClosing();
+        buffer.close();
       } finally {
-        // Accounting and physical release must survive a failed close step; otherwise the retain
-        // stays marked closed while its authority is never decremented.
-        try {
-          buffer.close();
-        } finally {
-          owner.publicationClosed();
-        }
+        owner.publicationClosed();
       }
     }
   }

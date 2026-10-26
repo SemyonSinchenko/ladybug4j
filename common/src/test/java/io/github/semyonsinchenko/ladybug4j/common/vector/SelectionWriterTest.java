@@ -185,6 +185,60 @@ class SelectionWriterTest {
   }
 
   @Test
+  void publicationRecordsTheWritersRowDomain() {
+    try (MemoryScope scope = MemoryScope.create("domain", ScopeRole.WORKER)) {
+      DataChunk chunk = DataChunk.create(CAPACITY, governor, scope);
+      chunk.reset(CAPACITY);
+      assertEquals(CAPACITY, chunk.state().selection().domainCount());
+      SelectionWriter writer = chunk.selectionWriter();
+
+      MemorySegment positions = writer.beginIndexed(70, 2);
+      positions.set(LeLayouts.INT, 0, 5);
+      positions.set(LeLayouts.INT, 4, 69);
+      writer.publishIndexed(2);
+      assertEquals(70, chunk.state().selection().domainCount());
+
+      MemorySegment words = writer.beginBitmask(130);
+      words.set(LeLayouts.LONG, 16, 1L);
+      writer.publishBitmask();
+      SelectionVector bitmask = chunk.state().selection();
+      assertEquals(130, bitmask.domainCount());
+      // Cursor iteration and its word count follow the published domain.
+      assertArrayEquals(new int[] {128}, positions(bitmask));
+
+      // The scratch operations restore the full capacity domain on the swapped scratches.
+      chunk.reset(CAPACITY);
+      assertEquals(CAPACITY, chunk.state().selection().domainCount());
+      chunk.setFlatSingleValue(CAPACITY - 1);
+      assertEquals(CAPACITY, chunk.state().selection().domainCount());
+      chunk.reset(CAPACITY);
+      writer.beginBitmask(CAPACITY);
+      writer.publishBitmask();
+      assertEquals(CAPACITY, chunk.state().selection().domainCount());
+      chunk.close();
+    }
+  }
+
+  @Test
+  void stateOwnedScratchCannotBeShrunkThroughThePublicReset() {
+    try (MemoryScope scope = MemoryScope.create("scratch-reset", ScopeRole.WORKER)) {
+      DataChunk chunk = DataChunk.create(CAPACITY, governor, scope);
+      chunk.reset(CAPACITY);
+      SelectionVector scratch = chunk.state().selection();
+      assertThrows(IllegalStateException.class, () -> scratch.reset(5));
+      SelectionWriter writer = chunk.selectionWriter();
+      MemorySegment positions = writer.beginIndexed(CAPACITY, 1);
+      positions.set(LeLayouts.INT, 0, CAPACITY - 1);
+      writer.publishIndexed(1);
+      SelectionVector written = chunk.state().selection();
+      assertThrows(IllegalStateException.class, () -> written.reset(5));
+      assertArrayEquals(new int[] {CAPACITY - 1}, positions(written));
+      assertEquals(CAPACITY, written.domainCount());
+      chunk.close();
+    }
+  }
+
+  @Test
   void returnedPoolBorrowsCannotWrite() {
     try (MemoryScope scope = MemoryScope.create("pool", ScopeRole.QUERY);
         DataChunkPool pool = DataChunkPool.create("writer", 1, CAPACITY, governor, scope)) {

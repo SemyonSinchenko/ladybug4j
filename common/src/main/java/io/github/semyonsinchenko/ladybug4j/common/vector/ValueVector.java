@@ -213,6 +213,7 @@ public final class ValueVector implements AutoCloseable {
     if (layout.nullable()) {
       Validity.fillRange(vector.validity, 0, capacity, true);
       Validity.clearPublicationTail(vector.validity, capacity, vector.validity.byteSize() << 3);
+      vector.nulls.allValidEnd = capacity;
     }
     return vector;
   }
@@ -414,7 +415,12 @@ public final class ValueVector implements AutoCloseable {
     return count;
   }
 
-  /** Sets the logical base and count; both must stay inside the capacity. */
+  /**
+   * Sets the logical base and count; both must stay inside the capacity. Publishing rows whose
+   * validity bits were never written valid since the last reset (see {@link
+   * VectorView#fillAllValid()}) sets the may-have-nulls flag, so zero bits are never reported as
+   * "no nulls".
+   */
   public void setBaseAndCount(int base, int count) {
     ensureOpen();
     if (base < 0 || count < 0 || MemorySizes.checkedAdd((long) base, (long) count) > capacity) {
@@ -423,6 +429,9 @@ public final class ValueVector implements AutoCloseable {
     }
     this.base = base;
     this.count = count;
+    if (layout.nullable() && count > 0) {
+      nulls.publishWindow((long) base + count);
+    }
   }
 
   /**
@@ -531,7 +540,8 @@ public final class ValueVector implements AutoCloseable {
    * The validated read view of this batch: rows {@code [0, count())} of the logical window. Checks
    * closure, the pool generation, and that every component covers the window - for UTF-8, that the
    * window's first and terminal offsets are ordered and inside the data region - once, before any
-   * segment is exposed.
+   * segment is exposed. Interior UTF-8 offsets are not rescanned; see {@link VectorView} for who
+   * guarantees their monotonicity.
    *
    * @throws IllegalStateException if the vector is closed, belongs to a returned pool borrow, or
    *     its window exceeds its storage
@@ -548,11 +558,19 @@ public final class ValueVector implements AutoCloseable {
    * VectorView#declareMayHaveNulls()}. The producer publishes its rows with {@link
    * #setBaseAndCount(int, int)} as usual.
    *
+   * <p>Only the allocating vector can open a write view: a slice is a read-side window over shared
+   * buffers whose capacity is its window length rather than a buffer bound.
+   *
    * @throws IndexOutOfBoundsException if the range is not inside {@code [0, capacity]}
-   * @throws IllegalStateException if the vector is closed or belongs to a returned pool borrow
+   * @throws IllegalStateException if the vector is closed, belongs to a returned pool borrow, or is
+   *     a slice
    */
   public VectorView openWriteView(int fromRow, int toRowExclusive) {
     ensureOpen();
+    if (slice) {
+      throw new IllegalStateException(
+          "write views require the allocating vector; a slice is a read-side window");
+    }
     if (fromRow < 0
         || toRowExclusive < fromRow
         || MemorySizes.checkedAdd((long) base, (long) toRowExclusive) > capacity) {
@@ -639,6 +657,17 @@ public final class ValueVector implements AutoCloseable {
     }
     long sharedByteEnd = ((firstTailBit + 7L) >>> 3) << 3;
     Validity.fillRange(validity, firstTailBit, sharedByteEnd, false);
+    nulls.truncateValid(firstTailBit);
+  }
+
+  /**
+   * Batch-reset support: zeroes every validity bit from window row {@code rowCount} upward, so the
+   * next batch's publication tail is clean, and records that those rows are no longer known valid.
+   */
+  void clearValidityFrom(int rowCount) {
+    long fromBit = (long) base + rowCount;
+    Validity.clearPublicationTail(validity, fromBit, validity.byteSize() << 3);
+    nulls.truncateValid(fromBit);
   }
 
   /** The UTF-8 int32 offset segment; only defined for UTF-8 layouts. */
@@ -829,7 +858,9 @@ public final class ValueVector implements AutoCloseable {
     ensureOpen();
     checkRowIndex(index);
     requireNullable();
-    Validity.setValid(validity, base + index);
+    long bit = (long) base + index;
+    Validity.setValid(validity, bit);
+    nulls.markValid(bit, bit + 1);
   }
 
   private void requireNullable() {
@@ -952,8 +983,8 @@ public final class ValueVector implements AutoCloseable {
   /**
    * Imports {@code rowCount} Ladybug null-mask bits starting at bit {@code sourceBit} of {@code
    * nativeNulls} as Arrow validity for window rows {@code [fromRow, fromRow + rowCount)}, inverting
-   * polarity once. The may-have-nulls flag is set when any imported bit is null, decided a word at
-   * a time over the source mask.
+   * polarity once in a single word-at-a-time pass that also detects nulls; the may-have-nulls flag
+   * is set when any imported bit is null. Destination bits outside the rows are preserved.
    *
    * @throws IllegalStateException for non-nullable layouts
    * @throws IndexOutOfBoundsException if the rows leave the capacity
@@ -971,10 +1002,11 @@ public final class ValueVector implements AutoCloseable {
               + ") outside the capacity "
               + capacity);
     }
-    Validity.invertNativeNullMask(
-        nativeNulls, sourceBit, validity, (long) base + fromRow, rowCount);
-    if (Validity.countSetBits(nativeNulls, sourceBit, sourceBit + rowCount) > 0) {
+    long firstBit = (long) base + fromRow;
+    if (Validity.invertNativeNullMask(nativeNulls, sourceBit, validity, firstBit, rowCount)) {
       nulls.mayHaveNulls = true;
+    } else {
+      nulls.markValid(firstBit, firstBit + rowCount);
     }
   }
 
@@ -1181,6 +1213,7 @@ public final class ValueVector implements AutoCloseable {
       Validity.clearPublicationTail(validity, capacity, validity.byteSize() << 3);
     }
     nulls.mayHaveNulls = false;
+    nulls.allValidEnd = capacity;
     if (layout.form() == VectorLayout.Form.UTF8) {
       // The whole offsets buffer covers capacity + 1 entries; zeroing all of it allocates nothing.
       offsets.fill((byte) 0);

@@ -51,18 +51,19 @@ public final class StringKernels {
     checkRange(left, leftOffset, leftLength);
     checkRange(right, rightOffset, rightLength);
     if (leftLength != rightLength) return false;
-    int prefix = Math.min(4, leftLength);
-    for (int i = 0; i < prefix; i++) {
-      recordBytePair(metrics);
+    // Bytes examined are counted locally and recorded once per call.
+    long examined = 0;
+    boolean equal = true;
+    for (int i = 0; i < leftLength; i++) {
+      examined += 2;
       if (left.get(ValueLayout.JAVA_BYTE, leftOffset + i)
-          != right.get(ValueLayout.JAVA_BYTE, rightOffset + i)) return false;
+          != right.get(ValueLayout.JAVA_BYTE, rightOffset + i)) {
+        equal = false;
+        break;
+      }
     }
-    for (int i = prefix; i < leftLength; i++) {
-      recordBytePair(metrics);
-      if (left.get(ValueLayout.JAVA_BYTE, leftOffset + i)
-          != right.get(ValueLayout.JAVA_BYTE, rightOffset + i)) return false;
-    }
-    return true;
+    recordBytesExamined(metrics, examined);
+    return equal;
   }
 
   public static Boolean contains(
@@ -88,19 +89,25 @@ public final class StringKernels {
     if (needleLength == 0) return false;
     if (needleLength > haystackLength) return false;
     byte first = needle.get(ValueLayout.JAVA_BYTE, needleOffset);
+    long examined = 0;
+    boolean found = false;
     for (int candidate = 0; candidate <= haystackLength - needleLength; candidate++) {
-      recordByte(metrics);
+      examined++;
       if (haystack.get(ValueLayout.JAVA_BYTE, haystackOffset + candidate) != first) continue;
       int i = 1;
       while (i < needleLength) {
-        recordBytePair(metrics);
+        examined += 2;
         if (haystack.get(ValueLayout.JAVA_BYTE, haystackOffset + candidate + i)
             != needle.get(ValueLayout.JAVA_BYTE, needleOffset + i)) break;
         i++;
       }
-      if (i == needleLength) return true;
+      if (i == needleLength) {
+        found = true;
+        break;
+      }
     }
-    return false;
+    recordBytesExamined(metrics, examined);
+    return found;
   }
 
   public static long hash(ByteStringView value) {
@@ -120,7 +127,6 @@ public final class StringKernels {
       long block = bytes.get(LE_LONG, offset + position);
       result = combineHashScalar(result, murmurHash64(block));
       position += 8;
-      if (metrics != null) metrics.recordBytesExamined(8);
     }
     long tail = 0;
     int shift = 0;
@@ -128,8 +134,8 @@ public final class StringKernels {
       tail |= (long) (bytes.get(ValueLayout.JAVA_BYTE, offset + position) & 0xff) << shift;
       position++;
       shift += 8;
-      recordByte(metrics);
     }
+    recordBytesExamined(metrics, length);
     return combineHashScalar(result, murmurHash64(tail));
   }
 
@@ -154,11 +160,7 @@ public final class StringKernels {
     }
   }
 
-  private static void recordByte(StringKernelMetrics metrics) {
-    if (metrics != null) metrics.recordBytesExamined(1);
-  }
-
-  private static void recordBytePair(StringKernelMetrics metrics) {
-    if (metrics != null) metrics.recordBytesExamined(2);
+  static void recordBytesExamined(StringKernelMetrics metrics, long bytes) {
+    if (metrics != null && bytes != 0) metrics.recordBytesExamined(bytes);
   }
 }

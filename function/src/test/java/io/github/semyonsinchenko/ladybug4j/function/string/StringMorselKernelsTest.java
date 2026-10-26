@@ -111,6 +111,64 @@ class StringMorselKernelsTest {
   }
 
   @Test
+  void filterRefinesABitmaskSelectionToAscendingIndexedSurvivors() {
+    try (Fixture f = new Fixture(130)) {
+      for (int i = 0; i < 130; i++) f.append(i, i % 4 == 0 ? "xa" + i : "b" + i);
+      f.input.setNull(64);
+      f.input.setBaseAndCount(0, 130);
+      long[] words = new long[3];
+      int[] selected = {0, 3, 4, 8, 63, 64, 65, 68, 128, 129};
+      for (int row : selected) words[row >>> 6] |= 1L << (row & 63);
+      try (SelectionVector bits =
+          SelectionVector.bitmask(words, selected.length, 130, f.governor, f.scope)) {
+        f.chunk.setSelection(bits);
+        f.chunk.setCount(selected.length);
+        StringKernelMetrics metrics = new StringKernelMetrics();
+        StringMorselKernels.filter(
+            f.context(new StringKernelPolicy(), metrics),
+            f.input,
+            f.chunk,
+            StringEncodingFact.UNKNOWN);
+        SelectionVector refined = f.chunk.state().selection();
+        assertEquals(SelectionForm.INDEXED, refined.form());
+        assertArrayEquals(
+            new int[] {0, 4, 8, 68, 128}, positions(refined), "null row 64 does not survive");
+        assertEquals(5, f.chunk.rowCount());
+        f.chunk.validateForPublication();
+        assertEquals(9, metrics.snapshot().scalarRows(), "the null row is not evaluated");
+        assertEquals(0, f.governor.metrics().snapshot().compactions());
+      }
+    }
+  }
+
+  @Test
+  void filterRejectsANonzeroBaseInputWithoutChangingTheSelection() {
+    try (Fixture f = new Fixture(4)) {
+      for (int i = 0; i < 4; i++) f.append(i, "a" + i);
+      f.input.setBaseAndCount(0, 4);
+      try (SelectionVector indexed =
+              SelectionVector.indexed(new int[] {0, 1}, 4, f.governor, f.scope);
+          ValueVector slice = f.input.slice(1, 2)) {
+        f.chunk.setSelection(indexed);
+        f.chunk.setCount(2);
+        StringKernelMetrics metrics = new StringKernelMetrics();
+        assertThrows(
+            IllegalArgumentException.class,
+            () ->
+                StringMorselKernels.filter(
+                    f.context(new StringKernelPolicy(), metrics),
+                    slice,
+                    f.chunk,
+                    StringEncodingFact.UNKNOWN));
+        assertSame(indexed, f.chunk.state().selection(), "a rejected filter changes nothing");
+        assertEquals(2, f.chunk.rowCount());
+        assertEquals(0, metrics.snapshot().scalarRows());
+        assertEquals(0, metrics.snapshot().bytesExamined());
+      }
+    }
+  }
+
+  @Test
   void filterOverAllNullOrEmptySelectionsExaminesNoBytes() {
     try (Fixture f = new Fixture(4)) {
       for (int i = 0; i < 4; i++) {
@@ -436,6 +494,8 @@ class StringMorselKernelsTest {
                 f.scope);
         Compaction.compact(f.input, bits, strings, f.governor.metrics());
         assertEquals(2, f.governor.metrics().snapshot().compactions());
+        // Rows 1, 3, 4, 6, 7 hold "none", "has-a", "none", null "has-a", "none": 4+5+4+5+4 bytes.
+        assertEquals(1 + 22, f.governor.metrics().snapshot().compactedBytes());
         assertEquals(
             "has-a",
             new String(

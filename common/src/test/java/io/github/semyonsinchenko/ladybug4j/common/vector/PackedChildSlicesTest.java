@@ -277,6 +277,34 @@ class PackedChildSlicesTest {
     }
   }
 
+  @Test
+  void parentDomainsBeyondTheLargestVectorCapacityAreRejected() {
+    try (MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
+      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
+      long before = governor.metrics().snapshot().currentBytes();
+      // The duplicate check sizes a heap bitset from the domain, so the domain is bounded first.
+      IllegalArgumentException standalone =
+          assertThrows(
+              IllegalArgumentException.class,
+              () ->
+                  PackedChildSlices.validate(
+                      new int[] {0}, new long[] {0L, 1L}, 1, Integer.MAX_VALUE, governor, scope));
+      assertTrue(standalone.getMessage().contains("largest vector capacity"));
+      assertEquals(before, governor.metrics().snapshot().currentBytes());
+
+      DataChunk chunk = DataChunk.create(8, governor, scope);
+      chunk.reset(1);
+      PackedSliceWriter writer = chunk.packedSliceWriter();
+      assertThrows(
+          IllegalArgumentException.class, () -> writer.begin(1, VectorLayout.MAX_CAPACITY + 1));
+      assertThrows(IllegalStateException.class, () -> writer.publish(1), "nothing was begun");
+      assertEquals(null, chunk.state().packedSlices());
+      write(writer, new int[] {0}, new long[] {0, 1}, 8);
+      chunk.validateForPublication();
+      chunk.close();
+    }
+  }
+
   private static void write(PackedSliceWriter writer, int[] positions, long[] offsets, int domain) {
     write(writer, positions, offsets, domain, offsets[positions.length]);
   }

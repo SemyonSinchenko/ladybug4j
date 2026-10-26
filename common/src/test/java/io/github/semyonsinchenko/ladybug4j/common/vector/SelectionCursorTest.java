@@ -53,37 +53,58 @@ class SelectionCursorTest {
     }
   }
 
+  /**
+   * The cursor reads each stored position once, while {@code nextPosition} binary-searches the
+   * whole buffer per step ({@code O(n log n)} with about 20 dependent, cache-unfriendly reads per
+   * position at this size). Comparing the two over the same large selection, best of several
+   * interleaved rounds after warmup, separates linear from {@code n log n} iteration with a wide
+   * margin: a cursor that searched per step would be about as slow as the reference.
+   */
   @Test
-  @Timeout(60)
-  void indexedIterationIsLinear() {
-    try (MemoryScope scope = MemoryScope.create("linear", ScopeRole.WORKER)) {
-      long small = bestIterationNanos(250_000, scope);
-      long large = bestIterationNanos(2_000_000, scope);
-      // Eight times the positions: linear work is about 8x, n log n with a search per step more.
+  @Timeout(120)
+  void indexedCursorIsMuchFasterThanSearchingIteration() {
+    int count = 1 << 20;
+    int[] positions = IntStream.range(0, count).map(i -> i * 3).toArray();
+    try (MemoryScope scope = MemoryScope.create("linear", ScopeRole.WORKER);
+        SelectionVector selection =
+            SelectionVector.indexed(positions, count * 3, governor, scope)) {
+      SelectionCursor cursor = new SelectionCursor();
+      long expected = 3L * count * (count - 1L) / 2;
+      for (int warmup = 0; warmup < 3; warmup++) {
+        assertEquals(expected, sumWithCursor(cursor, selection));
+        assertEquals(expected, sumWithNextPosition(selection));
+      }
+      long bestCursor = Long.MAX_VALUE;
+      long bestSearch = Long.MAX_VALUE;
+      for (int round = 0; round < 7; round++) {
+        long start = System.nanoTime();
+        assertEquals(expected, sumWithCursor(cursor, selection));
+        bestCursor = Math.min(bestCursor, System.nanoTime() - start);
+        start = System.nanoTime();
+        assertEquals(expected, sumWithNextPosition(selection));
+        bestSearch = Math.min(bestSearch, System.nanoTime() - start);
+      }
       assertTrue(
-          large < Math.max(small, 1_000_000L) * 24,
-          "2,000,000 positions took " + large + " ns, 250,000 took " + small + " ns");
+          bestCursor * 3 < bestSearch,
+          "cursor took " + bestCursor + " ns, searching iteration " + bestSearch + " ns");
     }
   }
 
-  private long bestIterationNanos(int count, MemoryScope scope) {
-    int[] positions = IntStream.range(0, count).map(i -> i * 2).toArray();
-    try (SelectionVector selection =
-        SelectionVector.indexed(positions, count * 2, governor, scope)) {
-      SelectionCursor cursor = new SelectionCursor();
-      long best = Long.MAX_VALUE;
-      long checksum = 0;
-      for (int round = 0; round < 5; round++) {
-        long start = System.nanoTime();
-        cursor.reset(selection);
-        for (int row = cursor.next(); row >= 0; row = cursor.next()) {
-          checksum += row;
-        }
-        best = Math.min(best, System.nanoTime() - start);
-      }
-      assertEquals(5L * count * (count - 1L), checksum);
-      return best;
+  private static long sumWithCursor(SelectionCursor cursor, SelectionVector selection) {
+    long sum = 0;
+    cursor.reset(selection);
+    for (int row = cursor.next(); row >= 0; row = cursor.next()) {
+      sum += row;
     }
+    return sum;
+  }
+
+  private static long sumWithNextPosition(SelectionVector selection) {
+    long sum = 0;
+    for (int row = selection.nextPosition(0); row >= 0; row = selection.nextPosition(row + 1)) {
+      sum += row;
+    }
+    return sum;
   }
 
   private static long[] words(int[] positions, int domain) {

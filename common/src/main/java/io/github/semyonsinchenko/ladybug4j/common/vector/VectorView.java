@@ -15,6 +15,14 @@ import java.lang.foreign.MemorySegment;
  * When {@link #mayHaveNulls()} is {@code false}, every validity bit of the view's rows is one, and
  * a kernel may skip validity entirely; read the flag once per batch.
  *
+ * <p>UTF-8 offsets: obtaining a view checks only that the window's first and terminal offsets are
+ * ordered and inside the data region. Interior offsets are not rescanned per view. Their
+ * monotonicity is established where they are produced: {@link ValueVector#adoptBuffers} validates
+ * every offset at import, {@link ValueVector#appendUtf8} keeps the offsets monotonic, and storage
+ * decoders validate native offsets before appending. A kernel may therefore rely on {@code
+ * utf8Start(r) <= utf8End(r)} for every row, and on every value lying inside the checked first and
+ * terminal offsets, only as long as no one wrote the offsets segment directly.
+ *
  * <p>Lifetime: borrow-only, for one batch. A view must not be stored beyond the batch, published to
  * another thread, or kept in generated or global state; the segments it carries are valid only
  * while the vector's leases are.
@@ -128,13 +136,21 @@ public final class VectorView {
 
   /** Marks view row {@code row} valid; the flag stays conservative. */
   public void setValid(int row) {
-    Validity.setValid(validity, (long) base + row);
+    long bit = (long) base + row;
+    Validity.setValid(validity, bit);
+    nulls.markValid(bit, bit + 1);
   }
 
-  /** Sets every validity bit of the view's rows to valid, a word at a time where aligned. */
+  /**
+   * Sets every validity bit of the view's rows to valid, a word at a time where aligned. A producer
+   * that writes rows past a batch reset's row count without writing their validity calls this
+   * before publishing them; otherwise publication reports that the rows may be null.
+   */
   public void fillAllValid() {
     if (layout.nullable()) {
-      Validity.fillRange(validity, base, (long) base + count, true);
+      long end = (long) base + count;
+      Validity.fillRange(validity, base, end, true);
+      nulls.markValid(base, end);
     }
   }
 

@@ -106,9 +106,15 @@ public final class BufferLease implements AutoCloseable {
     }
   }
 
+  /**
+   * Closes this lease exactly once. If closing the arena that scopes its segment fails, the lease
+   * deliberately leaks its Arrow reference and its authority on the owner, so the bytes stay alive
+   * and accounted under the still-open arena, and the failure is rethrown.
+   */
   @Override
   public void close() {
     MemoryScope scopeToUnregister;
+    Throwable arenaFailure = null;
     synchronized (owner) {
       if (closed) {
         return;
@@ -116,6 +122,7 @@ public final class BufferLease implements AutoCloseable {
       closed = true;
       scopeToUnregister = registrationScope;
       registrationScope = null;
+      boolean segmentsInvalidated = false;
       try {
         // Invalidate handed-out segments before dropping the Arrow reference: the lease's own
         // arena in checked mode, and the owner's shared arena when this is the final authority.
@@ -124,12 +131,14 @@ public final class BufferLease implements AutoCloseable {
           owner.governorMetrics().recordArenaClosed();
         }
         owner.authorityClosing();
-      } finally {
+        segmentsInvalidated = true;
+      } catch (RuntimeException | Error failure) {
+        arenaFailure = failure;
+      }
+      if (segmentsInvalidated) {
         try {
           retainedBuffer.close();
         } finally {
-          // Accounting and physical release must survive a failed close step; otherwise the
-          // lease stays marked closed while its authority is never decremented.
           owner.leaseClosed(this);
         }
       }
@@ -137,6 +146,12 @@ public final class BufferLease implements AutoCloseable {
     // Unregister outside the owner lock: scope close takes scope locks before owner locks.
     if (scopeToUnregister != null) {
       scopeToUnregister.unregister(this);
+    }
+    if (arenaFailure instanceof RuntimeException runtime) {
+      throw runtime;
+    }
+    if (arenaFailure instanceof Error error) {
+      throw error;
     }
   }
 

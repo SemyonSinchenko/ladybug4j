@@ -113,17 +113,88 @@ public final class Validity {
    * The one named native-null-to-Arrow-validity operation. Ladybug null masks use bit {@code 1} =
    * null while Arrow validity uses bit {@code 1} = valid, so a native null bit of {@code 1} becomes
    * an Arrow validity bit of {@code 0} and a native bit of {@code 0} (non-null) becomes {@code 1}
-   * (valid). Inverts exactly the requested range once and preserves every adjacent destination bit.
+   * (valid). Inverts exactly the requested range once, up to 64 bits per step, and preserves every
+   * adjacent destination bit. Returns whether any imported bit was null.
    */
-  public static void invertNativeNullMask(
+  public static boolean invertNativeNullMask(
       MemorySegment nativeNulls, long srcBit, MemorySegment validity, long dstBit, long bits) {
     checkBits(bits);
-    for (long i = 0; i < bits; i++) {
-      if (isValid(nativeNulls, srcBit + i)) {
-        setNull(validity, dstBit + i);
-      } else {
-        setValid(validity, dstBit + i);
+    if (srcBit < 0 || dstBit < 0) {
+      throw new IllegalArgumentException("negative bit index: " + srcBit + ", " + dstBit);
+    }
+    // Both ranges are checked before the first write, so a rejected import changes nothing.
+    if (srcBit + bits > nativeNulls.byteSize() << 3 || dstBit + bits > validity.byteSize() << 3) {
+      throw new IndexOutOfBoundsException(
+          "null-mask inversion of "
+              + bits
+              + " bits from bit "
+              + srcBit
+              + " to bit "
+              + dstBit
+              + " leaves a "
+              + nativeNulls.byteSize()
+              + "-byte source or "
+              + validity.byteSize()
+              + "-byte target");
+    }
+    long nullBits = 0;
+    long done = 0;
+    while (done < bits) {
+      long dst = dstBit + done;
+      // Step to the next destination word boundary, so middle steps store whole aligned words.
+      int step = (int) Math.min(64 - (dst & 63), bits - done);
+      long nativeWord = loadBits(nativeNulls, srcBit + done, step);
+      nullBits |= nativeWord;
+      storeBits(validity, dst, step, ~nativeWord);
+      done += step;
+    }
+    return nullBits != 0;
+  }
+
+  /** The {@code count} (1 to 64) bits at {@code bit}, LSB-first; higher result bits are zero. */
+  private static long loadBits(MemorySegment bitmap, long bit, int count) {
+    long byteIndex = bit >>> 3;
+    int shift = (int) (bit & 7);
+    long word;
+    if (byteIndex + 8 <= bitmap.byteSize()) {
+      word = bitmap.get(WORD, byteIndex) >>> shift;
+      if (shift + count > 64) {
+        word |= (long) (bitmap.get(ValueLayout.JAVA_BYTE, byteIndex + 8) & 0xFF) << (64 - shift);
       }
+    } else {
+      // Near the end of the segment: read only the bytes the range touches.
+      int bytes = (shift + count + 7) >>> 3;
+      long raw = 0;
+      for (int i = 0; i < bytes; i++) {
+        raw |= (long) (bitmap.get(ValueLayout.JAVA_BYTE, byteIndex + i) & 0xFF) << (i << 3);
+      }
+      word = raw >>> shift;
+    }
+    return count == 64 ? word : word & ((1L << count) - 1);
+  }
+
+  /**
+   * Writes the low {@code count} bits of {@code value} at {@code bit}, which must not cross a
+   * 64-bit boundary; every other bit is preserved.
+   */
+  private static void storeBits(MemorySegment bitmap, long bit, int count, long value) {
+    int shift = (int) (bit & 63);
+    long mask = (count == 64 ? -1L : (1L << count) - 1) << shift;
+    long wordByte = (bit >>> 6) << 3;
+    if (wordByte + 8 <= bitmap.byteSize()) {
+      long old = bitmap.get(WORD, wordByte);
+      bitmap.set(WORD, wordByte, (old & ~mask) | ((value << shift) & mask));
+      return;
+    }
+    // A bitmap whose size is not a whole number of words: update the touched bytes only.
+    int firstByte = shift >>> 3;
+    int lastByte = (shift + count - 1) >>> 3;
+    for (int i = firstByte; i <= lastByte; i++) {
+      long offset = wordByte + i;
+      int byteMask = (int) (mask >>> (i << 3)) & 0xFF;
+      int bits = (int) ((value << shift) >>> (i << 3)) & byteMask;
+      int old = bitmap.get(ValueLayout.JAVA_BYTE, offset) & 0xFF;
+      bitmap.set(ValueLayout.JAVA_BYTE, offset, (byte) ((old & ~byteMask) | bits));
     }
   }
 

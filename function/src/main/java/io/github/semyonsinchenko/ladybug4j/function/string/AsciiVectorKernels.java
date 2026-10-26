@@ -53,23 +53,27 @@ public final class AsciiVectorKernels {
     StringKernels.checkRange(left, leftOffset, leftLength);
     StringKernels.checkRange(right, rightOffset, rightLength);
     if (leftLength != rightLength) return false;
+    // Bytes examined are counted locally and recorded once per call.
     int lanes = SPECIES.length();
     int i = 0;
     for (; i + lanes <= leftLength; i += lanes) {
       ByteVector a = ByteVector.fromMemorySegment(SPECIES, left, leftOffset + i, ORDER);
       ByteVector b = ByteVector.fromMemorySegment(SPECIES, right, rightOffset + i, ORDER);
-      if (metrics != null) metrics.recordBytesExamined(2L * lanes);
-      if (!a.eq(b).allTrue()) return false;
+      if (!a.eq(b).allTrue()) {
+        StringKernels.recordBytesExamined(metrics, 2L * (i + lanes));
+        return false;
+      }
     }
     int tail = leftLength - i;
+    boolean equal = true;
     if (tail > 0) {
       VectorMask<Byte> mask = SPECIES.indexInRange(0, tail);
       ByteVector a = ByteVector.fromMemorySegment(SPECIES, left, leftOffset + i, ORDER, mask);
       ByteVector b = ByteVector.fromMemorySegment(SPECIES, right, rightOffset + i, ORDER, mask);
-      if (metrics != null) metrics.recordBytesExamined(2L * tail);
-      if (!a.eq(b).or(mask.not()).allTrue()) return false;
+      equal = a.eq(b).or(mask.not()).allTrue();
     }
-    return true;
+    StringKernels.recordBytesExamined(metrics, 2L * leftLength);
+    return equal;
   }
 
   public static boolean contains(ByteStringView haystack, ByteStringView needle) {
@@ -97,7 +101,10 @@ public final class AsciiVectorKernels {
     byte first = needle.get(ValueLayout.JAVA_BYTE, needleOffset);
     int lastStart = haystackLength - needleLength;
     int lanes = SPECIES.length();
+    long examined = 0;
+    boolean found = false;
     int blockStart = 0;
+    search:
     while (blockStart <= lastStart) {
       int candidates = Math.min(lanes, lastStart - blockStart + 1);
       VectorMask<Byte> inRange = SPECIES.indexInRange(0, candidates);
@@ -105,38 +112,34 @@ public final class AsciiVectorKernels {
           ByteVector.fromMemorySegment(
               SPECIES, haystack, haystackOffset + blockStart, ORDER, inRange);
       long candidateBits = values.eq(first).and(inRange).toLong();
-      if (metrics != null) metrics.recordBytesExamined(candidates);
+      examined += candidates;
       while (candidateBits != 0) {
         int lane = Long.numberOfTrailingZeros(candidateBits);
         int candidate = blockStart + lane;
-        if (needleLength == 1
-            || boundedEquals(
-                haystack,
-                haystackOffset + candidate + 1,
-                needle,
-                needleOffset + 1,
-                needleLength - 1,
-                metrics)) return true;
+        if (needleLength == 1) {
+          found = true;
+          break search;
+        }
+        examined += 2L * (needleLength - 1);
+        if (boundedEquals(
+            haystack, haystackOffset + candidate + 1, needle, needleOffset + 1, needleLength - 1)) {
+          found = true;
+          break search;
+        }
         candidateBits &= candidateBits - 1;
       }
       blockStart += candidates;
     }
-    return false;
+    StringKernels.recordBytesExamined(metrics, examined);
+    return found;
   }
 
   private static boolean boundedEquals(
-      MemorySegment left,
-      long leftOffset,
-      MemorySegment right,
-      long rightOffset,
-      int length,
-      StringKernelMetrics metrics) {
-    if (length == 0) return true;
+      MemorySegment left, long leftOffset, MemorySegment right, long rightOffset, int length) {
     VectorMask<Byte> inRange = SPECIES.indexInRange(0, length);
     ByteVector leftBlock = ByteVector.fromMemorySegment(SPECIES, left, leftOffset, ORDER, inRange);
     ByteVector rightBlock =
         ByteVector.fromMemorySegment(SPECIES, right, rightOffset, ORDER, inRange);
-    if (metrics != null) metrics.recordBytesExamined(2L * length);
     return leftBlock.eq(rightBlock).and(inRange).equals(inRange);
   }
 

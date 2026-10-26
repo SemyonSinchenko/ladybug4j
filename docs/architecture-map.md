@@ -233,7 +233,7 @@ native counterpart to claim.
 | `LBJ-function-string-kernel-metrics` | `function.string.StringKernelMetrics` | JVM execution diagnostics | deterministic path and work counters |
 | `LBJ-function-string-kernel-policy` | `function.string.StringKernelPolicy` | JVM SIMD policy | checked-in baseline matrix and conservative dispatch |
 | `LBJ-function-string-kernels` | `function.string.StringKernels` | `src/include/function/hash/hash_functions.h`, `src/function/string` | v0.21.1 scalar byte equality, length, contains, and hash |
-| `LBJ-function-string-morsel-kernels` | `function.string.StringMorselKernels` | JVM execution adapter | selection, validity, and bounded-morsel dispatch |
+| `LBJ-function-string-morsel-kernels` | `function.string.StringMorselKernels` | JVM execution adapter | position-preserving projection and selection-refining filter with per-morsel dispatch; never compacts |
 | `LBJ-function-unsupported-string-operations` | `function.string.UnsupportedStringOperations` | deferred native string functions | case, collation, and code-point placeholder |
 | `LBJ-function-utf8-constant` | `function.string.Utf8Constant` | JVM parser/plan constant | immutable encoded literal with native hash |
 | `LBJ-function-utf8-constant-pool` | `function.string.Utf8ConstantPool` | JVM parser/plan constant pool | one encoding per distinct literal |

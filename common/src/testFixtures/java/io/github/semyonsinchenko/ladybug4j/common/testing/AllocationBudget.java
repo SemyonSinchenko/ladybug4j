@@ -10,6 +10,12 @@ import java.lang.management.ManagementFactory;
  * one-off allocation from JIT deoptimization, class loading, or TLAB refill bookkeeping; a body
  * that allocates on every call allocates in every round and still fails.
  *
+ * <p>Because the minimum over rounds is reported, allocation that happens less often than once per
+ * round is deliberately not counted as steady state: geometric buffer growth, a pool filling up, or
+ * any other amortized event can hide in rounds that skip it. Such allocation must be bounded by a
+ * separate assertion (for example a {@code MemoryMetrics} resize or pool-allocation count), not by
+ * this budget.
+ *
  * <p>Per-thread counters exclude other threads' allocation, so concurrently running tests do not
  * disturb a measurement. Native allocation and arena creation are not heap bytes: tests assert them
  * through {@code MemoryMetrics} deltas instead.

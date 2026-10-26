@@ -10,8 +10,10 @@ import java.lang.foreign.MemorySegment;
  * {@link CopyReason#COMPACT} with its row count and copied value bytes. Kernels and operators never
  * compact implicitly; a consumer that needs a dense row domain calls this and pays a counted copy.
  *
- * <p>A cold, per-row path: it uses the checked accessors and allocates nothing data-sized on the
- * heap. UTF-8 targets grow under the governor like any appending producer.
+ * <p>The selection is read once per form, and maximal runs of consecutive selected rows are copied
+ * in bulk: fixed-width values and internal-ID components as one segment copy per run, Boolean
+ * values and validity as one bit-range copy per run. UTF-8 values are appended per row, growing
+ * under the governor like any appending producer. Nothing is allocated per row.
  */
 public final class Compaction {
 
@@ -22,8 +24,9 @@ public final class Compaction {
    * {@code n} rows {@code selection} selects in {@code source}, then publishes that window. Returns
    * {@code n}.
    *
-   * @throws IllegalArgumentException if the layouts differ, the target is a slice or too small, or
-   *     the selection reaches past the source's rows
+   * @throws IllegalArgumentException if the layouts differ, the target is too small, or the
+   *     selection reaches past the source's rows
+   * @throws IllegalStateException if the target is a slice
    */
   public static int compact(
       ValueVector source, SelectionVector selection, ValueVector target, MemoryMetrics metrics) {
@@ -40,22 +43,63 @@ public final class Compaction {
       throw new IllegalArgumentException(
           "compacting " + selected + " rows into a target of capacity " + target.capacity());
     }
-    VectorView view = source.view();
+    VectorView in = source.view();
     target.resetForReuse();
-    SelectionCursor cursor = new SelectionCursor();
-    cursor.reset(selection);
+    VectorView out = target.openWriteView(0, (int) selected);
     int dense = 0;
     long bytes = 0;
-    for (int row = cursor.next(); row >= 0; row = cursor.next()) {
-      if (row >= view.count()) {
-        throw new IllegalArgumentException(
-            "selected row " + row + " is outside the source's " + view.count() + " rows");
+    switch (selection.form()) {
+      case ALL -> {
+        int count = selection.count();
+        if (count > 0) {
+          bytes += copyRun(in, out, target, selection.start(), dense, count);
+          dense += count;
+        }
       }
-      bytes += copyRow(source, view, row, target, dense);
-      if (!view.isValid(row)) {
-        target.setNull(dense);
+      case INDEXED -> {
+        MemorySegment positions = selection.positionsSegment();
+        int n = (int) selected;
+        int i = 0;
+        while (i < n) {
+          int runStart = positions.get(LeLayouts.INT, (long) i << 2);
+          int runLength = 1;
+          while (i + runLength < n
+              && positions.get(LeLayouts.INT, (long) (i + runLength) << 2)
+                  == runStart + runLength) {
+            runLength++;
+          }
+          bytes += copyRun(in, out, target, runStart, dense, runLength);
+          dense += runLength;
+          i += runLength;
+        }
       }
-      dense++;
+      case BITMASK -> {
+        MemorySegment words = selection.bitmaskWords();
+        int wordCount = (int) ((selection.domainCount() + 63L) >>> 6);
+        int runStart = -1;
+        int runLength = 0;
+        for (int w = 0; w < wordCount; w++) {
+          long word = words.get(LeLayouts.LONG, (long) w << 3);
+          while (word != 0) {
+            int row = (w << 6) + Long.numberOfTrailingZeros(word);
+            word &= word - 1;
+            if (runLength > 0 && row == runStart + runLength) {
+              runLength++;
+              continue;
+            }
+            if (runLength > 0) {
+              bytes += copyRun(in, out, target, runStart, dense, runLength);
+              dense += runLength;
+            }
+            runStart = row;
+            runLength = 1;
+          }
+        }
+        if (runLength > 0) {
+          bytes += copyRun(in, out, target, runStart, dense, runLength);
+          dense += runLength;
+        }
+      }
     }
     if (layout.form() == VectorLayout.Form.BOOLEAN) {
       bytes = (dense + 7L) >>> 3;
@@ -65,34 +109,54 @@ public final class Compaction {
     return dense;
   }
 
-  private static long copyRow(
-      ValueVector source, VectorView view, int row, ValueVector target, int dense) {
-    VectorLayout layout = view.layout();
+  /**
+   * Copies source view rows {@code [from, from + length)} to target rows starting at {@code dense}
+   * and returns the copied value bytes; Boolean bytes are counted by the caller.
+   */
+  private static long copyRun(
+      VectorView in, VectorView out, ValueVector target, int from, int dense, int length) {
+    if ((long) from + length > in.count()) {
+      throw new IllegalArgumentException(
+          "selected row "
+              + ((long) from + length - 1)
+              + " is outside the source's "
+              + in.count()
+              + " rows");
+    }
+    long sourceRow = (long) in.base() + from;
+    long targetRow = (long) out.base() + dense;
+    if (in.layout().nullable() && in.mayHaveNulls()) {
+      Validity.copyRange(in.validity(), sourceRow, out.validity(), targetRow, length);
+      out.declareMayHaveNulls();
+    }
+    VectorLayout layout = in.layout();
     return switch (layout.form()) {
       case FIXED_WIDTH -> {
-        int width = layout.byteWidth();
-        MemorySegment.copy(
-            view.data(),
-            ((long) view.base() + row) * width,
-            target.dataSnapshot(),
-            (long) dense * width,
-            width);
-        yield width;
+        long width = layout.byteWidth();
+        long runBytes = length * width;
+        MemorySegment.copy(in.data(), sourceRow * width, out.data(), targetRow * width, runBytes);
+        yield runBytes;
       }
       case BOOLEAN -> {
-        // Bit-packed values: counted once per dense byte after the loop.
-        target.setBoolean(dense, view.getBoolean(row));
+        Validity.copyRange(in.data(), sourceRow, out.data(), targetRow, length);
         yield 0;
       }
       case UTF8 -> {
-        long start = view.utf8Start(row);
-        long length = view.utf8End(row) - start;
-        target.appendUtf8(dense, view.data(), start, length);
-        yield length;
+        long runBytes = 0;
+        for (int i = 0; i < length; i++) {
+          long start = in.utf8Start(from + i);
+          long valueLength = in.utf8End(from + i) - start;
+          target.appendUtf8(dense + i, in.data(), start, valueLength);
+          runBytes += valueLength;
+        }
+        yield runBytes;
       }
       case INTERNAL_ID -> {
-        ValueVector.copyIds(source, row, target, dense, 1);
-        yield 16;
+        long runBytes = (long) length << 3;
+        MemorySegment.copy(in.tableIds(), sourceRow << 3, out.tableIds(), targetRow << 3, runBytes);
+        MemorySegment.copy(
+            in.idOffsets(), sourceRow << 3, out.idOffsets(), targetRow << 3, runBytes);
+        yield runBytes << 1;
       }
       case UNSUPPORTED -> throw new AssertionError("unsupported layouts are never constructed");
     };

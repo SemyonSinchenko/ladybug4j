@@ -83,6 +83,17 @@ class StringKernelPolicyTest {
 
   @Test
   void everyRowTracesToTheSmokeMeasurementOrIsUnmeasured() {
+    // The medians of the design's "Policy rows (D14)" table.
+    java.util.Map<String, Double> designMedians =
+        java.util.Map.of(
+            "equals-h0-n1-all-null0", -220.0,
+            "equals-h1-n2-all-null0", -27.9,
+            "equals-h2-n2-all-null0", 54.3,
+            "contains-h0-n1-all-null0", -158.0,
+            "contains-h1-n1-all-null0", -14.9,
+            "contains-h1-n2-all-null0", -135.0,
+            "contains-h2-n1-all-null0", -5.1,
+            "contains-h2-n2-all-null0", -88.1);
     StringKernelPolicy policy = new StringKernelPolicy();
     int measured = 0;
     for (StringKernelPolicy.MatrixRow row : policy.matrix()) {
@@ -94,6 +105,9 @@ class StringKernelPolicyTest {
         assertTrue(row.note().startsWith("jmh smoke"), row.note());
         assertEquals(SelectionForm.ALL, row.selectionForm());
         assertEquals(0, row.maximumNullPercent());
+        String bucket = row.id().substring(0, row.id().length() - "-smoke-20261026".length());
+        assertTrue(designMedians.containsKey(bucket), row.id());
+        assertEquals(designMedians.get(bucket), row.medianImprovementPercent(), 0.0, row.id());
         measured++;
       }
     }
@@ -124,6 +138,7 @@ class StringKernelPolicyTest {
     assertEquals(StringKernelPolicy.Path.SCALAR, slower.path());
     assertEquals("contains-h2-n1-all-null0-smoke-20261026", slower.matrixRow());
     assertTrue(slower.reason().contains("did not meet the required margin"), slower.reason());
+    assertTrue(slower.reason().contains("jmh smoke: haystack 128, needle 3"), slower.reason());
   }
 
   static StringKernelPolicy.MatrixRow vectorRow(StringKernelPolicy.Operation operation) {

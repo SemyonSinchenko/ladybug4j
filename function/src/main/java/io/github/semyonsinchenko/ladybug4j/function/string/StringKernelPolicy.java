@@ -167,7 +167,9 @@ public final class StringKernelPolicy {
         rowDecisions[i] = scalar("measured row pinned to scalar: " + row.note(), row.id());
       } else {
         rowDecisions[i] =
-            scalar("measured median improvement did not meet the required margin", row.id());
+            scalar(
+                "measured median improvement did not meet the required margin: " + row.note(),
+                row.id());
       }
     }
     this.scalarEverywhere = scalarEverywhere;

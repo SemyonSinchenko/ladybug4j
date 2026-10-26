@@ -7,9 +7,10 @@ import io.github.semyonsinchenko.ladybug4j.common.support.StateOwnership;
 import io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.PackedSliceWriter;
-import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionForm;
+import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionCursor;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
+import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 
 /**
  * The reusable worker-local scan state of one relationship table: a captured bound internal-ID
@@ -34,7 +35,8 @@ public final class RelTableScanState implements AutoCloseable {
           "RelTableScanState",
           "LBJ-storage-rel-table-scan-state",
           java.util.Set.of(StateOwnership.WORKER_LOCAL),
-          "single-worker packed CSR expansion over ALL/INDEXED/flat bound selections: parents "
+          "single-worker packed CSR expansion over ALL/INDEXED/BITMASK/flat bound selections: "
+              + "parents "
               + "served in node-offset order with an owned packed descriptor (ordered parent "
               + "positions plus prefix offsets) installed on the output chunk, duplicate parents "
               + "preserved, zero-child parents omitted, cursor resume inside a long list, optional "
@@ -56,6 +58,7 @@ public final class RelTableScanState implements AutoCloseable {
   private int parentDomain;
   private final ScanMetrics metrics = new ScanMetrics();
 
+  private final SelectionCursor boundCursor = new SelectionCursor();
   private final int[] boundPositions = new int[BATCH_CAPACITY];
   private final long[] boundOffsets = new long[BATCH_CAPACITY];
   private int boundCount;
@@ -168,12 +171,24 @@ public final class RelTableScanState implements AutoCloseable {
           table.tableName() + ": bound selection of " + selected + " exceeds the batch capacity");
     }
     long boundTableId = data.boundTableId();
+    VectorView ids = bound.view();
+    // A flat bound chunk may select a position past the vector's published row count, so the
+    // bound is the vector's buffer rather than its window.
+    int positionLimit = bound.capacity() - ids.base();
     int captured = 0;
-    int allStart = selection.form() == SelectionForm.ALL ? selection.start() : 0;
-    for (int i = 0; i < selected; i++) {
-      int position = selection.form() == SelectionForm.ALL ? allStart + i : selection.positionAt(i);
-      long tableId = bound.tableIdAt(position);
-      long offset = bound.offsetAt(position);
+    boundCursor.reset(selection);
+    for (int position = boundCursor.next(); position >= 0; position = boundCursor.next()) {
+      if (position >= positionLimit) {
+        throw new IndexOutOfBoundsException(
+            table.tableName()
+                + ": bound selection position "
+                + position
+                + " is outside the bound vector's "
+                + positionLimit
+                + " rows");
+      }
+      long tableId = ids.tableIdAt(position);
+      long offset = ids.offsetAt(position);
       if (tableId != boundTableId) {
         throw new FormatException(
             table.tableName()

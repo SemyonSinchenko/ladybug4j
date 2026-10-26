@@ -13,6 +13,12 @@ package io.github.semyonsinchenko.ladybug4j.common.memory;
  * <p>Lifetime: created by {@link MemoryScope#createWorkerCredit(MemoryGovernor)} for one worker
  * scope ({@code WORKER_LOCAL}), used by that worker's thread only, and closed by the scope on every
  * close path.
+ *
+ * <p>Threading: the fields are plain and unsynchronized. The scope may close this credit on a
+ * different thread (for example a coordinator), but only after the worker's last {@link
+ * #reserve(long)}, with a happens-before edge from that reserve to the close, normally a successful
+ * join of the worker task. Closing while the worker may still reserve is a defect: unused credit
+ * could be returned twice or lost.
  */
 public final class WorkerMemoryCredit implements AutoCloseable {
 

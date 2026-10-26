@@ -332,6 +332,11 @@ class MemoryScopeTest {
     }
   }
 
+  /**
+   * Correctness of slot-based unregistration at scale. The constant-time bound itself is checked
+   * structurally by {@link ResidentSlotsTest#removalLooksOnlyAtTheGivenSlot()}; here every lease
+   * must hold its own dense slot, which is what lets the scope unregister it without a search.
+   */
   @ParameterizedTest
   @EnumSource(SegmentLifetimeMode.class)
   @Timeout(60)
@@ -346,6 +351,13 @@ class MemoryScopeTest {
         leases.add(owner.lease());
       }
       assertEquals(50_000, scope.registeredLeases());
+      boolean[] slotTaken = new boolean[50_000];
+      for (BufferLease lease : leases) {
+        int slot = lease.scopeSlot;
+        assertTrue(slot >= 0 && slot < 50_000, "lease slot out of the dense range: " + slot);
+        assertFalse(slotTaken[slot], "two leases share slot " + slot);
+        slotTaken[slot] = true;
+      }
       Collections.shuffle(leases, new Random(50_000));
       for (BufferLease lease : leases) {
         lease.close();

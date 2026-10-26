@@ -255,6 +255,103 @@ class VectorViewTest {
     }
   }
 
+  @Test
+  void rowsPastABatchResetArePublishedAsMaybeNullUntilWrittenValid() throws Exception {
+    try (MemoryScope scope = MemoryScope.create("reset-window", ScopeRole.WORKER)) {
+      DataChunk chunk = DataChunk.create(CAPACITY, governor, scope);
+      opened.add(chunk);
+      ValueVector longs =
+          ValueVector.allocate(
+              VectorLayout.fixedWidth(8, true), CAPACITY, chunk.state(), governor, scope);
+      chunk.setVector(0, longs);
+
+      // The reset clears validity from row 10 up; widening the window without writing validity
+      // must not publish those zero bits as "no nulls".
+      chunk.reset(10);
+      assertFalse(longs.mayHaveNulls());
+      VectorView write = longs.openWriteView(0, 40);
+      for (int row = 0; row < 40; row++) {
+        write.setLong(row, row);
+      }
+      longs.setBaseAndCount(0, 40);
+      assertTrue(longs.mayHaveNulls());
+      assertTrue(longs.isNull(10), "the zero bit past the reset count reads as null");
+
+      // fillAllValid writes the bits and keeps the fast path.
+      chunk.reset(10);
+      longs.openWriteView(0, 40).fillAllValid();
+      longs.setBaseAndCount(0, 40);
+      assertClearFlagMeansAllValid(longs);
+
+      // Sequential per-row valid writes extend the known-valid prefix as well.
+      chunk.reset(0);
+      for (int row = 0; row < 25; row++) {
+        longs.setNonNull(row);
+      }
+      longs.setBaseAndCount(0, 25);
+      assertClearFlagMeansAllValid(longs);
+      VectorView rows = longs.openWriteView(25, 30);
+      for (int row = 0; row < rows.count(); row++) {
+        rows.setValid(row);
+      }
+      longs.setBaseAndCount(0, 30);
+      assertClearFlagMeansAllValid(longs);
+      // A gap is not bridged: rows 30..34 were never written.
+      longs.openWriteView(35, 50).fillAllValid();
+      longs.setBaseAndCount(0, 50);
+      assertTrue(longs.mayHaveNulls());
+
+      // Clearing a publication tail lowers the known-valid prefix too.
+      chunk.reset(CAPACITY);
+      longs.setBaseAndCount(0, 13);
+      longs.clearPublicationTail();
+      longs.setBaseAndCount(0, 13);
+      assertClearFlagMeansAllValid(longs);
+      longs.setBaseAndCount(0, 20);
+      assertTrue(longs.mayHaveNulls());
+      closeOpened();
+    }
+  }
+
+  @Test
+  void fillAllValidWritesExactlyTheViewRows() throws Exception {
+    try (MemoryScope scope = MemoryScope.create("fill", ScopeRole.WORKER)) {
+      ValueVector shorts = allocate(VectorLayout.fixedWidth(2, true), scope);
+      for (int row = 0; row < CAPACITY; row++) {
+        shorts.setNull(row);
+      }
+      // Unaligned edges and whole words in between.
+      shorts.openWriteView(3, 203).fillAllValid();
+      for (int row = 0; row < CAPACITY; row++) {
+        assertEquals(row >= 3 && row < 203, !shorts.isNull(row), "row " + row);
+      }
+      shorts.openWriteView(250, 250).fillAllValid();
+      assertTrue(shorts.isNull(250), "an empty view writes nothing");
+      // Non-nullable layouts have no validity to fill.
+      ValueVector bytes = allocate(VectorLayout.fixedWidth(1, false), scope);
+      bytes.openWriteView(0, CAPACITY).fillAllValid();
+      assertFalse(bytes.mayHaveNulls());
+      closeOpened();
+    }
+  }
+
+  @Test
+  void writeViewsOverSlicesAreRejected() throws Exception {
+    try (MemoryScope scope = MemoryScope.create("slice-write", ScopeRole.WORKER)) {
+      ValueVector longs = allocate(VectorLayout.fixedWidth(8, true), scope);
+      longs.setBaseAndCount(0, CAPACITY);
+      try (ValueVector slice = longs.slice(200, 50)) {
+        // The slice's capacity is its 50-row window while its base is buffer row 200: a bound
+        // mixing the two would admit rows past the buffer, so slices are read-only windows.
+        IllegalStateException rejected =
+            assertThrows(IllegalStateException.class, () -> slice.openWriteView(0, 10));
+        assertTrue(rejected.getMessage().contains("slice"));
+        assertEquals(50, slice.view().count());
+      }
+      closeOpened();
+    }
+  }
+
   private static void assertClearFlagMeansAllValid(ValueVector vector) {
     VectorView view = vector.view();
     assertFalse(view.mayHaveNulls());

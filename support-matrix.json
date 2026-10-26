@@ -951,7 +951,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-function-string-morsel-kernels",
       "ownership": [],
-      "supportedScope": "ALL/BITMASK policy dispatch, INDEXED scalar order, and null propagation"
+      "supportedScope": "position-preserving projection and selection-refining filter with per-morsel policy dispatch and null propagation; never compacts"
     },
     {
       "area": "function",
@@ -2087,7 +2087,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-storage-rel-table-scan-state",
       "ownership": ["WORKER_LOCAL"],
-      "supportedScope": "single-worker packed CSR expansion over ALL/INDEXED/flat bound selections: parents served in node-offset order with an owned packed descriptor (ordered parent positions plus prefix offsets) installed on the output chunk, duplicate parents preserved, zero-child parents omitted, cursor resume inside a long list, optional neighbor semi mask, and exact degree/count helpers"
+      "supportedScope": "single-worker packed CSR expansion over ALL/INDEXED/BITMASK/flat bound selections: parents served in node-offset order with an owned packed descriptor (ordered parent positions plus prefix offsets) installed on the output chunk, duplicate parents preserved, zero-child parents omitted, cursor resume inside a long list, optional neighbor semi mask, and exact degree/count helpers"
     },
     {
       "area": "storage",

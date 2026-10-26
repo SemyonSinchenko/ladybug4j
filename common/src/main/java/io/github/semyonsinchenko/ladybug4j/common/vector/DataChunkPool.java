@@ -54,7 +54,9 @@ public final class DataChunkPool implements AutoCloseable {
 
   private static final int DEFAULT_RETENTION_FACTOR = 4;
 
-  private static final long BORROW_SHELL_BASE_BYTES = 256;
+  // Calibrated with -XX:-DoEscapeAnalysis, so the bound holds whether or not C2 scalar-replaces
+  // the borrow shells and views.
+  private static final long BORROW_SHELL_BASE_BYTES = 288;
   private static final long BORROW_SHELL_PER_VECTOR_BYTES = 320;
 
   private final String name;
@@ -170,8 +172,9 @@ public final class DataChunkPool implements AutoCloseable {
    * through {@link VectorView}s, and return of a slot with {@code vectors} vectors may allocate,
    * independent of the row count. It covers the fresh chunk shell and its slot list, the {@link
    * PooledBatch}, one fresh vector shell per vector, and a read and a write view per vector - the
-   * objects the fresh-shell-per-borrow rule requires. Allocation-budget tests assert against it; it
-   * is not a runtime limit.
+   * objects the fresh-shell-per-borrow rule requires. It is the bound without escape analysis, so
+   * it does not depend on JIT state. Allocation-budget tests assert against it; it is not a runtime
+   * limit.
    */
   public static long borrowShellBudgetBytes(int vectors) {
     if (vectors < 0) {

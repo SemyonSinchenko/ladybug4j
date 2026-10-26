@@ -59,48 +59,35 @@ class ResidentSlotsTest {
     assertEquals(0, slots.size());
   }
 
+  /**
+   * Removal cost is structural, not timed: a removal is decided by the given slot alone, so it is
+   * constant time by construction. A resident passed with a slot other than its own is not found
+   * even though it is registered, which an implementation that searched would do.
+   */
   @Test
-  @Timeout(60)
-  void removalCostGrowsLinearly() {
-    long small = bestRemovalNanos(50_000);
-    long large = bestRemovalNanos(400_000);
-    // Eight times the residents: linear work is about 8x, quadratic about 64x.
-    assertTrue(
-        large < Math.max(small, 1_000_000L) * 24,
-        "removing 400,000 residents took " + large + " ns, 50,000 took " + small + " ns");
-  }
-
-  private static long bestRemovalNanos(int count) {
+  void removalLooksOnlyAtTheGivenSlot() {
+    int count = 1_000;
+    ResidentSlots<Integer> slots = new ResidentSlots<>();
     Integer[] residents = new Integer[count];
+    int[] slotOf = new int[count];
+    boolean[] slotTaken = new boolean[count];
     for (int i = 0; i < count; i++) {
       residents[i] = i;
+      slotOf[i] = slots.add(residents[i]);
+      assertTrue(slotOf[i] >= 0 && slotOf[i] < count, "slots are dense: " + slotOf[i]);
+      assertFalse(slotTaken[slotOf[i]], "each resident has its own slot");
+      slotTaken[slotOf[i]] = true;
     }
-    int[] order = new int[count];
     for (int i = 0; i < count; i++) {
-      order[i] = i;
+      int otherSlot = slotOf[(i + 1) % count];
+      assertFalse(slots.remove(otherSlot, residents[i]), "a foreign slot is never searched past");
+      assertFalse(slots.remove(-1, residents[i]));
+      assertFalse(slots.remove(count, residents[i]));
     }
-    Random random = new Random(count);
-    for (int i = count - 1; i > 0; i--) {
-      int j = random.nextInt(i + 1);
-      int swap = order[i];
-      order[i] = order[j];
-      order[j] = swap;
+    assertEquals(count, slots.size(), "no misdirected removal changed the table");
+    for (int i = count - 1; i >= 0; i--) {
+      assertTrue(slots.remove(slotOf[i], residents[i]));
     }
-    long best = Long.MAX_VALUE;
-    for (int round = 0; round < 3; round++) {
-      ResidentSlots<Integer> slots = new ResidentSlots<>();
-      int[] slotOf = new int[count];
-      for (int i = 0; i < count; i++) {
-        slotOf[i] = slots.add(residents[i]);
-      }
-      long start = System.nanoTime();
-      for (int i = 0; i < count; i++) {
-        int resident = order[i];
-        slots.remove(slotOf[resident], residents[resident]);
-      }
-      best = Math.min(best, System.nanoTime() - start);
-      assertEquals(0, slots.size());
-    }
-    return best;
+    assertEquals(0, slots.size());
   }
 }
