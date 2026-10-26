@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.main.planner;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -7,6 +8,10 @@ import io.github.semyonsinchenko.ladybug4j.binder.BoundStatement;
 import io.github.semyonsinchenko.ladybug4j.optimizer.CardinalityEstimator;
 import io.github.semyonsinchenko.ladybug4j.optimizer.CardinalityEstimator.Mode;
 import io.github.semyonsinchenko.ladybug4j.optimizer.NativeCostModel;
+import io.github.semyonsinchenko.ladybug4j.optimizer.OptimizedPlan;
+import io.github.semyonsinchenko.ladybug4j.optimizer.Optimizer;
+import io.github.semyonsinchenko.ladybug4j.optimizer.OptimizerPass;
+import io.github.semyonsinchenko.ladybug4j.optimizer.PassSequence;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics;
 import io.github.semyonsinchenko.ladybug4j.planner.CanonicalRetention;
 import io.github.semyonsinchenko.ladybug4j.planner.JoinOrderEnumerator;
@@ -19,8 +24,13 @@ import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.HashJoin;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Intersect;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Limit;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.ScanNodeTable;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperatorType;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalPlan;
+import io.github.semyonsinchenko.ladybug4j.planner.PlanEstimates;
 import io.github.semyonsinchenko.ladybug4j.planner.Planner;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -179,6 +189,8 @@ class CardinalityEstimatorTest {
     Aggregate aggregate = first(root, Aggregate.class);
     assertEquals(2, last.cardinality(aggregate), "min(NDV(gender), input)");
     assertEquals(7, last.cardinality(first(root, Limit.class)));
+    // Native LogicalLimit copies its child's cardinality when planned.
+    assertEquals(2, estimator(statement, Mode.PLANNING).cardinality(first(root, Limit.class)));
     BoundStatement keyless = PlannerFixtures.bind("MATCH (p:Person) RETURN COUNT(*)");
     assertEquals(
         1,
@@ -190,6 +202,106 @@ class CardinalityEstimatorTest {
         estimator(unknown, Mode.FINAL)
             .cardinality(first(Planner.plan(unknown).root(), Aggregate.class)),
         "a key without a domain keeps the input");
+  }
+
+  /**
+   * The final plan of {@code query} with {@link #statistics()}, joined as the cost model chooses.
+   */
+  private static OptimizedPlan optimized(String query) {
+    PlannerStatistics statistics = statistics();
+    return Optimizer.optimize(
+        PlannerFixtures.bind(query), Optional.of(statistics), statistics.snapshotId());
+  }
+
+  /** The attached cardinality and cost of the first operator of {@code type} in plan order. */
+  private static long[] estimate(LogicalPlan plan, LogicalOperatorType type) {
+    PlanEstimates estimates = plan.estimates().orElseThrow();
+    for (int id = 0; id < plan.operators().size(); id++) {
+      if (plan.operator(id).type() == type) {
+        return new long[] {estimates.cardinality(id), estimates.cost(id)};
+      }
+    }
+    throw new AssertionError("no " + type + " in\n" + plan.explain());
+  }
+
+  private static void assertEstimate(
+      long cardinality, long cost, LogicalPlan plan, LogicalOperatorType type) {
+    assertArrayEquals(
+        new long[] {cardinality, cost}, estimate(plan, type), type + "\n" + plan.explain());
+  }
+
+  /**
+   * End to end through {@link Optimizer#optimize}: every operator of the final plan carries the
+   * native cost formulas evaluated by hand over the final (CardinalityUpdater) cardinalities, and
+   * the root carries the whole plan's. Native keeps only the planner-time plan cost, which the
+   * join-order trace line reports; the final costs are a recorded Ladybug4j divergence.
+   */
+  @Test
+  void finalPlanCostsAreTheNativeFormulasOverFinalCardinalities() {
+    LogicalPlan scan = optimized("MATCH (p:Person) RETURN p.firstName").plan();
+    assertEstimate(1000, 0, scan, LogicalOperatorType.SCAN_NODE_TABLE);
+    assertEquals(0, scan.estimates().orElseThrow().cost(0), "a scan plan costs nothing");
+
+    // 1000 persons at rate 5000 / 1000 = 5: 5000 rows, cost 0 + 1000 + 5000.
+    LogicalPlan extend =
+        optimized("MATCH (p:Person)-[:knows]->(q:Person) RETURN p.firstName").plan();
+    assertEstimate(5000, 6000, extend, LogicalOperatorType.EXTEND);
+    assertEquals(6000, extend.estimates().orElseThrow().cost(0));
+
+    // Probe extend (5000 rows, cost 6000) joined with the scan of q (1000 rows, cost 0):
+    // 5000 x 1000 / dom(q) 1000 = 5000 rows; cost 6000 + 0 + 5000 + 5000 + 2 x 1000 = 18000.
+    OptimizedPlan joined =
+        optimized("MATCH (p:Person)-[:knows]->(q:Person) RETURN p.firstName, q.firstName");
+    assertEstimate(5000, 18000, joined.plan(), LogicalOperatorType.HASH_JOIN);
+    assertEquals(18000, joined.plan().estimates().orElseThrow().cost(0));
+    String trace = joined.trace().render();
+    // Planner time: the extension keeps 1000 rows, so 6000 + 0 + 1000 + 1000 + 2 x 1000.
+    assertTrue(trace.contains("cost 10000, HJ(q._ID)"), trace);
+    assertTrue(trace.contains("root cost 18000"), trace);
+
+    // 1000 x 300 rows; the cost is probe plus build cardinality, without child costs.
+    LogicalPlan cross = optimized("MATCH (p:Person), (t:Tag) RETURN p.gender, t.name").plan();
+    assertEstimate(300_000, 1300, cross, LogicalOperatorType.CROSS_PRODUCT);
+    assertEquals(1300, cross.estimates().orElseThrow().cost(0));
+
+    // A literal limit estimates its count on the final plan and adds no cost.
+    LogicalPlan limited = optimized("MATCH (p:Person) RETURN p.firstName LIMIT 7").plan();
+    assertEstimate(7, 0, limited, LogicalOperatorType.LIMIT);
+  }
+
+  @Test
+  void finalIntersectionCostIsTheNativeFormula() {
+    BoundStatement statement =
+        PlannerFixtures.bind(
+            "MATCH (a:Person)-[:knows]->(b:Person)-[:knows]->(c:Person), (a)-[:knows]->(c)"
+                + " RETURN COUNT(*)");
+    LogicalOperator graphPlan = null;
+    for (LogicalOperator candidate :
+        JoinOrderEnumerator.enumerate(statement, new CanonicalRetention()).getFirst().plans()) {
+      if (first(candidate, Intersect.class) != null) {
+        graphPlan = candidate;
+        break;
+      }
+    }
+    List<OptimizerPass> passes = new ArrayList<>(PassSequence.nativeOrder().passes());
+    passes.set(0, NativeEstimateParityTest.forced(List.of(graphPlan)));
+    PlannerStatistics statistics = statistics();
+    LogicalPlan plan =
+        Optimizer.optimize(
+                statement,
+                Optional.of(statistics),
+                statistics.snapshotId(),
+                PassSequence.of(passes))
+            .plan();
+    assertEquals("I(b._ID){E(c)S(a)}{E(b)S(a)}{E(b)S(c)}", plan.encodeJoin());
+    // Probe a -> c and builds a -> b and c <- b each extend 1000 persons at rate 5:
+    // 5000 rows at cost 0 + 1000 + 5000 = 6000.
+    assertEstimate(5000, 6000, plan, LogicalOperatorType.EXTEND);
+    // min(5000 x 0.1, 5000 x 5000 x 5000 / (dom(a) 1000 x dom(c) 1000)) = min(500, 125000);
+    // cost: probe cost 6000 + probe 5000 + build costs 6000 + 6000.
+    assertEstimate(500, 23000, plan, LogicalOperatorType.INTERSECT);
+    assertEstimate(1, 23000, plan, LogicalOperatorType.AGGREGATE);
+    assertEquals(23000, plan.estimates().orElseThrow().cost(0));
   }
 
   @Test

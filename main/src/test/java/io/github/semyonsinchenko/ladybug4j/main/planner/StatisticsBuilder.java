@@ -4,6 +4,7 @@ import io.github.semyonsinchenko.ladybug4j.catalog.Catalog;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.DirectionStatistics;
+import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.DistinctValues;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.NodeTableStatistics;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.PrimaryKeyIndex;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.RelGroupStatistics;
@@ -12,7 +13,6 @@ import io.github.semyonsinchenko.ladybug4j.planner.IndexAccessMode;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
-import java.util.OptionalLong;
 import java.util.TreeMap;
 
 /** Hand-written statistics over the benchmark catalog for formula and decision tests. */
@@ -40,7 +40,7 @@ final class StatisticsBuilder {
       String table, long cardinality, PrimaryKeyIndex primaryKey, Object... distinct) {
     CatalogEntry entry = catalog.tableByName(table);
     CatalogEntry.NodeTablePayload payload = (CatalogEntry.NodeTablePayload) entry.payload();
-    Map<Integer, OptionalLong> counts = new HashMap<>();
+    Map<Integer, DistinctValues> counts = new HashMap<>();
     for (int i = 0; i < distinct.length; i += 2) {
       String name = (String) distinct[i];
       int propertyId = -1;
@@ -55,7 +55,9 @@ final class StatisticsBuilder {
       Object count = distinct[i + 1];
       counts.put(
           propertyId,
-          count == null ? OptionalLong.empty() : OptionalLong.of(((Number) count).longValue()));
+          count == null
+              ? DistinctValues.withoutHyperLogLog()
+              : DistinctValues.estimated(((Number) count).longValue()));
     }
     nodes.put(
         entry.oid().value(),

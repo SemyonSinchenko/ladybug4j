@@ -11,10 +11,12 @@ import io.github.semyonsinchenko.ladybug4j.binder.NormalizedSingleQuery;
 import io.github.semyonsinchenko.ladybug4j.binder.QueryGraph;
 import io.github.semyonsinchenko.ladybug4j.catalog.Catalog;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.DirectionStatistics;
+import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.DistinctValues;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.NodeTableStatistics;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.PrimaryKeyIndex;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.RelGroupStatistics;
@@ -23,6 +25,7 @@ import io.github.semyonsinchenko.ladybug4j.planner.IndexAccessMode;
 import io.github.semyonsinchenko.ladybug4j.storage.DatabaseHeader;
 import io.github.semyonsinchenko.ladybug4j.storage.NodeTable;
 import io.github.semyonsinchenko.ladybug4j.storage.PageFile;
+import io.github.semyonsinchenko.ladybug4j.storage.PageRange;
 import io.github.semyonsinchenko.ladybug4j.storage.PlannerTableStatistics;
 import io.github.semyonsinchenko.ladybug4j.storage.ReadSnapshot;
 import io.github.semyonsinchenko.ladybug4j.storage.RelDirection;
@@ -30,6 +33,7 @@ import io.github.semyonsinchenko.ladybug4j.storage.RelDirectionStatistics;
 import io.github.semyonsinchenko.ladybug4j.storage.RelGroup;
 import io.github.semyonsinchenko.ladybug4j.storage.RelTable;
 import io.github.semyonsinchenko.ladybug4j.storage.StorageMetadata;
+import java.time.Duration;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
@@ -38,6 +42,9 @@ import java.util.OptionalLong;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.UUID;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.ReentrantLock;
 
 /**
  * Translates native storage statistics into the optimizer's {@link PlannerStatistics} (design D1,
@@ -49,14 +56,20 @@ import java.util.UUID;
  * <p>Node tables report their persisted cardinality, per-property HyperLogLog distinct-value
  * estimates, and primary-key index mode read from the index descriptors without loading or
  * rebuilding an index. Relationship groups report per-direction row counts, active bound nodes, and
- * maximum degrees from CSR headers, summed over their inner tables. Every value is native.
+ * maximum degrees from CSR headers, summed over their inner tables. Every value is native except
+ * the distinct-value entry of a column without HyperLogLog, which is reported as a heuristic.
  *
  * <p>Ownership: the collector borrows the open file, catalog, metadata, tables, governor, and scope
  * of its owner, which must outlive it. Collection holds no lease, pin, or buffer after it returns;
- * a failed or cancelled collection publishes nothing. Collection is serialized; the returned
- * snapshots are immutable and shareable.
+ * a failed or cancelled collection publishes nothing, because the statistics of one call reach the
+ * cache only after every table of the call was collected. Collection is serialized by a lock that a
+ * caller waits for at most {@link #DEFAULT_LOCK_WAIT}; the returned snapshots are immutable and
+ * shareable.
  */
 public final class PlannerStatisticsCollector {
+
+  /** How long {@link #collect} waits for a concurrent collection before failing. */
+  public static final Duration DEFAULT_LOCK_WAIT = Duration.ofMinutes(2);
 
   private final PageFile file;
   private final Catalog catalog;
@@ -68,6 +81,9 @@ public final class PlannerStatisticsCollector {
   private final MemoryScope scope;
   private final Map<Long, NodeTableStatistics> nodeCache = new HashMap<>();
   private final Map<Long, RelGroupStatistics> relCache = new HashMap<>();
+  private final ReentrantLock lock = new ReentrantLock();
+  private final Duration lockWait;
+  private int nodePasses;
   private int directionPasses;
 
   /**
@@ -83,6 +99,28 @@ public final class PlannerStatisticsCollector {
       long snapshotId,
       MemoryGovernor governor,
       MemoryScope scope) {
+    this(
+        file,
+        catalog,
+        metadata,
+        nodeTables,
+        relGroups,
+        snapshotId,
+        governor,
+        scope,
+        DEFAULT_LOCK_WAIT);
+  }
+
+  PlannerStatisticsCollector(
+      PageFile file,
+      Catalog catalog,
+      StorageMetadata metadata,
+      Map<Long, NodeTable> nodeTables,
+      Map<Long, RelGroup> relGroups,
+      long snapshotId,
+      MemoryGovernor governor,
+      MemoryScope scope,
+      Duration lockWait) {
     this.file = Objects.requireNonNull(file, "file");
     this.catalog = Objects.requireNonNull(catalog, "catalog");
     for (StorageMetadata.NodeTableStorage storage : metadata.nodeTables()) {
@@ -93,12 +131,27 @@ public final class PlannerStatisticsCollector {
     this.snapshotId = snapshotId;
     this.governor = Objects.requireNonNull(governor, "governor");
     this.scope = Objects.requireNonNull(scope, "scope");
+    this.lockWait = Objects.requireNonNull(lockWait, "lockWait");
   }
 
-  /** The snapshot tag of a database: its native database ID folded into 64 bits. */
+  /**
+   * The snapshot tag of a database: its native database ID and the header state a checkpoint
+   * rewrites, folded into 64 bits. The ID alone survives a checkpoint; a {@code v0.21.1} checkpoint
+   * that changes the catalog or storage writes them to newly allocated page ranges and records the
+   * data file's page count ({@code Checkpointer::serializeCatalogAndMetadata}).
+   */
   public static long snapshotIdOf(DatabaseHeader header) {
     UUID id = UUID.fromString(header.databaseIdString());
-    return id.getMostSignificantBits() ^ id.getLeastSignificantBits();
+    long tag = id.getMostSignificantBits();
+    tag = 31 * tag + id.getLeastSignificantBits();
+    tag = 31 * tag + pageRangeKey(header.catalogPageRange());
+    tag = 31 * tag + pageRangeKey(header.metadataPageRange());
+    return 31 * tag + Integer.toUnsignedLong(header.dataFileNumPages());
+  }
+
+  private static long pageRangeKey(PageRange range) {
+    return (Integer.toUnsignedLong(range.startPageIdx()) << 32)
+        | Integer.toUnsignedLong(range.numPages());
   }
 
   public long snapshotId() {
@@ -107,14 +160,15 @@ public final class PlannerStatisticsCollector {
 
   /**
    * The statistics of every table {@code statement}'s query graphs bind, computing those not
-   * collected yet.
+   * collected yet. Waits at most the collector's lock wait for a concurrent collection.
    *
-   * @throws java.util.concurrent.CancellationException when the scope closes or the thread is
-   *     interrupted while degrees are read; nothing is published
-   * @throws io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException for malformed
-   *     statistics or CSR headers
+   * @throws CancellationException when the scope is closed or the thread is interrupted while
+   *     waiting for the lock or reading degrees; nothing is published
+   * @throws IllegalStateException when a concurrent collection holds the lock past the lock wait
+   * @throws FormatException for malformed statistics or CSR headers, or a catalog property without
+   *     a stored column; nothing is published
    */
-  public synchronized PlannerStatistics collect(BoundStatement statement) {
+  public PlannerStatistics collect(BoundStatement statement) {
     TreeSet<Long> nodeIds = new TreeSet<>();
     TreeSet<Long> groupIds = new TreeSet<>();
     BoundRegularQuery query =
@@ -139,34 +193,90 @@ public final class PlannerStatisticsCollector {
         }
       }
     }
-    Map<Long, NodeTableStatistics> nodes = new TreeMap<>();
-    for (long id : nodeIds) {
-      NodeTableStatistics stats = nodeCache.get(id);
-      if (stats == null && nodeTables.containsKey(id)) {
-        stats = node(id);
-        nodeCache.put(id, stats);
+    lock();
+    try {
+      Map<Long, NodeTableStatistics> nodes = new TreeMap<>();
+      Map<Long, NodeTableStatistics> newNodes = new HashMap<>();
+      for (long id : nodeIds) {
+        NodeTableStatistics stats = nodeCache.get(id);
+        if (stats == null && nodeTables.containsKey(id)) {
+          stats = node(id);
+          newNodes.put(id, stats);
+        }
+        if (stats != null) {
+          nodes.put(id, stats);
+        }
       }
-      if (stats != null) {
-        nodes.put(id, stats);
+      Map<Long, RelGroupStatistics> groups = new TreeMap<>();
+      Map<Long, RelGroupStatistics> newGroups = new HashMap<>();
+      for (long id : groupIds) {
+        RelGroupStatistics stats = relCache.get(id);
+        if (stats == null && relGroups.containsKey(id)) {
+          stats = relGroup(id);
+          newGroups.put(id, stats);
+        }
+        if (stats != null) {
+          groups.put(id, stats);
+        }
       }
+      PlannerStatistics statistics = new PlannerStatistics(snapshotId, nodes, groups);
+      nodeCache.putAll(newNodes);
+      relCache.putAll(newGroups);
+      return statistics;
+    } finally {
+      lock.unlock();
     }
-    Map<Long, RelGroupStatistics> groups = new TreeMap<>();
-    for (long id : groupIds) {
-      RelGroupStatistics stats = relCache.get(id);
-      if (stats == null && relGroups.containsKey(id)) {
-        stats = relGroup(id);
-        relCache.put(id, stats);
-      }
-      if (stats != null) {
-        groups.put(id, stats);
-      }
+  }
+
+  /** How many node-table statistics were computed, published or not; for collect-once checks. */
+  int nodePasses() {
+    lock();
+    try {
+      return nodePasses;
+    } finally {
+      lock.unlock();
     }
-    return new PlannerStatistics(snapshotId, nodes, groups);
   }
 
   /** How many relationship directions were scanned for degrees; for collect-once checks. */
-  synchronized int directionPasses() {
-    return directionPasses;
+  int directionPasses() {
+    lock();
+    try {
+      return directionPasses;
+    } finally {
+      lock.unlock();
+    }
+  }
+
+  /** How many node tables and relationship groups have published statistics. */
+  int cachedTables() {
+    lock();
+    try {
+      return nodeCache.size() + relCache.size();
+    } finally {
+      lock.unlock();
+    }
+  }
+
+  /** The collection lock, for tests that hold it from another thread. */
+  ReentrantLock collectionLock() {
+    return lock;
+  }
+
+  private void lock() {
+    boolean acquired;
+    try {
+      acquired = lock.tryLock(lockWait.toNanos(), TimeUnit.NANOSECONDS);
+    } catch (InterruptedException interrupted) {
+      Thread.currentThread().interrupt();
+      throw new CancellationException("interrupted while waiting to collect planner statistics");
+    }
+    if (!acquired) {
+      throw new IllegalStateException(
+          "timed out after "
+              + lockWait
+              + " waiting for a concurrent planner statistics collection");
+    }
   }
 
   private NodeTableStatistics node(long tableId) {
@@ -175,10 +285,26 @@ public final class PlannerStatisticsCollector {
         PlannerTableStatistics.node(table, nodeStorage.get(tableId));
     CatalogEntry.NodeTablePayload payload =
         (CatalogEntry.NodeTablePayload) catalog.tableEntriesById().get(tableId).payload();
-    Map<Integer, OptionalLong> distinct = new TreeMap<>();
+    Map<Integer, DistinctValues> distinct = new TreeMap<>();
     for (CatalogEntry.PropertyDefinition definition : payload.properties().definitions()) {
       int column = payload.properties().columnIdOf(definition.propertyId());
-      distinct.put(definition.propertyId(), stats.distinctValues().get(column));
+      if (column < 0 || column >= stats.distinctValues().size()) {
+        throw new FormatException(
+            table.tableName()
+                + "."
+                + definition.name()
+                + ": catalog column "
+                + column
+                + " is not one of the "
+                + stats.distinctValues().size()
+                + " stored columns");
+      }
+      OptionalLong estimate = stats.distinctValues().get(column);
+      distinct.put(
+          definition.propertyId(),
+          estimate.isPresent()
+              ? DistinctValues.estimated(estimate.getAsLong())
+              : DistinctValues.withoutHyperLogLog());
     }
     PlannerTableStatistics.PrimaryKeyAvailability availability =
         PlannerTableStatistics.primaryKey(table);
@@ -188,6 +314,7 @@ public final class PlannerStatisticsCollector {
           case REBUILT -> PrimaryKeyIndex.of(IndexAccessMode.REBUILT);
           case SCAN -> PrimaryKeyIndex.scan(availability.reason());
         };
+    nodePasses++;
     return new NodeTableStatistics(
         tableId, stats.cardinality(), distinct, primaryKey, StatisticsSource.NATIVE);
   }

@@ -93,9 +93,11 @@ public final class MainContracts {
           "LBJ-main-planner-statistics-collector",
           Set.of(StateOwnership.EXECUTION_GLOBAL),
           "lazy per-table translation of native node-table cardinality, HyperLogLog distinct "
-              + "values, primary-key index mode, and CSR direction degree facts of a clean "
-              + "v0.21.1 file into a snapshot-tagged optimizer statistics snapshot, cached for "
-              + "the life of the storage handles; no lease, pin, or buffer after collection");
+              + "values (HEURISTIC for a column without HyperLogLog), primary-key index mode, "
+              + "and CSR direction degree facts of a clean v0.21.1 file into an optimizer "
+              + "statistics snapshot tagged by database ID and checkpointed header state, cached "
+              + "for the life of the storage handles only after a whole call succeeds; a "
+              + "bounded lock wait, and no lease, pin, or buffer after collection");
 
   private MainContracts() {}
 

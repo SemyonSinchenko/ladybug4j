@@ -11,10 +11,8 @@ import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.MultiplicityR
 import io.github.semyonsinchenko.ladybug4j.planner.PhysicalAlternative;
 import io.github.semyonsinchenko.ladybug4j.planner.PhysicalAlternative.ExistenceCandidate;
 import io.github.semyonsinchenko.ladybug4j.planner.PlanRewrites;
-import io.github.semyonsinchenko.ladybug4j.planner.PlanValidator;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Optional;
 import java.util.OptionalLong;
 
 /**
@@ -42,11 +40,6 @@ final class ExistenceRewriter implements OptimizerPass {
   @Override
   public Status status() {
     return Status.IMPLEMENTED;
-  }
-
-  @Override
-  public Optional<PlanValidator.Checkpoint> checkpoint() {
-    return Optional.of(PlanValidator.Checkpoint.FLATTEN_FREE);
   }
 
   @Override

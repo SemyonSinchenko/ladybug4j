@@ -1,8 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.optimizer;
 
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
-import io.github.semyonsinchenko.ladybug4j.planner.PlanValidator;
-import java.util.Optional;
 
 /**
  * One step of the optimizer pipeline (design D3): a native {@code Optimizer::optimize} pass of
@@ -39,9 +37,4 @@ public interface OptimizerPass {
    *     rewrite
    */
   LogicalOperator apply(LogicalOperator root, PassContext context);
-
-  /** The checkpoint at which the plan is validated right after this pass, if any. */
-  default Optional<PlanValidator.Checkpoint> checkpoint() {
-    return Optional.empty();
-  }
 }

@@ -10,4 +10,9 @@ public final class PlannerInvariantException extends RuntimeException {
   public PlannerInvariantException(String message) {
     super(message);
   }
+
+  /** An invariant failure that wraps the failure of a nested step, such as an optimizer pass. */
+  public PlannerInvariantException(String message, Throwable cause) {
+    super(message, cause);
+  }
 }

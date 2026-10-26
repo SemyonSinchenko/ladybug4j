@@ -324,7 +324,7 @@ public final class StorageContracts {
           "storage",
           "RelDirectionStatistics",
           "LBJ-storage-rel-direction-statistics",
-          Set.of(StateOwnership.WORKER_LOCAL),
+          Set.of(StateOwnership.IMMUTABLE_PLAN),
           "rows, active bound nodes, maximum degree, and unique bound keys of one stored "
               + "direction from batched CSR header decode (header pages only when visibility "
               + "tracks no hidden row), committed visibility otherwise; no per-node allocation, "

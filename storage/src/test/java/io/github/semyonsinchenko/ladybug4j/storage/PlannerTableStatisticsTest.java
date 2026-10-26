@@ -109,7 +109,13 @@ class PlannerTableStatisticsTest {
         assertThrows(
             FormatException.class,
             () -> PlannerTableStatistics.node(person, withRegisters(storage, missingColumn)));
-    assertTrue(columns.getMessage().contains("Person"), columns.getMessage());
+    assertEquals(
+        storage.stats().sourceLocation()
+            + ": Person: statistics declare "
+            + (person.columnCount() - 1)
+            + " columns, the table stores "
+            + person.columnCount(),
+        columns.getMessage());
   }
 
   @Test

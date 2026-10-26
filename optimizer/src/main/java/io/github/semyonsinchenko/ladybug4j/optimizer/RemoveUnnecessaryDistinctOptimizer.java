@@ -21,6 +21,12 @@ import io.github.semyonsinchenko.ladybug4j.planner.PlanRewrites;
  * (projection, filter, multiplicity reducer, limit, flatten, node-label filter) ending at a node
  * scan, already sees each key once and is bypassed. The plan is then re-factorized so no flatten
  * remains that only the distinct needed.
+ *
+ * <p>Divergence from native: a primary key is unique only within one table, so the rule accepts a
+ * primary-key key only when the scan covers a single table. Native {@code isPrimaryKey} accepts a
+ * property that is the primary key of every bound table, which keeps colliding values of a
+ * multi-table scan such as {@code MATCH (n) RETURN DISTINCT n.ID}. Internal IDs are unique across
+ * tables.
  */
 final class RemoveUnnecessaryDistinctOptimizer extends NativePass {
 
@@ -38,14 +44,15 @@ final class RemoveUnnecessaryDistinctOptimizer extends NativePass {
               if (!(operator instanceof Distinct distinct)) {
                 return operator;
               }
+              ScanNodeTable scan = scanBelowNonMultiplyingChain(distinct.child());
+              if (scan == null) {
+                return operator;
+              }
               for (BoundExpression key : distinct.keys()) {
                 if (!(key instanceof PropertyExpression property)
-                    || !(property.isInternalId() || primaryKey(property))) {
+                    || !(property.isInternalId() || primaryKeyOfOneTable(property, scan))) {
                   return operator;
                 }
-              }
-              if (!multiplicityOne(distinct.child())) {
-                return operator;
               }
               context.reason(
                   Describe.operator(distinct) + ": keys are unique over a scan; removed");
@@ -54,7 +61,10 @@ final class RemoveUnnecessaryDistinctOptimizer extends NativePass {
     return result == root ? root : Factorization.reconstruct(Factorization.strip(result));
   }
 
-  private static boolean primaryKey(PropertyExpression property) {
+  private static boolean primaryKeyOfOneTable(PropertyExpression property, ScanNodeTable scan) {
+    if (scan.tableIds().size() != 1) {
+      return false;
+    }
     for (PropertyInfo info : property.infos()) {
       if (!info.primaryKey()) {
         return false;
@@ -63,13 +73,13 @@ final class RemoveUnnecessaryDistinctOptimizer extends NativePass {
     return true;
   }
 
-  /** Native {@code isChildMultiplicityOne}. */
-  private static boolean multiplicityOne(LogicalOperator operator) {
+  /** The scan ending native {@code isChildMultiplicityOne}'s chain, or {@code null}. */
+  private static ScanNodeTable scanBelowNonMultiplyingChain(LogicalOperator operator) {
     LogicalOperator current = operator;
     while (true) {
       switch (current) {
-        case ScanNodeTable ignored -> {
-          return true;
+        case ScanNodeTable scan -> {
+          return scan;
         }
         case Projection ignored -> current = current.children().getFirst();
         case Filter ignored -> current = current.children().getFirst();
@@ -78,7 +88,7 @@ final class RemoveUnnecessaryDistinctOptimizer extends NativePass {
         case Flatten ignored -> current = current.children().getFirst();
         case NodeLabelFilter ignored -> current = current.children().getFirst();
         default -> {
-          return false;
+          return null;
         }
       }
     }

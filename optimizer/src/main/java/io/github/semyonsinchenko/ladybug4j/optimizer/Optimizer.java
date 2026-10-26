@@ -56,7 +56,7 @@ public final class Optimizer {
         root = pass.apply(root, context);
       } catch (PlannerInvariantException e) {
         throw new PlannerInvariantException(
-            "optimizer pass " + pass.nativeName() + ": " + e.getMessage());
+            "optimizer pass " + pass.nativeName() + ": " + e.getMessage(), e);
       }
       boolean changed = root != before;
       if (changed) {
@@ -70,7 +70,7 @@ public final class Optimizer {
               pass.status(),
               changed,
               context.takeReasons()));
-      Optional<PlanValidator.Checkpoint> checkpoint = pass.checkpoint();
+      Optional<PlanValidator.Checkpoint> checkpoint = sequence.checkpointAfter(i);
       if (checkpoint.isPresent()) {
         validate(
             new LogicalPlan(root, reference.result()), statement, checkpoint.get(), lastChanged);
@@ -92,7 +92,8 @@ public final class Optimizer {
     try {
       PlanValidator.validate(plan, statement, checkpoint);
     } catch (PlannerInvariantException e) {
-      throw new PlannerInvariantException("optimizer pass " + lastChanged + ": " + e.getMessage());
+      throw new PlannerInvariantException(
+          "optimizer pass " + lastChanged + ": " + e.getMessage(), e);
     }
   }
 }

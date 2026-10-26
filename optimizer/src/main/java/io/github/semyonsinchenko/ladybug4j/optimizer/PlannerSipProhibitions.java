@@ -5,8 +5,6 @@ import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.HashJoin;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Intersect;
 import io.github.semyonsinchenko.ladybug4j.planner.PlanRewrites;
 import io.github.semyonsinchenko.ladybug4j.planner.SemiMaskPosition;
-import io.github.semyonsinchenko.ladybug4j.planner.SipDependency;
-import io.github.semyonsinchenko.ladybug4j.planner.SipDirection;
 import io.github.semyonsinchenko.ladybug4j.planner.SipInfo;
 
 /**
@@ -63,7 +61,7 @@ final class PlannerSipProhibitions implements OptimizerPass {
                 yield new HashJoin(
                     join.joinNodeIds(),
                     join.joinType(),
-                    prohibition(SemiMaskPosition.PROHIBIT_PROBE_TO_BUILD),
+                    withPosition(join.sipInfo(), SemiMaskPosition.PROHIBIT_PROBE_TO_BUILD),
                     join.probe(),
                     join.build(),
                     join.alternatives(),
@@ -85,7 +83,7 @@ final class PlannerSipProhibitions implements OptimizerPass {
                     yield new Intersect(
                         intersect.intersectNodeId(),
                         intersect.keyNodeIds(),
-                        prohibition(SemiMaskPosition.PROHIBIT),
+                        withPosition(intersect.sipInfo(), SemiMaskPosition.PROHIBIT),
                         intersect.probe(),
                         intersect.builds(),
                         null);
@@ -97,7 +95,8 @@ final class PlannerSipProhibitions implements OptimizerPass {
             });
   }
 
-  private static SipInfo prohibition(SemiMaskPosition position) {
-    return new SipInfo(position, SipDependency.NONE, SipDirection.NONE);
+  /** Native sets only {@code SIPInfo::position}; dependency and direction stay. */
+  private static SipInfo withPosition(SipInfo sipInfo, SemiMaskPosition position) {
+    return new SipInfo(position, sipInfo.dependency(), sipInfo.direction());
   }
 }

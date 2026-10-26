@@ -23,8 +23,12 @@ import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.HashJoin;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Intersect;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.ScanNodeTable;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalPlan;
+import io.github.semyonsinchenko.ladybug4j.planner.PlanRewrites;
 import io.github.semyonsinchenko.ladybug4j.planner.Planner;
 import io.github.semyonsinchenko.ladybug4j.planner.SemiMaskPosition;
+import io.github.semyonsinchenko.ladybug4j.planner.SipDependency;
+import io.github.semyonsinchenko.ladybug4j.planner.SipDirection;
+import io.github.semyonsinchenko.ladybug4j.planner.SipInfo;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -105,12 +109,74 @@ class JoinOrderTest {
       }
     }
     assertTrue(ties >= 2, "the symmetric statistics tie two plans: " + ties);
-    String expected = "graph 0: plan " + (first + 1) + " of " + plans.plans().size();
+    List<String> tiedEncodings = new ArrayList<>();
+    for (LogicalOperator plan : plans.plans()) {
+      if (model.cost(plan) == best) {
+        tiedEncodings.add(new LogicalPlan(plan, statement.statementResult()).encodeJoin());
+      }
+    }
+    String firstEncoding = tiedEncodings.getFirst();
+    assertTrue(
+        tiedEncodings.stream().anyMatch(encoding -> !encoding.equals(firstEncoding)),
+        "the tied plans differ in join order: " + tiedEncodings);
+    String expected =
+        "graph 0: plan "
+            + (first + 1)
+            + " of "
+            + plans.plans().size()
+            + ", cost "
+            + best
+            + ", "
+            + firstEncoding;
+    PassSequence joinOrderOnly =
+        PassSequence.of(List.of(PassSequence.nativeOrder().passes().get(0)));
     for (int run = 0; run < 5; run++) {
       OptimizedPlan optimized =
           Optimizer.optimize(statement, Optional.of(symmetric), TestStatistics.SNAPSHOT);
-      String reason = optimized.trace().entries().getFirst().reasons().getFirst();
-      assertTrue(reason.startsWith(expected + ","), reason);
+      assertEquals(expected, optimized.trace().entries().getFirst().reasons().getFirst());
+      LogicalPlan assembled =
+          Optimizer.optimize(
+                  statement, Optional.of(symmetric), TestStatistics.SNAPSHOT, joinOrderOnly)
+              .plan();
+      assertEquals(firstEncoding, assembled.encodeJoin(), "run " + run);
+    }
+  }
+
+  @Test
+  void truncatedEnumerationIsReported() {
+    // A five-arm star exceeds the cost-based retention of its middle levels.
+    StringBuilder match = new StringBuilder("MATCH ");
+    StringBuilder result = new StringBuilder(" RETURN c.firstName");
+    for (int arm = 0; arm < 5; arm++) {
+      match.append(arm == 0 ? "" : ", ").append("(c:Person)-[:knows]->(a" + arm + ":Person)");
+      result.append(", a" + arm + ".firstName");
+    }
+    BoundStatement statement = PlannerFixtures.bind(match.toString() + result);
+    PlannerStatistics statistics =
+        TestStatistics.of(BenchmarkOptimizationTest.graph(statement, 0, 1));
+    CardinalityEstimator estimator =
+        CardinalityEstimator.of(statement, statistics, CardinalityEstimator.Mode.PLANNING);
+    EnumeratedPlans plans =
+        JoinOrderEnumerator.enumerate(
+                statement, new CostBasedRetention(new NativeCostModel(estimator)))
+            .getFirst();
+    assertTrue(plans.truncated(), plans.truncatedPerLevel().toString());
+    OptimizedPlan optimized =
+        Optimizer.optimize(statement, Optional.of(statistics), TestStatistics.SNAPSHOT);
+    List<String> reasons = optimized.trace().entries().getFirst().reasons();
+    assertEquals(
+        "graph 0: enumeration truncated per level " + plans.truncatedPerLevel(), reasons.getLast());
+    BoundStatement small = PlanEquivalenceTest.bound(2);
+    for (String reason :
+        Optimizer.optimize(
+                small,
+                Optional.of(TestStatistics.of(BenchmarkOptimizationTest.graph(small, 2, 1))),
+                TestStatistics.SNAPSHOT)
+            .trace()
+            .entries()
+            .getFirst()
+            .reasons()) {
+      assertTrue(!reason.contains("truncated"), reason);
     }
   }
 
@@ -220,15 +286,58 @@ class JoinOrderTest {
     assertEquals(
         SemiMaskPosition.PROHIBIT_PROBE_TO_BUILD,
         first(prohibited.root(), HashJoin.class).sipInfo().position());
-    List<OptimizerPass> passes = new ArrayList<>(PassSequence.nativeOrder().passes());
-    passes.set(0, commentFirst);
     OptimizedPlan full =
         Optimizer.optimize(
-            statement, Optional.of(manyComments), TestStatistics.SNAPSHOT, PassSequence.of(passes));
+            statement,
+            Optional.of(manyComments),
+            TestStatistics.SNAPSHOT,
+            PassSequence.nativeOrder().replace("JoinOrder", commentFirst));
     assertNotEquals(
         SemiMaskPosition.ON_PROBE,
         first(full.plan().root(), HashJoin.class).sipInfo().position(),
         "a prohibited join never gets probe-to-build SIP");
+  }
+
+  @Test
+  void aProhibitionSetsOnlyTheSipPosition() {
+    BoundStatement statement =
+        PlannerFixtures.bind(
+            "MATCH (c:Comment)-[:commentHasCreator]->(p:Person) RETURN c.length, p.firstName");
+    PlannerStatistics manyComments =
+        new StatisticsBuilder()
+            .node("Comment", 10_000)
+            .node("Person", 100)
+            .rel("commentHasCreator", 10_000, 10_000, 1, 100, 500)
+            .build();
+    PassContext context =
+        PassContext.create(statement, Optional.of(manyComments), TestStatistics.SNAPSHOT);
+    LogicalOperator planned = forced(statement, "HJ(p._ID){E(p)S(c)}{S(p)}").apply(null, context);
+    SipInfo carried =
+        new SipInfo(
+            SemiMaskPosition.NONE,
+            SipDependency.BUILD_DEPENDS_ON_PROBE,
+            SipDirection.BUILD_TO_PROBE);
+    LogicalOperator withSip =
+        PlanRewrites.transformUp(
+            planned,
+            operator ->
+                operator instanceof HashJoin join
+                    ? new HashJoin(
+                        join.joinNodeIds(),
+                        join.joinType(),
+                        carried,
+                        join.probe(),
+                        join.build(),
+                        join.alternatives(),
+                        null)
+                    : operator);
+    LogicalOperator prohibited = PassSequence.nativeOrder().passes().get(1).apply(withSip, context);
+    assertEquals(
+        new SipInfo(
+            SemiMaskPosition.PROHIBIT_PROBE_TO_BUILD,
+            SipDependency.BUILD_DEPENDS_ON_PROBE,
+            SipDirection.BUILD_TO_PROBE),
+        first(prohibited, HashJoin.class).sipInfo());
   }
 
   @Test

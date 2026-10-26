@@ -46,14 +46,12 @@ public record PlannerStatistics(
   /**
    * Native {@code TableStats} of one node table.
    *
-   * @param distinctValues per catalog property ID, the HyperLogLog distinct-value estimate; an
-   *     empty value is a column the native writer kept without HyperLogLog, which native reports as
-   *     0 distinct values
+   * @param distinctValues per catalog property ID, the distinct-value count of that column
    */
   public record NodeTableStatistics(
       long tableId,
       long cardinality,
-      Map<Integer, OptionalLong> distinctValues,
+      Map<Integer, DistinctValues> distinctValues,
       PrimaryKeyIndex primaryKey,
       StatisticsSource source) {
 
@@ -64,6 +62,36 @@ public record PlannerStatistics(
       distinctValues = Collections.unmodifiableMap(new TreeMap<>(distinctValues));
       Objects.requireNonNull(primaryKey, "primaryKey");
       Objects.requireNonNull(source, "source");
+    }
+  }
+
+  /**
+   * The distinct-value count of one column: a {@code NATIVE} HyperLogLog estimate, or, for a column
+   * the native writer kept without HyperLogLog, an empty {@code HEURISTIC} entry, which native
+   * counts as 0 distinct values (design D2).
+   */
+  public record DistinctValues(OptionalLong estimate, StatisticsSource source) {
+
+    public DistinctValues {
+      Objects.requireNonNull(estimate, "estimate");
+      Objects.requireNonNull(source, "source");
+      if (estimate.isPresent() != (source == StatisticsSource.NATIVE)) {
+        throw new IllegalArgumentException(
+            "a distinct-value estimate is native exactly when HyperLogLog registers exist");
+      }
+      if (estimate.isPresent() && estimate.getAsLong() < 0) {
+        throw new IllegalArgumentException("negative distinct-value estimate");
+      }
+    }
+
+    /** A native HyperLogLog estimate. */
+    public static DistinctValues estimated(long estimate) {
+      return new DistinctValues(OptionalLong.of(estimate), StatisticsSource.NATIVE);
+    }
+
+    /** A column without HyperLogLog registers. */
+    public static DistinctValues withoutHyperLogLog() {
+      return new DistinctValues(OptionalLong.empty(), StatisticsSource.HEURISTIC);
     }
   }
 

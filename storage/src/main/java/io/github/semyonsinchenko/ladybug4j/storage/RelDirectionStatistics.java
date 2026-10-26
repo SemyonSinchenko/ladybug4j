@@ -11,7 +11,8 @@ import java.util.concurrent.CancellationException;
  * Native computes them by scanning CSR degrees and caches them by table change epoch; they are not
  * persisted. On a clean checkpointed file the row count equals native {@code getNumTotalRows}.
  *
- * <p>Lifetime: immutable values; computing them holds no lease, pin, or buffer after return.
+ * <p>Lifetime: immutable values ({@code IMMUTABLE_PLAN}); computing them holds no lease, pin, or
+ * buffer after return.
  */
 public record RelDirectionStatistics(long numRows, long numActiveBoundNodes, long maxDegree) {
 
@@ -40,8 +41,8 @@ public record RelDirectionStatistics(long numRows, long numActiveBoundNodes, lon
    * Walks every node group of {@code direction} in header batches. Frames and scratch are reserved
    * from {@code governor} under {@code scope} and released before return, on failure too.
    *
-   * @throws CancellationException when {@code scope} closes or the thread is interrupted; checked
-   *     once per node group, and nothing is returned
+   * @throws CancellationException when {@code scope} is closed or the thread is interrupted;
+   *     checked before the scan state opens and once per node group, and nothing is returned
    * @throws io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException for a corrupt CSR
    *     header
    */
@@ -52,6 +53,10 @@ public record RelDirectionStatistics(long numRows, long numActiveBoundNodes, lon
       MemoryGovernor governor,
       MemoryScope scope,
       ScanMetrics metrics) {
+    if (scope.isClosed()) {
+      throw new CancellationException(
+          table.tableName() + " " + direction.lowerName() + ": statistics scope closed");
+    }
     long[] totals = new long[3];
     try (RelTableScanState state = table.scan(snapshot, direction, List.of(0), governor, scope)) {
       state.accumulateDegreeStatistics(

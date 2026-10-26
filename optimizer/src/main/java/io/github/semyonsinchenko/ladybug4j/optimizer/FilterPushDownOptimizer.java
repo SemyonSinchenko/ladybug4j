@@ -44,8 +44,7 @@ final class FilterPushDownOptimizer extends NativePass {
 
   @Override
   public LogicalOperator apply(LogicalOperator root, PassContext context) {
-    LogicalOperator result = push(root, List.of(), context);
-    return result.equals(root) ? root : result;
+    return push(root, List.of(), context);
   }
 
   /** {@code operator} with {@code predicates} (bottom-up plan order) pushed into it. */
@@ -56,7 +55,8 @@ final class FilterPushDownOptimizer extends NativePass {
         List<BoundExpression> collected = new ArrayList<>();
         collected.add(filter.predicate());
         collected.addAll(predicates);
-        yield push(filter.child(), collected, context);
+        LogicalOperator pushed = push(filter.child(), collected, context);
+        yield predicates.isEmpty() && sameFilterChain(filter, pushed) ? filter : pushed;
       }
       case CrossProduct crossProduct -> {
         List<BoundExpression> probe = new ArrayList<>();
@@ -114,6 +114,25 @@ final class FilterPushDownOptimizer extends NativePass {
         yield reapply(operator.withChildren(children), predicates, context);
       }
     };
+  }
+
+  /**
+   * Whether {@code rebuilt} re-applies the predicate objects of the filter chain topped by {@code
+   * original} in the same order over the same operator object. Filters are removed and re-applied
+   * by every push, so this keeps an unchanged plan's root object (copy-on-write identity) without
+   * comparing trees structurally.
+   */
+  private static boolean sameFilterChain(Filter original, LogicalOperator rebuilt) {
+    LogicalOperator left = original;
+    LogicalOperator right = rebuilt;
+    while (left instanceof Filter leftFilter && right instanceof Filter rightFilter) {
+      if (leftFilter.predicate() != rightFilter.predicate()) {
+        return false;
+      }
+      left = leftFilter.child();
+      right = rightFilter.child();
+    }
+    return left == right;
   }
 
   /** Primary-key scan choice and zone-map hints at a node scan, then the remaining filters. */

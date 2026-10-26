@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.storage;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -9,6 +10,10 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
 import io.github.semyonsinchenko.ladybug4j.common.testing.AllocationBudget;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -18,11 +23,14 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.io.TempDir;
 
 /**
  * Relationship direction statistics of the optimizer fixture: row counts, active bound nodes, and
  * maximum degrees equal the native oracle's and a full expansion's, a clean direction reads header
- * pages only, the pass allocates nothing per node, and cancellation leaves no resource behind.
+ * pages only, the pass allocates nothing per node, multi-group directions with hidden rows agree
+ * with their authored lists, and failure or cancellation leaves no resource, pin, or partial total
+ * behind.
  */
 class RelDirectionStatisticsTest {
 
@@ -86,8 +94,7 @@ class RelDirectionStatisticsTest {
             new RelDirectionStatistics(rows, active, max), stats, where + " full expansion");
       }
     }
-    assertEquals(0, governor.outstandingBytes());
-    assertEquals(0, opened.file().outstandingLeases());
+    assertBalanced(0, opened.file(), "every direction");
   }
 
   @Test
@@ -147,11 +154,14 @@ class RelDirectionStatisticsTest {
     long baselineBytes = governor.outstandingBytes();
     MemoryScope cancelled = scope.createChild("cancelled", ScopeRole.WORKER);
     cancelled.close();
-    assertThrows(
-        IllegalStateException.class,
-        () ->
-            RelDirectionStatistics.compute(knows, RelDirection.FWD, snapshot, governor, cancelled),
-        "a closed scope refuses the scan state");
+    CancellationException closed =
+        assertThrows(
+            CancellationException.class,
+            () ->
+                RelDirectionStatistics.compute(
+                    knows, RelDirection.FWD, snapshot, governor, cancelled),
+            "a closed scope cancels before the scan state opens");
+    assertEquals("knows fwd: statistics scope closed", closed.getMessage());
     Thread.currentThread().interrupt();
     try {
       CancellationException interrupted =
@@ -160,12 +170,168 @@ class RelDirectionStatisticsTest {
               () ->
                   RelDirectionStatistics.compute(
                       knows, RelDirection.FWD, snapshot, governor, scope));
-      assertTrue(interrupted.getMessage().contains("knows"), interrupted.getMessage());
+      assertEquals("knows fwd: statistics interrupted", interrupted.getMessage());
     } finally {
       Thread.interrupted();
     }
-    assertEquals(baselineBytes, governor.outstandingBytes());
-    assertEquals(0, opened.file().outstandingLeases());
+    assertBalanced(baselineBytes, opened.file(), "cancellation");
+  }
+
+  @Test
+  void aFailedPassLeavesNoPinAndNoPartialTotals() {
+    RelTable knows = opened.relTables().get("knows");
+    long baselineBytes = governor.outstandingBytes();
+    try (RelTableScanState state =
+        knows.scan(
+            opened.file().acquireReadSnapshot(), RelDirection.FWD, List.of(0), governor, scope)) {
+      long[] totals = new long[3];
+      assertThrows(
+          IllegalStateException.class,
+          () ->
+              state.accumulateDegreeStatistics(
+                  totals,
+                  () -> {
+                    throw new IllegalStateException("injected failure");
+                  }));
+      assertEquals(0, state.frames().outstandingPins(), "failure");
+      assertArrayEquals(new long[3], totals);
+      state.accumulateDegreeStatistics(totals, () -> {});
+      assertEquals(0, state.frames().outstandingPins(), "success");
+    }
+    assertBalanced(baselineBytes, opened.file(), "failure");
+  }
+
+  /**
+   * Two CSR node groups, the first spanning many header batches, with rows hidden by version
+   * records in both groups: the visibility path and the batch windows after the first agree with
+   * the visible degrees computed from the authored lists.
+   */
+  @Test
+  @Timeout(120)
+  void multiGroupDirectionsMatchTheAuthoredLists(@TempDir Path tempDir) {
+    long[] hidden = {1, 2050, 4000};
+    for (boolean hideRows : new boolean[] {false, true}) {
+      long[][] lists = multiGroupLists();
+      SyntheticCsrTable.Builder builder =
+          SyntheticCsrTable.relationship("multiGroup", 21, 2, 3)
+              .direction(RelDirection.FWD, lists)
+              .rows(lists.length, MULTI_GROUP_DESTINATIONS);
+      if (hideRows) {
+        builder.hideRows(RelDirection.FWD, hidden);
+      }
+      Path directory = tempDir.resolve(hideRows ? "hidden" : "clean");
+      try (SyntheticCsrTable.Built built = build(builder, directory)) {
+        RelTable table = built.open().tables().get(0);
+        assertEquals(2, table.directionData(RelDirection.FWD).groups().size());
+        RelDirectionStatistics stats =
+            RelDirectionStatistics.compute(
+                table, RelDirection.FWD, built.file().acquireReadSnapshot(), governor, scope);
+        assertEquals(
+            visibleStatistics(lists, hideRows ? hidden : new long[0]),
+            stats,
+            hideRows ? "hidden rows" : "clean");
+        assertBalanced(0, built.file(), hideRows ? "hidden rows" : "clean");
+      }
+    }
+  }
+
+  @Test
+  @Timeout(120)
+  void cancellationIsCheckedPerNodeGroup(@TempDir Path tempDir) {
+    long[][] lists = multiGroupLists();
+    try (SyntheticCsrTable.Built built =
+        build(
+            SyntheticCsrTable.relationship("multiGroup", 21, 2, 3)
+                .direction(RelDirection.FWD, lists)
+                .rows(lists.length, MULTI_GROUP_DESTINATIONS),
+            tempDir)) {
+      RelTable table = built.open().tables().get(0);
+      int[] checks = new int[1];
+      try (RelTableScanState state =
+          table.scan(
+              built.file().acquireReadSnapshot(), RelDirection.FWD, List.of(0), governor, scope)) {
+        long[] totals = new long[3];
+        CancellationException cancelled =
+            assertThrows(
+                CancellationException.class,
+                () ->
+                    state.accumulateDegreeStatistics(
+                        totals,
+                        () -> {
+                          if (++checks[0] == 2) {
+                            throw new CancellationException("second group");
+                          }
+                        }));
+        assertEquals("second group", cancelled.getMessage());
+        assertEquals(2, checks[0], "one check per node group");
+        assertArrayEquals(new long[3], totals, "nothing is published");
+        assertEquals(0, state.frames().outstandingPins());
+      }
+      assertBalanced(0, built.file(), "per-group cancellation");
+    }
+  }
+
+  private static final int MULTI_GROUP_DESTINATIONS = 1000;
+
+  /**
+   * Bound nodes spanning one full node group and part of a second: degree {@code node % 4}, with a
+   * degree-40 hub in the second group's second header batch.
+   */
+  private static long[][] multiGroupLists() {
+    long[][] lists = new long[SystemConfig.NODE_GROUP_SIZE + 3000][];
+    for (int node = 0; node < lists.length; node++) {
+      int degree = node == SystemConfig.NODE_GROUP_SIZE + 2100 ? 40 : node % 4;
+      lists[node] = new long[degree];
+      for (int k = 0; k < degree; k++) {
+        lists[node][k] = (node + k) % MULTI_GROUP_DESTINATIONS;
+      }
+    }
+    return lists;
+  }
+
+  /** The statistics of {@code lists} with group-relative data rows {@code hidden} invisible. */
+  private static RelDirectionStatistics visibleStatistics(long[][] lists, long[] hidden) {
+    long rows = 0;
+    long active = 0;
+    long max = 0;
+    for (int groupBase = 0; groupBase < lists.length; groupBase += SystemConfig.NODE_GROUP_SIZE) {
+      long cursor = 0;
+      int groupEnd = Math.min(lists.length, groupBase + SystemConfig.NODE_GROUP_SIZE);
+      for (int node = groupBase; node < groupEnd; node++) {
+        long degree = 0;
+        for (int k = 0; k < lists[node].length; k++) {
+          boolean visible = true;
+          for (long row : hidden) {
+            visible &= row != cursor + k;
+          }
+          degree += visible ? 1 : 0;
+        }
+        cursor += lists[node].length;
+        rows += degree;
+        active += degree > 0 ? 1 : 0;
+        max = Math.max(max, degree);
+      }
+    }
+    return new RelDirectionStatistics(rows, active, max);
+  }
+
+  private static SyntheticCsrTable.Built build(SyntheticCsrTable.Builder builder, Path directory) {
+    try {
+      Files.createDirectories(directory);
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
+    return builder.build(directory);
+  }
+
+  /**
+   * Governor bytes and file leases are back at their baseline, and no page frames were closed over
+   * outstanding pins: such frames report a leak to their file and keep their whole-file lease.
+   */
+  private void assertBalanced(long baselineBytes, PageFile file, String where) {
+    assertEquals(baselineBytes, governor.outstandingBytes(), where);
+    assertEquals(0, file.outstandingLeases(), where);
+    assertEquals(List.of(), file.drainLeakReports(), where);
   }
 
   private long rowsOf(long tableId) {

@@ -12,6 +12,7 @@ import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Extend;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Projection;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.ScanNodeTable;
 import io.github.semyonsinchenko.ladybug4j.planner.PlanRewrites;
+import io.github.semyonsinchenko.ladybug4j.planner.ScanNodeTableType;
 import java.util.Optional;
 
 /**
@@ -19,9 +20,11 @@ import java.util.Optional;
  * non-distinct {@code COUNT(*)} or {@code COUNT(rel._ID)} over {@code PROJECTION* -> EXTEND ->
  * SCAN_NODE_TABLE}, where the extension reads one single-label relationship in one direction and no
  * property but its ID, and the scan reads no property, becomes {@code COUNT_REL_TABLE} in place of
- * the aggregate. No filter can sit in that chain. The anti-edge chain, extend chain, reachable,
- * active-bound, and sorted-offset count variants and the constant-{@code SUM} form are placeholder
- * sub-rules, reported in the trace when a keyless count declines.
+ * the aggregate. No filter can sit in that chain. The scan must also be a plain {@code SCAN}
+ * without pushed predicates, as the native anti-edge and degree variants require; at the first run
+ * native sees only plain scans. The anti-edge chain, extend chain, reachable, active-bound, and
+ * sorted-offset count variants and the constant-{@code SUM} form are placeholder sub-rules,
+ * reported in the trace when a keyless count declines.
  */
 final class CountRelTableOptimizer extends NativePass {
 
@@ -109,6 +112,12 @@ final class CountRelTableOptimizer extends NativePass {
     }
     if (!scan.properties().isEmpty()) {
       return "the node scan reads properties";
+    }
+    if (scan.scanType() != ScanNodeTableType.SCAN) {
+      return "the node scan is a " + scan.scanType() + ", not a plain scan";
+    }
+    if (!scan.pushedPredicates().isEmpty() || !extend.pushedPredicates().isEmpty()) {
+      return "a scan carries pushed predicates";
     }
     return null;
   }

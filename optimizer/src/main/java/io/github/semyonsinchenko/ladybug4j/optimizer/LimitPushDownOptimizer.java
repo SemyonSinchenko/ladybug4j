@@ -35,7 +35,17 @@ final class LimitPushDownOptimizer extends NativePass {
       case Projection ignored -> descend(operator, skip, limit, context);
       case Accumulate ignored -> descend(operator, skip, limit, context);
       case Distinct distinct -> {
-        if (limit.isEmpty() || skip.orElse(0) > Long.MAX_VALUE - limit.getAsLong()) {
+        if (limit.isEmpty()) {
+          yield distinct;
+        }
+        if (skip.orElse(0) > Long.MAX_VALUE - limit.getAsLong()) {
+          context.reason(
+              Describe.operator(distinct)
+                  + ": cap declined, skip "
+                  + skip.orElse(0)
+                  + " + limit "
+                  + limit.getAsLong()
+                  + " overflows");
           yield distinct;
         }
         context.reason(

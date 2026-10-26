@@ -21,7 +21,7 @@ import java.util.List;
  * join are skipped: native {@code FactorizationRewriter} runs after SIP and appends the join's
  * flattens above the maskers or the accumulate. The targets lie in the opposite subtree: for {@code
  * SCAN_NODE}, every non-index scan of the key node; for {@code EXTEND_NBR_NODE}, every extension
- * whose neighbour is the key node.
+ * whose neighbour is the key node and whose relationship the masker names.
  */
 public final class SemiMaskTargets {
 
@@ -121,7 +121,9 @@ public final class SemiMaskTargets {
               && scan.scanType() == ScanNodeTableType.SCAN
               && scan.node().internalId().equals(masker.key());
       case EXTEND_NBR_NODE ->
-          operator instanceof Extend extend && extend.nbrNode().internalId().equals(masker.key());
+          operator instanceof Extend extend
+              && extend.nbrNode().internalId().equals(masker.key())
+              && masker.targetRelNames().contains(extend.rel().uniqueName());
       default -> false;
     };
   }

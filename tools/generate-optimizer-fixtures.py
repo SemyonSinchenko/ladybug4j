@@ -17,6 +17,7 @@ Usage:
     python3 tools/generate-optimizer-fixtures.py                  # rebuild the database, rewrite the manifest
     python3 tools/generate-optimizer-fixtures.py --check          # re-cite every line at the tag and rerun the oracle
     python3 tools/generate-optimizer-fixtures.py --check-offline  # manifest, hash, size, and coverage only
+    python3 tools/generate-optimizer-fixtures.py --refresh-facts  # re-read facts from the committed database
     python3 tools/generate-optimizer-fixtures.py --worker <lib> <db>  # internal: oracle queries, JSON on stdin/stdout
 """
 
@@ -75,6 +76,9 @@ APPEND_CROSS = "src/planner/plan/append_cross_product.cpp"
 UPDATER = "src/optimizer/cardinality_updater.cpp"
 SCHEMA_H = "src/include/planner/operator/schema.h"
 OPERATOR_H = "src/include/planner/operator/logical_operator.h"
+LOGICAL_OPERATOR = "src/planner/operator/logical_operator.cpp"
+LIMIT_H = "src/include/planner/operator/logical_limit.h"
+PLAN_H = "src/include/planner/operator/logical_plan.h"
 FACTORIZATION = "src/optimizer/factorization_rewriter.cpp"
 HLL_H = "src/include/storage/stats/hyperloglog.h"
 HLL = "src/storage/stats/hyperloglog.cpp"
@@ -198,6 +202,8 @@ NATIVE_FACTS = [
      "if (domainProduct >= childCard) {"),
     ("aggregate estimate is the key-domain product", ESTIMATOR,
      "return atLeastOne(static_cast<cardinality_t>(std::min(domainProduct, childCard)));"),
+    ("group-key domains multiply over LIST_CREATION keys (unreachable: no list creation binds)",
+     ESTIMATOR, "function::ListCreationFunction::name) {"),
     ("extension multiply truncates rate times cardinality", ESTIMATOR,
      "return atLeastOne(extensionRate * card);"),
     ("node-ID hash join divides by the key-domain product", ESTIMATOR,
@@ -255,6 +261,12 @@ NATIVE_FACTS = [
      "FactorizationGroup() : flat{false}, singleState{false}, cardinalityMultiplier{1} {}"),
     ("factorization recomputes every schema bottom-up", FACTORIZATION,
      "op->computeFactorizedSchema();"),
+    ("a planned single-child operator copies its child's cardinality", LOGICAL_OPERATOR,
+     "cardinality{cardinality.has_value() ? cardinality.value() : child->getCardinality()} {"),
+    ("a planned limit is a default single-child operator", LIMIT_H,
+     ": LogicalOperator{type_, std::move(child)}, skipNum{std::move(skipNum)},"),
+    ("plan cost is a plan field the planner sets; no optimizer pass updates it", PLAN_H,
+     "void setCost(uint64_t cost_) { cost = cost_; }"),
     # CardinalityUpdater: the EXPLAIN LOGICAL estimates of the final plan.
     ("final scan estimate", UPDATER, "op->setCardinality(cardinalityEstimator.estimateScanNode(*op));"),
     ("final extend estimate multiplies by the rate", UPDATER,
@@ -699,23 +711,14 @@ def parse_boxes(text: str) -> dict:
     return grid
 
 
-def leaves(grid: dict, row: int, column: int) -> int:
-    if (row + 1, column) not in grid:
-        return 1
-    total = 0
-    child = column
-    for _ in range(arity(grid[(row, column)][0])):
-        width = leaves(grid, row + 1, child)
-        total += width
-        child += width
-    return total
+def plan_tree(grid: dict, row: int = 0, column: int = 0, end: int | None = None) -> dict:
+    """The subtree at (row, column), whose leaves span grid columns [column, end).
 
-
-def arity(operator: str) -> int:
-    return 2 if operator in ("HASH_JOIN", "CROSS_PRODUCT") else 1
-
-
-def plan_tree(grid: dict, row: int = 0, column: int = 0) -> dict:
+    A box's children are the boxes of the next row inside its span, so any arity (an intersect
+    has one probe and several builds) parses without an operator table.
+    """
+    if end is None:
+        end = max(c for _, c in grid) + 1
     body = grid[(row, column)]
     cardinality = [line for line in body if line.startswith("Cardinality: ")]
     node = {
@@ -724,17 +727,19 @@ def plan_tree(grid: dict, row: int = 0, column: int = 0) -> dict:
         "cardinality": int(cardinality[0].split(": ")[1]),
         "children": [],
     }
-    if (row + 1, column) in grid:
-        child = column
-        for _ in range(arity(body[0])):
-            node["children"].append(plan_tree(grid, row + 1, child))
-            child += leaves(grid, row + 1, child)
+    starts = sorted(c for r, c in grid if r == row + 1 and column <= c < end)
+    if starts and starts[0] != column:
+        raise SystemExit(f"{body[0]}: first child is not below its parent")
+    for index, start in enumerate(starts):
+        child_end = starts[index + 1] if index + 1 < len(starts) else end
+        node["children"].append(plan_tree(grid, row + 1, start, child_end))
     return node
 
 
 def preorder(node: dict) -> list:
+    """The operators in preorder; each records its child count, so the tree can be rebuilt."""
     result = [{"operator": node["operator"], "details": node["details"],
-               "cardinality": node["cardinality"]}]
+               "cardinality": node["cardinality"], "children": len(node["children"])}]
     for child in node["children"]:
         result.extend(preorder(child))
     return result
@@ -768,6 +773,12 @@ ESTIMATE_QUERIES = [
     ("hash-join", "MATCH (c:Comment)-[:commentHasCreator]->(p:Person) RETURN c.length, p.firstName;"),
     ("aggregate", "MATCH (p:Person) RETURN p.gender, COUNT(*);"),
     ("count-rel-table", "MATCH (a:Person)-[:knows]->(b:Person) RETURN COUNT(*);"),
+    ("cross-product", "MATCH (t:Tagclass), (o:Organisation) RETURN t.name, o.name;"),
+    ("limit", "MATCH (p:Person) RETURN p.firstName LIMIT 7;"),
+    ("two-hop", "MATCH (f:Forum)-[:hasMember]->(p:Person)-[:knows]->(q:Person)"
+                " RETURN f.title, q.firstName;"),
+    ("intersect", "MATCH (f:Forum)-[:hasMember]->(p:Person), (f)-[:forumHasTag]->(t:Tag),"
+                  " (p)-[:hasInterest]->(t) RETURN COUNT(*);"),
 ]
 
 
@@ -868,6 +879,7 @@ def manifest(facts: list[dict], database: dict, db_file: dict, cli_identity: dic
         "generator": "python3 tools/generate-optimizer-fixtures.py",
         "checker": "python3 tools/generate-optimizer-fixtures.py --check",
         "offlineChecker": "python3 tools/generate-optimizer-fixtures.py --check-offline",
+        "factRefresher": "python3 tools/generate-optimizer-fixtures.py --refresh-facts",
         "nativeTarget": NATIVE_TARGET,
         "buildOracle": {
             "assetUrl": cli_identity["assetUrl"],
@@ -945,6 +957,25 @@ def generate() -> None:
           f"{MANIFEST.relative_to(REPO)} ({len(facts)} facts)")
 
 
+def refresh_facts() -> None:
+    """Re-read every fact from the committed database without rebuilding it.
+
+    For a changed query list or citation list: the database bytes stay as committed, and the
+    oracle runs on a scratch copy. `--check` verifies the result the same way.
+    """
+    recorded = json.loads(MANIFEST.read_text())
+    db = ROOT / recorded["dbFile"]["path"]
+    if db_file_record(db) != recorded["dbFile"]:
+        raise SystemExit("database size or sha256 differs from the manifest; refusing to refresh")
+    database = database_facts(oracle_library(), db)
+    document = manifest(native_facts(), database, recorded["dbFile"], recorded["buildOracle"])
+    problems = coverage(document)
+    if problems:
+        raise SystemExit("; ".join(problems))
+    MANIFEST.write_text(json.dumps(document, indent=2) + "\n")
+    print(f"refreshed {MANIFEST.relative_to(REPO)} from the committed {db.name}")
+
+
 def check(offline: bool) -> None:
     recorded = json.loads(MANIFEST.read_text())
     db = ROOT / recorded["dbFile"]["path"]
@@ -982,6 +1013,8 @@ if __name__ == "__main__":
         check(offline=False)
     elif sys.argv[1:] == ["--check-offline"]:
         check(offline=True)
+    elif sys.argv[1:] == ["--refresh-facts"]:
+        refresh_facts()
     elif not sys.argv[1:]:
         generate()
     else:

@@ -7,7 +7,7 @@ Reads the statistics a cost-based optimizer needs from a clean native `v0.21.1` 
 ## ADDED Requirements
 
 ### Requirement: Node-table statistics
-The system SHALL report each node table's cardinality from its persisted native table statistics. It SHALL report a per-column distinct-value estimate from the persisted HyperLogLog registers, computed exactly as native `HyperLogLog` estimates it. A column without a persisted HyperLogLog SHALL report no estimate.
+The system SHALL report each node table's cardinality from its persisted native table statistics. It SHALL report a per-column distinct-value estimate from the persisted HyperLogLog registers, computed exactly as native `HyperLogLog` estimates it. A column without a persisted HyperLogLog SHALL report no estimate; in the optimizer statistics its distinct-value entry is empty and marked `HEURISTIC`.
 
 #### Scenario: Cardinality matches the fixture
 - **WHEN** statistics are read for every node table of the benchmark fixture database
@@ -19,10 +19,10 @@ The system SHALL report each node table's cardinality from its persisted native 
 
 #### Scenario: Missing HyperLogLog
 - **WHEN** a column's persisted statistics have no HyperLogLog
-- **THEN** the column reports no distinct-value estimate, and no value is guessed
+- **THEN** the column reports no distinct-value estimate, its entry's source is `HEURISTIC`, and no value is guessed
 
 ### Requirement: Malformed statistics are rejected
-Persisted statistics SHALL be validated before use. A register array of the wrong length, a register value outside the native range, or a column count that differs from the table's columns MUST fail with a deterministic format error. Nothing is published.
+Persisted statistics SHALL be validated before use. A register array of the wrong length, a register value outside the native range, a column count that differs from the table's columns, or a catalog property without a stored column MUST fail with a deterministic format error naming the table and column. Nothing is published.
 
 #### Scenario: Corrupt register array
 - **WHEN** a fixture's statistics declare a HyperLogLog with a register array of the wrong length
@@ -50,16 +50,30 @@ The system SHALL report, for each node table, the effective primary-key index mo
 - **WHEN** primary-key availability is reported for a table with a rebuildable index that is not yet built
 - **THEN** the mode is `REBUILT`, and no rebuild memory is reserved
 
-### Requirement: Statistics lifetime and snapshot tag
-Statistics SHALL be collected lazily per table, at most once per opened database, and tagged with that database's snapshot identity. They hold no page lease, pin, or native buffer after collection. Collection failure or cancellation SHALL publish no statistics and release every lease and pin.
+### Requirement: Statistics lifetime
+Statistics SHALL be collected lazily per table, at most once per opened database. They hold no page lease, pin, or native buffer after collection. A collection call publishes its statistics only after every table it needs succeeds; failure or cancellation SHALL publish no statistics and release every lease and pin. A closed scope is reported as cancellation before any read.
 
 #### Scenario: Collected once
-- **WHEN** two statements that bind the same relationship table are optimized against one open database
-- **THEN** its direction statistics are computed once
+- **WHEN** two statements that bind the same node and relationship tables are optimized against one open database
+- **THEN** the node-table and direction statistics are each computed once
 
 #### Scenario: Balanced resources
 - **WHEN** statistics collection completes, fails, or is cancelled
-- **THEN** lease, pin, and governor balances return to their baseline
+- **THEN** lease, pin, and governor balances return to their baseline, and after failure or cancellation no table's statistics are cached
+
+### Requirement: Statistics snapshot tag
+Statistics SHALL be tagged with a snapshot identity derived from the database ID, the catalog and metadata page ranges, and the data-file page count of the header, which a native checkpoint rewrites.
+
+#### Scenario: Checkpoint changes the tag
+- **WHEN** two headers differ only in the catalog page range, the metadata page range, or the data-file page count
+- **THEN** their snapshot tags differ
+
+### Requirement: Concurrent collection
+Concurrent statistics collections SHALL be serialized. A caller waits a bounded time and then fails deterministically.
+
+#### Scenario: Bounded wait
+- **WHEN** a collection waits for a concurrent collection longer than its bound
+- **THEN** it fails deterministically and publishes nothing
 
 ### Requirement: Benchmark-schema statistics fixture
 A small native database with the benchmark schema SHALL be generated reproducibly by the released `v0.21.1` oracle, with seeded skewed data. Its manifest SHALL record row and edge counts, native distinct-value estimates, and native `EXPLAIN LOGICAL` cardinalities for the queries the estimator tests use, along with the asset URL and SHA-256.

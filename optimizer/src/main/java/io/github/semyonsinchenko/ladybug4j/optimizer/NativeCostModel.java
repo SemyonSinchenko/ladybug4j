@@ -10,7 +10,8 @@ import java.util.Objects;
  * output, and the build penalty times the flat build key cardinality, an intersection adds the
  * probe cardinality and the build costs, and a cross product costs both cardinalities. The cost is
  * read from a {@link CardinalityEstimator.Mode#PLANNING} estimator, so join-order retention and the
- * final choice use one model.
+ * final choice use one model. The costs attached to the final plan evaluate the same formulas over
+ * {@link CardinalityEstimator.Mode#FINAL} cardinalities instead (see {@code EstimateAttach}).
  *
  * <p>Lifetime: confined to one optimization, like its estimator.
  */

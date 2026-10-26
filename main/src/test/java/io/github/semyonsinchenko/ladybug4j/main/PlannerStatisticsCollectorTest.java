@@ -1,38 +1,56 @@
 package io.github.semyonsinchenko.ladybug4j.main;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.binder.BoundStatement;
+import io.github.semyonsinchenko.ladybug4j.catalog.Catalog;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
+import io.github.semyonsinchenko.ladybug4j.catalog.CatalogSet;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatReader;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
 import io.github.semyonsinchenko.ladybug4j.main.planner.OptimizerFixtureDatabase;
+import io.github.semyonsinchenko.ladybug4j.optimizer.OptimizedPlan;
+import io.github.semyonsinchenko.ladybug4j.optimizer.Optimizer;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.DirectionStatistics;
+import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.DistinctValues;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.NodeTableStatistics;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.RelGroupStatistics;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.StatisticsSource;
 import io.github.semyonsinchenko.ladybug4j.planner.IndexAccessMode;
+import io.github.semyonsinchenko.ladybug4j.storage.DatabaseHeader;
+import io.github.semyonsinchenko.ladybug4j.storage.PageFile;
+import io.github.semyonsinchenko.ladybug4j.storage.PageRange;
 import io.github.semyonsinchenko.ladybug4j.storage.StorageMetadata;
+import java.time.Duration;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.OptionalLong;
 import java.util.concurrent.CancellationException;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 
 /**
  * Statistics of the optimizer fixture database through {@link PlannerStatisticsCollector} (task
- * 4.4): counts equal the native oracle's, each table is collected once per open database, and
- * leases and governor reservations return to their baseline on success, failure, and cancellation.
+ * 4.4): counts equal the native oracle's, each table is collected once per open database, a failed
+ * or cancelled collection publishes nothing, the collection lock wait is bounded, and leases, pins,
+ * and governor reservations return to their baseline on success, failure, and cancellation.
  */
 class PlannerStatisticsCollectorTest {
 
@@ -76,7 +94,7 @@ class PlannerStatisticsCollectorTest {
       CatalogEntry.NodeTablePayload payload = (CatalogEntry.NodeTablePayload) entry.payload();
       for (CatalogEntry.PropertyDefinition definition : payload.properties().definitions()) {
         assertEquals(
-            OptionalLong.of(((Number) distinct.get(definition.name())).longValue()),
+            DistinctValues.estimated(((Number) distinct.get(definition.name())).longValue()),
             stats.distinctValues().get(definition.propertyId()),
             name + "." + definition.name());
       }
@@ -107,72 +125,112 @@ class PlannerStatisticsCollectorTest {
       }
     }
     assertEquals(0, database.file.outstandingLeases());
+    assertEquals(List.of(), database.file.drainLeakReports());
   }
 
   @Test
-  void eachTableIsCollectedOncePerOpenDatabase() {
+  void aColumnWithoutHyperLogLogIsReportedAsAHeuristic() {
+    long tag = table("Tag").oid().value();
+    PlannerStatisticsCollector collector =
+        collector(withRegisters(tag, 1, null), database.snapshot.catalog(), scope);
+    NodeTableStatistics stats =
+        collector.collect(database.bind("MATCH (t:Tag) RETURN t.ID")).nodeTables().get(tag);
+    CatalogEntry.NodeTablePayload payload = (CatalogEntry.NodeTablePayload) table("Tag").payload();
+    int heuristics = 0;
+    for (CatalogEntry.PropertyDefinition definition : payload.properties().definitions()) {
+      DistinctValues distinct = stats.distinctValues().get(definition.propertyId());
+      if (payload.properties().columnIdOf(definition.propertyId()) == 1) {
+        assertEquals(DistinctValues.withoutHyperLogLog(), distinct, definition.name());
+        heuristics++;
+      } else {
+        assertEquals(StatisticsSource.NATIVE, distinct.source(), definition.name());
+        assertTrue(distinct.estimate().isPresent(), definition.name());
+      }
+    }
+    assertEquals(1, heuristics);
+    assertEquals(StatisticsSource.NATIVE, stats.source(), "the cardinality stays native");
+  }
+
+  @Test
+  void eachTableIsCollectedOncePerOptimizedStatement() {
     BoundStatement first =
         database.bind("MATCH (a:Person)-[:knows]->(b:Person) RETURN a.firstName");
     BoundStatement second =
         database.bind("MATCH (a:Person)-[:knows]->(b:Person) WHERE b.ID = 3 RETURN COUNT(*)");
     PlannerStatistics one = database.collector.collect(first);
+    OptimizedPlan firstPlan =
+        Optimizer.optimize(first, Optional.of(one), database.collector.snapshotId());
+    assertEquals(1, database.collector.nodePasses(), "Person");
     assertEquals(2, database.collector.directionPasses(), "knows stores both directions");
     PlannerStatistics two = database.collector.collect(second);
-    assertEquals(2, database.collector.directionPasses(), "the second statement reuses them");
+    OptimizedPlan secondPlan =
+        Optimizer.optimize(second, Optional.of(two), database.collector.snapshotId());
+    assertEquals(1, database.collector.nodePasses(), "the second statement reuses Person");
+    assertEquals(2, database.collector.directionPasses(), "the second statement reuses knows");
     assertEquals(one, two);
     assertEquals(database.collector.snapshotId(), one.snapshotId());
+    assertTrue(firstPlan.plan().estimates().isPresent(), firstPlan.trace().render());
+    assertTrue(secondPlan.plan().estimates().isPresent(), secondPlan.trace().render());
   }
 
   @Test
-  void resourcesReturnToTheirBaselineOnSuccessFailureAndCancellation() {
+  void resourcesReturnToTheirBaselineAndNothingIsPublishedOnFailureOrCancellation() {
     long baseline = governor.outstandingBytes();
-    BoundStatement statement =
+    long person = table("Person").oid().value();
+    long tag = table("Tag").oid().value();
+    assertTrue(person < tag, "Person is collected before the corrupted Tag");
+    BoundStatement personOnly = database.bind("MATCH (a:Person) RETURN a.ID");
+    BoundStatement knows =
         database.bind("MATCH (a:Person)-[:knows]->(b:Person) RETURN a.firstName");
-    database.collector.collect(statement);
-    assertEquals(baseline, governor.outstandingBytes(), "success");
-    assertEquals(0, database.file.outstandingLeases(), "success");
+    database.collector.collect(knows);
+    assertBalanced(baseline, "success");
 
-    List<StorageMetadata.NodeTableStorage> corrupted = new ArrayList<>();
-    for (StorageMetadata.NodeTableStorage storage : database.metadata.nodeTables()) {
-      if (storage.tableId() != table("Person").oid().value()) {
-        corrupted.add(storage);
-        continue;
-      }
-      List<byte[]> registers = new ArrayList<>(storage.stats().hyperLogLogs());
-      registers.set(1, new byte[3]);
-      corrupted.add(
-          new StorageMetadata.NodeTableStorage(
-              storage.tableId(),
-              storage.nodeGroups(),
-              new StorageMetadata.TableStatsMetadata(
-                  storage.stats().cardinality(), registers, storage.stats().sourceLocation()),
-              storage.indexes(),
-              storage.sourceLocation()));
-    }
-    StorageMetadata metadata =
-        new StorageMetadata(
-            corrupted,
-            database.metadata.relGroups(),
-            database.metadata.pageManagerFreeRanges(),
-            database.metadata.pageManagerOffset(),
-            database.metadata.consumedBytes());
     PlannerStatisticsCollector broken =
-        new PlannerStatisticsCollector(
-            database.file,
-            database.snapshot.catalog(),
-            metadata,
-            database.nodeTables,
-            database.relGroups,
-            database.collector.snapshotId(),
-            governor,
-            scope);
-    FormatException failure = assertThrows(FormatException.class, () -> broken.collect(statement));
-    assertTrue(failure.getMessage().contains("Person."), failure.getMessage());
-    assertThrows(FormatException.class, () -> broken.collect(statement), "nothing was published");
-    assertEquals(baseline, governor.outstandingBytes(), "failure");
-    assertEquals(0, database.file.outstandingLeases(), "failure");
+        collector(withRegisters(tag, 1, new byte[3]), database.snapshot.catalog(), scope);
+    BoundStatement interest =
+        database.bind("MATCH (a:Person)-[:hasInterest]->(t:Tag) RETURN COUNT(*)");
+    FormatException failure = assertThrows(FormatException.class, () -> broken.collect(interest));
+    assertTrue(failure.getMessage().contains("Tag."), failure.getMessage());
+    assertEquals(1, broken.nodePasses(), "Person was computed before Tag failed");
+    assertEquals(0, broken.directionPasses());
+    assertEquals(0, broken.cachedTables(), "the failed call published nothing");
+    broken.collect(personOnly);
+    assertEquals(2, broken.nodePasses(), "Person is recomputed, so it was not published");
+    assertEquals(1, broken.cachedTables());
+    assertBalanced(baseline, "failure");
+
+    MemoryScope closed = scope.createChild("cancelled", ScopeRole.WORKER);
+    closed.close();
+    PlannerStatisticsCollector cancelled =
+        collector(database.metadata, database.snapshot.catalog(), closed);
+    CancellationException scopeClosed =
+        assertThrows(CancellationException.class, () -> cancelled.collect(knows));
+    assertTrue(scopeClosed.getMessage().contains("knows"), scopeClosed.getMessage());
+    assertEquals(1, cancelled.nodePasses(), "Person was computed before knows was cancelled");
+    assertEquals(0, cancelled.cachedTables(), "the cancelled call published nothing");
+    cancelled.collect(personOnly);
+    assertEquals(2, cancelled.nodePasses(), "Person is recomputed, so it was not published");
+    assertBalanced(baseline, "scope cancellation");
 
     PlannerStatisticsCollector fresh =
+        collector(database.metadata, database.snapshot.catalog(), scope);
+    Thread.currentThread().interrupt();
+    try {
+      assertThrows(CancellationException.class, () -> fresh.collect(knows));
+      assertTrue(Thread.currentThread().isInterrupted(), "the interrupt status is kept");
+    } finally {
+      Thread.interrupted();
+    }
+    assertEquals(0, fresh.nodePasses());
+    assertEquals(0, fresh.cachedTables());
+    assertBalanced(baseline, "interrupt");
+    assertEquals(database.collector.collect(knows), fresh.collect(knows));
+  }
+
+  @Test
+  @Timeout(60)
+  void aCollectionWaitsForTheLockOnlyUntilItsTimeout() throws InterruptedException {
+    PlannerStatisticsCollector collector =
         new PlannerStatisticsCollector(
             database.file,
             database.snapshot.catalog(),
@@ -181,18 +239,226 @@ class PlannerStatisticsCollectorTest {
             database.relGroups,
             database.collector.snapshotId(),
             governor,
-            scope);
-    Thread.currentThread().interrupt();
+            scope,
+            Duration.ofMillis(50));
+    CountDownLatch held = new CountDownLatch(1);
+    CountDownLatch release = new CountDownLatch(1);
+    AtomicReference<Throwable> holderFailure = new AtomicReference<>();
+    Thread holder =
+        new Thread(
+            () -> {
+              try {
+                if (!collector.collectionLock().tryLock(10, TimeUnit.SECONDS)) {
+                  throw new AssertionError("holder did not get the lock");
+                }
+                try {
+                  held.countDown();
+                  if (!release.await(30, TimeUnit.SECONDS)) {
+                    throw new AssertionError("holder was not released");
+                  }
+                } finally {
+                  collector.collectionLock().unlock();
+                }
+              } catch (Throwable thrown) {
+                holderFailure.set(thrown);
+              }
+            },
+            "statistics-lock-holder");
+    holder.start();
     try {
-      assertThrows(CancellationException.class, () -> fresh.collect(statement));
+      assertTrue(held.await(10, TimeUnit.SECONDS), "holder took the lock");
+      BoundStatement statement = database.bind("MATCH (a:Person) RETURN a.ID");
+      IllegalStateException timeout =
+          assertThrows(IllegalStateException.class, () -> collector.collect(statement));
+      assertEquals(
+          "timed out after PT0.05S waiting for a concurrent planner statistics collection",
+          timeout.getMessage());
     } finally {
-      Thread.interrupted();
+      release.countDown();
+      holder.join(10_000);
     }
-    assertEquals(baseline, governor.outstandingBytes(), "cancellation");
-    assertEquals(0, database.file.outstandingLeases(), "cancellation");
+    assertFalse(holder.isAlive());
+    assertNull(holderFailure.get());
+    assertEquals(0, collector.cachedTables());
+    collector.collect(database.bind("MATCH (a:Person) RETURN a.ID"));
+    assertEquals(1, collector.cachedTables());
+  }
+
+  @Test
+  void aCatalogPropertyWithoutAStoredColumnIsAFormatError() {
+    CatalogEntry person = table("Person");
+    CatalogEntry.NodeTablePayload payload = (CatalogEntry.NodeTablePayload) person.payload();
+    CatalogEntry.PropertyCollection properties = payload.properties();
+    int columns = properties.definitions().size();
+    CatalogEntry.PropertyDefinition template = properties.definitions().getLast();
+    List<CatalogEntry.PropertyDefinition> definitions = new ArrayList<>(properties.definitions());
+    definitions.add(
+        new CatalogEntry.PropertyDefinition(
+            properties.nextPropertyId(), "extra", template.type(), template.defaultExpression()));
+    Map<Integer, Integer> columnIds = new HashMap<>(properties.propertyIdToColumnId());
+    columnIds.put(properties.nextPropertyId(), columns);
+    CatalogEntry.NodeTablePayload widened =
+        new CatalogEntry.NodeTablePayload(
+            new CatalogEntry.PropertyCollection(
+                properties.nextColumnId() + 1,
+                properties.nextPropertyId() + 1,
+                definitions,
+                columnIds),
+            payload.primaryKeyName(),
+            payload.sortedByProperties(),
+            payload.csr(),
+            payload.csrChangeEpoch(),
+            payload.storage(),
+            payload.storageFormatCode(),
+            payload.partitioning(),
+            payload.partitionChild());
+    Catalog catalog = database.snapshot.catalog();
+    List<CatalogEntry> entries = new ArrayList<>();
+    for (CatalogEntry entry : catalog.tables().entries()) {
+      entries.add(
+          entry == person
+              ? new CatalogEntry(
+                  entry.nativeTag(),
+                  entry.kind(),
+                  entry.name(),
+                  entry.oid(),
+                  entry.hasParent(),
+                  entry.sourceOffset(),
+                  widened)
+              : entry);
+    }
+    Catalog mismatched =
+        new Catalog(
+            new CatalogSet(catalog.tables().name(), catalog.tables().nextOid(), entries),
+            catalog.sequences(),
+            catalog.functions(),
+            catalog.types(),
+            catalog.indexes(),
+            catalog.macros(),
+            catalog.internalTables(),
+            catalog.internalSequences(),
+            catalog.internalFunctions(),
+            catalog.graphs(),
+            catalog.consumedBytes());
+    PlannerStatisticsCollector collector = collector(database.metadata, mismatched, scope);
+    FormatException failure =
+        assertThrows(
+            FormatException.class,
+            () -> collector.collect(database.bind("MATCH (a:Person) RETURN a.ID")));
     assertEquals(
-        database.collector.collect(statement),
-        fresh.collect(statement),
-        "the cancelled collection published nothing partial");
+        "Person.extra: catalog column "
+            + columns
+            + " is not one of the "
+            + columns
+            + " stored columns",
+        failure.getMessage());
+    assertEquals(0, collector.cachedTables());
+  }
+
+  @Test
+  void theSnapshotTagChangesWithTheCheckpointedHeaderState() {
+    DatabaseHeader header;
+    try (PageFile.Lease lease = database.file.leaseHeaderPage()) {
+      header =
+          DatabaseHeader.decode(
+              FormatReader.over(lease.readPage(0), 0, DatabaseHeader.NATIVE_BYTE_WIDTH));
+    }
+    long tag = PlannerStatisticsCollector.snapshotIdOf(header);
+    assertEquals(database.collector.snapshotId(), tag);
+    PageRange catalog = header.catalogPageRange();
+    PageRange metadata = header.metadataPageRange();
+    List<DatabaseHeader> checkpointed =
+        List.of(
+            new DatabaseHeader(
+                new PageRange(catalog.startPageIdx() + 1, catalog.numPages()),
+                metadata,
+                header.dataFileNumPages(),
+                header.databaseId(),
+                header.storageVersion(),
+                header.headerFormatVersion()),
+            new DatabaseHeader(
+                catalog,
+                new PageRange(metadata.startPageIdx() + 2, metadata.numPages()),
+                header.dataFileNumPages(),
+                header.databaseId(),
+                header.storageVersion(),
+                header.headerFormatVersion()),
+            new DatabaseHeader(
+                catalog,
+                new PageRange(metadata.startPageIdx(), metadata.numPages() + 1),
+                header.dataFileNumPages(),
+                header.databaseId(),
+                header.storageVersion(),
+                header.headerFormatVersion()),
+            new DatabaseHeader(
+                catalog,
+                metadata,
+                header.dataFileNumPages() + 3,
+                header.databaseId(),
+                header.storageVersion(),
+                header.headerFormatVersion()));
+    for (DatabaseHeader other : checkpointed) {
+      assertNotEquals(tag, PlannerStatisticsCollector.snapshotIdOf(other), other.toString());
+    }
+    assertEquals(
+        tag,
+        PlannerStatisticsCollector.snapshotIdOf(
+            new DatabaseHeader(
+                catalog,
+                metadata,
+                header.dataFileNumPages(),
+                header.databaseId(),
+                header.storageVersion(),
+                header.headerFormatVersion())));
+  }
+
+  private PlannerStatisticsCollector collector(
+      StorageMetadata metadata, Catalog catalog, MemoryScope collectionScope) {
+    return new PlannerStatisticsCollector(
+        database.file,
+        catalog,
+        metadata,
+        database.nodeTables,
+        database.relGroups,
+        database.collector.snapshotId(),
+        governor,
+        collectionScope);
+  }
+
+  /** The fixture metadata with register array {@code column} of {@code tableId} replaced. */
+  private StorageMetadata withRegisters(long tableId, int column, byte[] registers) {
+    List<StorageMetadata.NodeTableStorage> nodes = new ArrayList<>();
+    for (StorageMetadata.NodeTableStorage storage : database.metadata.nodeTables()) {
+      if (storage.tableId() != tableId) {
+        nodes.add(storage);
+        continue;
+      }
+      List<byte[]> replaced = new ArrayList<>(storage.stats().hyperLogLogs());
+      replaced.set(column, registers);
+      nodes.add(
+          new StorageMetadata.NodeTableStorage(
+              storage.tableId(),
+              storage.nodeGroups(),
+              new StorageMetadata.TableStatsMetadata(
+                  storage.stats().cardinality(), replaced, storage.stats().sourceLocation()),
+              storage.indexes(),
+              storage.sourceLocation()));
+    }
+    return new StorageMetadata(
+        nodes,
+        database.metadata.relGroups(),
+        database.metadata.pageManagerFreeRanges(),
+        database.metadata.pageManagerOffset(),
+        database.metadata.consumedBytes());
+  }
+
+  /**
+   * Governor bytes and file leases are back at their baseline, and no page frames were closed over
+   * outstanding pins: such frames report a leak to their file and keep their whole-file lease.
+   */
+  private void assertBalanced(long baselineBytes, String where) {
+    assertEquals(baselineBytes, governor.outstandingBytes(), where);
+    assertEquals(0, database.file.outstandingLeases(), where);
+    assertEquals(List.of(), database.file.drainLeakReports(), where);
   }
 }

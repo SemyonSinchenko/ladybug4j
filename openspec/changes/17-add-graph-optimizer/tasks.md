@@ -42,12 +42,12 @@
 - [x] 6.8 Implement `RemoveUnnecessaryJoinOptimizer`, `RemoveUnnecessaryDistinctOptimizer`, and `RemoveUnnecessaryOrderByOptimizer` with native conditions. Verify that the distinct is removed directly over a scan and kept for query 8, the bare-scan join drop, and the order-by removal under a keyless aggregate with its limit kept.
 - [x] 6.9 Implement the basic `CountRelTableOptimizer` rewrite, with placeholder sub-rules reported in the trace. Verify the `knows` direct count, and that a filtered count is not rewritten.
 - [x] 6.10 Implement `ExistenceRewriter` (design D6), including the non-null proof and the decline reason. Verify the query-30 shape and trace, the results of queries 21–30 with and without matches, the query-30 edge-expansion saving, and the nullable-count decline.
-- [x] 6.11 Implement estimate attach on the final plan. Verify that every operator has an estimate line and that the root cost equals the model's cost.
+- [x] 6.11 Implement estimate attach on the final plan. Verify that every operator has an estimate line and that hand-computed final costs hold end to end for scan, extend, hash-join, intersect, cross-product, and limit plans.
 
 ## 7. Integration evidence and metadata
 
 - [x] 7.1 Add the benchmark optimization tests in `:main`: all 30 queries optimize at `PHYSICAL_MAPPING` with fixture statistics; optimized and reference results agree on seeded graphs; output is deterministic under repeated and concurrent runs with a bounded executor and timeouts; the no-statistics join encoding equals the reference. Verify that the tests pass.
-- [x] 7.2 Add the work-savings report test, with a reviewed golden of per-query counters and a recorded reason per regression. Verify strict savings for queries 3, 21, 26, and 30, and that a perturbed golden fails.
+- [x] 7.2 Add the work-savings report test, with a reviewed golden of per-query counters and per-operator rows, and a recorded reason per regression in any total. Verify strict savings for queries 3, 21, 26, and 30, and that a perturbed golden fails.
 - [x] 7.3 Update `OptimizerContracts` and `PlannerContracts`, the placeholder audit, `docs/architecture-map.md`, and the regenerated `support-matrix.json` and `build-manifest.json`, and check that the dependency-edge table is unchanged. Verify that `ProposalPlaceholderAuditTest`, `OwnershipMetadataTest`, `ArchitectureMapTest`, and `DependencyScannerTest` pass.
 - [x] 7.4 Run the gates: `timeout 300s ./gradlew checkFormat --no-daemon`, `timeout 300s ./gradlew check --no-daemon`, and `git diff --check`. Verify that all pass. Report that no SF1 or AWS benchmark was run.
 

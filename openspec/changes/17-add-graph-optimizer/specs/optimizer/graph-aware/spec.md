@@ -15,18 +15,25 @@ The optimizer SHALL turn one bound statement and one statistics snapshot into on
 
 #### Scenario: Failure returns nothing
 - **WHEN** a pass produces a plan that fails a checkpoint
-- **THEN** optimization throws a planner invariant error naming the pass and checkpoint, and no partial plan is returned
+- **THEN** optimization throws a planner invariant error naming the last pass that changed the plan and the checkpoint, keeping the original failure as its cause, and no partial plan is returned
 
 ### Requirement: Native pass order
-The optimizer SHALL run the native `v0.21.1` `Optimizer::optimize` passes in native order. Each pass is either implemented or a placeholder. Optimizer-specific steps SHALL sit at fixed, documented positions in this sequence. Validation SHALL run at the flatten-free checkpoint before factorization reconstruction, at the after-factorization checkpoint after it, and before physical mapping at the end.
+The optimizer SHALL run the native `v0.21.1` `Optimizer::optimize` passes in native order. Each pass is implemented, partial, or a placeholder. Optimizer-specific steps SHALL sit at fixed, documented positions in this sequence.
 
 #### Scenario: Pass list matches native
 - **WHEN** the optimizer's pass list is compared with the native pass order recorded in the optimizer fixture manifest
 - **THEN** every native pass appears once, in native order, with its native name and its status
 
+### Requirement: Validation checkpoints
+Validation SHALL run at the flatten-free checkpoint before factorization reconstruction, at the after-factorization checkpoint after it, and before physical mapping at the end. Checkpoints belong to positions in the sequence, not to pass objects: a replaced pass keeps its position's checkpoint, and a pass inserted after a checkpointed position runs before that checkpoint.
+
 #### Scenario: Checkpoints run
-- **WHEN** a test pass removes a flatten-required operator's input flatness after reconstruction
+- **WHEN** a test pass inserted after factorization reconstruction removes a flatten-required operator's input flatness
 - **THEN** the after-factorization checkpoint rejects the plan and names that pass
+
+#### Scenario: Flatten-free checkpoint runs
+- **WHEN** a test pass inserted before factorization reconstruction leaves a flatten in the plan
+- **THEN** the flatten-free checkpoint rejects the plan and names that pass
 
 ### Requirement: Pass trace
 Each optimization SHALL produce a deterministic trace that lists every pass in order with its status, whether it changed the plan, and one reason line per decision it took or declined. A pass changes the plan exactly when it returns a different root. Placeholders always report unchanged.
@@ -48,22 +55,29 @@ A native pass not implemented in this stage SHALL be present in the sequence as 
 
 #### Scenario: Placeholders listed
 - **WHEN** the optimizer support entries are read
-- **THEN** each native pass has exactly one entry, marked implemented or placeholder, and the placeholder entries include the correlated-subquery, unwind, foreign-join, group-key predicate, order-by pushdown, and aggregate-key dependency passes
+- **THEN** each native pass has exactly one entry, marked implemented, partial, or placeholder, where a partial entry lists its placeholder sub-rules, and the placeholder entries include the correlated-subquery, unwind, foreign-join, group-key predicate, order-by pushdown, and aggregate-key dependency passes
 
 #### Scenario: Placeholder preserves results
 - **WHEN** a benchmark plan is optimized with every placeholder pass
 - **THEN** the interpreter returns the reference result
 
 ### Requirement: Statistics snapshot
-The optimizer SHALL read statistics only from an immutable snapshot. The snapshot holds node-table cardinalities, distinct-value counts per property, primary-key uniqueness, primary-key index access mode, and relationship degree statistics per stored direction. Every entry SHALL state whether it came from native data or a disclosed heuristic. Min/max values are absent in this stage.
+The optimizer SHALL read statistics only from an immutable snapshot. The snapshot holds node-table cardinalities, distinct-value counts per property, primary-key uniqueness, primary-key index access mode, and relationship degree statistics per stored direction. Min/max values are absent in this stage.
 
 #### Scenario: Statistics from the fixture database
 - **WHEN** statistics are collected from the benchmark fixture database
 - **THEN** each node-table cardinality and relationship row count equals the fixture manifest's count, and each entry is marked as native
 
+### Requirement: Statistics provenance
+Every table entry and every per-column distinct-value entry SHALL state whether it came from native data or a disclosed heuristic. A column without a persisted HyperLogLog has an empty distinct-value entry marked as heuristic.
+
 #### Scenario: Missing distinct count
 - **WHEN** a property has no native distinct-value count
 - **THEN** an equality filter on it is estimated with the native fallback selectivity, and the trace reports the heuristic
+
+#### Scenario: Column without HyperLogLog
+- **WHEN** a column of a table with statistics has no persisted HyperLogLog
+- **THEN** its distinct-value entry is empty and marked as heuristic, an equality filter on it keeps its input cardinality as native does, and the trace reports the heuristic
 
 ### Requirement: Missing and stale statistics
 Statistics SHALL be tagged with the snapshot they were collected for. When statistics are missing, or tagged with a different snapshot, the optimizer SHALL keep the planner's reference join order, attach no estimates, take no cardinality-based SIP decision, and still apply every rewrite that does not need cardinalities. The trace SHALL report the statistics as missing or stale.
@@ -164,7 +178,7 @@ The optimizer SHALL remove from scans and extensions every property that no oper
 - **THEN** the `post` scan no longer reads `post.ID`, and the interpreter reads fewer property values
 
 ### Requirement: Limit pushdown into distinct
-When a literal limit sits above a distinct through projections and multiplicity reducers only, the optimizer SHALL record the skip and limit on the distinct. The limit operator SHALL remain, and the recorded counts MUST NOT overflow.
+When a literal limit sits above a distinct through projections, multiplicity reducers, and accumulates only, as native does, the optimizer SHALL record the skip and limit on the distinct. The limit operator SHALL remain. When skip plus limit overflows, nothing is recorded and the trace states the overflow.
 
 #### Scenario: Distinct cap
 - **WHEN** benchmark query 5 is optimized
@@ -186,11 +200,15 @@ For each inner hash join not marked `PROHIBIT`, the optimizer SHALL apply native
 - **THEN** no semi masker is added for it and the trace names the prohibition
 
 ### Requirement: Semi-mask targets and thresholds
-Semi-mask targets SHALL be plain node scans of the key node and extensions whose neighbour is the key node, in the opposite subtree. Primary-key scans MUST NOT be targets. For probe-to-build SIP, extension targets SHALL be dropped when the cardinality native compares with `MIN_EXTEND_OUTPUT_FOR_PROBE_TO_BUILD_SIP` (`10000`) is below it. Intersections SHALL get only probe-to-build node-scan masks.
+Semi-mask targets SHALL be plain node scans of the key node and extensions whose neighbour is the key node, in the opposite subtree. Primary-key scans MUST NOT be targets. For probe-to-build SIP, extension targets SHALL be dropped when the cardinality native compares with `MIN_EXTEND_OUTPUT_FOR_PROBE_TO_BUILD_SIP` (`10000`) is below it, and a dropped extension MUST NOT be targeted by the recorded semi masker. Intersections SHALL get only probe-to-build node-scan masks.
 
 #### Scenario: Index scan is not a target
 - **WHEN** the only scan of the key node in the opposite subtree is a primary-key scan
 - **THEN** no semi masker is added and the trace reports that no target exists
+
+#### Scenario: Small extension is not a target
+- **WHEN** probe-to-build SIP applies and the build side extends to the key node once above and once below the threshold
+- **THEN** the semi masker targets only the extension above the threshold, and results are unchanged
 
 ### Requirement: Top-k rewrite
 The optimizer SHALL fold a literal `LIMIT` above a multiplicity reducer above an optional projection above an order-by into that order-by as its skip and limit, as native `TopKOptimizer` does. A limit without a count SHALL stay.
@@ -200,7 +218,18 @@ The optimizer SHALL fold a literal `LIMIT` above a multiplicity reducer above an
 - **THEN** each order-by carries limit 1, no `LIMIT` or multiplicity reducer remains above it, and the interpreter returns the reference sequence
 
 ### Requirement: Redundant work removal
-The optimizer SHALL drop the side of an inner hash join that is a bare node scan with no properties, and SHALL remove a distinct whose keys are a primary key or internal ID over a non-multiplying chain to a plain scan. It SHALL also remove an order-by under a keyless aggregate, keeping any top-k limit as a limit. Each removal follows the native conditions.
+The optimizer SHALL drop the side of an inner hash join that is a bare node scan with no properties. It SHALL also remove an order-by under a keyless aggregate, keeping any top-k limit as a limit. Each removal follows the native conditions.
+
+#### Scenario: Bare join side dropped
+- **WHEN** a hash join's build side is a plain scan of a node with no properties
+- **THEN** that side is dropped and the interpreter returns the reference result
+
+#### Scenario: Order-by under a keyless aggregate
+- **WHEN** an order-by sits under a keyless aggregate
+- **THEN** the order-by is removed, any top-k limit it carried remains as a limit, and results are unchanged
+
+### Requirement: Unnecessary distinct removal
+The optimizer SHALL remove a distinct whose keys are internal IDs, or primary keys when the scan covers a single table, over a non-multiplying chain to a plain scan. A primary key is unique only within its table, so a distinct over a multi-table scan stays; this is a Ladybug4j divergence from native.
 
 #### Scenario: Unnecessary distinct removed
 - **WHEN** a statement returns `DISTINCT p.ID` directly from a scan of `p`
@@ -209,6 +238,10 @@ The optimizer SHALL drop the side of an inner hash join that is a bare node scan
 #### Scenario: Multiplying chain keeps distinct
 - **WHEN** benchmark query 8 is optimized
 - **THEN** its distinct remains
+
+#### Scenario: Multi-table key keeps distinct
+- **WHEN** a statement returns `DISTINCT n.ID` from a scan of an unlabeled `n`
+- **THEN** the distinct remains and the interpreter returns the reference result on graphs where tables share ID values
 
 ### Requirement: Direct relationship count
 The optimizer SHALL rewrite a keyless aggregate with one non-distinct `COUNT(*)` or count of the relationship ID, over an extension in one direction from a node scan with no properties, with no filter, into the native `COUNT_REL_TABLE` operator. The relationship must have one label. Degree, chain, and reachable count rewrites are placeholders.
@@ -248,11 +281,11 @@ The optimizer SHALL strip every flatten first and reconstruct factorization afte
 - **THEN** the result is structurally equal to the optimized plan
 
 ### Requirement: Estimates on the final plan
-The final plan SHALL carry a cardinality and cost estimate for every operator, computed after the last rewrite, when statistics were usable. Explain SHALL print them on each operator.
+The final plan SHALL carry a cardinality and cost estimate for every operator, computed after the last rewrite, when statistics were usable. Costs apply the native cost formulas to the final cardinalities; native keeps only the planner-time plan cost, so final-plan costs are a recorded Ladybug4j divergence. Explain SHALL print them on each operator.
 
 #### Scenario: Estimate lines
 - **WHEN** an optimized benchmark plan is explained
-- **THEN** every operator has one estimate line, and the root's cost equals the cost model's cost of the whole plan
+- **THEN** every operator has one estimate line, and each operator's cost, the root's included, equals the native cost formulas evaluated by hand over the final cardinalities of its subtree
 
 ### Requirement: Optimization preserves results
 Every optimized plan SHALL return the same statement result as the reference plan on the seeded in-memory graphs, comparing bags as bags and ordered results as sequences.
@@ -262,12 +295,15 @@ Every optimized plan SHALL return the same statement result as the reference pla
 - **THEN** every pair returns the same statement result
 
 ### Requirement: Measured work savings
-A work-savings report SHALL compare interpreter work of each optimized benchmark plan with its reference plan. Work counts rows per operator, property values read, expanded edges, and flattened rows. Statistics SHALL be derived from the same seeded graph. The report is a reviewed golden; every query with more work than its reference MUST carry a recorded reason. These are logical counts, not physical claims.
+A work-savings report SHALL compare interpreter work of each optimized benchmark plan with its reference plan. Work counts rows per operator, property values read, expanded edges, and flattened rows. Statistics SHALL be derived from the same seeded graph. These are logical counts, not physical claims.
 
 #### Scenario: Savings report
 - **WHEN** the work-savings test runs every benchmark query on its fixed seeded graph
 - **THEN** the counters equal the reviewed golden, queries 3, 21, 26, and 30 each show a strict saving in property values read or expanded edges, and every regression in the golden has a recorded reason
 
+### Requirement: Reviewed work-savings golden
+The work-savings report SHALL be a reviewed golden that pins each plan's rows per operator by operator ID and kind. A query regresses when its optimized plan exceeds the reference in any total: rows summed over operators, property values read, expanded edges, or flattened rows. Every regression MUST carry a recorded reason.
+
 #### Scenario: Perturbed golden
-- **WHEN** a counter in the reviewed golden is changed
+- **WHEN** a counter in the reviewed golden is changed, including one operator's rows with the totals unchanged
 - **THEN** the test fails

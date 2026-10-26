@@ -1,7 +1,10 @@
 package io.github.semyonsinchenko.ladybug4j.optimizer;
 
+import io.github.semyonsinchenko.ladybug4j.planner.PlanValidator;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import java.util.Optional;
 
 /**
  * The fixed ordered pipeline of {@link Optimizer} (design D3, D5): the native {@code v0.21.1}
@@ -11,41 +14,62 @@ import java.util.List;
  * relationship-count run; native {@code CardinalityUpdater} becomes estimate attach and always
  * runs. Native passes not implemented in this stage are placeholders.
  *
+ * <p>Checkpoints belong to positions of the sequence, not to pass objects, so a replaced or
+ * inserted pass cannot move or drop them.
+ *
  * <p>Lifetime: immutable configuration ({@code IMMUTABLE_PLAN}).
  */
 public final class PassSequence {
 
-  private static final PassSequence NATIVE_ORDER =
-      new PassSequence(
-          List.of(
-              new JoinOrderStep(),
-              new PlannerSipProhibitions(),
-              new RemoveFactorizationRewriter(),
-              PlaceholderPass.of("CorrelatedSubqueryUnnestSolver"),
-              new RemoveUnnecessaryJoinOptimizer(),
-              PlaceholderPass.of("UnwindDedupOptimizer"),
-              new CountRelTableOptimizer(),
-              PlaceholderPass.of("ForeignJoinPushDownOptimizer"),
-              new BoolFoldingOptimizer(),
-              PlaceholderPass.of("GroupKeyPredicatePushDownOptimizer"),
-              new FilterPushDownOptimizer(),
-              new ProjectionPushDownOptimizer(),
-              PlaceholderPass.of("OrderByPushDownOptimizer"),
-              new LimitPushDownOptimizer(),
-              new HashJoinSipOptimizer(),
-              new TopKOptimizer(),
-              new ExistenceRewriter(),
-              PlaceholderPass.of("CountRelTableOptimizer"),
-              new FactorizationRewriter(),
-              PlaceholderPass.of("AggKeyDependencyOptimizer"),
-              new RemoveUnnecessaryDistinctOptimizer(),
-              new RemoveUnnecessaryOrderByOptimizer(),
-              new EstimateAttach()));
+  private static final PassSequence NATIVE_ORDER = nativeSequence();
 
   private final List<OptimizerPass> passes;
 
-  private PassSequence(List<OptimizerPass> passes) {
+  /** The checkpoint validated right after the pass at the same index, or {@code null}. */
+  private final List<PlanValidator.Checkpoint> checkpointsAfter;
+
+  private PassSequence(
+      List<OptimizerPass> passes, List<PlanValidator.Checkpoint> checkpointsAfter) {
     this.passes = List.copyOf(passes);
+    this.checkpointsAfter = Collections.unmodifiableList(new ArrayList<>(checkpointsAfter));
+  }
+
+  private static PassSequence nativeSequence() {
+    List<OptimizerPass> passes =
+        List.of(
+            new JoinOrderStep(),
+            new PlannerSipProhibitions(),
+            new RemoveFactorizationRewriter(),
+            PlaceholderPass.of("CorrelatedSubqueryUnnestSolver"),
+            new RemoveUnnecessaryJoinOptimizer(),
+            PlaceholderPass.of("UnwindDedupOptimizer"),
+            new CountRelTableOptimizer(),
+            PlaceholderPass.of("ForeignJoinPushDownOptimizer"),
+            new BoolFoldingOptimizer(),
+            PlaceholderPass.of("GroupKeyPredicatePushDownOptimizer"),
+            new FilterPushDownOptimizer(),
+            new ProjectionPushDownOptimizer(),
+            PlaceholderPass.of("OrderByPushDownOptimizer"),
+            new LimitPushDownOptimizer(),
+            new HashJoinSipOptimizer(),
+            new TopKOptimizer(),
+            new ExistenceRewriter(),
+            PlaceholderPass.of("CountRelTableOptimizer"),
+            new FactorizationRewriter(),
+            PlaceholderPass.of("AggKeyDependencyOptimizer"),
+            new RemoveUnnecessaryDistinctOptimizer(),
+            new RemoveUnnecessaryOrderByOptimizer(),
+            new EstimateAttach());
+    List<PlanValidator.Checkpoint> checkpoints = new ArrayList<>();
+    for (OptimizerPass pass : passes) {
+      checkpoints.add(
+          switch (pass) {
+            case ExistenceRewriter ignored -> PlanValidator.Checkpoint.FLATTEN_FREE;
+            case FactorizationRewriter ignored -> PlanValidator.Checkpoint.FACTORIZED;
+            default -> null;
+          });
+    }
+    return new PassSequence(passes, checkpoints);
   }
 
   /** The optimizer's pipeline. */
@@ -53,13 +77,82 @@ public final class PassSequence {
     return NATIVE_ORDER;
   }
 
-  /** A custom pipeline, for tests that inject or replace a pass. */
+  /**
+   * A custom pipeline without intermediate checkpoints; only the before-physical-mapping checkpoint
+   * at the end runs. Prefer {@link #replace}, {@link #insertBefore}, and {@link #insertAfter},
+   * which keep the checkpoints at their positions.
+   */
   public static PassSequence of(List<OptimizerPass> passes) {
-    return new PassSequence(passes);
+    List<PlanValidator.Checkpoint> none = new ArrayList<>();
+    for (int i = 0; i < passes.size(); i++) {
+      none.add(null);
+    }
+    return new PassSequence(passes, none);
+  }
+
+  /**
+   * This pipeline with the first pass named {@code name} replaced by {@code pass}. A checkpoint
+   * after the replaced position stays there.
+   *
+   * @throws IllegalArgumentException when no pass has that name
+   */
+  public PassSequence replace(String name, OptimizerPass pass) {
+    List<OptimizerPass> replaced = new ArrayList<>(passes);
+    replaced.set(indexOf(name), pass);
+    return new PassSequence(replaced, checkpointsAfter);
+  }
+
+  /**
+   * This pipeline with {@code pass} inserted right before the first pass named {@code name}. The
+   * inserted position has no checkpoint of its own; the next checkpoint validates its output.
+   *
+   * @throws IllegalArgumentException when no pass has that name
+   */
+  public PassSequence insertBefore(String name, OptimizerPass pass) {
+    int index = indexOf(name);
+    List<OptimizerPass> inserted = new ArrayList<>(passes);
+    inserted.add(index, pass);
+    List<PlanValidator.Checkpoint> checkpoints = new ArrayList<>(checkpointsAfter);
+    checkpoints.add(index, null);
+    return new PassSequence(inserted, checkpoints);
+  }
+
+  /**
+   * This pipeline with {@code pass} inserted right after the first pass named {@code name}. A
+   * checkpoint after the named pass moves behind the inserted pass, so it still closes its phase.
+   *
+   * @throws IllegalArgumentException when no pass has that name
+   */
+  public PassSequence insertAfter(String name, OptimizerPass pass) {
+    int index = indexOf(name) + 1;
+    List<OptimizerPass> inserted = new ArrayList<>(passes);
+    inserted.add(index, pass);
+    List<PlanValidator.Checkpoint> checkpoints = new ArrayList<>(checkpointsAfter);
+    checkpoints.add(index, checkpoints.get(index - 1));
+    checkpoints.set(index - 1, null);
+    return new PassSequence(inserted, checkpoints);
+  }
+
+  private int indexOf(String name) {
+    for (int i = 0; i < passes.size(); i++) {
+      if (passes.get(i).nativeName().equals(name)) {
+        return i;
+      }
+    }
+    throw new IllegalArgumentException("no pass named " + name);
   }
 
   public List<OptimizerPass> passes() {
     return passes;
+  }
+
+  /**
+   * The checkpoint validated right after the pass at {@code index}, if any. In the native order the
+   * flatten-free checkpoint follows {@code ExistenceRewriter} and the after-factorization
+   * checkpoint follows {@code FactorizationRewriter} (design D3).
+   */
+  public Optional<PlanValidator.Checkpoint> checkpointAfter(int index) {
+    return Optional.ofNullable(checkpointsAfter.get(index));
   }
 
   /** The native passes in order, as native {@code Optimizer::optimize} runs them. */

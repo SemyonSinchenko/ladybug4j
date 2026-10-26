@@ -38,8 +38,8 @@ import java.util.TreeSet;
  * applies. The probe-to-build limit variant is not implemented (stage-14 correction).
  *
  * <p>Mask targets are derived from plan structure ({@link
- * io.github.semyonsinchenko.ladybug4j.planner.SemiMaskTargets}), never stored: every plain scan of
- * the key node and every extension to it in the opposite subtree.
+ * io.github.semyonsinchenko.ladybug4j.planner.SemiMaskTargets}): every plain scan of the key node
+ * and every extension to it in the opposite subtree that the masker names by relationship.
  */
 final class HashJoinSipOptimizer extends NativePass {
 
@@ -66,6 +66,7 @@ final class HashJoinSipOptimizer extends NativePass {
   private static LogicalOperator hashJoin(HashJoin join, PassContext context) {
     String what = Describe.operator(join);
     if (join.joinType() != JoinType.INNER) {
+      context.reason(what + ": SIP declined, " + join.joinType() + " join");
       return join;
     }
     if (join.sipInfo().position() == SemiMaskPosition.PROHIBIT) {
@@ -185,7 +186,8 @@ final class HashJoinSipOptimizer extends NativePass {
   /**
    * Native {@code tryApplySemiMask}: {@code from} under one masker per target kind for {@code key},
    * or {@code from} itself when {@code to} holds no target. For probe-to-build masks, extensions
-   * whose planner cardinality is below the native threshold are no reason to mask.
+   * whose planner cardinality is below the native threshold are dropped from the targets, as native
+   * {@code tryApplySemiMask} erases them from its candidates.
    */
   private static LogicalOperator masked(
       PropertyExpression key,
@@ -209,9 +211,11 @@ final class HashJoinSipOptimizer extends NativePass {
     }
     List<Long> extendTables = sameNeighbourTables(extensions);
     if (extendTables != null) {
-      result =
-          new SemiMasker(
-              SemiMaskKeyType.NODE, SemiMaskTargetType.EXTEND_NBR_NODE, key, extendTables, result);
+      List<String> relNames = new ArrayList<>();
+      for (Extend extend : extensions) {
+        relNames.add(extend.rel().uniqueName());
+      }
+      result = new SemiMasker(SemiMaskKeyType.NODE, key, extendTables, relNames, result);
     }
     return result;
   }

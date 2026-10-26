@@ -48,6 +48,10 @@ class SemiMaskTest {
   }
 
   private SemiMasker masker(SemiMaskTargetType target, LogicalOperator child) {
+    if (target == SemiMaskTargetType.EXTEND_NBR_NODE) {
+      return new SemiMasker(
+          SemiMaskKeyType.NODE, b.internalId(), List.of(1L), List.of(ab.uniqueName()), child);
+    }
     return new SemiMasker(SemiMaskKeyType.NODE, target, b.internalId(), List.of(1L), child);
   }
 
@@ -125,6 +129,38 @@ class SemiMaskTest {
             masker(SemiMaskTargetType.EXTEND_NBR_NODE, scanB()));
     assertDoesNotThrow(() -> validate(join, Checkpoint.PHYSICAL_MAPPING));
     assertEquals(List.of(1), SemiMaskTargets.resolve(new LogicalPlan(join, NO_RESULT), 4));
+  }
+
+  @Test
+  void extendNeighbourTargetsAreOnlyTheNamedExtensions() {
+    HashJoin join =
+        join(
+            SipInfo.BUILD_TO_PROBE,
+            extendAToB(),
+            new SemiMasker(
+                SemiMaskKeyType.NODE, b.internalId(), List.of(1L), List.of("_other_"), scanB()));
+    assertEquals(List.of(), SemiMaskTargets.resolve(new LogicalPlan(join, NO_RESULT), 4));
+    assertRejectedEverywhere(join);
+    assertThrows(
+        PlannerInvariantException.class,
+        () ->
+            new SemiMasker(
+                SemiMaskKeyType.NODE,
+                SemiMaskTargetType.EXTEND_NBR_NODE,
+                b.internalId(),
+                List.of(1L),
+                scanB()));
+    assertThrows(
+        PlannerInvariantException.class,
+        () ->
+            new SemiMasker(
+                SemiMaskKeyType.NODE,
+                SemiMaskTargetType.SCAN_NODE,
+                b.internalId(),
+                List.of(1L),
+                List.of(ab.uniqueName()),
+                scanB(),
+                null));
   }
 
   @Test

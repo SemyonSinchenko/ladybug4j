@@ -41,6 +41,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.OptionalLong;
+import java.util.Set;
 import java.util.SortedSet;
 import java.util.TreeSet;
 
@@ -59,7 +60,11 @@ import java.util.TreeSet;
  *       multiplies by its group's multiplier, except the explicit flatten of an extension's bound
  *       group, which native performs inside the extension without changing cardinality.
  *   <li>{@link Mode#FINAL}, native {@code CardinalityUpdater} after factorization reconstruction
- *       reset every multiplier to one: an extension estimates rate times input.
+ *       reset every multiplier to one: an extension estimates rate times input, and a literal limit
+ *       its count. Costs in this mode apply the native cost formulas to these final cardinalities.
+ *       Native keeps no such cost: its plan cost is the planner's, never updated after join order,
+ *       and {@code EXPLAIN LOGICAL} prints cardinalities only. Final-plan costs are therefore a
+ *       Ladybug4j divergence.
  * </ul>
  *
  * <p>Arithmetic follows native {@code cardinality_t}: products with doubles truncate, divisions are
@@ -98,7 +103,16 @@ public final class CardinalityEstimator {
   private final Map<String, Long> nodeDomains;
   private final Mode mode;
   private final Map<LogicalOperator, Estimate> cache = new IdentityHashMap<>();
-  private final SortedSet<String> heuristics = new TreeSet<>();
+  private final Map<LogicalOperator, Long> planningCardinalities = new IdentityHashMap<>();
+
+  /*
+   * Disclosed heuristics are recorded by expression identity and rendered only by heuristics(),
+   * so estimation, including DP enumeration, builds no strings.
+   */
+  private final Set<BoundExpression> equalitiesWithoutDistinctCount =
+      Collections.newSetFromMap(new IdentityHashMap<>());
+  private final Set<PropertyExpression> propertiesWithoutHyperLogLog =
+      Collections.newSetFromMap(new IdentityHashMap<>());
 
   private CardinalityEstimator(
       PlannerStatistics statistics, Map<String, Long> nodeDomains, Mode mode) {
@@ -155,13 +169,21 @@ public final class CardinalityEstimator {
 
   /**
    * The {@link Mode#PLANNING} cardinality native planning stored on a flatten-free operator: the
-   * estimate of its factorization reconstruction, whose flattens native planning appended.
+   * estimate of its factorization reconstruction, whose flattens native planning appended. Cached
+   * by the identity of {@code flattenFree}, so repeated questions about one subtree reconstruct it
+   * once.
    */
   public long planningCardinality(LogicalOperator flattenFree) {
     if (mode != Mode.PLANNING) {
       throw new IllegalStateException("planning cardinalities need a PLANNING estimator");
     }
-    return cardinality(Factorization.reconstruct(flattenFree));
+    Long cached = planningCardinalities.get(flattenFree);
+    if (cached != null) {
+      return cached;
+    }
+    long cardinality = cardinality(Factorization.reconstruct(flattenFree));
+    planningCardinalities.put(flattenFree, cardinality);
+    return cardinality;
   }
 
   /** The estimate table of every position of {@code plan}. */
@@ -175,9 +197,16 @@ public final class CardinalityEstimator {
     return builder.build();
   }
 
-  /** The disclosed heuristics used so far, sorted, one line each. */
+  /** The disclosed heuristics used so far, rendered now, sorted, one line each. */
   public SortedSet<String> heuristics() {
-    return Collections.unmodifiableSortedSet(heuristics);
+    SortedSet<String> result = new TreeSet<>();
+    for (BoundExpression predicate : equalitiesWithoutDistinctCount) {
+      result.add("equality " + predicate.render() + ": no distinct count, selectivity 0.01");
+    }
+    for (PropertyExpression property : propertiesWithoutHyperLogLog) {
+      result.add(property.render() + ": no HyperLogLog, native counts 0 distinct values as 1");
+    }
+    return Collections.unmodifiableSortedSet(result);
   }
 
   /**
@@ -194,7 +223,7 @@ public final class CardinalityEstimator {
       if (distinct.isPresent()) {
         return atLeastOne(input / distinct.getAsLong());
       }
-      heuristics.add("equality " + predicate.render() + ": no distinct count, selectivity 0.01");
+      equalitiesWithoutDistinctCount.add(predicate);
       return atLeastOne(truncate(input * EQUALITY_SELECTIVITY));
     }
     return atLeastOne(truncate(input * NON_EQUALITY_SELECTIVITY));
@@ -261,9 +290,13 @@ public final class CardinalityEstimator {
             yield new Estimate(aggregate(aggregate, child.cardinality()), child.cost(), Map.of());
           }
           case Limit limit -> {
+            // Native LogicalLimit copies its child's cardinality when planned; only
+            // CardinalityUpdater sets a literal limit's count.
             Estimate child = estimate(limit.child());
             long cardinality =
-                limit.limit().isPresent() ? limit.limit().getAsLong() : child.cardinality();
+                mode == Mode.FINAL && limit.limit().isPresent()
+                    ? limit.limit().getAsLong()
+                    : child.cardinality();
             yield new Estimate(cardinality, child.cost(), carried(child, limit));
           }
           case CountRelTable ignored -> new Estimate(1, 0, Map.of());
@@ -434,7 +467,11 @@ public final class CardinalityEstimator {
     return atLeastOne(truncate(Math.min(product, childCardinality)));
   }
 
-  /** Native {@code getGroupKeyDomain}: node IDs by domain, single-label properties by count. */
+  /**
+   * Native {@code getGroupKeyDomain}: node IDs by domain, single-label properties by count. The
+   * native {@code LIST_CREATION} product rule is not ported: the binder rejects list creation, so
+   * no group key can be one.
+   */
   private OptionalLong groupKeyDomain(BoundExpression key) {
     Long domain = nodeDomains.get(key.uniqueName());
     if (domain != null) {
@@ -459,12 +496,13 @@ public final class CardinalityEstimator {
     if (table == null || !info.exists()) {
       return OptionalLong.empty();
     }
-    OptionalLong distinct = table.distinctValues().get(info.propertyId());
-    if (distinct == null) {
+    PlannerStatistics.DistinctValues entry = table.distinctValues().get(info.propertyId());
+    if (entry == null) {
       return OptionalLong.empty();
     }
+    OptionalLong distinct = entry.estimate();
     if (distinct.isEmpty()) {
-      heuristics.add(property.render() + ": no HyperLogLog, native counts 0 distinct values as 1");
+      propertiesWithoutHyperLogLog.add(property);
       return OptionalLong.of(1);
     }
     return OptionalLong.of(atLeastOne(distinct.getAsLong()));

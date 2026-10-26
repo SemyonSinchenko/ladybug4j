@@ -1,52 +1,115 @@
 # Interpreter work per benchmark query on its first matching seeded graph:
 # reference plan, then optimized plan with the graph's statistics.
-# Logical counts (rows summed over operators, property values read,
-# expanded edges, flattened rows), not physical claims. A query whose
-# optimized plan does more of any kind of work records a reviewed reason.
+# Totals: rows summed over operators, property values read, expanded edges,
+# flattened rows. Then each plan's rows per operator, as #ID KIND=rows.
+# Logical counts, not physical claims. A query whose optimized plan exceeds
+# the reference in any total records a reviewed reason.
+# Regenerate: ./gradlew :main:test --tests '*WorkSavingsReportTest'
+#   -Dladybug4j.updateGoldens=true
 q01 seed=7 reference rows=43 props=16 edges=15 flattened=5 optimized rows=41 props=9 edges=7 flattened=7
+  reference: #0 PROJECTION=2 #1 HASH_JOIN=2 #2 HASH_JOIN=5 #3 EXTEND=8 #4 EXTEND=7 #5 FLATTEN=5 #6 SCAN_NODE_TABLE=5 #7 FILTER=2 #8 SCAN_NODE_TABLE=4 #9 FILTER=1 #10 SCAN_NODE_TABLE=2
+  optimized: #0 PROJECTION=2 #1 HASH_JOIN=2 #2 FLATTEN=2 #3 SCAN_NODE_TABLE=2 #4 SEMI_MASKER=2 #5 PROJECTION=2 #6 HASH_JOIN=2 #7 FLATTEN=1 #8 FILTER=1 #9 SCAN_NODE_TABLE=3 #10 SEMI_MASKER=4 #11 PROJECTION=4 #12 EXTEND=4 #13 FLATTEN=3 #14 EXTEND=3 #15 FLATTEN=1 #16 FILTER=1 #17 SCAN_NODE_TABLE=2
   regression: flattened 5->7: the cost-chosen order starts from the filtered pl and t scans and flattens the bound group of each extension hop; rows, property reads, and expanded edges all drop
 q02 seed=4 reference rows=19 props=20 edges=2 flattened=1 optimized rows=21 props=20 edges=1 flattened=2
+  reference: #0 PROJECTION=1 #1 HASH_JOIN=1 #2 EXTEND=2 #3 FLATTEN=1 #4 FILTER=1 #5 FILTER=1 #6 SCAN_NODE_TABLE=4 #7 FILTER=2 #8 SCAN_NODE_TABLE=6
+  optimized: #0 PROJECTION=1 #1 HASH_JOIN=1 #2 EXTEND=1 #3 FLATTEN=2 #4 FILTER=2 #5 SCAN_NODE_TABLE=6 #6 SEMI_MASKER=1 #7 PROJECTION=1 #8 FILTER=1 #9 FILTER=1 #10 SCAN_NODE_TABLE=4
   regression: rows 19->21, flattened 1->2: the cost-chosen post-first order flattens the filtered post scan, and build-to-probe SIP adds a semi masker and a build-payload projection; the mask halves expanded edges
 q03 seed=1 reference rows=101 props=17 edges=39 flattened=3 optimized rows=53 props=8 edges=8 flattened=8
+  reference: #0 PROJECTION=6 #1 HASH_JOIN=6 #2 HASH_JOIN=32 #3 EXTEND=32 #4 EXTEND=7 #5 FLATTEN=3 #6 SCAN_NODE_TABLE=3 #7 SCAN_NODE_TABLE=6 #8 FILTER=1 #9 SCAN_NODE_TABLE=5
+  optimized: #0 PROJECTION=6 #1 HASH_JOIN=6 #2 FLATTEN=4 #3 SCAN_NODE_TABLE=4 #4 SEMI_MASKER=6 #5 HASH_JOIN=6 #6 FLATTEN=2 #7 SCAN_NODE_TABLE=2 #8 SEMI_MASKER=6 #9 EXTEND=6 #10 FLATTEN=2 #11 EXTEND=2 #12 SCAN_NODE_TABLE=1
   regression: flattened 3->8: the primary-key-first order flattens each extension's bound group and both join probes; property reads drop 17->8 and expanded edges 39->8
 q04 seed=1 reference rows=47 props=24 edges=11 flattened=3 optimized rows=47 props=24 edges=5 flattened=3
+  reference: #0 PROJECTION=5 #1 HASH_JOIN=5 #2 EXTEND=11 #3 FLATTEN=3 #4 FILTER=3 #5 FILTER=5 #6 SCAN_NODE_TABLE=6 #7 FILTER=3 #8 SCAN_NODE_TABLE=6
+  optimized: #0 PROJECTION=5 #1 HASH_JOIN=5 #2 EXTEND=5 #3 FLATTEN=3 #4 FILTER=3 #5 SCAN_NODE_TABLE=6 #6 SEMI_MASKER=3 #7 PROJECTION=3 #8 FILTER=3 #9 FILTER=5 #10 SCAN_NODE_TABLE=6
 q05 seed=1 reference rows=86 props=21 edges=17 flattened=16 optimized rows=86 props=21 edges=12 flattened=16
+  reference: #0 LIMIT=2 #1 MULTIPLICITY_REDUCER=2 #2 DISTINCT=2 #3 FLATTEN=12 #4 PROJECTION=12 #5 HASH_JOIN=12 #6 EXTEND=17 #7 FLATTEN=4 #8 FILTER=4 #9 SCAN_NODE_TABLE=7 #10 FILTER=5 #11 SCAN_NODE_TABLE=7
+  optimized: #0 LIMIT=2 #1 MULTIPLICITY_REDUCER=2 #2 DISTINCT=2 #3 FLATTEN=12 #4 PROJECTION=12 #5 HASH_JOIN=12 #6 EXTEND=12 #7 FLATTEN=4 #8 FILTER=4 #9 SCAN_NODE_TABLE=7 #10 SEMI_MASKER=5 #11 FILTER=5 #12 SCAN_NODE_TABLE=7
 q06 seed=1 reference rows=23 props=10 edges=4 flattened=3 optimized rows=25 props=10 edges=2 flattened=3
+  reference: #0 PROJECTION=2 #1 HASH_JOIN=2 #2 EXTEND=4 #3 FLATTEN=3 #4 FILTER=3 #5 SCAN_NODE_TABLE=3 #6 FILTER=2 #7 SCAN_NODE_TABLE=4
+  optimized: #0 PROJECTION=2 #1 HASH_JOIN=2 #2 EXTEND=2 #3 FLATTEN=3 #4 FILTER=3 #5 SCAN_NODE_TABLE=3 #6 SEMI_MASKER=2 #7 PROJECTION=2 #8 FILTER=2 #9 SCAN_NODE_TABLE=4
   regression: rows 23->25: build-to-probe SIP adds a semi masker and a build-payload projection; the mask halves expanded edges
 q07 seed=7 reference rows=399 props=15 edges=168 flattened=63 optimized rows=101 props=7 edges=23 flattened=11
+  reference: #0 DISTINCT=2 #1 FLATTEN=12 #2 PROJECTION=12 #3 HASH_JOIN=12 #4 HASH_JOIN=16 #5 HASH_JOIN=104 #6 EXTEND=104 #7 FLATTEN=48 #8 EXTEND=48 #9 EXTEND=12 #10 EXTEND=4 #11 FLATTEN=3 #12 SCAN_NODE_TABLE=3 #13 SCAN_NODE_TABLE=4 #14 FILTER=1 #15 SCAN_NODE_TABLE=6 #16 FILTER=3 #17 SCAN_NODE_TABLE=5
+  optimized: #0 DISTINCT=2 #1 PROJECTION=12 #2 HASH_JOIN=12 #3 HASH_JOIN=12 #4 FLATTEN=2 #5 SCAN_NODE_TABLE=2 #6 SEMI_MASKER=12 #7 EXTEND=12 #8 FLATTEN=8 #9 EXTEND=8 #10 EXTEND=2 #11 FLATTEN=1 #12 EXTEND=1 #13 SCAN_NODE_TABLE=1 #14 SEMI_MASKER=3 #15 PROJECTION=3 #16 FILTER=3 #17 SCAN_NODE_TABLE=5
 q08 seed=2 reference rows=37 props=17 edges=8 flattened=2 optimized rows=42 props=17 edges=4 flattened=7
+  reference: #0 DISTINCT=2 #1 PROJECTION=4 #2 HASH_JOIN=4 #3 EXTEND=8 #4 FLATTEN=2 #5 FILTER=2 #6 SCAN_NODE_TABLE=5 #7 FILTER=3 #8 SCAN_NODE_TABLE=7
+  optimized: #0 DISTINCT=2 #1 FLATTEN=4 #2 PROJECTION=4 #3 HASH_JOIN=4 #4 EXTEND=4 #5 FLATTEN=3 #6 FILTER=3 #7 SCAN_NODE_TABLE=7 #8 SEMI_MASKER=2 #9 PROJECTION=2 #10 FILTER=2 #11 SCAN_NODE_TABLE=5
   regression: rows 37->42, flattened 2->7: the forum-first order leaves the person group unflat, so a flatten before the distinct passes 4 rows, and SIP adds masker and projection rows; expanded edges halve
 q09 seed=1 reference rows=50 props=20 edges=20 flattened=13 optimized rows=85 props=17 edges=26 flattened=15
+  reference: #0 PROJECTION=3 #1 HASH_JOIN=3 #2 EXTEND=9 #3 FLATTEN=9 #4 EXTEND=9 #5 FLATTEN=2 #6 EXTEND=2 #7 FLATTEN=2 #8 FILTER=2 #9 SCAN_NODE_TABLE=6 #10 FILTER=1 #11 SCAN_NODE_TABLE=2
+  optimized: #0 PROJECTION=3 #1 HASH_JOIN=3 #2 FLATTEN=2 #3 FILTER=2 #4 SCAN_NODE_TABLE=5 #5 SEMI_MASKER=14 #6 PROJECTION=14 #7 EXTEND=14 #8 FLATTEN=9 #9 EXTEND=9 #10 FLATTEN=3 #11 EXTEND=3 #12 FLATTEN=1 #13 FILTER=1 #14 SCAN_NODE_TABLE=2
   regression: rows 50->85, edges 20->26, flattened 13->15: on this tiny graph the Tallinn-first order, which the graph's degree statistics estimate cheaper, fans out through more knows edges than the Johansson-first reference; a cost choice, not a rewrite
 q10 seed=3 reference rows=153 props=12 edges=57 flattened=23 optimized rows=75 props=11 edges=14 flattened=12
+  reference: #0 DISTINCT=5 #1 FLATTEN=8 #2 PROJECTION=8 #3 HASH_JOIN=8 #4 HASH_JOIN=32 #5 EXTEND=32 #6 FLATTEN=8 #7 EXTEND=8 #8 EXTEND=17 #9 FLATTEN=7 #10 SCAN_NODE_TABLE=7 #11 SCAN_NODE_TABLE=6 #12 FILTER=1 #13 SCAN_NODE_TABLE=6
+  optimized: #0 DISTINCT=5 #1 PROJECTION=8 #2 HASH_JOIN=8 #3 FLATTEN=5 #4 SCAN_NODE_TABLE=5 #5 SEMI_MASKER=8 #6 PROJECTION=8 #7 EXTEND=8 #8 FLATTEN=4 #9 EXTEND=4 #10 FLATTEN=2 #11 EXTEND=2 #12 FLATTEN=1 #13 FILTER=1 #14 SCAN_NODE_TABLE=6
 q11 seed=4 reference rows=20 props=10 edges=3 flattened=2 optimized rows=17 props=9 edges=1 flattened=2
+  reference: #0 LIMIT=1 #1 MULTIPLICITY_REDUCER=1 #2 PROJECTION=1 #3 ORDER_BY=1 #4 PROJECTION=1 #5 AGGREGATE=1 #6 PROJECTION=1 #7 HASH_JOIN=1 #8 EXTEND=3 #9 FLATTEN=2 #10 SCAN_NODE_TABLE=2 #11 FILTER=1 #12 SCAN_NODE_TABLE=4
+  optimized: #0 PROJECTION=1 #1 ORDER_BY=1 #2 PROJECTION=1 #3 AGGREGATE=1 #4 PROJECTION=1 #5 HASH_JOIN=1 #6 FLATTEN=1 #7 SCAN_NODE_TABLE=1 #8 SEMI_MASKER=1 #9 PROJECTION=1 #10 EXTEND=1 #11 FLATTEN=1 #12 FILTER=1 #13 SCAN_NODE_TABLE=4
 q12 seed=1 reference rows=60 props=13 edges=19 flattened=13 optimized rows=60 props=13 edges=15 flattened=13
+  reference: #0 PROJECTION=1 #1 AGGREGATE=1 #2 PROJECTION=6 #3 HASH_JOIN=6 #4 EXTEND=10 #5 FLATTEN=9 #6 EXTEND=9 #7 FLATTEN=4 #8 FILTER=4 #9 SCAN_NODE_TABLE=5 #10 FILTER=2 #11 SCAN_NODE_TABLE=3
+  optimized: #0 PROJECTION=1 #1 AGGREGATE=1 #2 PROJECTION=6 #3 HASH_JOIN=6 #4 EXTEND=6 #5 FLATTEN=9 #6 EXTEND=9 #7 FLATTEN=4 #8 FILTER=4 #9 SCAN_NODE_TABLE=5 #10 SEMI_MASKER=2 #11 PROJECTION=2 #12 FILTER=2 #13 SCAN_NODE_TABLE=3
 q13 seed=1 reference rows=47 props=21 edges=9 flattened=4 optimized rows=59 props=19 edges=9 flattened=4
+  reference: #0 PROJECTION=1 #1 AGGREGATE=1 #2 PROJECTION=7 #3 HASH_JOIN=7 #4 EXTEND=7 #5 FLATTEN=2 #6 EXTEND=2 #7 FLATTEN=2 #8 FILTER=2 #9 FILTER=2 #10 SCAN_NODE_TABLE=7 #11 SCAN_NODE_TABLE=7
+  optimized: #0 PROJECTION=1 #1 AGGREGATE=1 #2 PROJECTION=7 #3 HASH_JOIN=7 #4 ACCUMULATE=7 #5 SEMI_MASKER=7 #6 EXTEND=7 #7 FLATTEN=2 #8 EXTEND=2 #9 FLATTEN=2 #10 FILTER=2 #11 FILTER=2 #12 SCAN_NODE_TABLE=7 #13 SCAN_NODE_TABLE=5
   regression: rows 47->59: probe-to-build SIP accumulates the probe and adds a semi masker (7 rows each); the masked p2 scan reads 5 rows instead of 7, saving two property reads
 q14 seed=1 reference rows=28 props=7 edges=6 flattened=8 optimized rows=27 props=7 edges=3 flattened=8
+  reference: #0 PROJECTION=1 #1 AGGREGATE=1 #2 PROJECTION=2 #3 HASH_JOIN=2 #4 EXTEND=3 #5 FLATTEN=3 #6 EXTEND=3 #7 FLATTEN=5 #8 SCAN_NODE_TABLE=5 #9 FILTER=1 #10 SCAN_NODE_TABLE=2
+  optimized: #0 PROJECTION=1 #1 AGGREGATE=1 #2 PROJECTION=2 #3 HASH_JOIN=2 #4 FLATTEN=2 #5 EXTEND=2 #6 FLATTEN=5 #7 SCAN_NODE_TABLE=5 #8 SEMI_MASKER=1 #9 PROJECTION=1 #10 EXTEND=1 #11 FLATTEN=1 #12 FILTER=1 #13 SCAN_NODE_TABLE=2
 q15 seed=1 reference rows=41 props=8 edges=10 flattened=5 optimized rows=62 props=8 edges=12 flattened=12
+  reference: #0 PROJECTION=1 #1 AGGREGATE=1 #2 PROJECTION=6 #3 HASH_JOIN=6 #4 EXTEND=7 #5 FLATTEN=3 #6 EXTEND=3 #7 FLATTEN=2 #8 SCAN_NODE_TABLE=2 #9 FILTER=4 #10 SCAN_NODE_TABLE=6
+  optimized: #0 PROJECTION=1 #1 AGGREGATE=1 #2 PROJECTION=6 #3 HASH_JOIN=6 #4 FLATTEN=2 #5 SCAN_NODE_TABLE=2 #6 SEMI_MASKER=6 #7 PROJECTION=6 #8 EXTEND=6 #9 FLATTEN=6 #10 EXTEND=6 #11 FLATTEN=4 #12 FILTER=4 #13 SCAN_NODE_TABLE=6
   regression: rows 41->62, edges 10->12, flattened 5->12: the organisation-first order, which the statistics estimate cheaper, expands two more edges than the forum-first reference here, and SIP adds masker and projection rows; a cost choice
 q16 seed=1 reference rows=22 props=5 edges=0 flattened=6 optimized rows=33 props=5 edges=10 flattened=13
+  reference: #0 PROJECTION=1 #1 AGGREGATE=1 #2 PROJECTION=0 #3 HASH_JOIN=0 #4 HASH_JOIN=0 #5 EXTEND=0 #6 EXTEND=0 #7 FLATTEN=6 #8 SCAN_NODE_TABLE=6 #9 FILTER=0 #10 SCAN_NODE_TABLE=0 #11 FILTER=3 #12 SCAN_NODE_TABLE=5
+  optimized: #0 PROJECTION=1 #1 AGGREGATE=1 #2 PROJECTION=0 #3 HASH_JOIN=0 #4 FLATTEN=0 #5 FILTER=0 #6 SCAN_NODE_TABLE=0 #7 SEMI_MASKER=0 #8 PROJECTION=0 #9 EXTEND=0 #10 FLATTEN=10 #11 EXTEND=10 #12 FLATTEN=3 #13 FILTER=3 #14 SCAN_NODE_TABLE=5
   regression: rows 22->33, edges 0->10, flattened 6->13: the reference reaches the empty postHasCreator table before any personIsLocatedIn edge, while the cost-chosen Mumbai-first order expands 10 personIsLocatedIn edges first; a cost choice
 q17 seed=2 reference rows=151 props=12 edges=43 flattened=4 optimized rows=144 props=11 edges=26 flattened=8
+  reference: #0 LIMIT=1 #1 MULTIPLICITY_REDUCER=1 #2 PROJECTION=1 #3 ORDER_BY=1 #4 PROJECTION=5 #5 AGGREGATE=5 #6 PROJECTION=21 #7 HASH_JOIN=21 #8 HASH_JOIN=29 #9 EXTEND=29 #10 EXTEND=14 #11 FLATTEN=4 #12 SCAN_NODE_TABLE=4 #13 SCAN_NODE_TABLE=7 #14 FILTER=3 #15 SCAN_NODE_TABLE=5
+  optimized: #0 PROJECTION=1 #1 ORDER_BY=1 #2 PROJECTION=5 #3 AGGREGATE=5 #4 PROJECTION=21 #5 HASH_JOIN=21 #6 ACCUMULATE=21 #7 SEMI_MASKER=21 #8 EXTEND=21 #9 FLATTEN=5 #10 EXTEND=5 #11 FLATTEN=3 #12 FILTER=3 #13 SCAN_NODE_TABLE=5 #14 SCAN_NODE_TABLE=6
   regression: flattened 4->8: the organisation-first order flattens each extension's bound group; probe-to-build SIP adds accumulate and masker rows, yet total rows drop and expanded edges fall 43->26
 q18 seed=1 reference rows=23 props=9 edges=8 flattened=3 optimized rows=11 props=6 edges=0 flattened=0
+  reference: #0 PROJECTION=1 #1 AGGREGATE=1 #2 PROJECTION=0 #3 HASH_JOIN=0 #4 HASH_JOIN=0 #5 EXTEND=0 #6 EXTEND=8 #7 FLATTEN=3 #8 SCAN_NODE_TABLE=3 #9 FILTER=1 #10 SCAN_NODE_TABLE=6 #11 FILTER=0 #12 SCAN_NODE_TABLE=0
+  optimized: #0 PROJECTION=1 #1 AGGREGATE=1 #2 PROJECTION=0 #3 HASH_JOIN=0 #4 HASH_JOIN=0 #5 FLATTEN=0 #6 SCAN_NODE_TABLE=0 #7 SEMI_MASKER=0 #8 PROJECTION=0 #9 EXTEND=0 #10 FLATTEN=0 #11 EXTEND=0 #12 FLATTEN=0 #13 FILTER=0 #14 SCAN_NODE_TABLE=0 #15 SEMI_MASKER=1 #16 PROJECTION=1 #17 FILTER=1 #18 SCAN_NODE_TABLE=6
 q19 seed=2 reference rows=101 props=13 edges=32 flattened=6 optimized rows=101 props=10 edges=15 flattened=14
+  reference: #0 LIMIT=1 #1 MULTIPLICITY_REDUCER=1 #2 PROJECTION=1 #3 ORDER_BY=1 #4 PROJECTION=2 #5 AGGREGATE=2 #6 PROJECTION=9 #7 HASH_JOIN=9 #8 HASH_JOIN=22 #9 EXTEND=22 #10 EXTEND=10 #11 FLATTEN=6 #12 SCAN_NODE_TABLE=6 #13 SCAN_NODE_TABLE=3 #14 FILTER=2 #15 SCAN_NODE_TABLE=4
+  optimized: #0 PROJECTION=1 #1 ORDER_BY=1 #2 PROJECTION=2 #3 AGGREGATE=2 #4 PROJECTION=9 #5 HASH_JOIN=9 #6 FLATTEN=3 #7 SCAN_NODE_TABLE=3 #8 SEMI_MASKER=9 #9 HASH_JOIN=9 #10 FLATTEN=3 #11 SCAN_NODE_TABLE=3 #12 SEMI_MASKER=9 #13 PROJECTION=9 #14 EXTEND=9 #15 FLATTEN=6 #16 EXTEND=6 #17 FLATTEN=2 #18 FILTER=2 #19 SCAN_NODE_TABLE=4
   regression: flattened 6->14: the tag-filter-first order flattens every hop and both join probes; property reads drop 13->10 and expanded edges 32->15
 q20 seed=1 reference rows=12 props=21 edges=0 flattened=0 optimized rows=12 props=21 edges=0 flattened=0
+  reference: #0 PROJECTION=1 #1 AGGREGATE=1 #2 PROJECTION=1 #3 FILTER=1 #4 FILTER=1 #5 SCAN_NODE_TABLE=7
+  optimized: #0 PROJECTION=1 #1 AGGREGATE=1 #2 PROJECTION=1 #3 FILTER=1 #4 FILTER=1 #5 SCAN_NODE_TABLE=7
 q21 seed=4 reference rows=23 props=14 edges=1 flattened=1 optimized rows=30 props=13 edges=1 flattened=0
+  reference: #0 PROJECTION=1 #1 AGGREGATE=1 #2 PROJECTION=1 #3 HASH_JOIN=1 #4 EXTEND=1 #5 FLATTEN=1 #6 FILTER=1 #7 SCAN_NODE_TABLE=2 #8 FILTER=4 #9 FILTER=4 #10 SCAN_NODE_TABLE=6
+  optimized: #0 PROJECTION=1 #1 AGGREGATE=1 #2 LIMIT=1 #3 MULTIPLICITY_REDUCER=1 #4 PROJECTION=1 #5 HASH_JOIN=1 #6 EXTEND=1 #7 SCAN_NODE_TABLE=1 #8 SEMI_MASKER=4 #9 PROJECTION=4 #10 FILTER=4 #11 FILTER=4 #12 SCAN_NODE_TABLE=6
   regression: rows 23->30: the existence LIMIT 1 and its multiplicity reducer add a row each, and build-to-probe SIP adds a masker and a payload projection (4 rows each); property reads and flattened rows drop
 q22 seed=2 reference rows=330 props=12 edges=176 flattened=18 optimized rows=235 props=6 edges=79 flattened=22
+  reference: #0 PROJECTION=1 #1 AGGREGATE=1 #2 PROJECTION=60 #3 HASH_JOIN=60 #4 EXTEND=132 #5 EXTEND=33 #6 FLATTEN=11 #7 EXTEND=11 #8 FLATTEN=7 #9 SCAN_NODE_TABLE=7 #10 FILTER=2 #11 SCAN_NODE_TABLE=5
+  optimized: #0 PROJECTION=1 #1 AGGREGATE=1 #2 LIMIT=1 #3 MULTIPLICITY_REDUCER=1 #4 PROJECTION=1 #5 HASH_JOIN=1 #6 FLATTEN=1 #7 SCAN_NODE_TABLE=1 #8 SEMI_MASKER=60 #9 PROJECTION=60 #10 EXTEND=60 #11 FLATTEN=15 #12 EXTEND=15 #13 FLATTEN=4 #14 EXTEND=4 #15 FLATTEN=2 #16 FILTER=2 #17 SCAN_NODE_TABLE=5
   regression: flattened 18->22: the Linxair-first order flattens each hop of its build chain; the existence limit stops the probe after one row, and expanded edges fall 176->79
 q23 seed=3 reference rows=50 props=11 edges=16 flattened=9 optimized rows=57 props=7 edges=16 flattened=10
+  reference: #0 PROJECTION=1 #1 AGGREGATE=1 #2 PROJECTION=5 #3 HASH_JOIN=5 #4 EXTEND=9 #5 FLATTEN=7 #6 EXTEND=7 #7 FLATTEN=2 #8 FILTER=2 #9 SCAN_NODE_TABLE=3 #10 FILTER=3 #11 SCAN_NODE_TABLE=5
+  optimized: #0 PROJECTION=1 #1 AGGREGATE=1 #2 LIMIT=1 #3 MULTIPLICITY_REDUCER=1 #4 PROJECTION=1 #5 HASH_JOIN=1 #6 FLATTEN=1 #7 FILTER=1 #8 SCAN_NODE_TABLE=1 #9 SEMI_MASKER=9 #10 PROJECTION=9 #11 EXTEND=9 #12 FLATTEN=7 #13 EXTEND=7 #14 FLATTEN=2 #15 FILTER=2 #16 SCAN_NODE_TABLE=3
   regression: rows 50->57, flattened 9->10: build-to-probe SIP adds a masker and a payload projection (9 rows each) and the existence limit adds rows; property reads drop 11->7
 q24 seed=6 reference rows=98 props=14 edges=36 flattened=2 optimized rows=88 props=13 edges=10 flattened=14
+  reference: #0 PROJECTION=1 #1 AGGREGATE=1 #2 PROJECTION=11 #3 HASH_JOIN=11 #4 HASH_JOIN=16 #5 EXTEND=30 #6 EXTEND=6 #7 FLATTEN=2 #8 SCAN_NODE_TABLE=2 #9 FILTER=2 #10 SCAN_NODE_TABLE=5 #11 FILTER=4 #12 SCAN_NODE_TABLE=7
+  optimized: #0 PROJECTION=1 #1 AGGREGATE=1 #2 LIMIT=1 #3 MULTIPLICITY_REDUCER=1 #4 PROJECTION=1 #5 HASH_JOIN=1 #6 FLATTEN=1 #7 SCAN_NODE_TABLE=1 #8 SEMI_MASKER=11 #9 PROJECTION=11 #10 HASH_JOIN=11 #11 FLATTEN=7 #12 EXTEND=7 #13 FLATTEN=4 #14 FILTER=4 #15 SCAN_NODE_TABLE=7 #16 SEMI_MASKER=3 #17 PROJECTION=3 #18 EXTEND=3 #19 FLATTEN=2 #20 FILTER=2 #21 SCAN_NODE_TABLE=5
   regression: flattened 2->14: the order from both filtered scans flattens each extension and join probe; expanded edges fall 36->10
 q25 seed=1 reference rows=85 props=21 edges=19 flattened=11 optimized rows=77 props=16 edges=17 flattened=12
+  reference: #0 PROJECTION=1 #1 AGGREGATE=1 #2 PROJECTION=9 #3 HASH_JOIN=9 #4 HASH_JOIN=11 #5 EXTEND=11 #6 FLATTEN=8 #7 EXTEND=8 #8 FLATTEN=3 #9 FILTER=3 #10 FILTER=4 #11 SCAN_NODE_TABLE=6 #12 SCAN_NODE_TABLE=6 #13 FILTER=2 #14 SCAN_NODE_TABLE=3
+  optimized: #0 PROJECTION=1 #1 AGGREGATE=1 #2 LIMIT=1 #3 MULTIPLICITY_REDUCER=1 #4 PROJECTION=1 #5 HASH_JOIN=1 #6 HASH_JOIN=1 #7 FLATTEN=1 #8 SCAN_NODE_TABLE=1 #9 SEMI_MASKER=9 #10 PROJECTION=9 #11 EXTEND=9 #12 FLATTEN=8 #13 EXTEND=8 #14 FLATTEN=3 #15 FILTER=3 #16 FILTER=4 #17 SCAN_NODE_TABLE=6 #18 SEMI_MASKER=2 #19 PROJECTION=2 #20 FILTER=2 #21 SCAN_NODE_TABLE=3
   regression: flattened 11->12: the p2-first probe flattens one more row; masker, payload-projection, and existence-limit rows still leave total rows lower and property reads drop 21->16
 q26 seed=7 reference rows=82 props=16 edges=52 flattened=5 optimized rows=27 props=8 edges=3 flattened=4
+  reference: #0 PROJECTION=1 #1 AGGREGATE=1 #2 PROJECTION=1 #3 HASH_JOIN=1 #4 HASH_JOIN=3 #5 EXTEND=33 #6 EXTEND=19 #7 FLATTEN=5 #8 SCAN_NODE_TABLE=5 #9 FILTER=1 #10 SCAN_NODE_TABLE=7 #11 FILTER=1 #12 SCAN_NODE_TABLE=4
+  optimized: #0 PROJECTION=1 #1 AGGREGATE=1 #2 LIMIT=1 #3 MULTIPLICITY_REDUCER=1 #4 PROJECTION=1 #5 HASH_JOIN=1 #6 HASH_JOIN=1 #7 FLATTEN=1 #8 SCAN_NODE_TABLE=1 #9 SEMI_MASKER=1 #10 PROJECTION=1 #11 EXTEND=1 #12 FLATTEN=2 #13 EXTEND=2 #14 FLATTEN=1 #15 FILTER=1 #16 SCAN_NODE_TABLE=7 #17 SEMI_MASKER=1 #18 SCAN_NODE_TABLE=1
 q27 seed=4 reference rows=131 props=15 edges=78 flattened=27 optimized rows=35 props=13 edges=4 flattened=5
+  reference: #0 PROJECTION=1 #1 AGGREGATE=1 #2 PROJECTION=1 #3 HASH_JOIN=1 #4 HASH_JOIN=5 #5 EXTEND=46 #6 FLATTEN=24 #7 EXTEND=24 #8 EXTEND=8 #9 FLATTEN=3 #10 SCAN_NODE_TABLE=3 #11 FILTER=1 #12 SCAN_NODE_TABLE=6 #13 FILTER=1 #14 SCAN_NODE_TABLE=6
+  optimized: #0 PROJECTION=1 #1 AGGREGATE=1 #2 LIMIT=1 #3 MULTIPLICITY_REDUCER=1 #4 PROJECTION=1 #5 HASH_JOIN=1 #6 HASH_JOIN=1 #7 FLATTEN=1 #8 SCAN_NODE_TABLE=1 #9 SEMI_MASKER=1 #10 PROJECTION=1 #11 EXTEND=1 #12 FLATTEN=2 #13 EXTEND=2 #14 FLATTEN=1 #15 EXTEND=1 #16 FLATTEN=1 #17 FILTER=1 #18 SCAN_NODE_TABLE=6 #19 SEMI_MASKER=1 #20 PROJECTION=1 #21 FILTER=1 #22 SCAN_NODE_TABLE=6
 q28 seed=1 reference rows=114 props=14 edges=49 flattened=14 optimized rows=76 props=9 edges=22 flattened=17
+  reference: #0 PROJECTION=1 #1 AGGREGATE=1 #2 PROJECTION=8 #3 HASH_JOIN=8 #4 HASH_JOIN=16 #5 EXTEND=32 #6 FLATTEN=8 #7 EXTEND=8 #8 EXTEND=9 #9 FLATTEN=6 #10 SCAN_NODE_TABLE=6 #11 FILTER=1 #12 SCAN_NODE_TABLE=3 #13 FILTER=2 #14 SCAN_NODE_TABLE=5
+  optimized: #0 PROJECTION=1 #1 AGGREGATE=1 #2 LIMIT=1 #3 MULTIPLICITY_REDUCER=1 #4 PROJECTION=1 #5 HASH_JOIN=1 #6 HASH_JOIN=1 #7 FLATTEN=1 #8 SCAN_NODE_TABLE=1 #9 SEMI_MASKER=8 #10 PROJECTION=8 #11 EXTEND=8 #12 FLATTEN=11 #13 EXTEND=11 #14 FLATTEN=3 #15 EXTEND=3 #16 FLATTEN=2 #17 FILTER=2 #18 SCAN_NODE_TABLE=5 #19 SEMI_MASKER=1 #20 PROJECTION=1 #21 FILTER=1 #22 SCAN_NODE_TABLE=3
   regression: flattened 14->17: the tag-class-first order flattens each hop of its chain; expanded edges fall 49->22 and property reads 14->9
 q29 seed=4 reference rows=22 props=22 edges=3 flattened=1 optimized rows=22 props=18 edges=1 flattened=1
+  reference: #0 PROJECTION=1 #1 AGGREGATE=1 #2 PROJECTION=1 #3 HASH_JOIN=1 #4 EXTEND=3 #5 FLATTEN=1 #6 FILTER=1 #7 FILTER=1 #8 SCAN_NODE_TABLE=7 #9 FILTER=1 #10 SCAN_NODE_TABLE=4
+  optimized: #0 PROJECTION=1 #1 AGGREGATE=1 #2 LIMIT=1 #3 MULTIPLICITY_REDUCER=1 #4 PROJECTION=1 #5 HASH_JOIN=1 #6 EXTEND=1 #7 FLATTEN=1 #8 FILTER=1 #9 FILTER=1 #10 SCAN_NODE_TABLE=5 #11 SEMI_MASKER=1 #12 PROJECTION=1 #13 FILTER=1 #14 SCAN_NODE_TABLE=4
 q30 seed=1 reference rows=116 props=5 edges=44 flattened=38 optimized rows=42 props=1 edges=23 flattened=10
+  reference: #0 PROJECTION=1 #1 AGGREGATE=1 #2 PROJECTION=11 #3 HASH_JOIN=11 #4 FLATTEN=21 #5 EXTEND=21 #6 FLATTEN=7 #7 EXTEND=7 #8 FLATTEN=5 #9 SCAN_NODE_TABLE=5 #10 EXTEND=16 #11 FLATTEN=5 #12 SCAN_NODE_TABLE=5
+  optimized: #0 PROJECTION=1 #1 AGGREGATE=1 #2 LIMIT=1 #3 MULTIPLICITY_REDUCER=1 #4 PROJECTION=1 #5 HASH_JOIN=1 #6 FLATTEN=1 #7 EXTEND=1 #8 FLATTEN=1 #9 SCAN_NODE_TABLE=1 #10 EXTEND=16 #11 FLATTEN=6 #12 EXTEND=6 #13 FLATTEN=2 #14 SCAN_NODE_TABLE=2

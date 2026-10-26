@@ -3,6 +3,7 @@
   "generator": "python3 tools/generate-optimizer-fixtures.py",
   "checker": "python3 tools/generate-optimizer-fixtures.py --check",
   "offlineChecker": "python3 tools/generate-optimizer-fixtures.py --check-offline",
+  "factRefresher": "python3 tools/generate-optimizer-fixtures.py --refresh-facts",
   "nativeTarget": {
     "tag": "v0.21.1",
     "commit": "17a70e51c31b50d30231da32154d9ff4bef0d95f",
@@ -706,7 +707,8 @@
           {
             "operator": "PROJECTION",
             "details": [],
-            "cardinality": 250
+            "cardinality": 250,
+            "children": 1
           },
           {
             "operator": "SCAN_NODE_TABLE",
@@ -714,7 +716,8 @@
               "Tables: p._ID",
               "Properties :p.firstName"
             ],
-            "cardinality": 250
+            "cardinality": 250,
+            "children": 0
           }
         ]
       },
@@ -725,14 +728,16 @@
           {
             "operator": "PROJECTION",
             "details": [],
-            "cardinality": 2
+            "cardinality": 2,
+            "children": 1
           },
           {
             "operator": "FILTER",
             "details": [
               "EQUALS(p.lastName)"
             ],
-            "cardinality": 2
+            "cardinality": 2,
+            "children": 1
           },
           {
             "operator": "SCAN_NODE_TABLE",
@@ -741,7 +746,8 @@
               "Properties :p.firstName",
               "p.lastName"
             ],
-            "cardinality": 250
+            "cardinality": 250,
+            "children": 0
           }
         ]
       },
@@ -752,14 +758,16 @@
           {
             "operator": "PROJECTION",
             "details": [],
-            "cardinality": 40
+            "cardinality": 40,
+            "children": 1
           },
           {
             "operator": "FILTER",
             "details": [
               "GREATER_THAN(c.length)"
             ],
-            "cardinality": 40
+            "cardinality": 40,
+            "children": 1
           },
           {
             "operator": "SCAN_NODE_TABLE",
@@ -768,7 +776,8 @@
               "Properties :c.browserUsed",
               "c.length"
             ],
-            "cardinality": 400
+            "cardinality": 400,
+            "children": 0
           }
         ]
       },
@@ -779,7 +788,8 @@
           {
             "operator": "PROJECTION",
             "details": [],
-            "cardinality": 1
+            "cardinality": 1,
+            "children": 1
           },
           {
             "operator": "SCAN_NODE_TABLE",
@@ -788,7 +798,8 @@
               "Properties :p.firstName",
               "p.ID"
             ],
-            "cardinality": 1
+            "cardinality": 1,
+            "children": 0
           }
         ]
       },
@@ -799,14 +810,16 @@
           {
             "operator": "PROJECTION",
             "details": [],
-            "cardinality": 1024
+            "cardinality": 1024,
+            "children": 1
           },
           {
             "operator": "EXTEND",
             "details": [
               "(f)-[]->(p)"
             ],
-            "cardinality": 1024
+            "cardinality": 1024,
+            "children": 1
           },
           {
             "operator": "SCAN_NODE_TABLE",
@@ -814,7 +827,8 @@
               "Tables: f._ID",
               "Properties :f.title"
             ],
-            "cardinality": 60
+            "cardinality": 60,
+            "children": 0
           }
         ]
       },
@@ -825,29 +839,34 @@
           {
             "operator": "PROJECTION",
             "details": [],
-            "cardinality": 400
+            "cardinality": 400,
+            "children": 1
           },
           {
             "operator": "HASH_JOIN",
             "details": [],
-            "cardinality": 400
+            "cardinality": 400,
+            "children": 2
           },
           {
             "operator": "ACCUMULATE",
             "details": [],
-            "cardinality": 400
+            "cardinality": 400,
+            "children": 1
           },
           {
             "operator": "SEMI_MASKER",
             "details": [],
-            "cardinality": 400
+            "cardinality": 400,
+            "children": 1
           },
           {
             "operator": "EXTEND",
             "details": [
               "(c)-[]->(pl)"
             ],
-            "cardinality": 400
+            "cardinality": 400,
+            "children": 1
           },
           {
             "operator": "SCAN_NODE_TABLE",
@@ -855,7 +874,8 @@
               "Tables: pl._ID",
               "Properties :"
             ],
-            "cardinality": 50
+            "cardinality": 50,
+            "children": 0
           },
           {
             "operator": "SCAN_NODE_TABLE",
@@ -863,7 +883,8 @@
               "Tables: c._ID",
               "Properties :c.length"
             ],
-            "cardinality": 400
+            "cardinality": 400,
+            "children": 0
           }
         ]
       },
@@ -874,29 +895,34 @@
           {
             "operator": "PROJECTION",
             "details": [],
-            "cardinality": 400
+            "cardinality": 400,
+            "children": 1
           },
           {
             "operator": "HASH_JOIN",
             "details": [],
-            "cardinality": 400
+            "cardinality": 400,
+            "children": 2
           },
           {
             "operator": "ACCUMULATE",
             "details": [],
-            "cardinality": 400
+            "cardinality": 400,
+            "children": 1
           },
           {
             "operator": "SEMI_MASKER",
             "details": [],
-            "cardinality": 400
+            "cardinality": 400,
+            "children": 1
           },
           {
             "operator": "EXTEND",
             "details": [
               "(c)-[]->(p)"
             ],
-            "cardinality": 400
+            "cardinality": 400,
+            "children": 1
           },
           {
             "operator": "SCAN_NODE_TABLE",
@@ -904,7 +930,8 @@
               "Tables: p._ID",
               "Properties :p.firstName"
             ],
-            "cardinality": 250
+            "cardinality": 250,
+            "children": 0
           },
           {
             "operator": "SCAN_NODE_TABLE",
@@ -912,7 +939,8 @@
               "Tables: c._ID",
               "Properties :c.length"
             ],
-            "cardinality": 400
+            "cardinality": 400,
+            "children": 0
           }
         ]
       },
@@ -923,17 +951,20 @@
           {
             "operator": "PROJECTION",
             "details": [],
-            "cardinality": 2
+            "cardinality": 2,
+            "children": 1
           },
           {
             "operator": "AGGREGATE",
             "details": [],
-            "cardinality": 2
+            "cardinality": 2,
+            "children": 1
           },
           {
             "operator": "PROJECTION",
             "details": [],
-            "cardinality": 250
+            "cardinality": 250,
+            "children": 1
           },
           {
             "operator": "SCAN_NODE_TABLE",
@@ -941,7 +972,8 @@
               "Tables: p._ID",
               "Properties :p.gender"
             ],
-            "cardinality": 250
+            "cardinality": 250,
+            "children": 0
           }
         ]
       },
@@ -952,7 +984,8 @@
           {
             "operator": "PROJECTION",
             "details": [],
-            "cardinality": 1
+            "cardinality": 1,
+            "children": 1
           },
           {
             "operator": "COUNT_REL_TABLE",
@@ -960,7 +993,261 @@
               "Table: knows",
               "Count: COUNT_STAR()"
             ],
-            "cardinality": 1
+            "cardinality": 1,
+            "children": 0
+          }
+        ]
+      },
+      {
+        "name": "cross-product",
+        "query": "MATCH (t:Tagclass), (o:Organisation) RETURN t.name, o.name;",
+        "operators": [
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 1250,
+            "children": 1
+          },
+          {
+            "operator": "CROSS_PRODUCT",
+            "details": [],
+            "cardinality": 1250,
+            "children": 2
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: t._ID",
+              "Properties :t.name"
+            ],
+            "cardinality": 25,
+            "children": 0
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: o._ID",
+              "Properties :o.name"
+            ],
+            "cardinality": 50,
+            "children": 0
+          }
+        ]
+      },
+      {
+        "name": "limit",
+        "query": "MATCH (p:Person) RETURN p.firstName LIMIT 7;",
+        "operators": [
+          {
+            "operator": "LIMIT",
+            "details": [],
+            "cardinality": 7,
+            "children": 1
+          },
+          {
+            "operator": "MULTIPLICITY_REDUCER",
+            "details": [],
+            "cardinality": 250,
+            "children": 1
+          },
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 250,
+            "children": 1
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: p._ID",
+              "Properties :p.firstName"
+            ],
+            "cardinality": 250,
+            "children": 0
+          }
+        ]
+      },
+      {
+        "name": "two-hop",
+        "query": "MATCH (f:Forum)-[:hasMember]->(p:Person)-[:knows]->(q:Person) RETURN f.title, q.firstName;",
+        "operators": [
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 2551,
+            "children": 1
+          },
+          {
+            "operator": "HASH_JOIN",
+            "details": [],
+            "cardinality": 2551,
+            "children": 2
+          },
+          {
+            "operator": "HASH_JOIN",
+            "details": [],
+            "cardinality": 2551,
+            "children": 2
+          },
+          {
+            "operator": "EXTEND",
+            "details": [
+              "(p)-[]->(q)"
+            ],
+            "cardinality": 2551,
+            "children": 1
+          },
+          {
+            "operator": "EXTEND",
+            "details": [
+              "(f)-[]->(p)"
+            ],
+            "cardinality": 1024,
+            "children": 1
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: p._ID",
+              "Properties :"
+            ],
+            "cardinality": 250,
+            "children": 0
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: f._ID",
+              "Properties :f.title"
+            ],
+            "cardinality": 60,
+            "children": 0
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: q._ID",
+              "Properties :q.firstName"
+            ],
+            "cardinality": 250,
+            "children": 0
+          }
+        ]
+      },
+      {
+        "name": "intersect",
+        "query": "MATCH (f:Forum)-[:hasMember]->(p:Person), (f)-[:forumHasTag]->(t:Tag), (p)-[:hasInterest]->(t) RETURN COUNT(*);",
+        "operators": [
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "AGGREGATE",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 6,
+            "children": 1
+          },
+          {
+            "operator": "INTERSECT",
+            "details": [],
+            "cardinality": 6,
+            "children": 3
+          },
+          {
+            "operator": "FLATTEN",
+            "details": [],
+            "cardinality": 66,
+            "children": 1
+          },
+          {
+            "operator": "ACCUMULATE",
+            "details": [],
+            "cardinality": 66,
+            "children": 1
+          },
+          {
+            "operator": "SEMI_MASKER",
+            "details": [],
+            "cardinality": 66,
+            "children": 1
+          },
+          {
+            "operator": "SEMI_MASKER",
+            "details": [],
+            "cardinality": 66,
+            "children": 1
+          },
+          {
+            "operator": "EXTEND",
+            "details": [
+              "(f)-[]->(t)"
+            ],
+            "cardinality": 66,
+            "children": 1
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: f._ID",
+              "Properties :"
+            ],
+            "cardinality": 60,
+            "children": 0
+          },
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 1024,
+            "children": 1
+          },
+          {
+            "operator": "EXTEND",
+            "details": [
+              "(f)-[]->(p)"
+            ],
+            "cardinality": 1024,
+            "children": 1
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: f._ID",
+              "Properties :"
+            ],
+            "cardinality": 60,
+            "children": 0
+          },
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 344,
+            "children": 1
+          },
+          {
+            "operator": "EXTEND",
+            "details": [
+              "(p)-[]->(t)"
+            ],
+            "cardinality": 344,
+            "children": 1
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: t._ID",
+              "Properties :"
+            ],
+            "cardinality": 120,
+            "children": 0
           }
         ]
       }
@@ -1238,6 +1525,12 @@
       "text": "return atLeastOne(static_cast<cardinality_t>(std::min(domainProduct, childCard)));"
     },
     {
+      "fact": "group-key domains multiply over LIST_CREATION keys (unreachable: no list creation binds)",
+      "path": "src/planner/join_order/cardinality_estimator.cpp",
+      "line": 329,
+      "text": "function::ListCreationFunction::name) {"
+    },
+    {
       "fact": "extension multiply truncates rate times cardinality",
       "path": "src/planner/join_order/cardinality_estimator.cpp",
       "line": 204,
@@ -1404,6 +1697,24 @@
       "path": "src/optimizer/factorization_rewriter.cpp",
       "line": 41,
       "text": "op->computeFactorizedSchema();"
+    },
+    {
+      "fact": "a planned single-child operator copies its child's cardinality",
+      "path": "src/planner/operator/logical_operator.cpp",
+      "line": 165,
+      "text": "cardinality{cardinality.has_value() ? cardinality.value() : child->getCardinality()} {"
+    },
+    {
+      "fact": "a planned limit is a default single-child operator",
+      "path": "src/include/planner/operator/logical_limit.h",
+      "line": 14,
+      "text": ": LogicalOperator{type_, std::move(child)}, skipNum{std::move(skipNum)},"
+    },
+    {
+      "fact": "plan cost is a plan field the planner sets; no optimizer pass updates it",
+      "path": "src/include/planner/operator/logical_plan.h",
+      "line": 35,
+      "text": "void setCost(uint64_t cost_) { cost = cost_; }"
     },
     {
       "fact": "final scan estimate",

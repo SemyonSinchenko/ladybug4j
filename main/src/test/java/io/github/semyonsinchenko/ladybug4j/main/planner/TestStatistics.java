@@ -5,6 +5,7 @@ import io.github.semyonsinchenko.ladybug4j.main.planner.InMemoryGraph.Edge;
 import io.github.semyonsinchenko.ladybug4j.main.planner.InMemoryGraph.InternalId;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.DirectionStatistics;
+import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.DistinctValues;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.NodeTableStatistics;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.PrimaryKeyIndex;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.RelGroupStatistics;
@@ -15,7 +16,6 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.OptionalLong;
 import java.util.Set;
 import java.util.TreeMap;
 
@@ -41,7 +41,7 @@ final class TestStatistics {
     for (CatalogEntry table : graph.catalog.nodeTables()) {
       CatalogEntry.NodeTablePayload payload = (CatalogEntry.NodeTablePayload) table.payload();
       List<Map<String, Object>> rows = graph.rows(table.oid().value());
-      Map<Integer, OptionalLong> distinct = new TreeMap<>();
+      Map<Integer, DistinctValues> distinct = new TreeMap<>();
       for (CatalogEntry.PropertyDefinition definition : payload.properties().definitions()) {
         Set<Object> values = new HashSet<>();
         for (Map<String, Object> row : rows) {
@@ -50,7 +50,7 @@ final class TestStatistics {
             values.add(value);
           }
         }
-        distinct.put(definition.propertyId(), OptionalLong.of(values.size()));
+        distinct.put(definition.propertyId(), DistinctValues.estimated(values.size()));
       }
       nodes.put(
           table.oid().value(),

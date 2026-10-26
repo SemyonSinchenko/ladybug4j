@@ -90,7 +90,10 @@ See `proposal.md` for motivation. The contract is in three spec deltas: `optimiz
 - **Missing HyperLogLog.** A column without HyperLogLog reports 0 distinct values, which `atLeastOne` raises to 1, so an equality filter keeps its input cardinality. The `0.01` fallback applies only when no distinct count exists for the property: a multi-label property, a property the table lacks, or a table without statistics. D2's last paragraph is corrected accordingly.
 - **Extension rate.** The numerator is the rel table's total row count (`getNumTotalRows`), not a degree sum. The denominator sums every table the bound node binds, including tables the relationship does not reach.
 - **Planner-time estimates.** Native `LogicalExtend` flattens its bound group inside its own schema without changing cardinality. Ladybug4j makes that flatten an explicit operator, so during join-order selection that flatten passes its input cardinality through. Every other planner flatten multiplies by the group multiplier.
-- **Final-plan estimates.** `FactorizationRewriter` recomputes every schema, which resets every group multiplier to 1. In `CardinalityUpdater`, an extend therefore estimates `rate × input`, a flatten keeps its input, and a flat key cardinality equals the build cardinality. A literal `LIMIT n` estimates `n`. `COUNT_REL_TABLE` and leaves without an estimator rule keep the operator default of 1. Any other single-child operator keeps its child's estimate.
+- **Final-plan estimates.** `FactorizationRewriter` recomputes every schema, which resets every group multiplier to 1. In `CardinalityUpdater`, an extend therefore estimates `rate × input`, a flatten keeps its input, and a flat key cardinality equals the build cardinality. A literal `LIMIT n` estimates `n`; at planning time a limit copies its child's cardinality (`logical_operator.cpp:165`). `COUNT_REL_TABLE` and leaves without an estimator rule keep the operator default of 1. Any other single-child operator keeps its child's estimate. Native's `LIST_CREATION` group-key rule (`cardinality_estimator.cpp:329`) is unreachable, because the binder rejects list creation.
+- **Final-plan costs.** Native keeps only the planner-time plan cost (`logical_plan.h:35`); `CardinalityUpdater` recomputes no cost, and `EXPLAIN LOGICAL` prints only cardinalities. Ladybug4j's final-plan costs apply the native cost formulas to the final cardinalities, so each operator's printed cardinality and cost agree. This is a divergence; join order still uses planning-time costs.
+- **Unnecessary distinct.** Native `RemoveUnnecessaryDistinctOptimizer` accepts a key that is the primary key of every bound table, which drops deduplication of colliding values over a multi-table scan. Ladybug4j applies the primary-key rule only to a single-table scan; internal-ID keys are unique on any scan. This is a divergence.
+- **Probe-to-build extension targets.** Native `tryApplySemiMask` erases extensions below `MIN_EXTEND_OUTPUT_FOR_PROBE_TO_BUILD_SIP` from its candidate list, and its masker targets only the rest. A Ladybug4j `EXTEND_NBR_NODE` semi masker therefore names its target extensions, and target resolution respects those names.
 - **Mid-pipeline estimates.** Native passes such as SIP and the re-applied filter order read the cardinalities that planning stored on surviving operators. Ladybug4j plans carry no mutable cardinalities, so these passes use planner-time estimates of the factorization reconstruction of the current plan. The formulas are the same; only operators that native passes create mid-pipeline can differ.
 - **Filter pushdown.** Native pushes through `FILTER` and `CROSS_PRODUCT` and ends at `SCAN_NODE_TABLE`. At an `EXTEND` it only attaches column predicates to the extension's properties and re-applies the collected filters above it. Ladybug4j pushes filters below extensions, as the spec requires. That is a semantics-preserving divergence. Predicates are collected equalities first, then the others, each in top-down order. They are re-applied by ascending estimate, first index on ties.
 - **Projection pushdown.** Native does not prune scan properties. It prunes hash-join build payloads, accumulate and order-by inputs, and intersect builds, and it records whether an extension scans the neighbour ID. The scan and extension property pruning the spec requires is a Ladybug4j divergence.
@@ -128,7 +131,7 @@ See `proposal.md` for motivation. The contract is in three spec deltas: `optimiz
   - `PlannerTableStatistics`, which collects one table's statistics on demand.
 - **`:main`**: `PlannerStatisticsCollector` translates storage statistics into the optimizer's `PlannerStatistics` for the tables a bound statement binds. It caches per-table results, so it is the single place that sees both modules. Until a `Database` exists, its owner is whoever opened the storage handles; tests open it from fixtures.
 
-`PlannerStatistics` is keyed by catalog table ID and, for columns, by `PropertyInfo.propertyId`. Each value carries `StatisticsSource {NATIVE, HEURISTIC}`. Index mode uses the planner's `IndexAccessMode` plus an explicit `SCAN` state with its reason, held in an optimizer record. The planner enum stays two-valued, because a `SCAN` mode is never recorded on a plan.
+`PlannerStatistics` is keyed by catalog table ID and, for columns, by `PropertyInfo.propertyId`. Each table entry and each per-column `DistinctValues` entry carries `StatisticsSource {NATIVE, HEURISTIC}`; a column without HyperLogLog is an empty `HEURISTIC` entry. Index mode uses the planner's `IndexAccessMode` plus an explicit `SCAN` state with its reason, held in an optimizer record. The planner enum stays two-valued, because a `SCAN` mode is never recorded on a plan.
 
 *Alternative:* a `StatisticsProvider` interface that the optimizer calls lazily during enumeration. Rejected: an immutable snapshot makes concurrent optimization deterministic and testable from tables, and lazy CSR scans inside DP would mix storage I/O into plan-time loops. *Alternative:* open an `optimizer → storage` edge. Rejected because native layering does not need it once `main` mediates, and the architecture tests encode that layering.
 
@@ -144,7 +147,7 @@ Without usable statistics:
 
 Every other rewrite runs. This keeps the no-statistics output close to stage-13 behaviour and avoids made-up constants.
 
-When a table's statistics are present but one column has no HyperLogLog, native reports 0 distinct values, raised to 1 (task 1.1 correction), so an equality filter keeps its input cardinality. When no distinct count exists for a property at all, the native fallback `0.01` applies. Both are native behaviour; they are reported as `HEURISTIC`.
+When a table's statistics are present but one column has no HyperLogLog, native reports 0 distinct values, raised to 1 (task 1.1 correction), so an equality filter keeps its input cardinality. When no distinct count exists for a property at all, the native fallback `0.01` applies. Both are native behaviour. The missing-HyperLogLog case is a `HEURISTIC` distinct-value entry; the `0.01` fallback has no entry and is disclosed as an estimator heuristic trace line.
 
 ### D3. Pass representation
 
@@ -173,13 +176,15 @@ Checkpoints:
 - `FACTORIZED` after `FactorizationRewriter`;
 - `PHYSICAL_MAPPING` at the end.
 
-A failure is wrapped with the name of the last pass that changed the plan.
+Checkpoints belong to positions of `PassSequence`, not to pass objects. A replaced pass keeps its position's checkpoint, and a pass inserted after a checkpointed position runs before that checkpoint.
+
+A failure is wrapped with the name of the last pass that changed the plan, keeping the original failure as its cause.
 
 ### D4. Estimator and cost model over immutable plans
 
 `CardinalityEstimator.estimate(LogicalOperator)` computes `(cardinality, cost, groupMultipliers[])` bottom-up. It caches results in an `IdentityHashMap` scoped to one optimization, because DP candidates share subtree objects and the estimate of a subtree is position-independent. Group multipliers are held in the cache entry, not in `Schema`. Native mutates `FactorizationGroup` multipliers, but Ladybug4j schemas are immutable and multipliers are cost-only state.
 
-Planner flattens are costed as native `appendFlattenIfNecessary` does: the cardinality is multiplied by the flattened group's multiplier. This applies only during join-order selection. Estimates on the final plan are recomputed on the reconstructed plan, as `CardinalityUpdater` does.
+Planner flattens are costed as native `appendFlattenIfNecessary` does: the cardinality is multiplied by the flattened group's multiplier. This applies only during join-order selection. Estimates on the final plan are recomputed on the reconstructed plan, as `CardinalityUpdater` does. Costs on the final plan apply the cost formulas to those final cardinalities (task 1.1 correction "Final-plan costs").
 
 Arithmetic is in `double`, rounded and saturated to `long` at each operator, matching native `cardinality_t` multiplication helpers. Task 1.1 records the exact native rounding, and the estimator follows it.
 
@@ -195,16 +200,16 @@ Complete-plan choice:
 |---|---|
 | RemoveFactorizationRewriter | `Factorization.strip` |
 | CorrelatedSubqueryUnnestSolver | placeholder (no subqueries are planned) |
-| RemoveUnnecessaryJoinOptimizer | implemented (native conditions, build side first) |
+| RemoveUnnecessaryJoinOptimizer | implemented (native conditions, build side first; requires an inner join and a plain scan, where native skips only mark and left joins and sees only plain scans at its position) |
 | UnwindDedupOptimizer | placeholder (no `UNWIND`/`MERGE`) |
-| CountRelTableOptimizer #1 | basic `COUNT_REL_TABLE` only; the other variants are placeholder sub-rules reported in the trace |
+| CountRelTableOptimizer #1 | basic `COUNT_REL_TABLE` only, from a plain scan without pushed predicates; the other variants are placeholder sub-rules reported in the trace |
 | ForeignJoinPushDownOptimizer | placeholder |
 | BoolFoldingOptimizer | implemented |
 | GroupKeyPredicatePushDownOptimizer | placeholder (no `WITH … WHERE` over aggregates is planned) |
 | FilterPushDownOptimizer | implemented without the cross-product-to-hash-join conversion, PK range scans, and secondary scans; cross products keep their filters, which preserves results |
 | ProjectionPushDownOptimizer | implemented for scan/extend properties and hash-join build payload |
 | OrderByPushDownOptimizer | placeholder (foreign-only) |
-| LimitPushDownOptimizer | implemented: pass-through operators and the distinct cap |
+| LimitPushDownOptimizer | implemented: pass-through operators (projection, multiplicity reducer, accumulate) and the distinct cap; an overflowing skip + limit is declined with a trace reason |
 | HashJoinSIPOptimizer | implemented for hash joins and intersections, without the probe-to-build limit variant (stage-14 correction) |
 | TopKOptimizer | implemented |
 | CountRelTableOptimizer #2 | placeholder (degree top-k) |
@@ -253,7 +258,8 @@ The interpreter gains semantics for both:
 
 `LogicalPlanInterpreter` becomes pull-based for streaming operators:
 - scan, extend, filter, projection, flatten, multiplicity reducer, limit, and hash-join *probe* return iterators;
-- blocking operators (hash-join build, accumulate, aggregate, distinct, order-by) materialize.
+- blocking operators (hash-join build, accumulate, aggregate, order-by) materialize;
+- distinct streams, emitting each group when first seen, so its cap stops pulling early.
 
 `Limit` stops pulling after its count. The work counters then reflect early exit, which the query-30 savings scenario needs. Results are unchanged, which the existing equivalence tests already pin.
 
@@ -262,8 +268,8 @@ The interpreter gains semantics for both:
 ### D9. Statistics collection in storage
 
 - **`HyperLogLog.estimate(byte[] registers)`.** Ports the native `count()` (P=6, M=64, native bias correction and small-range rule), as recorded in task 1.1. It validates the register length (64) and the register range before use.
-- **`RelDirectionStatistics.compute(RelTable, RelDirection, ReadSnapshot)`.** Walks node offsets in node-group batches using the stage-16 batched header decode. It accumulates `numRows`, `numActiveBoundNodes`, and `maxDegree` in worker-local primitives. It allocates nothing per node, holds no lease after return, and checks cancellation per node group.
-- **`PlannerStatisticsCollector` (`:main`).** Computes per-table statistics lazily on first request and caches them for the life of the storage handles. Statistics are immutable after publication, and the database is read-only, so the epoch never changes within a handle. The `snapshotId` is the opened database's identity. PK mode comes from `IndexDescriptor.effectiveMode` without triggering a rebuild.
+- **`RelDirectionStatistics.compute(RelTable, RelDirection, ReadSnapshot)`.** Walks node offsets in node-group batches using the stage-16 batched header decode. It accumulates `numRows`, `numActiveBoundNodes`, and `maxDegree` in worker-local primitives. It allocates nothing per node, holds no lease after return, checks scope closure before opening the scan state, and checks cancellation per node group.
+- **`PlannerStatisticsCollector` (`:main`).** Computes per-table statistics lazily on first request and caches them for the life of the storage handles. Statistics are immutable after publication, and the database is read-only, so the epoch never changes within a handle. A call's statistics reach the cache only after every table it needs is collected. Collection is serialized by a lock waited for at most `DEFAULT_LOCK_WAIT` (2 minutes): `IllegalStateException` on timeout, `CancellationException` on interrupt. The `snapshotId` folds the database ID with the header's catalog page range, metadata page range, and data-file page count, which a `v0.21.1` checkpoint rewrites. PK mode comes from `IndexDescriptor.effectiveMode` without triggering a rebuild.
 
 ### D10. Fixtures
 
@@ -274,9 +280,9 @@ The interpreter gains semantics for both:
 It then uses `liblbug` through `ctypes`, because exact query text matters, to record native facts in `optimizer-fixture-manifest.json`:
 - row and edge counts, and per-direction active bound nodes and maximum degree;
 - per-column native NDV from `CALL STATS_INFO`, cross-checked against `EXPLAIN LOGICAL` cardinalities of single-table equality filters (`⌊card/NDV⌋`);
-- `Cardinality:` lines for a fixed list of small queries: a single scan, scan+filter (equality and range), a primary-key lookup, one extend (plain and unique bound keys), one node-ID hash join, one aggregate, and one direct relationship count.
+- `Cardinality:` lines for a fixed list of small queries: a single scan, scan+filter (equality and range), a primary-key lookup, one extend (plain and unique bound keys), one node-ID hash join, one aggregate, one direct relationship count, a cross product, a literal limit, a two-hop extension chain with hash joins, and an intersection. Intersection builds are compared order-independently, because native orders them by hash.
 
-The manifest also records both asset URLs and SHA-256s, and the native facts of the Context section with path and line. `--check` re-cites every line at the tag and reruns the oracle on a scratch copy of the committed database; `--check-offline`, which the Gradle `check` runs, verifies the manifest, hash, size budget, and coverage without the checkout or the oracle.
+The manifest also records both asset URLs and SHA-256s, and the native facts of the Context section with path and line. `--check` re-cites every line at the tag and reruns the oracle on a scratch copy of the committed database; `--refresh-facts` re-reads the facts from the committed database without rebuilding it; `--check-offline`, which the Gradle `check` runs, verifies the manifest, hash, size budget, and coverage without the checkout or the oracle.
 
 Estimator tests compare against those cardinalities. Interpreter tests do not use this database; they use seeded `InMemoryGraph`s with statistics derived from the same graph by a test helper. That helper is the D2 snapshot built from in-memory counts.
 

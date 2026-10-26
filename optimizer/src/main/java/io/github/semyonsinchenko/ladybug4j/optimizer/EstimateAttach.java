@@ -2,12 +2,15 @@ package io.github.semyonsinchenko.ladybug4j.optimizer;
 
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalPlan;
+import java.util.SortedSet;
+import java.util.TreeSet;
 
 /**
  * Native {@code CardinalityUpdater} as estimate attach (design D3): after the last rewrite, every
- * operator of the final plan gets the {@link CardinalityEstimator.Mode#FINAL} cardinality and the
- * native cost of its subtree. Native runs it only for {@code EXPLAIN LOGICAL}; here it always runs
- * when statistics are usable.
+ * operator of the final plan gets the {@link CardinalityEstimator.Mode#FINAL} cardinality, and the
+ * native cost formulas evaluated over those final cardinalities for its subtree. Native runs it
+ * only for {@code EXPLAIN LOGICAL} and recomputes no cost; the final-plan costs are a Ladybug4j
+ * divergence, while join order is chosen with the planner-time {@link NativeCostModel}.
  */
 final class EstimateAttach extends NativePass {
 
@@ -32,7 +35,7 @@ final class EstimateAttach extends NativePass {
             + plan.operators().size()
             + " operators; root cost "
             + estimator.cost(root));
-    java.util.SortedSet<String> heuristics = new java.util.TreeSet<>(estimator.heuristics());
+    SortedSet<String> heuristics = new TreeSet<>(estimator.heuristics());
     context.planningEstimator().ifPresent(planning -> heuristics.addAll(planning.heuristics()));
     for (String heuristic : heuristics) {
       context.reason("heuristic: " + heuristic);

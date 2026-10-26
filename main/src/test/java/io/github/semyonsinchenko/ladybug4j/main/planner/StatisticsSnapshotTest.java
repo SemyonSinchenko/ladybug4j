@@ -1,12 +1,15 @@
 package io.github.semyonsinchenko.ladybug4j.main.planner;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.binder.BoundStatement;
 import io.github.semyonsinchenko.ladybug4j.optimizer.OptimizedPlan;
 import io.github.semyonsinchenko.ladybug4j.optimizer.Optimizer;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics;
+import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.DistinctValues;
+import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.StatisticsSource;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Aggregate;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Distinct;
@@ -16,6 +19,7 @@ import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.OrderBy;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalPlan;
 import io.github.semyonsinchenko.ladybug4j.planner.Planner;
 import java.util.Optional;
+import java.util.OptionalLong;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -78,12 +82,28 @@ class StatisticsSnapshotTest {
   }
 
   @Test
+  void aDistinctValueEntryStatesItsSource() {
+    assertEquals(StatisticsSource.NATIVE, DistinctValues.estimated(4).source());
+    assertEquals(StatisticsSource.HEURISTIC, DistinctValues.withoutHyperLogLog().source());
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> new DistinctValues(OptionalLong.empty(), StatisticsSource.NATIVE));
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> new DistinctValues(OptionalLong.of(4), StatisticsSource.HEURISTIC));
+  }
+
+  @Test
   void partialStatisticsUseTheNativeFallbacksAndReportThem() {
     BoundStatement statement =
         PlannerFixtures.bind(
             "MATCH (p:Person) WHERE p.lastName = \"A\" AND p.gender = \"m\" RETURN p.firstName");
     PlannerStatistics partial =
         new StatisticsBuilder().node("Person", 1000, "lastName", null).build();
+    DistinctValues lastName =
+        partial.nodeTables().values().iterator().next().distinctValues().values().iterator().next();
+    assertEquals(StatisticsSource.HEURISTIC, lastName.source());
+    assertEquals(OptionalLong.empty(), lastName.estimate());
     OptimizedPlan optimized =
         Optimizer.optimize(statement, Optional.of(partial), TestStatistics.SNAPSHOT);
     LogicalPlan plan = optimized.plan();

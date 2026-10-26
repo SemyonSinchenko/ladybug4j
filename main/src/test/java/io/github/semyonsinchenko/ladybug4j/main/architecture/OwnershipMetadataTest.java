@@ -125,7 +125,7 @@ class OwnershipMetadataTest {
           owns("LBJ-storage-rel-group", EXECUTION_GLOBAL, WORKER_LOCAL),
           owns("LBJ-storage-rel-table", EXECUTION_GLOBAL, WORKER_LOCAL),
           owns("LBJ-storage-rel-table-scan-state", WORKER_LOCAL),
-          owns("LBJ-storage-rel-direction-statistics", WORKER_LOCAL),
+          owns("LBJ-storage-rel-direction-statistics", IMMUTABLE_PLAN),
           owns("LBJ-storage-planner-table-statistics", IMMUTABLE_PLAN),
           owns("LBJ-storage-csr-placeholders", DURABLE, EXECUTION_GLOBAL),
           owns("LBJ-storage-codecs", IMMUTABLE_PLAN),

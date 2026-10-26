@@ -83,7 +83,11 @@ public final class HyperLogLog {
     return z;
   }
 
-  /** Native {@code HLLTau}, from the Redis implementation; {@code pow(1 - x, 2)} is exact. */
+  /**
+   * Native {@code HLLTau}, from the Redis implementation. Native {@code pow(1 - x, 2)} is computed
+   * as a product, the correctly rounded square; glibc {@code pow} is not guaranteed correctly
+   * rounded but returns the same value in practice, and the fixture's native estimates agree.
+   */
   private static double tau(double x) {
     if (x == 0.0 || x == 1.0) {
       return 0.0;

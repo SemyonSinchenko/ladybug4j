@@ -1063,7 +1063,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-main-planner-statistics-collector",
       "ownership": ["EXECUTION_GLOBAL"],
-      "supportedScope": "lazy per-table translation of native node-table cardinality, HyperLogLog distinct values, primary-key index mode, and CSR direction degree facts of a clean v0.21.1 file into a snapshot-tagged optimizer statistics snapshot, cached for the life of the storage handles; no lease, pin, or buffer after collection"
+      "supportedScope": "lazy per-table translation of native node-table cardinality, HyperLogLog distinct values (HEURISTIC for a column without HyperLogLog), primary-key index mode, and CSR direction degree facts of a clean v0.21.1 file into an optimizer statistics snapshot tagged by database ID and checkpointed header state, cached for the life of the storage handles only after a whole call succeeds; a bounded lock wait, and no lease, pin, or buffer after collection"
     },
     {
       "area": "main",
@@ -2334,7 +2334,7 @@
       "contract": "RelDirectionStatistics",
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-storage-rel-direction-statistics",
-      "ownership": ["WORKER_LOCAL"],
+      "ownership": ["IMMUTABLE_PLAN"],
       "supportedScope": "rows, active bound nodes, maximum degree, and unique bound keys of one stored direction from batched CSR header decode (header pages only when visibility tracks no hidden row), committed visibility otherwise; no per-node allocation, a cancellation check per node group, and no lease or buffer after return"
     },
     {

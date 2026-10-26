@@ -888,12 +888,17 @@ public sealed interface LogicalOperator {
    * Native {@code LogicalSemiMasker}: passes its child through and collects the offsets of {@code
    * key} into the masks of its targets. Native holds raw target pointers; Ladybug4j derives the
    * targets from plan structure ({@link SemiMaskTargets}), so rewrites cannot leave them stale.
+   *
+   * <p>An {@code EXTEND_NBR_NODE} masker names its target extensions by their relationship's unique
+   * name in {@code targetRelNames}, because native probe-to-build SIP drops extensions below a
+   * cardinality threshold from the targets. Every other target type has no names.
    */
   record SemiMasker(
       SemiMaskKeyType keyType,
       SemiMaskTargetType targetType,
       PropertyExpression key,
       List<Long> nodeTableIds,
+      List<String> targetRelNames,
       LogicalOperator child,
       Schema schema)
       implements LogicalOperator {
@@ -903,17 +908,40 @@ public sealed interface LogicalOperator {
       Objects.requireNonNull(targetType, "targetType");
       Objects.requireNonNull(key, "key");
       nodeTableIds = List.copyOf(nodeTableIds);
+      targetRelNames = List.copyOf(targetRelNames);
+      if ((targetType == SemiMaskTargetType.EXTEND_NBR_NODE) == targetRelNames.isEmpty()) {
+        throw new PlannerInvariantException(
+            "SEMI_MASKER names target relationships exactly for EXTEND_NBR_NODE targets");
+      }
       Objects.requireNonNull(child, "child");
       schema = checked(schema, child.schema(), LogicalOperatorType.SEMI_MASKER);
     }
 
+    /** A masker of a target type other than {@code EXTEND_NBR_NODE}. */
     public SemiMasker(
         SemiMaskKeyType keyType,
         SemiMaskTargetType targetType,
         PropertyExpression key,
         List<Long> nodeTableIds,
         LogicalOperator child) {
-      this(keyType, targetType, key, nodeTableIds, child, null);
+      this(keyType, targetType, key, nodeTableIds, List.of(), child, null);
+    }
+
+    /** An {@code EXTEND_NBR_NODE} masker of the extensions of {@code targetRelNames}. */
+    public SemiMasker(
+        SemiMaskKeyType keyType,
+        PropertyExpression key,
+        List<Long> nodeTableIds,
+        List<String> targetRelNames,
+        LogicalOperator child) {
+      this(
+          keyType,
+          SemiMaskTargetType.EXTEND_NBR_NODE,
+          key,
+          nodeTableIds,
+          targetRelNames,
+          child,
+          null);
     }
 
     @Override
@@ -931,7 +959,8 @@ public sealed interface LogicalOperator {
       if (sameChildren(children(), children)) {
         return this;
       }
-      return new SemiMasker(keyType, targetType, key, nodeTableIds, children.getFirst());
+      return new SemiMasker(
+          keyType, targetType, key, nodeTableIds, targetRelNames, children.getFirst(), null);
     }
 
     @Override

@@ -23,3 +23,14 @@ The plan SHALL support native `COUNT_REL_TABLE` as a leaf. It holds the relation
 #### Scenario: Both-direction count rejected
 - **WHEN** a `COUNT_REL_TABLE` is constructed with direction `BOTH`
 - **THEN** construction fails with a planner invariant error
+
+### Requirement: Named extension targets of semi maskers
+A semi masker that targets neighbour-node extensions SHALL name its target extensions by relationship unique name, and that list SHALL be non-empty exactly for that target type. Targets are resolved structurally among the named extensions only, so a rewrite can leave an extension of the key node untargeted. Explain output is unchanged.
+
+#### Scenario: Unnamed extension is not targeted
+- **WHEN** a semi masker names one of two extensions whose neighbour is its key node
+- **THEN** only the named extension is resolved as a target
+
+#### Scenario: Inconsistent names rejected
+- **WHEN** a semi masker targeting extensions is constructed without target names, or a node-scan semi masker with target names
+- **THEN** construction fails with a planner invariant error
