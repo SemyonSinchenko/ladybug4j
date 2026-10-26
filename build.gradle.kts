@@ -99,7 +99,7 @@ tasks.register("benchmark") {
     doLast {
         throw GradleException(
             "Full benchmark runs (30-query warm/cold matrix, SF1) run on the maintainer's AWS " +
-                "environment, not locally. See openspec/changes/20-run-ldbc-benchmark and the " +
+                "environment, not locally. See openspec/changes/24-run-ldbc-benchmark and the " +
                 "benchmark stage documentation for the reproducible procedure."
         )
     }

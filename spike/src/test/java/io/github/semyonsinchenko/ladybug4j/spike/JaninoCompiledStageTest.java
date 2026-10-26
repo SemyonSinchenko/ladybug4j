@@ -21,7 +21,7 @@ import org.junit.jupiter.api.Test;
 /**
  * Proves a Janino-compiled stage, running under the production flag set, can operate on Arrow-owned
  * buffers through the production owner/lease boundary's bounded segments. The generated source
- * deliberately uses only plain Java constructs: this is the shape stage 17's generated classes will
+ * deliberately uses only plain Java constructs: this is the shape stage 21's generated classes will
  * have.
  */
 class JaninoCompiledStageTest {

@@ -16,7 +16,7 @@ The full 30-query target requires a small but important set of blocking and spec
 - Account all blocking state with the query memory governor and fail with a managed memory error. Spilling contracts exist but remain placeholders for SF1 unless measured memory requires implementation.
 - Add end-to-end plans for all 30 queries without dispatching on query text/number. Any specialized operator is selected from logical shape and semantic proof.
 - Differential-test duplicates, nulls, empty input, grouping, unordered results, top-k ties, multiple workers, early exit, memory limits, and every expected benchmark result.
-- Keep full sort, arbitrary composite/nested keys, distinct aggregates beyond count, outer/mark joins, broad hash join, and spill implementation as placeholders unless future workloads require them.
+- Keep full sort, arbitrary composite/nested keys, distinct aggregates beyond count, outer/mark joins, hash join on non-ID keys (the ID-keyed hash join and SIP are stage 20), and spill implementation as placeholders unless future workloads require them.
 
 Acceptance requires all 30 benchmark queries to pass native-oracle correctness through scalar execution; generated execution must pass the same suite when enabled.
 

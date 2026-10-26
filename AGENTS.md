@@ -4,7 +4,7 @@
 
 Ladybug4j is a research prototype for a read-only Java reimplementation of selected Ladybug behavior, plus an experiment in query-specific Vector API code generation. It is not a production database yet.
 
-As of 2026-10-13, the Gradle build and the native-shaped module tree exist. OpenSpec stages 01–03 are implemented and their proposals are archived: 01 reproducible baseline/tooling, 02 native-shaped contracts with safe placeholders, 03 F0 native-format read (primitive serialization, page access, header inspection). The delivered compatibility level is F0 only; every higher claim (W0, F1, I0, F2-HASH, F2-ART, Q1) is still a placeholder. Stages 04–20 exist as ordered proposals under `openspec/changes/` and must not have implementation code yet. Verify current progress against `openspec/changes/archive/` rather than this guide before assuming what exists.
+As of 2026-10-26, OpenSpec stages 01–13 are implemented and archived: baseline/tooling, native-shaped contracts, F0 format read, W0 WAL inspection, the vector memory model, catalog, node columns, byte-string kernels, CSR relationships, indexes, Cypher parser, binder/functions, and the logical planner. Nothing executes a query end to end yet. There is no physical runtime, scalar engine, optimizer, or codegen, and no performance measurement exists. Stages 14–24 are ordered proposals under `openspec/changes/` and must not have implementation code yet. Stages 14–16 and 20 were inserted after a design review: plan representation for optimization, vector-memory hot paths, native read paths, and ID-keyed hash join with SIP. The former stages 14–20 were renumbered; `openspec/README.md` maps the old numbers used in archived documents to the current ones. Check `support-matrix.json` for the exact compatibility claims, and verify current progress against `openspec/changes/archive/` rather than this guide before assuming what exists.
 
 Optimize for:
 
@@ -144,6 +144,49 @@ These rules are mandatory, including in prototype code.
 - Cross-thread publication must establish a happens-before edge through scheduler state/queues.
 - On failure or cancellation, cancel siblings, join tasks, close untransferred leases and pins, discard local sink state, and return no accidentally owned partial result.
 - Track native bytes, high-water marks, allocations, retains/releases, page pins, wrappers/views, compactions, and copied bytes.
+
+## Hot paths: object graph, GC pressure, and allocation
+
+These rules apply to all new code and to every change that touches existing code on a hot path. Some existing code violates them; stages 15–16 track those cases. Do not copy patterns from that code.
+
+A hot path is any loop that runs per row, value, edge, page, or steady-state batch: storage decode, CSR expansion, index probes, selection handling, expression kernels, generated stages, operators, and sink updates. Planner and optimizer enumeration loops are plan-time hot paths.
+
+### Allocation budget
+
+- **Per row/value/edge:** no Java objects of any kind. That excludes records such as `InternalId`, boxed primitives, `Optional`, iterators, lambdas or captured closures, varargs arrays, `String`, and exceptions used for control flow.
+- **Per steady-state batch:** no native allocation, no `Arena` creation or close, no governor or scope registration, and no new heap array. A borrowed batch may allocate only a small documented constant of shell objects.
+- **Per morsel:** a bounded number of small objects is acceptable.
+- **Per query/prepare:** setup allocation is fine but must be bounded by plan size, not data size.
+- **Steady-state reuse:** reuse page buffers, scratch arrays, selection buffers, and output vectors across batches. Do not allocate a `byte[]` per page read or a heap array per batch. Avoid per-batch arrays large enough to become G1 humongous objects.
+- **Selections:** refine selections in place in reusable scratch. Do not build a new selection from a heap array per batch.
+
+### Object graph shape
+
+- The number of live heap objects must scale with plan size and worker count, never with rows, edges, pages, or distinct keys. GC marking cost then stays independent of data volume.
+- Large or long-lived data structures use off-heap or primitive-array SoA layouts, accounted by the memory governor. This covers hash tables, rebuilt indexes, dictionaries, adjacency, aggregate/distinct state, and result buffers. Do not use `HashMap<Long, …>`, `List<InternalId>`, per-entry node objects, or collections of boxed keys for data-sized state.
+- Records and small immutable objects are right for plans, catalog entries, metadata, and diagnostics. They are wrong for values.
+- Structural `equals`/`hashCode` on large record trees is O(tree size). Cache hash codes and unique names, and use operator IDs or identity rather than repeated structural comparison in enumeration loops.
+- Execution data stays as bytes, offsets, and primitive buffers. Create `java.lang.String` only at API, TUI, and diagnostic boundaries.
+
+### Loop shape the JIT can optimize
+
+- Validate once per batch, then loop raw. Check lease/generation state, bounds, offsets, and overflow at the batch or view boundary. Inner loops then use final local copies of segments, primitive `int` indices, and counted loops so C2 can hoist loads, eliminate range checks, and vectorize.
+- Keep these out of inner loops:
+  - `synchronized`, locks, atomics, `LongAdder`, and volatile reads or writes;
+  - governor, scope, or lease calls;
+  - filesystem calls such as `Files.exists`;
+  - logging and string building;
+  - `Math.*Exact` on values already proven in range;
+  - per-value interface dispatch.
+- Do a dispatch per page or per batch, not per value. Keep call sites monomorphic: for example, do not mix heap and native `MemorySegment` implementations at one kernel call site.
+- Build exception messages only on the failure path. A diagnostic must not cost anything when no error occurs.
+- Prefer word-at-a-time bit manipulation and bulk little-endian loads over byte-by-byte assembly or per-value division and modulo.
+- Counters and profiling state are worker-local primitives, merged at morsel or pipeline boundaries, never contended per row.
+
+### Evidence
+
+- A change to a hot path adds or updates an allocation-budget test that measures per-thread allocated bytes with the JDK `ThreadMXBean`. It asserts the budget above for steady-state batches.
+- When performance is the point of a change, run a focused, bounded JMH case with the GC profiler. Report time per operation and allocation per operation with the exact scope. Never present a smoke result as a full benchmark conclusion.
 
 ## Native format and safety
 

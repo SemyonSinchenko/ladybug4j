@@ -62,7 +62,7 @@ The JVM concept vocabulary maps to the native-shaped runtime as follows; impleme
 
 A generated-block boundary, a physical-operator boundary, and a pipeline/task boundary are distinct. CSR expansion always ends a straight-line generated block, remains a visible physical operator, and cuts a pipeline only when its variable-cardinality/state contract requires a separate source or sink.
 
-The roadmap deliberately follows a native-storage-first sequence rather than the in-memory-first experimental slice in the concept documents. Generic broad hash join and read-only shadow parsing are not part of the initial benchmark path; both remain explicit placeholders. Any shadow artifact causes normal database open to refuse without mutation.
+The roadmap deliberately follows a native-storage-first sequence rather than the in-memory-first experimental slice in the concept documents. The native plan shape joins neighbour properties and closes cycles with hash joins on node internal IDs, so an ID-keyed hash join with semi-mask SIP is part of the benchmark path (stage 20). Hash join on non-ID keys, outer/mark joins, and read-only shadow parsing are not; they remain explicit placeholders. Any shadow artifact causes normal database open to refuse without mutation.
 
 ## Fixed decisions
 
@@ -115,15 +115,31 @@ A placeholder consists of the correctly located public contract, semantic docume
 | 11 | `11-add-cypher-parser` | Copied/attributed grammar and benchmark syntax AST |
 | 12 | `12-add-binder-and-functions` | Catalog binding, types, nullability, benchmark functions |
 | 13 | `13-add-logical-planner` | Native-shaped query graph/logical plans |
-| 14 | `14-add-graph-optimizer` | Pushdown, join/expand order, factorization, SIP, specialized rewrites |
-| 15 | `15-add-scalar-expression-engine` | Independent scalar semantic oracle |
-| 16 | `16-add-physical-pipeline-runtime` | Native-shaped physical operators and X100 pipelines |
-| 17 | `17-add-generated-simd-stages` | Query-specific Janino fusion and manual SIMD |
-| 18 | `18-add-benchmark-query-operators` | Distinct/group/top-k/existence behavior needed by all 30 queries |
-| 19 | `19-add-shell-and-differential-validation` | Java shell and Python native-oracle fuzzing |
-| 20 | `20-run-ldbc-benchmark` | Warm/cold wall-time and peak-RSS comparison |
+| 14 | `14-prepare-logical-plans-for-optimization` | Checkpoint plan validation, copy-on-write rewrites, cost/cardinality side tables, public plan assembly, SIP/top-k/index-lookup/semi-mask plan shape |
+| 15 | `15-tighten-vector-memory-hot-paths` | Owner-level arenas, writable selections, validated batch views, no per-row objects, allocation budgets |
+| 16 | `16-optimize-native-read-paths` | Bounded page reuse, batched CSR headers, direct decode into vectors, snapshot-boundary WAL checks |
+| 17 | `17-add-graph-optimizer` | Pushdown, join/expand order, factorization, SIP, specialized rewrites |
+| 18 | `18-add-scalar-expression-engine` | Independent scalar semantic oracle |
+| 19 | `19-add-physical-pipeline-runtime` | Native-shaped physical operators and X100 pipelines |
+| 20 | `20-add-id-hash-join-and-semi-masks` | ID-keyed hash join build/probe and semi-mask SIP |
+| 21 | `21-add-generated-simd-stages` | Query-specific Janino fusion and manual SIMD |
+| 22 | `22-add-benchmark-query-operators` | Distinct/group/top-k/existence behavior needed by all 30 queries |
+| 23 | `23-add-shell-and-differential-validation` | Java shell and Python native-oracle fuzzing |
+| 24 | `24-run-ldbc-benchmark` | Warm/cold wall-time and peak-RSS comparison |
 
 Stages are ordered for a weaker implementation model. A later change may rely only on accepted behavior from earlier changes.
+
+Stages 14–16 and 20 were inserted after stage 13 was archived, following a review of plan representation, hot-path allocation, and storage read costs. The earlier stages 14–20 were renumbered; archived documents keep their original numbers:
+
+| Archived reference | Current stage |
+|---|---|
+| stage 14 (optimizer) | 17 |
+| stage 15 (scalar expression engine) | 18 |
+| stage 16 (physical pipeline runtime) | 19 |
+| stage 17 (generated SIMD stages) | 21 |
+| stage 18 (benchmark query operators) | 22 |
+| stage 19 (shell and differential validation) | 23 |
+| stage 20 (LDBC benchmark) | 24 |
 
 ## Cross-cutting invariants
 
