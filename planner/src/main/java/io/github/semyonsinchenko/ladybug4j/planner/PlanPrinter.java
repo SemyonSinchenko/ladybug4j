@@ -1,0 +1,128 @@
+package io.github.semyonsinchenko.ladybug4j.planner;
+
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.CrossProduct;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Extend;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Filter;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.HashJoin;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Intersect;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.ScanNodeTable;
+import java.util.List;
+
+/**
+ * Deterministic plan text (design D6): native {@code LogicalOperator::toString} layout with
+ * structural operator IDs, schemas by unique name, and alternatives; and native {@code
+ * LogicalPlanUtil::encodeJoin}.
+ */
+final class PlanPrinter {
+
+  private PlanPrinter() {}
+
+  static String explain(LogicalOperator root) {
+    StringBuilder out = new StringBuilder();
+    explain(root, 0, new int[] {0}, out);
+    return out.toString();
+  }
+
+  private static void explain(
+      LogicalOperator operator, int depth, int[] nextId, StringBuilder out) {
+    String padding = " ".repeat(depth * 4);
+    out.append(padding)
+        .append('#')
+        .append(nextId[0]++)
+        .append(' ')
+        .append(operator.type().printName())
+        .append('[')
+        .append(operator.printExpressions())
+        .append("]\n");
+    out.append(padding).append("  schema: ").append(schema(operator.schema())).append('\n');
+    if (!operator.alternatives().isEmpty()) {
+      out.append(padding).append("  alternatives: ");
+      List<PhysicalAlternative> alternatives = operator.alternatives();
+      for (int i = 0; i < alternatives.size(); i++) {
+        out.append(i == 0 ? "" : ", ").append(alternatives.get(i).render());
+      }
+      out.append('\n');
+    }
+    List<LogicalOperator> children = operator.children();
+    if (children.size() == 1) {
+      explain(children.getFirst(), depth, nextId, out);
+    } else {
+      for (LogicalOperator child : children) {
+        out.append(padding).append("CHILD:\n");
+        explain(child, depth + 1, nextId, out);
+      }
+    }
+  }
+
+  /** {@code g<pos>[flat|single]{in-scope unique names}} per group. */
+  static String schema(Schema schema) {
+    StringBuilder out = new StringBuilder();
+    for (int pos = 0; pos < schema.groups().size(); pos++) {
+      FactorizationGroup group = schema.group(pos);
+      out.append(pos == 0 ? "" : " ").append('g').append(pos);
+      if (group.singleState()) {
+        out.append("(single)");
+      } else if (group.flat()) {
+        out.append("(flat)");
+      }
+      out.append('{');
+      List<BoundExpression> inScope = schema.expressionsInScope(pos);
+      for (int i = 0; i < inScope.size(); i++) {
+        out.append(i == 0 ? "" : ",").append(inScope.get(i).uniqueName());
+      }
+      out.append('}');
+    }
+    return out.toString();
+  }
+
+  /** Native {@code LogicalPlanUtil::encodeJoin}: only joins, extends, scans, and filters show. */
+  static String encodeJoin(LogicalOperator root) {
+    StringBuilder out = new StringBuilder();
+    encode(root, out);
+    return out.toString();
+  }
+
+  private static void encode(LogicalOperator operator, StringBuilder out) {
+    switch (operator) {
+      case CrossProduct crossProduct -> {
+        out.append("CP()");
+        encodeChildren(crossProduct.children(), out);
+      }
+      case Intersect intersect -> {
+        out.append("I(").append(intersect.intersectNodeId().render()).append(')');
+        encodeChildren(intersect.children(), out);
+      }
+      case HashJoin hashJoin -> {
+        out.append("HJ(").append(hashJoin.printExpressions()).append(')');
+        encodeChildren(hashJoin.children(), out);
+      }
+      case Extend extend -> {
+        out.append("E(").append(extend.nbrNode().render()).append(')');
+        encode(extend.child(), out);
+      }
+      case ScanNodeTable scan ->
+          out.append(scan.scanType() == ScanNodeTableType.SCAN ? "S" : "IndexScan")
+              .append('(')
+              .append(scan.node().internalId().rawVariableName())
+              .append(')');
+      case Filter filter -> {
+        out.append("Filter()");
+        encode(filter.child(), out);
+      }
+      default -> {
+        for (LogicalOperator child : operator.children()) {
+          encode(child, out);
+        }
+      }
+    }
+  }
+
+  private static void encodeChildren(List<LogicalOperator> children, StringBuilder out) {
+    for (LogicalOperator child : children) {
+      out.append('{');
+      encode(child, out);
+      out.append('}');
+    }
+  }
+}

@@ -1,0 +1,41 @@
+encodeJoin HJ(tc._ID){HJ(l._ID){E(tc)E(t)E(l)S(p)}{Filter()S(l)}}{Filter()S(tc)}
+#0 PROJECTION[has_people]
+  schema: g0{GREATER_THAN(COUNT(DISTINCT _6_p.ID),_16_0)}
+#1 AGGREGATE[Group By [], Aggregate [COUNT(DISTINCT p.ID), ]]
+  schema: g0{COUNT(DISTINCT _6_p.ID)}
+  alternatives: Existence
+#2 PROJECTION[p.ID]
+  schema: g0(flat){_6_p.ID} g1{} g2(flat){} g3{} g4{} g5{}
+#3 HASH_JOIN[tc._ID]
+  schema: g0(flat){_6_p._ID,_6_p.ID} g1{_10_l._ID,_10_l.name} g2(flat){_0_t._ID} g3{_2_tc._ID,_2_tc.name} g4{} g5{}
+  alternatives: SemiMask(_2_tc._ID)
+CHILD:
+    #4 HASH_JOIN[l._ID]
+      schema: g0(flat){_6_p._ID,_6_p.ID} g1{_10_l._ID,_10_l.name} g2(flat){_0_t._ID} g3{_2_tc._ID} g4{}
+      alternatives: SemiMask(_10_l._ID)
+    CHILD:
+        #5 EXTEND[t-->tc]
+          schema: g0(flat){_6_p._ID,_6_p.ID} g1{_10_l._ID} g2(flat){_0_t._ID} g3{_2_tc._ID}
+          alternatives: PackedExtend
+        #6 FLATTEN[]
+          schema: g0(flat){_6_p._ID,_6_p.ID} g1{_10_l._ID} g2(flat){_0_t._ID}
+        #7 EXTEND[p-->t]
+          schema: g0(flat){_6_p._ID,_6_p.ID} g1{_10_l._ID} g2{_0_t._ID}
+          alternatives: PackedExtend
+        #8 EXTEND[p-->l]
+          schema: g0(flat){_6_p._ID,_6_p.ID} g1{_10_l._ID}
+          alternatives: PackedExtend
+        #9 FLATTEN[]
+          schema: g0(flat){_6_p._ID,_6_p.ID}
+        #10 SCAN_NODE_TABLE[p._ID p.ID]
+          schema: g0{_6_p._ID,_6_p.ID}
+    CHILD:
+        #11 FILTER[EQUALS(l.name,Manila)]
+          schema: g0{_10_l._ID,_10_l.name}
+        #12 SCAN_NODE_TABLE[l._ID l.name]
+          schema: g0{_10_l._ID,_10_l.name}
+CHILD:
+    #13 FILTER[EQUALS(tc.name,BritishRoyalty)]
+      schema: g0{_2_tc._ID,_2_tc.name}
+    #14 SCAN_NODE_TABLE[tc._ID tc.name]
+      schema: g0{_2_tc._ID,_2_tc.name}

@@ -1,0 +1,37 @@
+encodeJoin HJ(p._ID){HJ(t._ID){E(p)E(t)S(f)}{Filter()S(t)}}{Filter()S(p)}
+#0 PROJECTION[has_forum]
+  schema: g0{GREATER_THAN(COUNT(DISTINCT _0_f.ID),_12_0)}
+#1 AGGREGATE[Group By [], Aggregate [COUNT(DISTINCT f.ID), ]]
+  schema: g0{COUNT(DISTINCT _0_f.ID)}
+  alternatives: Existence
+#2 PROJECTION[f.ID]
+  schema: g0(flat){_0_f.ID} g1{} g2{} g3{} g4{}
+#3 HASH_JOIN[p._ID]
+  schema: g0(flat){_0_f._ID,_0_f.ID} g1{_6_t._ID,_6_t.name} g2{_2_p._ID,_2_p.ID} g3{} g4{}
+  alternatives: SemiMask(_2_p._ID)
+CHILD:
+    #4 HASH_JOIN[t._ID]
+      schema: g0(flat){_0_f._ID,_0_f.ID} g1{_6_t._ID,_6_t.name} g2{_2_p._ID} g3{}
+      alternatives: SemiMask(_6_t._ID)
+    CHILD:
+        #5 EXTEND[f-->p]
+          schema: g0(flat){_0_f._ID,_0_f.ID} g1{_6_t._ID} g2{_2_p._ID}
+          alternatives: PackedExtend
+        #6 EXTEND[f-->t]
+          schema: g0(flat){_0_f._ID,_0_f.ID} g1{_6_t._ID}
+          alternatives: PackedExtend
+        #7 FLATTEN[]
+          schema: g0(flat){_0_f._ID,_0_f.ID}
+        #8 SCAN_NODE_TABLE[f._ID f.ID]
+          schema: g0{_0_f._ID,_0_f.ID}
+    CHILD:
+        #9 FILTER[EQUALS(t.name,Benjamin_Franklin)]
+          schema: g0{_6_t._ID,_6_t.name}
+        #10 SCAN_NODE_TABLE[t._ID t.name]
+          schema: g0{_6_t._ID,_6_t.name}
+CHILD:
+    #11 FILTER[EQUALS(p.ID,10995116287854)]
+      schema: g0{_2_p._ID,_2_p.ID}
+    #12 SCAN_NODE_TABLE[p._ID p.ID]
+      schema: g0{_2_p._ID,_2_p.ID}
+      alternatives: PrimaryKeyLookup(_2_p.ID=10995116287854)

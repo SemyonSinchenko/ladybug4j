@@ -1,0 +1,90 @@
+package io.github.semyonsinchenko.ladybug4j.planner;
+
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.LiteralExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpression;
+import java.util.Objects;
+
+/**
+ * A physical access form that is logically legal for one operator but not chosen by the planner.
+ * The operator's own form (node scan, extend, hash join, aggregate) is always the default; the
+ * optimizer and physical mapper select among the candidates using statistics and index
+ * availability, which the planner does not see.
+ *
+ * <p>Lifetime: immutable plan state ({@code IMMUTABLE_PLAN}).
+ */
+public sealed interface PhysicalAlternative {
+
+  /** Stable rendering for explain output. */
+  String render();
+
+  /**
+   * A single-table primary-key equality with a non-null constant: the scan may become a primary-key
+   * index lookup. Whether the index is native, rebuilt, or unavailable is decided later.
+   */
+  record PrimaryKeyLookupCandidate(PropertyExpression key, LiteralExpression value)
+      implements PhysicalAlternative {
+
+    public PrimaryKeyLookupCandidate {
+      Objects.requireNonNull(key, "key");
+      Objects.requireNonNull(value, "value");
+    }
+
+    @Override
+    public String render() {
+      return "PrimaryKeyLookup(" + key.uniqueName() + "=" + value.render() + ")";
+    }
+  }
+
+  /** The extension may read packed CSR adjacency (native {@code LogicalPackedExtend}). */
+  record PackedExtendCandidate() implements PhysicalAlternative {
+    @Override
+    public String render() {
+      return "PackedExtend";
+    }
+  }
+
+  /** A two-key cycle-closing hash join may instead intersect adjacency at this node. */
+  record IntersectCandidate(PropertyExpression intersectNodeId) implements PhysicalAlternative {
+
+    public IntersectCandidate {
+      Objects.requireNonNull(intersectNodeId, "intersectNodeId");
+    }
+
+    @Override
+    public String render() {
+      return "Intersect(" + intersectNodeId.uniqueName() + ")";
+    }
+  }
+
+  /** The build side's node IDs may semi-mask the probe-side scan of this node. */
+  record SemiMaskCandidate(PropertyExpression nodeId) implements PhysicalAlternative {
+
+    public SemiMaskCandidate {
+      Objects.requireNonNull(nodeId, "nodeId");
+    }
+
+    @Override
+    public String render() {
+      return "SemiMask(" + nodeId.uniqueName() + ")";
+    }
+  }
+
+  /**
+   * A keyless count consumed only by {@code > 0}: an existence check that may stop at the first
+   * qualifying row.
+   */
+  record ExistenceCandidate() implements PhysicalAlternative {
+    @Override
+    public String render() {
+      return "Existence";
+    }
+  }
+
+  /** A keyless count of rows or internal IDs over an unfiltered pattern: a direct count. */
+  record DirectCountCandidate() implements PhysicalAlternative {
+    @Override
+    public String render() {
+      return "DirectCount";
+    }
+  }
+}

@@ -1,0 +1,30 @@
+encodeJoin HJ(post._ID){HJ(org._ID){E(post)E(org)S(person)}{S(org)}}{Filter()S(post)}
+#0 PROJECTION[person.firstName,person.lastName,org.name]
+  schema: g0(flat){_4_person.firstName,_4_person.lastName} g1{_8_org.name} g2{} g3{} g4{}
+#1 HASH_JOIN[post._ID]
+  schema: g0(flat){_4_person._ID,_4_person.firstName,_4_person.lastName} g1{_8_org._ID,_8_org.name} g2{_0_post._ID,_0_post.ID} g3{} g4{}
+  alternatives: SemiMask(_0_post._ID)
+CHILD:
+    #2 HASH_JOIN[org._ID]
+      schema: g0(flat){_4_person._ID,_4_person.firstName,_4_person.lastName} g1{_8_org._ID,_8_org.name} g2{_0_post._ID} g3{}
+      alternatives: SemiMask(_8_org._ID)
+    CHILD:
+        #3 EXTEND[person<--post]
+          schema: g0(flat){_4_person._ID,_4_person.firstName,_4_person.lastName} g1{_8_org._ID} g2{_0_post._ID}
+          alternatives: PackedExtend
+        #4 EXTEND[person-->org]
+          schema: g0(flat){_4_person._ID,_4_person.firstName,_4_person.lastName} g1{_8_org._ID}
+          alternatives: PackedExtend
+        #5 FLATTEN[]
+          schema: g0(flat){_4_person._ID,_4_person.firstName,_4_person.lastName}
+        #6 SCAN_NODE_TABLE[person._ID person.firstName,person.lastName]
+          schema: g0{_4_person._ID,_4_person.firstName,_4_person.lastName}
+    CHILD:
+        #7 SCAN_NODE_TABLE[org._ID org.name]
+          schema: g0{_8_org._ID,_8_org.name}
+CHILD:
+    #8 FILTER[EQUALS(post.ID,962077547172)]
+      schema: g0{_0_post._ID,_0_post.ID}
+    #9 SCAN_NODE_TABLE[post._ID post.ID]
+      schema: g0{_0_post._ID,_0_post.ID}
+      alternatives: PrimaryKeyLookup(_0_post.ID=962077547172)

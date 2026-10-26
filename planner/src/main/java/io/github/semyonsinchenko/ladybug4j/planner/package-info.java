@@ -1,8 +1,10 @@
 /**
- * Planner contracts: logical operators and logical plans.
+ * The logical planner: native-shaped logical operators with factorization schemas, the
+ * deterministic statistics-free reference plan of a bound read-only statement, physical
+ * alternatives recorded as candidates, and the join-order enumeration the optimizer chooses from.
  *
  * <p>Native counterpart: {@code src/planner} and {@code src/include/planner} of Ladybug {@code
- * v0.21.1}. The contracts are name-level structural types; executable planning behavior arrives
- * with a later roadmap stage.
+ * v0.21.1}. Cost-based join ordering and physical access selection are optimizer scope; see {@code
+ * docs/planner.md}.
  */
 package io.github.semyonsinchenko.ladybug4j.planner;

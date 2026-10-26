@@ -1,0 +1,30 @@
+encodeJoin HJ(l._ID){E(l)E(p)Filter()S(c)}{Filter()S(l)}
+#0 PROJECTION[num_comments]
+  schema: g0{COUNT(DISTINCT _0_c.ID)}
+#1 AGGREGATE[Group By [], Aggregate [num_comments, ]]
+  schema: g0{COUNT(DISTINCT _0_c.ID)}
+#2 PROJECTION[c.ID]
+  schema: g0(flat){_0_c.ID} g1(flat){} g2{} g3{}
+#3 HASH_JOIN[l._ID]
+  schema: g0(flat){_0_c._ID,_0_c.content,_0_c.ID} g1(flat){_2_p._ID} g2{_6_l._ID,_6_l.name} g3{}
+  alternatives: SemiMask(_6_l._ID)
+CHILD:
+    #4 EXTEND[p-->l]
+      schema: g0(flat){_0_c._ID,_0_c.content,_0_c.ID} g1(flat){_2_p._ID} g2{_6_l._ID}
+      alternatives: PackedExtend
+    #5 FLATTEN[]
+      schema: g0(flat){_0_c._ID,_0_c.content,_0_c.ID} g1(flat){_2_p._ID}
+    #6 EXTEND[c-->p]
+      schema: g0(flat){_0_c._ID,_0_c.content,_0_c.ID} g1{_2_p._ID}
+      alternatives: PackedExtend
+    #7 FLATTEN[]
+      schema: g0(flat){_0_c._ID,_0_c.content,_0_c.ID}
+    #8 FILTER[IS_NOT_NULL(c.content)]
+      schema: g0{_0_c._ID,_0_c.content,_0_c.ID}
+    #9 SCAN_NODE_TABLE[c._ID c.content,c.ID]
+      schema: g0{_0_c._ID,_0_c.content,_0_c.ID}
+CHILD:
+    #10 FILTER[EQUALS(l.name,Berlin)]
+      schema: g0{_6_l._ID,_6_l.name}
+    #11 SCAN_NODE_TABLE[l._ID l.name]
+      schema: g0{_6_l._ID,_6_l.name}

@@ -1,0 +1,35 @@
+encodeJoin HJ(o._ID){HJ(t._ID){E(o)E(t)S(p)}{Filter()S(t)}}{Filter()S(o)}
+#0 PROJECTION[num_p]
+  schema: g0{COUNT(DISTINCT _0_p.ID)}
+#1 AGGREGATE[Group By [], Aggregate [num_p, ]]
+  schema: g0{COUNT(DISTINCT _0_p.ID)}
+#2 PROJECTION[p.ID]
+  schema: g0(flat){_0_p.ID} g1{} g2{} g3{} g4{}
+#3 HASH_JOIN[o._ID]
+  schema: g0(flat){_0_p._ID,_0_p.ID} g1{_6_t._ID,_6_t.name} g2{_2_o._ID,_2_o.name} g3{} g4{}
+  alternatives: SemiMask(_2_o._ID)
+CHILD:
+    #4 HASH_JOIN[t._ID]
+      schema: g0(flat){_0_p._ID,_0_p.ID} g1{_6_t._ID,_6_t.name} g2{_2_o._ID} g3{}
+      alternatives: SemiMask(_6_t._ID)
+    CHILD:
+        #5 EXTEND[p-->o]
+          schema: g0(flat){_0_p._ID,_0_p.ID} g1{_6_t._ID} g2{_2_o._ID}
+          alternatives: PackedExtend
+        #6 EXTEND[p-->t]
+          schema: g0(flat){_0_p._ID,_0_p.ID} g1{_6_t._ID}
+          alternatives: PackedExtend
+        #7 FLATTEN[]
+          schema: g0(flat){_0_p._ID,_0_p.ID}
+        #8 SCAN_NODE_TABLE[p._ID p.ID]
+          schema: g0{_0_p._ID,_0_p.ID}
+    CHILD:
+        #9 FILTER[EQUALS(t.name,William_Shakespeare)]
+          schema: g0{_6_t._ID,_6_t.name}
+        #10 SCAN_NODE_TABLE[t._ID t.name]
+          schema: g0{_6_t._ID,_6_t.name}
+CHILD:
+    #11 FILTER[EQUALS(o.name,The_Oxford_Educational_Institutions)]
+      schema: g0{_2_o._ID,_2_o.name}
+    #12 SCAN_NODE_TABLE[o._ID o.name]
+      schema: g0{_2_o._ID,_2_o.name}

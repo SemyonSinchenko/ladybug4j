@@ -1,0 +1,23 @@
+encodeJoin HJ(post._ID){E(post)Filter()Filter()S(p)}{Filter()S(post)}
+#0 PROJECTION[post.ID]
+  schema: g0(flat){} g1{_2_post.ID} g2{}
+#1 HASH_JOIN[post._ID]
+  schema: g0(flat){_0_p._ID,_0_p.firstName,_0_p.lastName} g1{_2_post._ID,_2_post.content,_2_post.ID} g2{}
+  alternatives: SemiMask(_2_post._ID)
+CHILD:
+    #2 EXTEND[p<--post]
+      schema: g0(flat){_0_p._ID,_0_p.firstName,_0_p.lastName} g1{_2_post._ID}
+      alternatives: PackedExtend
+    #3 FLATTEN[]
+      schema: g0(flat){_0_p._ID,_0_p.firstName,_0_p.lastName}
+    #4 FILTER[EQUALS(p.lastName,Zhang)]
+      schema: g0{_0_p._ID,_0_p.firstName,_0_p.lastName}
+    #5 FILTER[EQUALS(p.firstName,Lei)]
+      schema: g0{_0_p._ID,_0_p.firstName,_0_p.lastName}
+    #6 SCAN_NODE_TABLE[p._ID p.firstName,p.lastName]
+      schema: g0{_0_p._ID,_0_p.firstName,_0_p.lastName}
+CHILD:
+    #7 FILTER[CONTAINS(post.content,Zulu)]
+      schema: g0{_2_post._ID,_2_post.content,_2_post.ID}
+    #8 SCAN_NODE_TABLE[post._ID post.content,post.ID]
+      schema: g0{_2_post._ID,_2_post.content,_2_post.ID}

@@ -80,6 +80,10 @@ both Gradle dependencies and compiled bytecode):
 6. `parser` never references `processor` or `codegen`; storage code never references Arrow;
    generated-code packages never reference storage or buffer-adapter internals.
 7. `benchmark` and `spike` sit outside the runtime graph; runtime modules cannot depend on them.
+8. `planner` sees `parser` and `function` because the bound model's signatures carry parser enums
+   (`ExpressionType`, `MatchClauseType`, `SourceSpan`) and resolved function overloads, as native
+   `src/planner` includes `function/` and `parser/` headers. It never sees `storage`: index
+   availability is recorded as a candidate and resolved after planning (stage 13).
 
 ## 5. Contract inventory
 
@@ -278,8 +282,24 @@ native counterpart to claim.
 | `LBJ-parser-unsupported-statements` | `parser.UnsupportedSyntax (statement category)` | statement dispatch of `src/parser/transformer.cpp` | deferred: every non-QUERY statement and EXPLAIN/PROFILE |
 | `LBJ-parser-unsupported-syntax` | `parser.UnsupportedSyntax` | JVM-specific (no native counterpart) | stable feature identifiers |
 | `LBJ-parser-unsupported-syntax-exception` | `parser.UnsupportedSyntaxException` | JVM-specific (no native counterpart) | feature plus source span |
-| `LBJ-planner-logical-operator` | `planner.LogicalOperator` | `src/include/planner/operator/logical_operator.h` | logical operator root |
-| `LBJ-planner-logical-plan` | `planner.LogicalPlan` | `src/include/planner/operator/logical_plan.h` | logical plan root |
+| `LBJ-planner-canonical-retention` | `planner.CanonicalRetention` | `SubgraphPlans::addPlan` in `src/planner/subplans_table.cpp` | statistics-free, cap per root join kind |
+| `LBJ-planner-enumerated-plans` | `planner.EnumeratedPlans` | JVM-specific (no native counterpart) | complete plans plus truncation counts |
+| `LBJ-planner-exception` | `planner.PlannerException` | `RuntimeException` raised in `src/planner/plan/plan_join_order.cpp` | native message with prefix |
+| `LBJ-planner-extend-direction` | `planner.ExtendDirection` | `src/include/common/enums/extend_direction.h` | native codes |
+| `LBJ-planner-factorization-group` | `planner.FactorizationGroup` | `src/include/planner/operator/schema.h` | flat and single-state flags, no multiplier |
+| `LBJ-planner-invariant` | `planner.PlannerInvariantException` | JVM-specific (no native counterpart) | planner defect, never a user diagnostic |
+| `LBJ-planner-join-order-enumerator` | `planner.JoinOrderEnumerator` | `src/planner/plan/plan_join_order.cpp`, `src/include/planner/join_order_enumerator_context.h` | native DP without costs |
+| `LBJ-planner-join-type` | `planner.JoinType` | `src/include/common/enums/join_type.h` | native codes; INNER planned |
+| `LBJ-planner-logical-operator` | `planner.LogicalOperator` | `src/include/planner/operator/logical_operator.h` and the emitted `logical_*` operators | sealed records with native schema rules |
+| `LBJ-planner-logical-operator-type` | `planner.LogicalOperatorType` | `LogicalOperatorType` in `src/include/planner/operator/logical_operator.h` | 62 native ordinals and print names |
+| `LBJ-planner-logical-plan` | `planner.LogicalPlan` | `src/include/planner/operator/logical_plan.h`, `src/planner/operator/logical_plan_util.cpp` | plan root, explain, encodeJoin |
+| `LBJ-planner-physical-alternative` | `planner.PhysicalAlternative` | JVM-specific (no native counterpart) | candidates the optimizer selects from |
+| `LBJ-planner-planner` | `planner.Planner` | `src/include/planner/planner.h`, `src/planner/plan` | statistics-free reference plans |
+| `LBJ-planner-scan-node-table-type` | `planner.ScanNodeTableType` | `src/include/planner/operator/scan/logical_scan_node_table.h` | native codes; SCAN planned |
+| `LBJ-planner-schema` | `planner.Schema` | `src/include/planner/operator/schema.h` | groups and scope |
+| `LBJ-planner-semi-mask-target-type` | `planner.SemiMaskTargetType` | `src/include/planner/operator/sip/semi_mask_target_type.h` | native codes |
+| `LBJ-planner-subgraph-plan-retention` | `planner.SubgraphPlanRetention` | `src/include/planner/subplans_table.h` | retention boundary |
+| `LBJ-planner-unsupported-plans` | `planner.UnsupportedPlans` | `src/planner/plan` clause planners | deferred: optional match, recursive paths, subqueries, multi-part, UNWIND, UNION, table functions, DDL, writes |
 | `LBJ-processor-operator-local-state` | `processor.OperatorLocalState` | `LocalState` in `src/include/processor/operator/physical_operator.h` | worker-local operator state |
 | `LBJ-processor-operator-shared-state` | `processor.OperatorSharedState` | `SharedState` in `src/include/processor/operator/physical_operator.h` | execution-shared operator state |
 | `LBJ-processor-physical-mapper` | `processor.PhysicalMapper` | `src/include/processor/plan_mapper.h`, `src/processor/map` | logical-to-physical mapping |

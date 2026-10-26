@@ -1,0 +1,443 @@
+package io.github.semyonsinchenko.ladybug4j.planner;
+
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.NodeExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.RelExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundMatchClause;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundStatement;
+import io.github.semyonsinchenko.ladybug4j.binder.NormalizedQueryPart;
+import io.github.semyonsinchenko.ladybug4j.binder.QueryGraph;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Extend;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Filter;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Flatten;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Projection;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.ScanNodeTable;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.SortedSet;
+import java.util.TreeMap;
+import java.util.TreeSet;
+
+/**
+ * Port of the native join-order DP of {@code plan_join_order.cpp} over one query graph (design D5):
+ * base node and per-direction relationship scans, exact levels up to {@code
+ * MAX_LEVEL_TO_PLAN_EXACTLY} by index-nested-loop extension, node-ID hash joins (several keys close
+ * a cycle), and worst-case optimal intersection, and the left-deep approximation above.
+ *
+ * <p>Native iterates hash containers and keeps plans by cost; Ladybug4j visits subgraphs and
+ * neighbours in canonical bitset order and delegates retention to a {@link SubgraphPlanRetention}.
+ * Native pruning heuristics that depend on selectivity (the filter-inside-chain gate of {@code
+ * isNodeSequentialOnPlan}, the packed-extend flag) are not applied; they are cost decisions.
+ * Trivial nodes are never joined through their empty scan (see {@link SubqueryGraph}).
+ */
+public final class JoinOrderEnumerator {
+
+  /** Native {@code MAX_LEVEL_TO_PLAN_EXACTLY}. */
+  public static final int MAX_LEVEL_TO_PLAN_EXACTLY = 7;
+
+  /** Native {@code DPLevel::MAX_NUM_SUBGRAPH}, checked with {@code >}. */
+  public static final int MAX_NUM_SUBGRAPH = 128;
+
+  private final PlanBuilder builder;
+  private final SubqueryGraph.QueryGraphContext context;
+  private final SubgraphPlanRetention retention;
+  private final List<TreeMap<SubqueryGraph, List<LogicalOperator>>> levels = new ArrayList<>();
+  private final int[] truncated;
+
+  private JoinOrderEnumerator(PlanBuilder builder, SubgraphPlanRetention retention) {
+    this.builder = builder;
+    this.context = builder.context();
+    this.retention = retention;
+    int maxLevel = context.graph().nodes().size() + context.graph().rels().size() + 1;
+    for (int i = 0; i <= maxLevel; i++) {
+      levels.add(new TreeMap<>());
+    }
+    this.truncated = new int[maxLevel + 1];
+  }
+
+  /**
+   * The legal complete plans of every query graph of {@code statement}, in collection order. Each
+   * plan covers its graph and applies exactly the conjuncts the reference planner assigns to it.
+   *
+   * @throws PlannerException with the native message when a graph has no complete plan
+   */
+  public static List<EnumeratedPlans> enumerate(
+      BoundStatement statement, SubgraphPlanRetention retention) {
+    NormalizedQueryPart part = Planner.singlePart(statement);
+    Map<String, List<PropertyExpression>> properties = PropertyCollector.collect(part);
+    List<EnumeratedPlans> result = new ArrayList<>();
+    for (BoundMatchClause clause : part.readingClauses()) {
+      for (PlanBuilder graphBuilder : Planner.graphBuilders(clause, properties)) {
+        result.add(new JoinOrderEnumerator(graphBuilder, retention).run());
+      }
+    }
+    return result;
+  }
+
+  private EnumeratedPlans run() {
+    QueryGraph graph = context.graph();
+    // The reference plan's steps are the first canonical plans of the subgraphs they cover.
+    QueryGraphPlanner.plan(builder, this::add);
+    for (int nodePos = 0; nodePos < graph.nodes().size(); nodePos++) {
+      add(SubqueryGraph.empty(context).withNode(nodePos), builder.nodeScan(nodePos));
+    }
+    for (int relPos = 0; relPos < graph.rels().size(); relPos++) {
+      for (ExtendDirection direction : PlanBuilder.storageDirections(graph.rels().get(relPos))) {
+        add(SubqueryGraph.empty(context).withRel(relPos), builder.relScan(relPos, direction));
+      }
+    }
+    int maxLevel = levels.size() - 1;
+    for (int level = 2; level < maxLevel; level++) {
+      if (level > MAX_LEVEL_TO_PLAN_EXACTLY) {
+        planInnerJoin(1, level - 1);
+      } else {
+        for (int leftLevel = 1; leftLevel <= level / 2; leftLevel++) {
+          if (leftLevel > 1) {
+            planWorstCaseOptimalJoin(leftLevel, level - leftLevel);
+          }
+          planInnerJoin(leftLevel, level - leftLevel);
+        }
+      }
+    }
+    List<LogicalOperator> complete = new ArrayList<>();
+    for (TreeMap<SubqueryGraph, List<LogicalOperator>> level : levels) {
+      for (Map.Entry<SubqueryGraph, List<LogicalOperator>> entry : level.entrySet()) {
+        if (context.complete(entry.getKey())) {
+          for (LogicalOperator plan : entry.getValue()) {
+            if (!complete.contains(plan)) {
+              PlanValidator.validateGraphPlan(plan, graph, builder.conjuncts());
+              complete.add(plan);
+            }
+          }
+        }
+      }
+    }
+    List<Integer> truncatedPerLevel = new ArrayList<>();
+    for (int count : truncated) {
+      truncatedPerLevel.add(count);
+    }
+    if (complete.isEmpty()) {
+      boolean exceeded = truncatedPerLevel.stream().anyMatch(count -> count > 0);
+      throw new PlannerException(
+          exceeded
+              ? "Runtime exception: Query planning exceeded the join enumeration limits. Try"
+                  + " simplifying the MATCH pattern, splitting it into multiple query parts, or"
+                  + " using a join hint."
+              : "Runtime exception: Unable to construct a complete plan for the query graph.");
+    }
+    return new EnumeratedPlans(graph, complete, truncatedPerLevel);
+  }
+
+  // DP table.
+
+  private List<LogicalOperator> plans(SubqueryGraph subgraph) {
+    return levels.get(subgraph.level()).getOrDefault(subgraph, List.of());
+  }
+
+  private boolean full(SubqueryGraph subgraph, LogicalOperatorType rootType) {
+    TreeMap<SubqueryGraph, List<LogicalOperator>> level = levels.get(subgraph.level());
+    return level.size() > MAX_NUM_SUBGRAPH
+        || retention.isFull(level.getOrDefault(subgraph, List.of()), rootType);
+  }
+
+  /** Native {@code SubPlansTable::addPlan}: a full level rejects even known subgraphs. */
+  private void add(SubqueryGraph subgraph, LogicalOperator plan) {
+    TreeMap<SubqueryGraph, List<LogicalOperator>> level = levels.get(subgraph.level());
+    if (level.size() > MAX_NUM_SUBGRAPH) {
+      truncated[subgraph.level()]++;
+      return;
+    }
+    List<LogicalOperator> retained = level.computeIfAbsent(subgraph, ignored -> new ArrayList<>());
+    if (!retention.offer(retained, plan)) {
+      truncated[subgraph.level()]++;
+    }
+  }
+
+  private void reject(SubqueryGraph subgraph) {
+    truncated[subgraph.level()]++;
+  }
+
+  // Inner joins.
+
+  private void planInnerJoin(int leftLevel, int rightLevel) {
+    for (SubqueryGraph right : List.copyOf(levels.get(rightLevel).keySet())) {
+      for (SubqueryGraph nbr : neighbourSubgraphs(right, leftLevel)) {
+        if (plans(nbr).isEmpty()) {
+          continue;
+        }
+        List<Integer> joinNodes = right.connectedNodePositions(nbr);
+        if (joinNodes.isEmpty()) {
+          continue;
+        }
+        if (tryIndexNestedLoopJoin(right, nbr, joinNodes)) {
+          continue;
+        }
+        planInnerHashJoin(right, nbr, joinNodes, leftLevel != rightLevel);
+      }
+    }
+  }
+
+  /** Native {@code tryPlanINLJoin}: extend a plan by one relationship from a sequential node. */
+  private boolean tryIndexNestedLoopJoin(
+      SubqueryGraph subgraph, SubqueryGraph other, List<Integer> joinNodes) {
+    if (joinNodes.size() > 1) {
+      return false;
+    }
+    if (!subgraph.isSingleRel() && !other.isSingleRel()) {
+      return false;
+    }
+    if (subgraph.isSingleRel() && !other.isSingleRel()) {
+      return tryIndexNestedLoopJoin(other, subgraph, joinNodes);
+    }
+    int relPos = Long.numberOfTrailingZeros(other.rels());
+    RelExpression rel = context.graph().rels().get(relPos);
+    NodeExpression bound = context.graph().nodes().get(joinNodes.getFirst());
+    NodeExpression nbr = builder.node(OperatorSchemas.otherEndpoint(rel, bound));
+    if (!PlanBuilder.canExtendFrom(rel, bound)) {
+      return false;
+    }
+    SubqueryGraph next = subgraph.withRel(relPos);
+    List<BoundExpression> predicates = builder.newlyMatched(List.of(subgraph), next);
+    boolean applied = false;
+    for (LogicalOperator previous : plans(subgraph)) {
+      if (!isNodeSequential(previous, bound) || previous.schema().inScope(nbr.internalId())) {
+        continue;
+      }
+      applied = true;
+      if (full(next, LogicalOperatorType.EXTEND)) {
+        reject(next);
+        continue;
+      }
+      add(next, PlanBuilder.filters(builder.extend(previous, rel, bound, nbr), predicates));
+    }
+    return applied;
+  }
+
+  /**
+   * Native {@code isNodeSequentialOnPlan} without its selectivity gate: the node is the root scan
+   * or bound by an extension, reached through extensions, flattens, filters, and projections.
+   */
+  static boolean isNodeSequential(LogicalOperator plan, NodeExpression node) {
+    LogicalOperator current = plan;
+    boolean boundByExtend = false;
+    while (true) {
+      switch (current) {
+        case Extend extend -> {
+          boundByExtend |= extend.nbrNode().equals(node);
+          current = extend.child();
+        }
+        case Flatten flatten -> current = flatten.child();
+        case Filter filter -> current = filter.child();
+        case Projection projection -> current = projection.child();
+        case ScanNodeTable scan -> {
+          return boundByExtend || scan.node().equals(node);
+        }
+        default -> {
+          return false;
+        }
+      }
+    }
+  }
+
+  /** Native {@code planInnerHashJoin} without cost pruning: every probe/build pair. */
+  private void planInnerHashJoin(
+      SubqueryGraph subgraph, SubqueryGraph other, List<Integer> joinNodes, boolean flip) {
+    if (trivialNodeScan(subgraph) || trivialNodeScan(other)) {
+      return;
+    }
+    SubqueryGraph next = subgraph.union(other);
+    List<PropertyExpression> keys = new ArrayList<>();
+    for (int pos : joinNodes) {
+      keys.add(context.graph().nodes().get(pos).internalId());
+    }
+    List<BoundExpression> predicates = builder.newlyMatched(List.of(subgraph, other), next);
+    for (LogicalOperator left : plans(subgraph)) {
+      for (LogicalOperator right : plans(other)) {
+        addHashJoin(next, left, right, keys, predicates);
+        if (flip) {
+          addHashJoin(next, right, left, keys, predicates);
+        }
+      }
+    }
+  }
+
+  private void addHashJoin(
+      SubqueryGraph next,
+      LogicalOperator probe,
+      LogicalOperator build,
+      List<PropertyExpression> keys,
+      List<BoundExpression> predicates) {
+    for (PropertyExpression key : keys) {
+      if (!probe.schema().inScope(key) || !build.schema().inScope(key)) {
+        return;
+      }
+    }
+    if (full(next, LogicalOperatorType.HASH_JOIN)) {
+      reject(next);
+      return;
+    }
+    LogicalOperator join =
+        keys.size() == 2
+            ? PlanBuilder.closingJoin(probe, build, keys, keys.get(1))
+            : PlanBuilder.hashJoin(probe, build, keys, List.of());
+    add(next, PlanBuilder.filters(join, predicates));
+  }
+
+  private boolean trivialNodeScan(SubqueryGraph subgraph) {
+    return subgraph.isSingleNode() && context.trivial(Long.numberOfTrailingZeros(subgraph.nodes()));
+  }
+
+  // Worst-case optimal joins.
+
+  /** Native {@code planWCOJoin(leftLevel, rightLevel)}. */
+  private void planWorstCaseOptimalJoin(int leftLevel, int rightLevel) {
+    QueryGraph graph = context.graph();
+    for (SubqueryGraph right : List.copyOf(levels.get(rightLevel).keySet())) {
+      TreeMap<Integer, List<RelExpression>> candidates = new TreeMap<>();
+      for (int relPos : relNeighbourPositions(right)) {
+        RelExpression rel = graph.rels().get(relPos);
+        int src = context.nodePos(rel.srcNodeName());
+        int dst = context.nodePos(rel.dstNodeName());
+        boolean srcConnected = right.hasNode(src);
+        boolean dstConnected = right.hasNode(dst);
+        if (srcConnected && dstConnected) {
+          continue; // A closing rel is handled by the inner join.
+        }
+        int intersectPos = srcConnected ? dst : src;
+        candidates.computeIfAbsent(intersectPos, ignored -> new ArrayList<>()).add(rel);
+      }
+      for (Map.Entry<Integer, List<RelExpression>> entry : candidates.entrySet()) {
+        if (entry.getValue().size() == leftLevel) {
+          planWorstCaseOptimalJoin(right, entry.getValue(), graph.nodes().get(entry.getKey()));
+        }
+      }
+    }
+  }
+
+  private void planWorstCaseOptimalJoin(
+      SubqueryGraph subgraph, List<RelExpression> rels, NodeExpression intersectNode) {
+    SubqueryGraph next = subgraph;
+    List<SubqueryGraph> previous = new ArrayList<>(List.of(subgraph));
+    List<PropertyExpression> boundNodeIds = new ArrayList<>();
+    List<LogicalOperator> relPlans = new ArrayList<>();
+    for (RelExpression rel : rels) {
+      NodeExpression bound =
+          builder.node(
+              rel.srcNodeName().equals(intersectNode.uniqueName())
+                  ? rel.dstNodeName()
+                  : rel.srcNodeName());
+      if (!PlanBuilder.canExtendFrom(rel, bound)) {
+        return;
+      }
+      int relPos = context.relPos(rel.uniqueName());
+      SubqueryGraph relGraph = SubqueryGraph.empty(context).withRel(relPos);
+      // Native lists the probe subgraph again here; the rel subgraph is the previous match of the
+      // rel's own filters, which its build plan already applies.
+      previous.add(relGraph);
+      next = next.withRel(relPos);
+      LogicalOperator relPlan = null;
+      for (LogicalOperator candidate : plans(relGraph)) {
+        if (isNodeSequential(candidate, bound)
+            && PlanBuilder.rootScan(candidate) != null
+            && PlanBuilder.rootScan(candidate).node().equals(bound)) {
+          relPlan = candidate;
+          break;
+        }
+      }
+      if (relPlan == null) {
+        return;
+      }
+      boundNodeIds.add(bound.internalId());
+      relPlans.add(relPlan);
+    }
+    List<BoundExpression> predicates = builder.newlyMatched(previous, next);
+    for (LogicalOperator left : plans(subgraph)) {
+      if (left.schema().inScope(intersectNode.internalId())) {
+        continue;
+      }
+      boolean keysBound = true;
+      for (PropertyExpression key : boundNodeIds) {
+        keysBound &= left.schema().inScope(key);
+      }
+      if (!keysBound) {
+        continue;
+      }
+      if (full(next, LogicalOperatorType.INTERSECT)) {
+        reject(next);
+        continue;
+      }
+      LogicalOperator plan =
+          PlanBuilder.intersect(left, relPlans, intersectNode.internalId(), boundNodeIds);
+      add(next, PlanBuilder.filters(plan, predicates));
+    }
+  }
+
+  // Neighbourhoods (native SubqueryGraph::getNbrSubgraphs and helpers), in canonical order.
+
+  private SortedSet<SubqueryGraph> neighbourSubgraphs(SubqueryGraph subgraph, int size) {
+    SortedSet<SubqueryGraph> result = new TreeSet<>();
+    for (int pos : nodeNeighbourPositions(subgraph)) {
+      result.add(SubqueryGraph.empty(context).withNode(pos));
+    }
+    for (int pos : relNeighbourPositions(subgraph)) {
+      result.add(SubqueryGraph.empty(context).withRel(pos));
+    }
+    for (int i = 1; i < size; i++) {
+      SortedSet<SubqueryGraph> grown = new TreeSet<>();
+      for (SubqueryGraph prev : result) {
+        for (int pos : nodeNeighbourPositions(prev)) {
+          if (!subgraph.hasNode(pos)) {
+            grown.add(prev.withNode(pos));
+          }
+        }
+        for (int pos : relNeighbourPositions(prev)) {
+          if (!subgraph.hasRel(pos)) {
+            grown.add(prev.withRel(pos));
+          }
+        }
+      }
+      result = grown;
+    }
+    return result;
+  }
+
+  /** Native {@code getNodeNbrPositions}: endpoints of selected rels not selected as nodes. */
+  private SortedSet<Integer> nodeNeighbourPositions(SubqueryGraph subgraph) {
+    SortedSet<Integer> result = new TreeSet<>();
+    List<RelExpression> rels = context.graph().rels();
+    for (int relPos = 0; relPos < rels.size(); relPos++) {
+      if (!subgraph.hasRel(relPos)) {
+        continue;
+      }
+      int src = context.nodePos(rels.get(relPos).srcNodeName());
+      int dst = context.nodePos(rels.get(relPos).dstNodeName());
+      if (!subgraph.hasNode(src)) {
+        result.add(src);
+      }
+      if (!subgraph.hasNode(dst)) {
+        result.add(dst);
+      }
+    }
+    return result;
+  }
+
+  /** Native {@code getRelNbrPositions}: unselected rels touching a selected or implied node. */
+  private SortedSet<Integer> relNeighbourPositions(SubqueryGraph subgraph) {
+    SortedSet<Integer> result = new TreeSet<>();
+    long nodes = subgraph.allNodes();
+    List<RelExpression> rels = context.graph().rels();
+    for (int relPos = 0; relPos < rels.size(); relPos++) {
+      if (subgraph.hasRel(relPos)) {
+        continue;
+      }
+      int src = context.nodePos(rels.get(relPos).srcNodeName());
+      int dst = context.nodePos(rels.get(relPos).dstNodeName());
+      if ((nodes & (1L << src)) != 0 || (nodes & (1L << dst)) != 0) {
+        result.add(relPos);
+      }
+    }
+    return result;
+  }
+}

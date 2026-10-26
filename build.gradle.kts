@@ -210,6 +210,12 @@ val checkBinderFixtures = tasks.register<Exec>("checkBinderFixtures") {
     commandLine("timeout", "120", "python3", "tools/generate-binder-fixtures.py", "--check")
 }
 
+val checkPlannerFixtures = tasks.register<Exec>("checkPlannerFixtures") {
+    group = "verification"
+    description = "Verifies the committed planner native-fact manifest."
+    commandLine("timeout", "60", "python3", "tools/generate-planner-fixtures.py", "--check")
+}
+
 val checkDependencyEdges = tasks.register("checkDependencyEdges") {
     group = "verification"
     description = "Fails when a declared Gradle project dependency is outside the default-deny edge table."
@@ -341,6 +347,7 @@ tasks.named("check") {
         checkStringKernelFixtures,
         checkParserFixtures,
         checkBinderFixtures,
+        checkPlannerFixtures,
         checkDependencyEdges,
         ":benchmark:compatibilityFixtures",
     )

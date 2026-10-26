@@ -1,0 +1,40 @@
+encodeJoin HJ(o._ID){HJ(p2._ID){E(o)E(p2)Filter()Filter()S(amit)}{S(p2)}}{Filter()S(o)}
+#0 PROJECTION[knows_someone]
+  schema: g0{GREATER_THAN(COUNT(DISTINCT _2_p2.ID),_13_0)}
+#1 AGGREGATE[Group By [], Aggregate [COUNT(DISTINCT p2.ID), ]]
+  schema: g0{COUNT(DISTINCT _2_p2.ID)}
+  alternatives: Existence
+#2 PROJECTION[p2.ID]
+  schema: g0(flat){} g1(flat){_2_p2.ID} g2{} g3{} g4{}
+#3 HASH_JOIN[o._ID]
+  schema: g0(flat){_0_amit._ID,_0_amit.firstName,_0_amit.lastName} g1(flat){_2_p2._ID,_2_p2.ID} g2{_6_o._ID,_6_o.name} g3{} g4{}
+  alternatives: SemiMask(_6_o._ID)
+CHILD:
+    #4 HASH_JOIN[p2._ID]
+      schema: g0(flat){_0_amit._ID,_0_amit.firstName,_0_amit.lastName} g1(flat){_2_p2._ID,_2_p2.ID} g2{_6_o._ID} g3{}
+      alternatives: SemiMask(_2_p2._ID)
+    CHILD:
+        #5 EXTEND[p2-->o]
+          schema: g0(flat){_0_amit._ID,_0_amit.firstName,_0_amit.lastName} g1(flat){_2_p2._ID} g2{_6_o._ID}
+          alternatives: PackedExtend
+        #6 FLATTEN[]
+          schema: g0(flat){_0_amit._ID,_0_amit.firstName,_0_amit.lastName} g1(flat){_2_p2._ID}
+        #7 EXTEND[amit-->p2]
+          schema: g0(flat){_0_amit._ID,_0_amit.firstName,_0_amit.lastName} g1{_2_p2._ID}
+          alternatives: PackedExtend
+        #8 FLATTEN[]
+          schema: g0(flat){_0_amit._ID,_0_amit.firstName,_0_amit.lastName}
+        #9 FILTER[EQUALS(amit.lastName,Singh)]
+          schema: g0{_0_amit._ID,_0_amit.firstName,_0_amit.lastName}
+        #10 FILTER[EQUALS(amit.firstName,Amit)]
+          schema: g0{_0_amit._ID,_0_amit.firstName,_0_amit.lastName}
+        #11 SCAN_NODE_TABLE[amit._ID amit.firstName,amit.lastName]
+          schema: g0{_0_amit._ID,_0_amit.firstName,_0_amit.lastName}
+    CHILD:
+        #12 SCAN_NODE_TABLE[p2._ID p2.ID]
+          schema: g0{_2_p2._ID,_2_p2.ID}
+CHILD:
+    #13 FILTER[EQUALS(o.name,MIT_School_of_Engineering)]
+      schema: g0{_6_o._ID,_6_o.name}
+    #14 SCAN_NODE_TABLE[o._ID o.name]
+      schema: g0{_6_o._ID,_6_o.name}

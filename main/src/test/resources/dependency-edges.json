@@ -38,8 +38,10 @@
     ],
     "planner": [
       "common",
+      "parser",
       "binder",
-      "catalog"
+      "catalog",
+      "function"
     ],
     "optimizer": [
       "common",

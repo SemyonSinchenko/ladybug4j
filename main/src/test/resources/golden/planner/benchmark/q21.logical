@@ -1,0 +1,29 @@
+encodeJoin HJ(p2._ID){E(p2)Filter()S(p)}{Filter()Filter()S(p2)}
+#0 PROJECTION[liked]
+  schema: g0{GREATER_THAN(COUNT(_0_p.ID),_9_0)}
+#1 AGGREGATE[Group By [], Aggregate [COUNT(p.ID), ]]
+  schema: g0{COUNT(_0_p.ID)}
+  alternatives: Existence
+#2 PROJECTION[p.ID]
+  schema: g0(flat){_0_p.ID} g1{} g2{}
+#3 HASH_JOIN[p2._ID]
+  schema: g0(flat){_0_p._ID,_0_p.ID} g1{_2_p2._ID,_2_p2.firstName,_2_p2.lastName} g2{}
+  alternatives: SemiMask(_2_p2._ID)
+CHILD:
+    #4 EXTEND[p<--p2]
+      schema: g0(flat){_0_p._ID,_0_p.ID} g1{_2_p2._ID}
+      alternatives: PackedExtend
+    #5 FLATTEN[]
+      schema: g0(flat){_0_p._ID,_0_p.ID}
+    #6 FILTER[EQUALS(p.ID,1649268446863)]
+      schema: g0{_0_p._ID,_0_p.ID}
+    #7 SCAN_NODE_TABLE[p._ID p.ID]
+      schema: g0{_0_p._ID,_0_p.ID}
+      alternatives: PrimaryKeyLookup(_0_p.ID=1649268446863)
+CHILD:
+    #8 FILTER[EQUALS(p2.lastName,Moore)]
+      schema: g0{_2_p2._ID,_2_p2.firstName,_2_p2.lastName}
+    #9 FILTER[EQUALS(p2.firstName,Bill)]
+      schema: g0{_2_p2._ID,_2_p2.firstName,_2_p2.lastName}
+    #10 SCAN_NODE_TABLE[p2._ID p2.firstName,p2.lastName]
+      schema: g0{_2_p2._ID,_2_p2.firstName,_2_p2.lastName}

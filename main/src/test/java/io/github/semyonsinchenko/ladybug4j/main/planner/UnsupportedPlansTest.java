@@ -1,0 +1,51 @@
+package io.github.semyonsinchenko.ladybug4j.main.planner;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import io.github.semyonsinchenko.ladybug4j.binder.BoundMatchClause;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundRegularQuery;
+import io.github.semyonsinchenko.ladybug4j.binder.NormalizedQueryPart;
+import io.github.semyonsinchenko.ladybug4j.binder.NormalizedSingleQuery;
+import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
+import io.github.semyonsinchenko.ladybug4j.parser.query.MatchClauseType;
+import io.github.semyonsinchenko.ladybug4j.planner.Planner;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+
+/** Unsupported plans fail before any plan is produced (task 3.6). */
+class UnsupportedPlansTest {
+
+  private static void assertUnsupported(String construct, Runnable planning) {
+    UnsupportedFeatureException error =
+        assertThrows(UnsupportedFeatureException.class, planning::run);
+    assertEquals("LBJ-planner-unsupported-plans", error.diagnosticId());
+    assertTrue(error.getMessage().contains(construct), error.getMessage());
+  }
+
+  @Test
+  void optionalMatchIsRejected() {
+    BoundRegularQuery bound =
+        (BoundRegularQuery) PlannerFixtures.bind(PlannerFixtures.benchmarkQuery(1));
+    NormalizedSingleQuery single = bound.singleQueries().getFirst();
+    NormalizedQueryPart part = single.queryParts().getFirst();
+    BoundMatchClause match = part.readingClauses().getFirst();
+    BoundMatchClause optional =
+        new BoundMatchClause(match.collection(), match.predicate(), MatchClauseType.OPTIONAL_MATCH);
+    BoundRegularQuery rewritten =
+        new BoundRegularQuery(
+            List.of(
+                new NormalizedSingleQuery(
+                    List.of(new NormalizedQueryPart(List.of(optional), part.projectionBody())),
+                    single.statementResult())),
+            bound.statementResult(),
+            bound.dependencies());
+    assertUnsupported("optional match", () -> Planner.plan(rewritten));
+  }
+
+  @Test
+  void countOfANodeIsStillPlanned() {
+    PlannerFixtures.plan("MATCH (p:Person) RETURN COUNT(p)");
+  }
+}

@@ -1,0 +1,23 @@
+encodeJoin HJ(f._ID){E(f)Filter()S(p)}{Filter()S(f)}
+#0 DISTINCT[p.ID]
+  schema: g0{_0_p.ID}
+#1 PROJECTION[p.ID]
+  schema: g0(flat){_0_p.ID} g1{} g2{}
+#2 HASH_JOIN[f._ID]
+  schema: g0(flat){_0_p._ID,_0_p.birthday,_0_p.ID} g1{_2_f._ID,_2_f.title} g2{}
+  alternatives: SemiMask(_2_f._ID)
+CHILD:
+    #3 EXTEND[p<--f]
+      schema: g0(flat){_0_p._ID,_0_p.birthday,_0_p.ID} g1{_2_f._ID}
+      alternatives: PackedExtend
+    #4 FLATTEN[]
+      schema: g0(flat){_0_p._ID,_0_p.birthday,_0_p.ID}
+    #5 FILTER[GREATER_THAN(p.birthday,TO_DATE(1990-01-01))]
+      schema: g0{_0_p._ID,_0_p.birthday,_0_p.ID}
+    #6 SCAN_NODE_TABLE[p._ID p.birthday,p.ID]
+      schema: g0{_0_p._ID,_0_p.birthday,_0_p.ID}
+CHILD:
+    #7 FILTER[CONTAINS(f.title,Emilio Fernandez)]
+      schema: g0{_2_f._ID,_2_f.title}
+    #8 SCAN_NODE_TABLE[f._ID f.title]
+      schema: g0{_2_f._ID,_2_f.title}

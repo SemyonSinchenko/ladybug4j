@@ -1,0 +1,31 @@
+encodeJoin HJ(l._ID){E(l)E(o)E(p2)Filter()S(p)}{Filter()S(l)}
+#0 PROJECTION[p.ID,p.firstName,p.lastName]
+  schema: g0(flat){_0_p.ID,_0_p.firstName,_0_p.lastName} g1(flat){} g2(flat){} g3{} g4{}
+#1 HASH_JOIN[l._ID]
+  schema: g0(flat){_0_p._ID,_0_p.lastName,_0_p.ID,_0_p.firstName} g1(flat){_2_p2._ID} g2(flat){_6_o._ID} g3{_10_l._ID,_10_l.name} g4{}
+  alternatives: SemiMask(_10_l._ID)
+CHILD:
+    #2 EXTEND[o-->l]
+      schema: g0(flat){_0_p._ID,_0_p.lastName,_0_p.ID,_0_p.firstName} g1(flat){_2_p2._ID} g2(flat){_6_o._ID} g3{_10_l._ID}
+      alternatives: PackedExtend
+    #3 FLATTEN[]
+      schema: g0(flat){_0_p._ID,_0_p.lastName,_0_p.ID,_0_p.firstName} g1(flat){_2_p2._ID} g2(flat){_6_o._ID}
+    #4 EXTEND[p2-->o]
+      schema: g0(flat){_0_p._ID,_0_p.lastName,_0_p.ID,_0_p.firstName} g1(flat){_2_p2._ID} g2{_6_o._ID}
+      alternatives: PackedExtend
+    #5 FLATTEN[]
+      schema: g0(flat){_0_p._ID,_0_p.lastName,_0_p.ID,_0_p.firstName} g1(flat){_2_p2._ID}
+    #6 EXTEND[p-->p2]
+      schema: g0(flat){_0_p._ID,_0_p.lastName,_0_p.ID,_0_p.firstName} g1{_2_p2._ID}
+      alternatives: PackedExtend
+    #7 FLATTEN[]
+      schema: g0(flat){_0_p._ID,_0_p.lastName,_0_p.ID,_0_p.firstName}
+    #8 FILTER[EQUALS(p.lastName,Johansson)]
+      schema: g0{_0_p._ID,_0_p.lastName,_0_p.ID,_0_p.firstName}
+    #9 SCAN_NODE_TABLE[p._ID p.lastName,p.ID,p.firstName]
+      schema: g0{_0_p._ID,_0_p.lastName,_0_p.ID,_0_p.firstName}
+CHILD:
+    #10 FILTER[EQUALS(l.name,Tallinn)]
+      schema: g0{_10_l._ID,_10_l.name}
+    #11 SCAN_NODE_TABLE[l._ID l.name]
+      schema: g0{_10_l._ID,_10_l.name}

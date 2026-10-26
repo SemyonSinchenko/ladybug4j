@@ -1,0 +1,30 @@
+encodeJoin HJ(p2._ID){E(p2)E(c)Filter()Filter()S(p)}{S(p2)}
+#0 PROJECTION[num_persons]
+  schema: g0{COUNT(DISTINCT _6_p2.ID)}
+#1 AGGREGATE[Group By [], Aggregate [num_persons, ]]
+  schema: g0{COUNT(DISTINCT _6_p2.ID)}
+#2 PROJECTION[p2.ID]
+  schema: g0(flat){} g1(flat){} g2{_6_p2.ID} g3{}
+#3 HASH_JOIN[p2._ID]
+  schema: g0(flat){_0_p._ID,_0_p.firstName,_0_p.lastName} g1(flat){_2_c._ID} g2{_6_p2._ID,_6_p2.ID} g3{}
+  alternatives: SemiMask(_6_p2._ID)
+CHILD:
+    #4 EXTEND[c<--p2]
+      schema: g0(flat){_0_p._ID,_0_p.firstName,_0_p.lastName} g1(flat){_2_c._ID} g2{_6_p2._ID}
+      alternatives: PackedExtend
+    #5 FLATTEN[]
+      schema: g0(flat){_0_p._ID,_0_p.firstName,_0_p.lastName} g1(flat){_2_c._ID}
+    #6 EXTEND[p<--c]
+      schema: g0(flat){_0_p._ID,_0_p.firstName,_0_p.lastName} g1{_2_c._ID}
+      alternatives: PackedExtend
+    #7 FLATTEN[]
+      schema: g0(flat){_0_p._ID,_0_p.firstName,_0_p.lastName}
+    #8 FILTER[EQUALS(p.lastName,Alonso)]
+      schema: g0{_0_p._ID,_0_p.firstName,_0_p.lastName}
+    #9 FILTER[EQUALS(p.firstName,Rafael)]
+      schema: g0{_0_p._ID,_0_p.firstName,_0_p.lastName}
+    #10 SCAN_NODE_TABLE[p._ID p.firstName,p.lastName]
+      schema: g0{_0_p._ID,_0_p.firstName,_0_p.lastName}
+CHILD:
+    #11 SCAN_NODE_TABLE[p2._ID p2.ID]
+      schema: g0{_6_p2._ID,_6_p2.ID}

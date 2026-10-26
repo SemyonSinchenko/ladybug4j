@@ -1,0 +1,41 @@
+encodeJoin HJ(t._ID){HJ(l._ID){E(t)E(l)S(c)}{S(l)}}{Filter()S(t)}
+#0 LIMIT[LIMIT 1]
+  schema: g0{_6_l.name,COUNT(_0_c.ID)}
+#1 MULTIPLICITY_REDUCER[]
+  schema: g0{_6_l.name,COUNT(_0_c.ID)}
+#2 PROJECTION[l.name,comment_count]
+  schema: g0{_6_l.name,COUNT(_0_c.ID)}
+#3 ORDER_BY[comment_count ]
+  schema: g0{_6_l.name,COUNT(_0_c.ID)}
+#4 PROJECTION[l.name,comment_count]
+  schema: g0{_6_l.name,COUNT(_0_c.ID)}
+#5 AGGREGATE[Group By [l.name, ], Aggregate [comment_count, ]]
+  schema: g0{_6_l.name,COUNT(_0_c.ID)}
+#6 PROJECTION[c.ID,l.name]
+  schema: g0(flat){_0_c.ID} g1{_6_l.name} g2{} g3{} g4{}
+#7 HASH_JOIN[t._ID]
+  schema: g0(flat){_0_c._ID,_0_c.ID} g1{_6_l._ID,_6_l.name} g2{_2_t._ID,_2_t.name} g3{} g4{}
+  alternatives: SemiMask(_2_t._ID)
+CHILD:
+    #8 HASH_JOIN[l._ID]
+      schema: g0(flat){_0_c._ID,_0_c.ID} g1{_6_l._ID,_6_l.name} g2{_2_t._ID} g3{}
+      alternatives: SemiMask(_6_l._ID)
+    CHILD:
+        #9 EXTEND[c-->t]
+          schema: g0(flat){_0_c._ID,_0_c.ID} g1{_6_l._ID} g2{_2_t._ID}
+          alternatives: PackedExtend
+        #10 EXTEND[c-->l]
+          schema: g0(flat){_0_c._ID,_0_c.ID} g1{_6_l._ID}
+          alternatives: PackedExtend
+        #11 FLATTEN[]
+          schema: g0(flat){_0_c._ID,_0_c.ID}
+        #12 SCAN_NODE_TABLE[c._ID c.ID]
+          schema: g0{_0_c._ID,_0_c.ID}
+    CHILD:
+        #13 SCAN_NODE_TABLE[l._ID l.name]
+          schema: g0{_6_l._ID,_6_l.name}
+CHILD:
+    #14 FILTER[CONTAINS(t.name,Copernicus)]
+      schema: g0{_2_t._ID,_2_t.name}
+    #15 SCAN_NODE_TABLE[t._ID t.name]
+      schema: g0{_2_t._ID,_2_t.name}

@@ -1,0 +1,29 @@
+encodeJoin HJ(p._ID){E(p)Filter()S(f)}{Filter()S(p)}
+#0 LIMIT[LIMIT 10]
+  schema: g0{_2_p.firstName,_2_p.lastName}
+#1 MULTIPLICITY_REDUCER[]
+  schema: g0{_2_p.firstName,_2_p.lastName}
+#2 DISTINCT[p.firstName,p.lastName]
+  schema: g0{_2_p.firstName,_2_p.lastName}
+#3 FLATTEN[]
+  schema: g0(flat){} g1(flat){_2_p.firstName,_2_p.lastName} g2{}
+#4 PROJECTION[p.firstName,p.lastName]
+  schema: g0(flat){} g1{_2_p.firstName,_2_p.lastName} g2{}
+#5 HASH_JOIN[p._ID]
+  schema: g0(flat){_0_f._ID,_0_f.title} g1{_2_p._ID,_2_p.lastName,_2_p.firstName} g2{}
+  alternatives: SemiMask(_2_p._ID)
+CHILD:
+    #6 EXTEND[f-->p]
+      schema: g0(flat){_0_f._ID,_0_f.title} g1{_2_p._ID}
+      alternatives: PackedExtend
+    #7 FLATTEN[]
+      schema: g0(flat){_0_f._ID,_0_f.title}
+    #8 FILTER[CONTAINS(f.title,John Brown)]
+      schema: g0{_0_f._ID,_0_f.title}
+    #9 SCAN_NODE_TABLE[f._ID f.title]
+      schema: g0{_0_f._ID,_0_f.title}
+CHILD:
+    #10 FILTER[CONTAINS(p.lastName,Choi)]
+      schema: g0{_2_p._ID,_2_p.lastName,_2_p.firstName}
+    #11 SCAN_NODE_TABLE[p._ID p.lastName,p.firstName]
+      schema: g0{_2_p._ID,_2_p.lastName,_2_p.firstName}

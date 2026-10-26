@@ -1,0 +1,142 @@
+package io.github.semyonsinchenko.ladybug4j.planner;
+
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.AggregateFunctionExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.LiteralExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.NodeExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.RelExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.ScalarFunctionExpression;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.List;
+import java.util.SortedSet;
+import java.util.TreeSet;
+
+/**
+ * Port of {@code flatten_resolver.cpp}: the factorization groups an expression depends on, and the
+ * native FlattenAll / FlattenAllButOne rules over them. Native iterates {@code unordered_set}s
+ * here; Ladybug4j walks groups in ascending position, so FlattenAllButOne keeps the lowest unflat
+ * candidate unflat.
+ */
+final class GroupDependencyAnalyzer {
+
+  private GroupDependencyAnalyzer() {}
+
+  /** Native {@code GroupDependencyAnalyzer::getDependentGroups}, ascending. */
+  static SortedSet<Integer> dependentGroups(Schema schema, BoundExpression expression) {
+    SortedSet<Integer> result = new TreeSet<>();
+    visit(schema, expression, result);
+    return result;
+  }
+
+  static SortedSet<Integer> dependentGroups(
+      Schema schema, Collection<? extends BoundExpression> expressions) {
+    SortedSet<Integer> result = new TreeSet<>();
+    for (BoundExpression expression : expressions) {
+      visit(schema, expression, result);
+    }
+    return result;
+  }
+
+  private static void visit(Schema schema, BoundExpression expression, SortedSet<Integer> out) {
+    int pos = schema.groupPos(expression);
+    if (pos >= 0) {
+      out.add(pos);
+      return;
+    }
+    switch (expression) {
+      case ScalarFunctionExpression function -> {
+        for (BoundExpression child : function.children()) {
+          visit(schema, child, out);
+        }
+      }
+      case AggregateFunctionExpression aggregate -> {
+        for (BoundExpression child : aggregate.children()) {
+          visit(schema, child, out);
+        }
+      }
+      case NodeExpression node -> {
+        for (PropertyExpression property : node.properties()) {
+          visit(schema, property, out);
+        }
+        visit(schema, node.internalId(), out);
+      }
+      case RelExpression rel -> {
+        for (PropertyExpression property : rel.properties()) {
+          visit(schema, property, out);
+        }
+        visitName(schema, rel.srcNodeName() + "." + PropertyExpression.INTERNAL_ID, out);
+        visitName(schema, rel.dstNodeName() + "." + PropertyExpression.INTERNAL_ID, out);
+      }
+      case PropertyExpression property -> {}
+      case LiteralExpression literal -> {}
+    }
+  }
+
+  private static void visitName(Schema schema, String uniqueName, SortedSet<Integer> out) {
+    int pos = schema.groupPos(uniqueName);
+    if (pos >= 0) {
+      out.add(pos);
+    }
+  }
+
+  /** The unflat members of {@code groups} in ascending order. */
+  private static List<Integer> unflat(Schema schema, SortedSet<Integer> groups) {
+    List<Integer> result = new ArrayList<>();
+    for (int pos : groups) {
+      if (!schema.group(pos).flat()) {
+        result.add(pos);
+      }
+    }
+    return result;
+  }
+
+  /** Native {@code FlattenAll}: every unflat dependent group. */
+  static SortedSet<Integer> flattenAll(Schema schema, SortedSet<Integer> dependentGroups) {
+    return new TreeSet<>(unflat(schema, dependentGroups));
+  }
+
+  static SortedSet<Integer> flattenAll(
+      Schema schema, Collection<? extends BoundExpression> expressions) {
+    return flattenAll(schema, dependentGroups(schema, expressions));
+  }
+
+  /** Native {@code FlattenAllButOne}: every unflat dependent group except the lowest. */
+  static SortedSet<Integer> flattenAllButOne(Schema schema, SortedSet<Integer> dependentGroups) {
+    List<Integer> candidates = unflat(schema, dependentGroups);
+    return new TreeSet<>(candidates.subList(Math.min(1, candidates.size()), candidates.size()));
+  }
+
+  static SortedSet<Integer> flattenAllButOne(Schema schema, BoundExpression expression) {
+    return flattenAllButOne(schema, dependentGroups(schema, expression));
+  }
+
+  /** The candidate FlattenAllButOne keeps unflat, or {@code -1} when every group is flat. */
+  static int keptUnflat(Schema schema, SortedSet<Integer> dependentGroups) {
+    List<Integer> candidates = unflat(schema, dependentGroups);
+    return candidates.isEmpty() ? -1 : candidates.getFirst();
+  }
+
+  /**
+   * Native {@code SchemaUtils::getLeadingGroupPos}: the unflat group when there is one, otherwise
+   * the last flat group, or {@code -1} for no group.
+   */
+  static int leadingGroup(Schema schema, SortedSet<Integer> groups) {
+    int leading = -1;
+    for (int pos : groups) {
+      if (!schema.group(pos).flat()) {
+        return pos;
+      }
+      leading = pos;
+    }
+    return leading;
+  }
+
+  /** Native {@code validateAtMostOneUnFlatGroup}. */
+  static void requireAtMostOneUnflat(Schema schema, SortedSet<Integer> groups) {
+    if (unflat(schema, groups).size() > 1) {
+      throw new PlannerInvariantException("more than one unflat factorization group " + groups);
+    }
+  }
+}

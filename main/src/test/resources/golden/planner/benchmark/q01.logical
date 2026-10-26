@@ -1,0 +1,31 @@
+encodeJoin HJ(pl._ID){HJ(t._ID){E(pl)E(t)S(p)}{Filter()S(t)}}{Filter()S(pl)}
+#0 PROJECTION[p.firstName,p.lastName]
+  schema: g0(flat){_0_p.firstName,_0_p.lastName} g1{} g2{} g3{} g4{}
+#1 HASH_JOIN[pl._ID]
+  schema: g0(flat){_0_p._ID,_0_p.firstName,_0_p.lastName} g1{_6_t._ID,_6_t.name} g2{_2_pl._ID,_2_pl.name} g3{} g4{}
+  alternatives: SemiMask(_2_pl._ID)
+CHILD:
+    #2 HASH_JOIN[t._ID]
+      schema: g0(flat){_0_p._ID,_0_p.firstName,_0_p.lastName} g1{_6_t._ID,_6_t.name} g2{_2_pl._ID} g3{}
+      alternatives: SemiMask(_6_t._ID)
+    CHILD:
+        #3 EXTEND[p-->pl]
+          schema: g0(flat){_0_p._ID,_0_p.firstName,_0_p.lastName} g1{_6_t._ID} g2{_2_pl._ID}
+          alternatives: PackedExtend
+        #4 EXTEND[p-->t]
+          schema: g0(flat){_0_p._ID,_0_p.firstName,_0_p.lastName} g1{_6_t._ID}
+          alternatives: PackedExtend
+        #5 FLATTEN[]
+          schema: g0(flat){_0_p._ID,_0_p.firstName,_0_p.lastName}
+        #6 SCAN_NODE_TABLE[p._ID p.firstName,p.lastName]
+          schema: g0{_0_p._ID,_0_p.firstName,_0_p.lastName}
+    CHILD:
+        #7 FILTER[EQUALS(t.name,Napoleon)]
+          schema: g0{_6_t._ID,_6_t.name}
+        #8 SCAN_NODE_TABLE[t._ID t.name]
+          schema: g0{_6_t._ID,_6_t.name}
+CHILD:
+    #9 FILTER[EQUALS(pl.name,Glasgow)]
+      schema: g0{_2_pl._ID,_2_pl.name}
+    #10 SCAN_NODE_TABLE[pl._ID pl.name]
+      schema: g0{_2_pl._ID,_2_pl.name}

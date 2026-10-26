@@ -22,10 +22,11 @@ import java.util.Map;
 
 /**
  * Test access to the binder oracle corpus ({@code fixtures/native-v47/binder/expected.json}) and to
- * the decoded {@code bench-schema-only-db} catalog fixture it binds against. The binder module may
- * not depend on storage, so the catalog-backed binder acceptance tests live in {@code :main}.
+ * the decoded {@code bench-schema-only-db} catalog fixture it binds against. The binder and planner
+ * modules may not depend on storage, so their catalog-backed acceptance tests live in {@code
+ * :main}.
  */
-final class BinderFixtures {
+public final class BinderFixtures {
 
   /** One native result column. */
   record Column(String name, int typeId) {}
@@ -48,13 +49,13 @@ final class BinderFixtures {
 
   private BinderFixtures() {}
 
-  static Path repositoryRoot() {
+  public static Path repositoryRoot() {
     String root = System.getProperty("ladybug4j.rootDir");
     return root == null ? Path.of("..").toAbsolutePath().normalize() : Path.of(root);
   }
 
   /** Parses one query into its single statement. */
-  static Statement parse(String query) {
+  public static Statement parse(String query) {
     List<Statement> statements = Parser.parseQuery(query);
     if (statements.size() != 1) {
       throw new AssertionError("expected one statement: " + query);
@@ -63,7 +64,7 @@ final class BinderFixtures {
   }
 
   /** The decoded benchmark schema catalog, rebuilt once from its committed sections. */
-  static synchronized CatalogSnapshot benchmarkSnapshot() {
+  public static synchronized CatalogSnapshot benchmarkSnapshot() {
     if (benchmarkSnapshot == null) {
       benchmarkSnapshot = snapshot("bench-schema-only-db");
     }

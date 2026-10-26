@@ -1,0 +1,367 @@
+{
+  "schema": "ladybug4j.planner-fixture-manifest/1",
+  "checker": "python3 tools/generate-planner-fixtures.py --check",
+  "generator": "python3 tools/generate-planner-fixtures.py",
+  "nativeTarget": {
+    "tag": "v0.21.1",
+    "commit": "17a70e51c31b50d30231da32154d9ff4bef0d95f",
+    "storageVersion": 47
+  },
+  "planGoldens": "main/src/test/resources/golden/planner/benchmark/qNN.logical, reviewed and regenerated only with -Dladybug4j.updateGoldens=true; native plan choice is statistics- and hash-order-dependent, so no native plan text is compared",
+  "nativeFacts": [
+    {
+      "fact": "operator type enumeration (implicit ordinals 0..61)",
+      "path": "src/include/planner/operator/logical_operator.h",
+      "line": 18,
+      "text": "enum class LogicalOperatorType : uint8_t {"
+    },
+    {
+      "fact": "last operator type ordinal",
+      "path": "src/include/planner/operator/logical_operator.h",
+      "line": 82,
+      "text": "UNWIND_DEDUPLICATE,"
+    },
+    {
+      "fact": "DELETE prints as DELETE_NODE",
+      "path": "src/planner/operator/logical_operator.cpp",
+      "line": 44,
+      "text": "return \"DELETE_NODE\";"
+    },
+    {
+      "fact": "EXTENSION prints as LOAD",
+      "path": "src/planner/operator/logical_operator.cpp",
+      "line": 62,
+      "text": "return \"LOAD\";"
+    },
+    {
+      "fact": "operator print layout TYPE[expressions]",
+      "path": "src/planner/operator/logical_operator.cpp",
+      "line": 199,
+      "text": "result += LogicalOperatorUtils::logicalOperatorTypeToString(operatorType) + \"[\" +"
+    },
+    {
+      "fact": "multi-child print layout",
+      "path": "src/planner/operator/logical_operator.cpp",
+      "line": 205,
+      "text": "result += \"\\n\" + padding + \"CHILD:\\n\" + child->toString(depth + 1);"
+    },
+    {
+      "fact": "encodeJoin hash join form",
+      "path": "src/planner/operator/logical_plan_util.cpp",
+      "line": 84,
+      "text": "encodeString += \"HJ(\" + logicalHashJoin.getExpressionsForPrinting() + \")\";"
+    },
+    {
+      "fact": "encodeJoin extend form uses the neighbour rendering",
+      "path": "src/planner/operator/logical_plan_util.cpp",
+      "line": 89,
+      "text": "encodeString += \"E(\" + logicalExtend.getNbrNode()->toString() + \")\";"
+    },
+    {
+      "fact": "encodeJoin scan form uses the raw variable name",
+      "path": "src/planner/operator/logical_plan_util.cpp",
+      "line": 102,
+      "text": "\"(\" + scan.getNodeID()->constCast<PropertyExpression>().getRawVariableName() + \")\";"
+    },
+    {
+      "fact": "node-ID-only hash join prints sorted ID renderings",
+      "path": "src/planner/operator/logical_hash_join.cpp",
+      "line": 115,
+      "text": "return binder::ExpressionUtil::toStringOrdered(getJoinNodeIDs());"
+    },
+    {
+      "fact": "extend direction values",
+      "path": "src/include/common/enums/extend_direction.h",
+      "line": 8,
+      "text": "enum class ExtendDirection : uint8_t { FWD = 0, BWD = 1, BOTH = 2 };"
+    },
+    {
+      "fact": "scan node table types",
+      "path": "src/include/planner/operator/scan/logical_scan_node_table.h",
+      "line": 10,
+      "text": "enum class LogicalScanNodeTableType : uint8_t {"
+    },
+    {
+      "fact": "extend prints bound-rel-nbr with arrows",
+      "path": "src/planner/operator/extend/base_logical_extend.cpp",
+      "line": 35,
+      "text": "result += \"->\";"
+    },
+    {
+      "fact": "extend flattens its bound group inside its own schema",
+      "path": "src/planner/operator/extend/logical_extend.cpp",
+      "line": 10,
+      "text": "schema->flattenGroup(boundGroupPos);"
+    },
+    {
+      "fact": "extend writes the neighbour ID and rel properties into a new group",
+      "path": "src/planner/operator/extend/logical_extend.cpp",
+      "line": 13,
+      "text": "nbrGroupPos = schema->createGroup();"
+    },
+    {
+      "fact": "FlattenAllButOne keeps the first unflat candidate",
+      "path": "src/planner/operator/factorization/flatten_resolver.cpp",
+      "line": 59,
+      "text": "// Keep the first group as unFlat."
+    },
+    {
+      "fact": "dependency analysis of patterns visits properties then internal ID",
+      "path": "src/planner/operator/factorization/flatten_resolver.cpp",
+      "line": 194,
+      "text": "visit(node.getInternalID());"
+    },
+    {
+      "fact": "distinct flattens all dependent groups",
+      "path": "src/planner/operator/logical_distinct.cpp",
+      "line": 27,
+      "text": "return FlattenAll::getGroupsPosToFlatten(getKeysAndPayloads(), *childSchema);"
+    },
+    {
+      "fact": "order by flattens keys only with more than one group",
+      "path": "src/planner/operator/logical_order_by.cpp",
+      "line": 27,
+      "text": "if (childSchema->getNumGroups() > 1) {"
+    },
+    {
+      "fact": "aggregate flattens distinct-aggregate groups other than the unflat key group",
+      "path": "src/planner/operator/logical_aggregate.cpp",
+      "line": 47,
+      "text": "if (funcExpr->isDistinct()) {"
+    },
+    {
+      "fact": "hash join flattens probe keys for several keys",
+      "path": "src/planner/operator/logical_hash_join.cpp",
+      "line": 191,
+      "text": "if (joinConditions.size() > 1) {"
+    },
+    {
+      "fact": "hash join build key uniqueness walks to the node scan",
+      "path": "src/planner/operator/logical_hash_join.cpp",
+      "line": 182,
+      "text": "return *op->constCast<LogicalScanNodeTable>().getNodeID() == joinNodeID;"
+    },
+    {
+      "fact": "intersect writes the intersect node into a new group",
+      "path": "src/planner/operator/logical_intersect.cpp",
+      "line": 25,
+      "text": "auto outGroupPos = schema->createGroup();"
+    },
+    {
+      "fact": "scan node table drops the internal ID from scanned properties",
+      "path": "src/planner/plan/append_scan_node_table.cpp",
+      "line": 15,
+      "text": "if (expr->constCast<PropertyExpression>().isInternalID()) {"
+    },
+    {
+      "fact": "properties are collected from the match predicate",
+      "path": "src/binder/visitor/property_collector.cpp",
+      "line": 55,
+      "text": "collectProperties(matchClause.getPredicate());"
+    },
+    {
+      "fact": "property collector stores an unordered expression set",
+      "path": "src/include/binder/visitor/property_collector.h",
+      "line": 38,
+      "text": "expression_set properties;"
+    },
+    {
+      "fact": "predicates split on AND",
+      "path": "src/include/binder/query/reading_clause/bound_reading_clause.h",
+      "line": 21,
+      "text": "splitOnAND()"
+    },
+    {
+      "fact": "variable-free predicates are left to the remaining-predicate pass",
+      "path": "src/planner/plan/plan_join_order.cpp",
+      "line": 140,
+      "text": "if (!dependsOnAnyVariable(info.predicates[j])) {"
+    },
+    {
+      "fact": "query graphs combine by cross product left to right",
+      "path": "src/planner/plan/plan_join_order.cpp",
+      "line": 191,
+      "text": "appendCrossProduct(plan, planPerQueryGraph[i], plan);"
+    },
+    {
+      "fact": "remaining predicates become filters on top",
+      "path": "src/planner/plan/plan_join_order.cpp",
+      "line": 200,
+      "text": "for (auto& predicate : remainingPredicates) {"
+    },
+    {
+      "fact": "empty query graph appends EmptyResult",
+      "path": "src/planner/plan/plan_join_order.cpp",
+      "line": 244,
+      "text": "appendEmptyResult(bestPlan);"
+    },
+    {
+      "fact": "exact planning up to level 7, approximate above",
+      "path": "src/planner/plan/plan_join_order.cpp",
+      "line": 252,
+      "text": "if (level > MAX_LEVEL_TO_PLAN_EXACTLY) {"
+    },
+    {
+      "fact": "approximate level is left-deep",
+      "path": "src/planner/plan/plan_join_order.cpp",
+      "line": 271,
+      "text": "planInnerJoin(1, level - 1);"
+    },
+    {
+      "fact": "WCOJ needs at least two rels",
+      "path": "src/planner/plan/plan_join_order.cpp",
+      "line": 263,
+      "text": "if (leftLevel > 1) { // wcoj requires at least 2 rels"
+    },
+    {
+      "fact": "rel scans run per allowed extend direction",
+      "path": "src/planner/plan/plan_join_order.cpp",
+      "line": 458,
+      "text": "for (const auto direction : rel->getExtendDirections()) {"
+    },
+    {
+      "fact": "rel scans read the bound node ID only",
+      "path": "src/planner/plan/plan_join_order.cpp",
+      "line": 462,
+      "text": "appendScanNodeTable(boundNode->getInternalID(), boundNode->getTableIDs(), {}, plan,"
+    },
+    {
+      "fact": "undirected rel extends in BOTH directions",
+      "path": "src/planner/plan/plan_join_order.cpp",
+      "line": 408,
+      "text": "if (relExpression.getDirectionType() == binder::RelDirectionType::BOTH) {"
+    },
+    {
+      "fact": "closing rels are left to the inner join",
+      "path": "src/planner/plan/plan_join_order.cpp",
+      "line": 516,
+      "text": "// Closing rel should be handled with inner join."
+    },
+    {
+      "fact": "WCOJ skipped when the intersect node is in the probe scope",
+      "path": "src/planner/plan/plan_join_order.cpp",
+      "line": 657,
+      "text": "if (leftPlan.getSchema()->isExpressionInScope(*intersectNode->getInternalID())) {"
+    },
+    {
+      "fact": "INL extend continues only from a sequential node",
+      "path": "src/planner/plan/plan_join_order.cpp",
+      "line": 830,
+      "text": "if (isNodeSequentialOnPlan(prevPlan, *boundNode)) {"
+    },
+    {
+      "fact": "sequential check: an extend-bound node needs a filter inside the chain",
+      "path": "src/planner/plan/plan_join_order.cpp",
+      "line": 587,
+      "text": "return filterInsideChain;"
+    },
+    {
+      "fact": "INL join needs exactly one join node",
+      "path": "src/planner/plan/plan_join_order.cpp",
+      "line": 786,
+      "text": "if (joinNodes.size() > 1) {"
+    },
+    {
+      "fact": "INL success prunes the hash join",
+      "path": "src/planner/plan/plan_join_order.cpp",
+      "line": 713,
+      "text": "if (tryPlanINLJoin(rightSubgraph, nbrSubgraph, joinNodes)) {"
+    },
+    {
+      "fact": "implicit joins are pruned",
+      "path": "src/planner/plan/plan_join_order.cpp",
+      "line": 706,
+      "text": "if (needPruneImplicitJoins(nbrSubgraph, rightSubgraph, joinNodes.size())) {"
+    },
+    {
+      "fact": "hash join is tried flipped only across levels",
+      "path": "src/planner/plan/plan_join_order.cpp",
+      "line": 716,
+      "text": "planInnerHashJoin(rightSubgraph, nbrSubgraph, joinNodes, leftLevel != rightLevel);"
+    },
+    {
+      "fact": "best plan is the first with strictly lower cost",
+      "path": "src/planner/plan/plan_join_order.cpp",
+      "line": 238,
+      "text": "if (plans[i].getCost() < plans[bestIdx].getCost()) {"
+    },
+    {
+      "fact": "newly matched predicates require explicit variable bits",
+      "path": "src/binder/query/query_graph.cpp",
+      "line": 18,
+      "text": "!queryNodesSelector[queryGraph.getQueryNodeIdx(var)]) {"
+    },
+    {
+      "fact": "join nodes include rel-implied endpoints",
+      "path": "src/binder/query/query_graph.cpp",
+      "line": 90,
+      "text": "const auto thisNodePos = getNodePositionsIgnoringNodeSelector();"
+    },
+    {
+      "fact": "exact planning limit",
+      "path": "src/include/planner/subplans_table.h",
+      "line": 11,
+      "text": "const uint64_t MAX_LEVEL_TO_PLAN_EXACTLY = 7;"
+    },
+    {
+      "fact": "plans per subgraph cap",
+      "path": "src/include/planner/subplans_table.h",
+      "line": 40,
+      "text": "constexpr static uint32_t MAX_NUM_PLANS = 16;"
+    },
+    {
+      "fact": "subgraphs per level cap",
+      "path": "src/include/planner/subplans_table.h",
+      "line": 69,
+      "text": "constexpr static uint32_t MAX_NUM_SUBGRAPH = 128;"
+    },
+    {
+      "fact": "plan cap checked with greater-than",
+      "path": "src/planner/subplans_table.cpp",
+      "line": 18,
+      "text": "if (plans.size() > MAX_NUM_PLANS) {"
+    },
+    {
+      "fact": "enumeration limit message",
+      "path": "src/planner/plan/plan_join_order.cpp",
+      "line": 230,
+      "text": "\"Query planning exceeded the join enumeration limits. Try simplifying the MATCH \""
+    },
+    {
+      "fact": "statement without reading clause starts from a dummy scan",
+      "path": "src/planner/plan/plan_projection.cpp",
+      "line": 22,
+      "text": "if (plan.isEmpty()) { // e.g. RETURN 1, COUNT(2)"
+    },
+    {
+      "fact": "aggregate input projection skips child-less aggregates",
+      "path": "src/planner/plan/plan_projection.cpp",
+      "line": 67,
+      "text": ".empty()) { // skip COUNT(*)"
+    },
+    {
+      "fact": "distinct with order by sequence",
+      "path": "src/planner/plan/plan_projection.cpp",
+      "line": 39,
+      "text": "if (projectionBody->isDistinct() && projectionBody->hasOrderByExpressions()) {"
+    },
+    {
+      "fact": "skip/limit appends multiplicity reducer then limit",
+      "path": "src/planner/plan/plan_projection.cpp",
+      "line": 56,
+      "text": "appendMultiplicityReducer(plan);"
+    },
+    {
+      "fact": "order by projects order keys missing from the projection",
+      "path": "src/planner/plan/plan_projection.cpp",
+      "line": 87,
+      "text": "expressionsToProjectBeforeOrderBy.push_back(expression);"
+    },
+    {
+      "fact": "primary-key index scans are introduced by the optimizer",
+      "path": "src/optimizer/filter_push_down_optimizer.cpp",
+      "line": 289,
+      "text": "LogicalScanNodeTableType::PRIMARY_KEY_SCAN"
+    }
+  ]
+}

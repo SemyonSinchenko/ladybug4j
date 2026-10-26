@@ -1355,18 +1355,146 @@
     },
     {
       "area": "planner",
+      "contract": "CanonicalRetention",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-planner-canonical-retention",
+      "ownership": [],
+      "supportedScope": "distinct plans in canonical order, native cap of 17 per root join kind"
+    },
+    {
+      "area": "planner",
+      "contract": "EnumeratedPlans",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-planner-enumerated-plans",
+      "ownership": ["IMMUTABLE_PLAN"],
+      "supportedScope": "complete plans in canonical order with per-level truncation counts"
+    },
+    {
+      "area": "planner",
+      "contract": "PlannerException",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-planner-exception",
+      "ownership": [],
+      "supportedScope": "native planner messages with their exception prefix"
+    },
+    {
+      "area": "planner",
+      "contract": "ExtendDirection",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-planner-extend-direction",
+      "ownership": [],
+      "supportedScope": "native FWD, BWD, BOTH codes"
+    },
+    {
+      "area": "planner",
+      "contract": "FactorizationGroup",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-planner-factorization-group",
+      "ownership": ["IMMUTABLE_PLAN"],
+      "supportedScope": "group expressions with flat and single-state flags; no cardinality multiplier"
+    },
+    {
+      "area": "planner",
+      "contract": "PlannerInvariantException",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-planner-invariant",
+      "ownership": [],
+      "supportedScope": "scope, flatness, and coverage violations are planner defects, not user diagnostics"
+    },
+    {
+      "area": "planner",
+      "contract": "JoinOrderEnumerator",
+      "status": "PARTIAL",
+      "diagnosticId": "LBJ-planner-join-order-enumerator",
+      "ownership": [],
+      "supportedScope": "native DP over base scans, INL extends, node-ID hash joins, and WCOJ intersections with native limits and canonical statistics-free retention; no cost model"
+    },
+    {
+      "area": "planner",
+      "contract": "JoinType",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-planner-join-type",
+      "ownership": [],
+      "supportedScope": "native codes; only INNER joins are planned"
+    },
+    {
+      "area": "planner",
       "contract": "LogicalOperator",
-      "status": "PLACEHOLDER",
+      "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-planner-logical-operator",
       "ownership": ["IMMUTABLE_PLAN"],
-      "supportedScope": ""
+      "supportedScope": "native-shaped scan, extend, label filter, flatten, filter, projection, aggregate, distinct, order-by, multiplicity reducer, limit, hash join, intersect, cross product, dummy scan, and empty result with native factorization rules"
+    },
+    {
+      "area": "planner",
+      "contract": "LogicalOperatorType",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-planner-logical-operator-type",
+      "ownership": [],
+      "supportedScope": "all 62 v0.21.1 operator types with native ordinals and print names"
     },
     {
       "area": "planner",
       "contract": "LogicalPlan",
-      "status": "PLACEHOLDER",
+      "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-planner-logical-plan",
       "ownership": ["IMMUTABLE_PLAN"],
+      "supportedScope": "unoptimized operator tree plus result columns"
+    },
+    {
+      "area": "planner",
+      "contract": "PhysicalAlternative",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-planner-physical-alternative",
+      "ownership": ["IMMUTABLE_PLAN"],
+      "supportedScope": "primary-key lookup, packed extend, intersect, semi-mask, existence, and direct-count candidates; selection is optimizer scope"
+    },
+    {
+      "area": "planner",
+      "contract": "Planner",
+      "status": "PARTIAL",
+      "diagnosticId": "LBJ-planner-planner",
+      "ownership": [],
+      "supportedScope": "deterministic statistics-free reference plans for single-part MATCH ... [WHERE] RETURN queries; cost-based join order and access selection are optimizer scope"
+    },
+    {
+      "area": "planner",
+      "contract": "ScanNodeTableType",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-planner-scan-node-table-type",
+      "ownership": [],
+      "supportedScope": "native codes; the planner emits SCAN only"
+    },
+    {
+      "area": "planner",
+      "contract": "Schema",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-planner-schema",
+      "ownership": ["IMMUTABLE_PLAN"],
+      "supportedScope": "factorization groups and in-scope expressions per operator"
+    },
+    {
+      "area": "planner",
+      "contract": "SemiMaskTargetType",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-planner-semi-mask-target-type",
+      "ownership": [],
+      "supportedScope": "native codes for semi-mask candidates"
+    },
+    {
+      "area": "planner",
+      "contract": "SubgraphPlanRetention",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-planner-subgraph-plan-retention",
+      "ownership": [],
+      "supportedScope": "per-subgraph plan retention boundary; cost-based retention is optimizer scope"
+    },
+    {
+      "area": "planner",
+      "contract": "UnsupportedPlans",
+      "status": "PLACEHOLDER",
+      "diagnosticId": "LBJ-planner-unsupported-plans",
+      "ownership": [],
       "supportedScope": ""
     },
     {

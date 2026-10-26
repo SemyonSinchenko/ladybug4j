@@ -1,0 +1,38 @@
+encodeJoin HJ(t._ID){HJ(p._ID){E(t)E(post)E(p)S(c)}{S(p)}}{Filter()S(t)}
+#0 DISTINCT[p.ID]
+  schema: g0{_10_p.ID}
+#1 FLATTEN[]
+  schema: g0(flat){} g1(flat){_10_p.ID} g2(flat){} g3{} g4{} g5{}
+#2 PROJECTION[p.ID]
+  schema: g0(flat){} g1{_10_p.ID} g2(flat){} g3{} g4{} g5{}
+#3 HASH_JOIN[t._ID]
+  schema: g0(flat){_0_c._ID} g1{_10_p._ID,_10_p.ID} g2(flat){_2_post._ID} g3{_6_t._ID,_6_t.name} g4{} g5{}
+  alternatives: SemiMask(_6_t._ID)
+CHILD:
+    #4 HASH_JOIN[p._ID]
+      schema: g0(flat){_0_c._ID} g1{_10_p._ID,_10_p.ID} g2(flat){_2_post._ID} g3{_6_t._ID} g4{}
+      alternatives: SemiMask(_10_p._ID)
+    CHILD:
+        #5 EXTEND[post-->t]
+          schema: g0(flat){_0_c._ID} g1{_10_p._ID} g2(flat){_2_post._ID} g3{_6_t._ID}
+          alternatives: PackedExtend
+        #6 FLATTEN[]
+          schema: g0(flat){_0_c._ID} g1{_10_p._ID} g2(flat){_2_post._ID}
+        #7 EXTEND[c-->post]
+          schema: g0(flat){_0_c._ID} g1{_10_p._ID} g2{_2_post._ID}
+          alternatives: PackedExtend
+        #8 EXTEND[c-->p]
+          schema: g0(flat){_0_c._ID} g1{_10_p._ID}
+          alternatives: PackedExtend
+        #9 FLATTEN[]
+          schema: g0(flat){_0_c._ID}
+        #10 SCAN_NODE_TABLE[c._ID ]
+          schema: g0{_0_c._ID}
+    CHILD:
+        #11 SCAN_NODE_TABLE[p._ID p.ID]
+          schema: g0{_10_p._ID,_10_p.ID}
+CHILD:
+    #12 FILTER[EQUALS(t.name,Cate_Blanchett)]
+      schema: g0{_6_t._ID,_6_t.name}
+    #13 SCAN_NODE_TABLE[t._ID t.name]
+      schema: g0{_6_t._ID,_6_t.name}

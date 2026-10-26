@@ -1,0 +1,41 @@
+encodeJoin HJ(o._ID){HJ(t._ID){E(o)E(t)S(p)}{S(t)}}{Filter()S(o)}
+#0 LIMIT[LIMIT 1]
+  schema: g0{_6_t.name,_11_COUNT_STAR()}
+#1 MULTIPLICITY_REDUCER[]
+  schema: g0{_6_t.name,_11_COUNT_STAR()}
+#2 PROJECTION[t.name,tag_count]
+  schema: g0{_6_t.name,_11_COUNT_STAR()}
+#3 ORDER_BY[tag_count ]
+  schema: g0{_6_t.name,_11_COUNT_STAR()}
+#4 PROJECTION[t.name,tag_count]
+  schema: g0{_6_t.name,_11_COUNT_STAR()}
+#5 AGGREGATE[Group By [t.name, ], Aggregate [tag_count, ]]
+  schema: g0{_6_t.name,_11_COUNT_STAR()}
+#6 PROJECTION[t.name]
+  schema: g0(flat){} g1{_6_t.name} g2{} g3{} g4{}
+#7 HASH_JOIN[o._ID]
+  schema: g0(flat){_0_p._ID} g1{_6_t._ID,_6_t.name} g2{_2_o._ID,_2_o.name} g3{} g4{}
+  alternatives: SemiMask(_2_o._ID)
+CHILD:
+    #8 HASH_JOIN[t._ID]
+      schema: g0(flat){_0_p._ID} g1{_6_t._ID,_6_t.name} g2{_2_o._ID} g3{}
+      alternatives: SemiMask(_6_t._ID)
+    CHILD:
+        #9 EXTEND[p-->o]
+          schema: g0(flat){_0_p._ID} g1{_6_t._ID} g2{_2_o._ID}
+          alternatives: PackedExtend
+        #10 EXTEND[p-->t]
+          schema: g0(flat){_0_p._ID} g1{_6_t._ID}
+          alternatives: PackedExtend
+        #11 FLATTEN[]
+          schema: g0(flat){_0_p._ID}
+        #12 SCAN_NODE_TABLE[p._ID ]
+          schema: g0{_0_p._ID}
+    CHILD:
+        #13 SCAN_NODE_TABLE[t._ID t.name]
+          schema: g0{_6_t._ID,_6_t.name}
+CHILD:
+    #14 FILTER[EQUALS(o.name,Indian_Institute_of_Science)]
+      schema: g0{_2_o._ID,_2_o.name}
+    #15 SCAN_NODE_TABLE[o._ID o.name]
+      schema: g0{_2_o._ID,_2_o.name}

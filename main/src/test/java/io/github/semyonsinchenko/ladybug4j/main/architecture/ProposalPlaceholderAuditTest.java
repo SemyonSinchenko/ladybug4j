@@ -24,6 +24,8 @@ import io.github.semyonsinchenko.ladybug4j.main.DdlExecution;
 import io.github.semyonsinchenko.ladybug4j.main.LadybugSupportRegistry;
 import io.github.semyonsinchenko.ladybug4j.main.WritePath;
 import io.github.semyonsinchenko.ladybug4j.parser.Parser;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperatorType;
+import io.github.semyonsinchenko.ladybug4j.planner.Planner;
 import io.github.semyonsinchenko.ladybug4j.storage.CheckpointApplication;
 import io.github.semyonsinchenko.ladybug4j.storage.Spilling;
 import io.github.semyonsinchenko.ladybug4j.storage.wal.WalReplayer;
@@ -156,6 +158,41 @@ class ProposalPlaceholderAuditTest {
         "parser",
         "LBJ-parser-unsupported-expressions",
         () -> Parser.parseQuery("MATCH (a) RETURN a.x + 1")),
+    new Row(
+        "planner recursive and shortest paths",
+        "planner",
+        "LBJ-planner-unsupported-plans",
+        () -> Planner.requireSupported(LogicalOperatorType.RECURSIVE_EXTEND)),
+    new Row(
+        "planner subqueries",
+        "planner",
+        "LBJ-planner-unsupported-plans",
+        () -> Planner.requireSupported(LogicalOperatorType.EXPRESSIONS_SCAN)),
+    new Row(
+        "planner UNWIND",
+        "planner",
+        "LBJ-planner-unsupported-plans",
+        () -> Planner.requireSupported(LogicalOperatorType.UNWIND)),
+    new Row(
+        "planner UNION",
+        "planner",
+        "LBJ-planner-unsupported-plans",
+        () -> Planner.requireSupported(LogicalOperatorType.UNION_ALL)),
+    new Row(
+        "planner table functions",
+        "planner",
+        "LBJ-planner-unsupported-plans",
+        () -> Planner.requireSupported(LogicalOperatorType.TABLE_FUNCTION_CALL)),
+    new Row(
+        "planner DDL",
+        "planner",
+        "LBJ-planner-unsupported-plans",
+        () -> Planner.requireSupported(LogicalOperatorType.CREATE_TABLE)),
+    new Row(
+        "planner write plans",
+        "planner",
+        "LBJ-planner-unsupported-plans",
+        () -> Planner.requireSupported(LogicalOperatorType.INSERT)),
   };
 
   @Test

@@ -1,0 +1,32 @@
+encodeJoin HJ(o._ID){E(post)E(o)E(p)S(c)}{Filter()S(o)}
+#0 PROJECTION[has_reply_comment]
+  schema: g0{GREATER_THAN(COUNT(DISTINCT _6_c.ID),_15_0)}
+#1 AGGREGATE[Group By [], Aggregate [COUNT(DISTINCT c.ID), ]]
+  schema: g0{COUNT(DISTINCT _6_c.ID)}
+  alternatives: Existence
+#2 PROJECTION[c.ID]
+  schema: g0(flat){_6_c.ID} g1(flat){} g2{} g3{} g4{}
+#3 HASH_JOIN[o._ID]
+  schema: g0(flat){_6_c._ID,_6_c.ID} g1(flat){_0_p._ID} g2{_2_o._ID,_2_o.name} g3{_8_post._ID} g4{}
+  alternatives: SemiMask(_2_o._ID)
+CHILD:
+    #4 EXTEND[c-->post]
+      schema: g0(flat){_6_c._ID,_6_c.ID} g1(flat){_0_p._ID} g2{_2_o._ID} g3{_8_post._ID}
+      alternatives: PackedExtend
+    #5 EXTEND[p-->o]
+      schema: g0(flat){_6_c._ID,_6_c.ID} g1(flat){_0_p._ID} g2{_2_o._ID}
+      alternatives: PackedExtend
+    #6 FLATTEN[]
+      schema: g0(flat){_6_c._ID,_6_c.ID} g1(flat){_0_p._ID}
+    #7 EXTEND[c-->p]
+      schema: g0(flat){_6_c._ID,_6_c.ID} g1{_0_p._ID}
+      alternatives: PackedExtend
+    #8 FLATTEN[]
+      schema: g0(flat){_6_c._ID,_6_c.ID}
+    #9 SCAN_NODE_TABLE[c._ID c.ID]
+      schema: g0{_6_c._ID,_6_c.ID}
+CHILD:
+    #10 FILTER[EQUALS(o.name,Linxair)]
+      schema: g0{_2_o._ID,_2_o.name}
+    #11 SCAN_NODE_TABLE[o._ID o.name]
+      schema: g0{_2_o._ID,_2_o.name}

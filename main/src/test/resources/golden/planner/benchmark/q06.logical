@@ -1,0 +1,21 @@
+encodeJoin HJ(o._ID){E(o)Filter()S(p)}{Filter()S(o)}
+#0 PROJECTION[p.ID]
+  schema: g0(flat){_0_p.ID} g1{} g2{}
+#1 HASH_JOIN[o._ID]
+  schema: g0(flat){_0_p._ID,_0_p.lastName,_0_p.ID} g1{_2_o._ID,_2_o.name} g2{}
+  alternatives: SemiMask(_2_o._ID)
+CHILD:
+    #2 EXTEND[p-->o]
+      schema: g0(flat){_0_p._ID,_0_p.lastName,_0_p.ID} g1{_2_o._ID}
+      alternatives: PackedExtend
+    #3 FLATTEN[]
+      schema: g0(flat){_0_p._ID,_0_p.lastName,_0_p.ID}
+    #4 FILTER[CONTAINS(p.lastName,Bravo)]
+      schema: g0{_0_p._ID,_0_p.lastName,_0_p.ID}
+    #5 SCAN_NODE_TABLE[p._ID p.lastName,p.ID]
+      schema: g0{_0_p._ID,_0_p.lastName,_0_p.ID}
+CHILD:
+    #6 FILTER[EQUALS(o.name,Nova_Air)]
+      schema: g0{_2_o._ID,_2_o.name}
+    #7 SCAN_NODE_TABLE[o._ID o.name]
+      schema: g0{_2_o._ID,_2_o.name}

@@ -1,0 +1,35 @@
+encodeJoin HJ(l._ID){HJ(post._ID){E(l)E(post)S(p)}{Filter()S(post)}}{Filter()S(l)}
+#0 PROJECTION[num_posts]
+  schema: g0{COUNT(_6_post.ID)}
+#1 AGGREGATE[Group By [], Aggregate [num_posts, ]]
+  schema: g0{COUNT(_6_post.ID)}
+#2 PROJECTION[post.ID]
+  schema: g0(flat){} g1{_6_post.ID} g2{} g3{} g4{}
+#3 HASH_JOIN[l._ID]
+  schema: g0(flat){_0_p._ID} g1{_6_post._ID,_6_post.content,_6_post.ID} g2{_2_l._ID,_2_l.name} g3{} g4{}
+  alternatives: SemiMask(_2_l._ID)
+CHILD:
+    #4 HASH_JOIN[post._ID]
+      schema: g0(flat){_0_p._ID} g1{_6_post._ID,_6_post.content,_6_post.ID} g2{_2_l._ID} g3{}
+      alternatives: SemiMask(_6_post._ID)
+    CHILD:
+        #5 EXTEND[p-->l]
+          schema: g0(flat){_0_p._ID} g1{_6_post._ID} g2{_2_l._ID}
+          alternatives: PackedExtend
+        #6 EXTEND[p<--post]
+          schema: g0(flat){_0_p._ID} g1{_6_post._ID}
+          alternatives: PackedExtend
+        #7 FLATTEN[]
+          schema: g0(flat){_0_p._ID}
+        #8 SCAN_NODE_TABLE[p._ID ]
+          schema: g0{_0_p._ID}
+    CHILD:
+        #9 FILTER[CONTAINS(post.content,Copernicus)]
+          schema: g0{_6_post._ID,_6_post.content,_6_post.ID}
+        #10 SCAN_NODE_TABLE[post._ID post.content,post.ID]
+          schema: g0{_6_post._ID,_6_post.content,_6_post.ID}
+CHILD:
+    #11 FILTER[EQUALS(l.name,Mumbai)]
+      schema: g0{_2_l._ID,_2_l.name}
+    #12 SCAN_NODE_TABLE[l._ID l.name]
+      schema: g0{_2_l._ID,_2_l.name}
