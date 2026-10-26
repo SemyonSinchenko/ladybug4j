@@ -44,7 +44,7 @@
 
 - [x] 8.1 Regenerate `support-matrix.json` and `build-manifest.json`, and confirm the planner entries claim no new compatibility level. Verify that `checkBuildManifest` passes.
 - [x] 8.2 Run `timeout 300s ./gradlew :planner:test :binder:test --no-daemon` and the `:main` planner, binder, and architecture tests. Then run `timeout 300s ./gradlew checkFormat --no-daemon`, `timeout 300s ./gradlew check --no-daemon`, and `git diff --check`. Verify that all pass.
-- [ ] 8.3 Verify the stage is a complete deliverable: `git status --porcelain` shows no untracked stage implementation, fixture, spec, or manifest file. Report files changed, tests run, and tests intentionally not run.
+- [x] 8.3 Verify the stage is a complete deliverable: `git status --porcelain` shows no untracked stage implementation, fixture, spec, or manifest file. Report files changed, tests run, and tests intentionally not run.
 
 ## Workflow follow-up
 
