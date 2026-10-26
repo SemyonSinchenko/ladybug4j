@@ -1,0 +1,99 @@
+package io.github.semyonsinchenko.ladybug4j.expression;
+
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
+import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
+import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
+import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
+import io.github.semyonsinchenko.ladybug4j.function.string.Utf8Constant;
+
+/**
+ * Native {@code LiteralExpressionEvaluator}: a one-row flat vector filled once at creation. The
+ * evaluator owns a one-row flat chunk holding it; evaluation does nothing.
+ */
+final class LiteralExpressionEvaluator implements ExpressionEvaluator {
+
+  private final ExpressionDescription.Literal description;
+  private final DataChunk chunk;
+  private final ValueVector result;
+
+  private LiteralExpressionEvaluator(
+      ExpressionDescription.Literal description, DataChunk chunk, ValueVector result) {
+    this.description = description;
+    this.chunk = chunk;
+    this.result = result;
+  }
+
+  static LiteralExpressionEvaluator create(
+      ExpressionDescription.Literal literal, MemoryGovernor governor, MemoryScope scope) {
+    DataChunk chunk = DataChunk.create(1, governor, scope);
+    try {
+      chunk.setFlatSingleValue(0);
+      chunk.setCount(1);
+      ValueVector vector =
+          ValueVector.allocate(layoutOf(literal), 1, chunk.state(), governor, scope);
+      try {
+        fill(vector, literal.value());
+        vector.setBaseAndCount(0, 1);
+        chunk.setVector(0, vector);
+      } catch (RuntimeException | Error failure) {
+        vector.close();
+        throw failure;
+      }
+      return new LiteralExpressionEvaluator(literal, chunk, vector);
+    } catch (RuntimeException | Error failure) {
+      chunk.close();
+      throw failure;
+    }
+  }
+
+  private static VectorLayout layoutOf(ExpressionDescription.Literal literal) {
+    return switch (literal.type()) {
+      case INT64 -> VectorLayout.fixedWidth(8, true);
+      case DATE -> VectorLayout.fixedWidth(4, true);
+      case STRING -> VectorLayout.utf8(true);
+      // A null literal of ANY type takes any layout; the Boolean one is the smallest.
+      case BOOL, ANY -> VectorLayout.booleanLayout(true);
+      default -> throw new IllegalArgumentException("no literal layout for " + literal.type());
+    };
+  }
+
+  private static void fill(ValueVector vector, Object value) {
+    switch (value) {
+      case null -> {
+        if (vector.layout().form() == VectorLayout.Form.UTF8) {
+          vector.appendUtf8(0, new byte[0]);
+        }
+        vector.setNull(0);
+      }
+      case Boolean b -> vector.setBoolean(0, b);
+      case Long l -> vector.setLong(0, l);
+      case Integer days -> vector.setInt(0, days);
+      case Utf8Constant text -> vector.appendUtf8(0, text.bytes(), 0, text.length());
+      default -> throw new AssertionError("unexpected literal value " + value.getClass());
+    }
+  }
+
+  @Override
+  public ValueVector resultVector() {
+    return result;
+  }
+
+  @Override
+  public boolean isResultFlat() {
+    return true;
+  }
+
+  @Override
+  public void evaluate() {}
+
+  @Override
+  public boolean select(DataChunk ignored) {
+    return Selections.select(result, true, chunk, description.source());
+  }
+
+  @Override
+  public void close() {
+    chunk.close();
+  }
+}

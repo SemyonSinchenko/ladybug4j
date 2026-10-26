@@ -71,12 +71,27 @@ public final class ScalarFunctions {
   /** Native {@code string_t} ordering over two bounded byte ranges starting at offset zero. */
   public static int compareBytes(
       MemorySegment left, int leftLength, MemorySegment right, int rightLength) {
+    return compareBytes(left, 0, leftLength, right, 0, rightLength);
+  }
+
+  /**
+   * Native {@code string_t} ordering over the byte ranges {@code [leftOffset, leftOffset +
+   * leftLength)} and {@code [rightOffset, rightOffset + rightLength)}: the shared prefix compares
+   * as unsigned bytes, then the shorter string orders first. The segments bound every read.
+   */
+  public static int compareBytes(
+      MemorySegment left,
+      long leftOffset,
+      int leftLength,
+      MemorySegment right,
+      long rightOffset,
+      int rightLength) {
     int shared = Math.min(leftLength, rightLength);
     for (int i = 0; i < shared; i++) {
       int order =
           Integer.compare(
-              Byte.toUnsignedInt(left.get(ValueLayout.JAVA_BYTE, i)),
-              Byte.toUnsignedInt(right.get(ValueLayout.JAVA_BYTE, i)));
+              Byte.toUnsignedInt(left.get(ValueLayout.JAVA_BYTE, leftOffset + i)),
+              Byte.toUnsignedInt(right.get(ValueLayout.JAVA_BYTE, rightOffset + i)));
       if (order != 0) {
         return order;
       }

@@ -21,6 +21,9 @@ dependencies {
     implementation(project(":graph"))
     implementation(project(":codegen"))
     implementation(project(":tools"))
+    testImplementation(testFixtures(project(":common")))
+    testImplementation(testFixtures(project(":function")))
+    testImplementation(testFixtures(project(":processor")))
 }
 
 application {
@@ -43,6 +46,8 @@ tasks.named<Test>("test") {
     // the benchmark queries from the root project.
     systemProperty("ladybug4j.rootDir", rootDir.absolutePath)
     systemProperty("ladybug4j.updateGoldens", System.getProperty("ladybug4j.updateGoldens", "false"))
+    // The stage-18 differential tests run a short seeded budget by default; maintainers raise it.
+    systemProperty("ladybug4j.differentialSeeds", System.getProperty("ladybug4j.differentialSeeds", "200"))
     inputs.dir(rootProject.layout.projectDirectory.dir("benchmark/harness/workload/queries"))
     inputs.dir(rootProject.layout.projectDirectory.dir("fixtures/native-v47/binder"))
     inputs.dir(rootProject.layout.projectDirectory.dir("fixtures/native-v47/catalog"))

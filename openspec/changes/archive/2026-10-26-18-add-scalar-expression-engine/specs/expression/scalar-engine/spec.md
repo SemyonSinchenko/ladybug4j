@@ -1,0 +1,224 @@
+# Spec Delta
+
+## Purpose
+
+Evaluates bound scalar expressions over selected `ValueVector` batches with native `v0.21.1` semantics. It is the semantic oracle and complete fallback for physical operators and generated stages, and it is checked against an independent row reference evaluator and native fixtures.
+
+## ADDED Requirements
+
+### Requirement: Native evaluator families
+Expression evaluation SHALL be organized by the native `v0.21.1` evaluator families: literal, reference, function, case, path, node/rel pattern, lambda parameter, and list lambda. Literal, reference, and function evaluators are implemented. Every other family SHALL exist as a placeholder that fails with a stable unsupported-feature diagnostic when an evaluator is created, before any buffer is allocated.
+
+#### Scenario: Implemented families evaluate
+- **WHEN** an expression tree of literals, column references, and implemented functions is evaluated
+- **THEN** each node is evaluated by the evaluator of its native family and produces the native result
+
+#### Scenario: Placeholder family fails before allocation
+- **WHEN** an evaluator is requested for a case, path, pattern, or lambda expression
+- **THEN** creation fails with the stable unsupported-feature diagnostic of that family, and the memory governor records no reservation
+
+### Requirement: Expression mapping from bound expressions
+Bound expressions SHALL be mapped to evaluator descriptions using a caller-supplied resolution from expression unique names to input chunk and vector positions. An expression that is neither resolvable as an input, nor a literal, nor an implemented function MUST fail at mapping with a stable diagnostic naming the expression.
+
+#### Scenario: Input resolution
+- **WHEN** a property expression is resolvable to an input position
+- **THEN** it maps to a reference to that position, even if it also has children or is a function
+
+#### Scenario: Unresolvable reference
+- **WHEN** a property expression has no input position
+- **THEN** mapping fails with a diagnostic naming the expression's rendered text, before any evaluator is created
+
+#### Scenario: Unimplemented overload
+- **WHEN** a function expression's overload has no scalar implementation
+- **THEN** mapping fails with the stable unsupported-feature diagnostic naming the function and its signature
+
+### Requirement: Immutable descriptions and worker-local evaluators
+An evaluator description SHALL be immutable and shareable across workers. Each worker SHALL create its own evaluator from it. An evaluator owns its result buffers, reuses them for every batch, and releases them exactly once when it is closed. Closing is idempotent.
+
+#### Scenario: Per-worker instances
+- **WHEN** two workers create evaluators from one description and evaluate different batches concurrently
+- **THEN** results are independent and equal to evaluating each batch alone
+
+#### Scenario: Release on close
+- **WHEN** an evaluator is closed after success, after an evaluation error, or without ever evaluating
+- **THEN** every buffer it owned is released once, and the scope reports no leaked lease
+
+### Requirement: Implemented scalar functions
+Vector evaluation SHALL implement every overload with a scalar implementation: the six comparisons over `BOOL`, `INT64`, `DATE`, `STRING`, and `INTERNAL_ID`; three-valued `AND`; `IS NOT NULL`; `CONTAINS`; and string-to-date conversion. Results SHALL equal native `v0.21.1` results for the same values.
+
+#### Scenario: Native fixture equivalence
+- **WHEN** each implemented function is evaluated over the native expression fixture values
+- **THEN** every value and null equals the captured native result
+
+#### Scenario: String ordering
+- **WHEN** strings are compared where one is a byte prefix of the other, or where bytes differ above `0x7F`
+- **THEN** the order is unsigned byte order, and a proper prefix is less than the longer string
+
+#### Scenario: Internal-ID ordering
+- **WHEN** internal IDs with different table IDs and offsets are compared
+- **THEN** the order is by table ID first, then offset, both unsigned
+
+#### Scenario: Containment with edge needles
+- **WHEN** `CONTAINS` evaluates an empty needle or a needle longer than the value
+- **THEN** the results follow the stage-08 byte-string semantics
+
+### Requirement: Null propagation
+A function with a propagating null rule SHALL produce null exactly when any argument is null and SHALL NOT examine the values of null arguments. `IS NOT NULL` SHALL never produce null.
+
+#### Scenario: Null argument
+- **WHEN** a comparison or `CONTAINS` has a null argument at a selected row
+- **THEN** the result at that row is null
+
+#### Scenario: Null input to a conversion
+- **WHEN** string-to-date conversion sees a null at a selected row
+- **THEN** the result is null and no conversion error is raised for that row
+
+#### Scenario: IS NOT NULL
+- **WHEN** `IS NOT NULL` evaluates a batch containing nulls
+- **THEN** every selected result is valid, `false` exactly where the argument is null
+
+### Requirement: Three-valued Boolean logic
+`AND` SHALL follow the native truth table: false when any operand is a valid false, otherwise null when any operand is null, otherwise true. Validity SHALL use Arrow polarity, where a set bit means valid.
+
+#### Scenario: Truth table
+- **WHEN** `AND` evaluates all nine combinations of true, false, and null
+- **THEN** each result equals the native truth table
+
+### Requirement: Filter selection
+Evaluating an expression as a filter SHALL keep only rows whose result is valid and true. It SHALL refine the batch's selection in place in the input row domain, preserving ascending positions, and SHALL NOT copy or compact vector data.
+
+#### Scenario: Null and false rows dropped
+- **WHEN** a filter evaluates to true, false, and null on different rows
+- **THEN** only the true rows remain selected, in their original order
+
+#### Scenario: Selection form kept
+- **WHEN** a filter runs over a bitmask selection
+- **THEN** the refined selection is a bitmask over the same row domain; over an all or indexed selection it is indexed
+
+#### Scenario: No row passes
+- **WHEN** no selected row passes
+- **THEN** the selection becomes empty and the filter reports that no row passed
+
+### Requirement: Selection forms, tails, and slices
+Evaluation SHALL support all, indexed, and bitmask selections, empty batches, partial final batches, and sliced inputs whose window starts at a non-zero base. Results SHALL be defined at every selected position, aligned with the input positions. Unselected positions SHALL NOT be read.
+
+#### Scenario: Selection-form equivalence
+- **WHEN** an expression is evaluated over the same selected rows as an all, an indexed, and a bitmask selection
+- **THEN** the results at the selected positions are identical
+
+#### Scenario: Unselected garbage is ignored
+- **WHEN** unselected positions of an input hold invalid UTF-8 offsets or arbitrary bytes
+- **THEN** evaluation reads none of them and succeeds
+
+#### Scenario: Empty, tail, and sliced batches
+- **WHEN** an expression is evaluated over an empty batch, a batch of one row, a batch one row short of capacity, and a slice with a non-zero base
+- **THEN** each result equals the row reference result
+
+### Requirement: Flat and unflat inputs
+A flat input SHALL be read once at its single selected position and applied to every selected row of the unflat inputs. A result over only flat inputs SHALL be flat. A result over unflat inputs SHALL share their row domain. Unflat inputs from different factorization domains in one expression MUST be rejected when the evaluator is created.
+
+#### Scenario: Flat constant broadcast
+- **WHEN** an unflat property is compared with a flat literal
+- **THEN** each selected row is compared with the literal, and the result shares the property's row domain
+
+#### Scenario: All-flat filter
+- **WHEN** a filter over only flat inputs is evaluated
+- **THEN** it reports whether the single tuple passes and leaves the selection unchanged
+
+#### Scenario: Two unflat domains
+- **WHEN** an expression references unflat vectors of two different factorization domains
+- **THEN** evaluator creation fails with a planner invariant error naming the expression
+
+### Requirement: Eager native evaluation order and first error
+Children SHALL be evaluated left to right before their parent, over the parent's selected rows, without short-circuit, as native does. The reported error SHALL be the first one in that order: the first failing child, then the first failing selected row in ascending position order.
+
+#### Scenario: No short-circuit
+- **WHEN** `AND` has a false left operand and a right operand that fails to convert a date on the same row
+- **THEN** evaluation fails with the conversion error
+
+#### Scenario: Deterministic first error
+- **WHEN** a batch has invalid date strings at several selected rows
+- **THEN** the error reports the value at the lowest selected position, and the same error is reported for every selection form
+
+### Requirement: Error messages and context
+An evaluation error SHALL carry the native `v0.21.1` message text, unchanged. It SHALL also expose the failing expression's source span and rendered text, and the failing row position, as structured fields. Building the message and context MUST happen only on the failure path.
+
+#### Scenario: Conversion error
+- **WHEN** string-to-date conversion fails on `"1990-13-01"`
+- **THEN** the message equals the native conversion message for that input, and the error names the expression's source span and rendered text
+
+#### Scenario: No partial publication
+- **WHEN** evaluation of a batch fails
+- **THEN** no result of that batch is published, the input selection is unchanged, and the evaluator can still be closed without leaks
+
+### Requirement: Cancellation between batches
+Evaluating one batch SHALL be bounded by the batch capacity. Callers SHALL observe cancellation between batches. A cancelled evaluation loop SHALL leave no published partial result and no outstanding lease after its evaluators close.
+
+#### Scenario: Cancel mid-stream
+- **WHEN** a multi-batch evaluation loop is cancelled after some batches
+- **THEN** no further batch is evaluated, and after close the governor and scope return to their baselines
+
+### Requirement: Kernel descriptors
+Each implemented kernel SHALL have one immutable, versioned descriptor that states its scalar implementation, its physical input and output types, null rule, error behavior, side effect, vector capability, relative per-row cost, generated-template ABI version, and native source location. Descriptors SHALL be the single place a later code generator reads these facts from.
+
+#### Scenario: Descriptor coverage
+- **WHEN** the descriptor registry is compared with the implemented function overloads
+- **THEN** every implemented overload has exactly one descriptor for its physical types, and every descriptor's null rule, error behavior, and side effect equal the overload's
+
+#### Scenario: Version change is visible
+- **WHEN** a kernel's semantics change
+- **THEN** its descriptor version changes, and a test pins every current descriptor version
+
+### Requirement: Aggregate inputs: counts
+Count inputs SHALL be computed over a batch's selected rows times a caller-supplied multiplicity: `COUNT(*)` counts every selected row, and `COUNT(x)` counts only selected rows where `x` is valid. Aggregate state SHALL remain owned by the caller. A product that overflows MUST fail instead of wrapping.
+
+#### Scenario: Count with nulls and multiplicity
+- **WHEN** `COUNT(x)` and `COUNT(*)` are computed over a selection with nulls and multiplicity 3
+- **THEN** the results are 3 times the valid selected rows and 3 times the selected rows
+
+#### Scenario: Factorized count input
+- **WHEN** the counted vector is flat and the caller's multiplicity includes the selected counts of other unflat domains
+- **THEN** the result equals the count over the flattened tuples, with no flattening performed
+
+#### Scenario: Count overflow
+- **WHEN** the count product exceeds the 64-bit signed range
+- **THEN** the computation fails with a deterministic overflow error
+
+### Requirement: Aggregate inputs: key hashing
+Key hashes SHALL use the native `v0.21.1` hash functions for `BOOL`, `INT64`, `DATE`, `STRING`, and `INTERNAL_ID`, selected by the key's physical type. A key of any other physical type MUST be rejected, even when its layout has the same width as a supported type. A null key hashes to the native null hash. Hashes of several keys SHALL combine left to right with the native combine function.
+
+#### Scenario: Native hash values
+- **WHEN** keys of each supported type, including null, negative integers, and strings of one to 25 bytes, are hashed
+- **THEN** every hash equals the native hash for that key
+
+#### Scenario: Multi-key combine
+- **WHEN** two key vectors are hashed together
+- **THEN** each row's hash equals the native combine of the first key's hash with the second key's hash
+
+### Requirement: Aggregate inputs: key equality
+Key equality SHALL compare key values of two vectors at given position pairs with native equality for each supported type. Whether two nulls are equal SHALL be an explicit caller choice. The result SHALL be one Boolean per pair, without per-pair objects.
+
+#### Scenario: Equality with nulls
+- **WHEN** pairs of equal values, unequal values, a null and a value, and two nulls are compared with nulls-equal off and then on
+- **THEN** the results are true, false, false, false, and then true, false, false, true
+
+### Requirement: Row reference evaluator
+An independent row reference evaluator SHALL evaluate a bound expression on one row of values using per-value function semantics. It MUST NOT use the vector evaluators, their kernels, or their selection, null, and loop handling. It MAY call the per-value leaf helpers that native fixtures already pin (byte comparison, byte-string containment, and the date parse core). It is test infrastructure, not an execution path.
+
+#### Scenario: Differential agreement
+- **WHEN** seeded random batches covering nulls, all selection forms, flat and unflat inputs, empty strings, multibyte strings, and dates are evaluated by both the vector evaluators and the row reference evaluator
+- **THEN** results, validity, filter selections, and first errors are identical
+
+### Requirement: Benchmark expression coverage
+Every filter, projection, and aggregate-input expression of the 30 bound benchmark queries SHALL map to evaluators and evaluate correctly through the scalar vector path and the row reference path.
+
+#### Scenario: All benchmark expressions
+- **WHEN** each benchmark query's expressions are mapped and evaluated over seeded batches of the benchmark schema types
+- **THEN** every expression maps without an unsupported-feature error and its vector results equal the row reference results
+
+### Requirement: Steady-state allocation budget
+Evaluating a steady-state batch SHALL allocate no Java object per row and no heap array or native buffer per batch. Result buffers, scratch selections, and evaluation state SHALL be reused across batches.
+
+#### Scenario: Allocation budget
+- **WHEN** each implemented function and a filter over a conjunction are evaluated repeatedly over warmed batches
+- **THEN** per-thread allocated bytes per batch are within the stage-15 steady-state budget, and the governor records no allocation after the first batch

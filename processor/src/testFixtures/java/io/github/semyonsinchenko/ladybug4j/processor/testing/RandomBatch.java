@@ -1,0 +1,317 @@
+package io.github.semyonsinchenko.ladybug4j.processor.testing;
+
+import io.github.semyonsinchenko.ladybug4j.common.compat.InternalId;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
+import io.github.semyonsinchenko.ladybug4j.common.testing.TestVectors;
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
+import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunkState;
+import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionForm;
+import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionVector;
+import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Random;
+import java.util.function.IntFunction;
+
+/**
+ * A seeded random batch and its matching rows, for differential tests of the vector evaluators
+ * against {@link RowReferenceEvaluator}. Chunk 0 is an unflat row domain holding the unflat
+ * columns; chunk 1, present when flat columns are requested, is a flat chunk whose single selected
+ * row is read by every row.
+ *
+ * <p>Each seed varies the capacity (including one row and a partial final batch), the row count
+ * (including empty), the window base of every unflat vector (a non-zero base is a sliced window),
+ * the selection form and density, the null density per column, empty, prefix, multibyte, and
+ * date-like strings, and garbage UTF-8 offsets at unselected rows, which no kernel may read.
+ *
+ * <p>{@link #rows()} holds one row per selected position, in ascending position order, keyed by the
+ * columns' unique names.
+ */
+public final class RandomBatch implements AutoCloseable {
+
+  /** One generated column: the unique name rows key it by, and its logical type. */
+  public record Column(String uniqueName, LogicalTypeId type) {}
+
+  private static final String[] STRINGS = {
+    "",
+    "a",
+    "ab",
+    "abc",
+    "b",
+    "é",
+    "z",
+    "日本",
+    "🦋",
+    "ab🦋",
+    "2020-01-01",
+    " 1999-12-31 ",
+    "2000/2/29",
+    "1970-1-1",
+    "abcdefghijklmnopqrstuvwxyz",
+  };
+  private static final String[] INVALID_DATES = {"1990-13-01", "2021-02-29", "x", "2020-1"};
+
+  private final List<DataChunk> chunks = new ArrayList<>();
+  private final List<Map<String, Object>> rows = new ArrayList<>();
+  private final int[] positions;
+  private final SelectionForm form;
+  private final int rowCount;
+  private SelectionVector selection;
+
+  private RandomBatch(SelectionForm form, int rowCount, int[] positions) {
+    this.form = form;
+    this.rowCount = rowCount;
+    this.positions = positions;
+  }
+
+  /**
+   * Generates the batch of {@code seed}. When {@code invalidDates} is set, some date-like strings
+   * are unparsable.
+   */
+  public static RandomBatch generate(
+      long seed,
+      List<Column> unflat,
+      List<Column> flat,
+      boolean invalidDates,
+      MemoryGovernor governor,
+      MemoryScope scope) {
+    Random random = new Random(seed);
+    int[] capacities = {1, 2, 7, 63, 64, 65, 130, 2048};
+    int capacity = capacities[random.nextInt(capacities.length)];
+    int base = random.nextInt(4) == 0 ? random.nextInt(Math.min(capacity, 9)) : 0;
+    int maxRows = capacity - base;
+    int rowCount =
+        switch (random.nextInt(5)) {
+          case 0 -> 0;
+          case 1 -> Math.min(1, maxRows);
+          case 2 -> Math.max(0, maxRows - 1);
+          case 3 -> maxRows;
+          default -> random.nextInt(maxRows + 1);
+        };
+    SelectionForm form = SelectionForm.values()[random.nextInt(3)];
+    double density = new double[] {0.1, 0.5, 0.9, 1.0}[random.nextInt(4)];
+    int[] positions = choosePositions(random, form, rowCount, density);
+    RandomBatch batch = new RandomBatch(form, rowCount, positions);
+    try {
+      for (int i = 0; i < positions.length; i++) {
+        batch.rows.add(new LinkedHashMap<>());
+      }
+      DataChunk chunk = DataChunk.create(capacity, governor, scope);
+      batch.chunks.add(chunk);
+      for (Column column : unflat) {
+        Object[] values = randomValues(random, column.type(), base + rowCount, invalidDates);
+        ValueVector vector = vectorOf(column.type(), values, chunk.state(), governor, scope);
+        chunk.setVector(chunk.vectorSlots(), vector);
+        vector.setBaseAndCount(base, rowCount);
+        if (column.type() == LogicalTypeId.STRING) {
+          corruptUnselectedPairs(vector, positions, rowCount);
+        }
+        for (int i = 0; i < positions.length; i++) {
+          batch.rows.get(i).put(column.uniqueName(), values[base + positions[i]]);
+        }
+      }
+      batch.installSelection(governor, scope);
+      if (!flat.isEmpty()) {
+        int flatCapacity = 1 + random.nextInt(6);
+        int flatRow = random.nextInt(flatCapacity);
+        DataChunk flatChunk = DataChunk.create(flatCapacity, governor, scope);
+        batch.chunks.add(flatChunk);
+        for (Column column : flat) {
+          Object[] values = randomValues(random, column.type(), flatCapacity, invalidDates);
+          flatChunk.setVector(
+              flatChunk.vectorSlots(),
+              vectorOf(column.type(), values, flatChunk.state(), governor, scope));
+          for (Map<String, Object> row : batch.rows) {
+            row.put(column.uniqueName(), values[flatRow]);
+          }
+        }
+        flatChunk.setFlatSingleValue(flatRow);
+        flatChunk.setCount(1);
+      }
+      return batch;
+    } catch (RuntimeException | Error failure) {
+      batch.close();
+      throw failure;
+    }
+  }
+
+  /** The ordered chunks: the unflat chunk, then the flat chunk when present. */
+  public List<DataChunk> chunks() {
+    return chunks;
+  }
+
+  /** One row per selected position, in ascending position order. */
+  public List<Map<String, Object>> rows() {
+    return rows;
+  }
+
+  /** The selected positions of the unflat chunk, ascending. */
+  public int[] positions() {
+    return positions.clone();
+  }
+
+  /** The selection form of the unflat chunk. */
+  public SelectionForm form() {
+    return form;
+  }
+
+  /**
+   * Re-installs the generated selection of the unflat chunk, for example after a filter refined it.
+   */
+  public void reselect() {
+    DataChunk chunk = chunks.get(0);
+    if (selection == null) {
+      chunk.selectAll(rowCount);
+    } else {
+      chunk.setSelection(selection);
+      chunk.setCount(positions.length);
+    }
+  }
+
+  @Override
+  public void close() {
+    if (selection != null) {
+      selection.close();
+    }
+    for (DataChunk chunk : chunks) {
+      chunk.close();
+    }
+  }
+
+  private void installSelection(MemoryGovernor governor, MemoryScope scope) {
+    if (form != SelectionForm.ALL) {
+      selection = TestVectors.selection(form, positions, rowCount, governor, scope);
+    }
+    reselect();
+  }
+
+  private static int[] choosePositions(
+      Random random, SelectionForm form, int rowCount, double density) {
+    if (form == SelectionForm.ALL) {
+      int[] all = new int[rowCount];
+      for (int i = 0; i < rowCount; i++) {
+        all[i] = i;
+      }
+      return all;
+    }
+    List<Integer> chosen = new ArrayList<>();
+    for (int i = 0; i < rowCount; i++) {
+      if (random.nextDouble() < density) {
+        chosen.add(i);
+      }
+    }
+    return chosen.stream().mapToInt(Integer::intValue).toArray();
+  }
+
+  /** Corrupts the offsets of every pair of adjacent unselected rows inside the window. */
+  private static void corruptUnselectedPairs(ValueVector vector, int[] positions, int rowCount) {
+    boolean[] selected = new boolean[rowCount];
+    for (int position : positions) {
+      selected[position] = true;
+    }
+    for (int row = 0; row + 1 < rowCount; row += 2) {
+      if (!selected[row] && !selected[row + 1]) {
+        TestVectors.corruptOffsets(vector, row);
+      }
+    }
+  }
+
+  private static final long[] EXTREME_LONGS = {Long.MIN_VALUE, Long.MAX_VALUE, -1L, 0L};
+
+  /** Day counts at the int32 limits and around the epoch. */
+  private static final int[] EXTREME_DAYS = {Integer.MIN_VALUE, Integer.MAX_VALUE, -1, 0};
+
+  /**
+   * Internal-ID table IDs and offsets: small values plus values with the top bit set, which order
+   * above small ones as native {@code uint64_t}. A small pool keeps equal pairs frequent.
+   */
+  private static final long[] ID_COMPONENTS = {0L, 1L, 2L, Long.MAX_VALUE, Long.MIN_VALUE, -1L};
+
+  private static Object[] randomValues(
+      Random random, LogicalTypeId type, int count, boolean invalidDates) {
+    double nulls = new double[] {0, 0.1, 0.5, 1.0}[random.nextInt(4)];
+    Object[] values = new Object[count];
+    for (int i = 0; i < count; i++) {
+      if (type != LogicalTypeId.INTERNAL_ID && random.nextDouble() < nulls) {
+        continue;
+      }
+      values[i] =
+          switch (type) {
+            case INT64 ->
+                random.nextInt(16) == 0
+                    ? EXTREME_LONGS[random.nextInt(EXTREME_LONGS.length)]
+                    : (long) (random.nextInt(9) - 4)
+                        * (random.nextInt(8) == 0 ? Long.MAX_VALUE / 4 : 1);
+            case DATE ->
+                new RowReferenceEvaluator.Date(
+                    random.nextInt(16) == 0
+                        ? EXTREME_DAYS[random.nextInt(EXTREME_DAYS.length)]
+                        : random.nextInt(9) - 4 + 18000);
+            case BOOL -> random.nextBoolean();
+            case STRING ->
+                new RowReferenceEvaluator.Str(
+                    (invalidDates && random.nextInt(6) == 0
+                            ? INVALID_DATES[random.nextInt(INVALID_DATES.length)]
+                            : STRINGS[random.nextInt(STRINGS.length)])
+                        .getBytes(StandardCharsets.UTF_8));
+            case INTERNAL_ID ->
+                new InternalId(
+                    ID_COMPONENTS[random.nextInt(ID_COMPONENTS.length)],
+                    ID_COMPONENTS[random.nextInt(ID_COMPONENTS.length)]);
+            default -> throw new IllegalArgumentException(type.name());
+          };
+    }
+    return values;
+  }
+
+  private static ValueVector vectorOf(
+      LogicalTypeId type,
+      Object[] values,
+      DataChunkState state,
+      MemoryGovernor governor,
+      MemoryScope scope) {
+    return switch (type) {
+      case INT64 -> TestVectors.int64(state, governor, scope, cast(values, Long[]::new));
+      case DATE -> {
+        Integer[] days = new Integer[values.length];
+        for (int i = 0; i < values.length; i++) {
+          days[i] = values[i] == null ? null : ((RowReferenceEvaluator.Date) values[i]).days();
+        }
+        yield TestVectors.int32(state, governor, scope, days);
+      }
+      case BOOL -> TestVectors.bools(state, governor, scope, cast(values, Boolean[]::new));
+      case STRING -> {
+        byte[][] bytes = new byte[values.length][];
+        for (int i = 0; i < values.length; i++) {
+          bytes[i] = values[i] == null ? null : ((RowReferenceEvaluator.Str) values[i]).bytes();
+        }
+        yield TestVectors.utf8(state, governor, scope, bytes);
+      }
+      case INTERNAL_ID -> {
+        long[] tables = new long[values.length];
+        long[] offsets = new long[values.length];
+        for (int i = 0; i < values.length; i++) {
+          tables[i] = ((InternalId) values[i]).tableId();
+          offsets[i] = ((InternalId) values[i]).offset();
+        }
+        yield TestVectors.ids(state, governor, scope, tables, offsets);
+      }
+      default -> throw new IllegalArgumentException(type.name());
+    };
+  }
+
+  private static <T> T[] cast(Object[] values, IntFunction<T[]> factory) {
+    T[] out = factory.apply(values.length);
+    for (int i = 0; i < values.length; i++) {
+      @SuppressWarnings("unchecked")
+      T value = (T) values[i];
+      out[i] = value;
+    }
+    return out;
+  }
+}

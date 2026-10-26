@@ -1,0 +1,332 @@
+package io.github.semyonsinchenko.ladybug4j.function.hash;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
+import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
+import io.github.semyonsinchenko.ladybug4j.common.testing.AllocationBudget;
+import io.github.semyonsinchenko.ladybug4j.common.testing.TestVectors;
+import io.github.semyonsinchenko.ladybug4j.common.types.PhysicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunkState;
+import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionForm;
+import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionVector;
+import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
+import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
+import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
+import io.github.semyonsinchenko.ladybug4j.function.string.StringKernels;
+import io.github.semyonsinchenko.ladybug4j.function.testing.ExpressionCases;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+
+class VectorHashFunctionsTest {
+
+  private static final long SENTINEL = 0x5a5a5a5a5a5a5a5aL;
+  private static final int CAPACITY = 128;
+
+  /** The per-call constant: one key view shell, with headroom. */
+  private static final long VIEW_SHELL_BYTES = 64;
+
+  private MemoryGovernor governor;
+  private MemoryScope scope;
+  private DataChunkState state;
+
+  @BeforeEach
+  void setUp() {
+    governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
+    scope = MemoryScope.create("hash", ScopeRole.WORKER);
+    state = DataChunkState.create(CAPACITY, governor, scope);
+  }
+
+  @AfterEach
+  void tearDown() {
+    state.close();
+    scope.close();
+  }
+
+  @Test
+  void fixedWidthAndIdHashesEqualTheSourceDerivedManifestValues() {
+    List<Long> int64 = new ArrayList<>();
+    List<Integer> dates = new ArrayList<>();
+    List<Boolean> bools = new ArrayList<>();
+    List<long[]> ids = new ArrayList<>();
+    List<Long> int64Hashes = new ArrayList<>();
+    List<Long> dateHashes = new ArrayList<>();
+    List<Long> boolHashes = new ArrayList<>();
+    List<Long> idHashes = new ArrayList<>();
+    for (String[] record : ExpressionCases.records("hash")) {
+      long hash = ExpressionCases.hash(record[2]);
+      switch (record[0]) {
+        case "INT64" -> {
+          int64.add(Long.valueOf(record[1]));
+          int64Hashes.add(hash);
+        }
+        case "DATE" -> {
+          dates.add(Integer.valueOf(record[1]));
+          dateHashes.add(hash);
+        }
+        case "BOOL" -> {
+          bools.add(Boolean.valueOf(record[1]));
+          boolHashes.add(hash);
+        }
+        case "INTERNAL_ID" -> {
+          String[] parts = record[1].split(":");
+          ids.add(new long[] {Long.parseUnsignedLong(parts[0]), Long.parseUnsignedLong(parts[1])});
+          idHashes.add(hash);
+        }
+        default -> throw new AssertionError(record[0]);
+      }
+    }
+    // A trailing null row hashes to NULL_HASH.
+    int64.add(null);
+    int64Hashes.add(StringKernels.NULL_HASH);
+    dates.add(null);
+    dateHashes.add(StringKernels.NULL_HASH);
+    bools.add(null);
+    boolHashes.add(StringKernels.NULL_HASH);
+    checkEveryForm(
+        TestVectors.int64(state, governor, scope, int64.toArray(Long[]::new)), int64Hashes);
+    checkEveryForm(
+        TestVectors.int32(state, governor, scope, dates.toArray(Integer[]::new)), dateHashes);
+    checkEveryForm(
+        TestVectors.bools(state, governor, scope, bools.toArray(Boolean[]::new)), boolHashes);
+    long[] tables = ids.stream().mapToLong(id -> id[0]).toArray();
+    long[] offsets = ids.stream().mapToLong(id -> id[1]).toArray();
+    checkEveryForm(TestVectors.ids(state, governor, scope, tables, offsets), idHashes);
+  }
+
+  @Test
+  void stringHashesEqualTheStage08NativePrefixHashes() throws Exception {
+    String alphabet = "abcdefghijklmnopqrstuvwxyz";
+    Pattern line = Pattern.compile("\\{\"length\":(\\d+),\"hash\":(\\d+)}");
+    List<String> values = new ArrayList<>();
+    List<Long> hashes = new ArrayList<>();
+    for (String text :
+        Files.readAllLines(
+            Path.of("../fixtures/native-v47/string-kernels/oracle-prefix-hashes.jsonl"))) {
+      Matcher matcher = line.matcher(text);
+      if (!matcher.matches()) {
+        throw new AssertionError(text);
+      }
+      values.add(alphabet.substring(0, Integer.parseInt(matcher.group(1))));
+      hashes.add(Long.parseUnsignedLong(matcher.group(2)));
+    }
+    assertEquals(26, values.size());
+    values.add(null);
+    hashes.add(StringKernels.NULL_HASH);
+    checkEveryForm(
+        TestVectors.strings(state, governor, scope, values.toArray(String[]::new)), hashes);
+  }
+
+  @Test
+  void multiKeyHashesCombineLeftToRightAsTheManifestRecords() {
+    for (String[] record : ExpressionCases.records("combine")) {
+      ValueVector left = vectorOf(record[0], record[1]);
+      ValueVector right = vectorOf(record[2], record[3]);
+      try (ValueVector hashes = hashVector()) {
+        SelectionVector all = SelectionVector.all(0, 1);
+        VectorView out = hashes.openWriteView(0, 1);
+        VectorHashFunctions.computeHash(typeOf(left), left, all, out);
+        VectorHashFunctions.combineHash(typeOf(right), right, all, out);
+        assertEquals(ExpressionCases.hash(record[4]), out.getLong(0), String.join(" ", record));
+      } finally {
+        left.close();
+        right.close();
+      }
+    }
+  }
+
+  @Test
+  void unselectedStringRowsWithCorruptOffsetsAreNeverRead() {
+    ValueVector keys =
+        TestVectors.strings(state, governor, scope, "ab", "cd", "garbage", "gone", "xyz");
+    TestVectors.corruptOffsets(keys, 2);
+    for (SelectionForm form : new SelectionForm[] {SelectionForm.INDEXED, SelectionForm.BITMASK}) {
+      try (ValueVector hashes = hashVector();
+          SelectionVector selection =
+              TestVectors.selection(form, new int[] {0, 1, 4}, 5, governor, scope)) {
+        VectorView out = hashes.openWriteView(0, 5);
+        VectorHashFunctions.computeHash(typeOf(keys), keys, selection, out);
+        assertEquals(StringKernels.hash(bytes("xyz"), 0, 3, null), out.getLong(4));
+      }
+    }
+    keys.close();
+  }
+
+  @Test
+  void selectionPastTheKeyRowsAndBadHashViewsAreRejected() {
+    ValueVector keys = TestVectors.int64(state, governor, scope, 1L, 2L);
+    try (ValueVector hashes = hashVector();
+        ValueVector nullableHashes =
+            ValueVector.allocate(
+                VectorLayout.fixedWidth(8, true), CAPACITY, state, governor, scope)) {
+      VectorView out = hashes.openWriteView(0, CAPACITY);
+      assertThrows(
+          IllegalArgumentException.class,
+          () ->
+              VectorHashFunctions.computeHash(typeOf(keys), keys, SelectionVector.all(0, 3), out));
+      assertThrows(
+          IllegalArgumentException.class,
+          () ->
+              VectorHashFunctions.computeHash(
+                  typeOf(keys),
+                  keys,
+                  SelectionVector.all(0, 2),
+                  nullableHashes.openWriteView(0, 2)));
+      // A same-width non-benchmark type is rejected, not hashed as raw INT64 bits.
+      for (PhysicalTypeId keyType :
+          new PhysicalTypeId[] {
+            PhysicalTypeId.DOUBLE,
+            PhysicalTypeId.UINT64,
+            PhysicalTypeId.INT32,
+            PhysicalTypeId.STRING
+          }) {
+        assertThrows(
+            IllegalArgumentException.class,
+            () -> VectorHashFunctions.computeHash(keyType, keys, SelectionVector.all(0, 2), out));
+      }
+    }
+    keys.close();
+  }
+
+  @Test
+  @Timeout(120)
+  void steadyStateHashingAllocatesOnlyTheViewShell() {
+    Long[] values = new Long[CAPACITY];
+    for (int i = 0; i < CAPACITY; i++) {
+      values[i] = i % 7 == 0 ? null : (long) i * 31;
+    }
+    ValueVector keys = TestVectors.int64(state, governor, scope, values);
+    ValueVector strings =
+        TestVectors.strings(state, governor, scope, "a", "bb", null, "dddddddddd", "é");
+    int[] odd = new int[CAPACITY / 2];
+    for (int i = 0; i < odd.length; i++) {
+      odd[i] = 2 * i + 1;
+    }
+    try (ValueVector hashes = hashVector();
+        SelectionVector indexed =
+            TestVectors.selection(SelectionForm.INDEXED, odd, CAPACITY, governor, scope);
+        SelectionVector bitmask =
+            TestVectors.selection(SelectionForm.BITMASK, odd, CAPACITY, governor, scope)) {
+      VectorView out = hashes.openWriteView(0, CAPACITY);
+      SelectionVector all = SelectionVector.all(0, CAPACITY);
+      long before = governor.metrics().snapshot().ownersAllocated();
+      for (SelectionVector selection : new SelectionVector[] {all, indexed, bitmask}) {
+        AllocationBudget.assertAtMost(
+            "hash and combine " + selection.form(),
+            2 * VIEW_SHELL_BYTES,
+            () -> {
+              VectorHashFunctions.computeHash(typeOf(keys), keys, selection, out);
+              VectorHashFunctions.combineHash(typeOf(keys), keys, selection, out);
+            });
+      }
+      SelectionVector fiveRows = SelectionVector.all(0, 5);
+      AllocationBudget.assertAtMost(
+          "string hash",
+          VIEW_SHELL_BYTES,
+          () -> VectorHashFunctions.computeHash(typeOf(strings), strings, fiveRows, out));
+      assertEquals(before, governor.metrics().snapshot().ownersAllocated());
+    } finally {
+      keys.close();
+      strings.close();
+    }
+  }
+
+  /**
+   * Hashes {@code keys} under every selection form over all rows and over every second row, and
+   * over a slice starting at row one; unselected hash rows keep the sentinel.
+   */
+  private void checkEveryForm(ValueVector keys, List<Long> expected) {
+    int rows = expected.size();
+    int[] allRows = range(0, rows);
+    int[] everyOther = new int[(rows + 1) / 2];
+    for (int i = 0; i < everyOther.length; i++) {
+      everyOther[i] = 2 * i;
+    }
+    for (SelectionForm form : SelectionForm.values()) {
+      check(keys, expected, 0, form, allRows);
+      if (form != SelectionForm.ALL) {
+        check(keys, expected, 0, form, everyOther);
+      }
+    }
+    try (ValueVector slice = keys.slice(1, rows - 1)) {
+      for (SelectionForm form : SelectionForm.values()) {
+        check(slice, expected, 1, form, range(0, rows - 1));
+      }
+    }
+    keys.close();
+  }
+
+  private void check(
+      ValueVector keys, List<Long> expected, int shift, SelectionForm form, int[] positions) {
+    int rows = keys.count();
+    try (ValueVector hashes = hashVector();
+        SelectionVector selection = TestVectors.selection(form, positions, rows, governor, scope)) {
+      VectorView out = hashes.openWriteView(0, rows);
+      for (int row = 0; row < rows; row++) {
+        out.setLong(row, SENTINEL);
+      }
+      VectorHashFunctions.computeHash(typeOf(keys), keys, selection, out);
+      int next = 0;
+      for (int row = 0; row < rows; row++) {
+        boolean selected = next < positions.length && positions[next] == row;
+        long want = selected ? expected.get(row + shift) : SENTINEL;
+        assertEquals(want, out.getLong(row), form + " row " + row);
+        next += selected ? 1 : 0;
+      }
+    }
+  }
+
+  private ValueVector vectorOf(String type, String value) {
+    boolean isNull = ExpressionCases.isNull(value);
+    return switch (type) {
+      case "INT64" ->
+          TestVectors.int64(state, governor, scope, isNull ? null : Long.valueOf(value));
+      case "DATE" ->
+          TestVectors.int32(state, governor, scope, isNull ? null : Integer.valueOf(value));
+      case "BOOL" ->
+          TestVectors.bools(state, governor, scope, isNull ? null : Boolean.valueOf(value));
+      default -> throw new AssertionError(type);
+    };
+  }
+
+  private ValueVector hashVector() {
+    return ValueVector.allocate(
+        VectorLayout.fixedWidth(8, false), CAPACITY, state, governor, scope);
+  }
+
+  private static java.lang.foreign.MemorySegment bytes(String text) {
+    return java.lang.foreign.MemorySegment.ofArray(
+        text.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+  }
+
+  private static int[] range(int from, int to) {
+    int[] out = new int[to - from];
+    for (int i = 0; i < out.length; i++) {
+      out[i] = from + i;
+    }
+    return out;
+  }
+
+  /** The physical type of a test key vector, from its layout; tests build only supported keys. */
+  static PhysicalTypeId typeOf(ValueVector keys) {
+    VectorLayout layout = keys.layout();
+    return switch (layout.form()) {
+      case BOOLEAN -> PhysicalTypeId.BOOL;
+      case FIXED_WIDTH -> layout.byteWidth() == 8 ? PhysicalTypeId.INT64 : PhysicalTypeId.INT32;
+      case UTF8 -> PhysicalTypeId.STRING;
+      case INTERNAL_ID -> PhysicalTypeId.INTERNAL_ID;
+      case UNSUPPORTED -> throw new AssertionError(layout);
+    };
+  }
+}

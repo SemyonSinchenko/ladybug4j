@@ -88,6 +88,35 @@ public final class Validity {
     return count;
   }
 
+  /**
+   * The 64 bits of {@code bitmap} starting at {@code bit}, which may be unaligned: bit {@code k} of
+   * the result is bitmap bit {@code bit + k}. Bits past the end of the segment read as zero, so a
+   * kernel can combine a whole selection word with the validity or value bits of a sliced vector
+   * without tail handling.
+   */
+  public static long loadWord(MemorySegment bitmap, long bit) {
+    long byteIndex = bit >>> 3;
+    int shift = (int) (bit & 7);
+    long size = bitmap.byteSize();
+    if (byteIndex + 9 <= size) {
+      long word = bitmap.get(WORD, byteIndex) >>> shift;
+      return shift == 0
+          ? word
+          : word | (long) (bitmap.get(ValueLayout.JAVA_BYTE, byteIndex + 8) & 0xFF) << (64 - shift);
+    }
+    long low = 0;
+    long high = 0;
+    for (int i = 0; i < 9 && byteIndex + i < size; i++) {
+      long value = bitmap.get(ValueLayout.JAVA_BYTE, byteIndex + i) & 0xFF;
+      if (i < 8) {
+        low |= value << (i << 3);
+      } else {
+        high = value;
+      }
+    }
+    return shift == 0 ? low : low >>> shift | high << (64 - shift);
+  }
+
   /** Whether every validity bit in {@code [fromBit, toBitExclusive)} is valid. */
   public static boolean allValid(MemorySegment validity, long fromBit, long toBitExclusive) {
     return countSetBits(validity, fromBit, toBitExclusive) == toBitExclusive - fromBit;

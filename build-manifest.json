@@ -1029,13 +1029,119 @@
       },
       {
         "area": "expression",
-        "contract": "ExpressionEvaluator",
+        "contract": "CaseExpressionEvaluator",
         "status": "PLACEHOLDER",
-        "diagnosticId": "LBJ-expression-evaluator",
+        "diagnosticId": "LBJ-expression-case-else",
         "ownership": [
           "WORKER_LOCAL"
         ],
         "supportedScope": ""
+      },
+      {
+        "area": "expression",
+        "contract": "DataPos",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-expression-data-pos",
+        "ownership": [
+          "IMMUTABLE_PLAN"
+        ],
+        "supportedScope": "native DataPos: chunk position and vector slot"
+      },
+      {
+        "area": "expression",
+        "contract": "ExpressionDescription",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-expression-description",
+        "ownership": [
+          "IMMUTABLE_PLAN"
+        ],
+        "supportedScope": "literal, reference, function, and placeholder-family descriptions with structural equality and cached hash codes"
+      },
+      {
+        "area": "expression",
+        "contract": "ExpressionEvaluationException",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-expression-evaluation-exception",
+        "ownership": [],
+        "supportedScope": "unchanged v0.21.1 conversion message with the failing expression's span, rendering, and row position"
+      },
+      {
+        "area": "expression",
+        "contract": "ExpressionEvaluator",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-expression-evaluator",
+        "ownership": [
+          "WORKER_LOCAL"
+        ],
+        "supportedScope": "literal, reference, and function evaluators for the stage-12 implemented overloads (the six comparisons over BOOL, INT64, DATE, STRING, and INTERNAL_ID, three-valued AND, IS NOT NULL, CONTAINS, and string-to-date conversion) over all, indexed, and bitmask selections with v0.21.1 results, nulls, filter selections, and first errors"
+      },
+      {
+        "area": "expression",
+        "contract": "EvaluatorFamily",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-expression-evaluator-family",
+        "ownership": [],
+        "supportedScope": "native v0.21.1 EvaluatorType codes 0-6 and 8"
+      },
+      {
+        "area": "expression",
+        "contract": "ExpressionEvaluators",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-expression-evaluators",
+        "ownership": [
+          "WORKER_LOCAL"
+        ],
+        "supportedScope": "native result-state resolution from children, placeholder rejection before allocation, and cleanup of partially created trees"
+      },
+      {
+        "area": "expression",
+        "contract": "LambdaParamEvaluator",
+        "status": "PLACEHOLDER",
+        "diagnosticId": "LBJ-expression-lambda-param",
+        "ownership": [
+          "WORKER_LOCAL"
+        ],
+        "supportedScope": ""
+      },
+      {
+        "area": "expression",
+        "contract": "ListLambdaEvaluator",
+        "status": "PLACEHOLDER",
+        "diagnosticId": "LBJ-expression-list-lambda",
+        "ownership": [
+          "WORKER_LOCAL"
+        ],
+        "supportedScope": ""
+      },
+      {
+        "area": "expression",
+        "contract": "PatternExpressionEvaluator",
+        "status": "PLACEHOLDER",
+        "diagnosticId": "LBJ-expression-node-rel",
+        "ownership": [
+          "WORKER_LOCAL"
+        ],
+        "supportedScope": ""
+      },
+      {
+        "area": "expression",
+        "contract": "PathExpressionEvaluator",
+        "status": "PLACEHOLDER",
+        "diagnosticId": "LBJ-expression-path",
+        "ownership": [
+          "WORKER_LOCAL"
+        ],
+        "supportedScope": ""
+      },
+      {
+        "area": "expression",
+        "contract": "SourceRef",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-expression-source-ref",
+        "ownership": [
+          "IMMUTABLE_PLAN"
+        ],
+        "supportedScope": "parser code-point span and native expression rendering"
       },
       {
         "area": "function",
@@ -1081,11 +1187,19 @@
       },
       {
         "area": "function",
+        "contract": "CountInputs",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-function-count-inputs",
+        "ownership": [],
+        "supportedScope": "v0.21.1 COUNT(*) and COUNT(x) over selected rows times a caller multiplicity, with checked overflow; aggregate state stays with the caller"
+      },
+      {
+        "area": "function",
         "contract": "DateParser",
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-function-date-parser",
         "ownership": [],
-        "supportedScope": "v0.21.1 Date::fromCString/tryConvertDate, isValid, and toString with native conversion messages"
+        "supportedScope": "v0.21.1 Date::fromCString/tryConvertDate over byte arrays and segment ranges, isValid, and toString with native conversion messages"
       },
       {
         "area": "function",
@@ -1128,6 +1242,26 @@
         "diagnosticId": "LBJ-function-extension-functions",
         "ownership": [],
         "supportedScope": ""
+      },
+      {
+        "area": "function",
+        "contract": "KernelDescriptor",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-function-kernel-descriptor",
+        "ownership": [
+          "IMMUTABLE_PLAN"
+        ],
+        "supportedScope": "physical input and output types, null rule, error behavior, side effect, vector capability, relative cost, kernel version, template ABI version, and native source"
+      },
+      {
+        "area": "function",
+        "contract": "KernelDescriptors",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-function-kernel-descriptors",
+        "ownership": [
+          "IMMUTABLE_PLAN"
+        ],
+        "supportedScope": "one descriptor per implemented overload's physical types: the six comparisons over BOOL, INT64, DATE, STRING, and INTERNAL_ID, AND, IS_NOT_NULL, CONTAINS, TO_DATE, COUNT, and COUNT_STAR"
       },
       {
         "area": "function",
@@ -1292,6 +1426,22 @@
         "diagnosticId": "LBJ-function-vector-capability",
         "ownership": [],
         "supportedScope": "explicit stable codes 10-30"
+      },
+      {
+        "area": "function",
+        "contract": "VectorHashFunctions",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-function-vector-hash-functions",
+        "ownership": [],
+        "supportedScope": "v0.21.1 computeHash and left-to-right combineHash over selected BOOL, INT64, DATE, STRING, and INTERNAL_ID keys; null keys hash to NULL_HASH"
+      },
+      {
+        "area": "function",
+        "contract": "VectorKeyEquality",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-function-vector-key-equality",
+        "ownership": [],
+        "supportedScope": "v0.21.1 equality of BOOL, INT64, DATE, STRING, and INTERNAL_ID keys at position pairs with an explicit nulls-equal choice"
       },
       {
         "area": "graph",
@@ -2271,6 +2421,16 @@
         "diagnosticId": "LBJ-planner-unsupported-plans",
         "ownership": [],
         "supportedScope": ""
+      },
+      {
+        "area": "processor",
+        "contract": "ExpressionMapper",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-processor-expression-mapper",
+        "ownership": [
+          "IMMUTABLE_PLAN"
+        ],
+        "supportedScope": "input-first resolution by unique name, literals, and scalar functions with a kernel descriptor; stable diagnostics for unresolvable expressions, aggregates, and overloads without a scalar kernel"
       },
       {
         "area": "processor",

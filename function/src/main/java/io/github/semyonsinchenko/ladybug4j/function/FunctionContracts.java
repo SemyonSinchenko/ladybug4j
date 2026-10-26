@@ -242,8 +242,8 @@ public final class FunctionContracts {
           "DateParser",
           "LBJ-function-date-parser",
           Set.of(),
-          "v0.21.1 Date::fromCString/tryConvertDate, isValid, and toString with native "
-              + "conversion messages");
+          "v0.21.1 Date::fromCString/tryConvertDate over byte arrays and segment ranges, "
+              + "isValid, and toString with native conversion messages");
 
   /** Native conversion failure raised by function evaluation. */
   public static final SupportEntry FUNCTION_CONVERSION_EXCEPTION =
@@ -253,6 +253,58 @@ public final class FunctionContracts {
           "LBJ-function-conversion-exception",
           Set.of(),
           "native ConversionException text with the client prefix");
+
+  /** Versioned execution facts of one implemented kernel. */
+  public static final SupportEntry KERNEL_DESCRIPTOR =
+      implemented(
+          "function",
+          "KernelDescriptor",
+          "LBJ-function-kernel-descriptor",
+          Set.of(StateOwnership.IMMUTABLE_PLAN),
+          "physical input and output types, null rule, error behavior, side effect, vector"
+              + " capability, relative cost, kernel version, template ABI version, and native"
+              + " source");
+
+  /** The fixed table of every implemented kernel's descriptor. */
+  public static final SupportEntry KERNEL_DESCRIPTORS =
+      implemented(
+          "function",
+          "KernelDescriptors",
+          "LBJ-function-kernel-descriptors",
+          Set.of(StateOwnership.IMMUTABLE_PLAN),
+          "one descriptor per implemented overload's physical types: the six comparisons over "
+              + "BOOL, INT64, DATE, STRING, and INTERNAL_ID, AND, IS_NOT_NULL, CONTAINS, TO_DATE, "
+              + "COUNT, and COUNT_STAR");
+
+  /** Native vector key hashing. */
+  public static final SupportEntry VECTOR_HASH_FUNCTIONS =
+      implemented(
+          "function",
+          "VectorHashFunctions",
+          "LBJ-function-vector-hash-functions",
+          Set.of(),
+          "v0.21.1 computeHash and left-to-right combineHash over selected BOOL, INT64, DATE, "
+              + "STRING, and INTERNAL_ID keys; null keys hash to NULL_HASH");
+
+  /** Native key equality over position pairs. */
+  public static final SupportEntry VECTOR_KEY_EQUALITY =
+      implemented(
+          "function",
+          "VectorKeyEquality",
+          "LBJ-function-vector-key-equality",
+          Set.of(),
+          "v0.21.1 equality of BOOL, INT64, DATE, STRING, and INTERNAL_ID keys at position pairs "
+              + "with an explicit nulls-equal choice");
+
+  /** Native COUNT and COUNT_STAR batch inputs. */
+  public static final SupportEntry COUNT_INPUTS =
+      implemented(
+          "function",
+          "CountInputs",
+          "LBJ-function-count-inputs",
+          Set.of(),
+          "v0.21.1 COUNT(*) and COUNT(x) over selected rows times a caller multiplicity, with "
+              + "checked overflow; aggregate state stays with the caller");
 
   /** Table functions placeholder. */
   public static final SupportEntry TABLE_FUNCTIONS =
@@ -301,6 +353,11 @@ public final class FunctionContracts {
         SCALAR_FUNCTIONS,
         DATE_PARSER,
         FUNCTION_CONVERSION_EXCEPTION,
+        KERNEL_DESCRIPTOR,
+        KERNEL_DESCRIPTORS,
+        VECTOR_HASH_FUNCTIONS,
+        VECTOR_KEY_EQUALITY,
+        COUNT_INPUTS,
         TABLE_FUNCTIONS,
         UNSUPPORTED_BUILTIN,
         EXTENSION_FUNCTIONS,

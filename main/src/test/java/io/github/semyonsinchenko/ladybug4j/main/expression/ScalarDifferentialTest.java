@@ -1,0 +1,224 @@
+package io.github.semyonsinchenko.ladybug4j.main.expression;
+
+import static io.github.semyonsinchenko.ladybug4j.main.expression.Shapes.call;
+import static io.github.semyonsinchenko.ladybug4j.main.expression.Shapes.column;
+import static io.github.semyonsinchenko.ladybug4j.main.expression.Shapes.generated;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpression;
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.expression.ExpressionDescription;
+import io.github.semyonsinchenko.ladybug4j.function.FunctionOverload;
+import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
+import io.github.semyonsinchenko.ladybug4j.function.KernelDescriptors;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.UnaryOperator;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.DynamicTest;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestFactory;
+import org.junit.jupiter.api.Timeout;
+import org.opentest4j.AssertionFailedError;
+
+/**
+ * The vector evaluators against the independent row oracle over seeded batches: nulls, every
+ * selection form, flat and unflat inputs, tails, sliced windows, empty and multibyte strings,
+ * dates, and invalid date strings. {@link Differential#SEEDS} seeds per shape.
+ */
+@Timeout(600)
+class ScalarDifferentialTest {
+
+  private static final List<String> COMPARISONS =
+      List.of(
+          "EQUALS",
+          "NOT_EQUALS",
+          "LESS_THAN",
+          "LESS_THAN_EQUALS",
+          "GREATER_THAN",
+          "GREATER_THAN_EQUALS");
+
+  private static final List<LogicalTypeId> TYPES =
+      List.of(
+          LogicalTypeId.INT64,
+          LogicalTypeId.DATE,
+          LogicalTypeId.STRING,
+          LogicalTypeId.BOOL,
+          LogicalTypeId.INTERNAL_ID);
+
+  private record Shape(
+      String name,
+      BoundExpression expression,
+      List<PropertyExpression> unflat,
+      List<PropertyExpression> flat,
+      boolean invalidDates) {}
+
+  @TestFactory
+  Stream<DynamicTest> everyShapeAgreesWithTheRowOracle() {
+    return shapes().stream()
+        .map(
+            shape ->
+                DynamicTest.dynamicTest(
+                    shape.name(),
+                    () -> {
+                      Differential.Stats stats =
+                          Differential.check(
+                              shape.expression(),
+                              shape.unflat().stream().map(Shapes::generated).toList(),
+                              shape.flat().stream().map(Shapes::generated).toList(),
+                              shape.invalidDates(),
+                              Differential.SEEDS,
+                              UnaryOperator.identity());
+                      assertTrue(stats.rows() > 0, shape.name() + " compared no rows");
+                      if (shape.invalidDates()) {
+                        assertTrue(stats.failedSeeds() > 0, shape.name() + " never failed");
+                        assertTrue(
+                            stats.failedSeeds() < Differential.SEEDS,
+                            shape.name() + " always failed");
+                      }
+                    }));
+  }
+
+  @Test
+  void aDeliberatelyFlippedOperatorFailsTheDifferential() {
+    PropertyExpression a = column("u", "a", LogicalTypeId.INT64);
+    PropertyExpression b = column("u", "b", LogicalTypeId.INT64);
+    FunctionOverload notEquals =
+        FunctionRegistry.builtIn()
+            .lookup("NOT_EQUALS")
+            .orElseThrow()
+            .matchScalar(List.of(LogicalTypeId.INT64, LogicalTypeId.INT64));
+    UnaryOperator<ExpressionDescription> flip =
+        description -> {
+          ExpressionDescription.Function equals = (ExpressionDescription.Function) description;
+          return new ExpressionDescription.Function(
+              notEquals,
+              KernelDescriptors.forOverload(notEquals).orElseThrow(),
+              equals.children(),
+              equals.type(),
+              equals.source());
+        };
+    // Only a value mismatch counts: a harness error would also be an AssertionError.
+    AssertionFailedError mismatch =
+        assertThrows(
+            AssertionFailedError.class,
+            () ->
+                Differential.check(
+                    call("EQUALS", a, b),
+                    List.of(generated(a), generated(b)),
+                    List.of(),
+                    false,
+                    Differential.SEEDS,
+                    flip));
+    assertTrue(
+        mismatch.getMessage().matches("(?s)seed \\d+ EQUALS\\(u\\.a,u\\.b\\) row \\d+ .*"),
+        mismatch.getMessage());
+    assertTrue(mismatch.isExpectedDefined() && mismatch.isActualDefined(), mismatch.getMessage());
+    assertNotEquals(mismatch.getExpected().getValue(), mismatch.getActual().getValue());
+  }
+
+  private static List<Shape> shapes() {
+    List<Shape> shapes = new ArrayList<>();
+    for (LogicalTypeId type : TYPES) {
+      PropertyExpression a = column("u", "a", type);
+      PropertyExpression b = column("u", "b", type);
+      PropertyExpression f = column("f", "a", type);
+      for (String comparison : COMPARISONS) {
+        shapes.add(
+            new Shape(
+                comparison + " " + type + " unflat-unflat",
+                call(comparison, a, b),
+                List.of(a, b),
+                List.of(),
+                false));
+        shapes.add(
+            new Shape(
+                comparison + " " + type + " unflat-flat",
+                call(comparison, a, f),
+                List.of(a),
+                List.of(f),
+                false));
+        shapes.add(
+            new Shape(
+                comparison + " " + type + " flat-unflat",
+                call(comparison, f, a),
+                List.of(a),
+                List.of(f),
+                false));
+      }
+      if (type != LogicalTypeId.INTERNAL_ID) {
+        shapes.add(
+            new Shape("IS_NOT_NULL " + type, call("IS_NOT_NULL", a), List.of(a), List.of(), false));
+      }
+    }
+    PropertyExpression i = column("u", "i", LogicalTypeId.INT64);
+    PropertyExpression j = column("u", "j", LogicalTypeId.INT64);
+    PropertyExpression p = column("u", "p", LogicalTypeId.BOOL);
+    PropertyExpression q = column("u", "q", LogicalTypeId.BOOL);
+    PropertyExpression s = column("u", "s", LogicalTypeId.STRING);
+    PropertyExpression t = column("u", "t", LogicalTypeId.STRING);
+    PropertyExpression d = column("u", "d", LogicalTypeId.DATE);
+    PropertyExpression fs = column("f", "s", LogicalTypeId.STRING);
+    PropertyExpression fp = column("f", "p", LogicalTypeId.BOOL);
+    PropertyExpression fi = column("f", "i", LogicalTypeId.INT64);
+    shapes.add(new Shape("AND bool columns", call("AND", p, q), List.of(p, q), List.of(), false));
+    shapes.add(new Shape("AND unflat-flat", call("AND", p, fp), List.of(p), List.of(fp), false));
+    shapes.add(
+        new Shape(
+            "AND of comparisons",
+            call("AND", call("LESS_THAN", i, j), call("CONTAINS", s, Shapes.string("b"))),
+            List.of(i, j, s),
+            List.of(),
+            false));
+    shapes.add(
+        new Shape(
+            "nested AND with literals",
+            call(
+                "AND",
+                call("AND", call("GREATER_THAN", i, Shapes.int64(0)), p),
+                call("NOT_EQUALS", s, Shapes.string("é"))),
+            List.of(i, p, s),
+            List.of(),
+            false));
+    shapes.add(
+        new Shape("CONTAINS columns", call("CONTAINS", s, t), List.of(s, t), List.of(), false));
+    shapes.add(
+        new Shape("CONTAINS flat needle", call("CONTAINS", s, fs), List.of(s), List.of(fs), false));
+    shapes.add(
+        new Shape(
+            "CONTAINS empty literal",
+            call("CONTAINS", s, Shapes.string("")),
+            List.of(s),
+            List.of(),
+            false));
+    shapes.add(
+        new Shape(
+            "only flat inputs",
+            call("LESS_THAN", fi, Shapes.int64(1)),
+            List.of(i),
+            List.of(fi),
+            false));
+    shapes.add(new Shape("TO_DATE", call("TO_DATE", s), List.of(s), List.of(), true));
+    shapes.add(
+        new Shape(
+            "TO_DATE compared with a date",
+            call("LESS_THAN_EQUALS", call("TO_DATE", s), d),
+            List.of(s, d),
+            List.of(),
+            true));
+    shapes.add(
+        new Shape(
+            "first error order across children",
+            call(
+                "AND",
+                call("EQUALS", call("TO_DATE", t), Shapes.date(10957)),
+                call("GREATER_THAN", call("TO_DATE", s), d)),
+            List.of(s, t, d),
+            List.of(),
+            true));
+    return shapes;
+  }
+}

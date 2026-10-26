@@ -71,6 +71,17 @@ public final class ProcessorContracts {
           "LBJ-processor-physical-mapper",
           Set.of(StateOwnership.IMMUTABLE_PLAN));
 
+  /** Maps bound expressions to binder-free evaluator descriptions. */
+  public static final SupportEntry EXPRESSION_MAPPER =
+      implemented(
+          "processor",
+          "ExpressionMapper",
+          "LBJ-processor-expression-mapper",
+          Set.of(StateOwnership.IMMUTABLE_PLAN),
+          "input-first resolution by unique name, literals, and scalar functions with a kernel "
+              + "descriptor; stable diagnostics for unresolvable expressions, aggregates, and "
+              + "overloads without a scalar kernel");
+
   /** One pipeline of the decomposed physical plan. */
   public static final SupportEntry PIPELINE =
       placeholder(
@@ -120,6 +131,7 @@ public final class ProcessorContracts {
         PHYSICAL_OPERATOR,
         PHYSICAL_PLAN,
         PHYSICAL_MAPPER,
+        EXPRESSION_MAPPER,
         PIPELINE,
         TASK,
         OPERATOR_LOCAL_STATE,

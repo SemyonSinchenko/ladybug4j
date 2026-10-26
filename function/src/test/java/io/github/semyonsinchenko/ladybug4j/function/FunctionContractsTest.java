@@ -18,7 +18,9 @@ class FunctionContractsTest {
         java.util.Set.of(FunctionContracts.class),
         "io.github.semyonsinchenko.ladybug4j.function",
         "io.github.semyonsinchenko.ladybug4j.function.string",
-        "io.github.semyonsinchenko.ladybug4j.function.scalar");
+        "io.github.semyonsinchenko.ladybug4j.function.scalar",
+        "io.github.semyonsinchenko.ladybug4j.function.hash",
+        "io.github.semyonsinchenko.ladybug4j.function.aggregate");
   }
 
   @Test

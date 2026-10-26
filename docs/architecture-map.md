@@ -207,7 +207,18 @@ native counterpart to claim.
 | `LBJ-common-writable-region` | `common.WritableRegion` | JVM-specific (no native counterpart) | checked single-writer token over one vector window; disjoint write ranges must be declared explicitly |
 | `LBJ-common-vector-layout` | `common.VectorLayout` | physical value-vector layouts of `src/include/common/types.h` and `src/include/common/vector` | validated physical-form metadata with explicit unsupported nested/extension forms |
 | `LBJ-common-nested-vectors` | `common.NestedVectors` | nested physical value vectors of `src/include/common/vector` | deferred: nested/extension layout rejection placeholder with no allocation side effects |
-| `LBJ-expression-evaluator` | `expression.ExpressionEvaluator` | `src/include/expression_evaluator/expression_evaluator.h` (+ evaluators) | renamed layer: scalar/vector evaluator oracle |
+| `LBJ-expression-evaluator` | `expression.ExpressionEvaluator` | `src/include/expression_evaluator/expression_evaluator.h`, `literal_evaluator.h`, `reference_evaluator.h`, `function_evaluator.h` | renamed layer: scalar vector evaluator oracle; literal, reference, and function families with package-private per-family kernels |
+| `LBJ-expression-evaluators` | `expression.ExpressionEvaluators` | `ExpressionMapper::getEvaluator` in `src/processor/map/expression_mapper.cpp`, `ExpressionEvaluator::init` | worker-local evaluator trees from shared descriptions; replaces native `clone()` |
+| `LBJ-expression-description` | `expression.ExpressionDescription` | JVM-specific: native evaluators hold binder expressions | immutable binder-free description layer below the binder edge |
+| `LBJ-expression-data-pos` | `expression.DataPos` | `src/include/processor/data_pos.h` | input chunk and vector position |
+| `LBJ-expression-source-ref` | `expression.SourceRef` | JVM-specific (no native counterpart) | expression span and rendering captured at mapping for error context |
+| `LBJ-expression-evaluator-family` | `expression.EvaluatorFamily` | `EvaluatorType` in `src/include/expression_evaluator/expression_evaluator.h` | native evaluator family codes |
+| `LBJ-expression-evaluation-exception` | `expression.ExpressionEvaluationException` | `src/include/common/exception/conversion.h` raised by evaluation | first error of a batch with native text, span, and row |
+| `LBJ-expression-case-else` | `expression.CaseExpressionEvaluator` | `src/include/expression_evaluator/case_evaluator.h` | deferred: CASE evaluator placeholder |
+| `LBJ-expression-path` | `expression.PathExpressionEvaluator` | `src/include/expression_evaluator/path_evaluator.h` | deferred: path evaluator placeholder |
+| `LBJ-expression-node-rel` | `expression.PatternExpressionEvaluator` | `src/include/expression_evaluator/pattern_evaluator.h` | deferred: node and rel pattern evaluator placeholder |
+| `LBJ-expression-lambda-param` | `expression.LambdaParamEvaluator` | `src/include/expression_evaluator/lambda_evaluator.h` | deferred: lambda parameter evaluator placeholder |
+| `LBJ-expression-list-lambda` | `expression.ListLambdaEvaluator` | `src/include/expression_evaluator/lambda_evaluator.h` | deferred: list lambda evaluator placeholder |
 | `LBJ-function-arbitrary-user-functions` | `function.ArbitraryUserFunctions` | JVM-specific deferral (no native counterpart) | deferred: arbitrary UDF registration placeholder |
 | `LBJ-function-cast-rules` | `function.CastRules` | `src/function/built_in_function_utils.cpp` (`getCastCost`), `src/common/types/types.cpp` (`tryGetMaxLogicalType`), `src/function/vector_cast_functions.cpp` (`hasImplicitCast`) | native implicit-cast costs and type combination |
 | `LBJ-function-conversion-exception` | `function.scalar.FunctionConversionException` | `src/include/common/exception/conversion.h` | native conversion failure text |
@@ -222,6 +233,11 @@ native counterpart to claim.
 | `LBJ-function-scalar-functions` | `function.scalar.ScalarFunctions` | `src/include/function/comparison/comparison_functions.h`, `src/include/function/boolean/boolean_functions.h`, `src/include/function/string/functions/contains_function.h` | per-value benchmark semantics |
 | `LBJ-function-scalar-implementation` | `function.ScalarImplementation` | JVM function metadata | per-value implementation identity |
 | `LBJ-function-side-effect` | `function.SideEffect` | JVM function metadata | observable side effects |
+| `LBJ-function-kernel-descriptor` | `function.KernelDescriptor` | JVM code-generation metadata over native `src/include/function` kernels | versioned per-kernel execution facts |
+| `LBJ-function-kernel-descriptors` | `function.KernelDescriptors` | JVM code-generation metadata | fixed descriptor table of every implemented kernel |
+| `LBJ-function-vector-hash-functions` | `function.hash.VectorHashFunctions` | `src/function/vector_hash_functions.cpp`, `src/include/function/hash/hash_functions.h` | native key hashing and combining |
+| `LBJ-function-vector-key-equality` | `function.hash.VectorKeyEquality` | key equality of `src/processor/operator/aggregate/aggregate_hash_table.cpp` and `src/processor/result/base_hash_table.cpp` | native key equality at position pairs |
+| `LBJ-function-count-inputs` | `function.aggregate.CountInputs` | `src/function/aggregate/count.cpp`, `count_star.cpp` | COUNT and COUNT_STAR batch inputs; state stays with the sink |
 | `LBJ-function-table-functions` | `function.TableFunctions` | `src/include/function/table/table_function.h` | deferred: table function placeholder |
 | `LBJ-function-unsupported-builtin` | `function.UnsupportedBuiltin` | `src/function/function_collection.cpp` entries Ladybug4j does not implement | deferred: natively known built-in placeholder |
 | `LBJ-function-vector-capability` | `function.VectorCapability` | JVM code-generation metadata | vector execution form |
@@ -358,6 +374,7 @@ native counterpart to claim.
 | `LBJ-processor-operator-local-state` | `processor.OperatorLocalState` | `LocalState` in `src/include/processor/operator/physical_operator.h` | worker-local operator state |
 | `LBJ-processor-operator-shared-state` | `processor.OperatorSharedState` | `SharedState` in `src/include/processor/operator/physical_operator.h` | execution-shared operator state |
 | `LBJ-processor-physical-mapper` | `processor.PhysicalMapper` | `src/include/processor/plan_mapper.h`, `src/processor/map` | logical-to-physical mapping |
+| `LBJ-processor-expression-mapper` | `processor.ExpressionMapper` | `src/processor/map/expression_mapper.cpp` | bound expressions to evaluator descriptions |
 | `LBJ-processor-physical-operator` | `processor.PhysicalOperator` | `src/include/processor/operator/physical_operator.h` | physical operator root |
 | `LBJ-processor-physical-operator-kind` | `processor.PhysicalOperatorKind` | named kinds across `src/include/processor/operator` | CSR expansion, index lookup, hash, aggregate, sort, storage access stay visible operators |
 | `LBJ-processor-physical-plan` | `processor.PhysicalPlan` | `src/include/processor/physical_plan.h` | mapped physical plan |

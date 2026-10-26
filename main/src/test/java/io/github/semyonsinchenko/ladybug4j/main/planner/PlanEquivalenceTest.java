@@ -16,8 +16,8 @@ import io.github.semyonsinchenko.ladybug4j.binder.BoundValue;
 import io.github.semyonsinchenko.ladybug4j.binder.NormalizedQueryPart;
 import io.github.semyonsinchenko.ladybug4j.binder.QueryGraph;
 import io.github.semyonsinchenko.ladybug4j.catalog.Catalog;
+import io.github.semyonsinchenko.ladybug4j.common.compat.InternalId;
 import io.github.semyonsinchenko.ladybug4j.main.binder.BinderFixtures;
-import io.github.semyonsinchenko.ladybug4j.main.planner.InMemoryGraph.InternalId;
 import io.github.semyonsinchenko.ladybug4j.main.planner.InMemoryGraph.Planted;
 import io.github.semyonsinchenko.ladybug4j.planner.CanonicalRetention;
 import io.github.semyonsinchenko.ladybug4j.planner.EnumeratedPlans;
@@ -26,6 +26,7 @@ import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Filter;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalPlan;
 import io.github.semyonsinchenko.ladybug4j.planner.Planner;
+import io.github.semyonsinchenko.ladybug4j.processor.testing.RowReferenceEvaluator;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -187,8 +188,8 @@ class PlanEquivalenceTest {
     return JoinOrderEnumerator.enumerate(statement, new CanonicalRetention()).getFirst();
   }
 
-  private static RowValues.Str str(String text) {
-    return new RowValues.Str(text.getBytes(StandardCharsets.UTF_8));
+  private static RowReferenceEvaluator.Str str(String text) {
+    return new RowReferenceEvaluator.Str(text.getBytes(StandardCharsets.UTF_8));
   }
 
   /**
@@ -302,7 +303,7 @@ class PlanEquivalenceTest {
             case BoundValue.StringValue s ->
                 new String(s.value().copyBytes(), StandardCharsets.UTF_8);
             case BoundValue.Int64Value i -> i.value();
-            case BoundValue.DateValue d -> new RowValues.Date(d.days());
+            case BoundValue.DateValue d -> new RowReferenceEvaluator.Date(d.days());
             default -> null;
           };
       Planted.Kind kind =

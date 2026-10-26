@@ -5,9 +5,9 @@ import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.AggregateFunct
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundStatementResult;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
+import io.github.semyonsinchenko.ladybug4j.common.compat.InternalId;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.ScalarFunctions;
 import io.github.semyonsinchenko.ladybug4j.main.planner.InMemoryGraph.Edge;
-import io.github.semyonsinchenko.ladybug4j.main.planner.InMemoryGraph.InternalId;
 import io.github.semyonsinchenko.ladybug4j.planner.ExtendDirection;
 import io.github.semyonsinchenko.ladybug4j.planner.JoinType;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
@@ -33,6 +33,7 @@ import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.SemiMasker;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalPlan;
 import io.github.semyonsinchenko.ladybug4j.planner.SemiMaskPosition;
 import io.github.semyonsinchenko.ladybug4j.planner.SemiMaskTargets;
+import io.github.semyonsinchenko.ladybug4j.processor.testing.RowReferenceEvaluator;
 import java.lang.foreign.MemorySegment;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -785,13 +786,14 @@ final class LogicalPlanInterpreter {
     return switch (a) {
       case Long l -> Long.compare(l, (Long) b);
       case Boolean bool -> Boolean.compare(bool, (Boolean) b);
-      case RowValues.Date d -> Integer.compare(d.days(), ((RowValues.Date) b).days());
-      case RowValues.Str s ->
+      case RowReferenceEvaluator.Date d ->
+          Integer.compare(d.days(), ((RowReferenceEvaluator.Date) b).days());
+      case RowReferenceEvaluator.Str s ->
           ScalarFunctions.compareBytes(
               MemorySegment.ofArray(s.bytes()),
               s.bytes().length,
-              MemorySegment.ofArray(((RowValues.Str) b).bytes()),
-              ((RowValues.Str) b).bytes().length);
+              MemorySegment.ofArray(((RowReferenceEvaluator.Str) b).bytes()),
+              ((RowReferenceEvaluator.Str) b).bytes().length);
       default -> throw new AssertionError("unordered value " + a);
     };
   }

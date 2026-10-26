@@ -18,6 +18,12 @@ import io.github.semyonsinchenko.ladybug4j.common.support.Placeholder;
 import io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry;
 import io.github.semyonsinchenko.ladybug4j.common.support.SupportRegistry;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
+import io.github.semyonsinchenko.ladybug4j.expression.CaseExpressionEvaluator;
+import io.github.semyonsinchenko.ladybug4j.expression.LambdaParamEvaluator;
+import io.github.semyonsinchenko.ladybug4j.expression.ListLambdaEvaluator;
+import io.github.semyonsinchenko.ladybug4j.expression.PathExpressionEvaluator;
+import io.github.semyonsinchenko.ladybug4j.expression.PatternExpressionEvaluator;
+import io.github.semyonsinchenko.ladybug4j.expression.SourceRef;
 import io.github.semyonsinchenko.ladybug4j.function.ArbitraryUserFunctions;
 import io.github.semyonsinchenko.ladybug4j.function.ExtensionFunctions;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
@@ -50,6 +56,8 @@ class ProposalPlaceholderAuditTest {
 
   private record Row(
       String proposalArea, String area, String diagnosticId, Runnable callablePath) {}
+
+  private static final SourceRef EXPRESSION_SOURCE = new SourceRef(0, 1, 1, 0, "x");
 
   private static final Row[] ROWS = {
     new Row(
@@ -146,6 +154,31 @@ class ProposalPlaceholderAuditTest {
         "function",
         "LBJ-function-unsupported-builtin",
         () -> UnsupportedBuiltin.reject("LOWER")),
+    new Row(
+        "expression CASE ... ELSE evaluators",
+        "expression",
+        "LBJ-expression-case-else",
+        () -> CaseExpressionEvaluator.reject(EXPRESSION_SOURCE)),
+    new Row(
+        "expression path evaluators",
+        "expression",
+        "LBJ-expression-path",
+        () -> PathExpressionEvaluator.reject(EXPRESSION_SOURCE)),
+    new Row(
+        "expression node and rel pattern evaluators",
+        "expression",
+        "LBJ-expression-node-rel",
+        () -> PatternExpressionEvaluator.reject(EXPRESSION_SOURCE)),
+    new Row(
+        "expression lambda parameter evaluators",
+        "expression",
+        "LBJ-expression-lambda-param",
+        () -> LambdaParamEvaluator.reject(EXPRESSION_SOURCE)),
+    new Row(
+        "expression list lambda evaluators",
+        "expression",
+        "LBJ-expression-list-lambda",
+        () -> ListLambdaEvaluator.reject(EXPRESSION_SOURCE)),
     new Row(
         "unsupported statements",
         "parser",

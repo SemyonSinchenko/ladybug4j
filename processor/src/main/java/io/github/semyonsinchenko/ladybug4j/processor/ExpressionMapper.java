@@ -1,0 +1,143 @@
+package io.github.semyonsinchenko.ladybug4j.processor;
+
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.AggregateFunctionExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.LiteralExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.ScalarFunctionExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundValue;
+import io.github.semyonsinchenko.ladybug4j.common.support.Placeholder;
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.types.PhysicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
+import io.github.semyonsinchenko.ladybug4j.expression.ExpressionDescription;
+import io.github.semyonsinchenko.ladybug4j.expression.SourceRef;
+import io.github.semyonsinchenko.ladybug4j.function.FunctionContracts;
+import io.github.semyonsinchenko.ladybug4j.function.FunctionOverload;
+import io.github.semyonsinchenko.ladybug4j.function.KernelDescriptor;
+import io.github.semyonsinchenko.ladybug4j.function.KernelDescriptors;
+import io.github.semyonsinchenko.ladybug4j.planner.PlannerInvariantException;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import java.util.function.Function;
+
+/**
+ * Translates bound expressions into binder-free {@link ExpressionDescription}s: the expression part
+ * of native {@code processor/map/expression_mapper.cpp}. Rules, in order:
+ *
+ * <ol>
+ *   <li>an expression whose unique name the caller resolves to an input position becomes a
+ *       reference to it, even when it is a function: native reads an expression already computed
+ *       into the schema instead of re-evaluating it;
+ *   <li>a literal becomes a literal;
+ *   <li>a scalar function with a scalar kernel for its children's physical types becomes a function
+ *       over its mapped children;
+ *   <li>anything else fails: an unresolvable property, node, or rel with a planner invariant error
+ *       naming its rendering; an aggregate, which is a sink input rather than a scalar expression,
+ *       likewise; and a function without a scalar kernel with {@code
+ *       LBJ-function-unsupported-builtin} naming the function and its signature.
+ * </ol>
+ *
+ * <p>Mapping happens at prepare time and allocates nothing native.
+ *
+ * <p>Lifetime: stateless utility producing immutable plan data ({@code IMMUTABLE_PLAN}).
+ */
+public final class ExpressionMapper {
+
+  private ExpressionMapper() {}
+
+  /**
+   * Maps {@code expression}, resolving input expressions by unique name through {@code inputs}.
+   *
+   * @throws PlannerInvariantException for an unresolvable non-literal, non-function expression or
+   *     an aggregate
+   * @throws io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException for a
+   *     function overload without a scalar kernel
+   */
+  public static ExpressionDescription map(
+      BoundExpression expression, Function<String, Optional<DataPos>> inputs) {
+    Optional<DataPos> input = inputs.apply(expression.uniqueName());
+    if (input.isPresent()) {
+      return new ExpressionDescription.Reference(
+          expression.type().id(), input.get(), sourceOf(expression));
+    }
+    return switch (expression) {
+      case LiteralExpression literal -> literal(literal, literal.type().id());
+      case ScalarFunctionExpression function -> function(function, inputs);
+      case AggregateFunctionExpression aggregate ->
+          throw new PlannerInvariantException(
+              "aggregate "
+                  + aggregate.render()
+                  + " reached scalar expression mapping; aggregates are sink inputs");
+      default ->
+          throw new PlannerInvariantException(
+              "expression " + expression.render() + " is not resolvable to an input position");
+    };
+  }
+
+  private static ExpressionDescription function(
+      ScalarFunctionExpression function, Function<String, Optional<DataPos>> inputs) {
+    FunctionOverload overload = function.overload();
+    List<BoundExpression> children = function.children();
+    List<PhysicalTypeId> childTypes = new ArrayList<>(children.size());
+    for (int i = 0; i < children.size(); i++) {
+      childTypes.add(parameterType(overload, i, children.get(i)).physicalType());
+    }
+    Optional<KernelDescriptor> kernel =
+        overload.isImplemented()
+            ? KernelDescriptors.lookup(overload.scalarImplementation(), childTypes)
+            : Optional.empty();
+    if (kernel.isEmpty()) {
+      throw Placeholder.fail(
+          FunctionContracts.UNSUPPORTED_BUILTIN,
+          "no scalar kernel for " + overload.name() + overload.signature());
+    }
+    List<ExpressionDescription> mapped = new ArrayList<>(children.size());
+    for (int i = 0; i < children.size(); i++) {
+      BoundExpression child = children.get(i);
+      mapped.add(
+          isUntypedNull(child)
+              ? literal((LiteralExpression) child, parameterType(overload, i, child))
+              : map(child, inputs));
+    }
+    return new ExpressionDescription.Function(
+        overload, kernel.get(), mapped, function.type().id(), sourceOf(function));
+  }
+
+  /**
+   * The logical type a child is evaluated as: its own type, except that an untyped {@code NULL}
+   * literal takes the overload's parameter type.
+   */
+  private static LogicalTypeId parameterType(
+      FunctionOverload overload, int index, BoundExpression child) {
+    LogicalTypeId parameter = overload.parameterTypes().get(index);
+    return isUntypedNull(child) && parameter != LogicalTypeId.ANY ? parameter : child.type().id();
+  }
+
+  private static boolean isUntypedNull(BoundExpression expression) {
+    return expression instanceof LiteralExpression literal
+        && literal.isNull()
+        && literal.type().id() == LogicalTypeId.ANY;
+  }
+
+  private static ExpressionDescription literal(LiteralExpression literal, LogicalTypeId type) {
+    Object value =
+        switch (literal.value()) {
+          case BoundValue.NullValue ignored -> null;
+          case BoundValue.BooleanValue b -> b.value();
+          case BoundValue.Int64Value i -> i.value();
+          case BoundValue.DateValue d -> d.days();
+          case BoundValue.StringValue s -> s.value();
+        };
+    return new ExpressionDescription.Literal(type, value, sourceOf(literal));
+  }
+
+  private static SourceRef sourceOf(BoundExpression expression) {
+    return new SourceRef(
+        expression.spanStartOffset(),
+        expression.spanEndOffset(),
+        expression.spanLine(),
+        expression.spanColumn(),
+        expression.render());
+  }
+}

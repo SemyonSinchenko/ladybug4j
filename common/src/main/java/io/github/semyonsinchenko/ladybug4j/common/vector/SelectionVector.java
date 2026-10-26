@@ -334,6 +334,29 @@ public final class SelectionVector implements AutoCloseable {
   }
 
   /**
+   * The largest selected position, or {@code -1} when nothing is selected. Constant time for {@code
+   * ALL} and {@code INDEXED}; a bitmask scans back over its trailing empty words. Kernels check it
+   * once per batch against their input row count.
+   */
+  public int lastPosition() {
+    ensureOpen();
+    return switch (form) {
+      case ALL -> count == 0 ? -1 : start + count - 1;
+      case INDEXED ->
+          selectedCount == 0 ? -1 : segment.getAtIndex(LeLayouts.INT, (int) selectedCount - 1);
+      case BITMASK -> {
+        for (int word = (int) ((domainCount + 63L) >>> 6) - 1; word >= 0; word--) {
+          long bits = segment.getAtIndex(LeLayouts.LONG, word);
+          if (bits != 0) {
+            yield (word << 6) + 63 - Long.numberOfLeadingZeros(bits);
+          }
+        }
+        yield -1;
+      }
+    };
+  }
+
+  /**
    * The position at {@code index} in iteration order. The bitmask form has no positional access:
    * iterate with {@link #nextPosition(int)} instead.
    */

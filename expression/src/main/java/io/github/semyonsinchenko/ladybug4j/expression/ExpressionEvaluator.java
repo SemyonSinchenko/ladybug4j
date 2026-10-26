@@ -1,11 +1,57 @@
 package io.github.semyonsinchenko.ladybug4j.expression;
 
+import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
+import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
+
 /**
- * The scalar/vector evaluator-oracle contract.
+ * A worker-local evaluator of one expression tree node over selected batches. Native counterpart:
+ * {@code evaluator::ExpressionEvaluator} of {@code src/include/expression_evaluator}.
  *
- * <p>Native counterpart: {@code src/include/expression_evaluator}. Evaluators are worker-local
- * execution state, owned by one worker thread for the duration of its task. Scalar evaluation is
- * the semantic oracle and complete fallback for every generated operation. Evaluation semantics
- * arrive in later stages, so the contract is a placeholder.
+ * <p>An evaluator is created from a shared {@link ExpressionDescription} by {@link
+ * ExpressionEvaluators#create} and belongs to one worker. Its result vector either is an input
+ * vector (a reference), a one-row flat vector it owns (a literal, or a function over only flat
+ * inputs), or a vector it owns that shares the row domain of its first unflat input. Owned result
+ * buffers are allocated once, reused for every batch, and released by {@link #close()}.
+ *
+ * <p>Evaluation follows native order: children left to right, each over the parent's whole
+ * selection, without short-circuit, so the first error is a pure function of the tree and the
+ * selection. Scalar evaluation is the semantic oracle and complete fallback of generated stages.
  */
-public interface ExpressionEvaluator {}
+public sealed interface ExpressionEvaluator extends AutoCloseable
+    permits LiteralExpressionEvaluator, ReferenceExpressionEvaluator, FunctionExpressionEvaluator {
+
+  /**
+   * The result vector of the latest evaluation. Valid at the selected positions of the result row
+   * domain until the next evaluation; borrowed, never closed by the caller.
+   */
+  ValueVector resultVector();
+
+  /** Whether the result is one flat value rather than a selected row domain. */
+  boolean isResultFlat();
+
+  /**
+   * Evaluates the selected positions of the result row domain's current selection.
+   *
+   * @throws ExpressionEvaluationException for the first failing position; no result of the batch is
+   *     published
+   */
+  void evaluate();
+
+  /**
+   * Evaluates this Boolean expression as a filter. For a flat result, returns whether the single
+   * value is a valid {@code true} and leaves every selection unchanged. Otherwise refines {@code
+   * chunk}'s selection in place to the positions whose result is a valid {@code true}, in ascending
+   * order, as a bitmask over a bitmask selection and as indexed positions otherwise, and returns
+   * whether any position passed. Vector data is never copied or compacted.
+   *
+   * @throws ExpressionEvaluationException for the first failing position; the selection is then
+   *     unchanged
+   * @throws IllegalStateException if {@code chunk} does not own the result's row domain, a planner
+   *     invariant violation
+   */
+  boolean select(DataChunk chunk);
+
+  /** Releases every buffer the evaluator and its children own, exactly once; idempotent. */
+  @Override
+  void close();
+}

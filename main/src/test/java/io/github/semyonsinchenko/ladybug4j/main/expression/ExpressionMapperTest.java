@@ -1,0 +1,176 @@
+package io.github.semyonsinchenko.ladybug4j.main.expression;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.ScalarFunctionExpression;
+import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.types.PhysicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
+import io.github.semyonsinchenko.ladybug4j.expression.ExpressionDescription;
+import io.github.semyonsinchenko.ladybug4j.function.FunctionOverload;
+import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
+import io.github.semyonsinchenko.ladybug4j.function.ScalarImplementation;
+import io.github.semyonsinchenko.ladybug4j.function.string.Utf8Constant;
+import io.github.semyonsinchenko.ladybug4j.parser.SourceSpan;
+import io.github.semyonsinchenko.ladybug4j.parser.expression.ExpressionType;
+import io.github.semyonsinchenko.ladybug4j.planner.PlannerInvariantException;
+import io.github.semyonsinchenko.ladybug4j.processor.ExpressionMapper;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.function.Function;
+import org.junit.jupiter.api.Test;
+
+class ExpressionMapperTest {
+
+  private static final String QUERY =
+      "MATCH (p:Person) WHERE p.ID = 5 AND p.firstName CONTAINS 'An' "
+          + "AND p.birthday < date('2000-01-01') RETURN p.firstName, count(*)";
+
+  @Test
+  void anExpressionResolvableAsAnInputBecomesAReference() {
+    BoundExpression predicate = predicate();
+    ExpressionDescription mapped =
+        ExpressionMapper.map(
+            predicate,
+            name ->
+                name.equals(predicate.uniqueName())
+                    ? Optional.of(new DataPos(1, 2))
+                    : Optional.empty());
+    ExpressionDescription.Reference reference =
+        assertInstanceOf(ExpressionDescription.Reference.class, mapped);
+    assertEquals(new DataPos(1, 2), reference.position());
+    assertEquals(LogicalTypeId.BOOL, reference.type());
+    assertEquals(predicate.render(), reference.source().renderedText());
+  }
+
+  @Test
+  void functionsMapWithTheirKernelsLiteralsAndInputReferences() {
+    BoundExpression predicate = predicate();
+    Map<String, BoundExpression> leaves = BoundQueries.leaves(predicate);
+    List<String> names = List.copyOf(leaves.keySet());
+    Function<String, Optional<DataPos>> inputs =
+        name ->
+            names.contains(name)
+                ? Optional.of(new DataPos(0, names.indexOf(name)))
+                : Optional.empty();
+    ExpressionDescription.Function and =
+        assertInstanceOf(
+            ExpressionDescription.Function.class, ExpressionMapper.map(predicate, inputs));
+    assertEquals(ScalarImplementation.AND, and.kernel().implementation());
+    assertEquals(predicate.spanStartOffset(), and.source().startOffset());
+    int functions = 0;
+    for (ExpressionDescription node : flatten(and)) {
+      if (node instanceof ExpressionDescription.Function function) {
+        functions++;
+        switch (function.kernel().implementation()) {
+          case EQUALS ->
+              assertEquals(
+                  List.of(PhysicalTypeId.INT64, PhysicalTypeId.INT64),
+                  function.kernel().inputTypes());
+          case CONTAINS -> {
+            assertEquals(
+                List.of(PhysicalTypeId.STRING, PhysicalTypeId.STRING),
+                function.kernel().inputTypes());
+            ExpressionDescription.Literal needle =
+                assertInstanceOf(ExpressionDescription.Literal.class, function.children().get(1));
+            assertInstanceOf(Utf8Constant.class, needle.value());
+          }
+          case LESS_THAN -> {
+            assertEquals(
+                List.of(PhysicalTypeId.INT32, PhysicalTypeId.INT32),
+                function.kernel().inputTypes());
+            ExpressionDescription.Literal date =
+                assertInstanceOf(ExpressionDescription.Literal.class, function.children().get(1));
+            assertEquals(10957, date.value());
+          }
+          case AND -> {}
+          default -> throw new AssertionError(function);
+        }
+      }
+      if (node instanceof ExpressionDescription.Reference reference) {
+        assertTrue(names.contains(nameAt(names, reference.position())));
+      }
+    }
+    assertEquals(5, functions);
+  }
+
+  @Test
+  void anUnresolvablePropertyFailsNamingItsRendering() {
+    PlannerInvariantException failure =
+        assertThrows(
+            PlannerInvariantException.class,
+            () -> ExpressionMapper.map(predicate(), name -> Optional.empty()));
+    assertTrue(failure.getMessage().contains("p.ID"), failure.getMessage());
+  }
+
+  @Test
+  void anAggregateIsASinkInputNotAScalarExpression() {
+    BoundQueries.Expressions expressions = BoundQueries.expressions(BoundQueries.bind(QUERY));
+    PlannerInvariantException failure =
+        assertThrows(
+            PlannerInvariantException.class,
+            () -> ExpressionMapper.map(expressions.aggregates().get(0), name -> Optional.empty()));
+    assertTrue(failure.getMessage().contains("COUNT_STAR"), failure.getMessage());
+  }
+
+  @Test
+  void anOverloadWithoutAScalarKernelFailsWithTheStableDiagnostic() {
+    FunctionOverload doubleEquals =
+        FunctionRegistry.builtIn()
+            .lookup("EQUALS")
+            .orElseThrow()
+            .matchScalar(List.of(LogicalTypeId.DOUBLE, LogicalTypeId.DOUBLE));
+    SourceSpan span = new SourceSpan(0, 3, 1, 0);
+    PropertyExpression score =
+        new PropertyExpression(
+            "score", "_0_n", "n", new LogicalType(LogicalTypeId.DOUBLE), List.of(), null, span);
+    BoundExpression equals =
+        new ScalarFunctionExpression(
+            ExpressionType.EQUALS,
+            doubleEquals,
+            List.of(score, score),
+            new LogicalType(LogicalTypeId.BOOL),
+            true,
+            null,
+            span);
+    UnsupportedFeatureException failure =
+        assertThrows(
+            UnsupportedFeatureException.class,
+            () ->
+                ExpressionMapper.map(
+                    equals,
+                    name ->
+                        Optional.of(new DataPos(0, 0))
+                            .filter(ignored -> name.equals("_0_n.score"))));
+    assertEquals("LBJ-function-unsupported-builtin", failure.diagnosticId());
+    assertTrue(
+        failure.getMessage().contains("EQUALS(DOUBLE,DOUBLE) -> BOOL"), failure.getMessage());
+  }
+
+  private static BoundExpression predicate() {
+    return BoundQueries.expressions(BoundQueries.bind(QUERY)).filters().get(0);
+  }
+
+  private static String nameAt(List<String> names, DataPos position) {
+    return names.get(position.vectorPosition());
+  }
+
+  private static List<ExpressionDescription> flatten(ExpressionDescription root) {
+    List<ExpressionDescription> out = new java.util.ArrayList<>();
+    out.add(root);
+    if (root instanceof ExpressionDescription.Function function) {
+      for (ExpressionDescription child : function.children()) {
+        out.addAll(flatten(child));
+      }
+    }
+    return out;
+  }
+}

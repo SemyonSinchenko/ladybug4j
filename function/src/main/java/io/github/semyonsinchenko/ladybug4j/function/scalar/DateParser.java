@@ -1,5 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.function.scalar;
 
+import java.lang.foreign.MemorySegment;
+import java.lang.foreign.ValueLayout;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 
@@ -22,6 +24,9 @@ public final class DateParser {
   /** Native {@code Date::MAX_YEAR}. */
   public static final int MAX_YEAR = 294247;
 
+  /** Days from 0000-01-01 to 1970-01-01, as {@link LocalDate} counts them. */
+  private static final long DAYS_0000_TO_1970 = 719_528;
+
   private static final int[] NORMAL_DAYS = {0, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
   private static final int[] LEAP_DAYS = {0, 31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
 
@@ -33,35 +38,56 @@ public final class DateParser {
    * @throws FunctionConversionException with the native message when the string is not a date
    */
   public static int parse(byte[] utf8) {
-    int days = tryParse(utf8);
+    return parse(MemorySegment.ofArray(utf8), 0, utf8.length);
+  }
+
+  /**
+   * Native {@code Date::fromCString} over the {@code length} UTF-8 bytes of {@code bytes} at {@code
+   * offset}. Allocates nothing on success; the message is built only on failure. The range must lie
+   * inside the segment.
+   *
+   * @throws FunctionConversionException with the native message when the bytes are not a date
+   * @throws IndexOutOfBoundsException if the range leaves the segment
+   */
+  public static int parse(MemorySegment bytes, long offset, int length) {
+    if (offset < 0 || length < 0 || offset > bytes.byteSize() - length) {
+      throw new IndexOutOfBoundsException(
+          "byte range [" + offset + ", " + (offset + length) + ") outside " + bytes.byteSize());
+    }
+    int days = tryParse(bytes, offset, length);
     if (days == Integer.MIN_VALUE) {
-      throw new FunctionConversionException(
-          "Error occurred during parsing date. Given: \""
-              + new String(utf8, StandardCharsets.UTF_8)
-              + "\". Expected format: (YYYY-MM-DD)");
+      throw conversionFailure(bytes, offset, length);
     }
     return days;
   }
 
+  private static FunctionConversionException conversionFailure(
+      MemorySegment bytes, long offset, int length) {
+    byte[] input = bytes.asSlice(offset, length).toArray(ValueLayout.JAVA_BYTE);
+    return new FunctionConversionException(
+        "Error occurred during parsing date. Given: \""
+            + new String(input, StandardCharsets.UTF_8)
+            + "\". Expected format: (YYYY-MM-DD)");
+  }
+
   /**
-   * Native {@code Date::tryConvertDate} without trailing characters, or {@link Integer#MIN_VALUE}
-   * when the bytes are not a date (no valid date reaches that day count).
+   * Native {@code Date::tryConvertDate} without trailing characters over a checked byte range, or
+   * {@link Integer#MIN_VALUE} when the bytes are not a date (no valid date reaches that day count).
    */
-  static int tryParse(byte[] buf) {
-    int len = buf.length;
+  private static int tryParse(MemorySegment buf, long offset, int len) {
     if (len == 0) {
       return Integer.MIN_VALUE;
     }
     int pos = 0;
-    while (pos < len && isSpace(buf[pos])) {
+    while (pos < len && isSpace(byteAt(buf, offset, pos))) {
       pos++;
     }
-    if (pos >= len || !isDigit(buf[pos])) {
+    if (pos >= len || !isDigit(byteAt(buf, offset, pos))) {
       return Integer.MIN_VALUE;
     }
     int year = 0;
-    for (; pos < len && isDigit(buf[pos]); pos++) {
-      year = (buf[pos] - '0') + year * 10;
+    for (; pos < len && isDigit(byteAt(buf, offset, pos)); pos++) {
+      year = (byteAt(buf, offset, pos) - '0') + year * 10;
       if (year > MAX_YEAR) {
         // Native breaks before advancing, so the next digit is read as an invalid separator.
         break;
@@ -70,29 +96,57 @@ public final class DateParser {
     if (pos >= len) {
       return Integer.MIN_VALUE;
     }
-    byte separator = buf[pos++];
+    byte separator = byteAt(buf, offset, pos++);
     if (separator != ' ' && separator != '-' && separator != '/' && separator != '\\') {
       return Integer.MIN_VALUE;
     }
-    int[] cursor = {pos};
-    int month = parseDoubleDigit(buf, cursor);
-    pos = cursor[0];
-    if (month < 0 || pos + 1 >= len || buf[pos++] != separator) {
+    // Native Date::parseDoubleDigit, inlined twice: one or two digits.
+    if (pos >= len || !isDigit(byteAt(buf, offset, pos))) {
       return Integer.MIN_VALUE;
     }
-    cursor[0] = pos;
-    int day = parseDoubleDigit(buf, cursor);
-    pos = cursor[0];
-    if (day < 0) {
+    int month = byteAt(buf, offset, pos++) - '0';
+    if (pos < len && isDigit(byteAt(buf, offset, pos))) {
+      month = (byteAt(buf, offset, pos++) - '0') + month * 10;
+    }
+    if (pos + 1 >= len || byteAt(buf, offset, pos++) != separator) {
       return Integer.MIN_VALUE;
     }
-    while (pos < len && isSpace(buf[pos])) {
+    if (!isDigit(byteAt(buf, offset, pos))) {
+      return Integer.MIN_VALUE;
+    }
+    int day = byteAt(buf, offset, pos++) - '0';
+    if (pos < len && isDigit(byteAt(buf, offset, pos))) {
+      day = (byteAt(buf, offset, pos++) - '0') + day * 10;
+    }
+    while (pos < len && isSpace(byteAt(buf, offset, pos))) {
       pos++;
     }
     if (pos < len || !isValid(year, month, day)) {
       return Integer.MIN_VALUE;
     }
-    return Math.toIntExact(LocalDate.of(year, month, day).toEpochDay());
+    return epochDay(year, month, day);
+  }
+
+  private static byte byteAt(MemorySegment buf, long offset, int pos) {
+    return buf.get(ValueLayout.JAVA_BYTE, offset + pos);
+  }
+
+  /**
+   * Days since 1970-01-01 of a valid proleptic Gregorian date with a non-negative year; the
+   * arithmetic of {@link LocalDate#toEpochDay()} without the object.
+   */
+  private static int epochDay(int year, int month, int day) {
+    long y = year;
+    long total = 365 * y + (y + 3) / 4 - (y + 99) / 100 + (y + 399) / 400;
+    total += (367L * month - 362) / 12;
+    total += day - 1;
+    if (month > 2) {
+      total--;
+      if (!isLeapYear(year)) {
+        total--;
+      }
+    }
+    return (int) (total - DAYS_0000_TO_1970);
   }
 
   /** Native {@code Date::isValid}. */
@@ -133,20 +187,6 @@ public final class DateParser {
 
   private static void appendTwoDigits(StringBuilder out, int value) {
     out.append(value < 10 ? "0" : "").append(value);
-  }
-
-  /** Native {@code Date::parseDoubleDigit}: one or two digits, or -1. */
-  private static int parseDoubleDigit(byte[] buf, int[] cursor) {
-    int pos = cursor[0];
-    if (pos < buf.length && isDigit(buf[pos])) {
-      int result = buf[pos++] - '0';
-      if (pos < buf.length && isDigit(buf[pos])) {
-        result = (buf[pos++] - '0') + result * 10;
-      }
-      cursor[0] = pos;
-      return result;
-    }
-    return -1;
   }
 
   private static boolean isDigit(byte b) {

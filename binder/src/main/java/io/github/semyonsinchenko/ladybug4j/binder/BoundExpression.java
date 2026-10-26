@@ -41,6 +41,29 @@ public sealed interface BoundExpression {
   /** The span of the originating parsed construct on the query text. */
   SourceSpan span();
 
+  /**
+   * {@link SourceSpan#startOffset()} of {@link #span()}, for layers that may not depend on the
+   * parser.
+   */
+  default int spanStartOffset() {
+    return span().startOffset();
+  }
+
+  /** {@link SourceSpan#endOffset()} of {@link #span()}. */
+  default int spanEndOffset() {
+    return span().endOffset();
+  }
+
+  /** {@link SourceSpan#line()} of {@link #span()}. */
+  default int spanLine() {
+    return span().line();
+  }
+
+  /** {@link SourceSpan#column()} of {@link #span()}. */
+  default int spanColumn() {
+    return span().column();
+  }
+
   /** The alias, or {@code null} when the expression has none. */
   String alias();
 

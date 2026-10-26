@@ -1,8 +1,8 @@
 package io.github.semyonsinchenko.ladybug4j.main.planner;
 
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
+import io.github.semyonsinchenko.ladybug4j.common.compat.InternalId;
 import io.github.semyonsinchenko.ladybug4j.main.planner.InMemoryGraph.Edge;
-import io.github.semyonsinchenko.ladybug4j.main.planner.InMemoryGraph.InternalId;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.DirectionStatistics;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.DistinctValues;

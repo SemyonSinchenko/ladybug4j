@@ -2,8 +2,10 @@ package io.github.semyonsinchenko.ladybug4j.main.planner;
 
 import io.github.semyonsinchenko.ladybug4j.catalog.Catalog;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
+import io.github.semyonsinchenko.ladybug4j.common.compat.InternalId;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.processor.testing.RowReferenceEvaluator;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -20,8 +22,6 @@ import java.util.Random;
 final class InMemoryGraph {
 
   /** A node or relationship identity: native {@code internalID_t}. */
-  record InternalId(long tableId, long offset) {}
-
   record Edge(InternalId src, InternalId dst, InternalId id, Map<String, Object> properties) {}
 
   final Catalog catalog;
@@ -147,8 +147,8 @@ final class InMemoryGraph {
       case NEAR ->
           switch (planted.value()) {
             case Long l -> l + (random.nextBoolean() ? 1 : -1) * (1 + random.nextInt(5));
-            case RowValues.Date d ->
-                new RowValues.Date(
+            case RowReferenceEvaluator.Date d ->
+                new RowReferenceEvaluator.Date(
                     d.days() + (random.nextBoolean() ? 1 : -1) * (1 + random.nextInt(30)));
             default -> planted.value();
           };
@@ -158,9 +158,10 @@ final class InMemoryGraph {
   private static Object randomValue(LogicalTypeId type, Random random) {
     return switch (type) {
       case INT64 -> (long) random.nextInt(2000);
-      case DATE -> new RowValues.Date(5000 + random.nextInt(6000));
+      case DATE -> new RowReferenceEvaluator.Date(5000 + random.nextInt(6000));
       case BOOL -> random.nextBoolean();
-      case STRING -> new RowValues.Str(("w" + random.nextInt(5)).getBytes(StandardCharsets.UTF_8));
+      case STRING ->
+          new RowReferenceEvaluator.Str(("w" + random.nextInt(5)).getBytes(StandardCharsets.UTF_8));
       default -> null;
     };
   }

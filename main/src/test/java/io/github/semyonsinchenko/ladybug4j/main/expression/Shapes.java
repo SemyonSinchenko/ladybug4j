@@ -1,0 +1,94 @@
+package io.github.semyonsinchenko.ladybug4j.main.expression;
+
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.LiteralExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.ScalarFunctionExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundValue;
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.function.FunctionOverload;
+import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
+import io.github.semyonsinchenko.ladybug4j.function.string.Utf8ConstantPool;
+import io.github.semyonsinchenko.ladybug4j.parser.SourceSpan;
+import io.github.semyonsinchenko.ladybug4j.parser.expression.ExpressionType;
+import io.github.semyonsinchenko.ladybug4j.processor.testing.RandomBatch;
+import java.util.ArrayList;
+import java.util.List;
+
+/** Hand-built bound expression shapes over generated columns, for differential tests. */
+final class Shapes {
+
+  private static final FunctionRegistry REGISTRY = FunctionRegistry.builtIn();
+  private static final SourceSpan SPAN = new SourceSpan(0, 1, 1, 0);
+  private static final Utf8ConstantPool CONSTANTS = new Utf8ConstantPool();
+
+  private Shapes() {}
+
+  /** A property column {@code <variable>.<name>}; its unique name keys the generated rows. */
+  static PropertyExpression column(String variable, String name, LogicalTypeId type) {
+    return new PropertyExpression(
+        name, "_" + variable, variable, new LogicalType(type), List.of(), null, SPAN);
+  }
+
+  static RandomBatch.Column generated(PropertyExpression column) {
+    return new RandomBatch.Column(column.uniqueName(), column.type().id());
+  }
+
+  static LiteralExpression int64(long value) {
+    return new LiteralExpression(
+        "_lit_" + value,
+        new BoundValue.Int64Value(value),
+        new LogicalType(LogicalTypeId.INT64),
+        null,
+        SPAN);
+  }
+
+  static LiteralExpression date(int days) {
+    return new LiteralExpression(
+        "_date_" + days,
+        new BoundValue.DateValue(days),
+        new LogicalType(LogicalTypeId.DATE),
+        null,
+        SPAN);
+  }
+
+  static LiteralExpression string(String value) {
+    return new LiteralExpression(
+        "_str_" + value,
+        new BoundValue.StringValue(CONSTANTS.encode(value)),
+        new LogicalType(LogicalTypeId.STRING),
+        null,
+        SPAN);
+  }
+
+  /** A call of the built-in {@code name}, resolved by its children's types. */
+  static ScalarFunctionExpression call(String name, BoundExpression... children) {
+    List<LogicalTypeId> types = new ArrayList<>();
+    for (BoundExpression child : children) {
+      types.add(child.type().id());
+    }
+    FunctionOverload overload = REGISTRY.lookup(name).orElseThrow().matchScalar(types);
+    ExpressionType expressionType =
+        switch (name) {
+          case "EQUALS",
+              "NOT_EQUALS",
+              "LESS_THAN",
+              "LESS_THAN_EQUALS",
+              "GREATER_THAN",
+              "GREATER_THAN_EQUALS",
+              "AND",
+              "IS_NOT_NULL" ->
+              ExpressionType.valueOf(name);
+          default -> ExpressionType.FUNCTION;
+        };
+    return new ScalarFunctionExpression(
+        expressionType,
+        overload,
+        List.of(children),
+        new LogicalType(overload.returnType()),
+        !name.equals("IS_NOT_NULL"),
+        null,
+        SPAN);
+  }
+}
