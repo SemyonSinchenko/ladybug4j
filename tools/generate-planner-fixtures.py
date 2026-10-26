@@ -42,6 +42,7 @@ TOP_K = "src/optimizer/top_k_optimizer.cpp"
 FILTER_PUSH_DOWN = "src/optimizer/filter_push_down_optimizer.cpp"
 COLUMN_PREDICATE = "src/storage/predicate/column_predicate.cpp"
 SUBPLANS = "src/planner/subplans_table.cpp"
+APPEND_JOIN = "src/planner/plan/append_join.cpp"
 
 # (fact, path, text[, occurrence]); the 1-based occurrence picks among repeated lines.
 NATIVE_FACTS = [
@@ -189,6 +190,10 @@ NATIVE_FACTS = [
      "auto limit = std::make_shared<LogicalLimit>(nullptr, probeLimit, std::move(reducer));"),
     ("intersect SIP is probe-to-build", SIP_OPTIMIZER,
      "intersect.setChild(0, appendAccumulate(probeRoot));"),
+    ("planner prohibits probe-to-build SIP on a hash join with a large probe", APPEND_JOIN,
+     "hashJoin->getSIPInfoUnsafe().position = SemiMaskPosition::PROHIBIT_PROBE_TO_BUILD;"),
+    ("planner prohibits SIP on an intersect with a large probe", APPEND_JOIN,
+     "intersect->getSIPInfoUnsafe().position = SemiMaskPosition::PROHIBIT;"),
     ("maskers chain per target kind", SIP_OPTIMIZER,
      "// Chain one masker per target kind; each masker passes its input through, so a"),
     ("scan-node mask targets", SIP_OPTIMIZER,
@@ -219,6 +224,7 @@ NATIVE_FACTS = [
     ("top-k folds the limit into the order-by", TOP_K,
      "orderBy->setLimitNum(limit->getLimitNum());"),
     ("top-k returns the projection or order-by", TOP_K, "return projectionOrOrderBy;"),
+    ("top-k leaves a skip-only limit alone", TOP_K, "return op; // only skip no limit."),
     ("PK scan pops the single-table PK equality", FILTER_PUSH_DOWN,
      "primaryKeyEqualityComparison = predicateSet.popNodePKEqualityComparison(*nodeID);"),
     ("PK scan needs a PK index and a constant", FILTER_PUSH_DOWN,

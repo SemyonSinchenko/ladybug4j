@@ -5,6 +5,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundStatement;
 import io.github.semyonsinchenko.ladybug4j.main.planner.LogicalPlanInterpreter.WorkCounters;
 import io.github.semyonsinchenko.ladybug4j.planner.Factorization;
@@ -259,6 +261,30 @@ class RewriteShapesTest {
     BoundStatement statement = PlanEquivalenceTest.bound(3);
     assertRejectedEverywhere(statement, primaryKeyQueryThree(true, false));
     assertRejectedEverywhere(statement, primaryKeyQueryThree(false, true));
+  }
+
+  @Test
+  void primaryKeyScanConsumesAConjunctWrittenValueFirst() {
+    BoundStatement statement =
+        PlannerFixtures.bind("MATCH (post:Post) WHERE 962077547172 = post.ID RETURN post.ID");
+    LogicalPlan flattenFree = stripped(Planner.plan(statement));
+    int scanId = scanOf(flattenFree, "post");
+    Filter filter = (Filter) flattenFree.operator(scanId - 1);
+    ScanNodeTable scan = (ScanNodeTable) flattenFree.operator(scanId);
+    BoundExpression value = filter.predicate().children().get(0);
+    PropertyExpression key = (PropertyExpression) filter.predicate().children().get(1);
+    ScanNodeTable chosen =
+        new ScanNodeTable(
+            scan.node(),
+            scan.tableIds(),
+            scan.properties(),
+            ScanNodeTableType.PRIMARY_KEY_SCAN,
+            Optional.of(new PrimaryKeyScan(key, value, IndexAccessMode.REBUILT)),
+            List.of(),
+            List.of(),
+            null);
+    assertValidRewrite(
+        statement, reconstructed(PlanRewrites.replace(flattenFree, scanId - 1, chosen)));
   }
 
   // 11.1 Pushed predicates.

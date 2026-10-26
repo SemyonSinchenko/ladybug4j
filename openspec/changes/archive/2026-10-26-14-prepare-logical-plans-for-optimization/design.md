@@ -31,6 +31,9 @@ See `proposal.md` (Why) for the motivation, and the two spec deltas for the cont
 - **Retention cap.** Native `addPlan` returns `false` for *every* offer once `plans.size() > MAX_NUM_PLANS`, including a strictly cheaper plan for a known key, not only for a new key. `CostBasedRetention` follows native: with 17 keys kept, every further candidate is rejected and counted as truncation.
 - **Probe-to-build limit push.** When a literal `LIMIT` sits above the join through a projection/multiplicity-reducer tail and the build side is unique per key, native `tryProbeToBuildHJSIP` inserts `Limit` over `MultiplicityReducer` between the `Accumulate` and the masker chain. This stage does not represent that variant: a masker under `ON_PROBE` must be reached from the accumulate through maskers only, so the pushed-limit shape fails target resolution. The stage that ports the SIP pass adds it with its own fact.
 - **Mask targets.** Native never targets an index scan (`getScanNodeCandidates` skips non-`SCAN` scans), so `SemiMaskTargets.resolve` skips `PRIMARY_KEY_SCAN` scans too.
+- **Planner-set SIP prohibitions.** Native's planner, not only the optimizer, writes SIP positions. `appendHashJoin` sets `PROHIBIT_PROBE_TO_BUILD` when the probe cardinality exceeds the build's by `SIP_RATIO` (`append_join.cpp:42`), and `appendIntersect` sets `PROHIBIT` on the same condition (`append_join.cpp:123`). These two forms, with dependency and direction `NONE`, are planner output. The Ladybug4j planner has no cardinalities yet and still emits `NONE`. A hash-join `PROHIBIT` comes from filter push-down and stays rewrite-only.
+- **Flattens above SIP roots.** `FactorizationRewriter` runs after `HashJoinSIPOptimizer` and appends a join's probe/build flattens above whatever is at that child, so a factorized SIP plan has `Flatten` operators between the join and its masker chain or accumulate (for example, `INTERSECT → FLATTEN → ACCUMULATE → SEMI_MASKER`). SIP placement and target resolution skip those flattens.
+- **Skip-only limits.** `TopKOptimizer::visitLimitReplace` leaves a `Limit` without a limit count alone (`top_k_optimizer.cpp:36`), so an order-by never carries a skip without a limit.
 
 ## Goals / Non-Goals
 
@@ -60,6 +63,7 @@ Record constructors keep only the structural checks that derivation itself needs
 - arity (intersect builds equal to key count);
 - extension endpoints matching the relationship;
 - an existing flatten group position;
+- an extension's neighbour and an intersection node that the input does not already bind, because deriving would rebind an in-scope expression;
 - `requireOwnProperties` and `requireNotInternalId`;
 - a supplied schema that differs from the derived one.
 
@@ -72,7 +76,9 @@ Record constructors keep only the structural checks that derivation itself needs
 | `FLATTEN_FREE` | not checked | rejected | allowed | rejected |
 | `PLANNER_OUTPUT` | checked | allowed | rejected | rejected |
 | `FACTORIZED` | checked | allowed | allowed | rejected |
-| `PHYSICAL_MAPPING` | checked | allowed | allowed | rejected; also requires every SIP/mask pair to resolve |
+| `PHYSICAL_MAPPING` | checked | allowed | allowed | rejected |
+
+SIP placement and mask-target resolution run at every checkpoint that admits maskers, as the spec requires a masker without a target to fail everywhere. `PHYSICAL_MAPPING` therefore applies the `FACTORIZED` rules in this stage; it is the name callers use before mapping.
 
 The planner-output checkpoint is what `Planner.plan` and plan assembly (D5) run. The enumerator runs the graph-level subset at `PLANNER_OUTPUT`. Violations carry the checkpoint name and the operator ID.
 
@@ -130,20 +136,22 @@ The enumerator's complete-plan collection uses the same fingerprint dedupe inste
 4. It plans the projection body (the current private `planProjectionBody`).
 5. It validates at `PLANNER_OUTPUT`.
 
+An `EmptyResult` is valid only as the whole plan of a query graph that binds no table (native `QueryGraph::isEmpty`). Graph-plan validation rejects it anywhere else. Whole-plan validation maps each `EmptyResult` to the graph whose first node it holds in scope, requires that graph to be empty, and leaves that graph's nodes, relationships, and assigned conjuncts out of the coverage and conjunct checks.
+
 `Planner.plan` becomes `assemble(statement, referenceGraphPlans(statement))`; `referenceGraphPlans` is public so an optimizer can compare alternatives with the reference. The structural-equality test against the reference path is therefore trivially true for the reference input and meaningful for alternatives. A graph that binds no table keeps its `EmptyResult` handling inside the per-graph plan, so assembly does not special-case it.
 
 ### D6. New operators and fields
 
 All of these are records in the same sealed interface, with native names and `StableCode` enums.
 
-- **SIP on joins.** `SipInfo(SemiMaskPosition position, SipDependency dependency, SipDirection direction)` with `SipInfo.NONE`. It is added to `HashJoin` and `Intersect` as a component that defaults to `NONE` in the convenience constructors.
+- **SIP on joins.** `SipInfo(SemiMaskPosition position, SipDependency dependency, SipDirection direction)` with `SipInfo.NONE`. It is added to `HashJoin` and `Intersect` as a component that defaults to `NONE` in the convenience constructors. `PLANNER_OUTPUT` admits `NONE` and the native planner prohibitions (Context corrections); every other form is rewrite-only.
 - **Join type.** `HashJoin` accepts every `JoinType`. The constructor no longer rejects non-`INNER`; validation rejects it as unsupported. No mark expression is added: no supported construct produces one, and the stage that adds outer/mark joins defines it.
 - **`SemiMasker(SemiMaskKeyType keyType, SemiMaskTargetType targetType, PropertyExpression key, List<Long> nodeTableIds, LogicalOperator child)`.** Its schema is the child's.
   - **Target resolution.** `SemiMaskTargets.resolve(LogicalPlan, int maskerId)` replaces native raw pointers. The owning join is the nearest ancestor `HashJoin`/`Intersect`, reached through a chain of maskers (and an `Accumulate` for `ON_PROBE`) from that join's build or probe root. The targets are, in the opposite subtree, every `ScanNodeTable` of the key node (`SCAN_NODE`) or every `Extend` whose neighbour is the key node (`EXTEND_NBR_NODE`).
   - **Validation.** A masker must sit at such a root, its join's SIP position must match the side, its key must be one of the join's node IDs, and target resolution must be non-empty.
   - **Why structural.** Rewrites rebuild objects, so pointers or IDs would go stale. Structure is what the native passes establish anyway.
 - **`Accumulate(AccumulateType type, LogicalOperator child)`.** Only `REGULAR` is supported and there is no mark. The schema is the child's in-scope expressions, re-grouped by the native `SinkOperatorUtil::recomputeSchema`, ported into `OperatorSchemas.accumulate`. Its `flatExprs` is empty for SIP use, so it never requires flattening.
-- **`OrderBy`.** It gains `OptionalLong skip` and `OptionalLong limit`, the binder-evaluated counts like `Limit`, with native printing. Validation requires the native top-k shape around it: when a limit is present, no `Limit` may remain directly above, through `[Projection]`.
+- **`OrderBy`.** It gains `OptionalLong skip` and `OptionalLong limit`, the binder-evaluated counts like `Limit`, with native printing. Validation requires the native top-k shape around it: when a limit is present, no `Limit` may remain directly above, through `[Projection]`. A skip without a limit is rejected at every checkpoint.
 - **`ScanNodeTable`.**
   - It gains `Optional<PrimaryKeyScan> primaryKeyScan` and `List<PushedPredicate> pushedPredicates`. `PrimaryKeyScan(PropertyExpression key, BoundExpression value, IndexAccessMode mode)` has `IndexAccessMode { NATIVE, REBUILT }`. The value is typed as any bound expression so that a non-constant value is representable and rejected by validation, as the spec's non-constant scenario requires.
   - `scanType` is `PRIMARY_KEY_SCAN` exactly when `primaryKeyScan` is present. `SECONDARY_INDEX_SCAN` is representable as a type but rejected as unsupported.
@@ -214,7 +222,7 @@ The interpreter stays in `:main` test sources, as in stage-13 D9. Stage 17's acc
 - [Shared subtree objects make identity ambiguous.] → IDs are positional, rewrites are positional, `operatorId(op)` fails loudly on ambiguity, and mask targets are structural.
 - [`reconstruct(strip(p))` drifts from planner output when someone adds a flatten site.] → There is one `FlattenRules` table for both. The round-trip test covers all 30 reference plans and every enumerated alternative.
 - [The fingerprint dedupe changes enumeration results.] → `equals` still decides on a fingerprint match, and a test pins the stage-13 plan lists and truncation counts.
-- [Structural mask targets diverge from native when a rewrite moves a target scan.] → Validation at `PHYSICAL_MAPPING` re-resolves targets and fails when none remain. Stage 17 must re-run SIP after moving scans, as native runs SIP after the operators that manipulate hash joins.
+- [Structural mask targets diverge from native when a rewrite moves a target scan.] → Every checkpoint that admits maskers re-resolves targets and fails when none remain. Stage 17 must re-run SIP after moving scans, as native runs SIP after the operators that manipulate hash joins.
 - [`IndexAccessMode` recorded at plan time goes stale if storage changes.] → The mapper re-checks the mode (stage 19). Plans are per query and are not cached across snapshots in this prototype.
 - [Interpreter counters are logical, not physical.] → They are documented as reference measurements. Stage 17 reports them as such, and physical counters arrive in stages 19–20.
 

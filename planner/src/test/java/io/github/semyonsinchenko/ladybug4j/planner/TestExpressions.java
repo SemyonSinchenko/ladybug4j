@@ -154,6 +154,12 @@ final class TestExpressions {
         type, overload, List.of(left, right), LogicalType.BOOL, true, null, SPAN);
   }
 
+  static ScalarFunctionExpression isNotNull(BoundExpression child) {
+    var overload = REGISTRY.lookup("IS_NOT_NULL").orElseThrow().overloads().getFirst();
+    return new ScalarFunctionExpression(
+        ExpressionType.IS_NOT_NULL, overload, List.of(child), LogicalType.BOOL, false, null, SPAN);
+  }
+
   static AggregateFunctionExpression count(BoundExpression child, boolean distinct) {
     var overload =
         REGISTRY.lookup("COUNT").orElseThrow().matchAggregate(List.of(child.type().id()), distinct);

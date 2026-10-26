@@ -32,19 +32,38 @@ public final class PlanEstimates {
     return cardinality.length;
   }
 
-  /** Whether operator {@code id} has an estimate. */
+  /**
+   * Whether operator {@code id} has an estimate.
+   *
+   * @throws PlannerInvariantException for an ID outside the plan
+   */
   public boolean has(int id) {
-    return cardinality[id] != NONE;
+    return cardinality[checkId(id, cardinality.length)] != NONE;
   }
 
-  /** The estimated cardinality of operator {@code id}, or {@code -1}. */
+  /**
+   * The estimated cardinality of operator {@code id}, or {@code -1}.
+   *
+   * @throws PlannerInvariantException for an ID outside the plan
+   */
   public long cardinality(int id) {
-    return cardinality[id];
+    return cardinality[checkId(id, cardinality.length)];
   }
 
-  /** The estimated cost of operator {@code id}, or {@code -1}. */
+  /**
+   * The estimated cost of operator {@code id}, or {@code -1}.
+   *
+   * @throws PlannerInvariantException for an ID outside the plan
+   */
   public long cost(int id) {
-    return cost[id];
+    return cost[checkId(id, cost.length)];
+  }
+
+  private static int checkId(int id, int size) {
+    if (id < 0 || id >= size) {
+      throw new PlannerInvariantException("no operator #" + id + " in a plan of " + size);
+    }
+    return id;
   }
 
   /** Collects estimates for one plan; not thread-safe. */
@@ -66,10 +85,7 @@ public final class PlanEstimates {
      * @throws PlannerInvariantException for an ID outside the plan or a negative value
      */
     public Builder set(int id, long cardinality, long cost) {
-      if (id < 0 || id >= this.cardinality.length) {
-        throw new PlannerInvariantException(
-            "no operator #" + id + " in a plan of " + this.cardinality.length);
-      }
+      checkId(id, this.cardinality.length);
       if (cardinality < 0 || cost < 0) {
         throw new PlannerInvariantException(
             "negative estimate for operator #" + id + ": " + cardinality + ", " + cost);

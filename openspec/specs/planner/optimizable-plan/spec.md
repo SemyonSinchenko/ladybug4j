@@ -1,10 +1,10 @@
-# Spec Delta
+# optimizable-plan Specification
 
 ## Purpose
 
 Makes stage-13 logical plans usable by a native-ordered optimizer. It adds checkpoint validation, cheap immutable rewrites, operator identity with cost and cardinality side tables, cost-aware join-order retention, public plan assembly, and interpreter work counters. The optimizer can then strip, rewrite, cost, and rebuild plans without duplicating planner code.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: Named validation checkpoints
 Plan validation SHALL run at three named checkpoints: planner output, after factorization reconstruction, and before physical mapping. Each checkpoint SHALL check scope, required flatness, arity, coverage, conjunct placement, and result columns over the whole plan. A violation MUST throw a planner invariant error naming the checkpoint and the offending operator ID.
@@ -85,7 +85,7 @@ A plan SHALL own an optional side table holding an estimated cardinality and cos
 - **THEN** attaching fails with a planner invariant error
 
 ### Requirement: Cost-aware join-order retention
-Join-order enumeration SHALL accept a cost-aware retention policy driven by a supplied cost model. As native `SubgraphPlans::addPlan` does, it SHALL keep one plan per factorization key, which is the flatness of each selected node's group. A later plan SHALL replace the kept one only when it is strictly cheaper. New keys SHALL be rejected once more than 16 are kept.
+Join-order enumeration SHALL accept a cost-aware retention policy driven by a supplied cost model. As native `SubgraphPlans::addPlan` does, it SHALL keep one plan per factorization key, which is the flatness of each selected node's group. A later plan SHALL replace the kept one only when it is strictly cheaper. Once more than 16 keys are kept, every offered plan SHALL be rejected, including a cheaper plan for a kept key, as native `addPlan` does.
 
 #### Scenario: Strictly cheaper replaces
 - **WHEN** a test cost model scores two plans with the same factorization key, and the later one is strictly cheaper
@@ -100,7 +100,7 @@ Join-order enumeration SHALL accept a cost-aware retention policy driven by a su
 - **THEN** the retained complete plan starts from a scan of `post`, passes the plan validator, and its bindings match the naive evaluator
 
 #### Scenario: Key cap is reported
-- **WHEN** a subgraph's retention already holds 17 factorization keys and a plan with a new key is offered
+- **WHEN** a subgraph's retention already holds 17 factorization keys and a plan with a new key, or a cheaper plan for a kept key, is offered
 - **THEN** the plan is rejected and counted as truncation for its level
 
 ### Requirement: Retention avoids repeated structural comparison
@@ -111,7 +111,7 @@ Retention SHALL detect duplicate candidates through a fingerprint computed once 
 - **THEN** the plan lists and truncation counts equal the stage-13 results
 
 ### Requirement: Public plan assembly
-The planner SHALL provide a public entry point that completes a bound statement from one chosen plan per query graph. It combines them in collection order with cross products, applies the leftover conjuncts, plans the native projection body, and validates the result at the planner-output checkpoint. A graph plan that does not cover its query graph, or that applies the wrong conjuncts, MUST be rejected.
+The planner SHALL provide a public entry point that completes a bound statement from one chosen plan per query graph. It combines them in collection order with cross products, applies the leftover conjuncts, plans the native projection body, and validates the result at the planner-output checkpoint. A graph plan that does not cover its query graph, or that applies the wrong conjuncts, MUST be rejected. An empty result SHALL stand only for the whole plan of a query graph that binds no table.
 
 #### Scenario: Reference join orders reassemble
 - **WHEN** each benchmark statement is assembled from the reference planner's own query-graph plans
@@ -124,6 +124,10 @@ The planner SHALL provide a public entry point that completes a bound statement 
 #### Scenario: Wrong graph plan rejected
 - **WHEN** assembly receives a plan of a different query graph, or the wrong number of graph plans
 - **THEN** assembly fails with a planner invariant error and returns no plan
+
+#### Scenario: Empty result only for an empty graph
+- **WHEN** assembly receives an empty result for a query graph that binds tables, or a plan validates with an empty result in place of such a graph
+- **THEN** assembly and every checkpoint fail with a planner invariant error, while a graph that binds no table assembles from its empty result
 
 ### Requirement: Interpreter work counters
 The test row interpreter SHALL count, per run, the rows produced by each operator ID, the property values read, the relationship edges expanded, and the rows passed through flattens. A property value is read once per produced row and scanned or extended property. Counters SHALL be deterministic for a given plan and graph. They are reference measurements of logical work, not physical-execution claims.

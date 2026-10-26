@@ -96,6 +96,12 @@ class PlanRewritesTest {
     LogicalPlan smaller = new LogicalPlan(scanA(), NO_RESULT);
     assertThrows(PlannerInvariantException.class, () -> smaller.withEstimates(builder.build()));
     assertEquals(-1, builder.build().cardinality(0));
+    PlanEstimates built = builder.build();
+    for (int id : new int[] {-1, 4}) {
+      assertThrows(PlannerInvariantException.class, () -> built.has(id));
+      assertThrows(PlannerInvariantException.class, () -> built.cardinality(id));
+      assertThrows(PlannerInvariantException.class, () -> built.cost(id));
+    }
   }
 
   @Test

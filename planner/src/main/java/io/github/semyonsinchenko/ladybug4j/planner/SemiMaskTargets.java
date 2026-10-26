@@ -3,6 +3,7 @@ package io.github.semyonsinchenko.ladybug4j.planner;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpression;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Accumulate;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Extend;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Flatten;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.HashJoin;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Intersect;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.ScanNodeTable;
@@ -16,9 +17,11 @@ import java.util.List;
  *
  * <p>The owning join is the nearest {@code HashJoin} or {@code Intersect} reached from the masker
  * through a chain of maskers: directly from the build root for {@code ON_BUILD}, or through an
- * {@code Accumulate} at the probe root for {@code ON_PROBE}. The targets lie in the opposite
- * subtree: for {@code SCAN_NODE}, every non-index scan of the key node; for {@code
- * EXTEND_NBR_NODE}, every extension whose neighbour is the key node.
+ * {@code Accumulate} at the probe root for {@code ON_PROBE}. Flattens between that root and the
+ * join are skipped: native {@code FactorizationRewriter} runs after SIP and appends the join's
+ * flattens above the maskers or the accumulate. The targets lie in the opposite subtree: for {@code
+ * SCAN_NODE}, every non-index scan of the key node; for {@code EXTEND_NBR_NODE}, every extension
+ * whose neighbour is the key node.
  */
 public final class SemiMaskTargets {
 
@@ -49,6 +52,10 @@ public final class SemiMaskTargets {
     }
     boolean accumulated = current >= 0 && operators.get(current) instanceof Accumulate;
     if (accumulated) {
+      below = current;
+      current = parent[current];
+    }
+    while (current >= 0 && operators.get(current) instanceof Flatten) {
       below = current;
       current = parent[current];
     }
@@ -96,6 +103,15 @@ public final class SemiMaskTargets {
       child += size[child];
     }
     return result;
+  }
+
+  /** {@code operator} below the flattens factorization appended above a SIP root. */
+  static LogicalOperator belowFlattens(LogicalOperator operator) {
+    LogicalOperator current = operator;
+    while (current instanceof Flatten flatten) {
+      current = flatten.child();
+    }
+    return current;
   }
 
   private static boolean isTarget(LogicalOperator operator, SemiMasker masker) {

@@ -9,11 +9,16 @@ import io.github.semyonsinchenko.ladybug4j.binder.BoundStatement;
 import io.github.semyonsinchenko.ladybug4j.planner.CanonicalRetention;
 import io.github.semyonsinchenko.ladybug4j.planner.CostBasedRetention;
 import io.github.semyonsinchenko.ladybug4j.planner.EnumeratedPlans;
+import io.github.semyonsinchenko.ladybug4j.planner.Factorization;
 import io.github.semyonsinchenko.ladybug4j.planner.JoinOrderEnumerator;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.EmptyResult;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.ScanNodeTable;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalPlan;
 import io.github.semyonsinchenko.ladybug4j.planner.PlanCostModel;
+import io.github.semyonsinchenko.ladybug4j.planner.PlanRewrites;
+import io.github.semyonsinchenko.ladybug4j.planner.PlanValidator;
+import io.github.semyonsinchenko.ladybug4j.planner.PlanValidator.Checkpoint;
 import io.github.semyonsinchenko.ladybug4j.planner.Planner;
 import io.github.semyonsinchenko.ladybug4j.planner.PlannerInvariantException;
 import java.util.ArrayList;
@@ -68,8 +73,13 @@ class PlanAssemblyTest {
     assertTrue(postStart != null, "query 2 enumerates a plan starting from post");
     LogicalPlan assembled = Planner.assemble(statement, List.of(postStart));
     assertNotEquals(reference, assembled);
-    assertEquals(reference.operator(0).type(), assembled.operator(0).type());
     assertEquals(reference.result(), assembled.result());
+    // Same projection body: putting the reference graph plan back and stripping the flattens
+    // (which follow the graph plan's factorization) gives the stripped reference plan.
+    LogicalOperator referenceGraphPlan = Planner.referenceGraphPlans(statement).getFirst();
+    LogicalPlan restored =
+        PlanRewrites.replace(assembled, assembled.operatorId(postStart), referenceGraphPlan);
+    assertEquals(Factorization.strip(reference.root()), Factorization.strip(restored.root()));
     var planted = PlanEquivalenceTest.planted(statement);
     for (long seed = 1; seed <= PlanEquivalenceTest.SEEDS; seed++) {
       InMemoryGraph graph =
@@ -90,6 +100,47 @@ class PlanAssemblyTest {
     List<LogicalOperator> twice = new ArrayList<>(Planner.referenceGraphPlans(statement));
     twice.addAll(Planner.referenceGraphPlans(statement));
     assertThrows(PlannerInvariantException.class, () -> Planner.assemble(statement, twice));
+  }
+
+  /** No relationship table connects {@code Tag} to {@code Person}, so the graph binds none. */
+  private static final String EMPTY_GRAPH_QUERY = "MATCH (a:Tag)-[:knows]->(b:Person) RETURN b.id";
+
+  @Test
+  void emptyResultReplacesOnlyAGraphThatBindsNoTable() {
+    BoundStatement empty = PlannerFixtures.bind(EMPTY_GRAPH_QUERY);
+    LogicalOperator emptyGraphPlan = Planner.referenceGraphPlans(empty).getFirst();
+    assertTrue(emptyGraphPlan instanceof EmptyResult, emptyGraphPlan.type().name());
+    LogicalPlan emptyPlan = Planner.assemble(empty, List.of(emptyGraphPlan));
+    PlanValidator.validate(emptyPlan, empty, Checkpoint.PHYSICAL_MAPPING);
+
+    BoundStatement statement = PlanEquivalenceTest.bound(2);
+    LogicalOperator graphPlan = Planner.referenceGraphPlans(statement).getFirst();
+    EmptyResult substitute = new EmptyResult(graphPlan.schema());
+    PlannerInvariantException assembled =
+        assertThrows(
+            PlannerInvariantException.class,
+            () -> Planner.assemble(statement, List.of(substitute)));
+    assertTrue(assembled.getMessage().contains("binds tables"), assembled.getMessage());
+
+    LogicalPlan reference = Planner.assemble(statement, List.of(graphPlan));
+    LogicalPlan replaced =
+        PlanRewrites.replace(reference, reference.operatorId(graphPlan), substitute);
+    for (Checkpoint checkpoint : Checkpoint.values()) {
+      PlannerInvariantException e =
+          assertThrows(
+              PlannerInvariantException.class,
+              () -> PlanValidator.validate(replaced, statement, checkpoint));
+      assertTrue(e.getMessage().contains("binds tables"), e.getMessage());
+    }
+    // An empty result below the graph plan's root is not native either.
+    LogicalPlan buried =
+        PlanRewrites.replace(
+            reference,
+            reference.operatorId(graphPlan) + 1,
+            new EmptyResult(graphPlan.children().getFirst().schema()));
+    assertThrows(
+        PlannerInvariantException.class,
+        () -> PlanValidator.validate(buried, statement, Checkpoint.FACTORIZED));
   }
 
   @Test

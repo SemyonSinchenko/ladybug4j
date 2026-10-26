@@ -12,6 +12,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.NodeExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.RelExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundStatementResult;
 import io.github.semyonsinchenko.ladybug4j.binder.QueryGraph;
@@ -87,6 +88,9 @@ class PlanValidatorTest {
   // Checkpoints.
 
   private static final BoundStatementResult NO_RESULT = new BoundStatementResult(List.of());
+
+  private static final List<Checkpoint> REWRITE_CHECKPOINTS =
+      List.of(Checkpoint.FLATTEN_FREE, Checkpoint.FACTORIZED, Checkpoint.PHYSICAL_MAPPING);
 
   private static void validate(LogicalOperator root, Checkpoint checkpoint) {
     PlanValidator.validateOperators(new LogicalPlan(root, NO_RESULT), checkpoint);
@@ -187,6 +191,16 @@ class PlanValidatorTest {
     LogicalOperator limited =
         new Limit(OptionalLong.empty(), OptionalLong.of(1), new MultiplicityReducer(topK));
     assertRejected(limited, Checkpoint.PHYSICAL_MAPPING, 0);
+    OrderBy skipOnly =
+        new OrderBy(
+            List.of(prop(a, "name")),
+            List.of(true),
+            OptionalLong.of(2),
+            OptionalLong.empty(),
+            scan);
+    for (Checkpoint checkpoint : Checkpoint.values()) {
+      assertRejected(skipOnly, checkpoint, 0);
+    }
   }
 
   // Chosen primary-key scans.
@@ -266,10 +280,11 @@ class PlanValidatorTest {
             List.of(),
             List.of(),
             null);
-    UnsupportedFeatureException e =
-        assertThrows(
-            UnsupportedFeatureException.class, () -> validate(secondary, Checkpoint.FACTORIZED));
-    assertTrue(e.getMessage().contains("secondary index scan"), e.getMessage());
+    for (Checkpoint checkpoint : Checkpoint.values()) {
+      UnsupportedFeatureException e =
+          assertThrows(UnsupportedFeatureException.class, () -> validate(secondary, checkpoint));
+      assertTrue(e.getMessage().contains("secondary index scan"), e.getMessage());
+    }
   }
 
   // Pushed predicates.
@@ -307,6 +322,85 @@ class PlanValidatorTest {
       assertRejected(pushed(otherProperty, true), checkpoint, 1);
     }
     assertRejected(valid, Checkpoint.PLANNER_OUTPUT, 1);
+  }
+
+  @Test
+  void pushedNullTestIsConvertible() {
+    LogicalOperator valid = pushed(TestExpressions.isNotNull(prop(a, "ID")), true);
+    assertDoesNotThrow(() -> validate(valid, Checkpoint.PHYSICAL_MAPPING));
+    BoundExpression otherProperty = TestExpressions.isNotNull(prop(a, "name"));
+    for (Checkpoint checkpoint : Checkpoint.values()) {
+      assertRejected(pushed(otherProperty, true), checkpoint, 1);
+    }
+  }
+
+  @Test
+  void pushedPredicateMustBeOnAScannedProperty() {
+    BoundExpression conjunct = comparison(ExpressionType.EQUALS, prop(a, "name"), int64("_6_3", 3));
+    ScanNodeTable scan =
+        new ScanNodeTable(
+            a,
+            List.of(0L),
+            List.of(prop(a, "ID")),
+            ScanNodeTableType.SCAN,
+            Optional.empty(),
+            List.of(new PushedPredicate(prop(a, "name"), conjunct)),
+            List.of(),
+            null);
+    // No filter above could evaluate a.name, so the scan itself is the violation.
+    for (Checkpoint checkpoint : REWRITE_CHECKPOINTS) {
+      PlannerInvariantException e =
+          assertThrows(PlannerInvariantException.class, () -> validate(scan, checkpoint));
+      assertTrue(e.getMessage().contains("not a scanned property"), e.getMessage());
+    }
+  }
+
+  /** {@code FILTER(filter)} over {@code EXTEND(b)} that scans {@code since} and pushes one. */
+  private LogicalOperator pushedOnExtend(PushedPredicate predicate, BoundExpression filter) {
+    PropertyExpression since = TestExpressions.property("_4_", "", "since", LogicalType.INT64, 10);
+    LogicalOperator scan = new ScanNodeTable(a, List.of(0L), List.of(), List.of());
+    Extend extend =
+        new Extend(
+            a,
+            b,
+            ab,
+            ExtendDirection.FWD,
+            true,
+            List.of(since),
+            List.of(predicate),
+            new Flatten(0, scan),
+            List.of(),
+            null);
+    return new Filter(filter, extend);
+  }
+
+  @Test
+  void pushedPredicatesOnExtensionsFollowTheScanRules() {
+    PropertyExpression since = TestExpressions.property("_4_", "", "since", LogicalType.INT64, 10);
+    BoundExpression onSince = comparison(ExpressionType.GREATER_THAN, since, int64("_6_3", 3));
+    LogicalOperator valid = pushedOnExtend(new PushedPredicate(since, onSince), onSince);
+    assertDoesNotThrow(() -> validate(valid, Checkpoint.PHYSICAL_MAPPING));
+    assertTrue(
+        new LogicalPlan(valid, NO_RESULT).explain().contains("  predicates: _4_.since: "),
+        new LogicalPlan(valid, NO_RESULT).explain());
+    assertRejected(valid, Checkpoint.PLANNER_OUTPUT, 1);
+    BoundExpression onB = comparison(ExpressionType.EQUALS, prop(b, "ID"), int64("_6_4", 4));
+    for (Checkpoint checkpoint : Checkpoint.values()) {
+      // Not applied by any filter.
+      assertRejected(
+          pushedOnExtend(new PushedPredicate(since, onSince), TestExpressions.isNotNull(since)),
+          checkpoint,
+          1);
+      // The neighbour's property is not one the extension scans.
+      PushedPredicate neighbour = new PushedPredicate(prop(b, "ID"), onB);
+      if (checkpoint != Checkpoint.PLANNER_OUTPUT) {
+        PlannerInvariantException e =
+            assertThrows(
+                PlannerInvariantException.class,
+                () -> validate(pushedOnExtend(neighbour, onSince), checkpoint));
+        assertTrue(e.getMessage().contains("not a scanned property"), e.getMessage());
+      }
+    }
   }
 
   @Test

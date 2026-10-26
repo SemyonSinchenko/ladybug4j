@@ -69,7 +69,10 @@ public final class PlanValidator {
     PLANNER_OUTPUT,
     /** After flattens were re-inserted by factorization reconstruction. */
     FACTORIZED,
-    /** Before a physical mapper consumes the plan. */
+    /**
+     * Before a physical mapper consumes the plan. It applies the {@link #FACTORIZED} rules: SIP
+     * placement and mask targets are resolved at every checkpoint that admits semi maskers.
+     */
     PHYSICAL_MAPPING;
 
     boolean checksFlatness() {
@@ -129,17 +132,34 @@ public final class PlanValidator {
 
   static void validate(LogicalPlan plan, NormalizedQueryPart part, Checkpoint checkpoint) {
     validateOperators(plan, checkpoint);
+    List<EmptyResult> emptyResults = new ArrayList<>();
+    collectEmptyResults(plan.root(), emptyResults);
+    Map<String, List<PropertyExpression>> properties = PropertyCollector.collect(part);
     List<BoundExpression> expectedConjuncts = new ArrayList<>();
     List<QueryGraph> graphs = new ArrayList<>();
-    for (BoundMatchClause clause : part.readingClauses()) {
-      clause.predicate().ifPresent(p -> expectedConjuncts.addAll(PropertyCollector.splitOnAnd(p)));
-      graphs.addAll(clause.collection().graphs());
-    }
     try {
-      if (!containsEmptyResult(plan.root())) {
-        requireCoverage(plan.root(), graphs);
-        requireSameConjuncts(plan.root(), expectedConjuncts);
+      int replaced = 0;
+      for (BoundMatchClause clause : part.readingClauses()) {
+        List<BoundExpression> clauseConjuncts = new ArrayList<>();
+        clause.predicate().ifPresent(p -> clauseConjuncts.addAll(PropertyCollector.splitOnAnd(p)));
+        for (PlanBuilder builder : Planner.graphBuilders(clause, properties)) {
+          QueryGraph graph = builder.context().graph();
+          if (replacedByEmptyResult(graph, emptyResults)) {
+            // The empty result stands for the graph's plan, including its own conjuncts.
+            clauseConjuncts.removeAll(builder.conjuncts());
+            replaced++;
+          } else {
+            graphs.add(graph);
+          }
+        }
+        expectedConjuncts.addAll(clauseConjuncts);
       }
+      if (replaced != emptyResults.size()) {
+        throw new PlannerInvariantException(
+            "an EMPTY_RESULT stands for no query graph of the statement");
+      }
+      requireCoverage(plan.root(), graphs);
+      requireSameConjuncts(plan.root(), expectedConjuncts);
       requireResultColumns(plan.root(), plan.result());
     } catch (PlannerInvariantException e) {
       throw new PlannerInvariantException(checkpoint + " checkpoint: " + e.getMessage());
@@ -154,10 +174,16 @@ public final class PlanValidator {
   static void validateGraphPlan(
       LogicalOperator plan, QueryGraph graph, List<BoundExpression> conjuncts) {
     validateOperators(new LogicalPlan(plan, NO_RESULT), Checkpoint.PLANNER_OUTPUT);
-    if (containsEmptyResult(plan)) {
-      return;
-    }
     try {
+      List<EmptyResult> emptyResults = new ArrayList<>();
+      collectEmptyResults(plan, emptyResults);
+      if (!emptyResults.isEmpty()) {
+        if (!(plan instanceof EmptyResult) || !replacedByEmptyResult(graph, emptyResults)) {
+          throw new PlannerInvariantException(
+              "an EMPTY_RESULT may only replace the whole plan of its query graph");
+        }
+        return;
+      }
       requireCoverage(plan, List.of(graph));
       requireSameConjuncts(plan, conjuncts);
     } catch (PlannerInvariantException e) {
@@ -296,6 +322,10 @@ public final class PlanValidator {
         for (BoundExpression key : orderBy.keys()) {
           requireEvaluable(orderBy.child().schema(), key);
         }
+        // Native TopKOptimizer folds a skip only together with a limit.
+        if (orderBy.skip().isPresent() && orderBy.limit().isEmpty()) {
+          throw new PlannerInvariantException("ORDER_BY carries SKIP without LIMIT");
+        }
       }
       case Limit limit -> requireNoTopKBelow(limit);
       case HashJoin join -> {
@@ -342,14 +372,23 @@ public final class PlanValidator {
     return switch (operator) {
       case SemiMasker ignored -> true;
       case Accumulate ignored -> true;
-      case HashJoin join -> !join.sipInfo().equals(SipInfo.NONE);
-      case Intersect intersect -> !intersect.sipInfo().equals(SipInfo.NONE);
+      case HashJoin join -> !plannerSip(join.sipInfo(), SemiMaskPosition.PROHIBIT_PROBE_TO_BUILD);
+      case Intersect intersect -> !plannerSip(intersect.sipInfo(), SemiMaskPosition.PROHIBIT);
       case ScanNodeTable scan ->
           scan.scanType() != ScanNodeTableType.SCAN || !scan.pushedPredicates().isEmpty();
       case Extend extend -> !extend.pushedPredicates().isEmpty();
       case OrderBy orderBy -> orderBy.skip().isPresent() || orderBy.limit().isPresent();
       default -> false;
     };
+  }
+
+  /**
+   * Native {@code appendHashJoin}/{@code appendIntersect} prohibit SIP when the probe side is much
+   * larger than a build side ({@code SIP_RATIO}); that prohibition is planner output.
+   */
+  private static boolean plannerSip(SipInfo sip, SemiMaskPosition prohibition) {
+    return sip.equals(SipInfo.NONE)
+        || sip.equals(new SipInfo(prohibition, SipDependency.NONE, SipDirection.NONE));
   }
 
   /** Native {@code Schema::evaluable}: literals, in-scope expressions, and their compositions. */
@@ -393,7 +432,10 @@ public final class PlanValidator {
     }
   }
 
-  /** Native placements: maskers on the build root, or under an accumulated probe root. */
+  /**
+   * Native placements: maskers on the build root, or under an accumulated probe root, each possibly
+   * below the flattens factorization appends.
+   */
   private static void checkSip(
       SipInfo sip, LogicalOperator probe, LogicalOperator build, boolean intersect) {
     switch (sip.position()) {
@@ -406,7 +448,7 @@ public final class PlanValidator {
         if (intersect || !sip.equals(SipInfo.BUILD_TO_PROBE)) {
           throw new PlannerInvariantException("SIP " + sip.render() + " is not a native form");
         }
-        if (!(build instanceof SemiMasker)) {
+        if (!(SemiMaskTargets.belowFlattens(build) instanceof SemiMasker)) {
           throw new PlannerInvariantException("SIP ON_BUILD without a semi masker on the build");
         }
       }
@@ -414,7 +456,7 @@ public final class PlanValidator {
         if (!sip.equals(SipInfo.PROBE_TO_BUILD)) {
           throw new PlannerInvariantException("SIP " + sip.render() + " is not a native form");
         }
-        if (!(probe instanceof Accumulate accumulate)
+        if (!(SemiMaskTargets.belowFlattens(probe) instanceof Accumulate accumulate)
             || !(accumulate.child() instanceof SemiMasker)) {
           throw new PlannerInvariantException(
               "SIP ON_PROBE without an accumulated semi masker on the probe");
@@ -677,12 +719,27 @@ public final class PlanValidator {
     }
   }
 
-  private static boolean containsEmptyResult(LogicalOperator operator) {
-    if (operator instanceof EmptyResult) {
-      return true;
+  private static void collectEmptyResults(LogicalOperator operator, List<EmptyResult> out) {
+    if (operator instanceof EmptyResult empty) {
+      out.add(empty);
     }
     for (LogicalOperator child : operator.children()) {
-      if (containsEmptyResult(child)) {
+      collectEmptyResults(child, out);
+    }
+  }
+
+  /**
+   * Whether one of {@code emptyResults} replaces the plan of {@code graph}: its schema holds the
+   * graph's first node. Native plans an empty result only for a graph binding no table ({@code
+   * QueryGraph::isEmpty}), so a replaced graph that binds tables is a violation.
+   */
+  private static boolean replacedByEmptyResult(QueryGraph graph, List<EmptyResult> emptyResults) {
+    for (EmptyResult empty : emptyResults) {
+      if (empty.schema().inScope(graph.nodes().getFirst().internalId())) {
+        if (!QueryGraphPlanner.isEmpty(graph)) {
+          throw new PlannerInvariantException(
+              "EMPTY_RESULT replaces a query graph that binds tables");
+        }
         return true;
       }
     }

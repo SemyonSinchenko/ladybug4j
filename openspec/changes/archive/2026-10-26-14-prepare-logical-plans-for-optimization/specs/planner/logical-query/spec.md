@@ -73,7 +73,7 @@ Every plan SHALL render deterministic explain text. The text lists each operator
 ## ADDED Requirements
 
 ### Requirement: Optimizer-only shape absent from planner output
-Planner output SHALL contain no SIP information, semi masker, accumulate, chosen index scan, pushed predicate, top-k order-by, or estimate. These forms exist only for rewrites. The planner-output checkpoint MUST reject a plan that contains any of them.
+Planner output SHALL contain no SIP information other than the prohibitions native's planner sets (`PROHIBIT_PROBE_TO_BUILD` on a hash join, `PROHIBIT` on an intersection), and no semi masker, accumulate, chosen index scan, pushed predicate, top-k order-by, or estimate. These forms exist only for rewrites. The planner-output checkpoint MUST reject a plan that contains any of them.
 
 #### Scenario: Benchmark plans carry no optimizer-only shape
 - **WHEN** the 30 benchmark queries are planned
@@ -83,8 +83,12 @@ Planner output SHALL contain no SIP information, semi masker, accumulate, chosen
 - **WHEN** a test validates a plan containing a semi masker at the planner-output checkpoint
 - **THEN** validation fails with a planner invariant error
 
+#### Scenario: Native planner prohibitions are planner output
+- **WHEN** a hash join carries `PROHIBIT_PROBE_TO_BUILD`, or an intersection carries `PROHIBIT`, with dependency and direction `NONE`
+- **THEN** the planner-output checkpoint accepts the plan, and a hash join carrying `PROHIBIT` is still rejected
+
 ### Requirement: Hash-join and intersection SIP information
-Hash joins and intersections SHALL carry native `SIPInfo`: a `SemiMaskPosition` (`NONE`, `ON_BUILD`, `ON_PROBE`, `PROHIBIT_PROBE_TO_BUILD`, `PROHIBIT`), an `SIPDependency`, and an `SIPDirection`, with native names and codes. Validation SHALL require that every position other than `NONE` or a prohibition matches a semi masker on the side native places it, keyed on a join node ID.
+Hash joins and intersections SHALL carry native `SIPInfo`: a `SemiMaskPosition` (`NONE`, `ON_BUILD`, `ON_PROBE`, `PROHIBIT_PROBE_TO_BUILD`, `PROHIBIT`), an `SIPDependency`, and an `SIPDirection`, with native names and codes. Validation SHALL require that every position other than `NONE` or a prohibition matches a semi masker on the side native places it, keyed on a join node ID. Flattens that factorization appends between the join and that side's maskers or accumulate are allowed.
 
 #### Scenario: Native codes
 - **WHEN** the SIP enumerations are compared with the tag's `side_way_info_passing.h`
@@ -120,6 +124,10 @@ The plan SHALL support native `Accumulate` of type `REGULAR` without a mark. It 
 - **WHEN** a test sets `ON_PROBE`, `PROBE_DEPENDS_ON_BUILD`, `PROBE_TO_BUILD` on a hash join whose probe child is an accumulate over a semi masker keyed on the join node ID
 - **THEN** the plan passes the before-physical-mapping checkpoint, and the masker's targets are scans of that node on the build side
 
+#### Scenario: Factorized intersection SIP
+- **WHEN** a flatten-free intersection with `ON_PROBE` SIP over an accumulated semi masker is reconstructed, so a flatten sits above the accumulate
+- **THEN** the plan passes the before-physical-mapping checkpoint and the masker targets the key node's scan in its build
+
 #### Scenario: Optional accumulate
 - **WHEN** a test validates an `OPTIONAL_` accumulate
 - **THEN** validation fails with the unsupported-plan diagnostic naming optional match
@@ -132,7 +140,7 @@ A hash join SHALL accept every native `JoinType` (`INNER`, `LEFT`, `MARK`, `COUN
 - **THEN** explain renders it, and validation fails with `UnsupportedFeatureException` naming the left join
 
 ### Requirement: Order-by skip and limit for top-k
-An order-by SHALL carry an optional skip and an optional limit row count. A limit makes it a native top-k. Explain SHALL print them as native `LogicalOrderBy::getExpressionsForPrinting` does. The interpreter SHALL return the ordered rows after skipping and up to the limit.
+An order-by SHALL carry an optional skip and an optional limit row count. A limit makes it a native top-k. A skip without a limit MUST be rejected, since native `TopKOptimizer` never folds one. Explain SHALL print them as native `LogicalOrderBy::getExpressionsForPrinting` does. The interpreter SHALL return the ordered rows after skipping and up to the limit.
 
 #### Scenario: Native printing
 - **WHEN** an order-by with limit 1 and no skip is printed
@@ -143,7 +151,7 @@ An order-by SHALL carry an optional skip and an optional limit row count. A limi
 - **THEN** both return the same sequence on every seeded graph
 
 ### Requirement: Chosen primary-key scan
-A node scan SHALL support native scan type `PRIMARY_KEY_SCAN` with a primary-key equality key, a constant. The key replaces the equality conjunct, which no filter applies. It records the index mode it was costed with, `NATIVE` or `REBUILT`. Its group is single-state. `SECONDARY_INDEX_SCAN` and range keys MUST fail through the unsupported-plan entry.
+A node scan SHALL support native scan type `PRIMARY_KEY_SCAN` with a primary-key equality key, a constant. The key replaces the equality conjunct, which no filter applies. It records the index mode it was costed with, `NATIVE` or `REBUILT`. Its group is single-state. `SECONDARY_INDEX_SCAN` MUST fail through the unsupported-plan entry. Range keys are not representable.
 
 #### Scenario: Valid primary-key scan
 - **WHEN** a test turns the `post` scan of benchmark query 3 into a primary-key scan on `962077547172`, removes the `post.ID` filter and the lookup candidate

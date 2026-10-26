@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.planner;
 
+import static io.github.semyonsinchenko.ladybug4j.planner.TestExpressions.int64;
 import static io.github.semyonsinchenko.ladybug4j.planner.TestExpressions.node;
 import static io.github.semyonsinchenko.ladybug4j.planner.TestExpressions.prop;
 import static io.github.semyonsinchenko.ladybug4j.planner.TestExpressions.rel;
@@ -16,10 +17,12 @@ import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Accumulate;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Extend;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Flatten;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.HashJoin;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Intersect;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.ScanNodeTable;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.SemiMasker;
 import io.github.semyonsinchenko.ladybug4j.planner.PlanValidator.Checkpoint;
 import java.util.List;
+import java.util.Optional;
 import org.junit.jupiter.api.Test;
 
 /** SIP information, semi maskers, and accumulates (design D6). */
@@ -30,6 +33,9 @@ class SemiMaskTest {
   private final NodeExpression a = node("_0_a", "a", 0);
   private final NodeExpression b = node("_2_b", "b", 1);
   private final RelExpression ab = rel("_4_", a, b, 10);
+  private final NodeExpression c = node("_6_c", "c", 2);
+  private final RelExpression ac = rel("_8_", a, c, 11);
+  private final RelExpression bc = rel("_10_", b, c, 12);
 
   private LogicalOperator scanB() {
     return new ScanNodeTable(b, List.of(1L), List.of(prop(b, "name")), List.of());
@@ -197,8 +203,108 @@ class SemiMaskTest {
             new Flatten(0, scanB()),
             extendAToB());
     assertDoesNotThrow(() -> validate(prohibited, Checkpoint.FACTORIZED));
+    // A hash-join PROHIBIT comes from filter push-down, an optimizer pass.
     assertThrows(
         PlannerInvariantException.class, () -> validate(prohibited, Checkpoint.PLANNER_OUTPUT));
+  }
+
+  @Test
+  void plannerOutputAdmitsTheNativePlannerProhibitions() {
+    SipInfo probeToBuildProhibited =
+        new SipInfo(
+            SemiMaskPosition.PROHIBIT_PROBE_TO_BUILD, SipDependency.NONE, SipDirection.NONE);
+    LogicalOperator join = join(probeToBuildProhibited, new Flatten(0, scanB()), extendAToB());
+    assertDoesNotThrow(() -> validate(join, Checkpoint.PLANNER_OUTPUT));
+    SipInfo prohibited =
+        new SipInfo(SemiMaskPosition.PROHIBIT, SipDependency.NONE, SipDirection.NONE);
+    assertDoesNotThrow(
+        () -> validate(intersect(prohibited, intersectProbe()), Checkpoint.PLANNER_OUTPUT));
+    assertThrows(
+        PlannerInvariantException.class,
+        () ->
+            validate(
+                intersect(probeToBuildProhibited, intersectProbe()), Checkpoint.PLANNER_OUTPUT));
+  }
+
+  /** {@code S(a) -> FLATTEN -> E(b) -> FLATTEN}: binds both intersection keys flat. */
+  private LogicalOperator intersectProbe() {
+    return new Flatten(1, extendAToB());
+  }
+
+  /** {@code S(key) -> FLATTEN -> E(c)}: one adjacency list into the intersection node. */
+  private LogicalOperator intersectBuild(NodeExpression key, RelExpression rel) {
+    LogicalOperator scan =
+        new ScanNodeTable(
+            key, List.of(key.entries().getFirst().oid().value()), List.of(), List.of());
+    return new Extend(key, c, rel, ExtendDirection.FWD, List.of(), new Flatten(0, scan), List.of());
+  }
+
+  private LogicalOperator intersect(SipInfo sip, LogicalOperator probe) {
+    return new Intersect(
+        c.internalId(),
+        List.of(a.internalId(), b.internalId()),
+        sip,
+        probe,
+        List.of(intersectBuild(a, ac), intersectBuild(b, bc)),
+        null);
+  }
+
+  @Test
+  void intersectSipIsProbeToBuildAcrossItsBuilds() {
+    SemiMasker masker =
+        new SemiMasker(
+            SemiMaskKeyType.NODE,
+            SemiMaskTargetType.SCAN_NODE,
+            a.internalId(),
+            List.of(0L),
+            Factorization.strip(intersectProbe()));
+    LogicalOperator stripped =
+        Factorization.strip(
+            intersect(SipInfo.PROBE_TO_BUILD, new Accumulate(AccumulateType.REGULAR, masker)));
+    assertDoesNotThrow(() -> validate(stripped, Checkpoint.FLATTEN_FREE));
+    // Native factorization runs after SIP: the probe key groups are flattened above the
+    // accumulate, which re-groups its child's expressions.
+    Intersect valid = (Intersect) Factorization.reconstruct(stripped);
+    assertTrue(valid.probe() instanceof Flatten, valid.probe().type().name());
+    LogicalPlan plan = new LogicalPlan(valid, NO_RESULT);
+    for (Checkpoint checkpoint : List.of(Checkpoint.FACTORIZED, Checkpoint.PHYSICAL_MAPPING)) {
+      assertDoesNotThrow(() -> validate(valid, checkpoint));
+    }
+    int maskerId = 0;
+    while (!(plan.operator(maskerId) instanceof SemiMasker)) {
+      maskerId++;
+    }
+    List<Integer> targets = SemiMaskTargets.resolve(plan, maskerId);
+    assertEquals(1, targets.size());
+    int target = targets.getFirst();
+    assertEquals(a, ((ScanNodeTable) plan.operator(target)).node());
+    // The scan of a in the first build, not the one on the probe side.
+    assertTrue(target > plan.operatorId(valid.builds().get(0)), plan.explain());
+    assertTrue(target < plan.operatorId(valid.builds().get(1)), plan.explain());
+    assertRejectedEverywhere(intersect(SipInfo.PROBE_TO_BUILD, intersectProbe()));
+    assertRejectedEverywhere(intersect(SipInfo.BUILD_TO_PROBE, intersectProbe()));
+  }
+
+  @Test
+  void primaryKeyScansAreNeverMaskTargets() {
+    ScanNodeTable primaryKeyScan =
+        new ScanNodeTable(
+            b,
+            List.of(1L),
+            List.of(),
+            ScanNodeTableType.PRIMARY_KEY_SCAN,
+            Optional.of(
+                new PrimaryKeyScan(prop(b, "ID"), int64("_9_1", 1), IndexAccessMode.NATIVE)),
+            List.of(),
+            List.of(),
+            null);
+    HashJoin join =
+        join(
+            SipInfo.BUILD_TO_PROBE,
+            primaryKeyScan,
+            masker(SemiMaskTargetType.SCAN_NODE, extendAToB()));
+    assertEquals(List.of(), SemiMaskTargets.resolve(new LogicalPlan(join, NO_RESULT), 2));
+    assertRejectedEverywhere(join);
   }
 
   @Test

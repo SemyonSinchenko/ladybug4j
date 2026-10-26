@@ -277,8 +277,9 @@ final class LogicalPlanInterpreter {
   private static List<Map<String, Object>> window(
       List<Map<String, Object>> input, OptionalLong skip, OptionalLong limit) {
     int from = (int) Math.min(input.size(), skip.orElse(0));
-    long count = limit.orElse(Long.MAX_VALUE - from);
-    return input.subList(from, (int) Math.min(input.size(), from + count));
+    int remaining = input.size() - from;
+    int count = (int) Math.min(remaining, limit.orElse(remaining));
+    return input.subList(from, from + count);
   }
 
   /** A chosen primary-key scan emits only the matching row; its index probe reads no value. */

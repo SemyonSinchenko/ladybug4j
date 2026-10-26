@@ -7,8 +7,9 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.binder.BoundStatement;
-import io.github.semyonsinchenko.ladybug4j.planner.EnumeratedPlans;
+import io.github.semyonsinchenko.ladybug4j.planner.CostBasedRetention;
 import io.github.semyonsinchenko.ladybug4j.planner.Factorization;
+import io.github.semyonsinchenko.ladybug4j.planner.JoinOrderEnumerator;
 import io.github.semyonsinchenko.ladybug4j.planner.JoinType;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Flatten;
@@ -19,6 +20,7 @@ import io.github.semyonsinchenko.ladybug4j.planner.PlanValidator;
 import io.github.semyonsinchenko.ladybug4j.planner.PlanValidator.Checkpoint;
 import io.github.semyonsinchenko.ladybug4j.planner.Planner;
 import io.github.semyonsinchenko.ladybug4j.planner.PlannerInvariantException;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
@@ -52,8 +54,15 @@ class FactorizationTest {
                       BoundStatement statement = PlanEquivalenceTest.bound(query);
                       LogicalPlan reference = Planner.plan(statement);
                       assertRoundTrip(statement, reference);
-                      EnumeratedPlans alternatives = PlanEquivalenceTest.alternatives(statement);
-                      for (LogicalOperator alternative : alternatives.plans()) {
+                      List<LogicalOperator> alternatives =
+                          new ArrayList<>(PlanEquivalenceTest.alternatives(statement).plans());
+                      // Cost-based retention keeps other factorizations of the same subgraphs.
+                      alternatives.addAll(
+                          JoinOrderEnumerator.enumerate(
+                                  statement, new CostBasedRetention(plan -> 0))
+                              .getFirst()
+                              .plans());
+                      for (LogicalOperator alternative : alternatives) {
                         assertEquals(
                             alternative,
                             Factorization.reconstruct(Factorization.strip(alternative)));
@@ -74,6 +83,34 @@ class FactorizationTest {
     assertDoesNotThrow(() -> PlanValidator.validate(rebuilt, statement, Checkpoint.FACTORIZED));
   }
 
+  /** Flatten-free plans print and run: the row interpreter is flat, so the rows are unchanged. */
+  @TestFactory
+  Stream<DynamicTest> strippedPlansPrintAndInterpret() {
+    return IntStream.rangeClosed(1, 30)
+        .mapToObj(
+            query ->
+                DynamicTest.dynamicTest(
+                    "q%02d".formatted(query),
+                    () -> {
+                      BoundStatement statement = PlanEquivalenceTest.bound(query);
+                      LogicalPlan reference = Planner.plan(statement);
+                      LogicalPlan flattenFree = stripped(reference);
+                      String explain = flattenFree.explain();
+                      assertTrue(explain.startsWith("#0 "), explain);
+                      assertTrue(!explain.contains("FLATTEN"), explain);
+                      var planted = PlanEquivalenceTest.planted(statement);
+                      for (long seed = 1; seed <= PlanEquivalenceTest.SEEDS; seed++) {
+                        InMemoryGraph graph =
+                            InMemoryGraph.random(
+                                PlanEquivalenceTest.catalog(), seed * 7919 + query, planted);
+                        assertEquals(
+                            LogicalPlanInterpreter.execute(reference, graph),
+                            LogicalPlanInterpreter.execute(flattenFree, graph),
+                            "q" + query + " seed " + seed);
+                      }
+                    }));
+  }
+
   @Test
   void strippedQueryFiveIsNotExecutable() {
     BoundStatement statement = PlanEquivalenceTest.bound(5);
@@ -88,8 +125,8 @@ class FactorizationTest {
   }
 
   /**
-   * Strip, swap the children of the first inner hash join, reconstruct: the plan validates after
-   * factorization and returns the reference statement result on every seeded graph.
+   * Strip, swap the children of each inner hash join in turn, reconstruct: every rewritten plan
+   * validates after factorization and returns the reference statement result on every seeded graph.
    */
   @TestFactory
   Stream<DynamicTest> swappedJoinRoundTripPreservesResults() {
@@ -102,44 +139,54 @@ class FactorizationTest {
                       BoundStatement statement = PlanEquivalenceTest.bound(query);
                       LogicalPlan reference = Planner.plan(statement);
                       LogicalPlan flattenFree = stripped(reference);
-                      int joinId = firstInnerHashJoin(flattenFree);
-                      if (joinId < 0) {
-                        return;
-                      }
-                      HashJoin join = (HashJoin) flattenFree.operator(joinId);
-                      HashJoin swapped =
-                          new HashJoin(
-                              join.joinNodeIds(),
-                              join.joinType(),
-                              join.sipInfo(),
-                              join.build(),
-                              join.probe(),
-                              join.alternatives(),
-                              null);
-                      LogicalPlan rewritten =
-                          reconstructed(PlanRewrites.replace(flattenFree, joinId, swapped));
-                      assertNotEquals(reference, rewritten);
-                      PlanValidator.validate(rewritten, statement, Checkpoint.FACTORIZED);
                       var planted = PlanEquivalenceTest.planted(statement);
-                      for (long seed = 1; seed <= PlanEquivalenceTest.SEEDS; seed++) {
-                        InMemoryGraph graph =
-                            InMemoryGraph.random(
-                                PlanEquivalenceTest.catalog(), seed * 7919 + query, planted);
-                        PlanEquivalenceTest.assertSameResult(
-                            PlanEquivalenceTest.part(statement).projectionBody(),
-                            LogicalPlanInterpreter.execute(reference, graph),
-                            LogicalPlanInterpreter.execute(rewritten, graph),
-                            "q" + query + " seed " + seed);
+                      for (int joinId : innerHashJoins(flattenFree)) {
+                        HashJoin join = (HashJoin) flattenFree.operator(joinId);
+                        HashJoin swapped =
+                            new HashJoin(
+                                join.joinNodeIds(),
+                                join.joinType(),
+                                join.sipInfo(),
+                                join.build(),
+                                join.probe(),
+                                join.alternatives(),
+                                null);
+                        LogicalPlan rewritten =
+                            reconstructed(PlanRewrites.replace(flattenFree, joinId, swapped));
+                        assertNotEquals(reference, rewritten);
+                        PlanValidator.validate(rewritten, statement, Checkpoint.FACTORIZED);
+                        for (long seed = 1; seed <= PlanEquivalenceTest.SEEDS; seed++) {
+                          InMemoryGraph graph =
+                              InMemoryGraph.random(
+                                  PlanEquivalenceTest.catalog(), seed * 7919 + query, planted);
+                          PlanEquivalenceTest.assertSameResult(
+                              PlanEquivalenceTest.part(statement).projectionBody(),
+                              LogicalPlanInterpreter.execute(reference, graph),
+                              LogicalPlanInterpreter.execute(rewritten, graph),
+                              "q" + query + " join #" + joinId + " seed " + seed);
+                        }
                       }
                     }));
   }
 
-  private static int firstInnerHashJoin(LogicalPlan plan) {
-    for (int id = 0; id < plan.operators().size(); id++) {
-      if (plan.operator(id) instanceof HashJoin join && join.joinType() == JoinType.INNER) {
-        return id;
+  @Test
+  void swapCoversQueriesWithHashJoins() {
+    int withJoins = 0;
+    for (int query = 1; query <= 30; query++) {
+      if (!innerHashJoins(stripped(Planner.plan(PlanEquivalenceTest.bound(query)))).isEmpty()) {
+        withJoins++;
       }
     }
-    return -1;
+    assertTrue(withJoins > 0, "some benchmark plan has an inner hash join to swap");
+  }
+
+  private static List<Integer> innerHashJoins(LogicalPlan plan) {
+    List<Integer> result = new ArrayList<>();
+    for (int id = 0; id < plan.operators().size(); id++) {
+      if (plan.operator(id) instanceof HashJoin join && join.joinType() == JoinType.INNER) {
+        result.add(id);
+      }
+    }
+    return result;
   }
 }

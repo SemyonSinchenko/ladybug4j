@@ -472,6 +472,18 @@
       "text": "intersect.setChild(0, appendAccumulate(probeRoot));"
     },
     {
+      "fact": "planner prohibits probe-to-build SIP on a hash join with a large probe",
+      "path": "src/planner/plan/append_join.cpp",
+      "line": 42,
+      "text": "hashJoin->getSIPInfoUnsafe().position = SemiMaskPosition::PROHIBIT_PROBE_TO_BUILD;"
+    },
+    {
+      "fact": "planner prohibits SIP on an intersect with a large probe",
+      "path": "src/planner/plan/append_join.cpp",
+      "line": 123,
+      "text": "intersect->getSIPInfoUnsafe().position = SemiMaskPosition::PROHIBIT;"
+    },
+    {
       "fact": "maskers chain per target kind",
       "path": "src/optimizer/acc_hash_join_optimizer.cpp",
       "line": 350,
@@ -578,6 +590,12 @@
       "path": "src/optimizer/top_k_optimizer.cpp",
       "line": 59,
       "text": "return projectionOrOrderBy;"
+    },
+    {
+      "fact": "top-k leaves a skip-only limit alone",
+      "path": "src/optimizer/top_k_optimizer.cpp",
+      "line": 36,
+      "text": "return op; // only skip no limit."
     },
     {
       "fact": "PK scan pops the single-table PK equality",

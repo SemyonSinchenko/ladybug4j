@@ -142,14 +142,18 @@ same validation as the reference plan.
 ## Validation
 
 `PlanValidator` runs at four checkpoints: `FLATTEN_FREE` (no flatness, no flattens),
-`PLANNER_OUTPUT` (no rewrite-only shape), `FACTORIZED`, and `PHYSICAL_MAPPING`. `Planner.plan` and
+`PLANNER_OUTPUT` (no rewrite-only shape), `FACTORIZED`, and `PHYSICAL_MAPPING`, which applies the
+`FACTORIZED` rules. SIP placement and semi-mask targets are checked wherever maskers are allowed,
+skipping the flattens factorization appends above a SIP root. `Planner.plan` and
 `Planner.assemble` validate their plans at `PLANNER_OUTPUT`, and the enumerator validates every
 complete alternative. A violation names the checkpoint and the operator ID. Each operator's inputs
 must be in scope and, except flatten-free, flat as its rule requires; a flatten of a flat group is
 rejected. Every relationship is extended exactly once, and every node is bound exactly once.
 Re-scanning a node on the build side of a join or intersection keyed on its internal ID counts as
-the same binding. Every conjunct is filtered, or applied by a chosen primary-key scan, exactly once,
-and the final projection (or the distinct ending an unordered `DISTINCT` body) lists the result
+the same binding. An `EmptyResult` stands only for the whole plan of a query graph that binds no
+table; that graph is left out of coverage, and its assigned conjuncts are not expected. Every
+conjunct is filtered, or applied by a chosen primary-key scan, exactly once, and the final
+projection (or the distinct ending an unordered `DISTINCT` body) lists the result
 columns in order.
 
 The semantic tests in `:main` run reference plans and alternatives with a test-only row
@@ -170,7 +174,9 @@ read, edges expanded, flattened rows) as reference measurements of logical work.
 - **No selectivity heuristics.** The native filter-inside-chain gate on extension chains, the
   packed-extend flag, and cost-based plan choice belong to the optimizer.
 - **SIP state only by rewrites.** Hash joins and intersections carry native `SIPInfo`, which the
-  planner leaves `NONE`; it records semi-mask eligibility as `SemiMaskCandidate`. A rewrite sets
+  planner leaves `NONE`. Native's planner sets `PROHIBIT_PROBE_TO_BUILD` (hash join) or `PROHIBIT`
+  (intersection) from cardinalities; `PLANNER_OUTPUT` admits those forms, but the statistics-free
+  planner never emits them. It records semi-mask eligibility as `SemiMaskCandidate`. A rewrite sets
   SIP with its `SemiMasker` chain; mask targets are derived from plan structure instead of native
   raw pointers.
 - **No `_DIRECTION` column.** An undirected extension does not materialize the direction variable;
