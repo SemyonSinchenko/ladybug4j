@@ -255,6 +255,8 @@ final class HashJoinProbe implements PhysicalOperator {
     private final int[] matchRow;
     private final int[] activePositions;
     private final int[] activeRows;
+    private final int[] candidatePositions;
+    private final int[] candidateRows;
     private final int[] matchedPositions;
     private final int[] matchedRows;
     private final DataChunk scratch;
@@ -277,6 +279,8 @@ final class HashJoinProbe implements PhysicalOperator {
       this.matchRow = new int[capacity];
       this.activePositions = new int[capacity];
       this.activeRows = new int[capacity];
+      this.candidatePositions = new int[capacity];
+      this.candidateRows = new int[capacity];
       this.matchedPositions = new int[capacity];
       this.matchedRows = new int[capacity];
       DataChunk scratchChunk = null;
@@ -284,31 +288,11 @@ final class HashJoinProbe implements PhysicalOperator {
       BufferLease lease = null;
       try {
         scratchChunk = DataChunk.create(capacity, worker.governor(), worker.scope());
-        ValueVector hashVector =
-            ValueVector.allocate(
-                VectorLayout.fixedWidth(8, false),
-                capacity,
-                scratchChunk.state(),
-                worker.governor(),
-                worker.scope());
-        scratchChunk.setVector(0, hashVector);
+        // install closes a vector its chunk did not accept; the chunk closes the accepted ones.
+        ValueVector hashVector = install(scratchChunk, 0, VectorLayout.fixedWidth(8, false));
         // The equality kernel requires both key vectors to share one layout.
-        ValueVector idVector =
-            ValueVector.allocate(
-                keyVector.layout(),
-                capacity,
-                scratchChunk.state(),
-                worker.governor(),
-                worker.scope());
-        scratchChunk.setVector(1, idVector);
-        ValueVector boolVector =
-            ValueVector.allocate(
-                VectorLayout.booleanLayout(false),
-                capacity,
-                scratchChunk.state(),
-                worker.governor(),
-                worker.scope());
-        scratchChunk.setVector(2, boolVector);
+        ValueVector idVector = install(scratchChunk, 1, keyVector.layout());
+        ValueVector boolVector = install(scratchChunk, 2, VectorLayout.booleanLayout(false));
         hashVector.setBaseAndCount(0, capacity);
         idVector.setBaseAndCount(0, capacity);
         boolVector.setBaseAndCount(0, capacity);
@@ -418,8 +402,11 @@ final class HashJoinProbe implements PhysicalOperator {
     }
 
     /**
-     * Design D6 phases: hash every selected key, locate each chain head through the tag filter,
-     * then compare gathered candidates with the vector key equality and advance the unequal ones.
+     * Design D6 phases: hash every selected key; locate each chain head from its directory word
+     * alone, through the tag filter; then, round by round, advance every live chain one row: rows
+     * with an equal hash are gathered and compared with the vector key equality, the others and the
+     * unequal ones move to their next row. Each phase touches one independent row per position, so
+     * the CPU overlaps the cache misses of different positions.
      */
     private int probeChained(int selected, VectorView keyView, boolean nullable) {
       VectorView hashView = hashes.view();
@@ -434,11 +421,7 @@ final class HashJoinProbe implements PhysicalOperator {
           continue;
         }
         probed++;
-        long hash = hashView.getLong(position);
-        int row = table.head(hash);
-        while (row >= 0 && table.hash(row) != hash) {
-          row = table.next(row);
-        }
+        int row = table.head(hashView.getLong(position));
         if (row >= 0) {
           activePositions[active] = position;
           activeRows[active] = row;
@@ -452,37 +435,49 @@ final class HashJoinProbe implements PhysicalOperator {
       VectorView gathered = buildKeys.openWriteView(0, buildKeys.capacity());
       VectorView equalView = equal.view();
       while (active > 0) {
-        for (int j = 0; j < active; j++) {
-          int row = activeRows[j];
-          gathered.setId(j, table.keyTableId(0, row), table.keyOffset(0, row));
-          probePositions.setAtIndex(SelectionEdits.LE_INT, j, activePositions[j]);
-        }
-        VectorKeyEquality.equalsAt(
-            PhysicalTypeId.INTERNAL_ID,
-            keyVector,
-            probePositions,
-            buildKeys,
-            buildPositions,
-            active,
-            false,
-            equalView);
+        int candidates = 0;
         int remaining = 0;
         for (int j = 0; j < active; j++) {
           int position = activePositions[j];
           int row = activeRows[j];
-          if (equalView.getBoolean(j)) {
-            matchRow[position] = row;
+          if (table.hash(row) == hashView.getLong(position)) {
+            candidatePositions[candidates] = position;
+            candidateRows[candidates] = row;
+            gathered.setId(candidates, table.keyTableId(0, row), table.keyOffset(0, row));
+            probePositions.setAtIndex(SelectionEdits.LE_INT, candidates, position);
+            candidates++;
             continue;
           }
-          long hash = hashView.getLong(position);
           row = table.next(row);
-          while (row >= 0 && table.hash(row) != hash) {
-            row = table.next(row);
-          }
           if (row >= 0) {
             activePositions[remaining] = position;
             activeRows[remaining] = row;
             remaining++;
+          }
+        }
+        if (candidates > 0) {
+          VectorKeyEquality.equalsAt(
+              PhysicalTypeId.INTERNAL_ID,
+              keyVector,
+              probePositions,
+              buildKeys,
+              buildPositions,
+              candidates,
+              false,
+              equalView);
+          for (int j = 0; j < candidates; j++) {
+            int position = candidatePositions[j];
+            int row = candidateRows[j];
+            if (equalView.getBoolean(j)) {
+              matchRow[position] = row;
+              continue;
+            }
+            row = table.next(row);
+            if (row >= 0) {
+              activePositions[remaining] = position;
+              activeRows[remaining] = row;
+              remaining++;
+            }
           }
         }
         active = remaining;

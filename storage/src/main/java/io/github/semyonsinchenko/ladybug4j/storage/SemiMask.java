@@ -6,8 +6,13 @@ package io.github.semyonsinchenko.ladybug4j.storage;
  * the scan side checks and intersects.
  *
  * <p>The mask is a plain bitmap over {@code [0, maxOffset]}; offsets above the maximum are never
- * masked. Not thread-safe: the build side fills it before the scan reads it, matching the native
- * single-masker/single-scanner pipeline contract.
+ * masked, and marking one is rejected. Marking does not count: {@link #enable()} and {@link #union}
+ * store the count of masked offsets, and a read after a later mark recounts without storing.
+ *
+ * <p>Not thread-safe while filled: the build side fills and enables it on one thread, and the
+ * scheduler publishes it before any scan worker reads it, matching the native
+ * single-masker/single-scanner pipeline contract. Every read method, {@link #getNumMaskedNodes()}
+ * included, writes no field, so scan workers may share an enabled mask.
  *
  * <p>Lifetime: one execution ({@code EXECUTION_GLOBAL}); the scan borrows it read-only.
  */
@@ -16,6 +21,7 @@ public final class SemiMask {
   private final long[] words;
   private final long maxOffset;
   private long maskedCount;
+  private boolean countCurrent = true;
   private boolean enabled;
 
   /** A mask over offsets {@code [0, maxOffset]}. */
@@ -42,20 +48,26 @@ public final class SemiMask {
     return enabled;
   }
 
-  /** Arms the mask for scan-side use; idempotent. */
+  /**
+   * Arms the mask for scan-side use and stores its count, on the building thread before the mask is
+   * published; idempotent.
+   */
   public void enable() {
+    if (!countCurrent) {
+      maskedCount = countMasked();
+      countCurrent = true;
+    }
     enabled = true;
   }
 
-  /** Marks one offset. */
+  /** Marks one offset of {@code [0, maxOffset]}. */
   public void mask(long offset) {
-    requireInRange(offset);
-    int word = (int) (offset >>> 6);
-    long bit = 1L << (offset & 63);
-    if ((words[word] & bit) == 0) {
-      words[word] |= bit;
-      maskedCount++;
+    if (offset < 0 || offset > maxOffset) {
+      throw new IndexOutOfBoundsException(
+          "offset " + offset + " outside the mask range [0, " + maxOffset + "]");
     }
+    words[(int) (offset >>> 6)] |= 1L << (offset & 63);
+    countCurrent = false;
   }
 
   /** Marks every offset of {@code [startOffset, endOffset)}. */
@@ -81,6 +93,7 @@ public final class SemiMask {
       count += Long.bitCount(words[word]);
     }
     maskedCount = count;
+    countCurrent = true;
   }
 
   /** The heap bytes of the bitmap words. */
@@ -88,15 +101,28 @@ public final class SemiMask {
     return (long) words.length * Long.BYTES;
   }
 
-  /** Whether one offset is masked. */
+  /** Whether one offset is masked; an offset above the maximum is not. */
   public boolean isMasked(long offset) {
-    requireInRange(offset);
-    return (words[(int) (offset >>> 6)] & (1L << (offset & 63))) != 0;
+    if (offset < 0) {
+      throw new IndexOutOfBoundsException("negative offset " + offset);
+    }
+    return offset <= maxOffset && (words[(int) (offset >>> 6)] & (1L << (offset & 63))) != 0;
   }
 
-  /** The number of masked offsets. */
+  /**
+   * The number of masked offsets. Writes no field: a mask marked since it was last enabled or
+   * unioned is recounted on every call.
+   */
   public long getNumMaskedNodes() {
-    return maskedCount;
+    return countCurrent ? maskedCount : countMasked();
+  }
+
+  private long countMasked() {
+    long count = 0;
+    for (long word : words) {
+      count += Long.bitCount(word);
+    }
+    return count;
   }
 
   /**
@@ -106,7 +132,7 @@ public final class SemiMask {
   public boolean anyMasked(long start, long end) {
     long from = Math.max(0, start);
     long to = Math.min(end, maxOffset + 1);
-    if (from >= to || maskedCount == 0) {
+    if (from >= to || getNumMaskedNodes() == 0) {
       return false;
     }
     int firstWord = (int) (from >>> 6);
@@ -124,12 +150,5 @@ public final class SemiMask {
       }
     }
     return false;
-  }
-
-  private void requireInRange(long offset) {
-    if (offset < 0 || offset > maxOffset) {
-      throw new IndexOutOfBoundsException(
-          "offset " + offset + " outside the mask range [0, " + maxOffset + "]");
-    }
   }
 }

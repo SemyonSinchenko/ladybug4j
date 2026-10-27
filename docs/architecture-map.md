@@ -381,7 +381,7 @@ native counterpart to claim.
 | `LBJ-processor-dummy-scan` | `processor.DummyScan` | `src/processor/map/map_dummy_scan.cpp` | one-row source |
 | `LBJ-processor-empty-result` | `processor.EmptyResult` | `src/processor/operator/empty_result.cpp` | empty source |
 | `LBJ-processor-execution-context` | `processor.ExecutionContext` | `src/include/processor/execution_context.h` | one execution's snapshot, memory, shared states, first error, cancellation |
-| `LBJ-processor-execution-failed` | `processor.QueryExecutionException` | first exception of `src/include/common/task_system/task.h` | first worker failure or cancellation |
+| `LBJ-processor-execution-failed` | `processor.QueryExecutionException` | first exception of `src/include/common/task_system/task.h` | first worker failure, memory limit, or cancellation |
 | `LBJ-processor-execution-options` | `processor.ExecutionOptions` | `threads`/`timeout` settings of `src/include/main/settings.h` | worker count and finite timeouts |
 | `LBJ-processor-execution-timeout` | `processor.ExecutionTimeoutException` | timeout branch of `src/common/task_system/task_scheduler.cpp` | deadline or join timeout naming the pipeline |
 | `LBJ-processor-expression-mapper` | `processor.ExpressionMapper` | `src/processor/map/expression_mapper.cpp` | bound expressions to evaluator descriptions |

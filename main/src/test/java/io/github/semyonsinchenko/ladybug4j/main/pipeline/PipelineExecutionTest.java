@@ -374,7 +374,7 @@ class PipelineExecutionTest {
           assertThrows(
               QueryExecutionException.class,
               () -> fixture.execute(plan, ExecutionOptions.withThreads(2), small));
-      assertEquals(QueryExecutionException.FAILED, failure.diagnosticId());
+      assertEquals(QueryExecutionException.MEMORY_LIMIT, failure.diagnosticId());
       Throwable cause = failure.getCause();
       while (cause != null && !(cause instanceof MemoryLimitExceededException)) {
         cause = cause.getCause();

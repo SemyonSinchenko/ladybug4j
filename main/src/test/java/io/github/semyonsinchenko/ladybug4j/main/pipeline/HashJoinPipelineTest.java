@@ -84,22 +84,32 @@ class HashJoinPipelineTest {
     throw new AssertionError("operator #" + operator.id() + " is in no pipeline");
   }
 
-  /** Every probe's build pipeline ends in its build sink, precedes it, and is its dependency. */
+  /**
+   * Every probe's build pipeline ends in its build sink, is its dependency, and runs before it:
+   * pipelines execute serially in list order.
+   */
   private static void assertBuildBeforeProbe(PhysicalPlan plan) {
     List<PhysicalOperator> probes = operators(plan, PhysicalOperatorType.HASH_JOIN_PROBE);
     assertFalse(probes.isEmpty(), plan.explain());
     for (PhysicalOperator probe : probes) {
       PhysicalOperator build = probe.children().get(1);
       assertSame(PhysicalOperatorType.HASH_JOIN_BUILD, build.type());
+      assertTrue(build.describe().endsWith("probe=#" + probe.id()), build.describe());
       Pipeline buildPipeline = pipelineOf(plan, build);
       Pipeline probePipeline = pipelineOf(plan, probe);
       assertSame(build, buildPipeline.sink(), plan.explain());
       assertTrue(probePipeline.dependencies().contains(buildPipeline), plan.explain());
       assertTrue(buildPipeline.id() < probePipeline.id(), plan.explain());
+      assertTrue(
+          plan.pipelines().indexOf(buildPipeline) < plan.pipelines().indexOf(probePipeline),
+          plan.explain());
     }
   }
 
-  /** Every masker's pipeline precedes, and is a dependency of, each target's pipeline. */
+  /**
+   * Every masker's pipeline is a dependency of each target's pipeline and runs before it in list
+   * order.
+   */
   private static void assertMasksBeforeTargets(PhysicalPlan plan) {
     for (PhysicalOperator operator : operators(plan, PhysicalOperatorType.SEMI_MASKER)) {
       SemiMasker masker = (SemiMasker) operator;
@@ -108,6 +118,9 @@ class HashJoinPipelineTest {
         Pipeline consumer = pipelineOf(plan, plan.operator(target));
         assertTrue(consumer.dependencies().contains(producer), plan.explain());
         assertTrue(producer.id() < consumer.id(), plan.explain());
+        assertTrue(
+            plan.pipelines().indexOf(producer) < plan.pipelines().indexOf(consumer),
+            plan.explain());
         assertTrue(plan.explain().contains("maskedBy=[" + masker.id()), plan.explain());
       }
     }
@@ -151,6 +164,61 @@ class HashJoinPipelineTest {
       Files.writeString(GOLDEN, golden.toString());
     }
     assertEquals(Files.readString(GOLDEN), golden.toString());
+  }
+
+  /**
+   * The native neighbour-property shape: the probe extends to the neighbour {@code pl}, and the
+   * build side is the node-table scan of {@code pl}, joined on {@code pl._ID}.
+   */
+  @Test
+  void aJoinKeyedOnTheNeighbourWithItsNodeScanAsTheBuildSideMaps() {
+    PhysicalPlan plan = fixture.map(SELECTIVE_PROBE);
+    PhysicalOperator probe = null;
+    for (PhysicalOperator candidate : operators(plan, PhysicalOperatorType.HASH_JOIN_PROBE)) {
+      if (candidate.describe().startsWith("keys=[pl._ID]")) {
+        probe = candidate;
+      }
+    }
+    assertNotNull(probe, plan.explain());
+    PhysicalOperator build = probe.children().get(1);
+    assertTrue(build.describe().startsWith("keys=[pl._ID]"), plan.explain());
+    assertTrue(build.describe().contains("probe=#" + probe.id()), plan.explain());
+    Pipeline buildPipeline = pipelineOf(plan, build);
+    assertSame(PhysicalOperatorType.SCAN_NODE_TABLE, buildPipeline.source().type(), plan.explain());
+    assertTrue(buildPipeline.source().describe().contains("alias=pl"), plan.explain());
+    Pipeline probePipeline = pipelineOf(plan, probe);
+    boolean extendsToPlace = false;
+    for (PhysicalOperator operator : probePipeline.operators()) {
+      extendsToPlace |= operator.type() == PhysicalOperatorType.SCAN_REL_TABLE;
+    }
+    assertTrue(extendsToPlace, "the probe side extends to the neighbour\n" + plan.explain());
+    assertBuildBeforeProbe(plan);
+    assertMasksBeforeTargets(plan);
+    List<String> expected =
+        sorted(
+            fixture.execute(
+                fixture.mapFragment(strip(fixture.optimize(SELECTIVE_PROBE).root())), 1));
+    for (int threads : new int[] {1, 4}) {
+      assertEquals(expected, sorted(fixture.execute(plan, threads)), threads + " workers");
+    }
+  }
+
+  /**
+   * Two stacked joins with SIP: with one and four workers, each build pipeline finalizes before its
+   * probe's pipeline starts (a probe started early fails), and the result equals the plan without
+   * semi maskers.
+   */
+  @Test
+  void stackedJoinsRunEachBuildBeforeItsProbeWithOneAndFourWorkers() {
+    PhysicalPlan plan = fixture.map(STACKED);
+    assertBuildBeforeProbe(plan);
+    assertMasksBeforeTargets(plan);
+    List<String> expected =
+        sorted(fixture.execute(fixture.mapFragment(strip(fixture.optimize(STACKED).root())), 1));
+    assertFalse(expected.isEmpty());
+    for (int threads : new int[] {1, 4}) {
+      assertEquals(expected, sorted(fixture.execute(plan, threads)), threads + " workers");
+    }
   }
 
   @Test

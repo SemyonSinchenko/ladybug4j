@@ -533,12 +533,14 @@ final class JoinHashTable implements OperatorSharedState {
     /**
      * Appends {@code count} build tuples, at most the partition's batch capacity. Tuple {@code t}
      * reads key {@code k} at {@code keyFlat[k]} when that is non-negative and at {@code tuples[t]}
-     * otherwise; payloads likewise through {@code payloadFlat}. Every tuple references this batch's
-     * lists {@code (listStarts[g], listCounts[g])}.
+     * otherwise, and its combined key hash at {@code hashes} row {@code tuples[t]}; payloads read
+     * like keys through {@code payloadFlat}. Every tuple references this batch's lists {@code
+     * (listStarts[g], listCounts[g])}.
      */
     void append(
         VectorView[] keys,
         int[] keyFlat,
+        VectorView hashes,
         VectorView[] payloadViews,
         int[] payloadFlat,
         int[] tuples,
@@ -558,7 +560,6 @@ final class JoinHashTable implements OperatorSharedState {
         for (int t = 0; t < segment; t++) {
           int tuple = tuples[done + t];
           long local = base + t;
-          long hash = 0;
           for (int k = 0; k < keys.length; k++) {
             int position = keyFlat[k] >= 0 ? keyFlat[k] : tuple;
             long keyTable = keys[k].tableIdAt(position);
@@ -566,13 +567,11 @@ final class JoinHashTable implements OperatorSharedState {
             long at = (((long) k << table.chunkShift) + local) * Long.BYTES;
             control.set(SelectionEdits.LE_LONG, table.keyTablesBase + at, keyTable);
             control.set(SelectionEdits.LE_LONG, table.keyOffsetsBase + at, keyOffset);
-            long keyHash = idHash(keyTable, keyOffset);
-            hash = k == 0 ? keyHash : combine(hash, keyHash);
             if (k == 0) {
               track(keyTable, keyOffset);
             }
           }
-          control.set(SelectionEdits.LE_LONG, table.hashBase + (local << 3), hash);
+          control.set(SelectionEdits.LE_LONG, table.hashBase + (local << 3), hashes.getLong(tuple));
           for (int g = 0; g < listStarts.length; g++) {
             long at = ((long) g << table.chunkShift) + local;
             control.set(

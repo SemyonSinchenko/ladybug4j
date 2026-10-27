@@ -345,9 +345,11 @@ final class JoinTestPlans {
     ResultSetDescriptor probeDescriptor = new ResultSetDescriptor(List.of(chunk(flatProbe, types)));
     List<DataPos> payloadPositions =
         payloads ? List.of(new DataPos(0, 1), new DataPos(0, 2)) : List.of();
+    int joinId = probe.id + (flatProbe ? 2 : 1);
     HashJoinBuild sink =
         new HashJoinBuild(
             sinkId,
+            joinId,
             buildChain.getLast(),
             List.of("k"),
             List.of(new DataPos(0, 0)),
@@ -455,26 +457,62 @@ final class JoinTestPlans {
         chain.getLast(), List.of(buildPipeline, probePipeline), TestPlans.byId(all), List.of("v"));
   }
 
+  /** Which build key groups a {@link #twoKeys} plan flattens before its build sink. */
+  enum BuildKeys {
+    /** Key {@code a} unflat, key {@code b} flattened. */
+    UNFLAT_FIRST,
+    /** Key {@code a} flattened, key {@code b} unflat. */
+    FLAT_FIRST,
+    /** Both keys flattened: one build tuple per batch. */
+    ALL_FLAT
+  }
+
   /**
-   * A two-key join closing a cycle: the build source's chunk 0 (unflat key {@code a}) and chunk 1
-   * (key {@code b}, flattened) and the probe source's chunks 0 and 1, both flattened. The collector
-   * returns the probe's {@code (a, b)} per match.
+   * A two-key join closing a cycle, with {@link BuildKeys#UNFLAT_FIRST} build keys.
+   *
+   * @see #twoKeys(BuildKeys, IdSource, IdSource)
    */
   static PhysicalPlan twoKeys(IdSource build, IdSource probe) {
+    return twoKeys(BuildKeys.UNFLAT_FIRST, build, probe);
+  }
+
+  /**
+   * A two-key join closing a cycle: the build source's chunk 0 (key {@code a}) and chunk 1 (key
+   * {@code b}), flattened as {@code arrangement} says, and the probe source's chunks 0 and 1, both
+   * flattened. The build source has ID 0, its flattens the next IDs, then the build sink; the probe
+   * source must take the ID after the sink. The collector returns the probe's {@code (a, b)} per
+   * match.
+   */
+  static PhysicalPlan twoKeys(BuildKeys arrangement, IdSource build, IdSource probe) {
+    boolean flatA = arrangement != BuildKeys.UNFLAT_FIRST;
+    boolean flatB = arrangement != BuildKeys.FLAT_FIRST;
     ResultSetDescriptor buildDescriptor =
         new ResultSetDescriptor(
             List.of(
-                chunk(false, LogicalTypeId.INTERNAL_ID), chunk(true, LogicalTypeId.INTERNAL_ID)));
+                chunk(flatA, LogicalTypeId.INTERNAL_ID), chunk(flatB, LogicalTypeId.INTERNAL_ID)));
     ResultSetDescriptor probeDescriptor =
         new ResultSetDescriptor(
             List.of(
                 chunk(true, LogicalTypeId.INTERNAL_ID), chunk(true, LogicalTypeId.INTERNAL_ID)));
-    Flatten buildFlatten = new Flatten(1, build, 1, new int[] {0, 1});
+    List<PhysicalOperator> buildChain = new ArrayList<>(List.of(build));
+    int next = build.id + 1;
+    if (flatA) {
+      buildChain.add(new Flatten(next++, buildChain.getLast(), 0, new int[] {0, 1}));
+    }
+    if (flatB) {
+      buildChain.add(new Flatten(next++, buildChain.getLast(), 1, new int[] {0, 1}));
+    }
+    int sinkId = next++;
+    if (probe.id != next) {
+      throw new IllegalArgumentException("the probe source must take ID " + next);
+    }
+    int joinId = probe.id + 3;
     List<DataPos> keys = List.of(new DataPos(0, 0), new DataPos(1, 0));
     HashJoinBuild sink =
         new HashJoinBuild(
-            2,
-            buildFlatten,
+            sinkId,
+            joinId,
+            buildChain.getLast(),
             List.of("a", "b"),
             keys,
             List.of(),
@@ -485,11 +523,12 @@ final class JoinTestPlans {
             buildDescriptor,
             false,
             JoinHashTable.MAX_ROWS);
-    Flatten first = new Flatten(4, probe, 0, new int[] {0, 1});
-    Flatten second = new Flatten(5, first, 1, new int[] {0, 1});
+    buildChain.add(sink);
+    Flatten first = new Flatten(probe.id + 1, probe, 0, new int[] {0, 1});
+    Flatten second = new Flatten(probe.id + 2, first, 1, new int[] {0, 1});
     HashJoinProbe join =
         new HashJoinProbe(
-            6,
+            joinId,
             second,
             sink,
             List.of("a", "b"),
@@ -503,7 +542,7 @@ final class JoinTestPlans {
             new int[] {0, 1});
     ResultCollector collector =
         new ResultCollector(
-            7,
+            joinId + 1,
             join,
             true,
             List.of("a", "b"),
@@ -511,20 +550,81 @@ final class JoinTestPlans {
             keys,
             new int[] {0, 1},
             probeDescriptor);
-    Pipeline buildPipeline =
-        new Pipeline(0, List.of(build, buildFlatten, sink), List.of(), buildDescriptor, List.of());
-    Pipeline probePipeline =
-        new Pipeline(
-            1,
+    PhysicalPlan plan =
+        twoPipelines(
+            buildChain,
+            buildDescriptor,
             List.of(probe, first, second, join, collector),
-            List.of(buildPipeline),
-            probeDescriptor,
-            List.of());
+            probeDescriptor);
     return new PhysicalPlan(
-        collector,
-        List.of(buildPipeline, probePipeline),
-        TestPlans.byId(List.of(build, buildFlatten, sink, probe, first, second, join, collector)),
-        List.of("a", "b"));
+        collector, plan.pipelines(), TestPlans.byId(allOperators(plan)), List.of("a", "b"));
+  }
+
+  /**
+   * A two-key join whose keys are both the build source's unflat chunk-0 IDs and both the probe
+   * source's flattened chunk-0 IDs: the build combines two hashes over one unflat group. IDs: build
+   * source 0, sink 1, probe source 2, flatten 3, probe 4, collector 5. The collector returns the
+   * probe's key twice per match.
+   */
+  static PhysicalPlan sameGroupKeys(IdSource build, IdSource probe) {
+    ResultSetDescriptor buildDescriptor =
+        new ResultSetDescriptor(List.of(chunk(false, LogicalTypeId.INTERNAL_ID)));
+    ResultSetDescriptor probeDescriptor =
+        new ResultSetDescriptor(List.of(chunk(true, LogicalTypeId.INTERNAL_ID)));
+    List<DataPos> keys = List.of(new DataPos(0, 0), new DataPos(0, 0));
+    HashJoinBuild sink =
+        new HashJoinBuild(
+            1,
+            4,
+            build,
+            List.of("a", "a2"),
+            keys,
+            List.of(),
+            List.of(),
+            List.of(),
+            List.of(),
+            List.of(),
+            buildDescriptor,
+            false,
+            JoinHashTable.MAX_ROWS);
+    Flatten flatten = new Flatten(3, probe, 0, new int[] {0});
+    HashJoinProbe join =
+        new HashJoinProbe(
+            4,
+            flatten,
+            sink,
+            List.of("a", "a2"),
+            keys,
+            false,
+            List.of(),
+            List.of(),
+            -1,
+            false,
+            "NONE",
+            new int[] {0});
+    ResultCollector collector =
+        new ResultCollector(
+            5,
+            join,
+            true,
+            List.of("a", "a2"),
+            List.of(LogicalTypeId.INTERNAL_ID, LogicalTypeId.INTERNAL_ID),
+            keys,
+            new int[] {0},
+            probeDescriptor);
+    return twoPipelines(
+        List.of(build, sink),
+        buildDescriptor,
+        List.of(probe, flatten, join, collector),
+        probeDescriptor);
+  }
+
+  private static List<PhysicalOperator> allOperators(PhysicalPlan plan) {
+    List<PhysicalOperator> all = new ArrayList<>();
+    for (Pipeline pipeline : plan.pipelines()) {
+      all.addAll(pipeline.operators());
+    }
+    return all;
   }
 
   /**
@@ -544,6 +644,7 @@ final class JoinTestPlans {
     HashJoinBuild sink =
         new HashJoinBuild(
             1,
+            4,
             build,
             List.of("k"),
             List.of(new DataPos(0, 0)),

@@ -97,11 +97,17 @@ class MaskConsumerTest {
    */
   static LogicalOperator extendJoin(
       String node, String rel, long threshold, boolean skipEverything) {
+    return extendJoin(node, rel, "a.id < 1000000", threshold, skipEverything);
+  }
+
+  /** {@link #extendJoin(String, String, long, boolean)} with the probe's bound nodes filtered. */
+  static LogicalOperator extendJoin(
+      String node, String rel, String probePredicate, long threshold, boolean skipEverything) {
     LogicalOperator neighbours =
         fixture
             .optimize(
-                "MATCH (a:%s)-[:%s]->(b:%s) WHERE a.id < 1000000 RETURN a.id, b.id"
-                    .formatted(node, rel, node))
+                "MATCH (a:%s)-[:%s]->(b:%s) WHERE %s RETURN a.id, b.id"
+                    .formatted(node, rel, node, probePredicate))
             .root();
     LogicalOperator.Extend extend =
         (LogicalOperator.Extend)
@@ -340,6 +346,44 @@ class MaskConsumerTest {
           total(masked, with.profile(), QueryProfile.Metric.BYTES_COPIED)
               <= total(unmasked, without.profile(), QueryProfile.Metric.BYTES_COPIED),
           "the mask compacts nothing extra");
+    }
+  }
+
+  /**
+   * Exact neighbour filtering of one bound node, from the fixture's {@code knows} edges: person 2
+   * has neighbours 3, 4, and 5, and person 4 three parallel edges to 5. The mask holds the persons
+   * with {@code id < 5}. Person 2 keeps exactly 3 and 4 and filters one edge, and person 4 keeps
+   * nothing and filters three.
+   */
+  @Test
+  void aMaskedExtensionEmitsExactlyTheMaskedNeighboursOfABoundNode() {
+    record Case(int source, List<Long> kept, long filtered) {}
+    for (Case expected : List.of(new Case(2, List.of(3L, 4L), 1), new Case(4, List.of(), 3))) {
+      PhysicalPlan masked =
+          fixture.mapFragment(
+              extendJoin("person", "knows", "a.id = " + expected.source(), 5, false));
+      int extend = target(masked);
+      assertEquals(PhysicalOperatorType.SCAN_REL_TABLE, masked.operator(extend).type());
+      for (int threads : new int[] {1, 4}) {
+        String label = "person " + expected.source() + ", " + threads + " workers";
+        PipelineFixture.Run run = fixture.execute(masked, threads);
+        List<Long> neighbours = new ArrayList<>();
+        for (List<Object> row : run.rows()) {
+          // The fragment's scope: a._ID, a.id, b._ID, b.id.
+          assertEquals((long) expected.source(), row.get(1), label + ": " + row);
+          assertEquals(((InternalId) row.get(2)).offset(), row.get(3), "ids equal offsets");
+          neighbours.add((Long) row.get(3));
+        }
+        neighbours.sort(null);
+        assertEquals(expected.kept(), neighbours, label);
+        QueryProfile profile = run.profile();
+        assertEquals(
+            expected.kept().size(), profile.get(QueryProfile.Metric.EXPANSIONS, extend), label);
+        assertEquals(
+            expected.filtered(),
+            profile.get(QueryProfile.Metric.MASK_EDGES_FILTERED, extend),
+            label);
+      }
     }
   }
 

@@ -28,6 +28,16 @@ public final class SemiMaskTargets {
   private SemiMaskTargets() {}
 
   /**
+   * A resolved semi masker: the pre-order ID of its owning join, that join's SIP information, and
+   * its target IDs in pre-order.
+   */
+  public record Resolution(int joinId, SipInfo sipInfo, List<Integer> targetIds) {
+    public Resolution {
+      targetIds = List.copyOf(targetIds);
+    }
+  }
+
+  /**
    * The operator IDs of the targets of the semi masker at {@code maskerId}, in pre-order; empty
    * when the opposite subtree holds none or the target type is unsupported.
    *
@@ -44,6 +54,16 @@ public final class SemiMaskTargets {
    * positions are the operator IDs; the physical mapper resolves plan fragments this way.
    */
   public static List<Integer> resolve(LogicalOperator root, int maskerId) {
+    return resolution(root, maskerId).targetIds();
+  }
+
+  /**
+   * {@link #resolve(LogicalOperator, int)} with the owning join and its SIP information, so a
+   * caller needs no second walk to find them.
+   *
+   * @throws PlannerInvariantException as {@link #resolve(LogicalPlan, int)}
+   */
+  public static Resolution resolution(LogicalOperator root, int maskerId) {
     List<LogicalOperator> operators = new ArrayList<>();
     preorder(root, operators);
     if (maskerId < 0
@@ -74,18 +94,19 @@ public final class SemiMaskTargets {
       throw new PlannerInvariantException("SEMI_MASKER is not chained from a join root");
     }
     List<PropertyExpression> keys;
-    SemiMaskPosition position;
+    SipInfo sipInfo;
     switch (operators.get(current)) {
       case HashJoin join -> {
         keys = join.joinNodeIds();
-        position = join.sipInfo().position();
+        sipInfo = join.sipInfo();
       }
       case Intersect intersect -> {
         keys = intersect.keyNodeIds();
-        position = intersect.sipInfo().position();
+        sipInfo = intersect.sipInfo();
       }
       default -> throw new PlannerInvariantException("SEMI_MASKER is not chained from a join root");
     }
+    SemiMaskPosition position = sipInfo.position();
     boolean onProbe = below == current + 1;
     if (onProbe != accumulated
         || position != (onProbe ? SemiMaskPosition.ON_PROBE : SemiMaskPosition.ON_BUILD)) {
@@ -113,7 +134,7 @@ public final class SemiMaskTargets {
       }
       child += size[child];
     }
-    return result;
+    return new Resolution(current, sipInfo, result);
   }
 
   /** {@code operator} below the flattens factorization appended above a SIP root. */

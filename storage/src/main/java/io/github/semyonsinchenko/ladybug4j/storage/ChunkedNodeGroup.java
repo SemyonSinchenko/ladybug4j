@@ -297,6 +297,9 @@ public final class ChunkedNodeGroup {
       state.metrics.recordRowsDroppedBySemiMask(visible - masked);
       visible = masked;
       if (visible == 0) {
+        // Only metadata was consulted: no projected page of the range is read.
+        state.metrics.recordPagesSkipped(
+            ScanMetrics.SkipReason.SEMI_MASK_EMPTY, state.projectedPageCount());
         return 0;
       }
     }
@@ -347,12 +350,10 @@ public final class ChunkedNodeGroup {
   /** Keeps, in place, only positions whose absolute node offset is masked. */
   private static int intersectMask(
       int[] positions, int count, long startNodeOffset, SemiMask mask) {
-    long maxOffset = mask.getMaxOffset();
     int kept = 0;
     for (int i = 0; i < count; i++) {
-      long offset = startNodeOffset + positions[i];
       // Offsets past the mask's domain are unmasked, as in the native range intersection.
-      if (offset <= maxOffset && mask.isMasked(offset)) {
+      if (mask.isMasked(startNodeOffset + positions[i])) {
         positions[kept++] = positions[i];
       }
     }

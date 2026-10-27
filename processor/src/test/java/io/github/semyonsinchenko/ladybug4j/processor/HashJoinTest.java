@@ -1,11 +1,13 @@
 package io.github.semyonsinchenko.ladybug4j.processor;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryLeakException;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryLimitExceededException;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
@@ -372,6 +374,62 @@ class HashJoinTest {
     }
   }
 
+  /**
+   * The build hashes flat keys once per batch and unflat keys through the vector kernels, combined
+   * left to right; the probe hashes each flattened tuple's keys. Every arrangement of flat and
+   * unflat build keys must agree with the probe, so each closes the same cycles.
+   */
+  @Test
+  void everyFlatAndUnflatBuildKeyArrangementHashesLikeTheProbe() {
+    long[][][] buildA = {dense(1, 0, 5), {JoinTestPlans.id(1, 0)}};
+    long[][][] buildB = {dense(2, 0, 3), {JoinTestPlans.id(2, 7)}};
+    long[][][] probeA = {{JoinTestPlans.id(1, 0), JoinTestPlans.id(1, 1), JoinTestPlans.id(1, 9)}};
+    long[][][] probeB = {{JoinTestPlans.id(2, 1), JoinTestPlans.id(2, 7), JoinTestPlans.id(2, 8)}};
+    for (JoinTestPlans.BuildKeys arrangement : JoinTestPlans.BuildKeys.values()) {
+      int probeId = arrangement == JoinTestPlans.BuildKeys.ALL_FLAT ? 4 : 3;
+      PhysicalPlan plan =
+          JoinTestPlans.twoKeys(
+              arrangement,
+              new IdSource(0, buildA, buildB, SelectionForm.ALL, false, 2),
+              new IdSource(probeId, probeA, probeB, SelectionForm.ALL, false, 1));
+      int sink = probeId - 1;
+      for (int threads : new int[] {1, 4}) {
+        for (boolean direct : new boolean[] {true, false}) {
+          String label = arrangement + ", " + threads + " workers, direct " + direct;
+          JoinTestPlans.Outcome outcome = run(plan, options(threads, direct));
+          assertEquals(List.of("1:0|2:1", "1:0|2:7", "1:1|2:1"), outcome.rows(), label);
+          assertEquals(16, outcome.profile().get(QueryProfile.Metric.BUILD_ROWS, sink), label);
+          assertEquals("CHAINED", outcome.profile().joinVariant(sink), label);
+        }
+      }
+    }
+  }
+
+  @Test
+  void twoKeysOfOneUnflatBuildGroupCombineTheirHashesOverThatGroup() {
+    // INDEXED keeps the even rows of each batch: build offsets 0, 2, ..., 598 of table 7.
+    long[][][] build = {dense(7, 0, 300), dense(7, 300, 300)};
+    long[][][] probe = {
+      {
+        JoinTestPlans.id(7, 4),
+        JoinTestPlans.id(7, 5),
+        JoinTestPlans.id(7, 598),
+        JoinTestPlans.id(7, 599),
+        JoinTestPlans.id(9, 4)
+      }
+    };
+    PhysicalPlan plan =
+        JoinTestPlans.sameGroupKeys(
+            IdSource.of(0, SelectionForm.INDEXED, false, build),
+            IdSource.of(2, SelectionForm.ALL, false, probe));
+    for (int threads : new int[] {1, 4}) {
+      JoinTestPlans.Outcome outcome = run(plan, options(threads, true));
+      assertEquals(List.of("7:4|7:4", "7:598|7:598"), outcome.rows(), threads + " workers");
+      assertEquals(300, outcome.profile().get(QueryProfile.Metric.BUILD_ROWS, 1));
+      assertEquals("CHAINED", outcome.profile().joinVariant(1), "several keys always chain");
+    }
+  }
+
   @Test
   void equalOffsetsInDifferentTablesDoNotMatch() {
     long[][][] build = {{JoinTestPlans.id(7, 1), JoinTestPlans.id(9, 2)}};
@@ -467,6 +525,10 @@ class HashJoinTest {
 
   /** Every native byte, owner, and lease the governor saw was released exactly once. */
   private void assertBalanced() {
+    assertBalanced(governor);
+  }
+
+  private static void assertBalanced(MemoryGovernor governor) {
     MemoryMetrics.Snapshot metrics = governor.metrics().snapshot();
     assertEquals(0, governor.outstandingBytes());
     assertTrue(metrics.ownersAllocated() > 0);
@@ -484,13 +546,43 @@ class HashJoinTest {
     }
     MemoryGovernor small = new MemoryGovernor(2L << 20, new MemoryMetrics());
     PhysicalPlan plan = singleKey(build, probeBatches(), SelectionForm.ALL, false, true);
-    QueryExecutionException failure =
-        assertThrows(
-            QueryExecutionException.class, () -> JoinTestPlans.run(plan, options(2, true), small));
-    assertEquals(QueryExecutionException.FAILED, failure.diagnosticId());
+    QueryExecutionException failure = failWithoutLeak(plan, options(2, true), small);
+    assertEquals(QueryExecutionException.MEMORY_LIMIT, failure.diagnosticId());
     assertTrue(causedBy(failure, MemoryLimitExceededException.class), failure.toString());
     assertEquals(0, failure.pipelineId(), "the build pipeline failed; no probe batch ran");
-    assertEquals(0, small.outstandingBytes());
+    assertBalanced(small);
+  }
+
+  /**
+   * Runs a plan that must fail and returns its failure, after checking the leak contract: the
+   * failure carries no suppressed leak report, every child scope of the query closed with no
+   * registered owner or lease, and closing the query scope reports no leak.
+   */
+  private static QueryExecutionException failWithoutLeak(
+      PhysicalPlan plan, ExecutionOptions options, MemoryGovernor governor) {
+    MemoryScope scope = MemoryScope.create("failing-join", ScopeRole.QUERY);
+    ExecutionContext context = TestPlans.context(governor, scope, options);
+    QueryExecutionException failure;
+    try (TaskScheduler scheduler = TaskScheduler.create(options.maxThreads())) {
+      failure =
+          assertThrows(
+              QueryExecutionException.class,
+              () -> new QueryProcessor(scheduler).execute(plan, context));
+      assertNoLeakReport(failure);
+      JoinTestPlans.assertScopesReleased(scope);
+    } finally {
+      scope.close();
+    }
+    return failure;
+  }
+
+  private static void assertNoLeakReport(Throwable failure) {
+    for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+      assertFalse(cause instanceof MemoryLeakException, failure.toString());
+      for (Throwable suppressed : cause.getSuppressed()) {
+        assertNoLeakReport(suppressed);
+      }
+    }
   }
 
   private static boolean causedBy(Throwable failure, Class<? extends Throwable> type) {
@@ -520,10 +612,10 @@ class HashJoinTest {
                         types,
                         outputs,
                         descriptor));
-    QueryExecutionException failure =
-        assertThrows(QueryExecutionException.class, () -> run(plan, options(4, true)));
+    QueryExecutionException failure = failWithoutLeak(plan, options(4, true), governor);
     assertEquals(QueryExecutionException.FAILED, failure.diagnosticId());
     assertTrue(failure.getCause().getMessage().contains("injected"), failure.toString());
+    assertEquals(1, failure.pipelineId(), "the probe pipeline failed after the build finalized");
     assertBalanced();
   }
 
@@ -591,14 +683,17 @@ class HashJoinTest {
   @Test
   @Timeout(60)
   void cancellationDuringTheBuildReleasesEveryPartialBuffer() throws Exception {
-    long[][][] build = {dense(7, 0, 2000), dense(7, 2000, 2000), dense(7, 4000, 2000)};
+    long[][][] build = new long[16][][];
+    for (int b = 0; b < build.length; b++) {
+      build[b] = dense(7, b * 2000, 2000);
+    }
     PausingOperator pausing =
         new PausingOperator(1, IdSource.of(0, SelectionForm.ALL, true, build));
     PhysicalPlan plan = pausedBuild(pausing);
-    ExecutionOptions options = options(1, true);
+    ExecutionOptions options = options(4, true);
     MemoryScope scope = MemoryScope.create("cancelled", ScopeRole.QUERY);
     ExecutionContext context = TestPlans.context(governor, scope, options);
-    try (TaskScheduler scheduler = TaskScheduler.create(1)) {
+    try (TaskScheduler scheduler = TaskScheduler.create(4)) {
       CompletableFuture<Throwable> outcome =
           CompletableFuture.supplyAsync(
               () -> {
@@ -615,10 +710,12 @@ class HashJoinTest {
       Throwable failure = outcome.get(30, TimeUnit.SECONDS);
       QueryExecutionException cancelled = assertInstanceOf(QueryExecutionException.class, failure);
       assertEquals(QueryExecutionException.CANCELLED, cancelled.diagnosticId());
+      assertNoLeakReport(cancelled);
+      JoinTestPlans.assertScopesReleased(scope);
     } finally {
       scope.close();
     }
-    assertEquals(0, governor.outstandingBytes());
+    assertBalanced();
   }
 
   @Test

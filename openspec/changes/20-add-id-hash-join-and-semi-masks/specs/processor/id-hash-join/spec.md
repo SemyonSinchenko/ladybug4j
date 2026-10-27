@@ -89,7 +89,7 @@ All data-sized build state SHALL be native memory accounted by the query memory 
 
 #### Scenario: Memory limit during build
 - **WHEN** the governor limit is smaller than the build state of a join
-- **THEN** the query fails with the stable memory-limit diagnostic, no probe batch is processed, and native bytes return to their baseline
+- **THEN** the query fails with the stable memory-limit diagnostic `LBJ-processor-memory-limit`, no probe batch is processed, and native bytes, owners, and leases return to their baselines
 
 #### Scenario: Heap independent of build size
 - **WHEN** the same join runs over a build side of one thousand and of one hundred thousand tuples
@@ -154,8 +154,8 @@ A node-table scan targeted by a semi mask SHALL emit only offsets set in its tab
 An extension targeted by a semi mask SHALL emit only neighbours whose offset is set in the neighbour table's mask. It SHALL preserve the selection and factorization rules of an unmasked extension. The result SHALL equal the unmasked plan's result.
 
 #### Scenario: Masked neighbours
-- **WHEN** a masked extension expands a bound node with ten neighbours of which three are set in the mask
-- **THEN** it emits exactly those three neighbours, and the profile reports the filtered edges
+- **WHEN** a masked extension expands a bound node only some of whose neighbours are set in the mask
+- **THEN** it emits exactly the set neighbours, and the profile reports one filtered edge per neighbour edge it dropped
 
 ### Requirement: SIP decided only by the plan
 The physical layer SHALL create semi masks, mask consumers, and their pipeline dependencies only from the semi maskers, targets, and SIP fields of the optimized plan. It SHALL NOT add, drop, or redirect a mask on its own. Every plan semi masker SHALL map to exactly one producer with its targets resolved.

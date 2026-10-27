@@ -50,7 +50,7 @@ See `proposal.md` for motivation. This document records the join-table decisions
 
 ### D1. Hash function: the native hash, through `VectorHashFunctions`
 
-The build and probe hash every key with the existing `VectorHashFunctions.computeHash`/`combineHash`: `mm(offset) ^ mm(tableId)` per ID key, combined left to right for multi-key joins.
+The build and probe hash every key with the native mixer: `mm(offset) ^ mm(tableId)` per ID key, combined left to right for multi-key joins. Data-sized key columns go through the existing `VectorHashFunctions.computeHash`/`combineHash`: the build's unflat key column per batch, into a reused per-worker hash vector, and the unflat probe key (D6). A flat key holds one value per batch, so the build hashes it once with the same scalar mixer (`JoinHashTable.idHash`) and combines it into every tuple of the batch; the flat-key probe hashes its one tuple the same way (D11).
 
 The hash value is not a compatibility contract. It is never persisted and never visible to clients. It affects only slot placement and the order of duplicate matches within a chain, and native multi-worker build order is already nondeterministic. The native hash is still the default because it is already implemented and tested, costs two multiplies per word, and keeps the scalar oracle equal to native source.
 
@@ -107,7 +107,7 @@ Rows are pushed LIFO onto their slot's chain through the `next` column, the same
 
 ### D5. Row IDs are int32, with a deterministic limit
 
-Build row IDs are `int`. A build that would exceed `2^31 − 2` rows fails before the directory is allocated, with a stable `QueryExecutionException` naming the limit and the row count. The failure happens after build rows were accounted, so it shares the cleanup path of a memory-limit failure. At the smallest row (two ID columns plus the hash and link, about 28 bytes) the limit is about 60 GB of build state, beyond any prototype target. Int32 halves the directory and the link column compared with `long`.
+Build row IDs are `int`. A build that would exceed `2^31 − 2` rows fails before the directory is allocated, with a stable `QueryExecutionException` naming the limit and the row count. A row ID is a chunk address (`chunk << chunkShift | localRow`), and each worker's last chunk may be partly empty, so the build also fails when its chunk count times the chunk rows exceeds the limit; the diagnostic then names the chunk count too. At the prototype's sizes the two bounds differ by at most one chunk per worker. The failure happens after build rows were accounted, so it shares the cleanup path of a memory-limit failure. At the smallest row (two ID columns plus the hash and link, about 28 bytes) the limit is about 60 GB of build state, beyond any prototype target. Int32 halves the directory and the link column compared with `long`.
 
 ### D6. Probe loop: whole-batch phases over reusable scratch
 
@@ -119,9 +119,9 @@ Each probe worker owns scratch buffers sized to the vector capacity and reused a
 
 A batch runs in phases, each a counted primitive loop:
 1. **Hash** the selected probe keys into the hash view, through `VectorHashFunctions` (the hashed variant only).
-2. **Locate:** load every selected row's directory word and drop rows whose tag bit is clear. The loads are independent, so the CPU overlaps their cache misses. This is the main memory-level-parallelism win, and it needs no prefetch intrinsic.
-3. **Compare** the chain heads with `VectorKeyEquality.equalsAt` over gathered position pairs.
-4. **Advance** the surviving chains through `next` and repeat phase 3 until every chain is exhausted, or, for an unflat key, until the first match per position (native `matchUnFlatKey`).
+2. **Locate:** load every selected row's directory word and drop rows whose tag bit is clear. Only directory words are read. The loads are independent, so the CPU overlaps their cache misses. This is the main memory-level-parallelism win, and it needs no prefetch intrinsic.
+3. **Compare:** for every live chain, load its current row's stored hash; gather the rows with an equal hash and compare their keys with `VectorKeyEquality.equalsAt` over gathered position pairs.
+4. **Advance** every chain whose row had a different hash or unequal keys one step through `next`, and repeat phase 3 until every chain is exhausted, or, for an unflat key, until the first match per position (native `matchUnFlatKey`). Each round touches one row per live position, so row-store misses of different positions overlap as well.
 
 The direct variant replaces phases 1–4 with one loop that does the table-ID compare, range check, and `buildRow` load. These phases describe the unflat-key probe; the flat-key probe holds one probe tuple per batch (D11).
 
@@ -192,7 +192,7 @@ The probe operator's children are the probe input and the build sink, as native.
 - **Probe-to-build**: the probe side ends in a flat-column accumulate whose root carries the masker. Its collector pipeline runs first, then the build pipeline whose targets depend on it, then the probe pipeline, which scans the accumulated rows. A probe side with unflat accumulate payloads keeps failing with the factorized-accumulate diagnostic.
 - A masker whose join root or targets cannot be resolved, including one with no target in the opposite subtree, fails at mapping with the semi-masker diagnostic naming the masker. A dependency cycle, or a masker sharing a pipeline with its target, cannot arise from a plan that passes target resolution: a masker's pipeline ends at its join's build sink or accumulate collector and its targets lie in the opposite subtree. Both are checked as planner invariants.
 
-Pipelines still run serially in list order, and each is finalized before the next starts, so a mask is complete before any consumer pipeline creates its scan states.
+Pipelines still run serially in list order, and each is finalized before the next starts, so a mask is complete before any consumer pipeline creates its scan states. A pipeline's `dependsOn` list names its structural dependencies first, then its mask producers; only the walk order, not the list order, decides the schedule.
 
 ### D15. Profiler and `EXPLAIN` fields
 
@@ -205,6 +205,8 @@ New per-operator counters: `BUILD_ROWS` (stored build tuples), `JOIN_TABLE_BYTES
 `ExecutionOptions` gains `joinChunkShift` (build chunk rows `2^shift`, default 14: 16384 rows keep every chunk column at most 128 KiB, under any G1 humongous threshold), `directJoinDensity` (default 4), and `directJoinEnabled` (default true). The three-argument constructor keeps these defaults. None of them is a user setting; tests and the JMH case use them to force a variant.
 
 ## Implementation notes
+
+- **Memory-limit failures.** A worker failure whose cause chain holds the governor's `MemoryLimitExceededException` carries the stable diagnostic `LBJ-processor-memory-limit` instead of the generic `LBJ-processor-execution-failed`, for the join build and every other operator.
 
 - **Shared build expressions.** A build expression already in scope on the probe side (a property of a join-key node bound on both sides) is not materialized: its values equal the probe's, and native would only overwrite the probe's vector with them (D10). The optimizer's benchmark plans project such expressions away; hand-built semi-joins exercise it.
 - **Null keys.** Internal-ID vectors carry no validity in this runtime (`VectorLayout.internalId()` is non-nullable and no outer join exists), so a null join or masker key cannot occur. The build, probe, and masker still test validity before using a key; unit tests drive these paths through `VectorLayout.internalId(true)` vectors.

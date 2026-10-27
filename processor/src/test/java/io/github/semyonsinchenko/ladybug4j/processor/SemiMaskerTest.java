@@ -29,8 +29,8 @@ import org.junit.jupiter.api.Test;
  * factorization, and multiplicity included; its merged mask is exactly the union of the worker
  * masks; a key spanning several tables gets one mask per named table holding only that table's
  * offsets; masks cannot be read before they are merged, nor by a target started before its
- * producer; null keys set no bit; and a steady-state batch stays within the shell budget with no
- * native allocation.
+ * producer; with several workers no target batch runs before the merge; null keys set no bit; and a
+ * steady-state batch stays within the shell budget with no native allocation.
  */
 class SemiMaskerTest {
 
@@ -320,6 +320,100 @@ class SemiMaskerTest {
       }
     }
     assertEquals(0, governor.outstandingBytes(), "mask words are released");
+  }
+
+  /**
+   * Reads the merged mask of masker {@code maskerId} for table 7 on every batch it passes through;
+   * {@link SemiMasker.Masks#merged} fails before the masker's finalize, so a batch processed early
+   * fails the run.
+   */
+  private static final class MaskObserver implements PhysicalOperator {
+    final int id;
+    final int maskerId;
+    final PhysicalOperator child;
+    final List<Long> observedCounts = Collections.synchronizedList(new ArrayList<>());
+
+    MaskObserver(int id, int maskerId, PhysicalOperator child) {
+      this.id = id;
+      this.maskerId = maskerId;
+      this.child = child;
+    }
+
+    @Override
+    public int id() {
+      return id;
+    }
+
+    @Override
+    public PhysicalOperatorType type() {
+      return PhysicalOperatorType.FILTER;
+    }
+
+    @Override
+    public List<PhysicalOperator> children() {
+      return List.of(child);
+    }
+
+    @Override
+    public OperatorLocalState createLocalState(WorkerContext worker, OperatorLocalState input) {
+      return new StreamingState(id, worker) {
+        @Override
+        boolean next() {
+          if (!input.getNextTuple()) {
+            return false;
+          }
+          SemiMasker.Masks masks = (SemiMasker.Masks) worker.execution().sharedState(maskerId);
+          observedCounts.add(masks.merged(7).getNumMaskedNodes());
+          return true;
+        }
+      };
+    }
+
+    @Override
+    public String describe() {
+      return "observes masker #" + maskerId;
+    }
+  }
+
+  /**
+   * With four workers on both pipelines, every batch of the target pipeline, on every worker, sees
+   * the complete merged mask: the producer pipeline joined all its workers and finalized the masker
+   * before the consumer pipeline started any morsel.
+   */
+  @Test
+  void noTargetBatchOnAnyWorkerRunsBeforeTheMaskIsMerged() {
+    long[][][] script = batches(64, 200, 11);
+    TreeSet<Long> expected7 = new TreeSet<>();
+    for (long[][] batch : script) {
+      for (long[] id : batch) {
+        if (id[0] == 7) {
+          expected7.add(id[1]);
+        }
+      }
+    }
+    IdSource source = new IdSource(0, script, batches(64, 1, 12), SelectionForm.ALL, false, 64);
+    SemiMasker masker = masker(1, source, new long[] {7}, List.of(3));
+    TestPlans.CountingSink sink = new TestPlans.CountingSink(2, masker, new int[] {0}, false, null);
+    IdSource target = new IdSource(3, script, batches(64, 1, 13), SelectionForm.ALL, false, 64);
+    MaskObserver observer = new MaskObserver(4, 1, target);
+    TestPlans.CountingSink targetSink =
+        new TestPlans.CountingSink(5, observer, new int[] {0}, false, null);
+    Pipeline producer =
+        new Pipeline(0, List.of(source, masker, sink), List.of(), DESCRIPTOR, List.of());
+    Pipeline consumer =
+        new Pipeline(
+            1, List.of(target, observer, targetSink), List.of(producer), DESCRIPTOR, List.of());
+    PhysicalPlan plan =
+        new PhysicalPlan(
+            targetSink,
+            List.of(producer, consumer),
+            TestPlans.byId(List.of(source, masker, sink, target, observer, targetSink)),
+            List.of("v"));
+    run(plan, 4, context -> {});
+    assertEquals(64, observer.observedCounts.size(), "every target batch was observed");
+    for (long count : observer.observedCounts) {
+      assertEquals(expected7.size(), count, "a target batch saw a partial mask");
+    }
   }
 
   @Test

@@ -196,19 +196,19 @@ public final class PhysicalMapper {
    */
   private void resolveMaskers(LogicalOperator root) {
     List<LogicalOperator> preorder = new ArrayList<>();
-    List<Integer> parents = new ArrayList<>();
-    preorder(root, -1, preorder, parents);
+    preorder(root, preorder);
     for (int id = 0; id < preorder.size(); id++) {
       if (!(preorder.get(id) instanceof LogicalOperator.SemiMasker masker)) {
         continue;
       }
-      List<Integer> targets;
+      SemiMaskTargets.Resolution resolution;
       try {
-        targets = SemiMaskTargets.resolve(root, id);
+        resolution = SemiMaskTargets.resolution(root, id);
       } catch (PlannerInvariantException unresolved) {
         throw SemiMasker.reject(
             "SEMI_MASKER on " + masker.key().render() + ": " + unresolved.getMessage());
       }
+      List<Integer> targets = resolution.targetIds();
       if (targets.isEmpty()) {
         throw SemiMasker.reject(
             "SEMI_MASKER on "
@@ -222,29 +222,14 @@ public final class PhysicalMapper {
         instances.add(preorder.get(target));
       }
       maskerTargets.put(masker, instances);
-      int current = parents.get(id);
-      while (preorder.get(current) instanceof LogicalOperator.SemiMasker
-          || preorder.get(current) instanceof LogicalOperator.Accumulate
-          || preorder.get(current) instanceof LogicalOperator.Flatten) {
-        current = parents.get(current);
-      }
-      String direction =
-          switch (preorder.get(current)) {
-            case LogicalOperator.HashJoin join -> join.sipInfo().direction().name();
-            case LogicalOperator.Intersect intersect -> intersect.sipInfo().direction().name();
-            default -> throw new PlannerInvariantException("SEMI_MASKER without a join root");
-          };
-      maskerDirections.put(masker, direction);
+      maskerDirections.put(masker, resolution.sipInfo().direction().name());
     }
   }
 
-  private static void preorder(
-      LogicalOperator operator, int parent, List<LogicalOperator> out, List<Integer> parents) {
-    int id = out.size();
+  private static void preorder(LogicalOperator operator, List<LogicalOperator> out) {
     out.add(operator);
-    parents.add(parent);
     for (LogicalOperator child : operator.children()) {
-      preorder(child, id, out, parents);
+      preorder(child, out);
     }
   }
 
@@ -659,10 +644,13 @@ public final class PhysicalMapper {
       listLayouts.add(layouts);
       listOutputs.add(targets);
     }
+    // The probe is registered right after its build sink, so it takes the next ID.
+    int buildId = nextId();
     HashJoinBuild buildSink =
         register(
             new HashJoinBuild(
-                nextId(),
+                buildId,
+                buildId + 1,
                 buildTop,
                 keyNames,
                 buildKeys,
@@ -676,9 +664,12 @@ public final class PhysicalMapper {
                 JoinHashTable.MAX_ROWS));
     sinkLayouts.put(buildSink, buildLayout);
     boolean singleState = flatGroupChunk >= 0 && output.group(flatGroupChunk).singleState();
+    if (nextId() != buildId + 1) {
+      throw new IllegalStateException("HASH_JOIN probe would not take ID " + (buildId + 1));
+    }
     return register(
         new HashJoinProbe(
-            nextId(),
+            buildId + 1,
             probeTop,
             buildSink,
             keyNames,
@@ -886,8 +877,10 @@ public final class PhysicalMapper {
 
   /**
    * Cuts the tree at sinks, adds the mask edges (a target's pipeline depends on its masker's), and
-   * orders the pipelines by a depth-first walk over the dependencies in native order, structural
-   * ones first (design D14).
+   * orders the pipelines by a depth-first walk that visits mask producers first, then structural
+   * dependencies in native order (design D14). For probe-to-build SIP this schedules the probe
+   * side's accumulate collector before the build side's own dependencies, as native schedules the
+   * join's third child first.
    *
    * <p>A resolved masker's pipeline ends at its join's build sink or accumulate collector, and its
    * targets lie in the opposite subtree of that join, so a mask edge never joins a pipeline to
@@ -956,13 +949,15 @@ public final class PhysicalMapper {
           "SEMI_MASKER dependencies form a cycle through the pipeline of #" + draft.sink.id());
     }
     draft.visiting = true;
+    for (Draft producer : draft.maskProducers) {
+      order(producer, pipelines);
+    }
     List<Pipeline> dependencies = new ArrayList<>();
     for (Draft dependency : draft.dependencies) {
       order(dependency, pipelines);
       dependencies.add(dependency.pipeline);
     }
     for (Draft producer : draft.maskProducers) {
-      order(producer, pipelines);
       if (!dependencies.contains(producer.pipeline)) {
         dependencies.add(producer.pipeline);
       }

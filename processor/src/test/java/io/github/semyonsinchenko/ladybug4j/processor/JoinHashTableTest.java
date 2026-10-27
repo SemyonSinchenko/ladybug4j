@@ -10,10 +10,13 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryLimitExceededExce
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
+import io.github.semyonsinchenko.ladybug4j.common.types.PhysicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionForm;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
+import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
+import io.github.semyonsinchenko.ladybug4j.function.hash.VectorHashFunctions;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
 import java.util.ArrayList;
@@ -40,6 +43,7 @@ class JoinHashTableTest {
     final JoinHashTable table;
     final DataChunk keys;
     final ValueVector[] keyVectors;
+    final ValueVector hashes;
     final long baseline = governor.outstandingBytes();
 
     Fixture(ExecutionOptions options, int keyCount, long rowLimit) {
@@ -66,6 +70,10 @@ class JoinHashTableTest {
             ValueVector.allocate(JoinTestPlans.ID, keys.capacity(), keys.state(), governor, scope);
         keys.setVector(k, keyVectors[k]);
       }
+      hashes =
+          ValueVector.allocate(
+              VectorLayout.fixedWidth(8, false), keys.capacity(), keys.state(), governor, scope);
+      keys.setVector(keyCount, hashes);
     }
 
     /** Appends {@code ids[k][row]} key tuples as one worker's partition and publishes it. */
@@ -90,8 +98,27 @@ class JoinHashTableTest {
         for (int i = 0; i < count; i++) {
           tuples[i] = i;
         }
+        hashes.setBaseAndCount(0, count);
+        VectorView hashView = hashes.view();
+        for (int k = 0; k < keyVectors.length; k++) {
+          if (k == 0) {
+            VectorHashFunctions.computeHash(
+                PhysicalTypeId.INTERNAL_ID, keyVectors[k], keys.state().selection(), hashView);
+          } else {
+            VectorHashFunctions.combineHash(
+                PhysicalTypeId.INTERNAL_ID, keyVectors[k], keys.state().selection(), hashView);
+          }
+        }
         partition.append(
-            views, flat, new VectorView[0], new int[0], tuples, count, new long[0], new int[0]);
+            views,
+            flat,
+            hashView,
+            new VectorView[0],
+            new int[0],
+            tuples,
+            count,
+            new long[0],
+            new int[0]);
       }
       return partition;
     }
@@ -190,8 +217,13 @@ class JoinHashTableTest {
     ValueVector vector =
         ValueVector.allocate(JoinTestPlans.ID, keys.capacity(), keys.state(), governor, scope);
     keys.setVector(0, vector);
+    ValueVector hashes =
+        ValueVector.allocate(
+            VectorLayout.fixedWidth(8, false), keys.capacity(), keys.state(), governor, scope);
+    keys.setVector(1, hashes);
     keys.reset(1);
     vector.openWriteView(0, 1).setId(0, 1, 1);
+    hashes.openWriteView(0, 1).setLong(0, JoinHashTable.idHash(1, 1));
     JoinHashTable table = new JoinHashTable(0, context, 1, List.of(), List.of(), false, 10);
     JoinHashTable.Partition partition = table.openPartition(small, 0, 0, 1);
     assertThrows(
@@ -200,6 +232,7 @@ class JoinHashTableTest {
             partition.append(
                 new VectorView[] {vector.view()},
                 new int[] {-1},
+                hashes.view(),
                 new VectorView[0],
                 new int[0],
                 new int[] {0},

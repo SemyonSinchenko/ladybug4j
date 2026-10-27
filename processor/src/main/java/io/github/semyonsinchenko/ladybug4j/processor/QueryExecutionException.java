@@ -1,5 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.processor;
 
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryLimitExceededException;
+
 /**
  * The deterministic failure of one execution: the first worker failure, wrapped with the failing
  * operator's and pipeline's IDs, or the stable cancellation diagnostic. No partial result is
@@ -15,6 +17,12 @@ public class QueryExecutionException extends RuntimeException {
 
   /** The stable diagnostic of a worker failure; the cause is the original exception. */
   public static final String FAILED = "LBJ-processor-execution-failed";
+
+  /**
+   * The stable diagnostic of a worker failure caused by the query memory limit; the cause chain
+   * holds the governor's {@link MemoryLimitExceededException}.
+   */
+  public static final String MEMORY_LIMIT = "LBJ-processor-memory-limit";
 
   /** The stable diagnostic of an external cancellation or interrupt. */
   public static final String CANCELLED = "LBJ-processor-execution-cancelled";
@@ -43,13 +51,36 @@ public class QueryExecutionException extends RuntimeException {
     this.pipelineId = pipelineId;
   }
 
+  /**
+   * Wraps a worker failure: {@link #MEMORY_LIMIT} when the governor denied an allocation anywhere
+   * in its cause chain, {@link #FAILED} otherwise.
+   */
   static QueryExecutionException failed(Throwable cause, int operatorId, int pipelineId) {
+    String diagnosticId = causedByMemoryLimit(cause) ? MEMORY_LIMIT : FAILED;
     return new QueryExecutionException(
-        FAILED,
-        FAILED + ": operator " + operatorId + " of pipeline " + pipelineId + " failed: " + cause,
+        diagnosticId,
+        diagnosticId
+            + ": operator "
+            + operatorId
+            + " of pipeline "
+            + pipelineId
+            + " failed: "
+            + cause,
         operatorId,
         pipelineId,
         cause);
+  }
+
+  private static boolean causedByMemoryLimit(Throwable failure) {
+    // Bounded: a cyclic cause chain is cut after a fixed depth.
+    Throwable cause = failure;
+    for (int depth = 0; cause != null && depth < 32; depth++) {
+      if (cause instanceof MemoryLimitExceededException) {
+        return true;
+      }
+      cause = cause.getCause();
+    }
+    return false;
   }
 
   static QueryExecutionException cancelled(int operatorId, int pipelineId) {

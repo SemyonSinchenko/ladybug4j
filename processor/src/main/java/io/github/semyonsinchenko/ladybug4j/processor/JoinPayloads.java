@@ -136,20 +136,89 @@ final class JoinPayloads {
       int window) {
     // resetForReuse left every row of the window valid; only nulls are written.
     VectorView view = out.openWriteView(0, window);
-    boolean nullable = view.layout().nullable();
+    if (view.layout().nullable()) {
+      writeNulls(table, column, rows, positions, count, view);
+    }
+    // One dispatch per batch: each kind and width has its own counted loop.
+    int mask = table.chunkMask;
+    switch (kind) {
+      case FIXED -> {
+        switch (width) {
+          case 8 -> {
+            for (int i = 0; i < count; i++) {
+              int row = rows[i];
+              long local = row & mask;
+              view.setLong(
+                  positions[i],
+                  table.payloadChunk(row).values(column).get(SelectionEdits.LE_LONG, local << 3));
+            }
+          }
+          case 4 -> {
+            for (int i = 0; i < count; i++) {
+              int row = rows[i];
+              long local = row & mask;
+              view.setInt(
+                  positions[i],
+                  table.payloadChunk(row).values(column).get(SelectionEdits.LE_INT, local << 2));
+            }
+          }
+          case 2 -> {
+            for (int i = 0; i < count; i++) {
+              int row = rows[i];
+              long local = row & mask;
+              view.setShort(
+                  positions[i], table.payloadChunk(row).values(column).get(LE_SHORT, local << 1));
+            }
+          }
+          default -> {
+            for (int i = 0; i < count; i++) {
+              int row = rows[i];
+              long local = row & mask;
+              view.setByte(
+                  positions[i],
+                  table.payloadChunk(row).values(column).get(ValueLayout.JAVA_BYTE, local));
+            }
+          }
+        }
+      }
+      case BOOLEAN -> {
+        for (int i = 0; i < count; i++) {
+          int row = rows[i];
+          long local = row & mask;
+          view.setBoolean(
+              positions[i],
+              table.payloadChunk(row).values(column).get(ValueLayout.JAVA_BYTE, local) != 0);
+        }
+      }
+      case INTERNAL_ID -> {
+        for (int i = 0; i < count; i++) {
+          int row = rows[i];
+          RowBuffer chunk = table.payloadChunk(row);
+          long at = (long) (row & mask) << 3;
+          view.setId(
+              positions[i],
+              chunk.values(column).get(SelectionEdits.LE_LONG, at),
+              chunk.offsets(column).get(SelectionEdits.LE_LONG, at));
+        }
+      }
+      case STRING -> throw new IllegalStateException("a string payload is not fixed-width");
+    }
+    return (long) (kind == RowBuffer.Kind.INTERNAL_ID ? 16 : width) * count;
+  }
+
+  /**
+   * Marks the null build values' output rows; a null row's value bytes are written too but stay
+   * unreachable behind the validity bit.
+   */
+  private static void writeNulls(
+      JoinHashTable table, int column, int[] rows, int[] positions, int count, VectorView view) {
     int mask = table.chunkMask;
     for (int i = 0; i < count; i++) {
       int row = rows[i];
-      RowBuffer chunk = table.payloadChunk(row);
-      long local = row & mask;
-      int position = positions[i];
-      if (nullable && !Validity.isValid(chunk.validity(column), local)) {
-        view.setNull(position);
-        continue;
+      if (!Validity.isValid(table.payloadChunk(row).validity(column), row & mask)) {
+        view.setNull(positions[i]);
       }
-      writeValue(kind, width, chunk, column, local, view, position);
     }
-    return (long) (kind == RowBuffer.Kind.INTERNAL_ID ? 16 : width) * count;
   }
 
   /**

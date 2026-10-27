@@ -104,7 +104,7 @@ class ReadOnlyApiTest {
   }
 
   @Test
-  void aHashJoinQueryExecutesAndAnAggregateQueryFailsAtPrepare() throws IOException {
+  void aHashJoinQueryExecutesAndAggregateAndIntersectQueriesFailAtPrepare() throws IOException {
     String join =
         "MATCH (p:Person)-[:personIsLocatedIn]->(pl:Place) WHERE pl.name = 'Place_7' "
             + "RETURN p.ID, pl.name";
@@ -124,6 +124,13 @@ class ReadOnlyApiTest {
       UnsupportedFeatureException failure =
           assertThrows(UnsupportedFeatureException.class, () -> connection.prepare(aggregate));
       assertEquals("LBJ-processor-aggregate", failure.diagnosticId());
+      // A triangle closes with a worst-case-optimal intersect, deferred to a later stage.
+      String triangle =
+          "MATCH (a:Person)-[:knows]->(b:Person)-[:knows]->(c:Person), (a)-[:knows]->(c) "
+              + "RETURN a.ID, b.ID, c.ID";
+      UnsupportedFeatureException intersect =
+          assertThrows(UnsupportedFeatureException.class, () -> connection.prepare(triangle));
+      assertEquals("LBJ-processor-intersect", intersect.diagnosticId());
     }
   }
 

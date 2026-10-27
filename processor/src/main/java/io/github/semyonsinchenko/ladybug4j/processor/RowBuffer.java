@@ -28,7 +28,9 @@ import java.util.Map;
  * CopyReason#GROW}.
  *
  * <p>The hash-join build stores its payload columns and list payload groups in row buffers too
- * (design D10); its chunks start at their fixed capacity, so they never grow by copying.
+ * (design D10). Its payload chunks start at their fixed row capacity, so their fixed-width, ID, and
+ * string-offset columns never grow; string bytes and list stores grow geometrically like any row
+ * buffer.
  *
  * <p>Lifetime: written by one worker, then handed to the sink's shared state at combine and read by
  * any thread after the task joined. Owners are registered in the worker's {@code SINK} scope; the
