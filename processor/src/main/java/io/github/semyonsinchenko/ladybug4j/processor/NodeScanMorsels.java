@@ -28,6 +28,7 @@ final class NodeScanMorsels implements OperatorSharedState {
   private final long[] starts;
   private final long[] ends;
   private final AtomicInteger cursor = new AtomicInteger();
+  private MaskBindings masks = MaskBindings.NONE;
 
   private NodeScanMorsels(int[] tableIndexes, long[] starts, long[] ends) {
     this.tableIndexes = tableIndexes;
@@ -76,6 +77,21 @@ final class NodeScanMorsels implements OperatorSharedState {
       }
     }
     return new NodeScanMorsels(tableIndexes, starts, ends);
+  }
+
+  /** Attaches the semi masks of the scan's tables; set once, before any worker starts. */
+  void bindMasks(MaskBindings masks) {
+    this.masks = masks;
+  }
+
+  /** The semi masks of the scan's tables. */
+  MaskBindings masks() {
+    return masks;
+  }
+
+  @Override
+  public void close() {
+    masks.close();
   }
 
   /** The next morsel's index, or -1 when every morsel was handed out. */

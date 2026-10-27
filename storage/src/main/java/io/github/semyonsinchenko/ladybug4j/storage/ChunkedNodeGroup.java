@@ -293,7 +293,9 @@ public final class ChunkedNodeGroup {
       return 0;
     }
     if (mask != null) {
-      visible = intersectMask(positions, visible, startNodeOffset, mask);
+      int masked = intersectMask(positions, visible, startNodeOffset, mask);
+      state.metrics.recordRowsDroppedBySemiMask(visible - masked);
+      visible = masked;
       if (visible == 0) {
         return 0;
       }

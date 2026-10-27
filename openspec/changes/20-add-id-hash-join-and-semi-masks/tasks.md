@@ -1,0 +1,45 @@
+# Tasks
+
+## 1. Native facts, design gaps, and fixtures
+
+- [x] 1.1 Re-read at `v0.21.1` (`git -C ladybug show v0.21.1:<path>`) every native fact in design Context, plus the probe-side facts it still lacks: the hash-join schema flatten rule (`plan_join_order`/`append_hash_join` key and payload flatness), `HashJoinProbe` flat and unflat output, `SemiMasker` and its mask representation, mask consumption in `ScanNodeTable` and `ScanRelTable`, and the pipeline dependency created for each `SIPDependency`. Record each with path, line, and text in `fixtures/native-v47/pipeline/pipeline-fixture-manifest.json` `nativeFacts`. Verify that `python3 tools/generate-pipeline-fixtures.py --check` re-validates every cited line against the tag.
+- [x] 1.2 Close the design gaps named in design Context before task group 4: add decisions to design.md for the semi-mask encoding and its node-group-aligned word layout, mask merge across workers, mask consumers in node scans and extensions, the pipeline dependency shape for build-to-probe and probe-to-build SIP (including the probe-side accumulate), and the profiler and `EXPLAIN` fields. Verify that every requirement of the `processor/id-hash-join` spec delta is covered by a design decision, and that `openspec validate 20-add-id-hash-join-and-semi-masks --strict` passes.
+- [x] 1.3 Extend the `:main` benchmark operator-variant audit (`benchmark-operator-variants.txt`) with hash-join key kinds, flatness of the probe key, build uniqueness, SIP direction, and semi-mask target types. Verify that every variant in the 30 optimized plans is either covered by this stage or named as a placeholder (non-ID keys, non-`INNER` joins, intersect), and that any uncovered variant is resolved in design.md before task group 2.
+- [x] 1.4 Extend `tools/generate-pipeline-fixtures.py` with a fixed list of benchmark-shaped hash-join queries (neighbour-property join, duplicate build keys, a two-key cycle, an empty build side, and a SIP plan) captured through the released `liblbug` `v0.21.1` with explicit timeouts. Verify that `--check` regenerates equal results and that `--check-offline` passes in Gradle `check` without the checkout or the oracle.
+
+## 2. Join table build
+
+- [x] 2.1 Implement the off-heap SoA build row store with power-of-two chunks, per-worker chunk lists, and pointer-list combine (design D3), with the chunk shift in `ExecutionOptions`. Verify with unit tests that rows of several workers keep their global row IDs after combine, that every chunk is governor-accounted and released exactly once, that a governor denial during append fails without leaking, and that a heap-object count test shows no growth with row count.
+- [x] 2.2 Implement the chained directory with the 16-bit tag filter and LIFO chains (design D4), the int32 row-ID limit (design D5), and null-key discard. Verify with unit tests for empty builds, all-duplicate builds, multi-key collisions, tag-filter rejection, tables of mixed node table IDs, the row-limit diagnostic with full cleanup, and that finalize runs exactly once.
+- [x] 2.3 Implement the direct-address variant with finalize-time selection and duplicate fallback (design D2), with the density constant and a direct-variant switch in `ExecutionOptions`. Verify with unit tests that a unique dense single-table build chooses it, that the first duplicate, a second table ID, a second key, or a sparse range chooses the chained table, and that both variants answer every lookup identically.
+
+## 3. Probe and hash join mapping
+
+- [x] 3.1 Implement the probe loop over reusable per-worker scratch for both variants (design D6), using `VectorHashFunctions` and `VectorKeyEquality.equalsAt`, with flat full-chain output across batches and unflat first-match output as a factorized group. Verify with unit tests for duplicate matches spanning several output batches, multi-key cycle closure, null probe keys, equal offsets in different tables, and all three selection forms, plus an `AllocationBudget` test for each variant.
+- [x] 3.2 Map logical `INNER` ID-keyed `HashJoin` to the build sink and probe operator in `PhysicalMapper`, with the build pipeline as a dependency of the probe pipeline and the native flatten rule; keep non-ID keys and other join types on the `LBJ-processor-hash-join` diagnostic. Verify with mapper tests for the neighbour-property, multi-key, and stacked-join shapes, deterministic mapping and explain goldens, and rejection before snapshot, governor reservation, or task scheduling.
+- [x] 3.3 Add the join profile counters (build rows, table bytes, variant, probe rows, matches, flattened rows) and `EXPLAIN` join keys and sides, per the design decisions from 1.2. Verify that the counters match the work and are equal with 1 and 4 workers, and that profiling leaves the probe allocation budget unchanged.
+- [x] 3.4 Add the join failure, cancellation, timeout, and memory-limit tests: a probe failure after finalize, cancellation during build, a governor limit below the build size, and an empty build and an empty probe side. Verify that every case returns no partial result and that native bytes, leases, pins, and the snapshot return to their baselines with no reported leak.
+
+## 4. Semi masks
+
+- [x] 4.1 Implement the `SemiMasker` producer and mask merge per the design from 1.2. Verify that its output equals its input including factorization, that a multi-worker mask is the exact union of worker masks, that a multi-table key produces one mask per table, that null keys set no bit, and that an `AllocationBudget` test passes.
+- [x] 4.2 Implement mask consumption in `ScanNodeTable`, skipping empty node groups and ranges before property I/O, and in `ScanRelTable` as a neighbour filter preserving packed slices and the unflat neighbour group. Verify on `node-scan` and `csr-scan-db` fixtures that masked output equals the unmasked output filtered by the mask, that skipped groups read no property page, that an empty mask emits nothing, and that `AllocationBudget` tests pass for both consumers.
+- [x] 4.3 Map semi maskers and their targets from the plan's SIP fields, with producer-before-consumer pipeline dependencies for both directions and a stable diagnostic for an unresolved target or a dependency cycle. Verify with mapper tests that a SIP-free plan has no producer or consumer, that build-to-probe and probe-to-build plans have the expected dependencies in explain output, and that multi-worker runs never start a targeted morsel before its mask is merged.
+- [x] 4.4 Add mask profile counters (set offsets, density, groups and pages skipped, rows and edges filtered) and the `EXPLAIN` SIP direction and targets. Verify on the benchmark fixture database that each SIP fragment returns the same multiset with and without its masks and reports fewer targeted scan rows or expanded edges where the producer side filters keys.
+
+## 5. End-to-end equivalence and contracts
+
+- [x] 5.1 Extend `BenchmarkFragmentEquivalenceTest` so fragments may contain hash joins and semi maskers. Verify that every such fragment of the 30 optimized plans runs with 1 and 4 workers, with the direct variant allowed and disabled, and that each multiset equals `LogicalPlanInterpreter` on the loaded graph.
+- [x] 5.2 Extend the native-oracle test over `pipeline-fixture-manifest.json` with the hash-join queries from 1.4. Verify that each maps without a deferred operator and equals the captured native result with 1 and 4 workers, and that a query still needing an aggregate or intersect fails at prepare with that operator's diagnostic.
+- [x] 5.3 Update `ProcessorContracts` (hash join narrowed to non-ID keys and non-`INNER` joins, semi masker implemented), the `OwnershipMetadataTest` rows for the join table and masks, and the placeholder audit rows. Verify that `ProcessorContractsTest`, `OwnershipMetadataTest`, and `ProposalPlaceholderAuditTest` pass.
+- [x] 5.4 Run one focused, bounded JMH smoke case (neighbour-property hash join on `benchmark-small-db`, direct and chained variants, with and without SIP) with the GC profiler. Record time and allocation per operation with the exact scope in design.md implementation notes, set the density constant from it, and do not present it as a benchmark conclusion.
+
+## 6. Documentation and gates
+
+- [x] 6.1 Update the README placeholder statement to generic value-keyed hash join, `docs/architecture-map.md`, `AGENTS.md`'s current-state paragraph, and the regenerated `support-matrix.json` and `build-manifest.json`. Verify that `ArchitectureMapTest` and `SupportMatrixTest` pass.
+- [x] 6.2 Run the gates: `timeout 600s ./gradlew checkFormat --no-daemon`, `timeout 600s ./gradlew check --no-daemon`, and `git diff --check`. Verify that all pass. Report that no full JMH suite, large fuzz budget, or AWS benchmark was run.
+
+## Workflow follow-up
+
+- Archive the change once review is satisfied, syncing the `processor/id-hash-join` and `processor/pipeline-runtime` specs.
+- Deliver the implementation, fixtures with manifests, archived documents, and regenerated matrices in one atomic commit from the host, and verify that the committed tree builds on its own.

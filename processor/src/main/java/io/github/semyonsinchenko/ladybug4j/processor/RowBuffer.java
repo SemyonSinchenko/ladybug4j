@@ -27,6 +27,9 @@ import java.util.Map;
  * appended byte is counted as a {@link CopyReason#RESULT} copy and every growth as {@link
  * CopyReason#GROW}.
  *
+ * <p>The hash-join build stores its payload columns and list payload groups in row buffers too
+ * (design D10); its chunks start at their fixed capacity, so they never grow by copying.
+ *
  * <p>Lifetime: written by one worker, then handed to the sink's shared state at combine and read by
  * any thread after the task joined. Owners are registered in the worker's {@code SINK} scope; the
  * buffer holds one lease per owner. {@link #adoptResultRetains} swaps those leases for result
@@ -73,12 +76,23 @@ final class RowBuffer implements AutoCloseable {
   private final MemoryScope scope;
   private final MemoryMetrics metrics;
   private final Column[] columns;
+  private final long initialRows;
   private long rows;
   private long capacity;
   private long copiedBytes;
   private boolean closed;
 
   RowBuffer(List<VectorLayout> layouts, MemoryGovernor governor, MemoryScope scope) {
+    this(layouts, governor, scope, INITIAL_ROWS);
+  }
+
+  /** A buffer whose first allocation holds {@code initialRows} rows. */
+  RowBuffer(
+      List<VectorLayout> layouts, MemoryGovernor governor, MemoryScope scope, long initialRows) {
+    if (initialRows < 1) {
+      throw new IllegalArgumentException("initialRows must be positive: " + initialRows);
+    }
+    this.initialRows = initialRows;
     this.governor = governor;
     this.scope = scope;
     this.metrics = governor.metrics();
@@ -310,6 +324,53 @@ final class RowBuffer implements AutoCloseable {
     }
   }
 
+  /** The storage kind of column {@code column}. */
+  Kind kind(int column) {
+    return columns[column].kind;
+  }
+
+  /** The value width in bytes of a fixed-width column. */
+  int width(int column) {
+    return columns[column].width;
+  }
+
+  /**
+   * The values segment of a column: fixed-width values, one byte per Boolean, or the table IDs of
+   * an internal-ID column. Valid until the next append that grows the buffer.
+   */
+  MemorySegment values(int column) {
+    return columns[column].values.segment;
+  }
+
+  /** The node offsets of an internal-ID column, or the int64 end offsets of a string column. */
+  MemorySegment offsets(int column) {
+    return columns[column].offsets.segment;
+  }
+
+  /** The UTF-8 bytes of a string column. */
+  MemorySegment bytes(int column) {
+    return columns[column].bytes.segment;
+  }
+
+  /** The Arrow-polarity validity bitmap of a column. */
+  MemorySegment validity(int column) {
+    return columns[column].validity.segment;
+  }
+
+  /** The native bytes this buffer holds, over every column buffer. */
+  long allocatedBytes() {
+    long total = 0;
+    for (Column column : columns) {
+      total += size(column.values) + size(column.offsets) + size(column.bytes);
+      total += size(column.validity);
+    }
+    return total;
+  }
+
+  private static long size(Buffer buffer) {
+    return buffer.segment == null ? 0 : buffer.segment.byteSize();
+  }
+
   boolean isNull(long row, int column) {
     return !Validity.isValid(columns[column].validity.segment, row);
   }
@@ -350,7 +411,7 @@ final class RowBuffer implements AutoCloseable {
     if (needed <= capacity) {
       return;
     }
-    long next = Math.max(INITIAL_ROWS, capacity);
+    long next = Math.max(initialRows, capacity);
     while (next < needed) {
       next = MemorySizes.checkedMultiply(next, 2);
     }

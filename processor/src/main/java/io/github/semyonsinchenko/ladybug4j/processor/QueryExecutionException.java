@@ -19,6 +19,15 @@ public class QueryExecutionException extends RuntimeException {
   /** The stable diagnostic of an external cancellation or interrupt. */
   public static final String CANCELLED = "LBJ-processor-execution-cancelled";
 
+  /** The stable diagnostic of a hash-join build above the int32 row-ID limit. */
+  public static final String JOIN_ROW_LIMIT = "LBJ-processor-hash-join-row-limit";
+
+  /**
+   * The stable diagnostic of a duplicate build key in a join whose unflat probe key requires a
+   * unique build side.
+   */
+  public static final String JOIN_DUPLICATE_KEY = "LBJ-processor-hash-join-duplicate-key";
+
   /** The operator ID of a failure raised outside an operator. */
   public static final int NO_OPERATOR = -1;
 
@@ -47,6 +56,17 @@ public class QueryExecutionException extends RuntimeException {
     return new QueryExecutionException(
         CANCELLED,
         CANCELLED + ": the execution was cancelled (pipeline " + pipelineId + ")",
+        operatorId,
+        pipelineId,
+        null);
+  }
+
+  /** A deterministic rejection with its own stable diagnostic; {@code detail} names the cause. */
+  static QueryExecutionException rejected(
+      String diagnosticId, String detail, int operatorId, int pipelineId) {
+    return new QueryExecutionException(
+        diagnosticId,
+        diagnosticId + ": operator " + operatorId + " of pipeline " + pipelineId + ": " + detail,
         operatorId,
         pipelineId,
         null);

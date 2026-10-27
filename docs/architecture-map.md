@@ -389,7 +389,7 @@ native counterpart to claim.
 | `LBJ-processor-factorized-table-scan` | `processor.FactorizedTableScan` | `src/processor/operator/table_scan/ftable_scan_function.cpp` | accumulated-table scan source |
 | `LBJ-processor-filter` | `processor.Filter` | `src/processor/operator/filter.cpp` | in-place predicate filter |
 | `LBJ-processor-flatten` | `processor.Flatten` | `src/processor/operator/flatten.cpp` | one position at a time, selection restored |
-| `LBJ-processor-hash-join` | `processor.HashJoin` | `src/processor/operator/hash_join` | deferred to stage 20 |
+| `LBJ-processor-hash-join` | `processor.HashJoin` | `src/processor/operator/hash_join` | inner join on node internal IDs: `HashJoinBuild` sink, `HashJoinProbe`, `JoinHashTable` (direct or chained); other keys and join types deferred |
 | `LBJ-processor-intersect` | `processor.Intersect` | `src/processor/operator/intersect` | deferred |
 | `LBJ-processor-limit` | `processor.Limit` | `src/processor/operator/limit.cpp` | shared-counter limit |
 | `LBJ-processor-multiplicity-reducer` | `processor.MultiplicityReducer` | `src/processor/operator/multiplicity_reducer.cpp` | re-emits multiplicity times |
@@ -413,10 +413,10 @@ native counterpart to claim.
 | `LBJ-processor-result-set` | `processor.ResultSet` | `src/include/processor/result/result_set.h` | groups chunks, multiplicities, factorization domains |
 | `LBJ-processor-result-set-descriptor` | `processor.ResultSetDescriptor` | `src/include/processor/result/result_set_descriptor.h` | one chunk per factorization group |
 | `LBJ-processor-result-set-pool` | `processor.ResultSetPool` | result-set reuse surface of `src/include/processor/result/result_set.h` | bounded result slots on the common chunk-pool slot protocol; no second owning hierarchy |
-| `LBJ-processor-scan-node-table` | `processor.ScanNodeTable` | `src/processor/operator/scan/scan_node_table.cpp` | node-group morsel scan |
-| `LBJ-processor-scan-rel-table` | `processor.ScanRelTable` | `src/processor/operator/scan/scan_rel_table.cpp` | CSR extend |
+| `LBJ-processor-scan-node-table` | `processor.ScanNodeTable` | `src/processor/operator/scan/scan_node_table.cpp` | node-group morsel scan with semi-mask skips |
+| `LBJ-processor-scan-rel-table` | `processor.ScanRelTable` | `src/processor/operator/scan/scan_rel_table.cpp` | CSR extend with semi-mask neighbor filter |
 | `LBJ-processor-secondary-index-scan` | `processor.SecondaryIndexScan` | `src/processor/operator/index_lookup.cpp` | deferred |
-| `LBJ-processor-semi-masker` | `processor.SemiMasker` | `src/processor/operator/semi_masker.cpp` | deferred to stage 20 |
+| `LBJ-processor-semi-masker` | `processor.SemiMasker` | `src/processor/operator/semi_masker.cpp` | node-key masks of node scans and extensions, merged at finalize; other key and target types deferred |
 | `LBJ-processor-sink` | `processor.Sink` | `src/include/processor/operator/sink.h` | pipeline-ending instance |
 | `LBJ-processor-skip` | `processor.Skip` | `src/processor/operator/skip.cpp` | shared-counter skip |
 | `LBJ-processor-storage-view` | `processor.StorageView` | storage manager and catalog of `src/include/storage` | tables and indexes a plan reads |

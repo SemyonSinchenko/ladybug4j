@@ -2,10 +2,14 @@ package io.github.semyonsinchenko.ladybug4j.main.pipeline;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.InternalId;
+import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.main.binder.BinderFixtures;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperatorType;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalPlan;
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -15,13 +19,16 @@ import java.util.Map;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DynamicTest;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestFactory;
 
 /**
- * The native-oracle check of stage 19 (tasks 1.3 and 6.3): every hash-join-free query of {@code
- * fixtures/native-v47/pipeline/pipeline-fixture-manifest.json} maps without a deferred operator,
- * and its result multiset with 1 and 4 workers equals the result the released {@code liblbug}
- * v0.21.1 returned on the same database, rendered as the native value printer renders it.
+ * The native-oracle check (stage 19 tasks 1.3 and 6.3, stage 20 task 5.2): every query of {@code
+ * fixtures/native-v47/pipeline/pipeline-fixture-manifest.json}, including the ID-keyed hash-join
+ * and semi-masker queries, maps without a deferred operator, and its result multiset with 1 and 4
+ * workers equals the result the released {@code liblbug} v0.21.1 returned on the same database,
+ * rendered as the native value printer renders it. Queries still needing an aggregate or an
+ * intersect fail at prepare with that operator's diagnostic.
  */
 class NativeOracleTest {
 
@@ -72,6 +79,26 @@ class NativeOracleTest {
               }));
     }
     return tests;
+  }
+
+  @Test
+  void queriesStillNeedingAnAggregateOrAnIntersectFailAtPrepareWithTheirDiagnostic() {
+    UnsupportedFeatureException aggregate =
+        assertThrows(
+            UnsupportedFeatureException.class,
+            () -> fixture.map(PipelineFixture.benchmarkQuery(12)));
+    assertEquals("LBJ-processor-aggregate", aggregate.diagnosticId());
+    LogicalOperator intersectJoin =
+        PhysicalMappingTest.find(
+            fixture.optimize(PipelineFixture.benchmarkQuery(30)).root(),
+            operator ->
+                operator instanceof LogicalOperator.HashJoin join
+                    && PhysicalMappingTest.find(
+                            join, child -> child.type() == LogicalOperatorType.INTERSECT)
+                        != null);
+    UnsupportedFeatureException intersect =
+        assertThrows(UnsupportedFeatureException.class, () -> fixture.mapFragment(intersectJoin));
+    assertEquals("LBJ-processor-intersect", intersect.diagnosticId());
   }
 
   /** Rows rendered as the native value printer renders them; NULL stays null. */

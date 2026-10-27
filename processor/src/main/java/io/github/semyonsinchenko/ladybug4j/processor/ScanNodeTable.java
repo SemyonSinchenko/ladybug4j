@@ -6,6 +6,7 @@ import io.github.semyonsinchenko.ladybug4j.storage.ColumnPredicateSet;
 import io.github.semyonsinchenko.ladybug4j.storage.NodeTable;
 import io.github.semyonsinchenko.ladybug4j.storage.NodeTableScanState;
 import io.github.semyonsinchenko.ladybug4j.storage.ScanMetrics;
+import io.github.semyonsinchenko.ladybug4j.storage.SemiMask;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -17,6 +18,11 @@ import java.util.Map;
  * batches. The internal ID and the projected properties are written into vector slots {@code [0,
  * k)} of the node's chunk; committed visibility and pushed column predicates are applied by the
  * storage scan state.
+ *
+ * <p>A scan targeted by semi maskers reads, per table, their merged mask (design D13): a morsel
+ * whose offset range holds no masked offset is skipped before its storage range opens, and the
+ * storage scan state skips empty 2048-row ranges and intersects rows with the mask before decoding
+ * any column.
  *
  * <p>Pushed predicates are zone-map hints: the planner keeps a filter applying the same conjunct,
  * so a predicate storage cannot take is simply not pushed.
@@ -73,10 +79,14 @@ public final class ScanNodeTable implements PhysicalOperator {
   @Override
   public OperatorSharedState createSharedState(ExecutionContext context) {
     List<NodeTable> handles = new ArrayList<>(tables.size());
-    for (TableScan scan : tables) {
-      handles.add(scan.table());
+    long[] tableIds = new long[tables.size()];
+    for (int t = 0; t < tables.size(); t++) {
+      handles.add(tables.get(t).table());
+      tableIds[t] = tables.get(t).table().tableId();
     }
-    return NodeScanMorsels.plan(handles, context.options().maxThreads());
+    NodeScanMorsels morsels = NodeScanMorsels.plan(handles, context.options().maxThreads());
+    morsels.bindMasks(MaskBindings.resolve(context, context.maskersOf(id), tableIds));
+    return morsels;
   }
 
   @Override
@@ -142,7 +152,7 @@ public final class ScanNodeTable implements PhysicalOperator {
                     worker.snapshot(),
                     table.columnIds(),
                     table.predicates(),
-                    null,
+                    morsels.masks().mask(tableIndex),
                     worker.governor(),
                     worker.scope());
         scans[tableIndex] = scan;
@@ -172,9 +182,16 @@ public final class ScanNodeTable implements PhysicalOperator {
           current = null;
           return false;
         }
-        current = open(morsels.tableIndex(morsel));
-        current.openRange(morsels.start(morsel), morsels.end(morsel));
+        int tableIndex = morsels.tableIndex(morsel);
         profile.add(QueryProfile.Metric.MORSELS, operatorId, 1);
+        SemiMask mask = morsels.masks().mask(tableIndex);
+        if (mask != null && !mask.anyMasked(morsels.start(morsel), morsels.end(morsel))) {
+          current = null;
+          profile.add(QueryProfile.Metric.MASK_GROUPS_SKIPPED, operatorId, 1);
+          continue;
+        }
+        current = open(tableIndex);
+        current.openRange(morsels.start(morsel), morsels.end(morsel));
       }
     }
 
@@ -212,6 +229,14 @@ public final class ScanNodeTable implements PhysicalOperator {
     profile.add(QueryProfile.Metric.BYTES_READ, operatorId, metrics.bytesRead());
     profile.add(QueryProfile.Metric.BYTES_DECOMPRESSED, operatorId, metrics.bytesDecompressed());
     profile.add(QueryProfile.Metric.PAGES_READ, operatorId, metrics.pagesRead());
+    profile.add(
+        QueryProfile.Metric.MASK_PAGES_SKIPPED,
+        operatorId,
+        metrics.pagesSkipped(ScanMetrics.SkipReason.SEMI_MASK_EMPTY));
+    profile.add(
+        QueryProfile.Metric.MASK_ROWS_FILTERED, operatorId, metrics.rowsDroppedBySemiMask());
+    profile.add(
+        QueryProfile.Metric.MASK_EDGES_FILTERED, operatorId, metrics.rowsDroppedByNeighborMask());
     profile.add(
         QueryProfile.Metric.BYTES_COPIED, operatorId, metrics.snapshot().bytesCopiedTotal());
   }

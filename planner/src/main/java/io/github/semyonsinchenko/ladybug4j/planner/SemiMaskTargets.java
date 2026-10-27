@@ -36,13 +36,24 @@ public final class SemiMaskTargets {
    *     join node ID
    */
   public static List<Integer> resolve(LogicalPlan plan, int maskerId) {
-    if (!(plan.operator(maskerId) instanceof SemiMasker masker)) {
+    return resolve(plan.root(), maskerId);
+  }
+
+  /**
+   * {@link #resolve(LogicalPlan, int)} over the subtree rooted at {@code root}, whose pre-order
+   * positions are the operator IDs; the physical mapper resolves plan fragments this way.
+   */
+  public static List<Integer> resolve(LogicalOperator root, int maskerId) {
+    List<LogicalOperator> operators = new ArrayList<>();
+    preorder(root, operators);
+    if (maskerId < 0
+        || maskerId >= operators.size()
+        || !(operators.get(maskerId) instanceof SemiMasker masker)) {
       throw new PlannerInvariantException("operator #" + maskerId + " is not a SEMI_MASKER");
     }
-    List<LogicalOperator> operators = plan.operators();
     int[] parent = new int[operators.size()];
     int[] size = new int[operators.size()];
-    index(plan.root(), 0, -1, parent, size);
+    index(root, 0, -1, parent, size);
 
     int below = maskerId;
     int current = parent[maskerId];
@@ -126,6 +137,13 @@ public final class SemiMaskTargets {
               && masker.targetRelNames().contains(extend.rel().uniqueName());
       default -> false;
     };
+  }
+
+  private static void preorder(LogicalOperator operator, List<LogicalOperator> out) {
+    out.add(operator);
+    for (LogicalOperator child : operator.children()) {
+      preorder(child, out);
+    }
   }
 
   /** Fills the parent and subtree size of every pre-order position; returns the next position. */

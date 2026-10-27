@@ -69,6 +69,25 @@ public final class SemiMask {
     }
   }
 
+  /** Marks every offset {@code other} marks; both masks must cover the same offsets. */
+  public void union(SemiMask other) {
+    if (other.maxOffset != maxOffset) {
+      throw new IllegalArgumentException(
+          "mask ranges differ: [0, " + maxOffset + "] and [0, " + other.maxOffset + "]");
+    }
+    long count = 0;
+    for (int word = 0; word < words.length; word++) {
+      words[word] |= other.words[word];
+      count += Long.bitCount(words[word]);
+    }
+    maskedCount = count;
+  }
+
+  /** The heap bytes of the bitmap words. */
+  public long byteSize() {
+    return (long) words.length * Long.BYTES;
+  }
+
   /** Whether one offset is masked. */
   public boolean isMasked(long offset) {
     requireInRange(offset);

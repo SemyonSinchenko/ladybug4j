@@ -12,6 +12,9 @@ import java.util.List;
  * plan is immutable and holds no execution state, so it can be executed more than once, each time
  * with a fresh {@link ExecutionContext}.
  *
+ * <p>The plan also records, per operator, the semi maskers targeting it, derived from each masker's
+ * resolved targets; mask targets read it when their pipeline starts.
+ *
  * <p>Lifetime: fixed once mapped ({@code IMMUTABLE_PLAN}).
  */
 public final class PhysicalPlan {
@@ -20,6 +23,7 @@ public final class PhysicalPlan {
   private final List<Pipeline> pipelines;
   private final PhysicalOperator[] operatorsById;
   private final List<String> columnNames;
+  private final int[][] maskersByTarget;
 
   PhysicalPlan(
       PhysicalOperator root,
@@ -30,6 +34,21 @@ public final class PhysicalPlan {
     this.pipelines = List.copyOf(pipelines);
     this.operatorsById = operatorsById.toArray(PhysicalOperator[]::new);
     this.columnNames = List.copyOf(columnNames);
+    List<List<Integer>> maskers = new ArrayList<>();
+    for (int id = 0; id < this.operatorsById.length; id++) {
+      maskers.add(new ArrayList<>());
+    }
+    for (PhysicalOperator operator : this.operatorsById) {
+      if (operator instanceof SemiMasker masker) {
+        for (int target : masker.targetIds()) {
+          maskers.get(target).add(masker.id());
+        }
+      }
+    }
+    this.maskersByTarget = new int[operatorsById.size()][];
+    for (int id = 0; id < maskersByTarget.length; id++) {
+      maskersByTarget[id] = maskers.get(id).stream().mapToInt(Integer::intValue).toArray();
+    }
   }
 
   /** The root result collector. */
@@ -50,6 +69,11 @@ public final class PhysicalPlan {
   /** The operator with mapper ID {@code id}. */
   public PhysicalOperator operator(int id) {
     return operatorsById[id];
+  }
+
+  /** The semi maskers whose masks operator {@code id} reads, in ID order; empty for most. */
+  int[] maskersOf(int id) {
+    return maskersByTarget[id];
   }
 
   /** The result column names, in output order. */
@@ -88,7 +112,18 @@ public final class PhysicalPlan {
       List<PhysicalOperator> operators = pipeline.operators();
       for (int i = operators.size() - 1; i >= 0; i--) {
         PhysicalOperator operator = operators.get(i);
-        lines.add("  #" + operator.id() + " " + operator.type().name() + " " + operator.describe());
+        String masked =
+            maskersByTarget[operator.id()].length == 0
+                ? ""
+                : " maskedBy=" + java.util.Arrays.toString(maskersByTarget[operator.id()]);
+        String description = operator.describe();
+        lines.add(
+            "  #"
+                + operator.id()
+                + " "
+                + operator.type().name()
+                + (description.isEmpty() ? "" : " " + description)
+                + masked);
       }
       for (int c = 0; c < pipeline.descriptor().chunks().size(); c++) {
         ResultSetDescriptor.ChunkDescriptor chunk = pipeline.descriptor().chunks().get(c);

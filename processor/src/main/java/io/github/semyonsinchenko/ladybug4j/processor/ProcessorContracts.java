@@ -283,8 +283,9 @@ public final class ProcessorContracts {
           "LBJ-processor-scan-node-table",
           Set.of(StateOwnership.IMMUTABLE_PLAN),
           "node-group and aligned sub-group morsels with exact-once coverage, pushed INT64/DATE"
-              + " comparisons and string equality as storage predicates, non-empty batches only; a"
-              + " multi-table scan needs every projected property in every table");
+              + " comparisons and string equality as storage predicates, semi-mask morsel skips and"
+              + " row intersection, non-empty batches only; a multi-table scan needs every"
+              + " projected property in every table");
 
   /** PrimaryKeyScanNodeTable. */
   public static final SupportEntry PRIMARY_KEY_SCAN_NODE_TABLE =
@@ -332,8 +333,8 @@ public final class ProcessorContracts {
           "LBJ-processor-scan-rel-table",
           Set.of(StateOwnership.IMMUTABLE_PLAN),
           "forward, backward, and both-direction CSR extend with continuation across batches,"
-              + " empty-batch skipping, and packed slices; no native source-mode fusion, and every"
-              + " needed direction must be stored");
+              + " empty-batch skipping, packed slices, and semi-mask neighbor filtering; no native"
+              + " source-mode fusion, and every needed direction must be stored");
 
   /** Filter. */
   public static final SupportEntry FILTER =
@@ -422,13 +423,35 @@ public final class ProcessorContracts {
   public static final SupportEntry FACTORIZED_ACCUMULATE =
       placeholder("processor", "FactorizedAccumulate", "LBJ-processor-accumulate-factorized");
 
-  /** Deferred physical contract HashJoin. */
+  /** HashJoin: the ID-keyed inner hash join behind the build sink and the probe operator. */
   public static final SupportEntry HASH_JOIN =
-      placeholder("processor", "HashJoin", "LBJ-processor-hash-join");
+      partial(
+          "processor",
+          "HashJoin",
+          "LBJ-processor-hash-join",
+          Set.of(
+              StateOwnership.IMMUTABLE_PLAN,
+              StateOwnership.EXECUTION_GLOBAL,
+              StateOwnership.WORKER_LOCAL),
+          "inner equi-joins on node internal-ID keys: per-worker off-heap build chunks combined"
+              + " without copies, a direct-address or tag-filtered chained table finalized once,"
+              + " first-match unflat and one-match-per-batch flat probes, list payload groups"
+              + " restored unflat; joins on other keys and LEFT, MARK, and COUNT joins are not"
+              + " mapped");
 
-  /** Deferred physical contract SemiMasker. */
+  /** SemiMasker: the node-key semi masker of sideways information passing. */
   public static final SupportEntry SEMI_MASKER =
-      placeholder("processor", "SemiMasker", "LBJ-processor-semi-masker");
+      partial(
+          "processor",
+          "SemiMasker",
+          "LBJ-processor-semi-masker",
+          Set.of(
+              StateOwnership.IMMUTABLE_PLAN,
+              StateOwnership.EXECUTION_GLOBAL,
+              StateOwnership.WORKER_LOCAL),
+          "node-key maskers of node-scan and extension targets: per-worker bitmaps merged by union"
+              + " at finalize, mask edges ordering every producer pipeline before its consumers;"
+              + " path and node-ID-list keys and recursive-extend or GDS targets are not mapped");
 
   /** Deferred physical contract Intersect. */
   public static final SupportEntry INTERSECT =

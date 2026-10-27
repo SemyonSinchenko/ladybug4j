@@ -17,6 +17,7 @@ import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperatorType;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalPlan;
 import io.github.semyonsinchenko.ladybug4j.planner.PrimaryKeyScan;
 import io.github.semyonsinchenko.ladybug4j.planner.ScanNodeTableType;
+import io.github.semyonsinchenko.ladybug4j.planner.Schema;
 import io.github.semyonsinchenko.ladybug4j.processor.ExpressionStageRegion;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalOperator;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalOperatorType;
@@ -39,11 +40,13 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 /**
- * The physical mapper over real optimized plans (tasks 1.2, 3.2, and 3.3): the benchmark operator
- * variants against the design D3 table, deterministic IDs and explanations, the root result
- * collector, descriptors equal to the logical schema groups, deferred operators failing at mapping
- * without side effects, the unavailable access-mode diagnostic, distinct boundary kinds, and the
- * accumulate dependency pipeline.
+ * The physical mapper over real optimized plans (stage 19 tasks 1.2, 3.2, and 3.3, stage 20 task
+ * 1.3): the benchmark operator variants against the design D3 table, including the hash-join key
+ * count, probe-key flatness, build uniqueness, and SIP direction, and the semi-masker key and
+ * target types, deterministic IDs and explanations, the root result collector, descriptors equal to
+ * the logical schema groups, deferred operators failing at mapping without side effects, the
+ * unavailable access-mode diagnostic, distinct boundary kinds, and the accumulate dependency
+ * pipeline.
  */
 class PhysicalMappingTest {
 
@@ -71,11 +74,29 @@ class PhysicalMappingTest {
           Map.entry("ACCUMULATE(REGULAR, unflat)", "LBJ-processor-accumulate-factorized"),
           Map.entry("ACCUMULATE(OPTIONAL_, flat)", "LBJ-processor-accumulate-factorized"),
           Map.entry("ACCUMULATE(OPTIONAL_, unflat)", "LBJ-processor-accumulate-factorized"),
-          Map.entry("HASH_JOIN(INNER)", "LBJ-processor-hash-join"),
+          Map.entry(
+              "HASH_JOIN(INNER, keys=1, probeKey=unflat, build=unique, sip=BUILD_TO_PROBE)",
+              "implemented"),
+          Map.entry(
+              "HASH_JOIN(INNER, keys=1, probeKey=unflat, build=unique, sip=NONE)", "implemented"),
+          Map.entry(
+              "HASH_JOIN(INNER, keys=1, probeKey=flat, build=non-unique, sip=BUILD_TO_PROBE)",
+              "implemented"),
+          Map.entry(
+              "HASH_JOIN(INNER, keys=1, probeKey=flat, build=non-unique, sip=NONE)", "implemented"),
+          Map.entry(
+              "HASH_JOIN(INNER, keys=1, probeKey=flat, build=non-unique, sip=PROBE_TO_BUILD)",
+              "implemented"),
+          Map.entry(
+              "HASH_JOIN(INNER, keys=2, probeKey=flat, build=non-unique, sip=BUILD_TO_PROBE)",
+              "implemented"),
+          Map.entry(
+              "HASH_JOIN(INNER, keys=2, probeKey=flat, build=non-unique, sip=NONE)", "implemented"),
           Map.entry("HASH_JOIN(LEFT)", "LBJ-processor-hash-join"),
           Map.entry("HASH_JOIN(MARK)", "LBJ-processor-hash-join"),
           Map.entry("HASH_JOIN(COUNT)", "LBJ-processor-hash-join"),
-          Map.entry("SEMI_MASKER", "LBJ-processor-semi-masker"),
+          Map.entry("SEMI_MASKER(NODE, SCAN_NODE, tables=1)", "implemented"),
+          Map.entry("SEMI_MASKER(NODE, EXTEND_NBR_NODE, tables=1)", "implemented"),
           Map.entry("INTERSECT", "LBJ-processor-intersect"),
           Map.entry("CROSS_PRODUCT", "LBJ-processor-cross-product"),
           Map.entry("AGGREGATE", "LBJ-processor-aggregate"),
@@ -100,7 +121,15 @@ class PhysicalMappingTest {
     return switch (operator) {
       case LogicalOperator.ScanNodeTable scan -> "SCAN_NODE_TABLE(" + scan.scanType() + ")";
       case LogicalOperator.Extend extend -> "EXTEND(" + extend.direction() + ")";
-      case LogicalOperator.HashJoin join -> "HASH_JOIN(" + join.joinType() + ")";
+      case LogicalOperator.HashJoin join -> hashJoinVariant(join);
+      case LogicalOperator.SemiMasker masker ->
+          "SEMI_MASKER("
+              + masker.keyType()
+              + ", "
+              + masker.targetType()
+              + ", tables="
+              + masker.nodeTableIds().size()
+              + ")";
       case LogicalOperator.OrderBy orderBy -> orderBy.topK() ? "ORDER_BY(TOP_K)" : "ORDER_BY";
       case LogicalOperator.Accumulate accumulate -> {
         boolean unflat = false;
@@ -112,6 +141,43 @@ class PhysicalMappingTest {
         yield "ACCUMULATE(" + accumulate.accumulateType() + (unflat ? ", unflat)" : ", flat)");
       }
       default -> operator.type().name();
+    };
+  }
+
+  /**
+   * The native flatten-rule inputs of a hash join: key count, whether the probe key stays unflat,
+   * whether native {@code JoinNodeIDUniquenessAnalyzer} proves the build keys unique, and the SIP
+   * direction.
+   */
+  static String hashJoinVariant(LogicalOperator.HashJoin join) {
+    if (join.joinType() != io.github.semyonsinchenko.ladybug4j.planner.JoinType.INNER) {
+      return "HASH_JOIN(" + join.joinType() + ")";
+    }
+    BoundExpression key = join.joinNodeIds().getFirst();
+    Schema probe = join.probe().schema();
+    FactorizationGroup group = probe.group(probe.groupPos(key));
+    boolean flat = join.joinNodeIds().size() > 1 || group.flat() || group.singleState();
+    return "HASH_JOIN(INNER, keys="
+        + join.joinNodeIds().size()
+        + ", probeKey="
+        + (flat ? "flat" : "unflat")
+        + ", build="
+        + (join.joinNodeIds().size() == 1 && unique(join.build(), key) ? "unique" : "non-unique")
+        + ", sip="
+        + join.sipInfo().direction()
+        + ")";
+  }
+
+  private static boolean unique(LogicalOperator operator, BoundExpression key) {
+    return switch (operator) {
+      case LogicalOperator.Filter filter -> unique(filter.child(), key);
+      case LogicalOperator.Flatten flatten -> unique(flatten.child(), key);
+      case LogicalOperator.Limit limit -> unique(limit.child(), key);
+      case LogicalOperator.Projection projection -> unique(projection.child(), key);
+      case LogicalOperator.SemiMasker masker -> unique(masker.child(), key);
+      case LogicalOperator.ScanNodeTable scan ->
+          scan.node().internalId().uniqueName().equals(key.uniqueName());
+      default -> false;
     };
   }
 
@@ -216,7 +282,8 @@ class PhysicalMappingTest {
     return found;
   }
 
-  private void assertRejectedWithoutSideEffects(LogicalOperator root, String diagnostic) {
+  private UnsupportedFeatureException assertRejectedWithoutSideEffects(
+      LogicalOperator root, String diagnostic) {
     long reserved = fixture.governor.outstandingBytes();
     long owners = fixture.governor.metrics().snapshot().ownersOutstanding();
     long snapshots = fixture.file.snapshotChecks();
@@ -226,14 +293,36 @@ class PhysicalMappingTest {
     assertEquals(reserved, fixture.governor.outstandingBytes(), "no governor reservation");
     assertEquals(owners, fixture.governor.metrics().snapshot().ownersOutstanding(), "no buffer");
     assertEquals(snapshots, fixture.file.snapshotChecks(), "no snapshot acquired");
+    return failure;
   }
 
   @Test
   void deferredOperatorsFailAtMappingBeforeAnySideEffect() {
-    assertRejectedWithoutSideEffects(
-        subtree(1, LogicalOperatorType.HASH_JOIN), "LBJ-processor-hash-join");
-    assertRejectedWithoutSideEffects(
-        subtree(1, LogicalOperatorType.SEMI_MASKER), "LBJ-processor-semi-masker");
+    LogicalOperator.HashJoin join =
+        (LogicalOperator.HashJoin) subtree(1, LogicalOperatorType.HASH_JOIN);
+    for (io.github.semyonsinchenko.ladybug4j.planner.JoinType type :
+        List.of(
+            io.github.semyonsinchenko.ladybug4j.planner.JoinType.LEFT,
+            io.github.semyonsinchenko.ladybug4j.planner.JoinType.MARK,
+            io.github.semyonsinchenko.ladybug4j.planner.JoinType.COUNT)) {
+      LogicalOperator.HashJoin other =
+          new LogicalOperator.HashJoin(
+              join.joinNodeIds(),
+              type,
+              join.sipInfo(),
+              join.probe(),
+              join.build(),
+              join.alternatives(),
+              null);
+      UnsupportedFeatureException failure =
+          assertRejectedWithoutSideEffects(other, "LBJ-processor-hash-join");
+      assertTrue(failure.getMessage().contains(type.name()), failure.getMessage());
+    }
+    // A masker mapped without its join cannot resolve its targets.
+    UnsupportedFeatureException masker =
+        assertRejectedWithoutSideEffects(
+            subtree(1, LogicalOperatorType.SEMI_MASKER), "LBJ-processor-semi-masker");
+    assertTrue(masker.getMessage().contains("SEMI_MASKER on"), masker.getMessage());
     assertRejectedWithoutSideEffects(
         subtree(30, LogicalOperatorType.INTERSECT), "LBJ-processor-intersect");
     assertRejectedWithoutSideEffects(

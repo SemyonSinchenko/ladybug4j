@@ -78,12 +78,12 @@ class ProposalPlaceholderAuditTest {
         "LBJ-transaction-write-behavior",
         io.github.semyonsinchenko.ladybug4j.transaction.Transaction::beginWrite),
     new Row(
-        "hash join (stage 20)",
+        "hash joins on non-ID keys or of non-INNER type",
         "processor",
         "LBJ-processor-hash-join",
         () -> io.github.semyonsinchenko.ladybug4j.processor.HashJoin.reject("audit")),
     new Row(
-        "semi masks (stage 20)",
+        "semi masks of path or node-ID-list keys and non-scan targets",
         "processor",
         "LBJ-processor-semi-masker",
         () -> io.github.semyonsinchenko.ladybug4j.processor.SemiMasker.reject("audit")),

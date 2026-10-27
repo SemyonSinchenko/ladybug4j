@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Generate/check the physical pipeline runtime fixtures (stage 19, tasks 1.1 and 1.3).
+"""Generate/check the physical pipeline runtime fixtures (stage 19 tasks 1.1 and 1.3, stage 20
+tasks 1.1 and 1.4).
 
 Stdlib-only. Two kinds of facts:
 
@@ -7,9 +8,12 @@ Stdlib-only. Two kinds of facts:
   descriptors, the children[0] init/finalize recursion, cutting at sinks, single-threaded tasks,
   finalize-once and first-error rules, node-scan and FTable-scan morsels, extend drain and skip,
   source-mode extend, flatten, limit/skip counters, the multiplicity reducer, the result
-  collector merge, the primary-key scan, and the profiler), each located with
-  `git show v0.21.1:<path>` in the ladybug/ checkout.
-* `oracle`: canonical sorted result rows of a fixed list of hash-join-free queries, run by the
+  collector merge, the primary-key scan, and the profiler) and the ID-keyed hash join and semi
+  masks (hash, slot directory, null-key discard, flat and unflat probe output, the flatten
+  rule, build-to-probe and probe-to-build dependencies, mask producers and consumers), each
+  located with `git show v0.21.1:<path>` in the ladybug/ checkout.
+* `oracle`: canonical sorted result rows of a fixed list of benchmark-shaped queries (without
+  and with ID-keyed hash joins and semi maskers), run by the
   released `liblbug` v0.21.1 through its C API on a read-only scratch copy of the optimizer
   fixture database `benchmark-small-db`.
 
@@ -185,6 +189,95 @@ NATIVE_FACTS = [
      "if (!enabled) {", 1),
     ("profile-attributes", "src/processor/operator/physical_operator.cpp",
      'result.insert({"NumOutputTuples", std::to_string(getNumOutputTuples(profiler))});'),
+    # Stage 20: ID-keyed hash join and semi masks.
+    ("hash-murmur64-multiply", "src/include/function/hash/hash_functions.h",
+     "x *= 0xd6e8feb86659fd93U;", 1),
+    ("hash-internal-id", "src/include/function/hash/hash_functions.h",
+     "result = murmurhash64(key.offset) ^ murmurhash64(key.tableID);"),
+    ("hash-combine", "src/include/function/hash/hash_functions.h",
+     "return (a * UINT64_C(0xbf58476d1ce4e5b9)) ^ b;"),
+    ("join-slot-index-modulo", "src/include/processor/result/base_hash_table.h",
+     "uint64_t getSlotIdxForHash(common::hash_t hash) const { return hash % maxNumHashSlots; }"),
+    ("join-slots-two-per-tuple", "src/processor/operator/hash_join/join_hash_table.cpp",
+     "setMaxNumHashSlots(nextPowerOfTwo(numTuples * 2));"),
+    ("join-insert-lifo", "src/processor/operator/hash_join/join_hash_table.cpp",
+     "*slot = tuple;"),
+    ("join-build-discards-null-keys", "src/processor/operator/hash_join/join_hash_table.cpp",
+     "discardNullFromKeys(keyVectors);", 1),
+    ("join-probe-discards-null-keys", "src/processor/operator/hash_join/join_hash_table.cpp",
+     "if (!discardNullFromKeys(keyVectors)) {"),
+    ("join-probe-empty-table", "src/processor/operator/hash_join/join_hash_table.cpp",
+     "if (getNumEntries() == 0) {"),
+    ("join-flat-match-vector-capacity", "src/processor/operator/hash_join/join_hash_table.cpp",
+     "if (numMatchedTuples == DEFAULT_VECTOR_CAPACITY) {"),
+    ("join-unflat-first-match", "src/processor/operator/hash_join/join_hash_table.cpp",
+     "matchedTuplesSelVector[numMatchedTuples] = pos;"),
+    ("join-build-multiplicity", "src/processor/operator/hash_join/hash_join_build.cpp",
+     "for (auto i = 0u; i < resultSet->multiplicity; ++i) {"),
+    ("join-build-merge-mutex", "src/processor/operator/hash_join/hash_join_build.cpp",
+     "sharedState->mergeLocalHashTable(*hashTable);"),
+    ("join-build-finalize-once", "src/processor/operator/hash_join/hash_join_build.cpp",
+     "sharedState->getHashTable()->allocateHashSlots(numTuples);"),
+    ("join-probe-flat-one-tuple", "src/processor/operator/hash_join/hash_join_probe.cpp",
+     "auto numTuplesToRead = 1;"),
+    ("join-probe-unflat-refines-key", "src/processor/operator/hash_join/hash_join_probe.cpp",
+     "keySelVector.setToFiltered(numTuplesToRead);"),
+    ("join-probe-skips-empty", "src/processor/operator/hash_join/hash_join_probe.cpp",
+     "} while (numPopulatedTuples == 0);"),
+    ("ftable-unflat-lookup-one-tuple", "src/processor/result/factorized_table.cpp",
+     "DASSERT(!vector->state->isFlat() && numTuplesToRead == 1);"),
+    ("ftable-flat-to-unflat-count", "src/processor/result/factorized_table.cpp",
+     "vector.state->getSelVectorUnsafe().setSelSize(numTuplesToRead);"),
+    ("flatten-rule-multi-key", "src/planner/operator/logical_hash_join.cpp",
+     "if (joinConditions.size() > 1) {"),
+    ("flatten-rule-unique-build", "src/planner/operator/logical_hash_join.cpp",
+     "return !JoinNodeIDUniquenessAnalyzer::isUnique(children[1].get(), *buildKey);"),
+    ("flatten-rule-build-all-but-one", "src/planner/operator/logical_hash_join.cpp",
+     "return FlattenAllButOne::getGroupsPosToFlatten(joinNodesGroupPos, *buildSchema);"),
+    ("join-schema-key-group-merge", "src/planner/operator/logical_hash_join.cpp",
+     "schema->insertToGroupAndScopeMayRepeat(expression, probeKeyGroupPos);"),
+    ("join-schema-flat-payloads-single-state", "src/planner/operator/factorization/sink_util.cpp",
+     "resultSchema.setGroupAsSingleState(groupPos);"),
+    ("join-build-keys-flat-columns", "src/processor/map/map_hash_join.cpp",
+     "// Keys are always stored in flat column."),
+    ("join-build-unflat-payload-list", "src/processor/map/map_hash_join.cpp",
+     "ColumnSchema(true /* isUnFlat */, pos.dataChunkPos, sizeof(overflow_value_t));"),
+    ("join-map-sip-side-first", "src/processor/map/map_hash_join.cpp",
+     "if (hashJoin->getSIPInfo().dependency == SIPDependency::PROBE_DEPENDS_ON_BUILD) {"),
+    ("join-probe-build-child", "src/processor/map/map_hash_join.cpp",
+     "hashJoinProbe->addChild(std::move(hashJoinBuild));"),
+    ("join-probe-to-build-rewire", "src/processor/map/map_hash_join.cpp",
+     "mapSIPJoin(hashJoinProbe.get());"),
+    ("sip-accumulate-child-of-join", "src/processor/map/map_acc_hash_join.cpp",
+     "joinRoot->addChild(std::move(resultCollector));"),
+    ("semi-masker-targets-mapped-first", "src/processor/map/map_semi_masker.cpp",
+     "auto it = logicalOpToPhysicalOpMap.find(op);"),
+    ("semi-masker-enables-target", "src/processor/map/map_semi_masker.cpp",
+     "mask->enable();"),
+    ("semi-masker-multi-table", "src/processor/map/map_semi_masker.cpp",
+     "return std::make_unique<MultiTableSemiMasker>(keyPos, sharedState,"),
+    ("semi-masker-local-mask-per-worker", "src/processor/operator/semi_masker.cpp",
+     "auto newOne = SemiMaskUtil::createMask(mask->getMaxOffset());"),
+    ("semi-masker-union-merge", "src/processor/operator/semi_masker.cpp",
+     "auto mergedMask = std::make_shared<roaring::Roaring>(roaring::Roaring::fastunion("),
+    ("semi-masker-merge-at-finalize", "src/processor/operator/semi_masker.cpp",
+     "sharedState->mergeToGlobal();"),
+    ("semi-masker-marks-selected-keys", "src/processor/operator/semi_masker.cpp",
+     "localState->maskSingleTable(nodeID.offset);"),
+    ("semi-masker-passes-through", "src/processor/operator/semi_masker.cpp",
+     "metrics->numOutputTuple.increase(selVector.getSelSize());", 1),
+    ("node-scan-mask-per-table", "src/processor/operator/scan/scan_node_table.cpp",
+     "scanState->semiMask = sharedStates[currentTableIdx]->getSemiMask();"),
+    ("node-scan-mask-precheck", "src/storage/table/node_group.cpp",
+     "// Cheap chunk pre-check: skip column I/O entirely when the chunk holds no masked"),
+    ("node-scan-mask-intersect", "src/storage/table/node_table.cpp",
+     "const auto& arr = state.semiMask->range(startOffset, endNodeOffset);"),
+    ("extend-neighbour-mask", "src/processor/operator/scan/scan_rel_table.cpp",
+     "const auto filteredSize = applyNbrNodeMask();", 2),
+    ("extend-neighbour-mask-test", "src/processor/operator/scan/scan_table.cpp",
+     "nbrSingleEnabledMask->isMasked(nbrVector->getValue<nodeID_t>(pos).offset);"),
+    ("extend-neighbour-mask-skip-empty", "src/processor/operator/scan/scan_rel_table.cpp",
+     "if (filteredSize == 0) {", 2),
 ]
 
 
@@ -209,9 +302,11 @@ def native_facts() -> list[dict]:
 
 
 # ---------------------------------------------------------------------------------------------
-# Oracle query list: hash-join-free benchmark-shaped queries. Every row value is rendered by the
-# native value printer; internal IDs print as `tableId:offset`. The Java test maps each query
-# with the stage-19 mapper and asserts that no deferred operator appears.
+# Oracle query list: benchmark-shaped queries. Every row value is rendered by the native value
+# printer; internal IDs print as `tableId:offset`. The Java test maps each query and asserts that
+# no deferred operator appears. The `hj-` queries plan ID-keyed hash joins with semi maskers:
+# a neighbour-property join, duplicate build keys (an unflat build key group), two-key cycles,
+# stacked joins, a multi-key join with two maskers, and an empty build side.
 
 QUERIES = [
     ("scan-filter-string",
@@ -242,6 +337,28 @@ QUERIES = [
      "WHERE a.firstName = 'First001' RETURN a.ID, s.classYear;"),
     ("limit", "MATCH (p:Person) RETURN p.ID LIMIT 5;"),
     ("skip-limit", "MATCH (p:Person) RETURN p.ID SKIP 3 LIMIT 4;"),
+    ("hj-neighbour-property",
+     "MATCH (p:Person)-[:personIsLocatedIn]->(pl:Place) WHERE pl.name = 'Place_7' "
+     "RETURN p.ID, p.firstName, pl.name;"),
+    ("hj-duplicate-build-keys",
+     "MATCH (p:Person)-[:hasInterest]->(t:Tag) WHERE t.name CONTAINS 'a' "
+     "RETURN p.firstName, t.name;"),
+    ("hj-two-key-cycle",
+     "MATCH (a:Person)-[:knows]->(b:Person), (a)-[:workAt]->(o:Organisation)<-[:workAt]-(b) "
+     "RETURN a.ID, b.ID, o.ID;"),
+    ("hj-two-key-triangle",
+     "MATCH (a:Person)-[:knows]->(b:Person)-[:knows]->(c:Person)-[:knows]->(a) "
+     "RETURN a.ID, b.ID, c.ID;"),
+    ("hj-stacked-joins",
+     "MATCH (c:Comment)-[:commentHasCreator]->(p:Person)-[:personIsLocatedIn]->(pl:Place) "
+     "WHERE pl.name = 'Place_7' RETURN c.ID, p.ID;"),
+    ("hj-multi-key-two-maskers",
+     "MATCH (a:Person)-[:knows]->(b:Person)-[:knows]->(c:Person), "
+     "(a)-[:studyAt]->(o:Organisation)<-[:studyAt]-(c) WHERE a.firstName = 'First000' "
+     "RETURN a.ID, b.ID, c.ID, o.ID;"),
+    ("hj-empty-build",
+     "MATCH (p:Person)-[:personIsLocatedIn]->(pl:Place) WHERE pl.name = 'NoSuchPlace' "
+     "RETURN p.ID, pl.name;"),
 ]
 
 

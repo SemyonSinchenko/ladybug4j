@@ -29,6 +29,7 @@ public final class ExecutionContext {
   private final AtomicReference<QueryExecutionException> firstError = new AtomicReference<>();
   private volatile boolean cancelled;
   private OperatorSharedState[] sharedStates;
+  private PhysicalPlan plan;
   private QueryProfile profile;
   private long deadlineNanos;
   private boolean started;
@@ -99,9 +100,15 @@ public final class ExecutionContext {
       throw new IllegalStateException("an execution context runs one execution");
     }
     started = true;
+    this.plan = plan;
     sharedStates = new OperatorSharedState[plan.operatorCount()];
     profile = new QueryProfile(plan.operatorCount(), plan.pipelines().size());
     deadlineNanos = System.nanoTime() + options.queryTimeout().toNanos();
+  }
+
+  /** The semi maskers targeting operator {@code operatorId}, in plan order. */
+  int[] maskersOf(int operatorId) {
+    return plan.maskersOf(operatorId);
   }
 
   long remainingNanos() {

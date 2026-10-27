@@ -14,6 +14,7 @@ import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperatorType;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalPlan;
 import io.github.semyonsinchenko.ladybug4j.planner.ScanNodeTableType;
 import io.github.semyonsinchenko.ladybug4j.planner.Schema;
+import io.github.semyonsinchenko.ladybug4j.processor.ExecutionOptions;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalPlan;
 import io.github.semyonsinchenko.ladybug4j.processor.testing.RowReferenceEvaluator;
 import io.github.semyonsinchenko.ladybug4j.storage.ReadSnapshot;
@@ -30,23 +31,24 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 /**
- * Stage-19 benchmark fragment equivalence (tasks 3.3 and 6.2): every maximal subtree of the 30
- * optimized benchmark plans whose operators are all implemented by the stage-19 runtime, rooted at
- * a result collector over the subtree root's in-scope expressions, executes through mapped
- * pipelines with scalar evaluators with 1 and 4 workers, and its result multiset equals the row
- * reference interpreter over the same database, loaded through the stage-07 and stage-09 scans. The
- * fragment list and each fragment's physical explanation are goldens, so optimizer changes to the
- * fragments stay visible. Run with {@code -Dladybug4j.updateGoldens=true} to rewrite them.
+ * Benchmark fragment equivalence (stage 19 tasks 3.3 and 6.2, stage 20 task 5.1): every maximal
+ * subtree of the 30 optimized benchmark plans whose operators are all implemented, ID-keyed hash
+ * joins and semi maskers included, rooted at a result collector over the subtree root's in-scope
+ * expressions, executes through mapped pipelines with scalar evaluators with 1 and 4 workers and
+ * with the direct-address join table allowed and disabled, and its result multiset equals the row
+ * reference interpreter over the same database, loaded through the stage-07 and stage-09 scans. A
+ * semi masker chain at the top of a subtree belongs to a join outside it, so such a subtree is not
+ * a fragment; its children are. The fragment list and each fragment's physical explanation are
+ * goldens, so optimizer changes to the fragments stay visible. Run with {@code
+ * -Dladybug4j.updateGoldens=true} to rewrite them.
  */
-class BenchmarkFragmentEquivalenceTest {
+public class BenchmarkFragmentEquivalenceTest {
 
   static final Path GOLDENS = Path.of("src/test/resources/golden/pipeline");
 
   /** The logical operators whose physical contracts are deferred to later stages. */
   static final Set<LogicalOperatorType> DEFERRED =
       Set.of(
-          LogicalOperatorType.HASH_JOIN,
-          LogicalOperatorType.SEMI_MASKER,
           LogicalOperatorType.INTERSECT,
           LogicalOperatorType.CROSS_PRODUCT,
           LogicalOperatorType.AGGREGATE,
@@ -76,9 +78,10 @@ class BenchmarkFragmentEquivalenceTest {
   }
 
   /** One fragment: its query, its logical root, and its stable rendering. */
-  record Fragment(int query, LogicalOperator root, String label) {}
+  public record Fragment(int query, LogicalOperator root, String label) {}
 
-  static List<Fragment> fragments(PipelineFixture fixture) {
+  /** The fragments of the 30 optimized benchmark plans, in query and pre-order. */
+  public static List<Fragment> fragments(PipelineFixture fixture) {
     List<Fragment> fragments = new ArrayList<>();
     for (int query = 1; query <= 30; query++) {
       LogicalPlan plan = fixture.optimize(PipelineFixture.benchmarkQuery(query));
@@ -89,7 +92,7 @@ class BenchmarkFragmentEquivalenceTest {
 
   private static void collect(
       int query, LogicalPlan plan, LogicalOperator operator, List<Fragment> fragments) {
-    if (implemented(operator)) {
+    if (implemented(operator) && !danglingMasker(operator)) {
       fragments.add(
           new Fragment(
               query,
@@ -108,7 +111,17 @@ class BenchmarkFragmentEquivalenceTest {
     }
   }
 
-  /** Whether every operator of the subtree has an implemented stage-19 physical contract. */
+  /** Whether the subtree starts with a semi masker chain whose join is above it. */
+  static boolean danglingMasker(LogicalOperator operator) {
+    LogicalOperator current = operator;
+    while (current instanceof LogicalOperator.Flatten
+        || current instanceof LogicalOperator.Accumulate) {
+      current = current.children().getFirst();
+    }
+    return current instanceof LogicalOperator.SemiMasker;
+  }
+
+  /** Whether every operator of the subtree has an implemented physical contract. */
   static boolean implemented(LogicalOperator operator) {
     if (DEFERRED.contains(operator.type())) {
       return false;
@@ -168,8 +181,14 @@ class BenchmarkFragmentEquivalenceTest {
       explanations.append("== ").append(fragment.label()).append('\n').append(plan.explain());
       List<String> expected = reference(fragment.root());
       for (int threads : new int[] {1, 4}) {
-        PipelineFixture.Run run = fixture.execute(plan, threads);
-        assertEquals(expected, rendered(run), fragment.label() + " with " + threads + " workers");
+        for (boolean direct : new boolean[] {true, false}) {
+          PipelineFixture.Run run =
+              fixture.execute(plan, ExecutionOptions.withThreads(threads).withDirectJoin(direct));
+          assertEquals(
+              expected,
+              rendered(run),
+              fragment.label() + " with " + threads + " workers, direct join " + direct);
+        }
       }
     }
     golden("benchmark-fragments.txt", list.toString());

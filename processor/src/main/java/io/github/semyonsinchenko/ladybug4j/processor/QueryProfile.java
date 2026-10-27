@@ -52,7 +52,27 @@ public final class QueryProfile {
     /** Cancellation checks the operator performed. */
     CANCELLATION_CHECKS,
     /** Storage pages read. */
-    PAGES_READ
+    PAGES_READ,
+    /** Tuples a hash-join build stored; null keys are not stored. */
+    BUILD_ROWS,
+    /** Native bytes of a finalized join table: row chunks, list stores, and directory. */
+    JOIN_TABLE_BYTES,
+    /** Non-null probe keys a hash-join probe looked up. */
+    PROBE_ROWS,
+    /** Matched probe and build tuple pairs a hash-join probe emitted. */
+    MATCHES,
+    /** Offsets set in a semi masker's merged masks. */
+    MASK_SET_OFFSETS,
+    /** Offsets a semi masker's masks cover: the summed cardinality of its node tables. */
+    MASK_DOMAIN,
+    /** Node-scan morsels a semi mask skipped before their storage range was opened. */
+    MASK_GROUPS_SKIPPED,
+    /** Pages a node scan skipped because a semi mask left a range empty. */
+    MASK_PAGES_SKIPPED,
+    /** Node rows a semi mask removed inside scanned ranges. */
+    MASK_ROWS_FILTERED,
+    /** Neighbors a semi mask removed from an extension. */
+    MASK_EDGES_FILTERED
   }
 
   private static final int METRICS = Metric.values().length;
@@ -60,6 +80,7 @@ public final class QueryProfile {
   private final int operatorCount;
   private final long[] counters;
   private final String[] indexModes;
+  private final String[] joinVariants;
   private final long[] pipelineWallNanos;
   private final long[] pipelineCpuNanos;
   private final int[] pipelineWorkers;
@@ -69,6 +90,7 @@ public final class QueryProfile {
     this.operatorCount = operatorCount;
     this.counters = new long[METRICS * operatorCount];
     this.indexModes = new String[operatorCount];
+    this.joinVariants = new String[operatorCount];
     this.pipelineWallNanos = new long[pipelineCount];
     this.pipelineCpuNanos = new long[pipelineCount];
     this.pipelineWorkers = new int[pipelineCount];
@@ -86,6 +108,16 @@ public final class QueryProfile {
         indexModes[id] = mode;
       }
     }
+  }
+
+  /** Adds a finalize-time value; called by the coordinating thread only. */
+  void add(Metric metric, int operatorId, long value) {
+    counters[metric.ordinal() * operatorCount + operatorId] += value;
+  }
+
+  /** Records the join table variant a hash-join build finalized into. */
+  void recordJoinVariant(int operatorId, String variant) {
+    joinVariants[operatorId] = variant;
   }
 
   void recordPipeline(int pipelineId, long wallNanos, long cpuNanos, int workers, long highWater) {
@@ -122,6 +154,17 @@ public final class QueryProfile {
   /** The index access mode an operator used ({@code NATIVE} or {@code REBUILT}), or null. */
   public String indexMode(int operatorId) {
     return indexModes[operatorId];
+  }
+
+  /** The join table variant ({@code DIRECT}, {@code CHAINED}, or {@code EMPTY}), or null. */
+  public String joinVariant(int operatorId) {
+    return joinVariants[operatorId];
+  }
+
+  /** A semi masker's set offsets over its mask domain, or 0 for an empty domain. */
+  public double maskDensity(int operatorId) {
+    long domain = get(Metric.MASK_DOMAIN, operatorId);
+    return domain == 0 ? 0 : (double) get(Metric.MASK_SET_OFFSETS, operatorId) / domain;
   }
 
   /** The coordinator-measured wall time of one pipeline. */
@@ -196,6 +239,12 @@ public final class QueryProfile {
         }
         if (indexModes[op] != null) {
           line.append(" indexMode=").append(indexModes[op]);
+        }
+        if (joinVariants[op] != null) {
+          line.append(" joinVariant=").append(joinVariants[op]);
+        }
+        if (get(Metric.MASK_DOMAIN, op) != 0) {
+          line.append(String.format(Locale.ROOT, " maskDensity=%.4f", maskDensity(op)));
         }
         lines.add(line.toString());
       }

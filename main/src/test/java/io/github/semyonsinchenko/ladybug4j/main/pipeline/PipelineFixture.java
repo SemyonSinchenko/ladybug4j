@@ -217,7 +217,11 @@ public final class PipelineFixture implements AutoCloseable {
   public record Measured(long workerBytes, long ownersAllocated, Run run) {}
 
   public Measured measure(PhysicalPlan plan, int warmups) {
-    ExecutionOptions options = ExecutionOptions.withThreads(1);
+    return measure(plan, warmups, ExecutionOptions.withThreads(1));
+  }
+
+  /** {@link #measure(PhysicalPlan, int)} with single-worker {@code options}. */
+  public Measured measure(PhysicalPlan plan, int warmups, ExecutionOptions options) {
     try (TaskScheduler scheduler = TaskScheduler.create(1)) {
       for (int i = 0; i < warmups; i++) {
         execute(plan, options, governor, scheduler);

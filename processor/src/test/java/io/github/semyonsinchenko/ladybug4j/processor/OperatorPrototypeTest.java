@@ -28,13 +28,16 @@ class OperatorPrototypeTest {
         classes.add(type);
       }
     }
+    // The hash-join operators are package-private implementations of the HashJoin contract.
+    classes.add(HashJoinBuild.class);
+    classes.add(HashJoinProbe.class);
     return classes;
   }
 
   @Test
   void everyImplementedOperatorIsAnImmutablePrototype() throws Exception {
     List<Class<?>> classes = operatorClasses();
-    assertEquals(14, classes.size(), classes.toString());
+    assertEquals(17, classes.size(), classes.toString());
     for (Class<?> type : classes) {
       assertTrue(Modifier.isFinal(type.getModifiers()), type + " is final");
       boolean cachedHash = false;

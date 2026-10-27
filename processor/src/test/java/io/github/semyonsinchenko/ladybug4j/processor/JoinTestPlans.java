@@ -1,0 +1,533 @@
+package io.github.semyonsinchenko.ladybug4j.processor;
+
+import io.github.semyonsinchenko.ladybug4j.common.compat.InternalId;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
+import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
+import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionForm;
+import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionWriter;
+import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
+import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
+import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
+import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
+import java.lang.foreign.MemorySegment;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
+
+/**
+ * Test-only plans around the hash join: a scripted internal-ID source, the two-pipeline plans of a
+ * single-key join (unflat or flattened probe key, flat payloads), a two-key join, and a join whose
+ * build side carries a list payload group, plus an executor returning rendered rows.
+ */
+final class JoinTestPlans {
+
+  static final VectorLayout INT64 = VectorLayout.fixedWidth(8, true);
+  static final VectorLayout STRING = VectorLayout.utf8(true);
+  static final VectorLayout ID = VectorLayout.internalId();
+
+  private JoinTestPlans() {}
+
+  /** A row of an ID script: table ID and offset. */
+  static long[] id(long tableId, long offset) {
+    return new long[] {tableId, offset};
+  }
+
+  /**
+   * Emits scripted batches of internal IDs, one batch per pull through a shared counter, so several
+   * workers split them; after the script it repeats it until {@code total} batches were emitted.
+   * Batch {@code b} writes {@code script[b][row]} into chunk 0 slot 0 under the configured
+   * selection form (ALL, INDEXED every second row, BITMASK every third row) and, when {@code
+   * second} is set, {@code second[b][row]} into chunk 1 slot 0 under ALL. With payloads, chunk 0
+   * slot 1 holds {@code offset * 10 + tableId} and slot 2 the string {@code v<tableId>:<offset>}.
+   */
+  static final class IdSource implements PhysicalOperator {
+    final int id;
+    final long[][][] script;
+    final long[][][] second;
+    final SelectionForm form;
+    final boolean payloads;
+    final int total;
+
+    IdSource(
+        int id,
+        long[][][] script,
+        long[][][] second,
+        SelectionForm form,
+        boolean payloads,
+        int total) {
+      this.id = id;
+      this.script = script;
+      this.second = second;
+      this.form = form;
+      this.payloads = payloads;
+      this.total = total;
+    }
+
+    static IdSource of(int id, SelectionForm form, boolean payloads, long[][]... batches) {
+      return new IdSource(id, batches, null, form, payloads, batches.length);
+    }
+
+    /** The positions of batch rows {@code [0, rows)} the selection form selects. */
+    static boolean selected(SelectionForm form, int row) {
+      return switch (form) {
+        case ALL -> true;
+        case INDEXED -> row % 2 == 0;
+        case BITMASK -> row % 3 == 0;
+      };
+    }
+
+    @Override
+    public int id() {
+      return id;
+    }
+
+    @Override
+    public PhysicalOperatorType type() {
+      return PhysicalOperatorType.TABLE_FUNCTION_CALL;
+    }
+
+    @Override
+    public List<PhysicalOperator> children() {
+      return List.of();
+    }
+
+    @Override
+    public boolean isSource() {
+      return true;
+    }
+
+    @Override
+    public OperatorSharedState createSharedState(ExecutionContext context) {
+      return new TestPlans.NumberSource.Counter();
+    }
+
+    @Override
+    public OperatorLocalState createLocalState(WorkerContext worker, OperatorLocalState child) {
+      AtomicInteger next =
+          ((TestPlans.NumberSource.Counter) worker.execution().sharedState(id)).next;
+      DataChunk chunk = worker.chunk(0);
+      ValueVector ids = install(worker, chunk, 0, ID);
+      ValueVector numbers = payloads ? install(worker, chunk, 1, INT64) : null;
+      ValueVector strings = payloads ? install(worker, chunk, 2, STRING) : null;
+      DataChunk secondChunk = second != null ? worker.chunk(1) : null;
+      ValueVector secondIds = second != null ? install(worker, secondChunk, 0, ID) : null;
+      return new StreamingState(id, worker) {
+        @Override
+        boolean next() {
+          worker.checkCancelled(operatorId);
+          int pull = next.getAndIncrement();
+          if (pull >= total) {
+            return false;
+          }
+          int batch = pull % script.length;
+          long[][] rows = script[batch];
+          chunk.reset(rows.length);
+          VectorView view = ids.openWriteView(0, rows.length);
+          writeIds(view, rows);
+          if (payloads) {
+            VectorView values = numbers.openWriteView(0, rows.length);
+            for (int i = 0; i < rows.length; i++) {
+              values.setLong(i, rows[i][1] * 10 + rows[i][0]);
+            }
+            for (int i = 0; i < rows.length; i++) {
+              strings.appendUtf8(i, label(rows[i]));
+            }
+          }
+          select(chunk, rows.length);
+          if (second != null) {
+            long[][] other = second[batch];
+            secondChunk.reset(other.length);
+            writeIds(secondIds.openWriteView(0, other.length), other);
+          }
+          return true;
+        }
+      };
+    }
+
+    static byte[] label(long[] row) {
+      return ("v" + row[0] + ":" + row[1]).getBytes(StandardCharsets.UTF_8);
+    }
+
+    private static void writeIds(VectorView view, long[][] rows) {
+      for (int i = 0; i < rows.length; i++) {
+        view.setId(i, rows[i][0], rows[i][1]);
+      }
+    }
+
+    private void select(DataChunk chunk, int rows) {
+      SelectionWriter writer = chunk.selectionWriter();
+      switch (form) {
+        case ALL -> chunk.selectAll(rows);
+        case INDEXED -> {
+          MemorySegment positions = writer.beginIndexed(rows, (rows + 1) / 2);
+          int count = 0;
+          for (int i = 0; i < rows; i += 2) {
+            positions.set(SelectionEdits.LE_INT, (long) count++ << 2, i);
+          }
+          writer.publishIndexed(count);
+        }
+        case BITMASK -> {
+          MemorySegment words = writer.beginBitmask(rows);
+          for (int i = 0; i < rows; i += 3) {
+            long offset = (long) (i >>> 6) << 3;
+            words.set(
+                SelectionEdits.LE_LONG,
+                offset,
+                words.get(SelectionEdits.LE_LONG, offset) | (1L << (i & 63)));
+          }
+          writer.publishBitmask();
+        }
+      }
+    }
+
+    @Override
+    public String describe() {
+      return "ids";
+    }
+  }
+
+  static ValueVector install(WorkerContext worker, DataChunk chunk, int slot, VectorLayout layout) {
+    ValueVector vector =
+        ValueVector.allocate(
+            layout, chunk.capacity(), chunk.state(), worker.governor(), worker.scope());
+    chunk.setVector(slot, vector);
+    return vector;
+  }
+
+  static ResultSetDescriptor.ChunkDescriptor chunk(boolean flat, LogicalTypeId... types) {
+    List<String> names = new ArrayList<>();
+    for (int i = 0; i < types.length; i++) {
+      names.add("v" + i);
+    }
+    return new ResultSetDescriptor.ChunkDescriptor(false, flat, names, List.of(types), false);
+  }
+
+  /**
+   * A single-key join. The build pipeline is {@code buildChain} (IDs {@code 0..m-1}, source first,
+   * its last operator writing chunk 0) ending in {@code HashJoinBuild(m)}; the probe pipeline is
+   * {@code probe} (ID {@code m+1}) {@code [-> Flatten(m+2)] -> HashJoinProbe} under the operators
+   * {@code top} creates, whose result is the probe pipeline's sink. With payloads the build stores
+   * slots 1 and 2 of chunk 0 and the probe writes them at slots 1 and 2 of its key chunk.
+   */
+  static PhysicalPlan singleKey(
+      List<PhysicalOperator> buildChain,
+      IdSource probe,
+      boolean flatProbe,
+      boolean payloads,
+      long rowLimit,
+      TopFactory top) {
+    int sinkId = buildChain.size();
+    if (probe.id != sinkId + 1) {
+      throw new IllegalArgumentException("the probe source must have ID " + (sinkId + 1));
+    }
+    LogicalTypeId[] types =
+        payloads
+            ? new LogicalTypeId[] {
+              LogicalTypeId.INTERNAL_ID, LogicalTypeId.INT64, LogicalTypeId.STRING
+            }
+            : new LogicalTypeId[] {LogicalTypeId.INTERNAL_ID};
+    ResultSetDescriptor buildDescriptor = new ResultSetDescriptor(List.of(chunk(false, types)));
+    ResultSetDescriptor probeDescriptor = new ResultSetDescriptor(List.of(chunk(flatProbe, types)));
+    List<DataPos> payloadPositions =
+        payloads ? List.of(new DataPos(0, 1), new DataPos(0, 2)) : List.of();
+    HashJoinBuild sink =
+        new HashJoinBuild(
+            sinkId,
+            buildChain.getLast(),
+            List.of("k"),
+            List.of(new DataPos(0, 0)),
+            payloads ? List.of("n", "s") : List.of(),
+            payloadPositions,
+            payloads ? List.of(INT64, STRING) : List.of(),
+            List.of(),
+            List.of(),
+            buildDescriptor,
+            !flatProbe,
+            rowLimit);
+    List<PhysicalOperator> probeChain = new ArrayList<>();
+    probeChain.add(probe);
+    PhysicalOperator input = probe;
+    int next = probe.id + 1;
+    if (flatProbe) {
+      input = new Flatten(next++, probe, 0, new int[] {0});
+      probeChain.add(input);
+    }
+    HashJoinProbe join =
+        new HashJoinProbe(
+            next++,
+            input,
+            sink,
+            List.of("k"),
+            List.of(new DataPos(0, 0)),
+            !flatProbe,
+            payloadPositions,
+            List.of(),
+            -1,
+            false,
+            "NONE",
+            new int[] {0});
+    List<DataPos> outputs = new ArrayList<>();
+    for (int i = 0; i < types.length; i++) {
+      outputs.add(new DataPos(0, i));
+    }
+    PhysicalOperator end = top.create(join, next, List.of(types), outputs, probeDescriptor);
+    List<PhysicalOperator> above = new ArrayList<>();
+    for (PhysicalOperator operator = end;
+        operator != join;
+        operator = operator.children().getFirst()) {
+      above.addFirst(operator);
+    }
+    probeChain.add(join);
+    probeChain.addAll(above);
+    List<PhysicalOperator> build = new ArrayList<>(buildChain);
+    build.add(sink);
+    return twoPipelines(build, buildDescriptor, probeChain, probeDescriptor);
+  }
+
+  /** Builds the top of a probe pipeline: a root collector or a test sink. */
+  interface TopFactory {
+    PhysicalOperator create(
+        PhysicalOperator child,
+        int id,
+        List<LogicalTypeId> types,
+        List<DataPos> outputs,
+        ResultSetDescriptor descriptor);
+  }
+
+  static TopFactory collector() {
+    return (child, id, types, outputs, descriptor) -> {
+      List<String> names = new ArrayList<>();
+      TreeSetOfChunks chunks = new TreeSetOfChunks();
+      for (int i = 0; i < types.size(); i++) {
+        names.add("v" + i);
+        chunks.add(outputs.get(i).chunkPosition());
+      }
+      return new ResultCollector(
+          id, child, true, names, types, outputs, chunks.toArray(), descriptor);
+    };
+  }
+
+  static TopFactory counting() {
+    return (child, id, types, outputs, descriptor) ->
+        new TestPlans.CountingSink(id, child, new int[] {0}, false, null);
+  }
+
+  /** The sorted distinct chunk positions of the outputs. */
+  static final class TreeSetOfChunks {
+    private final java.util.TreeSet<Integer> chunks = new java.util.TreeSet<>();
+
+    void add(int chunk) {
+      chunks.add(chunk);
+    }
+
+    int[] toArray() {
+      return chunks.stream().mapToInt(Integer::intValue).toArray();
+    }
+  }
+
+  static PhysicalPlan twoPipelines(
+      List<PhysicalOperator> buildChain,
+      ResultSetDescriptor buildDescriptor,
+      List<PhysicalOperator> probeChain,
+      ResultSetDescriptor probeDescriptor) {
+    Pipeline buildPipeline = new Pipeline(0, buildChain, List.of(), buildDescriptor, List.of());
+    List<PhysicalOperator> chain = new ArrayList<>(probeChain);
+    Pipeline probePipeline =
+        new Pipeline(1, chain, List.of(buildPipeline), probeDescriptor, List.of());
+    List<PhysicalOperator> all = new ArrayList<>(buildChain);
+    all.addAll(chain);
+    return new PhysicalPlan(
+        chain.getLast(), List.of(buildPipeline, probePipeline), TestPlans.byId(all), List.of("v"));
+  }
+
+  /**
+   * A two-key join closing a cycle: the build source's chunk 0 (unflat key {@code a}) and chunk 1
+   * (key {@code b}, flattened) and the probe source's chunks 0 and 1, both flattened. The collector
+   * returns the probe's {@code (a, b)} per match.
+   */
+  static PhysicalPlan twoKeys(IdSource build, IdSource probe) {
+    ResultSetDescriptor buildDescriptor =
+        new ResultSetDescriptor(
+            List.of(
+                chunk(false, LogicalTypeId.INTERNAL_ID), chunk(true, LogicalTypeId.INTERNAL_ID)));
+    ResultSetDescriptor probeDescriptor =
+        new ResultSetDescriptor(
+            List.of(
+                chunk(true, LogicalTypeId.INTERNAL_ID), chunk(true, LogicalTypeId.INTERNAL_ID)));
+    Flatten buildFlatten = new Flatten(1, build, 1, new int[] {0, 1});
+    List<DataPos> keys = List.of(new DataPos(0, 0), new DataPos(1, 0));
+    HashJoinBuild sink =
+        new HashJoinBuild(
+            2,
+            buildFlatten,
+            List.of("a", "b"),
+            keys,
+            List.of(),
+            List.of(),
+            List.of(),
+            List.of(),
+            List.of(),
+            buildDescriptor,
+            false,
+            JoinHashTable.MAX_ROWS);
+    Flatten first = new Flatten(4, probe, 0, new int[] {0, 1});
+    Flatten second = new Flatten(5, first, 1, new int[] {0, 1});
+    HashJoinProbe join =
+        new HashJoinProbe(
+            6,
+            second,
+            sink,
+            List.of("a", "b"),
+            keys,
+            false,
+            List.of(),
+            List.of(),
+            -1,
+            false,
+            "NONE",
+            new int[] {0, 1});
+    ResultCollector collector =
+        new ResultCollector(
+            7,
+            join,
+            true,
+            List.of("a", "b"),
+            List.of(LogicalTypeId.INTERNAL_ID, LogicalTypeId.INTERNAL_ID),
+            keys,
+            new int[] {0, 1},
+            probeDescriptor);
+    Pipeline buildPipeline =
+        new Pipeline(0, List.of(build, buildFlatten, sink), List.of(), buildDescriptor, List.of());
+    Pipeline probePipeline =
+        new Pipeline(
+            1,
+            List.of(probe, first, second, join, collector),
+            List.of(buildPipeline),
+            probeDescriptor,
+            List.of());
+    return new PhysicalPlan(
+        collector,
+        List.of(buildPipeline, probePipeline),
+        TestPlans.byId(List.of(build, buildFlatten, sink, probe, first, second, join, collector)),
+        List.of("a", "b"));
+  }
+
+  /**
+   * A join whose build side has the unflat key group in chunk 0 and a list payload group in chunk
+   * 1: the flattened probe key in chunk 0 receives every match, with the build batch's chunk-1 IDs
+   * restored as an unflat output chunk 1.
+   */
+  static PhysicalPlan listPayload(IdSource build, IdSource probe) {
+    ResultSetDescriptor descriptor =
+        new ResultSetDescriptor(
+            List.of(
+                chunk(false, LogicalTypeId.INTERNAL_ID), chunk(false, LogicalTypeId.INTERNAL_ID)));
+    ResultSetDescriptor probeDescriptor =
+        new ResultSetDescriptor(
+            List.of(
+                chunk(true, LogicalTypeId.INTERNAL_ID), chunk(false, LogicalTypeId.INTERNAL_ID)));
+    HashJoinBuild sink =
+        new HashJoinBuild(
+            1,
+            build,
+            List.of("k"),
+            List.of(new DataPos(0, 0)),
+            List.of(),
+            List.of(),
+            List.of(),
+            List.of(List.of(new DataPos(1, 0))),
+            List.of(List.of(ID)),
+            descriptor,
+            false,
+            JoinHashTable.MAX_ROWS);
+    Flatten flatten = new Flatten(3, probe, 0, new int[] {0});
+    HashJoinProbe join =
+        new HashJoinProbe(
+            4,
+            flatten,
+            sink,
+            List.of("k"),
+            List.of(new DataPos(0, 0)),
+            false,
+            List.of(),
+            List.of(List.of(new DataPos(1, 0))),
+            -1,
+            false,
+            "NONE",
+            new int[] {0, 1});
+    ResultCollector collector =
+        new ResultCollector(
+            5,
+            join,
+            true,
+            List.of("k", "x"),
+            List.of(LogicalTypeId.INTERNAL_ID, LogicalTypeId.INTERNAL_ID),
+            List.of(new DataPos(0, 0), new DataPos(1, 0)),
+            new int[] {0, 1},
+            probeDescriptor);
+    return twoPipelines(
+        List.of(build, sink),
+        descriptor,
+        List.of(probe, flatten, join, collector),
+        probeDescriptor);
+  }
+
+  /** One execution's rendered rows (sorted) and profile. */
+  record Outcome(List<String> rows, QueryProfile profile) {}
+
+  /** Executes {@code plan} and checks that every native byte returns to the governor. */
+  static Outcome run(PhysicalPlan plan, ExecutionOptions options, MemoryGovernor governor) {
+    long baseline = governor.outstandingBytes();
+    MemoryScope scope = MemoryScope.create("join-test", ScopeRole.QUERY);
+    ExecutionContext context = TestPlans.context(governor, scope, options);
+    List<String> rows = new ArrayList<>();
+    try (TaskScheduler scheduler = TaskScheduler.create(options.maxThreads())) {
+      CollectedTable table;
+      try {
+        table = new QueryProcessor(scheduler).execute(plan, context);
+      } finally {
+        scope.close();
+      }
+      try (table) {
+        for (long row = 0; row < table.rowCount(); row++) {
+          List<String> values = new ArrayList<>();
+          for (int column = 0; column < table.columnCount(); column++) {
+            values.add(render(table, row, column));
+          }
+          rows.add(String.join("|", values));
+        }
+      }
+    }
+    if (governor.outstandingBytes() != baseline) {
+      throw new AssertionError(
+          "native bytes did not return to the baseline: "
+              + governor.outstandingBytes()
+              + " != "
+              + baseline);
+    }
+    rows.sort(null);
+    return new Outcome(rows, context.profile());
+  }
+
+  static String render(CollectedTable table, long row, int column) {
+    if (table.isNull(row, column)) {
+      return "null";
+    }
+    return switch (table.columnType(column)) {
+      case INTERNAL_ID -> {
+        InternalId id = table.getInternalId(row, column);
+        yield id.tableId() + ":" + id.offset();
+      }
+      case STRING -> table.getString(row, column);
+      default -> Long.toString(table.getLong(row, column));
+    };
+  }
+
+  static String render(long[] id) {
+    return id[0] + ":" + id[1];
+  }
+}

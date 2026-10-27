@@ -4,10 +4,12 @@ import io.github.semyonsinchenko.ladybug4j.common.support.Placeholder;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
 
 /**
- * The located physical contract of an ID-keyed hash join: native {@code HashJoinBuild} and {@code
- * HashJoinProbe} ({@code src/processor/operator/hash_join}). Implemented by stage 20. Until then
- * the mapper rejects a plan containing it with this contract's stable diagnostic, before a snapshot
- * is acquired, a buffer is allocated, or a task is scheduled.
+ * The physical contract of the hash join: native {@code HashJoinBuild} and {@code HashJoinProbe}
+ * ({@code src/processor/operator/hash_join}). Inner joins on node internal-ID keys are mapped to
+ * {@link HashJoinBuild} and {@link HashJoinProbe} over a {@link JoinHashTable}. A join on another
+ * key or with another join type, or a shape native never plans, fails at mapping with this
+ * contract's stable diagnostic, before a snapshot is acquired, a buffer is allocated, or a task is
+ * scheduled.
  *
  * <p>Lifetime: no instances; mapping-time diagnostic only.
  */

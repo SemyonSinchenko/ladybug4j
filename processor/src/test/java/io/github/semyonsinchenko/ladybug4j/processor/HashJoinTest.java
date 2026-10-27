@@ -1,0 +1,553 @@
+package io.github.semyonsinchenko.ladybug4j.processor;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryLimitExceededException;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
+import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
+import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionForm;
+import io.github.semyonsinchenko.ladybug4j.processor.JoinTestPlans.IdSource;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+
+/**
+ * The hash-join build sink and probe operator over scripted internal-ID inputs (tasks 3.1, 3.3, and
+ * 3.4): first-match output of an unflat key in every selection form, every duplicate of a flat key
+ * across consecutive batches, multi-key cycle closure, equal offsets in different tables, list
+ * payload groups, empty inputs, both table variants with one and four workers, the profile
+ * counters, steady-state allocation of each probe shape, and cleanup after a row-limit,
+ * memory-limit, probe, cancellation, or timeout failure. Every run checks that native bytes return
+ * to the governor's baseline.
+ *
+ * <p>Internal-ID vectors have no validity in this runtime ({@code VectorLayout.internalId()} is
+ * non-nullable), so a null join key cannot reach the join; the build and probe still test validity
+ * before using a key.
+ */
+class HashJoinTest {
+
+  private final MemoryGovernor governor = new MemoryGovernor(1L << 30, new MemoryMetrics());
+
+  private static ExecutionOptions options(int threads, boolean direct) {
+    return ExecutionOptions.withThreads(threads).withDirectJoin(direct);
+  }
+
+  private static long[][] dense(long tableId, int from, int count) {
+    long[][] rows = new long[count][];
+    for (int i = 0; i < count; i++) {
+      rows[i] = JoinTestPlans.id(tableId, from + i);
+    }
+    return rows;
+  }
+
+  private static long[][] repeated(long[] id, int count) {
+    long[][] rows = new long[count][];
+    for (int i = 0; i < count; i++) {
+      rows[i] = id;
+    }
+    return rows;
+  }
+
+  /** Probe batches with absent offsets and equal offsets of another table. */
+  private static long[][][] probeBatches() {
+    long[][][] batches = new long[4][1500][];
+    for (int b = 0; b < 4; b++) {
+      for (int j = 0; j < 1500; j++) {
+        int n = b * 1500 + j;
+        long offset = (n * 3L) % 5000;
+        batches[b][j] = JoinTestPlans.id(n % 11 == 0 ? 8 : 7, offset);
+      }
+    }
+    return batches;
+  }
+
+  /** The naive join of every build row with every selected probe row, rendered and sorted. */
+  private static List<String> expected(
+      long[][][] build, long[][][] probe, SelectionForm form, boolean payloads) {
+    List<String> rows = new ArrayList<>();
+    for (long[][] probeBatch : probe) {
+      for (int row = 0; row < probeBatch.length; row++) {
+        long[] key = probeBatch[row];
+        if (!IdSource.selected(form, row)) {
+          continue;
+        }
+        for (long[][] buildBatch : build) {
+          for (long[] other : buildBatch) {
+            if (other[0] == key[0] && other[1] == key[1]) {
+              rows.add(
+                  payloads
+                      ? JoinTestPlans.render(key)
+                          + "|"
+                          + (other[1] * 10 + other[0])
+                          + "|v"
+                          + other[0]
+                          + ":"
+                          + other[1]
+                      : JoinTestPlans.render(key));
+            }
+          }
+        }
+      }
+    }
+    rows.sort(null);
+    return rows;
+  }
+
+  private static long probedKeys(long[][][] probe, SelectionForm form) {
+    long count = 0;
+    for (long[][] batch : probe) {
+      for (int row = 0; row < batch.length; row++) {
+        if (IdSource.selected(form, row)) {
+          count++;
+        }
+      }
+    }
+    return count;
+  }
+
+  private static PhysicalPlan singleKey(
+      long[][][] build, long[][][] probe, SelectionForm form, boolean flat, boolean payloads) {
+    return JoinTestPlans.singleKey(
+        List.of(IdSource.of(0, SelectionForm.ALL, payloads, build)),
+        IdSource.of(2, form, false, probe),
+        flat,
+        payloads,
+        JoinHashTable.MAX_ROWS,
+        JoinTestPlans.collector());
+  }
+
+  private JoinTestPlans.Outcome run(PhysicalPlan plan, ExecutionOptions options) {
+    return JoinTestPlans.run(plan, options, governor);
+  }
+
+  @Test
+  void anUnflatKeyKeepsTheFirstMatchInEverySelectionFormAndBothVariants() {
+    long[][][] build = {dense(7, 0, 1000), dense(7, 1000, 1000), dense(7, 2000, 1000)};
+    long[][][] probe = probeBatches();
+    for (SelectionForm form : SelectionForm.values()) {
+      PhysicalPlan plan = singleKey(build, probe, form, false, true);
+      List<String> expected = expected(build, probe, form, true);
+      assertTrue(expected.size() > 500, form + ": " + expected.size());
+      long[] counters = null;
+      for (int threads : new int[] {1, 4}) {
+        for (boolean direct : new boolean[] {true, false}) {
+          JoinTestPlans.Outcome outcome = run(plan, options(threads, direct));
+          String label = form + " threads=" + threads + " direct=" + direct;
+          assertEquals(expected, outcome.rows(), label);
+          QueryProfile profile = outcome.profile();
+          assertEquals(direct ? "DIRECT" : "CHAINED", profile.joinVariant(1), label);
+          long[] observed = {
+            profile.get(QueryProfile.Metric.BUILD_ROWS, 1),
+            profile.get(QueryProfile.Metric.PROBE_ROWS, 3),
+            profile.get(QueryProfile.Metric.MATCHES, 3),
+            profile.get(QueryProfile.Metric.FLATTENED_ROWS, 3)
+          };
+          assertEquals(3000, observed[0], label);
+          assertEquals(probedKeys(probe, form), observed[1], label);
+          assertEquals(expected.size(), observed[2], label);
+          assertEquals(0, observed[3], "an unflat key flattens nothing: " + label);
+          assertTrue(profile.get(QueryProfile.Metric.JOIN_TABLE_BYTES, 1) > 0, label);
+          if (counters == null) {
+            counters = observed;
+          }
+          assertEquals(
+              List.of(counters[0], counters[1], counters[2], counters[3]),
+              List.of(observed[0], observed[1], observed[2], observed[3]),
+              "counters are equal with one and four workers: " + label);
+        }
+      }
+    }
+  }
+
+  @Test
+  void aFlatKeyEmitsEveryDuplicateAcrossConsecutiveBatches() {
+    long[][] second = new long[1260][];
+    for (int i = 0; i < 1250; i++) {
+      second[i] = JoinTestPlans.id(7, 5);
+    }
+    for (int i = 0; i < 10; i++) {
+      second[1250 + i] = JoinTestPlans.id(7, 6);
+    }
+    long[][][] build = {repeated(JoinTestPlans.id(7, 5), 1250), second};
+    long[][][] probe = {{JoinTestPlans.id(7, 5), JoinTestPlans.id(7, 6), JoinTestPlans.id(7, 9)}};
+    PhysicalPlan plan = singleKey(build, probe, SelectionForm.ALL, true, true);
+    List<String> expected = expected(build, probe, SelectionForm.ALL, true);
+    assertEquals(2510, expected.size());
+    for (int threads : new int[] {1, 4}) {
+      for (boolean direct : new boolean[] {true, false}) {
+        JoinTestPlans.Outcome outcome = run(plan, options(threads, direct));
+        assertEquals(expected, outcome.rows());
+        assertEquals("CHAINED", outcome.profile().joinVariant(1), "duplicates force chaining");
+        assertEquals(2510, outcome.profile().get(QueryProfile.Metric.MATCHES, 4));
+        assertEquals(2510, outcome.profile().get(QueryProfile.Metric.FLATTENED_ROWS, 4));
+        assertEquals(2510, outcome.profile().get(QueryProfile.Metric.BATCHES, 4));
+        assertEquals(3, outcome.profile().get(QueryProfile.Metric.PROBE_ROWS, 4));
+      }
+    }
+  }
+
+  @Test
+  void anUnflatKeyRejectsADuplicateBuildKeyInsteadOfDroppingMatches() {
+    long[][][] build = {dense(7, 0, 100), {JoinTestPlans.id(7, 42)}};
+    PhysicalPlan plan = singleKey(build, probeBatches(), SelectionForm.ALL, false, false);
+    for (boolean direct : new boolean[] {true, false}) {
+      QueryExecutionException failure =
+          assertThrows(QueryExecutionException.class, () -> run(plan, options(2, direct)));
+      assertEquals(QueryExecutionException.JOIN_DUPLICATE_KEY, failure.diagnosticId());
+      assertEquals(0, governor.outstandingBytes());
+    }
+  }
+
+  @Test
+  void twoKeysCloseACycleOnlyWhenBothKeysAreEqual() {
+    long[][][] buildA = {dense(1, 0, 5), {JoinTestPlans.id(1, 0)}};
+    long[][][] buildB = {dense(2, 0, 3), {JoinTestPlans.id(2, 7)}};
+    long[][][] probeA = {{JoinTestPlans.id(1, 0), JoinTestPlans.id(1, 1), JoinTestPlans.id(1, 9)}};
+    long[][][] probeB = {{JoinTestPlans.id(2, 1), JoinTestPlans.id(2, 7), JoinTestPlans.id(2, 8)}};
+    PhysicalPlan plan =
+        JoinTestPlans.twoKeys(
+            new IdSource(0, buildA, buildB, SelectionForm.ALL, false, 2),
+            new IdSource(3, probeA, probeB, SelectionForm.ALL, false, 1));
+    for (int threads : new int[] {1, 4}) {
+      for (boolean direct : new boolean[] {true, false}) {
+        JoinTestPlans.Outcome outcome = run(plan, options(threads, direct));
+        // (1:1, 2:7) matches the first key of the build tuple (1:0, 2:7) and the second key of
+        // nothing on the same tuple: it closes no cycle.
+        assertEquals(List.of("1:0|2:1", "1:0|2:7", "1:1|2:1"), outcome.rows());
+        assertEquals("CHAINED", outcome.profile().joinVariant(2), "several keys always chain");
+        assertEquals(16, outcome.profile().get(QueryProfile.Metric.BUILD_ROWS, 2));
+      }
+    }
+  }
+
+  @Test
+  void equalOffsetsInDifferentTablesDoNotMatch() {
+    long[][][] build = {{JoinTestPlans.id(7, 1), JoinTestPlans.id(9, 2)}};
+    long[][][] probe = {
+      {
+        JoinTestPlans.id(9, 1),
+        JoinTestPlans.id(7, 1),
+        JoinTestPlans.id(7, 2),
+        JoinTestPlans.id(9, 2)
+      }
+    };
+    for (boolean direct : new boolean[] {true, false}) {
+      PhysicalPlan plan = singleKey(build, probe, SelectionForm.ALL, false, false);
+      assertEquals(List.of("7:1", "9:2"), run(plan, options(1, direct)).rows());
+    }
+  }
+
+  @Test
+  void anEmptyBuildSideReturnsNothingAndReportsTheProbe() {
+    long[][][] build = {new long[0][]};
+    PhysicalPlan plan = singleKey(build, probeBatches(), SelectionForm.ALL, false, true);
+    JoinTestPlans.Outcome outcome = run(plan, options(4, true));
+    assertEquals(List.of(), outcome.rows());
+    assertEquals("EMPTY", outcome.profile().joinVariant(1));
+    assertEquals(0, outcome.profile().get(QueryProfile.Metric.BUILD_ROWS, 1));
+    assertEquals(
+        probedKeys(probeBatches(), SelectionForm.ALL),
+        outcome.profile().get(QueryProfile.Metric.PROBE_ROWS, 3));
+  }
+
+  @Test
+  void anEmptyProbeSideReturnsNothingAndReleasesTheBuild() {
+    long[][][] build = {dense(7, 0, 1000)};
+    PhysicalPlan plan =
+        JoinTestPlans.singleKey(
+            List.of(IdSource.of(0, SelectionForm.ALL, true, build)),
+            new IdSource(2, probeBatches(), null, SelectionForm.ALL, false, 0),
+            false,
+            true,
+            JoinHashTable.MAX_ROWS,
+            JoinTestPlans.collector());
+    JoinTestPlans.Outcome outcome = run(plan, options(4, true));
+    assertEquals(List.of(), outcome.rows());
+    assertEquals(1000, outcome.profile().get(QueryProfile.Metric.BUILD_ROWS, 1));
+  }
+
+  @Test
+  void listPayloadGroupsAreRestoredAsUnflatGroups() {
+    long[][][] keys = {{JoinTestPlans.id(7, 1), JoinTestPlans.id(7, 2)}, {JoinTestPlans.id(7, 1)}};
+    long[][][] lists = {dense(9, 1, 3), {JoinTestPlans.id(9, 4)}};
+    long[][][] probe = {{JoinTestPlans.id(7, 1), JoinTestPlans.id(7, 2), JoinTestPlans.id(7, 3)}};
+    PhysicalPlan plan =
+        JoinTestPlans.listPayload(
+            new IdSource(0, keys, lists, SelectionForm.ALL, false, 2),
+            IdSource.of(2, SelectionForm.ALL, false, probe));
+    for (int threads : new int[] {1, 4}) {
+      JoinTestPlans.Outcome outcome = run(plan, options(threads, true));
+      assertEquals(
+          List.of("7:1|9:1", "7:1|9:2", "7:1|9:3", "7:1|9:4", "7:2|9:1", "7:2|9:2", "7:2|9:3"),
+          outcome.rows());
+      assertEquals(3, outcome.profile().get(QueryProfile.Metric.MATCHES, 4));
+      assertEquals(3, outcome.profile().get(QueryProfile.Metric.FLATTENED_ROWS, 4));
+    }
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // Failure paths: no partial result, every native byte back to the baseline.
+
+  @Test
+  void theRowLimitFailsTheQueryAndReleasesEveryBuildBuffer() {
+    PhysicalPlan plan =
+        JoinTestPlans.singleKey(
+            List.of(IdSource.of(0, SelectionForm.ALL, true, dense(7, 0, 10))),
+            IdSource.of(2, SelectionForm.ALL, false, dense(7, 0, 10)),
+            false,
+            true,
+            5,
+            JoinTestPlans.collector());
+    QueryExecutionException failure =
+        assertThrows(QueryExecutionException.class, () -> run(plan, options(2, true)));
+    assertEquals(QueryExecutionException.JOIN_ROW_LIMIT, failure.diagnosticId());
+    assertEquals(0, governor.outstandingBytes());
+  }
+
+  @Test
+  void aGovernorLimitBelowTheBuildFailsWithTheMemoryLimitDiagnostic() {
+    long[][][] build = new long[25][][];
+    for (int b = 0; b < build.length; b++) {
+      build[b] = dense(7, b * 2000, 2000);
+    }
+    MemoryGovernor small = new MemoryGovernor(2L << 20, new MemoryMetrics());
+    PhysicalPlan plan = singleKey(build, probeBatches(), SelectionForm.ALL, false, true);
+    QueryExecutionException failure =
+        assertThrows(
+            QueryExecutionException.class, () -> JoinTestPlans.run(plan, options(2, true), small));
+    assertEquals(QueryExecutionException.FAILED, failure.diagnosticId());
+    assertTrue(causedBy(failure, MemoryLimitExceededException.class), failure.toString());
+    assertEquals(0, failure.pipelineId(), "the build pipeline failed; no probe batch ran");
+    assertEquals(0, small.outstandingBytes());
+  }
+
+  private static boolean causedBy(Throwable failure, Class<? extends Throwable> type) {
+    for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+      if (type.isInstance(cause)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  @Test
+  void aProbeFailureAfterFinalizeReleasesTheJoinTable() {
+    long[][][] build = {dense(7, 0, 1000), dense(7, 1000, 1000), dense(7, 2000, 1000)};
+    PhysicalPlan plan =
+        JoinTestPlans.singleKey(
+            List.of(IdSource.of(0, SelectionForm.ALL, true, build)),
+            IdSource.of(2, SelectionForm.ALL, false, probeBatches()),
+            false,
+            true,
+            JoinHashTable.MAX_ROWS,
+            (child, id, types, outputs, descriptor) ->
+                JoinTestPlans.collector()
+                    .create(
+                        new TestPlans.FailingOperator(id, child, 3),
+                        id + 1,
+                        types,
+                        outputs,
+                        descriptor));
+    QueryExecutionException failure =
+        assertThrows(QueryExecutionException.class, () -> run(plan, options(4, true)));
+    assertEquals(QueryExecutionException.FAILED, failure.diagnosticId());
+    assertTrue(failure.getCause().getMessage().contains("injected"), failure.toString());
+    assertEquals(0, governor.outstandingBytes());
+  }
+
+  /** Passes its first batch, then waits for cancellation before pulling again. */
+  private static final class PausingOperator implements PhysicalOperator {
+    final int id;
+    final PhysicalOperator child;
+    final CountDownLatch paused = new CountDownLatch(1);
+
+    PausingOperator(int id, PhysicalOperator child) {
+      this.id = id;
+      this.child = child;
+    }
+
+    @Override
+    public int id() {
+      return id;
+    }
+
+    @Override
+    public PhysicalOperatorType type() {
+      return PhysicalOperatorType.FILTER;
+    }
+
+    @Override
+    public List<PhysicalOperator> children() {
+      return List.of(child);
+    }
+
+    @Override
+    public OperatorLocalState createLocalState(WorkerContext worker, OperatorLocalState input) {
+      return new StreamingState(id, worker) {
+        private int pulls;
+
+        @Override
+        boolean next() {
+          if (pulls++ == 1) {
+            paused.countDown();
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
+            while (!worker.execution().isCancelled() && System.nanoTime() < deadline) {
+              TestPlans.sleepIgnoringInterrupts(2);
+            }
+          }
+          return input.getNextTuple();
+        }
+      };
+    }
+
+    @Override
+    public String describe() {
+      return "pauses";
+    }
+  }
+
+  private PhysicalPlan pausedBuild(PausingOperator pausing) {
+    return JoinTestPlans.singleKey(
+        List.of(pausing.child, pausing),
+        IdSource.of(3, SelectionForm.ALL, false, probeBatches()),
+        false,
+        true,
+        JoinHashTable.MAX_ROWS,
+        JoinTestPlans.collector());
+  }
+
+  @Test
+  @Timeout(60)
+  void cancellationDuringTheBuildReleasesEveryPartialBuffer() throws Exception {
+    long[][][] build = {dense(7, 0, 2000), dense(7, 2000, 2000), dense(7, 4000, 2000)};
+    PausingOperator pausing =
+        new PausingOperator(1, IdSource.of(0, SelectionForm.ALL, true, build));
+    PhysicalPlan plan = pausedBuild(pausing);
+    ExecutionOptions options = options(1, true);
+    MemoryScope scope = MemoryScope.create("cancelled", ScopeRole.QUERY);
+    ExecutionContext context = TestPlans.context(governor, scope, options);
+    try (TaskScheduler scheduler = TaskScheduler.create(1)) {
+      CompletableFuture<Throwable> outcome =
+          CompletableFuture.supplyAsync(
+              () -> {
+                try {
+                  new QueryProcessor(scheduler).execute(plan, context).close();
+                  return null;
+                } catch (RuntimeException failure) {
+                  return failure;
+                }
+              });
+      assertTrue(pausing.paused.await(30, TimeUnit.SECONDS), "the build appended one batch");
+      assertTrue(governor.outstandingBytes() > 0, "the partial build holds native bytes");
+      context.cancel();
+      Throwable failure = outcome.get(30, TimeUnit.SECONDS);
+      QueryExecutionException cancelled = assertInstanceOf(QueryExecutionException.class, failure);
+      assertEquals(QueryExecutionException.CANCELLED, cancelled.diagnosticId());
+    } finally {
+      scope.close();
+    }
+    assertEquals(0, governor.outstandingBytes());
+  }
+
+  @Test
+  @Timeout(60)
+  void theQueryDeadlineDuringTheBuildReleasesEveryPartialBuffer() {
+    long[][][] build = {dense(7, 0, 2000), dense(7, 2000, 2000)};
+    PausingOperator pausing =
+        new PausingOperator(1, IdSource.of(0, SelectionForm.ALL, true, build));
+    ExecutionOptions options =
+        new ExecutionOptions(1, Duration.ofMillis(300), Duration.ofSeconds(10));
+    assertThrows(
+        ExecutionTimeoutException.class,
+        () -> JoinTestPlans.run(pausedBuild(pausing), options, governor));
+    assertEquals(0, governor.outstandingBytes());
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // Steady-state allocation: per probe batch, the documented shell constant and no native buffer.
+
+  /** Runs every pipeline like {@link QueryProcessor}, for plans rooted at a counting sink. */
+  private QueryProfile runAll(
+      PhysicalPlan plan, ExecutionOptions options, TaskScheduler scheduler) {
+    try (MemoryScope scope = MemoryScope.create("budget", ScopeRole.QUERY)) {
+      ExecutionContext context = TestPlans.context(governor, scope, options);
+      context.start(plan);
+      try {
+        for (Pipeline pipeline : plan.pipelines()) {
+          new Task(plan, pipeline, context).run(scheduler);
+        }
+      } finally {
+        for (OperatorSharedState state : context.sharedStates()) {
+          if (state != null) {
+            state.close();
+          }
+        }
+      }
+      return context.profile();
+    }
+  }
+
+  private PhysicalPlan budgetPlan(boolean flat, int probeBatches) {
+    long[][] probe = new long[2048][];
+    for (int i = 0; i < probe.length; i++) {
+      probe[i] = JoinTestPlans.id(7, (i * 7L) % 3000);
+    }
+    return JoinTestPlans.singleKey(
+        List.of(IdSource.of(0, SelectionForm.ALL, false, dense(7, 0, 2000))),
+        new IdSource(2, new long[][][] {probe}, null, SelectionForm.BITMASK, false, probeBatches),
+        flat,
+        false,
+        JoinHashTable.MAX_ROWS,
+        JoinTestPlans.counting());
+  }
+
+  /** The heap bytes per extra output batch between a short and a long run of the same shape. */
+  private long bytesPerBatch(boolean flat, boolean direct) {
+    int join = flat ? 4 : 3;
+    ExecutionOptions options = options(1, direct);
+    PhysicalPlan few = budgetPlan(flat, 4);
+    PhysicalPlan many = budgetPlan(flat, 404);
+    try (TaskScheduler scheduler = TaskScheduler.create(1)) {
+      for (int i = 0; i < 5; i++) {
+        runAll(few, options, scheduler);
+        runAll(many, options, scheduler);
+      }
+      long owners = governor.metrics().snapshot().ownersAllocated();
+      long before = scheduler.workerAllocatedBytes();
+      long fewBatches = runAll(few, options, scheduler).get(QueryProfile.Metric.BATCHES, join);
+      long small = scheduler.workerAllocatedBytes() - before;
+      long fewOwners = governor.metrics().snapshot().ownersAllocated() - owners;
+      owners = governor.metrics().snapshot().ownersAllocated();
+      before = scheduler.workerAllocatedBytes();
+      long manyBatches = runAll(many, options, scheduler).get(QueryProfile.Metric.BATCHES, join);
+      long large = scheduler.workerAllocatedBytes() - before;
+      long manyOwners = governor.metrics().snapshot().ownersAllocated() - owners;
+      assertEquals(fewOwners, manyOwners, "no native allocation per probe batch");
+      // A flat key emits one batch per match, so output batches are counted, not input batches.
+      long batches = manyBatches - fewBatches;
+      assertTrue(batches >= 400, "batches " + batches);
+      return Math.max(0, (large - small) / batches);
+    }
+  }
+
+  @Test
+  void eachProbeShapeStaysWithinTheShellBudgetPerBatch() {
+    long budget = 3 * OperatorLocalState.BATCH_SHELL_BUDGET_BYTES;
+    long direct = bytesPerBatch(false, true);
+    long chained = bytesPerBatch(false, false);
+    long flat = bytesPerBatch(true, false);
+    assertTrue(direct <= budget, "direct: " + direct + " bytes per batch, budget " + budget);
+    assertTrue(chained <= budget, "chained: " + chained + " bytes per batch, budget " + budget);
+    assertTrue(flat <= budget, "flat key: " + flat + " bytes per batch, budget " + budget);
+  }
+}

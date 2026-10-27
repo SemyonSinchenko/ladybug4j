@@ -104,16 +104,26 @@ class ReadOnlyApiTest {
   }
 
   @Test
-  void aHashJoinQueryFailsAtPrepareWithTheStageTwentyDiagnostic() throws IOException {
-    String query =
+  void aHashJoinQueryExecutesAndAnAggregateQueryFailsAtPrepare() throws IOException {
+    String join =
+        "MATCH (p:Person)-[:personIsLocatedIn]->(pl:Place) WHERE pl.name = 'Place_7' "
+            + "RETURN p.ID, pl.name";
+    String aggregate =
         Files.readString(
             BinderFixtures.repositoryRoot()
-                .resolve("benchmark/harness/workload/queries/q01.cypher"));
+                .resolve("benchmark/harness/workload/queries/q12.cypher"));
     try (Database database = Database.open(benchmarkDatabase());
         Connection connection = database.connect()) {
+      PreparedStatement statement = connection.prepare(join);
+      try (QueryResult result = connection.execute(statement)) {
+        assertEquals(6, result.rowCount());
+        for (long row = 0; row < result.rowCount(); row++) {
+          assertEquals("Place_7", result.getString(row, 1));
+        }
+      }
       UnsupportedFeatureException failure =
-          assertThrows(UnsupportedFeatureException.class, () -> connection.prepare(query));
-      assertEquals("LBJ-processor-hash-join", failure.diagnosticId());
+          assertThrows(UnsupportedFeatureException.class, () -> connection.prepare(aggregate));
+      assertEquals("LBJ-processor-aggregate", failure.diagnosticId());
     }
   }
 

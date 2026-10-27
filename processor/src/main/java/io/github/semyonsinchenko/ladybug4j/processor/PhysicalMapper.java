@@ -15,6 +15,7 @@ import io.github.semyonsinchenko.ladybug4j.expression.ExpressionDescription;
 import io.github.semyonsinchenko.ladybug4j.planner.AccumulateType;
 import io.github.semyonsinchenko.ladybug4j.planner.ExtendDirection;
 import io.github.semyonsinchenko.ladybug4j.planner.FactorizationGroup;
+import io.github.semyonsinchenko.ladybug4j.planner.JoinType;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalPlan;
 import io.github.semyonsinchenko.ladybug4j.planner.PlannerInvariantException;
@@ -22,6 +23,10 @@ import io.github.semyonsinchenko.ladybug4j.planner.PrimaryKeyScan;
 import io.github.semyonsinchenko.ladybug4j.planner.PushedPredicate;
 import io.github.semyonsinchenko.ladybug4j.planner.ScanNodeTableType;
 import io.github.semyonsinchenko.ladybug4j.planner.Schema;
+import io.github.semyonsinchenko.ladybug4j.planner.SemiMaskKeyType;
+import io.github.semyonsinchenko.ladybug4j.planner.SemiMaskTargetType;
+import io.github.semyonsinchenko.ladybug4j.planner.SemiMaskTargets;
+import io.github.semyonsinchenko.ladybug4j.planner.SipDependency;
 import io.github.semyonsinchenko.ladybug4j.storage.ColumnPredicate;
 import io.github.semyonsinchenko.ladybug4j.storage.ColumnPredicateSet;
 import io.github.semyonsinchenko.ladybug4j.storage.IndexDescriptor;
@@ -49,8 +54,10 @@ import java.util.TreeSet;
  *
  * <p>Mapping first visits the whole tree: the first deferred operator in pre-order, or a planned
  * primary-key access mode the opened index store cannot provide, fails with its stable diagnostic
- * before anything is constructed. Mapping holds no snapshot, allocates no native memory, and
- * schedules nothing, so a failure has no side effect.
+ * before anything is constructed. Every semi masker's targets are resolved from plan structure in
+ * the same pass; the side of a join that receives masks is mapped first, as native does, so each
+ * masker finds its targets' physical operators (design D14). Mapping holds no snapshot, allocates
+ * no native memory, and schedules nothing, so a failure has no side effect.
  *
  * <p>Lifetime: one mapping call; the produced plan is immutable ({@code IMMUTABLE_PLAN}).
  */
@@ -61,6 +68,9 @@ public final class PhysicalMapper {
   private final StorageView storage;
   private final List<PhysicalOperator> operators = new ArrayList<>();
   private final Map<PhysicalOperator, PipelineLayout> sinkLayouts = new IdentityHashMap<>();
+  private final Map<LogicalOperator, List<LogicalOperator>> maskerTargets = new IdentityHashMap<>();
+  private final Map<LogicalOperator, String> maskerDirections = new IdentityHashMap<>();
+  private final Map<LogicalOperator, PhysicalOperator> mappedTargets = new IdentityHashMap<>();
 
   private PhysicalMapper(StorageView storage) {
     this.storage = storage;
@@ -98,6 +108,7 @@ public final class PhysicalMapper {
     }
     PhysicalMapper mapper = new PhysicalMapper(storage);
     mapper.rejectDeferred(root);
+    mapper.resolveMaskers(root);
     for (BoundExpression output : outputs) {
       mapper.requireCollectible(output);
     }
@@ -109,10 +120,8 @@ public final class PhysicalMapper {
 
   private void rejectDeferred(LogicalOperator operator) {
     switch (operator) {
-      case LogicalOperator.HashJoin join ->
-          throw HashJoin.reject("HASH_JOIN on " + join.printExpressions());
-      case LogicalOperator.SemiMasker masker ->
-          throw SemiMasker.reject("SEMI_MASKER on " + masker.key().render());
+      case LogicalOperator.HashJoin join -> rejectHashJoin(join);
+      case LogicalOperator.SemiMasker masker -> rejectSemiMasker(masker);
       case LogicalOperator.Intersect intersect ->
           throw Intersect.reject("INTERSECT on " + intersect.intersectNodeId().render());
       case LogicalOperator.CrossProduct ignored -> throw CrossProduct.reject("CROSS_PRODUCT");
@@ -132,6 +141,152 @@ public final class PhysicalMapper {
     }
     for (LogicalOperator child : operator.children()) {
       rejectDeferred(child);
+    }
+  }
+
+  private static void rejectHashJoin(LogicalOperator.HashJoin join) {
+    if (join.joinType() != JoinType.INNER) {
+      throw HashJoin.reject(
+          "HASH_JOIN "
+              + join.joinType()
+              + " on "
+              + join.printExpressions()
+              + "; only INNER joins on node internal IDs are mapped");
+    }
+    for (PropertyExpression key : join.joinNodeIds()) {
+      if (!key.isInternalId() || key.type().id() != LogicalTypeId.INTERNAL_ID) {
+        throw HashJoin.reject("HASH_JOIN key " + key.render() + " is not a node internal ID");
+      }
+    }
+    JoinShape shape = JoinShape.of(join);
+    if (shape.unflatKey() && (!shape.otherFlatPayloads().isEmpty() || !shape.lists().isEmpty())) {
+      throw HashJoin.reject(
+          "HASH_JOIN on "
+              + join.printExpressions()
+              + ": an unflat probe key with build payloads outside the key group");
+    }
+    List<BoundExpression> payloads = new ArrayList<>(shape.flatPayloads());
+    for (List<BoundExpression> list : shape.lists()) {
+      payloads.addAll(list);
+    }
+    for (BoundExpression payload : payloads) {
+      if (!VectorLayouts.of(payload.type().id()).isSupported()) {
+        throw HashJoin.reject(
+            "HASH_JOIN payload " + payload.render() + " of type " + payload.type().id());
+      }
+    }
+  }
+
+  private static void rejectSemiMasker(LogicalOperator.SemiMasker masker) {
+    if (masker.keyType() != SemiMaskKeyType.NODE) {
+      throw SemiMasker.reject(
+          "SEMI_MASKER on " + masker.key().render() + " with key type " + masker.keyType());
+    }
+    if (masker.targetType() != SemiMaskTargetType.SCAN_NODE
+        && masker.targetType() != SemiMaskTargetType.EXTEND_NBR_NODE) {
+      throw SemiMasker.reject(
+          "SEMI_MASKER on " + masker.key().render() + " targeting " + masker.targetType());
+    }
+  }
+
+  /**
+   * Resolves every semi masker's targets and SIP direction from plan structure. A masker whose join
+   * root or targets cannot be resolved inside the mapped tree fails with the semi-masker diagnostic
+   * naming it.
+   */
+  private void resolveMaskers(LogicalOperator root) {
+    List<LogicalOperator> preorder = new ArrayList<>();
+    List<Integer> parents = new ArrayList<>();
+    preorder(root, -1, preorder, parents);
+    for (int id = 0; id < preorder.size(); id++) {
+      if (!(preorder.get(id) instanceof LogicalOperator.SemiMasker masker)) {
+        continue;
+      }
+      List<Integer> targets;
+      try {
+        targets = SemiMaskTargets.resolve(root, id);
+      } catch (PlannerInvariantException unresolved) {
+        throw SemiMasker.reject(
+            "SEMI_MASKER on " + masker.key().render() + ": " + unresolved.getMessage());
+      }
+      List<LogicalOperator> instances = new ArrayList<>();
+      for (int target : targets) {
+        instances.add(preorder.get(target));
+      }
+      maskerTargets.put(masker, instances);
+      int current = parents.get(id);
+      while (preorder.get(current) instanceof LogicalOperator.SemiMasker
+          || preorder.get(current) instanceof LogicalOperator.Accumulate
+          || preorder.get(current) instanceof LogicalOperator.Flatten) {
+        current = parents.get(current);
+      }
+      String direction =
+          switch (preorder.get(current)) {
+            case LogicalOperator.HashJoin join -> join.sipInfo().direction().name();
+            case LogicalOperator.Intersect intersect -> intersect.sipInfo().direction().name();
+            default -> throw new PlannerInvariantException("SEMI_MASKER without a join root");
+          };
+      maskerDirections.put(masker, direction);
+    }
+  }
+
+  private static void preorder(
+      LogicalOperator operator, int parent, List<LogicalOperator> out, List<Integer> parents) {
+    int id = out.size();
+    out.add(operator);
+    parents.add(parent);
+    for (LogicalOperator child : operator.children()) {
+      preorder(child, id, out, parents);
+    }
+  }
+
+  /**
+   * How a hash join's build schema splits into stored columns (design D10, D11): the keys, the flat
+   * payloads (of key groups and flat groups), the subset of those outside the key groups, and one
+   * list per unflat non-key group. Probe keys are excluded from the payloads as native {@code
+   * excludeExpressions(expressionsToMaterialize, probeKeys)} does; so is any other build expression
+   * already in scope on the probe side: it belongs to a join-key node bound on both sides, so its
+   * values are equal, and native would only overwrite the probe's vector with them.
+   */
+  private record JoinShape(
+      boolean unflatKey,
+      List<BoundExpression> flatPayloads,
+      List<BoundExpression> otherFlatPayloads,
+      List<List<BoundExpression>> lists) {
+
+    static JoinShape of(LogicalOperator.HashJoin join) {
+      Schema probe = join.probe().schema();
+      Schema build = join.build().schema();
+      Set<String> keyNames = new java.util.HashSet<>();
+      Set<Integer> keyGroups = new TreeSet<>();
+      for (PropertyExpression key : join.joinNodeIds()) {
+        keyNames.add(key.uniqueName());
+        keyGroups.add(build.groupPos(key));
+      }
+      List<BoundExpression> flat = new ArrayList<>();
+      List<BoundExpression> other = new ArrayList<>();
+      Map<Integer, List<BoundExpression>> lists = new java.util.TreeMap<>();
+      for (BoundExpression payload : build.expressionsInScope()) {
+        if (keyNames.contains(payload.uniqueName()) || probe.inScope(payload)) {
+          continue;
+        }
+        int group = build.groupPos(payload);
+        FactorizationGroup factorization = build.group(group);
+        if (keyGroups.contains(group)) {
+          flat.add(payload);
+        } else if (factorization.flat() || factorization.singleState()) {
+          flat.add(payload);
+          other.add(payload);
+        } else {
+          lists.computeIfAbsent(group, ignored -> new ArrayList<>()).add(payload);
+        }
+      }
+      boolean unflatKey = false;
+      if (join.joinNodeIds().size() == 1) {
+        FactorizationGroup keyGroup = probe.group(probe.groupPos(join.joinNodeIds().getFirst()));
+        unflatKey = !keyGroup.flat() && !keyGroup.singleState();
+      }
+      return new JoinShape(unflatKey, flat, other, List.copyOf(lists.values()));
     }
   }
 
@@ -275,9 +430,7 @@ public final class PhysicalMapper {
       }
     }
     ResultCollector collector = collector(top, true, names, outputs, root.schema(), layout);
-    List<Pipeline> pipelines = new ArrayList<>();
-    decompose(collector, pipelines);
-    return new PhysicalPlan(collector, pipelines, operators, names);
+    return new PhysicalPlan(collector, pipelines(collector), operators, names);
   }
 
   private int nextId() {
@@ -340,6 +493,8 @@ public final class PhysicalMapper {
                 nextId(), child, PipelineLayout.groupsInScope(reducer.schema())));
       }
       case LogicalOperator.Accumulate accumulate -> accumulate(accumulate, layout);
+      case LogicalOperator.HashJoin join -> hashJoin(join, layout);
+      case LogicalOperator.SemiMasker masker -> semiMasker(masker, layout);
       default ->
           throw new PlannerInvariantException(
               logical.type() + " reached physical construction after validation");
@@ -370,7 +525,10 @@ public final class PhysicalMapper {
       }
       tables.add(new ScanNodeTable.TableScan(table, columns, predicates));
     }
-    return register(new ScanNodeTable(nextId(), scan.node().variableName(), tables, chunk));
+    ScanNodeTable physical =
+        register(new ScanNodeTable(nextId(), scan.node().variableName(), tables, chunk));
+    mappedTargets.put(scan, physical);
+    return physical;
   }
 
   private PhysicalOperator primaryKeyScan(
@@ -409,16 +567,158 @@ public final class PhysicalMapper {
           new ScanRelTable.RelScan(
               candidate.table(), candidate.direction(), candidate.boundTableId(), columns));
     }
+    ScanRelTable physical =
+        register(
+            new ScanRelTable(
+                nextId(),
+                child,
+                extend.rel().variableName(),
+                extend.direction().name(),
+                scans,
+                layout.position(extend.boundNode().internalId()),
+                chunk,
+                PipelineLayout.groupsInScope(extend.schema())));
+    mappedTargets.put(extend, physical);
+    return physical;
+  }
+
+  /**
+   * Native {@code mapHashJoin}: the side receiving masks first, then the build sink over the build
+   * side's own pipeline layout, then the probe operator in the current pipeline.
+   */
+  private PhysicalOperator hashJoin(LogicalOperator.HashJoin join, PipelineLayout layout) {
+    Schema buildSchema = join.build().schema();
+    Schema output = join.schema();
+    PipelineLayout buildLayout = new PipelineLayout(buildSchema);
+    PhysicalOperator probeTop;
+    PhysicalOperator buildTop;
+    if (join.sipInfo().dependency() == SipDependency.PROBE_DEPENDS_ON_BUILD) {
+      buildTop = build(join.build(), buildLayout);
+      probeTop = build(join.probe(), layout);
+    } else {
+      probeTop = build(join.probe(), layout);
+      buildTop = build(join.build(), buildLayout);
+    }
+    JoinShape shape = JoinShape.of(join);
+    List<String> keyNames = new ArrayList<>();
+    List<DataPos> buildKeys = new ArrayList<>();
+    List<DataPos> probeKeys = new ArrayList<>();
+    for (PropertyExpression key : join.joinNodeIds()) {
+      keyNames.add(key.render());
+      buildKeys.add(buildLayout.position(key));
+      probeKeys.add(layout.position(key));
+      FactorizationGroup group = output.group(output.groupPos(key));
+      if (!shape.unflatKey() && !group.flat() && !group.singleState()) {
+        throw new PlannerInvariantException(
+            "HASH_JOIN key " + key.render() + " must be flat on the probe side");
+      }
+    }
+    List<String> payloadNames = new ArrayList<>();
+    List<DataPos> buildPayloads = new ArrayList<>();
+    List<VectorLayout> payloadLayouts = new ArrayList<>();
+    List<DataPos> payloadOutputs = new ArrayList<>();
+    int flatGroupChunk = -1;
+    for (BoundExpression payload : shape.flatPayloads()) {
+      payloadNames.add(payload.render());
+      buildPayloads.add(buildLayout.position(payload));
+      payloadLayouts.add(VectorLayouts.of(payload.type().id()));
+      DataPos target = layout.position(payload);
+      payloadOutputs.add(target);
+      if (shape.otherFlatPayloads().contains(payload)) {
+        if (flatGroupChunk >= 0 && flatGroupChunk != target.chunkPosition()) {
+          throw new PlannerInvariantException("HASH_JOIN flat build payloads span two groups");
+        }
+        flatGroupChunk = target.chunkPosition();
+      }
+    }
+    List<List<DataPos>> buildLists = new ArrayList<>();
+    List<List<VectorLayout>> listLayouts = new ArrayList<>();
+    List<List<DataPos>> listOutputs = new ArrayList<>();
+    for (List<BoundExpression> list : shape.lists()) {
+      List<DataPos> positions = new ArrayList<>();
+      List<VectorLayout> layouts = new ArrayList<>();
+      List<DataPos> targets = new ArrayList<>();
+      for (BoundExpression payload : list) {
+        positions.add(buildLayout.position(payload));
+        layouts.add(VectorLayouts.of(payload.type().id()));
+        DataPos target = layout.position(payload);
+        if (!targets.isEmpty() && targets.getFirst().chunkPosition() != target.chunkPosition()) {
+          throw new PlannerInvariantException("HASH_JOIN list payloads span two output groups");
+        }
+        targets.add(target);
+      }
+      buildLists.add(positions);
+      listLayouts.add(layouts);
+      listOutputs.add(targets);
+    }
+    HashJoinBuild buildSink =
+        register(
+            new HashJoinBuild(
+                nextId(),
+                buildTop,
+                keyNames,
+                buildKeys,
+                payloadNames,
+                buildPayloads,
+                payloadLayouts,
+                buildLists,
+                listLayouts,
+                buildLayout.descriptor(),
+                shape.unflatKey(),
+                JoinHashTable.MAX_ROWS));
+    sinkLayouts.put(buildSink, buildLayout);
+    boolean singleState = flatGroupChunk >= 0 && output.group(flatGroupChunk).singleState();
     return register(
-        new ScanRelTable(
+        new HashJoinProbe(
+            nextId(),
+            probeTop,
+            buildSink,
+            keyNames,
+            probeKeys,
+            shape.unflatKey(),
+            payloadOutputs,
+            listOutputs,
+            flatGroupChunk,
+            singleState,
+            join.sipInfo().direction().name(),
+            PipelineLayout.groupsInScope(output)));
+  }
+
+  /** Native {@code mapSemiMasker}: the child, then the masker with its mapped targets. */
+  private PhysicalOperator semiMasker(LogicalOperator.SemiMasker masker, PipelineLayout layout) {
+    PhysicalOperator child = build(masker.child(), layout);
+    List<Integer> targetIds = new ArrayList<>();
+    for (LogicalOperator target : maskerTargets.get(masker)) {
+      PhysicalOperator physical = mappedTargets.get(target);
+      if (physical == null) {
+        throw SemiMasker.reject(
+            "SEMI_MASKER on "
+                + masker.key().render()
+                + ": target "
+                + target.type()
+                + " "
+                + target.printExpressions()
+                + " is not mapped before its masker");
+      }
+      targetIds.add(physical.id());
+    }
+    long[] tableIds = new long[masker.nodeTableIds().size()];
+    long[] cardinalities = new long[tableIds.length];
+    for (int t = 0; t < tableIds.length; t++) {
+      tableIds[t] = masker.nodeTableIds().get(t);
+      cardinalities[t] = storage.nodeTable(tableIds[t]).cardinality();
+    }
+    return register(
+        new SemiMasker(
             nextId(),
             child,
-            extend.rel().variableName(),
-            extend.direction().name(),
-            scans,
-            layout.position(extend.boundNode().internalId()),
-            chunk,
-            PipelineLayout.groupsInScope(extend.schema())));
+            masker.key().render(),
+            layout.position(masker.key()),
+            tableIds,
+            cardinalities,
+            targetIds,
+            maskerDirections.get(masker),
+            PipelineLayout.groupsInScope(masker.schema())));
   }
 
   private PhysicalOperator projection(
@@ -561,7 +861,55 @@ public final class PhysicalMapper {
   // ---------------------------------------------------------------------------------------------
   // Pipelines: cut exactly at sinks, dependencies before dependents, native decomposePlanIntoTask.
 
-  private Pipeline decompose(PhysicalOperator sink, List<Pipeline> pipelines) {
+  /** One pipeline before ordering: its chain, structural dependencies, and mask producers. */
+  private static final class Draft {
+    final PhysicalOperator sink;
+    final List<PhysicalOperator> chain;
+    final List<Draft> dependencies = new ArrayList<>();
+    final List<Draft> maskProducers = new ArrayList<>();
+    Pipeline pipeline;
+    boolean visiting;
+
+    Draft(PhysicalOperator sink, List<PhysicalOperator> chain) {
+      this.sink = sink;
+      this.chain = chain;
+    }
+  }
+
+  /**
+   * Cuts the tree at sinks, adds the mask edges (a target's pipeline depends on its masker's), and
+   * orders the pipelines by a depth-first walk over the dependencies in native order, structural
+   * ones first (design D14).
+   */
+  private List<Pipeline> pipelines(PhysicalOperator rootSink) {
+    Draft[] owner = new Draft[operators.size()];
+    Draft root = draft(rootSink, owner);
+    for (PhysicalOperator operator : operators) {
+      if (!(operator instanceof SemiMasker masker)) {
+        continue;
+      }
+      Draft producer = owner[masker.id()];
+      for (int target : masker.targetIds()) {
+        Draft consumer = owner[target];
+        if (consumer == producer) {
+          throw SemiMasker.reject(
+              "SEMI_MASKER #"
+                  + masker.id()
+                  + " and its target #"
+                  + target
+                  + " share a pipeline, so the mask cannot be complete first");
+        }
+        if (!consumer.maskProducers.contains(producer)) {
+          consumer.maskProducers.add(producer);
+        }
+      }
+    }
+    List<Pipeline> pipelines = new ArrayList<>();
+    order(root, pipelines);
+    return pipelines;
+  }
+
+  private Draft draft(PhysicalOperator sink, Draft[] owner) {
     List<PhysicalOperator> chain = new ArrayList<>();
     chain.add(sink);
     PhysicalOperator operator = sink.children().getFirst();
@@ -572,21 +920,50 @@ public final class PhysicalMapper {
       }
       operator = operator.children().getFirst();
     }
-    List<Pipeline> dependencies = new ArrayList<>();
-    List<PhysicalOperator> sourceChildren = operator.children();
-    for (int i = sourceChildren.size() - 1; i >= 0; i--) {
-      dependencies.add(decompose(sourceChildren.get(i), pipelines));
+    Draft draft = new Draft(sink, chain.reversed());
+    for (PhysicalOperator member : chain) {
+      owner[member.id()] = draft;
     }
-    java.util.Collections.reverse(chain);
-    Pipeline pipeline =
+    // Native schedules the right-most child first: a probe's build before its probe chain.
+    for (PhysicalOperator member : chain) {
+      List<PhysicalOperator> children = member.children();
+      int first = member.isSource() ? 0 : 1;
+      for (int i = children.size() - 1; i >= first; i--) {
+        draft.dependencies.add(draft(children.get(i), owner));
+      }
+    }
+    return draft;
+  }
+
+  private void order(Draft draft, List<Pipeline> pipelines) {
+    if (draft.pipeline != null) {
+      return;
+    }
+    if (draft.visiting) {
+      throw SemiMasker.reject(
+          "SEMI_MASKER dependencies form a cycle through the pipeline of #" + draft.sink.id());
+    }
+    draft.visiting = true;
+    List<Pipeline> dependencies = new ArrayList<>();
+    for (Draft dependency : draft.dependencies) {
+      order(dependency, pipelines);
+      dependencies.add(dependency.pipeline);
+    }
+    for (Draft producer : draft.maskProducers) {
+      order(producer, pipelines);
+      if (!dependencies.contains(producer.pipeline)) {
+        dependencies.add(producer.pipeline);
+      }
+    }
+    draft.visiting = false;
+    draft.pipeline =
         new Pipeline(
             pipelines.size(),
-            chain,
+            draft.chain,
             dependencies,
-            sinkLayouts.get(sink).descriptor(),
-            expressionStages(chain));
-    pipelines.add(pipeline);
-    return pipeline;
+            sinkLayouts.get(draft.sink).descriptor(),
+            expressionStages(draft.chain));
+    pipelines.add(draft.pipeline);
   }
 
   /**

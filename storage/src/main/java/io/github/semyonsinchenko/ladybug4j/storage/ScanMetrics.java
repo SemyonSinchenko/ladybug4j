@@ -45,6 +45,7 @@ public final class ScanMetrics {
   private long rowsDroppedByVisibility;
   private long rowsDroppedByPredicates;
   private long rowsDroppedByNeighborMask;
+  private long rowsDroppedBySemiMask;
   private long parentsServed;
   private long childrenEmitted;
   private long morselsEmitted;
@@ -125,6 +126,11 @@ public final class ScanMetrics {
   /** Counts rows removed by a neighbor semi mask. */
   public void recordRowsDroppedByNeighborMask(long count) {
     rowsDroppedByNeighborMask += count;
+  }
+
+  /** Counts node rows removed from a scanned range by a semi mask. */
+  public void recordRowsDroppedBySemiMask(long count) {
+    rowsDroppedBySemiMask += count;
   }
 
   /** Counts one served bound parent (a published parent slice). */
@@ -217,6 +223,11 @@ public final class ScanMetrics {
     return rowsDroppedByNeighborMask;
   }
 
+  /** Node rows dropped by a semi mask. */
+  public long rowsDroppedBySemiMask() {
+    return rowsDroppedBySemiMask;
+  }
+
   /** Served bound parents. */
   public long parentsServed() {
     return parentsServed;
@@ -250,6 +261,7 @@ public final class ScanMetrics {
         rowsDroppedByVisibility,
         rowsDroppedByPredicates,
         rowsDroppedByNeighborMask,
+        rowsDroppedBySemiMask,
         parentsServed,
         childrenEmitted,
         morselsEmitted);
@@ -276,6 +288,7 @@ public final class ScanMetrics {
     rowsDroppedByVisibility += other.rowsDroppedByVisibility;
     rowsDroppedByPredicates += other.rowsDroppedByPredicates;
     rowsDroppedByNeighborMask += other.rowsDroppedByNeighborMask;
+    rowsDroppedBySemiMask += other.rowsDroppedBySemiMask;
     parentsServed += other.parentsServed;
     childrenEmitted += other.childrenEmitted;
     morselsEmitted += other.morselsEmitted;
@@ -298,6 +311,7 @@ public final class ScanMetrics {
     rowsDroppedByVisibility = 0;
     rowsDroppedByPredicates = 0;
     rowsDroppedByNeighborMask = 0;
+    rowsDroppedBySemiMask = 0;
     parentsServed = 0;
     childrenEmitted = 0;
     morselsEmitted = 0;
@@ -320,6 +334,7 @@ public final class ScanMetrics {
       long rowsDroppedByVisibility,
       long rowsDroppedByPredicates,
       long rowsDroppedByNeighborMask,
+      long rowsDroppedBySemiMask,
       long parentsServed,
       long childrenEmitted,
       long morselsEmitted) {

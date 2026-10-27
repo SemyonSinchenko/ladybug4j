@@ -23,6 +23,10 @@ import java.util.List;
  * keeps the node scan and this operator, parallel by node morsel, with identical results. Extend
  * always ends a generated-block region and stays a visible physical operator.
  *
+ * <p>An extension targeted by semi maskers hands each scan state the merged mask of its neighbor
+ * table (design D13); the storage scan drops masked-out neighbors while decoding, so packed slices
+ * and the unflat neighbor group cover surviving neighbors only, and empty batches are skipped.
+ *
  * <p>Lifetime: immutable prototype ({@code IMMUTABLE_PLAN}); each worker opens one storage scan
  * state per (table, direction) and reuses it for every bound batch.
  */
@@ -83,6 +87,17 @@ public final class ScanRelTable implements PhysicalOperator {
   }
 
   @Override
+  public OperatorSharedState createSharedState(ExecutionContext context) {
+    long[] neighborTables = new long[scans.size()];
+    for (int i = 0; i < neighborTables.length; i++) {
+      RelScan scan = scans.get(i);
+      neighborTables[i] =
+          scan.direction().neighborTableId(scan.table().srcTableId(), scan.table().dstTableId());
+    }
+    return MaskBindings.resolve(context, context.maskersOf(id), neighborTables);
+  }
+
+  @Override
   public OperatorLocalState createLocalState(WorkerContext worker, OperatorLocalState child) {
     return new LocalState(worker, child);
   }
@@ -138,6 +153,7 @@ public final class ScanRelTable implements PhysicalOperator {
       this.states = new RelTableScanState[scans.size()];
       this.active = new boolean[scans.size()];
       this.current = scans.size();
+      MaskBindings masks = (MaskBindings) worker.execution().sharedState(id);
       try {
         for (int i = 0; i < states.length; i++) {
           RelScan scan = scans.get(i);
@@ -147,7 +163,7 @@ public final class ScanRelTable implements PhysicalOperator {
                       worker.snapshot(),
                       scan.direction(),
                       scan.columnIds(),
-                      null,
+                      masks.mask(i),
                       worker.governor(),
                       worker.scope());
           if (i > 0 && !states[i].vectorLayouts().equals(states[0].vectorLayouts())) {

@@ -2204,10 +2204,10 @@
     {
       "area": "processor",
       "contract": "HashJoin",
-      "status": "PLACEHOLDER",
+      "status": "PARTIAL",
       "diagnosticId": "LBJ-processor-hash-join",
-      "ownership": [],
-      "supportedScope": ""
+      "ownership": ["EXECUTION_GLOBAL", "IMMUTABLE_PLAN", "WORKER_LOCAL"],
+      "supportedScope": "inner equi-joins on node internal-ID keys: per-worker off-heap build chunks combined without copies, a direct-address or tag-filtered chained table finalized once, first-match unflat and one-match-per-batch flat probes, list payload groups restored unflat; joins on other keys and LEFT, MARK, and COUNT joins are not mapped"
     },
     {
       "area": "processor",
@@ -2399,7 +2399,7 @@
       "status": "PARTIAL",
       "diagnosticId": "LBJ-processor-scan-node-table",
       "ownership": ["IMMUTABLE_PLAN"],
-      "supportedScope": "node-group and aligned sub-group morsels with exact-once coverage, pushed INT64/DATE comparisons and string equality as storage predicates, non-empty batches only; a multi-table scan needs every projected property in every table"
+      "supportedScope": "node-group and aligned sub-group morsels with exact-once coverage, pushed INT64/DATE comparisons and string equality as storage predicates, semi-mask morsel skips and row intersection, non-empty batches only; a multi-table scan needs every projected property in every table"
     },
     {
       "area": "processor",
@@ -2407,7 +2407,7 @@
       "status": "PARTIAL",
       "diagnosticId": "LBJ-processor-scan-rel-table",
       "ownership": ["IMMUTABLE_PLAN"],
-      "supportedScope": "forward, backward, and both-direction CSR extend with continuation across batches, empty-batch skipping, and packed slices; no native source-mode fusion, and every needed direction must be stored"
+      "supportedScope": "forward, backward, and both-direction CSR extend with continuation across batches, empty-batch skipping, packed slices, and semi-mask neighbor filtering; no native source-mode fusion, and every needed direction must be stored"
     },
     {
       "area": "processor",
@@ -2420,10 +2420,10 @@
     {
       "area": "processor",
       "contract": "SemiMasker",
-      "status": "PLACEHOLDER",
+      "status": "PARTIAL",
       "diagnosticId": "LBJ-processor-semi-masker",
-      "ownership": [],
-      "supportedScope": ""
+      "ownership": ["EXECUTION_GLOBAL", "IMMUTABLE_PLAN", "WORKER_LOCAL"],
+      "supportedScope": "node-key maskers of node-scan and extension targets: per-worker bitmaps merged by union at finalize, mask edges ordering every producer pipeline before its consumers; path and node-ID-list keys and recursive-extend or GDS targets are not mapped"
     },
     {
       "area": "processor",

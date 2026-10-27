@@ -1,0 +1,673 @@
+package io.github.semyonsinchenko.ladybug4j.processor;
+
+import io.github.semyonsinchenko.ladybug4j.common.memory.BufferLease;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryOwner;
+import io.github.semyonsinchenko.ladybug4j.common.types.PhysicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
+import io.github.semyonsinchenko.ladybug4j.common.vector.ScratchBuffers;
+import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionForm;
+import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionVector;
+import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionWriter;
+import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
+import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
+import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
+import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
+import io.github.semyonsinchenko.ladybug4j.function.hash.VectorHashFunctions;
+import io.github.semyonsinchenko.ladybug4j.function.hash.VectorKeyEquality;
+import java.lang.foreign.MemorySegment;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * The hash-join probe: native {@code HashJoinProbe} ({@code
+ * src/processor/operator/hash_join/hash_join_probe.cpp}) for inner joins on node internal IDs. Its
+ * children are the probe input and the {@link HashJoinBuild} sink, whose pipeline is finalized
+ * before this operator's pipeline starts; every worker borrows the one finalized {@link
+ * JoinHashTable}.
+ *
+ * <p>Two output shapes, fixed at mapping time (design D11):
+ *
+ * <ul>
+ *   <li>An unflat key is looked up at every selected position; the first match is kept and the key
+ *       group's selection is refined in place to the matched positions, whose build payloads are
+ *       written into vectors this operator owns in the key group's chunk. Nothing else is copied.
+ *   <li>Flat keys walk the whole chain; each output batch carries one match, its flat payloads at
+ *       the flat positions and each list payload group restored as an unflat group. The walk
+ *       resumes across batches, and every emitted match counts as a flattened row.
+ * </ul>
+ *
+ * <p>Null keys match nothing. The key group's selection is saved after each child pull and restored
+ * before the next, as native {@code saveSelVector}/{@code restoreSelVector} do. Batches without a
+ * match are skipped.
+ *
+ * <p>Lifetime: immutable prototype ({@code IMMUTABLE_PLAN}); scratch vectors and arrays are
+ * worker-local, sized once to the vector capacity and reused for every batch.
+ */
+final class HashJoinProbe implements PhysicalOperator {
+
+  private final int id;
+  private final PhysicalOperator probe;
+  private final HashJoinBuild build;
+  private final List<String> keyNames;
+  private final List<DataPos> keys;
+  private final boolean unflatKey;
+  private final List<DataPos> payloadOutputs;
+  private final List<List<DataPos>> listOutputs;
+  private final int flatGroupChunk;
+  private final boolean flatGroupSingleState;
+  private final String sipDirection;
+  private final int[] outputScope;
+  private final int hash;
+
+  /**
+   * @param keys the probe keys' data positions, in build key order
+   * @param unflatKey whether the single key is unflat: first-match output (native {@code
+   *     matchUnFlatKey}); otherwise every key is flat
+   * @param payloadOutputs the output position of each flat build payload column
+   * @param listOutputs the output positions of each list payload group's columns
+   * @param flatGroupChunk the chunk of the new group holding flat payloads of non-key build groups,
+   *     or -1
+   * @param flatGroupSingleState whether that group is single-state (otherwise unflat with one row)
+   */
+  HashJoinProbe(
+      int id,
+      PhysicalOperator probe,
+      HashJoinBuild build,
+      List<String> keyNames,
+      List<DataPos> keys,
+      boolean unflatKey,
+      List<DataPos> payloadOutputs,
+      List<List<DataPos>> listOutputs,
+      int flatGroupChunk,
+      boolean flatGroupSingleState,
+      String sipDirection,
+      int[] outputScope) {
+    this.id = id;
+    this.probe = probe;
+    this.build = build;
+    this.keyNames = List.copyOf(keyNames);
+    this.keys = List.copyOf(keys);
+    this.unflatKey = unflatKey;
+    this.payloadOutputs = List.copyOf(payloadOutputs);
+    List<List<DataPos>> copies = new ArrayList<>();
+    for (List<DataPos> list : listOutputs) {
+      copies.add(List.copyOf(list));
+    }
+    this.listOutputs = List.copyOf(copies);
+    this.flatGroupChunk = flatGroupChunk;
+    this.flatGroupSingleState = flatGroupSingleState;
+    this.sipDirection = sipDirection;
+    this.outputScope = outputScope.clone();
+    this.hash = 31 * id + PhysicalOperatorType.HASH_JOIN_PROBE.stableCode();
+  }
+
+  @Override
+  public int id() {
+    return id;
+  }
+
+  @Override
+  public PhysicalOperatorType type() {
+    return PhysicalOperatorType.HASH_JOIN_PROBE;
+  }
+
+  /** The probe input first, then the build sink, whose pipeline is a dependency. */
+  @Override
+  public List<PhysicalOperator> children() {
+    return List.of(probe, build);
+  }
+
+  HashJoinBuild build() {
+    return build;
+  }
+
+  @Override
+  public OperatorLocalState createLocalState(WorkerContext worker, OperatorLocalState input) {
+    JoinHashTable table = (JoinHashTable) worker.execution().sharedState(build.id());
+    if (!table.isFinalized()) {
+      throw new IllegalStateException(
+          "hash join probe " + id + " started before build " + build.id() + " was finalized");
+    }
+    return unflatKey
+        ? new UnflatKeyState(worker, input, table)
+        : new FlatKeyState(worker, input, table);
+  }
+
+  @Override
+  public String describe() {
+    List<String> lists = new ArrayList<>();
+    for (List<DataPos> list : listOutputs) {
+      lists.add(PhysicalPlan.positions(list));
+    }
+    return "keys="
+        + keyNames
+        + " at "
+        + PhysicalPlan.positions(keys)
+        + (unflatKey ? " key=unflat" : " key=flat")
+        + " build=#"
+        + build.id()
+        + " payloads->"
+        + PhysicalPlan.positions(payloadOutputs)
+        + " lists->"
+        + lists
+        + (flatGroupChunk >= 0
+            ? " flatGroup=chunk " + flatGroupChunk + (flatGroupSingleState ? " single-state" : "")
+            : "")
+        + " sip="
+        + sipDirection;
+  }
+
+  @Override
+  public int hashCode() {
+    return hash;
+  }
+
+  @Override
+  public boolean equals(Object other) {
+    return this == other;
+  }
+
+  /** The state shared by both output shapes: the borrowed table and the payload output vectors. */
+  private abstract class ProbeState extends StreamingState {
+
+    final OperatorLocalState input;
+    final JoinHashTable table;
+    final DataChunk[] chunks;
+    final MemoryMetrics metrics;
+    final ValueVector[] payloadVectors;
+    final DataChunk[] payloadChunks;
+    final RowBuffer.Kind[] payloadKinds;
+    final int[] payloadWidths;
+
+    ProbeState(WorkerContext worker, OperatorLocalState input, JoinHashTable table) {
+      super(id, worker);
+      this.input = input;
+      this.table = table;
+      this.chunks = worker.chunks().toArray(DataChunk[]::new);
+      this.metrics = worker.governor().metrics();
+      List<VectorLayout> layouts = build.payloadLayouts();
+      this.payloadVectors = new ValueVector[layouts.size()];
+      this.payloadChunks = new DataChunk[layouts.size()];
+      this.payloadKinds = new RowBuffer.Kind[layouts.size()];
+      this.payloadWidths = new int[layouts.size()];
+      for (int c = 0; c < payloadVectors.length; c++) {
+        DataPos position = payloadOutputs.get(c);
+        payloadChunks[c] = worker.chunk(position.chunkPosition());
+        payloadVectors[c] = install(payloadChunks[c], position.vectorPosition(), layouts.get(c));
+        payloadKinds[c] = RowBuffer.kindOf(layouts.get(c));
+        payloadWidths[c] =
+            layouts.get(c).form() == VectorLayout.Form.FIXED_WIDTH ? layouts.get(c).byteWidth() : 1;
+      }
+    }
+
+    /**
+     * Allocates a vector in the worker scope and inserts it; the chunk, and so the worker's result
+     * set, closes it with the task.
+     */
+    final ValueVector install(DataChunk chunk, int slot, VectorLayout layout) {
+      ValueVector vector =
+          ValueVector.allocate(
+              layout, chunk.capacity(), chunk.state(), worker.governor(), worker.scope());
+      try {
+        chunk.setVector(slot, vector);
+      } catch (RuntimeException | Error failure) {
+        vector.close();
+        throw failure;
+      }
+      return vector;
+    }
+
+    final long writePayload(int column, int[] rows, int[] positions, int count, int window) {
+      return JoinPayloads.write(
+          table,
+          payloadKinds[column],
+          payloadWidths[column],
+          column,
+          rows,
+          positions,
+          count,
+          payloadVectors[column],
+          window,
+          metrics);
+    }
+  }
+
+  /** Native {@code getMatchedTuplesForUnFlatKey}: first match per selected key position. */
+  private final class UnflatKeyState extends ProbeState {
+
+    private final DataChunk keyChunk;
+    private final ValueVector keyVector;
+    private final SelectionEdits.Saved saved;
+    private final int[] matchRow;
+    private final int[] activePositions;
+    private final int[] activeRows;
+    private final int[] matchedPositions;
+    private final int[] matchedRows;
+    private final DataChunk scratch;
+    private final ValueVector hashes;
+    private final ValueVector buildKeys;
+    private final ValueVector equal;
+    private final MemoryOwner positionsOwner;
+    private final BufferLease positionsLease;
+    private final MemorySegment probePositions;
+    private final MemorySegment buildPositions;
+    private boolean holding;
+
+    UnflatKeyState(WorkerContext worker, OperatorLocalState input, JoinHashTable table) {
+      super(worker, input, table);
+      DataPos key = keys.getFirst();
+      this.keyChunk = worker.chunk(key.chunkPosition());
+      this.keyVector = keyChunk.vector(key.vectorPosition());
+      int capacity = keyChunk.capacity();
+      this.saved = new SelectionEdits.Saved(capacity);
+      this.matchRow = new int[capacity];
+      this.activePositions = new int[capacity];
+      this.activeRows = new int[capacity];
+      this.matchedPositions = new int[capacity];
+      this.matchedRows = new int[capacity];
+      DataChunk scratchChunk = null;
+      MemoryOwner owner = null;
+      BufferLease lease = null;
+      try {
+        scratchChunk = DataChunk.create(capacity, worker.governor(), worker.scope());
+        ValueVector hashVector =
+            ValueVector.allocate(
+                VectorLayout.fixedWidth(8, false),
+                capacity,
+                scratchChunk.state(),
+                worker.governor(),
+                worker.scope());
+        scratchChunk.setVector(0, hashVector);
+        ValueVector idVector =
+            ValueVector.allocate(
+                VectorLayout.internalId(),
+                capacity,
+                scratchChunk.state(),
+                worker.governor(),
+                worker.scope());
+        scratchChunk.setVector(1, idVector);
+        ValueVector boolVector =
+            ValueVector.allocate(
+                VectorLayout.booleanLayout(false),
+                capacity,
+                scratchChunk.state(),
+                worker.governor(),
+                worker.scope());
+        scratchChunk.setVector(2, boolVector);
+        hashVector.setBaseAndCount(0, capacity);
+        idVector.setBaseAndCount(0, capacity);
+        boolVector.setBaseAndCount(0, capacity);
+        owner =
+            ScratchBuffers.allocate(
+                2L * capacity * Integer.BYTES, worker.governor(), worker.scope());
+        lease = owner.lease();
+        this.hashes = hashVector;
+        this.buildKeys = idVector;
+        this.equal = boolVector;
+      } catch (RuntimeException | Error failure) {
+        RuntimeException cleanup = Cleanup.close(lease, null);
+        cleanup = Cleanup.close(owner, cleanup);
+        cleanup = Cleanup.close(scratchChunk, cleanup);
+        if (cleanup != null) {
+          failure.addSuppressed(cleanup);
+        }
+        throw failure;
+      }
+      this.scratch = scratchChunk;
+      this.positionsOwner = owner;
+      this.positionsLease = lease;
+      MemorySegment positions = lease.segment();
+      this.probePositions = positions.asSlice(0, (long) capacity * Integer.BYTES);
+      this.buildPositions = positions.asSlice((long) capacity * Integer.BYTES);
+      for (int i = 0; i < capacity; i++) {
+        buildPositions.setAtIndex(SelectionEdits.LE_INT, i, i);
+      }
+    }
+
+    @Override
+    boolean next() {
+      while (true) {
+        if (holding) {
+          saved.restore(keyChunk);
+          holding = false;
+        }
+        if (!input.getNextTuple()) {
+          return false;
+        }
+        saved.save(keyChunk);
+        holding = true;
+        int matched = probe();
+        if (matched == 0) {
+          continue;
+        }
+        refineSelection(matched);
+        int window = keyChunk.state().selection().domainCount();
+        long copied = 0;
+        for (int c = 0; c < payloadVectors.length; c++) {
+          copied += writePayload(c, matchedRows, matchedPositions, matched, window);
+        }
+        profile.add(QueryProfile.Metric.MATCHES, operatorId, matched);
+        profile.add(QueryProfile.Metric.SELECTED_ROWS, operatorId, matched);
+        profile.add(QueryProfile.Metric.BYTES_COPIED, operatorId, copied);
+        profile.add(
+            QueryProfile.Metric.OUTPUT_ROWS,
+            operatorId,
+            SelectionEdits.tupleCount(chunks, outputScope, worker.resultSet().multiplicity()));
+        return true;
+      }
+    }
+
+    /** Looks every saved position up; fills the matched positions and rows in ascending order. */
+    private int probe() {
+      int selected = saved.selected();
+      VectorView keyView = keyVector.view();
+      boolean nullable = keyView.mayHaveNulls();
+      int probed = 0;
+      switch (table.variant) {
+        case EMPTY -> {
+          for (int i = 0; i < selected; i++) {
+            int position = saved.position(i);
+            if (!nullable || keyView.isValid(position)) {
+              probed++;
+            }
+          }
+          profile.add(QueryProfile.Metric.PROBE_ROWS, operatorId, probed);
+          return 0;
+        }
+        case DIRECT -> {
+          for (int i = 0; i < selected; i++) {
+            int position = saved.position(i);
+            matchRow[position] = -1;
+            if (nullable && !keyView.isValid(position)) {
+              continue;
+            }
+            probed++;
+            matchRow[position] =
+                table.directRow(keyView.tableIdAt(position), keyView.offsetAt(position));
+          }
+        }
+        case CHAINED -> probed = probeChained(selected, keyView, nullable);
+      }
+      profile.add(QueryProfile.Metric.PROBE_ROWS, operatorId, probed);
+      int matched = 0;
+      for (int i = 0; i < selected; i++) {
+        int position = saved.position(i);
+        int row = matchRow[position];
+        if (row >= 0) {
+          matchedPositions[matched] = position;
+          matchedRows[matched] = row;
+          matched++;
+        }
+      }
+      return matched;
+    }
+
+    /**
+     * Design D6 phases: hash every selected key, locate each chain head through the tag filter,
+     * then compare gathered candidates with the vector key equality and advance the unequal ones.
+     */
+    private int probeChained(int selected, VectorView keyView, boolean nullable) {
+      VectorView hashView = hashes.view();
+      VectorHashFunctions.computeHash(
+          PhysicalTypeId.INTERNAL_ID, keyVector, keyChunk.state().selection(), hashView);
+      int probed = 0;
+      int active = 0;
+      for (int i = 0; i < selected; i++) {
+        int position = saved.position(i);
+        matchRow[position] = -1;
+        if (nullable && !keyView.isValid(position)) {
+          continue;
+        }
+        probed++;
+        long hash = hashView.getLong(position);
+        int row = table.head(hash);
+        while (row >= 0 && table.hash(row) != hash) {
+          row = table.next(row);
+        }
+        if (row >= 0) {
+          activePositions[active] = position;
+          activeRows[active] = row;
+          active++;
+        }
+      }
+      while (active > 0) {
+        VectorView gathered = buildKeys.openWriteView(0, active);
+        for (int j = 0; j < active; j++) {
+          int row = activeRows[j];
+          gathered.setId(j, table.keyTableId(0, row), table.keyOffset(0, row));
+          probePositions.setAtIndex(SelectionEdits.LE_INT, j, activePositions[j]);
+        }
+        VectorView equalView = equal.view();
+        VectorKeyEquality.equalsAt(
+            PhysicalTypeId.INTERNAL_ID,
+            keyVector,
+            probePositions,
+            buildKeys,
+            buildPositions,
+            active,
+            false,
+            equalView);
+        int remaining = 0;
+        for (int j = 0; j < active; j++) {
+          int position = activePositions[j];
+          int row = activeRows[j];
+          if (equalView.getBoolean(j)) {
+            matchRow[position] = row;
+            continue;
+          }
+          long hash = hashView.getLong(position);
+          row = table.next(row);
+          while (row >= 0 && table.hash(row) != hash) {
+            row = table.next(row);
+          }
+          if (row >= 0) {
+            activePositions[remaining] = position;
+            activeRows[remaining] = row;
+            remaining++;
+          }
+        }
+        active = remaining;
+      }
+      return probed;
+    }
+
+    /** Refines the key group's selection to the matched positions, keeping its form if it can. */
+    private void refineSelection(int matched) {
+      SelectionVector selection = keyChunk.state().selection();
+      if (matched == saved.selected()) {
+        return;
+      }
+      int domain = selection.domainCount();
+      SelectionWriter writer = keyChunk.selectionWriter();
+      if (selection.form() == SelectionForm.BITMASK) {
+        MemorySegment words = writer.beginBitmask(domain);
+        for (int i = 0; i < matched; i++) {
+          int position = matchedPositions[i];
+          long at = (long) (position >>> 6) << 3;
+          words.set(
+              SelectionEdits.LE_LONG,
+              at,
+              words.get(SelectionEdits.LE_LONG, at) | (1L << (position & 63)));
+        }
+        writer.publishBitmask();
+        return;
+      }
+      MemorySegment out = writer.beginIndexed(domain, matched);
+      for (int i = 0; i < matched; i++) {
+        out.setAtIndex(SelectionEdits.LE_INT, i, matchedPositions[i]);
+      }
+      writer.publishIndexed(matched);
+    }
+
+    @Override
+    public void close() {
+      RuntimeException failure = Cleanup.close(positionsLease, null);
+      failure = Cleanup.close(positionsOwner, failure);
+      failure = Cleanup.close(scratch, failure);
+      if (failure != null) {
+        throw failure;
+      }
+    }
+  }
+
+  /**
+   * Native {@code getMatchedTuplesForFlatKey} with one matched tuple per output batch: the chain of
+   * the current probe tuple is collected up to the vector capacity at a time and emitted match by
+   * match before the walk resumes.
+   */
+  private final class FlatKeyState extends ProbeState {
+
+    private final DataChunk[] keyChunks;
+    private final ValueVector[] keyVectors;
+    private final long[] keyTables;
+    private final long[] keyOffsets;
+    private final int[] matches;
+    private final int[] oneRow = new int[1];
+    private final int[] onePosition = new int[1];
+    private final DataChunk flatGroup;
+    private final DataChunk[] listChunks;
+    private final ValueVector[][] listVectors;
+    private int matchCount;
+    private int matchIndex;
+    private int cursor = -1;
+    private long probeHash;
+
+    FlatKeyState(WorkerContext worker, OperatorLocalState input, JoinHashTable table) {
+      super(worker, input, table);
+      this.keyChunks = new DataChunk[keys.size()];
+      this.keyVectors = new ValueVector[keys.size()];
+      for (int k = 0; k < keys.size(); k++) {
+        keyChunks[k] = worker.chunk(keys.get(k).chunkPosition());
+        keyVectors[k] = keyChunks[k].vector(keys.get(k).vectorPosition());
+      }
+      this.keyTables = new long[keys.size()];
+      this.keyOffsets = new long[keys.size()];
+      this.matches = new int[keyChunks[0].capacity()];
+      this.flatGroup = flatGroupChunk >= 0 ? worker.chunk(flatGroupChunk) : null;
+      List<List<VectorLayout>> layouts = build.listLayouts();
+      this.listChunks = new DataChunk[listOutputs.size()];
+      this.listVectors = new ValueVector[listOutputs.size()][];
+      for (int g = 0; g < listChunks.length; g++) {
+        List<DataPos> outputs = listOutputs.get(g);
+        listChunks[g] = worker.chunk(outputs.getFirst().chunkPosition());
+        listVectors[g] = new ValueVector[outputs.size()];
+        for (int column = 0; column < outputs.size(); column++) {
+          listVectors[g][column] =
+              install(
+                  listChunks[g], outputs.get(column).vectorPosition(), layouts.get(g).get(column));
+        }
+      }
+    }
+
+    @Override
+    boolean next() {
+      while (true) {
+        if (matchIndex < matchCount) {
+          emit(matches[matchIndex++]);
+          return true;
+        }
+        if (cursor >= 0) {
+          collect();
+          continue;
+        }
+        if (!input.getNextTuple()) {
+          return false;
+        }
+        if (!readKeys()) {
+          continue;
+        }
+        profile.add(QueryProfile.Metric.PROBE_ROWS, operatorId, 1);
+        matchCount = 0;
+        matchIndex = 0;
+        switch (table.variant) {
+          case EMPTY -> {}
+          case DIRECT -> {
+            int row = table.directRow(keyTables[0], keyOffsets[0]);
+            if (row >= 0) {
+              matches[matchCount++] = row;
+            }
+          }
+          case CHAINED -> {
+            probeHash = JoinHashTable.idHash(keyTables[0], keyOffsets[0]);
+            for (int k = 1; k < keyTables.length; k++) {
+              probeHash =
+                  JoinHashTable.combine(
+                      probeHash, JoinHashTable.idHash(keyTables[k], keyOffsets[k]));
+            }
+            cursor = table.head(probeHash);
+          }
+        }
+      }
+    }
+
+    /** Reads the flat keys; false when one is null. */
+    private boolean readKeys() {
+      for (int k = 0; k < keyVectors.length; k++) {
+        int position = keyChunks[k].state().selection().lastPosition();
+        VectorView view = keyVectors[k].view();
+        if (view.mayHaveNulls() && !view.isValid(position)) {
+          return false;
+        }
+        keyTables[k] = view.tableIdAt(position);
+        keyOffsets[k] = view.offsetAt(position);
+      }
+      return true;
+    }
+
+    /** Walks the chain from the cursor, collecting matches up to the buffer capacity. */
+    private void collect() {
+      matchCount = 0;
+      matchIndex = 0;
+      int row = cursor;
+      while (row >= 0 && matchCount < matches.length) {
+        if (table.hash(row) == probeHash && keysEqual(row)) {
+          matches[matchCount++] = row;
+        }
+        row = table.next(row);
+      }
+      cursor = row;
+    }
+
+    private boolean keysEqual(int row) {
+      for (int k = 0; k < keyTables.length; k++) {
+        if (table.keyTableId(k, row) != keyTables[k] || table.keyOffset(k, row) != keyOffsets[k]) {
+          return false;
+        }
+      }
+      return true;
+    }
+
+    private void emit(int row) {
+      if (flatGroup != null && !flatGroupSingleState) {
+        flatGroup.reset(1);
+      }
+      oneRow[0] = row;
+      long copied = 0;
+      for (int c = 0; c < payloadVectors.length; c++) {
+        DataChunk chunk = payloadChunks[c];
+        if (chunk == flatGroup) {
+          onePosition[0] = 0;
+          copied += writePayload(c, oneRow, onePosition, 1, 1);
+        } else {
+          SelectionVector selection = chunk.state().selection();
+          onePosition[0] = selection.lastPosition();
+          copied += writePayload(c, oneRow, onePosition, 1, selection.domainCount());
+        }
+      }
+      for (int g = 0; g < listChunks.length; g++) {
+        int count = table.listCount(g, row);
+        listChunks[g].reset(count);
+        copied += table.list(g, row).copyRows(table.listStart(g, row), count, listVectors[g]);
+      }
+      profile.add(QueryProfile.Metric.MATCHES, operatorId, 1);
+      profile.add(QueryProfile.Metric.FLATTENED_ROWS, operatorId, 1);
+      profile.add(QueryProfile.Metric.SELECTED_ROWS, operatorId, 1);
+      profile.add(QueryProfile.Metric.BYTES_COPIED, operatorId, copied);
+      profile.add(
+          QueryProfile.Metric.OUTPUT_ROWS,
+          operatorId,
+          SelectionEdits.tupleCount(chunks, outputScope, worker.resultSet().multiplicity()));
+    }
+  }
+}
