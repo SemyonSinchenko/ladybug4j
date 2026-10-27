@@ -1,11 +1,22 @@
 package io.github.semyonsinchenko.ladybug4j.main;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.semyonsinchenko.ladybug4j.common.memory.BufferLease;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryLeakException;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryOwner;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
+import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.vector.ScratchBuffers;
 import io.github.semyonsinchenko.ladybug4j.main.binder.BinderFixtures;
 import io.github.semyonsinchenko.ladybug4j.processor.ExecutionOptions;
 import io.github.semyonsinchenko.ladybug4j.processor.QueryExecutionException;
@@ -16,8 +27,10 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
@@ -25,7 +38,9 @@ import org.junit.jupiter.api.io.TempDir;
 /**
  * The read-only main API over native fixture databases (task 6.1): typed rows from a filter query,
  * the stable hash-join diagnostic at prepare, interrupt, repeated execution of one prepared
- * statement, pending-WAL refusal at open, and a bounded worker join at close.
+ * statement, pending-WAL refusal at open, a bounded worker join at close (also with an execution
+ * running), one execution at a time per connection, and query-scope failures that never mask the
+ * execution's own failure.
  */
 class ReadOnlyApiTest {
 
@@ -162,6 +177,89 @@ class ReadOnlyApiTest {
     assertTrue(System.nanoTime() - start < Duration.ofSeconds(30).toNanos());
     database.close();
     assertThrows(IllegalStateException.class, database::connect);
+  }
+
+  @Test
+  void aQueryScopeLeakIsAttachedToTheExecutionFailureInsteadOfReplacingIt() {
+    MemoryGovernor governor = new MemoryGovernor(1L << 20, new MemoryMetrics());
+    MemoryScope scope = MemoryScope.create("query", ScopeRole.QUERY);
+    MemoryOwner leaked = ScratchBuffers.allocate(64, governor, scope);
+    BufferLease lease = leaked.lease();
+    IllegalStateException execution = new IllegalStateException("execution failed");
+    Throwable thrown = Connection.closeQueryScope(scope, execution, null);
+    assertSame(execution, thrown, "the execution failure stays primary");
+    assertEquals(1, thrown.getSuppressed().length);
+    assertInstanceOf(MemoryLeakException.class, thrown.getSuppressed()[0]);
+    lease.close();
+
+    MemoryScope clean = MemoryScope.create("query", ScopeRole.QUERY);
+    assertNull(Connection.closeQueryScope(clean, null, null));
+  }
+
+  @Test
+  @Timeout(60)
+  void aConnectionRejectsAConcurrentSecondExecution() throws Exception {
+    try (Database database = Database.open(bulkDatabase(), options(2));
+        Connection connection = database.connect()) {
+      PreparedStatement statement = connection.prepare("MATCH (b:bulk) RETURN b.id");
+      AtomicInteger rejected = new AtomicInteger();
+      AtomicBoolean stop = new AtomicBoolean();
+      Runnable loop =
+          () -> {
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
+            while (!stop.get() && System.nanoTime() < deadline) {
+              try (QueryResult result = connection.execute(statement)) {
+                assertEquals(131_080, result.rowCount());
+              } catch (IllegalStateException busy) {
+                assertTrue(busy.getMessage().contains("already executing"), busy.getMessage());
+                rejected.incrementAndGet();
+                stop.set(true);
+              }
+            }
+          };
+      CompletableFuture<Void> first = CompletableFuture.runAsync(loop);
+      CompletableFuture<Void> second = CompletableFuture.runAsync(loop);
+      first.get(30, TimeUnit.SECONDS);
+      second.get(30, TimeUnit.SECONDS);
+      assertTrue(rejected.get() > 0, "a concurrent second execution is rejected");
+      try (QueryResult result = connection.execute(statement)) {
+        assertEquals(131_080, result.rowCount(), "the connection stays usable");
+      }
+    }
+  }
+
+  @Test
+  @Timeout(60)
+  void closingTheDatabaseCancelsARunningExecutionWithinTheJoinTimeout() throws Exception {
+    Database database = Database.open(bulkDatabase(), options(2));
+    Connection connection = database.connect();
+    PreparedStatement statement = connection.prepare("MATCH (b:bulk) RETURN b.id");
+    CountDownLatch running = new CountDownLatch(1);
+    CompletableFuture<RuntimeException> outcome =
+        CompletableFuture.supplyAsync(
+            () -> {
+              long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
+              while (System.nanoTime() < deadline) {
+                running.countDown();
+                try (QueryResult ignored = connection.execute(statement)) {
+                  // Completed before the close landed; run again.
+                } catch (RuntimeException failure) {
+                  return failure;
+                }
+              }
+              return null;
+            });
+    assertTrue(running.await(10, TimeUnit.SECONDS));
+    long start = System.nanoTime();
+    database.close();
+    assertTrue(System.nanoTime() - start < Duration.ofSeconds(30).toNanos());
+    RuntimeException failure = outcome.get(40, TimeUnit.SECONDS);
+    if (failure instanceof QueryExecutionException cancelled) {
+      assertEquals(QueryExecutionException.CANCELLED, cancelled.diagnosticId());
+    } else {
+      IllegalStateException closed = assertInstanceOf(IllegalStateException.class, failure);
+      assertTrue(closed.getMessage().contains("database is closed"), closed.getMessage());
+    }
   }
 
   private static DatabaseOptions options(int threads) {

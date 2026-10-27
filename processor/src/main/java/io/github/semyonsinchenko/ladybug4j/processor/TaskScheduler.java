@@ -79,11 +79,17 @@ public final class TaskScheduler implements AutoCloseable {
   }
 
   /**
-   * Stops accepting jobs, interrupts running ones, and waits at most {@code timeout} for the
-   * threads to end. Returns whether they ended; idempotent.
+   * Stops accepting jobs, cancels queued ones, interrupts running ones, and waits at most {@code
+   * timeout} for the threads to end. Returns whether they ended; idempotent.
    */
   public boolean close(Duration timeout) {
-    executor.shutdownNow();
+    // Queued jobs never start; cancelling their futures lets waiting coordinators fail at once
+    // with the cancellation diagnostic instead of waiting for their deadline.
+    for (Runnable queued : executor.shutdownNow()) {
+      if (queued instanceof Future<?> future) {
+        future.cancel(false);
+      }
+    }
     try {
       return executor.awaitTermination(timeout.toNanos(), TimeUnit.NANOSECONDS);
     } catch (InterruptedException interrupted) {

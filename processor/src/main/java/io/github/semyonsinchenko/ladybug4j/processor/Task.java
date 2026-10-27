@@ -9,8 +9,10 @@ import java.lang.management.ThreadMXBean;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
@@ -24,9 +26,11 @@ import java.util.concurrent.TimeoutException;
  * <p>Each worker builds its result set from the pipeline descriptor and its operator instances from
  * the source up, runs the sink, combines, and closes its instances (sink to source), its result
  * set, and its {@code WORKER} scope in a {@code finally} block. The first failure is kept and
- * raises the cancellation flag; a worker that does not stop within the join timeout after
- * cancellation fails the execution with {@link ExecutionTimeoutException} instead of being waited
- * for. Happens-before comes from the futures' completion.
+ * raises the cancellation flag. Failures of shared-state creation, job submission, and finalize are
+ * wrapped with their operator and pipeline IDs like worker failures. Workers that do not stop
+ * within one join timeout after cancellation are interrupted and abandoned, and the execution fails
+ * with {@link ExecutionTimeoutException}, carrying any earlier first error as suppressed.
+ * Happens-before comes from the futures' completion.
  *
  * <p>Lifetime: one pipeline of one execution; worker jobs are {@code WORKER_LOCAL}.
  */
@@ -38,6 +42,9 @@ public final class Task {
   private final Pipeline pipeline;
   private final ExecutionContext context;
   private final PhysicalPlan plan;
+  private boolean stopping;
+  private long stopDeadline;
+  private boolean interrupted;
 
   Task(PhysicalPlan plan, Pipeline pipeline, ExecutionContext context) {
     this.plan = plan;
@@ -49,24 +56,55 @@ public final class Task {
   private record WorkerOutcome(OperatorProfile profile, long cpuNanos) {}
 
   void run(TaskScheduler scheduler) {
+    context.governor().metrics().startHighWaterWindow();
     List<PhysicalOperator> byId = new ArrayList<>(pipeline.operators());
     byId.sort(Comparator.comparingInt(PhysicalOperator::id));
     for (PhysicalOperator operator : byId) {
-      context.installSharedState(operator.id(), operator.createSharedState(context));
+      OperatorSharedState state;
+      try {
+        state = operator.createSharedState(context);
+      } catch (RuntimeException | Error failure) {
+        throw fail(failure, operator.id());
+      }
+      context.installSharedState(operator.id(), state);
     }
     int workers = pipeline.workerCount(context.options().maxThreads());
     long wallStart = System.nanoTime();
     List<Future<WorkerOutcome>> futures = new ArrayList<>(workers);
     for (int worker = 0; worker < workers; worker++) {
       int index = worker;
-      futures.add(scheduler.submit(() -> runWorker(index)));
+      try {
+        futures.add(scheduler.submit(() -> runWorker(index)));
+      } catch (RejectedExecutionException rejected) {
+        // The scheduler is closing: the jobs already submitted are cancelled and awaited below.
+        fail(rejected, QueryExecutionException.NO_OPERATOR);
+        break;
+      }
     }
     long cpu = 0;
-    for (Future<WorkerOutcome> future : futures) {
-      WorkerOutcome outcome = await(future);
-      if (outcome != null) {
-        context.profile().merge(outcome.profile());
-        cpu += outcome.cpuNanos();
+    ExecutionTimeoutException stuck = null;
+    try {
+      for (int i = 0; i < futures.size() && stuck == null; i++) {
+        WorkerOutcome outcome;
+        try {
+          outcome = await(futures.get(i));
+        } catch (ExecutionTimeoutException timeout) {
+          // The remaining workers are interrupted and abandoned, not waited for; the caller's
+          // scope closure reports their state, and shared-arena buffers reject later accesses.
+          for (int j = i; j < futures.size(); j++) {
+            futures.get(j).cancel(true);
+          }
+          stuck = timeout;
+          continue;
+        }
+        if (outcome != null) {
+          context.profile().merge(outcome.profile());
+          cpu += outcome.cpuNanos();
+        }
+      }
+    } finally {
+      if (interrupted) {
+        Thread.currentThread().interrupt();
       }
     }
     context
@@ -76,27 +114,48 @@ public final class Task {
             System.nanoTime() - wallStart,
             cpu,
             workers,
-            context.governor().metrics().highWaterBytes());
+            context.governor().metrics().windowHighWaterBytes());
     QueryExecutionException failure = context.firstError();
+    if (stuck != null) {
+      if (failure != null) {
+        stuck.addSuppressed(failure);
+      }
+      throw stuck;
+    }
     if (failure != null) {
       throw failure;
     }
     for (PhysicalOperator operator : pipeline.operators()) {
-      context.sharedState(operator.id()).finalizeState();
+      try {
+        context.sharedState(operator.id()).finalizeState();
+      } catch (RuntimeException | Error finalizeFailure) {
+        throw fail(finalizeFailure, operator.id());
+      }
     }
   }
 
+  /** Records a coordinator-side failure as the execution error, if it is the first one. */
+  private QueryExecutionException fail(Throwable failure, int operatorId) {
+    QueryExecutionException wrapped =
+        failure instanceof QueryExecutionException execution
+            ? execution
+            : QueryExecutionException.failed(failure, operatorId, pipeline.id());
+    context.recordFailure(wrapped);
+    return wrapped;
+  }
+
   /**
-   * Waits for one worker: with the query deadline while the execution runs, and with the join
-   * timeout once it is cancelled. Never waits indefinitely.
+   * Waits for one worker: with the query deadline while the execution runs, and with the task's
+   * single join window once it is cancelled, so the whole join after cancellation is bounded by one
+   * join timeout. Never waits indefinitely.
    */
   private WorkerOutcome await(Future<WorkerOutcome> future) {
-    long stopDeadline = Long.MAX_VALUE;
     while (true) {
       long now = System.nanoTime();
       long wait;
       if (context.isCancelled()) {
-        if (stopDeadline == Long.MAX_VALUE) {
+        if (!stopping) {
+          stopping = true;
           stopDeadline = now + context.options().joinTimeout().toNanos();
         }
         wait = stopDeadline - now;
@@ -120,13 +179,19 @@ public final class Task {
         return future.get(wait, TimeUnit.NANOSECONDS);
       } catch (TimeoutException stillRunning) {
         // Re-evaluate the cancellation state and deadlines.
+      } catch (CancellationException cancelledByScheduler) {
+        context.recordFailure(
+            QueryExecutionException.cancelled(QueryExecutionException.NO_OPERATOR, pipeline.id()));
+        return null;
       } catch (ExecutionException escaped) {
         context.recordFailure(
             QueryExecutionException.failed(
                 escaped.getCause(), QueryExecutionException.NO_OPERATOR, pipeline.id()));
         return null;
-      } catch (InterruptedException interrupted) {
-        Thread.currentThread().interrupt();
+      } catch (InterruptedException interruptedWait) {
+        // The interrupt becomes a cancellation; the flag is restored when the task returns, not
+        // now, so the remaining waits inside the join window do not fail immediately and spin.
+        interrupted = true;
         context.recordFailure(
             QueryExecutionException.cancelled(QueryExecutionException.NO_OPERATOR, pipeline.id()));
       }

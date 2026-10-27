@@ -160,8 +160,8 @@ The first failure of any worker SHALL be the execution's error. It SHALL cancel 
 - **THEN** it fails with the stable cancellation diagnostic within the configured timeout
 
 #### Scenario: Join timeout
-- **WHEN** a worker does not stop within the join timeout
-- **THEN** execution fails with a deterministic timeout diagnostic naming the pipeline instead of waiting indefinitely
+- **WHEN** the workers do not all stop within one join timeout after cancellation
+- **THEN** execution fails with a deterministic timeout diagnostic naming the pipeline instead of waiting indefinitely, and any earlier first error is kept with it
 
 ### Requirement: Cleanup on every path
 After success, failure, cancellation, or timeout, every worker-local state, sink state, page pin, and non-result lease SHALL be released exactly once. The snapshot SHALL be released, and governor and scope balances SHALL return to their pre-execution baselines, except for buffers transferred to a returned result.
@@ -175,7 +175,7 @@ After success, failure, cancellation, or timeout, every worker-local state, sink
 - **THEN** the returned result stays readable until it is closed, and its buffers are released then
 
 ### Requirement: Execution profile
-Execution SHALL report, per operator and per pipeline: wall time, summed CPU time, morsels, batches, output rows, selected rows, expansions, flattened rows, bytes read, decompressed, and copied, index mode, SIMD and scalar rows, memory high-water, and cancellation checks. Counters SHALL be worker-local primitives merged when a worker finishes.
+Execution SHALL report, per operator: wall time, morsels, batches, output rows, selected rows, expansions, flattened rows, bytes read, decompressed, and copied, index mode, SIMD and scalar rows, and cancellation checks. Per pipeline it SHALL report wall time, CPU time summed over its workers, its memory high-water, and the sum of every operator counter over its operators. Counters SHALL be worker-local primitives merged when a worker finishes.
 
 #### Scenario: Counters match work
 - **WHEN** a scan–extend–result plan executes on the benchmark fixture database

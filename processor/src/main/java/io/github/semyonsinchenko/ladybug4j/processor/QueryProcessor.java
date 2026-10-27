@@ -9,7 +9,9 @@ package io.github.semyonsinchenko.ladybug4j.processor;
  *
  * <p>Cleanup on every path: workers close their own instances, result sets, and scopes; after the
  * last pipeline the coordinator closes every shared state in reverse operator-ID order. The caller
- * closes the query scope and the transaction.
+ * closes the query scope and the transaction. After a join timeout this happens while abandoned
+ * workers may still run: their buffers live in shared arenas, so a later access fails instead of
+ * touching released memory, and their scopes are reported by the query scope's closure.
  *
  * <p>Lifetime: borrows the database's {@link TaskScheduler}; stateless between executions ({@code
  * EXECUTION_GLOBAL}).

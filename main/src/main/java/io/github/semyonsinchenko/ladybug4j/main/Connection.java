@@ -20,6 +20,7 @@ import io.github.semyonsinchenko.ladybug4j.processor.QueryProcessor;
 import io.github.semyonsinchenko.ladybug4j.transaction.ReadOnlyTransaction;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * A session over a read-only database: prepares Cypher text through parse, bind, plan, optimize
@@ -30,12 +31,12 @@ import java.util.Optional;
  * running execution, which then fails with the stable cancellation diagnostic.
  *
  * <p>Lifetime: one session ({@code EXECUTION_GLOBAL}); it borrows its database. Executions run one
- * at a time per connection.
+ * at a time per connection; a concurrent second execution is rejected.
  */
 public final class Connection implements AutoCloseable {
 
   private final Database database;
-  private volatile ExecutionContext running;
+  private final AtomicReference<ExecutionContext> running = new AtomicReference<>();
   private boolean closed;
 
   Connection(Database database) {
@@ -72,10 +73,12 @@ public final class Connection implements AutoCloseable {
 
   /**
    * Executes {@code statement} in a fresh read-only transaction and query scope, both closed before
-   * returning; the result owns its rows until closed.
+   * returning; the result owns its rows until closed. A connection runs one execution at a time.
    *
    * @throws io.github.semyonsinchenko.ladybug4j.processor.QueryExecutionException for a failure or
-   *     cancellation, with no partial result
+   *     cancellation, with no partial result; a leak reported by the query scope's closure is
+   *     attached to it as suppressed rather than replacing it
+   * @throws IllegalStateException if this connection is already executing a statement
    */
   public QueryResult execute(PreparedStatement statement) {
     requireOpen();
@@ -87,21 +90,61 @@ public final class Connection implements AutoCloseable {
       ExecutionContext context =
           ExecutionContext.create(
               transaction, governor, queryScope, database.options().execution());
-      running = context;
-      CollectedTable rows;
-      try {
-        rows = new QueryProcessor(database.scheduler()).execute(statement.plan(), context);
-      } finally {
-        running = null;
+      Throwable failure = null;
+      CollectedTable rows = null;
+      if (!running.compareAndSet(null, context)) {
         queryScope.close();
+        throw new IllegalStateException("connection is already executing a statement");
+      }
+      try {
+        database.executionStarted(context);
+        rows = new QueryProcessor(database.scheduler()).execute(statement.plan(), context);
+      } catch (RuntimeException | Error executionFailure) {
+        failure = executionFailure;
+      } finally {
+        database.executionFinished(context);
+        running.set(null);
+      }
+      failure = closeQueryScope(queryScope, failure, rows);
+      if (failure instanceof RuntimeException runtime) {
+        throw runtime;
+      }
+      if (failure instanceof Error error) {
+        throw error;
       }
       return new QueryResult(rows, context.profile(), statement.plan());
     }
   }
 
+  /**
+   * Closes the query scope after an execution and returns what {@link #execute} must throw, or
+   * null. A scope failure, such as the leak report of a worker abandoned after a join timeout,
+   * never replaces the execution's failure: it is attached as suppressed. After a success it
+   * becomes the failure, and the rows are closed so no result escapes.
+   */
+  static Throwable closeQueryScope(MemoryScope queryScope, Throwable failure, CollectedTable rows) {
+    try {
+      queryScope.close();
+    } catch (RuntimeException | Error closeFailure) {
+      if (failure != null) {
+        failure.addSuppressed(closeFailure);
+        return failure;
+      }
+      if (rows != null) {
+        try {
+          rows.close();
+        } catch (RuntimeException | Error rowsFailure) {
+          closeFailure.addSuppressed(rowsFailure);
+        }
+      }
+      return closeFailure;
+    }
+    return failure;
+  }
+
   /** Cancels the running execution, if any; callable from any thread. */
   public void interrupt() {
-    ExecutionContext context = running;
+    ExecutionContext context = running.get();
     if (context != null) {
       context.cancel();
     }

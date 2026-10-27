@@ -589,7 +589,11 @@ public final class PhysicalMapper {
     return pipeline;
   }
 
-  /** Maximal runs of adjacent filters and projections, from the source towards the sink. */
+  /**
+   * Maximal runs of adjacent filters and projections, from the source towards the sink. A node
+   * label filter has native type {@code FILTER} but tests table IDs, not an expression, so it ends
+   * a region; explain marks it {@code nodeLabels}.
+   */
   private static List<ExpressionStageRegion> expressionStages(List<PhysicalOperator> chain) {
     List<ExpressionStageRegion> regions = new ArrayList<>();
     List<Integer> ids = new ArrayList<>();

@@ -242,7 +242,11 @@ class PipelineExecutionTest {
     try (PipelineFixture fixture = PipelineFixture.open(csrDatabase())) {
       PhysicalPlan plan =
           fixture.map("MATCH (a:person)-[e:knows]->(b:person) WHERE a.id = 11 RETURN a.id, e.w");
-      PipelineFixture.Run run = fixture.execute(plan, 1);
+      MemoryGovernor governor = new MemoryGovernor(1L << 30, new MemoryMetrics());
+      PipelineFixture.Run run = fixture.execute(plan, ExecutionOptions.withThreads(1), governor);
+      MemoryMetrics.Snapshot copies = governor.metrics().snapshot();
+      assertEquals(0, copies.compactedBytes(), "no selection is compacted");
+      assertEquals(0, copies.interopCopyBytes(), "no vector data is copied between operators");
       int collector = plan.root().id();
       assertEquals(
           run.rows().size(), run.profile().get(QueryProfile.Metric.FLATTENED_ROWS, collector));
@@ -258,6 +262,31 @@ class PipelineExecutionTest {
       assertEquals(
           run.profile().get(QueryProfile.Metric.EXPANSIONS, extend),
           run.profile().get(QueryProfile.Metric.SELECTED_ROWS, extend));
+    }
+  }
+
+  @Test
+  void anExtendSkipsBoundNodesWithoutNeighboursInsteadOfEmittingEmptyBatches() {
+    try (PipelineFixture fixture = PipelineFixture.benchmark()) {
+      PhysicalPlan plan =
+          fixture.map("MATCH (p:Person)<-[:commentHasCreator]-(c:Comment) RETURN p.ID");
+      PipelineFixture.Run run = fixture.execute(plan, 1);
+      int extend = first(plan, PhysicalOperatorType.SCAN_REL_TABLE).id();
+      QueryProfile profile = run.profile();
+      java.util.Set<Object> creators = new java.util.HashSet<>();
+      for (List<Object> row : run.rows()) {
+        creators.add(row.getFirst());
+      }
+      assertTrue(creators.size() < 250, "some persons have no comments: " + creators.size());
+      int flatten = first(plan, PhysicalOperatorType.FLATTEN).id();
+      // The bound group is flattened: one extend input per person, every person's comments fit
+      // one batch, so an extend batch per input with neighbours and none for the others.
+      assertEquals(250, profile.get(QueryProfile.Metric.BATCHES, flatten), "one input per person");
+      assertEquals(
+          creators.size(),
+          profile.get(QueryProfile.Metric.BATCHES, extend),
+          "no empty batch for persons without comments");
+      assertEquals(run.rows().size(), profile.get(QueryProfile.Metric.EXPANSIONS, extend));
     }
   }
 
@@ -295,6 +324,22 @@ class PipelineExecutionTest {
         }
         totals = current;
         assertTrue(profile.render(plan).contains("SCAN_REL_TABLE"));
+        // Workers check cancellation once per produced batch, and a source once per morsel too.
+        for (PhysicalOperator operator : plan.pipelines().getFirst().operators()) {
+          int id = operator.id();
+          long checks = profile.get(QueryProfile.Metric.CANCELLATION_CHECKS, id);
+          long required =
+              operator.isSink()
+                  ? profile.get(QueryProfile.Metric.BATCHES, operator.children().getFirst().id())
+                  : profile.get(QueryProfile.Metric.BATCHES, id);
+          if (operator.isSource()) {
+            required += profile.get(QueryProfile.Metric.MORSELS, id);
+          }
+          assertTrue(checks >= required, operator.type() + " checks=" + checks);
+        }
+        assertEquals(
+            profile.get(QueryProfile.Metric.MORSELS, scan),
+            profile.pipelineTotal(plan, 0, QueryProfile.Metric.MORSELS));
       }
     }
   }

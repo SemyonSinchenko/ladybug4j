@@ -3,7 +3,6 @@ package io.github.semyonsinchenko.ladybug4j.processor;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
-import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
 import io.github.semyonsinchenko.ladybug4j.storage.RelDirection;
 import io.github.semyonsinchenko.ladybug4j.storage.RelTable;
@@ -161,17 +160,7 @@ public final class ScanRelTable implements PhysicalOperator {
                     + scans.getFirst().table().tableName());
           }
         }
-        List<VectorLayout> layouts = states[0].vectorLayouts();
-        for (int slot = 0; slot < layouts.size(); slot++) {
-          output.setVector(
-              slot,
-              ValueVector.allocate(
-                  layouts.get(slot),
-                  output.capacity(),
-                  output.state(),
-                  worker.governor(),
-                  worker.scope()));
-        }
+        VectorLayouts.install(output, states[0].vectorLayouts(), worker.governor(), worker.scope());
       } catch (RuntimeException | Error failure) {
         close();
         throw failure;

@@ -63,6 +63,7 @@ public final class MemoryMetrics {
   private final AtomicLong reservedBytes = new AtomicLong();
   private final AtomicLong creditBytes = new AtomicLong();
   private final AtomicLong highWaterBytes = new AtomicLong();
+  private final AtomicLong windowHighWaterBytes = new AtomicLong();
 
   private final LongAdder ownersAllocated = new LongAdder();
   private final LongAdder ownersReleased = new LongAdder();
@@ -147,6 +148,7 @@ public final class MemoryMetrics {
 
   private void touchHighWater(long total) {
     highWaterBytes.accumulateAndGet(total, Math::max);
+    windowHighWaterBytes.accumulateAndGet(total, Math::max);
   }
 
   /** Records one owner allocation. */
@@ -293,6 +295,22 @@ public final class MemoryMetrics {
    */
   public long highWaterBytes() {
     return highWaterBytes.get();
+  }
+
+  /**
+   * Starts a new high-water window at the current live-plus-reserved bytes, for example at the
+   * start of one pipeline. Call it only while no other thread allocates (between joined phases).
+   */
+  public void startHighWaterWindow() {
+    windowHighWaterBytes.set(currentBytes.get() + reservedBytes.get());
+  }
+
+  /**
+   * The maximum of live-plus-reserved bytes since the last {@link #startHighWaterWindow()}, or
+   * since creation; approximate under contention exactly as {@link #highWaterBytes()}.
+   */
+  public long windowHighWaterBytes() {
+    return windowHighWaterBytes.get();
   }
 
   /** An immutable snapshot of every gauge and counter. */

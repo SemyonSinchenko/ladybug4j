@@ -5,8 +5,11 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * The profile of one execution: per-operator counters summed over every worker, and per-pipeline
- * wall time, summed CPU time, worker count, and governor memory high-water.
+ * The profile of one execution: per-operator counters summed over every worker; per pipeline, the
+ * same counters summed over its operators, plus wall time, CPU time summed over its workers, worker
+ * count, and the governor's memory peak while it ran. CPU time and memory are per pipeline only: a
+ * per-operator CPU clock read would cost more than the batch it measures, and the governor is
+ * shared by every operator of the query.
  *
  * <p>Native counterpart: the {@code Profiler} summary of {@code PROFILE} ({@code
  * src/include/common/profiler.h}, {@code src/common/metric.cpp}): {@code TotalTime}, {@code
@@ -136,7 +139,20 @@ public final class QueryProfile {
     return pipelineWorkers[pipelineId];
   }
 
-  /** The governor's memory high-water observed when one pipeline finished. */
+  /** The total of {@code metric} over the operators of pipeline {@code pipelineId}. */
+  public long pipelineTotal(PhysicalPlan plan, int pipelineId, Metric metric) {
+    long total = 0;
+    for (Pipeline pipeline : plan.pipelines()) {
+      if (pipeline.id() == pipelineId) {
+        for (PhysicalOperator operator : pipeline.operators()) {
+          total += get(metric, operator.id());
+        }
+      }
+    }
+    return total;
+  }
+
+  /** The governor's live-plus-reserved memory peak while one pipeline ran. */
   public long pipelineMemoryHighWater(int pipelineId) {
     return pipelineMemoryHighWater[pipelineId];
   }
@@ -149,12 +165,16 @@ public final class QueryProfile {
       lines.add(
           String.format(
               Locale.ROOT,
-              "pipeline %d: workers=%d wall=%.3fms cpu=%.3fms memoryHighWater=%d",
+              "pipeline %d: workers=%d wall=%.3fms cpu=%.3fms memoryHighWater=%d morsels=%d"
+                  + " batches=%d cancellationChecks=%d",
               id,
               pipelineWorkers[id],
               pipelineWallNanos[id] / 1e6,
               pipelineCpuNanos[id] / 1e6,
-              pipelineMemoryHighWater[id]));
+              pipelineMemoryHighWater[id],
+              pipelineTotal(plan, id, Metric.MORSELS),
+              pipelineTotal(plan, id, Metric.BATCHES),
+              pipelineTotal(plan, id, Metric.CANCELLATION_CHECKS)));
       List<PhysicalOperator> operators = pipeline.operators();
       for (int i = operators.size() - 1; i >= 0; i--) {
         PhysicalOperator operator = operators.get(i);

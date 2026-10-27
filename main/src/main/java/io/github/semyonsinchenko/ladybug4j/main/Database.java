@@ -8,6 +8,7 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
+import io.github.semyonsinchenko.ladybug4j.processor.ExecutionContext;
 import io.github.semyonsinchenko.ladybug4j.processor.StorageView;
 import io.github.semyonsinchenko.ladybug4j.processor.TaskScheduler;
 import io.github.semyonsinchenko.ladybug4j.storage.CatalogReader;
@@ -21,6 +22,8 @@ import io.github.semyonsinchenko.ladybug4j.storage.StorageMetadataReader;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * An opened read-only database: the decoded catalog and storage metadata, every node table and
@@ -47,7 +50,8 @@ public final class Database implements AutoCloseable {
   private final PlannerStatisticsCollector statistics;
   private final StorageView storage;
   private final TaskScheduler scheduler;
-  private boolean closed;
+  private final Set<ExecutionContext> running = ConcurrentHashMap.newKeySet();
+  private volatile boolean closed;
 
   private Database(
       DatabaseOptions options,
@@ -178,8 +182,25 @@ public final class Database implements AutoCloseable {
   }
 
   /**
-   * Stops the workers with a bounded join, then releases the index store, the file, and the scope;
-   * idempotent.
+   * Registers a starting execution so {@link #close()} can cancel it; rejects it once closing
+   * began.
+   */
+  void executionStarted(ExecutionContext context) {
+    running.add(context);
+    if (closed) {
+      running.remove(context);
+      throw new IllegalStateException("database is closed");
+    }
+  }
+
+  void executionFinished(ExecutionContext context) {
+    running.remove(context);
+  }
+
+  /**
+   * Cancels running executions, stops the workers with a bounded join, then releases the index
+   * store, the file, and the scope, each even if an earlier one failed; idempotent. Queued worker
+   * jobs never start, and their executions fail with the cancellation diagnostic.
    *
    * @throws IllegalStateException if a worker did not stop within the join timeout
    */
@@ -189,13 +210,42 @@ public final class Database implements AutoCloseable {
       return;
     }
     closed = true;
-    boolean stopped = scheduler.close(options.execution().joinTimeout());
-    indexes.close();
-    file.close();
-    scope.close();
-    if (!stopped) {
-      throw new IllegalStateException(
-          "worker threads did not stop within " + options.execution().joinTimeout());
+    for (ExecutionContext context : running) {
+      context.cancel();
     }
+    boolean stopped = scheduler.close(options.execution().joinTimeout());
+    RuntimeException failure = null;
+    failure = closeRecording(indexes, failure);
+    failure = closeRecording(file, failure);
+    failure = closeRecording(scope, failure);
+    if (!stopped) {
+      IllegalStateException timeout =
+          new IllegalStateException(
+              "worker threads did not stop within " + options.execution().joinTimeout());
+      if (failure != null) {
+        timeout.addSuppressed(failure);
+      }
+      throw timeout;
+    }
+    if (failure != null) {
+      throw failure;
+    }
+  }
+
+  private static RuntimeException closeRecording(
+      AutoCloseable closeable, RuntimeException primary) {
+    try {
+      closeable.close();
+    } catch (Exception closeFailure) {
+      RuntimeException runtime =
+          closeFailure instanceof RuntimeException failure
+              ? failure
+              : new IllegalStateException(closeFailure);
+      if (primary == null) {
+        return runtime;
+      }
+      primary.addSuppressed(runtime);
+    }
+    return primary;
   }
 }

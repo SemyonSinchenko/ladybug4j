@@ -290,7 +290,18 @@ public final class ResultCollector implements PhysicalOperator {
               .execution()
               .queryScope()
               .createChild("collector-" + id + "-worker-" + worker.workerIndex(), ScopeRole.SINK);
-      this.table = new RowBuffer(layouts, worker.governor(), sinkScope);
+      RowBuffer buffer;
+      try {
+        buffer = new RowBuffer(layouts, worker.governor(), sinkScope);
+      } catch (RuntimeException | Error failure) {
+        try {
+          sinkScope.close();
+        } catch (RuntimeException closeFailure) {
+          failure.addSuppressed(closeFailure);
+        }
+        throw failure;
+      }
+      this.table = buffer;
     }
 
     private static int indexOf(int[] values, int value) {

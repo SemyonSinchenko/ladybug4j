@@ -3,7 +3,6 @@ package io.github.semyonsinchenko.ladybug4j.processor;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -74,20 +73,23 @@ public final class FactorizedTableScan implements PhysicalOperator {
 
     RowRanges(List<RowBuffer> tables) {
       this.tables = tables;
-      List<long[]> ranges = new ArrayList<>();
+      long rangeCount = 0;
+      for (RowBuffer table : tables) {
+        rangeCount = Math.addExact(rangeCount, (table.rows() + MORSEL_ROWS - 1) / MORSEL_ROWS);
+      }
+      int count = Math.toIntExact(rangeCount);
+      this.tableIndexes = new int[count];
+      this.starts = new long[count];
+      this.counts = new int[count];
+      int range = 0;
       for (int t = 0; t < tables.size(); t++) {
         long rows = tables.get(t).rows();
         for (long start = 0; start < rows; start += MORSEL_ROWS) {
-          ranges.add(new long[] {t, start, Math.min(MORSEL_ROWS, rows - start)});
+          tableIndexes[range] = t;
+          starts[range] = start;
+          counts[range] = (int) Math.min(MORSEL_ROWS, rows - start);
+          range++;
         }
-      }
-      this.tableIndexes = new int[ranges.size()];
-      this.starts = new long[ranges.size()];
-      this.counts = new int[ranges.size()];
-      for (int i = 0; i < ranges.size(); i++) {
-        tableIndexes[i] = (int) ranges.get(i)[0];
-        starts[i] = ranges.get(i)[1];
-        counts[i] = (int) ranges.get(i)[2];
       }
     }
 
@@ -102,17 +104,8 @@ public final class FactorizedTableScan implements PhysicalOperator {
     RowRanges ranges = (RowRanges) worker.execution().sharedState(id);
     DataChunk chunk = worker.chunk(chunkPosition);
     List<VectorLayout> layouts = child.layouts();
-    ValueVector[] vectors = new ValueVector[layouts.size()];
-    for (int slot = 0; slot < vectors.length; slot++) {
-      vectors[slot] =
-          ValueVector.allocate(
-              layouts.get(slot),
-              chunk.capacity(),
-              chunk.state(),
-              worker.governor(),
-              worker.scope());
-      chunk.setVector(slot, vectors[slot]);
-    }
+    ValueVector[] vectors =
+        VectorLayouts.install(chunk, layouts, worker.governor(), worker.scope());
     DataChunk[] chunks = worker.chunks().toArray(DataChunk[]::new);
     return new StreamingState(id, worker) {
       @Override

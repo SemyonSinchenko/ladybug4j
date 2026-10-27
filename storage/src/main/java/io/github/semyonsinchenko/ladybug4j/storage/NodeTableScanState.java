@@ -4,7 +4,6 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
-import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -77,21 +76,7 @@ public final class NodeTableScanState implements AutoCloseable {
 
   /** The execution vector layout per output slot, for building output chunks. */
   public List<VectorLayout> vectorLayouts() {
-    List<VectorLayout> layouts = new ArrayList<>(groupState.columnIds.length);
-    for (int slot = 0; slot < groupState.columnIds.length; slot++) {
-      int columnId = groupState.columnIds[slot];
-      if (columnId == NodeTable.INTERNAL_ID_COLUMN_ID) {
-        layouts.add(VectorLayout.internalId());
-      } else {
-        layouts.add(
-            Column.layoutOf(
-                table.columnType(columnId),
-                table.tableName(),
-                columnId,
-                table.columnName(columnId)));
-      }
-    }
-    return layouts;
+    return table.scanVectorLayouts(groupState.columnIds);
   }
 
   /** The scanned table. */

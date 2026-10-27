@@ -8,6 +8,8 @@ import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
+import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -151,6 +153,23 @@ public final class NodeTable implements StorageTable {
   /** The logical type of one stored column. */
   public LogicalTypeFrame columnType(int columnId) {
     return columnTypes[columnId];
+  }
+
+  /**
+   * The execution vector layout per output slot of a scan projecting {@code columnIds}, without
+   * opening a scan; equal to {@link NodeTableScanState#vectorLayouts()} of such a scan.
+   */
+  public List<VectorLayout> scanVectorLayouts(int[] columnIds) {
+    List<VectorLayout> layouts = new ArrayList<>(columnIds.length);
+    for (int columnId : columnIds) {
+      if (columnId == INTERNAL_ID_COLUMN_ID) {
+        layouts.add(VectorLayout.internalId());
+      } else {
+        layouts.add(
+            Column.layoutOf(columnType(columnId), tableName(), columnId, columnName(columnId)));
+      }
+    }
+    return layouts;
   }
 
   /** The declared cardinality of the table. */

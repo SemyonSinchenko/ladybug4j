@@ -86,6 +86,12 @@ public final class Skip implements PhysicalOperator {
           if (chunk == null) {
             throw new IllegalStateException("skip boundary inside an all-flat batch");
           }
+          // Positions equal tuples only at multiplicity 1; the planner puts a multiplicity
+          // reducer below every skip.
+          if (resultSet.multiplicity() != 1) {
+            throw new IllegalStateException(
+                "skip boundary inside a batch with multiplicity " + resultSet.multiplicity());
+          }
           saved.save(chunk);
           SelectionEdits.dropPrefix(chunk, (int) toSkip);
           edited = true;

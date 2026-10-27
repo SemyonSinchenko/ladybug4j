@@ -427,6 +427,156 @@ final class TestPlans {
   }
 
   /**
+   * A pass-through operator scripted for the coordinator's failure paths. It can fail at
+   * shared-state creation or at finalize, fail on one worker's first pull, or stall each worker's
+   * first pull and then end that worker's input. A stall optionally waits for cancellation first,
+   * then sleeps {@code baseMillis + workerIndex * stepMillis}; it ignores interrupts throughout.
+   */
+  static final class ScriptedOperator implements PhysicalOperator {
+    final int id;
+    final PhysicalOperator child;
+    final boolean failSharedState;
+    final boolean failFinalize;
+    final int failWorker;
+    final boolean stall;
+    final boolean stallUntilCancelled;
+    final long baseMillis;
+    final long stepMillis;
+    final CountDownLatch stalling;
+
+    private ScriptedOperator(
+        int id,
+        PhysicalOperator child,
+        boolean failSharedState,
+        boolean failFinalize,
+        int failWorker,
+        boolean stall,
+        boolean stallUntilCancelled,
+        long baseMillis,
+        long stepMillis,
+        int stallingWorkers) {
+      this.id = id;
+      this.child = child;
+      this.failSharedState = failSharedState;
+      this.failFinalize = failFinalize;
+      this.failWorker = failWorker;
+      this.stall = stall;
+      this.stallUntilCancelled = stallUntilCancelled;
+      this.baseMillis = baseMillis;
+      this.stepMillis = stepMillis;
+      this.stalling = new CountDownLatch(stallingWorkers);
+    }
+
+    static ScriptedOperator failingSharedState(int id, PhysicalOperator child) {
+      return new ScriptedOperator(id, child, true, false, -1, false, false, 0, 0, 0);
+    }
+
+    static ScriptedOperator failingFinalize(int id, PhysicalOperator child) {
+      return new ScriptedOperator(id, child, false, true, -1, false, false, 0, 0, 0);
+    }
+
+    /** Fails worker {@code failWorker}; every other worker stops staggered after cancellation. */
+    static ScriptedOperator staggeredAfterFailure(
+        int id, PhysicalOperator child, int failWorker, long stepMillis, int workers) {
+      return new ScriptedOperator(
+          id, child, false, false, failWorker, true, true, 0, stepMillis, workers - 1);
+    }
+
+    /** Every worker stops {@code millis} after cancellation. */
+    static ScriptedOperator stoppingAfterCancellation(
+        int id, PhysicalOperator child, long millis, int workers) {
+      return new ScriptedOperator(id, child, false, false, -1, true, true, millis, 0, workers);
+    }
+
+    /** Every worker that runs stalls for {@code millis}, cancelled or not. */
+    static ScriptedOperator stalling(int id, PhysicalOperator child, long millis) {
+      return new ScriptedOperator(id, child, false, false, -1, true, false, millis, 0, 1);
+    }
+
+    @Override
+    public int id() {
+      return id;
+    }
+
+    @Override
+    public PhysicalOperatorType type() {
+      return PhysicalOperatorType.FILTER;
+    }
+
+    @Override
+    public List<PhysicalOperator> children() {
+      return List.of(child);
+    }
+
+    @Override
+    public OperatorSharedState createSharedState(ExecutionContext context) {
+      if (failSharedState) {
+        throw new IllegalStateException("injected shared-state failure");
+      }
+      if (failFinalize) {
+        return new OperatorSharedState() {
+          @Override
+          public void finalizeState() {
+            throw new IllegalStateException("injected finalize failure");
+          }
+        };
+      }
+      return OperatorSharedState.NONE;
+    }
+
+    @Override
+    public OperatorLocalState createLocalState(WorkerContext worker, OperatorLocalState input) {
+      return new OperatorLocalState() {
+        private boolean first = true;
+
+        @Override
+        public boolean getNextTuple() {
+          if (first) {
+            first = false;
+            if (worker.workerIndex() == failWorker) {
+              throw QueryExecutionException.failed(
+                  new IllegalStateException("injected failure on worker " + failWorker),
+                  id,
+                  worker.pipeline().id());
+            }
+            if (stall) {
+              stalling.countDown();
+              long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
+              while (stallUntilCancelled
+                  && !worker.execution().isCancelled()
+                  && System.nanoTime() < deadline) {
+                sleepIgnoringInterrupts(5);
+              }
+              sleepIgnoringInterrupts(baseMillis + worker.workerIndex() * stepMillis);
+              return false;
+            }
+          }
+          return input.getNextTuple();
+        }
+
+        @Override
+        public void close() {}
+      };
+    }
+
+    @Override
+    public String describe() {
+      return "scripted";
+    }
+  }
+
+  static void sleepIgnoringInterrupts(long millis) {
+    long until = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(millis);
+    while (System.nanoTime() < until) {
+      try {
+        Thread.sleep(Math.max(1, Math.min(5, (until - System.nanoTime()) / 1_000_000)));
+      } catch (InterruptedException ignored) {
+        // Deliberately ignores interrupts: a worker that does not stop when asked.
+      }
+    }
+  }
+
+  /**
    * Counts the tuples it receives (selected counts of {@code scope} times multiplicity), records
    * every value of chunk 0 slot 0 at selected positions when {@code record} is set, and logs its
    * combines and its finalize.

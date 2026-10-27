@@ -125,7 +125,7 @@ public final class NodeLabelFilter implements PhysicalOperator {
 
   @Override
   public String describe() {
-    return "nodeId="
+    return "nodeLabels nodeId="
         + nodeId.chunkPosition()
         + ":"
         + nodeId.vectorPosition()

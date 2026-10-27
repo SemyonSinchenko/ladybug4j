@@ -154,19 +154,7 @@ public final class PrimaryKeyScanNodeTable implements PhysicalOperator {
                   worker.snapshot(), columnIds, Map.of(), null, worker.governor(), worker.scope());
           layouts = rows.vectorLayouts();
         }
-        for (int slot = 0; slot < layouts.size(); slot++) {
-          ValueVector vector =
-              ValueVector.allocate(
-                  layouts.get(slot),
-                  chunk.capacity(),
-                  chunk.state(),
-                  worker.governor(),
-                  worker.scope());
-          chunk.setVector(slot, vector);
-          if (slot == 0) {
-            ids = vector;
-          }
-        }
+        ids = VectorLayouts.install(chunk, layouts, worker.governor(), worker.scope())[0];
         readContext = table.newIndexReadContext();
       } catch (RuntimeException | Error failure) {
         close();

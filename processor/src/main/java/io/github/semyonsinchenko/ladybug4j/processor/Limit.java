@@ -73,6 +73,12 @@ public final class Limit implements PhysicalOperator {
           if (chunk == null) {
             throw new IllegalStateException("limit boundary inside an all-flat batch");
           }
+          // Positions equal tuples only at multiplicity 1; the planner puts a multiplicity
+          // reducer below every limit.
+          if (resultSet.multiplicity() != 1) {
+            throw new IllegalStateException(
+                "limit boundary inside a batch with multiplicity " + resultSet.multiplicity());
+          }
           SelectionEdits.keepPrefix(chunk, (int) keep);
           profile.add(QueryProfile.Metric.OUTPUT_ROWS, operatorId, keep);
         } else {

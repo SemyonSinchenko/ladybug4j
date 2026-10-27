@@ -1,7 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.processor;
 
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
-import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.storage.ColumnPredicateSet;
 import io.github.semyonsinchenko.ladybug4j.storage.NodeTable;
@@ -120,6 +119,7 @@ public final class ScanNodeTable implements PhysicalOperator {
     private final DataChunk chunk;
     private final NodeScanMorsels morsels;
     private final NodeTableScanState[] scans;
+    private final List<VectorLayout> layouts;
     private NodeTableScanState current;
 
     LocalState(WorkerContext worker) {
@@ -127,23 +127,8 @@ public final class ScanNodeTable implements PhysicalOperator {
       this.chunk = worker.chunk(chunkPosition);
       this.morsels = (NodeScanMorsels) worker.execution().sharedState(id);
       this.scans = new NodeTableScanState[tables.size()];
-      NodeTableScanState first = open(0);
-      try {
-        List<VectorLayout> layouts = first.vectorLayouts();
-        for (int slot = 0; slot < layouts.size(); slot++) {
-          chunk.setVector(
-              slot,
-              ValueVector.allocate(
-                  layouts.get(slot),
-                  chunk.capacity(),
-                  chunk.state(),
-                  worker.governor(),
-                  worker.scope()));
-        }
-      } catch (RuntimeException | Error failure) {
-        close();
-        throw failure;
-      }
+      this.layouts = layoutsOf(tables.getFirst());
+      VectorLayouts.install(chunk, layouts, worker.governor(), worker.scope());
     }
 
     private NodeTableScanState open(int tableIndex) {
@@ -161,7 +146,7 @@ public final class ScanNodeTable implements PhysicalOperator {
                     worker.governor(),
                     worker.scope());
         scans[tableIndex] = scan;
-        if (tableIndex > 0 && !scan.vectorLayouts().equals(scans[0].vectorLayouts())) {
+        if (tableIndex > 0 && !scan.vectorLayouts().equals(layouts)) {
           throw new IllegalStateException(
               "multi-table node scan: "
                   + table.table().tableName()
@@ -213,6 +198,14 @@ public final class ScanNodeTable implements PhysicalOperator {
         throw failure;
       }
     }
+  }
+
+  private static List<VectorLayout> layoutsOf(TableScan scan) {
+    int[] columnIds = new int[scan.columnIds().size()];
+    for (int i = 0; i < columnIds.length; i++) {
+      columnIds[i] = scan.columnIds().get(i);
+    }
+    return scan.table().scanVectorLayouts(columnIds);
   }
 
   static void recordStorage(OperatorProfile profile, int operatorId, ScanMetrics metrics) {

@@ -354,17 +354,25 @@ final class RowBuffer implements AutoCloseable {
     while (next < needed) {
       next = MemorySizes.checkedMultiply(next, 2);
     }
+    // Every new size is checked; sizes derived from the old capacity are smaller, hence in range.
+    long validityBytes =
+        MemorySizes.checkedMultiply(MemorySizes.checkedAdd(next, 63) / 64, Long.BYTES);
+    long eightByteValues = MemorySizes.checkedMultiply(next, Long.BYTES);
+    long stringOffsets = MemorySizes.checkedMultiply(MemorySizes.checkedAdd(next, 1), Long.BYTES);
     for (Column column : columns) {
-      long validityBytes = (next + 63) / 64 * 8;
       grow(column.validity, validityBytes, (capacity + 63) / 64 * 8);
       switch (column.kind) {
-        case FIXED, BOOLEAN -> grow(column.values, next * column.width, capacity * column.width);
+        case FIXED, BOOLEAN ->
+            grow(
+                column.values,
+                MemorySizes.checkedMultiply(next, column.width),
+                capacity * column.width);
         case INTERNAL_ID -> {
-          grow(column.values, next * 8, capacity * 8);
-          grow(column.offsets, next * 8, capacity * 8);
+          grow(column.values, eightByteValues, capacity * 8);
+          grow(column.offsets, eightByteValues, capacity * 8);
         }
         case STRING -> {
-          grow(column.offsets, (next + 1) * 8, capacity == 0 ? 0 : (capacity + 1) * 8);
+          grow(column.offsets, stringOffsets, capacity == 0 ? 0 : (capacity + 1) * 8);
           if (column.bytes.segment == null) {
             grow(column.bytes, INITIAL_STRING_BYTES, 0);
           }

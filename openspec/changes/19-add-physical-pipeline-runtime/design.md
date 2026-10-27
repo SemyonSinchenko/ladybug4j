@@ -215,12 +215,12 @@ Mapping table (the implemented rows are spec "Implemented physical operators"):
 
 **`NodeScanMorsels` shared state (per scan operator):**
 - At `createSharedState`, it computes each table's committed node-group count from storage metadata.
-- If the total is below `maxThreads`, it splits groups into aligned sub-ranges, targeting 8 morsels per thread, as native `MORSELS_PER_THREAD_TARGET` does.
+- If a table has fewer groups than `maxThreads`, it splits that table's groups into aligned sub-ranges, targeting 8 morsels per thread, as native `MORSELS_PER_THREAD_TARGET` does. The decision is per table, as in native.
 - `next()` hands out `(tableIndex, start, end)` through one `AtomicLong` cursor over a precomputed morsel array. The array is bounded by group count × split factor, which is plan-time bounded per table.
 - Tables are visited in plan order.
 
 **Worker side.**
-- A worker opens one `NodeTableScanState` per table, lazily, the first time it gets a morsel of that table, and reuses it for every later morsel of that table.
+- A worker opens one `NodeTableScanState` per table, lazily, the first time it gets a morsel of that table, and reuses it for every later morsel of that table. The output vectors are sized from `NodeTable.scanVectorLayouts`, so a worker that never gets a morsel opens no scan state.
 - The worker emits only non-empty batches: native returns only when `outputSize > 0`.
 - Visibility and pushed predicates are applied by the scan state, as in stage 07.
 
@@ -273,7 +273,10 @@ Mapping table (the implemented rows are spec "Implemented physical operators"):
 **Errors:**
 - `ExecutionContext.fail(Throwable, operatorId)` keeps only the first error (CAS) and raises the cancellation flag.
 - The coordinator waits for every future to finish, each wait bounded by the deadline.
-- If a worker does not stop within `joinTimeout` after cancellation, execution fails with `ExecutionTimeoutException`, which names the pipeline. Leaked worker state is then reported by scope closure, not waited on.
+- If the workers do not all stop within one `joinTimeout` after cancellation, execution fails with `ExecutionTimeoutException`, which names the pipeline. The window is one per task, not per worker. An earlier first error is attached to it as suppressed.
+- The remaining workers are then interrupted and abandoned, not waited on. Their buffers live in shared arenas, so closing the shared states and scopes under them makes a later access fail rather than touch released memory, and the query scope's closure reports their leases. That leak report is attached to the execution's failure as suppressed and never replaces it.
+- Failures of shared-state creation, job submission, and finalize are wrapped in `QueryExecutionException` with their operator and pipeline IDs, like worker failures. An interrupt of the coordinating thread becomes a cancellation; the interrupt flag is restored when the task returns, so the join does not spin.
+- Closing the scheduler cancels queued worker jobs; their coordinators fail with the cancellation diagnostic.
 - The rethrown error is the original exception, wrapped in `QueryExecutionException` with the operator ID and the pipeline ID.
 
 **Timeouts.** `ExecutionOptions(maxThreads, queryTimeout, joinTimeout)` has finite defaults: available processors, 10 minutes, and 30 seconds. Every `Future.get`, `awaitTermination`, and queue poll uses them.
@@ -321,6 +324,8 @@ Mapping table (the implemented rows are spec "Implemented physical operators"):
 
 **Merging.** Workers merge into a `QueryProfile` once, after they are joined, so there is no contention.
 
+**Per pipeline.** Each pipeline reports wall time, CPU time summed over its workers, its own governor memory peak (`MemoryMetrics.startHighWaterWindow` at task start), and every operator counter summed over its operators (`QueryProfile.pipelineTotal`). CPU time and memory are per pipeline only: a per-operator CPU clock read would cost more than the batch it measures, and the governor is shared by every operator.
+
 **Exposure.** `QueryResult.profile()` returns it, and `QueryProfile.render(PhysicalPlan)` prints it next to the explain tree.
 
 **Cost.** Profiling is always on: counters are a few primitive adds per batch. An allocation-budget test checks that profiling does not change the per-batch budget.
@@ -346,7 +351,8 @@ Mapping table (the implemented rows are spec "Implemented physical operators"):
 - **`execute()`:**
   - opens a `ReadOnlyTransaction`, runs `QueryProcessor`, and returns a `QueryResult`;
   - is the only place the `optimizer` and `processor` modules meet.
-- **`Connection.interrupt()`** cancels the running execution.
+- **`Connection.interrupt()`** cancels the running execution. A connection runs one execution at a time and rejects a concurrent second one.
+- **`Database.close()`** cancels running executions before it stops the workers, then closes the index store, the file, and the scope, each even if an earlier close failed.
 
 This covers the stage-01 Q1 shape for streaming queries. The support matrix marks `Database`, `Connection`, `PreparedStatement`, and `QueryResult` `PARTIAL`, with the scope "read-only, streaming operators; hash join and blocking operators unsupported".
 
@@ -432,3 +438,15 @@ Whole-pipeline budgets difference the worker threads' allocated bytes (`TaskSche
 - **Case:** `PipelineBenchmark.scanExtendResult`: one whole execution of the prepared `MATCH (a:Person)-[:knows]->(b:Person) RETURN a.ID` on `benchmark-small-db` per operation, including the transaction, shared states, worker result sets, and result transfer.
 - **1 worker:** 278.5 ± 90.9 µs/op, 196,566 B/op. **4 workers:** 622 ± 674 µs/op, 699,425 B/op.
 - The fixture is tiny (one morsel per table), so per-execution setup dominates and extra workers only add setup; this is a smoke measurement, not a benchmark conclusion. No full JMH suite, fuzz budget, or AWS benchmark was run.
+
+### Verification follow-up
+
+A verification pass before archiving found failure-path and coverage gaps. They were fixed in this change:
+
+- The coordinator and join behaviour of D9 as now written: one join window per task, abandoned workers interrupted, the first error kept as suppressed on a join timeout, wrapped coordinator-side failures, no interrupt spin, and queued jobs cancelled at scheduler close.
+- `Connection.execute` no longer lets a query-scope leak report replace the execution's failure, and closes the rows if the scope fails after a success.
+- `Database.close` cancels running executions and closes every resource on every path (D14).
+- Per-pipeline memory peak and counter totals in the profile (D12).
+- Overflow-checked buffer sizes in `RowBuffer` growth. A vector its chunk rejects is closed (`VectorLayouts.install`), and the collector's sink scope is closed if its table cannot be built.
+- Lazy node-scan opening (D6). A plan-sized `FactorizedTableScan` morsel array without per-range objects. A multiplicity-1 guard at the skip/limit boundary. The node label filter is marked `nodeLabels` in explain, since it ends expression regions.
+- New tests: coordinator failure paths, staggered join, interrupted coordinator, scheduler close, closing the database during an execution, concurrent execution, scope-leak masking, exact extend batch counts without empty batches, zero compaction and interop copies for unflat neighbours, and per-batch and per-morsel cancellation checks.

@@ -310,6 +310,176 @@ class PipelineRuntimeTest {
     assertBalanced(local);
   }
 
+  private QueryExecutionException failScripted(
+      TestPlans.ScriptedOperator scripted,
+      TestPlans.NumberSource source,
+      MemoryGovernor local,
+      TaskScheduler scheduler,
+      ExecutionOptions options) {
+    TestPlans.CountingSink sink =
+        new TestPlans.CountingSink(2, scripted, new int[] {0}, false, null);
+    PhysicalPlan plan = TestPlans.plan(TestPlans.descriptor(1), source, scripted, sink);
+    MemoryScope scope = MemoryScope.create("scripted-query", ScopeRole.QUERY);
+    try {
+      return assertThrows(
+          QueryExecutionException.class,
+          () -> runAll(plan, TestPlans.context(local, scope, options), scheduler));
+    } finally {
+      // Workers abandoned after a join timeout release their own state once they stop.
+      long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+      while (local.metrics().snapshot().ownersOutstanding() > 0 && System.nanoTime() < deadline) {
+        Thread.onSpinWait();
+      }
+      scope.close();
+    }
+  }
+
+  @Test
+  @Timeout(60)
+  void sharedStateAndFinalizeFailuresCarryTheirOperatorAndPipeline() {
+    MemoryGovernor local = new MemoryGovernor(1L << 30, new MemoryMetrics());
+    try (TaskScheduler scheduler = TaskScheduler.create(2)) {
+      TestPlans.NumberSource source = TestPlans.NumberSource.of(0, 8, 64, SelectionForm.ALL);
+      QueryExecutionException creation =
+          failScripted(
+              TestPlans.ScriptedOperator.failingSharedState(1, source),
+              source,
+              local,
+              scheduler,
+              ExecutionOptions.withThreads(2));
+      assertEquals(QueryExecutionException.FAILED, creation.diagnosticId());
+      assertEquals(1, creation.operatorId());
+      assertEquals(0, creation.pipelineId());
+      assertTrue(creation.getCause().getMessage().contains("injected shared-state failure"));
+
+      TestPlans.NumberSource second = TestPlans.NumberSource.of(0, 8, 64, SelectionForm.ALL);
+      QueryExecutionException finalize =
+          failScripted(
+              TestPlans.ScriptedOperator.failingFinalize(1, second),
+              second,
+              local,
+              scheduler,
+              ExecutionOptions.withThreads(2));
+      assertEquals(QueryExecutionException.FAILED, finalize.diagnosticId());
+      assertEquals(1, finalize.operatorId());
+      assertTrue(finalize.getCause().getMessage().contains("injected finalize failure"));
+    }
+    assertBalanced(local);
+  }
+
+  @Test
+  @Timeout(60)
+  void theJoinAfterCancellationIsBoundedByOneJoinTimeoutAndKeepsTheFirstError() throws Exception {
+    MemoryGovernor local = new MemoryGovernor(1L << 30, new MemoryMetrics());
+    TestPlans.NumberSource source = TestPlans.NumberSource.of(0, 8, 64, SelectionForm.ALL);
+    // Worker 0 fails; workers 1, 2, 3 stop 300, 600, 900 ms after the cancellation. Each one
+    // stops within a join timeout of its predecessor, but not all within one join timeout.
+    TestPlans.ScriptedOperator scripted =
+        TestPlans.ScriptedOperator.staggeredAfterFailure(1, source, 0, 300, 4);
+    ExecutionOptions options =
+        new ExecutionOptions(4, Duration.ofMinutes(1), Duration.ofMillis(450));
+    try (TaskScheduler scheduler = TaskScheduler.create(4)) {
+      QueryExecutionException failure = failScripted(scripted, source, local, scheduler, options);
+      ExecutionTimeoutException timeout =
+          assertInstanceOf(ExecutionTimeoutException.class, failure);
+      assertEquals(0, timeout.pipelineId());
+      assertEquals(1, timeout.getSuppressed().length, "the first error is kept as suppressed");
+      QueryExecutionException first =
+          assertInstanceOf(QueryExecutionException.class, timeout.getSuppressed()[0]);
+      assertEquals(QueryExecutionException.FAILED, first.diagnosticId());
+      assertEquals(1, first.operatorId());
+    }
+    assertBalanced(local);
+  }
+
+  @Test
+  @Timeout(60)
+  void anInterruptedCoordinatorCancelsWithoutSpinningAndKeepsItsInterrupt() throws Exception {
+    MemoryGovernor local = new MemoryGovernor(1L << 30, new MemoryMetrics());
+    TestPlans.NumberSource source = TestPlans.NumberSource.of(0, 8, 64, SelectionForm.ALL);
+    TestPlans.ScriptedOperator scripted =
+        TestPlans.ScriptedOperator.stoppingAfterCancellation(1, source, 600, 2);
+    TestPlans.CountingSink sink =
+        new TestPlans.CountingSink(2, scripted, new int[] {0}, false, null);
+    PhysicalPlan plan = TestPlans.plan(TestPlans.descriptor(1), source, scripted, sink);
+    ExecutionOptions options =
+        new ExecutionOptions(2, Duration.ofMinutes(1), Duration.ofSeconds(10));
+    java.lang.management.ThreadMXBean threads =
+        java.lang.management.ManagementFactory.getThreadMXBean();
+    try (TaskScheduler scheduler = TaskScheduler.create(2)) {
+      MemoryScope scope = MemoryScope.create("interrupted-query", ScopeRole.QUERY);
+      CompletableFuture<Object[]> outcome = new CompletableFuture<>();
+      Thread coordinator =
+          new Thread(
+              () -> {
+                long cpuStart = threads.getCurrentThreadCpuTime();
+                long wallStart = System.nanoTime();
+                RuntimeException failure = null;
+                try {
+                  runAll(plan, TestPlans.context(local, scope, options), scheduler);
+                } catch (RuntimeException executionFailure) {
+                  failure = executionFailure;
+                }
+                outcome.complete(
+                    new Object[] {
+                      failure,
+                      threads.getCurrentThreadCpuTime() - cpuStart,
+                      System.nanoTime() - wallStart,
+                      Thread.currentThread().isInterrupted()
+                    });
+              });
+      coordinator.start();
+      assertTrue(scripted.stalling.await(10, TimeUnit.SECONDS));
+      coordinator.interrupt();
+      Object[] result = outcome.get(20, TimeUnit.SECONDS);
+      QueryExecutionException cancelled =
+          assertInstanceOf(QueryExecutionException.class, result[0]);
+      assertEquals(QueryExecutionException.CANCELLED, cancelled.diagnosticId());
+      long cpu = (long) result[1];
+      long wall = (long) result[2];
+      assertTrue(wall >= TimeUnit.MILLISECONDS.toNanos(600), "waited for the workers to stop");
+      assertTrue(cpu < wall / 2, "the coordinator waited instead of spinning: cpu=" + cpu);
+      assertTrue((boolean) result[3], "the interrupt is restored when the task returns");
+      coordinator.join(10_000);
+      scope.close();
+    }
+    assertBalanced(local);
+  }
+
+  @Test
+  @Timeout(60)
+  void closingTheSchedulerCancelsQueuedWorkerJobs() throws Exception {
+    MemoryGovernor local = new MemoryGovernor(1L << 30, new MemoryMetrics());
+    TestPlans.NumberSource source = TestPlans.NumberSource.of(0, 8, 64, SelectionForm.ALL);
+    TestPlans.ScriptedOperator scripted = TestPlans.ScriptedOperator.stalling(1, source, 300);
+    TestPlans.CountingSink sink =
+        new TestPlans.CountingSink(2, scripted, new int[] {0}, false, null);
+    PhysicalPlan plan = TestPlans.plan(TestPlans.descriptor(1), source, scripted, sink);
+    // Two worker jobs on one thread: the second stays queued until the scheduler closes.
+    TaskScheduler scheduler = TaskScheduler.create(1);
+    MemoryScope scope = MemoryScope.create("closed-scheduler-query", ScopeRole.QUERY);
+    CompletableFuture<Throwable> outcome =
+        CompletableFuture.supplyAsync(
+            () -> {
+              try {
+                runAll(
+                    plan,
+                    TestPlans.context(local, scope, ExecutionOptions.withThreads(2)),
+                    scheduler);
+                return null;
+              } catch (RuntimeException failure) {
+                return failure;
+              }
+            });
+    assertTrue(scripted.stalling.await(10, TimeUnit.SECONDS));
+    assertTrue(scheduler.close(Duration.ofSeconds(10)));
+    QueryExecutionException cancelled =
+        assertInstanceOf(QueryExecutionException.class, outcome.get(20, TimeUnit.SECONDS));
+    assertEquals(QueryExecutionException.CANCELLED, cancelled.diagnosticId());
+    scope.close();
+    assertBalanced(local);
+  }
+
   // ---------------------------------------------------------------------------------------------
   // Result collector.
 
