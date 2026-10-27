@@ -561,6 +561,93 @@ class PhysicalMappingTest {
   }
 
   /**
+   * Every expression-stage region of the benchmark fragments describes its operators exactly: one
+   * step per operator in order, each filter step with the operator's predicate and a row domain
+   * that is the chunk of an unflat input (or none for a flat predicate), each projection step with
+   * the operator's computed expressions and targets.
+   */
+  @Test
+  void regionStepsCarryTheirOperatorsPredicatesAndTargets() {
+    int filters = 0;
+    int projections = 0;
+    for (var fragment :
+        io.github.semyonsinchenko.ladybug4j.main.planner.BenchmarkFragmentEquivalenceTest.fragments(
+            fixture)) {
+      PhysicalPlan plan = fixture.mapFragment(fragment.root());
+      for (Pipeline pipeline : plan.pipelines()) {
+        for (ExpressionStageRegion region : pipeline.expressionStages()) {
+          for (int i = 0; i < region.steps().size(); i++) {
+            ExpressionStageRegion.Step step = region.steps().get(i);
+            PhysicalOperator operator = plan.operator(region.operatorIds().get(i));
+            switch (step) {
+              case ExpressionStageRegion.FilterStep filter -> {
+                filters++;
+                assertEquals(PhysicalOperatorType.FILTER, operator.type(), plan.explain());
+                assertEquals(
+                    "predicate=" + filter.predicate().source().renderedText(),
+                    operator.describe(),
+                    plan.explain());
+                TreeSet<Integer> unflat = new TreeSet<>();
+                unflatChunks(filter.predicate(), region.flatChunks(), unflat);
+                if (unflat.isEmpty()) {
+                  assertEquals(-1, filter.rowDomain(), plan.explain());
+                } else {
+                  assertEquals(1, unflat.size(), "one row domain per filter\n" + plan.explain());
+                  assertEquals(unflat.first(), filter.rowDomain(), plan.explain());
+                }
+              }
+              case ExpressionStageRegion.ProjectionStep projection -> {
+                projections++;
+                assertEquals(PhysicalOperatorType.PROJECTION, operator.type(), plan.explain());
+                List<String> evaluated = new ArrayList<>();
+                for (ExpressionStageRegion.Computed computed : projection.computed()) {
+                  evaluated.add(
+                      computed.description().source().renderedText()
+                          + "->"
+                          + computed.target().chunkPosition()
+                          + ":"
+                          + computed.target().vectorPosition()
+                          + (computed.flat() ? " flat" : ""));
+                  assertEquals(
+                      computed.flat(),
+                      region.flatChunks().contains(computed.target().chunkPosition()),
+                      plan.explain());
+                }
+                assertTrue(
+                    operator.describe().contains(" evaluated=" + evaluated + " "),
+                    operator.describe());
+              }
+            }
+          }
+        }
+      }
+    }
+    assertTrue(
+        filters > 0 && projections > 0, filters + " filters, " + projections + " projections");
+  }
+
+  private static void unflatChunks(
+      io.github.semyonsinchenko.ladybug4j.expression.ExpressionDescription description,
+      java.util.Set<Integer> flat,
+      TreeSet<Integer> unflat) {
+    switch (description) {
+      case io.github.semyonsinchenko.ladybug4j.expression.ExpressionDescription.Reference
+              reference -> {
+        if (!flat.contains(reference.position().chunkPosition())) {
+          unflat.add(reference.position().chunkPosition());
+        }
+      }
+      case io.github.semyonsinchenko.ladybug4j.expression.ExpressionDescription.Function
+              function -> {
+        for (var child : function.children()) {
+          unflatChunks(child, flat, unflat);
+        }
+      }
+      default -> {}
+    }
+  }
+
+  /**
    * A flat-column accumulate over a flattened scan: two pipelines, the parent scanning the table.
    */
   static LogicalOperator accumulatedFragment(PipelineFixture fixture) {

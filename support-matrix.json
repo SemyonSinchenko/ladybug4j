@@ -299,19 +299,91 @@
     },
     {
       "area": "codegen",
+      "contract": "CodegenBackend",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-codegen-backend",
+      "ownership": ["EXECUTION_GLOBAL"],
+      "supportedScope": "lowers mapped regions, compiles eligible ones with Janino through a bounded single-flight cache, and falls back to scalar evaluators with a recorded reason"
+    },
+    {
+      "area": "codegen",
       "contract": "CompiledStage",
-      "status": "PLACEHOLDER",
+      "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-codegen-compiled-stage",
       "ownership": ["IMMUTABLE_PLAN"],
-      "supportedScope": ""
+      "supportedScope": "one generated class per region shape evaluating a batch over a borrowed frame; Vector API blocks and scalar islands, owning no state or buffer"
+    },
+    {
+      "area": "codegen",
+      "contract": "DateOps",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-codegen-date-ops",
+      "ownership": [],
+      "supportedScope": "DateParser conversion raising the scalar engine's exception on failure"
+    },
+    {
+      "area": "codegen",
+      "contract": "CodegenOptions",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-codegen-options",
+      "ownership": [],
+      "supportedScope": "interpreted, eager, and tiered modes, cache capacity, source budget, compile timeout, dense threshold, verification, and test fault injection"
+    },
+    {
+      "area": "codegen",
+      "contract": "StageConstants",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-codegen-stage-constants",
+      "ownership": ["IMMUTABLE_PLAN"],
+      "supportedScope": "literal values, UTF-8 constants, and source references; never in generated source"
+    },
+    {
+      "area": "codegen",
+      "contract": "StageFrame",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-codegen-stage-frame",
+      "ownership": ["WORKER_LOCAL"],
+      "supportedScope": "per-batch input segments, working masks, scratch, outputs, and step results, refreshed without allocation"
     },
     {
       "area": "codegen",
       "contract": "StageIR",
-      "status": "PLACEHOLDER",
+      "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-codegen-stage-ir",
       "ownership": ["IMMUTABLE_PLAN"],
-      "supportedScope": ""
+      "supportedScope": "SSA nodes in scalar post-order with types, nullability, encoding, row domain, effects, errors, source spans, last uses, actions, and typed constant slots; validated at construction; filters, projections, comparisons, AND, IS_NOT_NULL, CONTAINS, and TO_DATE"
+    },
+    {
+      "area": "codegen",
+      "contract": "StatementStages",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-codegen-statement-stages",
+      "ownership": ["IMMUTABLE_PLAN"],
+      "supportedScope": "per-region stage IR, classification, partition, compilation, one binding per execution, and the code generation explain report"
+    },
+    {
+      "area": "codegen",
+      "contract": "StringOps",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-codegen-string-ops",
+      "ownership": ["WORKER_LOCAL"],
+      "supportedScope": "stage-08 equality, containment, and ordering with the StringKernelPolicy per batch"
+    },
+    {
+      "area": "codegen",
+      "contract": "VectorOps",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-codegen-vector-ops",
+      "ownership": [],
+      "supportedScope": "unsigned comparison constants and little-endian value and bit-word access"
+    },
+    {
+      "area": "codegen",
+      "contract": "CodegenVerificationException",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-codegen-verification-mismatch",
+      "ownership": [],
+      "supportedScope": "a generated stage and its scalar evaluators disagreed on a batch; names region and row"
     },
     {
       "area": "common",
@@ -2175,7 +2247,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-processor-expression-stage-region",
       "ownership": ["IMMUTABLE_PLAN"],
-      "supportedScope": "maximal runs of adjacent filters and projections with their input and output data positions"
+      "supportedScope": "maximal runs of adjacent filters and projections with their input and output data positions, ordered filter and projection steps, row domains, and flat chunks"
     },
     {
       "area": "processor",
@@ -2363,6 +2435,14 @@
     },
     {
       "area": "processor",
+      "contract": "RegionStage",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-processor-region-stage",
+      "ownership": ["IMMUTABLE_PLAN", "WORKER_LOCAL"],
+      "supportedScope": "replaces the operator instances of one expression-stage region with one worker-local state that reproduces their batches, selections, and row counts"
+    },
+    {
+      "area": "processor",
       "contract": "ResultCollector",
       "status": "PARTIAL",
       "diagnosticId": "LBJ-processor-result-collector",
@@ -2440,6 +2520,14 @@
       "diagnosticId": "LBJ-processor-skip",
       "ownership": ["IMMUTABLE_PLAN"],
       "supportedScope": "shared atomic counter with an exact total across workers and in-place boundary trimming"
+    },
+    {
+      "area": "processor",
+      "contract": "StageBindings",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-processor-stage-bindings",
+      "ownership": ["EXECUTION_GLOBAL"],
+      "supportedScope": "the region stages of one execution by first operator ID, fixed for all workers"
     },
     {
       "area": "processor",

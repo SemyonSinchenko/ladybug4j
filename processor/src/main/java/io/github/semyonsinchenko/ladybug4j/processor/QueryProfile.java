@@ -15,8 +15,9 @@ import java.util.Locale;
  * src/include/common/profiler.h}, {@code src/common/metric.cpp}): {@code TotalTime}, {@code
  * ExecutionTime} (self time: the operator's time minus its pipeline input's), and {@code
  * NumOutputTuples}. Ladybug4j reports the full stage-19 metric set and exposes it as a Java API
- * value, not as a Cypher statement. SIMD rows are zero and scalar rows equal the evaluated selected
- * rows until generated stages exist.
+ * value, not as a Cypher statement. A generated region keeps the per-operator scalar, selected, and
+ * output rows of the operators it stands for, so profiles compare across backends, and adds its
+ * vector, scalar-selected, island, and batch counters under its first operator.
  *
  * <p>Lifetime: written by the coordinating thread only, after workers are joined; immutable once
  * the execution returns ({@code EXECUTION_GLOBAL}).
@@ -45,9 +46,21 @@ public final class QueryProfile {
     BYTES_DECOMPRESSED,
     /** Bytes copied, by any reason. */
     BYTES_COPIED,
-    /** Rows evaluated by generated SIMD stages. */
-    SIMD_ROWS,
-    /** Rows evaluated by scalar evaluators. */
+    /**
+     * Selected input rows a generated region evaluated on its vector path, recorded under the
+     * region's first operator.
+     */
+    VECTOR_ROWS,
+    /**
+     * Selected input rows a generated region evaluated on its scalar selected path, because the
+     * selection was indexed or sparser than the density threshold; under the first operator.
+     */
+    SCALAR_SELECTED_ROWS,
+    /** Rows a generated region evaluated in scalar islands; under the first operator. */
+    ISLAND_ROWS,
+    /** Batches a generated region evaluated; zero for a region running scalar evaluators. */
+    GENERATED_BATCHES,
+    /** Rows entering an operator's scalar evaluators, or the generated stage standing for it. */
     SCALAR_ROWS,
     /** Cancellation checks the operator performed. */
     CANCELLATION_CHECKS,

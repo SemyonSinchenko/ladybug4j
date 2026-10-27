@@ -1,0 +1,188 @@
+package io.github.semyonsinchenko.ladybug4j.codegen;
+
+import io.github.semyonsinchenko.ladybug4j.codegen.runtime.StageConstants;
+import io.github.semyonsinchenko.ladybug4j.codegen.runtime.StageFrame;
+import io.github.semyonsinchenko.ladybug4j.function.string.StringKernelPolicy;
+import io.github.semyonsinchenko.ladybug4j.processor.ExpressionStageRegion;
+import io.github.semyonsinchenko.ladybug4j.processor.Pipeline;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * One region of a prepared statement: its lowering, classification, and partition, made at prepare,
+ * and its compilation and binding, made once when the statement's mode compiles. A region that
+ * cannot be generated keeps its fallback reason and runs on its scalar evaluators.
+ *
+ * <p>Lifetime: one prepared statement; the compile fields are written once under the statement's
+ * lock before any execution reads them.
+ */
+final class RegionCompilation {
+
+  final Pipeline pipeline;
+  final ExpressionStageRegion region;
+  final StageIR ir;
+  final List<Capabilities.Classification> classes;
+  final Partition partition;
+  final FallbackReason analysisFailure;
+  final String analysisDetail;
+
+  StageCacheKey key;
+  StageCache.Status cacheStatus;
+  FallbackReason compileFailure;
+  String compileDetail;
+  CompiledStageFactory factory;
+  GeneratedRegionStage stage;
+  long renderNanos;
+  int sourceChars;
+
+  private RegionCompilation(
+      Pipeline pipeline,
+      ExpressionStageRegion region,
+      StageIR ir,
+      List<Capabilities.Classification> classes,
+      Partition partition,
+      FallbackReason analysisFailure,
+      String analysisDetail) {
+    this.pipeline = pipeline;
+    this.region = region;
+    this.ir = ir;
+    this.classes = classes;
+    this.partition = partition;
+    this.analysisFailure = analysisFailure;
+    this.analysisDetail = analysisDetail;
+  }
+
+  /** Lowers, classifies, and partitions {@code region}; never compiles. */
+  static RegionCompilation analyze(
+      Pipeline pipeline, ExpressionStageRegion region, SpeciesPolicy policy) {
+    StageIR ir;
+    try {
+      ir = StageIRBuilder.build(region);
+    } catch (IllegalStateException invalid) {
+      return new RegionCompilation(
+          pipeline, region, null, List.of(), null, FallbackReason.INELIGIBLE, invalid.getMessage());
+    }
+    List<Capabilities.Classification> classes = Capabilities.classify(ir, policy);
+    for (StageIR.Node node : ir.nodes()) {
+      Capabilities.Classification classification = classes.get(node.id());
+      if (classification.nodeClass() == NodeClass.UNSUPPORTED
+          || classification.nodeClass() == NodeClass.SIDE_EFFECT) {
+        return new RegionCompilation(
+            pipeline,
+            region,
+            ir,
+            classes,
+            null,
+            classification.nodeClass() == NodeClass.UNSUPPORTED
+                ? FallbackReason.UNSUPPORTED_NODE
+                : FallbackReason.SIDE_EFFECT,
+            StageIR.name(node) + ": " + classification.reason());
+      }
+    }
+    Partition partition = Partition.of(ir, classes, CodegenOptions.MAX_NODES_PER_RUN);
+    if (partition.ineligible() != null) {
+      return new RegionCompilation(
+          pipeline,
+          region,
+          ir,
+          classes,
+          partition,
+          FallbackReason.INELIGIBLE,
+          partition.ineligible());
+    }
+    return new RegionCompilation(pipeline, region, ir, classes, partition, null, null);
+  }
+
+  /** Whether the region's nodes and shape allow a generated stage. */
+  boolean eligible() {
+    return analysisFailure == null;
+  }
+
+  /** Whether the region runs generated. */
+  boolean generated() {
+    return stage != null;
+  }
+
+  /** The fallback reason, or {@code null} when generated or not compiled yet. */
+  FallbackReason fallback() {
+    return analysisFailure != null ? analysisFailure : compileFailure;
+  }
+
+  /**
+   * Compiles or fetches the region's class and binds it to the statement's constants. A failure
+   * records its reason and leaves the region scalar.
+   */
+  void compile(
+      StageCache cache,
+      CodegenOptions options,
+      SpeciesPolicy policy,
+      StringKernelPolicy stringPolicy,
+      StringKernelPolicy.MachineFacts machine) {
+    if (!eligible() || stage != null || compileFailure != null) {
+      return;
+    }
+    key = StageCacheKey.of(ir, policy, options);
+    String className = key.className();
+    long renderStart = System.nanoTime();
+    String source = CodegenTemplates.render(ir, partition, classes, policy, className);
+    renderNanos = System.nanoTime() - renderStart;
+    sourceChars = source.length();
+    long rendered = renderNanos;
+    StageCache.Lookup lookup =
+        cache.getOrCompile(
+            key,
+            () ->
+                options.fault() == CodegenOptions.Fault.COMPILE_FAILURE
+                    ? StageCompiler.Outcome.failed(
+                        FallbackReason.COMPILE_FAILED, "injected compile failure", source)
+                    : StageCompiler.compile(source, className, options.maxSourceChars(), rendered),
+            options.compileTimeout());
+    cacheStatus = lookup.status();
+    if (lookup.status() == StageCache.Status.TIMEOUT) {
+      compileFailure = FallbackReason.COMPILE_TIMEOUT;
+      compileDetail = "waited " + options.compileTimeout() + " for a concurrent compilation";
+      return;
+    }
+    StageCompiler.Outcome outcome = lookup.outcome();
+    if (outcome.factory() == null) {
+      compileFailure = outcome.failure();
+      compileDetail = outcome.detail();
+      return;
+    }
+    factory = outcome.factory();
+    CompiledStage compiled = factory.create(constants(ir));
+    if (options.fault() == CodegenOptions.Fault.WRONG_RESULT) {
+      compiled = new DroppingStage(compiled);
+    }
+    stage =
+        new GeneratedRegionStage(
+            ir, partition, compiled, options.denseThreshold(), stringPolicy, machine);
+  }
+
+  /** The constants of {@code ir}'s slots. */
+  static StageConstants constants(StageIR ir) {
+    List<Object> values = new ArrayList<>(ir.slots().size());
+    for (StageIR.Slot slot : ir.slots()) {
+      values.add(slot.value());
+    }
+    return new StageConstants(values);
+  }
+
+  /** The injected wrong result: drops the first surviving row of every refined domain 0 batch. */
+  private record DroppingStage(CompiledStage delegate) implements CompiledStage {
+    @Override
+    public boolean run(StageFrame frame) {
+      boolean passed = delegate.run(frame);
+      if (passed && frame.mask.length > 0) {
+        long[] mask = frame.mask[0];
+        for (int w = 0; w < mask.length; w++) {
+          if (mask[w] != 0) {
+            mask[w] &= mask[w] - 1;
+            break;
+          }
+        }
+      }
+      return passed;
+    }
+  }
+}

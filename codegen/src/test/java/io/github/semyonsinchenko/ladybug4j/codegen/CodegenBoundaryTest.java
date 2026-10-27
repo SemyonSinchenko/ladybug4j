@@ -17,23 +17,14 @@ import org.junit.jupiter.api.Test;
 class CodegenBoundaryTest {
 
   @Test
-  void compiledStageDeclaresExactlyOneExecuteMethod() {
+  void compiledStageDeclaresExactlyOneRunMethodOverTheFrame() {
     var methods = CompiledStage.class.getDeclaredMethods();
     assertEquals(1, methods.length);
-    assertEquals("execute", methods[0].getName());
-    assertEquals(void.class, methods[0].getReturnType());
-    assertEquals(3, methods[0].getParameterCount());
+    assertEquals("run", methods[0].getName());
+    assertEquals(boolean.class, methods[0].getReturnType());
     assertEquals(
-        List.of(
-            "io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector",
-            "io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk",
-            "io.github.semyonsinchenko.ladybug4j.processor.ResultSet"),
+        List.of("io.github.semyonsinchenko.ladybug4j.codegen.runtime.StageFrame"),
         java.util.Arrays.stream(methods[0].getParameterTypes()).map(Class::getName).toList());
-  }
-
-  @Test
-  void stageIrIsAMethodlessMarker() {
-    assertEquals(0, StageIR.class.getDeclaredMethods().length);
   }
 
   @Test

@@ -662,7 +662,7 @@ class PipelineRuntimeTest {
             source,
             List.of("c0.0 > 10"),
             List.of(
-                new Projection.Computed(
+                new ExpressionStageRegion.Computed(
                     call(
                         "GREATER_THAN",
                         ref(LogicalTypeId.INT64, 0, 0),
@@ -696,7 +696,7 @@ class PipelineRuntimeTest {
             flatten,
             List.of("c0.0 > 3"),
             List.of(
-                new Projection.Computed(
+                new ExpressionStageRegion.Computed(
                     call(
                         "GREATER_THAN",
                         ref(LogicalTypeId.INT64, 0, 0),
@@ -806,7 +806,7 @@ class PipelineRuntimeTest {
                       source,
                       List.of("p"),
                       List.of(
-                          new Projection.Computed(
+                          new ExpressionStageRegion.Computed(
                               call(
                                   "GREATER_THAN",
                                   ref(LogicalTypeId.INT64, 0, 0),

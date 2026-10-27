@@ -17,6 +17,7 @@ import io.github.semyonsinchenko.ladybug4j.processor.ExecutionContext;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalMapper;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalPlan;
 import io.github.semyonsinchenko.ladybug4j.processor.QueryProcessor;
+import io.github.semyonsinchenko.ladybug4j.processor.StageBindings;
 import io.github.semyonsinchenko.ladybug4j.transaction.ReadOnlyTransaction;
 import java.util.List;
 import java.util.Optional;
@@ -62,8 +63,13 @@ public final class Connection implements AutoCloseable {
     PlannerStatistics statistics = database.statistics().collect(bound);
     LogicalPlan plan =
         Optimizer.optimize(bound, Optional.of(statistics), statistics.snapshotId()).plan();
-    PhysicalPlan physical = PhysicalMapper.map(plan, database.storage());
-    return new PreparedStatement(query, physical);
+    return prepare(query, PhysicalMapper.map(plan, database.storage()));
+  }
+
+  /** A statement over an already mapped plan, with this database's code generation state. */
+  PreparedStatement prepare(String query, PhysicalPlan physical) {
+    requireOpen();
+    return new PreparedStatement(query, physical, database.codegen().prepare(physical));
   }
 
   /** Prepares and executes {@code query}. */
@@ -74,6 +80,8 @@ public final class Connection implements AutoCloseable {
   /**
    * Executes {@code statement} in a fresh read-only transaction and query scope, both closed before
    * returning; the result owns its rows until closed. A connection runs one execution at a time.
+   * The statement's region bindings are read once, before the snapshot is acquired; in tiered mode
+   * that is where a statement reaching its threshold compiles.
    *
    * @throws io.github.semyonsinchenko.ladybug4j.processor.QueryExecutionException for a failure or
    *     cancellation, with no partial result; a leak reported by the query scope's closure is
@@ -83,13 +91,14 @@ public final class Connection implements AutoCloseable {
   public QueryResult execute(PreparedStatement statement) {
     requireOpen();
     database.requireOpen();
+    StageBindings bindings = statement.stages().bindingsForExecution();
     MemoryGovernor governor =
         new MemoryGovernor(database.options().queryMemoryLimitBytes(), new MemoryMetrics());
     try (ReadOnlyTransaction transaction = ReadOnlyTransaction.open(database.file())) {
       MemoryScope queryScope = MemoryScope.create("query", ScopeRole.QUERY);
       ExecutionContext context =
           ExecutionContext.create(
-              transaction, governor, queryScope, database.options().execution());
+              transaction, governor, queryScope, database.options().execution(), bindings);
       Throwable failure = null;
       CollectedTable rows = null;
       if (!running.compareAndSet(null, context)) {

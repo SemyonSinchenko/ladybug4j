@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.processor;
 
+import io.github.semyonsinchenko.ladybug4j.function.hash.VectorHashFunctions;
 import java.time.Duration;
 
 /**
@@ -20,6 +21,8 @@ import java.time.Duration;
  * @param directJoinDensity the direct-address join table is chosen when its offset range is at most
  *     this many times the build row count
  * @param directJoinEnabled whether a hash join may choose the direct-address table at all
+ * @param vectorIdHash whether hash joins take the vector internal-ID hash path; the default is
+ *     {@link VectorHashFunctions#VECTOR_ID_HASH_DEFAULT}, the measured policy
  */
 public record ExecutionOptions(
     int maxThreads,
@@ -27,7 +30,8 @@ public record ExecutionOptions(
     Duration joinTimeout,
     int joinChunkShift,
     int directJoinDensity,
-    boolean directJoinEnabled) {
+    boolean directJoinEnabled,
+    boolean vectorIdHash) {
 
   /** Ten minutes: the default execution deadline. */
   public static final Duration DEFAULT_QUERY_TIMEOUT = Duration.ofMinutes(10);
@@ -71,7 +75,8 @@ public record ExecutionOptions(
         joinTimeout,
         DEFAULT_JOIN_CHUNK_SHIFT,
         DEFAULT_DIRECT_JOIN_DENSITY,
-        true);
+        true,
+        VectorHashFunctions.VECTOR_ID_HASH_DEFAULT);
   }
 
   /** The defaults: available processors, ten minutes, and thirty seconds. */
@@ -87,12 +92,36 @@ public record ExecutionOptions(
   /** These options with the direct-address join table allowed or disabled. */
   public ExecutionOptions withDirectJoin(boolean enabled) {
     return new ExecutionOptions(
-        maxThreads, queryTimeout, joinTimeout, joinChunkShift, directJoinDensity, enabled);
+        maxThreads,
+        queryTimeout,
+        joinTimeout,
+        joinChunkShift,
+        directJoinDensity,
+        enabled,
+        vectorIdHash);
   }
 
   /** These options with {@code 2^shift}-row hash-join build chunks. */
   public ExecutionOptions withJoinChunkShift(int shift) {
     return new ExecutionOptions(
-        maxThreads, queryTimeout, joinTimeout, shift, directJoinDensity, directJoinEnabled);
+        maxThreads,
+        queryTimeout,
+        joinTimeout,
+        shift,
+        directJoinDensity,
+        directJoinEnabled,
+        vectorIdHash);
+  }
+
+  /** These options with the vector internal-ID hash path on or off. */
+  public ExecutionOptions withVectorIdHash(boolean enabled) {
+    return new ExecutionOptions(
+        maxThreads,
+        queryTimeout,
+        joinTimeout,
+        joinChunkShift,
+        directJoinDensity,
+        directJoinEnabled,
+        enabled);
   }
 }

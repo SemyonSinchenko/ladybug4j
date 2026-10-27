@@ -137,7 +137,26 @@ public final class ProcessorContracts {
           "LBJ-processor-expression-stage-region",
           Set.of(StateOwnership.IMMUTABLE_PLAN),
           "maximal runs of adjacent filters and projections with their input and output data"
-              + " positions");
+              + " positions, ordered filter and projection steps, row domains, and flat chunks");
+
+  /** RegionStage. */
+  public static final SupportEntry REGION_STAGE =
+      implemented(
+          "processor",
+          "RegionStage",
+          "LBJ-processor-region-stage",
+          Set.of(StateOwnership.IMMUTABLE_PLAN, StateOwnership.WORKER_LOCAL),
+          "replaces the operator instances of one expression-stage region with one worker-local"
+              + " state that reproduces their batches, selections, and row counts");
+
+  /** StageBindings. */
+  public static final SupportEntry STAGE_BINDINGS =
+      implemented(
+          "processor",
+          "StageBindings",
+          "LBJ-processor-stage-bindings",
+          Set.of(StateOwnership.EXECUTION_GLOBAL),
+          "the region stages of one execution by first operator ID, fixed for all workers");
 
   /** Task. */
   public static final SupportEntry TASK =
@@ -505,6 +524,8 @@ public final class ProcessorContracts {
         STORAGE_VIEW,
         PIPELINE,
         EXPRESSION_STAGE_REGION,
+        REGION_STAGE,
+        STAGE_BINDINGS,
         TASK,
         TASK_SCHEDULER,
         QUERY_PROCESSOR,

@@ -26,6 +26,7 @@ public final class ExecutionContext {
   private final MemoryGovernor governor;
   private final MemoryScope queryScope;
   private final ExecutionOptions options;
+  private final StageBindings stageBindings;
   private final AtomicReference<QueryExecutionException> firstError = new AtomicReference<>();
   private volatile boolean cancelled;
   private OperatorSharedState[] sharedStates;
@@ -38,11 +39,13 @@ public final class ExecutionContext {
       Transaction transaction,
       MemoryGovernor governor,
       MemoryScope queryScope,
-      ExecutionOptions options) {
+      ExecutionOptions options,
+      StageBindings stageBindings) {
     this.transaction = transaction;
     this.governor = governor;
     this.queryScope = queryScope;
     this.options = options;
+    this.stageBindings = stageBindings;
   }
 
   /**
@@ -54,10 +57,28 @@ public final class ExecutionContext {
       MemoryGovernor governor,
       MemoryScope queryScope,
       ExecutionOptions options) {
-    if (transaction == null || governor == null || queryScope == null || options == null) {
-      throw new IllegalArgumentException("transaction, governor, scope, and options are required");
+    return create(transaction, governor, queryScope, options, StageBindings.NONE);
+  }
+
+  /**
+   * Creates the context of one execution whose bound regions run on {@code stageBindings} instead
+   * of their operators. Nothing is allocated until {@link QueryProcessor#execute} runs.
+   */
+  public static ExecutionContext create(
+      Transaction transaction,
+      MemoryGovernor governor,
+      MemoryScope queryScope,
+      ExecutionOptions options,
+      StageBindings stageBindings) {
+    if (transaction == null
+        || governor == null
+        || queryScope == null
+        || options == null
+        || stageBindings == null) {
+      throw new IllegalArgumentException(
+          "transaction, governor, scope, options, and stage bindings are required");
     }
-    return new ExecutionContext(transaction, governor, queryScope, options);
+    return new ExecutionContext(transaction, governor, queryScope, options, stageBindings);
   }
 
   /** The storage snapshot token every scan and lookup of this execution uses. */
@@ -78,6 +99,11 @@ public final class ExecutionContext {
   /** The execution limits. */
   public ExecutionOptions options() {
     return options;
+  }
+
+  /** The region stages of this execution; fixed for all of its workers and batches. */
+  public StageBindings stageBindings() {
+    return stageBindings;
   }
 
   /** Requests cancellation; idempotent and callable from any thread. */

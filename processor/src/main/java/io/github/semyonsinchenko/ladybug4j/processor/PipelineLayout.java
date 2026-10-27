@@ -11,6 +11,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.function.Function;
 
 /**
@@ -71,6 +73,24 @@ final class PipelineLayout {
   Function<String, Optional<DataPos>> inputs(Schema input) {
     return name ->
         input.groupPos(name) >= 0 ? Optional.ofNullable(positions.get(name)) : Optional.empty();
+  }
+
+  /**
+   * The chunk positions whose rows are flat for an operator whose input schema is {@code input}:
+   * its flat and single-state groups and every operator-owned chunk created so far.
+   */
+  Set<Integer> flatChunks(Schema input) {
+    Set<Integer> flat = new TreeSet<>();
+    for (int group = 0; group < input.groups().size(); group++) {
+      FactorizationGroup factorization = input.group(group);
+      if (factorization.flat() || factorization.singleState()) {
+        flat.add(group);
+      }
+    }
+    for (int owned = 0; owned < ownedChunks.size(); owned++) {
+      flat.add(schema.groups().size() + owned);
+    }
+    return flat;
   }
 
   /** The chunk positions of the groups in scope of {@code input}, ascending. */

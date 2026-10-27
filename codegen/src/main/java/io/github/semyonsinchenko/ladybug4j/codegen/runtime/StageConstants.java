@@ -1,0 +1,94 @@
+package io.github.semyonsinchenko.ladybug4j.codegen.runtime;
+
+import io.github.semyonsinchenko.ladybug4j.expression.SourceRef;
+import io.github.semyonsinchenko.ladybug4j.function.string.Utf8Constant;
+import java.lang.foreign.MemorySegment;
+import java.util.List;
+
+/**
+ * The typed constant slots of one generated stage instance: literal values and their nullness,
+ * UTF-8 constants, and the source references fallible nodes raise errors with. Generated source
+ * reads values only through these slots, so it never contains a literal value or query text, and
+ * statements differing only in literal values share one class with different constants.
+ *
+ * <p>Lifetime: immutable, bound per prepared statement ({@code IMMUTABLE_PLAN}); holds no buffer.
+ */
+public final class StageConstants {
+
+  private static final MemorySegment EMPTY = MemorySegment.ofArray(new byte[0]);
+
+  private final long[] longs;
+  private final boolean[] valid;
+  private final Object[] objects;
+
+  /**
+   * Slots from {@code values}: {@code Long}, {@code Integer} day counts, {@code Boolean}, {@link
+   * Utf8Constant}, {@link SourceRef}, or {@code null} for a null literal.
+   */
+  public StageConstants(List<Object> values) {
+    int size = values.size();
+    longs = new long[size];
+    valid = new boolean[size];
+    objects = new Object[size];
+    for (int slot = 0; slot < size; slot++) {
+      Object value = values.get(slot);
+      valid[slot] = value != null;
+      switch (value) {
+        case null -> {}
+        case Long l -> longs[slot] = l;
+        case Integer i -> longs[slot] = i;
+        case Boolean b -> longs[slot] = b ? 1 : 0;
+        case Utf8Constant text -> objects[slot] = text;
+        case SourceRef source -> objects[slot] = source;
+        default ->
+            throw new IllegalArgumentException(
+                "slot " + slot + " cannot hold " + value.getClass().getName());
+      }
+    }
+  }
+
+  /** The number of slots. */
+  public int size() {
+    return longs.length;
+  }
+
+  /** Whether slot {@code slot} holds a non-null value. */
+  public boolean isValid(int slot) {
+    return valid[slot];
+  }
+
+  /** The {@code INT64} value of slot {@code slot}; zero for null. */
+  public long longAt(int slot) {
+    return longs[slot];
+  }
+
+  /** The {@code INT32} value of slot {@code slot}; zero for null. */
+  public int intAt(int slot) {
+    return (int) longs[slot];
+  }
+
+  /** The Boolean value of slot {@code slot}; {@code false} for null. */
+  public boolean booleanAt(int slot) {
+    return longs[slot] != 0;
+  }
+
+  /** The bytes of the UTF-8 constant in slot {@code slot}; empty for null. */
+  public MemorySegment utf8Bytes(int slot) {
+    return objects[slot] instanceof Utf8Constant text ? text.bytes() : EMPTY;
+  }
+
+  /** The byte length of the UTF-8 constant in slot {@code slot}; zero for null. */
+  public int utf8Length(int slot) {
+    return objects[slot] instanceof Utf8Constant text ? text.length() : 0;
+  }
+
+  /** The UTF-8 constant in slot {@code slot}, or {@code null}. */
+  public Utf8Constant utf8(int slot) {
+    return objects[slot] instanceof Utf8Constant text ? text : null;
+  }
+
+  /** The source reference in slot {@code slot}. */
+  public SourceRef source(int slot) {
+    return (SourceRef) objects[slot];
+  }
+}

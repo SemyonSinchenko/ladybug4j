@@ -1,0 +1,650 @@
+package io.github.semyonsinchenko.ladybug4j.codegen;
+
+import io.github.semyonsinchenko.ladybug4j.codegen.runtime.StageFrame;
+import io.github.semyonsinchenko.ladybug4j.codegen.runtime.StringOps;
+import io.github.semyonsinchenko.ladybug4j.common.memory.BufferLease;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryOwner;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemorySizes;
+import io.github.semyonsinchenko.ladybug4j.common.types.PhysicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
+import io.github.semyonsinchenko.ladybug4j.common.vector.ScratchBuffers;
+import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionForm;
+import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionVector;
+import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionWriter;
+import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
+import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
+import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
+import io.github.semyonsinchenko.ladybug4j.expression.ExpressionEvaluationException;
+import io.github.semyonsinchenko.ladybug4j.function.string.Utf8Constant;
+import io.github.semyonsinchenko.ladybug4j.processor.ExpressionStageRegion;
+import io.github.semyonsinchenko.ladybug4j.processor.OperatorLocalState;
+import io.github.semyonsinchenko.ladybug4j.processor.OperatorProfile;
+import io.github.semyonsinchenko.ladybug4j.processor.QueryExecutionException;
+import io.github.semyonsinchenko.ladybug4j.processor.QueryProfile;
+import io.github.semyonsinchenko.ladybug4j.processor.ResultSet;
+import io.github.semyonsinchenko.ladybug4j.processor.WorkerContext;
+import java.lang.foreign.MemorySegment;
+import java.lang.foreign.ValueLayout;
+import java.nio.ByteOrder;
+import java.util.List;
+
+/**
+ * The worker-local state of one generated region: it pulls a batch from the region's input,
+ * refreshes the {@link StageFrame} from validated batch views, calls the compiled stage, and
+ * publishes, exactly as the region's filter and projection operators would.
+ *
+ * <ul>
+ *   <li>Publication happens once, after the stage succeeded: each refined domain's selection
+ *       through its {@link SelectionWriter} in the scalar form (a bitmask stays a bitmask, any
+ *       other input becomes {@code INDEXED}), and each projected vector's window. A failed batch
+ *       publishes nothing: selections are unchanged and projected windows are empty.
+ *   <li>Projected vectors are allocated once and installed like the projection installs its
+ *       evaluators' results: unflat ones in their chunk slot, flat ones in an owned one-row chunk
+ *       appended at the mapped position.
+ *   <li>The covered operators' {@code SCALAR_ROWS}, {@code SELECTED_ROWS}, {@code OUTPUT_ROWS}, and
+ *       {@code BATCHES}, and the multiplicity folding of projections, are reproduced step by step;
+ *       the region's vector, scalar-selected, island, and batch counters go under its first
+ *       operator.
+ * </ul>
+ *
+ * <p>Scratch columns are one governed native allocation, sliced once. Per batch the state opens one
+ * view per input and output (the documented shell allowance) and allocates nothing else.
+ *
+ * <p>Lifetime: one worker of one task ({@code WORKER_LOCAL}); {@link #close()} is idempotent and
+ * releases every output vector, owned chunk, and scratch buffer exactly once. The compiled stage
+ * borrows the frame for each call and retains nothing.
+ */
+final class GeneratedRegionState implements OperatorLocalState {
+
+  private static final ValueLayout.OfInt INT_LE =
+      ValueLayout.JAVA_INT_UNALIGNED.withOrder(ByteOrder.LITTLE_ENDIAN);
+  private static final ValueLayout.OfLong LONG_LE =
+      ValueLayout.JAVA_LONG_UNALIGNED.withOrder(ByteOrder.LITTLE_ENDIAN);
+
+  private final GeneratedRegionStage plan;
+  private final StageIR ir;
+  private final WorkerContext worker;
+  private final OperatorLocalState input;
+  private final OperatorProfile profile;
+  private final ResultSet resultSet;
+  private final boolean install;
+  private final StageFrame frame;
+  private final int firstOperator;
+  private final int[] operatorIds;
+  private final int pipeline;
+
+  private final ValueVector[] inputs;
+  private final DataChunk[] inputChunks;
+  private final boolean[] flatInput;
+  private final int[] inputDomain;
+  private final DataChunk[] domainChunks;
+  private final boolean[] refined;
+  private final SelectionForm[] inputForm;
+  private final long[] inputSelected;
+  private final ValueVector[] outputs;
+  private final VectorView[] outputViews;
+  private final int[] outputDomain;
+  private final DataChunk[] ownedChunks;
+  private final MemoryOwner scratchOwner;
+  private final BufferLease scratchLease;
+  private final StringOps strings;
+
+  private final Step[] steps;
+  private final boolean projects;
+  private DataChunk[] chunks;
+  private long[] counts;
+  private long savedMultiplicity = 1;
+  private boolean closed;
+
+  /** One step's accounting facts, unboxed once. */
+  private record Step(
+      boolean filter,
+      int operatorId,
+      int rowDomain,
+      int[] outputScope,
+      int[] discardedGroups,
+      int[] computedChunks,
+      boolean[] computedFlat) {}
+
+  /**
+   * Creates the state over {@code input}. With {@code install} false (verification), outputs are
+   * neither installed nor appended, nothing is published, and nothing is counted; the caller drives
+   * {@link #evaluateBatch()} over batches it pulled itself, and {@code input} is unused.
+   */
+  GeneratedRegionState(
+      GeneratedRegionStage plan, WorkerContext worker, OperatorLocalState input, boolean install) {
+    this.plan = plan;
+    this.ir = plan.ir;
+    this.worker = worker;
+    this.input = input;
+    this.profile = worker.profile();
+    this.resultSet = worker.resultSet();
+    this.install = install;
+    this.operatorIds = ir.region().operatorIds().stream().mapToInt(Integer::intValue).toArray();
+    this.firstOperator = operatorIds[0];
+    this.pipeline = worker.pipeline().id();
+    int columns = ir.columns().size();
+    inputs = new ValueVector[columns];
+    inputChunks = new DataChunk[columns];
+    flatInput = new boolean[columns];
+    inputDomain = new int[columns];
+    for (int i = 0; i < columns; i++) {
+      StageIR.Column column = ir.columns().get(i);
+      DataPos position = column.position();
+      DataChunk chunk = worker.chunk(position.chunkPosition());
+      ValueVector vector =
+          position.vectorPosition() < chunk.vectorSlots()
+              ? chunk.vector(position.vectorPosition())
+              : null;
+      if (vector == null) {
+        throw new IllegalArgumentException("generated region reads the empty slot " + position);
+      }
+      inputs[i] = vector;
+      inputChunks[i] = chunk;
+      flatInput[i] = column.encoding() == StageIR.Encoding.FLAT;
+      inputDomain[i] = flatInput[i] ? -1 : ir.domainIndex(column.domain());
+    }
+    int domains = ir.domains().size();
+    domainChunks = new DataChunk[domains];
+    int capacity = 64;
+    for (int d = 0; d < domains; d++) {
+      domainChunks[d] = worker.chunk(ir.domains().get(d));
+      capacity = Math.max(capacity, domainChunks[d].capacity());
+    }
+    refined = new boolean[domains];
+    for (StageIR.Action action : ir.actions()) {
+      if (action instanceof StageIR.RefineSelection refine && refine.domain() != StageIR.FLAT) {
+        refined[ir.domainIndex(refine.domain())] = true;
+      }
+    }
+    inputForm = new SelectionForm[domains];
+    inputSelected = new long[domains];
+    List<StageIR.WriteColumn> writes = ir.writes();
+    outputs = new ValueVector[writes.size()];
+    outputViews = new VectorView[writes.size()];
+    outputDomain = new int[writes.size()];
+    ownedChunks = new DataChunk[writes.size()];
+    frame =
+        new StageFrame(
+            columns,
+            domains,
+            (capacity + 63) >>> 6,
+            plan.partition.scratch().size(),
+            writes.size(),
+            plan.partition.batch().size(),
+            ir.region().steps().size(),
+            plan.strings.size());
+    strings = new StringOps(plan.stringPolicy, plan.machine);
+    MemoryOwner owner = null;
+    BufferLease lease = null;
+    try {
+      long scratchBytes = 0;
+      for (int node : plan.partition.scratch()) {
+        scratchBytes = MemorySizes.checkedAdd(scratchBytes, scratchBytes(ir.nodes().get(node)));
+      }
+      if (scratchBytes > 0) {
+        owner = ScratchBuffers.allocate(scratchBytes, worker.governor(), worker.scope());
+        lease = owner.lease();
+        long offset = 0;
+        for (int s = 0; s < plan.partition.scratch().size(); s++) {
+          StageIR.Node node = ir.nodes().get(plan.partition.scratch().get(s));
+          int rows = worker.chunk(node.domain()).capacity();
+          long words = (long) ((rows + 63) >>> 6) << 3;
+          long values = node.physicalType() == PhysicalTypeId.INT32 ? (long) rows << 2 : words;
+          frame.scratchValues[s] = lease.segment().asSlice(offset, values);
+          offset += values;
+          frame.scratchValidity[s] = lease.segment().asSlice(offset, words);
+          offset += words;
+        }
+      }
+      for (StageIR.WriteColumn write : writes) {
+        allocateOutput(write);
+      }
+    } catch (RuntimeException | Error failure) {
+      closeOutputs(null);
+      if (lease != null) {
+        lease.close();
+      }
+      if (owner != null) {
+        owner.close();
+      }
+      throw failure;
+    }
+    scratchOwner = owner;
+    scratchLease = lease;
+    List<ExpressionStageRegion.Step> regionSteps = ir.region().steps();
+    steps = new Step[regionSteps.size()];
+    boolean anyProjection = false;
+    for (int k = 0; k < steps.length; k++) {
+      steps[k] = step(regionSteps.get(k));
+      anyProjection |= !steps[k].filter();
+    }
+    projects = anyProjection;
+    chunks = worker.chunks().toArray(DataChunk[]::new);
+    counts = new long[chunks.length];
+  }
+
+  /**
+   * The value and validity bytes of one scratch column over its domain's capacity: bitmaps in whole
+   * 64-row words, so the stage stores whole words.
+   */
+  private long scratchBytes(StageIR.Node node) {
+    int rows = worker.chunk(node.domain()).capacity();
+    long words = (long) ((rows + 63) >>> 6) << 3;
+    long values = node.physicalType() == PhysicalTypeId.INT32 ? (long) rows << 2 : words;
+    return values + words;
+  }
+
+  private static Step step(ExpressionStageRegion.Step step) {
+    return switch (step) {
+      case ExpressionStageRegion.FilterStep filter ->
+          new Step(
+              true,
+              filter.operatorId(),
+              filter.rowDomain(),
+              ints(filter.outputScope()),
+              new int[0],
+              new int[0],
+              new boolean[0]);
+      case ExpressionStageRegion.ProjectionStep projection -> {
+        int[] computedChunks = new int[projection.computed().size()];
+        boolean[] computedFlat = new boolean[computedChunks.length];
+        for (int i = 0; i < computedChunks.length; i++) {
+          computedChunks[i] = projection.computed().get(i).target().chunkPosition();
+          computedFlat[i] = projection.computed().get(i).flat();
+        }
+        yield new Step(
+            false,
+            projection.operatorId(),
+            -1,
+            ints(projection.outputScope()),
+            ints(projection.discardedGroups()),
+            computedChunks,
+            computedFlat);
+      }
+    };
+  }
+
+  private static int[] ints(List<Integer> values) {
+    return values.stream().mapToInt(Integer::intValue).toArray();
+  }
+
+  private void allocateOutput(StageIR.WriteColumn write) {
+    StageIR.Node node = ir.nodes().get(write.node());
+    var layout = GeneratedRegionStage.outputLayout(node.physicalType());
+    int o = write.output();
+    DataPos target = write.target();
+    if (!write.flat()) {
+      DataChunk chunk = worker.chunk(target.chunkPosition());
+      ValueVector vector =
+          ValueVector.allocate(
+              layout, chunk.capacity(), chunk.state(), worker.governor(), worker.scope());
+      outputs[o] = vector;
+      outputDomain[o] = ir.domainIndex(node.domain());
+      if (install) {
+        chunk.setVector(target.vectorPosition(), vector);
+      }
+      return;
+    }
+    DataChunk chunk = DataChunk.create(1, worker.governor(), worker.scope());
+    ownedChunks[o] = chunk;
+    chunk.setFlatSingleValue(0);
+    chunk.setCount(1);
+    ValueVector vector =
+        ValueVector.allocate(layout, 1, chunk.state(), worker.governor(), worker.scope());
+    outputs[o] = vector;
+    outputDomain[o] = -1;
+    chunk.setVector(0, vector);
+    if (install) {
+      int position = worker.appendChunk(chunk);
+      if (position != target.chunkPosition()) {
+        throw new IllegalStateException(
+            "operator-owned chunk landed at " + position + ", mapped at " + target);
+      }
+    }
+  }
+
+  @Override
+  public boolean getNextTuple() {
+    worker.checkCancelled(firstOperator);
+    long start = System.nanoTime();
+    boolean produced;
+    try {
+      produced = next();
+    } catch (QueryExecutionException failure) {
+      throw failure;
+    } catch (RuntimeException failure) {
+      throw QueryExecutionException.failed(failure, firstOperator, pipeline);
+    } finally {
+      long elapsed = System.nanoTime() - start;
+      for (int operator : operatorIds) {
+        profile.add(QueryProfile.Metric.TIME_NANOS, operator, elapsed);
+      }
+    }
+    return produced;
+  }
+
+  private boolean next() {
+    while (true) {
+      if (projects) {
+        resultSet.setMultiplicity(savedMultiplicity);
+      }
+      if (!input.getNextTuple()) {
+        return false;
+      }
+      if (projects) {
+        savedMultiplicity = resultSet.multiplicity();
+      }
+      boolean passed;
+      try {
+        passed = evaluateBatch();
+      } catch (ExpressionEvaluationException failure) {
+        throw QueryExecutionException.failed(failure, failingOperator(), pipeline);
+      }
+      account(passed);
+      if (passed) {
+        publish();
+        return true;
+      }
+    }
+  }
+
+  /**
+   * Evaluates the current batch into the frame and this state's outputs, publishing nothing.
+   * Returns whether every filter left a row. On failure every projected window is empty.
+   */
+  boolean evaluateBatch() {
+    refresh();
+    frame.resetResults();
+    try {
+      return plan.stage.run(frame);
+    } catch (RuntimeException | Error failure) {
+      for (ValueVector output : outputs) {
+        output.setBaseAndCount(0, 0);
+      }
+      throw failure;
+    }
+  }
+
+  /** The operator of the step whose fallible run failed. */
+  int failingOperator() {
+    int step = frame.failingStep;
+    return step >= 0 ? steps[step].operatorId() : firstOperator;
+  }
+
+  StageFrame frame() {
+    return frame;
+  }
+
+  ValueVector output(int output) {
+    return outputs[output];
+  }
+
+  SelectionForm inputForm(int domain) {
+    return inputForm[domain];
+  }
+
+  private void refresh() {
+    for (int d = 0; d < domainChunks.length; d++) {
+      SelectionVector selection = domainChunks[d].state().selection();
+      inputForm[d] = selection.form();
+      inputSelected[d] = selection.selectedCount();
+      int end = selection.lastPosition() + 1;
+      frame.end[d] = end;
+      buildMask(selection, frame.mask[d], (end + 63) >>> 6);
+      frame.dense[d] =
+          switch (selection.form()) {
+            case ALL -> true;
+            case INDEXED -> false;
+            case BITMASK ->
+                selection.selectedCount() >= plan.denseThreshold * selection.domainCount();
+          };
+    }
+    for (int i = 0; i < inputs.length; i++) {
+      VectorView view = inputs[i].view();
+      frame.data[i] = view.data();
+      frame.validity[i] = view.validity();
+      frame.offsets[i] = view.offsets();
+      frame.tableIds[i] = view.tableIds();
+      frame.idOffsets[i] = view.idOffsets();
+      frame.base[i] = view.base();
+      frame.mayHaveNulls[i] = view.mayHaveNulls();
+      int lastRow;
+      if (flatInput[i]) {
+        lastRow = inputChunks[i].state().selection().lastPosition();
+        if (lastRow < 0) {
+          throw new IllegalStateException("a flat input selects no row");
+        }
+        frame.flatRow[i] = lastRow;
+      } else {
+        lastRow = frame.end[inputDomain[i]] - 1;
+      }
+      if (lastRow >= view.count()) {
+        throw new IllegalStateException(
+            "row " + lastRow + " is outside the input's " + view.count() + " rows");
+      }
+    }
+    for (int o = 0; o < outputs.length; o++) {
+      ValueVector output = outputs[o];
+      output.resetForReuse();
+      int rows = outputDomain[o] < 0 ? 1 : frame.end[outputDomain[o]];
+      VectorView view = output.openWriteView(0, rows);
+      outputViews[o] = view;
+      frame.outValues[o] = view.data();
+      frame.outValidity[o] = view.validity();
+    }
+    for (int k = 0; k < plan.strings.size(); k++) {
+      GeneratedRegionStage.StringNode node = plan.strings.get(k);
+      int i = node.column();
+      int d = inputDomain[i];
+      if (stringConstant(node) == null) {
+        // A null constant makes every row null; the node never compares bytes.
+        frame.stringVector[k] = false;
+        continue;
+      }
+      frame.stringVector[k] =
+          strings.vectorPath(
+              node.operation(),
+              frame.offsets[i],
+              frame.validity[i],
+              frame.base[i],
+              frame.mayHaveNulls[i],
+              frame.end[d],
+              inputForm[d],
+              inputSelected[d],
+              domainChunks[d].state().selection().domainCount(),
+              plan.inputFact(i),
+              stringConstant(node));
+    }
+  }
+
+  private Utf8Constant stringConstant(GeneratedRegionStage.StringNode node) {
+    return (Utf8Constant) ir.slots().get(node.slot()).value();
+  }
+
+  /** Writes {@code selection}'s positions as mask words {@code [0, words)}. */
+  private static void buildMask(SelectionVector selection, long[] mask, int words) {
+    switch (selection.form()) {
+      case ALL -> {
+        long start = selection.start();
+        long end = start + selection.count();
+        for (int w = 0; w < words; w++) {
+          long from = Math.max(start, (long) w << 6);
+          long to = Math.min(end, ((long) w + 1) << 6);
+          mask[w] =
+              from >= to ? 0L : (to - from == 64 ? -1L : ((1L << (to - from)) - 1)) << (from & 63);
+        }
+      }
+      case BITMASK -> {
+        MemorySegment bits = selection.bitmaskWords();
+        for (int w = 0; w < words; w++) {
+          mask[w] = bits.get(LONG_LE, (long) w << 3);
+        }
+      }
+      case INDEXED -> {
+        for (int w = 0; w < words; w++) {
+          mask[w] = 0L;
+        }
+        MemorySegment positions = selection.positionsSegment();
+        int count = (int) selection.selectedCount();
+        for (int i = 0; i < count; i++) {
+          int position = positions.get(INT_LE, (long) i << 2);
+          mask[position >>> 6] |= 1L << position;
+        }
+      }
+    }
+  }
+
+  /** Publishes the refined selections and the projected windows of a successful batch. */
+  private void publish() {
+    for (int d = 0; d < domainChunks.length; d++) {
+      if (!refined[d]) {
+        continue;
+      }
+      DataChunk chunk = domainChunks[d];
+      int domain = chunk.state().selection().domainCount();
+      int words = (frame.end[d] + 63) >>> 6;
+      long[] mask = frame.mask[d];
+      SelectionWriter writer = chunk.selectionWriter();
+      if (inputForm[d] == SelectionForm.BITMASK) {
+        MemorySegment survivors = writer.beginBitmask(domain);
+        for (int w = 0; w < words; w++) {
+          survivors.set(LONG_LE, (long) w << 3, mask[w]);
+        }
+        writer.publishBitmask();
+      } else {
+        long selected = 0;
+        for (int w = 0; w < words; w++) {
+          selected += Long.bitCount(mask[w]);
+        }
+        MemorySegment survivors = writer.beginIndexed(domain, (int) selected);
+        int kept = 0;
+        for (int w = 0; w < words; w++) {
+          long word = mask[w];
+          while (word != 0) {
+            survivors.set(INT_LE, (long) kept++ << 2, (w << 6) + Long.numberOfTrailingZeros(word));
+            word &= word - 1;
+          }
+        }
+        writer.publishIndexed(kept);
+      }
+    }
+    for (int o = 0; o < outputs.length; o++) {
+      outputs[o].setBaseAndCount(0, outputDomain[o] < 0 ? 1 : frame.end[outputDomain[o]]);
+      if (frame.outNulls[o]) {
+        outputViews[o].declareMayHaveNulls();
+      }
+    }
+  }
+
+  /** Records the covered operators' row counts and the region's counters for one batch. */
+  private void account(boolean passed) {
+    if (!install) {
+      return;
+    }
+    for (int c = 0; c < chunks.length; c++) {
+      counts[c] = chunks[c].state().selection().selectedCount();
+    }
+    long multiplicity = resultSet.multiplicity();
+    for (int k = 0; k < steps.length; k++) {
+      Step step = steps[k];
+      int operator = step.operatorId();
+      if (step.filter()) {
+        int chunk = step.rowDomain() < 0 ? 0 : step.rowDomain();
+        profile.add(QueryProfile.Metric.SCALAR_ROWS, operator, counts[chunk]);
+        if (k == frame.droppedStep) {
+          break;
+        }
+        if (step.rowDomain() >= 0) {
+          counts[chunk] = frame.stepSelected[k];
+        }
+        profile.add(QueryProfile.Metric.SELECTED_ROWS, operator, counts[chunk]);
+      } else {
+        for (int i = 0; i < step.computedChunks().length; i++) {
+          profile.add(
+              QueryProfile.Metric.SCALAR_ROWS,
+              operator,
+              step.computedFlat()[i] ? 1 : counts[step.computedChunks()[i]]);
+        }
+        if (step.discardedGroups().length > 0) {
+          multiplicity = tupleCount(step.discardedGroups(), multiplicity);
+        }
+      }
+      profile.add(
+          QueryProfile.Metric.OUTPUT_ROWS, operator, tupleCount(step.outputScope(), multiplicity));
+      profile.add(QueryProfile.Metric.BATCHES, operator, 1);
+    }
+    if (passed && multiplicity != resultSet.multiplicity()) {
+      resultSet.setMultiplicity(multiplicity);
+    }
+    profile.add(QueryProfile.Metric.GENERATED_BATCHES, firstOperator, 1);
+    for (int d = 0; d < domainChunks.length; d++) {
+      profile.add(
+          frame.dense[d]
+              ? QueryProfile.Metric.VECTOR_ROWS
+              : QueryProfile.Metric.SCALAR_SELECTED_ROWS,
+          firstOperator,
+          inputSelected[d]);
+    }
+    profile.add(QueryProfile.Metric.ISLAND_ROWS, firstOperator, frame.islandRows);
+    for (int k = 0; k < plan.strings.size(); k++) {
+      strings.recordRows(frame.stringVector[k], frame.stringRows[k]);
+    }
+  }
+
+  private long tupleCount(int[] scope, long multiplicity) {
+    long product = multiplicity;
+    for (int position : scope) {
+      product = MemorySizes.checkedMultiply(product, counts[position]);
+    }
+    return product;
+  }
+
+  /** The worker's string-kernel counters. */
+  StringOps strings() {
+    return strings;
+  }
+
+  @Override
+  public void close() {
+    if (closed) {
+      return;
+    }
+    closed = true;
+    RuntimeException failure = null;
+    failure = closeOutputs(failure);
+    try {
+      if (scratchLease != null) {
+        scratchLease.close();
+      }
+    } catch (RuntimeException e) {
+      failure = failure == null ? e : failure;
+    }
+    try {
+      if (scratchOwner != null) {
+        scratchOwner.close();
+      }
+    } catch (RuntimeException e) {
+      failure = failure == null ? e : failure;
+    }
+    frame.clear();
+    if (failure != null) {
+      throw failure;
+    }
+  }
+
+  private RuntimeException closeOutputs(RuntimeException failure) {
+    for (int o = outputs.length - 1; o >= 0; o--) {
+      try {
+        if (ownedChunks[o] != null) {
+          ownedChunks[o].close();
+        } else if (outputs[o] != null) {
+          outputs[o].close();
+        }
+      } catch (RuntimeException e) {
+        failure = failure == null ? e : failure;
+      }
+    }
+    return failure;
+  }
+}

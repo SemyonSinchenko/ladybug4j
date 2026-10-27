@@ -196,10 +196,11 @@ class HashJoinPipelineTest {
     assertMasksBeforeTargets(plan);
     List<String> expected =
         sorted(
-            fixture.execute(
+            fixture.executeInAllModes(
                 fixture.mapFragment(strip(fixture.optimize(SELECTIVE_PROBE).root())), 1));
     for (int threads : new int[] {1, 4}) {
-      assertEquals(expected, sorted(fixture.execute(plan, threads)), threads + " workers");
+      assertEquals(
+          expected, sorted(fixture.executeInAllModes(plan, threads)), threads + " workers");
     }
   }
 
@@ -214,10 +215,13 @@ class HashJoinPipelineTest {
     assertBuildBeforeProbe(plan);
     assertMasksBeforeTargets(plan);
     List<String> expected =
-        sorted(fixture.execute(fixture.mapFragment(strip(fixture.optimize(STACKED).root())), 1));
+        sorted(
+            fixture.executeInAllModes(
+                fixture.mapFragment(strip(fixture.optimize(STACKED).root())), 1));
     assertFalse(expected.isEmpty());
     for (int threads : new int[] {1, 4}) {
-      assertEquals(expected, sorted(fixture.execute(plan, threads)), threads + " workers");
+      assertEquals(
+          expected, sorted(fixture.executeInAllModes(plan, threads)), threads + " workers");
     }
   }
 
@@ -248,7 +252,7 @@ class HashJoinPipelineTest {
     PhysicalOperator masker = operators(plan, PhysicalOperatorType.SEMI_MASKER).getFirst();
     long[] reference = null;
     for (int threads : new int[] {1, 4}) {
-      PipelineFixture.Run run = fixture.execute(plan, threads);
+      PipelineFixture.Run run = fixture.executeInAllModes(plan, threads);
       QueryProfile profile = run.profile();
       assertEquals(6, run.rows().size());
       long[] counters = {
@@ -339,10 +343,10 @@ class HashJoinPipelineTest {
         PhysicalOperatorType.SCAN_NODE_TABLE,
         plan.operator(masker.targetIds().getFirst()).type(),
         plan.explain());
-    List<String> expected = sorted(fixture.execute(fixture.mapFragment(strip(join)), 1));
+    List<String> expected = sorted(fixture.executeInAllModes(fixture.mapFragment(strip(join)), 1));
     assertEquals(1, expected.size());
     for (int threads : new int[] {1, 4}) {
-      PipelineFixture.Run run = fixture.execute(plan, threads);
+      PipelineFixture.Run run = fixture.executeInAllModes(plan, threads);
       assertEquals(expected, sorted(run), threads + " workers");
       int scan = masker.targetIds().getFirst();
       long set = run.profile().get(QueryProfile.Metric.MASK_SET_OFFSETS, masker.id());
@@ -443,9 +447,10 @@ class HashJoinPipelineTest {
       PhysicalPlan unmasked = fixture.mapFragment(strip(fragment.root()));
       for (int threads : new int[] {1, 4}) {
         String label = fragment.label() + " with " + threads + " workers";
-        PipelineFixture.Run with = fixture.execute(masked, ExecutionOptions.withThreads(threads));
+        PipelineFixture.Run with =
+            fixture.executeInAllModes(masked, ExecutionOptions.withThreads(threads));
         PipelineFixture.Run without =
-            fixture.execute(unmasked, ExecutionOptions.withThreads(threads));
+            fixture.executeInAllModes(unmasked, ExecutionOptions.withThreads(threads));
         assertEquals(sorted(without), sorted(with), label);
         for (PhysicalOperator operator : maskers) {
           SemiMasker masker = (SemiMasker) operator;
@@ -499,7 +504,7 @@ class HashJoinPipelineTest {
     SemiMasker masker = (SemiMasker) operators(plan, PhysicalOperatorType.SEMI_MASKER).getFirst();
     int scan = masker.targetIds().getFirst();
     for (int threads : new int[] {1, 4}) {
-      PipelineFixture.Run run = fixture.execute(plan, threads);
+      PipelineFixture.Run run = fixture.executeInAllModes(plan, threads);
       assertEquals(List.of(), run.rows());
       QueryProfile profile = run.profile();
       assertEquals(0, profile.get(QueryProfile.Metric.MASK_SET_OFFSETS, masker.id()));

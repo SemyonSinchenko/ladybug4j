@@ -71,6 +71,8 @@
     ],
     "codegen": [
       "common",
+      "function",
+      "expression",
       "processor"
     ],
     "main": [

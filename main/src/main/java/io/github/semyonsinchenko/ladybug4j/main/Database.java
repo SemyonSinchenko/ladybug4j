@@ -3,6 +3,7 @@ package io.github.semyonsinchenko.ladybug4j.main;
 import io.github.semyonsinchenko.ladybug4j.catalog.Catalog;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogSnapshot;
+import io.github.semyonsinchenko.ladybug4j.codegen.CodegenBackend;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatReader;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
@@ -50,6 +51,7 @@ public final class Database implements AutoCloseable {
   private final PlannerStatisticsCollector statistics;
   private final StorageView storage;
   private final TaskScheduler scheduler;
+  private final CodegenBackend codegen;
   private final Set<ExecutionContext> running = ConcurrentHashMap.newKeySet();
   private volatile boolean closed;
 
@@ -70,6 +72,7 @@ public final class Database implements AutoCloseable {
     this.statistics = statistics;
     this.storage = storage;
     this.scheduler = scheduler;
+    this.codegen = new CodegenBackend(options.codegen());
   }
 
   /** Opens {@code path} read-only with the default options. */
@@ -153,6 +156,11 @@ public final class Database implements AutoCloseable {
 
   DatabaseOptions options() {
     return options;
+  }
+
+  /** The code generation backend and its stage cache, shared by every connection. */
+  CodegenBackend codegen() {
+    return codegen;
   }
 
   PageFile file() {

@@ -77,7 +77,7 @@ class NativeOracleTest {
                   assertJoinShape(name, plan);
                 }
                 for (int threads : new int[] {1, 4}) {
-                  PipelineFixture.Run run = fixture.execute(plan, threads);
+                  PipelineFixture.Run run = fixture.executeInAllModes(plan, threads);
                   assertEquals(
                       canonical(expected),
                       canonical(render(run)),

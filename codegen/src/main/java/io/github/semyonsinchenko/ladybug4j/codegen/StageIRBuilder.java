@@ -1,0 +1,289 @@
+package io.github.semyonsinchenko.ladybug4j.codegen;
+
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.types.PhysicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
+import io.github.semyonsinchenko.ladybug4j.expression.ExpressionDescription;
+import io.github.semyonsinchenko.ladybug4j.expression.SourceRef;
+import io.github.semyonsinchenko.ladybug4j.function.ErrorBehavior;
+import io.github.semyonsinchenko.ladybug4j.function.KernelDescriptor;
+import io.github.semyonsinchenko.ladybug4j.function.NullRule;
+import io.github.semyonsinchenko.ladybug4j.function.SideEffect;
+import io.github.semyonsinchenko.ladybug4j.processor.ExpressionStageRegion;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Lowers one {@link ExpressionStageRegion} to {@link StageIR}: walks each step's expressions once
+ * in scalar post-order (children left to right before their parent).
+ *
+ * <ul>
+ *   <li>A reference to a position an earlier projection of the region wrote is that projection's
+ *       node; any other reference is a column read, one per position.
+ *   <li>Calls are merged only within one step: the scalar path re-evaluates every operator, and
+ *       merging across a filter would evaluate a node over a wider selection. Literals are never
+ *       merged, so the IR shape does not depend on literal values.
+ *   <li>Literal values and the source references of fallible calls go to typed slots.
+ *   <li>Placeholder families and literals without a physical slot type become {@link
+ *       StageIR.Op#UNSUPPORTED} nodes, which make the region fall back to scalar.
+ * </ul>
+ */
+final class StageIRBuilder {
+
+  private final ExpressionStageRegion region;
+  private final List<StageIR.Column> columns = new ArrayList<>();
+  private final Map<DataPos, Integer> columnNodes = new HashMap<>();
+  private final Map<DataPos, Integer> written = new HashMap<>();
+  private final List<StageIR.Node> nodes = new ArrayList<>();
+  private final List<StageIR.Action> actions = new ArrayList<>();
+  private final List<Integer> actionPositions = new ArrayList<>();
+  private final List<StageIR.Slot> slots = new ArrayList<>();
+  private Map<List<Object>, Integer> stepCalls = new HashMap<>();
+  private int step;
+  private int outputs;
+
+  private StageIRBuilder(ExpressionStageRegion region) {
+    this.region = region;
+  }
+
+  /**
+   * The stage IR of {@code region}.
+   *
+   * @throws IllegalStateException if the region violates a stage IR invariant
+   */
+  static StageIR build(ExpressionStageRegion region) {
+    StageIRBuilder builder = new StageIRBuilder(region);
+    for (ExpressionStageRegion.Step step : region.steps()) {
+      builder.add(step);
+    }
+    return new StageIR(
+        region,
+        builder.columns,
+        builder.nodes,
+        builder.actions,
+        builder.actionPositions,
+        builder.slots);
+  }
+
+  private void add(ExpressionStageRegion.Step regionStep) {
+    stepCalls = new HashMap<>();
+    switch (regionStep) {
+      case ExpressionStageRegion.FilterStep filter -> {
+        int root = lower(filter.predicate());
+        StageIR.Node node = nodes.get(root);
+        int domain = node.op() == StageIR.Op.UNSUPPORTED ? filter.rowDomain() : node.domain();
+        if (domain != filter.rowDomain()) {
+          throw new IllegalStateException(
+              "stage IR invariant violated: filter #"
+                  + filter.operatorId()
+                  + " refines chunk "
+                  + filter.rowDomain()
+                  + " but its predicate's row domain is "
+                  + domain);
+        }
+        action(new StageIR.RefineSelection(root, domain, step, filter.operatorId()));
+      }
+      case ExpressionStageRegion.ProjectionStep projection -> {
+        List<Integer> roots = new ArrayList<>();
+        for (ExpressionStageRegion.Computed computed : projection.computed()) {
+          roots.add(lower(computed.description()));
+        }
+        for (int i = 0; i < roots.size(); i++) {
+          ExpressionStageRegion.Computed computed = projection.computed().get(i);
+          action(
+              new StageIR.WriteColumn(
+                  roots.get(i),
+                  computed.target(),
+                  computed.flat(),
+                  step,
+                  projection.operatorId(),
+                  outputs++));
+          written.put(computed.target(), roots.get(i));
+        }
+      }
+    }
+    step++;
+  }
+
+  private void action(StageIR.Action action) {
+    actions.add(action);
+    actionPositions.add(nodes.size());
+  }
+
+  private int lower(ExpressionDescription description) {
+    return switch (description) {
+      case ExpressionDescription.Reference reference -> reference(reference);
+      case ExpressionDescription.Literal literal -> literal(literal);
+      case ExpressionDescription.Function function -> call(function);
+      case ExpressionDescription.Unsupported unsupported ->
+          unsupported(unsupported.type(), unsupported.source());
+    };
+  }
+
+  private int reference(ExpressionDescription.Reference reference) {
+    DataPos position = reference.position();
+    Integer projected = written.get(position);
+    if (projected != null) {
+      return projected;
+    }
+    Integer existing = columnNodes.get(position);
+    if (existing != null) {
+      return existing;
+    }
+    PhysicalTypeId physical = reference.type().physicalType();
+    if (physical == null) {
+      return unsupported(reference.type(), reference.source());
+    }
+    boolean flat = region.flatChunks().contains(position.chunkPosition());
+    int domain = flat ? StageIR.FLAT : position.chunkPosition();
+    StageIR.Encoding encoding = flat ? StageIR.Encoding.FLAT : StageIR.Encoding.PLAIN;
+    int column = columns.size();
+    columns.add(new StageIR.Column(position, reference.type(), physical, encoding, domain));
+    int id =
+        node(
+            StageIR.Op.COLUMN,
+            List.of(),
+            null,
+            -1,
+            column,
+            reference.type(),
+            physical,
+            true,
+            encoding,
+            domain,
+            ErrorBehavior.NEVER,
+            SideEffect.NONE,
+            reference.source());
+    columnNodes.put(position, id);
+    return id;
+  }
+
+  private int literal(ExpressionDescription.Literal literal) {
+    PhysicalTypeId physical = literal.type().physicalType();
+    StageIR.SlotType type = physical == null ? null : StageIR.valueSlotType(physical);
+    if (type == null) {
+      return unsupported(literal.type(), literal.source());
+    }
+    int slot = slots.size();
+    slots.add(new StageIR.Slot(type, literal.value()));
+    return node(
+        StageIR.Op.LITERAL,
+        List.of(),
+        null,
+        slot,
+        -1,
+        literal.type(),
+        physical,
+        true,
+        StageIR.Encoding.FLAT,
+        StageIR.FLAT,
+        ErrorBehavior.NEVER,
+        SideEffect.NONE,
+        literal.source());
+  }
+
+  private int call(ExpressionDescription.Function function) {
+    List<Integer> inputs = new ArrayList<>();
+    for (ExpressionDescription child : function.children()) {
+      inputs.add(lower(child));
+    }
+    KernelDescriptor kernel = function.kernel();
+    List<Object> key = List.of(kernel, inputs);
+    Integer existing = stepCalls.get(key);
+    if (existing != null) {
+      return existing;
+    }
+    int domain = StageIR.FLAT;
+    boolean nullable = false;
+    for (int input : inputs) {
+      StageIR.Node node = nodes.get(input);
+      if (node.op() == StageIR.Op.UNSUPPORTED) {
+        return unsupported(function.type(), function.source());
+      }
+      if (node.domain() != StageIR.FLAT && domain == StageIR.FLAT) {
+        domain = node.domain();
+      }
+      nullable |= node.nullable();
+    }
+    if (kernel.nullRule() == NullRule.NEVER_NULL_INPUT_SENSITIVE) {
+      nullable = false;
+    }
+    int slot = -1;
+    if (kernel.errorBehavior() != ErrorBehavior.NEVER) {
+      slot = slots.size();
+      slots.add(new StageIR.Slot(StageIR.SlotType.SOURCE_REF, function.source()));
+    }
+    int id =
+        node(
+            StageIR.Op.CALL,
+            inputs,
+            kernel,
+            slot,
+            -1,
+            function.type(),
+            kernel.outputType(),
+            nullable,
+            domain == StageIR.FLAT ? StageIR.Encoding.FLAT : StageIR.Encoding.PLAIN,
+            domain,
+            kernel.errorBehavior(),
+            kernel.sideEffect(),
+            function.source());
+    stepCalls.put(key, id);
+    return id;
+  }
+
+  private int unsupported(LogicalTypeId type, SourceRef source) {
+    return node(
+        StageIR.Op.UNSUPPORTED,
+        List.of(),
+        null,
+        -1,
+        -1,
+        type,
+        PhysicalTypeId.ANY,
+        true,
+        StageIR.Encoding.FLAT,
+        StageIR.FLAT,
+        ErrorBehavior.NEVER,
+        SideEffect.NONE,
+        source);
+  }
+
+  private int node(
+      StageIR.Op op,
+      List<Integer> inputs,
+      KernelDescriptor kernel,
+      int slot,
+      int column,
+      LogicalTypeId logicalType,
+      PhysicalTypeId physicalType,
+      boolean nullable,
+      StageIR.Encoding encoding,
+      int domain,
+      ErrorBehavior errorBehavior,
+      SideEffect sideEffect,
+      SourceRef source) {
+    int id = nodes.size();
+    nodes.add(
+        new StageIR.Node(
+            id,
+            op,
+            inputs,
+            kernel,
+            slot,
+            column,
+            logicalType,
+            physicalType,
+            nullable,
+            encoding,
+            domain,
+            errorBehavior,
+            sideEffect,
+            source,
+            step,
+            -1));
+    return id;
+  }
+}

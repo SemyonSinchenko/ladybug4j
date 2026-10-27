@@ -1,0 +1,258 @@
+package io.github.semyonsinchenko.ladybug4j.codegen;
+
+import static io.github.semyonsinchenko.ladybug4j.codegen.TestRegions.call;
+import static io.github.semyonsinchenko.ladybug4j.codegen.TestRegions.computed;
+import static io.github.semyonsinchenko.ladybug4j.codegen.TestRegions.filter;
+import static io.github.semyonsinchenko.ladybug4j.codegen.TestRegions.literal;
+import static io.github.semyonsinchenko.ladybug4j.codegen.TestRegions.projection;
+import static io.github.semyonsinchenko.ladybug4j.codegen.TestRegions.ref;
+import static io.github.semyonsinchenko.ladybug4j.codegen.TestRegions.region;
+import static io.github.semyonsinchenko.ladybug4j.codegen.TestRegions.string;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionForm;
+import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionVector;
+import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
+import io.github.semyonsinchenko.ladybug4j.expression.ExpressionEvaluationException;
+import io.github.semyonsinchenko.ladybug4j.processor.ExpressionStageRegion;
+import io.github.semyonsinchenko.ladybug4j.processor.QueryExecutionException;
+import io.github.semyonsinchenko.ladybug4j.processor.QueryProfile;
+import io.github.semyonsinchenko.ladybug4j.processor.RegionHarness;
+import io.github.semyonsinchenko.ladybug4j.processor.StageBindings;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Random;
+import java.util.Set;
+import org.junit.jupiter.api.Test;
+
+/**
+ * Flat predicates and projections, first errors, no partial publication, and cancellation of
+ * generated regions, each against the scalar operators.
+ */
+class GeneratedRegionSemanticsTest {
+
+  /** Chunk 0 as {@link GeneratedRegionStateTest#CHUNKS}, chunk 1 flat, chunk 2 owned output. */
+  static final List<RegionHarness.ChunkSpec> WITH_OWNED =
+      List.of(
+          GeneratedRegionStateTest.CHUNKS.get(0),
+          GeneratedRegionStateTest.CHUNKS.get(1),
+          new RegionHarness.ChunkSpec(true, List.of(LogicalTypeId.BOOL), List.of(), true));
+
+  private static List<RegionHarness.Batch> batches(
+      List<RegionHarness.ChunkSpec> chunks, long seed) {
+    Random random = new Random(seed);
+    List<RegionHarness.Batch> batches = new ArrayList<>();
+    for (int i = 0; i < 30; i++) {
+      int rows = new int[] {700, 64, 2048}[i % 3];
+      int base = rows + 5 <= RegionHarness.capacity() ? i % 2 * 5 : 0;
+      batches.add(
+          TestStages.batch(random, chunks, rows, base, SelectionForm.values()[i % 3], 70, 25));
+    }
+    return batches;
+  }
+
+  @Test
+  void flatPredicatesAndFlatProjectionsEqualScalar() {
+    ExpressionStageRegion region =
+        region(
+            Set.of(1, 2),
+            filter(
+                1,
+                call(
+                    "GREATER_THAN",
+                    ref(LogicalTypeId.INT64, 1, 1),
+                    literal(LogicalTypeId.INT64, 0L)),
+                -1),
+            projection(
+                2,
+                computed(
+                    call("LESS_THAN", ref(LogicalTypeId.STRING, 1, 0), string("m")), 2, 0, true)),
+            filter(
+                3,
+                call(
+                    "AND",
+                    ref(LogicalTypeId.BOOL, 2, 0),
+                    call(
+                        "GREATER_THAN",
+                        ref(LogicalTypeId.INT64, 0, 0),
+                        ref(LogicalTypeId.INT64, 1, 1))),
+                0));
+    RegionHarness.Spec spec =
+        new RegionHarness.Spec(
+            region, WITH_OWNED, batches(WITH_OWNED, 11), List.of(new DataPos(2, 0)));
+    for (int threads : new int[] {1, 4}) {
+      GeneratedRegionStateTest.assertEquivalent(
+          spec, TestStages.compile(region, SpeciesPolicy.current()), threads);
+    }
+  }
+
+  private static ExpressionStageRegion dateRegion(long lengthBound) {
+    // c.length > bound, then c.date > DATE(c.text): the conversion fails on unparsable text.
+    return region(
+        filter(
+            1,
+            call(
+                "GREATER_THAN",
+                ref(LogicalTypeId.INT64, 0, 0),
+                literal(LogicalTypeId.INT64, lengthBound)),
+            0),
+        filter(
+            2,
+            call(
+                "GREATER_THAN",
+                ref(LogicalTypeId.DATE, 0, 2),
+                call("DATE", ref(LogicalTypeId.STRING, 0, 1))),
+            0));
+  }
+
+  /** One batch whose text is a date except at rows the INT64 column marks with {@code -1}. */
+  private static RegionHarness.Batch dateBatch(SelectionForm form, int[] bad) {
+    int rows = 300;
+    Object[][] values = new Object[8][rows];
+    for (int row = 0; row < rows; row++) {
+      values[0][row] = (long) row;
+      values[1][row] = "2010-01-0" + (row % 9 + 1);
+      values[2][row] = row * 7;
+    }
+    for (int row : bad) {
+      values[0][row] = -1L;
+      values[1][row] = "not a date";
+    }
+    int[] positions = new int[rows / 2];
+    for (int i = 0; i < positions.length; i++) {
+      positions[i] = 2 * i + 1;
+    }
+    Object[][] flat = {new Object[8], new Object[8]};
+    return new RegionHarness.Batch(
+        List.of(
+            new RegionHarness.ChunkBatch(rows, 0, form, positions, 0, values),
+            new RegionHarness.ChunkBatch(8, 0, SelectionForm.ALL, new int[0], 0, flat)));
+  }
+
+  @Test
+  void theFirstConversionErrorIsTheScalarOneAndAnEarlierFilterShieldsLaterRows() {
+    for (SelectionForm form : SelectionForm.values()) {
+      // Rows 11, 41, and 201 hold bad dates; 11 and 201 are selected by every form.
+      RegionHarness.Spec failing =
+          new RegionHarness.Spec(
+              dateRegion(-5L),
+              GeneratedRegionStateTest.CHUNKS,
+              List.of(dateBatch(form, new int[] {201, 41, 11})),
+              List.of());
+      RegionHarness.Run scalar = RegionHarness.run(failing, StageBindings.NONE, 1);
+      RegionHarness.Run generated =
+          RegionHarness.run(
+              failing,
+              TestStages.bind(TestStages.compile(failing.region(), SpeciesPolicy.current())),
+              1);
+      assertNotNull(scalar.failure(), form.name());
+      assertNotNull(generated.failure(), form.name());
+      ExpressionEvaluationException expected =
+          assertInstanceOf(ExpressionEvaluationException.class, scalar.failure().getCause());
+      ExpressionEvaluationException actual =
+          assertInstanceOf(ExpressionEvaluationException.class, generated.failure().getCause());
+      assertEquals(expected.row(), actual.row(), form.name());
+      assertEquals(11, actual.row());
+      assertEquals(expected.getMessage(), actual.getMessage());
+      assertEquals(expected.source(), actual.source());
+      assertEquals(scalar.failure().operatorId(), generated.failure().operatorId());
+      assertEquals(2, generated.failure().operatorId(), "the conversion's filter fails");
+      assertEquals(0, generated.outstandingBytes());
+      assertEquals(0, generated.outstandingLeases());
+      // The first filter rejects exactly the bad rows, so the conversion never sees them.
+      RegionHarness.Spec shielded =
+          new RegionHarness.Spec(
+              dateRegion(-1L),
+              GeneratedRegionStateTest.CHUNKS,
+              List.of(dateBatch(form, new int[] {201, 41, 11})),
+              List.of());
+      assertNull(RegionHarness.run(shielded, StageBindings.NONE, 1).failure());
+      RegionHarness.Run generatedShielded =
+          RegionHarness.run(
+              shielded,
+              TestStages.bind(TestStages.compile(shielded.region(), SpeciesPolicy.current())),
+              1);
+      assertNull(generatedShielded.failure(), () -> String.valueOf(generatedShielded.failure()));
+    }
+  }
+
+  @Test
+  void aFailedBatchPublishesNoSelectionAndNoProjectedRows() {
+    ExpressionStageRegion region =
+        region(
+            projection(
+                1,
+                computed(
+                    call(
+                        "GREATER_THAN",
+                        ref(LogicalTypeId.INT64, 0, 0),
+                        literal(LogicalTypeId.INT64, 10L)),
+                    0,
+                    6,
+                    false)),
+            filter(
+                2,
+                call(
+                    "GREATER_THAN",
+                    ref(LogicalTypeId.INT64, 0, 0),
+                    literal(LogicalTypeId.INT64, -5L)),
+                0),
+            filter(
+                3,
+                call(
+                    "GREATER_THAN",
+                    ref(LogicalTypeId.DATE, 0, 2),
+                    call("DATE", ref(LogicalTypeId.STRING, 0, 1))),
+                0));
+    RegionCompilation compiled = TestStages.compile(region, SpeciesPolicy.current());
+    RegionHarness.Spec spec =
+        new RegionHarness.Spec(
+            region,
+            GeneratedRegionStateTest.CHUNKS,
+            List.of(dateBatch(SelectionForm.BITMASK, new int[] {201})),
+            List.of());
+    try (RegionHarness.Bench bench = RegionHarness.bench(spec, 0);
+        GeneratedRegionState state =
+            new GeneratedRegionState(compiled.stage, bench.worker(), bench.input(), true)) {
+      SelectionVector before = bench.worker().chunk(0).state().selection();
+      assertEquals(SelectionForm.BITMASK, before.form());
+      long selectedBefore = before.selectedCount();
+      QueryExecutionException failure =
+          assertThrows(QueryExecutionException.class, state::getNextTuple);
+      assertInstanceOf(ExpressionEvaluationException.class, failure.getCause());
+      assertEquals(3, failure.operatorId());
+      SelectionVector after = bench.worker().chunk(0).state().selection();
+      assertEquals(
+          SelectionForm.BITMASK, after.form(), "the vector block's refinement is unpublished");
+      assertEquals(selectedBefore, after.selectedCount());
+      assertEquals(0, bench.worker().chunk(0).vector(6).count(), "no projected row is visible");
+    }
+  }
+
+  @Test
+  void aCancelledExecutionEvaluatesNoFurtherBatchAndLeaksNothing() {
+    ExpressionStageRegion region = GeneratedRegionStateTest.mixedRegion();
+    RegionCompilation compiled = TestStages.compile(region, SpeciesPolicy.current());
+    RegionHarness.Spec spec =
+        new RegionHarness.Spec(
+            region,
+            GeneratedRegionStateTest.CHUNKS,
+            GeneratedRegionStateTest.batches(3, 40),
+            List.of(new DataPos(0, 6)));
+    for (int threads : new int[] {1, 4}) {
+      RegionHarness.Run run = RegionHarness.run(spec, TestStages.bind(compiled), threads, 5);
+      assertNotNull(run.failure());
+      assertEquals(QueryExecutionException.CANCELLED, run.failure().diagnosticId());
+      long evaluated = run.profile().get(QueryProfile.Metric.GENERATED_BATCHES, 1);
+      assertTrue(evaluated <= 5 + threads, evaluated + " batches after cancelling at batch 5");
+      assertEquals(0, run.outstandingBytes());
+      assertEquals(0, run.outstandingLeases());
+    }
+  }
+}

@@ -411,7 +411,11 @@ final class HashJoinProbe implements PhysicalOperator {
     private int probeChained(int selected, VectorView keyView, boolean nullable) {
       VectorView hashView = hashes.view();
       VectorHashFunctions.computeHash(
-          PhysicalTypeId.INTERNAL_ID, keyVector, keyChunk.state().selection(), hashView);
+          PhysicalTypeId.INTERNAL_ID,
+          keyVector,
+          keyChunk.state().selection(),
+          hashView,
+          worker.execution().options().vectorIdHash());
       int probed = 0;
       int active = 0;
       for (int i = 0; i < selected; i++) {

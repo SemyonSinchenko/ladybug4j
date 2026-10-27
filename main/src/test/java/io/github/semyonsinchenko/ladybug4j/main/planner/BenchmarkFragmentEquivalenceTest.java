@@ -183,7 +183,8 @@ public class BenchmarkFragmentEquivalenceTest {
       for (int threads : new int[] {1, 4}) {
         for (boolean direct : new boolean[] {true, false}) {
           PipelineFixture.Run run =
-              fixture.execute(plan, ExecutionOptions.withThreads(threads).withDirectJoin(direct));
+              fixture.executeInAllModes(
+                  plan, ExecutionOptions.withThreads(threads).withDirectJoin(direct));
           assertEquals(
               expected,
               rendered(run),
@@ -193,6 +194,24 @@ public class BenchmarkFragmentEquivalenceTest {
     }
     golden("benchmark-fragments.txt", list.toString());
     golden("benchmark-fragment-explain.txt", explanations.toString());
+    // Stage 21: every region of every fragment is generated or reports why it is not.
+    StringBuilder status = new StringBuilder();
+    int generated = 0;
+    for (Fragment fragment : fragments) {
+      PhysicalPlan plan = fixture.mapFragment(fragment.root());
+      for (var region : fixture.codegenStatus.get(plan.explain()).entrySet()) {
+        status
+            .append(fragment.label(), 0, fragment.label().indexOf(" ops="))
+            .append(" region #")
+            .append(region.getKey())
+            .append(' ')
+            .append(region.getValue())
+            .append('\n');
+        generated += region.getValue().equals("GENERATED") ? 1 : 0;
+      }
+    }
+    assertTrue(generated > 0, status.toString());
+    golden("benchmark-codegen-status.txt", status.toString());
   }
 
   @Test

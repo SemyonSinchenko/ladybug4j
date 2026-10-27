@@ -1,0 +1,142 @@
+package io.github.semyonsinchenko.ladybug4j.codegen;
+
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionForm;
+import io.github.semyonsinchenko.ladybug4j.processor.ExpressionStageRegion;
+import io.github.semyonsinchenko.ladybug4j.processor.RegionHarness;
+import io.github.semyonsinchenko.ladybug4j.processor.StageBindings;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Random;
+
+/** Compiles hand-built regions and generates seeded harness batches. */
+final class TestStages {
+
+  private TestStages() {}
+
+  /** The analyzed region, compiled under {@code policy} with default options. */
+  static RegionCompilation compile(ExpressionStageRegion region, SpeciesPolicy policy) {
+    return compile(region, policy, CodegenOptions.defaults());
+  }
+
+  static RegionCompilation compile(
+      ExpressionStageRegion region, SpeciesPolicy policy, CodegenOptions options) {
+    RegionCompilation compilation = RegionCompilation.analyze(null, region, policy);
+    compilation.compile(
+        new StageCache(16),
+        options,
+        policy,
+        new io.github.semyonsinchenko.ladybug4j.function.string.StringKernelPolicy(),
+        io.github.semyonsinchenko.ladybug4j.function.string.StringKernelPolicy
+            .currentMachineFacts());
+    if (!compilation.generated()) {
+      throw new AssertionError(
+          "region was not generated: "
+              + compilation.fallback()
+              + " "
+              + compilation.analysisDetail
+              + " "
+              + compilation.compileDetail);
+    }
+    return compilation;
+  }
+
+  static StageBindings bind(RegionCompilation compilation) {
+    return new StageBindings(
+        Map.of(compilation.region.operatorIds().getFirst(), compilation.stage));
+  }
+
+  /** Seeded column values of one logical type, with {@code nullPercent} nulls. */
+  static Object[] values(Random random, LogicalTypeId type, int rows, int nullPercent) {
+    Object[] values = new Object[rows];
+    for (int row = 0; row < rows; row++) {
+      if (random.nextInt(100) < nullPercent) {
+        continue;
+      }
+      values[row] =
+          switch (type) {
+            case INT64 ->
+                switch (random.nextInt(20)) {
+                  case 0 -> Long.MIN_VALUE;
+                  case 1 -> Long.MAX_VALUE;
+                  default -> (long) random.nextInt(2000) - 500;
+                };
+            case DATE -> random.nextInt(2000) - 500;
+            case BOOL -> random.nextBoolean();
+            case STRING -> STRINGS[random.nextInt(STRINGS.length)];
+            case INTERNAL_ID -> new long[] {random.nextInt(3), random.nextInt(40)};
+            default -> throw new IllegalArgumentException(type.name());
+          };
+    }
+    return values;
+  }
+
+  /** Strings with shared prefixes, empty and multibyte values, and parseable and bad dates. */
+  static final String[] STRINGS = {
+    "",
+    "a",
+    "ab",
+    "abc",
+    "Jamaica",
+    "Jamaicans",
+    "jamaica",
+    "zz",
+    "é",
+    "éa",
+    "aé",
+    "日本",
+    "2010-01-01",
+    "1999-12-31",
+    "2010-13-01",
+    "not a date",
+    "x"
+  };
+
+  /**
+   * A seeded batch over {@code chunks}: an unflat chunk gets {@code rows} rows at {@code base} with
+   * a {@code form} selection of about {@code selectedPercent} of them; a flat chunk gets 8 rows at
+   * a random selected position.
+   */
+  static RegionHarness.Batch batch(
+      Random random,
+      List<RegionHarness.ChunkSpec> chunks,
+      int rows,
+      int base,
+      SelectionForm form,
+      int selectedPercent,
+      int nullPercent) {
+    List<RegionHarness.ChunkBatch> result = new ArrayList<>();
+    for (RegionHarness.ChunkSpec chunk : chunks) {
+      if (chunk.owned()) {
+        continue;
+      }
+      int chunkRows = chunk.flat() ? 8 : rows;
+      Object[][] values = new Object[chunk.types().size()][];
+      for (int slot = 0; slot < values.length; slot++) {
+        values[slot] =
+            chunk.outputSlots().contains(slot)
+                ? new Object[chunkRows]
+                : values(random, chunk.types().get(slot), chunkRows, nullPercent);
+      }
+      List<Integer> positions = new ArrayList<>();
+      for (int row = 0; row < chunkRows; row++) {
+        if (random.nextInt(100) < selectedPercent) {
+          positions.add(row);
+        }
+      }
+      if (positions.isEmpty() && chunkRows > 0) {
+        positions.add(random.nextInt(chunkRows));
+      }
+      result.add(
+          new RegionHarness.ChunkBatch(
+              chunkRows,
+              chunk.flat() ? 0 : base,
+              form,
+              positions.stream().mapToInt(Integer::intValue).toArray(),
+              random.nextInt(chunkRows),
+              values));
+    }
+    return new RegionHarness.Batch(result);
+  }
+}

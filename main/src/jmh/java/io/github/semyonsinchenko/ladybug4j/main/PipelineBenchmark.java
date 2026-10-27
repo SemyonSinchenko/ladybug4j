@@ -40,9 +40,9 @@ public class PipelineBenchmark {
     database =
         Database.open(
             fixture(),
-            new DatabaseOptions(
-                new ExecutionOptions(threads, Duration.ofMinutes(1), Duration.ofSeconds(30)),
-                DatabaseOptions.DEFAULT_QUERY_MEMORY_LIMIT));
+            DatabaseOptions.defaults()
+                .withExecution(
+                    new ExecutionOptions(threads, Duration.ofMinutes(1), Duration.ofSeconds(30))));
     connection = database.connect();
     statement = connection.prepare("MATCH (a:Person)-[:knows]->(b:Person) RETURN a.ID");
   }

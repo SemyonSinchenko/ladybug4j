@@ -71,6 +71,7 @@ public final class PhysicalMapper {
   private final Map<LogicalOperator, List<LogicalOperator>> maskerTargets = new IdentityHashMap<>();
   private final Map<LogicalOperator, String> maskerDirections = new IdentityHashMap<>();
   private final Map<LogicalOperator, PhysicalOperator> mappedTargets = new IdentityHashMap<>();
+  private final Map<PhysicalOperator, Set<Integer>> inputFlatChunks = new IdentityHashMap<>();
 
   private PhysicalMapper(StorageView storage) {
     this.storage = storage;
@@ -454,8 +455,12 @@ public final class PhysicalMapper {
         PhysicalOperator child = build(filter.child(), layout);
         ExpressionDescription predicate =
             ExpressionMapper.map(filter.predicate(), layout.inputs(filter.child().schema()));
-        yield register(
-            new Filter(nextId(), child, predicate, PipelineLayout.groupsInScope(filter.schema())));
+        Filter mapped =
+            register(
+                new Filter(
+                    nextId(), child, predicate, PipelineLayout.groupsInScope(filter.schema())));
+        inputFlatChunks.put(mapped, layout.flatChunks(filter.child().schema()));
+        yield mapped;
       }
       case LogicalOperator.NodeLabelFilter labels -> {
         PhysicalOperator child = build(labels.child(), layout);
@@ -726,7 +731,8 @@ public final class PhysicalMapper {
     Schema input = projection.child().schema();
     Schema output = projection.schema();
     List<String> names = new ArrayList<>();
-    List<Projection.Computed> computed = new ArrayList<>();
+    Set<Integer> flatChunks = layout.flatChunks(input);
+    List<ExpressionStageRegion.Computed> computed = new ArrayList<>();
     for (BoundExpression expression : projection.expressions()) {
       names.add(expression.render());
       if (input.groupPos(expression) >= 0) {
@@ -736,18 +742,21 @@ public final class PhysicalMapper {
       FactorizationGroup group = output.group(output.groupPos(expression));
       boolean flat = group.flat() || group.singleState();
       DataPos target = flat ? layout.moveToOwnedChunk(expression) : layout.position(expression);
-      computed.add(new Projection.Computed(description, target, flat));
+      computed.add(new ExpressionStageRegion.Computed(description, target, flat));
     }
     Set<Integer> discarded = new TreeSet<>(input.groupsInScope());
     discarded.removeAll(output.groupsInScope());
-    return register(
-        new Projection(
-            nextId(),
-            child,
-            names,
-            computed,
-            discarded.stream().mapToInt(Integer::intValue).toArray(),
-            PipelineLayout.groupsInScope(output)));
+    Projection mapped =
+        register(
+            new Projection(
+                nextId(),
+                child,
+                names,
+                computed,
+                discarded.stream().mapToInt(Integer::intValue).toArray(),
+                PipelineLayout.groupsInScope(output)));
+    inputFlatChunks.put(mapped, flatChunks);
+    return mapped;
   }
 
   private PhysicalOperator limit(LogicalOperator.Limit limit, PipelineLayout layout) {
@@ -974,47 +983,113 @@ public final class PhysicalMapper {
   }
 
   /**
-   * Maximal runs of adjacent filters and projections, from the source towards the sink. A node
-   * label filter has native type {@code FILTER} but tests table IDs, not an expression, so it ends
-   * a region; explain marks it {@code nodeLabels}.
+   * Maximal runs of adjacent filters and projections, from the source towards the sink, each with
+   * its ordered steps. A node label filter has native type {@code FILTER} but tests table IDs, not
+   * an expression, so it ends a region; explain marks it {@code nodeLabels}. Filters and
+   * projections never change flatness, so the flat chunks of a region are those at its first
+   * operator's input plus the operator-owned chunks its projections write.
    */
-  private static List<ExpressionStageRegion> expressionStages(List<PhysicalOperator> chain) {
+  private List<ExpressionStageRegion> expressionStages(List<PhysicalOperator> chain) {
     List<ExpressionStageRegion> regions = new ArrayList<>();
-    List<Integer> ids = new ArrayList<>();
-    List<DataPos> inputs = new ArrayList<>();
-    List<DataPos> outputs = new ArrayList<>();
+    RegionDraft draft = null;
     for (PhysicalOperator operator : chain) {
       boolean expression = operator instanceof Filter || operator instanceof Projection;
       if (!expression) {
-        if (!ids.isEmpty()) {
-          regions.add(new ExpressionStageRegion(ids, inputs, outputs));
-          ids = new ArrayList<>();
-          inputs = new ArrayList<>();
-          outputs = new ArrayList<>();
+        if (draft != null) {
+          regions.add(draft.build());
+          draft = null;
         }
         continue;
       }
-      ids.add(operator.id());
-      List<ExpressionDescription> descriptions = new ArrayList<>();
-      if (operator instanceof Filter filter) {
-        descriptions.add(filter.predicate());
-      } else {
-        for (Projection.Computed computed : ((Projection) operator).computed()) {
-          descriptions.add(computed.description());
-        }
+      if (draft == null) {
+        draft = new RegionDraft(inputFlatChunks.get(operator));
       }
-      for (ExpressionDescription description : descriptions) {
-        collectReferences(description, inputs, outputs);
-      }
-      if (operator instanceof Projection projection) {
-        for (Projection.Computed computed : projection.computed()) {
-          if (!outputs.contains(computed.target())) {
-            outputs.add(computed.target());
-          }
-        }
-      }
+      draft.add(operator);
+    }
+    if (draft != null) {
+      regions.add(draft.build());
     }
     return regions;
+  }
+
+  /** The region under construction by {@link #expressionStages}. */
+  private static final class RegionDraft {
+    private final List<Integer> ids = new ArrayList<>();
+    private final List<DataPos> inputs = new ArrayList<>();
+    private final List<DataPos> outputs = new ArrayList<>();
+    private final List<ExpressionStageRegion.Step> steps = new ArrayList<>();
+    private final Set<Integer> flatChunks;
+
+    RegionDraft(Set<Integer> inputFlatChunks) {
+      this.flatChunks = new TreeSet<>(inputFlatChunks);
+    }
+
+    void add(PhysicalOperator operator) {
+      ids.add(operator.id());
+      if (operator instanceof Filter filter) {
+        collectReferences(filter.predicate(), inputs, outputs);
+        steps.add(
+            new ExpressionStageRegion.FilterStep(
+                filter.id(),
+                filter.predicate(),
+                rowDomain(filter.predicate()),
+                boxed(filter.outputScope())));
+        return;
+      }
+      Projection projection = (Projection) operator;
+      for (ExpressionStageRegion.Computed computed : projection.computed()) {
+        collectReferences(computed.description(), inputs, outputs);
+      }
+      for (ExpressionStageRegion.Computed computed : projection.computed()) {
+        if (!outputs.contains(computed.target())) {
+          outputs.add(computed.target());
+        }
+        if (computed.flat()) {
+          flatChunks.add(computed.target().chunkPosition());
+        }
+      }
+      steps.add(
+          new ExpressionStageRegion.ProjectionStep(
+              projection.id(),
+              projection.computed(),
+              boxed(projection.discardedGroups()),
+              boxed(projection.outputScope())));
+    }
+
+    /**
+     * The chunk of the first unflat reference in argument order, as the scalar filter finds the
+     * chunk owning its result's row domain, or {@code -1} for a flat predicate.
+     */
+    private int rowDomain(ExpressionDescription description) {
+      return switch (description) {
+        case ExpressionDescription.Reference reference ->
+            flatChunks.contains(reference.position().chunkPosition())
+                ? -1
+                : reference.position().chunkPosition();
+        case ExpressionDescription.Function function -> {
+          for (ExpressionDescription child : function.children()) {
+            int domain = rowDomain(child);
+            if (domain >= 0) {
+              yield domain;
+            }
+          }
+          yield -1;
+        }
+        default -> -1;
+      };
+    }
+
+    ExpressionStageRegion build() {
+      return new ExpressionStageRegion(ids, inputs, outputs, steps, flatChunks);
+    }
+
+    private static List<Integer> boxed(int[] values) {
+      List<Integer> list = new ArrayList<>(values.length);
+      for (int value : values) {
+        list.add(value);
+      }
+      return list;
+    }
   }
 
   private static void collectReferences(

@@ -7,6 +7,19 @@ a database produced by Ladybug tag `v0.21.1`. See
 `openspec/README.md` for the normative roadmap and
 `openspec/changes/` for the ordered stage proposals.
 
+## Current state
+
+Read-only queries of streaming operators, inner hash joins on node internal
+IDs, and node-key semi masks execute end to end through the `Database` and
+`Connection` API. Adjacent filters and projections run as query-specific
+generated Java stages (Janino-compiled, Vector API blocks with scalar islands)
+by default, with the scalar evaluators as semantic oracle and fallback;
+`DatabaseOptions.withCodegen` selects interpreted, eager, or tiered
+compilation and verification mode, and `PreparedStatement.explainCodegen()`
+reports what each region runs. Aggregates, ordering, and the other deferred
+operators fail at mapping with stable diagnostics. `support-matrix.json` lists
+the exact compatibility claims; only local smoke measurements exist.
+
 ## Requirements
 
 - Linux x86-64 (little-endian) — the only supported platform for now

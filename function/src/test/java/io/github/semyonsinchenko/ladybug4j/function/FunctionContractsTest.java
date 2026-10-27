@@ -15,7 +15,10 @@ class FunctionContractsTest {
         "function",
         getClass().getClassLoader(),
         FunctionContracts.all(),
-        java.util.Set.of(FunctionContracts.class),
+        // The string-policy test fixture shares the package only to reach its test seam.
+        java.util.Set.of(
+            FunctionContracts.class,
+            io.github.semyonsinchenko.ladybug4j.function.string.TestStringPolicies.class),
         "io.github.semyonsinchenko.ladybug4j.function",
         "io.github.semyonsinchenko.ladybug4j.function.string",
         "io.github.semyonsinchenko.ladybug4j.function.scalar",

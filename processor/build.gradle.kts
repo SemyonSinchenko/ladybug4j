@@ -18,5 +18,8 @@ dependencies {
     testFixturesImplementation(project(":common"))
     testFixturesImplementation(project(":binder"))
     testFixturesImplementation(project(":function"))
+    testFixturesImplementation(project(":expression"))
+    testFixturesImplementation(project(":storage"))
+    testFixturesImplementation(project(":transaction"))
     testFixturesImplementation(testFixtures(project(":common")))
 }

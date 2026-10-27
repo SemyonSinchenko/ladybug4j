@@ -362,7 +362,11 @@ final class HashJoinBuild implements PhysicalOperator {
           ValueVector key = unflatKeyChunk.vector(keys.get(k).vectorPosition());
           if (k == 0) {
             VectorHashFunctions.computeHash(
-                PhysicalTypeId.INTERNAL_ID, key, unflatKeyChunk.state().selection(), hashView);
+                PhysicalTypeId.INTERNAL_ID,
+                key,
+                unflatKeyChunk.state().selection(),
+                hashView,
+                worker.execution().options().vectorIdHash());
           } else {
             VectorHashFunctions.combineHash(
                 PhysicalTypeId.INTERNAL_ID, key, unflatKeyChunk.state().selection(), hashView);

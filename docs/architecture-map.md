@@ -67,8 +67,10 @@ Native headers are heavily cyclic; the Java contract graph is acyclic by design
 both Gradle dependencies and compiled bytecode):
 
 1. `common` depends on nothing; every identity, vector, and metadata vocabulary lives there.
-2. `codegen` is a leaf beside `processor`: it may depend only on `common` and `processor`
-   and can represent only evaluator chains inside already-mapped pipelines.
+2. `codegen` is a leaf beside `processor`: it may depend only on `common`, `function`,
+   `expression`, and `processor`, and can represent only evaluator chains inside already-mapped
+   pipelines. It reads kernel descriptors, expression descriptions, and the stage-08 string and
+   date helpers; `processor` never depends on `codegen` and sees it only through `RegionStage`.
 3. `expression` breaks the native evaluator-to-catalog cycle: it sees `common` and
    `function` contracts only.
 4. `main` is the composition root (registry assembly, launcher, API surface) and is the
@@ -149,8 +151,17 @@ native counterpart to claim.
 | `LBJ-catalog-version` | `catalog.CatalogVersion` | `src/include/storage/storage_version_info.h` database ID plus consumed catalog bytes | identity checked by bound-statement dependencies |
 | `LBJ-catalog-set` | `catalog.CatalogSet` | src/include/catalog/catalog_set.h, src/catalog/catalog_set.cpp | decoded set with next-OID, entries, and the internal boundary 2^63 |
 | `LBJ-catalog-transactions` | `catalog.CatalogTransactions` | native catalog transaction surface | deferred: catalog transactions placeholder |
-| `LBJ-codegen-compiled-stage` | `codegen.CompiledStage` | JVM-specific (no native counterpart) | directly borrows ValueVector, DataChunk, and ResultSet; never owns buffers |
-| `LBJ-codegen-stage-ir` | `codegen.StageIR` | JVM-specific (no native counterpart) | typed IR of one evaluator chain inside a mapped pipeline |
+| `LBJ-codegen-backend` | `codegen.CodegenBackend` | JVM-specific (no native counterpart) | lowers mapped regions, compiles eligible ones with Janino through the database's bounded single-flight stage cache, falls back to scalar with a recorded reason |
+| `LBJ-codegen-compiled-stage` | `codegen.CompiledStage` | JVM-specific (no native counterpart) | generated class ABI: evaluates one batch over a borrowed StageFrame; owns no state or buffer |
+| `LBJ-codegen-date-ops` | `codegen.runtime.DateOps` | JVM-specific (no native counterpart) | DateParser conversion raising the scalar engine's exception |
+| `LBJ-codegen-options` | `codegen.CodegenOptions` | JVM-specific (no native counterpart) | interpreted, eager, and tiered modes, cache bound, source budget, compile timeout, dense threshold, verification |
+| `LBJ-codegen-stage-constants` | `codegen.runtime.StageConstants` | JVM-specific (no native counterpart) | typed constant slots: literal values, UTF-8 constants, source references |
+| `LBJ-codegen-stage-frame` | `codegen.runtime.StageFrame` | JVM-specific (no native counterpart) | per-worker batch frame: input segments, working masks, scratch, outputs, step results |
+| `LBJ-codegen-stage-ir` | `codegen.StageIR` | JVM-specific (no native counterpart) | typed, validated SSA IR of one expression-stage region of a mapped pipeline |
+| `LBJ-codegen-statement-stages` | `codegen.StatementStages` | JVM-specific (no native counterpart) | per-statement compilation state, one binding per execution, code generation explain report |
+| `LBJ-codegen-string-ops` | `codegen.runtime.StringOps` | JVM-specific (no native counterpart) | stage-08 byte-string semantics with per-batch StringKernelPolicy dispatch |
+| `LBJ-codegen-vector-ops` | `codegen.runtime.VectorOps` | JVM-specific (no native counterpart) | unsigned Vector API comparison constants and bit-word access for templates |
+| `LBJ-codegen-verification-mismatch` | `codegen.CodegenVerificationException` | JVM-specific (no native counterpart) | verification mode: generated and scalar results of a batch disagreed |
 | `LBJ-common-auxiliary-buffer` | `common.AuxiliaryBuffer` | auxiliary buffers of `src/include/common/vector/value_vector.h` | sealed UTF-8 cursor/data and named ID-component view roles; general nested children stay rejected |
 | `LBJ-common-arrow-vector-view` | `common.ArrowVectorView` | `ArrowConverter` in `src/include/common/arrow/arrow_converter.h`; `value_vector.h` befriends `ArrowColumnVector` | explicit zero-copy Arrow wrapper at import/export/result boundaries; fixed widths 1/2/4/8 and Boolean only, slices need byte-aligned bit bases |
 | `LBJ-common-buffer-lease` | `common.BufferLease` | buffer ownership of `src/include/common/vector/value_vector.h` | retained bounded view with its own Arrow reference; requests through a closed lease fail, and the segment scope always closes before the last Arrow reference drops |
@@ -385,7 +396,7 @@ native counterpart to claim.
 | `LBJ-processor-execution-options` | `processor.ExecutionOptions` | `threads`/`timeout` settings of `src/include/main/settings.h` | worker count and finite timeouts |
 | `LBJ-processor-execution-timeout` | `processor.ExecutionTimeoutException` | timeout branch of `src/common/task_system/task_scheduler.cpp` | deadline or join timeout naming the pipeline |
 | `LBJ-processor-expression-mapper` | `processor.ExpressionMapper` | `src/processor/map/expression_mapper.cpp` | bound expressions to evaluator descriptions |
-| `LBJ-processor-expression-stage-region` | `processor.ExpressionStageRegion` | JVM-specific (no native counterpart) | generated-block region of adjacent filters and projections |
+| `LBJ-processor-expression-stage-region` | `processor.ExpressionStageRegion` | JVM-specific (no native counterpart) | generated-block region of adjacent filters and projections with its ordered steps |
 | `LBJ-processor-factorized-table-scan` | `processor.FactorizedTableScan` | `src/processor/operator/table_scan/ftable_scan_function.cpp` | accumulated-table scan source |
 | `LBJ-processor-filter` | `processor.Filter` | `src/processor/operator/filter.cpp` | in-place predicate filter |
 | `LBJ-processor-flatten` | `processor.Flatten` | `src/processor/operator/flatten.cpp` | one position at a time, selection restored |
@@ -404,6 +415,8 @@ native counterpart to claim.
 | `LBJ-processor-physical-operator-type` | `processor.PhysicalOperatorType` | `PhysicalOperatorType` in `src/include/processor/operator/physical_operator.h` | native operator type names |
 | `LBJ-processor-physical-plan` | `processor.PhysicalPlan` | `src/include/processor/physical_plan.h` | mapped physical plan |
 | `LBJ-processor-pipeline` | `processor.Pipeline` | pipeline decomposition in `src/processor` | execution structure |
+| `LBJ-processor-region-stage` | `processor.RegionStage` | JVM-specific (no native counterpart) | replaces the operator instances of one bound expression-stage region |
+| `LBJ-processor-stage-bindings` | `processor.StageBindings` | JVM-specific (no native counterpart) | the region stages one execution uses |
 | `LBJ-processor-pooled-result` | `processor.PooledResult` | JVM-specific (no native counterpart) | generation-guarded borrow handle of one pooled result slot; close discards published slots |
 | `LBJ-processor-primary-key-scan-node-table` | `processor.PrimaryKeyScanNodeTable` | `src/processor/operator/scan/primary_key_scan_node_table.cpp` | one-morsel primary-key lookup |
 | `LBJ-processor-projection` | `processor.Projection` | `src/processor/operator/projection.cpp` | scalar projection |

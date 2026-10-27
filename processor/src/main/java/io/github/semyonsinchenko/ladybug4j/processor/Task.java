@@ -24,13 +24,14 @@ import java.util.concurrent.TimeoutException;
  * pipeline's shared states once from the source to the sink.
  *
  * <p>Each worker builds its result set from the pipeline descriptor and its operator instances from
- * the source up, runs the sink, combines, and closes its instances (sink to source), its result
- * set, and its {@code WORKER} scope in a {@code finally} block. The first failure is kept and
- * raises the cancellation flag. Failures of shared-state creation, job submission, and finalize are
- * wrapped with their operator and pipeline IDs like worker failures. Workers that do not stop
- * within one join timeout after cancellation are interrupted and abandoned, and the execution fails
- * with {@link ExecutionTimeoutException}, carrying any earlier first error as suppressed.
- * Happens-before comes from the futures' completion.
+ * the source up, with one region-stage state in place of the operators of each region the
+ * execution's {@link StageBindings} bind, runs the sink, combines, and closes its instances (sink
+ * to source), its result set, and its {@code WORKER} scope in a {@code finally} block. The first
+ * failure is kept and raises the cancellation flag. Failures of shared-state creation, job
+ * submission, and finalize are wrapped with their operator and pipeline IDs like worker failures.
+ * Workers that do not stop within one join timeout after cancellation are interrupted and
+ * abandoned, and the execution fails with {@link ExecutionTimeoutException}, carrying any earlier
+ * first error as suppressed. Happens-before comes from the futures' completion.
  *
  * <p>Lifetime: one pipeline of one execution; worker jobs are {@code WORKER_LOCAL}.
  */
@@ -198,6 +199,16 @@ public final class Task {
     }
   }
 
+  private ExpressionStageRegion regionStartingAt(int operatorId) {
+    for (ExpressionStageRegion region : pipeline.expressionStages()) {
+      if (region.operatorIds().getFirst() == operatorId) {
+        return region;
+      }
+    }
+    throw new IllegalStateException(
+        "operator " + operatorId + " is bound to a region stage but starts no region");
+  }
+
   private WorkerOutcome runWorker(int index) {
     long cpuStart = THREADS.getCurrentThreadCpuTime();
     OperatorProfile profile = new OperatorProfile(plan.operatorCount());
@@ -228,9 +239,22 @@ public final class Task {
       WorkerContext worker =
           new WorkerContext(context, pipeline, index, scope, resultSet, chunks, profile);
       OperatorLocalState instance = null;
-      for (PhysicalOperator operator : pipeline.operators()) {
+      StageBindings bindings = context.stageBindings();
+      int boundUntil = -1;
+      List<PhysicalOperator> operators = pipeline.operators();
+      for (int i = 0; i < operators.size(); i++) {
+        PhysicalOperator operator = operators.get(i);
         creating = operator.id();
-        instance = operator.createLocalState(worker, instance);
+        if (i <= boundUntil) {
+          continue;
+        }
+        RegionStage stage = bindings.stageAt(operator.id());
+        if (stage != null) {
+          boundUntil = i + regionStartingAt(operator.id()).operatorIds().size() - 1;
+          instance = stage.createLocalState(worker, instance);
+        } else {
+          instance = operator.createLocalState(worker, instance);
+        }
         instances.add(instance);
       }
       creating = pipeline.sink().id();

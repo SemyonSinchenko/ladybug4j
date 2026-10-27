@@ -53,9 +53,10 @@ public class QueryExecutionException extends RuntimeException {
 
   /**
    * Wraps a worker failure: {@link #MEMORY_LIMIT} when the governor denied an allocation anywhere
-   * in its cause chain, {@link #FAILED} otherwise.
+   * in its cause chain, {@link #FAILED} otherwise. A region stage reports the failure of the
+   * covered operator whose step failed, exactly as that operator would.
    */
-  static QueryExecutionException failed(Throwable cause, int operatorId, int pipelineId) {
+  public static QueryExecutionException failed(Throwable cause, int operatorId, int pipelineId) {
     String diagnosticId = causedByMemoryLimit(cause) ? MEMORY_LIMIT : FAILED;
     return new QueryExecutionException(
         diagnosticId,

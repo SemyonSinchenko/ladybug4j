@@ -18,7 +18,8 @@ class ProcessorContractsTest {
         "processor",
         getClass().getClassLoader(),
         ProcessorContracts.all(),
-        java.util.Set.of(ProcessorContracts.class),
+        // The region harness test fixture shares the package only to build operators and workers.
+        java.util.Set.of(ProcessorContracts.class, RegionHarness.class),
         "io.github.semyonsinchenko.ladybug4j.processor");
   }
 

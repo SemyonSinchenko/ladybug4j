@@ -6,6 +6,9 @@ import io.github.semyonsinchenko.ladybug4j.binder.BoundStatement;
 import io.github.semyonsinchenko.ladybug4j.catalog.Catalog;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogSnapshot;
+import io.github.semyonsinchenko.ladybug4j.codegen.CodegenBackend;
+import io.github.semyonsinchenko.ladybug4j.codegen.CodegenOptions;
+import io.github.semyonsinchenko.ladybug4j.codegen.StatementStages;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatReader;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
@@ -27,6 +30,7 @@ import io.github.semyonsinchenko.ladybug4j.processor.PhysicalMapper;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalPlan;
 import io.github.semyonsinchenko.ladybug4j.processor.QueryProcessor;
 import io.github.semyonsinchenko.ladybug4j.processor.QueryProfile;
+import io.github.semyonsinchenko.ladybug4j.processor.StageBindings;
 import io.github.semyonsinchenko.ladybug4j.processor.StorageView;
 import io.github.semyonsinchenko.ladybug4j.processor.TaskScheduler;
 import io.github.semyonsinchenko.ladybug4j.storage.CatalogReader;
@@ -193,10 +197,19 @@ public final class PipelineFixture implements AutoCloseable {
       ExecutionOptions options,
       MemoryGovernor executionGovernor,
       TaskScheduler scheduler) {
+    return execute(plan, options, executionGovernor, scheduler, StageBindings.NONE);
+  }
+
+  private Run execute(
+      PhysicalPlan plan,
+      ExecutionOptions options,
+      MemoryGovernor executionGovernor,
+      TaskScheduler scheduler,
+      StageBindings bindings) {
     try (ReadOnlyTransaction transaction = ReadOnlyTransaction.open(file)) {
       MemoryScope queryScope = MemoryScope.create("query", ScopeRole.QUERY);
       ExecutionContext context =
-          ExecutionContext.create(transaction, executionGovernor, queryScope, options);
+          ExecutionContext.create(transaction, executionGovernor, queryScope, options, bindings);
       CollectedTable table;
       try {
         table = new QueryProcessor(scheduler).execute(plan, context);
@@ -211,6 +224,91 @@ public final class PipelineFixture implements AutoCloseable {
         return new Run(rows(table), types, context.profile());
       }
     }
+  }
+
+  /** The stage-21 code generation modes acceptance tests execute every plan in. */
+  private final CodegenBackend eager = new CodegenBackend(CodegenOptions.defaults());
+
+  private final CodegenBackend verifying =
+      new CodegenBackend(CodegenOptions.defaults().withVerify(true));
+
+  /** The region statuses of every plan run in all modes, by plan explanation. */
+  public final Map<String, Map<Integer, String>> codegenStatus = new LinkedHashMap<>();
+
+  /**
+   * Executes {@code plan} on the scalar evaluators, with the vector internal-ID hash switched, with
+   * eagerly generated stages, and in verification mode, and asserts that the generated runs return
+   * the scalar rows and the same per-operator output and selected row counts. Every region must be
+   * generated or report a fallback for an ineligible node or shape; a compilation failure fails the
+   * test. Returns the scalar run.
+   */
+  public Run executeInAllModes(PhysicalPlan plan, int threads) {
+    return executeInAllModes(plan, ExecutionOptions.withThreads(threads));
+  }
+
+  /** See {@link #executeInAllModes(PhysicalPlan, int)}. */
+  public Run executeInAllModes(PhysicalPlan plan, ExecutionOptions options) {
+    Run scalar = execute(plan, options);
+    // The vector internal-ID hash path (design D13) gives the same joins switched on or off.
+    Run hashed = execute(plan, options.withVectorIdHash(!options.vectorIdHash()));
+    if (!sortedRows(scalar).equals(sortedRows(hashed))) {
+      throw new AssertionError("the vector ID hash changed the result\n" + plan.explain());
+    }
+    for (CodegenBackend backend : List.of(eager, verifying)) {
+      StatementStages stages = backend.prepare(plan);
+      Map<Integer, String> status = stages.regionStatus();
+      for (Map.Entry<Integer, String> region : status.entrySet()) {
+        String value = region.getValue();
+        if (!value.equals("GENERATED")
+            && !value.equals("INELIGIBLE")
+            && !value.equals("UNSUPPORTED_NODE")) {
+          throw new AssertionError(
+              "region #" + region.getKey() + " is " + value + "\n" + stages.explain());
+        }
+        if (value.equals("INELIGIBLE") && stages.explain().contains("invariant violated")) {
+          throw new AssertionError("a region failed to lower\n" + stages.explain());
+        }
+      }
+      codegenStatus.put(plan.explain(), status);
+      Run generated;
+      try (TaskScheduler scheduler = TaskScheduler.create(options.maxThreads())) {
+        generated = execute(plan, options, governor, scheduler, stages.bindingsForExecution());
+      }
+      if (!sortedRows(scalar).equals(sortedRows(generated))) {
+        throw new AssertionError(
+            "generated rows differ from scalar\n" + plan.explain() + stages.explain());
+      }
+      for (int operator = 0; operator < plan.operatorCount(); operator++) {
+        for (QueryProfile.Metric metric :
+            List.of(QueryProfile.Metric.OUTPUT_ROWS, QueryProfile.Metric.SELECTED_ROWS)) {
+          long expected = scalar.profile().get(metric, operator);
+          long actual = generated.profile().get(metric, operator);
+          if (expected != actual) {
+            throw new AssertionError(
+                metric
+                    + " of #"
+                    + operator
+                    + ": scalar "
+                    + expected
+                    + ", generated "
+                    + actual
+                    + "\n"
+                    + plan.explain()
+                    + stages.explain());
+          }
+        }
+      }
+    }
+    return scalar;
+  }
+
+  private static List<String> sortedRows(Run run) {
+    List<String> rows = new ArrayList<>();
+    for (List<Object> row : run.rows()) {
+      rows.add(String.valueOf(row));
+    }
+    rows.sort(null);
+    return rows;
   }
 
   /** One measured single-worker execution after warm-up runs on the same worker thread. */

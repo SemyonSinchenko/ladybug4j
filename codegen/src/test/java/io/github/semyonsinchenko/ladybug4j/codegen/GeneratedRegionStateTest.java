@@ -1,0 +1,200 @@
+package io.github.semyonsinchenko.ladybug4j.codegen;
+
+import static io.github.semyonsinchenko.ladybug4j.codegen.TestRegions.call;
+import static io.github.semyonsinchenko.ladybug4j.codegen.TestRegions.computed;
+import static io.github.semyonsinchenko.ladybug4j.codegen.TestRegions.filter;
+import static io.github.semyonsinchenko.ladybug4j.codegen.TestRegions.literal;
+import static io.github.semyonsinchenko.ladybug4j.codegen.TestRegions.projection;
+import static io.github.semyonsinchenko.ladybug4j.codegen.TestRegions.ref;
+import static io.github.semyonsinchenko.ladybug4j.codegen.TestRegions.region;
+import static io.github.semyonsinchenko.ladybug4j.codegen.TestRegions.string;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionForm;
+import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
+import io.github.semyonsinchenko.ladybug4j.processor.ExpressionStageRegion;
+import io.github.semyonsinchenko.ladybug4j.processor.QueryProfile;
+import io.github.semyonsinchenko.ladybug4j.processor.RegionHarness;
+import io.github.semyonsinchenko.ladybug4j.processor.StageBindings;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Random;
+import java.util.Set;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+
+/**
+ * Processor-level equivalence of generated regions with the scalar operators they replace: the same
+ * batches, selections and forms, projected values and validity, per-operator row counts, and no
+ * leak, over every selection form, nulls, tails, and sliced bases, with 1 and 4 workers.
+ */
+class GeneratedRegionStateTest {
+
+  /** Chunk 0: INT64, STRING, DATE, BOOL, ID, ID, then two output slots. Chunk 1: flat. */
+  static final List<RegionHarness.ChunkSpec> CHUNKS =
+      List.of(
+          new RegionHarness.ChunkSpec(
+              false,
+              List.of(
+                  LogicalTypeId.INT64,
+                  LogicalTypeId.STRING,
+                  LogicalTypeId.DATE,
+                  LogicalTypeId.BOOL,
+                  LogicalTypeId.INTERNAL_ID,
+                  LogicalTypeId.INTERNAL_ID,
+                  LogicalTypeId.BOOL,
+                  LogicalTypeId.BOOL),
+              List.of(6, 7),
+              false),
+          new RegionHarness.ChunkSpec(
+              true, List.of(LogicalTypeId.STRING, LogicalTypeId.INT64), List.of(), false));
+
+  static final QueryProfile.Metric[] COMPARED = {
+    QueryProfile.Metric.OUTPUT_ROWS,
+    QueryProfile.Metric.SELECTED_ROWS,
+    QueryProfile.Metric.SCALAR_ROWS,
+    QueryProfile.Metric.BATCHES
+  };
+
+  /** A region with a vector block, a string island, a filter, and a projection. */
+  static ExpressionStageRegion mixedRegion() {
+    return region(
+        Set.of(1),
+        filter(
+            1,
+            call(
+                "AND",
+                call(
+                    "GREATER_THAN",
+                    ref(LogicalTypeId.INT64, 0, 0),
+                    literal(LogicalTypeId.INT64, 100L)),
+                call("NOT_EQUALS", ref(LogicalTypeId.STRING, 0, 1), string("Jamaica"))),
+            0),
+        projection(
+            2,
+            computed(
+                call(
+                    "AND",
+                    call(
+                        "LESS_THAN",
+                        ref(LogicalTypeId.STRING, 0, 1),
+                        ref(LogicalTypeId.STRING, 1, 0)),
+                    call("IS_NOT_NULL", ref(LogicalTypeId.INTERNAL_ID, 0, 4))),
+                0,
+                6,
+                false)),
+        filter(
+            3,
+            call(
+                "AND",
+                call(
+                    "EQUALS",
+                    ref(LogicalTypeId.INTERNAL_ID, 0, 4),
+                    ref(LogicalTypeId.INTERNAL_ID, 0, 5)),
+                call(
+                    "LESS_THAN_EQUALS",
+                    ref(LogicalTypeId.INT64, 1, 1),
+                    ref(LogicalTypeId.INT64, 0, 0))),
+            0),
+        projection(
+            4,
+            computed(
+                call(
+                    "GREATER_THAN_EQUALS",
+                    ref(LogicalTypeId.BOOL, 0, 3),
+                    literal(LogicalTypeId.BOOL, true)),
+                0,
+                7,
+                false)));
+  }
+
+  static List<RegionHarness.Batch> batches(long seed, int count) {
+    Random random = new Random(seed);
+    List<RegionHarness.Batch> batches = new ArrayList<>();
+    int[] rows = {2048, 1, 63, 64, 65, 70, 1000, 2047};
+    SelectionForm[] forms = SelectionForm.values();
+    for (int i = 0; i < count; i++) {
+      int n = rows[i % rows.length];
+      int base = i % 3 == 1 ? 3 : 0;
+      if (n + base > RegionHarness.capacity()) {
+        base = 0;
+      }
+      SelectionForm form = forms[i % forms.length];
+      int selected = form == SelectionForm.ALL ? 100 : new int[] {5, 50, 95}[i % 3];
+      batches.add(TestStages.batch(random, CHUNKS, n, base, form, selected, i % 4 == 0 ? 0 : 20));
+    }
+    return batches;
+  }
+
+  @ParameterizedTest
+  @ValueSource(ints = {1, 4})
+  @Timeout(120)
+  void aMixedRegionEqualsTheScalarOperators(int threads) {
+    ExpressionStageRegion region = mixedRegion();
+    RegionHarness.Spec spec =
+        new RegionHarness.Spec(
+            region, CHUNKS, batches(21, 48), List.of(new DataPos(0, 6), new DataPos(0, 7)));
+    // Execution runs the machine policy and the no-vector policy only: executing several species
+    // in one JVM makes the Vector API call sites polymorphic (design D9).
+    for (SpeciesPolicy policy : List.of(SpeciesPolicy.current(), SpeciesPolicy.of(0))) {
+      assertEquivalent(spec, TestStages.compile(region, policy), threads);
+    }
+  }
+
+  static void assertEquivalent(RegionHarness.Spec spec, RegionCompilation compiled, int threads) {
+    RegionHarness.Run scalar = RegionHarness.run(spec, StageBindings.NONE, threads);
+    RegionHarness.Run generated = RegionHarness.run(spec, TestStages.bind(compiled), threads);
+    assertNull(scalar.failure(), () -> String.valueOf(scalar.failure()));
+    assertNull(generated.failure(), () -> String.valueOf(generated.failure()));
+    assertEquals(scalar.snapshots(), generated.snapshots());
+    for (int operator : spec.region().operatorIds()) {
+      for (QueryProfile.Metric metric : COMPARED) {
+        assertEquals(
+            scalar.profile().get(metric, operator),
+            generated.profile().get(metric, operator),
+            metric + " of #" + operator);
+      }
+    }
+    int first = spec.region().operatorIds().getFirst();
+    assertEquals(
+        spec.batches().size(),
+        generated.profile().get(QueryProfile.Metric.GENERATED_BATCHES, first));
+    assertEquals(0, generated.outstandingBytes());
+    assertEquals(0, generated.outstandingLeases());
+    assertEquals(0, generated.copiedBytes(), "no stage-boundary copy");
+    assertEquals(0, generated.compactions(), "no compaction");
+  }
+
+  @Test
+  void theVectorAndScalarSelectedCountersSumToTheSelectedInputRows() {
+    ExpressionStageRegion region =
+        region(
+            filter(
+                1,
+                call(
+                    "GREATER_THAN",
+                    ref(LogicalTypeId.INT64, 0, 0),
+                    literal(LogicalTypeId.INT64, 0L)),
+                0));
+    List<RegionHarness.Batch> batches = batches(7, 24);
+    long selected = 0;
+    for (RegionHarness.Batch batch : batches) {
+      RegionHarness.ChunkBatch chunk = batch.chunks().getFirst();
+      selected += chunk.form() == SelectionForm.ALL ? chunk.rows() : chunk.positions().length;
+    }
+    RegionHarness.Spec spec = new RegionHarness.Spec(region, CHUNKS, batches, List.of());
+    RegionCompilation compiled = TestStages.compile(region, SpeciesPolicy.current());
+    for (int threads : new int[] {1, 4}) {
+      RegionHarness.Run run = RegionHarness.run(spec, TestStages.bind(compiled), threads);
+      long vector = run.profile().get(QueryProfile.Metric.VECTOR_ROWS, 1);
+      long sparse = run.profile().get(QueryProfile.Metric.SCALAR_SELECTED_ROWS, 1);
+      assertEquals(selected, vector + sparse, threads + " workers");
+      assertTrue(vector > 0 && sparse > 0, vector + " vector, " + sparse + " scalar selected");
+    }
+  }
+}

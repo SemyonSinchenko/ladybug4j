@@ -25,9 +25,9 @@ import org.junit.jupiter.api.Timeout;
 import org.opentest4j.AssertionFailedError;
 
 /**
- * The vector evaluators against the independent row oracle over seeded batches: nulls, every
- * selection form, flat and unflat inputs, tails, sliced windows, empty and multibyte strings,
- * dates, and invalid date strings. {@link Differential#SEEDS} seeds per shape.
+ * The vector evaluators and generated stages against the independent row oracle over seeded
+ * batches: nulls, every selection form, flat and unflat inputs, tails, sliced windows, empty and
+ * multibyte strings, dates, and invalid date strings. {@link Differential#SEEDS} seeds per shape.
  */
 @Timeout(600)
 class ScalarDifferentialTest {

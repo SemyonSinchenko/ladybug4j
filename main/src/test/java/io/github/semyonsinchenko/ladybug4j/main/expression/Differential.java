@@ -5,6 +5,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression;
+import io.github.semyonsinchenko.ladybug4j.codegen.CodegenBackend;
+import io.github.semyonsinchenko.ladybug4j.codegen.CodegenOptions;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
@@ -20,17 +22,26 @@ import io.github.semyonsinchenko.ladybug4j.expression.ExpressionEvaluationExcept
 import io.github.semyonsinchenko.ladybug4j.expression.ExpressionEvaluator;
 import io.github.semyonsinchenko.ladybug4j.expression.ExpressionEvaluators;
 import io.github.semyonsinchenko.ladybug4j.processor.ExpressionMapper;
+import io.github.semyonsinchenko.ladybug4j.processor.ExpressionStageRegion;
+import io.github.semyonsinchenko.ladybug4j.processor.OperatorLocalState;
+import io.github.semyonsinchenko.ladybug4j.processor.QueryExecutionException;
+import io.github.semyonsinchenko.ladybug4j.processor.RegionHarness;
+import io.github.semyonsinchenko.ladybug4j.processor.RegionStage;
+import io.github.semyonsinchenko.ladybug4j.processor.WorkerContext;
 import io.github.semyonsinchenko.ladybug4j.processor.testing.RandomBatch;
 import io.github.semyonsinchenko.ladybug4j.processor.testing.RowReferenceEvaluator;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.UnaryOperator;
 
 /**
- * Differential checks of the vector evaluators against {@link RowReferenceEvaluator}: per seed, a
- * {@link RandomBatch} is evaluated both ways, and results, validity, filter selections, and first
- * errors must be identical. A failing seed names itself in the assertion message.
+ * Differential checks of the vector evaluators and of stage-21 generated stages against {@link
+ * RowReferenceEvaluator}: per seed, a {@link RandomBatch} is evaluated by the scalar evaluator, by
+ * the shape's generated filter region, and by its generated projection region, and results,
+ * validity, filter selections, and first errors must be identical to the row oracle. A failing seed
+ * names itself in the assertion message.
  */
 final class Differential {
 
@@ -69,9 +80,162 @@ final class Differential {
           compared += Math.max(rows, 0);
           failedSeeds += rows < 0 ? 1 : 0;
         }
+        compareGenerated(
+            shape,
+            description,
+            batch,
+            unflat.size(),
+            governor,
+            scope,
+            "seed " + seed + " " + shape.render() + " (generated)");
       }
     }
     return new Stats(compared, failedSeeds);
+  }
+
+  /** The stage-21 backend the generated legs compile with; its cache is shared by all seeds. */
+  private static final CodegenBackend CODEGEN = new CodegenBackend(CodegenOptions.defaults());
+
+  /**
+   * The generated leg: the shape as a one-filter region and as a one-projection region, each run
+   * through its generated stage over the same batch, against the same row oracle. Shapes whose
+   * region falls back (a leaf, or a result type a projection cannot write) have no generated leg.
+   */
+  private static void compareGenerated(
+      BoundExpression shape,
+      ExpressionDescription description,
+      RandomBatch batch,
+      int unflatColumns,
+      MemoryGovernor governor,
+      MemoryScope scope,
+      String context) {
+    if (!(description instanceof ExpressionDescription.Function)) {
+      return;
+    }
+    RowReferenceEvaluator.BatchOutcome oracle =
+        RowReferenceEvaluator.evaluateBatch(shape, batch.rows());
+    int[] positions = batch.positions();
+    boolean flat = !readsChunk(description, 0);
+    Set<Integer> flatChunks = Set.of(1, 2);
+    if (shape.type().id() == LogicalTypeId.BOOL) {
+      batch.reselect();
+      ExpressionStageRegion filter =
+          new ExpressionStageRegion(
+              List.of(1),
+              List.of(),
+              List.of(),
+              List.of(
+                  new ExpressionStageRegion.FilterStep(1, description, flat ? -1 : 0, List.of(0))),
+              flatChunks);
+      RegionStage stage = CODEGEN.compile(filter).orElseThrow(() -> new AssertionError(context));
+      DataChunk chunk = batch.chunks().get(0);
+      SelectionVector before = chunk.state().selection();
+      long beforeCount = before.selectedCount();
+      WorkerContext worker = RegionHarness.workerOver(batch.chunks(), governor, scope, 3);
+      try (OperatorLocalState state = stage.createLocalState(worker, oneBatch())) {
+        boolean passed;
+        try {
+          passed = state.getNextTuple();
+        } catch (QueryExecutionException failure) {
+          assertFirstError(oracle, evaluationError(failure), positions, context + " (filter)");
+          assertEquals(beforeCount, chunk.state().selection().selectedCount(), context);
+          return;
+        }
+        assertFirstError(oracle, null, positions, context + " (filter)");
+        List<Integer> kept = new ArrayList<>();
+        for (int i = 0; i < positions.length; i++) {
+          if (RowReferenceEvaluator.keeps(oracle.values().get(i))) {
+            kept.add(positions[i]);
+          }
+        }
+        if (flat) {
+          if (positions.length > 0) {
+            assertEquals(!kept.isEmpty(), passed, context + " (flat filter)");
+          }
+        } else {
+          assertEquals(!kept.isEmpty(), passed, context + " (filter)");
+          if (passed) {
+            assertArrayEquals(
+                kept.stream().mapToInt(Integer::intValue).toArray(),
+                TestVectors.positions(chunk.state().selection()),
+                context + " (filter)");
+          }
+        }
+      }
+    }
+    LogicalTypeId type = shape.type().id();
+    if (type != LogicalTypeId.BOOL && type != LogicalTypeId.DATE) {
+      return;
+    }
+    batch.reselect();
+    DataPos target = flat ? new DataPos(2, 0) : new DataPos(0, unflatColumns);
+    if (flat && batch.chunks().size() < 2) {
+      return;
+    }
+    ExpressionStageRegion projection =
+        new ExpressionStageRegion(
+            List.of(1),
+            List.of(),
+            List.of(target),
+            List.of(
+                new ExpressionStageRegion.ProjectionStep(
+                    1,
+                    List.of(new ExpressionStageRegion.Computed(description, target, flat)),
+                    List.of(),
+                    List.of(0))),
+            flatChunks);
+    RegionStage stage = CODEGEN.compile(projection).orElseThrow(() -> new AssertionError(context));
+    WorkerContext worker = RegionHarness.workerOver(batch.chunks(), governor, scope, 3);
+    try (OperatorLocalState state = stage.createLocalState(worker, oneBatch())) {
+      try {
+        state.getNextTuple();
+      } catch (QueryExecutionException failure) {
+        assertFirstError(oracle, evaluationError(failure), positions, context + " (projection)");
+        return;
+      }
+      assertFirstError(oracle, null, positions, context + " (projection)");
+      ValueVector result = worker.chunk(target.chunkPosition()).vector(target.vectorPosition());
+      for (int i = 0; i < positions.length; i++) {
+        assertEquals(
+            oracle.values().get(i),
+            valueAt(result, flat ? 0 : positions[i], type),
+            context + " (projection) row " + positions[i]);
+      }
+    }
+  }
+
+  private static boolean readsChunk(ExpressionDescription description, int chunk) {
+    return switch (description) {
+      case ExpressionDescription.Reference reference ->
+          reference.position().chunkPosition() == chunk;
+      case ExpressionDescription.Function function ->
+          function.children().stream().anyMatch(child -> readsChunk(child, chunk));
+      default -> false;
+    };
+  }
+
+  private static ExpressionEvaluationException evaluationError(QueryExecutionException failure) {
+    if (failure.getCause() instanceof ExpressionEvaluationException evaluation) {
+      return evaluation;
+    }
+    throw new AssertionError("generated stage failed without an evaluation error", failure);
+  }
+
+  /** An input that reports the batch already in the chunks once. */
+  private static OperatorLocalState oneBatch() {
+    return new OperatorLocalState() {
+      private boolean pulled;
+
+      @Override
+      public boolean getNextTuple() {
+        boolean first = !pulled;
+        pulled = true;
+        return first;
+      }
+
+      @Override
+      public void close() {}
+    };
   }
 
   private static Optional<DataPos> resolve(

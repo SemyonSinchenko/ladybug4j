@@ -280,8 +280,8 @@ class ReadOnlyApiTest {
   }
 
   private static DatabaseOptions options(int threads) {
-    return new DatabaseOptions(
-        new ExecutionOptions(threads, Duration.ofMinutes(2), Duration.ofSeconds(30)),
-        DatabaseOptions.DEFAULT_QUERY_MEMORY_LIMIT);
+    return DatabaseOptions.defaults()
+        .withExecution(
+            new ExecutionOptions(threads, Duration.ofMinutes(2), Duration.ofSeconds(30)));
   }
 }

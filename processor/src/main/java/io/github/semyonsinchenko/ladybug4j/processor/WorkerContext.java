@@ -113,7 +113,7 @@ public final class WorkerContext {
    * Returns the assigned position. The result set does not take ownership away from the operator;
    * closing is idempotent on both sides.
    */
-  int appendChunk(DataChunk chunk) {
+  public int appendChunk(DataChunk chunk) {
     resultSet.addChunk(chunk);
     chunks.add(chunk);
     return chunks.size() - 1;

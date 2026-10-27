@@ -64,7 +64,7 @@ public class HashJoinBenchmark {
     database =
         Database.open(
             fixture("fixtures/native-v47/optimizer/benchmark-small-db"),
-            new DatabaseOptions(execution, DatabaseOptions.DEFAULT_QUERY_MEMORY_LIMIT));
+            DatabaseOptions.defaults().withExecution(execution));
     connection = database.connect();
     String query = query();
     BoundStatement bound =
@@ -81,7 +81,7 @@ public class HashJoinBenchmark {
     }
     LogicalOperator root = sip ? plan.root() : strip(plan.root());
     PhysicalPlan physical = PhysicalMapper.map(root, names, outputs, database.storage());
-    statement = new PreparedStatement(query, physical);
+    statement = connection.prepare(query, physical);
   }
 
   @TearDown(Level.Trial)

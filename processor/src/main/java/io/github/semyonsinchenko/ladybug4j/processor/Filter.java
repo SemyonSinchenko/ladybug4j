@@ -50,6 +50,10 @@ public final class Filter implements PhysicalOperator {
     return predicate;
   }
 
+  int[] outputScope() {
+    return outputScope.clone();
+  }
+
   @Override
   public OperatorLocalState createLocalState(WorkerContext worker, OperatorLocalState input) {
     ExpressionEvaluator evaluator =

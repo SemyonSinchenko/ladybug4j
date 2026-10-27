@@ -2,9 +2,9 @@ package io.github.semyonsinchenko.ladybug4j.processor;
 
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
-import io.github.semyonsinchenko.ladybug4j.expression.ExpressionDescription;
 import io.github.semyonsinchenko.ladybug4j.expression.ExpressionEvaluator;
 import io.github.semyonsinchenko.ladybug4j.expression.ExpressionEvaluators;
+import io.github.semyonsinchenko.ladybug4j.processor.ExpressionStageRegion.Computed;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -22,9 +22,6 @@ import java.util.List;
  * <p>Lifetime: immutable prototype ({@code IMMUTABLE_PLAN}); evaluators are worker-local.
  */
 public final class Projection implements PhysicalOperator {
-
-  /** One evaluated expression and where its result lives. */
-  record Computed(ExpressionDescription description, DataPos target, boolean flat) {}
 
   private final int id;
   private final PhysicalOperator child;
@@ -67,6 +64,14 @@ public final class Projection implements PhysicalOperator {
 
   List<Computed> computed() {
     return computed;
+  }
+
+  int[] discardedGroups() {
+    return discardedGroups.clone();
+  }
+
+  int[] outputScope() {
+    return outputScope.clone();
   }
 
   @Override
