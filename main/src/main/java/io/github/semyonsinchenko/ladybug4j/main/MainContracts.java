@@ -23,8 +23,9 @@ public final class MainContracts {
           "LBJ-main-database",
           Set.of(StateOwnership.EXECUTION_GLOBAL, StateOwnership.DURABLE),
           "read-only open behind the pending-artifact gate with catalog, storage, index store, "
-              + "statistics, and a bounded worker pool; streaming operators only, hash join and "
-              + "blocking operators unsupported");
+              + "statistics, a bounded worker pool, and the code generation backend with its "
+              + "bounded stage cache; streaming operators and inner internal-ID hash joins with "
+              + "semi masks; other joins and blocking operators unsupported");
 
   /** Options of an opened read-only database. */
   public static final SupportEntry DATABASE_OPTIONS =
@@ -33,7 +34,9 @@ public final class MainContracts {
           "DatabaseOptions",
           "LBJ-main-database-options",
           Set.of(),
-          "execution limits with finite timeouts and a per-query native memory limit");
+          "execution limits with finite timeouts, a per-query native memory limit, and the code"
+              + " generation options: interpreted, eager, or tiered mode, cache capacity, source"
+              + " budget, compile timeout, dense threshold, and verification");
 
   /** The per-session connection contract. */
   public static final SupportEntry CONNECTION =
@@ -42,9 +45,10 @@ public final class MainContracts {
           "Connection",
           "LBJ-main-connection",
           Set.of(StateOwnership.EXECUTION_GLOBAL),
-          "prepare through parse, bind, optimize with statistics, and physical mapping; execute in"
-              + " a fresh read-only transaction; interrupt; read-only, streaming operators; hash"
-              + " join and blocking operators unsupported");
+          "prepare through parse, bind, optimize with statistics, physical mapping, and code"
+              + " generation lowering; execute in a fresh read-only transaction with one fixed"
+              + " stage binding per execution; interrupt; read-only, streaming operators and inner"
+              + " internal-ID hash joins; other joins and blocking operators unsupported");
 
   /** The prepared statement contract. */
   public static final SupportEntry PREPARED_STATEMENT =
@@ -53,8 +57,10 @@ public final class MainContracts {
           "PreparedStatement",
           "LBJ-main-prepared-statement",
           Set.of(StateOwnership.IMMUTABLE_PLAN),
-          "immutable physical plan executable repeatedly; read-only, streaming operators; hash join"
-              + " and blocking operators unsupported");
+          "immutable physical plan executable repeatedly, also from several connections, with its"
+              + " generated-stage state and explainCodegen report; read-only, streaming operators"
+              + " and inner internal-ID hash joins; other joins and blocking operators"
+              + " unsupported");
 
   /** The query result contract. */
   public static final SupportEntry QUERY_RESULT =

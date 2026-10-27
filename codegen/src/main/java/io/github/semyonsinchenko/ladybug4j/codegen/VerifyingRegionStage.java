@@ -1,12 +1,12 @@
 package io.github.semyonsinchenko.ladybug4j.codegen;
 
 import io.github.semyonsinchenko.ladybug4j.codegen.runtime.StageFrame;
+import io.github.semyonsinchenko.ladybug4j.common.types.PhysicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionCursor;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionForm;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
-import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.expression.ExpressionEvaluationException;
 import io.github.semyonsinchenko.ladybug4j.processor.OperatorLocalState;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalPlan;
@@ -145,7 +145,9 @@ final class VerifyingRegionStage implements RegionStage {
               "the generated stage failed at row " + tap.error.row() + ", scalar did not");
         }
         if (!tap.passed) {
-          throw mismatch("the generated stage dropped a batch the scalar filters kept");
+          throw mismatch(
+              "the generated stage dropped a batch the scalar filters kept, first kept row "
+                  + firstKeptRow());
         }
         compareSelections();
         compareOutputs();
@@ -255,16 +257,29 @@ final class VerifyingRegionStage implements RegionStage {
       }
     }
 
+    /** The first row the scalar filters kept in the region's first row domain, or 0 if flat. */
+    private int firstKeptRow() {
+      if (generated.ir.domains().isEmpty()) {
+        return 0;
+      }
+      cursor.reset(worker.chunk(generated.ir.domains().getFirst()).state().selection());
+      return cursor.next();
+    }
+
     private void compareRow(
         StageIR.WriteColumn write, ValueVector expected, ValueVector actual, int row) {
       boolean expectedNull = expected.isNull(row);
       boolean actualNull = actual.isNull(row);
+      PhysicalTypeId type = generated.ir.nodes().get(write.node()).physicalType();
       boolean equal =
           expectedNull == actualNull
               && (expectedNull
-                  || (expected.layout().form() == VectorLayout.Form.BOOLEAN
-                      ? expected.getBoolean(row) == actual.getBoolean(row)
-                      : expected.getInt(row) == actual.getInt(row)));
+                  || switch (type) {
+                    case BOOL -> expected.getBoolean(row) == actual.getBoolean(row);
+                    case INT32 -> expected.getInt(row) == actual.getInt(row);
+                    default ->
+                        throw new IllegalStateException("no verification of " + type + " outputs");
+                  });
       if (!equal) {
         throw mismatch(
             "projection #"

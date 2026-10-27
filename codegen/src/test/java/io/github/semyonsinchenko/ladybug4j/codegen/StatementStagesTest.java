@@ -1,0 +1,157 @@
+package io.github.semyonsinchenko.ladybug4j.codegen;
+
+import static io.github.semyonsinchenko.ladybug4j.codegen.TestRegions.call;
+import static io.github.semyonsinchenko.ladybug4j.codegen.TestRegions.filter;
+import static io.github.semyonsinchenko.ladybug4j.codegen.TestRegions.literal;
+import static io.github.semyonsinchenko.ladybug4j.codegen.TestRegions.projection;
+import static io.github.semyonsinchenko.ladybug4j.codegen.TestRegions.ref;
+import static io.github.semyonsinchenko.ladybug4j.codegen.TestRegions.region;
+import static io.github.semyonsinchenko.ladybug4j.codegen.TestRegions.source;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.expression.EvaluatorFamily;
+import io.github.semyonsinchenko.ladybug4j.expression.ExpressionDescription;
+import io.github.semyonsinchenko.ladybug4j.processor.ExpressionStageRegion;
+import io.github.semyonsinchenko.ladybug4j.processor.QueryProfile;
+import io.github.semyonsinchenko.ladybug4j.processor.RegionHarness;
+import io.github.semyonsinchenko.ladybug4j.processor.StageBindings;
+import java.time.Duration;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+
+/**
+ * A statement's code generation state: fallback reasons and their report, empty regions, bounded
+ * lock waits, and compile failures recorded in the report and the execution profile.
+ */
+class StatementStagesTest {
+
+  private static final ExpressionStageRegion INT64_FILTER =
+      region(
+          filter(
+              1,
+              call(
+                  "GREATER_THAN", ref(LogicalTypeId.INT64, 0, 0), literal(LogicalTypeId.INT64, 0L)),
+              0));
+
+  private static RegionHarness.Spec spec(ExpressionStageRegion region) {
+    return new RegionHarness.Spec(
+        region, GeneratedRegionStateTest.CHUNKS, GeneratedRegionStateTest.batches(5, 6), List.of());
+  }
+
+  private static StatementStages prepare(CodegenOptions options, ExpressionStageRegion region) {
+    return new CodegenBackend(options, SpeciesPolicy.current())
+        .prepare(RegionHarness.plan(spec(region)));
+  }
+
+  @Test
+  void anUnsupportedNodeIsNamedInTheReportAndNothingIsBound() {
+    ExpressionStageRegion region =
+        region(
+            filter(1, new ExpressionDescription.Unsupported(EvaluatorFamily.PATH, source("p")), 0));
+    StatementStages stages = prepare(CodegenOptions.defaults(), region);
+    String report = stages.explain();
+    assertTrue(
+        report.contains(
+            "status UNSUPPORTED_NODE: n0 UNSUPPORTED (p): placeholder expression family"),
+        report);
+    assertEquals("UNSUPPORTED_NODE", stages.regionStatus().get(1));
+    StageBindings bindings = stages.bindingsForExecution();
+    assertTrue(bindings.isEmpty());
+    assertEquals("UNSUPPORTED_NODE", bindings.reports().get(1).status());
+  }
+
+  @Test
+  void aRegionEvaluatingNoExpressionStaysOnItsOperators() {
+    ExpressionStageRegion region = region(projection(1));
+    StatementStages stages = prepare(CodegenOptions.defaults(), region);
+    assertEquals("EMPTY", stages.regionStatus().get(1));
+    assertTrue(stages.bindingsForExecution().isEmpty());
+    assertTrue(stages.explain().contains("status EMPTY: no expression is evaluated"));
+  }
+
+  @Test
+  void aCompileFailureIsRecordedInTheReportAndTheProfile() {
+    StatementStages stages =
+        prepare(
+            CodegenOptions.defaults().withFault(CodegenOptions.Fault.COMPILE_FAILURE),
+            INT64_FILTER);
+    String report = stages.explain();
+    assertTrue(report.contains("status COMPILE_FAILED: injected compile failure"), report);
+    assertTrue(report.contains(" cache FAILED "), report);
+    assertTrue(report.matches("(?s).*time compile \\d+\\.\\d{3} ms\n.*"), report);
+    StageBindings bindings = stages.bindingsForExecution();
+    assertTrue(bindings.isEmpty());
+    assertTrue(bindings.reports().get(1).compileNanos() > 0);
+    RegionHarness.Run run = RegionHarness.run(spec(INT64_FILTER), bindings, 1);
+    QueryProfile profile = run.profile();
+    assertEquals("COMPILE_FAILED", profile.codegenStatus(1));
+    assertTrue(profile.codegenCompileNanos(1) > 0);
+    assertEquals(0, profile.get(QueryProfile.Metric.GENERATED_BATCHES, 1));
+    assertEquals(
+        RegionHarness.run(spec(INT64_FILTER), StageBindings.NONE, 1).snapshots(), run.snapshots());
+    assertTrue(
+        profile.render(RegionHarness.plan(spec(INT64_FILTER))).contains("codegen=COMPILE_FAILED"));
+  }
+
+  @Test
+  @Timeout(60)
+  void waitsForAStatementCompilingElsewhereAreBounded() throws Exception {
+    CodegenOptions options =
+        new CodegenOptions(
+            CodegenOptions.Mode.TIERED,
+            0,
+            16,
+            200_000,
+            Duration.ofMillis(200),
+            CodegenOptions.DEFAULT_DENSE_THRESHOLD,
+            false,
+            CodegenOptions.Fault.NONE);
+    StatementStages stages = prepare(options, INT64_FILTER);
+    CountDownLatch held = new CountDownLatch(1);
+    CountDownLatch release = new CountDownLatch(1);
+    ExecutorService holder = Executors.newSingleThreadExecutor();
+    try {
+      Future<?> holding =
+          holder.submit(
+              () -> {
+                stages.compileLock().lock();
+                try {
+                  held.countDown();
+                  release.await(30, TimeUnit.SECONDS);
+                } catch (InterruptedException e) {
+                  Thread.currentThread().interrupt();
+                } finally {
+                  stages.compileLock().unlock();
+                }
+              });
+      assertTrue(held.await(10, TimeUnit.SECONDS));
+      long start = System.nanoTime();
+      StageBindings scalar = stages.bindingsForExecution();
+      assertTrue(scalar.isEmpty(), "the execution runs scalar instead of waiting");
+      assertEquals("NOT_COMPILED", scalar.reports().get(1).status());
+      IllegalStateException unavailable =
+          assertThrows(IllegalStateException.class, stages::explain);
+      assertTrue(unavailable.getMessage().contains("held its lock for more than"));
+      assertThrows(IllegalStateException.class, stages::regionStatus);
+      assertTrue(System.nanoTime() - start < TimeUnit.SECONDS.toNanos(10));
+      release.countDown();
+      holding.get(10, TimeUnit.SECONDS);
+      StageBindings compiled = stages.bindingsForExecution();
+      assertEquals("GENERATED", compiled.reports().get(1).status());
+      assertTrue(compiled.stageAt(1) != null);
+    } finally {
+      release.countDown();
+      holder.shutdownNow();
+      assertTrue(holder.awaitTermination(10, TimeUnit.SECONDS));
+    }
+  }
+}

@@ -6,6 +6,7 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.Validity;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
+import io.github.semyonsinchenko.ladybug4j.function.string.StringKernelPolicy;
 import io.github.semyonsinchenko.ladybug4j.function.string.StringKernels;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
@@ -44,18 +45,37 @@ public final class VectorHashFunctions {
   private static final ValueLayout.OfLong LONG_LE =
       ValueLayout.JAVA_LONG_UNALIGNED.withOrder(ByteOrder.LITTLE_ENDIAN);
 
+  private static final VectorSpecies<Long> LONGS = LongVector.SPECIES_PREFERRED;
+
   /**
-   * Whether hash joins take the vector internal-ID path by default: the policy row of the stage-21
-   * smoke measurement (design D13, D14), which recorded a 39 to 55 percent shorter 2048-row batch
-   * on the AVX2 measurement machine, above the 10 percent margin. {@code ExecutionOptions} can
+   * The machine of the stage-21 smoke measurement (design D13, D14): x86-64 Linux, JDK 25, 256-bit
+   * preferred species (AVX2). There the vector internal-ID path made a 2048-row batch 39 to 55
+   * percent shorter, above the 10 percent margin. No other machine has a measurement.
+   */
+  public static final StringKernelPolicy.MachineFacts VECTOR_ID_HASH_MEASURED =
+      new StringKernelPolicy.MachineFacts("x86_64-linux", 25, 256);
+
+  /**
+   * Whether hash joins take the vector internal-ID path by default on the running machine: only
+   * where the machine facts equal {@link #VECTOR_ID_HASH_MEASURED}. Every other machine, such as
+   * one with 128- or 512-bit species, defaults to the scalar path. {@code ExecutionOptions} can
    * switch it per execution.
    */
-  public static final boolean VECTOR_ID_HASH_DEFAULT = true;
+  public static final boolean VECTOR_ID_HASH_DEFAULT =
+      vectorIdHashMeasured(
+          new StringKernelPolicy.MachineFacts(
+              StringKernelPolicy.currentMachineFacts().cpu(),
+              Runtime.version().feature(),
+              LONGS.vectorBitSize()));
 
-  private static final VectorSpecies<Long> LONGS = LongVector.SPECIES_PREFERRED;
   private static final long MURMUR_MULTIPLIER = 0xd6e8feb86659fd93L;
 
   private VectorHashFunctions() {}
+
+  /** Whether {@code machine} has a measurement that recorded a benefit of the vector ID path. */
+  public static boolean vectorIdHashMeasured(StringKernelPolicy.MachineFacts machine) {
+    return VECTOR_ID_HASH_MEASURED.equals(machine);
+  }
 
   /**
    * Writes the native hash of every selected key into {@code hashOut} at the key's position.

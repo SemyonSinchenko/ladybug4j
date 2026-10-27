@@ -4,17 +4,22 @@ import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
 import java.nio.ByteOrder;
 import jdk.incubator.vector.ByteVector;
-import jdk.incubator.vector.VectorMask;
 import jdk.incubator.vector.VectorOperators;
 import jdk.incubator.vector.VectorSpecies;
 
 /**
- * Isolated Vector API implementations for confirmed-ASCII bytes. Masked loads use the caller's
- * segment plus offsets, so the row loops create no per-row or per-block slice objects.
+ * Isolated Vector API implementations for confirmed-ASCII bytes. Loads use the caller's segment
+ * plus offsets, so the row loops create no per-row or per-block slice objects.
+ *
+ * <p>Only unmasked full-vector loads that lie inside the operand are used; tails and short
+ * candidate checks compare bytes in scalar words. Masked byte loads have no AVX2 instruction, and
+ * C2's fallback for them, like a byte {@code indexInRange} mask, allocates per call wherever escape
+ * analysis cannot remove it, such as inside a generated stage.
  */
 public final class AsciiVectorKernels {
   public static final VectorSpecies<Byte> SPECIES = ByteVector.SPECIES_PREFERRED;
   private static final ByteOrder ORDER = ByteOrder.nativeOrder();
+  private static final ValueLayout.OfLong LONG_UNALIGNED = ValueLayout.JAVA_LONG_UNALIGNED;
 
   private AsciiVectorKernels() {}
 
@@ -64,14 +69,7 @@ public final class AsciiVectorKernels {
         return false;
       }
     }
-    int tail = leftLength - i;
-    boolean equal = true;
-    if (tail > 0) {
-      VectorMask<Byte> mask = SPECIES.indexInRange(0, tail);
-      ByteVector a = ByteVector.fromMemorySegment(SPECIES, left, leftOffset + i, ORDER, mask);
-      ByteVector b = ByteVector.fromMemorySegment(SPECIES, right, rightOffset + i, ORDER, mask);
-      equal = a.eq(b).or(mask.not()).allTrue();
-    }
+    boolean equal = scalarEquals(left, leftOffset + i, right, rightOffset + i, leftLength - i);
     StringKernels.recordBytesExamined(metrics, 2L * leftLength);
     return equal;
   }
@@ -107,11 +105,22 @@ public final class AsciiVectorKernels {
     search:
     while (blockStart <= lastStart) {
       int candidates = Math.min(lanes, lastStart - blockStart + 1);
-      VectorMask<Byte> inRange = SPECIES.indexInRange(0, candidates);
-      ByteVector values =
-          ByteVector.fromMemorySegment(
-              SPECIES, haystack, haystackOffset + blockStart, ORDER, inRange);
-      long candidateBits = values.eq(first).and(inRange).toLong();
+      long candidateBits;
+      if (blockStart + lanes <= haystackLength) {
+        ByteVector values =
+            ByteVector.fromMemorySegment(SPECIES, haystack, haystackOffset + blockStart, ORDER);
+        candidateBits = values.eq(first).toLong();
+        if (candidates < Long.SIZE) {
+          candidateBits &= (1L << candidates) - 1;
+        }
+      } else {
+        candidateBits = 0;
+        for (int lane = 0; lane < candidates; lane++) {
+          if (haystack.get(ValueLayout.JAVA_BYTE, haystackOffset + blockStart + lane) == first) {
+            candidateBits |= 1L << lane;
+          }
+        }
+      }
       examined += candidates;
       while (candidateBits != 0) {
         int lane = Long.numberOfTrailingZeros(candidateBits);
@@ -121,7 +130,7 @@ public final class AsciiVectorKernels {
           break search;
         }
         examined += 2L * (needleLength - 1);
-        if (boundedEquals(
+        if (scalarEquals(
             haystack, haystackOffset + candidate + 1, needle, needleOffset + 1, needleLength - 1)) {
           found = true;
           break search;
@@ -134,13 +143,22 @@ public final class AsciiVectorKernels {
     return found;
   }
 
-  private static boolean boundedEquals(
+  /** Whether {@code length} bytes are equal, eight bytes at a time and then byte by byte. */
+  private static boolean scalarEquals(
       MemorySegment left, long leftOffset, MemorySegment right, long rightOffset, int length) {
-    VectorMask<Byte> inRange = SPECIES.indexInRange(0, length);
-    ByteVector leftBlock = ByteVector.fromMemorySegment(SPECIES, left, leftOffset, ORDER, inRange);
-    ByteVector rightBlock =
-        ByteVector.fromMemorySegment(SPECIES, right, rightOffset, ORDER, inRange);
-    return leftBlock.eq(rightBlock).and(inRange).equals(inRange);
+    int i = 0;
+    for (; i + Long.BYTES <= length; i += Long.BYTES) {
+      if (left.get(LONG_UNALIGNED, leftOffset + i) != right.get(LONG_UNALIGNED, rightOffset + i)) {
+        return false;
+      }
+    }
+    for (; i < length; i++) {
+      if (left.get(ValueLayout.JAVA_BYTE, leftOffset + i)
+          != right.get(ValueLayout.JAVA_BYTE, rightOffset + i)) {
+        return false;
+      }
+    }
+    return true;
   }
 
   private static void requireAscii(StringEncodingFact left, StringEncodingFact right) {

@@ -76,7 +76,8 @@ public final class FunctionContracts {
           "AsciiVectorKernels",
           "LBJ-function-ascii-vector-kernels",
           Set.of(),
-          "bounded within-value equality and contains over confirmed ASCII bytes");
+          "bounded within-value equality and contains over confirmed ASCII bytes, with unmasked"
+              + " in-bounds vector loads and scalar tails");
 
   /** Dictionary-aware predicate evaluation. */
   public static final SupportEntry DICTIONARY_STRING_FILTER =
@@ -284,7 +285,9 @@ public final class FunctionContracts {
           "LBJ-function-vector-hash-functions",
           Set.of(),
           "v0.21.1 computeHash and left-to-right combineHash over selected BOOL, INT64, DATE, "
-              + "STRING, and INTERNAL_ID keys; null keys hash to NULL_HASH");
+              + "STRING, and INTERNAL_ID keys; null keys hash to NULL_HASH; a Vector API path for "
+              + "null-free INTERNAL_ID keys over ALL or dense bitmask selections, enabled by "
+              + "default only on the measured machine");
 
   /** Native key equality over position pairs. */
   public static final SupportEntry VECTOR_KEY_EQUALITY =

@@ -75,7 +75,7 @@ class StageIRTest {
 
   private static StageIR.Column plain(int chunk, int slot, PhysicalTypeId type) {
     return new StageIR.Column(
-        new DataPos(chunk, slot), LogicalTypeId.ANY, type, StageIR.Encoding.PLAIN, chunk);
+        new DataPos(chunk, slot), LogicalTypeId.ANY, type, true, StageIR.Encoding.PLAIN, chunk);
   }
 
   private static ExpressionStageRegion emptyRegion() {
@@ -172,6 +172,31 @@ class StageIRTest {
     StageIR.Node call = ir.nodes().get(2);
     assertEquals(0, call.domain());
     assertEquals(StageIR.Encoding.PLAIN, call.encoding());
+  }
+
+  @Test
+  void everyValueRecordsItsValiditySourceAndColumnsTheirNullability() {
+    StageIR ir = StageIRBuilder.build(benchmarkLike(5L, "Jamaica"));
+    for (StageIR.Node node : ir.nodes()) {
+      StageIR.ValiditySource expected =
+          switch (node.op()) {
+            case COLUMN -> StageIR.ValiditySource.INPUT_VALIDITY;
+            case LITERAL -> StageIR.ValiditySource.CONSTANT;
+            case CALL ->
+                node.kernel().implementation()
+                        == io.github.semyonsinchenko.ladybug4j.function.ScalarImplementation.AND
+                    ? StageIR.ValiditySource.KERNEL
+                    : StageIR.ValiditySource.PROPAGATED;
+            case UNSUPPORTED -> StageIR.ValiditySource.NONE;
+          };
+      assertEquals(expected, node.validitySource(), StageIR.name(node));
+    }
+    for (StageIR.Column column : ir.columns()) {
+      assertTrue(column.nullable(), "plan schemas record no nullability: " + column);
+    }
+    assertTrue(ir.canonical().contains("PROPAGATED"), ir.canonical());
+    assertTrue(ir.canonical().contains("KERNEL"), ir.canonical());
+    assertTrue(ir.canonical().contains("INT64 nullable PLAIN"), ir.canonical());
   }
 
   @Test

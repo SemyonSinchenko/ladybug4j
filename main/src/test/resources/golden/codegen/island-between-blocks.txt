@@ -1,6 +1,7 @@
 CODEGEN mode=eager verify=false denseThreshold=0.25 species N-bit LongVector/IntVector/ByteVector.SPECIES_N (machine)
 PIPELINE 0
   REGION #1 FILTER #2 FILTER #3 FILTER #4 PROJECTION
+    barriers #0 SCAN_NODE_TABLE before, #5 RESULT_COLLECTOR after
     status GENERATED
     domains d0=chunk 0
     run 0 vector block d0 species IntVector.SPECIES_N
@@ -13,5 +14,5 @@ PIPELINE 0
       n8 GREATER_THAN[INT64, INT64] inputs [6, 7] VECTOR_MASKED (INT64 lanes, masked tail) span 23..32
       refine n8 step 2 #3
     materialized none
-    selection ALL dense vector path; BITMASK at or above 0.25 selected masked vector path; INDEXED and sparser BITMASK scalar selected
-    class Stage_HASH cache MISS source 6473 chars
+    selection d0 ALL dense vector loop; BITMASK at or above 0.25 selected masked vector loop; INDEXED and sparser BITMASK scalar selected
+    class Stage_HASH cache MISS source 6468 chars

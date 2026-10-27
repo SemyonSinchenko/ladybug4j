@@ -2,7 +2,6 @@ package io.github.semyonsinchenko.ladybug4j.codegen.runtime;
 
 import io.github.semyonsinchenko.ladybug4j.expression.SourceRef;
 import io.github.semyonsinchenko.ladybug4j.function.string.Utf8Constant;
-import java.lang.foreign.MemorySegment;
 import java.util.List;
 
 /**
@@ -14,8 +13,6 @@ import java.util.List;
  * <p>Lifetime: immutable, bound per prepared statement ({@code IMMUTABLE_PLAN}); holds no buffer.
  */
 public final class StageConstants {
-
-  private static final MemorySegment EMPTY = MemorySegment.ofArray(new byte[0]);
 
   private final long[] longs;
   private final boolean[] valid;
@@ -70,11 +67,6 @@ public final class StageConstants {
   /** The Boolean value of slot {@code slot}; {@code false} for null. */
   public boolean booleanAt(int slot) {
     return longs[slot] != 0;
-  }
-
-  /** The bytes of the UTF-8 constant in slot {@code slot}; empty for null. */
-  public MemorySegment utf8Bytes(int slot) {
-    return objects[slot] instanceof Utf8Constant text ? text.bytes() : EMPTY;
   }
 
   /** The byte length of the UTF-8 constant in slot {@code slot}; zero for null. */

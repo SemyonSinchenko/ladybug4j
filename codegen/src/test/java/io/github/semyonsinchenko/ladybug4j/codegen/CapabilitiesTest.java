@@ -48,6 +48,7 @@ class CapabilitiesTest {
                 new DataPos(0, i),
                 LogicalTypeId.ANY,
                 type,
+                true,
                 flat ? StageIR.Encoding.FLAT : StageIR.Encoding.PLAIN,
                 domain));
         nodes.add(leaf(id, StageIR.Op.COLUMN, -1, columns.size() - 1, type, domain));

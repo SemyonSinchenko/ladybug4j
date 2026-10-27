@@ -14,6 +14,11 @@ import java.lang.foreign.MemorySegment;
  * outputs at base 0, flat batch values, and per-step results complete it. Every array is allocated
  * once at construction; refreshing allocates nothing.
  *
+ * <p>UTF-8 constants are worker-owned native copies of the statement's constant slots, made once
+ * when the state is created. A heap constant compared with a native column would make the shared
+ * Vector API load sites see two segment implementations, and C2 then falls back to allocating per
+ * row.
+ *
  * <p>The public signatures use only types a generated class may see: segments, primitives, and
  * arrays of them.
  *
@@ -56,6 +61,9 @@ public final class StageFrame {
   /** The surviving rows of each filter step's domain after the step. */
   public final long[] stepSelected;
 
+  /** Per constant slot: the native copy of a non-null UTF-8 constant, else an empty segment. */
+  public final MemorySegment[] utf8;
+
   /** Per string-template node: whether this batch takes the vector path, and rows evaluated. */
   public final boolean[] stringVector;
 
@@ -72,7 +80,8 @@ public final class StageFrame {
 
   /**
    * A frame for {@code inputs} columns, {@code domains} row domains of {@code words} mask words,
-   * and the given numbers of scratch columns, outputs, flat values, steps, and string nodes.
+   * and the given numbers of scratch columns, outputs, flat values, steps, string nodes, and
+   * constant slots.
    */
   public StageFrame(
       int inputs,
@@ -82,7 +91,8 @@ public final class StageFrame {
       int outputs,
       int batchValues,
       int steps,
-      int strings) {
+      int strings,
+      int slots) {
     data = segments(inputs);
     validity = segments(inputs);
     offsets = segments(inputs);
@@ -102,6 +112,7 @@ public final class StageFrame {
     batchValue = new long[batchValues];
     batchValid = new boolean[batchValues];
     stepSelected = new long[steps];
+    utf8 = segments(slots);
     stringVector = new boolean[strings];
     stringRows = new long[strings];
     droppedStep = -1;
@@ -135,6 +146,7 @@ public final class StageFrame {
     clear(scratchValidity);
     clear(outValues);
     clear(outValidity);
+    clear(utf8);
   }
 
   private static MemorySegment[] segments(int count) {

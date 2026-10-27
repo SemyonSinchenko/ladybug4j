@@ -24,12 +24,36 @@ import org.codehaus.janino.SimpleCompiler;
  */
 final class StageCompiler {
 
-  /** One compilation's outcome: a factory, or a fallback reason with its detail. */
+  /**
+   * One compilation's outcome: a factory, or a fallback reason with its detail, and in both cases
+   * the source size and the render and compile times. It keeps no source text, so a cached outcome
+   * costs only its class.
+   */
   record Outcome(
-      CompiledStageFactory factory, FallbackReason failure, String detail, String source) {
+      CompiledStageFactory factory,
+      FallbackReason failure,
+      String detail,
+      int sourceChars,
+      long renderNanos,
+      long compileNanos) {
 
-    static Outcome failed(FallbackReason reason, String detail, String source) {
-      return new Outcome(null, reason, detail, source);
+    static Outcome compiled(CompiledStageFactory factory) {
+      return new Outcome(
+          factory,
+          null,
+          null,
+          factory.sourceChars(),
+          factory.renderNanos(),
+          factory.compileNanos());
+    }
+
+    static Outcome failed(
+        FallbackReason reason,
+        String detail,
+        int sourceChars,
+        long renderNanos,
+        long compileNanos) {
+      return new Outcome(null, reason, detail, sourceChars, renderNanos, compileNanos);
     }
   }
 
@@ -43,7 +67,9 @@ final class StageCompiler {
       return Outcome.failed(
           FallbackReason.SOURCE_BUDGET,
           source.length() + " source characters exceed the budget of " + maxSourceChars,
-          source);
+          source.length(),
+          renderNanos,
+          0);
     }
     long start = System.nanoTime();
     try {
@@ -55,14 +81,16 @@ final class StageCompiler {
           compiler.getClassLoader().loadClass(CodegenTemplates.PACKAGE + "." + simpleName);
       audit(type);
       Constructor<?> constructor = type.getConstructor(StageConstants.class);
-      return new Outcome(
+      return Outcome.compiled(
           new CompiledStageFactory(
-              type, constructor, source.length(), renderNanos, System.nanoTime() - start),
-          null,
-          null,
-          source);
+              type, constructor, source.length(), renderNanos, System.nanoTime() - start));
     } catch (Exception | LinkageError failure) {
-      return Outcome.failed(FallbackReason.COMPILE_FAILED, String.valueOf(failure), source);
+      return Outcome.failed(
+          FallbackReason.COMPILE_FAILED,
+          String.valueOf(failure),
+          source.length(),
+          renderNanos,
+          System.nanoTime() - start);
     }
   }
 

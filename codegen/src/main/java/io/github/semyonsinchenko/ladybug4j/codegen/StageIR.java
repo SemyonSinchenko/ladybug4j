@@ -20,7 +20,8 @@ import java.util.Map;
  * The typed, validated SSA form of one expression-stage region of an already mapped pipeline: its
  * input columns, its nodes in scalar post-order, the selection refinements and column writes of its
  * steps, and a typed constant slot table. Every value carries its logical and physical type,
- * nullability, encoding, row domain, side effect, error behavior, source span, and last use.
+ * nullability, validity source, encoding, row domain, side effect, error behavior, source span, and
+ * last use.
  *
  * <p>Construction validates the IR: types against kernel descriptors, SSA order, row domains (the
  * unflat inputs of a call share one domain, as the scalar function evaluator requires), slot types,
@@ -57,6 +58,20 @@ public final class StageIR {
     UNSUPPORTED
   }
 
+  /** Where a value's validity comes from. */
+  public enum ValiditySource {
+    /** The validity buffer of the input vector the column reads. */
+    INPUT_VALIDITY,
+    /** The literal: always valid, or always null for a null literal. */
+    CONSTANT,
+    /** The conjunction of the inputs' validity ({@code PROPAGATE} null rule). */
+    PROPAGATED,
+    /** Computed by the kernel from its inputs' values and validity, such as three-valued AND. */
+    KERNEL,
+    /** An unsupported node, which is never rendered. */
+    NONE
+  }
+
   /** The type of a constant slot. */
   public enum SlotType {
     LONG,
@@ -69,12 +84,16 @@ public final class StageIR {
   /**
    * One input vector the stage reads.
    *
+   * @param nullable whether the column may hold nulls. Plan schemas record no nullability, so every
+   *     column is nullable here; a batch whose vector reports no nulls takes the null-free path at
+   *     run time without changing the generated class.
    * @param domain the chunk position for a plain column, {@link #FLAT} for a flat one
    */
   public record Column(
       DataPos position,
       LogicalTypeId logicalType,
       PhysicalTypeId physicalType,
+      boolean nullable,
       Encoding encoding,
       int domain) {}
 
@@ -114,6 +133,19 @@ public final class StageIR {
     /** Whether the node can raise an evaluation error. */
     public boolean fallible() {
       return errorBehavior != ErrorBehavior.NEVER;
+    }
+
+    /** Where the node's validity comes from, by its operation and the kernel's null rule. */
+    public ValiditySource validitySource() {
+      return switch (op) {
+        case COLUMN -> ValiditySource.INPUT_VALIDITY;
+        case LITERAL -> ValiditySource.CONSTANT;
+        case CALL ->
+            kernel.nullRule() == NullRule.PROPAGATE
+                ? ValiditySource.PROPAGATED
+                : ValiditySource.KERNEL;
+        case UNSUPPORTED -> ValiditySource.NONE;
+      };
     }
 
     /** Whether the node is a leaf, evaluated by no code of its own. */
@@ -314,7 +346,9 @@ public final class StageIR {
       throw invariant(name(node) + " reads the missing column i" + node.column());
     }
     Column column = columns.get(node.column());
-    if (column.physicalType() != node.physicalType() || column.domain() != node.domain()) {
+    if (column.physicalType() != node.physicalType()
+        || column.domain() != node.domain()
+        || column.nullable() != node.nullable()) {
       throw invariant(name(node) + " does not match its column " + column);
     }
     if ((column.encoding() == Encoding.FLAT) != (column.domain() == FLAT)) {
@@ -515,7 +549,7 @@ public final class StageIR {
           .append(i)
           .append(' ')
           .append(column.physicalType())
-          .append(' ')
+          .append(column.nullable() ? " nullable " : " valid ")
           .append(column.encoding())
           .append(' ')
           .append(domain(column.domain(), denseDomains))
@@ -547,6 +581,8 @@ public final class StageIR {
           .append(" -> ")
           .append(node.physicalType())
           .append(node.nullable() ? " nullable " : " valid ")
+          .append(node.validitySource())
+          .append(' ')
           .append(domain(node.domain(), denseDomains))
           .append(" step")
           .append(node.step())

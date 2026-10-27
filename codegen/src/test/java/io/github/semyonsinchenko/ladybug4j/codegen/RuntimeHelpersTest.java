@@ -37,7 +37,7 @@ class RuntimeHelpersTest {
 
   @Test
   void resettingTheFrameBetweenBatchesAllocatesNothing() {
-    StageFrame frame = new StageFrame(4, 2, 32, 2, 2, 2, 4, 1);
+    StageFrame frame = new StageFrame(4, 2, 32, 2, 2, 2, 4, 1, 3);
     long bytes =
         AllocationBudget.bytesPerIteration(
             2_000,

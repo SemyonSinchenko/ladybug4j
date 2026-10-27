@@ -2,6 +2,7 @@ package io.github.semyonsinchenko.ladybug4j.codegen;
 
 import io.github.semyonsinchenko.ladybug4j.codegen.runtime.StringOps;
 import io.github.semyonsinchenko.ladybug4j.codegen.runtime.VectorOps;
+import io.github.semyonsinchenko.ladybug4j.function.scalar.DateParser;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -20,9 +21,6 @@ import java.util.HexFormat;
  * <p>Lifetime: immutable.
  */
 final class StageCacheKey {
-
-  /** The date conversion semantics version: {@code DateParser} of stage 18. */
-  static final int DATE_SEMANTICS_VERSION = 1;
 
   private final String text;
   private final int hash;
@@ -43,7 +41,7 @@ final class StageCacheKey {
             + " string-ops="
             + StringOps.VERSION
             + " date="
-            + DATE_SEMANTICS_VERSION
+            + DateParser.SEMANTICS_VERSION
             + "\njdk="
             + Runtime.version().feature()
             + " vector-module="

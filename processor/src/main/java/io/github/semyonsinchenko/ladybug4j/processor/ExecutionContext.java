@@ -129,6 +129,10 @@ public final class ExecutionContext {
     this.plan = plan;
     sharedStates = new OperatorSharedState[plan.operatorCount()];
     profile = new QueryProfile(plan.operatorCount(), plan.pipelines().size());
+    for (var region : stageBindings.reports().entrySet()) {
+      profile.recordRegion(
+          region.getKey(), region.getValue().status(), region.getValue().compileNanos());
+    }
     deadlineNanos = System.nanoTime() + options.queryTimeout().toNanos();
   }
 

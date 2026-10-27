@@ -14,7 +14,7 @@ import java.util.List;
  * cannot be generated keeps its fallback reason and runs on its scalar evaluators.
  *
  * <p>Lifetime: one prepared statement; the compile fields are written once under the statement's
- * lock before any execution reads them.
+ * lock and published to executions through the statement's volatile bindings.
  */
 final class RegionCompilation {
 
@@ -33,6 +33,7 @@ final class RegionCompilation {
   CompiledStageFactory factory;
   GeneratedRegionStage stage;
   long renderNanos;
+  long compileNanos;
   int sourceChars;
 
   private RegionCompilation(
@@ -62,20 +63,29 @@ final class RegionCompilation {
       return new RegionCompilation(
           pipeline, region, null, List.of(), null, FallbackReason.INELIGIBLE, invalid.getMessage());
     }
+    if (ir.events().isEmpty()) {
+      return new RegionCompilation(
+          pipeline,
+          region,
+          ir,
+          List.of(),
+          null,
+          FallbackReason.EMPTY,
+          "no expression is evaluated; the operators pass batches through");
+    }
     List<Capabilities.Classification> classes = Capabilities.classify(ir, policy);
     for (StageIR.Node node : ir.nodes()) {
       Capabilities.Classification classification = classes.get(node.id());
-      if (classification.nodeClass() == NodeClass.UNSUPPORTED
-          || classification.nodeClass() == NodeClass.SIDE_EFFECT) {
+      if (!classification.nodeClass().supported()) {
         return new RegionCompilation(
             pipeline,
             region,
             ir,
             classes,
             null,
-            classification.nodeClass() == NodeClass.UNSUPPORTED
-                ? FallbackReason.UNSUPPORTED_NODE
-                : FallbackReason.SIDE_EFFECT,
+            classification.nodeClass() == NodeClass.SIDE_EFFECT
+                ? FallbackReason.SIDE_EFFECT
+                : FallbackReason.UNSUPPORTED_NODE,
             StageIR.name(node) + ": " + classification.reason());
       }
     }
@@ -109,8 +119,9 @@ final class RegionCompilation {
   }
 
   /**
-   * Compiles or fetches the region's class and binds it to the statement's constants. A failure
-   * records its reason and leaves the region scalar.
+   * Compiles or fetches the region's class and binds it to the statement's constants. Rendering
+   * happens only on a cache miss. Any failure, including one while rendering or binding, records
+   * its reason and leaves the region scalar; it never fails the statement.
    */
   void compile(
       StageCache cache,
@@ -122,21 +133,8 @@ final class RegionCompilation {
       return;
     }
     key = StageCacheKey.of(ir, policy, options);
-    String className = key.className();
-    long renderStart = System.nanoTime();
-    String source = CodegenTemplates.render(ir, partition, classes, policy, className);
-    renderNanos = System.nanoTime() - renderStart;
-    sourceChars = source.length();
-    long rendered = renderNanos;
     StageCache.Lookup lookup =
-        cache.getOrCompile(
-            key,
-            () ->
-                options.fault() == CodegenOptions.Fault.COMPILE_FAILURE
-                    ? StageCompiler.Outcome.failed(
-                        FallbackReason.COMPILE_FAILED, "injected compile failure", source)
-                    : StageCompiler.compile(source, className, options.maxSourceChars(), rendered),
-            options.compileTimeout());
+        cache.getOrCompile(key, () -> renderAndCompile(options, policy), options.compileTimeout());
     cacheStatus = lookup.status();
     if (lookup.status() == StageCache.Status.TIMEOUT) {
       compileFailure = FallbackReason.COMPILE_TIMEOUT;
@@ -144,19 +142,58 @@ final class RegionCompilation {
       return;
     }
     StageCompiler.Outcome outcome = lookup.outcome();
+    sourceChars = outcome.sourceChars();
+    if (lookup.status() == StageCache.Status.MISS) {
+      renderNanos = outcome.renderNanos();
+      compileNanos = outcome.compileNanos();
+    }
     if (outcome.factory() == null) {
       compileFailure = outcome.failure();
       compileDetail = outcome.detail();
       return;
     }
-    factory = outcome.factory();
-    CompiledStage compiled = factory.create(constants(ir));
-    if (options.fault() == CodegenOptions.Fault.WRONG_RESULT) {
-      compiled = new DroppingStage(compiled);
+    try {
+      CompiledStage compiled = outcome.factory().create(constants(ir));
+      if (options.fault() == CodegenOptions.Fault.WRONG_RESULT) {
+        compiled = new DroppingStage(compiled);
+      }
+      stage =
+          new GeneratedRegionStage(
+              ir, partition, compiled, options.denseThreshold(), stringPolicy, machine);
+      factory = outcome.factory();
+    } catch (RuntimeException failure) {
+      compileFailure = FallbackReason.COMPILE_FAILED;
+      compileDetail = "binding the compiled class failed: " + failure;
     }
-    stage =
-        new GeneratedRegionStage(
-            ir, partition, compiled, options.denseThreshold(), stringPolicy, machine);
+  }
+
+  /** The cache-miss work: renders the source and compiles it, or injects a compile failure. */
+  private StageCompiler.Outcome renderAndCompile(CodegenOptions options, SpeciesPolicy policy) {
+    String className = key.className();
+    long renderStart = System.nanoTime();
+    String source;
+    try {
+      source = CodegenTemplates.render(ir, partition, classes, policy, className);
+    } catch (RuntimeException failure) {
+      return StageCompiler.Outcome.failed(
+          FallbackReason.COMPILE_FAILED,
+          "rendering failed: " + failure,
+          0,
+          System.nanoTime() - renderStart,
+          0);
+    }
+    long rendered = System.nanoTime() - renderStart;
+    StageCompiler.Outcome outcome =
+        StageCompiler.compile(source, className, options.maxSourceChars(), rendered);
+    if (options.fault() == CodegenOptions.Fault.COMPILE_FAILURE) {
+      return StageCompiler.Outcome.failed(
+          FallbackReason.COMPILE_FAILED,
+          "injected compile failure",
+          outcome.sourceChars(),
+          outcome.renderNanos(),
+          outcome.compileNanos());
+    }
+    return outcome;
   }
 
   /** The constants of {@code ir}'s slots. */

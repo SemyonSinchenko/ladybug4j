@@ -12,6 +12,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionForm;
@@ -221,6 +222,46 @@ class CodegenTemplatesTest {
             options);
     assertEquals(five, nine);
     assertEquals(five.className(), nine.className());
+    // Through one cache, the second region hits and shares the first one's class.
+    StageCache cache = new StageCache(4);
+    RegionCompilation first = literalFilter(5L);
+    RegionCompilation second = literalFilter(9L);
+    for (RegionCompilation compilation : List.of(first, second)) {
+      compilation.compile(
+          cache,
+          options,
+          SpeciesPolicy.current(),
+          new io.github.semyonsinchenko.ladybug4j.function.string.StringKernelPolicy(),
+          io.github.semyonsinchenko.ladybug4j.function.string.StringKernelPolicy
+              .currentMachineFacts());
+    }
+    assertEquals(StageCache.Status.MISS, first.cacheStatus);
+    assertEquals(StageCache.Status.HIT, second.cacheStatus);
+    assertSame(first.factory.type(), second.factory.type());
+    assertEquals(List.of(5L), constants(first));
+    assertEquals(List.of(9L), constants(second));
+  }
+
+  private static RegionCompilation literalFilter(long value) {
+    return RegionCompilation.analyze(
+        null,
+        region(
+            filter(
+                1,
+                call(
+                    "GREATER_THAN",
+                    ref(LogicalTypeId.INT64, 0, 0),
+                    literal(LogicalTypeId.INT64, value)),
+                0)),
+        SpeciesPolicy.current());
+  }
+
+  private static List<Object> constants(RegionCompilation compilation) {
+    List<Object> values = new java.util.ArrayList<>();
+    for (StageIR.Slot slot : compilation.ir.slots()) {
+      values.add(slot.value());
+    }
+    return values;
   }
 
   /** Data positions never reach the source: frame indices do. */

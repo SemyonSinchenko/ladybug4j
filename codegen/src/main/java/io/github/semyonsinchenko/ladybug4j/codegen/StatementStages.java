@@ -9,6 +9,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.locks.ReentrantLock;
 
 /**
  * The code generation state of one prepared statement: one {@link RegionCompilation} per region,
@@ -20,6 +23,11 @@ import java.util.Map;
  * its bindings; a compilation never affects an execution that already started. A compile failure
  * binds the region to scalar permanently for the statement and records the reason.
  *
+ * <p>Compilation runs under the statement's lock, and every wait for that lock is bounded by the
+ * compile timeout. An execution that cannot get the lock in time runs on the bindings published so
+ * far, which are scalar until the compilation finishes; the report and status accessors fail with
+ * an {@link IllegalStateException} instead of waiting longer.
+ *
  * <p>Lifetime: one prepared statement ({@code IMMUTABLE_PLAN} after compilation); thread-safe, so
  * one statement may run from several connections at once.
  */
@@ -28,22 +36,34 @@ public final class StatementStages {
   private final CodegenBackend backend;
   private final PhysicalPlan plan;
   private final List<RegionCompilation> regions;
-  private int executions;
-  private boolean compiled;
-  private StageBindings bindings = StageBindings.NONE;
+  private final ReentrantLock lock = new ReentrantLock();
+  private final AtomicLong executions = new AtomicLong();
+  private volatile boolean compiled;
+  private volatile StageBindings bindings;
 
   StatementStages(CodegenBackend backend, PhysicalPlan plan, List<RegionCompilation> regions) {
     this.backend = backend;
     this.plan = plan;
     this.regions = List.copyOf(regions);
+    this.bindings = new StageBindings(Map.of(), reports());
   }
 
-  /** Compiles every eligible region once and builds the bindings. */
-  synchronized void compile() {
+  /** Compiles every eligible region once and publishes the bindings. */
+  void compile() {
+    if (!acquire()) {
+      return;
+    }
+    try {
+      compileLocked();
+    } finally {
+      lock.unlock();
+    }
+  }
+
+  private void compileLocked() {
     if (compiled) {
       return;
     }
-    compiled = true;
     Map<Integer, RegionStage> bound = new LinkedHashMap<>();
     for (RegionCompilation region : regions) {
       backend.compile(region);
@@ -55,19 +75,20 @@ public final class StatementStages {
         bound.put(region.region.operatorIds().getFirst(), stage);
       }
     }
-    bindings = new StageBindings(bound);
+    bindings = new StageBindings(bound, reports());
+    compiled = true;
   }
 
   /**
    * The bindings of the execution that is starting: counts it and, in tiered mode at the threshold,
-   * compiles first. Interpreted mode always returns {@link StageBindings#NONE}.
+   * compiles first. Interpreted mode always binds no region.
    */
-  public synchronized StageBindings bindingsForExecution() {
-    executions++;
+  public StageBindings bindingsForExecution() {
+    long execution = executions.incrementAndGet();
     CodegenOptions options = backend.options();
     if (options.mode() == CodegenOptions.Mode.TIERED
         && !compiled
-        && executions > options.tieredThreshold()) {
+        && execution > options.tieredThreshold()) {
       compile();
     }
     return bindings;
@@ -76,13 +97,31 @@ public final class StatementStages {
   /**
    * Each region's status by its first operator ID: {@code GENERATED}, {@code NOT_COMPILED}, or its
    * fallback reason.
+   *
+   * @throws IllegalStateException if a compilation of the statement holds its lock for longer than
+   *     the compile timeout
    */
-  public synchronized Map<Integer, String> regionStatus() {
-    Map<Integer, String> status = new LinkedHashMap<>();
-    for (RegionCompilation region : regions) {
-      status.put(region.region.operatorIds().getFirst(), status(region));
+  public Map<Integer, String> regionStatus() {
+    requireLock("region status");
+    try {
+      Map<Integer, String> status = new LinkedHashMap<>();
+      for (RegionCompilation region : regions) {
+        status.put(region.region.operatorIds().getFirst(), status(region));
+      }
+      return status;
+    } finally {
+      lock.unlock();
     }
-    return status;
+  }
+
+  private Map<Integer, StageBindings.RegionReport> reports() {
+    Map<Integer, StageBindings.RegionReport> reports = new LinkedHashMap<>();
+    for (RegionCompilation region : regions) {
+      reports.put(
+          region.region.operatorIds().getFirst(),
+          new StageBindings.RegionReport(status(region), region.compileNanos));
+    }
+    return reports;
   }
 
   private static String status(RegionCompilation region) {
@@ -93,13 +132,51 @@ public final class StatementStages {
     return fallback == null ? "NOT_COMPILED" : fallback.name();
   }
 
+  /** The lock compilations hold; tests hold it to exercise the bounded waits. */
+  ReentrantLock compileLock() {
+    return lock;
+  }
+
+  private boolean acquire() {
+    try {
+      return lock.tryLock(backend.options().compileTimeout().toNanos(), TimeUnit.NANOSECONDS);
+    } catch (InterruptedException interrupted) {
+      Thread.currentThread().interrupt();
+      return false;
+    }
+  }
+
+  private void requireLock(String what) {
+    if (!acquire()) {
+      throw new IllegalStateException(
+          "the "
+              + what
+              + " of this statement is unavailable: a compilation held its lock for more than "
+              + backend.options().compileTimeout());
+    }
+  }
+
   /**
-   * The code generation report (design D11): per pipeline and region, the covered operators, row
-   * domains, every run with its nodes, classes, and species, the string path policy, selection
-   * handling, materialized values, and the status, cache status, source size, and render and
-   * compile times. Timing fields are on lines of their own starting with {@code time}.
+   * The code generation report (design D11): per pipeline and region, the covered operators, the
+   * barriers before and after it, row domains, every run with its nodes, classes, and species,
+   * materialized values, selection handling per row domain, the string path of each string node,
+   * and the status, cache status ({@code HIT}, {@code MISS}, {@code TIMEOUT}, {@code FAILED}, or
+   * {@code NOT_COMPILED}), source size, and this statement's render and compile times. Timing
+   * fields are on lines of their own starting with {@code time}.
+   *
+   * @throws IllegalStateException if a compilation of the statement holds its lock for longer than
+   *     the compile timeout
    */
-  public synchronized String explain() {
+  public String explain() {
+    requireLock("code generation report");
+    try {
+      return explainLocked();
+    } finally {
+      lock.unlock();
+    }
+  }
+
+  private String explainLocked() {
     StringBuilder out = new StringBuilder();
     CodegenOptions options = backend.options();
     out.append("CODEGEN mode=")
@@ -129,6 +206,9 @@ public final class StatementStages {
       out.append(" #").append(operator).append(' ').append(physical.type().name());
     }
     out.append('\n');
+    if (region.pipeline != null) {
+      boundaries(region, out);
+    }
     out.append("    status ").append(status(region));
     FallbackReason fallback = region.fallback();
     if (fallback != null) {
@@ -202,29 +282,109 @@ public final class StatementStages {
             .append(write.operatorId())
             .append('\n');
       }
-      out.append("    selection ALL dense vector path; BITMASK at or above ")
-          .append(backend.options().denseThreshold())
-          .append(" selected masked vector path; INDEXED and sparser BITMASK scalar selected\n");
-      if (!CodegenTemplates.stringTemplateNodes(ir).isEmpty()) {
-        out.append(
-            "    strings StringKernelPolicy per batch and node; unconfirmed inputs scalar\n");
-      }
+      selection(region, out);
+      strings(region, out);
     }
     if (region.key != null) {
       out.append("    class ")
           .append(region.key.className())
           .append(" cache ")
-          .append(region.cacheStatus == null ? "NOT_COMPILED" : region.cacheStatus.name())
+          .append(cacheStatus(region))
           .append(" source ")
           .append(region.sourceChars)
           .append(" chars\n");
-      out.append("    time render ").append(millis(region.renderNanos)).append(" ms\n");
+      boolean hit = region.cacheStatus == StageCache.Status.HIT;
+      out.append("    time render ")
+          .append(millis(region.renderNanos))
+          .append(hit ? " ms (cache hit, not rendered)\n" : " ms\n");
       out.append("    time compile ")
-          .append(region.factory == null ? "-" : millis(region.factory.compileNanos()))
-          .append(" ms\n");
+          .append(millis(region.compileNanos))
+          .append(hit ? " ms (cache hit, not compiled)\n" : " ms\n");
     } else if (region.eligible()) {
       out.append("    cache NOT_COMPILED\n");
     }
+  }
+
+  /** The barriers that end the region: the operators before and after it in its pipeline. */
+  private static void boundaries(RegionCompilation region, StringBuilder out) {
+    List<PhysicalOperator> operators = region.pipeline.operators();
+    int first = -1;
+    int last = -1;
+    for (int i = 0; i < operators.size(); i++) {
+      if (region.region.operatorIds().contains(operators.get(i).id())) {
+        first = first < 0 ? i : first;
+        last = i;
+      }
+    }
+    out.append("    barriers ")
+        .append(first > 0 ? barrier(operators.get(first - 1)) : "none")
+        .append(" before, ")
+        .append(
+            last >= 0 && last + 1 < operators.size() ? barrier(operators.get(last + 1)) : "none")
+        .append(" after\n");
+  }
+
+  private static String barrier(PhysicalOperator operator) {
+    return "#" + operator.id() + ' ' + operator.type().name();
+  }
+
+  /**
+   * The selection handling of each row domain: a domain with a vector block takes the dense or
+   * masked vector loop for {@code ALL} and dense bitmasks, and the scalar selected loop otherwise;
+   * a domain without one evaluates every node per selected row.
+   */
+  private void selection(RegionCompilation region, StringBuilder out) {
+    StageIR ir = region.ir;
+    for (int d = 0; d < ir.domains().size(); d++) {
+      boolean vector = false;
+      for (Partition.Run run : region.partition.runs()) {
+        vector |= run.kind() == Partition.Kind.VECTOR && run.domain() == ir.domains().get(d);
+      }
+      out.append("    selection d").append(d);
+      if (vector) {
+        out.append(" ALL dense vector loop; BITMASK at or above ")
+            .append(backend.options().denseThreshold())
+            .append(" selected masked vector loop; INDEXED and sparser BITMASK scalar selected\n");
+      } else {
+        out.append(" no vector block; every form scalar selected per row\n");
+      }
+    }
+    if (ir.domains().isEmpty()) {
+      out.append("    selection flat only; once per batch\n");
+    }
+  }
+
+  /** The string path of each string equality or containment node of the region. */
+  private static void strings(RegionCompilation region, StringBuilder out) {
+    StageIR ir = region.ir;
+    for (int node : CodegenTemplates.stringTemplateNodes(ir)) {
+      StageIR.Node call = ir.nodes().get(node);
+      StageIR.Node left = ir.nodes().get(call.inputs().get(0));
+      StageIR.Node column =
+          left.op() == StageIR.Op.LITERAL ? ir.nodes().get(call.inputs().get(1)) : left;
+      String fact =
+          region.stage != null ? region.stage.inputFact(column.column()).name() : "UNKNOWN";
+      out.append("    string n")
+          .append(node)
+          .append(' ')
+          .append(call.kernel().implementation())
+          .append(" input i")
+          .append(column.column())
+          .append(" fact ")
+          .append(fact)
+          .append(
+              fact.equals("UNKNOWN")
+                  ? ": scalar byte path (no producer confirms ASCII)\n"
+                  : ": StringKernelPolicy decides per batch\n");
+    }
+  }
+
+  private static String cacheStatus(RegionCompilation region) {
+    if (region.compileFailure == FallbackReason.COMPILE_FAILED
+        || region.compileFailure == FallbackReason.SOURCE_BUDGET) {
+      return "FAILED";
+    }
+    return region.cacheStatus == null ? "NOT_COMPILED" : region.cacheStatus.name();
   }
 
   private String runSpecies(RegionCompilation region, Partition.Run run) {

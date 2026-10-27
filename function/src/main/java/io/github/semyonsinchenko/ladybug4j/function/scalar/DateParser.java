@@ -18,6 +18,12 @@ import java.time.LocalDate;
  */
 public final class DateParser {
 
+  /**
+   * The version of the parsing and formatting semantics; any behavior change bumps it, so generated
+   * stages that call this parser are compiled again.
+   */
+  public static final int SEMANTICS_VERSION = 1;
+
   /** Native {@code Date::MIN_YEAR}. */
   public static final int MIN_YEAR = -290307;
 

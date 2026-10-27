@@ -43,7 +43,7 @@ class StageCacheTest {
   }
 
   private static StageCompiler.Outcome outcome(String detail) {
-    return StageCompiler.Outcome.failed(FallbackReason.COMPILE_FAILED, detail, "");
+    return StageCompiler.Outcome.failed(FallbackReason.COMPILE_FAILED, detail, 0, 0, 0);
   }
 
   @Test
@@ -164,6 +164,78 @@ class StageCacheTest {
       }
       assertEquals(1, compiles.get());
     } finally {
+      pool.shutdownNow();
+      assertTrue(pool.awaitTermination(10, TimeUnit.SECONDS));
+    }
+  }
+
+  @Test
+  void aThrowingCompilationIsACachedFailureNotAnException() {
+    StageCache cache = new StageCache(8);
+    StageCacheKey key = new StageCacheKey("throws", 1);
+    StageCache.Lookup lookup =
+        cache.getOrCompile(
+            key,
+            () -> {
+              throw new IllegalStateException("renderer bug");
+            },
+            WAIT);
+    assertEquals(StageCache.Status.MISS, lookup.status());
+    assertEquals(FallbackReason.COMPILE_FAILED, lookup.outcome().failure());
+    assertTrue(lookup.outcome().detail().contains("renderer bug"));
+    StageCache.Lookup again = cache.getOrCompile(key, () -> outcome("x"), WAIT);
+    assertEquals(StageCache.Status.HIT, again.status());
+    assertSame(lookup.outcome(), again.outcome());
+  }
+
+  @Test
+  @Timeout(60)
+  void aWaiterOnACompilationEndingInAnErrorGetsAFailedOutcome() throws Exception {
+    StageCache cache = new StageCache(8);
+    StageCacheKey key = new StageCacheKey("error", 1);
+    CountDownLatch started = new CountDownLatch(1);
+    CountDownLatch release = new CountDownLatch(1);
+    ExecutorService pool = Executors.newFixedThreadPool(2);
+    try {
+      Future<StageCache.Lookup> owner =
+          pool.submit(
+              () ->
+                  cache.getOrCompile(
+                      key,
+                      () -> {
+                        started.countDown();
+                        try {
+                          release.await(30, TimeUnit.SECONDS);
+                        } catch (InterruptedException e) {
+                          Thread.currentThread().interrupt();
+                        }
+                        throw new StackOverflowError("deep template");
+                      },
+                      WAIT));
+      assertTrue(started.await(10, TimeUnit.SECONDS));
+      java.util.concurrent.atomic.AtomicReference<Thread> waiting =
+          new java.util.concurrent.atomic.AtomicReference<>();
+      Future<StageCache.Lookup> waiter =
+          pool.submit(
+              () -> {
+                waiting.set(Thread.currentThread());
+                return cache.getOrCompile(key, () -> outcome("dup"), WAIT);
+              });
+      long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+      while (waiting.get() == null || waiting.get().getState() != Thread.State.TIMED_WAITING) {
+        assertTrue(System.nanoTime() < deadline, "the waiter never parked on the entry");
+        Thread.onSpinWait();
+      }
+      release.countDown();
+      java.util.concurrent.ExecutionException ownerFailure =
+          org.junit.jupiter.api.Assertions.assertThrows(
+              java.util.concurrent.ExecutionException.class, () -> owner.get(10, TimeUnit.SECONDS));
+      assertTrue(ownerFailure.getCause() instanceof StackOverflowError);
+      StageCache.Lookup lookup = waiter.get(10, TimeUnit.SECONDS);
+      assertEquals(FallbackReason.COMPILE_FAILED, lookup.outcome().failure());
+      assertTrue(lookup.outcome().detail().contains("deep template"), lookup.outcome().detail());
+    } finally {
+      release.countDown();
       pool.shutdownNow();
       assertTrue(pool.awaitTermination(10, TimeUnit.SECONDS));
     }

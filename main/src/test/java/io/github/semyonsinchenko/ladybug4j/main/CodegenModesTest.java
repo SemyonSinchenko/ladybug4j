@@ -16,6 +16,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -164,32 +165,47 @@ class CodegenModesTest {
         Connection second = database.connect()) {
       PreparedStatement statement = first.prepare(FILTERS);
       int source = statement.plan().pipelines().getFirst().source().id();
+      List<Outcome> outcomes = new ArrayList<>();
+      // Executions 1 and 2 run scalar; 3 and 4 meet at the threshold from two connections.
+      outcomes.add(run(first, statement));
+      outcomes.add(run(second, statement));
       ExecutorService pool = Executors.newFixedThreadPool(2);
       try {
-        List<Future<Outcome>> outcomes = new ArrayList<>();
-        for (int i = 0; i < 6; i++) {
-          Connection connection = i % 2 == 0 ? first : second;
-          outcomes.add(
+        CyclicBarrier together = new CyclicBarrier(2);
+        List<Future<Outcome>> racing = new ArrayList<>();
+        for (Connection connection : List.of(first, second)) {
+          racing.add(
               pool.submit(
                   () -> {
-                    synchronized (connection) {
-                      return run(connection, statement);
-                    }
+                    together.await(30, TimeUnit.SECONDS);
+                    return run(connection, statement);
                   }));
         }
-        for (Future<Outcome> future : outcomes) {
-          Outcome outcome = future.get(60, TimeUnit.SECONDS);
-          assertEquals(expected, outcome.rows());
-          long generated = generatedBatches(outcome.profile(), statement.codegenStatus());
-          long pulled = outcome.profile().get(QueryProfile.Metric.BATCHES, source);
-          assertTrue(
-              generated == 0 || generated == pulled,
-              generated + " generated of " + pulled + " batches: one backend per execution");
+        for (Future<Outcome> future : racing) {
+          outcomes.add(future.get(60, TimeUnit.SECONDS));
         }
       } finally {
         pool.shutdownNow();
         assertTrue(pool.awaitTermination(30, TimeUnit.SECONDS));
       }
+      outcomes.add(run(first, statement));
+      int generatedExecutions = 0;
+      for (int i = 0; i < outcomes.size(); i++) {
+        Outcome outcome = outcomes.get(i);
+        assertEquals(expected, outcome.rows(), "execution " + (i + 1));
+        long generated = generatedBatches(outcome.profile(), statement.codegenStatus());
+        long pulled = outcome.profile().get(QueryProfile.Metric.BATCHES, source);
+        assertTrue(
+            generated == 0 || generated == pulled,
+            generated + " generated of " + pulled + " batches: one backend per execution");
+        if (i < 2) {
+          assertEquals(0, generated, "execution " + (i + 1) + " is below the threshold");
+        }
+        generatedExecutions += generated > 0 ? 1 : 0;
+      }
+      assertTrue(generatedExecutions >= 1, "the threshold compiled the statement");
+      long last = generatedBatches(outcomes.getLast().profile(), statement.codegenStatus());
+      assertTrue(last > 0, "every execution after the compilation runs generated");
     }
   }
 
@@ -220,6 +236,19 @@ class CodegenModesTest {
       assertEquals(0, generatedBatches(outcome.profile(), statement.codegenStatus()));
       String report = statement.explainCodegen();
       assertTrue(report.contains("status COMPILE_FAILED: injected compile failure"), report);
+      assertTrue(report.contains(" cache FAILED "), report);
+      // The failure and its compile time are in the execution profile too.
+      int failed = -1;
+      for (Map.Entry<Integer, String> region : statement.codegenStatus().entrySet()) {
+        if (region.getValue().equals("COMPILE_FAILED")) {
+          failed = region.getKey();
+        }
+      }
+      assertEquals("COMPILE_FAILED", outcome.profile().codegenStatus(failed));
+      assertTrue(outcome.profile().codegenCompileNanos(failed) > 0);
+      assertTrue(
+          outcome.profile().render(statement.plan()).contains("codegen=COMPILE_FAILED"),
+          outcome.profile().render(statement.plan()));
     }
   }
 

@@ -47,8 +47,9 @@ import java.util.List;
  *       operator.
  * </ul>
  *
- * <p>Scratch columns are one governed native allocation, sliced once. Per batch the state opens one
- * view per input and output (the documented shell allowance) and allocates nothing else.
+ * <p>Scratch columns and native copies of the UTF-8 constants are one governed native allocation,
+ * sliced once. Per batch the state opens one view per input and output (the documented shell
+ * allowance) and allocates nothing else.
  *
  * <p>Lifetime: one worker of one task ({@code WORKER_LOCAL}); {@link #close()} is idempotent and
  * releases every output vector, owned chunk, and scratch buffer exactly once. The compiled stage
@@ -79,6 +80,7 @@ final class GeneratedRegionState implements OperatorLocalState {
   private final int[] inputDomain;
   private final DataChunk[] domainChunks;
   private final boolean[] refined;
+  private final boolean[] vectorDomain;
   private final SelectionForm[] inputForm;
   private final long[] inputSelected;
   private final ValueVector[] outputs;
@@ -157,6 +159,12 @@ final class GeneratedRegionState implements OperatorLocalState {
         refined[ir.domainIndex(refine.domain())] = true;
       }
     }
+    vectorDomain = new boolean[domains];
+    for (Partition.Run run : plan.partition.runs()) {
+      if (run.kind() == Partition.Kind.VECTOR && run.domain() != StageIR.FLAT) {
+        vectorDomain[ir.domainIndex(run.domain())] = true;
+      }
+    }
     inputForm = new SelectionForm[domains];
     inputSelected = new long[domains];
     List<StageIR.WriteColumn> writes = ir.writes();
@@ -173,7 +181,8 @@ final class GeneratedRegionState implements OperatorLocalState {
             writes.size(),
             plan.partition.batch().size(),
             ir.region().steps().size(),
-            plan.strings.size());
+            plan.strings.size(),
+            ir.slots().size());
     strings = new StringOps(plan.stringPolicy, plan.machine);
     MemoryOwner owner = null;
     BufferLease lease = null;
@@ -182,8 +191,17 @@ final class GeneratedRegionState implements OperatorLocalState {
       for (int node : plan.partition.scratch()) {
         scratchBytes = MemorySizes.checkedAdd(scratchBytes, scratchBytes(ir.nodes().get(node)));
       }
-      if (scratchBytes > 0) {
-        owner = ScratchBuffers.allocate(scratchBytes, worker.governor(), worker.scope());
+      long columnBytes = scratchBytes;
+      boolean anyText = false;
+      for (StageIR.Slot slot : ir.slots()) {
+        if (slot.value() instanceof Utf8Constant text) {
+          scratchBytes = MemorySizes.checkedAdd(scratchBytes, text.length());
+          anyText = true;
+        }
+      }
+      if (scratchBytes > 0 || anyText) {
+        owner =
+            ScratchBuffers.allocate(Math.max(1, scratchBytes), worker.governor(), worker.scope());
         lease = owner.lease();
         long offset = 0;
         for (int s = 0; s < plan.partition.scratch().size(); s++) {
@@ -195,6 +213,15 @@ final class GeneratedRegionState implements OperatorLocalState {
           offset += values;
           frame.scratchValidity[s] = lease.segment().asSlice(offset, words);
           offset += words;
+        }
+        offset = columnBytes;
+        for (int slot = 0; slot < ir.slots().size(); slot++) {
+          if (ir.slots().get(slot).value() instanceof Utf8Constant text) {
+            MemorySegment copy = lease.segment().asSlice(offset, text.length());
+            copy.copyFrom(text.bytes());
+            frame.utf8[slot] = copy;
+            offset += text.length();
+          }
         }
       }
       for (StageIR.WriteColumn write : writes) {
@@ -579,8 +606,9 @@ final class GeneratedRegionState implements OperatorLocalState {
     }
     profile.add(QueryProfile.Metric.GENERATED_BATCHES, firstOperator, 1);
     for (int d = 0; d < domainChunks.length; d++) {
+      // A domain with no vector block evaluates every node per selected row, dense or not.
       profile.add(
-          frame.dense[d]
+          frame.dense[d] && vectorDomain[d]
               ? QueryProfile.Metric.VECTOR_ROWS
               : QueryProfile.Metric.SCALAR_SELECTED_ROWS,
           firstOperator,
@@ -589,6 +617,12 @@ final class GeneratedRegionState implements OperatorLocalState {
     profile.add(QueryProfile.Metric.ISLAND_ROWS, firstOperator, frame.islandRows);
     for (int k = 0; k < plan.strings.size(); k++) {
       strings.recordRows(frame.stringVector[k], frame.stringRows[k]);
+      profile.add(
+          frame.stringVector[k]
+              ? QueryProfile.Metric.STRING_VECTOR_ROWS
+              : QueryProfile.Metric.STRING_SCALAR_ROWS,
+          firstOperator,
+          frame.stringRows[k]);
     }
   }
 

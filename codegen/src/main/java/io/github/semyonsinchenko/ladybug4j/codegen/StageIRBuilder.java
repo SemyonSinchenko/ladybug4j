@@ -140,7 +140,7 @@ final class StageIRBuilder {
     int domain = flat ? StageIR.FLAT : position.chunkPosition();
     StageIR.Encoding encoding = flat ? StageIR.Encoding.FLAT : StageIR.Encoding.PLAIN;
     int column = columns.size();
-    columns.add(new StageIR.Column(position, reference.type(), physical, encoding, domain));
+    columns.add(new StageIR.Column(position, reference.type(), physical, true, encoding, domain));
     int id =
         node(
             StageIR.Op.COLUMN,

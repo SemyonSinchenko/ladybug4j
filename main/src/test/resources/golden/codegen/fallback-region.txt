@@ -1,5 +1,6 @@
 CODEGEN mode=eager verify=false denseThreshold=0.25 species N-bit LongVector/IntVector/ByteVector.SPECIES_N (machine)
 PIPELINE 0
   REGION #1 FILTER #2 PROJECTION
+    barriers #0 SCAN_NODE_TABLE before, #3 RESULT_COLLECTOR after
     status INELIGIBLE: projection #2 writes a constant or input column
     domains d0=chunk 0

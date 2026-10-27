@@ -75,6 +75,12 @@ public final class RegionHarness {
       int flatPosition,
       Object[][] values) {}
 
+  /**
+   * A null row whose data bytes still hold {@code garbage}, one of the other value kinds: the value
+   * is written first and its validity bit cleared after, so a result must not depend on it.
+   */
+  public record NullOver(Object garbage) {}
+
   /** One scripted batch: one entry per non-owned chunk. */
   public record Batch(List<ChunkBatch> chunks) {}
 
@@ -110,38 +116,10 @@ public final class RegionHarness {
   public static Run run(Spec spec, StageBindings bindings, int threads, int cancelAt) {
     MemoryGovernor governor = new MemoryGovernor(1L << 30, new MemoryMetrics());
     List<String> snapshots = Collections.synchronizedList(new ArrayList<>());
-    ExpressionStageRegion region = spec.region();
     Source source = new Source(spec);
     source.cancelAt = cancelAt;
-    List<PhysicalOperator> chain = new ArrayList<>();
-    chain.add(source);
-    PhysicalOperator child = source;
-    for (ExpressionStageRegion.Step step : region.steps()) {
-      child =
-          switch (step) {
-            case ExpressionStageRegion.FilterStep filter ->
-                new Filter(
-                    filter.operatorId(), child, filter.predicate(), ints(filter.outputScope()));
-            case ExpressionStageRegion.ProjectionStep projection ->
-                new Projection(
-                    projection.operatorId(),
-                    child,
-                    List.of("projection"),
-                    projection.computed(),
-                    ints(projection.discardedGroups()),
-                    ints(projection.outputScope()));
-          };
-      chain.add(child);
-    }
-    Sink sink = new Sink(chain.size(), child, spec, snapshots);
-    chain.add(sink);
-    for (int i = 0; i < chain.size(); i++) {
-      if (chain.get(i).id() != i) {
-        throw new IllegalArgumentException("region operator IDs must be 1.." + (chain.size() - 2));
-      }
-    }
-    Pipeline pipeline = new Pipeline(0, chain, List.of(), descriptor(spec), List.of(region));
-    PhysicalPlan plan = new PhysicalPlan(sink, List.of(pipeline), chain, List.of("v"));
+    PhysicalPlan plan = plan(spec, source, snapshots);
+    Pipeline pipeline = plan.pipelines().getFirst();
     QueryExecutionException failure = null;
     ExecutionContext context;
     try (TaskScheduler scheduler = TaskScheduler.create(threads)) {
@@ -181,6 +159,48 @@ public final class RegionHarness {
         metrics.leasesOutstanding(),
         metrics.totalCopiedBytes() - metrics.growCopyBytes(),
         metrics.compactions());
+  }
+
+  /**
+   * The one-pipeline plan of {@code spec}: the scripted source, the region's filters and
+   * projections, and the recording sink. For inspecting a region's plan, such as its code
+   * generation report, without running it.
+   */
+  public static PhysicalPlan plan(Spec spec) {
+    return plan(spec, new Source(spec), new ArrayList<>());
+  }
+
+  private static PhysicalPlan plan(Spec spec, Source source, List<String> snapshots) {
+    ExpressionStageRegion region = spec.region();
+    List<PhysicalOperator> chain = new ArrayList<>();
+    chain.add(source);
+    PhysicalOperator child = source;
+    for (ExpressionStageRegion.Step step : region.steps()) {
+      child =
+          switch (step) {
+            case ExpressionStageRegion.FilterStep filter ->
+                new Filter(
+                    filter.operatorId(), child, filter.predicate(), ints(filter.outputScope()));
+            case ExpressionStageRegion.ProjectionStep projection ->
+                new Projection(
+                    projection.operatorId(),
+                    child,
+                    List.of("projection"),
+                    projection.computed(),
+                    ints(projection.discardedGroups()),
+                    ints(projection.outputScope()));
+          };
+      chain.add(child);
+    }
+    Sink sink = new Sink(chain.size(), child, spec, snapshots);
+    chain.add(sink);
+    for (int i = 0; i < chain.size(); i++) {
+      if (chain.get(i).id() != i) {
+        throw new IllegalArgumentException("region operator IDs must be 1.." + (chain.size() - 2));
+      }
+    }
+    Pipeline pipeline = new Pipeline(0, chain, List.of(), descriptor(spec), List.of(region));
+    return new PhysicalPlan(sink, List.of(pipeline), chain, List.of("v"));
   }
 
   /**
@@ -548,11 +568,12 @@ public final class RegionHarness {
           }
           for (int row = 0; row < rows; row++) {
             Object value = values[row];
+            Object written = value instanceof NullOver over ? over.garbage() : value;
             byte[] bytes =
-                switch (value) {
+                switch (written) {
                   case null -> new byte[0];
                   case byte[] encoded -> encoded;
-                  default -> ((String) value).getBytes(StandardCharsets.UTF_8);
+                  default -> ((String) written).getBytes(StandardCharsets.UTF_8);
                 };
             vector.appendUtf8(batch.base() + row, bytes);
           }
@@ -561,15 +582,11 @@ public final class RegionHarness {
         vector.openWriteView(0, rows).fillAllValid();
         for (int row = 0; row < rows; row++) {
           Object value = values[row];
-          switch (value) {
-            case null -> vector.setNull(row);
-            case byte[] ignored -> {}
-            case Long l -> vector.setLong(row, l);
-            case Integer i -> vector.setInt(row, i);
-            case Boolean b -> vector.setBoolean(row, b);
-            case String ignored -> {}
-            case long[] id -> vector.openWriteView(row, row + 1).setId(0, id[0], id[1]);
-            default -> throw new IllegalArgumentException("no harness value " + value.getClass());
+          if (value instanceof NullOver over) {
+            write(vector, row, over.garbage());
+            vector.setNull(row);
+          } else {
+            write(vector, row, value);
           }
         }
       }
@@ -579,6 +596,19 @@ public final class RegionHarness {
         return;
       }
       select(chunk, batch);
+    }
+
+    private static void write(ValueVector vector, int row, Object value) {
+      switch (value) {
+        case null -> vector.setNull(row);
+        case byte[] ignored -> {}
+        case Long l -> vector.setLong(row, l);
+        case Integer i -> vector.setInt(row, i);
+        case Boolean b -> vector.setBoolean(row, b);
+        case String ignored -> {}
+        case long[] id -> vector.openWriteView(row, row + 1).setId(0, id[0], id[1]);
+        default -> throw new IllegalArgumentException("no harness value " + value.getClass());
+      }
     }
 
     /** Installs the batch's selection over its rows. */

@@ -45,8 +45,8 @@ class StringTemplatePathTest {
             compiled.stage.stage,
             CodegenOptions.DEFAULT_DENSE_THRESHOLD,
             policy,
-            StringKernelPolicy.currentMachineFacts());
-    stage.declareInputFact(0, fact);
+            StringKernelPolicy.currentMachineFacts(),
+            facts(compiled.ir, fact));
     RegionHarness.Spec spec =
         new RegionHarness.Spec(region, GeneratedRegionStateTest.CHUNKS, List.of(batch), List.of());
     try (RegionHarness.Bench bench = RegionHarness.bench(spec, 0);
@@ -56,8 +56,24 @@ class StringTemplatePathTest {
       assertEquals(
           java.util.Arrays.toString(expected), java.util.Arrays.toString(survivors(bench)));
       assertTrue(bench.worker().profile().get(QueryProfile.Metric.ISLAND_ROWS, 1) > 0);
-      return state.strings().metrics().snapshot();
+      StringKernelMetrics.Snapshot metrics = state.strings().metrics().snapshot();
+      // The execution profile carries the same path rows as the worker's string counters.
+      assertEquals(
+          metrics.vectorRows(),
+          bench.worker().profile().get(QueryProfile.Metric.STRING_VECTOR_ROWS, 1));
+      assertEquals(
+          metrics.scalarRows(),
+          bench.worker().profile().get(QueryProfile.Metric.STRING_SCALAR_ROWS, 1));
+      return metrics;
     }
+  }
+
+  /** {@code fact} for the string column, input 0, and no declared fact for the others. */
+  private static StringEncodingFact[] facts(StageIR ir, StringEncodingFact fact) {
+    StringEncodingFact[] facts = new StringEncodingFact[ir.columns().size()];
+    java.util.Arrays.fill(facts, StringEncodingFact.UNKNOWN);
+    facts[0] = fact;
+    return facts;
   }
 
   private static int[] scalar(ExpressionStageRegion region, RegionHarness.Batch batch) {

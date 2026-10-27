@@ -197,4 +197,68 @@ class GeneratedRegionStateTest {
       assertTrue(vector > 0 && sparse > 0, vector + " vector, " + sparse + " scalar selected");
     }
   }
+
+  /**
+   * The spec's island-between-blocks scenario: an {@code INT64} comparison, a string ordering, and
+   * a {@code DATE} comparison under {@code AND}. The report shows vector blocks around a scalar
+   * island, and the same executions copy and compact nothing.
+   */
+  @Test
+  void anIslandBetweenBlocksSharesBuffersWithNoCopyOrCompaction() {
+    ExpressionStageRegion region =
+        region(
+            filter(
+                1,
+                call(
+                    "AND",
+                    call(
+                        "AND",
+                        call(
+                            "GREATER_THAN",
+                            ref(LogicalTypeId.INT64, 0, 0),
+                            literal(LogicalTypeId.INT64, 10L)),
+                        call("LESS_THAN", ref(LogicalTypeId.STRING, 0, 1), string("m"))),
+                    call(
+                        "GREATER_THAN",
+                        ref(LogicalTypeId.DATE, 0, 2),
+                        literal(LogicalTypeId.DATE, 100))),
+                0));
+    RegionHarness.Spec spec = new RegionHarness.Spec(region, CHUNKS, batches(17, 24), List.of());
+    StatementStages stages =
+        new CodegenBackend(CodegenOptions.defaults(), SpeciesPolicy.current())
+            .prepare(RegionHarness.plan(spec));
+    String report = stages.explain();
+    assertTrue(
+        report.matches("(?s).*run 0 vector block.*run 1 scalar island.*run 2 vector block.*"),
+        report);
+    StageBindings bindings = stages.bindingsForExecution();
+    for (int threads : new int[] {1, 4}) {
+      RegionHarness.Run scalar = RegionHarness.run(spec, StageBindings.NONE, threads);
+      RegionHarness.Run generated = RegionHarness.run(spec, bindings, threads);
+      assertEquals(scalar.snapshots(), generated.snapshots());
+      assertEquals(24, generated.profile().get(QueryProfile.Metric.GENERATED_BATCHES, 1));
+      assertTrue(generated.profile().get(QueryProfile.Metric.ISLAND_ROWS, 1) > 0);
+      assertEquals(0, generated.copiedBytes(), "no stage-boundary copy");
+      assertEquals(0, generated.compactions(), "no compaction");
+    }
+  }
+
+  /** A domain with only scalar islands counts its rows as scalar selected, never as vector. */
+  @Test
+  void aDomainWithoutAVectorBlockCountsNoVectorRows() {
+    ExpressionStageRegion region =
+        region(filter(1, call("LESS_THAN", ref(LogicalTypeId.STRING, 0, 1), string("m")), 0));
+    List<RegionHarness.Batch> batches = batches(9, 16);
+    long selected = 0;
+    for (RegionHarness.Batch batch : batches) {
+      RegionHarness.ChunkBatch chunk = batch.chunks().getFirst();
+      selected += chunk.form() == SelectionForm.ALL ? chunk.rows() : chunk.positions().length;
+    }
+    RegionHarness.Spec spec = new RegionHarness.Spec(region, CHUNKS, batches, List.of());
+    RegionHarness.Run run =
+        RegionHarness.run(
+            spec, TestStages.bind(TestStages.compile(region, SpeciesPolicy.current())), 1);
+    assertEquals(0, run.profile().get(QueryProfile.Metric.VECTOR_ROWS, 1));
+    assertEquals(selected, run.profile().get(QueryProfile.Metric.SCALAR_SELECTED_ROWS, 1));
+  }
 }

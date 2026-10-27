@@ -14,7 +14,7 @@ The project’s deliberate JVM experiment is to replace eligible native-style ev
 - Compile with Janino 3.1.12; where Janino/JDK syntax cannot directly express the Vector API, generated code calls versioned precompiled SIMD helpers without changing StageIR.
 - Implement canonical cache keys over StageIR, schemas/nullability, template/kernel ABI, JDK/Vector version, species policy, semantics, function versions, and debug mode. Use bounded reclaimable caching and never cache execution buffers.
 - Support interpreted, eager compiled, and tiered policies. One execution uses one stable factory; compile failure records diagnostics and falls back to scalar.
-- Implement `EXPLAIN CODEGEN` showing physical pipeline context, blocks/islands, ASCII path, species, selections, materialized values, barriers, fallback reasons, cache status, source size, and compile timing.
+- Implement a code generation explain report (`PreparedStatement.explainCodegen()`; native `v0.21.1` has no `EXPLAIN CODEGEN` syntax, so the copied grammar stays unchanged) showing physical pipeline context, blocks/islands, ASCII path, species, selections, materialized values, barriers, fallback reasons, cache status, source size, and compile timing.
 - Differential/fuzz every generated stage against scalar and row oracles for nulls, strings, dates, selections, tails, factorization, errors, cancellation, and concurrency.
 
 Acceptance requires eligible benchmark predicate/projection regions to execute as fused generated stages with semantic equivalence and no stage-boundary copy; ineligible regions must remain correct native-shaped operators rather than forced codegen.

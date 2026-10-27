@@ -239,8 +239,8 @@ public final class PipelineFixture implements AutoCloseable {
    * Executes {@code plan} on the scalar evaluators, with the vector internal-ID hash switched, with
    * eagerly generated stages, and in verification mode, and asserts that the generated runs return
    * the scalar rows and the same per-operator output and selected row counts. Every region must be
-   * generated or report a fallback for an ineligible node or shape; a compilation failure fails the
-   * test. Returns the scalar run.
+   * generated, evaluate no expression, or report a fallback for an ineligible node or shape; a
+   * compilation failure fails the test. Returns the scalar run.
    */
   public Run executeInAllModes(PhysicalPlan plan, int threads) {
     return executeInAllModes(plan, ExecutionOptions.withThreads(threads));
@@ -261,7 +261,8 @@ public final class PipelineFixture implements AutoCloseable {
         String value = region.getValue();
         if (!value.equals("GENERATED")
             && !value.equals("INELIGIBLE")
-            && !value.equals("UNSUPPORTED_NODE")) {
+            && !value.equals("UNSUPPORTED_NODE")
+            && !value.equals("EMPTY")) {
           throw new AssertionError(
               "region #" + region.getKey() + " is " + value + "\n" + stages.explain());
         }

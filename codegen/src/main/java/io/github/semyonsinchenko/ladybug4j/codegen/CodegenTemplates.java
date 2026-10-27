@@ -26,7 +26,7 @@ import java.util.Map;
 final class CodegenTemplates {
 
   /** The template ABI version; part of every cache key. */
-  static final int ABI_VERSION = 1;
+  static final int ABI_VERSION = 2;
 
   static final String PACKAGE = "io.github.semyonsinchenko.ladybug4j.codegen.generated";
 
@@ -864,7 +864,7 @@ final class CodegenTemplates {
     private String[] flatBytes(StageIR.Node node) {
       if (node.op() == StageIR.Op.LITERAL) {
         int s = node.slot();
-        declare("ls" + s, "final MemorySegment ls" + s + " = c.utf8Bytes(" + s + ");");
+        declare("ls" + s, "final MemorySegment ls" + s + " = f.utf8[" + s + "];");
         declare("ln" + s, "final int ln" + s + " = c.utf8Length(" + s + ");");
         return new String[] {"ls" + s, "0L", "ln" + s};
       }

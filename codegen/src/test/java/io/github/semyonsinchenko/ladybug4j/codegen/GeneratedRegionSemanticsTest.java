@@ -250,9 +250,96 @@ class GeneratedRegionSemanticsTest {
       assertNotNull(run.failure());
       assertEquals(QueryExecutionException.CANCELLED, run.failure().diagnosticId());
       long evaluated = run.profile().get(QueryProfile.Metric.GENERATED_BATCHES, 1);
+      // Batches 0 to 5 were handed out before the flag was raised, plus at most one in flight on
+      // each other worker.
       assertTrue(evaluated <= 5 + threads, evaluated + " batches after cancelling at batch 5");
+      if (threads == 1) {
+        RegionHarness.Run scalar = RegionHarness.run(spec, StageBindings.NONE, 1, 5);
+        assertEquals(
+            scalar.profile().get(QueryProfile.Metric.SCALAR_ROWS, 1),
+            run.profile().get(QueryProfile.Metric.SCALAR_ROWS, 1),
+            "one worker evaluates exactly the rows the scalar operators evaluate before stopping");
+      }
       assertEquals(0, run.outstandingBytes());
       assertEquals(0, run.outstandingLeases());
     }
+  }
+
+  /**
+   * Garbage under null: null rows whose data bytes hold adversarial values give the results of
+   * plain nulls, generated and scalar alike.
+   */
+  @Test
+  void valuesUnderNullRowsDoNotInfluenceAnyResult() {
+    ExpressionStageRegion region = GeneratedRegionStateTest.mixedRegion();
+    List<DataPos> watched = List.of(new DataPos(0, 6), new DataPos(0, 7));
+    List<RegionHarness.Batch> plain = GeneratedRegionStateTest.batches(41, 24);
+    RegionHarness.Spec nulls =
+        new RegionHarness.Spec(region, GeneratedRegionStateTest.CHUNKS, plain, watched);
+    List<String> expected = RegionHarness.run(nulls, StageBindings.NONE, 1).snapshots();
+    for (SpeciesPolicy policy : List.of(SpeciesPolicy.current(), SpeciesPolicy.of(0))) {
+      StageBindings bindings = TestStages.bind(TestStages.compile(region, policy));
+      for (int variant = 0; variant < 2; variant++) {
+        RegionHarness.Spec garbage =
+            new RegionHarness.Spec(
+                region,
+                GeneratedRegionStateTest.CHUNKS,
+                withGarbage(plain, GeneratedRegionStateTest.CHUNKS, variant),
+                watched);
+        assertEquals(expected, RegionHarness.run(garbage, StageBindings.NONE, 1).snapshots());
+        assertEquals(
+            expected,
+            RegionHarness.run(garbage, bindings, 1).snapshots(),
+            "garbage variant " + variant + " under " + policy.render());
+      }
+    }
+  }
+
+  /** {@code batches} with every input null replaced by a null over an adversarial value. */
+  private static List<RegionHarness.Batch> withGarbage(
+      List<RegionHarness.Batch> batches, List<RegionHarness.ChunkSpec> chunks, int variant) {
+    List<RegionHarness.Batch> result = new ArrayList<>();
+    for (RegionHarness.Batch batch : batches) {
+      List<RegionHarness.ChunkBatch> chunkBatches = new ArrayList<>();
+      for (int c = 0; c < batch.chunks().size(); c++) {
+        RegionHarness.ChunkBatch chunk = batch.chunks().get(c);
+        RegionHarness.ChunkSpec spec = chunks.get(c);
+        Object[][] values = new Object[chunk.values().length][];
+        for (int slot = 0; slot < values.length; slot++) {
+          values[slot] = chunk.values()[slot].clone();
+          if (spec.outputSlots().contains(slot)) {
+            continue;
+          }
+          for (int row = 0; row < values[slot].length; row++) {
+            if (values[slot][row] == null) {
+              values[slot][row] =
+                  new RegionHarness.NullOver(garbage(spec.types().get(slot), variant, row));
+            }
+          }
+        }
+        chunkBatches.add(
+            new RegionHarness.ChunkBatch(
+                chunk.rows(),
+                chunk.base(),
+                chunk.form(),
+                chunk.positions(),
+                chunk.flatPosition(),
+                values));
+      }
+      result.add(new RegionHarness.Batch(chunkBatches));
+    }
+    return result;
+  }
+
+  private static Object garbage(LogicalTypeId type, int variant, int row) {
+    boolean first = (variant + row) % 2 == 0;
+    return switch (type) {
+      case INT64 -> first ? Long.MAX_VALUE : 101L;
+      case DATE -> first ? Integer.MAX_VALUE : 0;
+      case BOOL -> first;
+      case STRING -> first ? "Jamaica" : "a";
+      case INTERNAL_ID -> first ? new long[] {0, 0} : new long[] {2, 39};
+      default -> throw new IllegalArgumentException(type.name());
+    };
   }
 }

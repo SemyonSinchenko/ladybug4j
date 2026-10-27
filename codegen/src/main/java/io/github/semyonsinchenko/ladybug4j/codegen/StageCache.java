@@ -14,7 +14,8 @@ import java.util.function.Supplier;
  * outcomes only, never constants, frames, or buffers. Concurrent misses on one key compile once:
  * the first caller compiles while later callers wait on the entry for at most the compile timeout.
  * An evicted entry is dropped from the map; statements holding its factory keep it alive until they
- * are gone, and then its class loader is collectable.
+ * are gone, and then its class loader is collectable. A lookup never throws for a failed
+ * compilation: it returns a failed outcome, so the region falls back to scalar.
  *
  * <p>Lifetime: one database; thread-safe.
  */
@@ -39,9 +40,11 @@ final class StageCache {
   }
 
   /**
-   * The outcome cached for {@code key}, compiling it with {@code compile} on a miss. A caller that
-   * finds a compilation in progress waits at most {@code timeout} and then reports {@link
-   * Status#TIMEOUT} with no outcome.
+   * The outcome cached for {@code key}, compiling it with {@code compile} on a miss. A runtime
+   * exception from {@code compile} becomes a cached {@link FallbackReason#COMPILE_FAILED} outcome.
+   * A caller that finds a compilation in progress waits at most {@code timeout} and then reports
+   * {@link Status#TIMEOUT} with no outcome; if that compilation ends with an error, the caller gets
+   * a failed outcome instead. Only an {@link Error} of the owner's own compilation propagates.
    */
   Lookup getOrCompile(
       StageCacheKey key, Supplier<StageCompiler.Outcome> compile, Duration timeout) {
@@ -64,7 +67,11 @@ final class StageCache {
       StageCompiler.Outcome outcome;
       try {
         outcome = compile.get();
-      } catch (RuntimeException | Error failure) {
+      } catch (RuntimeException failure) {
+        outcome =
+            StageCompiler.Outcome.failed(
+                FallbackReason.COMPILE_FAILED, String.valueOf(failure), 0, 0, 0);
+      } catch (Error failure) {
         entry.completeExceptionally(failure);
         synchronized (this) {
           entries.remove(key, entry);
@@ -79,7 +86,14 @@ final class StageCache {
     } catch (TimeoutException waited) {
       return new Lookup(null, Status.TIMEOUT);
     } catch (ExecutionException failed) {
-      throw new IllegalStateException("the concurrent compilation of " + key + " failed", failed);
+      return new Lookup(
+          StageCompiler.Outcome.failed(
+              FallbackReason.COMPILE_FAILED,
+              "the concurrent compilation failed: " + failed.getCause(),
+              0,
+              0,
+              0),
+          Status.HIT);
     } catch (InterruptedException interrupted) {
       Thread.currentThread().interrupt();
       return new Lookup(null, Status.TIMEOUT);

@@ -156,7 +156,8 @@ public final class ProcessorContracts {
           "StageBindings",
           "LBJ-processor-stage-bindings",
           Set.of(StateOwnership.EXECUTION_GLOBAL),
-          "the region stages of one execution by first operator ID, fixed for all workers");
+          "the region stages of one execution by first operator ID, fixed for all workers, and"
+              + " every region's code generation status and compile time for the profile");
 
   /** Task. */
   public static final SupportEntry TASK =
@@ -195,7 +196,8 @@ public final class ProcessorContracts {
           "LBJ-processor-execution-options",
           Set.of(),
           "worker count with finite query and join timeouts; defaults of available processors, ten"
-              + " minutes, and thirty seconds");
+              + " minutes, and thirty seconds; hash-join table settings and the vector internal-ID"
+              + " hash switch, on by default only on the measured machine");
 
   /** ExecutionContext. */
   public static final SupportEntry EXECUTION_CONTEXT =
@@ -263,8 +265,9 @@ public final class ProcessorContracts {
           "LBJ-processor-query-profile",
           Set.of(StateOwnership.EXECUTION_GLOBAL),
           "per-operator times, rows, morsels, expansions, flattened rows, storage bytes, copies,"
-              + " index mode, scalar/SIMD rows, cancellation checks; per-pipeline wall and CPU time"
-              + " and memory high-water");
+              + " index mode, scalar/SIMD rows, generated-region vector, scalar-selected, island,"
+              + " and string-path rows, region code generation status and compile time,"
+              + " cancellation checks; per-pipeline wall and CPU time and memory high-water");
 
   /** CollectedTable. */
   public static final SupportEntry COLLECTED_TABLE =

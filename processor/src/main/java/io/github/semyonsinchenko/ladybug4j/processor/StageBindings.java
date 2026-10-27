@@ -12,14 +12,29 @@ import java.util.Map;
  * <p>Lifetime: one execution ({@code EXECUTION_GLOBAL}); read-only after creation.
  *
  * @param byFirstOperatorId the stage of each bound region
+ * @param reports the code generation status of every region, bound or not, by its first operator
  */
-public record StageBindings(Map<Integer, RegionStage> byFirstOperatorId) {
+public record StageBindings(
+    Map<Integer, RegionStage> byFirstOperatorId, Map<Integer, RegionReport> reports) {
+
+  /**
+   * How one region was compiled for an execution: its status ({@code GENERATED}, {@code
+   * NOT_COMPILED}, or a fallback reason such as {@code COMPILE_FAILED}) and the nanoseconds its
+   * statement spent compiling it, zero on a cache hit or when nothing was compiled.
+   */
+  public record RegionReport(String status, long compileNanos) {}
 
   /** No bound region: every region runs on its operators. */
-  public static final StageBindings NONE = new StageBindings(Map.of());
+  public static final StageBindings NONE = new StageBindings(Map.of(), Map.of());
 
   public StageBindings {
     byFirstOperatorId = Map.copyOf(byFirstOperatorId);
+    reports = Map.copyOf(reports);
+  }
+
+  /** Bindings of {@code byFirstOperatorId} without region reports. */
+  public StageBindings(Map<Integer, RegionStage> byFirstOperatorId) {
+    this(byFirstOperatorId, Map.of());
   }
 
   /** The stage bound to the region starting at {@code operatorId}, or {@code null}. */

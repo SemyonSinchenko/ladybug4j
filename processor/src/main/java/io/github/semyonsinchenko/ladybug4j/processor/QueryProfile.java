@@ -17,7 +17,9 @@ import java.util.Locale;
  * NumOutputTuples}. Ladybug4j reports the full stage-19 metric set and exposes it as a Java API
  * value, not as a Cypher statement. A generated region keeps the per-operator scalar, selected, and
  * output rows of the operators it stands for, so profiles compare across backends, and adds its
- * vector, scalar-selected, island, and batch counters under its first operator.
+ * vector, scalar-selected, island, and batch counters under its first operator. Every region's code
+ * generation status and its statement's compile time are recorded under its first operator, so a
+ * compile failure is visible in the profile as well as in the code generation report.
  *
  * <p>Lifetime: written by the coordinating thread only, after workers are joined; immutable once
  * the execution returns ({@code EXECUTION_GLOBAL}).
@@ -47,19 +49,27 @@ public final class QueryProfile {
     /** Bytes copied, by any reason. */
     BYTES_COPIED,
     /**
-     * Selected input rows a generated region evaluated on its vector path, recorded under the
-     * region's first operator.
+     * Selected input rows of a row domain that a generated region evaluated on its vector path: the
+     * domain has a vector block and the selection was dense; under the first operator.
      */
     VECTOR_ROWS,
     /**
      * Selected input rows a generated region evaluated on its scalar selected path, because the
-     * selection was indexed or sparser than the density threshold; under the first operator.
+     * selection was indexed or sparser than the density threshold, or because the row domain has no
+     * vector block; under the first operator.
      */
     SCALAR_SELECTED_ROWS,
     /** Rows a generated region evaluated in scalar islands; under the first operator. */
     ISLAND_ROWS,
     /** Batches a generated region evaluated; zero for a region running scalar evaluators. */
     GENERATED_BATCHES,
+    /**
+     * Rows a generated region's string equality and containment nodes compared on the stage-08
+     * vector byte path, summed over nodes; under the first operator.
+     */
+    STRING_VECTOR_ROWS,
+    /** Rows those string nodes compared on the scalar byte path; under the first operator. */
+    STRING_SCALAR_ROWS,
     /** Rows entering an operator's scalar evaluators, or the generated stage standing for it. */
     SCALAR_ROWS,
     /** Cancellation checks the operator performed. */
@@ -94,6 +104,8 @@ public final class QueryProfile {
   private final long[] counters;
   private final String[] indexModes;
   private final String[] joinVariants;
+  private final String[] codegenStatus;
+  private final long[] codegenCompileNanos;
   private final long[] pipelineWallNanos;
   private final long[] pipelineCpuNanos;
   private final int[] pipelineWorkers;
@@ -104,6 +116,8 @@ public final class QueryProfile {
     this.counters = new long[METRICS * operatorCount];
     this.indexModes = new String[operatorCount];
     this.joinVariants = new String[operatorCount];
+    this.codegenStatus = new String[operatorCount];
+    this.codegenCompileNanos = new long[operatorCount];
     this.pipelineWallNanos = new long[pipelineCount];
     this.pipelineCpuNanos = new long[pipelineCount];
     this.pipelineWorkers = new int[pipelineCount];
@@ -131,6 +145,12 @@ public final class QueryProfile {
   /** Records the join table variant a hash-join build finalized into. */
   void recordJoinVariant(int operatorId, String variant) {
     joinVariants[operatorId] = variant;
+  }
+
+  /** Records the code generation status of the region starting at {@code firstOperatorId}. */
+  void recordRegion(int firstOperatorId, String status, long compileNanos) {
+    codegenStatus[firstOperatorId] = status;
+    codegenCompileNanos[firstOperatorId] = compileNanos;
   }
 
   void recordPipeline(int pipelineId, long wallNanos, long cpuNanos, int workers, long highWater) {
@@ -172,6 +192,23 @@ public final class QueryProfile {
   /** The join table variant ({@code DIRECT}, {@code CHAINED}, or {@code EMPTY}), or null. */
   public String joinVariant(int operatorId) {
     return joinVariants[operatorId];
+  }
+
+  /**
+   * The code generation status of the region starting at {@code operatorId}: {@code GENERATED},
+   * {@code NOT_COMPILED}, or its fallback reason; null when no region starts there or the execution
+   * had no code generation backend.
+   */
+  public String codegenStatus(int operatorId) {
+    return codegenStatus[operatorId];
+  }
+
+  /**
+   * The nanoseconds the statement spent compiling the region starting at {@code operatorId}, failed
+   * compilations included; zero on a cache hit or when nothing was compiled.
+   */
+  public long codegenCompileNanos(int operatorId) {
+    return codegenCompileNanos[operatorId];
   }
 
   /** A semi masker's set offsets over its mask domain, or 0 for an empty domain. */
@@ -255,6 +292,11 @@ public final class QueryProfile {
         }
         if (joinVariants[op] != null) {
           line.append(" joinVariant=").append(joinVariants[op]);
+        }
+        if (codegenStatus[op] != null) {
+          line.append(" codegen=")
+              .append(codegenStatus[op])
+              .append(String.format(Locale.ROOT, " compile=%.3fms", codegenCompileNanos[op] / 1e6));
         }
         if (get(Metric.MASK_DOMAIN, op) != 0) {
           line.append(String.format(Locale.ROOT, " maskDensity=%.4f", maskDensity(op)));

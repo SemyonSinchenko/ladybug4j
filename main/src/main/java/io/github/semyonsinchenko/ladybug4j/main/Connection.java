@@ -21,6 +21,7 @@ import io.github.semyonsinchenko.ladybug4j.processor.StageBindings;
 import io.github.semyonsinchenko.ladybug4j.transaction.ReadOnlyTransaction;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
@@ -37,6 +38,7 @@ import java.util.concurrent.atomic.AtomicReference;
 public final class Connection implements AutoCloseable {
 
   private final Database database;
+  private final AtomicBoolean executing = new AtomicBoolean();
   private final AtomicReference<ExecutionContext> running = new AtomicReference<>();
   private boolean closed;
 
@@ -80,8 +82,9 @@ public final class Connection implements AutoCloseable {
   /**
    * Executes {@code statement} in a fresh read-only transaction and query scope, both closed before
    * returning; the result owns its rows until closed. A connection runs one execution at a time.
-   * The statement's region bindings are read once, before the snapshot is acquired; in tiered mode
-   * that is where a statement reaching its threshold compiles.
+   * The statement's region bindings are read once, after the connection claimed the execution and
+   * before the snapshot is acquired; in tiered mode that is where a statement reaching its
+   * threshold compiles. A rejected concurrent call does not count as an execution.
    *
    * @throws io.github.semyonsinchenko.ladybug4j.processor.QueryExecutionException for a failure or
    *     cancellation, with no partial result; a leak reported by the query scope's closure is
@@ -91,6 +94,18 @@ public final class Connection implements AutoCloseable {
   public QueryResult execute(PreparedStatement statement) {
     requireOpen();
     database.requireOpen();
+    if (!executing.compareAndSet(false, true)) {
+      throw new IllegalStateException("connection is already executing a statement");
+    }
+    try {
+      return executeExclusive(statement);
+    } finally {
+      executing.set(false);
+    }
+  }
+
+  /** {@link #execute} once this connection has claimed its single execution slot. */
+  private QueryResult executeExclusive(PreparedStatement statement) {
     StageBindings bindings = statement.stages().bindingsForExecution();
     MemoryGovernor governor =
         new MemoryGovernor(database.options().queryMemoryLimitBytes(), new MemoryMetrics());
@@ -101,10 +116,7 @@ public final class Connection implements AutoCloseable {
               transaction, governor, queryScope, database.options().execution(), bindings);
       Throwable failure = null;
       CollectedTable rows = null;
-      if (!running.compareAndSet(null, context)) {
-        queryScope.close();
-        throw new IllegalStateException("connection is already executing a statement");
-      }
+      running.set(context);
       try {
         database.executionStarted(context);
         rows = new QueryProcessor(database.scheduler()).execute(statement.plan(), context);

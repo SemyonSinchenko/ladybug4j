@@ -25,7 +25,8 @@ class CodegenExplainTest {
       "MATCH (p:Person) WHERE p.ID > 10 AND p.firstName < \"M\""
           + " AND p.birthday > DATE(\"1980-01-01\") RETURN p.ID";
 
-  static final String FALLBACK = "MATCH (p:Person) WHERE p.ID > 10 RETURN p.ID, 1 + 1";
+  /** A projection of a constant has no generated form: the region reports {@code INELIGIBLE}. */
+  static final String FALLBACK = "MATCH (p:Person) WHERE p.ID > 10 RETURN p.ID, true";
 
   /** The report without its timing lines, with the machine's species and class digests fixed. */
   static String stable(String report) {
@@ -52,7 +53,8 @@ class CodegenExplainTest {
         Connection connection = database.connect()) {
       String dates = report(connection, CodegenModesTest.DATES);
       assertTrue(dates.contains("scalar island"), dates);
-      assertTrue(dates.contains("strings StringKernelPolicy"), dates);
+      assertTrue(dates.contains(": scalar byte path (no producer confirms ASCII)"), dates);
+      assertTrue(dates.contains("    barriers "), dates);
       assertTrue(dates.contains("status GENERATED"), dates);
       assertTrue(dates.matches("(?s).* source [1-9]\\d* chars.*"), dates);
       golden("string-and-date-filters.txt", stable(dates));
@@ -61,15 +63,8 @@ class CodegenExplainTest {
           island.matches("(?s).*vector block.*scalar island.*vector block.*"),
           "an island between blocks:\n" + island);
       golden("island-between-blocks.txt", stable(island));
-      String fallback;
-      try {
-        fallback = report(connection, FALLBACK);
-      } catch (RuntimeException unsupported) {
-        fallback = report(connection, "MATCH (p:Person) WHERE p.ID > 10 RETURN p.ID, true");
-      }
-      assertTrue(
-          fallback.contains("status INELIGIBLE") || fallback.contains("status UNSUPPORTED_NODE"),
-          fallback);
+      String fallback = report(connection, FALLBACK);
+      assertTrue(fallback.contains("status INELIGIBLE"), fallback);
       golden("fallback-region.txt", stable(fallback));
     }
   }

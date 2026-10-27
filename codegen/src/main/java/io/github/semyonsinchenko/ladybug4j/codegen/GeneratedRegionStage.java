@@ -32,6 +32,7 @@ final class GeneratedRegionStage implements RegionStage {
   final List<StringNode> strings;
   private final StringEncodingFact[] inputFacts;
 
+  /** A stage whose inputs carry no declared encoding fact. */
   GeneratedRegionStage(
       StageIR ir,
       Partition partition,
@@ -39,6 +40,26 @@ final class GeneratedRegionStage implements RegionStage {
       double denseThreshold,
       StringKernelPolicy stringPolicy,
       StringKernelPolicy.MachineFacts machine) {
+    this(ir, partition, stage, denseThreshold, stringPolicy, machine, unknownFacts(ir));
+  }
+
+  /**
+   * A stage whose input column {@code i} has the producer-declared encoding fact {@code
+   * inputFacts[i]}. No producer declares facts yet, so only tests pass anything but {@link
+   * StringEncodingFact#UNKNOWN}; a declared ASCII input lets the policy choose the vector path.
+   */
+  GeneratedRegionStage(
+      StageIR ir,
+      Partition partition,
+      CompiledStage stage,
+      double denseThreshold,
+      StringKernelPolicy stringPolicy,
+      StringKernelPolicy.MachineFacts machine,
+      StringEncodingFact[] inputFacts) {
+    if (inputFacts.length != ir.columns().size()) {
+      throw new IllegalArgumentException(
+          inputFacts.length + " encoding facts for " + ir.columns().size() + " input columns");
+    }
     this.ir = ir;
     this.partition = partition;
     this.stage = stage;
@@ -46,8 +67,13 @@ final class GeneratedRegionStage implements RegionStage {
     this.stringPolicy = stringPolicy;
     this.machine = machine;
     this.strings = stringNodes(ir);
-    this.inputFacts = new StringEncodingFact[ir.columns().size()];
-    Arrays.fill(inputFacts, StringEncodingFact.UNKNOWN);
+    this.inputFacts = inputFacts.clone();
+  }
+
+  private static StringEncodingFact[] unknownFacts(StageIR ir) {
+    StringEncodingFact[] facts = new StringEncodingFact[ir.columns().size()];
+    Arrays.fill(facts, StringEncodingFact.UNKNOWN);
+    return facts;
   }
 
   @Override
@@ -55,15 +81,7 @@ final class GeneratedRegionStage implements RegionStage {
     return new GeneratedRegionState(this, worker, input, true);
   }
 
-  /**
-   * Test seam: declares the encoding fact of input column {@code column}. No producer declares
-   * facts yet, so every input is {@link StringEncodingFact#UNKNOWN} and runs the scalar string
-   * path; a declared ASCII input lets the policy choose the vector path.
-   */
-  void declareInputFact(int column, StringEncodingFact fact) {
-    inputFacts[column] = fact;
-  }
-
+  /** The declared encoding fact of input column {@code column}. */
   StringEncodingFact inputFact(int column) {
     return inputFacts[column];
   }

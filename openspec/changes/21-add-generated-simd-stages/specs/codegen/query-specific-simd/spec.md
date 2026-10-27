@@ -65,6 +65,10 @@ A region SHALL run as a generated stage only when every node has a supported cla
 - **WHEN** a region's rendered stage exceeds the source budget after method splitting
 - **THEN** the region runs on the scalar evaluators with the fallback reason `SOURCE_BUDGET`
 
+#### Scenario: Region without expressions
+- **WHEN** a region evaluates no expression, such as a projection that only passes references through
+- **THEN** nothing is compiled, its operators run unchanged, and it reports the status `EMPTY`
+
 ### Requirement: Trusted generated source
 Generated source SHALL be rendered only from validated stage IR and trusted templates. Query text, identifiers, string values, literal values, paths, and arbitrary object text MUST NOT appear in source. Literals, UTF-8 constants, source references, and kernel contexts SHALL live in typed constant slots.
 
@@ -217,7 +221,11 @@ A compilation failure SHALL fall back to the scalar evaluators for that region, 
 
 #### Scenario: Injected compile failure
 - **WHEN** the compiler is forced to fail for a region
-- **THEN** the query returns the scalar result, and the explain report shows the region as fallback with the compile failure reason
+- **THEN** the query returns the scalar result, the explain report shows the region as fallback with the compile failure reason and its compile time, and the execution profile records the same status and compile time under the region's first operator
+
+#### Scenario: Bounded wait for a compilation
+- **WHEN** an execution, a status request, or an explain report needs a statement whose compilation holds its lock for longer than the compile timeout
+- **THEN** the execution runs on the bindings published so far, and the status request and report fail with a deterministic error instead of waiting longer
 
 ### Requirement: Code generation explain report
 A prepared statement SHALL render a code generation report showing, for each pipeline and region: the operators covered, vector blocks and scalar islands with their nodes, species, string paths, selection handling, materialized values, barriers, fallback reasons, cache status, source size, and compile time.
@@ -231,7 +239,7 @@ A prepared statement SHALL render a code generation report showing, for each pip
 - **THEN** both reports are identical except for timing fields
 
 ### Requirement: Generated stage profile counters
-The execution profile SHALL report, per region, rows evaluated on vector paths, rows evaluated on scalar selected paths, rows evaluated in scalar islands, and whether the region ran generated or scalar.
+The execution profile SHALL report, per region, rows evaluated on vector paths, rows evaluated on scalar selected paths, rows evaluated in scalar islands, rows its string nodes compared on the vector and scalar byte paths, and whether the region ran generated or scalar. A row domain with no vector block counts its rows as scalar selected.
 
 #### Scenario: Counters match work
 - **WHEN** a generated filter region processes a known number of selected rows
@@ -267,7 +275,7 @@ Every generated template SHALL be differentially tested against the scalar evalu
 - **THEN** each batch is evaluated by both the generated and scalar paths into separate outputs, and a mismatch fails the query with a diagnostic naming the region and row
 
 ### Requirement: SIMD key hashing agrees with scalar hashing
-A vector path for hashing node internal-ID keys SHALL produce hashes equal to the scalar native hash for every selected row, and SHALL be used only where its enablement policy records a measured benefit.
+A vector path for hashing node internal-ID keys SHALL produce hashes equal to the scalar native hash for every selected row, and SHALL be enabled by default only on machines whose facts (architecture, JDK feature release, preferred vector size) match a measurement that recorded a benefit.
 
 #### Scenario: Hash equivalence
 - **WHEN** a batch of internal-ID keys is hashed by the vector and scalar paths, with and without nulls and for every selection form
@@ -277,9 +285,17 @@ A vector path for hashing node internal-ID keys SHALL produce hashes equal to th
 - **WHEN** the policy disables the vector hash path
 - **THEN** hash joins use the scalar path, and join results are unchanged
 
+#### Scenario: Unmeasured machine
+- **WHEN** the running machine's architecture, JDK feature release, or preferred vector size differs from every measured machine
+- **THEN** the vector hash path is off by default
+
 ### Requirement: Benchmark generated-stage acceptance
-Every expression-stage region of the 30 benchmark plans whose nodes are all supported SHALL run as a generated stage in eager mode, and every query that executes SHALL return the same result as with code generation disabled and as the native oracle.
+Every expression-stage region of the 30 benchmark plans that evaluates an expression and whose nodes are all supported SHALL run as a generated stage in eager mode. Every executable benchmark plan fragment SHALL return the scalar and row reference results, and every native-oracle query SHALL return the native result, with code generation enabled.
 
 #### Scenario: Benchmark regions are generated
-- **WHEN** the benchmark plans that map are executed in eager mode on the benchmark fixture database
-- **THEN** every eligible region reports generated execution, each ineligible region reports its fallback reason, and every result multiset equals the scalar and native results
+- **WHEN** the benchmark plan fragments that map are executed in eager and verification modes on the benchmark fixture database
+- **THEN** every eligible region reports generated execution, each other region reports `EMPTY` or its fallback reason, and every result multiset equals the scalar and row reference results
+
+#### Scenario: Native oracle queries
+- **WHEN** the native-oracle pipeline queries are executed in eager and verification modes
+- **THEN** every result multiset equals the native oracle result

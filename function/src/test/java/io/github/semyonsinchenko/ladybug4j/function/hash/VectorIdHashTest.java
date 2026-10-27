@@ -1,6 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.function.hash;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.InternalId;
@@ -17,6 +18,7 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
+import io.github.semyonsinchenko.ladybug4j.function.string.StringKernelPolicy;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
@@ -192,5 +194,32 @@ class VectorIdHashTest {
     } finally {
       keys.close();
     }
+  }
+
+  /** The vector path is on by default only on the measured machine (design D13, D14). */
+  @Test
+  void theDefaultFollowsTheMeasuredMachineOnly() {
+    StringKernelPolicy.MachineFacts measured = VectorHashFunctions.VECTOR_ID_HASH_MEASURED;
+    assertTrue(VectorHashFunctions.vectorIdHashMeasured(measured));
+    for (int bits : new int[] {128, 512}) {
+      assertFalse(
+          VectorHashFunctions.vectorIdHashMeasured(
+              new StringKernelPolicy.MachineFacts(measured.cpu(), measured.jdkFeature(), bits)),
+          bits + "-bit species have no measurement");
+    }
+    assertFalse(
+        VectorHashFunctions.vectorIdHashMeasured(
+            new StringKernelPolicy.MachineFacts("aarch64-linux", measured.jdkFeature(), 256)));
+    assertFalse(
+        VectorHashFunctions.vectorIdHashMeasured(
+            new StringKernelPolicy.MachineFacts(measured.cpu(), 21, 256)));
+    StringKernelPolicy.MachineFacts running =
+        new StringKernelPolicy.MachineFacts(
+            StringKernelPolicy.currentMachineFacts().cpu(),
+            Runtime.version().feature(),
+            jdk.incubator.vector.LongVector.SPECIES_PREFERRED.vectorBitSize());
+    assertEquals(
+        VectorHashFunctions.vectorIdHashMeasured(running),
+        VectorHashFunctions.VECTOR_ID_HASH_DEFAULT);
   }
 }
