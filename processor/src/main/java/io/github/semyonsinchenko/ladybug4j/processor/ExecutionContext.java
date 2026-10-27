@@ -1,0 +1,139 @@
+package io.github.semyonsinchenko.ladybug4j.processor;
+
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
+import io.github.semyonsinchenko.ladybug4j.storage.ReadSnapshot;
+import io.github.semyonsinchenko.ladybug4j.transaction.Transaction;
+import java.util.concurrent.atomic.AtomicReference;
+
+/**
+ * The state of one execution of a physical plan: the read-only transaction whose snapshot every
+ * scan uses, the query memory governor and scope, the shared operator states indexed by operator
+ * ID, the first error, the cancellation flag, and the profile.
+ *
+ * <p>Native counterpart: {@code ExecutionContext} of {@code src/include/processor} together with
+ * the client context's interrupt flag. {@link #cancel()} may be called from any thread, for example
+ * by {@code Connection.interrupt}; workers observe it once per batch and once per morsel.
+ *
+ * <p>Lifetime: one execution ({@code EXECUTION_GLOBAL}). The transaction, governor, and query scope
+ * are borrowed; the caller opens and closes them. Shared states are created by the coordinating
+ * thread before a pipeline's workers start and closed by {@link QueryProcessor} after the last
+ * pipeline, so workers see them through the scheduler's happens-before edges.
+ */
+public final class ExecutionContext {
+
+  private final Transaction transaction;
+  private final MemoryGovernor governor;
+  private final MemoryScope queryScope;
+  private final ExecutionOptions options;
+  private final AtomicReference<QueryExecutionException> firstError = new AtomicReference<>();
+  private volatile boolean cancelled;
+  private OperatorSharedState[] sharedStates;
+  private QueryProfile profile;
+  private long deadlineNanos;
+  private boolean started;
+
+  private ExecutionContext(
+      Transaction transaction,
+      MemoryGovernor governor,
+      MemoryScope queryScope,
+      ExecutionOptions options) {
+    this.transaction = transaction;
+    this.governor = governor;
+    this.queryScope = queryScope;
+    this.options = options;
+  }
+
+  /**
+   * Creates the context of one execution. Nothing is allocated until {@link QueryProcessor#execute}
+   * runs.
+   */
+  public static ExecutionContext create(
+      Transaction transaction,
+      MemoryGovernor governor,
+      MemoryScope queryScope,
+      ExecutionOptions options) {
+    if (transaction == null || governor == null || queryScope == null || options == null) {
+      throw new IllegalArgumentException("transaction, governor, scope, and options are required");
+    }
+    return new ExecutionContext(transaction, governor, queryScope, options);
+  }
+
+  /** The storage snapshot token every scan and lookup of this execution uses. */
+  public ReadSnapshot snapshot() {
+    return transaction.snapshot().storage();
+  }
+
+  /** The query memory governor. */
+  public MemoryGovernor governor() {
+    return governor;
+  }
+
+  /** The query scope; worker and sink scopes are its children. */
+  public MemoryScope queryScope() {
+    return queryScope;
+  }
+
+  /** The execution limits. */
+  public ExecutionOptions options() {
+    return options;
+  }
+
+  /** Requests cancellation; idempotent and callable from any thread. */
+  public void cancel() {
+    cancelled = true;
+  }
+
+  /** Whether cancellation was requested or a worker failed. */
+  public boolean isCancelled() {
+    return cancelled;
+  }
+
+  /** The profile; complete once {@link QueryProcessor#execute} returned or failed. */
+  public QueryProfile profile() {
+    return profile;
+  }
+
+  void start(PhysicalPlan plan) {
+    if (started) {
+      throw new IllegalStateException("an execution context runs one execution");
+    }
+    started = true;
+    sharedStates = new OperatorSharedState[plan.operatorCount()];
+    profile = new QueryProfile(plan.operatorCount(), plan.pipelines().size());
+    deadlineNanos = System.nanoTime() + options.queryTimeout().toNanos();
+  }
+
+  long remainingNanos() {
+    return deadlineNanos - System.nanoTime();
+  }
+
+  OperatorSharedState sharedState(int operatorId) {
+    OperatorSharedState state = sharedStates[operatorId];
+    if (state == null) {
+      throw new IllegalStateException("operator " + operatorId + " has no shared state yet");
+    }
+    return state;
+  }
+
+  void installSharedState(int operatorId, OperatorSharedState state) {
+    sharedStates[operatorId] = state;
+  }
+
+  OperatorSharedState[] sharedStates() {
+    return sharedStates;
+  }
+
+  /**
+   * Keeps {@code failure} if it is the first one and raises the cancellation flag, so siblings stop
+   * at their next batch or morsel.
+   */
+  void recordFailure(QueryExecutionException failure) {
+    firstError.compareAndSet(null, failure);
+    cancelled = true;
+  }
+
+  QueryExecutionException firstError() {
+    return firstError.get();
+  }
+}

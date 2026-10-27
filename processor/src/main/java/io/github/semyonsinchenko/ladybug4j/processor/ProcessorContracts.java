@@ -1,6 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.processor;
 
 import static io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry.implemented;
+import static io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry.partial;
 import static io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry.placeholder;
 
 import io.github.semyonsinchenko.ladybug4j.common.support.StateOwnership;
@@ -44,32 +45,49 @@ public final class ProcessorContracts {
           "generation-guarded borrow handle over one pooled result slot; markPublished discards "
               + "both slots at close and a double return is rejected");
 
-  /** Root contract of every physical operator. */
+  /** PhysicalOperator. */
   public static final SupportEntry PHYSICAL_OPERATOR =
-      placeholder(
+      implemented(
           "processor",
           "PhysicalOperator",
           "LBJ-processor-physical-operator",
           Set.of(
               StateOwnership.IMMUTABLE_PLAN,
               StateOwnership.EXECUTION_GLOBAL,
-              StateOwnership.WORKER_LOCAL));
+              StateOwnership.WORKER_LOCAL),
+          "sealed immutable prototypes creating per-execution shared state and per-worker local"
+              + " instances; children[0] is the pipeline input");
 
-  /** Physical plan produced by the mapper after optimization. */
+  /** PhysicalOperatorType. */
+  public static final SupportEntry PHYSICAL_OPERATOR_TYPE =
+      implemented(
+          "processor",
+          "PhysicalOperatorType",
+          "LBJ-processor-physical-operator-type",
+          Set.of(),
+          "native PhysicalOperatorType names of the mapped operators, implemented and deferred,"
+              + " with explicit stable codes");
+
+  /** PhysicalPlan. */
   public static final SupportEntry PHYSICAL_PLAN =
-      placeholder(
+      implemented(
           "processor",
           "PhysicalPlan",
           "LBJ-processor-physical-plan",
-          Set.of(StateOwnership.IMMUTABLE_PLAN));
+          Set.of(StateOwnership.IMMUTABLE_PLAN),
+          "immutable operator tree rooted at a result collector, pipelines in dependency order,"
+              + " deterministic explain output");
 
-  /** Maps optimized logical plans to physical plans and pipelines. */
+  /** PhysicalMapper. */
   public static final SupportEntry PHYSICAL_MAPPER =
-      placeholder(
+      implemented(
           "processor",
           "PhysicalMapper",
           "LBJ-processor-physical-mapper",
-          Set.of(StateOwnership.IMMUTABLE_PLAN));
+          Set.of(StateOwnership.IMMUTABLE_PLAN),
+          "root-first mapping of optimized read-only plans with deterministic post-order IDs, root"
+              + " result collector, pipeline data positions, and stable diagnostics for deferred"
+              + " operators and unavailable planned index modes before any side effect");
 
   /** Maps bound expressions to binder-free evaluator descriptions. */
   public static final SupportEntry EXPRESSION_MAPPER =
@@ -82,33 +100,359 @@ public final class ProcessorContracts {
               + "descriptor; stable diagnostics for unresolvable expressions, aggregates, and "
               + "overloads without a scalar kernel");
 
-  /** One pipeline of the decomposed physical plan. */
+  /** ResultSetDescriptor. */
+  public static final SupportEntry RESULT_SET_DESCRIPTOR =
+      implemented(
+          "processor",
+          "ResultSetDescriptor",
+          "LBJ-processor-result-set-descriptor",
+          Set.of(StateOwnership.IMMUTABLE_PLAN),
+          "one chunk descriptor per factorization group of the sink's input schema plus"
+              + " operator-owned single-value chunks");
+
+  /** StorageView. */
+  public static final SupportEntry STORAGE_VIEW =
+      implemented(
+          "processor",
+          "StorageView",
+          "LBJ-processor-storage-view",
+          Set.of(StateOwnership.IMMUTABLE_PLAN),
+          "borrowed catalog, node tables, relationship groups, and index store a plan reads");
+
+  /** Pipeline. */
   public static final SupportEntry PIPELINE =
-      placeholder(
+      implemented(
           "processor",
           "Pipeline",
           "LBJ-processor-pipeline",
-          Set.of(StateOwnership.IMMUTABLE_PLAN, StateOwnership.EXECUTION_GLOBAL));
+          Set.of(StateOwnership.IMMUTABLE_PLAN, StateOwnership.EXECUTION_GLOBAL),
+          "source, streaming operators, and sink cut exactly at sinks, with explicit dependencies,"
+              + " a descriptor, and generated-block regions");
 
-  /** One unit of pipeline execution run by a worker. */
+  /** ExpressionStageRegion. */
+  public static final SupportEntry EXPRESSION_STAGE_REGION =
+      implemented(
+          "processor",
+          "ExpressionStageRegion",
+          "LBJ-processor-expression-stage-region",
+          Set.of(StateOwnership.IMMUTABLE_PLAN),
+          "maximal runs of adjacent filters and projections with their input and output data"
+              + " positions");
+
+  /** Task. */
   public static final SupportEntry TASK =
-      placeholder("processor", "Task", "LBJ-processor-task", Set.of(StateOwnership.WORKER_LOCAL));
+      implemented(
+          "processor",
+          "Task",
+          "LBJ-processor-task",
+          Set.of(StateOwnership.WORKER_LOCAL),
+          "one pipeline execution: shared states, bounded workers, first-error cancellation,"
+              + " bounded joins, finalize once after every combine");
 
-  /** Worker-local operator state. */
+  /** TaskScheduler. */
+  public static final SupportEntry TASK_SCHEDULER =
+      implemented(
+          "processor",
+          "TaskScheduler",
+          "LBJ-processor-task-scheduler",
+          Set.of(StateOwnership.EXECUTION_GLOBAL),
+          "fixed pool of named platform daemon worker threads with a bounded close");
+
+  /** QueryProcessor. */
+  public static final SupportEntry QUERY_PROCESSOR =
+      implemented(
+          "processor",
+          "QueryProcessor",
+          "LBJ-processor-query-processor",
+          Set.of(StateOwnership.EXECUTION_GLOBAL),
+          "serial dependency-ordered pipeline execution, result transfer at success, shared-state"
+              + " cleanup on every path");
+
+  /** ExecutionOptions. */
+  public static final SupportEntry EXECUTION_OPTIONS =
+      implemented(
+          "processor",
+          "ExecutionOptions",
+          "LBJ-processor-execution-options",
+          Set.of(),
+          "worker count with finite query and join timeouts; defaults of available processors, ten"
+              + " minutes, and thirty seconds");
+
+  /** ExecutionContext. */
+  public static final SupportEntry EXECUTION_CONTEXT =
+      implemented(
+          "processor",
+          "ExecutionContext",
+          "LBJ-processor-execution-context",
+          Set.of(StateOwnership.EXECUTION_GLOBAL),
+          "snapshot, governor, query scope, shared states by operator ID, first error, cancellation"
+              + " flag, and profile of one execution");
+
+  /** WorkerContext. */
+  public static final SupportEntry WORKER_CONTEXT =
+      implemented(
+          "processor",
+          "WorkerContext",
+          "LBJ-processor-worker-context",
+          Set.of(StateOwnership.WORKER_LOCAL),
+          "worker scope, reused per-task result set, and profile counters with per-batch"
+              + " cancellation checks");
+
+  /** OperatorLocalState. */
   public static final SupportEntry OPERATOR_LOCAL_STATE =
-      placeholder(
+      implemented(
           "processor",
           "OperatorLocalState",
           "LBJ-processor-operator-local-state",
-          Set.of(StateOwnership.WORKER_LOCAL));
+          Set.of(StateOwnership.WORKER_LOCAL),
+          "per-worker executable operator instance pulled through getNextTuple with idempotent"
+              + " close");
 
-  /** Execution-shared operator state. */
+  /** OperatorSharedState. */
   public static final SupportEntry OPERATOR_SHARED_STATE =
-      placeholder(
+      implemented(
           "processor",
           "OperatorSharedState",
           "LBJ-processor-operator-shared-state",
-          Set.of(StateOwnership.EXECUTION_GLOBAL));
+          Set.of(StateOwnership.EXECUTION_GLOBAL),
+          "per-execution shared state created before a pipeline's workers and finalized once from"
+              + " source to sink");
+
+  /** Sink. */
+  public static final SupportEntry SINK =
+      implemented(
+          "processor",
+          "Sink",
+          "LBJ-processor-sink",
+          Set.of(StateOwnership.WORKER_LOCAL),
+          "pipeline-ending instance with execute and combine");
+
+  /** OperatorProfile. */
+  public static final SupportEntry OPERATOR_PROFILE =
+      implemented(
+          "processor",
+          "OperatorProfile",
+          "LBJ-processor-operator-profile",
+          Set.of(StateOwnership.WORKER_LOCAL),
+          "worker-local primitive counters per metric and operator, merged after the join");
+
+  /** QueryProfile. */
+  public static final SupportEntry QUERY_PROFILE =
+      implemented(
+          "processor",
+          "QueryProfile",
+          "LBJ-processor-query-profile",
+          Set.of(StateOwnership.EXECUTION_GLOBAL),
+          "per-operator times, rows, morsels, expansions, flattened rows, storage bytes, copies,"
+              + " index mode, scalar/SIMD rows, cancellation checks; per-pipeline wall and CPU time"
+              + " and memory high-water");
+
+  /** CollectedTable. */
+  public static final SupportEntry COLLECTED_TABLE =
+      implemented(
+          "processor",
+          "CollectedTable",
+          "LBJ-processor-collected-table",
+          Set.of(StateOwnership.EXECUTION_GLOBAL),
+          "flat result rows in a RESULT scope with typed column accessors; readable until closed");
+
+  /** QueryExecutionException. */
+  public static final SupportEntry QUERY_EXECUTION_EXCEPTION =
+      implemented(
+          "processor",
+          "QueryExecutionException",
+          "LBJ-processor-execution-failed",
+          Set.of(),
+          "first worker failure with operator and pipeline IDs, or the stable cancellation"
+              + " diagnostic LBJ-processor-execution-cancelled");
+
+  /** ExecutionTimeoutException. */
+  public static final SupportEntry EXECUTION_TIMEOUT_EXCEPTION =
+      implemented(
+          "processor",
+          "ExecutionTimeoutException",
+          "LBJ-processor-execution-timeout",
+          Set.of(),
+          "query deadline or join timeout after cancellation, naming the pipeline");
+
+  /** ScanNodeTable. */
+  public static final SupportEntry SCAN_NODE_TABLE =
+      partial(
+          "processor",
+          "ScanNodeTable",
+          "LBJ-processor-scan-node-table",
+          Set.of(StateOwnership.IMMUTABLE_PLAN),
+          "node-group and aligned sub-group morsels with exact-once coverage, pushed INT64/DATE"
+              + " comparisons and string equality as storage predicates, non-empty batches only; a"
+              + " multi-table scan needs every projected property in every table");
+
+  /** PrimaryKeyScanNodeTable. */
+  public static final SupportEntry PRIMARY_KEY_SCAN_NODE_TABLE =
+      partial(
+          "processor",
+          "PrimaryKeyScanNodeTable",
+          "LBJ-processor-primary-key-scan-node-table",
+          Set.of(StateOwnership.IMMUTABLE_PLAN),
+          "one-morsel single-table primary-key lookup emitting at most one flat internal ID and"
+              + " reporting the NATIVE or REBUILT mode; property lookups and multi-table lookups"
+              + " are not mapped");
+
+  /** DummyScan. */
+  public static final SupportEntry DUMMY_SCAN =
+      implemented(
+          "processor",
+          "DummyScan",
+          "LBJ-processor-dummy-scan",
+          Set.of(StateOwnership.IMMUTABLE_PLAN),
+          "one batch of one row, once per execution");
+
+  /** EmptyResult. */
+  public static final SupportEntry EMPTY_RESULT =
+      implemented(
+          "processor",
+          "EmptyResult",
+          "LBJ-processor-empty-result",
+          Set.of(StateOwnership.IMMUTABLE_PLAN),
+          "source that never produces a batch");
+
+  /** FactorizedTableScan. */
+  public static final SupportEntry FACTORIZED_TABLE_SCAN =
+      implemented(
+          "processor",
+          "FactorizedTableScan",
+          "LBJ-processor-factorized-table-scan",
+          Set.of(StateOwnership.IMMUTABLE_PLAN),
+          "row ranges of up to 2048 rows from a finalized flat-column accumulated table");
+
+  /** ScanRelTable. */
+  public static final SupportEntry SCAN_REL_TABLE =
+      partial(
+          "processor",
+          "ScanRelTable",
+          "LBJ-processor-scan-rel-table",
+          Set.of(StateOwnership.IMMUTABLE_PLAN),
+          "forward, backward, and both-direction CSR extend with continuation across batches,"
+              + " empty-batch skipping, and packed slices; no native source-mode fusion, and every"
+              + " needed direction must be stored");
+
+  /** Filter. */
+  public static final SupportEntry FILTER =
+      implemented(
+          "processor",
+          "Filter",
+          "LBJ-processor-filter",
+          Set.of(StateOwnership.IMMUTABLE_PLAN),
+          "in-place selection refinement through worker-local scalar evaluators, bitmasks kept as"
+              + " bitmasks");
+
+  /** NodeLabelFilter. */
+  public static final SupportEntry NODE_LABEL_FILTER =
+      implemented(
+          "processor",
+          "NodeLabelFilter",
+          "LBJ-processor-node-label-filter",
+          Set.of(StateOwnership.IMMUTABLE_PLAN),
+          "in-place selection refinement by internal-ID table");
+
+  /** Projection. */
+  public static final SupportEntry PROJECTION =
+      implemented(
+          "processor",
+          "Projection",
+          "LBJ-processor-projection",
+          Set.of(StateOwnership.IMMUTABLE_PLAN),
+          "scalar evaluation installed at data positions without copies; out-of-scope groups folded"
+              + " into the multiplicity");
+
+  /** Flatten. */
+  public static final SupportEntry FLATTEN =
+      implemented(
+          "processor",
+          "Flatten",
+          "LBJ-processor-flatten",
+          Set.of(StateOwnership.IMMUTABLE_PLAN),
+          "one selected position per output on the same row domain, child selection saved and"
+              + " restored, no copies");
+
+  /** Skip. */
+  public static final SupportEntry SKIP =
+      implemented(
+          "processor",
+          "Skip",
+          "LBJ-processor-skip",
+          Set.of(StateOwnership.IMMUTABLE_PLAN),
+          "shared atomic counter with an exact total across workers and in-place boundary"
+              + " trimming");
+
+  /** Limit. */
+  public static final SupportEntry LIMIT =
+      implemented(
+          "processor",
+          "Limit",
+          "LBJ-processor-limit",
+          Set.of(StateOwnership.IMMUTABLE_PLAN),
+          "shared atomic counter with an exact total across workers and in-place truncation of the"
+              + " overshooting batch");
+
+  /** MultiplicityReducer. */
+  public static final SupportEntry MULTIPLICITY_REDUCER =
+      implemented(
+          "processor",
+          "MultiplicityReducer",
+          "LBJ-processor-multiplicity-reducer",
+          Set.of(StateOwnership.IMMUTABLE_PLAN),
+          "re-emits each batch multiplicity times with multiplicity one");
+
+  /** ResultCollector. */
+  public static final SupportEntry RESULT_COLLECTOR =
+      partial(
+          "processor",
+          "ResultCollector",
+          "LBJ-processor-result-collector",
+          Set.of(StateOwnership.IMMUTABLE_PLAN),
+          "worker-local flat tables of fixed-width, Boolean, string, and internal-ID columns"
+              + " expanding factorized tuples times multiplicity, combined by worker index and"
+              + " finalized once; other column types are not collected");
+
+  /** Deferred physical contract SecondaryIndexScan. */
+  public static final SupportEntry SECONDARY_INDEX_SCAN =
+      placeholder("processor", "SecondaryIndexScan", "LBJ-processor-secondary-index-scan");
+
+  /** Deferred physical contract FactorizedAccumulate. */
+  public static final SupportEntry FACTORIZED_ACCUMULATE =
+      placeholder("processor", "FactorizedAccumulate", "LBJ-processor-accumulate-factorized");
+
+  /** Deferred physical contract HashJoin. */
+  public static final SupportEntry HASH_JOIN =
+      placeholder("processor", "HashJoin", "LBJ-processor-hash-join");
+
+  /** Deferred physical contract SemiMasker. */
+  public static final SupportEntry SEMI_MASKER =
+      placeholder("processor", "SemiMasker", "LBJ-processor-semi-masker");
+
+  /** Deferred physical contract Intersect. */
+  public static final SupportEntry INTERSECT =
+      placeholder("processor", "Intersect", "LBJ-processor-intersect");
+
+  /** Deferred physical contract CrossProduct. */
+  public static final SupportEntry CROSS_PRODUCT =
+      placeholder("processor", "CrossProduct", "LBJ-processor-cross-product");
+
+  /** Deferred physical contract Aggregate. */
+  public static final SupportEntry AGGREGATE =
+      placeholder("processor", "Aggregate", "LBJ-processor-aggregate");
+
+  /** Deferred physical contract Distinct. */
+  public static final SupportEntry DISTINCT =
+      placeholder("processor", "Distinct", "LBJ-processor-distinct");
+
+  /** Deferred physical contract OrderBy. */
+  public static final SupportEntry ORDER_BY =
+      placeholder("processor", "OrderBy", "LBJ-processor-order-by");
+
+  /** Deferred physical contract CountRelTable. */
+  public static final SupportEntry COUNT_REL_TABLE =
+      placeholder("processor", "CountRelTable", "LBJ-processor-count-rel-table");
 
   /** The named physical-operator vocabulary with explicit stable codes. */
   public static final SupportEntry PHYSICAL_OPERATOR_KIND =
@@ -129,13 +473,52 @@ public final class ProcessorContracts {
         RESULT_SET_POOL,
         POOLED_RESULT,
         PHYSICAL_OPERATOR,
+        PHYSICAL_OPERATOR_TYPE,
         PHYSICAL_PLAN,
         PHYSICAL_MAPPER,
         EXPRESSION_MAPPER,
+        RESULT_SET_DESCRIPTOR,
+        STORAGE_VIEW,
         PIPELINE,
+        EXPRESSION_STAGE_REGION,
         TASK,
+        TASK_SCHEDULER,
+        QUERY_PROCESSOR,
+        EXECUTION_OPTIONS,
+        EXECUTION_CONTEXT,
+        WORKER_CONTEXT,
         OPERATOR_LOCAL_STATE,
         OPERATOR_SHARED_STATE,
+        SINK,
+        OPERATOR_PROFILE,
+        QUERY_PROFILE,
+        COLLECTED_TABLE,
+        QUERY_EXECUTION_EXCEPTION,
+        EXECUTION_TIMEOUT_EXCEPTION,
+        SCAN_NODE_TABLE,
+        PRIMARY_KEY_SCAN_NODE_TABLE,
+        DUMMY_SCAN,
+        EMPTY_RESULT,
+        FACTORIZED_TABLE_SCAN,
+        SCAN_REL_TABLE,
+        FILTER,
+        NODE_LABEL_FILTER,
+        PROJECTION,
+        FLATTEN,
+        SKIP,
+        LIMIT,
+        MULTIPLICITY_REDUCER,
+        RESULT_COLLECTOR,
+        SECONDARY_INDEX_SCAN,
+        FACTORIZED_ACCUMULATE,
+        HASH_JOIN,
+        SEMI_MASKER,
+        INTERSECT,
+        CROSS_PRODUCT,
+        AGGREGATE,
+        DISTINCT,
+        ORDER_BY,
+        COUNT_REL_TABLE,
         PHYSICAL_OPERATOR_KIND);
   }
 }

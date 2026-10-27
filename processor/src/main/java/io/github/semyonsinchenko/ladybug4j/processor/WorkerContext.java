@@ -1,0 +1,121 @@
+package io.github.semyonsinchenko.ladybug4j.processor;
+
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
+import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
+import io.github.semyonsinchenko.ladybug4j.storage.ReadSnapshot;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * The state of one worker of one task: its {@code WORKER} memory scope, its result set (one chunk
+ * per factorization group of the pipeline's descriptor, reused for every batch of the task), and
+ * its profile counters.
+ *
+ * <p>Native counterpart: the per-thread {@code ResultSet} and operator copy of {@code
+ * ProcessorTask::run} ({@code src/processor/processor_task.cpp}).
+ *
+ * <p>Lifetime: one worker of one task ({@code WORKER_LOCAL}); single-threaded. The task closes the
+ * local operator instances, then the result set, then the scope.
+ */
+public final class WorkerContext {
+
+  private final ExecutionContext execution;
+  private final Pipeline pipeline;
+  private final int workerIndex;
+  private final MemoryScope scope;
+  private final ResultSet resultSet;
+  private final List<DataChunk> chunks;
+  private final OperatorProfile profile;
+
+  WorkerContext(
+      ExecutionContext execution,
+      Pipeline pipeline,
+      int workerIndex,
+      MemoryScope scope,
+      ResultSet resultSet,
+      List<DataChunk> chunks,
+      OperatorProfile profile) {
+    this.execution = execution;
+    this.pipeline = pipeline;
+    this.workerIndex = workerIndex;
+    this.scope = scope;
+    this.resultSet = resultSet;
+    this.chunks = new ArrayList<>(chunks);
+    this.profile = profile;
+  }
+
+  /**
+   * Checks the execution's cancellation flag: once per {@code getNextTuple} and once per morsel.
+   *
+   * @throws QueryExecutionException with {@link QueryExecutionException#CANCELLED} if set
+   */
+  public void checkCancelled(int operatorId) {
+    profile.add(QueryProfile.Metric.CANCELLATION_CHECKS, operatorId, 1);
+    if (execution.isCancelled()) {
+      throw QueryExecutionException.cancelled(operatorId, pipeline.id());
+    }
+  }
+
+  /** The execution this worker belongs to. */
+  public ExecutionContext execution() {
+    return execution;
+  }
+
+  /** The pipeline this worker runs. */
+  public Pipeline pipeline() {
+    return pipeline;
+  }
+
+  /** The worker's index within its task, from 0. */
+  public int workerIndex() {
+    return workerIndex;
+  }
+
+  /** The worker's scope; owners registered here are released when the task's worker ends. */
+  public MemoryScope scope() {
+    return scope;
+  }
+
+  /** The query governor. */
+  public MemoryGovernor governor() {
+    return execution.governor();
+  }
+
+  /** The execution's storage snapshot token. */
+  public ReadSnapshot snapshot() {
+    return execution.snapshot();
+  }
+
+  /** The worker's result set, reused for every batch of the task. */
+  public ResultSet resultSet() {
+    return resultSet;
+  }
+
+  /** The chunk at data-chunk position {@code position}; the stable shell of the whole task. */
+  public DataChunk chunk(int position) {
+    return chunks.get(position);
+  }
+
+  /** The chunks in data-chunk position order, for building expression evaluators. */
+  public List<DataChunk> chunks() {
+    return List.copyOf(chunks);
+  }
+
+  /** The worker-local profile counters. */
+  public OperatorProfile profile() {
+    return profile;
+  }
+
+  /**
+   * Appends an operator-owned chunk at the next data-chunk position: the one-row flat result of a
+   * projection computed only from flat inputs, whose vector carries its own single-value state.
+   * Returns the assigned position. The result set does not take ownership away from the operator;
+   * closing is idempotent on both sides.
+   */
+  int appendChunk(DataChunk chunk) {
+    resultSet.addChunk(chunk);
+    chunks.add(chunk);
+    return chunks.size() - 1;
+  }
+}

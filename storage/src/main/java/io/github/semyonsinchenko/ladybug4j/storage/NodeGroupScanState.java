@@ -60,6 +60,11 @@ public final class NodeGroupScanState {
   /** The absolute row to scan next, inside the current node group. */
   long nextRowToScan;
 
+  /**
+   * The group-local row at which the current group's scan stops; set per group by the table scan.
+   */
+  long scanEndRow = Long.MAX_VALUE;
+
   NodeGroupScanState(
       String tableName,
       long tableId,

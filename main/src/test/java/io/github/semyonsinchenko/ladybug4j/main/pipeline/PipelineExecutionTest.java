@@ -1,0 +1,427 @@
+package io.github.semyonsinchenko.ladybug4j.main.pipeline;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import io.github.semyonsinchenko.ladybug4j.common.compat.InternalId;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryLimitExceededException;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
+import io.github.semyonsinchenko.ladybug4j.main.binder.BinderFixtures;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperatorType;
+import io.github.semyonsinchenko.ladybug4j.processor.ExecutionOptions;
+import io.github.semyonsinchenko.ladybug4j.processor.OperatorLocalState;
+import io.github.semyonsinchenko.ladybug4j.processor.PhysicalOperator;
+import io.github.semyonsinchenko.ladybug4j.processor.PhysicalOperatorType;
+import io.github.semyonsinchenko.ladybug4j.processor.PhysicalPlan;
+import io.github.semyonsinchenko.ladybug4j.processor.QueryExecutionException;
+import io.github.semyonsinchenko.ladybug4j.processor.QueryProfile;
+import io.github.semyonsinchenko.ladybug4j.storage.NodeTable;
+import io.github.semyonsinchenko.ladybug4j.storage.SystemConfig;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+
+/**
+ * Stage-19 execution over native fixture databases: exact-once node-scan morsel coverage with 1, 2,
+ * and 8 workers (tasks 4.1), CSR continuation in adjacency order and both directions (4.2),
+ * primary-key scans (4.1), single-worker determinism, result transfer, and governor denial (5.1),
+ * profile counters (5.4), and steady-state allocation budgets of whole pipelines (4.1-4.4, 5.4).
+ */
+class PipelineExecutionTest {
+
+  static Path nodeScanDatabase(String name) {
+    return PipelineFixture.fixture("node-scan/" + name + "/" + name);
+  }
+
+  static Path csrDatabase() {
+    return PipelineFixture.fixture("csr-scan/csr-scan-db/csr-scan-db");
+  }
+
+  /** The scan subtree of {@code query}'s optimized plan, mapped with its scope as outputs. */
+  static PhysicalPlan scanFragment(PipelineFixture fixture, String query) {
+    LogicalOperator scan =
+        PhysicalMappingTest.find(
+            fixture.optimize(query).root(),
+            operator -> operator.type() == LogicalOperatorType.SCAN_NODE_TABLE);
+    assertNotNull(scan);
+    return fixture.mapFragment(scan);
+  }
+
+  static PhysicalOperator first(PhysicalPlan plan, PhysicalOperatorType type) {
+    for (int id = 0; id < plan.operatorCount(); id++) {
+      if (plan.operator(id).type() == type) {
+        return plan.operator(id);
+      }
+    }
+    throw new AssertionError("no " + type + " in\n" + plan.explain());
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    "scan-db, person, 1",
+    "scan-db, person, 2",
+    "scan-db, person, 8",
+    "scan-multi-group-db, big, 1",
+    "scan-multi-group-db, big, 2",
+    "scan-multi-group-db, big, 8",
+    "scan-deletes-db, dl, 1",
+    "scan-deletes-db, dl, 8"
+  })
+  void everyVisibleNodeOffsetIsProducedExactlyOnce(String database, String tableName, int threads) {
+    try (PipelineFixture fixture = PipelineFixture.open(nodeScanDatabase(database))) {
+      NodeTable table = null;
+      for (NodeTable candidate : fixture.nodeTables.values()) {
+        if (candidate.tableName().equals(tableName)) {
+          table = candidate;
+        }
+      }
+      assertNotNull(table);
+      PhysicalPlan plan =
+          scanFragment(fixture, "MATCH (n:" + tableName + ") RETURN n." + table.columnName(0));
+      PipelineFixture.Run run = fixture.execute(plan, threads);
+      List<Long> offsets = new ArrayList<>();
+      for (List<Object> row : run.rows()) {
+        InternalId id = (InternalId) row.get(0);
+        assertEquals(table.tableId(), id.tableId());
+        offsets.add(id.offset());
+      }
+      offsets.sort(null);
+      List<Long> visible = new ArrayList<>();
+      long nonEmptyWindows = 0;
+      for (int group = 0; group < table.numNodeGroups(); group++) {
+        long start = (long) group * SystemConfig.NODE_GROUP_SIZE;
+        long end = start + table.numRowsInNodeGroup(group);
+        for (long window = start; window < end; window += SystemConfig.DEFAULT_VECTOR_CAPACITY) {
+          boolean any = false;
+          for (long offset = window;
+              offset < Math.min(end, window + SystemConfig.DEFAULT_VECTOR_CAPACITY);
+              offset++) {
+            if (table.isVisible(offset)) {
+              visible.add(offset);
+              any = true;
+            }
+          }
+          nonEmptyWindows += any ? 1 : 0;
+        }
+      }
+      assertEquals(visible, offsets, "exact-once coverage of " + tableName);
+      int scan = first(plan, PhysicalOperatorType.SCAN_NODE_TABLE).id();
+      assertEquals(
+          nonEmptyWindows,
+          run.profile().get(QueryProfile.Metric.BATCHES, scan),
+          "only non-empty batches are emitted");
+      assertEquals(visible.size(), run.profile().get(QueryProfile.Metric.OUTPUT_ROWS, scan));
+      long groups = table.numNodeGroups();
+      long expectedMorsels = groups < threads ? subGroupMorsels(table, threads) : groups;
+      assertEquals(expectedMorsels, run.profile().get(QueryProfile.Metric.MORSELS, scan));
+    }
+  }
+
+  /** Native sub-group morsel count: ranges aligned to 2048 aiming at 8 morsels per thread. */
+  private static long subGroupMorsels(NodeTable table, int threads) {
+    long total = 0;
+    for (int group = 0; group < table.numNodeGroups(); group++) {
+      total += table.numRowsInNodeGroup(group);
+    }
+    long target = (long) threads * 8;
+    long size = (total + target - 1) / target;
+    size = Math.max(2048, (size + 2047) / 2048 * 2048);
+    long morsels = 0;
+    for (int group = 0; group < table.numNodeGroups(); group++) {
+      morsels += (table.numRowsInNodeGroup(group) + size - 1) / size;
+    }
+    return morsels;
+  }
+
+  @Test
+  void aMultiTableScanCoversEveryTableWithItsTableId() {
+    try (PipelineFixture fixture = PipelineFixture.open(csrDatabase())) {
+      PhysicalPlan plan = scanFragment(fixture, "MATCH (n:person:place) RETURN n.id");
+      for (int threads : new int[] {1, 4}) {
+        PipelineFixture.Run run = fixture.execute(plan, threads);
+        Map<Long, List<Long>> byTable = new java.util.TreeMap<>();
+        for (List<Object> row : run.rows()) {
+          InternalId id = (InternalId) row.get(0);
+          byTable.computeIfAbsent(id.tableId(), ignored -> new ArrayList<>()).add(id.offset());
+        }
+        assertEquals(2, byTable.size(), plan.explain());
+        for (Map.Entry<Long, List<Long>> entry : byTable.entrySet()) {
+          NodeTable table = fixture.nodeTables.get(entry.getKey());
+          List<Long> offsets = entry.getValue();
+          offsets.sort(null);
+          assertEquals(table.cardinality(), offsets.size(), table.tableName());
+          for (int i = 0; i < offsets.size(); i++) {
+            assertEquals(i, offsets.get(i));
+          }
+        }
+      }
+    }
+  }
+
+  @Test
+  void aPrimaryKeyScanEmitsAtMostOneRowAndReportsItsMode() {
+    try (PipelineFixture fixture = PipelineFixture.benchmark()) {
+      PhysicalPlan hit = fixture.map("MATCH (p:Person) WHERE p.ID = 1000042 RETURN p.firstName");
+      PhysicalOperator lookup = first(hit, PhysicalOperatorType.PRIMARY_KEY_SCAN_NODE_TABLE);
+      assertEquals(1, lookup.maxParallelism());
+      PipelineFixture.Run run = fixture.execute(hit, 4);
+      assertEquals(List.of(List.of("First001")), run.rows());
+      String mode = run.profile().indexMode(lookup.id());
+      assertTrue("NATIVE".equals(mode) || "REBUILT".equals(mode), String.valueOf(mode));
+      assertEquals(1, run.profile().pipelineWorkers(0));
+      PipelineFixture.Run miss =
+          fixture.execute(fixture.map("MATCH (p:Person) WHERE p.ID = 7 RETURN p.firstName"), 4);
+      assertTrue(miss.rows().isEmpty());
+    }
+  }
+
+  @SuppressWarnings("unchecked")
+  private static List<String> expectedWeights(String direction, int node) {
+    Path file =
+        BinderFixtures.repositoryRoot()
+            .resolve(
+                "fixtures/native-v47/csr-scan/csr-scan-db/knows-"
+                    + direction
+                    + "-list-"
+                    + node
+                    + ".expected.json");
+    if (!java.nio.file.Files.isRegularFile(file)) {
+      return List.of();
+    }
+    Map<String, Object> capture = (Map<String, Object>) BinderFixtures.MiniJson.parse(file);
+    int column = ((List<Object>) capture.get("columns")).indexOf("e.w");
+    List<String> weights = new ArrayList<>();
+    for (Object row : (List<Object>) capture.get("rows")) {
+      weights.add((String) ((List<Object>) row).get(column));
+    }
+    return weights;
+  }
+
+  @ParameterizedTest
+  @CsvSource({"0", "1", "8", "10", "11", "3099"})
+  void highDegreeListsAreEmittedOnceInAdjacencyOrder(int node) {
+    try (PipelineFixture fixture = PipelineFixture.open(csrDatabase())) {
+      PhysicalPlan forward =
+          fixture.map(
+              "MATCH (a:person)-[e:knows]->(b:person) WHERE a.id = " + node + " RETURN e.w");
+      PipelineFixture.Run run = fixture.execute(forward, 1);
+      List<String> weights = new ArrayList<>();
+      for (List<Object> row : run.rows()) {
+        weights.add(row.get(0).toString());
+      }
+      assertEquals(expectedWeights("fwd", node), weights, "forward list of " + node);
+      int extend = first(forward, PhysicalOperatorType.SCAN_REL_TABLE).id();
+      assertEquals(weights.size(), run.profile().get(QueryProfile.Metric.EXPANSIONS, extend));
+      PhysicalPlan both =
+          fixture.map("MATCH (a:person)-[e:knows]-(b:person) WHERE a.id = " + node + " RETURN e.w");
+      List<String> expected = new ArrayList<>(expectedWeights("fwd", node));
+      expected.addAll(expectedWeights("bwd", node));
+      expected.sort(null);
+      for (int threads : new int[] {1, 4}) {
+        List<String> all = new ArrayList<>();
+        for (List<Object> row : fixture.execute(both, threads).rows()) {
+          all.add(row.get(0).toString());
+        }
+        all.sort(null);
+        assertEquals(expected, all, "both directions of " + node);
+      }
+    }
+  }
+
+  @Test
+  void theNeighbourGroupStaysUnflatUntilTheCollector() {
+    try (PipelineFixture fixture = PipelineFixture.open(csrDatabase())) {
+      PhysicalPlan plan =
+          fixture.map("MATCH (a:person)-[e:knows]->(b:person) WHERE a.id = 11 RETURN a.id, e.w");
+      PipelineFixture.Run run = fixture.execute(plan, 1);
+      int collector = plan.root().id();
+      assertEquals(
+          run.rows().size(), run.profile().get(QueryProfile.Metric.FLATTENED_ROWS, collector));
+      for (PhysicalOperator operator : plan.pipelines().getFirst().operators()) {
+        if (operator.type() == PhysicalOperatorType.FLATTEN) {
+          assertTrue(
+              operator.describe().contains("chunk 0"),
+              "only the bound group is flattened: " + operator.describe());
+        }
+      }
+      int extend = first(plan, PhysicalOperatorType.SCAN_REL_TABLE).id();
+      assertTrue(run.profile().get(QueryProfile.Metric.BATCHES, extend) >= 1);
+      assertEquals(
+          run.profile().get(QueryProfile.Metric.EXPANSIONS, extend),
+          run.profile().get(QueryProfile.Metric.SELECTED_ROWS, extend));
+    }
+  }
+
+  @Test
+  void profileCountersMatchTheWorkAndDoNotDependOnWorkerCount() {
+    try (PipelineFixture fixture = PipelineFixture.benchmark()) {
+      PhysicalPlan plan = fixture.map("MATCH (a:Person)-[:knows]->(b:Person) RETURN a.ID");
+      int scan = first(plan, PhysicalOperatorType.SCAN_NODE_TABLE).id();
+      int extend = first(plan, PhysicalOperatorType.SCAN_REL_TABLE).id();
+      int collector = plan.root().id();
+      long[] totals = null;
+      for (int threads : new int[] {1, 4}) {
+        PipelineFixture.Run run = fixture.execute(plan, threads);
+        QueryProfile profile = run.profile();
+        assertEquals(
+            250, profile.get(QueryProfile.Metric.OUTPUT_ROWS, scan), "visible Person rows");
+        long edges = 0;
+        for (Map.Entry<Long, io.github.semyonsinchenko.ladybug4j.storage.RelGroup> group :
+            fixture.relGroups.entrySet()) {
+          if (group.getValue().name().equals("knows")) {
+            edges = knowsEdges(fixture);
+          }
+        }
+        assertEquals(edges, profile.get(QueryProfile.Metric.EXPANSIONS, extend), "edges traversed");
+        assertEquals(run.rows().size(), profile.get(QueryProfile.Metric.OUTPUT_ROWS, collector));
+        assertEquals(run.rows().size(), edges);
+        long[] current = {
+          profile.total(QueryProfile.Metric.OUTPUT_ROWS),
+          profile.total(QueryProfile.Metric.EXPANSIONS),
+          profile.total(QueryProfile.Metric.MORSELS),
+          profile.total(QueryProfile.Metric.FLATTENED_ROWS)
+        };
+        if (totals != null) {
+          assertTrue(java.util.Arrays.equals(totals, current), "totals independent of workers");
+        }
+        totals = current;
+        assertTrue(profile.render(plan).contains("SCAN_REL_TABLE"));
+      }
+    }
+  }
+
+  @SuppressWarnings("unchecked")
+  private static long knowsEdges(PipelineFixture fixture) {
+    Map<String, Object> manifest =
+        io.github.semyonsinchenko.ladybug4j.main.planner.OptimizerFixtureDatabase.manifest();
+    Map<String, Object> knows =
+        io.github.semyonsinchenko.ladybug4j.main.planner.OptimizerFixtureDatabase.object(
+            manifest, "database", "relationships", "knows");
+    return ((Number) knows.get("edges")).longValue();
+  }
+
+  @Test
+  void oneWorkerListsRowsInTheSameOrderEveryRun() {
+    try (PipelineFixture fixture = PipelineFixture.open(nodeScanDatabase("scan-multi-group-db"))) {
+      NodeTable big = fixture.nodeTables.values().iterator().next();
+      PhysicalPlan plan = fixture.map("MATCH (n:big) RETURN n." + big.columnName(0));
+      List<List<Object>> first = fixture.execute(plan, 1).rows();
+      assertEquals(first, fixture.execute(plan, 1).rows());
+      assertEquals(big.cardinality(), first.size());
+    }
+  }
+
+  @Test
+  void aDeniedCollectorGrowthFailsWithoutAPartialResultAndRestoresBalances() {
+    try (PipelineFixture fixture = PipelineFixture.open(csrDatabase())) {
+      PhysicalPlan plan = fixture.map("MATCH (b:bulk) RETURN b.id");
+      MemoryGovernor small = new MemoryGovernor(1L << 20, new MemoryMetrics());
+      QueryExecutionException failure =
+          assertThrows(
+              QueryExecutionException.class,
+              () -> fixture.execute(plan, ExecutionOptions.withThreads(2), small));
+      assertEquals(QueryExecutionException.FAILED, failure.diagnosticId());
+      Throwable cause = failure.getCause();
+      while (cause != null && !(cause instanceof MemoryLimitExceededException)) {
+        cause = cause.getCause();
+      }
+      assertInstanceOf(MemoryLimitExceededException.class, cause, failure.toString());
+      assertEquals(0, small.outstandingBytes(), "every byte returned to the governor");
+      MemoryMetrics.Snapshot balances = small.metrics().snapshot();
+      assertEquals(0, balances.ownersOutstanding());
+      assertEquals(0, balances.leasesOutstanding());
+      assertEquals(0, fixture.file.outstandingLeases(), "no page pin or file lease left");
+    }
+  }
+
+  @Test
+  void aResultStaysReadableAfterItsQueryScopeClosedUntilItIsClosed() {
+    try (PipelineFixture fixture = PipelineFixture.open(csrDatabase())) {
+      MemoryGovernor governor = new MemoryGovernor(1L << 30, new MemoryMetrics());
+      PipelineFixture.Run run =
+          fixture.execute(
+              fixture.map("MATCH (p:person) RETURN p.id"),
+              ExecutionOptions.withThreads(4),
+              governor);
+      assertEquals(3100, run.rows().size());
+      assertEquals(0, governor.outstandingBytes(), "the closed result released its buffers");
+    }
+  }
+
+  /**
+   * Whole-pipeline steady state: the per-batch heap allocation of a single worker, differenced
+   * between a 2-batch and a 65-batch input of the same plan shape so per-task setup cancels, stays
+   * within the documented per-operator shell constant, and no native buffer is allocated per batch.
+   */
+  @ParameterizedTest
+  @CsvSource({
+    "'MATCH (n:%s) WHERE n.id < n.id RETURN n.id', 4",
+    "'MATCH (n:%s) WHERE n.id >= n.id AND n.id < n.id RETURN n.id', 4",
+    "'MATCH (n:%s) RETURN n.id SKIP 1000000 LIMIT 1', 6"
+  })
+  void steadyStateBatchesStayWithinTheShellBudget(String shape, int operators) {
+    try (PipelineFixture fixture = PipelineFixture.open(csrDatabase())) {
+      PhysicalPlan small = fixture.map(shape.formatted("person"));
+      PhysicalPlan large = fixture.map(shape.formatted("bulk"));
+      PipelineFixture.Measured few = fixture.measure(small, 5);
+      PipelineFixture.Measured many = fixture.measure(large, 5);
+      int scanSmall = first(small, PhysicalOperatorType.SCAN_NODE_TABLE).id();
+      int scanLarge = first(large, PhysicalOperatorType.SCAN_NODE_TABLE).id();
+      long batches =
+          many.run().profile().get(QueryProfile.Metric.BATCHES, scanLarge)
+              - few.run().profile().get(QueryProfile.Metric.BATCHES, scanSmall);
+      assertTrue(batches >= 60, "batches " + batches);
+      long perBatch = Math.max(0, (many.workerBytes() - few.workerBytes()) / batches);
+      long budget = operators * OperatorLocalState.BATCH_SHELL_BUDGET_BYTES;
+      assertTrue(
+          perBatch <= budget,
+          shape
+              + ": "
+              + perBatch
+              + " heap bytes per batch, budget "
+              + budget
+              + "\n"
+              + large.explain());
+      assertEquals(
+          few.ownersAllocated(),
+          many.ownersAllocated(),
+          shape + ": native allocations must not grow with the batch count");
+    }
+  }
+
+  /**
+   * Extend steady state: every flattened bound row re-initializes the CSR scan and pulls one
+   * neighbor batch; differenced between {@code person}/{@code knows} (3,100 bound rows) and {@code
+   * bulk}/{@code bulkrel} (131,080 bound rows), the heap allocated per bound batch stays within the
+   * flatten, extend, projection, reducer, and skip shell constants, with no native allocation.
+   */
+  @Test
+  void extendBatchesStayWithinTheShellBudget() {
+    try (PipelineFixture fixture = PipelineFixture.open(csrDatabase())) {
+      String shape = "MATCH (a:%s)-[:%s]->(b) RETURN a.id SKIP 100000000 LIMIT 1";
+      PhysicalPlan small = fixture.map(shape.formatted("person", "knows"));
+      PhysicalPlan large = fixture.map(shape.formatted("bulk", "bulkrel"));
+      PipelineFixture.Measured few = fixture.measure(small, 3);
+      PipelineFixture.Measured many = fixture.measure(large, 3);
+      int flattenSmall = first(small, PhysicalOperatorType.FLATTEN).id();
+      int flattenLarge = first(large, PhysicalOperatorType.FLATTEN).id();
+      long bound =
+          many.run().profile().get(QueryProfile.Metric.FLATTENED_ROWS, flattenLarge)
+              - few.run().profile().get(QueryProfile.Metric.FLATTENED_ROWS, flattenSmall);
+      assertTrue(bound > 100_000, "bound rows " + bound);
+      long perBound = Math.max(0, (many.workerBytes() - few.workerBytes()) / bound);
+      long budget = 5 * OperatorLocalState.BATCH_SHELL_BUDGET_BYTES;
+      assertTrue(perBound <= budget, perBound + " heap bytes per bound batch, budget " + budget);
+      assertEquals(few.ownersAllocated(), many.ownersAllocated(), "no native allocation per batch");
+    }
+  }
+}

@@ -1,0 +1,404 @@
+#!/usr/bin/env python3
+"""Generate/check the physical pipeline runtime fixtures (stage 19, tasks 1.1 and 1.3).
+
+Stdlib-only. Two kinds of facts:
+
+* `nativeFacts`: the v0.21.1 source lines the pipeline runtime mirrors (mapping and
+  descriptors, the children[0] init/finalize recursion, cutting at sinks, single-threaded tasks,
+  finalize-once and first-error rules, node-scan and FTable-scan morsels, extend drain and skip,
+  source-mode extend, flatten, limit/skip counters, the multiplicity reducer, the result
+  collector merge, the primary-key scan, and the profiler), each located with
+  `git show v0.21.1:<path>` in the ladybug/ checkout.
+* `oracle`: canonical sorted result rows of a fixed list of hash-join-free queries, run by the
+  released `liblbug` v0.21.1 through its C API on a read-only scratch copy of the optimizer
+  fixture database `benchmark-small-db`.
+
+Usage:
+    python3 tools/generate-pipeline-fixtures.py                  # re-cite facts, rerun the oracle, rewrite the manifest
+    python3 tools/generate-pipeline-fixtures.py --check          # re-cite every line at the tag and rerun the oracle
+    python3 tools/generate-pipeline-fixtures.py --check-offline  # manifest staleness and coverage only
+    python3 tools/generate-pipeline-fixtures.py --worker <lib> <db>  # internal: JSON on stdin/stdout
+"""
+
+from __future__ import annotations
+
+import ctypes
+import hashlib
+import json
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+# The worker runs isolated (-I), so name the shared helper's directory explicitly.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from lbug_oracle import (  # noqa: E402
+    NATIVE_TARGET,
+    ORACLE_ASSET,
+    REPO,
+    FlatTuple,
+    Handle,
+    QueryResult,
+    Value,
+    load,
+    oracle_library,
+    version,
+)
+
+ROOT = REPO / "fixtures/native-v47/pipeline"
+MANIFEST = ROOT / "pipeline-fixture-manifest.json"
+SCHEMA = "ladybug4j.pipeline-fixture-manifest/1"
+DATABASE = REPO / "fixtures/native-v47/optimizer/benchmark-small-db"
+DATABASE_NAME = "benchmark-small-db"
+
+# ---------------------------------------------------------------------------------------------
+# Native-fact citations: (fact, path, line text[, occurrence]). Without an occurrence the text
+# must match exactly one line of the file at the tag.
+
+NATIVE_FACTS = [
+    ("map-root-first", "src/processor/map/plan_mapper.cpp",
+     "auto root = mapOperator(logicalPlan->getLastOperator().get());"),
+    ("map-root-result-collector", "src/processor/map/plan_mapper.cpp",
+     "root = createResultCollector(AccumulateType::REGULAR, expressions,"),
+    ("map-one-switch", "src/processor/map/plan_mapper.cpp",
+     "switch (logicalOperator->getOperatorType()) {"),
+    ("map-children-before-id", "src/processor/map/map_filter.cpp",
+     "auto prevOperator = mapOperator(logicalOperator->getChild(0).get());"),
+    ("map-id-counter", "src/include/processor/plan_mapper.h",
+     "uint32_t getOperatorID() { return physicalOperatorID++; }"),
+    ("data-pos-chunk-vector", "src/include/processor/data_pos.h",
+     "explicit DataPos(data_chunk_pos_t dataChunkPos, value_vector_pos_t valueVectorPos)"),
+    ("descriptor-chunk-per-group", "src/processor/result/result_set_descriptor.cpp",
+     "auto dataChunkDescriptor = std::make_unique<DataChunkDescriptor>(group->isSingleState());"),
+    ("init-global-children0", "src/processor/operator/physical_operator.cpp",
+     "children[0]->initGlobalState(context);"),
+    ("init-local-children0", "src/processor/operator/physical_operator.cpp",
+     "children[0]->initLocalState(resultSet_, context);"),
+    ("finalize-children0", "src/processor/operator/physical_operator.cpp",
+     "children[0]->finalize(context);"),
+    ("get-next-tuple-interrupt", "src/processor/operator/physical_operator.cpp",
+     "if (context->clientContext->interrupted()) {"),
+    ("get-next-tuple-timed", "src/processor/operator/physical_operator.cpp",
+     "auto result = getNextTuplesInternal(context);"),
+    ("self-time-subtracts-children0", "src/processor/operator/physical_operator.cpp",
+     "executionTime -= profiler.sumAllTimeMetricsWithKey(children[0]->getTimeMetricKey());"),
+    ("operator-copy-per-thread", "src/include/processor/operator/physical_operator.h",
+     "virtual std::unique_ptr<PhysicalOperator> copy() = 0;"),
+    ("operator-parallel-default", "src/include/processor/operator/physical_operator.h",
+     "virtual bool isParallel() const { return true; }"),
+    ("sink-is-sink", "src/include/processor/operator/sink.h",
+     "bool isSink() const override { return true; }"),
+    ("decompose-cut-at-sink", "src/processor/processor.cpp",
+     "if (op->isSink()) {"),
+    ("decompose-right-to-left", "src/processor/processor.cpp",
+     "// Schedule the right most side (e.g., build side of the hash join) first."),
+    ("task-single-threaded", "src/processor/processor.cpp",
+     "task->setSingleThreadedTask();", 1),
+    ("order-by-three-tasks", "src/processor/map/map_order_by.cpp",
+     "orderByMerge->addChild(std::move(orderBy));"),
+    ("aggregate-three-tasks", "src/processor/map/map_aggregate.cpp",
+     "std::make_unique<HashAggregateFinalize>(sharedState, getOperatorID(), printInfo->copy());"),
+    ("task-global-init-once", "src/processor/processor_task.cpp",
+     "sink->initGlobalState(executionContext);"),
+    ("task-copy-sink-pipeline", "src/processor/processor_task.cpp",
+     "auto taskRoot = sink->copy();"),
+    ("task-pooled-result-set", "src/processor/processor_task.cpp",
+     "clientContext->getDatabase()->getQueryProcessor()->getResultSetPool().getOrCreate(desc,"),
+    ("task-finalize-last-finisher", "src/common/task_system/task.cpp",
+     "if (!hasExceptionNoLock() && isCompletedNoLock()) {"),
+    ("task-first-exception-only", "src/include/common/task_system/task.h",
+     "if (exceptionsPtr == nullptr) {"),
+    ("task-no-register-after-finish", "src/include/common/task_system/task.h",
+     "return 0 == numThreadsFinished && maxNumThreads > numThreadsRegistered;"),
+    ("scheduler-dependencies-serial", "src/common/task_system/task_scheduler.cpp",
+     "scheduleTaskAndWaitOrError(dependency, clientContext);", 1),
+    ("scheduler-interrupt-on-error", "src/common/task_system/task_scheduler.cpp",
+     "// Interrupt tasks that errored, so other threads can stop working on them early."),
+    ("scheduler-rethrow", "src/common/task_system/task_scheduler.cpp",
+     "std::rethrow_exception(task->getExceptionPtr());", 1),
+    ("node-morsels-per-thread", "src/processor/operator/scan/scan_node_table.cpp",
+     "static constexpr double MORSELS_PER_THREAD_TARGET = 8.0;"),
+    ("node-morsel-fewer-groups", "src/processor/operator/scan/scan_node_table.cpp",
+     "if (numCommittedNodeGroups < maxNumThreads) {"),
+    ("node-morsel-aligned", "src/processor/operator/scan/scan_node_table.cpp",
+     "morselSize = (morselSize + alignment - 1) / alignment * alignment;"),
+    ("node-morsel-alignment", "src/processor/operator/scan/scan_node_table.cpp",
+     "const auto alignment = common::StorageConfig::CHUNKED_NODE_GROUP_CAPACITY;"),
+    ("chunked-node-group-capacity", "cmake/templates/system_config.h.in",
+     "(std::min)(static_cast<uint64_t>(2048), NODE_GROUP_SIZE);"),
+    ("node-morsel-one-group", "src/processor/operator/scan/scan_node_table.cpp",
+     "// One node group per morsel."),
+    ("node-scan-non-empty-only", "src/processor/operator/scan/scan_node_table.cpp",
+     "if (outputSize > 0) {"),
+    ("node-scan-tables-in-order", "src/processor/operator/scan/scan_node_table.cpp",
+     "currentTableIdx++;"),
+    ("ftable-scan-morsel", "src/processor/operator/table_scan/ftable_scan_function.cpp",
+     "auto numTuplesToScan = std::min(morselSize, table->getNumTuples() - nextTupleIdx);"),
+    ("ftable-morsel-size", "src/processor/map/map_accumulate.cpp",
+     "auto maxMorselSize = table->hasUnflatCol() ? 1 : DEFAULT_VECTOR_CAPACITY;"),
+    ("accumulate-collector-child", "src/processor/map/map_accumulate.cpp",
+     "children.push_back(std::move(resultCollector));"),
+    ("extend-drain-then-pull", "src/processor/operator/scan/scan_rel_table.cpp",
+     "if (!children[0]->getNextTuple(context)) {"),
+    ("extend-skip-empty", "src/processor/operator/scan/scan_rel_table.cpp",
+     "const auto outputSize = scanState->outState->getSelVector().getSelSize();", 2),
+    ("extend-source-mode-not-parallel", "src/include/processor/operator/scan/scan_rel_table.h",
+     "bool isParallel() const override { return !sourceMode; }"),
+    ("extend-both-forward-then-backward", "src/processor/map/map_extend.cpp",
+     "case ExtendDirection::BOTH: {"),
+    ("flatten-save-selection", "src/processor/operator/flatten.cpp",
+     "saveSelVector(*dataChunkState);"),
+    ("flatten-restore-selection", "src/processor/operator/flatten.cpp",
+     "restoreSelVector(*dataChunkState);"),
+    ("flatten-one-position", "src/processor/operator/flatten.cpp",
+     "sel_t selPos = prevSelVector->operator[](localState->currentIdx++);"),
+    ("limit-shared-counter", "src/processor/operator/limit.cpp",
+     "auto numTupleProcessedBefore = counter->fetch_add(numTupleAvailable);"),
+    ("limit-truncate", "src/processor/operator/limit.cpp",
+     "dataChunkToSelect->state->getSelVectorUnsafe().setSelSize("),
+    ("limit-stops-own-thread", "src/processor/operator/limit.cpp",
+     "// end of execution due to limit has reached"),
+    ("skip-shared-counter", "src/processor/operator/skip.cpp",
+     "numTupleSkippedBefore = counter->fetch_add(numTuplesAvailable);"),
+    ("multiplicity-reducer-repeat", "src/processor/operator/multiplicity_reducer.cpp",
+     "if (numRepeat == prevMultiplicity) {"),
+    ("multiplicity-reducer-one", "src/processor/operator/multiplicity_reducer.cpp",
+     "resultSet->multiplicity = 1;"),
+    ("result-collector-multiplicity", "src/processor/operator/result_collector.cpp",
+     "for (auto i = 0u; i < resultSet->multiplicity; i++) {"),
+    ("result-collector-merge", "src/processor/operator/result_collector.cpp",
+     "sharedState->mergeLocalTable(*localTable);"),
+    ("result-collector-merge-mutex", "src/include/processor/operator/result_collector.h",
+     "table->merge(localTable);"),
+    ("primary-key-scan-source", "src/include/processor/operator/scan/primary_key_scan_node_table.h",
+     "bool isSource() const override { return true; }"),
+    ("primary-key-scan-not-parallel", "src/include/processor/operator/scan/primary_key_scan_node_table.h",
+     "bool isParallel() const override { return false; }"),
+    ("primary-key-scan-lookup", "src/processor/operator/scan/primary_key_scan_node_table.cpp",
+     "if (!table.lookupPK(transaction, indexVector, pos, nodeOffset)) {"),
+    ("profiler-mutex-metrics", "src/include/common/profiler.h",
+     "mutable std::mutex mtx;"),
+    ("profiler-disabled-default", "src/include/common/profiler.h",
+     "bool enabled = false;"),
+    ("metric-noop-unless-enabled", "src/common/metric.cpp",
+     "if (!enabled) {", 1),
+    ("profile-attributes", "src/processor/operator/physical_operator.cpp",
+     'result.insert({"NumOutputTuples", std::to_string(getNumOutputTuples(profiler))});'),
+]
+
+
+def native_facts() -> list[dict]:
+    """Locate every cited source line at the pinned tag (needs the ladybug/ checkout)."""
+    facts = []
+    sources: dict[str, list[str]] = {}
+    for fact, path, text, *occurrence in NATIVE_FACTS:
+        if path not in sources:
+            shown = subprocess.run(
+                ["git", "-C", str(REPO / "ladybug"), "show", f"{NATIVE_TARGET['tag']}:{path}"],
+                capture_output=True, text=True, timeout=60)
+            if shown.returncode:
+                raise SystemExit(f"git show {NATIVE_TARGET['tag']}:{path} failed: {shown.stderr}")
+            sources[path] = shown.stdout.splitlines()
+        lines = [n for n, line in enumerate(sources[path], 1) if text in line]
+        wanted = occurrence[0] if occurrence else 1
+        if len(lines) < wanted or (not occurrence and len(lines) != 1):
+            raise SystemExit(f"native fact {fact!r}: {len(lines)} matching lines in {path}")
+        facts.append({"fact": fact, "path": path, "line": lines[wanted - 1], "text": text})
+    return facts
+
+
+# ---------------------------------------------------------------------------------------------
+# Oracle query list: hash-join-free benchmark-shaped queries. Every row value is rendered by the
+# native value printer; internal IDs print as `tableId:offset`. The Java test maps each query
+# with the stage-19 mapper and asserts that no deferred operator appears.
+
+QUERIES = [
+    ("scan-filter-string",
+     "MATCH (p:Person) WHERE p.firstName = 'First001' RETURN p.ID, p.lastName;"),
+    ("scan-filter-int64", "MATCH (c:Comment) WHERE c.length > 1500 RETURN c.ID, c.length;"),
+    ("scan-filter-contains",
+     "MATCH (f:Forum) WHERE f.title CONTAINS 'title 1' RETURN f.ID, f.title;"),
+    ("scan-filter-date",
+     "MATCH (p:Person) WHERE p.birthday > date('1995-01-01') RETURN p.ID, p.gender;"),
+    ("scan-all-strings", "MATCH (t:Tag) RETURN t.ID, t.name, t.url;"),
+    ("primary-key-hit", "MATCH (p:Person) WHERE p.ID = 1000042 RETURN p.firstName, p.lastName;"),
+    ("primary-key-miss", "MATCH (p:Person) WHERE p.ID = 7 RETURN p.firstName;"),
+    ("one-hop-forward-rel-property",
+     "MATCH (a:Person)-[s:studyAt]->(o:Organisation) WHERE a.firstName = 'First002' "
+     "RETURN a.ID, s.classYear;"),
+    ("one-hop-backward-rel-property",
+     "MATCH (o:Organisation)<-[w:workAt]-(p:Person) RETURN o.ID, w.workFrom;"),
+    ("one-hop-backward-multiplicity",
+     "MATCH (p:Person)<-[:commentHasCreator]-(c:Comment) WHERE p.firstName = 'First003' "
+     "RETURN p.ID;"),
+    ("knows-both-directions",
+     "MATCH (a:Person)-[:knows]-(b:Person) WHERE a.firstName = 'First001' RETURN a.ID;"),
+    ("two-hop-knows",
+     "MATCH (a:Person)-[:knows]->(b:Person)-[:knows]->(c:Person) WHERE a.firstName = 'First001' "
+     "RETURN a.ID;"),
+    ("two-hop-rel-property",
+     "MATCH (a:Person)-[:knows]->(b:Person)-[s:studyAt]->(o:Organisation) "
+     "WHERE a.firstName = 'First001' RETURN a.ID, s.classYear;"),
+    ("limit", "MATCH (p:Person) RETURN p.ID LIMIT 5;"),
+    ("skip-limit", "MATCH (p:Person) RETURN p.ID SKIP 3 LIMIT 4;"),
+]
+
+
+def string_result(lib, pointer: int) -> str:
+    text = ctypes.string_at(pointer).decode()
+    lib.lbug_destroy_string(ctypes.c_void_p(pointer))
+    return text
+
+
+def worker(library_path: str, db_path: str) -> None:
+    """Run each query of the JSON request on the read-only database; print rows as JSON."""
+    queries = json.loads(sys.stdin.read())
+    lib = load(library_path)
+    config = lib.lbug_default_system_config()
+    config.buffer_pool_size = 256 << 20
+    config.max_num_threads = 1
+    config.max_db_size = 1 << 30
+    config.read_only = True
+    database = Handle()
+    connection = Handle()
+    if lib.lbug_database_init(db_path.encode(), config, ctypes.byref(database)) != 0:
+        raise SystemExit("lbug_database_init failed")
+    if lib.lbug_connection_init(ctypes.byref(database), ctypes.byref(connection)) != 0:
+        raise SystemExit("lbug_connection_init failed")
+    answers = []
+    for query in queries:
+        result = QueryResult()
+        lib.lbug_connection_query(ctypes.byref(connection), query.encode(), ctypes.byref(result))
+        if not lib.lbug_query_result_is_success(ctypes.byref(result)):
+            message = string_result(lib, lib.lbug_query_result_get_error_message(ctypes.byref(result)))
+            raise SystemExit(f"oracle query failed: {query}: {message}")
+        columns = lib.lbug_query_result_get_num_columns(ctypes.byref(result))
+        rows = []
+        while lib.lbug_query_result_has_next(ctypes.byref(result)):
+            row = FlatTuple()
+            lib.lbug_query_result_get_next(ctypes.byref(result), ctypes.byref(row))
+            values = []
+            for index in range(columns):
+                value = Value()
+                lib.lbug_flat_tuple_get_value(ctypes.byref(row), ctypes.c_uint64(index),
+                                              ctypes.byref(value))
+                values.append(None if lib.lbug_value_is_null(ctypes.byref(value)) else
+                              string_result(lib, lib.lbug_value_to_string(ctypes.byref(value))))
+                lib.lbug_value_destroy(ctypes.byref(value))
+            lib.lbug_flat_tuple_destroy(ctypes.byref(row))
+            rows.append(values)
+        lib.lbug_query_result_destroy(ctypes.byref(result))
+        answers.append(rows)
+    lib.lbug_connection_destroy(ctypes.byref(connection))
+    lib.lbug_database_destroy(ctypes.byref(database))
+    print(json.dumps({"version": version(lib), "answers": answers}))
+
+
+def canonical(rows: list[list]) -> list[list]:
+    """Rows sorted with NULL (None) before any value, so the order is total and stable."""
+    return sorted(rows, key=lambda row: [(value is not None, value or "") for value in row])
+
+
+def run_oracle(library: Path) -> list[dict]:
+    """Runs the queries on a scratch copy of the database, so the committed file is never opened."""
+    with tempfile.TemporaryDirectory(prefix="pipeline-oracle-") as scratch:
+        copy = Path(scratch) / DATABASE_NAME
+        shutil.copyfile(DATABASE, copy)
+        result = subprocess.run(
+            [sys.executable, "-I", str(Path(__file__).resolve()), "--worker", str(library),
+             str(copy)],
+            input=json.dumps([query for _, query in QUERIES]), text=True, capture_output=True,
+            cwd=scratch, timeout=300)
+    if result.returncode:
+        raise SystemExit(f"oracle worker failed ({result.returncode}): {result.stderr[-800:]}")
+    answer = json.loads(result.stdout)
+    if answer["version"] != ORACLE_ASSET["reportedVersion"]:
+        raise SystemExit(f"wrong oracle version {answer['version']!r}")
+    return [{"name": name, "query": query, "rows": canonical(rows)}
+            for (name, query), rows in zip(QUERIES, answer["answers"])]
+
+
+def database_identity() -> dict:
+    return {
+        "path": str(DATABASE.relative_to(REPO)),
+        "size": DATABASE.stat().st_size,
+        "sha256": hashlib.sha256(DATABASE.read_bytes()).hexdigest(),
+    }
+
+
+def manifest(facts: list[dict], results: list[dict]) -> dict:
+    return {
+        "schema": SCHEMA,
+        "generator": "python3 tools/generate-pipeline-fixtures.py",
+        "checker": "python3 tools/generate-pipeline-fixtures.py --check",
+        "offlineChecker": "python3 tools/generate-pipeline-fixtures.py --check-offline",
+        "nativeTarget": NATIVE_TARGET,
+        "database": database_identity(),
+        "oracle": {
+            **ORACLE_ASSET,
+            "entryPoint": "lbug_connection_query on a read-only scratch copy of the database",
+            "source": "released binary used as-is; no compilation performed",
+            "rowOrder": "canonical: rows sorted lexicographically by rendered value, NULL first",
+            "results": results,
+        },
+        "nativeFacts": facts,
+    }
+
+
+def coverage(document: dict) -> list[str]:
+    problems = []
+    if [(entry["name"], entry["query"]) for entry in document["oracle"]["results"]] != QUERIES:
+        problems.append("oracle results differ from the generator's query list")
+    for entry in document["oracle"]["results"]:
+        if entry["rows"] != canonical(entry["rows"]):
+            problems.append(f"{entry['name']}: rows are not in canonical order")
+    if [fact["fact"] for fact in document["nativeFacts"]] != [fact[0] for fact in NATIVE_FACTS]:
+        problems.append("nativeFacts do not match the generator's cited facts")
+    return problems
+
+
+def generate() -> None:
+    facts = native_facts()
+    results = run_oracle(oracle_library())
+    document = manifest(facts, results)
+    problems = coverage(document)
+    if problems:
+        raise SystemExit("; ".join(problems))
+    ROOT.mkdir(parents=True, exist_ok=True)
+    MANIFEST.write_text(json.dumps(document, indent=2, ensure_ascii=False) + "\n")
+    print(f"wrote {MANIFEST.relative_to(REPO)} ({len(facts)} facts, {len(results)} queries)")
+
+
+def check(offline: bool) -> None:
+    recorded = json.loads(MANIFEST.read_text())
+    problems = coverage(recorded)
+    cited = [(fact["fact"], fact["path"], fact["text"]) for fact in recorded["nativeFacts"]]
+    if cited != [tuple(fact[:3]) for fact in NATIVE_FACTS]:
+        problems.append("manifest nativeFacts do not match the generator's cited facts")
+    if recorded != manifest(recorded["nativeFacts"], recorded["oracle"]["results"]):
+        problems.append("manifest is stale or was hand-edited, or the database file changed")
+    if not offline and not problems:
+        if native_facts() != recorded["nativeFacts"]:
+            problems.append("cited native lines moved or changed at the tag")
+        if run_oracle(oracle_library()) != recorded["oracle"]["results"]:
+            problems.append("the oracle no longer reproduces the recorded results")
+    for problem in problems:
+        print(f"FAIL {problem}")
+    if problems:
+        raise SystemExit(1)
+    mode = "offline" if offline else "cited lines and oracle results reproduced"
+    print(f"pipeline fixtures OK ({len(cited)} facts, {len(recorded['oracle']['results'])} queries, {mode})")
+
+
+if __name__ == "__main__":
+    if sys.argv[1:2] == ["--worker"]:
+        worker(sys.argv[2], sys.argv[3])
+    elif sys.argv[1:] == ["--check"]:
+        check(offline=False)
+    elif sys.argv[1:] == ["--check-offline"]:
+        check(offline=True)
+    elif not sys.argv[1:]:
+        generate()
+    else:
+        raise SystemExit(__doc__)

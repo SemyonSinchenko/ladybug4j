@@ -127,6 +127,11 @@ final class FunctionExpressionEvaluator implements ExpressionEvaluator {
   }
 
   @Override
+  public DataChunk ownedResultChunk() {
+    return flatChunk;
+  }
+
+  @Override
   public boolean isResultFlat() {
     return flat;
   }

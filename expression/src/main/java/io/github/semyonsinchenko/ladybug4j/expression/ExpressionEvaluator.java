@@ -30,6 +30,14 @@ public sealed interface ExpressionEvaluator extends AutoCloseable
   boolean isResultFlat();
 
   /**
+   * The one-row flat chunk whose only vector is {@link #resultVector()}, when the evaluator owns
+   * one (a literal, or a function over only flat inputs), or {@code null} (a reference, or a
+   * function sharing an unflat input's row domain). The chunk is borrowed: callers may read and
+   * group it, never close it before the evaluator closes; closing it is idempotent.
+   */
+  DataChunk ownedResultChunk();
+
+  /**
    * Evaluates the selected positions of the result row domain's current selection.
    *
    * @throws ExpressionEvaluationException for the first failing position; no result of the batch is

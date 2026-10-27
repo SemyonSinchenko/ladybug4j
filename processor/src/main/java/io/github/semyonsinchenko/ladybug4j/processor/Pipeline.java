@@ -1,13 +1,78 @@
 package io.github.semyonsinchenko.ladybug4j.processor;
 
+import java.util.List;
+
 /**
- * One pipeline of the decomposed physical plan.
+ * One pipeline of a physical plan: a source, zero or more streaming operators, and a sink, cut
+ * exactly at sinks as native {@code decomposePlanIntoTask} cuts them ({@code
+ * src/processor/processor.cpp}). A sink's materialized output is the source of a dependent
+ * pipeline, which lists it among its dependencies.
  *
- * <p>Native counterpart: the pipeline surface of {@code src/processor}. Pipeline boundaries are
- * distinct from generated-block boundaries and task boundaries.
+ * <p>Native counterpart: the operator chain of one {@code ProcessorTask}. Three boundary kinds stay
+ * separate: this pipeline boundary, the physical-operator boundary of every operator, and the
+ * generated-block regions of {@link #expressionStages()}.
  *
  * <p>Lifetime: pipeline structure is fixed in the physical plan ({@code IMMUTABLE_PLAN}); runtime
- * pipeline state lives for one execution and is shared across its workers ({@code
- * EXECUTION_GLOBAL}).
+ * pipeline state lives for one execution in shared and worker states ({@code EXECUTION_GLOBAL}).
  */
-public interface Pipeline {}
+public final class Pipeline {
+
+  private final int id;
+  private final List<PhysicalOperator> operators;
+  private final List<Pipeline> dependencies;
+  private final ResultSetDescriptor descriptor;
+  private final List<ExpressionStageRegion> expressionStages;
+
+  Pipeline(
+      int id,
+      List<PhysicalOperator> operators,
+      List<Pipeline> dependencies,
+      ResultSetDescriptor descriptor,
+      List<ExpressionStageRegion> expressionStages) {
+    this.id = id;
+    this.operators = List.copyOf(operators);
+    this.dependencies = List.copyOf(dependencies);
+    this.descriptor = descriptor;
+    this.expressionStages = List.copyOf(expressionStages);
+  }
+
+  /** The pipeline ID: its position in {@link PhysicalPlan#pipelines()}. */
+  public int id() {
+    return id;
+  }
+
+  /** The operators from the source (first) to the sink (last). */
+  public List<PhysicalOperator> operators() {
+    return operators;
+  }
+
+  /** The pipeline's source. */
+  public PhysicalOperator source() {
+    return operators.getFirst();
+  }
+
+  /** The pipeline's sink. */
+  public PhysicalOperator sink() {
+    return operators.getLast();
+  }
+
+  /** The pipelines that must finish, and be finalized, before this one starts. */
+  public List<Pipeline> dependencies() {
+    return dependencies;
+  }
+
+  /** The shape of each worker's result set: the sink's descriptor. */
+  public ResultSetDescriptor descriptor() {
+    return descriptor;
+  }
+
+  /** The generated-block regions: maximal runs of adjacent filters and projections. */
+  public List<ExpressionStageRegion> expressionStages() {
+    return expressionStages;
+  }
+
+  /** The number of workers a task of this pipeline starts. */
+  int workerCount(int maxThreads) {
+    return Math.max(1, Math.min(maxThreads, source().maxParallelism()));
+  }
+}

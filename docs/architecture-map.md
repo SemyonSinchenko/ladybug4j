@@ -257,7 +257,8 @@ native counterpart to claim.
 | `LBJ-graph-graph-entry` | `graph.GraphEntry` | `src/include/graph/graph_entry.h` | graph entry |
 | `LBJ-graph-path` | `graph.GraphPath` | path surface of `src/include/graph` | graph path |
 | `LBJ-main-connection` | `main.Connection` | `src/include/main/connection.h` | per-session API |
-| `LBJ-main-database` | `main.Database` | `src/include/main/database.h` | opened database entry |
+| `LBJ-main-database` | `main.Database` | `src/include/main/database.h` | opened read-only database entry |
+| `LBJ-main-database-options` | `main.DatabaseOptions` | `src/include/main/db_config.h` | execution limits and per-query memory limit |
 | `LBJ-main-ddl-execution` | `main.DdlExecution` | DDL surface of `src/main` | deferred: DDL placeholder |
 | `LBJ-main-planner-statistics-collector` | `main.PlannerStatisticsCollector` | `getPlannerStats`/`buildPlannerTableStats` in `src/planner/join_order/cardinality_estimator.cpp` and `src/storage/stats/planner_stats.cpp` | storage statistics to optimizer snapshot, cached per handle |
 | `LBJ-main-launcher` | `main.Launcher` | JVM-specific (native `c_api` is the closest surface) | CLI entry: version, support matrix, startup validation, F0 inspect, W0 wal inspect |
@@ -371,18 +372,57 @@ native counterpart to claim.
 | `LBJ-planner-sip-info` | `planner.SipInfo` | `SIPInfo` in `src/include/planner/operator/sip/side_way_info_passing.h` | hash-join and intersect SIP |
 | `LBJ-planner-subgraph-plan-retention` | `planner.SubgraphPlanRetention` | `src/include/planner/subplans_table.h` | retention boundary |
 | `LBJ-planner-unsupported-plans` | `planner.UnsupportedPlans` | `src/planner/plan` clause planners | deferred: optional match, recursive paths, subqueries, multi-part, UNWIND, UNION, table functions, DDL, writes, non-inner joins, optional accumulate, path masks, recursive and GDS mask targets, forced SIP, secondary index scans |
-| `LBJ-processor-operator-local-state` | `processor.OperatorLocalState` | `LocalState` in `src/include/processor/operator/physical_operator.h` | worker-local operator state |
-| `LBJ-processor-operator-shared-state` | `processor.OperatorSharedState` | `SharedState` in `src/include/processor/operator/physical_operator.h` | execution-shared operator state |
-| `LBJ-processor-physical-mapper` | `processor.PhysicalMapper` | `src/include/processor/plan_mapper.h`, `src/processor/map` | logical-to-physical mapping |
+| `LBJ-processor-accumulate-factorized` | `processor.FactorizedAccumulate` | `src/processor/map/map_accumulate.cpp` (unflat-column `FactorizedTable`) | deferred: accumulate with unflat payloads |
+| `LBJ-processor-aggregate` | `processor.Aggregate` | `src/processor/operator/aggregate` | deferred to stage 22 |
+| `LBJ-processor-collected-table` | `processor.CollectedTable` | `src/include/processor/result/factorized_table.h` | flat result rows in a RESULT scope |
+| `LBJ-processor-count-rel-table` | `processor.CountRelTable` | `src/processor/operator/scan/count_rel_table.cpp` | deferred to stage 22 |
+| `LBJ-processor-cross-product` | `processor.CrossProduct` | `src/processor/operator/cross_product.cpp` | deferred |
+| `LBJ-processor-distinct` | `processor.Distinct` | `src/processor/map/map_distinct.cpp` | deferred to stage 22 |
+| `LBJ-processor-dummy-scan` | `processor.DummyScan` | `src/processor/map/map_dummy_scan.cpp` | one-row source |
+| `LBJ-processor-empty-result` | `processor.EmptyResult` | `src/processor/operator/empty_result.cpp` | empty source |
+| `LBJ-processor-execution-context` | `processor.ExecutionContext` | `src/include/processor/execution_context.h` | one execution's snapshot, memory, shared states, first error, cancellation |
+| `LBJ-processor-execution-failed` | `processor.QueryExecutionException` | first exception of `src/include/common/task_system/task.h` | first worker failure or cancellation |
+| `LBJ-processor-execution-options` | `processor.ExecutionOptions` | `threads`/`timeout` settings of `src/include/main/settings.h` | worker count and finite timeouts |
+| `LBJ-processor-execution-timeout` | `processor.ExecutionTimeoutException` | timeout branch of `src/common/task_system/task_scheduler.cpp` | deadline or join timeout naming the pipeline |
 | `LBJ-processor-expression-mapper` | `processor.ExpressionMapper` | `src/processor/map/expression_mapper.cpp` | bound expressions to evaluator descriptions |
+| `LBJ-processor-expression-stage-region` | `processor.ExpressionStageRegion` | JVM-specific (no native counterpart) | generated-block region of adjacent filters and projections |
+| `LBJ-processor-factorized-table-scan` | `processor.FactorizedTableScan` | `src/processor/operator/table_scan/ftable_scan_function.cpp` | accumulated-table scan source |
+| `LBJ-processor-filter` | `processor.Filter` | `src/processor/operator/filter.cpp` | in-place predicate filter |
+| `LBJ-processor-flatten` | `processor.Flatten` | `src/processor/operator/flatten.cpp` | one position at a time, selection restored |
+| `LBJ-processor-hash-join` | `processor.HashJoin` | `src/processor/operator/hash_join` | deferred to stage 20 |
+| `LBJ-processor-intersect` | `processor.Intersect` | `src/processor/operator/intersect` | deferred |
+| `LBJ-processor-limit` | `processor.Limit` | `src/processor/operator/limit.cpp` | shared-counter limit |
+| `LBJ-processor-multiplicity-reducer` | `processor.MultiplicityReducer` | `src/processor/operator/multiplicity_reducer.cpp` | re-emits multiplicity times |
+| `LBJ-processor-node-label-filter` | `processor.NodeLabelFilter` | `NodeLabelFiler` in `src/processor/operator/filter.cpp` | table-ID filter |
+| `LBJ-processor-operator-local-state` | `processor.OperatorLocalState` | `LocalState` in `src/include/processor/operator/physical_operator.h` | worker-local operator state |
+| `LBJ-processor-operator-profile` | `processor.OperatorProfile` | per-copy metrics of `src/include/common/profiler.h` | worker-local counters |
+| `LBJ-processor-operator-shared-state` | `processor.OperatorSharedState` | `SharedState` in `src/include/processor/operator/physical_operator.h` | execution-shared operator state |
+| `LBJ-processor-order-by` | `processor.OrderBy` | `src/processor/operator/order_by` | deferred to stage 22 |
+| `LBJ-processor-physical-mapper` | `processor.PhysicalMapper` | `src/include/processor/plan_mapper.h`, `src/processor/map` | logical-to-physical mapping |
 | `LBJ-processor-physical-operator` | `processor.PhysicalOperator` | `src/include/processor/operator/physical_operator.h` | physical operator root |
 | `LBJ-processor-physical-operator-kind` | `processor.PhysicalOperatorKind` | named kinds across `src/include/processor/operator` | CSR expansion, index lookup, hash, aggregate, sort, storage access stay visible operators |
+| `LBJ-processor-physical-operator-type` | `processor.PhysicalOperatorType` | `PhysicalOperatorType` in `src/include/processor/operator/physical_operator.h` | native operator type names |
 | `LBJ-processor-physical-plan` | `processor.PhysicalPlan` | `src/include/processor/physical_plan.h` | mapped physical plan |
 | `LBJ-processor-pipeline` | `processor.Pipeline` | pipeline decomposition in `src/processor` | execution structure |
 | `LBJ-processor-pooled-result` | `processor.PooledResult` | JVM-specific (no native counterpart) | generation-guarded borrow handle of one pooled result slot; close discards published slots |
+| `LBJ-processor-primary-key-scan-node-table` | `processor.PrimaryKeyScanNodeTable` | `src/processor/operator/scan/primary_key_scan_node_table.cpp` | one-morsel primary-key lookup |
+| `LBJ-processor-projection` | `processor.Projection` | `src/processor/operator/projection.cpp` | scalar projection |
+| `LBJ-processor-query-processor` | `processor.QueryProcessor` | `src/processor/processor.cpp` | dependency-ordered pipeline execution |
+| `LBJ-processor-query-profile` | `processor.QueryProfile` | `src/include/common/profiler.h`, `src/common/metric.cpp` | execution profile |
+| `LBJ-processor-result-collector` | `processor.ResultCollector` | `src/processor/operator/result_collector.cpp` | materializing sink |
 | `LBJ-processor-result-set` | `processor.ResultSet` | `src/include/processor/result/result_set.h` | groups chunks, multiplicities, factorization domains |
+| `LBJ-processor-result-set-descriptor` | `processor.ResultSetDescriptor` | `src/include/processor/result/result_set_descriptor.h` | one chunk per factorization group |
 | `LBJ-processor-result-set-pool` | `processor.ResultSetPool` | result-set reuse surface of `src/include/processor/result/result_set.h` | bounded result slots on the common chunk-pool slot protocol; no second owning hierarchy |
-| `LBJ-processor-task` | `processor.Task` | `src/include/processor/processor_task.h` | one worker unit of execution |
+| `LBJ-processor-scan-node-table` | `processor.ScanNodeTable` | `src/processor/operator/scan/scan_node_table.cpp` | node-group morsel scan |
+| `LBJ-processor-scan-rel-table` | `processor.ScanRelTable` | `src/processor/operator/scan/scan_rel_table.cpp` | CSR extend |
+| `LBJ-processor-secondary-index-scan` | `processor.SecondaryIndexScan` | `src/processor/operator/index_lookup.cpp` | deferred |
+| `LBJ-processor-semi-masker` | `processor.SemiMasker` | `src/processor/operator/semi_masker.cpp` | deferred to stage 20 |
+| `LBJ-processor-sink` | `processor.Sink` | `src/include/processor/operator/sink.h` | pipeline-ending instance |
+| `LBJ-processor-skip` | `processor.Skip` | `src/processor/operator/skip.cpp` | shared-counter skip |
+| `LBJ-processor-storage-view` | `processor.StorageView` | storage manager and catalog of `src/include/storage` | tables and indexes a plan reads |
+| `LBJ-processor-task` | `processor.Task` | `src/include/processor/processor_task.h` | one pipeline execution with bounded workers |
+| `LBJ-processor-task-scheduler` | `processor.TaskScheduler` | `src/include/common/task_system/task_scheduler.h` | fixed worker pool |
+| `LBJ-processor-worker-context` | `processor.WorkerContext` | per-thread state of `src/processor/processor_task.cpp` | worker scope, result set, profile |
 | `LBJ-storage-catalog-reader` | `storage.CatalogReader` | Catalog::deserialize in src/catalog/catalog.cpp | catalog section decode with tag dispatch, frame decoders, and pre-publication validation |
 | `LBJ-storage-checkpoint-application` | `storage.CheckpointApplication` | `src/include/storage/checkpointer.h` | deferred: checkpoint application placeholder |
 | `LBJ-storage-database-header` | `storage.DatabaseHeader` | `src/include/storage/database_header.h`, `src/storage/database_header.cpp` | strict version-47 page-zero header codec; provenance in `fixtures/native-v47/format-ledger.json` |
@@ -445,8 +485,9 @@ native counterpart to claim.
 | `LBJ-tools-wal-inspect` | `tools.WalInspect` | native repo-root `tools/wal_dump` | W0 `wal inspect` command: deterministic human/JSON reports over one selected WAL artifact |
 | `LBJ-tools-shell` | `tools.Shell` | native repo-root `tools/shell` | interactive shell entry |
 | `LBJ-transaction-mvcc` | `transaction.Mvcc` | `src/include/transaction` (MVCC state) | version coordination |
-| `LBJ-transaction-snapshot` | `transaction.Snapshot` | snapshot state of `src/include/transaction` | read snapshot |
-| `LBJ-transaction-write-behavior` | `transaction.Transaction` | `src/include/transaction/transaction.h` | commit is the write-behavior placeholder |
+| `LBJ-transaction-read-only` | `transaction.ReadOnlyTransaction` | `src/include/transaction/transaction.h` (`READ_ONLY` transaction) | one storage read snapshot per execution |
+| `LBJ-transaction-snapshot` | `transaction.Snapshot` | snapshot state of `src/include/transaction` | committed-only read view |
+| `LBJ-transaction-write-behavior` | `transaction.Transaction` | `src/include/transaction/transaction.h` | write transactions, commit, and rollback are the write-behavior placeholder |
 
 ## 6. Regeneration note
 

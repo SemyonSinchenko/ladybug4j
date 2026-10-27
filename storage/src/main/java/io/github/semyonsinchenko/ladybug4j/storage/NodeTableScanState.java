@@ -37,6 +37,10 @@ public final class NodeTableScanState implements AutoCloseable {
   private final NodeGroupScanState groupState;
   private final ScanMetrics metrics = new ScanMetrics();
   private int nodeGroupCursor;
+  // The opened range: groups [nodeGroupCursor, endGroupExclusive), and in the last of them only
+  // the group-local rows below lastGroupEndRow. The whole table is the initial range.
+  private int endGroupExclusive;
+  private long lastGroupEndRow;
   private boolean closed;
 
   NodeTableScanState(
@@ -68,6 +72,7 @@ public final class NodeTableScanState implements AutoCloseable {
       throw failure;
     }
     groupState.frames = frames;
+    openWholeTable();
   }
 
   /** The execution vector layout per output slot, for building output chunks. */
@@ -108,9 +113,88 @@ public final class NodeTableScanState implements AutoCloseable {
   }
 
   /**
-   * Fills {@code output} with the next morsel and returns whether one was emitted. The chunk must
-   * be open with capacity at least the default vector capacity and no vectors inserted; the scan
-   * fixes its vector shape to the projection.
+   * Positions the scan at the table-local node offset range {@code [startOffset, endOffset)}, which
+   * must lie inside one node group: the start is aligned to the chunked-node-group capacity
+   * ({@value SystemConfig#DEFAULT_VECTOR_CAPACITY} rows) and the end is either aligned or the end
+   * of its node group. {@link #next} then emits only that range, with the same batch windows as the
+   * sequential scan. Frames, scratch, and opened columns are kept, so reopening allocates nothing.
+   * Bounds are checked here, before any page access.
+   *
+   * @throws IllegalStateException if the scan state is closed
+   * @throws IllegalArgumentException for an empty, out-of-table, misaligned, or group-crossing
+   *     range
+   */
+  public void openRange(long startOffset, long endOffset) {
+    if (closed) {
+      throw new IllegalStateException(table.tableName() + ": node scan state is closed");
+    }
+    long rows = table.cardinality();
+    if (startOffset < 0 || endOffset <= startOffset || endOffset > rows) {
+      throw new IllegalArgumentException(
+          table.tableName()
+              + ": node range ["
+              + startOffset
+              + ", "
+              + endOffset
+              + ") outside the table's "
+              + rows
+              + " rows or empty");
+    }
+    int alignment = SystemConfig.DEFAULT_VECTOR_CAPACITY;
+    if (startOffset % alignment != 0) {
+      throw new IllegalArgumentException(
+          table.tableName()
+              + ": node range start "
+              + startOffset
+              + " is not aligned to "
+              + alignment);
+    }
+    long group = startOffset / SystemConfig.NODE_GROUP_SIZE;
+    long groupStart = group * SystemConfig.NODE_GROUP_SIZE;
+    long groupEnd = groupStart + table.numRowsInNodeGroup((int) group);
+    if (endOffset > groupEnd) {
+      throw new IllegalArgumentException(
+          table.tableName()
+              + ": node range ["
+              + startOffset
+              + ", "
+              + endOffset
+              + ") crosses the end of node group "
+              + group
+              + " at "
+              + groupEnd);
+    }
+    if (endOffset != groupEnd && endOffset % alignment != 0) {
+      throw new IllegalArgumentException(
+          table.tableName()
+              + ": node range end "
+              + endOffset
+              + " is neither aligned to "
+              + alignment
+              + " nor the end of node group "
+              + group);
+    }
+    nodeGroupCursor = (int) group;
+    endGroupExclusive = (int) group + 1;
+    lastGroupEndRow = endOffset - groupStart;
+    groupState.nextRowToScan = startOffset - groupStart;
+    groupState.chunkedGroupIdx = -1;
+  }
+
+  /** Positions the scan at the whole table: the sequential scan. */
+  private void openWholeTable() {
+    nodeGroupCursor = 0;
+    endGroupExclusive = table.nodeGroups().numGroups();
+    lastGroupEndRow = Long.MAX_VALUE;
+    groupState.nextRowToScan = 0;
+    groupState.chunkedGroupIdx = -1;
+  }
+
+  /**
+   * Fills {@code output} with the next batch of the opened range (the whole table unless {@link
+   * #openRange} narrowed it) and returns whether one was emitted. The chunk must be open with
+   * capacity at least the default vector capacity and carry exactly the vectors of {@link
+   * #vectorLayouts()} in slot order.
    */
   public boolean next(DataChunk output) {
     if (closed) {
@@ -125,8 +209,10 @@ public final class NodeTableScanState implements AutoCloseable {
     }
     output.reset(0);
     List<NodeGroup> groups = table.nodeGroups().groups();
-    while (nodeGroupCursor < groups.size()) {
+    while (nodeGroupCursor < endGroupExclusive) {
       groupState.metrics.reset();
+      groupState.scanEndRow =
+          nodeGroupCursor == endGroupExclusive - 1 ? lastGroupEndRow : Long.MAX_VALUE;
       NodeGroup group = groups.get(nodeGroupCursor);
       int emitted = group.scan(groupState, output);
       if (emitted < 0) {
@@ -165,9 +251,7 @@ public final class NodeTableScanState implements AutoCloseable {
    * repeated passes over the same projection allocate nothing.
    */
   void restart() {
-    nodeGroupCursor = 0;
-    groupState.nextRowToScan = 0;
-    groupState.chunkedGroupIdx = -1;
+    openWholeTable();
   }
 
   /** The page-access frames of this scan, for accounting and tests. */

@@ -178,6 +178,70 @@ class ScanAllocationBudgetTest {
     }
   }
 
+  /** One node-scan batch per call that reopens a fixed range whenever the range is drained. */
+  private static final class RangeBatch implements Runnable {
+    private final NodeTableScanState scan;
+    private final DataChunkPool pool;
+    private final long start;
+    private final long end;
+    private long rows;
+
+    RangeBatch(NodeTableScanState scan, DataChunkPool pool, long start, long end) {
+      this.scan = scan;
+      this.pool = pool;
+      this.start = start;
+      this.end = end;
+      scan.openRange(start, end);
+    }
+
+    @Override
+    public void run() {
+      PooledBatch batch = pool.acquire();
+      DataChunk chunk = batch.chunk();
+      if (!scan.next(chunk)) {
+        scan.openRange(start, end);
+        scan.next(chunk);
+      }
+      rows += chunk.rowCount();
+      batch.close();
+    }
+  }
+
+  @Test
+  @Timeout(300)
+  void reopenedNodeRangesStayWithinTheBudget(@TempDir Path dir) throws Exception {
+    int vector = SystemConfig.DEFAULT_VECTOR_CAPACITY;
+    SyntheticScanTable.Opened large = table(dir.resolve("ranges"), "ranges", 3 * vector);
+    MemoryMetrics metrics = new MemoryMetrics();
+    MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, metrics);
+    List<Integer> projection = List.of(-1, 0, 1, 2);
+    try (PageFile file = large.file();
+        MemoryScope scope = MemoryScope.create("range-budget", ScopeRole.WORKER);
+        NodeTableScanState scan =
+            large.table().scan(file.acquireReadSnapshot(), projection, governor, scope);
+        DataChunkPool pool = DataChunkPool.create("ranges", 1, vector, governor, scope)) {
+      pool.defineShape(scan.vectorLayouts());
+      // One-batch ranges reopen on every other call: the reopen path is part of the steady state.
+      RangeBatch reopening = new RangeBatch(scan, pool, vector, 2L * vector);
+      for (int i = 0; i < AllocationBudget.DEFAULT_WARMUP; i++) {
+        reopening.run();
+      }
+      MemoryMetrics.Snapshot before = metrics.snapshot();
+      long bytes = AllocationBudget.bytesPerIteration(reopening);
+      MemoryMetrics.Snapshot after = metrics.snapshot();
+      assertEquals(
+          before.ownersAllocated(), after.ownersAllocated(), "range reopen native allocation");
+      assertEquals(before.arenasCreated(), after.arenasCreated(), "range reopen arena creation");
+      long budget =
+          DataChunkPool.borrowShellBudgetBytes(projection.size())
+              + NodeTableScanState.SCAN_STATE_BUDGET_BYTES;
+      assertTrue(
+          bytes <= budget,
+          "range reopen allocated " + bytes + " heap bytes per batch; budget " + budget);
+      assertTrue(reopening.rows > 0);
+    }
+  }
+
   /** An enabled mask over {@code rows} offsets keeping every {@code stride}-th, or none. */
   private static SemiMask mask(int rows, Integer stride) {
     if (stride == null) {

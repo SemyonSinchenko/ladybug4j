@@ -1,0 +1,264 @@
+package io.github.semyonsinchenko.ladybug4j.main.pipeline;
+
+import io.github.semyonsinchenko.ladybug4j.binder.Binder;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundStatement;
+import io.github.semyonsinchenko.ladybug4j.catalog.Catalog;
+import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
+import io.github.semyonsinchenko.ladybug4j.catalog.CatalogSnapshot;
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatReader;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
+import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
+import io.github.semyonsinchenko.ladybug4j.main.PlannerStatisticsCollector;
+import io.github.semyonsinchenko.ladybug4j.main.binder.BinderFixtures;
+import io.github.semyonsinchenko.ladybug4j.main.planner.OptimizerFixtureDatabase;
+import io.github.semyonsinchenko.ladybug4j.optimizer.Optimizer;
+import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalPlan;
+import io.github.semyonsinchenko.ladybug4j.processor.CollectedTable;
+import io.github.semyonsinchenko.ladybug4j.processor.ExecutionContext;
+import io.github.semyonsinchenko.ladybug4j.processor.ExecutionOptions;
+import io.github.semyonsinchenko.ladybug4j.processor.PhysicalMapper;
+import io.github.semyonsinchenko.ladybug4j.processor.PhysicalPlan;
+import io.github.semyonsinchenko.ladybug4j.processor.QueryProcessor;
+import io.github.semyonsinchenko.ladybug4j.processor.QueryProfile;
+import io.github.semyonsinchenko.ladybug4j.processor.StorageView;
+import io.github.semyonsinchenko.ladybug4j.processor.TaskScheduler;
+import io.github.semyonsinchenko.ladybug4j.storage.CatalogReader;
+import io.github.semyonsinchenko.ladybug4j.storage.DatabaseHeader;
+import io.github.semyonsinchenko.ladybug4j.storage.IndexStore;
+import io.github.semyonsinchenko.ladybug4j.storage.NodeTable;
+import io.github.semyonsinchenko.ladybug4j.storage.PageFile;
+import io.github.semyonsinchenko.ladybug4j.storage.RelGroup;
+import io.github.semyonsinchenko.ladybug4j.storage.StorageMetadata;
+import io.github.semyonsinchenko.ladybug4j.storage.StorageMetadataReader;
+import io.github.semyonsinchenko.ladybug4j.transaction.ReadOnlyTransaction;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+
+/**
+ * The optimizer fixture database opened for pipeline execution tests: binds and optimizes queries
+ * with its collected statistics, maps them, and executes physical plans with a given worker count,
+ * returning typed rows and the profile. Every execution uses a fresh read-only transaction and
+ * query scope and closes both, then checks the scope reported no leak.
+ */
+public final class PipelineFixture implements AutoCloseable {
+
+  public final MemoryGovernor governor = new MemoryGovernor(1L << 30, new MemoryMetrics());
+  public final MemoryScope scope = MemoryScope.create("pipeline-fixture", ScopeRole.QUERY);
+  public final PageFile file;
+  public final CatalogSnapshot snapshot;
+  public final Map<Long, NodeTable> nodeTables;
+  public final Map<Long, RelGroup> relGroups;
+  public final IndexStore indexes;
+  public final PlannerStatisticsCollector collector;
+  public final StorageView storage;
+
+  private PipelineFixture(Path path) {
+    PageFile opened = PageFile.open(path);
+    try {
+      byte[] pageZero;
+      try (PageFile.Lease lease = opened.leaseHeaderPage()) {
+        pageZero = lease.readPage(0);
+      }
+      DatabaseHeader header =
+          DatabaseHeader.decode(FormatReader.over(pageZero, 0, DatabaseHeader.NATIVE_BYTE_WIDTH));
+      CatalogSnapshot catalogSnapshot = CatalogReader.readSnapshot(opened, header);
+      Catalog catalog = catalogSnapshot.catalog();
+      StorageMetadata metadata = StorageMetadataReader.read(opened, header, catalog);
+      Map<Long, Long> nodeRows = new LinkedHashMap<>();
+      Map<Long, NodeTable> tables = new LinkedHashMap<>();
+      for (StorageMetadata.NodeTableStorage table : metadata.nodeTables()) {
+        CatalogEntry entry = catalog.tableEntriesById().get(table.tableId());
+        tables.put(table.tableId(), NodeTable.open(entry, table, opened));
+        nodeRows.put(table.tableId(), table.declaredCardinality());
+      }
+      Map<Long, RelGroup> groups = new LinkedHashMap<>();
+      for (StorageMetadata.RelGroupStorage group : metadata.relGroups()) {
+        CatalogEntry entry = catalog.tableEntriesById().get(group.groupId());
+        groups.put(
+            group.groupId(),
+            RelGroup.open(entry, group, opened, nodeRows, catalog.tableEntriesById()));
+      }
+      this.indexes =
+          IndexStore.open(opened.acquireReadSnapshot(), catalog, metadata, tables, governor, scope);
+      this.file = opened;
+      this.snapshot = catalogSnapshot;
+      this.nodeTables = tables;
+      this.relGroups = groups;
+      this.collector =
+          new PlannerStatisticsCollector(
+              opened,
+              catalog,
+              metadata,
+              tables,
+              groups,
+              PlannerStatisticsCollector.snapshotIdOf(header),
+              governor,
+              scope);
+      this.storage = new StorageView(catalog, tables, groups, indexes);
+    } catch (RuntimeException failure) {
+      opened.close();
+      throw failure;
+    }
+  }
+
+  /** The stage-17 optimizer fixture database, checked against its manifest hash first. */
+  public static PipelineFixture benchmark() {
+    MemoryGovernor checkGovernor = new MemoryGovernor(1L << 30, new MemoryMetrics());
+    try (MemoryScope check = MemoryScope.create("hash-check", ScopeRole.QUERY);
+        OptimizerFixtureDatabase verified = OptimizerFixtureDatabase.open(checkGovernor, check)) {
+      // Opening verified the database file against its manifest hash.
+    }
+    return open(OptimizerFixtureDatabase.root().resolve("benchmark-small-db"));
+  }
+
+  /** Any native fixture database file. */
+  public static PipelineFixture open(Path path) {
+    return new PipelineFixture(path);
+  }
+
+  public static Path fixture(String relativePath) {
+    return BinderFixtures.repositoryRoot().resolve("fixtures/native-v47").resolve(relativePath);
+  }
+
+  public BoundStatement bind(String query) {
+    return Binder.bind(BinderFixtures.parse(query), snapshot, FunctionRegistry.builtIn());
+  }
+
+  /** One execution's outcome: rows in result order, column types, and the profile. */
+  public record Run(List<List<Object>> rows, List<LogicalTypeId> types, QueryProfile profile) {}
+
+  public static String benchmarkQuery(int number) {
+    try {
+      return Files.readString(
+          BinderFixtures.repositoryRoot()
+              .resolve("benchmark/harness/workload/queries/q%02d.cypher".formatted(number)));
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
+  }
+
+  /** The query bound and optimized with this database's statistics. */
+  public LogicalPlan optimize(String query) {
+    BoundStatement statement = bind(query);
+    PlannerStatistics statistics = collector.collect(statement);
+    return Optimizer.optimize(statement, Optional.of(statistics), statistics.snapshotId()).plan();
+  }
+
+  public PhysicalPlan map(String query) {
+    return PhysicalMapper.map(optimize(query), storage);
+  }
+
+  /** Maps a subtree rooted at a collector over the root's in-scope expressions. */
+  public PhysicalPlan mapFragment(LogicalOperator root) {
+    List<BoundExpression> outputs = root.schema().expressionsInScope();
+    List<String> names = new ArrayList<>();
+    for (BoundExpression output : outputs) {
+      names.add(output.uniqueName());
+    }
+    return PhysicalMapper.map(root, names, outputs, storage);
+  }
+
+  public Run execute(PhysicalPlan plan, int threads) {
+    return execute(plan, ExecutionOptions.withThreads(threads));
+  }
+
+  public Run execute(PhysicalPlan plan, ExecutionOptions options) {
+    return execute(plan, options, governor);
+  }
+
+  /** Executes with {@code executionGovernor} as the query governor. */
+  public Run execute(
+      PhysicalPlan plan, ExecutionOptions options, MemoryGovernor executionGovernor) {
+    try (TaskScheduler scheduler = TaskScheduler.create(options.maxThreads())) {
+      return execute(plan, options, executionGovernor, scheduler);
+    }
+  }
+
+  Run execute(
+      PhysicalPlan plan,
+      ExecutionOptions options,
+      MemoryGovernor executionGovernor,
+      TaskScheduler scheduler) {
+    try (ReadOnlyTransaction transaction = ReadOnlyTransaction.open(file)) {
+      MemoryScope queryScope = MemoryScope.create("query", ScopeRole.QUERY);
+      ExecutionContext context =
+          ExecutionContext.create(transaction, executionGovernor, queryScope, options);
+      CollectedTable table;
+      try {
+        table = new QueryProcessor(scheduler).execute(plan, context);
+      } finally {
+        queryScope.close();
+      }
+      try (table) {
+        List<LogicalTypeId> types = new ArrayList<>();
+        for (int column = 0; column < table.columnCount(); column++) {
+          types.add(table.columnType(column));
+        }
+        return new Run(rows(table), types, context.profile());
+      }
+    }
+  }
+
+  /** One measured single-worker execution after warm-up runs on the same worker thread. */
+  public record Measured(long workerBytes, long ownersAllocated, Run run) {}
+
+  public Measured measure(PhysicalPlan plan, int warmups) {
+    ExecutionOptions options = ExecutionOptions.withThreads(1);
+    try (TaskScheduler scheduler = TaskScheduler.create(1)) {
+      for (int i = 0; i < warmups; i++) {
+        execute(plan, options, governor, scheduler);
+      }
+      long owners = governor.metrics().snapshot().ownersAllocated();
+      long before = scheduler.workerAllocatedBytes();
+      Run run = execute(plan, options, governor, scheduler);
+      long bytes = scheduler.workerAllocatedBytes() - before;
+      return new Measured(bytes, governor.metrics().snapshot().ownersAllocated() - owners, run);
+    }
+  }
+
+  public static List<List<Object>> rows(CollectedTable table) {
+    List<List<Object>> rows = new ArrayList<>();
+    for (long row = 0; row < table.rowCount(); row++) {
+      List<Object> values = new ArrayList<>();
+      for (int column = 0; column < table.columnCount(); column++) {
+        values.add(value(table, row, column));
+      }
+      rows.add(values);
+    }
+    return rows;
+  }
+
+  public static Object value(CollectedTable table, long row, int column) {
+    if (table.isNull(row, column)) {
+      return null;
+    }
+    return switch (table.columnType(column)) {
+      case INTERNAL_ID -> table.getInternalId(row, column);
+      case STRING -> table.getString(row, column);
+      case BOOL -> table.getBoolean(row, column);
+      case DOUBLE -> table.getDouble(row, column);
+      default -> table.getLong(row, column);
+    };
+  }
+
+  @Override
+  public void close() {
+    indexes.close();
+    file.close();
+    scope.close();
+  }
+}

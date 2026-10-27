@@ -7,8 +7,11 @@ plugins {
 dependencies {
     implementation(project(":common"))
     implementation(project(":binder"))
+    implementation(project(":catalog"))
     implementation(project(":function"))
     implementation(project(":planner"))
+    implementation(project(":storage"))
+    implementation(project(":transaction"))
     implementation(project(":expression"))
     testImplementation(testFixtures(project(":common")))
     testImplementation(testFixtures(project(":function")))

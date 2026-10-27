@@ -1,0 +1,390 @@
+package io.github.semyonsinchenko.ladybug4j.main.pipeline;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression;
+import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
+import io.github.semyonsinchenko.ladybug4j.planner.AccumulateType;
+import io.github.semyonsinchenko.ladybug4j.planner.FactorizationGroup;
+import io.github.semyonsinchenko.ladybug4j.planner.IndexAccessMode;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperatorType;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalPlan;
+import io.github.semyonsinchenko.ladybug4j.planner.PrimaryKeyScan;
+import io.github.semyonsinchenko.ladybug4j.planner.ScanNodeTableType;
+import io.github.semyonsinchenko.ladybug4j.processor.ExpressionStageRegion;
+import io.github.semyonsinchenko.ladybug4j.processor.PhysicalOperator;
+import io.github.semyonsinchenko.ladybug4j.processor.PhysicalOperatorType;
+import io.github.semyonsinchenko.ladybug4j.processor.PhysicalPlan;
+import io.github.semyonsinchenko.ladybug4j.processor.Pipeline;
+import io.github.semyonsinchenko.ladybug4j.processor.ResultCollector;
+import io.github.semyonsinchenko.ladybug4j.processor.ResultSetDescriptor;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.TreeMap;
+import java.util.TreeSet;
+import java.util.function.Predicate;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+
+/**
+ * The physical mapper over real optimized plans (tasks 1.2, 3.2, and 3.3): the benchmark operator
+ * variants against the design D3 table, deterministic IDs and explanations, the root result
+ * collector, descriptors equal to the logical schema groups, deferred operators failing at mapping
+ * without side effects, the unavailable access-mode diagnostic, distinct boundary kinds, and the
+ * accumulate dependency pipeline.
+ */
+class PhysicalMappingTest {
+
+  static final Path VARIANTS =
+      Path.of("src/test/resources/golden/pipeline/benchmark-operator-variants.txt");
+
+  /** Design D3: each logical variant, mapped as implemented or with its placeholder diagnostic. */
+  static final Map<String, String> D3_TABLE =
+      Map.ofEntries(
+          Map.entry("SCAN_NODE_TABLE(SCAN)", "implemented"),
+          Map.entry("SCAN_NODE_TABLE(PRIMARY_KEY_SCAN)", "implemented"),
+          Map.entry("SCAN_NODE_TABLE(SECONDARY_INDEX_SCAN)", "LBJ-processor-secondary-index-scan"),
+          Map.entry("EXTEND(FWD)", "implemented"),
+          Map.entry("EXTEND(BWD)", "implemented"),
+          Map.entry("EXTEND(BOTH)", "implemented"),
+          Map.entry("NODE_LABEL_FILTER", "implemented"),
+          Map.entry("FILTER", "implemented"),
+          Map.entry("PROJECTION", "implemented"),
+          Map.entry("FLATTEN", "implemented"),
+          Map.entry("LIMIT", "implemented"),
+          Map.entry("MULTIPLICITY_REDUCER", "implemented"),
+          Map.entry("DUMMY_SCAN", "implemented"),
+          Map.entry("EMPTY_RESULT", "implemented"),
+          Map.entry("ACCUMULATE(REGULAR, flat)", "implemented"),
+          Map.entry("ACCUMULATE(REGULAR, unflat)", "LBJ-processor-accumulate-factorized"),
+          Map.entry("ACCUMULATE(OPTIONAL_, flat)", "LBJ-processor-accumulate-factorized"),
+          Map.entry("ACCUMULATE(OPTIONAL_, unflat)", "LBJ-processor-accumulate-factorized"),
+          Map.entry("HASH_JOIN(INNER)", "LBJ-processor-hash-join"),
+          Map.entry("HASH_JOIN(LEFT)", "LBJ-processor-hash-join"),
+          Map.entry("HASH_JOIN(MARK)", "LBJ-processor-hash-join"),
+          Map.entry("HASH_JOIN(COUNT)", "LBJ-processor-hash-join"),
+          Map.entry("SEMI_MASKER", "LBJ-processor-semi-masker"),
+          Map.entry("INTERSECT", "LBJ-processor-intersect"),
+          Map.entry("CROSS_PRODUCT", "LBJ-processor-cross-product"),
+          Map.entry("AGGREGATE", "LBJ-processor-aggregate"),
+          Map.entry("DISTINCT", "LBJ-processor-distinct"),
+          Map.entry("ORDER_BY", "LBJ-processor-order-by"),
+          Map.entry("ORDER_BY(TOP_K)", "LBJ-processor-order-by"),
+          Map.entry("COUNT_REL_TABLE", "LBJ-processor-count-rel-table"));
+
+  private static PipelineFixture fixture;
+
+  @BeforeAll
+  static void open() {
+    fixture = PipelineFixture.benchmark();
+  }
+
+  @AfterAll
+  static void close() {
+    fixture.close();
+  }
+
+  static String variant(LogicalOperator operator) {
+    return switch (operator) {
+      case LogicalOperator.ScanNodeTable scan -> "SCAN_NODE_TABLE(" + scan.scanType() + ")";
+      case LogicalOperator.Extend extend -> "EXTEND(" + extend.direction() + ")";
+      case LogicalOperator.HashJoin join -> "HASH_JOIN(" + join.joinType() + ")";
+      case LogicalOperator.OrderBy orderBy -> orderBy.topK() ? "ORDER_BY(TOP_K)" : "ORDER_BY";
+      case LogicalOperator.Accumulate accumulate -> {
+        boolean unflat = false;
+        for (BoundExpression payload : accumulate.child().schema().expressionsInScope()) {
+          FactorizationGroup group =
+              accumulate.child().schema().group(accumulate.child().schema().groupPos(payload));
+          unflat |= !group.flat() && !group.singleState();
+        }
+        yield "ACCUMULATE(" + accumulate.accumulateType() + (unflat ? ", unflat)" : ", flat)");
+      }
+      default -> operator.type().name();
+    };
+  }
+
+  private static void variants(
+      int query, LogicalOperator operator, Map<String, TreeSet<Integer>> seen) {
+    seen.computeIfAbsent(variant(operator), ignored -> new TreeSet<>()).add(query);
+    for (LogicalOperator child : operator.children()) {
+      variants(query, child, seen);
+    }
+  }
+
+  @Test
+  void everyBenchmarkOperatorVariantIsInTheDesignMappingTable() throws IOException {
+    Map<String, TreeSet<Integer>> seen = new TreeMap<>();
+    for (int query = 1; query <= 30; query++) {
+      variants(query, fixture.optimize(PipelineFixture.benchmarkQuery(query)).root(), seen);
+    }
+    StringBuilder listing = new StringBuilder();
+    for (Map.Entry<String, TreeSet<Integer>> entry : seen.entrySet()) {
+      String mapping = D3_TABLE.get(entry.getKey());
+      assertNotNull(mapping, "variant " + entry.getKey() + " is missing from the design D3 table");
+      listing
+          .append(entry.getKey())
+          .append(" -> ")
+          .append(mapping)
+          .append(" in ")
+          .append(entry.getValue())
+          .append('\n');
+    }
+    if (Boolean.getBoolean("ladybug4j.updateGoldens")) {
+      Files.createDirectories(VARIANTS.getParent());
+      Files.writeString(VARIANTS, listing.toString());
+    }
+    assertEquals(Files.readString(VARIANTS), listing.toString());
+  }
+
+  @Test
+  void mappingIsDeterministicAndRootedAtAResultCollector() {
+    String query =
+        "MATCH (a:Person)-[s:studyAt]->(o:Organisation) WHERE a.firstName = 'First002' "
+            + "RETURN a.ID, s.classYear";
+    LogicalPlan logical = fixture.optimize(query);
+    PhysicalPlan first =
+        io.github.semyonsinchenko.ladybug4j.processor.PhysicalMapper.map(logical, fixture.storage);
+    PhysicalPlan second =
+        io.github.semyonsinchenko.ladybug4j.processor.PhysicalMapper.map(logical, fixture.storage);
+    assertEquals(first.explain(), second.explain());
+    assertEquals(first.operatorCount(), second.operatorCount());
+    for (int id = 0; id < first.operatorCount(); id++) {
+      assertEquals(first.operator(id).type(), second.operator(id).type());
+      assertEquals(id, first.operator(id).id());
+    }
+    ResultCollector root = assertInstanceOf(ResultCollector.class, first.root());
+    assertTrue(root.isRoot());
+    assertEquals(first.operatorCount() - 1, root.id(), "children are numbered before parents");
+    assertEquals(List.of("a.ID", "s.classYear"), first.columnNames());
+  }
+
+  @Test
+  void descriptorsEqualTheLogicalSchemaGroups() {
+    LogicalPlan logical =
+        fixture.optimize(
+            "MATCH (a:Person)-[s:studyAt]->(o:Organisation) RETURN a.ID, a.firstName, s.classYear");
+    PhysicalPlan plan =
+        io.github.semyonsinchenko.ladybug4j.processor.PhysicalMapper.map(logical, fixture.storage);
+    ResultSetDescriptor descriptor = plan.pipelines().getLast().descriptor();
+    List<FactorizationGroup> groups = logical.root().schema().groups();
+    assertEquals(groups.size(), descriptor.chunks().size());
+    for (int g = 0; g < groups.size(); g++) {
+      ResultSetDescriptor.ChunkDescriptor chunk = descriptor.chunks().get(g);
+      assertEquals(groups.get(g).singleState(), chunk.singleState());
+      assertEquals(groups.get(g).flat(), chunk.flat());
+      List<String> names = new ArrayList<>();
+      for (BoundExpression expression : groups.get(g).expressions()) {
+        names.add(expression.uniqueName());
+      }
+      assertEquals(names, chunk.expressions());
+      assertFalse(chunk.operatorOwned());
+    }
+  }
+
+  /** The first operator in pre-order satisfying {@code test}. */
+  static LogicalOperator find(LogicalOperator operator, Predicate<LogicalOperator> test) {
+    if (test.test(operator)) {
+      return operator;
+    }
+    for (LogicalOperator child : operator.children()) {
+      LogicalOperator found = find(child, test);
+      if (found != null) {
+        return found;
+      }
+    }
+    return null;
+  }
+
+  private LogicalOperator subtree(int query, LogicalOperatorType type) {
+    LogicalOperator found =
+        find(
+            fixture.optimize(PipelineFixture.benchmarkQuery(query)).root(),
+            operator -> operator.type() == type);
+    assertNotNull(found, "q" + query + " contains " + type);
+    return found;
+  }
+
+  private void assertRejectedWithoutSideEffects(LogicalOperator root, String diagnostic) {
+    long reserved = fixture.governor.outstandingBytes();
+    long owners = fixture.governor.metrics().snapshot().ownersOutstanding();
+    long snapshots = fixture.file.snapshotChecks();
+    UnsupportedFeatureException failure =
+        assertThrows(UnsupportedFeatureException.class, () -> fixture.mapFragment(root));
+    assertEquals(diagnostic, failure.diagnosticId());
+    assertEquals(reserved, fixture.governor.outstandingBytes(), "no governor reservation");
+    assertEquals(owners, fixture.governor.metrics().snapshot().ownersOutstanding(), "no buffer");
+    assertEquals(snapshots, fixture.file.snapshotChecks(), "no snapshot acquired");
+  }
+
+  @Test
+  void deferredOperatorsFailAtMappingBeforeAnySideEffect() {
+    assertRejectedWithoutSideEffects(
+        subtree(1, LogicalOperatorType.HASH_JOIN), "LBJ-processor-hash-join");
+    assertRejectedWithoutSideEffects(
+        subtree(1, LogicalOperatorType.SEMI_MASKER), "LBJ-processor-semi-masker");
+    assertRejectedWithoutSideEffects(
+        subtree(30, LogicalOperatorType.INTERSECT), "LBJ-processor-intersect");
+    assertRejectedWithoutSideEffects(
+        subtree(11, LogicalOperatorType.AGGREGATE), "LBJ-processor-aggregate");
+    assertRejectedWithoutSideEffects(
+        subtree(5, LogicalOperatorType.DISTINCT), "LBJ-processor-distinct");
+    assertRejectedWithoutSideEffects(
+        subtree(11, LogicalOperatorType.ORDER_BY), "LBJ-processor-order-by");
+    assertRejectedWithoutSideEffects(
+        subtree(30, LogicalOperatorType.ACCUMULATE), "LBJ-processor-accumulate-factorized");
+    LogicalOperator scan = subtree(1, LogicalOperatorType.SCAN_NODE_TABLE);
+    LogicalOperator other =
+        find(
+            fixture.optimize(PipelineFixture.benchmarkQuery(1)).root(),
+            operator ->
+                operator instanceof LogicalOperator.ScanNodeTable candidate
+                    && !candidate
+                        .node()
+                        .uniqueName()
+                        .equals(((LogicalOperator.ScanNodeTable) scan).node().uniqueName()));
+    assertNotNull(other);
+    assertRejectedWithoutSideEffects(
+        new LogicalOperator.CrossProduct(scan, other), "LBJ-processor-cross-product");
+    LogicalOperator.ScanNodeTable plain = (LogicalOperator.ScanNodeTable) scan;
+    assertRejectedWithoutSideEffects(
+        new LogicalOperator.ScanNodeTable(
+            plain.node(),
+            plain.tableIds(),
+            plain.properties(),
+            ScanNodeTableType.SECONDARY_INDEX_SCAN,
+            Optional.empty(),
+            plain.pushedPredicates(),
+            plain.alternatives(),
+            null),
+        "LBJ-processor-secondary-index-scan");
+    LogicalPlan count = fixture.optimize("MATCH (a:Person)-[:knows]->(b:Person) RETURN count(*)");
+    LogicalOperator countRel =
+        find(count.root(), operator -> operator.type() == LogicalOperatorType.COUNT_REL_TABLE);
+    if (countRel != null) {
+      assertRejectedWithoutSideEffects(countRel, "LBJ-processor-count-rel-table");
+    } else {
+      assertRejectedWithoutSideEffects(count.root(), "LBJ-processor-aggregate");
+    }
+  }
+
+  @Test
+  void anUnavailablePlannedAccessModeNamesTableIndexAndMode() {
+    LogicalOperator.ScanNodeTable primaryKey =
+        (LogicalOperator.ScanNodeTable)
+            find(
+                fixture.optimize("MATCH (p:Person) WHERE p.ID = 1000042 RETURN p.firstName").root(),
+                operator ->
+                    operator instanceof LogicalOperator.ScanNodeTable scan
+                        && scan.scanType() == ScanNodeTableType.PRIMARY_KEY_SCAN);
+    assertNotNull(primaryKey);
+    PrimaryKeyScan planned = primaryKey.primaryKeyScan().orElseThrow();
+    IndexAccessMode other =
+        planned.mode() == IndexAccessMode.NATIVE ? IndexAccessMode.REBUILT : IndexAccessMode.NATIVE;
+    LogicalOperator changed =
+        new LogicalOperator.ScanNodeTable(
+            primaryKey.node(),
+            primaryKey.tableIds(),
+            primaryKey.properties(),
+            ScanNodeTableType.PRIMARY_KEY_SCAN,
+            Optional.of(new PrimaryKeyScan(planned.key(), planned.value(), other)),
+            primaryKey.pushedPredicates(),
+            primaryKey.alternatives(),
+            null);
+    long snapshots = fixture.file.snapshotChecks();
+    UnsupportedFeatureException failure =
+        assertThrows(UnsupportedFeatureException.class, () -> fixture.mapFragment(changed));
+    assertEquals("LBJ-processor-primary-key-scan-node-table", failure.diagnosticId());
+    assertTrue(failure.getMessage().contains("Person"), failure.getMessage());
+    assertTrue(failure.getMessage().contains("_PK"), failure.getMessage());
+    assertTrue(failure.getMessage().contains(other.name()), failure.getMessage());
+    assertEquals(snapshots, fixture.file.snapshotChecks());
+  }
+
+  @Test
+  void anExtendSplitsExpressionRegionsInsideOnePipeline() {
+    PhysicalPlan plan =
+        fixture.map(
+            "MATCH (a:Person)-[s:studyAt]->(o:Organisation) "
+                + "WHERE a.firstName = 'First002' AND s.classYear > 2000 RETURN a.ID, s.classYear");
+    assertEquals(1, plan.pipelines().size(), plan.explain());
+    Pipeline pipeline = plan.pipelines().getFirst();
+    List<PhysicalOperatorType> types = new ArrayList<>();
+    for (PhysicalOperator operator : pipeline.operators()) {
+      types.add(operator.type());
+    }
+    assertEquals(
+        List.of(
+            PhysicalOperatorType.SCAN_NODE_TABLE,
+            PhysicalOperatorType.FILTER,
+            PhysicalOperatorType.FLATTEN,
+            PhysicalOperatorType.SCAN_REL_TABLE,
+            PhysicalOperatorType.FILTER,
+            PhysicalOperatorType.PROJECTION,
+            PhysicalOperatorType.RESULT_COLLECTOR),
+        types,
+        plan.explain());
+    List<ExpressionStageRegion> regions = pipeline.expressionStages();
+    assertEquals(2, regions.size(), plan.explain());
+    int extend = pipeline.operators().get(3).id();
+    assertEquals(List.of(pipeline.operators().get(1).id()), regions.get(0).operatorIds());
+    assertEquals(
+        List.of(pipeline.operators().get(4).id(), pipeline.operators().get(5).id()),
+        regions.get(1).operatorIds());
+    assertTrue(regions.get(0).operatorIds().getLast() < extend);
+    assertTrue(regions.get(1).operatorIds().getFirst() > extend);
+    assertFalse(
+        regions.get(1).inputs().isEmpty(), "the rel-property filter reads the extend output");
+  }
+
+  /**
+   * A flat-column accumulate over a flattened scan: two pipelines, the parent scanning the table.
+   */
+  static LogicalOperator accumulatedFragment(PipelineFixture fixture) {
+    LogicalOperator flatten =
+        find(
+            fixture
+                .optimize(
+                    "MATCH (a:Person)-[s:studyAt]->(o:Organisation) WHERE a.firstName = 'First002' "
+                        + "RETURN a.ID, s.classYear")
+                .root(),
+            operator -> operator.type() == LogicalOperatorType.FLATTEN);
+    assertNotNull(flatten);
+    return new LogicalOperator.Accumulate(AccumulateType.REGULAR, flatten);
+  }
+
+  @Test
+  void anAccumulateEndsAChildPipelineScannedByItsParent() {
+    LogicalOperator accumulate = accumulatedFragment(fixture);
+    PhysicalPlan plan = fixture.mapFragment(accumulate);
+    assertEquals(2, plan.pipelines().size(), plan.explain());
+    Pipeline child = plan.pipelines().get(0);
+    Pipeline parent = plan.pipelines().get(1);
+    assertEquals(List.of(child), parent.dependencies());
+    assertEquals(PhysicalOperatorType.TABLE_FUNCTION_CALL, parent.source().type());
+    assertEquals(child.sink(), parent.source().children().getFirst());
+    assertFalse(((ResultCollector) child.sink()).isRoot());
+    List<List<Object>> direct =
+        sorted(fixture.execute(fixture.mapFragment(accumulate.children().getFirst()), 1).rows());
+    for (int threads : new int[] {1, 4}) {
+      assertEquals(direct, sorted(fixture.execute(plan, threads).rows()), threads + " workers");
+    }
+  }
+
+  static List<List<Object>> sorted(List<List<Object>> rows) {
+    List<List<Object>> copy = new ArrayList<>(rows);
+    copy.sort((a, b) -> a.toString().compareTo(b.toString()));
+    return copy;
+  }
+}

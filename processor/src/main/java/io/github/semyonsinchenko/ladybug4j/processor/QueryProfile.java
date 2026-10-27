@@ -1,0 +1,185 @@
+package io.github.semyonsinchenko.ladybug4j.processor;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * The profile of one execution: per-operator counters summed over every worker, and per-pipeline
+ * wall time, summed CPU time, worker count, and governor memory high-water.
+ *
+ * <p>Native counterpart: the {@code Profiler} summary of {@code PROFILE} ({@code
+ * src/include/common/profiler.h}, {@code src/common/metric.cpp}): {@code TotalTime}, {@code
+ * ExecutionTime} (self time: the operator's time minus its pipeline input's), and {@code
+ * NumOutputTuples}. Ladybug4j reports the full stage-19 metric set and exposes it as a Java API
+ * value, not as a Cypher statement. SIMD rows are zero and scalar rows equal the evaluated selected
+ * rows until generated stages exist.
+ *
+ * <p>Lifetime: written by the coordinating thread only, after workers are joined; immutable once
+ * the execution returns ({@code EXECUTION_GLOBAL}).
+ */
+public final class QueryProfile {
+
+  /** The per-operator counters. */
+  public enum Metric {
+    /** Wall nanoseconds inside the operator's {@code getNextTuple}, its inputs included. */
+    TIME_NANOS,
+    /** Batches the operator produced. */
+    BATCHES,
+    /** Factorized tuples the operator produced, multiplicity included (native NumOutputTuples). */
+    OUTPUT_ROWS,
+    /** Selected positions of the operator's own output chunk. */
+    SELECTED_ROWS,
+    /** Morsels a source handed to its worker. */
+    MORSELS,
+    /** Neighbors a CSR extend emitted. */
+    EXPANSIONS,
+    /** Rows a flatten exposed one at a time, or a sink materialized from factorized tuples. */
+    FLATTENED_ROWS,
+    /** Storage bytes read through page frames. */
+    BYTES_READ,
+    /** Storage bytes decompressed. */
+    BYTES_DECOMPRESSED,
+    /** Bytes copied, by any reason. */
+    BYTES_COPIED,
+    /** Rows evaluated by generated SIMD stages. */
+    SIMD_ROWS,
+    /** Rows evaluated by scalar evaluators. */
+    SCALAR_ROWS,
+    /** Cancellation checks the operator performed. */
+    CANCELLATION_CHECKS,
+    /** Storage pages read. */
+    PAGES_READ
+  }
+
+  private static final int METRICS = Metric.values().length;
+
+  private final int operatorCount;
+  private final long[] counters;
+  private final String[] indexModes;
+  private final long[] pipelineWallNanos;
+  private final long[] pipelineCpuNanos;
+  private final int[] pipelineWorkers;
+  private final long[] pipelineMemoryHighWater;
+
+  QueryProfile(int operatorCount, int pipelineCount) {
+    this.operatorCount = operatorCount;
+    this.counters = new long[METRICS * operatorCount];
+    this.indexModes = new String[operatorCount];
+    this.pipelineWallNanos = new long[pipelineCount];
+    this.pipelineCpuNanos = new long[pipelineCount];
+    this.pipelineWorkers = new int[pipelineCount];
+    this.pipelineMemoryHighWater = new long[pipelineCount];
+  }
+
+  void merge(OperatorProfile worker) {
+    long[] source = worker.counters();
+    for (int i = 0; i < source.length; i++) {
+      counters[i] += source[i];
+    }
+    for (int id = 0; id < operatorCount; id++) {
+      String mode = worker.indexMode(id);
+      if (mode != null) {
+        indexModes[id] = mode;
+      }
+    }
+  }
+
+  void recordPipeline(int pipelineId, long wallNanos, long cpuNanos, int workers, long highWater) {
+    pipelineWallNanos[pipelineId] += wallNanos;
+    pipelineCpuNanos[pipelineId] += cpuNanos;
+    pipelineWorkers[pipelineId] = workers;
+    pipelineMemoryHighWater[pipelineId] = Math.max(pipelineMemoryHighWater[pipelineId], highWater);
+  }
+
+  /** The summed counter of {@code metric} for operator {@code operatorId}. */
+  public long get(Metric metric, int operatorId) {
+    return counters[metric.ordinal() * operatorCount + operatorId];
+  }
+
+  /** The total of {@code metric} over every operator. */
+  public long total(Metric metric) {
+    long total = 0;
+    for (int id = 0; id < operatorCount; id++) {
+      total += get(metric, id);
+    }
+    return total;
+  }
+
+  /** Native {@code ExecutionTime}: the operator's time minus its pipeline input's time. */
+  public long selfNanos(PhysicalPlan plan, int operatorId) {
+    PhysicalOperator operator = plan.operator(operatorId);
+    long time = get(Metric.TIME_NANOS, operatorId);
+    if (!operator.isSource() && !operator.children().isEmpty()) {
+      time -= get(Metric.TIME_NANOS, operator.children().getFirst().id());
+    }
+    return Math.max(0, time);
+  }
+
+  /** The index access mode an operator used ({@code NATIVE} or {@code REBUILT}), or null. */
+  public String indexMode(int operatorId) {
+    return indexModes[operatorId];
+  }
+
+  /** The coordinator-measured wall time of one pipeline. */
+  public long pipelineWallNanos(int pipelineId) {
+    return pipelineWallNanos[pipelineId];
+  }
+
+  /** The CPU time of one pipeline, summed over its workers. */
+  public long pipelineCpuNanos(int pipelineId) {
+    return pipelineCpuNanos[pipelineId];
+  }
+
+  /** The number of workers that ran one pipeline. */
+  public int pipelineWorkers(int pipelineId) {
+    return pipelineWorkers[pipelineId];
+  }
+
+  /** The governor's memory high-water observed when one pipeline finished. */
+  public long pipelineMemoryHighWater(int pipelineId) {
+    return pipelineMemoryHighWater[pipelineId];
+  }
+
+  /** The profile printed next to the explain tree of {@code plan}, one line per operator. */
+  public String render(PhysicalPlan plan) {
+    List<String> lines = new ArrayList<>();
+    for (Pipeline pipeline : plan.pipelines()) {
+      int id = pipeline.id();
+      lines.add(
+          String.format(
+              Locale.ROOT,
+              "pipeline %d: workers=%d wall=%.3fms cpu=%.3fms memoryHighWater=%d",
+              id,
+              pipelineWorkers[id],
+              pipelineWallNanos[id] / 1e6,
+              pipelineCpuNanos[id] / 1e6,
+              pipelineMemoryHighWater[id]));
+      List<PhysicalOperator> operators = pipeline.operators();
+      for (int i = operators.size() - 1; i >= 0; i--) {
+        PhysicalOperator operator = operators.get(i);
+        int op = operator.id();
+        StringBuilder line =
+            new StringBuilder("  #")
+                .append(op)
+                .append(' ')
+                .append(operator.type().name())
+                .append(String.format(Locale.ROOT, " self=%.3fms", selfNanos(plan, op) / 1e6));
+        for (Metric metric : Metric.values()) {
+          long value = get(metric, op);
+          if (metric != Metric.TIME_NANOS && value != 0) {
+            line.append(' ')
+                .append(metric.name().toLowerCase(Locale.ROOT))
+                .append('=')
+                .append(value);
+          }
+        }
+        if (indexModes[op] != null) {
+          line.append(" indexMode=").append(indexModes[op]);
+        }
+        lines.add(line.toString());
+      }
+    }
+    return String.join("\n", lines) + "\n";
+  }
+}

@@ -1,11 +1,123 @@
 package io.github.semyonsinchenko.ladybug4j.processor;
 
+import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
+import java.util.ArrayList;
+import java.util.List;
+
 /**
- * Physical plan produced by the mapper after optimization.
+ * A mapped physical plan: the operator tree rooted at a result collector and its pipelines in
+ * dependency order (every pipeline after the pipelines it depends on; the root pipeline last).
  *
- * <p>Native counterpart: the physical plan structures of {@code src/include/processor}. The plan is
- * fixed once the mapper has decomposed it; execution never re-plans mid-run.
+ * <p>Native counterpart: {@code PhysicalPlan} of {@code src/include/processor/physical_plan.h}. The
+ * plan is immutable and holds no execution state, so it can be executed more than once, each time
+ * with a fresh {@link ExecutionContext}.
  *
- * <p>Lifetime: fixed for the execution it drives ({@code IMMUTABLE_PLAN}).
+ * <p>Lifetime: fixed once mapped ({@code IMMUTABLE_PLAN}).
  */
-public interface PhysicalPlan {}
+public final class PhysicalPlan {
+
+  private final PhysicalOperator root;
+  private final List<Pipeline> pipelines;
+  private final PhysicalOperator[] operatorsById;
+  private final List<String> columnNames;
+
+  PhysicalPlan(
+      PhysicalOperator root,
+      List<Pipeline> pipelines,
+      List<PhysicalOperator> operatorsById,
+      List<String> columnNames) {
+    this.root = root;
+    this.pipelines = List.copyOf(pipelines);
+    this.operatorsById = operatorsById.toArray(PhysicalOperator[]::new);
+    this.columnNames = List.copyOf(columnNames);
+  }
+
+  /** The root result collector. */
+  public PhysicalOperator root() {
+    return root;
+  }
+
+  /** The pipelines in dependency order; {@code pipelines().getLast()} ends at the root. */
+  public List<Pipeline> pipelines() {
+    return pipelines;
+  }
+
+  /** The number of operators; IDs are {@code [0, operatorCount())}. */
+  public int operatorCount() {
+    return operatorsById.length;
+  }
+
+  /** The operator with mapper ID {@code id}. */
+  public PhysicalOperator operator(int id) {
+    return operatorsById[id];
+  }
+
+  /** The result column names, in output order. */
+  public List<String> columnNames() {
+    return columnNames;
+  }
+
+  /**
+   * The physical explanation: every pipeline with its dependencies, its operators from sink to
+   * source with IDs and configuration, and its generated-block regions. Deterministic for one
+   * logical plan.
+   */
+  public String explain() {
+    List<String> lines = new ArrayList<>();
+    lines.add(
+        "PHYSICAL PLAN: "
+            + operatorsById.length
+            + " operators, "
+            + pipelines.size()
+            + " pipelines, columns="
+            + columnNames);
+    for (Pipeline pipeline : pipelines) {
+      List<Integer> dependencies = new ArrayList<>();
+      for (Pipeline dependency : pipeline.dependencies()) {
+        dependencies.add(dependency.id());
+      }
+      lines.add(
+          "PIPELINE "
+              + pipeline.id()
+              + " source=#"
+              + pipeline.source().id()
+              + " sink=#"
+              + pipeline.sink().id()
+              + " dependsOn="
+              + dependencies);
+      List<PhysicalOperator> operators = pipeline.operators();
+      for (int i = operators.size() - 1; i >= 0; i--) {
+        PhysicalOperator operator = operators.get(i);
+        lines.add("  #" + operator.id() + " " + operator.type().name() + " " + operator.describe());
+      }
+      for (int c = 0; c < pipeline.descriptor().chunks().size(); c++) {
+        ResultSetDescriptor.ChunkDescriptor chunk = pipeline.descriptor().chunks().get(c);
+        lines.add(
+            "  chunk "
+                + c
+                + (chunk.singleState() ? " single-state" : chunk.flat() ? " flat" : " unflat")
+                + (chunk.operatorOwned() ? " operator-owned" : "")
+                + " "
+                + chunk.expressions());
+      }
+      for (ExpressionStageRegion region : pipeline.expressionStages()) {
+        lines.add(
+            "  expression stage "
+                + region.operatorIds()
+                + " in="
+                + positions(region.inputs())
+                + " out="
+                + positions(region.outputs()));
+      }
+    }
+    return String.join("\n", lines) + "\n";
+  }
+
+  static String positions(List<DataPos> positions) {
+    List<String> rendered = new ArrayList<>(positions.size());
+    for (DataPos position : positions) {
+      rendered.add(position.chunkPosition() + ":" + position.vectorPosition());
+    }
+    return rendered.toString();
+  }
+}

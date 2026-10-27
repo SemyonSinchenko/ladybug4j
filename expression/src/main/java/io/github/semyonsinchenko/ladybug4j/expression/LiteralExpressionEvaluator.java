@@ -80,6 +80,11 @@ final class LiteralExpressionEvaluator implements ExpressionEvaluator {
   }
 
   @Override
+  public DataChunk ownedResultChunk() {
+    return chunk;
+  }
+
+  @Override
   public boolean isResultFlat() {
     return true;
   }

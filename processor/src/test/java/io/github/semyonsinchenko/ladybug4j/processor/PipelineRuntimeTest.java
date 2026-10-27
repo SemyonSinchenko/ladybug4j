@@ -1,0 +1,685 @@
+package io.github.semyonsinchenko.ladybug4j.processor;
+
+import static io.github.semyonsinchenko.ladybug4j.processor.TestPlans.call;
+import static io.github.semyonsinchenko.ladybug4j.processor.TestPlans.literal;
+import static io.github.semyonsinchenko.ladybug4j.processor.TestPlans.ref;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
+import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionForm;
+import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
+
+/**
+ * The processor runtime over test-only operators: finalize-once and dependency order (task 5.2),
+ * first-error propagation, cancellation, the join timeout, and balances on every path (5.3), the
+ * result collector's expansion, multiplicity, and ordering (5.1), the streaming operators' in-place
+ * selection edits (4.3, 4.4), and steady-state allocation budgets (4.3, 4.4).
+ */
+class PipelineRuntimeTest {
+
+  private final MemoryGovernor governor = new MemoryGovernor(1L << 30, new MemoryMetrics());
+
+  /** Runs every pipeline like {@link QueryProcessor}, for plans rooted at a test sink. */
+  private static void runAll(PhysicalPlan plan, ExecutionContext context, TaskScheduler scheduler) {
+    context.start(plan);
+    try {
+      for (Pipeline pipeline : plan.pipelines()) {
+        new Task(plan, pipeline, context).run(scheduler);
+      }
+    } finally {
+      for (OperatorSharedState state : context.sharedStates()) {
+        if (state != null) {
+          state.close();
+        }
+      }
+    }
+  }
+
+  private ExecutionContext run(PhysicalPlan plan, int threads) {
+    ExecutionOptions options = ExecutionOptions.withThreads(threads);
+    try (TaskScheduler scheduler = TaskScheduler.create(threads);
+        MemoryScope scope = MemoryScope.create("test-query", ScopeRole.QUERY)) {
+      ExecutionContext context = TestPlans.context(governor, scope, options);
+      runAll(plan, context, scheduler);
+      return context;
+    }
+  }
+
+  private List<List<Object>> collect(PhysicalPlan plan, ExecutionOptions options) {
+    try (TaskScheduler scheduler = TaskScheduler.create(options.maxThreads())) {
+      MemoryScope scope = MemoryScope.create("test-query", ScopeRole.QUERY);
+      CollectedTable table;
+      try {
+        table =
+            new QueryProcessor(scheduler)
+                .execute(plan, TestPlans.context(governor, scope, options));
+      } finally {
+        scope.close();
+      }
+      try (table) {
+        List<List<Object>> rows = new ArrayList<>();
+        for (long row = 0; row < table.rowCount(); row++) {
+          List<Object> values = new ArrayList<>();
+          for (int column = 0; column < table.columnCount(); column++) {
+            values.add(
+                table.isNull(row, column)
+                    ? null
+                    : table.columnType(column) == LogicalTypeId.BOOL
+                        ? (Object) table.getBoolean(row, column)
+                        : (Object) table.getLong(row, column));
+          }
+          rows.add(values);
+        }
+        return rows;
+      }
+    }
+  }
+
+  private static ResultCollector collector(
+      int id,
+      PhysicalOperator child,
+      List<DataPos> payloads,
+      int[] expand,
+      ResultSetDescriptor descriptor) {
+    List<String> names = new ArrayList<>();
+    List<LogicalTypeId> types = new ArrayList<>();
+    for (int i = 0; i < payloads.size(); i++) {
+      names.add("c" + i);
+      types.add(LogicalTypeId.INT64);
+    }
+    return new ResultCollector(id, child, true, names, types, payloads, expand, descriptor);
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // Finalize and dependencies.
+
+  @Test
+  void finalizeRunsExactlyOnceAfterEveryCombine() {
+    TestPlans.Events events = new TestPlans.Events();
+    TestPlans.NumberSource source =
+        new TestPlans.NumberSource(0, 40, 64, SelectionForm.ALL, 0, 1, 0, null);
+    TestPlans.CountingSink sink =
+        new TestPlans.CountingSink(1, source, new int[] {0}, false, events);
+    ExecutionContext context = run(TestPlans.plan(TestPlans.descriptor(1), source, sink), 4);
+    TestPlans.CountingSink.Shared shared =
+        (TestPlans.CountingSink.Shared) context.sharedStates()[1];
+    assertEquals(1, shared.finalizes.get());
+    assertEquals(40L * 64, shared.tuples.get());
+    assertEquals(5, events.log.size(), events.log.toString());
+    assertEquals("finalize", events.log.getLast());
+    for (String event : events.log.subList(0, 4)) {
+      assertTrue(event.startsWith("combine:"), events.log.toString());
+    }
+  }
+
+  @Test
+  void aDependentPipelineStartsOnlyAfterItsDependencyWasFinalized() {
+    TestPlans.Events events = new TestPlans.Events();
+    TestPlans.NumberSource source =
+        new TestPlans.NumberSource(0, 30, 100, SelectionForm.ALL, 0, 1, 0, events);
+    ResultSetDescriptor childDescriptor = TestPlans.descriptor(1);
+    ResultCollector accumulate =
+        new ResultCollector(
+            1,
+            source,
+            false,
+            List.of("v"),
+            List.of(LogicalTypeId.INT64),
+            List.of(new DataPos(0, 0)),
+            new int[] {0},
+            childDescriptor);
+    FactorizedTableScan scan = new FactorizedTableScan(2, accumulate, 0, new int[] {0});
+    TestPlans.CountingSink sink = new TestPlans.CountingSink(3, scan, new int[] {0}, true, events);
+    Pipeline child =
+        new Pipeline(0, List.of(source, accumulate), List.of(), childDescriptor, List.of());
+    Pipeline parent =
+        new Pipeline(1, List.of(scan, sink), List.of(child), TestPlans.descriptor(1), List.of());
+    PhysicalPlan plan =
+        new PhysicalPlan(
+            sink, List.of(child, parent), List.of(source, accumulate, scan, sink), List.of("v"));
+    ExecutionContext context = run(plan, 4);
+    TestPlans.CountingSink.Shared shared =
+        (TestPlans.CountingSink.Shared) context.sharedStates()[3];
+    assertEquals(3000, shared.tuples.get(), "the parent observes every accumulated row");
+    List<Long> values = new ArrayList<>(shared.values);
+    values.sort(null);
+    for (int i = 0; i < 3000; i++) {
+      assertEquals(i, values.get(i));
+    }
+    int finalize = events.log.indexOf("finalize:0");
+    assertTrue(finalize >= 0, events.log.toString());
+    for (int i = 0; i < finalize; i++) {
+      assertTrue(events.log.get(i).startsWith("start:"), events.log.toString());
+    }
+    assertEquals("finalize", events.log.getLast());
+  }
+
+  @Test
+  @Timeout(30)
+  void theSchedulerClosesWithABoundedJoin() throws Exception {
+    TaskScheduler idle = TaskScheduler.create(2);
+    assertTrue(idle.close(Duration.ofSeconds(5)));
+    TaskScheduler stuck = TaskScheduler.create(1);
+    CompletableFuture<Void> started = new CompletableFuture<>();
+    stuck.submit(
+        () -> {
+          started.complete(null);
+          long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(2);
+          while (System.nanoTime() < until) {
+            try {
+              Thread.sleep(5);
+            } catch (InterruptedException ignored) {
+              // Ignores the interrupt on purpose.
+            }
+          }
+          return null;
+        });
+    started.get(5, TimeUnit.SECONDS);
+    long start = System.nanoTime();
+    assertTrue(!stuck.close(Duration.ofMillis(200)), "a stuck worker is reported, not waited for");
+    assertTrue(System.nanoTime() - start < TimeUnit.SECONDS.toNanos(2));
+    assertTrue(stuck.close(Duration.ofSeconds(10)));
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // Failure, cancellation, timeout, and balances.
+
+  private void assertBalanced(MemoryGovernor governor) {
+    assertEquals(0, governor.outstandingBytes(), "native bytes back at the baseline");
+    MemoryMetrics.Snapshot snapshot = governor.metrics().snapshot();
+    assertEquals(0, snapshot.ownersOutstanding(), "owners released");
+    assertEquals(0, snapshot.leasesOutstanding(), "leases released");
+  }
+
+  @Test
+  @Timeout(60)
+  void theFirstWorkerFailureIsTheExecutionErrorWithItsOperatorAndPipeline() {
+    MemoryGovernor local = new MemoryGovernor(1L << 30, new MemoryMetrics());
+    TestPlans.NumberSource source = TestPlans.NumberSource.of(0, 400, 256, SelectionForm.ALL);
+    TestPlans.FailingOperator failing = new TestPlans.FailingOperator(1, source, 25);
+    ResultSetDescriptor descriptor = TestPlans.descriptor(1);
+    ResultCollector sink =
+        collector(2, failing, List.of(new DataPos(0, 0)), new int[] {0}, descriptor);
+    PhysicalPlan plan = TestPlans.plan(descriptor, source, failing, sink);
+    try (TaskScheduler scheduler = TaskScheduler.create(4)) {
+      MemoryScope scope = MemoryScope.create("failing-query", ScopeRole.QUERY);
+      QueryExecutionException failure =
+          assertThrows(
+              QueryExecutionException.class,
+              () ->
+                  new QueryProcessor(scheduler)
+                      .execute(
+                          plan, TestPlans.context(local, scope, ExecutionOptions.withThreads(4))));
+      scope.close();
+      assertEquals(QueryExecutionException.FAILED, failure.diagnosticId());
+      assertEquals(1, failure.operatorId());
+      assertEquals(0, failure.pipelineId());
+      assertInstanceOf(IllegalStateException.class, failure.getCause());
+      assertTrue(failure.getCause().getMessage().contains("injected failure at batch 25"));
+    }
+    assertBalanced(local);
+  }
+
+  @Test
+  @Timeout(60)
+  void anExternalCancellationFailsWithTheStableDiagnostic() throws Exception {
+    MemoryGovernor local = new MemoryGovernor(1L << 30, new MemoryMetrics());
+    TestPlans.NumberSource source =
+        new TestPlans.NumberSource(0, 1_000_000, 64, SelectionForm.ALL, 0, 1, 200_000, null);
+    ResultSetDescriptor descriptor = TestPlans.descriptor(1);
+    ResultCollector sink =
+        collector(1, source, List.of(new DataPos(0, 0)), new int[] {0}, descriptor);
+    PhysicalPlan plan = TestPlans.plan(descriptor, source, sink);
+    ExecutionOptions options =
+        new ExecutionOptions(4, Duration.ofMinutes(1), Duration.ofSeconds(5));
+    try (TaskScheduler scheduler = TaskScheduler.create(4)) {
+      MemoryScope scope = MemoryScope.create("cancelled-query", ScopeRole.QUERY);
+      ExecutionContext context = TestPlans.context(local, scope, options);
+      CompletableFuture<Throwable> outcome =
+          CompletableFuture.supplyAsync(
+              () -> {
+                try {
+                  new QueryProcessor(scheduler).execute(plan, context).close();
+                  return null;
+                } catch (RuntimeException failure) {
+                  return failure;
+                }
+              });
+      Thread.sleep(100);
+      long cancelledAt = System.nanoTime();
+      context.cancel();
+      Throwable failure = outcome.get(20, TimeUnit.SECONDS);
+      assertTrue(System.nanoTime() - cancelledAt < options.joinTimeout().toNanos());
+      QueryExecutionException cancelled = assertInstanceOf(QueryExecutionException.class, failure);
+      assertEquals(QueryExecutionException.CANCELLED, cancelled.diagnosticId());
+      scope.close();
+    }
+    assertBalanced(local);
+  }
+
+  @Test
+  @Timeout(60)
+  void aWorkerIgnoringCancellationFailsWithTheTimeoutDiagnostic() throws Exception {
+    MemoryGovernor local = new MemoryGovernor(1L << 30, new MemoryMetrics());
+    TestPlans.NumberSource source = TestPlans.NumberSource.of(0, 100, 64, SelectionForm.ALL);
+    TestPlans.BlockingOperator blocking = new TestPlans.BlockingOperator(1, source, 2_000);
+    ResultSetDescriptor descriptor = TestPlans.descriptor(1);
+    ResultCollector sink =
+        collector(2, blocking, List.of(new DataPos(0, 0)), new int[] {0}, descriptor);
+    PhysicalPlan plan = TestPlans.plan(descriptor, source, blocking, sink);
+    ExecutionOptions options =
+        new ExecutionOptions(2, Duration.ofMillis(300), Duration.ofMillis(300));
+    try (TaskScheduler scheduler = TaskScheduler.create(2)) {
+      MemoryScope scope = MemoryScope.create("stuck-query", ScopeRole.QUERY);
+      long start = System.nanoTime();
+      ExecutionTimeoutException timeout =
+          assertThrows(
+              ExecutionTimeoutException.class,
+              () ->
+                  new QueryProcessor(scheduler)
+                      .execute(plan, TestPlans.context(local, scope, options)));
+      assertTrue(
+          System.nanoTime() - start < TimeUnit.MILLISECONDS.toNanos(1_500), "not waited for");
+      assertEquals(ExecutionTimeoutException.TIMED_OUT, timeout.diagnosticId());
+      assertTrue(timeout.getMessage().contains("pipeline 0"), timeout.getMessage());
+      assertTrue(blocking.released.await(10, TimeUnit.SECONDS));
+      // The stuck worker cleans up its own state once it observes the cancellation.
+      long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+      while (local.metrics().snapshot().ownersOutstanding() > 0 && System.nanoTime() < deadline) {
+        Thread.sleep(10);
+      }
+      scope.close();
+    }
+    assertBalanced(local);
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // Result collector.
+
+  @Test
+  void theCollectorExpandsFactorizedTuplesTimesMultiplicityInBatchOrder() {
+    TestPlans.NumberSource source =
+        new TestPlans.NumberSource(0, 2, 10, SelectionForm.ALL, 3, 2, 0, null);
+    ResultSetDescriptor descriptor = TestPlans.descriptor(1, 1);
+    ResultCollector sink =
+        collector(
+            1, source, List.of(new DataPos(0, 0), new DataPos(1, 0)), new int[] {0, 1}, descriptor);
+    PhysicalPlan plan = TestPlans.plan(descriptor, source, sink);
+    long resultCopies = governor.metrics().snapshot().resultCopyBytes();
+    List<List<Object>> rows = collect(plan, ExecutionOptions.withThreads(1));
+    assertEquals(120, rows.size());
+    List<List<Object>> expected = new ArrayList<>();
+    for (int batch = 0; batch < 2; batch++) {
+      for (int copy = 0; copy < 2; copy++) {
+        for (int value = 0; value < 10; value++) {
+          for (int second = 0; second < 3; second++) {
+            expected.add(List.of((long) batch * 10 + value, (long) second));
+          }
+        }
+      }
+    }
+    assertEquals(expected, rows, "single-worker order: morsel, batch, then expansion order");
+    assertEquals(rows, collect(plan, ExecutionOptions.withThreads(1)), "repeatable order");
+    assertTrue(
+        governor.metrics().snapshot().resultCopyBytes() > resultCopies, "RESULT copies counted");
+    List<List<Object>> parallel = collect(plan, ExecutionOptions.withThreads(4));
+    parallel.sort((a, b) -> a.toString().compareTo(b.toString()));
+    List<List<Object>> sorted = new ArrayList<>(expected);
+    sorted.sort((a, b) -> a.toString().compareTo(b.toString()));
+    assertEquals(sorted, parallel, "several workers: the same multiset");
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // Streaming operators.
+
+  @ParameterizedTest
+  @ValueSource(ints = {1, 8})
+  void skipAndLimitTotalsAreExactAcrossWorkers(int threads) {
+    for (long[] skipLimit : new long[][] {{250, 777}, {250, 100_000}, {0, 1}, {4_999, 10}}) {
+      TestPlans.NumberSource source = TestPlans.NumberSource.of(0, 50, 100, SelectionForm.ALL);
+      PhysicalOperator top = source;
+      int next = 1;
+      if (skipLimit[0] > 0) {
+        top = new Skip(next++, top, skipLimit[0], new int[] {0}, 0);
+      }
+      top = new Limit(next++, top, skipLimit[1], new int[] {0}, 0);
+      ResultSetDescriptor descriptor = TestPlans.descriptor(1);
+      ResultCollector sink =
+          collector(next, top, List.of(new DataPos(0, 0)), new int[] {0}, descriptor);
+      List<PhysicalOperator> chain = new ArrayList<>();
+      for (PhysicalOperator operator = sink; ; operator = operator.children().getFirst()) {
+        chain.addFirst(operator);
+        if (operator.isSource()) {
+          break;
+        }
+      }
+      PhysicalPlan plan = TestPlans.plan(descriptor, chain.toArray(PhysicalOperator[]::new));
+      List<List<Object>> rows = collect(plan, ExecutionOptions.withThreads(threads));
+      long expected = Math.min(skipLimit[1], 5_000 - skipLimit[0]);
+      assertEquals(expected, rows.size(), java.util.Arrays.toString(skipLimit));
+      if (threads == 1) {
+        for (int i = 0; i < rows.size(); i++) {
+          assertEquals(skipLimit[0] + i, rows.get(i).getFirst());
+        }
+      }
+    }
+  }
+
+  @Test
+  void flattenExposesEverySelectedRowOnceAndRestoresTheSelection() {
+    TestPlans.NumberSource source =
+        new TestPlans.NumberSource(0, 5, 50, SelectionForm.INDEXED, 0, 2, 0, null);
+    MultiplicityReducer reducer = new MultiplicityReducer(1, source, new int[] {0});
+    Flatten flatten = new Flatten(2, reducer, 0, new int[] {0});
+    TestPlans.CountingSink sink = new TestPlans.CountingSink(3, flatten, new int[] {0}, true, null);
+    long copied = governor.metrics().snapshot().totalCopiedBytes();
+    ExecutionContext context =
+        run(TestPlans.plan(TestPlans.descriptor(1), source, reducer, flatten, sink), 1);
+    TestPlans.CountingSink.Shared shared =
+        (TestPlans.CountingSink.Shared) context.sharedStates()[3];
+    List<Long> expected = new ArrayList<>();
+    for (int batch = 0; batch < 5; batch++) {
+      for (int copy = 0; copy < 2; copy++) {
+        for (int row = 0; row < 50; row += 2) {
+          expected.add((long) batch * 50 + row);
+        }
+      }
+    }
+    assertEquals(
+        expected, shared.values, "each re-emitted batch is flattened from the restored selection");
+    for (String form : shared.forms) {
+      assertEquals("FLAT/INDEXED", form);
+    }
+    assertEquals(250, context.profile().get(QueryProfile.Metric.FLATTENED_ROWS, 2));
+    assertEquals(250, context.profile().get(QueryProfile.Metric.OUTPUT_ROWS, 1));
+    assertEquals(copied, governor.metrics().snapshot().totalCopiedBytes(), "no vector data copied");
+  }
+
+  @ParameterizedTest
+  @EnumSource(SelectionForm.class)
+  void aFilterRefinesInPlaceKeepingItsFormAndOtherGroups(SelectionForm form) {
+    TestPlans.NumberSource source = new TestPlans.NumberSource(0, 4, 100, form, 7, 1, 0, null);
+    Filter filter =
+        new Filter(
+            1,
+            source,
+            call(
+                "GREATER_THAN", ref(LogicalTypeId.INT64, 0, 0), literal(LogicalTypeId.INT64, 150L)),
+            new int[] {0, 1});
+    TestPlans.CountingSink sink =
+        new TestPlans.CountingSink(2, filter, new int[] {0, 1}, true, null);
+    long copied = governor.metrics().snapshot().totalCopiedBytes();
+    long compacted = governor.metrics().snapshot().compactions();
+    ExecutionContext context =
+        run(TestPlans.plan(TestPlans.descriptor(1, 1), source, filter, sink), 2);
+    TestPlans.CountingSink.Shared shared =
+        (TestPlans.CountingSink.Shared) context.sharedStates()[2];
+    List<Long> expected = new ArrayList<>();
+    for (long value = 151; value < 400; value++) {
+      boolean selected =
+          switch (form) {
+            case ALL -> true;
+            case INDEXED -> value % 100 % 2 == 0;
+            case BITMASK -> value % 100 % 3 == 0;
+          };
+      if (selected) {
+        expected.add(value);
+      }
+    }
+    List<Long> values = new ArrayList<>(shared.values);
+    values.sort(null);
+    assertEquals(expected, values);
+    String refined = form == SelectionForm.BITMASK ? "UNFLAT/BITMASK" : "UNFLAT/INDEXED";
+    for (String recorded : shared.forms) {
+      assertEquals(refined, recorded);
+    }
+    for (long secondSelected : shared.secondSelected) {
+      assertEquals(7, secondSelected, "the other factorization group is untouched");
+    }
+    assertEquals(copied, governor.metrics().snapshot().totalCopiedBytes(), "no copy");
+    assertEquals(compacted, governor.metrics().snapshot().compactions(), "no compaction");
+  }
+
+  @ParameterizedTest
+  @EnumSource(SelectionForm.class)
+  void aNodeLabelFilterKeepsOnlyItsTables(SelectionForm form) {
+    TestPlans.NumberSource source = TestPlans.NumberSource.of(0, 6, 90, form);
+    source.ids = true;
+    NodeLabelFilter labels =
+        new NodeLabelFilter(1, source, new DataPos(0, 0), new long[] {1}, new int[] {0});
+    TestPlans.CountingSink sink = new TestPlans.CountingSink(2, labels, new int[] {0}, false, null);
+    ExecutionContext context =
+        run(TestPlans.plan(TestPlans.descriptor(1), source, labels, sink), 3);
+    long expected = 0;
+    for (long value = 0; value < 540; value++) {
+      boolean selected =
+          switch (form) {
+            case ALL -> true;
+            case INDEXED -> value % 90 % 2 == 0;
+            case BITMASK -> value % 90 % 3 == 0;
+          };
+      if (selected && value % 3 == 1) {
+        expected++;
+      }
+    }
+    assertEquals(
+        expected, ((TestPlans.CountingSink.Shared) context.sharedStates()[2]).tuples.get());
+  }
+
+  @Test
+  void projectionsInstallUnflatResultsAndGroupFlatOnesWithoutCopies() {
+    TestPlans.NumberSource source = TestPlans.NumberSource.of(0, 3, 20, SelectionForm.ALL);
+    Projection unflat =
+        new Projection(
+            1,
+            source,
+            List.of("c0.0 > 10"),
+            List.of(
+                new Projection.Computed(
+                    call(
+                        "GREATER_THAN",
+                        ref(LogicalTypeId.INT64, 0, 0),
+                        literal(LogicalTypeId.INT64, 10L)),
+                    new DataPos(0, 1),
+                    false)),
+            new int[0],
+            new int[] {0});
+    ResultSetDescriptor descriptor = TestPlans.descriptor(2);
+    ResultCollector sink =
+        new ResultCollector(
+            2,
+            unflat,
+            true,
+            List.of("v", "big"),
+            List.of(LogicalTypeId.INT64, LogicalTypeId.BOOL),
+            List.of(new DataPos(0, 0), new DataPos(0, 1)),
+            new int[] {0},
+            descriptor);
+    List<List<Object>> rows =
+        collect(TestPlans.plan(descriptor, source, unflat, sink), ExecutionOptions.withThreads(1));
+    assertEquals(60, rows.size());
+    for (List<Object> row : rows) {
+      assertEquals((Long) row.get(0) > 10, row.get(1));
+    }
+    Flatten flatten =
+        new Flatten(1, TestPlans.NumberSource.of(0, 2, 5, SelectionForm.ALL), 0, new int[] {0});
+    Projection flat =
+        new Projection(
+            2,
+            flatten,
+            List.of("c0.0 > 3"),
+            List.of(
+                new Projection.Computed(
+                    call(
+                        "GREATER_THAN",
+                        ref(LogicalTypeId.INT64, 0, 0),
+                        literal(LogicalTypeId.INT64, 3L)),
+                    new DataPos(1, 0),
+                    true)),
+            new int[0],
+            new int[] {0, 1});
+    ResultSetDescriptor flatDescriptor =
+        new ResultSetDescriptor(
+            List.of(
+                TestPlans.descriptor(1).chunks().getFirst(),
+                new ResultSetDescriptor.ChunkDescriptor(
+                    true, true, List.of("c0.0 > 3"), List.of(LogicalTypeId.BOOL), true)));
+    ResultCollector flatSink =
+        new ResultCollector(
+            3,
+            flat,
+            true,
+            List.of("v", "big"),
+            List.of(LogicalTypeId.INT64, LogicalTypeId.BOOL),
+            List.of(new DataPos(0, 0), new DataPos(1, 0)),
+            new int[] {0, 1},
+            flatDescriptor);
+    List<List<Object>> flatRows =
+        collect(
+            TestPlans.plan(flatDescriptor, flatten.children().getFirst(), flatten, flat, flatSink),
+            ExecutionOptions.withThreads(1));
+    assertEquals(10, flatRows.size());
+    for (List<Object> row : flatRows) {
+      assertEquals((Long) row.get(0) > 3, row.get(1));
+    }
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // Steady-state allocation: per-batch heap bytes differenced between 50 and 450 batches.
+
+  private long perBatchBytes(java.util.function.IntFunction<PhysicalPlan> plans) {
+    try (TaskScheduler scheduler = TaskScheduler.create(1)) {
+      ExecutionOptions options = ExecutionOptions.withThreads(1);
+      long[] bytes = new long[2];
+      long[] owners = new long[2];
+      int[] batches = {50, 450};
+      for (int warm = 0; warm < 3; warm++) {
+        for (int round = 0; round < 2; round++) {
+          PhysicalPlan plan = plans.apply(batches[round]);
+          try (MemoryScope scope = MemoryScope.create("budget", ScopeRole.QUERY)) {
+            long ownersBefore = governor.metrics().snapshot().ownersAllocated();
+            long before = scheduler.workerAllocatedBytes();
+            runAll(plan, TestPlans.context(governor, scope, options), scheduler);
+            bytes[round] = scheduler.workerAllocatedBytes() - before;
+            owners[round] = governor.metrics().snapshot().ownersAllocated() - ownersBefore;
+          }
+        }
+      }
+      assertEquals(owners[0], owners[1], "no native allocation per batch");
+      return Math.max(0, (bytes[1] - bytes[0]) / (batches[1] - batches[0]));
+    }
+  }
+
+  @ParameterizedTest
+  @EnumSource(SelectionForm.class)
+  void streamingOperatorsStayWithinTheShellBudget(SelectionForm form) {
+    long budget = OperatorLocalState.BATCH_SHELL_BUDGET_BYTES;
+    long filter =
+        perBatchBytes(
+            batches -> {
+              TestPlans.NumberSource source = TestPlans.NumberSource.of(0, batches, 512, form);
+              Filter predicate =
+                  new Filter(
+                      1,
+                      source,
+                      call(
+                          "GREATER_THAN",
+                          ref(LogicalTypeId.INT64, 0, 0),
+                          literal(LogicalTypeId.INT64, -1L)),
+                      new int[] {0});
+              return TestPlans.plan(
+                  TestPlans.descriptor(1),
+                  source,
+                  predicate,
+                  new TestPlans.CountingSink(2, predicate, new int[] {0}, false, null));
+            });
+    assertTrue(filter <= 3 * budget, form + " filter: " + filter + " bytes per batch");
+    long labels =
+        perBatchBytes(
+            batches -> {
+              TestPlans.NumberSource source = TestPlans.NumberSource.of(0, batches, 512, form);
+              source.ids = true;
+              NodeLabelFilter filterOp =
+                  new NodeLabelFilter(
+                      1, source, new DataPos(0, 0), new long[] {0, 1, 2}, new int[] {0});
+              return TestPlans.plan(
+                  TestPlans.descriptor(1),
+                  source,
+                  filterOp,
+                  new TestPlans.CountingSink(2, filterOp, new int[] {0}, false, null));
+            });
+    assertTrue(labels <= 3 * budget, form + " label filter: " + labels + " bytes per batch");
+    long projection =
+        perBatchBytes(
+            batches -> {
+              TestPlans.NumberSource source = TestPlans.NumberSource.of(0, batches, 512, form);
+              Projection project =
+                  new Projection(
+                      1,
+                      source,
+                      List.of("p"),
+                      List.of(
+                          new Projection.Computed(
+                              call(
+                                  "GREATER_THAN",
+                                  ref(LogicalTypeId.INT64, 0, 0),
+                                  literal(LogicalTypeId.INT64, 7L)),
+                              new DataPos(0, 1),
+                              false)),
+                      new int[0],
+                      new int[] {0});
+              return TestPlans.plan(
+                  TestPlans.descriptor(2),
+                  source,
+                  project,
+                  new TestPlans.CountingSink(2, project, new int[] {0}, false, null));
+            });
+    assertTrue(projection <= 3 * budget, form + " projection: " + projection + " bytes per batch");
+    long flatten =
+        perBatchBytes(
+            batches -> {
+              TestPlans.NumberSource source =
+                  new TestPlans.NumberSource(0, batches, 64, form, 0, 2, 0, null);
+              MultiplicityReducer reducer = new MultiplicityReducer(1, source, new int[] {0});
+              Flatten flat = new Flatten(2, reducer, 0, new int[] {0});
+              return TestPlans.plan(
+                  TestPlans.descriptor(1),
+                  source,
+                  reducer,
+                  flat,
+                  new TestPlans.CountingSink(3, flat, new int[] {0}, false, null));
+            });
+    assertTrue(flatten <= 4 * budget, form + " flatten: " + flatten + " bytes per batch");
+    long limits =
+        perBatchBytes(
+            batches -> {
+              TestPlans.NumberSource source = TestPlans.NumberSource.of(0, batches, 512, form);
+              Skip skip = new Skip(1, source, 100, new int[] {0}, 0);
+              Limit limit = new Limit(2, skip, Long.MAX_VALUE / 2, new int[] {0}, 0);
+              return TestPlans.plan(
+                  TestPlans.descriptor(1),
+                  source,
+                  skip,
+                  limit,
+                  new TestPlans.CountingSink(3, limit, new int[] {0}, false, null));
+            });
+    assertTrue(limits <= 4 * budget, form + " skip/limit: " + limits + " bytes per batch");
+  }
+}

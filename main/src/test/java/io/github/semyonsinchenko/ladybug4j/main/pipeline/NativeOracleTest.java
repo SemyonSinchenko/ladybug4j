@@ -1,0 +1,123 @@
+package io.github.semyonsinchenko.ladybug4j.main.pipeline;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+
+import io.github.semyonsinchenko.ladybug4j.common.compat.InternalId;
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.main.binder.BinderFixtures;
+import io.github.semyonsinchenko.ladybug4j.processor.PhysicalPlan;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.DynamicTest;
+import org.junit.jupiter.api.TestFactory;
+
+/**
+ * The native-oracle check of stage 19 (tasks 1.3 and 6.3): every hash-join-free query of {@code
+ * fixtures/native-v47/pipeline/pipeline-fixture-manifest.json} maps without a deferred operator,
+ * and its result multiset with 1 and 4 workers equals the result the released {@code liblbug}
+ * v0.21.1 returned on the same database, rendered as the native value printer renders it.
+ */
+class NativeOracleTest {
+
+  private static PipelineFixture fixture;
+
+  @BeforeAll
+  static void open() {
+    fixture = PipelineFixture.benchmark();
+  }
+
+  @AfterAll
+  static void close() {
+    fixture.close();
+  }
+
+  @SuppressWarnings("unchecked")
+  static List<Map<String, Object>> results() {
+    Map<String, Object> manifest =
+        (Map<String, Object>)
+            BinderFixtures.MiniJson.parse(
+                PipelineFixture.fixture("pipeline/pipeline-fixture-manifest.json"));
+    return (List<Map<String, Object>>)
+        ((Map<String, Object>) manifest.get("oracle")).get("results");
+  }
+
+  @TestFactory
+  List<DynamicTest> everyOracleQueryMatchesTheNativeResult() {
+    List<DynamicTest> tests = new ArrayList<>();
+    List<Map<String, Object>> results = results();
+    assertFalse(results.isEmpty());
+    for (Map<String, Object> result : results) {
+      String name = (String) result.get("name");
+      String query = (String) result.get("query");
+      @SuppressWarnings("unchecked")
+      List<List<Object>> expected = (List<List<Object>>) result.get("rows");
+      tests.add(
+          DynamicTest.dynamicTest(
+              name,
+              () -> {
+                PhysicalPlan plan = fixture.map(query);
+                for (int threads : new int[] {1, 4}) {
+                  PipelineFixture.Run run = fixture.execute(plan, threads);
+                  assertEquals(
+                      canonical(expected),
+                      canonical(render(run)),
+                      name + " with " + threads + " workers");
+                }
+              }));
+    }
+    return tests;
+  }
+
+  /** Rows rendered as the native value printer renders them; NULL stays null. */
+  static List<List<Object>> render(PipelineFixture.Run run) {
+    List<List<Object>> rendered = new ArrayList<>();
+    for (List<Object> row : run.rows()) {
+      List<Object> values = new ArrayList<>();
+      for (int column = 0; column < row.size(); column++) {
+        values.add(render(row.get(column), run.types().get(column)));
+      }
+      rendered.add(values);
+    }
+    return rendered;
+  }
+
+  static Object render(Object value, LogicalTypeId type) {
+    if (value == null) {
+      return null;
+    }
+    return switch (type) {
+      case DATE -> LocalDate.ofEpochDay((Long) value).toString();
+      case BOOL -> ((Boolean) value) ? "True" : "False";
+      case INTERNAL_ID -> ((InternalId) value).tableId() + ":" + ((InternalId) value).offset();
+      default -> value.toString();
+    };
+  }
+
+  /** Rows sorted with NULL first and values compared as rendered text: the manifest's order. */
+  static List<List<Object>> canonical(List<List<Object>> rows) {
+    List<List<Object>> sorted = new ArrayList<>(rows);
+    Comparator<List<Object>> order =
+        (left, right) -> {
+          for (int i = 0; i < Math.min(left.size(), right.size()); i++) {
+            Object a = left.get(i);
+            Object b = right.get(i);
+            int compared =
+                a == null
+                    ? (b == null ? 0 : -1)
+                    : b == null ? 1 : a.toString().compareTo(b.toString());
+            if (compared != 0) {
+              return compared;
+            }
+          }
+          return Integer.compare(left.size(), right.size());
+        };
+    sorted.sort(order);
+    return sorted;
+  }
+}

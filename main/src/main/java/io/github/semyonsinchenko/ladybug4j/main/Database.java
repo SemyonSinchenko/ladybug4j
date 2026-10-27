@@ -1,17 +1,201 @@
 package io.github.semyonsinchenko.ladybug4j.main;
 
+import io.github.semyonsinchenko.ladybug4j.catalog.Catalog;
+import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
+import io.github.semyonsinchenko.ladybug4j.catalog.CatalogSnapshot;
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatReader;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
+import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
+import io.github.semyonsinchenko.ladybug4j.processor.StorageView;
+import io.github.semyonsinchenko.ladybug4j.processor.TaskScheduler;
+import io.github.semyonsinchenko.ladybug4j.storage.CatalogReader;
+import io.github.semyonsinchenko.ladybug4j.storage.DatabaseHeader;
+import io.github.semyonsinchenko.ladybug4j.storage.IndexStore;
+import io.github.semyonsinchenko.ladybug4j.storage.NodeTable;
+import io.github.semyonsinchenko.ladybug4j.storage.PageFile;
+import io.github.semyonsinchenko.ladybug4j.storage.RelGroup;
+import io.github.semyonsinchenko.ladybug4j.storage.StorageMetadata;
+import io.github.semyonsinchenko.ladybug4j.storage.StorageMetadataReader;
+import java.nio.file.Path;
+import java.util.LinkedHashMap;
+import java.util.Map;
+
 /**
- * An opened database: the top-level entry contract grouping the catalog, storage, and transaction
- * state.
+ * An opened read-only database: the decoded catalog and storage metadata, every node table and
+ * relationship group, the index store, the planner statistics collector, and the worker threads.
  *
- * <p>Native counterpart: {@code src/include/main/database.h} and {@code
- * src/include/main/storage_extension.h}. Database open must invoke {@link
- * io.github.semyonsinchenko.ladybug4j.storage.PendingWalArtifacts#requireClean(
- * java.nio.file.Path)} before format, catalog, or query initialization: it refuses when pending WAL
- * or shadow artifacts are present, without mutation. Opening behavior arrives with the storage
- * stages; until then the contract is a placeholder.
+ * <p>Native counterpart: {@code src/include/main/database.h}. Opening runs the storage pending
+ * artifact gate first ({@link PageFile#open} calls {@code PendingWalArtifacts.requireClean}), so a
+ * database with a pending WAL or shadow file is refused before format, catalog, or query
+ * initialization, and nothing is modified. The header and platform are validated, then the catalog,
+ * storage metadata, tables, and index store are opened, and the scheduler starts. Nothing is ever
+ * opened for writing.
  *
- * <p>Lifetime: the opened database coordinates state shared for its sessions ({@code
- * EXECUTION_GLOBAL}) and borrows catalog/storage state that outlives the process ({@code DURABLE}).
+ * <p>Lifetime: shared by its connections ({@code EXECUTION_GLOBAL}) over the durable native files
+ * ({@code DURABLE}); {@link #close()} joins the workers within the join timeout and releases the
+ * file, index store, and scope.
  */
-public interface Database extends AutoCloseable {}
+public final class Database implements AutoCloseable {
+
+  private final DatabaseOptions options;
+  private final MemoryScope scope;
+  private final PageFile file;
+  private final CatalogSnapshot catalog;
+  private final IndexStore indexes;
+  private final PlannerStatisticsCollector statistics;
+  private final StorageView storage;
+  private final TaskScheduler scheduler;
+  private boolean closed;
+
+  private Database(
+      DatabaseOptions options,
+      MemoryScope scope,
+      PageFile file,
+      CatalogSnapshot catalog,
+      IndexStore indexes,
+      PlannerStatisticsCollector statistics,
+      StorageView storage,
+      TaskScheduler scheduler) {
+    this.options = options;
+    this.scope = scope;
+    this.file = file;
+    this.catalog = catalog;
+    this.indexes = indexes;
+    this.statistics = statistics;
+    this.storage = storage;
+    this.scheduler = scheduler;
+  }
+
+  /** Opens {@code path} read-only with the default options. */
+  public static Database open(Path path) {
+    return open(path, DatabaseOptions.defaults());
+  }
+
+  /**
+   * Opens the native database file {@code path} read-only.
+   *
+   * @throws
+   *     io.github.semyonsinchenko.ladybug4j.storage.PendingWalArtifacts.PendingArtifactException if
+   *     a pending WAL or shadow artifact exists
+   * @throws io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException for an
+   *     unsupported or malformed file
+   */
+  public static Database open(Path path, DatabaseOptions options) {
+    MemoryGovernor governor =
+        new MemoryGovernor(options.queryMemoryLimitBytes(), new MemoryMetrics());
+    MemoryScope scope = MemoryScope.create("database", ScopeRole.QUERY);
+    PageFile file = null;
+    IndexStore indexes = null;
+    try {
+      file = PageFile.open(path);
+      byte[] pageZero;
+      try (PageFile.Lease lease = file.leaseHeaderPage()) {
+        pageZero = lease.readPage(0);
+      }
+      DatabaseHeader header =
+          DatabaseHeader.decode(FormatReader.over(pageZero, 0, DatabaseHeader.NATIVE_BYTE_WIDTH));
+      CatalogSnapshot snapshot = CatalogReader.readSnapshot(file, header);
+      Catalog catalog = snapshot.catalog();
+      StorageMetadata metadata = StorageMetadataReader.read(file, header, catalog);
+      Map<Long, Long> nodeRows = new LinkedHashMap<>();
+      Map<Long, NodeTable> nodeTables = new LinkedHashMap<>();
+      for (StorageMetadata.NodeTableStorage table : metadata.nodeTables()) {
+        CatalogEntry entry = catalog.tableEntriesById().get(table.tableId());
+        nodeTables.put(table.tableId(), NodeTable.open(entry, table, file));
+        nodeRows.put(table.tableId(), table.declaredCardinality());
+      }
+      Map<Long, RelGroup> relGroups = new LinkedHashMap<>();
+      for (StorageMetadata.RelGroupStorage group : metadata.relGroups()) {
+        CatalogEntry entry = catalog.tableEntriesById().get(group.groupId());
+        relGroups.put(
+            group.groupId(),
+            RelGroup.open(entry, group, file, nodeRows, catalog.tableEntriesById()));
+      }
+      indexes =
+          IndexStore.open(
+              file.acquireReadSnapshot(), catalog, metadata, nodeTables, governor, scope);
+      PlannerStatisticsCollector statistics =
+          new PlannerStatisticsCollector(
+              file,
+              catalog,
+              metadata,
+              nodeTables,
+              relGroups,
+              PlannerStatisticsCollector.snapshotIdOf(header),
+              governor,
+              scope);
+      StorageView storage = new StorageView(catalog, nodeTables, relGroups, indexes);
+      TaskScheduler scheduler = TaskScheduler.create(options.execution().maxThreads());
+      return new Database(options, scope, file, snapshot, indexes, statistics, storage, scheduler);
+    } catch (RuntimeException | Error failure) {
+      if (indexes != null) {
+        indexes.close();
+      }
+      if (file != null) {
+        file.close();
+      }
+      scope.close();
+      throw failure;
+    }
+  }
+
+  /** Opens a connection; connections share this database's workers. */
+  public Connection connect() {
+    requireOpen();
+    return new Connection(this);
+  }
+
+  DatabaseOptions options() {
+    return options;
+  }
+
+  PageFile file() {
+    return file;
+  }
+
+  CatalogSnapshot catalog() {
+    return catalog;
+  }
+
+  PlannerStatisticsCollector statistics() {
+    return statistics;
+  }
+
+  StorageView storage() {
+    return storage;
+  }
+
+  TaskScheduler scheduler() {
+    return scheduler;
+  }
+
+  void requireOpen() {
+    if (closed) {
+      throw new IllegalStateException("database is closed");
+    }
+  }
+
+  /**
+   * Stops the workers with a bounded join, then releases the index store, the file, and the scope;
+   * idempotent.
+   *
+   * @throws IllegalStateException if a worker did not stop within the join timeout
+   */
+  @Override
+  public void close() {
+    if (closed) {
+      return;
+    }
+    closed = true;
+    boolean stopped = scheduler.close(options.execution().joinTimeout());
+    indexes.close();
+    file.close();
+    scope.close();
+    if (!stopped) {
+      throw new IllegalStateException(
+          "worker threads did not stop within " + options.execution().joinTimeout());
+    }
+  }
+}

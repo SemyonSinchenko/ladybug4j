@@ -56,6 +56,11 @@ final class ReferenceExpressionEvaluator implements ExpressionEvaluator {
   }
 
   @Override
+  public DataChunk ownedResultChunk() {
+    return null;
+  }
+
+  @Override
   public boolean isResultFlat() {
     return flat;
   }

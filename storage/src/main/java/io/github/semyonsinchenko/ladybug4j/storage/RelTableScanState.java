@@ -10,8 +10,11 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.PackedSliceWriter;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionCursor;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
+import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import java.lang.foreign.MemorySegment;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * The reusable worker-local scan state of one relationship table: a captured bound internal-ID
@@ -167,6 +170,27 @@ public final class RelTableScanState implements AutoCloseable {
       frames.close();
       throw failure;
     }
+  }
+
+  /**
+   * The execution vector layout per output slot, for building output chunks: internal IDs for the
+   * neighbor ({@code NBR_ID}, column 0) and relationship ({@code _ID}, column 1) columns, and the
+   * stored layout of each projected property.
+   */
+  public List<VectorLayout> vectorLayouts() {
+    List<VectorLayout> layouts = new ArrayList<>(projection.length);
+    for (int columnId : projection) {
+      layouts.add(
+          columnId < 2
+              ? VectorLayout.internalId()
+              : Column.layoutOf(
+                  table.columnType(columnId),
+                  table.tableName(),
+                  columnId,
+                  table.columnName(columnId),
+                  StorageContracts.REL_TABLE));
+    }
+    return layouts;
   }
 
   /** The relationship table name. */

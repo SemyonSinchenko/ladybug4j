@@ -1,0 +1,546 @@
+package io.github.semyonsinchenko.ladybug4j.processor;
+
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
+import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionForm;
+import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionWriter;
+import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
+import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
+import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
+import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
+import io.github.semyonsinchenko.ladybug4j.expression.ExpressionDescription;
+import io.github.semyonsinchenko.ladybug4j.expression.SourceRef;
+import io.github.semyonsinchenko.ladybug4j.function.FunctionOverload;
+import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
+import io.github.semyonsinchenko.ladybug4j.function.KernelDescriptors;
+import io.github.semyonsinchenko.ladybug4j.storage.SystemConfig;
+import io.github.semyonsinchenko.ladybug4j.transaction.Snapshot;
+import io.github.semyonsinchenko.ladybug4j.transaction.Transaction;
+import java.lang.foreign.MemorySegment;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
+
+/**
+ * Test-only operators and plan builders for processor-level execution tests: a numbered source with
+ * configurable selection forms, groups, and multiplicity; an operator failing at the k-th batch; an
+ * operator ignoring cancellation; recording and counting sinks; and expression descriptions over
+ * the built-in function registry.
+ */
+final class TestPlans {
+
+  static final VectorLayout INT64 = VectorLayout.fixedWidth(8, true);
+  private static final FunctionRegistry REGISTRY = FunctionRegistry.builtIn();
+
+  private TestPlans() {}
+
+  /** A transaction whose snapshot no test operator reads. */
+  static Transaction noStorage() {
+    return new Transaction() {
+      @Override
+      public Snapshot snapshot() {
+        throw new IllegalStateException("test plans read no storage");
+      }
+
+      @Override
+      public void close() {}
+    };
+  }
+
+  static ExecutionContext context(
+      MemoryGovernor governor, MemoryScope scope, ExecutionOptions options) {
+    return ExecutionContext.create(noStorage(), governor, scope, options);
+  }
+
+  static SourceRef source(String text) {
+    return new SourceRef(0, text.length(), 1, 0, text);
+  }
+
+  static ExpressionDescription.Reference ref(LogicalTypeId type, int chunk, int slot) {
+    return new ExpressionDescription.Reference(
+        type, new DataPos(chunk, slot), source("c" + chunk + "." + slot));
+  }
+
+  static ExpressionDescription.Literal literal(LogicalTypeId type, Object value) {
+    return new ExpressionDescription.Literal(type, value, source(String.valueOf(value)));
+  }
+
+  static ExpressionDescription.Function call(String name, ExpressionDescription... children) {
+    List<LogicalTypeId> types = new ArrayList<>();
+    for (ExpressionDescription child : children) {
+      types.add(child.type());
+    }
+    FunctionOverload overload = REGISTRY.lookup(name).orElseThrow().matchScalar(types);
+    return new ExpressionDescription.Function(
+        overload,
+        KernelDescriptors.forOverload(overload).orElseThrow(),
+        List.of(children),
+        overload.returnType(),
+        source(name));
+  }
+
+  /** One unflat chunk descriptor per entry of {@code vectorsPerChunk}. */
+  static ResultSetDescriptor descriptor(int... vectorsPerChunk) {
+    List<ResultSetDescriptor.ChunkDescriptor> chunks = new ArrayList<>();
+    for (int c = 0; c < vectorsPerChunk.length; c++) {
+      List<String> names = new ArrayList<>();
+      List<LogicalTypeId> types = new ArrayList<>();
+      for (int v = 0; v < vectorsPerChunk[c]; v++) {
+        names.add("c" + c + "." + v);
+        types.add(LogicalTypeId.INT64);
+      }
+      chunks.add(new ResultSetDescriptor.ChunkDescriptor(false, false, names, types, false));
+    }
+    return new ResultSetDescriptor(chunks);
+  }
+
+  /** A one-pipeline plan from {@code chain} (source first, sink last). */
+  static PhysicalPlan plan(ResultSetDescriptor descriptor, PhysicalOperator... chain) {
+    List<PhysicalOperator> operators = List.of(chain);
+    Pipeline pipeline = new Pipeline(0, operators, List.of(), descriptor, List.of());
+    return new PhysicalPlan(
+        chain[chain.length - 1], List.of(pipeline), byId(operators), List.of("v"));
+  }
+
+  static List<PhysicalOperator> byId(List<PhysicalOperator> operators) {
+    List<PhysicalOperator> sorted = new ArrayList<>(operators);
+    sorted.sort((a, b) -> Integer.compare(a.id(), b.id()));
+    return sorted;
+  }
+
+  /** The ordered events of one execution: starts, combines, and finalizes. */
+  static final class Events {
+    final List<String> log = Collections.synchronizedList(new ArrayList<>());
+
+    void add(String event) {
+      log.add(event);
+    }
+  }
+
+  /**
+   * Emits {@code batches} batches handed out one per morsel through a shared counter. Chunk 0 slot
+   * 0 holds {@code rows} INT64 values {@code batch * rows + i} under a selection of the configured
+   * form (ALL, INDEXED every second row, BITMASK every third row); an optional chunk 1 holds {@code
+   * secondRows} values under ALL; every batch carries {@code multiplicity}.
+   */
+  static final class NumberSource implements PhysicalOperator {
+    final int id;
+    final int batches;
+    final int rows;
+    final SelectionForm form;
+    final int secondRows;
+    final long multiplicity;
+    final long pauseNanos;
+    final Events events;
+    boolean ids;
+
+    NumberSource(
+        int id,
+        int batches,
+        int rows,
+        SelectionForm form,
+        int secondRows,
+        long multiplicity,
+        long pauseNanos,
+        Events events) {
+      this.id = id;
+      this.batches = batches;
+      this.rows = rows;
+      this.form = form;
+      this.secondRows = secondRows;
+      this.multiplicity = multiplicity;
+      this.pauseNanos = pauseNanos;
+      this.events = events;
+    }
+
+    static NumberSource of(int id, int batches, int rows, SelectionForm form) {
+      return new NumberSource(id, batches, rows, form, 0, 1, 0, null);
+    }
+
+    /** The selected values of one batch: what an all-pass consumer sees. */
+    long selectedPerBatch() {
+      return switch (form) {
+        case ALL -> rows;
+        case INDEXED -> (rows + 1) / 2;
+        case BITMASK -> (rows + 2) / 3;
+      };
+    }
+
+    @Override
+    public int id() {
+      return id;
+    }
+
+    @Override
+    public PhysicalOperatorType type() {
+      return PhysicalOperatorType.TABLE_FUNCTION_CALL;
+    }
+
+    @Override
+    public List<PhysicalOperator> children() {
+      return List.of();
+    }
+
+    @Override
+    public boolean isSource() {
+      return true;
+    }
+
+    @Override
+    public OperatorSharedState createSharedState(ExecutionContext context) {
+      Counter counter = new Counter();
+      counter.events = events;
+      counter.id = id;
+      return counter;
+    }
+
+    static final class Counter implements OperatorSharedState {
+      final AtomicInteger next = new AtomicInteger();
+      Events events;
+      int id;
+
+      @Override
+      public void finalizeState() {
+        if (events != null) {
+          events.add("finalize:" + id);
+        }
+      }
+    }
+
+    @Override
+    public OperatorLocalState createLocalState(WorkerContext worker, OperatorLocalState child) {
+      if (events != null) {
+        events.add("start:" + id);
+      }
+      AtomicInteger next = ((Counter) worker.execution().sharedState(id)).next;
+      DataChunk chunk = worker.chunk(0);
+      ValueVector values =
+          ValueVector.allocate(
+              ids ? VectorLayout.internalId() : INT64,
+              chunk.capacity(),
+              chunk.state(),
+              worker.governor(),
+              worker.scope());
+      chunk.setVector(0, values);
+      DataChunk second = secondRows > 0 ? worker.chunk(1) : null;
+      ValueVector secondValues = null;
+      if (second != null) {
+        secondValues =
+            ValueVector.allocate(
+                INT64, second.capacity(), second.state(), worker.governor(), worker.scope());
+        second.setVector(0, secondValues);
+      }
+      ValueVector others = secondValues;
+      return new StreamingState(id, worker) {
+        @Override
+        boolean next() {
+          worker.checkCancelled(id);
+          int batch = next.getAndIncrement();
+          if (batch >= batches) {
+            return false;
+          }
+          if (pauseNanos > 0) {
+            long until = System.nanoTime() + pauseNanos;
+            while (System.nanoTime() < until) {
+              Thread.onSpinWait();
+            }
+          }
+          profile.add(QueryProfile.Metric.MORSELS, id, 1);
+          chunk.reset(rows);
+          VectorView view = values.openWriteView(0, rows);
+          for (int i = 0; i < rows; i++) {
+            long value = (long) batch * rows + i;
+            if (ids) {
+              view.setId(i, value % 3, value);
+            } else {
+              view.setLong(i, value);
+            }
+          }
+          select(chunk);
+          if (second != null) {
+            second.reset(secondRows);
+            VectorView secondView = others.openWriteView(0, secondRows);
+            for (int i = 0; i < secondRows; i++) {
+              secondView.setLong(i, i);
+            }
+          }
+          worker.resultSet().setMultiplicity(multiplicity);
+          return true;
+        }
+      };
+    }
+
+    private void select(DataChunk chunk) {
+      SelectionWriter writer = chunk.selectionWriter();
+      switch (form) {
+        case ALL -> chunk.selectAll(rows);
+        case INDEXED -> {
+          MemorySegment positions = writer.beginIndexed(rows, (rows + 1) / 2);
+          int count = 0;
+          for (int i = 0; i < rows; i += 2) {
+            positions.set(SelectionEdits.LE_INT, (long) count++ << 2, i);
+          }
+          writer.publishIndexed(count);
+        }
+        case BITMASK -> {
+          MemorySegment words = writer.beginBitmask(rows);
+          for (int i = 0; i < rows; i += 3) {
+            long offset = (long) (i >>> 6) << 3;
+            words.set(
+                SelectionEdits.LE_LONG,
+                offset,
+                words.get(SelectionEdits.LE_LONG, offset) | (1L << (i & 63)));
+          }
+          writer.publishBitmask();
+        }
+      }
+    }
+
+    @Override
+    public String describe() {
+      return "numbers";
+    }
+  }
+
+  /** Passes batches through and fails at the {@code failAt}-th batch across all workers. */
+  static final class FailingOperator implements PhysicalOperator {
+    final int id;
+    final PhysicalOperator child;
+    final int failAt;
+
+    FailingOperator(int id, PhysicalOperator child, int failAt) {
+      this.id = id;
+      this.child = child;
+      this.failAt = failAt;
+    }
+
+    @Override
+    public int id() {
+      return id;
+    }
+
+    @Override
+    public PhysicalOperatorType type() {
+      return PhysicalOperatorType.FILTER;
+    }
+
+    @Override
+    public List<PhysicalOperator> children() {
+      return List.of(child);
+    }
+
+    @Override
+    public OperatorSharedState createSharedState(ExecutionContext context) {
+      return new NumberSource.Counter();
+    }
+
+    @Override
+    public OperatorLocalState createLocalState(WorkerContext worker, OperatorLocalState input) {
+      AtomicInteger seen = ((NumberSource.Counter) worker.execution().sharedState(id)).next;
+      return new StreamingState(id, worker) {
+        @Override
+        boolean next() {
+          if (!input.getNextTuple()) {
+            return false;
+          }
+          if (seen.incrementAndGet() == failAt) {
+            throw new IllegalStateException("injected failure at batch " + failAt);
+          }
+          return true;
+        }
+      };
+    }
+
+    @Override
+    public String describe() {
+      return "fails at batch " + failAt;
+    }
+  }
+
+  /** Blocks its first worker for {@code blockMillis}, ignoring cancellation and interrupts. */
+  static final class BlockingOperator implements PhysicalOperator {
+    final int id;
+    final PhysicalOperator child;
+    final long blockMillis;
+    final CountDownLatch blocked = new CountDownLatch(1);
+    final CountDownLatch released = new CountDownLatch(1);
+
+    BlockingOperator(int id, PhysicalOperator child, long blockMillis) {
+      this.id = id;
+      this.child = child;
+      this.blockMillis = blockMillis;
+    }
+
+    @Override
+    public int id() {
+      return id;
+    }
+
+    @Override
+    public PhysicalOperatorType type() {
+      return PhysicalOperatorType.FILTER;
+    }
+
+    @Override
+    public List<PhysicalOperator> children() {
+      return List.of(child);
+    }
+
+    @Override
+    public OperatorLocalState createLocalState(WorkerContext worker, OperatorLocalState input) {
+      return new OperatorLocalState() {
+        private boolean done;
+
+        @Override
+        public boolean getNextTuple() {
+          if (!done) {
+            done = true;
+            blocked.countDown();
+            long until = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(blockMillis);
+            while (System.nanoTime() < until) {
+              try {
+                Thread.sleep(5);
+              } catch (InterruptedException ignored) {
+                // Deliberately ignores interrupts: the stuck-worker timeout scenario.
+              }
+            }
+            released.countDown();
+          }
+          return input.getNextTuple();
+        }
+
+        @Override
+        public void close() {}
+      };
+    }
+
+    @Override
+    public String describe() {
+      return "blocks " + blockMillis + "ms";
+    }
+  }
+
+  /**
+   * Counts the tuples it receives (selected counts of {@code scope} times multiplicity), records
+   * every value of chunk 0 slot 0 at selected positions when {@code record} is set, and logs its
+   * combines and its finalize.
+   */
+  static final class CountingSink implements PhysicalOperator {
+    final int id;
+    final PhysicalOperator child;
+    final int[] scope;
+    final boolean record;
+    final Events events;
+
+    CountingSink(int id, PhysicalOperator child, int[] scope, boolean record, Events events) {
+      this.id = id;
+      this.child = child;
+      this.scope = scope;
+      this.record = record;
+      this.events = events;
+    }
+
+    @Override
+    public int id() {
+      return id;
+    }
+
+    @Override
+    public PhysicalOperatorType type() {
+      return PhysicalOperatorType.RESULT_COLLECTOR;
+    }
+
+    @Override
+    public List<PhysicalOperator> children() {
+      return List.of(child);
+    }
+
+    @Override
+    public boolean isSink() {
+      return true;
+    }
+
+    static final class Shared implements OperatorSharedState {
+      final AtomicLong tuples = new AtomicLong();
+      final AtomicInteger finalizes = new AtomicInteger();
+      final List<Long> values = Collections.synchronizedList(new ArrayList<>());
+      final List<String> forms = Collections.synchronizedList(new ArrayList<>());
+      final List<Long> secondSelected = Collections.synchronizedList(new ArrayList<>());
+      Events events;
+
+      @Override
+      public void finalizeState() {
+        finalizes.incrementAndGet();
+        if (events != null) {
+          events.add("finalize");
+        }
+      }
+    }
+
+    @Override
+    public OperatorSharedState createSharedState(ExecutionContext context) {
+      Shared shared = new Shared();
+      shared.events = events;
+      return shared;
+    }
+
+    @Override
+    public OperatorLocalState createLocalState(WorkerContext worker, OperatorLocalState input) {
+      Shared shared = (Shared) worker.execution().sharedState(id);
+      DataChunk[] chunks = worker.chunks().toArray(DataChunk[]::new);
+      io.github.semyonsinchenko.ladybug4j.common.vector.SelectionCursor cursor =
+          new io.github.semyonsinchenko.ladybug4j.common.vector.SelectionCursor();
+      return new Sink() {
+        private long tuples;
+
+        @Override
+        public void execute() {
+          while (input.getNextTuple()) {
+            tuples += SelectionEdits.tupleCount(chunks, scope, worker.resultSet().multiplicity());
+            if (record) {
+              DataChunk chunk = chunks[0];
+              shared.forms.add(
+                  chunk.state().domainState() + "/" + chunk.state().selection().form());
+              if (chunks.length > 1) {
+                shared.secondSelected.add(chunks[1].state().selection().selectedCount());
+              }
+              VectorView view = chunk.vector(0).view();
+              cursor.reset(chunk.state().selection());
+              for (int position = cursor.next(); position >= 0; position = cursor.next()) {
+                for (long copy = 0; copy < worker.resultSet().multiplicity(); copy++) {
+                  shared.values.add(view.getLong(position));
+                }
+              }
+            }
+          }
+        }
+
+        @Override
+        public void combine() {
+          shared.tuples.addAndGet(tuples);
+          if (events != null) {
+            events.add("combine:" + worker.workerIndex());
+          }
+        }
+
+        @Override
+        public void close() {}
+      };
+    }
+
+    @Override
+    public String describe() {
+      return "counting sink";
+    }
+  }
+
+  static int capacity() {
+    return SystemConfig.DEFAULT_VECTOR_CAPACITY;
+  }
+}

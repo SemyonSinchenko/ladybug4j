@@ -76,11 +76,57 @@ class ProposalPlaceholderAuditTest {
         "writes (transaction layer)",
         "transaction",
         "LBJ-transaction-write-behavior",
-        () ->
-            new io.github.semyonsinchenko.ladybug4j.transaction.Transaction() {
-              @Override
-              public void close() {}
-            }.commit()),
+        io.github.semyonsinchenko.ladybug4j.transaction.Transaction::beginWrite),
+    new Row(
+        "hash join (stage 20)",
+        "processor",
+        "LBJ-processor-hash-join",
+        () -> io.github.semyonsinchenko.ladybug4j.processor.HashJoin.reject("audit")),
+    new Row(
+        "semi masks (stage 20)",
+        "processor",
+        "LBJ-processor-semi-masker",
+        () -> io.github.semyonsinchenko.ladybug4j.processor.SemiMasker.reject("audit")),
+    new Row(
+        "worst-case-optimal intersect",
+        "processor",
+        "LBJ-processor-intersect",
+        () -> io.github.semyonsinchenko.ladybug4j.processor.Intersect.reject("audit")),
+    new Row(
+        "cross product",
+        "processor",
+        "LBJ-processor-cross-product",
+        () -> io.github.semyonsinchenko.ladybug4j.processor.CrossProduct.reject("audit")),
+    new Row(
+        "aggregates (stage 22)",
+        "processor",
+        "LBJ-processor-aggregate",
+        () -> io.github.semyonsinchenko.ladybug4j.processor.Aggregate.reject("audit")),
+    new Row(
+        "distinct (stage 22)",
+        "processor",
+        "LBJ-processor-distinct",
+        () -> io.github.semyonsinchenko.ladybug4j.processor.Distinct.reject("audit")),
+    new Row(
+        "order-by and top-k (stage 22)",
+        "processor",
+        "LBJ-processor-order-by",
+        () -> io.github.semyonsinchenko.ladybug4j.processor.OrderBy.reject("audit")),
+    new Row(
+        "relationship-table count (stage 22)",
+        "processor",
+        "LBJ-processor-count-rel-table",
+        () -> io.github.semyonsinchenko.ladybug4j.processor.CountRelTable.reject("audit")),
+    new Row(
+        "secondary-index scan",
+        "processor",
+        "LBJ-processor-secondary-index-scan",
+        () -> io.github.semyonsinchenko.ladybug4j.processor.SecondaryIndexScan.reject("audit")),
+    new Row(
+        "factorized accumulate",
+        "processor",
+        "LBJ-processor-accumulate-factorized",
+        () -> io.github.semyonsinchenko.ladybug4j.processor.FactorizedAccumulate.reject("audit")),
     new Row(
         "DDL execution",
         "main",

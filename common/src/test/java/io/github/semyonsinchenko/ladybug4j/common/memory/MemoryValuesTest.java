@@ -51,6 +51,8 @@ class MemoryValuesTest {
     assertEquals(2, CopyReason.COMPACT.stableCode());
     assertEquals(3, CopyReason.INTEROP.stableCode());
     assertEquals(4, CopyReason.SPILL.stableCode());
+    assertEquals(5, CopyReason.GROW.stableCode());
+    assertEquals(6, CopyReason.RESULT.stableCode());
     assertEquals(CopyReason.INTEROP, StableCodes.byCode(CopyReason.class, 3));
     assertEquals(CopyReason.SPILL, StableCodes.byName(CopyReason.class, "SPILL"));
     assertCodesAreUniqueAndMatchNames(CopyReason.values());

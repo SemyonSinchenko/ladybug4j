@@ -1,6 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.main;
 
 import static io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry.implemented;
+import static io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry.partial;
 import static io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry.placeholder;
 
 import io.github.semyonsinchenko.ladybug4j.common.support.StateOwnership;
@@ -16,29 +17,54 @@ public final class MainContracts {
 
   /** The opened-database entry contract. */
   public static final SupportEntry DATABASE =
-      placeholder(
+      partial(
           "main",
           "Database",
           "LBJ-main-database",
-          Set.of(StateOwnership.EXECUTION_GLOBAL, StateOwnership.DURABLE));
+          Set.of(StateOwnership.EXECUTION_GLOBAL, StateOwnership.DURABLE),
+          "read-only open behind the pending-artifact gate with catalog, storage, index store, "
+              + "statistics, and a bounded worker pool; streaming operators only, hash join and "
+              + "blocking operators unsupported");
+
+  /** Options of an opened read-only database. */
+  public static final SupportEntry DATABASE_OPTIONS =
+      implemented(
+          "main",
+          "DatabaseOptions",
+          "LBJ-main-database-options",
+          Set.of(),
+          "execution limits with finite timeouts and a per-query native memory limit");
 
   /** The per-session connection contract. */
   public static final SupportEntry CONNECTION =
-      placeholder(
-          "main", "Connection", "LBJ-main-connection", Set.of(StateOwnership.EXECUTION_GLOBAL));
+      partial(
+          "main",
+          "Connection",
+          "LBJ-main-connection",
+          Set.of(StateOwnership.EXECUTION_GLOBAL),
+          "prepare through parse, bind, optimize with statistics, and physical mapping; execute in"
+              + " a fresh read-only transaction; interrupt; read-only, streaming operators; hash"
+              + " join and blocking operators unsupported");
 
   /** The prepared statement contract. */
   public static final SupportEntry PREPARED_STATEMENT =
-      placeholder(
+      partial(
           "main",
           "PreparedStatement",
           "LBJ-main-prepared-statement",
-          Set.of(StateOwnership.IMMUTABLE_PLAN));
+          Set.of(StateOwnership.IMMUTABLE_PLAN),
+          "immutable physical plan executable repeatedly; read-only, streaming operators; hash join"
+              + " and blocking operators unsupported");
 
   /** The query result contract. */
   public static final SupportEntry QUERY_RESULT =
-      placeholder(
-          "main", "QueryResult", "LBJ-main-query-result", Set.of(StateOwnership.EXECUTION_GLOBAL));
+      partial(
+          "main",
+          "QueryResult",
+          "LBJ-main-query-result",
+          Set.of(StateOwnership.EXECUTION_GLOBAL),
+          "flat typed rows in a result scope readable until closed, with the execution profile; "
+              + "fixed-width, Boolean, string, and internal-ID columns");
 
   /** The API-surface write path. */
   public static final SupportEntry WRITE_PATH =
@@ -105,6 +131,7 @@ public final class MainContracts {
   public static List<SupportEntry> all() {
     return List.of(
         DATABASE,
+        DATABASE_OPTIONS,
         CONNECTION,
         PREPARED_STATEMENT,
         QUERY_RESULT,

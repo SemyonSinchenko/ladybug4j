@@ -3,6 +3,7 @@ import java.time.Duration
 plugins {
     id("ladybug4j.jvm")
     id("ladybug4j.incubator-vector")
+    id("ladybug4j.jmh")
     application
 }
 

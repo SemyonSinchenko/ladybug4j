@@ -1,0 +1,463 @@
+package io.github.semyonsinchenko.ladybug4j.processor;
+
+import io.github.semyonsinchenko.ladybug4j.common.memory.BufferLease;
+import io.github.semyonsinchenko.ladybug4j.common.memory.CopyReason;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryOwner;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemorySizes;
+import io.github.semyonsinchenko.ladybug4j.common.vector.ScratchBuffers;
+import io.github.semyonsinchenko.ladybug4j.common.vector.Validity;
+import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
+import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
+import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
+import java.lang.foreign.MemorySegment;
+import java.lang.foreign.ValueLayout;
+import java.nio.ByteOrder;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * One worker's materialized flat rows: native {@code FactorizedTable} with only flat columns, as
+ * the result collector and a flat-column accumulate build it. Columns are off-heap struct-of-arrays
+ * buffers: fixed-width values, one byte per Boolean, table-ID and offset arrays for internal IDs,
+ * and Arrow-layout {@code int64} offsets plus bytes for strings, each with an Arrow-polarity
+ * validity bitmap. Buffers grow geometrically under the governor inside the sink scope; every
+ * appended byte is counted as a {@link CopyReason#RESULT} copy and every growth as {@link
+ * CopyReason#GROW}.
+ *
+ * <p>Lifetime: written by one worker, then handed to the sink's shared state at combine and read by
+ * any thread after the task joined. Owners are registered in the worker's {@code SINK} scope; the
+ * buffer holds one lease per owner. {@link #adoptResultRetains} swaps those leases for result
+ * retains after a result transfer; {@link #close()} closes the leases and owners exactly once.
+ */
+final class RowBuffer implements AutoCloseable {
+
+  private static final long INITIAL_ROWS = 2048;
+  private static final ValueLayout.OfShort LE_SHORT =
+      ValueLayout.JAVA_SHORT_UNALIGNED.withOrder(ByteOrder.LITTLE_ENDIAN);
+  private static final long INITIAL_STRING_BYTES = 16 * 1024;
+
+  enum Kind {
+    FIXED,
+    BOOLEAN,
+    STRING,
+    INTERNAL_ID
+  }
+
+  /** One growable governed buffer and its lease. */
+  private static final class Buffer {
+    MemoryOwner owner;
+    BufferLease lease;
+    MemorySegment segment;
+  }
+
+  /** One column's buffers. */
+  private static final class Column {
+    final Kind kind;
+    final int width;
+    final Buffer values = new Buffer();
+    final Buffer offsets = new Buffer();
+    final Buffer bytes = new Buffer();
+    final Buffer validity = new Buffer();
+    long bytesUsed;
+
+    Column(Kind kind, int width) {
+      this.kind = kind;
+      this.width = width;
+    }
+  }
+
+  private final MemoryGovernor governor;
+  private final MemoryScope scope;
+  private final MemoryMetrics metrics;
+  private final Column[] columns;
+  private long rows;
+  private long capacity;
+  private long copiedBytes;
+  private boolean closed;
+
+  RowBuffer(List<VectorLayout> layouts, MemoryGovernor governor, MemoryScope scope) {
+    this.governor = governor;
+    this.scope = scope;
+    this.metrics = governor.metrics();
+    this.columns = new Column[layouts.size()];
+    for (int c = 0; c < columns.length; c++) {
+      VectorLayout layout = layouts.get(c);
+      columns[c] =
+          switch (layout.form()) {
+            case FIXED_WIDTH -> new Column(Kind.FIXED, layout.byteWidth());
+            case BOOLEAN -> new Column(Kind.BOOLEAN, 1);
+            case UTF8 -> new Column(Kind.STRING, 0);
+            case INTERNAL_ID -> new Column(Kind.INTERNAL_ID, 8);
+            case UNSUPPORTED ->
+                throw new IllegalArgumentException(
+                    "no materialized layout for " + layout.unsupportedKind());
+          };
+    }
+  }
+
+  static Kind kindOf(VectorLayout layout) {
+    return switch (layout.form()) {
+      case FIXED_WIDTH -> Kind.FIXED;
+      case BOOLEAN -> Kind.BOOLEAN;
+      case UTF8 -> Kind.STRING;
+      case INTERNAL_ID -> Kind.INTERNAL_ID;
+      case UNSUPPORTED -> throw new IllegalArgumentException(layout.unsupportedKind());
+    };
+  }
+
+  long rows() {
+    return rows;
+  }
+
+  int columnCount() {
+    return columns.length;
+  }
+
+  MemoryScope scope() {
+    return scope;
+  }
+
+  /** Bytes appended or read back, counted as {@link CopyReason#RESULT}, since creation. */
+  long copiedBytes() {
+    return copiedBytes;
+  }
+
+  /**
+   * Appends {@code count} rows: column {@code c} reads view {@code views[c]} at the positions
+   * {@code positions[chunkOf[c]][0..count)}.
+   */
+  void append(VectorView[] views, int[] chunkOf, int[][] positions, int count) {
+    ensureRows(count);
+    long before = copiedBytes;
+    for (int c = 0; c < columns.length; c++) {
+      Column column = columns[c];
+      VectorView view = views[c];
+      int[] rowsOf = positions[chunkOf[c]];
+      appendValidity(column, view, rowsOf, count);
+      switch (column.kind) {
+        case FIXED -> appendFixed(column, view, rowsOf, count);
+        case BOOLEAN -> {
+          MemorySegment out = column.values.segment;
+          for (int i = 0; i < count; i++) {
+            out.set(ValueLayout.JAVA_BYTE, rows + i, view.getBoolean(rowsOf[i]) ? (byte) 1 : 0);
+          }
+          copiedBytes += count;
+        }
+        case INTERNAL_ID -> {
+          MemorySegment tables = column.values.segment;
+          MemorySegment offsets = column.offsets.segment;
+          for (int i = 0; i < count; i++) {
+            long at = (rows + i) << 3;
+            tables.set(SelectionEdits.LE_LONG, at, view.tableIdAt(rowsOf[i]));
+            offsets.set(SelectionEdits.LE_LONG, at, view.offsetAt(rowsOf[i]));
+          }
+          copiedBytes += 16L * count;
+        }
+        case STRING -> appendStrings(column, view, rowsOf, count);
+      }
+    }
+    rows += count;
+    metrics.recordCopy(CopyReason.RESULT, copiedBytes - before);
+  }
+
+  private void appendValidity(Column column, VectorView view, int[] rowsOf, int count) {
+    MemorySegment validity = column.validity.segment;
+    boolean nullable = view.mayHaveNulls();
+    for (int i = 0; i < count; i++) {
+      if (!nullable || view.isValid(rowsOf[i])) {
+        Validity.setValid(validity, rows + i);
+      }
+    }
+  }
+
+  private void appendFixed(Column column, VectorView view, int[] rowsOf, int count) {
+    MemorySegment out = column.values.segment;
+    switch (column.width) {
+      case 8 -> {
+        for (int i = 0; i < count; i++) {
+          out.set(SelectionEdits.LE_LONG, (rows + i) << 3, view.getLong(rowsOf[i]));
+        }
+      }
+      case 4 -> {
+        for (int i = 0; i < count; i++) {
+          out.set(SelectionEdits.LE_INT, (rows + i) << 2, view.getInt(rowsOf[i]));
+        }
+      }
+      case 2 -> {
+        for (int i = 0; i < count; i++) {
+          out.set(LE_SHORT, (rows + i) << 1, view.getShort(rowsOf[i]));
+        }
+      }
+      case 1 -> {
+        for (int i = 0; i < count; i++) {
+          out.set(ValueLayout.JAVA_BYTE, rows + i, view.getByte(rowsOf[i]));
+        }
+      }
+      default -> throw new IllegalStateException("unsupported fixed width " + column.width);
+    }
+    copiedBytes += (long) column.width * count;
+  }
+
+  private void appendStrings(Column column, VectorView view, int[] rowsOf, int count) {
+    long total = 0;
+    for (int i = 0; i < count; i++) {
+      int row = rowsOf[i];
+      total += view.utf8End(row) - view.utf8Start(row);
+    }
+    ensureBytes(column, MemorySizes.checkedAdd(column.bytesUsed, total));
+    MemorySegment source = view.data();
+    MemorySegment bytes = column.bytes.segment;
+    MemorySegment offsets = column.offsets.segment;
+    long cursor = column.bytesUsed;
+    for (int i = 0; i < count; i++) {
+      int row = rowsOf[i];
+      long start = view.utf8Start(row);
+      long length = view.utf8End(row) - start;
+      MemorySegment.copy(source, start, bytes, cursor, length);
+      cursor += length;
+      offsets.set(SelectionEdits.LE_LONG, (rows + i + 1) << 3, cursor);
+    }
+    copiedBytes += total + 8L * count;
+    column.bytesUsed = cursor;
+  }
+
+  /**
+   * Copies rows {@code [start, start + count)} of every column into {@code vectors[c]} rows {@code
+   * [0, count)}.
+   */
+  long copyRows(long start, int count, ValueVector[] vectors) {
+    long copied = 0;
+    for (int c = 0; c < columns.length; c++) {
+      Column column = columns[c];
+      ValueVector vector = vectors[c];
+      if (column.kind == Kind.STRING) {
+        copied += copyStrings(column, start, count, vector);
+        continue;
+      }
+      VectorView out = vector.openWriteView(0, count);
+      switch (column.kind) {
+        case FIXED -> {
+          MemorySegment in = column.values.segment;
+          for (int i = 0; i < count; i++) {
+            long row = start + i;
+            switch (column.width) {
+              case 8 -> out.setLong(i, in.get(SelectionEdits.LE_LONG, row << 3));
+              case 4 -> out.setInt(i, in.get(SelectionEdits.LE_INT, row << 2));
+              case 2 -> out.setShort(i, in.get(LE_SHORT, row << 1));
+              default -> out.setByte(i, in.get(ValueLayout.JAVA_BYTE, row));
+            }
+          }
+          copied += (long) column.width * count;
+        }
+        case BOOLEAN -> {
+          MemorySegment in = column.values.segment;
+          for (int i = 0; i < count; i++) {
+            out.setBoolean(i, in.get(ValueLayout.JAVA_BYTE, start + i) != 0);
+          }
+          copied += count;
+        }
+        case INTERNAL_ID -> {
+          MemorySegment tables = column.values.segment;
+          MemorySegment offsets = column.offsets.segment;
+          for (int i = 0; i < count; i++) {
+            long at = (start + i) << 3;
+            out.setId(
+                i, tables.get(SelectionEdits.LE_LONG, at), offsets.get(SelectionEdits.LE_LONG, at));
+          }
+          copied += 16L * count;
+        }
+        case STRING -> throw new AssertionError("handled above");
+      }
+      copyValidity(column, start, count, out);
+    }
+    copiedBytes += copied;
+    metrics.recordCopy(CopyReason.RESULT, copied);
+    return copied;
+  }
+
+  private long copyStrings(Column column, long start, int count, ValueVector vector) {
+    MemorySegment offsets = column.offsets.segment;
+    long first = offsets.get(SelectionEdits.LE_LONG, start << 3);
+    long last = offsets.get(SelectionEdits.LE_LONG, (start + count) << 3);
+    long cursor = vector.reserveUtf8(0, last - first);
+    VectorView out = vector.openWriteView(0, count);
+    MemorySegment data = out.data();
+    MemorySegment endOffsets = out.offsets();
+    long base = out.base();
+    MemorySegment.copy(column.bytes.segment, first, data, cursor, last - first);
+    for (int i = 0; i < count; i++) {
+      long end = offsets.get(SelectionEdits.LE_LONG, (start + i + 1) << 3);
+      endOffsets.set(SelectionEdits.LE_INT, (base + i + 1) << 2, (int) (cursor + end - first));
+    }
+    copyValidity(column, start, count, out);
+    vector.commitUtf8(0, count);
+    return last - first + 4L * count;
+  }
+
+  private static void copyValidity(Column column, long start, int count, VectorView out) {
+    if (!out.layout().nullable()) {
+      return;
+    }
+    MemorySegment validity = column.validity.segment;
+    out.fillAllValid();
+    for (int i = 0; i < count; i++) {
+      if (!Validity.isValid(validity, start + i)) {
+        out.setNull(i);
+      }
+    }
+  }
+
+  boolean isNull(long row, int column) {
+    return !Validity.isValid(columns[column].validity.segment, row);
+  }
+
+  long getFixed(long row, int column) {
+    Column c = columns[column];
+    MemorySegment in = c.values.segment;
+    return switch (c.kind) {
+      case BOOLEAN -> in.get(ValueLayout.JAVA_BYTE, row);
+      case FIXED ->
+          switch (c.width) {
+            case 8 -> in.get(SelectionEdits.LE_LONG, row << 3);
+            case 4 -> in.get(SelectionEdits.LE_INT, row << 2);
+            case 2 -> in.get(LE_SHORT, row << 1);
+            default -> in.get(ValueLayout.JAVA_BYTE, row);
+          };
+      default -> throw new IllegalStateException("column " + column + " is " + c.kind);
+    };
+  }
+
+  long tableIdAt(long row, int column) {
+    return columns[column].values.segment.get(SelectionEdits.LE_LONG, row << 3);
+  }
+
+  long offsetAt(long row, int column) {
+    return columns[column].offsets.segment.get(SelectionEdits.LE_LONG, row << 3);
+  }
+
+  byte[] bytesAt(long row, int column) {
+    Column c = columns[column];
+    long start = c.offsets.segment.get(SelectionEdits.LE_LONG, row << 3);
+    long end = c.offsets.segment.get(SelectionEdits.LE_LONG, (row + 1) << 3);
+    return c.bytes.segment.asSlice(start, end - start).toArray(ValueLayout.JAVA_BYTE);
+  }
+
+  private void ensureRows(long more) {
+    long needed = MemorySizes.checkedAdd(rows, more);
+    if (needed <= capacity) {
+      return;
+    }
+    long next = Math.max(INITIAL_ROWS, capacity);
+    while (next < needed) {
+      next = MemorySizes.checkedMultiply(next, 2);
+    }
+    for (Column column : columns) {
+      long validityBytes = (next + 63) / 64 * 8;
+      grow(column.validity, validityBytes, (capacity + 63) / 64 * 8);
+      switch (column.kind) {
+        case FIXED, BOOLEAN -> grow(column.values, next * column.width, capacity * column.width);
+        case INTERNAL_ID -> {
+          grow(column.values, next * 8, capacity * 8);
+          grow(column.offsets, next * 8, capacity * 8);
+        }
+        case STRING -> {
+          grow(column.offsets, (next + 1) * 8, capacity == 0 ? 0 : (capacity + 1) * 8);
+          if (column.bytes.segment == null) {
+            grow(column.bytes, INITIAL_STRING_BYTES, 0);
+          }
+        }
+      }
+    }
+    capacity = next;
+  }
+
+  private void ensureBytes(Column column, long needed) {
+    long size = column.bytes.segment.byteSize();
+    if (needed <= size) {
+      return;
+    }
+    long next = size;
+    while (next < needed) {
+      next = MemorySizes.checkedMultiply(next, 2);
+    }
+    grow(column.bytes, next, column.bytesUsed);
+  }
+
+  /**
+   * Replaces {@code buffer} with a zeroed one of {@code bytes}, carrying {@code used} bytes over.
+   */
+  private void grow(Buffer buffer, long bytes, long used) {
+    MemoryOwner owner = ScratchBuffers.allocate(bytes, governor, scope);
+    BufferLease lease;
+    try {
+      lease = owner.lease();
+    } catch (RuntimeException | Error failure) {
+      owner.close();
+      throw failure;
+    }
+    MemorySegment segment = lease.segment();
+    if (buffer.segment != null && used > 0) {
+      MemorySegment.copy(buffer.segment, 0, segment, 0, used);
+      metrics.recordCopy(CopyReason.GROW, used);
+    }
+    release(buffer);
+    buffer.owner = owner;
+    buffer.lease = lease;
+    buffer.segment = segment;
+  }
+
+  private static void release(Buffer buffer) {
+    if (buffer.lease != null) {
+      buffer.lease.close();
+    }
+    if (buffer.owner != null) {
+      buffer.owner.close();
+    }
+    buffer.lease = null;
+    buffer.owner = null;
+    buffer.segment = null;
+  }
+
+  /**
+   * After the sink scope's owners moved to a result scope, replaces each writing lease with the
+   * result retain of the same allocation, so closing the sink scope can neither leak nor invalidate
+   * the rows.
+   */
+  void adoptResultRetains(Map<Long, BufferLease> retains) {
+    for (Column column : columns) {
+      for (Buffer buffer :
+          new Buffer[] {column.values, column.offsets, column.bytes, column.validity}) {
+        if (buffer.owner == null) {
+          continue;
+        }
+        BufferLease retain = retains.get(buffer.owner.allocationId());
+        if (retain == null) {
+          throw new IllegalStateException(
+              "allocation " + buffer.owner.allocationId() + " was not transferred to the result");
+        }
+        buffer.lease.close();
+        buffer.lease = retain;
+        buffer.segment = retain.segment();
+        // The result scope owns the allocation now; the retain is the reader's authority.
+        buffer.owner = null;
+      }
+    }
+  }
+
+  @Override
+  public void close() {
+    if (closed) {
+      return;
+    }
+    closed = true;
+    for (Column column : columns) {
+      release(column.values);
+      release(column.offsets);
+      release(column.bytes);
+      release(column.validity);
+    }
+  }
+}

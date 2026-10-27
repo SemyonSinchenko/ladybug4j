@@ -1,0 +1,69 @@
+package io.github.semyonsinchenko.ladybug4j.processor;
+
+/**
+ * The deterministic failure of one execution: the first worker failure, wrapped with the failing
+ * operator's and pipeline's IDs, or the stable cancellation diagnostic. No partial result is
+ * returned with it.
+ *
+ * <p>Native counterpart: the first exception a {@code Task} keeps and the waiter rethrows ({@code
+ * src/common/task_system/task_scheduler.cpp}), and the {@code InterruptException} of an interrupted
+ * query.
+ *
+ * <p>Lifetime: an immutable diagnostic value.
+ */
+public class QueryExecutionException extends RuntimeException {
+
+  /** The stable diagnostic of a worker failure; the cause is the original exception. */
+  public static final String FAILED = "LBJ-processor-execution-failed";
+
+  /** The stable diagnostic of an external cancellation or interrupt. */
+  public static final String CANCELLED = "LBJ-processor-execution-cancelled";
+
+  /** The operator ID of a failure raised outside an operator. */
+  public static final int NO_OPERATOR = -1;
+
+  private final String diagnosticId;
+  private final int operatorId;
+  private final int pipelineId;
+
+  QueryExecutionException(
+      String diagnosticId, String message, int operatorId, int pipelineId, Throwable cause) {
+    super(message, cause);
+    this.diagnosticId = diagnosticId;
+    this.operatorId = operatorId;
+    this.pipelineId = pipelineId;
+  }
+
+  static QueryExecutionException failed(Throwable cause, int operatorId, int pipelineId) {
+    return new QueryExecutionException(
+        FAILED,
+        FAILED + ": operator " + operatorId + " of pipeline " + pipelineId + " failed: " + cause,
+        operatorId,
+        pipelineId,
+        cause);
+  }
+
+  static QueryExecutionException cancelled(int operatorId, int pipelineId) {
+    return new QueryExecutionException(
+        CANCELLED,
+        CANCELLED + ": the execution was cancelled (pipeline " + pipelineId + ")",
+        operatorId,
+        pipelineId,
+        null);
+  }
+
+  /** The stable diagnostic ID. */
+  public String diagnosticId() {
+    return diagnosticId;
+  }
+
+  /** The failing operator's ID, or {@link #NO_OPERATOR}. */
+  public int operatorId() {
+    return operatorId;
+  }
+
+  /** The failing pipeline's ID, or -1 before any pipeline started. */
+  public int pipelineId() {
+    return pipelineId;
+  }
+}

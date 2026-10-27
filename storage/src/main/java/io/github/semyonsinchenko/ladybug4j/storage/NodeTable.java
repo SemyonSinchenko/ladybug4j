@@ -158,6 +158,24 @@ public final class NodeTable implements StorageTable {
     return cardinality;
   }
 
+  /**
+   * The number of checkpointed node groups; node group {@code i} starts at offset {@code i *
+   * NODE_GROUP_SIZE}.
+   */
+  public int numNodeGroups() {
+    return nodeGroups.numGroups();
+  }
+
+  /**
+   * The declared row count of one checkpointed node group, the per-group count morsel planning
+   * needs (native {@code getNumTuplesInNodeGroup}).
+   *
+   * @throws IndexOutOfBoundsException for a group index outside {@code [0, numNodeGroups())}
+   */
+  public long numRowsInNodeGroup(int groupIndex) {
+    return nodeGroups.groups().get(groupIndex).numRows();
+  }
+
   /** The stored column ID of the table's primary key. */
   public int primaryKeyColumnId() {
     return primaryKeyColumnId;

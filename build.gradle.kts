@@ -228,6 +228,12 @@ val checkExpressionFixtures = tasks.register<Exec>("checkExpressionFixtures") {
     commandLine("timeout", "60", "python3", "tools/generate-expression-fixtures.py", "--check-offline")
 }
 
+val checkPipelineFixtures = tasks.register<Exec>("checkPipelineFixtures") {
+    group = "verification"
+    description = "Verifies the committed pipeline fixture manifest offline (database identity, cited facts, oracle query list, staleness)."
+    commandLine("timeout", "60", "python3", "tools/generate-pipeline-fixtures.py", "--check-offline")
+}
+
 val checkMidScaleFixture = tasks.register<Exec>("checkMidScaleFixture") {
     group = "verification"
     description = "Verifies the committed mid-scale fixture against its manifest (size, hash, no pending artifacts, coverage)."
@@ -373,6 +379,7 @@ tasks.named("check") {
         checkPlannerFixtures,
         checkOptimizerFixtures,
         checkExpressionFixtures,
+        checkPipelineFixtures,
         checkMidScaleFixture,
         checkDependencyEdges,
         ":benchmark:compatibilityFixtures",

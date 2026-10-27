@@ -1,9 +1,40 @@
 package io.github.semyonsinchenko.ladybug4j.transaction;
 
+import io.github.semyonsinchenko.ladybug4j.storage.ReadSnapshot;
+
 /**
- * The read snapshot contract: a consistent read view of committed database state.
+ * The read view of one read-only transaction over clean committed files: the storage {@link
+ * ReadSnapshot} token every scan, count, and index lookup of the execution requires. Visibility is
+ * the committed-only selection of the storage layer; there are no uncommitted versions.
  *
- * <p>Native counterpart: {@code src/include/transaction} (snapshot/MVCC state). Snapshot state is
- * execution-global: it lives for one execution or session and is shared across its workers.
+ * <p>Native counterpart: the snapshot part of {@code src/include/transaction/transaction.h} (the
+ * start timestamp a read transaction scans at).
+ *
+ * <p>Lifetime: valid while its transaction is open; shared by every worker of the execution ({@code
+ * EXECUTION_GLOBAL}). It owns nothing.
  */
-public interface Snapshot {}
+public final class Snapshot {
+
+  private final ReadOnlyTransaction transaction;
+  private final ReadSnapshot storage;
+
+  Snapshot(ReadOnlyTransaction transaction, ReadSnapshot storage) {
+    this.transaction = transaction;
+    this.storage = storage;
+  }
+
+  /**
+   * The storage token handed to scans and lookups.
+   *
+   * @throws IllegalStateException if the owning transaction has closed
+   */
+  public ReadSnapshot storage() {
+    transaction.requireOpen();
+    return storage;
+  }
+
+  /** The storage snapshot sequence number of the database file (starts at 1). */
+  public long sequence() {
+    return storage.sequence();
+  }
+}

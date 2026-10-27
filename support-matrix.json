@@ -1156,18 +1156,26 @@
     {
       "area": "main",
       "contract": "Connection",
-      "status": "PLACEHOLDER",
+      "status": "PARTIAL",
       "diagnosticId": "LBJ-main-connection",
       "ownership": ["EXECUTION_GLOBAL"],
-      "supportedScope": ""
+      "supportedScope": "prepare through parse, bind, optimize with statistics, and physical mapping; execute in a fresh read-only transaction; interrupt; read-only, streaming operators; hash join and blocking operators unsupported"
     },
     {
       "area": "main",
       "contract": "Database",
-      "status": "PLACEHOLDER",
+      "status": "PARTIAL",
       "diagnosticId": "LBJ-main-database",
       "ownership": ["DURABLE", "EXECUTION_GLOBAL"],
-      "supportedScope": ""
+      "supportedScope": "read-only open behind the pending-artifact gate with catalog, storage, index store, statistics, and a bounded worker pool; streaming operators only, hash join and blocking operators unsupported"
+    },
+    {
+      "area": "main",
+      "contract": "DatabaseOptions",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-main-database-options",
+      "ownership": [],
+      "supportedScope": "execution limits with finite timeouts and a per-query native memory limit"
     },
     {
       "area": "main",
@@ -1196,18 +1204,18 @@
     {
       "area": "main",
       "contract": "PreparedStatement",
-      "status": "PLACEHOLDER",
+      "status": "PARTIAL",
       "diagnosticId": "LBJ-main-prepared-statement",
       "ownership": ["IMMUTABLE_PLAN"],
-      "supportedScope": ""
+      "supportedScope": "immutable physical plan executable repeatedly; read-only, streaming operators; hash join and blocking operators unsupported"
     },
     {
       "area": "main",
       "contract": "QueryResult",
-      "status": "PLACEHOLDER",
+      "status": "PARTIAL",
       "diagnosticId": "LBJ-main-query-result",
       "ownership": ["EXECUTION_GLOBAL"],
-      "supportedScope": ""
+      "supportedScope": "flat typed rows in a result scope readable until closed, with the execution profile; fixed-width, Boolean, string, and internal-ID columns"
     },
     {
       "area": "main",
@@ -2059,6 +2067,102 @@
     },
     {
       "area": "processor",
+      "contract": "FactorizedAccumulate",
+      "status": "PLACEHOLDER",
+      "diagnosticId": "LBJ-processor-accumulate-factorized",
+      "ownership": [],
+      "supportedScope": ""
+    },
+    {
+      "area": "processor",
+      "contract": "Aggregate",
+      "status": "PLACEHOLDER",
+      "diagnosticId": "LBJ-processor-aggregate",
+      "ownership": [],
+      "supportedScope": ""
+    },
+    {
+      "area": "processor",
+      "contract": "CollectedTable",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-processor-collected-table",
+      "ownership": ["EXECUTION_GLOBAL"],
+      "supportedScope": "flat result rows in a RESULT scope with typed column accessors; readable until closed"
+    },
+    {
+      "area": "processor",
+      "contract": "CountRelTable",
+      "status": "PLACEHOLDER",
+      "diagnosticId": "LBJ-processor-count-rel-table",
+      "ownership": [],
+      "supportedScope": ""
+    },
+    {
+      "area": "processor",
+      "contract": "CrossProduct",
+      "status": "PLACEHOLDER",
+      "diagnosticId": "LBJ-processor-cross-product",
+      "ownership": [],
+      "supportedScope": ""
+    },
+    {
+      "area": "processor",
+      "contract": "Distinct",
+      "status": "PLACEHOLDER",
+      "diagnosticId": "LBJ-processor-distinct",
+      "ownership": [],
+      "supportedScope": ""
+    },
+    {
+      "area": "processor",
+      "contract": "DummyScan",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-processor-dummy-scan",
+      "ownership": ["IMMUTABLE_PLAN"],
+      "supportedScope": "one batch of one row, once per execution"
+    },
+    {
+      "area": "processor",
+      "contract": "EmptyResult",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-processor-empty-result",
+      "ownership": ["IMMUTABLE_PLAN"],
+      "supportedScope": "source that never produces a batch"
+    },
+    {
+      "area": "processor",
+      "contract": "ExecutionContext",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-processor-execution-context",
+      "ownership": ["EXECUTION_GLOBAL"],
+      "supportedScope": "snapshot, governor, query scope, shared states by operator ID, first error, cancellation flag, and profile of one execution"
+    },
+    {
+      "area": "processor",
+      "contract": "QueryExecutionException",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-processor-execution-failed",
+      "ownership": [],
+      "supportedScope": "first worker failure with operator and pipeline IDs, or the stable cancellation diagnostic LBJ-processor-execution-cancelled"
+    },
+    {
+      "area": "processor",
+      "contract": "ExecutionOptions",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-processor-execution-options",
+      "ownership": [],
+      "supportedScope": "worker count with finite query and join timeouts; defaults of available processors, ten minutes, and thirty seconds"
+    },
+    {
+      "area": "processor",
+      "contract": "ExecutionTimeoutException",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-processor-execution-timeout",
+      "ownership": [],
+      "supportedScope": "query deadline or join timeout after cancellation, naming the pipeline"
+    },
+    {
+      "area": "processor",
       "contract": "ExpressionMapper",
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-processor-expression-mapper",
@@ -2067,35 +2171,123 @@
     },
     {
       "area": "processor",
-      "contract": "OperatorLocalState",
+      "contract": "ExpressionStageRegion",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-processor-expression-stage-region",
+      "ownership": ["IMMUTABLE_PLAN"],
+      "supportedScope": "maximal runs of adjacent filters and projections with their input and output data positions"
+    },
+    {
+      "area": "processor",
+      "contract": "FactorizedTableScan",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-processor-factorized-table-scan",
+      "ownership": ["IMMUTABLE_PLAN"],
+      "supportedScope": "row ranges of up to 2048 rows from a finalized flat-column accumulated table"
+    },
+    {
+      "area": "processor",
+      "contract": "Filter",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-processor-filter",
+      "ownership": ["IMMUTABLE_PLAN"],
+      "supportedScope": "in-place selection refinement through worker-local scalar evaluators, bitmasks kept as bitmasks"
+    },
+    {
+      "area": "processor",
+      "contract": "Flatten",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-processor-flatten",
+      "ownership": ["IMMUTABLE_PLAN"],
+      "supportedScope": "one selected position per output on the same row domain, child selection saved and restored, no copies"
+    },
+    {
+      "area": "processor",
+      "contract": "HashJoin",
       "status": "PLACEHOLDER",
-      "diagnosticId": "LBJ-processor-operator-local-state",
-      "ownership": ["WORKER_LOCAL"],
+      "diagnosticId": "LBJ-processor-hash-join",
+      "ownership": [],
       "supportedScope": ""
     },
     {
       "area": "processor",
-      "contract": "OperatorSharedState",
+      "contract": "Intersect",
       "status": "PLACEHOLDER",
+      "diagnosticId": "LBJ-processor-intersect",
+      "ownership": [],
+      "supportedScope": ""
+    },
+    {
+      "area": "processor",
+      "contract": "Limit",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-processor-limit",
+      "ownership": ["IMMUTABLE_PLAN"],
+      "supportedScope": "shared atomic counter with an exact total across workers and in-place truncation of the overshooting batch"
+    },
+    {
+      "area": "processor",
+      "contract": "MultiplicityReducer",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-processor-multiplicity-reducer",
+      "ownership": ["IMMUTABLE_PLAN"],
+      "supportedScope": "re-emits each batch multiplicity times with multiplicity one"
+    },
+    {
+      "area": "processor",
+      "contract": "NodeLabelFilter",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-processor-node-label-filter",
+      "ownership": ["IMMUTABLE_PLAN"],
+      "supportedScope": "in-place selection refinement by internal-ID table"
+    },
+    {
+      "area": "processor",
+      "contract": "OperatorLocalState",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-processor-operator-local-state",
+      "ownership": ["WORKER_LOCAL"],
+      "supportedScope": "per-worker executable operator instance pulled through getNextTuple with idempotent close"
+    },
+    {
+      "area": "processor",
+      "contract": "OperatorProfile",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-processor-operator-profile",
+      "ownership": ["WORKER_LOCAL"],
+      "supportedScope": "worker-local primitive counters per metric and operator, merged after the join"
+    },
+    {
+      "area": "processor",
+      "contract": "OperatorSharedState",
+      "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-processor-operator-shared-state",
       "ownership": ["EXECUTION_GLOBAL"],
+      "supportedScope": "per-execution shared state created before a pipeline's workers and finalized once from source to sink"
+    },
+    {
+      "area": "processor",
+      "contract": "OrderBy",
+      "status": "PLACEHOLDER",
+      "diagnosticId": "LBJ-processor-order-by",
+      "ownership": [],
       "supportedScope": ""
     },
     {
       "area": "processor",
       "contract": "PhysicalMapper",
-      "status": "PLACEHOLDER",
+      "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-processor-physical-mapper",
       "ownership": ["IMMUTABLE_PLAN"],
-      "supportedScope": ""
+      "supportedScope": "root-first mapping of optimized read-only plans with deterministic post-order IDs, root result collector, pipeline data positions, and stable diagnostics for deferred operators and unavailable planned index modes before any side effect"
     },
     {
       "area": "processor",
       "contract": "PhysicalOperator",
-      "status": "PLACEHOLDER",
+      "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-processor-physical-operator",
       "ownership": ["EXECUTION_GLOBAL", "IMMUTABLE_PLAN", "WORKER_LOCAL"],
-      "supportedScope": ""
+      "supportedScope": "sealed immutable prototypes creating per-execution shared state and per-worker local instances; children[0] is the pipeline input"
     },
     {
       "area": "processor",
@@ -2107,19 +2299,27 @@
     },
     {
       "area": "processor",
+      "contract": "PhysicalOperatorType",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-processor-physical-operator-type",
+      "ownership": [],
+      "supportedScope": "native PhysicalOperatorType names of the mapped operators, implemented and deferred, with explicit stable codes"
+    },
+    {
+      "area": "processor",
       "contract": "PhysicalPlan",
-      "status": "PLACEHOLDER",
+      "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-processor-physical-plan",
       "ownership": ["IMMUTABLE_PLAN"],
-      "supportedScope": ""
+      "supportedScope": "immutable operator tree rooted at a result collector, pipelines in dependency order, deterministic explain output"
     },
     {
       "area": "processor",
       "contract": "Pipeline",
-      "status": "PLACEHOLDER",
+      "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-processor-pipeline",
       "ownership": ["EXECUTION_GLOBAL", "IMMUTABLE_PLAN"],
-      "supportedScope": ""
+      "supportedScope": "source, streaming operators, and sink cut exactly at sinks, with explicit dependencies, a descriptor, and generated-block regions"
     },
     {
       "area": "processor",
@@ -2131,11 +2331,59 @@
     },
     {
       "area": "processor",
+      "contract": "PrimaryKeyScanNodeTable",
+      "status": "PARTIAL",
+      "diagnosticId": "LBJ-processor-primary-key-scan-node-table",
+      "ownership": ["IMMUTABLE_PLAN"],
+      "supportedScope": "one-morsel single-table primary-key lookup emitting at most one flat internal ID and reporting the NATIVE or REBUILT mode; property lookups and multi-table lookups are not mapped"
+    },
+    {
+      "area": "processor",
+      "contract": "Projection",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-processor-projection",
+      "ownership": ["IMMUTABLE_PLAN"],
+      "supportedScope": "scalar evaluation installed at data positions without copies; out-of-scope groups folded into the multiplicity"
+    },
+    {
+      "area": "processor",
+      "contract": "QueryProcessor",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-processor-query-processor",
+      "ownership": ["EXECUTION_GLOBAL"],
+      "supportedScope": "serial dependency-ordered pipeline execution, result transfer at success, shared-state cleanup on every path"
+    },
+    {
+      "area": "processor",
+      "contract": "QueryProfile",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-processor-query-profile",
+      "ownership": ["EXECUTION_GLOBAL"],
+      "supportedScope": "per-operator times, rows, morsels, expansions, flattened rows, storage bytes, copies, index mode, scalar/SIMD rows, cancellation checks; per-pipeline wall and CPU time and memory high-water"
+    },
+    {
+      "area": "processor",
+      "contract": "ResultCollector",
+      "status": "PARTIAL",
+      "diagnosticId": "LBJ-processor-result-collector",
+      "ownership": ["IMMUTABLE_PLAN"],
+      "supportedScope": "worker-local flat tables of fixed-width, Boolean, string, and internal-ID columns expanding factorized tuples times multiplicity, combined by worker index and finalized once; other column types are not collected"
+    },
+    {
+      "area": "processor",
       "contract": "ResultSet",
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-processor-result-set",
       "ownership": ["BATCH_LOCAL", "WORKER_LOCAL"],
       "supportedScope": "closeable grouping of ordered DataChunks with positive checked multiplicity"
+    },
+    {
+      "area": "processor",
+      "contract": "ResultSetDescriptor",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-processor-result-set-descriptor",
+      "ownership": ["IMMUTABLE_PLAN"],
+      "supportedScope": "one chunk descriptor per factorization group of the sink's input schema plus operator-owned single-value chunks"
     },
     {
       "area": "processor",
@@ -2147,11 +2395,83 @@
     },
     {
       "area": "processor",
-      "contract": "Task",
+      "contract": "ScanNodeTable",
+      "status": "PARTIAL",
+      "diagnosticId": "LBJ-processor-scan-node-table",
+      "ownership": ["IMMUTABLE_PLAN"],
+      "supportedScope": "node-group and aligned sub-group morsels with exact-once coverage, pushed INT64/DATE comparisons and string equality as storage predicates, non-empty batches only; a multi-table scan needs every projected property in every table"
+    },
+    {
+      "area": "processor",
+      "contract": "ScanRelTable",
+      "status": "PARTIAL",
+      "diagnosticId": "LBJ-processor-scan-rel-table",
+      "ownership": ["IMMUTABLE_PLAN"],
+      "supportedScope": "forward, backward, and both-direction CSR extend with continuation across batches, empty-batch skipping, and packed slices; no native source-mode fusion, and every needed direction must be stored"
+    },
+    {
+      "area": "processor",
+      "contract": "SecondaryIndexScan",
       "status": "PLACEHOLDER",
+      "diagnosticId": "LBJ-processor-secondary-index-scan",
+      "ownership": [],
+      "supportedScope": ""
+    },
+    {
+      "area": "processor",
+      "contract": "SemiMasker",
+      "status": "PLACEHOLDER",
+      "diagnosticId": "LBJ-processor-semi-masker",
+      "ownership": [],
+      "supportedScope": ""
+    },
+    {
+      "area": "processor",
+      "contract": "Sink",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-processor-sink",
+      "ownership": ["WORKER_LOCAL"],
+      "supportedScope": "pipeline-ending instance with execute and combine"
+    },
+    {
+      "area": "processor",
+      "contract": "Skip",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-processor-skip",
+      "ownership": ["IMMUTABLE_PLAN"],
+      "supportedScope": "shared atomic counter with an exact total across workers and in-place boundary trimming"
+    },
+    {
+      "area": "processor",
+      "contract": "StorageView",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-processor-storage-view",
+      "ownership": ["IMMUTABLE_PLAN"],
+      "supportedScope": "borrowed catalog, node tables, relationship groups, and index store a plan reads"
+    },
+    {
+      "area": "processor",
+      "contract": "Task",
+      "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-processor-task",
       "ownership": ["WORKER_LOCAL"],
-      "supportedScope": ""
+      "supportedScope": "one pipeline execution: shared states, bounded workers, first-error cancellation, bounded joins, finalize once after every combine"
+    },
+    {
+      "area": "processor",
+      "contract": "TaskScheduler",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-processor-task-scheduler",
+      "ownership": ["EXECUTION_GLOBAL"],
+      "supportedScope": "fixed pool of named platform daemon worker threads with a bounded close"
+    },
+    {
+      "area": "processor",
+      "contract": "WorkerContext",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-processor-worker-context",
+      "ownership": ["WORKER_LOCAL"],
+      "supportedScope": "worker scope, reused per-task result set, and profile counters with per-batch cancellation checks"
     },
     {
       "area": "storage",
@@ -2667,19 +2987,27 @@
     },
     {
       "area": "transaction",
+      "contract": "ReadOnlyTransaction",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-transaction-read-only",
+      "ownership": ["EXECUTION_GLOBAL"],
+      "supportedScope": "one storage read snapshot acquired through the pending-artifact gate; idempotent close; commit and rollback keep the write-behavior placeholder"
+    },
+    {
+      "area": "transaction",
       "contract": "Snapshot",
-      "status": "PLACEHOLDER",
+      "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-transaction-snapshot",
       "ownership": ["EXECUTION_GLOBAL"],
-      "supportedScope": ""
+      "supportedScope": "committed-only read view wrapping the storage read snapshot; invalid after its transaction closes"
     },
     {
       "area": "transaction",
       "contract": "Transaction",
-      "status": "PLACEHOLDER",
+      "status": "PARTIAL",
       "diagnosticId": "LBJ-transaction-write-behavior",
       "ownership": ["DURABLE", "EXECUTION_GLOBAL"],
-      "supportedScope": ""
+      "supportedScope": "read-only transactions over one clean snapshot; write transactions, commit, and rollback fail with the write-behavior diagnostic"
     }
   ]
 }

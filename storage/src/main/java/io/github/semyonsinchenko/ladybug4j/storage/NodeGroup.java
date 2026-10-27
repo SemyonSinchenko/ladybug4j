@@ -133,9 +133,15 @@ public final class NodeGroup {
         state.chunkedGroupIdx++;
         continue;
       }
+      if (state.nextRowToScan >= state.scanEndRow) {
+        return -1;
+      }
       int rowIdxInChunk = (int) (state.nextRowToScan - chunked.startRowIdx());
       int numRowsToScan =
-          (int) Math.min(chunked.numRows() - rowIdxInChunk, SystemConfig.DEFAULT_VECTOR_CAPACITY);
+          (int)
+              Math.min(
+                  Math.min(chunked.numRows() - rowIdxInChunk, SystemConfig.DEFAULT_VECTOR_CAPACITY),
+                  state.scanEndRow - state.nextRowToScan);
       long startNodeOffset =
           groupIndex * (long) SystemConfig.NODE_GROUP_SIZE + chunked.startRowIdx();
       // Opening resolves metadata and codecs only; no page is read.

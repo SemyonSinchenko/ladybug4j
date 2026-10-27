@@ -1,12 +1,37 @@
 package io.github.semyonsinchenko.ladybug4j.main;
 
+import io.github.semyonsinchenko.ladybug4j.processor.PhysicalPlan;
+
 /**
- * A prepared statement bound to one {@link Connection}.
+ * A prepared read-only statement: its text and its immutable physical plan, executable any number
+ * of times through {@link Connection#execute}.
  *
- * <p>Native counterpart: {@code src/include/main/prepared_statement.h}. Preparation arrives with
- * the binder and query stages; until then the contract is a placeholder.
+ * <p>Native counterpart: {@code src/include/main/prepared_statement.h}.
  *
- * <p>Lifetime: the prepared statement's bound plan is immutable after preparation ({@code
- * IMMUTABLE_PLAN}).
+ * <p>Lifetime: immutable plan state ({@code IMMUTABLE_PLAN}); it holds no execution state.
  */
-public interface PreparedStatement extends AutoCloseable {}
+public final class PreparedStatement {
+
+  private final String query;
+  private final PhysicalPlan plan;
+
+  PreparedStatement(String query, PhysicalPlan plan) {
+    this.query = query;
+    this.plan = plan;
+  }
+
+  /** The prepared text. */
+  public String query() {
+    return query;
+  }
+
+  /** The physical plan. */
+  public PhysicalPlan plan() {
+    return plan;
+  }
+
+  /** The physical explanation: pipelines, operators, and generated-block regions. */
+  public String explain() {
+    return plan.explain();
+  }
+}
