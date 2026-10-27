@@ -10,11 +10,12 @@ import java.lang.foreign.ValueLayout;
 import java.nio.ByteOrder;
 
 /**
- * Writes flat build payloads of matched join rows into probe output vectors: column {@code column}
- * of build row {@code rows[i]} goes to output row {@code positions[i]}, for ascending positions.
- * Each call resets the output vector to a window of {@code window} rows, so rows outside the
- * written positions read as valid empty values that no selection reaches. Values are read straight
- * from the build chunks' off-heap columns; nothing is allocated per row.
+ * Writes flat build payloads of matched join rows into probe output vectors. {@link #write} serves
+ * an unflat output group: column {@code column} of build row {@code rows[i]} goes to output row
+ * {@code positions[i]}, for ascending positions, and the vector is reset to a window of {@code
+ * window} rows, so rows outside the written positions read as valid empty values that no selection
+ * reaches. {@link #writeFlat} serves a flat output group, whose selection exposes one position.
+ * Values are read straight from the build chunks' off-heap columns; nothing is allocated per row.
  */
 final class JoinPayloads {
 
@@ -45,6 +46,84 @@ final class JoinPayloads {
     return copied;
   }
 
+  /**
+   * Writes column {@code column} of build row {@code row} at output row {@code position} of a flat
+   * group, declares the window {@code [0, window)}, and returns the bytes copied. Only the exposed
+   * position is written: other rows keep what an earlier match or the batch reset left there, which
+   * the flat selection never reaches. Fixed-width kinds touch one row; a string column is reset
+   * first, because the UTF-8 append protocol keeps every offset of the window monotonic.
+   */
+  static long writeFlat(
+      JoinHashTable table,
+      RowBuffer.Kind kind,
+      int width,
+      int column,
+      int row,
+      int position,
+      ValueVector out,
+      int window,
+      MemoryMetrics metrics) {
+    RowBuffer chunk = table.payloadChunk(row);
+    long local = row & table.chunkMask;
+    boolean nullable = out.layout().nullable();
+    boolean isNull = nullable && !Validity.isValid(chunk.validity(column), local);
+    long copied;
+    if (kind == RowBuffer.Kind.STRING) {
+      out.resetForReuse();
+      out.setBaseAndCount(0, window);
+      MemorySegment ends = chunk.offsets(column);
+      long start = ends.get(SelectionEdits.LE_LONG, local << 3);
+      long length = ends.get(SelectionEdits.LE_LONG, (local + 1) << 3) - start;
+      out.appendUtf8(position, chunk.bytes(column), start, length);
+      if (isNull) {
+        out.setNull(position);
+      }
+      copied = length + 4;
+    } else {
+      out.setBaseAndCount(0, window);
+      VectorView view = out.openWriteView(position, position + 1);
+      if (isNull) {
+        view.setNull(0);
+      } else {
+        if (nullable) {
+          view.setValid(0);
+        }
+        writeValue(kind, width, chunk, column, local, view, 0);
+      }
+      copied = kind == RowBuffer.Kind.INTERNAL_ID ? 16 : width;
+    }
+    metrics.recordCopy(CopyReason.RESULT, copied);
+    return copied;
+  }
+
+  private static void writeValue(
+      RowBuffer.Kind kind,
+      int width,
+      RowBuffer chunk,
+      int column,
+      long local,
+      VectorView view,
+      int position) {
+    MemorySegment values = chunk.values(column);
+    switch (kind) {
+      case FIXED -> {
+        switch (width) {
+          case 8 -> view.setLong(position, values.get(SelectionEdits.LE_LONG, local << 3));
+          case 4 -> view.setInt(position, values.get(SelectionEdits.LE_INT, local << 2));
+          case 2 -> view.setShort(position, values.get(LE_SHORT, local << 1));
+          default -> view.setByte(position, values.get(ValueLayout.JAVA_BYTE, local));
+        }
+      }
+      case BOOLEAN -> view.setBoolean(position, values.get(ValueLayout.JAVA_BYTE, local) != 0);
+      case INTERNAL_ID ->
+          view.setId(
+              position,
+              values.get(SelectionEdits.LE_LONG, local << 3),
+              chunk.offsets(column).get(SelectionEdits.LE_LONG, local << 3));
+      case STRING -> throw new IllegalStateException("a string payload is not fixed-width");
+    }
+  }
+
   private static long writeFixed(
       JoinHashTable table,
       RowBuffer.Kind kind,
@@ -55,11 +134,9 @@ final class JoinPayloads {
       int count,
       ValueVector out,
       int window) {
+    // resetForReuse left every row of the window valid; only nulls are written.
     VectorView view = out.openWriteView(0, window);
     boolean nullable = view.layout().nullable();
-    if (nullable) {
-      view.fillAllValid();
-    }
     int mask = table.chunkMask;
     for (int i = 0; i < count; i++) {
       int row = rows[i];
@@ -70,24 +147,7 @@ final class JoinPayloads {
         view.setNull(position);
         continue;
       }
-      MemorySegment values = chunk.values(column);
-      switch (kind) {
-        case FIXED -> {
-          switch (width) {
-            case 8 -> view.setLong(position, values.get(SelectionEdits.LE_LONG, local << 3));
-            case 4 -> view.setInt(position, values.get(SelectionEdits.LE_INT, local << 2));
-            case 2 -> view.setShort(position, values.get(LE_SHORT, local << 1));
-            default -> view.setByte(position, values.get(ValueLayout.JAVA_BYTE, local));
-          }
-        }
-        case BOOLEAN -> view.setBoolean(position, values.get(ValueLayout.JAVA_BYTE, local) != 0);
-        case INTERNAL_ID ->
-            view.setId(
-                position,
-                values.get(SelectionEdits.LE_LONG, local << 3),
-                chunk.offsets(column).get(SelectionEdits.LE_LONG, local << 3));
-        case STRING -> throw new IllegalStateException("strings are written by writeStrings");
-      }
+      writeValue(kind, width, chunk, column, local, view, position);
     }
     return (long) (kind == RowBuffer.Kind.INTERNAL_ID ? 16 : width) * count;
   }
@@ -120,9 +180,6 @@ final class JoinPayloads {
     MemorySegment endOffsets = view.offsets();
     long base = view.base();
     boolean nullable = view.layout().nullable();
-    if (nullable) {
-      view.fillAllValid();
-    }
     int next = 0;
     for (int row = 0; row < window; row++) {
       if (next < count && positions[next] == row) {

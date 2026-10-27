@@ -14,7 +14,8 @@ import org.gradle.kotlin.dsl.register
  * Focused JMH microbenchmarks without a third-party plugin: a `jmh` source set that sees the main
  * classes, the pinned JMH annotation processor, and one bounded `jmhSmoke` task. The smoke options
  * are fixed so local runs stay within minutes and report time and allocation per operation; full
- * benchmark campaigns are maintainer-only. `jmhSmoke` is deliberately not part of `check`.
+ * benchmark campaigns are maintainer-only. `jmhSmoke` is deliberately not part of `check`, but
+ * `check` compiles the `jmh` sources so a benchmark cannot silently stop compiling.
  *
  * Select cases with `-Pjmh.include=<regex>`.
  */
@@ -39,6 +40,10 @@ class JmhPlugin : Plugin<Project> {
                 jmh.annotationProcessorConfigurationName,
                 libs.findLibrary("jmh-generator-annprocess").get(),
             )
+        }
+
+        project.tasks.named("check") {
+            dependsOn(jmh.classesTaskName)
         }
 
         project.tasks.register<JavaExec>("jmhSmoke") {

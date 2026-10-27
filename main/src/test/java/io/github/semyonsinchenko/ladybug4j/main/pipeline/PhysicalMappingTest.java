@@ -9,15 +9,22 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.planner.AccumulateType;
 import io.github.semyonsinchenko.ladybug4j.planner.FactorizationGroup;
 import io.github.semyonsinchenko.ladybug4j.planner.IndexAccessMode;
+import io.github.semyonsinchenko.ladybug4j.planner.JoinType;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperatorType;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalPlan;
+import io.github.semyonsinchenko.ladybug4j.planner.PlannerInvariantException;
 import io.github.semyonsinchenko.ladybug4j.planner.PrimaryKeyScan;
 import io.github.semyonsinchenko.ladybug4j.planner.ScanNodeTableType;
 import io.github.semyonsinchenko.ladybug4j.planner.Schema;
+import io.github.semyonsinchenko.ladybug4j.planner.SemiMaskPosition;
+import io.github.semyonsinchenko.ladybug4j.planner.SipDependency;
+import io.github.semyonsinchenko.ladybug4j.planner.SipDirection;
+import io.github.semyonsinchenko.ladybug4j.planner.SipInfo;
 import io.github.semyonsinchenko.ladybug4j.processor.ExpressionStageRegion;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalOperator;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalOperatorType;
@@ -366,6 +373,122 @@ class PhysicalMappingTest {
     } else {
       assertRejectedWithoutSideEffects(count.root(), "LBJ-processor-aggregate");
     }
+  }
+
+  /** The neighbour-property join of {@code NEIGHBOUR}, whose build root masks the probe scan. */
+  private static LogicalOperator.HashJoin maskedNeighbourJoin() {
+    LogicalOperator.HashJoin join =
+        (LogicalOperator.HashJoin)
+            find(
+                fixture.optimize(HashJoinPipelineTest.NEIGHBOUR).root(),
+                operator -> operator instanceof LogicalOperator.HashJoin);
+    assertNotNull(join);
+    assertInstanceOf(LogicalOperator.SemiMasker.class, join.build());
+    assertEquals(SipInfo.BUILD_TO_PROBE, join.sipInfo());
+    return join;
+  }
+
+  @Test
+  void aHashJoinKeyThatIsNotANodeInternalIdIsRejectedNamingTheKey() {
+    LogicalOperator.HashJoin join = maskedNeighbourJoin();
+    BoundExpression.PropertyExpression key = join.joinNodeIds().getFirst();
+    // The logical join admits only `_ID` properties; one typed as a value still must not map.
+    BoundExpression.PropertyExpression valueKey =
+        new BoundExpression.PropertyExpression(
+            key.propertyName(),
+            key.variableUniqueName(),
+            key.rawVariableName(),
+            LogicalType.INT64,
+            key.infos(),
+            key.alias(),
+            key.span());
+    LogicalOperator.HashJoin keyed =
+        new LogicalOperator.HashJoin(
+            List.of(valueKey),
+            JoinType.INNER,
+            SipInfo.NONE,
+            join.probe(),
+            ((LogicalOperator.SemiMasker) join.build()).child(),
+            join.alternatives(),
+            null);
+    UnsupportedFeatureException failure =
+        assertRejectedWithoutSideEffects(keyed, "LBJ-processor-hash-join");
+    assertTrue(
+        failure.getMessage().contains("HASH_JOIN key " + valueKey.render()), failure.getMessage());
+    assertTrue(failure.getMessage().contains("not a node internal ID"), failure.getMessage());
+    BoundExpression.PropertyExpression property =
+        new BoundExpression.PropertyExpression(
+            "name",
+            key.variableUniqueName(),
+            key.rawVariableName(),
+            LogicalType.STRING,
+            key.infos(),
+            null,
+            key.span());
+    assertThrows(
+        PlannerInvariantException.class,
+        () ->
+            new LogicalOperator.HashJoin(
+                List.of(property), join.probe(), join.build(), join.alternatives()),
+        "a property-keyed join cannot reach the mapper");
+  }
+
+  @Test
+  void aSemiMaskerWithoutATargetInTheOppositeSubtreeIsRejectedNamingIt() {
+    LogicalOperator.HashJoin join = maskedNeighbourJoin();
+    LogicalOperator.SemiMasker masker = (LogicalOperator.SemiMasker) join.build();
+    LogicalOperator.SemiMasker orphan =
+        new LogicalOperator.SemiMasker(
+            masker.keyType(),
+            masker.key(),
+            masker.nodeTableIds(),
+            List.of("no_such_rel"),
+            masker.child());
+    LogicalOperator.HashJoin orphaned =
+        new LogicalOperator.HashJoin(
+            join.joinNodeIds(),
+            join.joinType(),
+            join.sipInfo(),
+            join.probe(),
+            orphan,
+            join.alternatives(),
+            null);
+    UnsupportedFeatureException failure =
+        assertRejectedWithoutSideEffects(orphaned, "LBJ-processor-semi-masker");
+    assertTrue(
+        failure.getMessage().contains("SEMI_MASKER on " + masker.key().render()),
+        failure.getMessage());
+    assertTrue(failure.getMessage().contains("no EXTEND_NBR_NODE target"), failure.getMessage());
+  }
+
+  @Test
+  void aTargetMappedAfterItsMaskerIsRejectedNamingTheMaskerAndTarget() {
+    LogicalOperator.HashJoin join = maskedNeighbourJoin();
+    LogicalOperator.SemiMasker masker = (LogicalOperator.SemiMasker) join.build();
+    // Maskers on the build root, but the probe (holding the target) is mapped after the build.
+    SipInfo inconsistent =
+        new SipInfo(
+            SemiMaskPosition.ON_BUILD,
+            SipDependency.PROBE_DEPENDS_ON_BUILD,
+            SipDirection.BUILD_TO_PROBE);
+    LogicalOperator.HashJoin late =
+        new LogicalOperator.HashJoin(
+            join.joinNodeIds(),
+            join.joinType(),
+            inconsistent,
+            join.probe(),
+            masker,
+            join.alternatives(),
+            null);
+    UnsupportedFeatureException failure =
+        assertRejectedWithoutSideEffects(late, "LBJ-processor-semi-masker");
+    assertTrue(
+        failure.getMessage().contains("SEMI_MASKER on " + masker.key().render()),
+        failure.getMessage());
+    assertTrue(
+        failure.getMessage().contains("SCAN_NODE_TABLE")
+            && failure.getMessage().contains("is not mapped before its masker"),
+        failure.getMessage());
   }
 
   @Test

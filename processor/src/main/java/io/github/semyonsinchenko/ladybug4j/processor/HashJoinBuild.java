@@ -217,7 +217,8 @@ final class HashJoinBuild implements PhysicalOperator {
       this.tuples = new int[unflatKeyChunk == null ? 1 : unflatKeyChunk.capacity()];
       this.listStarts = new long[lists.size()];
       this.listCounts = new int[lists.size()];
-      this.partition = table.openPartition(worker.governor(), worker.workerIndex(), pipelineId());
+      this.partition =
+          table.openPartition(worker.governor(), worker.workerIndex(), pipelineId(), tuples.length);
     }
 
     private int pipelineId() {

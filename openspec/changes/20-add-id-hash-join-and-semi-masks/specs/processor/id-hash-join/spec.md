@@ -22,7 +22,7 @@ The physical mapper SHALL map a logical hash join with `INNER` join type whose k
 - **THEN** mapping fails with the stable hash-join diagnostic naming the key, and the memory governor and snapshot registry are unchanged
 
 #### Scenario: Non-inner join rejected
-- **WHEN** a plan containing a left, mark, semi, or anti hash join is mapped
+- **WHEN** a plan containing a left, mark, or count hash join is mapped
 - **THEN** mapping fails with the stable hash-join diagnostic naming the join type
 
 ### Requirement: Inner join result semantics
@@ -180,11 +180,11 @@ For build-to-probe SIP, the mask SHALL be produced on the build side and complet
 - **THEN** the build-side targeted scan starts only after the probe-side accumulate is finalized, and the probe reads the accumulated rows
 
 ### Requirement: SIP work reduction
-On inputs where the mask producer's side filters keys, a SIP plan SHALL perform strictly less targeted scan output or expanded edges than the same plan with its semi maskers removed, and SHALL return the same result.
+On inputs where the mask producer's side filters keys and the unmasked target does work, a SIP plan SHALL perform strictly less targeted scan output or expanded edges than the same plan with its semi maskers removed, and SHALL return the same result.
 
 #### Scenario: Benchmark SIP saves work
 - **WHEN** each executable benchmark hash-join fragment with a semi masker runs on the benchmark fixture database with and without its masks
-- **THEN** both return equal multisets, and the masked run reports fewer targeted scan rows or expanded edges on every fragment whose producer side filters keys
+- **THEN** both return equal multisets, and the masked run reports fewer targeted scan rows or expanded edges on every fragment whose producer side filters keys and whose unmasked target does work
 
 ### Requirement: Join and mask diagnostics
 The profile SHALL report per hash join: build rows, join table bytes, chosen variant, probe rows, matches, and flattened rows. Per semi masker it SHALL report set offsets and mask density, and per mask consumer the node groups and pages skipped and the rows or edges filtered. Explain SHALL show join keys, build and probe sides, and the SIP direction.

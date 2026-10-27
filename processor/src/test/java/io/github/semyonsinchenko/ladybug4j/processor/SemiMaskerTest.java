@@ -28,9 +28,9 @@ import org.junit.jupiter.api.Test;
  * The semi masker (task 4.1): it passes every batch through unchanged, selection form,
  * factorization, and multiplicity included; its merged mask is exactly the union of the worker
  * masks; a key spanning several tables gets one mask per named table holding only that table's
- * offsets; masks cannot be read before they are merged; and a steady-state batch stays within the
- * shell budget with no native allocation. Internal-ID keys are never null in this runtime, so no
- * null case exists.
+ * offsets; masks cannot be read before they are merged, nor by a target started before its
+ * producer; null keys set no bit; and a steady-state batch stays within the shell budget with no
+ * native allocation.
  */
 class SemiMaskerTest {
 
@@ -122,6 +122,11 @@ class SemiMaskerTest {
   }
 
   private SemiMasker masker(int id, PhysicalOperator child, long[] tables) {
+    return masker(id, child, tables, List.of());
+  }
+
+  private SemiMasker masker(
+      int id, PhysicalOperator child, long[] tables, List<Integer> targetIds) {
     long[] cardinalities = new long[tables.length];
     java.util.Arrays.fill(cardinalities, 1000);
     return new SemiMasker(
@@ -131,7 +136,7 @@ class SemiMaskerTest {
         new DataPos(0, 0),
         tables,
         cardinalities,
-        List.of(),
+        targetIds,
         "BUILD_TO_PROBE",
         new int[] {0, 1});
   }
@@ -214,6 +219,36 @@ class SemiMaskerTest {
     }
   }
 
+  @Test
+  void nullKeysSetNoBit() {
+    long[][][] script = batches(8, 100, 5);
+    TreeSet<Long> expected7 = new TreeSet<>();
+    for (long[][] batch : script) {
+      for (int row = 0; row < batch.length; row++) {
+        if (row % 3 == 0) {
+          batch[row] = null;
+        } else if (IdSource.selected(SelectionForm.INDEXED, row) && batch[row][0] == 7) {
+          expected7.add(batch[row][1]);
+        }
+      }
+    }
+    for (int threads : new int[] {1, 4}) {
+      IdSource source = new IdSource(0, script, batches(8, 1, 6), SelectionForm.INDEXED, false, 8);
+      SemiMasker masker = masker(1, source, new long[] {7});
+      TestPlans.CountingSink sink =
+          new TestPlans.CountingSink(2, masker, new int[] {0}, false, null);
+      run(
+          TestPlans.plan(DESCRIPTOR, source, masker, sink),
+          threads,
+          context -> {
+            SemiMasker.Masks masks = (SemiMasker.Masks) context.sharedState(1);
+            assertMask(expected7, masks.merged(7));
+            assertEquals(
+                expected7.size(), context.profile().get(QueryProfile.Metric.MASK_SET_OFFSETS, 1));
+          });
+    }
+  }
+
   private static void assertMask(TreeSet<Long> expected, SemiMask mask) {
     assertTrue(mask.isEnabled());
     assertEquals(expected.size(), mask.getNumMaskedNodes());
@@ -232,6 +267,59 @@ class SemiMaskerTest {
     masks.close();
     scope.close();
     assertEquals(0, governor.outstandingBytes());
+  }
+
+  /**
+   * A target pipeline resolves its masks when it starts. Started before its producer pipeline, or
+   * before the producer finalized, it fails with the invariant error instead of reading no mask or
+   * a partial one. Mapped plans order the producer first; this plan is hand-built.
+   */
+  @Test
+  void aTargetStartedBeforeItsMaskerFinalizesFailsWithTheInvariantError() {
+    long[][][] script = batches(2, 10, 7);
+    IdSource source = new IdSource(0, script, batches(2, 1, 8), SelectionForm.ALL, false, 2);
+    SemiMasker masker = masker(1, source, new long[] {7}, List.of(3));
+    TestPlans.CountingSink sink = new TestPlans.CountingSink(2, masker, new int[] {0}, false, null);
+    IdSource target = new IdSource(3, script, batches(2, 1, 9), SelectionForm.ALL, false, 2);
+    TestPlans.CountingSink targetSink =
+        new TestPlans.CountingSink(4, target, new int[] {0}, false, null);
+    Pipeline producer =
+        new Pipeline(0, List.of(source, masker, sink), List.of(), DESCRIPTOR, List.of());
+    Pipeline consumer =
+        new Pipeline(1, List.of(target, targetSink), List.of(producer), DESCRIPTOR, List.of());
+    PhysicalPlan plan =
+        new PhysicalPlan(
+            targetSink,
+            List.of(producer, consumer),
+            TestPlans.byId(List.of(source, masker, sink, target, targetSink)),
+            List.of("v"));
+    try (MemoryScope scope = MemoryScope.create("unordered", ScopeRole.QUERY)) {
+      ExecutionContext context =
+          TestPlans.context(governor, scope, ExecutionOptions.withThreads(1));
+      context.start(plan);
+      try {
+        assertEquals(List.of(1), java.util.Arrays.stream(context.maskersOf(3)).boxed().toList());
+        IllegalStateException unstarted =
+            assertThrows(
+                IllegalStateException.class,
+                () -> MaskBindings.resolve(context, context.maskersOf(3), new long[] {7}));
+        assertTrue(unstarted.getMessage().contains("operator 1"), unstarted.getMessage());
+        context.installSharedState(1, masker.createSharedState(context));
+        IllegalStateException unmerged =
+            assertThrows(
+                IllegalStateException.class,
+                () -> MaskBindings.resolve(context, context.maskersOf(3), new long[] {7}));
+        assertTrue(
+            unmerged.getMessage().contains("read before they were merged"), unmerged.getMessage());
+      } finally {
+        for (OperatorSharedState state : context.sharedStates()) {
+          if (state != null) {
+            state.close();
+          }
+        }
+      }
+    }
+    assertEquals(0, governor.outstandingBytes(), "mask words are released");
   }
 
   @Test

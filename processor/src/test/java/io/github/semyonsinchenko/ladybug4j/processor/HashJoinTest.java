@@ -25,14 +25,15 @@ import org.junit.jupiter.api.Timeout;
  * The hash-join build sink and probe operator over scripted internal-ID inputs (tasks 3.1, 3.3, and
  * 3.4): first-match output of an unflat key in every selection form, every duplicate of a flat key
  * across consecutive batches, multi-key cycle closure, equal offsets in different tables, list
- * payload groups, empty inputs, both table variants with one and four workers, the profile
- * counters, steady-state allocation of each probe shape, and cleanup after a row-limit,
- * memory-limit, probe, cancellation, or timeout failure. Every run checks that native bytes return
- * to the governor's baseline.
+ * payload groups, empty inputs, null keys, build multiplicity, both table variants with one and
+ * four workers, the profile counters, steady-state allocation of the build sink and each probe
+ * shape, and cleanup after a row-limit, memory-limit, probe, cancellation, or timeout failure.
+ * Every run checks that native bytes return to the governor's baseline.
  *
  * <p>Internal-ID vectors have no validity in this runtime ({@code VectorLayout.internalId()} is
- * non-nullable), so a null join key cannot reach the join; the build and probe still test validity
- * before using a key.
+ * non-nullable), so a null join key cannot reach the join from a plan; the null-key tests write
+ * into the test-only {@link JoinTestPlans#NULLABLE_ID} layout to drive the build and probe null
+ * paths.
  */
 class HashJoinTest {
 
@@ -103,6 +104,19 @@ class HashJoinTest {
     return rows;
   }
 
+  /**
+   * The bytes a probe copies for the rendered matches {@code key|number|label}: eight per INT64
+   * value and the label's bytes plus its four-byte offset per string.
+   */
+  private static long payloadBytes(List<String> matches) {
+    long bytes = 0;
+    for (String match : matches) {
+      String label = match.substring(match.lastIndexOf('|') + 1);
+      bytes += 8 + label.length() + 4;
+    }
+    return bytes;
+  }
+
   private static long probedKeys(long[][][] probe, SelectionForm form) {
     long count = 0;
     for (long[][] batch : probe) {
@@ -156,6 +170,10 @@ class HashJoinTest {
           assertEquals(probedKeys(probe, form), observed[1], label);
           assertEquals(expected.size(), observed[2], label);
           assertEquals(0, observed[3], "an unflat key flattens nothing: " + label);
+          assertEquals(
+              payloadBytes(expected),
+              profile.get(QueryProfile.Metric.BYTES_COPIED, 3),
+              "only build payloads are copied, never a probe column: " + label);
           assertTrue(profile.get(QueryProfile.Metric.JOIN_TABLE_BYTES, 1) > 0, label);
           if (counters == null) {
             counters = observed;
@@ -193,6 +211,130 @@ class HashJoinTest {
         assertEquals(2510, outcome.profile().get(QueryProfile.Metric.BATCHES, 4));
         assertEquals(3, outcome.profile().get(QueryProfile.Metric.PROBE_ROWS, 4));
       }
+    }
+  }
+
+  @Test
+  void oneDuplicateInADenseSingleTableBuildFallsBackToChainingAndKeepsEveryMatch() {
+    long[][][] build = {dense(7, 0, 1000), {JoinTestPlans.id(7, 42)}};
+    long[][][] probe = {
+      {JoinTestPlans.id(7, 41), JoinTestPlans.id(7, 42), JoinTestPlans.id(7, 43)}
+    };
+    PhysicalPlan plan = singleKey(build, probe, SelectionForm.ALL, true, true);
+    List<String> expected = expected(build, probe, SelectionForm.ALL, true);
+    assertEquals(
+        List.of("7:41|417|v7:41", "7:42|427|v7:42", "7:42|427|v7:42", "7:43|437|v7:43"), expected);
+    for (int threads : new int[] {1, 4}) {
+      JoinTestPlans.Outcome outcome = run(plan, options(threads, true));
+      assertEquals(expected, outcome.rows(), "threads=" + threads);
+      assertEquals("CHAINED", outcome.profile().joinVariant(1), "the duplicate fallback");
+      assertEquals(1001, outcome.profile().get(QueryProfile.Metric.BUILD_ROWS, 1));
+      assertEquals(4, outcome.profile().get(QueryProfile.Metric.MATCHES, 4));
+    }
+  }
+
+  @Test
+  void nullBuildKeysAreDiscardedAndNullProbeKeysMatchNothing() {
+    long[][][] build = {
+      {
+        JoinTestPlans.id(7, 0),
+        null,
+        JoinTestPlans.id(7, 2),
+        null,
+        JoinTestPlans.id(7, 4),
+        JoinTestPlans.id(7, 5)
+      }
+    };
+    long[][][] probe = {
+      {
+        null,
+        JoinTestPlans.id(7, 0),
+        JoinTestPlans.id(7, 1),
+        JoinTestPlans.id(7, 2),
+        null,
+        JoinTestPlans.id(7, 5)
+      }
+    };
+    List<String> expected = List.of("7:0|7|v7:0", "7:2|27|v7:2", "7:5|57|v7:5");
+    for (boolean flat : new boolean[] {false, true}) {
+      PhysicalPlan plan = singleKey(build, probe, SelectionForm.ALL, flat, true);
+      int join = flat ? 4 : 3;
+      for (boolean direct : new boolean[] {true, false}) {
+        String label = "flat=" + flat + " direct=" + direct;
+        JoinTestPlans.Outcome outcome = run(plan, options(1, direct));
+        assertEquals(expected, outcome.rows(), label);
+        assertEquals(direct ? "DIRECT" : "CHAINED", outcome.profile().joinVariant(1), label);
+        assertEquals(
+            4, outcome.profile().get(QueryProfile.Metric.BUILD_ROWS, 1), "nulls not built");
+        assertEquals(
+            4, outcome.profile().get(QueryProfile.Metric.PROBE_ROWS, join), "nulls not probed");
+        assertEquals(3, outcome.profile().get(QueryProfile.Metric.MATCHES, join), label);
+      }
+    }
+  }
+
+  @Test
+  void aNullFlatKeyDiscardsItsBuildBatchAndMatchesNothingOnTheProbe() {
+    long[][][] buildA = {dense(1, 0, 5), {JoinTestPlans.id(1, 0)}};
+    long[][][] buildB = {
+      {JoinTestPlans.id(2, 0), null, JoinTestPlans.id(2, 2)}, {JoinTestPlans.id(2, 7)}
+    };
+    long[][][] probeA = {{JoinTestPlans.id(1, 0), JoinTestPlans.id(1, 1), JoinTestPlans.id(1, 9)}};
+    long[][][] probeB = {{null, JoinTestPlans.id(2, 7), JoinTestPlans.id(2, 2)}};
+    PhysicalPlan plan =
+        JoinTestPlans.twoKeys(
+            new IdSource(0, buildA, buildB, SelectionForm.ALL, false, 2),
+            new IdSource(3, probeA, probeB, SelectionForm.ALL, false, 1));
+    for (boolean direct : new boolean[] {true, false}) {
+      JoinTestPlans.Outcome outcome = run(plan, options(1, direct));
+      assertEquals(List.of("1:0|2:2", "1:0|2:7", "1:1|2:2"), outcome.rows());
+      // Build: 5 unflat keys times the two non-null flat keys, plus (1:0, 2:7).
+      assertEquals(11, outcome.profile().get(QueryProfile.Metric.BUILD_ROWS, 2));
+      // Probe: three of the nine flattened tuples have a null second key.
+      assertEquals(6, outcome.profile().get(QueryProfile.Metric.PROBE_ROWS, 6));
+    }
+  }
+
+  /** A single-key join whose build batches pass through a multiplicity-setting operator. */
+  private static PhysicalPlan multipliedBuild(long[][][] build, long[][][] probe, boolean flat) {
+    IdSource source = IdSource.of(0, SelectionForm.ALL, true, build);
+    return JoinTestPlans.singleKey(
+        List.of(source, JoinTestPlans.multiplicity(1, source, 2)),
+        IdSource.of(3, SelectionForm.ALL, false, probe),
+        flat,
+        true,
+        JoinHashTable.MAX_ROWS,
+        JoinTestPlans.collector());
+  }
+
+  @Test
+  void aBuildMultiplicityAppendsEachTupleThatManyTimes() {
+    long[][][] build = {dense(7, 0, 10)};
+    long[][][] probe = {{JoinTestPlans.id(7, 3), JoinTestPlans.id(7, 11)}};
+    for (boolean direct : new boolean[] {true, false}) {
+      JoinTestPlans.Outcome outcome = run(multipliedBuild(build, probe, true), options(1, direct));
+      assertEquals(List.of("7:3|37|v7:3", "7:3|37|v7:3"), outcome.rows());
+      assertEquals(20, outcome.profile().get(QueryProfile.Metric.BUILD_ROWS, 2));
+      assertEquals("CHAINED", outcome.profile().joinVariant(2), "each key is stored twice");
+    }
+  }
+
+  /**
+   * Native {@code HashJoinBuild} appends a tuple once per unit of multiplicity, and native {@code
+   * matchUnFlatKey} keeps the first match, so an unflat probe key would silently drop the copies.
+   * The unique-key requirement turns that into the duplicate-key diagnostic instead.
+   */
+  @Test
+  void aBuildMultiplicityFailsAJoinThatNeedsUniqueKeys() {
+    long[][][] build = {dense(7, 0, 10)};
+    long[][][] probe = {{JoinTestPlans.id(7, 3)}};
+    for (boolean direct : new boolean[] {true, false}) {
+      QueryExecutionException failure =
+          assertThrows(
+              QueryExecutionException.class,
+              () -> run(multipliedBuild(build, probe, false), options(1, direct)));
+      assertEquals(QueryExecutionException.JOIN_DUPLICATE_KEY, failure.diagnosticId());
+      assertBalanced();
     }
   }
 
@@ -308,10 +450,30 @@ class HashJoinTest {
             true,
             5,
             JoinTestPlans.collector());
-    QueryExecutionException failure =
-        assertThrows(QueryExecutionException.class, () -> run(plan, options(2, true)));
-    assertEquals(QueryExecutionException.JOIN_ROW_LIMIT, failure.diagnosticId());
+    MemoryScope scope = MemoryScope.create("row-limit", ScopeRole.QUERY);
+    ExecutionContext context = TestPlans.context(governor, scope, options(2, true));
+    try (TaskScheduler scheduler = TaskScheduler.create(2)) {
+      QueryExecutionException failure =
+          assertThrows(
+              QueryExecutionException.class,
+              () -> new QueryProcessor(scheduler).execute(plan, context));
+      assertEquals(QueryExecutionException.JOIN_ROW_LIMIT, failure.diagnosticId());
+      JoinTestPlans.assertScopesReleased(scope);
+    } finally {
+      scope.close();
+    }
+    assertBalanced();
+  }
+
+  /** Every native byte, owner, and lease the governor saw was released exactly once. */
+  private void assertBalanced() {
+    MemoryMetrics.Snapshot metrics = governor.metrics().snapshot();
     assertEquals(0, governor.outstandingBytes());
+    assertTrue(metrics.ownersAllocated() > 0);
+    assertEquals(metrics.ownersAllocated(), metrics.ownersReleased(), "owners released once");
+    assertEquals(metrics.leasesRetained(), metrics.leasesReleased(), "leases released once");
+    assertEquals(0, metrics.ownersOutstanding());
+    assertEquals(0, metrics.leasesOutstanding());
   }
 
   @Test
@@ -362,7 +524,7 @@ class HashJoinTest {
         assertThrows(QueryExecutionException.class, () -> run(plan, options(4, true)));
     assertEquals(QueryExecutionException.FAILED, failure.diagnosticId());
     assertTrue(failure.getCause().getMessage().contains("injected"), failure.toString());
-    assertEquals(0, governor.outstandingBytes());
+    assertBalanced();
   }
 
   /** Passes its first batch, then waits for cancellation before pulling again. */
@@ -503,20 +665,20 @@ class HashJoinTest {
       probe[i] = JoinTestPlans.id(7, (i * 7L) % 3000);
     }
     return JoinTestPlans.singleKey(
-        List.of(IdSource.of(0, SelectionForm.ALL, false, dense(7, 0, 2000))),
+        List.of(IdSource.of(0, SelectionForm.ALL, true, dense(7, 0, 2000))),
         new IdSource(2, new long[][][] {probe}, null, SelectionForm.BITMASK, false, probeBatches),
         flat,
-        false,
+        true,
         JoinHashTable.MAX_ROWS,
         JoinTestPlans.counting());
   }
 
-  /** The heap bytes per extra output batch between a short and a long run of the same shape. */
-  private long bytesPerBatch(boolean flat, boolean direct) {
-    int join = flat ? 4 : 3;
-    ExecutionOptions options = options(1, direct);
-    PhysicalPlan few = budgetPlan(flat, 4);
-    PhysicalPlan many = budgetPlan(flat, 404);
+  /**
+   * The heap bytes per extra batch of operator {@code operator} between a short and a long run of
+   * the same shape, and the extra native owners of the long run.
+   */
+  private long[] perBatch(
+      PhysicalPlan few, PhysicalPlan many, ExecutionOptions options, int operator) {
     try (TaskScheduler scheduler = TaskScheduler.create(1)) {
       for (int i = 0; i < 5; i++) {
         runAll(few, options, scheduler);
@@ -524,20 +686,34 @@ class HashJoinTest {
       }
       long owners = governor.metrics().snapshot().ownersAllocated();
       long before = scheduler.workerAllocatedBytes();
-      long fewBatches = runAll(few, options, scheduler).get(QueryProfile.Metric.BATCHES, join);
+      long fewBatches = runAll(few, options, scheduler).get(QueryProfile.Metric.BATCHES, operator);
       long small = scheduler.workerAllocatedBytes() - before;
       long fewOwners = governor.metrics().snapshot().ownersAllocated() - owners;
       owners = governor.metrics().snapshot().ownersAllocated();
       before = scheduler.workerAllocatedBytes();
-      long manyBatches = runAll(many, options, scheduler).get(QueryProfile.Metric.BATCHES, join);
+      QueryProfile profile = runAll(many, options, scheduler);
+      long manyBatches = profile.get(QueryProfile.Metric.BATCHES, operator);
       long large = scheduler.workerAllocatedBytes() - before;
       long manyOwners = governor.metrics().snapshot().ownersAllocated() - owners;
-      assertEquals(fewOwners, manyOwners, "no native allocation per probe batch");
-      // A flat key emits one batch per match, so output batches are counted, not input batches.
       long batches = manyBatches - fewBatches;
-      assertTrue(batches >= 400, "batches " + batches);
-      return Math.max(0, (large - small) / batches);
+      assertTrue(batches >= 200, "batches " + batches);
+      return new long[] {Math.max(0, (large - small) / batches), manyOwners - fewOwners};
     }
+  }
+
+  /** The probe's heap bytes per extra output batch; checks the variant and no native allocation. */
+  private long bytesPerBatch(boolean flat, boolean direct) {
+    // A flat key emits one batch per match, so output batches are counted, not input batches.
+    int join = flat ? 4 : 3;
+    ExecutionOptions options = options(1, direct);
+    try (TaskScheduler scheduler = TaskScheduler.create(1)) {
+      assertEquals(
+          direct ? "DIRECT" : "CHAINED",
+          runAll(budgetPlan(flat, 1), options, scheduler).joinVariant(1));
+    }
+    long[] measured = perBatch(budgetPlan(flat, 4), budgetPlan(flat, 404), options, join);
+    assertEquals(0, measured[1], "no native allocation per probe batch");
+    return measured[0];
   }
 
   @Test
@@ -545,9 +721,50 @@ class HashJoinTest {
     long budget = 3 * OperatorLocalState.BATCH_SHELL_BUDGET_BYTES;
     long direct = bytesPerBatch(false, true);
     long chained = bytesPerBatch(false, false);
-    long flat = bytesPerBatch(true, false);
+    long flatChained = bytesPerBatch(true, false);
+    long flatDirect = bytesPerBatch(true, true);
     assertTrue(direct <= budget, "direct: " + direct + " bytes per batch, budget " + budget);
     assertTrue(chained <= budget, "chained: " + chained + " bytes per batch, budget " + budget);
-    assertTrue(flat <= budget, "flat key: " + flat + " bytes per batch, budget " + budget);
+    assertTrue(
+        flatChained <= budget, "flat key, chained: " + flatChained + " bytes, budget " + budget);
+    assertTrue(
+        flatDirect <= budget, "flat key, direct: " + flatDirect + " bytes, budget " + budget);
+  }
+
+  /**
+   * A build of {@code buildBatches} batches of 2048 keys and no probe batch. Repeated keys need a
+   * flat probe key, which does not require unique build keys.
+   */
+  private PhysicalPlan buildBudgetPlan(boolean payloads, int buildBatches) {
+    return JoinTestPlans.singleKey(
+        List.of(
+            new IdSource(
+                0,
+                new long[][][] {dense(7, 0, 2048)},
+                null,
+                SelectionForm.ALL,
+                payloads,
+                buildBatches)),
+        new IdSource(2, probeBatches(), null, SelectionForm.ALL, false, 0),
+        true,
+        payloads,
+        JoinHashTable.MAX_ROWS,
+        JoinTestPlans.counting());
+  }
+
+  @Test
+  @Timeout(300)
+  void theBuildSinkStaysWithinTheShellBudgetPerBatch() {
+    // 2^19-row chunks hold all 204 * 2048 rows of the long run: no batch crosses a chunk.
+    ExecutionOptions options = options(1, true).withJoinChunkShift(19);
+    long budget = 3 * OperatorLocalState.BATCH_SHELL_BUDGET_BYTES;
+    long[] keys = perBatch(buildBudgetPlan(false, 4), buildBudgetPlan(false, 204), options, 1);
+    assertTrue(keys[0] <= budget, "keys only: " + keys[0] + " bytes per batch, budget " + budget);
+    assertEquals(0, keys[1], "no native allocation within one chunk");
+    long[] payloads = perBatch(buildBudgetPlan(true, 4), buildBudgetPlan(true, 204), options, 1);
+    assertTrue(
+        payloads[0] <= budget, "payloads: " + payloads[0] + " bytes per batch, budget " + budget);
+    // Only the string payload bytes grow inside the chunk, geometrically: about 16 KiB to 4 MiB.
+    assertTrue(payloads[1] <= 10, "string payload growths: " + payloads[1]);
   }
 }

@@ -34,7 +34,7 @@ import org.junit.jupiter.api.Test;
  * neighbour-property, multi-key, and stacked shapes; mask edges for build-to-probe and
  * probe-to-build SIP; explain goldens; equal results and counters with one and four workers; and,
  * for every benchmark fragment with a semi masker, equal results with and without its masks and
- * less targeted scan or expansion work wherever a mask removed something.
+ * strictly less work on its targets wherever a masker leaves part of its key domain unset.
  */
 class HashJoinPipelineTest {
 
@@ -335,60 +335,91 @@ class HashJoinPipelineTest {
     return current instanceof LogicalOperator.Accumulate accumulate ? accumulate.child() : probe;
   }
 
-  private static long targetedWork(PhysicalPlan plan, QueryProfile profile) {
-    long work = 0;
-    for (PhysicalOperator scan : operators(plan, PhysicalOperatorType.SCAN_NODE_TABLE)) {
-      work += profile.get(QueryProfile.Metric.OUTPUT_ROWS, scan.id());
-    }
-    for (PhysicalOperator extend : operators(plan, PhysicalOperatorType.SCAN_REL_TABLE)) {
-      work += profile.get(QueryProfile.Metric.EXPANSIONS, extend.id());
-    }
-    return work;
+  /** The rows a targeted scan emits or the edges a targeted extension expands. */
+  private static long targetWork(PhysicalOperator target, QueryProfile profile) {
+    return switch (target.type()) {
+      case SCAN_NODE_TABLE -> profile.get(QueryProfile.Metric.OUTPUT_ROWS, target.id());
+      case SCAN_REL_TABLE -> profile.get(QueryProfile.Metric.EXPANSIONS, target.id());
+      default -> throw new AssertionError("not a mask target: " + target.type());
+    };
   }
 
-  private static long maskEffect(PhysicalPlan plan, QueryProfile profile) {
-    long effect = 0;
-    for (int id = 0; id < plan.operatorCount(); id++) {
-      effect += profile.get(QueryProfile.Metric.MASK_GROUPS_SKIPPED, id);
-      effect += profile.get(QueryProfile.Metric.MASK_PAGES_SKIPPED, id);
-      effect += profile.get(QueryProfile.Metric.MASK_ROWS_FILTERED, id);
-      effect += profile.get(QueryProfile.Metric.MASK_EDGES_FILTERED, id);
+  /**
+   * The operator of the mask-free plan that corresponds to {@code target}: removing maskers and the
+   * probe-to-build accumulate leaves each target's own description unchanged.
+   */
+  private static PhysicalOperator counterpart(PhysicalPlan unmasked, PhysicalOperator target) {
+    PhysicalOperator found = null;
+    for (PhysicalOperator candidate : operators(unmasked, target.type())) {
+      if (candidate.describe().equals(target.describe())) {
+        assertTrue(found == null, "ambiguous counterpart of " + target.describe());
+        found = candidate;
+      }
     }
-    return effect;
+    assertNotNull(found, "no counterpart of " + target.describe() + "\n" + unmasked.explain());
+    return found;
   }
 
   @Test
   void everyBenchmarkSipFragmentReturnsTheSameRowsWithLessTargetedWork() {
     int fragmentsWithMasks = 0;
-    int reduced = 0;
+    int filteringMaskers = 0;
     for (BenchmarkFragmentEquivalenceTest.Fragment fragment :
         BenchmarkFragmentEquivalenceTest.fragments(fixture)) {
       PhysicalPlan masked = fixture.mapFragment(fragment.root());
-      if (operators(masked, PhysicalOperatorType.SEMI_MASKER).isEmpty()) {
+      List<PhysicalOperator> maskers = operators(masked, PhysicalOperatorType.SEMI_MASKER);
+      if (maskers.isEmpty()) {
         continue;
       }
       fragmentsWithMasks++;
       PhysicalPlan unmasked = fixture.mapFragment(strip(fragment.root()));
-      PipelineFixture.Run with = fixture.execute(masked, ExecutionOptions.withThreads(4));
-      PipelineFixture.Run without = fixture.execute(unmasked, ExecutionOptions.withThreads(4));
-      assertEquals(sorted(without), sorted(with), fragment.label());
-      long withWork = targetedWork(masked, with.profile());
-      long withoutWork = targetedWork(unmasked, without.profile());
-      assertTrue(withWork <= withoutWork, fragment.label() + ": " + withWork + " > " + withoutWork);
-      for (PhysicalOperator masker : operators(masked, PhysicalOperatorType.SEMI_MASKER)) {
-        long set = with.profile().get(QueryProfile.Metric.MASK_SET_OFFSETS, masker.id());
-        long domain = with.profile().get(QueryProfile.Metric.MASK_DOMAIN, masker.id());
-        assertTrue(set <= domain && domain > 0, fragment.label() + " masker #" + masker.id());
-      }
-      if (maskEffect(masked, with.profile()) > 0) {
-        assertTrue(
-            withWork < withoutWork,
-            fragment.label() + ": a mask removed work, so the targets did strictly less");
-        reduced++;
+      for (int threads : new int[] {1, 4}) {
+        String label = fragment.label() + " with " + threads + " workers";
+        PipelineFixture.Run with = fixture.execute(masked, ExecutionOptions.withThreads(threads));
+        PipelineFixture.Run without =
+            fixture.execute(unmasked, ExecutionOptions.withThreads(threads));
+        assertEquals(sorted(without), sorted(with), label);
+        for (PhysicalOperator operator : maskers) {
+          SemiMasker masker = (SemiMasker) operator;
+          long set = with.profile().get(QueryProfile.Metric.MASK_SET_OFFSETS, masker.id());
+          long domain = with.profile().get(QueryProfile.Metric.MASK_DOMAIN, masker.id());
+          assertTrue(set <= domain && domain > 0, label + " masker #" + masker.id());
+          long withWork = 0;
+          long withoutWork = 0;
+          for (int target : masker.targetIds()) {
+            PhysicalOperator physical = masked.operator(target);
+            long maskedWork = targetWork(physical, with.profile());
+            long unmaskedWork = targetWork(counterpart(unmasked, physical), without.profile());
+            assertTrue(
+                maskedWork <= unmaskedWork,
+                label + " target #" + target + ": " + maskedWork + " > " + unmaskedWork);
+            withWork += maskedWork;
+            withoutWork += unmaskedWork;
+          }
+          // A target the mask-free plan never reaches (its input is empty) cannot do less.
+          if (set < domain && withoutWork > 0) {
+            assertTrue(
+                withWork < withoutWork,
+                label
+                    + " masker #"
+                    + masker.id()
+                    + " sets "
+                    + set
+                    + " of "
+                    + domain
+                    + " offsets, so its targets must do strictly less: "
+                    + withWork
+                    + " vs "
+                    + withoutWork);
+            if (threads == 1) {
+              filteringMaskers++;
+            }
+          }
+        }
       }
     }
     assertTrue(fragmentsWithMasks >= 25, "SIP fragments: " + fragmentsWithMasks);
-    assertTrue(reduced >= 20, "fragments with less targeted work: " + reduced);
+    assertTrue(filteringMaskers >= 25, "maskers that did strictly less: " + filteringMaskers);
   }
 
   @Test

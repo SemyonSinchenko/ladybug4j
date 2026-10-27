@@ -209,6 +209,14 @@ public final class PhysicalMapper {
         throw SemiMasker.reject(
             "SEMI_MASKER on " + masker.key().render() + ": " + unresolved.getMessage());
       }
+      if (targets.isEmpty()) {
+        throw SemiMasker.reject(
+            "SEMI_MASKER on "
+                + masker.key().render()
+                + ": no "
+                + masker.targetType()
+                + " target in the opposite subtree of its join");
+      }
       List<LogicalOperator> instances = new ArrayList<>();
       for (int target : targets) {
         instances.add(preorder.get(target));
@@ -880,6 +888,10 @@ public final class PhysicalMapper {
    * Cuts the tree at sinks, adds the mask edges (a target's pipeline depends on its masker's), and
    * orders the pipelines by a depth-first walk over the dependencies in native order, structural
    * ones first (design D14).
+   *
+   * <p>A resolved masker's pipeline ends at its join's build sink or accumulate collector, and its
+   * targets lie in the opposite subtree of that join, so a mask edge never joins a pipeline to
+   * itself or closes a cycle; either would be a mapper defect, reported as an invariant violation.
    */
   private List<Pipeline> pipelines(PhysicalOperator rootSink) {
     Draft[] owner = new Draft[operators.size()];
@@ -892,7 +904,7 @@ public final class PhysicalMapper {
       for (int target : masker.targetIds()) {
         Draft consumer = owner[target];
         if (consumer == producer) {
-          throw SemiMasker.reject(
+          throw new PlannerInvariantException(
               "SEMI_MASKER #"
                   + masker.id()
                   + " and its target #"
@@ -940,7 +952,7 @@ public final class PhysicalMapper {
       return;
     }
     if (draft.visiting) {
-      throw SemiMasker.reject(
+      throw new PlannerInvariantException(
           "SEMI_MASKER dependencies form a cycle through the pipeline of #" + draft.sink.id());
     }
     draft.visiting = true;

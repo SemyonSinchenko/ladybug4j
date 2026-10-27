@@ -231,6 +231,19 @@ final class HashJoinProbe implements PhysicalOperator {
           window,
           metrics);
     }
+
+    final long writeFlatPayload(int column, int row, int position, int window) {
+      return JoinPayloads.writeFlat(
+          table,
+          payloadKinds[column],
+          payloadWidths[column],
+          column,
+          row,
+          position,
+          payloadVectors[column],
+          window,
+          metrics);
+    }
   }
 
   /** Native {@code getMatchedTuplesForUnFlatKey}: first match per selected key position. */
@@ -279,9 +292,10 @@ final class HashJoinProbe implements PhysicalOperator {
                 worker.governor(),
                 worker.scope());
         scratchChunk.setVector(0, hashVector);
+        // The equality kernel requires both key vectors to share one layout.
         ValueVector idVector =
             ValueVector.allocate(
-                VectorLayout.internalId(),
+                keyVector.layout(),
                 capacity,
                 scratchChunk.state(),
                 worker.governor(),
@@ -431,14 +445,18 @@ final class HashJoinProbe implements PhysicalOperator {
           active++;
         }
       }
+      if (active == 0) {
+        return probed;
+      }
+      // One write view and one read view per batch, however long the chains are.
+      VectorView gathered = buildKeys.openWriteView(0, buildKeys.capacity());
+      VectorView equalView = equal.view();
       while (active > 0) {
-        VectorView gathered = buildKeys.openWriteView(0, active);
         for (int j = 0; j < active; j++) {
           int row = activeRows[j];
           gathered.setId(j, table.keyTableId(0, row), table.keyOffset(0, row));
           probePositions.setAtIndex(SelectionEdits.LE_INT, j, activePositions[j]);
         }
-        VectorView equalView = equal.view();
         VectorKeyEquality.equalsAt(
             PhysicalTypeId.INTERNAL_ID,
             keyVector,
@@ -523,8 +541,6 @@ final class HashJoinProbe implements PhysicalOperator {
     private final long[] keyTables;
     private final long[] keyOffsets;
     private final int[] matches;
-    private final int[] oneRow = new int[1];
-    private final int[] onePosition = new int[1];
     private final DataChunk flatGroup;
     private final DataChunk[] listChunks;
     private final ValueVector[][] listVectors;
@@ -642,17 +658,14 @@ final class HashJoinProbe implements PhysicalOperator {
       if (flatGroup != null && !flatGroupSingleState) {
         flatGroup.reset(1);
       }
-      oneRow[0] = row;
       long copied = 0;
       for (int c = 0; c < payloadVectors.length; c++) {
         DataChunk chunk = payloadChunks[c];
         if (chunk == flatGroup) {
-          onePosition[0] = 0;
-          copied += writePayload(c, oneRow, onePosition, 1, 1);
+          copied += writeFlatPayload(c, row, 0, 1);
         } else {
           SelectionVector selection = chunk.state().selection();
-          onePosition[0] = selection.lastPosition();
-          copied += writePayload(c, oneRow, onePosition, 1, selection.domainCount());
+          copied += writeFlatPayload(c, row, selection.lastPosition(), selection.domainCount());
         }
       }
       for (int g = 0; g < listChunks.length; g++) {

@@ -9,7 +9,6 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.ScratchBuffers;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import io.github.semyonsinchenko.ladybug4j.function.string.StringKernels;
-import io.github.semyonsinchenko.ladybug4j.storage.SystemConfig;
 import java.lang.foreign.MemorySegment;
 import java.util.ArrayList;
 import java.util.List;
@@ -129,15 +128,19 @@ final class JoinHashTable implements OperatorSharedState {
     return StringKernels.combineHashScalar(previous, keyHash);
   }
 
-  /** Opens one worker's partition in its own {@code SINK} scope. */
-  Partition openPartition(MemoryGovernor governor, int workerIndex, int pipeline) {
+  /**
+   * Opens one worker's partition in its own {@code SINK} scope; {@code batchCapacity} bounds the
+   * tuples of one {@link Partition#append} call.
+   */
+  Partition openPartition(
+      MemoryGovernor governor, int workerIndex, int pipeline, int batchCapacity) {
     pipelineId = pipeline;
     MemoryScope scope =
         context
             .queryScope()
             .createChild("hash-join-" + operatorId + "-worker-" + workerIndex, ScopeRole.SINK);
     try {
-      return new Partition(this, governor, scope);
+      return new Partition(this, governor, scope, batchCapacity);
     } catch (RuntimeException | Error failure) {
       RuntimeException closeFailure = Cleanup.close(scope, null);
       if (closeFailure != null) {
@@ -474,6 +477,7 @@ final class JoinHashTable implements OperatorSharedState {
     private final RowBuffer[] lists;
     private final int[][] segmentPositions;
     private final int[] identity;
+    private final int batchCapacity;
     private final int[][] listChunkOf;
     private final int[][] listPositions = new int[1][];
     private Chunk current;
@@ -484,7 +488,11 @@ final class JoinHashTable implements OperatorSharedState {
     private boolean mixedTables;
     private boolean closed;
 
-    private Partition(JoinHashTable table, MemoryGovernor governor, MemoryScope scope) {
+    private Partition(
+        JoinHashTable table, MemoryGovernor governor, MemoryScope scope, int batchCapacity) {
+      if (batchCapacity < 1) {
+        throw new IllegalArgumentException("batch capacity must be positive: " + batchCapacity);
+      }
       this.table = table;
       this.governor = governor;
       this.scope = scope;
@@ -497,7 +505,8 @@ final class JoinHashTable implements OperatorSharedState {
         listChunkOf[g] = new int[table.listLayouts.get(g).size()];
       }
       int payloadCount = table.payloadLayouts.size();
-      this.segmentPositions = new int[payloadCount][SystemConfig.DEFAULT_VECTOR_CAPACITY];
+      this.segmentPositions = new int[payloadCount][batchCapacity];
+      this.batchCapacity = batchCapacity;
       this.identity = new int[payloadCount];
       for (int c = 0; c < payloadCount; c++) {
         identity[c] = c;
@@ -522,10 +531,10 @@ final class JoinHashTable implements OperatorSharedState {
     }
 
     /**
-     * Appends {@code count} build tuples, at most one batch capacity. Tuple {@code t} reads key
-     * {@code k} at {@code keyFlat[k]} when that is non-negative and at {@code tuples[t]} otherwise;
-     * payloads likewise through {@code payloadFlat}. Every tuple references this batch's lists
-     * {@code (listStarts[g], listCounts[g])}.
+     * Appends {@code count} build tuples, at most the partition's batch capacity. Tuple {@code t}
+     * reads key {@code k} at {@code keyFlat[k]} when that is non-negative and at {@code tuples[t]}
+     * otherwise; payloads likewise through {@code payloadFlat}. Every tuple references this batch's
+     * lists {@code (listStarts[g], listCounts[g])}.
      */
     void append(
         VectorView[] keys,
@@ -536,6 +545,10 @@ final class JoinHashTable implements OperatorSharedState {
         int count,
         long[] listStarts,
         int[] listCounts) {
+      if (count > batchCapacity) {
+        throw new IllegalArgumentException(
+            count + " build tuples exceed the batch capacity " + batchCapacity);
+      }
       int done = 0;
       while (done < count) {
         Chunk chunk = writableChunk();

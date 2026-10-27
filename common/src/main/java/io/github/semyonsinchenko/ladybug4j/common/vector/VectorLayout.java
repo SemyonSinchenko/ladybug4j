@@ -85,9 +85,19 @@ public final class VectorLayout {
     return new VectorLayout(Form.UTF8, 0, nullable, null);
   }
 
-  /** A layout for internal identifiers as named uint64 table-ID and offset components. */
+  /**
+   * A layout for internal identifiers as named uint64 table-ID and offset components; non-nullable.
+   */
   public static VectorLayout internalId() {
-    return new VectorLayout(Form.INTERNAL_ID, 0, false, null);
+    return internalId(false);
+  }
+
+  /**
+   * A layout for internal identifiers as named uint64 table-ID and offset components. A nullable
+   * layout carries an Arrow-polarity validity bitmap.
+   */
+  public static VectorLayout internalId(boolean nullable) {
+    return new VectorLayout(Form.INTERNAL_ID, 0, nullable, null);
   }
 
   /**

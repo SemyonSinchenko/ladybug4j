@@ -12,6 +12,7 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
+import java.io.ByteArrayOutputStream;
 import java.lang.foreign.MemorySegment;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -22,12 +23,17 @@ import java.util.concurrent.atomic.AtomicInteger;
  * Test-only plans around the hash join: a scripted internal-ID source, the two-pipeline plans of a
  * single-key join (unflat or flattened probe key, flat payloads), a two-key join, and a join whose
  * build side carries a list payload group, plus an executor returning rendered rows.
+ *
+ * <p>A {@code null} row of an ID script is a null key. Operators of this stage never produce a null
+ * internal ID, so a script with null rows writes into {@link #NULLABLE_ID} vectors to drive the
+ * join's null-key paths.
  */
 final class JoinTestPlans {
 
   static final VectorLayout INT64 = VectorLayout.fixedWidth(8, true);
   static final VectorLayout STRING = VectorLayout.utf8(true);
   static final VectorLayout ID = VectorLayout.internalId();
+  static final VectorLayout NULLABLE_ID = VectorLayout.internalId(true);
 
   private JoinTestPlans() {}
 
@@ -42,7 +48,9 @@ final class JoinTestPlans {
    * Batch {@code b} writes {@code script[b][row]} into chunk 0 slot 0 under the configured
    * selection form (ALL, INDEXED every second row, BITMASK every third row) and, when {@code
    * second} is set, {@code second[b][row]} into chunk 1 slot 0 under ALL. With payloads, chunk 0
-   * slot 1 holds {@code offset * 10 + tableId} and slot 2 the string {@code v<tableId>:<offset>}.
+   * slot 1 holds {@code offset * 10 + tableId} and slot 2 the string {@code v<tableId>:<offset>}
+   * (zero and the empty string for a null key). Labels are encoded once, so a batch allocates no
+   * heap object per row.
    */
   static final class IdSource implements PhysicalOperator {
     final int id;
@@ -51,6 +59,9 @@ final class JoinTestPlans {
     final SelectionForm form;
     final boolean payloads;
     final int total;
+    private final VectorLayout idLayout;
+    private final MemorySegment[] labelBytes;
+    private final int[][] labelEnds;
 
     IdSource(
         int id,
@@ -65,6 +76,29 @@ final class JoinTestPlans {
       this.form = form;
       this.payloads = payloads;
       this.total = total;
+      this.idLayout = hasNull(script) || (second != null && hasNull(second)) ? NULLABLE_ID : ID;
+      this.labelBytes = new MemorySegment[script.length];
+      this.labelEnds = new int[script.length][];
+      for (int b = 0; payloads && b < script.length; b++) {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        labelEnds[b] = new int[script[b].length];
+        for (int i = 0; i < script[b].length; i++) {
+          bytes.writeBytes(script[b][i] == null ? new byte[0] : label(script[b][i]));
+          labelEnds[b][i] = bytes.size();
+        }
+        labelBytes[b] = MemorySegment.ofArray(bytes.toByteArray());
+      }
+    }
+
+    private static boolean hasNull(long[][][] batches) {
+      for (long[][] batch : batches) {
+        for (long[] row : batch) {
+          if (row == null) {
+            return true;
+          }
+        }
+      }
+      return false;
     }
 
     static IdSource of(int id, SelectionForm form, boolean payloads, long[][]... batches) {
@@ -110,11 +144,11 @@ final class JoinTestPlans {
       AtomicInteger next =
           ((TestPlans.NumberSource.Counter) worker.execution().sharedState(id)).next;
       DataChunk chunk = worker.chunk(0);
-      ValueVector ids = install(worker, chunk, 0, ID);
+      ValueVector ids = install(worker, chunk, 0, idLayout);
       ValueVector numbers = payloads ? install(worker, chunk, 1, INT64) : null;
       ValueVector strings = payloads ? install(worker, chunk, 2, STRING) : null;
       DataChunk secondChunk = second != null ? worker.chunk(1) : null;
-      ValueVector secondIds = second != null ? install(worker, secondChunk, 0, ID) : null;
+      ValueVector secondIds = second != null ? install(worker, secondChunk, 0, idLayout) : null;
       return new StreamingState(id, worker) {
         @Override
         boolean next() {
@@ -131,11 +165,9 @@ final class JoinTestPlans {
           if (payloads) {
             VectorView values = numbers.openWriteView(0, rows.length);
             for (int i = 0; i < rows.length; i++) {
-              values.setLong(i, rows[i][1] * 10 + rows[i][0]);
+              values.setLong(i, rows[i] == null ? 0 : rows[i][1] * 10 + rows[i][0]);
             }
-            for (int i = 0; i < rows.length; i++) {
-              strings.appendUtf8(i, label(rows[i]));
-            }
+            writeLabels(strings, batch, rows.length);
           }
           select(chunk, rows.length);
           if (second != null) {
@@ -152,9 +184,28 @@ final class JoinTestPlans {
       return ("v" + row[0] + ":" + row[1]).getBytes(StandardCharsets.UTF_8);
     }
 
+    private void writeLabels(ValueVector strings, int batch, int rows) {
+      MemorySegment bytes = labelBytes[batch];
+      long cursor = strings.reserveUtf8(0, bytes.byteSize());
+      VectorView view = strings.openWriteView(0, rows);
+      MemorySegment.copy(bytes, 0, view.data(), cursor, bytes.byteSize());
+      MemorySegment ends = view.offsets();
+      for (int i = 0; i < rows; i++) {
+        ends.set(
+            SelectionEdits.LE_INT,
+            (long) (view.base() + i + 1) << 2,
+            (int) cursor + labelEnds[batch][i]);
+      }
+      strings.commitUtf8(0, rows);
+    }
+
     private static void writeIds(VectorView view, long[][] rows) {
       for (int i = 0; i < rows.length; i++) {
-        view.setId(i, rows[i][0], rows[i][1]);
+        if (rows[i] == null) {
+          view.setNull(i);
+        } else {
+          view.setId(i, rows[i][0], rows[i][1]);
+        }
       }
     }
 
@@ -187,6 +238,66 @@ final class JoinTestPlans {
     @Override
     public String describe() {
       return "ids";
+    }
+  }
+
+  /** Passes every batch through after setting the result set's multiplicity. */
+  static PhysicalOperator multiplicity(int id, PhysicalOperator child, long multiplicity) {
+    return new PhysicalOperator() {
+      @Override
+      public int id() {
+        return id;
+      }
+
+      @Override
+      public PhysicalOperatorType type() {
+        return PhysicalOperatorType.FILTER;
+      }
+
+      @Override
+      public List<PhysicalOperator> children() {
+        return List.of(child);
+      }
+
+      @Override
+      public OperatorLocalState createLocalState(WorkerContext worker, OperatorLocalState input) {
+        return new StreamingState(id, worker) {
+          @Override
+          boolean next() {
+            if (!input.getNextTuple()) {
+              return false;
+            }
+            worker.resultSet().setMultiplicity(multiplicity);
+            return true;
+          }
+        };
+      }
+
+      @Override
+      public String describe() {
+        return "multiplicity=" + multiplicity;
+      }
+    };
+  }
+
+  /**
+   * Asserts that every scope below {@code query} has closed with no owner or lease left: the
+   * execution released its buffers itself, before the query scope's own close could sweep them.
+   */
+  static void assertScopesReleased(MemoryScope query) {
+    for (MemoryScope child : query.children()) {
+      if (!child.isClosed() || child.registeredOwners() != 0 || child.registeredLeases() != 0) {
+        throw new AssertionError(
+            "scope "
+                + child.name()
+                + " closed="
+                + child.isClosed()
+                + " owners="
+                + child.registeredOwners()
+                + " leases="
+                + child.registeredLeases());
+      }
+      assertScopesReleased(child);
     }
   }
 

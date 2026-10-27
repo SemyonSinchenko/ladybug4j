@@ -28,7 +28,7 @@ This change makes the benchmark-required hash join explicit and narrow: equi-joi
 
 ## Non-goals
 
-- No joins on non-ID keys, outer/mark/semi/anti joins, or spilling. They remain placeholders with stable diagnostics.
+- No joins on non-ID keys, left/mark/count joins, or spilling. They remain placeholders with stable diagnostics.
 - No codegen of build/probe internals. Stage 21 may fuse key and hash computation feeding the sink, but never the table mutation itself.
 
 ## Acceptance

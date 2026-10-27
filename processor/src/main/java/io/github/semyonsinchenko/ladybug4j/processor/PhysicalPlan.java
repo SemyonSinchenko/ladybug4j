@@ -2,6 +2,7 @@ package io.github.semyonsinchenko.ladybug4j.processor;
 
 import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 /**
@@ -115,7 +116,7 @@ public final class PhysicalPlan {
         String masked =
             maskersByTarget[operator.id()].length == 0
                 ? ""
-                : " maskedBy=" + java.util.Arrays.toString(maskersByTarget[operator.id()]);
+                : " maskedBy=" + Arrays.toString(maskersByTarget[operator.id()]);
         String description = operator.describe();
         lines.add(
             "  #"

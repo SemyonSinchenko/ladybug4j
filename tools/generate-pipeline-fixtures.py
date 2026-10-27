@@ -306,7 +306,9 @@ def native_facts() -> list[dict]:
 # printer; internal IDs print as `tableId:offset`. The Java test maps each query and asserts that
 # no deferred operator appears. The `hj-` queries plan ID-keyed hash joins with semi maskers:
 # a neighbour-property join, duplicate build keys (an unflat build key group), two-key cycles,
-# stacked joins, a multi-key join with two maskers, and an empty build side.
+# stacked joins, a two-key join among joins with at least two maskers, and an empty build side.
+# The Java test asserts that each `hj-` plan maps at least one hash join and one semi masker, a
+# two-key join for the `two-key` and `multi-key` names, and two maskers for `two-maskers`.
 
 QUERIES = [
     ("scan-filter-string",

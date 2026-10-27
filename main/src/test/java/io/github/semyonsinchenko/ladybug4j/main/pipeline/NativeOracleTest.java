@@ -3,6 +3,7 @@ package io.github.semyonsinchenko.ladybug4j.main.pipeline;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.InternalId;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
@@ -10,6 +11,8 @@ import io.github.semyonsinchenko.ladybug4j.common.types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.main.binder.BinderFixtures;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperatorType;
+import io.github.semyonsinchenko.ladybug4j.processor.PhysicalOperator;
+import io.github.semyonsinchenko.ladybug4j.processor.PhysicalOperatorType;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalPlan;
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -25,10 +28,11 @@ import org.junit.jupiter.api.TestFactory;
 /**
  * The native-oracle check (stage 19 tasks 1.3 and 6.3, stage 20 task 5.2): every query of {@code
  * fixtures/native-v47/pipeline/pipeline-fixture-manifest.json}, including the ID-keyed hash-join
- * and semi-masker queries, maps without a deferred operator, and its result multiset with 1 and 4
- * workers equals the result the released {@code liblbug} v0.21.1 returned on the same database,
- * rendered as the native value printer renders it. Queries still needing an aggregate or an
- * intersect fail at prepare with that operator's diagnostic.
+ * and semi-masker queries, maps without a deferred operator (each {@code hj-} query to at least one
+ * hash join and one semi masker), and its result multiset with 1 and 4 workers equals the result
+ * the released {@code liblbug} v0.21.1 returned on the same database, rendered as the native value
+ * printer renders it. Queries still needing an aggregate or an intersect fail at prepare with that
+ * operator's diagnostic.
  */
 class NativeOracleTest {
 
@@ -69,6 +73,9 @@ class NativeOracleTest {
               name,
               () -> {
                 PhysicalPlan plan = fixture.map(query);
+                if (name.startsWith("hj-")) {
+                  assertJoinShape(name, plan);
+                }
                 for (int threads : new int[] {1, 4}) {
                   PipelineFixture.Run run = fixture.execute(plan, threads);
                   assertEquals(
@@ -79,6 +86,55 @@ class NativeOracleTest {
               }));
     }
     return tests;
+  }
+
+  /**
+   * An {@code hj-} query maps at least one hash join and one semi masker, and a {@code two-key} or
+   * {@code multi-key} query a join on two keys, so a planner change cannot make it joinless.
+   */
+  private static void assertJoinShape(String name, PhysicalPlan plan) {
+    int probes = 0;
+    int maskers = 0;
+    boolean twoKeys = false;
+    for (int id = 0; id < plan.operatorCount(); id++) {
+      PhysicalOperator operator = plan.operator(id);
+      if (operator.type() == PhysicalOperatorType.HASH_JOIN_PROBE) {
+        probes++;
+        String keys = operator.describe();
+        twoKeys |= keys.substring(0, keys.indexOf(']')).contains(", ");
+      } else if (operator.type() == PhysicalOperatorType.SEMI_MASKER) {
+        maskers++;
+      }
+    }
+    assertTrue(probes > 0, name + " maps no hash join\n" + plan.explain());
+    assertTrue(maskers > 0, name + " maps no semi masker\n" + plan.explain());
+    if (name.contains("two-key") || name.contains("multi-key")) {
+      assertTrue(twoKeys, name + " maps no two-key join\n" + plan.explain());
+    }
+    if (name.contains("two-maskers")) {
+      assertTrue(maskers >= 2, name + " maps " + maskers + " semi maskers\n" + plan.explain());
+    }
+  }
+
+  @Test
+  void everyHashJoinOracleQueryIsCovered() {
+    List<String> names = new ArrayList<>();
+    for (Map<String, Object> result : results()) {
+      String name = (String) result.get("name");
+      if (name.startsWith("hj-")) {
+        names.add(name);
+      }
+    }
+    assertEquals(
+        List.of(
+            "hj-neighbour-property",
+            "hj-duplicate-build-keys",
+            "hj-two-key-cycle",
+            "hj-two-key-triangle",
+            "hj-stacked-joins",
+            "hj-multi-key-two-maskers",
+            "hj-empty-build"),
+        names);
   }
 
   @Test

@@ -41,7 +41,7 @@ See `proposal.md` for motivation. This document records the join-table decisions
 - A probe loop shape that stage 21 can feed with generated hashes without touching table mutation.
 
 **Non-Goals:**
-- Non-ID keys, outer/mark/semi/anti joins, and spilling (see `proposal.md`).
+- Non-ID keys, left/mark/count joins, and spilling (see `proposal.md`).
 - Bit-identical native slot placement or output order (D1, D9).
 - Any Vector API code in this stage (D8).
 - A general-purpose reusable hash map. The table serves this join only. Stage 22 may extract shared parts once a second consumer exists.
@@ -79,7 +79,7 @@ The variant is visible in the profiler and in `EXPLAIN` output after execution, 
 ### D3. Build row store: off-heap SoA chunks
 
 Each build worker appends to its own chain of fixed-capacity chunks, allocated through the memory governor under the build's `MemoryScope`. A chunk holds one column region per field:
-- the key columns: `tableId` and `offset`, each 8 bytes per key column, so a single-table build stores no per-row table ID;
+- the key columns: `tableId` and `offset`, each 8 bytes per key column, stored per row even for a single-table build so mixed-table builds share one layout;
 - the hash, 8 bytes;
 - the chain link `next`, int32;
 - the payload columns, in the stage-05 fixed-width and `UTF8` (offsets plus data arena) layouts.
@@ -190,13 +190,13 @@ The probe operator's children are the probe input and the build sink, as native.
 
 - **Build-to-probe**: the masker sits in a build pipeline; the probe-side pipelines holding targets (the probe pipeline itself or the build pipelines of nested joins on the probe side) depend on it.
 - **Probe-to-build**: the probe side ends in a flat-column accumulate whose root carries the masker. Its collector pipeline runs first, then the build pipeline whose targets depend on it, then the probe pipeline, which scans the accumulated rows. A probe side with unflat accumulate payloads keeps failing with the factorized-accumulate diagnostic.
-- A dependency cycle or a masker whose join root or targets cannot be resolved fails at mapping with the semi-masker diagnostic naming the masker.
+- A masker whose join root or targets cannot be resolved, including one with no target in the opposite subtree, fails at mapping with the semi-masker diagnostic naming the masker. A dependency cycle, or a masker sharing a pipeline with its target, cannot arise from a plan that passes target resolution: a masker's pipeline ends at its join's build sink or accumulate collector and its targets lie in the opposite subtree. Both are checked as planner invariants.
 
 Pipelines still run serially in list order, and each is finalized before the next starts, so a mask is complete before any consumer pipeline creates its scan states.
 
 ### D15. Profiler and `EXPLAIN` fields
 
-New per-operator counters: `BUILD_ROWS` (stored build tuples), `JOIN_TABLE_BYTES` (row-store chunks, list stores, and the directory or direct array), `PROBE_ROWS` (probed non-null keys), `MATCHES` (matched probe/build pairs), `MASK_SET_OFFSETS` and `MASK_DOMAIN` (merged set bits and mask domain; density is their ratio), `MASK_GROUPS_SKIPPED`, `MASK_PAGES_SKIPPED`, `MASK_ROWS_FILTERED`, and `MASK_EDGES_FILTERED`. Probe-side flattening uses the existing `FLATTENED_ROWS`. The chosen variant (`DIRECT`, `CHAINED`, or `EMPTY` for a build without rows) is reported per join like the index mode. Finalize-time values are recorded by the coordinator into the query profile directly, so worker counters stay worker-local.
+New per-operator counters: `BUILD_ROWS` (stored build tuples), `JOIN_TABLE_BYTES` (row-store chunks, list stores, and the directory or direct array), `PROBE_ROWS` (probed non-null keys), `MATCHES` (matched probe/build pairs), `MASK_SET_OFFSETS` and `MASK_DOMAIN` (merged set bits and mask domain; density is their ratio), `MASK_GROUPS_SKIPPED`, `MASK_PAGES_SKIPPED`, `MASK_ROWS_FILTERED`, and `MASK_EDGES_FILTERED`. Probe-side flattening uses the existing `FLATTENED_ROWS`. The chosen variant (`DIRECT`, `CHAINED`, or `EMPTY` for a build without rows) is reported per join like the index mode. Finalize-time values are recorded by the coordinator into the query profile directly, so worker counters stay worker-local. Join and masker counters are independent of the worker count; mask-consumer counters (`MASK_GROUPS_SKIPPED`, `MASK_PAGES_SKIPPED`) count morsels and ranges, whose split depends on `maxThreads`, so they are compared only within one worker count.
 
 `EXPLAIN` renders the build sink with its keys, payloads, and probe operator ID; the probe with its keys, key shape (flat or unflat), output positions, and SIP direction; the masker with its key, tables, target operator IDs, and direction; and every mask edge in the consumer pipeline's `dependsOn` list.
 
@@ -207,7 +207,7 @@ New per-operator counters: `BUILD_ROWS` (stored build tuples), `JOIN_TABLE_BYTES
 ## Implementation notes
 
 - **Shared build expressions.** A build expression already in scope on the probe side (a property of a join-key node bound on both sides) is not materialized: its values equal the probe's, and native would only overwrite the probe's vector with them (D10). The optimizer's benchmark plans project such expressions away; hand-built semi-joins exercise it.
-- **Null keys.** Internal-ID vectors carry no validity in this runtime (`VectorLayout.internalId()` is non-nullable and no outer join exists), so a null join or masker key cannot occur. The build, probe, and masker still test validity before using a key; no test can construct a null key without a nullable internal-ID layout, which is outside this stage.
+- **Null keys.** Internal-ID vectors carry no validity in this runtime (`VectorLayout.internalId()` is non-nullable and no outer join exists), so a null join or masker key cannot occur. The build, probe, and masker still test validity before using a key; unit tests drive these paths through `VectorLayout.internalId(true)` vectors.
 - **Unflat probe-to-build accumulates.** For some non-benchmark queries the stage-17 optimizer chooses probe-to-build SIP over an accumulate with an unflat group (for example `MATCH (c:Comment)-[:commentHasCreator]->(p:Person) RETURN c.ID, p.firstName`). Such plans fail at mapping with `LBJ-processor-accumulate-factorized` (D14). Among the 30 benchmark plans only query 30 has this shape, and it also needs an intersect.
 - **JMH smoke (task 5.4).** Scope: `HashJoinBenchmark.query9` via `./gradlew :main:jmhSmoke -Pjmh.include=HashJoinBenchmark`; one fork, two 1 s warmups, three 1 s measurements, GC profiler; one worker; benchmark query 9 on `benchmark-small-db` (its unflat-key join probes a unique filtered place scan), with the direct table allowed or disabled and with the plan's semi maskers kept or removed. Results (average time, allocation per operation):
 

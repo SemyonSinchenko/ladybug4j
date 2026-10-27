@@ -70,7 +70,8 @@ class JoinHashTableTest {
 
     /** Appends {@code ids[k][row]} key tuples as one worker's partition and publishes it. */
     JoinHashTable.Partition append(int worker, long[][][] ids) {
-      JoinHashTable.Partition partition = table.openPartition(governor, worker, 0);
+      JoinHashTable.Partition partition =
+          table.openPartition(governor, worker, 0, TestPlans.capacity());
       int rows = ids[0].length;
       int[] tuples = new int[TestPlans.capacity()];
       for (int start = 0; start < rows; start += TestPlans.capacity()) {
@@ -177,6 +178,7 @@ class JoinHashTableTest {
     MemoryMetrics.Snapshot metrics = governor.metrics().snapshot();
     assertTrue(metrics.ownersAllocated() > owners);
     assertEquals(metrics.ownersAllocated(), metrics.ownersReleased(), "released exactly once");
+    assertEquals(metrics.leasesRetained(), metrics.leasesReleased(), "leases released once");
   }
 
   @Test
@@ -191,7 +193,7 @@ class JoinHashTableTest {
     keys.reset(1);
     vector.openWriteView(0, 1).setId(0, 1, 1);
     JoinHashTable table = new JoinHashTable(0, context, 1, List.of(), List.of(), false, 10);
-    JoinHashTable.Partition partition = table.openPartition(small, 0, 0);
+    JoinHashTable.Partition partition = table.openPartition(small, 0, 0, 1);
     assertThrows(
         MemoryLimitExceededException.class,
         () ->
@@ -213,16 +215,28 @@ class JoinHashTableTest {
 
   @Test
   void theJoinTableHeapDoesNotGrowWithTheBuild() {
-    long[] counts = new long[2];
-    int[] sizes = {1_000, 100_000};
-    for (int i = 0; i < sizes.length; i++) {
-      try (Fixture fixture = new Fixture(options(17, true), 1, JoinHashTable.MAX_ROWS)) {
-        fixture.table.publish(0, fixture.append(0, new long[][][] {ids(3, 0, sizes[i], 1)}));
-        fixture.table.finalizeState();
-        counts[i] = reachableObjects(fixture.table);
-      }
+    // 2^17-row chunks: both builds fit one chunk, so the object count is equal.
+    assertEquals(
+        joinTableObjects(17, 1_000),
+        joinTableObjects(17, 100_000),
+        "live heap objects of a one-chunk join table");
+    // The default 2^14-row chunks: 1, 4, and 7 chunks. Objects grow by one per-chunk constant.
+    long oneChunk = joinTableObjects(14, 1_000);
+    long fourChunks = joinTableObjects(14, 4 << 14);
+    long sevenChunks = joinTableObjects(14, 100_000);
+    long perChunk = (fourChunks - oneChunk) / 3;
+    assertTrue(perChunk > 0 && perChunk <= 8, "objects per chunk: " + perChunk);
+    assertEquals(3 * perChunk, fourChunks - oneChunk, "linear in chunks");
+    assertEquals(6 * perChunk, sevenChunks - oneChunk, "linear in chunks, not in rows");
+  }
+
+  private long joinTableObjects(int chunkShift, int rows) {
+    try (Fixture fixture = new Fixture(options(chunkShift, true), 1, JoinHashTable.MAX_ROWS)) {
+      fixture.table.publish(0, fixture.append(0, new long[][][] {ids(3, 0, rows, 1)}));
+      fixture.table.finalizeState();
+      assertEquals(JoinHashTable.Variant.DIRECT, fixture.table.variant);
+      return reachableObjects(fixture.table);
     }
-    assertEquals(counts[0], counts[1], "live heap objects of the join table");
   }
 
   /**
@@ -375,7 +389,14 @@ class JoinHashTableTest {
       assertEquals(QueryExecutionException.JOIN_ROW_LIMIT, failure.diagnosticId());
       assertTrue(failure.getMessage().contains("10 rows"), failure.getMessage());
       assertTrue(failure.getMessage().contains("limit is 5"), failure.getMessage());
+      fixture.table.close();
+      JoinTestPlans.assertScopesReleased(fixture.scope);
     }
+    MemoryMetrics.Snapshot metrics = governor.metrics().snapshot();
+    assertTrue(metrics.ownersAllocated() > 0);
+    assertEquals(metrics.ownersAllocated(), metrics.ownersReleased(), "owners released once");
+    assertEquals(metrics.leasesRetained(), metrics.leasesReleased(), "leases released once");
+    assertEquals(0, metrics.leasesOutstanding());
   }
 
   @Test
@@ -384,7 +405,7 @@ class JoinHashTableTest {
       fixture.table.publish(0, fixture.append(0, new long[][][] {ids(1, 0, 10, 1)}));
       fixture.table.finalizeState();
       assertThrows(IllegalStateException.class, fixture.table::finalizeState);
-      JoinHashTable.Partition late = fixture.table.openPartition(governor, 0, 0);
+      JoinHashTable.Partition late = fixture.table.openPartition(governor, 0, 0, 1);
       assertThrows(IllegalStateException.class, () -> fixture.table.publish(0, late));
       late.close();
     }

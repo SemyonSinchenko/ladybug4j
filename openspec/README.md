@@ -62,7 +62,7 @@ The JVM concept vocabulary maps to the native-shaped runtime as follows; impleme
 
 A generated-block boundary, a physical-operator boundary, and a pipeline/task boundary are distinct. CSR expansion always ends a straight-line generated block, remains a visible physical operator, and cuts a pipeline only when its variable-cardinality/state contract requires a separate source or sink.
 
-The roadmap deliberately follows a native-storage-first sequence rather than the in-memory-first experimental slice in the concept documents. The native plan shape joins neighbour properties and closes cycles with hash joins on node internal IDs, so an ID-keyed hash join with semi-mask SIP is part of the benchmark path (stage 20). Hash join on non-ID keys, outer/mark joins, and read-only shadow parsing are not; they remain explicit placeholders. Any shadow artifact causes normal database open to refuse without mutation.
+The roadmap deliberately follows a native-storage-first sequence rather than the in-memory-first experimental slice in the concept documents. The native plan shape joins neighbour properties and closes cycles with hash joins on node internal IDs, so an ID-keyed hash join with semi-mask SIP is part of the benchmark path (stage 20). Hash join on non-ID keys, left/mark/count joins, and read-only shadow parsing are not; they remain explicit placeholders. Any shadow artifact causes normal database open to refuse without mutation.
 
 ## Fixed decisions
 

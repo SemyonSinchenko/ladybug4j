@@ -1,10 +1,16 @@
 package io.github.semyonsinchenko.ladybug4j.main.pipeline;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpression;
 import io.github.semyonsinchenko.ladybug4j.common.compat.InternalId;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
+import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
+import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
+import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.planner.JoinType;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
 import io.github.semyonsinchenko.ladybug4j.planner.SemiMaskKeyType;
@@ -12,10 +18,15 @@ import io.github.semyonsinchenko.ladybug4j.planner.SemiMaskTargetType;
 import io.github.semyonsinchenko.ladybug4j.planner.SipInfo;
 import io.github.semyonsinchenko.ladybug4j.processor.ExecutionOptions;
 import io.github.semyonsinchenko.ladybug4j.processor.OperatorLocalState;
+import io.github.semyonsinchenko.ladybug4j.processor.PhysicalOperator;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalOperatorType;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalPlan;
+import io.github.semyonsinchenko.ladybug4j.processor.Pipeline;
 import io.github.semyonsinchenko.ladybug4j.processor.QueryProfile;
 import io.github.semyonsinchenko.ladybug4j.processor.SemiMasker;
+import io.github.semyonsinchenko.ladybug4j.storage.NodeTable;
+import io.github.semyonsinchenko.ladybug4j.storage.NodeTableScanState;
+import io.github.semyonsinchenko.ladybug4j.storage.SystemConfig;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.OptionalLong;
@@ -161,42 +172,105 @@ class MaskConsumerTest {
 
   @Test
   void aMaskedNodeScanEmitsExactlyTheMaskedOffsetsAndSkipsUnmaskedRanges() {
-    PhysicalPlan masked = fixture.mapFragment(bulkSemiJoin(100, false));
-    PhysicalPlan unmasked =
-        fixture.mapFragment(HashJoinPipelineTest.strip(bulkSemiJoin(100, false)));
-    int scan = target(masked);
-    assertEquals(PhysicalOperatorType.SCAN_NODE_TABLE, masked.operator(scan).type());
-    int unmaskedScan =
-        PipelineExecutionTest.first(unmasked, PhysicalOperatorType.SCAN_NODE_TABLE).id();
-    for (int threads : new int[] {1, 4}) {
-      PipelineFixture.Run with = fixture.execute(masked, threads);
-      PipelineFixture.Run without = fixture.execute(unmasked, threads);
-      assertEquals(sorted(without), sorted(with));
-      assertEquals(100, with.rows().size());
-      for (List<Object> row : with.rows()) {
-        assertTrue(((InternalId) row.getFirst()).offset() < 100, row.toString());
+    // 100 masks part of the first 2,048-row window; 2,048 masks exactly that window.
+    for (int threshold : new int[] {100, 2048}) {
+      PhysicalPlan masked = fixture.mapFragment(bulkSemiJoin(threshold, false));
+      PhysicalPlan unmasked =
+          fixture.mapFragment(HashJoinPipelineTest.strip(bulkSemiJoin(threshold, false)));
+      int scan = target(masked);
+      assertEquals(PhysicalOperatorType.SCAN_NODE_TABLE, masked.operator(scan).type());
+      int unmaskedScan =
+          PipelineExecutionTest.first(unmasked, PhysicalOperatorType.SCAN_NODE_TABLE).id();
+      long windowPages = pagesReadUnmasked("bulk", "id", 2048);
+      for (int threads : new int[] {1, 4}) {
+        String label = threshold + " masked, " + threads + " workers";
+        PipelineFixture.Run with = fixture.execute(masked, threads);
+        PipelineFixture.Run without = fixture.execute(unmasked, threads);
+        assertEquals(sorted(without), sorted(with), label);
+        assertEquals(threshold, with.rows().size(), label);
+        for (List<Object> row : with.rows()) {
+          assertTrue(((InternalId) row.getFirst()).offset() < threshold, row.toString());
+        }
+        QueryProfile profile = with.profile();
+        assertEquals(
+            threshold, profile.get(QueryProfile.Metric.MASK_SET_OFFSETS, masker(masked)), label);
+        assertEquals(
+            threshold,
+            profile.get(QueryProfile.Metric.OUTPUT_ROWS, scan),
+            label + ": the masked scan emits exactly the masked offsets");
+        assertEquals(
+            131_080,
+            without.profile().get(QueryProfile.Metric.OUTPUT_ROWS, unmaskedScan),
+            label + ": the unmasked scan emits every row");
+        assertEquals(
+            profile.get(QueryProfile.Metric.MORSELS, scan) - 1,
+            profile.get(QueryProfile.Metric.MASK_GROUPS_SKIPPED, scan),
+            label + ": every morsel but the first holds no masked offset and is never opened");
+        assertTrue(
+            profile.get(QueryProfile.Metric.MASK_PAGES_SKIPPED, scan) > 0,
+            label + ": the first morsel's unmasked windows are skipped before any page read");
+        long pagesRead = profile.get(QueryProfile.Metric.PAGES_READ, scan);
+        if (threshold == 2048) {
+          assertEquals(
+              windowPages,
+              pagesRead,
+              label + ": exactly the pages of the one window holding masked rows are read");
+        } else {
+          assertTrue(
+              pagesRead > 0 && pagesRead <= windowPages,
+              label + ": " + pagesRead + " pages, the masked window has " + windowPages);
+        }
+        assertTrue(
+            pagesRead < without.profile().get(QueryProfile.Metric.PAGES_READ, unmaskedScan), label);
       }
-      QueryProfile profile = with.profile();
-      assertEquals(100, profile.get(QueryProfile.Metric.MASK_SET_OFFSETS, masker(masked)));
-      assertEquals(
-          100,
-          profile.get(QueryProfile.Metric.OUTPUT_ROWS, scan),
-          "the masked scan emits exactly the masked offsets");
-      assertEquals(
-          131_080,
-          without.profile().get(QueryProfile.Metric.OUTPUT_ROWS, unmaskedScan),
-          "the unmasked scan emits every row");
-      assertTrue(
-          profile.get(QueryProfile.Metric.MASK_GROUPS_SKIPPED, scan) > 0,
-          "the second node group holds no masked offset and is skipped before it opens");
-      assertTrue(
-          profile.get(QueryProfile.Metric.MASK_GROUPS_SKIPPED, scan)
-                  + profile.get(QueryProfile.Metric.MASK_PAGES_SKIPPED, scan)
-              > 0);
-      assertTrue(
-          profile.get(QueryProfile.Metric.PAGES_READ, scan)
-              < without.profile().get(QueryProfile.Metric.PAGES_READ, unmaskedScan),
-          "skipped ranges read no property page");
+    }
+  }
+
+  /**
+   * The pages an unmasked storage scan of the internal ID and {@code column} reads for the rows
+   * {@code [0, end)} of {@code table}, where {@code end} is window-aligned.
+   */
+  private static long pagesReadUnmasked(String table, String column, long end) {
+    NodeTable nodes = null;
+    for (NodeTable candidate : fixture.nodeTables.values()) {
+      if (candidate.tableName().equals(table)) {
+        nodes = candidate;
+      }
+    }
+    assertNotNull(nodes, table);
+    int columnId = -1;
+    for (int id = 0; id < nodes.columnCount(); id++) {
+      if (nodes.columnName(id).equals(column)) {
+        columnId = id;
+      }
+    }
+    assertTrue(columnId >= 0, column);
+    try (MemoryScope scope = MemoryScope.create("pages-read-reference", ScopeRole.QUERY);
+        NodeTableScanState scan =
+            nodes.scan(
+                fixture.file.acquireReadSnapshot(),
+                List.of(NodeTable.INTERNAL_ID_COLUMN_ID, columnId),
+                fixture.governor,
+                scope);
+        DataChunk chunk =
+            DataChunk.create(SystemConfig.DEFAULT_VECTOR_CAPACITY, fixture.governor, scope)) {
+      for (int slot = 0; slot < scan.vectorLayouts().size(); slot++) {
+        chunk.setVector(
+            slot,
+            ValueVector.allocate(
+                scan.vectorLayouts().get(slot),
+                chunk.capacity(),
+                chunk.state(),
+                fixture.governor,
+                scope));
+      }
+      scan.openRange(0, end);
+      long rows = 0;
+      while (scan.next(chunk)) {
+        rows += chunk.rowCount();
+      }
+      assertEquals(end, rows);
+      return scan.metrics().pagesRead();
     }
   }
 
@@ -226,6 +300,23 @@ class MaskConsumerTest {
     assertEquals(PhysicalOperatorType.SCAN_REL_TABLE, masked.operator(extend).type());
     int unmaskedExtend =
         PipelineExecutionTest.first(unmasked, PhysicalOperatorType.SCAN_REL_TABLE).id();
+    // The mask adds no flatten: the probe pipeline is unchanged and the neighbour group, the
+    // probe key's group, stays unflat into the probe.
+    assertEquals(
+        operatorTypes(pipelineOf(unmasked, unmaskedExtend)),
+        operatorTypes(pipelineOf(masked, extend)),
+        masked.explain());
+    String describe = masked.operator(extend).describe();
+    int neighbourChunk =
+        Integer.parseInt(describe.substring(describe.lastIndexOf("out=chunk ") + 10).trim());
+    assertFalse(
+        pipelineOf(masked, extend).descriptor().chunks().get(neighbourChunk).flat(),
+        masked.explain());
+    assertTrue(
+        PipelineExecutionTest.first(masked, PhysicalOperatorType.HASH_JOIN_PROBE)
+            .describe()
+            .contains("key=unflat"),
+        masked.explain());
     for (int threads : new int[] {1, 4}) {
       PipelineFixture.Run with = fixture.execute(masked, threads);
       PipelineFixture.Run without = fixture.execute(unmasked, threads);
@@ -237,7 +328,44 @@ class MaskConsumerTest {
       assertEquals(with.rows().size(), kept, "every kept neighbor joins its unique build row");
       assertTrue(filtered > 0, "masked-out neighbors are reported");
       assertEquals(all, kept + filtered, "kept and filtered neighbors cover the adjacency");
+      assertEquals(
+          kept,
+          with.profile().get(QueryProfile.Metric.OUTPUT_ROWS, extend),
+          "one factorized tuple per kept neighbor of a flat bound row: the packed group remains");
+      assertTrue(
+          total(masked, with.profile(), QueryProfile.Metric.FLATTENED_ROWS)
+              <= total(unmasked, without.profile(), QueryProfile.Metric.FLATTENED_ROWS),
+          "the mask flattens nothing extra");
+      assertTrue(
+          total(masked, with.profile(), QueryProfile.Metric.BYTES_COPIED)
+              <= total(unmasked, without.profile(), QueryProfile.Metric.BYTES_COPIED),
+          "the mask compacts nothing extra");
     }
+  }
+
+  private static long total(PhysicalPlan plan, QueryProfile profile, QueryProfile.Metric metric) {
+    long total = 0;
+    for (int id = 0; id < plan.operatorCount(); id++) {
+      total += profile.get(metric, id);
+    }
+    return total;
+  }
+
+  private static Pipeline pipelineOf(PhysicalPlan plan, int operator) {
+    for (Pipeline pipeline : plan.pipelines()) {
+      if (pipeline.operators().contains(plan.operator(operator))) {
+        return pipeline;
+      }
+    }
+    throw new AssertionError("operator #" + operator + " is in no pipeline");
+  }
+
+  private static List<PhysicalOperatorType> operatorTypes(Pipeline pipeline) {
+    List<PhysicalOperatorType> types = new ArrayList<>();
+    for (PhysicalOperator operator : pipeline.operators()) {
+      types.add(operator.type());
+    }
+    return types;
   }
 
   /** Per extra batch of the masked scan, between a sparse and a dense mask of one plan shape. */

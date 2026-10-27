@@ -47,7 +47,7 @@ Hash join on non-ID keys or with a join type other than `INNER`, intersect, cros
 ## ADDED Requirements
 
 ### Requirement: Join and mask pipeline dependencies
-A hash join's build pipeline SHALL be an explicit dependency of the pipeline holding its probe. A pipeline holding a semi-mask consumer SHALL depend on the pipeline holding its producer. The direction of each mask dependency SHALL follow the plan's SIP dependency. A cyclic dependency SHALL fail at mapping with a stable diagnostic.
+A hash join's build pipeline SHALL be an explicit dependency of the pipeline holding its probe. A pipeline holding a semi-mask consumer SHALL depend on the pipeline holding its producer. The direction of each mask dependency SHALL follow the plan's SIP dependency. A cyclic dependency SHALL fail at mapping; because a masker's targets always lie in the subtree opposite its join's build sink or accumulate, a cycle is a planner invariant violation rather than a user-facing diagnostic.
 
 #### Scenario: Build pipeline before probe
 - **WHEN** a single hash-join plan is mapped
