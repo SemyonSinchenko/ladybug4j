@@ -189,7 +189,7 @@ class IndexCorruptionTest {
                   ArtIndexLoader.load(
                       descriptor.info(),
                       wrong,
-                      IndexKeyType.STRING,
+                      IndexKeyEncoding.STRING,
                       person.cardinality(),
                       opened.file(),
                       scope,

@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
@@ -59,7 +60,7 @@ class StringMorselKernelsTest {
 
   @Test
   void sparseBitmaskProjectionWritesAtTheSelectedRows() {
-    int rows = VectorLayout.DEFAULT_CAPACITY;
+    int rows = Limits.DEFAULT_VECTOR_CAPACITY;
     try (Fixture f = new Fixture(rows)) {
       for (int i = 0; i < rows; i++) f.append(i, i == 700 ? "zzz" : "a" + i);
       f.input.setNull(2047);

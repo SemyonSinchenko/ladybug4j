@@ -20,7 +20,7 @@ import java.util.List;
 final class RebuiltOrderedIndex implements OwnedIndex {
 
   private final IndexInfo info;
-  private final IndexKeyType keyType;
+  private final IndexKeyEncoding keyType;
   private final long cardinality;
   private final MemoryScope scope;
   private final IndexMetrics metrics;
@@ -39,7 +39,7 @@ final class RebuiltOrderedIndex implements OwnedIndex {
 
   private RebuiltOrderedIndex(
       IndexInfo info,
-      IndexKeyType keyType,
+      IndexKeyEncoding keyType,
       long cardinality,
       MemoryScope scope,
       IndexMetrics metrics,
@@ -76,7 +76,7 @@ final class RebuiltOrderedIndex implements OwnedIndex {
 
   static Builder builder(
       IndexInfo info,
-      IndexKeyType keyType,
+      IndexKeyEncoding keyType,
       long cardinality,
       MemoryScope scope,
       IndexMetrics metrics,
@@ -314,7 +314,7 @@ final class RebuiltOrderedIndex implements OwnedIndex {
   /** Mutable builder; publishes only after the complete scan and sort succeed. */
   static final class Builder implements AutoCloseable {
     private final IndexInfo info;
-    private final IndexKeyType keyType;
+    private final IndexKeyEncoding keyType;
     private final long cardinality;
     private final MemoryScope scope;
     private final IndexMetrics metrics;
@@ -327,7 +327,7 @@ final class RebuiltOrderedIndex implements OwnedIndex {
 
     private Builder(
         IndexInfo info,
-        IndexKeyType keyType,
+        IndexKeyEncoding keyType,
         long cardinality,
         MemoryScope scope,
         IndexMetrics metrics,

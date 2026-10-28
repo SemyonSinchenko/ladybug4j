@@ -4,6 +4,7 @@ import static io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry.im
 import static io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry.partial;
 import static io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry.placeholder;
 
+import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.support.StateOwnership;
 import io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry;
 import java.util.List;
@@ -124,6 +125,25 @@ public final class CommonContracts {
           "v0.21.1 LogicalTypeID and PhysicalTypeID codes, names, physical mapping, fixed widths, "
               + "Arrow formats, and the Ladybug4j support class of every logical type");
 
+  /** The human-owned native format table. */
+  public static final SupportEntry NATIVE_FORMAT =
+      implemented(
+          "common",
+          "NativeFormat",
+          "LBJ-common-native-format",
+          Set.of(),
+          "v0.21.1 storage version 47 format constants, platform, byte order, mask polarity, "
+              + "hash constants, and the codec, index type, and capability level tables");
+
+  /** The human-owned engine limits table. */
+  public static final SupportEntry LIMITS =
+      implemented(
+          "common",
+          "Limits",
+          "LBJ-common-limits",
+          Set.of(),
+          "engine-wide default vector capacity, memory limits, pool shares, and timeouts");
+
   /** Lookups and native predicates over the contract type tables. */
   public static final SupportEntry LOGICAL_TYPE_UTILS =
       implemented(
@@ -193,6 +213,16 @@ public final class CommonContracts {
           "LBJ-common-int128",
           Set.of(StateOwnership.IMMUTABLE_PLAN),
           "v0.21.1 int128_t halves: little-endian uint64 low, then little-endian int64 high");
+
+  /** The shared little-endian unaligned value layouts. */
+  public static final SupportEntry NATIVE_LAYOUTS =
+      implemented(
+          "common",
+          "NativeLayouts",
+          "LBJ-common-native-layouts",
+          Set.of(StateOwnership.IMMUTABLE_PLAN),
+          "little-endian unaligned short, int, long, float, and double layouts derived from the "
+              + "contract byte order");
 
   /** Java-side value of native uuid with the pinned rendering. */
   public static final SupportEntry NATIVE_UUID =
@@ -320,7 +350,8 @@ public final class CommonContracts {
           "LBJ-common-data-chunk",
           Set.of(StateOwnership.BATCH_LOCAL),
           "one-batch container over shared DataChunkState with ordered ValueVectors; capacities "
-              + "default 2048");
+              + "default "
+              + Limits.DEFAULT_VECTOR_CAPACITY);
 
   /** Shared per-chunk factorization-domain state. */
   public static final SupportEntry DATA_CHUNK_STATE =
@@ -581,12 +612,15 @@ public final class CommonContracts {
         TYPE_DESCRIPTOR,
         SERIALIZED_LOGICAL_TYPE,
         TYPES,
+        NATIVE_FORMAT,
+        LIMITS,
         LOGICAL_TYPE_UTILS,
         LOGICAL_TYPE,
         FORMAT_READER,
         FORMAT_EXCEPTION,
         UNSUPPORTED_FORMAT_EXCEPTION,
         INT128,
+        NATIVE_LAYOUTS,
         NATIVE_UUID,
         PLATFORM_SUPPORT,
         UNSUPPORTED_PLATFORM_EXCEPTION,

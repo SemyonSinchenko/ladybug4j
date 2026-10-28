@@ -1,6 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.storage;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 
 /**
@@ -41,11 +42,11 @@ public final class IndexReadContext implements AutoCloseable {
     }
     this.governor = governor;
     long initial =
-        SystemConfig.PAGE_SIZE + 2L * 8 + 3L * INITIAL_KEY_BYTES + 2L * 8 * INITIAL_OFFSETS;
+        NativeFormat.PAGE_SIZE + 2L * 8 + 3L * INITIAL_KEY_BYTES + 2L * 8 * INITIAL_OFFSETS;
     governor.reserve(initial);
     governor.commitReservation(initial);
     reservedBytes = initial;
-    page = new byte[SystemConfig.PAGE_SIZE];
+    page = new byte[NativeFormat.PAGE_SIZE];
     primaryPair = new long[2];
     probeKey = new byte[INITIAL_KEY_BYTES];
     upperKey = new byte[INITIAL_KEY_BYTES];

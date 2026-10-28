@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.codegen;
 
+import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import java.time.Duration;
 
 /**
@@ -80,7 +81,7 @@ public record CodegenOptions(
         2,
         256,
         200_000,
-        Duration.ofSeconds(30),
+        Duration.ofMillis(Limits.CODEGEN_COMPILE_TIMEOUT_MILLIS),
         DEFAULT_DENSE_THRESHOLD,
         false,
         Fault.NONE);

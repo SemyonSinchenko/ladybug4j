@@ -2,6 +2,7 @@ package io.github.semyonsinchenko.ladybug4j.common.vector;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
@@ -28,10 +29,10 @@ class PooledScanAllocationBudgetTest {
     MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, metrics);
     try (MemoryScope scope = MemoryScope.create("scan", ScopeRole.WORKER);
         DataChunkPool pool =
-            DataChunkPool.create("scan", 2, VectorLayout.DEFAULT_CAPACITY, governor, scope)) {
+            DataChunkPool.create("scan", 2, Limits.DEFAULT_VECTOR_CAPACITY, governor, scope)) {
       pool.defineShape(SHAPE);
       ScanLoop fewRows = new ScanLoop(pool, 16);
-      ScanLoop manyRows = new ScanLoop(pool, VectorLayout.DEFAULT_CAPACITY);
+      ScanLoop manyRows = new ScanLoop(pool, Limits.DEFAULT_VECTOR_CAPACITY);
       // Warm both shapes first, so neither measurement sees the other's JIT transitions.
       for (int i = 0; i < AllocationBudget.DEFAULT_WARMUP; i++) {
         fewRows.run();

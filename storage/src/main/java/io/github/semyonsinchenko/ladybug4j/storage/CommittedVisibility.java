@@ -1,6 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.storage;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
 import io.github.semyonsinchenko.ladybug4j.storage.StorageMetadata.VectorVersionMetadata;
 import io.github.semyonsinchenko.ladybug4j.storage.StorageMetadata.VersionInfoMetadata;
@@ -25,9 +26,6 @@ import java.util.List;
  * <p>Lifetime: immutable metadata derived from one decoded chunked group ({@code IMMUTABLE_PLAN}).
  */
 public final class CommittedVisibility {
-
-  /** Native {@code INVALID_TRANSACTION}: all bits set. */
-  public static final long INVALID_TRANSACTION = -1L;
 
   private static final int INSERTION_NONE = 0;
   private static final int INSERTION_CHECK_VERSION = 1;
@@ -109,11 +107,11 @@ public final class CommittedVisibility {
     }
     int rowInVector = (int) (row & 2047);
     if (vector.sameDeletionVersion() != null
-        && vector.sameDeletionVersion() != INVALID_TRANSACTION) {
+        && vector.sameDeletionVersion() != NativeFormat.INVALID_ID) {
       return false;
     }
     if (vector.hasDeletions() && vector.deletedVersions() != null) {
-      return vector.deletedVersionAt(rowInVector) == INVALID_TRANSACTION;
+      return vector.deletedVersionAt(rowInVector) == NativeFormat.INVALID_ID;
     }
     return true;
   }

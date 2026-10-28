@@ -1,5 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.common.vector;
 
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.memory.BufferLease;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryOwner;
@@ -166,10 +168,10 @@ public final class PackedChildSlices implements AutoCloseable {
     PackedChildSlices slices = new PackedChildSlices(governor, scope);
     slices.allocateExact(parentCount);
     for (int i = 0; i < parentCount; i++) {
-      slices.parentPositions.setAtIndex(LeLayouts.INT, i, parentPositions[i]);
+      slices.parentPositions.setAtIndex(NativeLayouts.LE_INT, i, parentPositions[i]);
     }
     for (int i = 0; i <= parentCount; i++) {
-      slices.prefixOffsets.setAtIndex(LeLayouts.LONG, i, prefixOffsets[i]);
+      slices.prefixOffsets.setAtIndex(NativeLayouts.LE_LONG, i, prefixOffsets[i]);
     }
     slices.parentCount = parentCount;
     slices.childCount = childCount;
@@ -182,12 +184,12 @@ public final class PackedChildSlices implements AutoCloseable {
    * from the domain, so an unbounded declared domain would be an unbounded allocation.
    */
   static void checkParentDomain(int parentDomain) {
-    if (parentDomain > VectorLayout.MAX_CAPACITY) {
+    if (parentDomain > Limits.MAX_VECTOR_CAPACITY) {
       throw new IllegalArgumentException(
           "parent domain "
               + parentDomain
               + " exceeds the largest vector capacity "
-              + VectorLayout.MAX_CAPACITY);
+              + Limits.MAX_VECTOR_CAPACITY);
     }
   }
 
@@ -204,7 +206,7 @@ public final class PackedChildSlices implements AutoCloseable {
       throw new IndexOutOfBoundsException(
           "parent index " + index + " outside [0, " + parentCount + ")");
     }
-    return parentPositions.getAtIndex(LeLayouts.INT, index);
+    return parentPositions.getAtIndex(NativeLayouts.LE_INT, index);
   }
 
   /**
@@ -224,7 +226,7 @@ public final class PackedChildSlices implements AutoCloseable {
    */
   public long parentChildStart(long index) {
     requireParentIndex(index);
-    return prefixOffsets.getAtIndex(LeLayouts.LONG, index);
+    return prefixOffsets.getAtIndex(NativeLayouts.LE_LONG, index);
   }
 
   /**
@@ -234,8 +236,8 @@ public final class PackedChildSlices implements AutoCloseable {
    */
   public long parentChildCount(long index) {
     requireParentIndex(index);
-    long start = prefixOffsets.getAtIndex(LeLayouts.LONG, index);
-    long end = prefixOffsets.getAtIndex(LeLayouts.LONG, index + 1);
+    long start = prefixOffsets.getAtIndex(NativeLayouts.LE_LONG, index);
+    long end = prefixOffsets.getAtIndex(NativeLayouts.LE_LONG, index + 1);
     return end - start;
   }
 
@@ -306,12 +308,12 @@ public final class PackedChildSlices implements AutoCloseable {
 
   /** Writer support: stores served parent {@code index}'s bound-domain position. */
   void writePosition(int index, int position) {
-    parentPositions.setAtIndex(LeLayouts.INT, index, position);
+    parentPositions.setAtIndex(NativeLayouts.LE_INT, index, position);
   }
 
   /** Writer support: stores prefix entry {@code index}. */
   void writeOffset(int index, long offset) {
-    prefixOffsets.setAtIndex(LeLayouts.LONG, index, offset);
+    prefixOffsets.setAtIndex(NativeLayouts.LE_LONG, index, offset);
   }
 
   /**
@@ -343,7 +345,7 @@ public final class PackedChildSlices implements AutoCloseable {
     String violation = null;
     int marked = 0;
     for (; marked < parents; marked++) {
-      int position = parentPositions.getAtIndex(LeLayouts.INT, marked);
+      int position = parentPositions.getAtIndex(NativeLayouts.LE_INT, marked);
       if (position < 0 || position >= domain) {
         violation = "parent position " + position + " outside the bound domain [0, " + domain + ")";
         break;
@@ -357,19 +359,19 @@ public final class PackedChildSlices implements AutoCloseable {
     }
     // Clear exactly the bits this check set, so the bitset is clean for the next batch.
     for (int i = 0; i < marked; i++) {
-      int position = parentPositions.getAtIndex(LeLayouts.INT, i);
+      int position = parentPositions.getAtIndex(NativeLayouts.LE_INT, i);
       seenPositions[position >>> 6] &= ~(1L << (position & 63));
     }
     if (violation != null) {
       return violation;
     }
-    long first = prefixOffsets.getAtIndex(LeLayouts.LONG, 0);
+    long first = prefixOffsets.getAtIndex(NativeLayouts.LE_LONG, 0);
     if (first != 0) {
       return "first packed offset must be zero, got " + first;
     }
     long previous = first;
     for (int i = 1; i <= parents; i++) {
-      long current = prefixOffsets.getAtIndex(LeLayouts.LONG, i);
+      long current = prefixOffsets.getAtIndex(NativeLayouts.LE_LONG, i);
       if (current < previous) {
         return "packed offsets must be monotonic at " + i + ": " + previous + " > " + current;
       }

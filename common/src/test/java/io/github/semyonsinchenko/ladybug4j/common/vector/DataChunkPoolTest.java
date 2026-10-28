@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
 import io.github.semyonsinchenko.ladybug4j.common.memory.BufferLease;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryLeakException;
@@ -223,7 +224,7 @@ class DataChunkPoolTest {
       // lease still observes the written bytes: no reset ever raced the consumer.
       PooledBatch next = pool.acquire();
       assertNotSame(vector, next.chunk().vector(0));
-      assertEquals(4242L, published.slice(0, 8).get(LeLayouts.LONG, 0));
+      assertEquals(4242L, published.slice(0, 8).get(NativeLayouts.LE_LONG, 0));
       next.close();
 
       published.close();
@@ -468,7 +469,7 @@ class DataChunkPoolTest {
       next.close();
 
       // The consumer still reads the published bytes through its own lease.
-      assertEquals(99L, consumerLease.segment().get(LeLayouts.LONG, 0L));
+      assertEquals(99L, consumerLease.segment().get(NativeLayouts.LE_LONG, 0L));
       consumerLease.close();
       consumerScope.close();
       pool.close();

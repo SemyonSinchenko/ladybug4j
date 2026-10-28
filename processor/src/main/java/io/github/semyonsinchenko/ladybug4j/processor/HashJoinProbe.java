@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.processor;
 
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.memory.BufferLease;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
@@ -319,7 +320,7 @@ final class HashJoinProbe implements PhysicalOperator {
       this.probePositions = positions.asSlice(0, (long) capacity * Integer.BYTES);
       this.buildPositions = positions.asSlice((long) capacity * Integer.BYTES);
       for (int i = 0; i < capacity; i++) {
-        buildPositions.setAtIndex(SelectionEdits.LE_INT, i, i);
+        buildPositions.setAtIndex(NativeLayouts.LE_INT, i, i);
       }
     }
 
@@ -448,7 +449,7 @@ final class HashJoinProbe implements PhysicalOperator {
             candidatePositions[candidates] = position;
             candidateRows[candidates] = row;
             gathered.setId(candidates, table.keyTableId(0, row), table.keyOffset(0, row));
-            probePositions.setAtIndex(SelectionEdits.LE_INT, candidates, position);
+            probePositions.setAtIndex(NativeLayouts.LE_INT, candidates, position);
             candidates++;
             continue;
           }
@@ -503,16 +504,16 @@ final class HashJoinProbe implements PhysicalOperator {
           int position = matchedPositions[i];
           long at = (long) (position >>> 6) << 3;
           words.set(
-              SelectionEdits.LE_LONG,
+              NativeLayouts.LE_LONG,
               at,
-              words.get(SelectionEdits.LE_LONG, at) | (1L << (position & 63)));
+              words.get(NativeLayouts.LE_LONG, at) | (1L << (position & 63)));
         }
         writer.publishBitmask();
         return;
       }
       MemorySegment out = writer.beginIndexed(domain, matched);
       for (int i = 0; i < matched; i++) {
-        out.setAtIndex(SelectionEdits.LE_INT, i, matchedPositions[i]);
+        out.setAtIndex(NativeLayouts.LE_INT, i, matchedPositions[i]);
       }
       writer.publishIndexed(matched);
     }

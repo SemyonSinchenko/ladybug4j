@@ -2,6 +2,7 @@ package io.github.semyonsinchenko.ladybug4j.storage;
 
 import io.github.semyonsinchenko.ladybug4j.catalog.LogicalTypeFrame;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -129,7 +130,7 @@ final class RelTableData {
   }
 
   CsrGroup groupFor(long nodeOffset) {
-    long groupIndex = nodeOffset / SystemConfig.NODE_GROUP_SIZE;
+    long groupIndex = nodeOffset / NativeFormat.NODE_GROUP_SIZE;
     if (groupIndex < 0 || groupIndex >= groups.size()) {
       return null;
     }

@@ -3,6 +3,8 @@ package io.github.semyonsinchenko.ladybug4j.storage;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat.CompressionType;
 import io.github.semyonsinchenko.ladybug4j.common.memory.CopyReason;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
@@ -43,7 +45,7 @@ class ScanCopyAccountingTest {
             opened
                 .table()
                 .scan(opened.file().acquireReadSnapshot(), List.of(columnId), governor, scope);
-        DataChunk chunk = DataChunk.create(SystemConfig.DEFAULT_VECTOR_CAPACITY, governor, scope)) {
+        DataChunk chunk = DataChunk.create(Limits.DEFAULT_VECTOR_CAPACITY, governor, scope)) {
       VectorLayout layout = scan.vectorLayouts().get(0);
       chunk.setVector(
           0, ValueVector.allocate(layout, chunk.capacity(), chunk.state(), governor, scope));
@@ -75,7 +77,9 @@ class ScanCopyAccountingTest {
     return switch (layout.form()) {
       case UTF8 -> view.isValid(row) ? view.utf8End(row) - view.utf8Start(row) : 0;
       case FIXED_WIDTH ->
-          codecAt(segments, position) == Codecs.UNCOMPRESSED ? layout.byteWidth() : 0;
+          codecAt(segments, position) == CompressionType.UNCOMPRESSED.nativeCode()
+              ? layout.byteWidth()
+              : 0;
       default -> 0;
     };
   }
@@ -141,17 +145,17 @@ class ScanCopyAccountingTest {
   void scatteredDictionaryReferencesDecodeOnlyTheirOwnOffsets(@TempDir Path dir) throws Exception {
     // One chunked group, one dictionary: the first morsel references 2,048 distinct strings, the
     // second only the first and the last, so its index span is far wider than its rows.
-    int rows = 2 * SystemConfig.DEFAULT_VECTOR_CAPACITY;
+    int rows = 2 * Limits.DEFAULT_VECTOR_CAPACITY;
     long[] values = new long[rows];
     boolean[] nulls = new boolean[rows];
     String[] expected = new String[rows];
     for (int i = 0; i < rows; i++) {
-      if (i < SystemConfig.DEFAULT_VECTOR_CAPACITY) {
+      if (i < Limits.DEFAULT_VECTOR_CAPACITY) {
         expected[i] = "v" + i;
-      } else if (i == SystemConfig.DEFAULT_VECTOR_CAPACITY + 5) {
+      } else if (i == Limits.DEFAULT_VECTOR_CAPACITY + 5) {
         expected[i] = "v0";
       } else if (i == rows - 1) {
-        expected[i] = "v" + (SystemConfig.DEFAULT_VECTOR_CAPACITY - 1);
+        expected[i] = "v" + (Limits.DEFAULT_VECTOR_CAPACITY - 1);
       }
       nulls[i] = expected[i] == null;
       values[i] = nulls[i] ? 0 : SyntheticScanTable.encodeString(expected[i]);
@@ -171,7 +175,7 @@ class ScanCopyAccountingTest {
         MemoryScope scope = MemoryScope.create("sparse-strings", ScopeRole.QUERY);
         NodeTableScanState scan =
             opened.table().scan(file.acquireReadSnapshot(), List.of(0), governor, scope);
-        DataChunk chunk = DataChunk.create(SystemConfig.DEFAULT_VECTOR_CAPACITY, governor, scope)) {
+        DataChunk chunk = DataChunk.create(Limits.DEFAULT_VECTOR_CAPACITY, governor, scope)) {
       chunk.setVector(
           0,
           ValueVector.allocate(
@@ -202,7 +206,7 @@ class ScanCopyAccountingTest {
       assertEquals(emittedBytes, metrics.bytesCopiedByReason()[CopyReason.DECODE.ordinal()]);
       // Indexes of both morsels plus one dense offset window; the sparse morsel adds only its two
       // rows' pairs, not a second window of about 2,049 offsets.
-      long denseBound = (long) rows * 8 + (SystemConfig.DEFAULT_VECTOR_CAPACITY + 2) * 8L + 64;
+      long denseBound = (long) rows * 8 + (Limits.DEFAULT_VECTOR_CAPACITY + 2) * 8L + 64;
       assertTrue(
           metrics.bytesDecodedToScratch() <= denseBound,
           "scratch decode " + metrics.bytesDecodedToScratch() + " exceeds " + denseBound);

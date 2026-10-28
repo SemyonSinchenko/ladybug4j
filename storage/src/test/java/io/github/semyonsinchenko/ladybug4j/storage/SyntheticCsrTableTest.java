@@ -6,6 +6,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.InternalId;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
@@ -28,18 +30,18 @@ class SyntheticCsrTableTest {
 
   @Test
   void syntheticBulkGraphOpensWithNativeBulkrelFacts(@TempDir Path tempDir) {
-    long[][] fwd = new long[SystemConfig.NODE_GROUP_SIZE + 8][];
+    long[][] fwd = new long[NativeFormat.NODE_GROUP_SIZE + 8][];
     fwd[0] = new long[] {1};
     fwd[1023] = new long[] {2};
-    fwd[SystemConfig.NODE_GROUP_SIZE] = new long[] {3};
-    fwd[SystemConfig.NODE_GROUP_SIZE + 3] = new long[] {4};
-    fwd[SystemConfig.NODE_GROUP_SIZE + 7] = new long[] {0};
-    long[][] bwd = new long[SystemConfig.NODE_GROUP_SIZE + 8][];
-    bwd[0] = new long[] {SystemConfig.NODE_GROUP_SIZE + 7};
+    fwd[NativeFormat.NODE_GROUP_SIZE] = new long[] {3};
+    fwd[NativeFormat.NODE_GROUP_SIZE + 3] = new long[] {4};
+    fwd[NativeFormat.NODE_GROUP_SIZE + 7] = new long[] {0};
+    long[][] bwd = new long[NativeFormat.NODE_GROUP_SIZE + 8][];
+    bwd[0] = new long[] {NativeFormat.NODE_GROUP_SIZE + 7};
     bwd[1] = new long[] {0};
     bwd[2] = new long[] {1023};
-    bwd[3] = new long[] {SystemConfig.NODE_GROUP_SIZE};
-    bwd[4] = new long[] {SystemConfig.NODE_GROUP_SIZE + 3};
+    bwd[3] = new long[] {NativeFormat.NODE_GROUP_SIZE};
+    bwd[4] = new long[] {NativeFormat.NODE_GROUP_SIZE + 3};
 
     try (SyntheticCsrTable.Built built =
             SyntheticCsrTable.relationship("bulkrel", 7, 2, 2)
@@ -73,9 +75,9 @@ class SyntheticCsrTableTest {
             3,
             4,
             1023,
-            SystemConfig.NODE_GROUP_SIZE,
-            SystemConfig.NODE_GROUP_SIZE + 3,
-            SystemConfig.NODE_GROUP_SIZE + 7
+            NativeFormat.NODE_GROUP_SIZE,
+            NativeFormat.NODE_GROUP_SIZE + 3,
+            NativeFormat.NODE_GROUP_SIZE + 7
           }) {
         assertEquals(
             nativeTable.degree(TestReads.snapshot(nativeTable), RelDirection.FWD, node),
@@ -87,18 +89,18 @@ class SyntheticCsrTableTest {
       assertEquals(
           5,
           table.count(
-              TestReads.snapshot(table), RelDirection.FWD, 0, SystemConfig.NODE_GROUP_SIZE + 8));
+              TestReads.snapshot(table), RelDirection.FWD, 0, NativeFormat.NODE_GROUP_SIZE + 8));
       assertEquals(
           5,
           table.count(
-              TestReads.snapshot(table), RelDirection.BWD, 0, SystemConfig.NODE_GROUP_SIZE + 8));
+              TestReads.snapshot(table), RelDirection.BWD, 0, NativeFormat.NODE_GROUP_SIZE + 8));
 
       assertEquals(
-          neighbors(expand(nativeTable, RelDirection.FWD, SystemConfig.NODE_GROUP_SIZE + 7)),
-          neighbors(expand(table, RelDirection.FWD, SystemConfig.NODE_GROUP_SIZE + 7)));
+          neighbors(expand(nativeTable, RelDirection.FWD, NativeFormat.NODE_GROUP_SIZE + 7)),
+          neighbors(expand(table, RelDirection.FWD, NativeFormat.NODE_GROUP_SIZE + 7)));
       assertEquals(
-          relationships(expand(nativeTable, RelDirection.FWD, SystemConfig.NODE_GROUP_SIZE + 7)),
-          relationships(expand(table, RelDirection.FWD, SystemConfig.NODE_GROUP_SIZE + 7)));
+          relationships(expand(nativeTable, RelDirection.FWD, NativeFormat.NODE_GROUP_SIZE + 7)),
+          relationships(expand(table, RelDirection.FWD, NativeFormat.NODE_GROUP_SIZE + 7)));
       assertEquals(
           neighbors(expand(nativeTable, RelDirection.BWD, 0)),
           neighbors(expand(table, RelDirection.BWD, 0)));
@@ -294,8 +296,8 @@ class SyntheticCsrTableTest {
                 .build(tempDir)) {
       MemoryGovernor governor = new MemoryGovernor(64L * 1024 * 1024, new MemoryMetrics());
       RelTable table = built.open().tables().get(0);
-      DataChunk bound = DataChunk.create(SystemConfig.DEFAULT_VECTOR_CAPACITY, governor, scope);
-      DataChunk out = DataChunk.create(SystemConfig.DEFAULT_VECTOR_CAPACITY, governor, scope);
+      DataChunk bound = DataChunk.create(Limits.DEFAULT_VECTOR_CAPACITY, governor, scope);
+      DataChunk out = DataChunk.create(Limits.DEFAULT_VECTOR_CAPACITY, governor, scope);
       try {
         ValueVector ids =
             ValueVector.allocate(
@@ -344,8 +346,8 @@ class SyntheticCsrTableTest {
                 .build(tempDir)) {
       MemoryGovernor governor = new MemoryGovernor(64L * 1024 * 1024, new MemoryMetrics());
       RelTable table = built.open().tables().get(0);
-      DataChunk bound = DataChunk.create(SystemConfig.DEFAULT_VECTOR_CAPACITY, governor, scope);
-      DataChunk out = DataChunk.create(SystemConfig.DEFAULT_VECTOR_CAPACITY, governor, scope);
+      DataChunk bound = DataChunk.create(Limits.DEFAULT_VECTOR_CAPACITY, governor, scope);
+      DataChunk out = DataChunk.create(Limits.DEFAULT_VECTOR_CAPACITY, governor, scope);
       try {
         ValueVector ids =
             ValueVector.allocate(
@@ -397,8 +399,8 @@ class SyntheticCsrTableTest {
                 .build(tempDir)) {
       MemoryGovernor governor = new MemoryGovernor(64L * 1024 * 1024, new MemoryMetrics());
       RelTable table = built.open().tables().get(0);
-      DataChunk bound = DataChunk.create(SystemConfig.DEFAULT_VECTOR_CAPACITY, governor, scope);
-      DataChunk out = DataChunk.create(SystemConfig.DEFAULT_VECTOR_CAPACITY, governor, scope);
+      DataChunk bound = DataChunk.create(Limits.DEFAULT_VECTOR_CAPACITY, governor, scope);
+      DataChunk out = DataChunk.create(Limits.DEFAULT_VECTOR_CAPACITY, governor, scope);
       try {
         ValueVector ids =
             ValueVector.allocate(
@@ -463,8 +465,8 @@ class SyntheticCsrTableTest {
       MemoryGovernor governor,
       MemoryScope scope,
       SemiMask mask) {
-    DataChunk bound = DataChunk.create(SystemConfig.DEFAULT_VECTOR_CAPACITY, governor, scope);
-    DataChunk out = DataChunk.create(SystemConfig.DEFAULT_VECTOR_CAPACITY, governor, scope);
+    DataChunk bound = DataChunk.create(Limits.DEFAULT_VECTOR_CAPACITY, governor, scope);
+    DataChunk out = DataChunk.create(Limits.DEFAULT_VECTOR_CAPACITY, governor, scope);
     try {
       ValueVector ids =
           ValueVector.allocate(

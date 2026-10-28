@@ -2,6 +2,8 @@ package io.github.semyonsinchenko.ladybug4j.storage;
 
 import io.github.semyonsinchenko.ladybug4j.catalog.LogicalTypeFrame;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat.CompressionType;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.support.StateOwnership;
@@ -29,7 +31,7 @@ import java.util.List;
 public final class CsrGroup {
 
   /** The v0.21.1 {@code NODE_GROUP_SIZE}, the maximum number of header node slots. */
-  public static final int MAX_HEADER_VALUES = SystemConfig.NODE_GROUP_SIZE;
+  public static final int MAX_HEADER_VALUES = NativeFormat.NODE_GROUP_SIZE;
 
   /** The support entry for this durable contract. */
   public static final SupportEntry SUPPORT =
@@ -332,7 +334,8 @@ public final class CsrGroup {
                 + " carries a null side-chunk");
       }
       int code = segment.metadata().compression().compressionCode();
-      if (code == Codecs.BOOLEAN_BITPACKING || code == 4) {
+      if (code == CompressionType.BOOLEAN_BITPACKING.nativeCode()
+          || code == CompressionType.ALP.nativeCode()) {
         throw new FormatException(
             segment.sourceLocation()
                 + ": "
@@ -343,7 +346,7 @@ public final class CsrGroup {
                 + Codecs.name(segment.metadata().compression().compressionCode()));
       }
       PageRange range = segment.metadata().pageRange();
-      if (code == Codecs.CONSTANT) {
+      if (code == CompressionType.CONSTANT.nativeCode()) {
         if (!range.isAbsent()) {
           throw new FormatException(
               segment.sourceLocation()

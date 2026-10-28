@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
@@ -16,7 +17,7 @@ class VectorLayoutTest {
 
   @Test
   void defaultCapacityIsPinned() {
-    assertEquals(2048, VectorLayout.DEFAULT_CAPACITY);
+    assertEquals(2048, Limits.DEFAULT_VECTOR_CAPACITY);
   }
 
   @Test

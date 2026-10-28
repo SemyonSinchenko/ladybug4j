@@ -1,5 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.common.vector;
 
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
@@ -27,7 +29,7 @@ import org.openjdk.jmh.annotations.TearDown;
 @OutputTimeUnit(TimeUnit.NANOSECONDS)
 public class SelectionIterationBenchmark {
 
-  private static final int ROWS = VectorLayout.DEFAULT_CAPACITY;
+  private static final int ROWS = Limits.DEFAULT_VECTOR_CAPACITY;
 
   @Param({"ALL", "INDEXED", "BITMASK"})
   public SelectionForm form;
@@ -104,14 +106,14 @@ public class SelectionIterationBenchmark {
         MemorySegment positions = selection.positionsSegment();
         int count = (int) selection.selectedCount();
         for (int i = 0; i < count; i++) {
-          sum += positions.getAtIndex(LeLayouts.INT, i);
+          sum += positions.getAtIndex(NativeLayouts.LE_INT, i);
         }
       }
       case BITMASK -> {
         MemorySegment words = selection.bitmaskWords();
         int wordCount = (selection.domainCount() + 63) >>> 6;
         for (int w = 0; w < wordCount; w++) {
-          long word = words.getAtIndex(LeLayouts.LONG, w);
+          long word = words.getAtIndex(NativeLayouts.LE_LONG, w);
           while (word != 0) {
             sum += (w << 6) + Long.numberOfTrailingZeros(word);
             word &= word - 1;

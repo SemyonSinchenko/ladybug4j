@@ -1,6 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.storage;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat.IndexType;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
 import java.time.Duration;
 import java.util.concurrent.TimeUnit;
@@ -241,18 +242,18 @@ final class IndexSlot implements AutoCloseable {
     boolean logicalDate =
         columnId >= 0
             && columnId < table.columnCount()
-            && IndexKeyType.isLogicalDate(table.columnType(columnId));
-    IndexKeyType keyType = IndexKeyType.of(descriptor.keyTypeCode(), logicalDate);
+            && IndexKeyEncoding.isLogicalDate(table.columnType(columnId));
+    IndexKeyEncoding keyType = IndexKeyEncoding.of(descriptor.keyTypeCode(), logicalDate);
     if (descriptor.storageInfo() instanceof IndexStorageInfo.Hash hash) {
       if (!store.capabilities().nativeHash()) {
-        throw new FormatException("F2-HASH gate is closed");
+        throw new FormatException(IndexType.HASH.capability().publishedName() + " gate is closed");
       }
       return HashIndexLoader.load(
           info, hash, keyType, table.cardinality(), store.file(), store.scope(), metrics);
     }
     if (descriptor.storageInfo() instanceof IndexStorageInfo.Art art) {
       if (!store.capabilities().nativeArt()) {
-        throw new FormatException("F2-ART gate is closed");
+        throw new FormatException(IndexType.ART.capability().publishedName() + " gate is closed");
       }
       return ArtIndexLoader.load(
           info, art, keyType, table.cardinality(), store.file(), store.scope(), metrics);

@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.processor;
 
+import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.memory.BufferLease;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
@@ -35,7 +36,7 @@ import java.util.concurrent.atomic.AtomicReferenceArray;
  */
 public final class ResultCollector implements PhysicalOperator {
 
-  private static final int BLOCK = 2048;
+  private static final int BLOCK = Limits.DEFAULT_VECTOR_CAPACITY;
 
   private final int id;
   private final PhysicalOperator child;

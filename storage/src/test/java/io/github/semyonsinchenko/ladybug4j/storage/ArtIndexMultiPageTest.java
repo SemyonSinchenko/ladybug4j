@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
@@ -35,10 +36,10 @@ class ArtIndexMultiPageTest {
   @Test
   void treeSpanningTwoPagesLoadsAndTraverses(@TempDir Path tempDir) throws IOException {
     byte[] tree = buildTree();
-    assertTrue(tree.length > SystemConfig.PAGE_SIZE, "the tree must cross a page boundary");
-    assertTrue(tree.length <= TREE_PAGES * SystemConfig.PAGE_SIZE);
-    byte[] file = new byte[4 * SystemConfig.PAGE_SIZE];
-    System.arraycopy(tree, 0, file, TREE_START_PAGE * SystemConfig.PAGE_SIZE, tree.length);
+    assertTrue(tree.length > NativeFormat.PAGE_SIZE, "the tree must cross a page boundary");
+    assertTrue(tree.length <= TREE_PAGES * NativeFormat.PAGE_SIZE);
+    byte[] file = new byte[4 * NativeFormat.PAGE_SIZE];
+    System.arraycopy(tree, 0, file, TREE_START_PAGE * NativeFormat.PAGE_SIZE, tree.length);
     Path path = tempDir.resolve("art-two-pages");
     Files.write(path, file);
 
@@ -52,7 +53,7 @@ class ArtIndexMultiPageTest {
       IndexMetrics loadMetrics = new IndexMetrics();
       ArtIndex index =
           ArtIndexLoader.load(
-              info, storageInfo, IndexKeyType.INT64, CARDINALITY, pages, scope, loadMetrics);
+              info, storageInfo, IndexKeyEncoding.INT64, CARDINALITY, pages, scope, loadMetrics);
       assertTrue(loadMetrics.snapshot().pagesRead() >= TREE_PAGES, "validation reads both pages");
 
       long[] out = new long[4];

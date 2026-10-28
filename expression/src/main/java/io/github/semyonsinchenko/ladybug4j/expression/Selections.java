@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.expression;
 
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunkState;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionForm;
@@ -9,8 +10,6 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.Validity;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import java.lang.foreign.MemorySegment;
-import java.lang.foreign.ValueLayout;
-import java.nio.ByteOrder;
 
 /**
  * Native {@code updateSelectedPos}: keeps the valid {@code true} positions of an evaluated Boolean
@@ -19,11 +18,6 @@ import java.nio.ByteOrder;
  * after the whole batch was written.
  */
 final class Selections {
-
-  private static final ValueLayout.OfInt INT_LE =
-      ValueLayout.JAVA_INT_UNALIGNED.withOrder(ByteOrder.LITTLE_ENDIAN);
-  private static final ValueLayout.OfLong LONG_LE =
-      ValueLayout.JAVA_LONG_UNALIGNED.withOrder(ByteOrder.LITTLE_ENDIAN);
 
   private Selections() {}
 
@@ -59,13 +53,16 @@ final class Selections {
       MemorySegment survivors = writer.beginBitmask(domain);
       int wordCount = (domain + 63) >>> 6;
       for (int w = 0; w < wordCount; w++) {
-        long selected = selectedWords.get(LONG_LE, (long) w << 3);
+        long selected = selectedWords.get(NativeLayouts.LE_LONG, (long) w << 3);
         if (selected == 0) {
           continue;
         }
         long bit = base + ((long) w << 6);
         long valid = nullable ? Validity.loadWord(validity, bit) : -1L;
-        survivors.set(LONG_LE, (long) w << 3, selected & valid & Validity.loadWord(values, bit));
+        survivors.set(
+            NativeLayouts.LE_LONG,
+            (long) w << 3,
+            selected & valid & Validity.loadWord(values, bit));
       }
       writer.publishBitmask();
       return chunk.state().selection().selectedCount() > 0;
@@ -76,16 +73,16 @@ final class Selections {
       int end = selection.start() + selection.count();
       for (int position = selection.start(); position < end; position++) {
         if (passes(nullable, validity, values, base + position)) {
-          survivors.set(INT_LE, (long) kept++ << 2, position);
+          survivors.set(NativeLayouts.LE_INT, (long) kept++ << 2, position);
         }
       }
     } else {
       MemorySegment positions = selection.positionsSegment();
       int count = (int) selection.selectedCount();
       for (int i = 0; i < count; i++) {
-        int position = positions.get(INT_LE, (long) i << 2);
+        int position = positions.get(NativeLayouts.LE_INT, (long) i << 2);
         if (passes(nullable, validity, values, base + position)) {
-          survivors.set(INT_LE, (long) kept++ << 2, position);
+          survivors.set(NativeLayouts.LE_INT, (long) kept++ << 2, position);
         }
       }
     }

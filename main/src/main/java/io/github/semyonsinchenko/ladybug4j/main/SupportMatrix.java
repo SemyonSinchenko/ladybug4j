@@ -1,5 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.main;
 
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat.CompressionType;
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat.IndexType;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
@@ -21,7 +23,8 @@ import java.util.List;
  * <p>The {@code :main:writeSupportMatrix} task writes the committed matrix; the launcher prints the
  * same document for {@code --version} and {@code --support-matrix}. Serialization is byte-identical
  * across runs: contracts are ordered by diagnostic identifier and ownership classes alphabetically,
- * and the type rows of the contract logical type table by native code.
+ * the type rows of the contract logical type table and the codec rows of the compression table by
+ * native code, and the index type rows in table order.
  */
 public final class SupportMatrix {
 
@@ -55,6 +58,21 @@ public final class SupportMatrix {
     for (int i = 0; i < types.size(); i++) {
       appendType(json, types.get(i), i == types.size() - 1);
     }
+    json.append("  ],\n");
+    json.append("  \"codecs\": [\n");
+    List<CompressionType> codecs =
+        Arrays.stream(CompressionType.values())
+            .sorted(Comparator.comparingInt(CompressionType::nativeCode))
+            .toList();
+    for (int i = 0; i < codecs.size(); i++) {
+      appendCodec(json, codecs.get(i), i == codecs.size() - 1);
+    }
+    json.append("  ],\n");
+    json.append("  \"indexTypes\": [\n");
+    IndexType[] indexTypes = IndexType.values();
+    for (int i = 0; i < indexTypes.length; i++) {
+      appendIndexType(json, indexTypes[i], i == indexTypes.length - 1);
+    }
     json.append("  ]\n");
     json.append("}\n");
     return json.toString();
@@ -79,6 +97,27 @@ public final class SupportMatrix {
     json.append("      \"status\": ").append(quote(type.support().status().name())).append(",\n");
     json.append("      \"since\": ").append(quote(type.since())).append(",\n");
     json.append("      \"scope\": ").append(quote(type.support().scope())).append("\n");
+    json.append("    }").append(last ? "\n" : ",\n");
+  }
+
+  private static void appendCodec(StringBuilder json, CompressionType codec, boolean last) {
+    json.append("    {\n");
+    json.append("      \"name\": ").append(quote(codec.name())).append(",\n");
+    json.append("      \"nativeCode\": ").append(codec.nativeCode()).append(",\n");
+    json.append("      \"support\": ").append(quote(codec.support().name())).append(",\n");
+    json.append("      \"status\": ").append(quote(codec.support().status().name())).append(",\n");
+    json.append("      \"since\": ").append(quote(codec.since())).append(",\n");
+    json.append("      \"scope\": ").append(quote(codec.support().scope())).append("\n");
+    json.append("    }").append(last ? "\n" : ",\n");
+  }
+
+  private static void appendIndexType(StringBuilder json, IndexType type, boolean last) {
+    json.append("    {\n");
+    json.append("      \"name\": ").append(quote(type.typeName())).append(",\n");
+    json.append("      \"storageInfoBytes\": ").append(type.storageInfoBytes()).append(",\n");
+    json.append("      \"capability\": ")
+        .append(quote(type.capability().publishedName()))
+        .append("\n");
     json.append("    }").append(last ? "\n" : ",\n");
   }
 

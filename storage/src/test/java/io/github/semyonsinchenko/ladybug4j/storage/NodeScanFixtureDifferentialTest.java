@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.InternalId;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
@@ -44,7 +45,7 @@ class NodeScanFixtureDifferentialTest {
   }
 
   private DataChunk chunkFor(NodeTableScanState scan) {
-    DataChunk chunk = DataChunk.create(SystemConfig.DEFAULT_VECTOR_CAPACITY, governor, scope);
+    DataChunk chunk = DataChunk.create(Limits.DEFAULT_VECTOR_CAPACITY, governor, scope);
     for (int slot = 0; slot < scan.vectorLayouts().size(); slot++) {
       chunk.setVector(
           slot,

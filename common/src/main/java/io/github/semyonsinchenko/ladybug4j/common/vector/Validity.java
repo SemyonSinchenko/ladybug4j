@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.common.vector;
 
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
 
@@ -18,7 +19,7 @@ import java.lang.foreign.ValueLayout;
 public final class Validity {
 
   /** LSB-first bitmaps are little-endian words: bit {@code k} of the word is bit {@code k}. */
-  private static final ValueLayout.OfLong WORD = LeLayouts.LONG;
+  private static final ValueLayout.OfLong WORD = NativeLayouts.LE_LONG;
 
   private Validity() {}
 

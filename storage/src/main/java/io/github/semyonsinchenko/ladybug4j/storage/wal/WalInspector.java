@@ -2,6 +2,7 @@ package io.github.semyonsinchenko.ladybug4j.storage.wal;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatReader;
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat.CapabilityLevel;
 import io.github.semyonsinchenko.ladybug4j.common.support.PlatformSupport;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -29,13 +30,10 @@ import java.util.List;
 public final class WalInspector {
 
   /** The only compatibility level this inspector reports. */
-  public static final String COMPATIBILITY_LEVEL = "W0";
+  public static final String COMPATIBILITY_LEVEL = CapabilityLevel.W0.publishedName();
 
   /** The prerequisite format-inspection level the WAL claims build on. */
-  public static final String PREREQUISITE_LEVEL = "F0";
-
-  /** The native compatibility target the reader was derived from. */
-  public static final String NATIVE_TAG = "v0.21.1";
+  public static final String PREREQUISITE_LEVEL = CapabilityLevel.F0.publishedName();
 
   /** Payloads above this bound stay framed and checksummed but are not semantically decoded. */
   static final int MAX_DECODED_PAYLOAD_BYTES = 8 * 1024 * 1024;
@@ -210,7 +208,10 @@ public final class WalInspector {
     try {
       WalRecord record = WalPayloadDecoder.decode(frame, input, decodePrimitiveValues);
       if (hasWholeOpaqueBody(record)) {
-        return Entry.opaque(frame, record, "record body is outside the W0 semantic scope");
+        return Entry.opaque(
+            frame,
+            record,
+            "record body is outside the " + CapabilityLevel.W0.publishedName() + " semantic scope");
       }
       if (hasOpaqueVector(record)) {
         return Entry.partial(

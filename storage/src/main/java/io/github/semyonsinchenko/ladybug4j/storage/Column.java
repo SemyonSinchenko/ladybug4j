@@ -3,6 +3,9 @@ package io.github.semyonsinchenko.ladybug4j.storage;
 import io.github.semyonsinchenko.ladybug4j.catalog.LogicalTypeFrame;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.Int128;
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat.CompressionType;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.TypeSupport;
@@ -323,7 +326,7 @@ final class Column {
     ValueForm form = byteBody ? ValueForm.BYTES : pairing.form();
     int compressionCode = segmentData.metadata().compression().compressionCode();
     // Native DictionaryChunk always writes its data body uncompressed; bytes are copied raw.
-    if (byteBody && compressionCode != Codecs.UNCOMPRESSED) {
+    if (byteBody && compressionCode != CompressionType.UNCOMPRESSED.nativeCode()) {
       throw new FormatException(
           segmentData.sourceLocation()
               + ": dictionary data body uses "
@@ -754,7 +757,7 @@ final class Column {
   private void fillTableIds(MemorySegment tableIds, long bufferRow, int count) {
     long end = (bufferRow + count) << 3;
     for (long at = bufferRow << 3; at < end; at += 8) {
-      tableIds.set(Codecs.LE_LONG, at, commonTableId);
+      tableIds.set(NativeLayouts.LE_LONG, at, commonTableId);
     }
   }
 
@@ -865,7 +868,7 @@ final class Column {
       if (!Validity.isValid(validity, validityBase + row)) {
         continue;
       }
-      long index = indexes.get(Codecs.LE_LONG, (long) row * 8);
+      long index = indexes.get(NativeLayouts.LE_LONG, (long) row * 8);
       if (index < 0 || index >= offsetRows) {
         throw new FormatException(
             dictionaryLocation
@@ -893,7 +896,8 @@ final class Column {
     for (int row = 0; row < count; row++) {
       if (Validity.isValid(validity, validityBase + row)) {
         long slot = (long) row * 16;
-        long length = ranges.get(Codecs.LE_LONG, slot + 8) - ranges.get(Codecs.LE_LONG, slot);
+        long length =
+            ranges.get(NativeLayouts.LE_LONG, slot + 8) - ranges.get(NativeLayouts.LE_LONG, slot);
         totalBytes = MemorySizes.checkedAdd(totalBytes, length);
       }
     }
@@ -906,12 +910,12 @@ final class Column {
     for (int row = 0; row < count; row++) {
       if (Validity.isValid(validity, validityBase + row)) {
         long slot = (long) row * 16;
-        long start = ranges.get(Codecs.LE_LONG, slot);
-        long length = ranges.get(Codecs.LE_LONG, slot + 8) - start;
+        long start = ranges.get(NativeLayouts.LE_LONG, slot);
+        long length = ranges.get(NativeLayouts.LE_LONG, slot + 8) - start;
         dictionaryData.copyBytes(start, length, data, cursor);
         cursor += length;
       }
-      endOffsets.set(Codecs.LE_INT, (offsetBase + row + 1) << 2, (int) cursor);
+      endOffsets.set(NativeLayouts.LE_INT, (offsetBase + row + 1) << 2, (int) cursor);
     }
     output.commitUtf8(0, count);
   }
@@ -936,16 +940,20 @@ final class Column {
     MemorySegment offsets = scratch.segment(DecodeScratch.DICTIONARY_OFFSETS, (long) span * 8);
     dictionaryOffset.decodeTo(minIndex, span - 1, offsets, 0, 8);
     if (maxIndex + 1 >= offsetRows) {
-      offsets.set(Codecs.LE_LONG, (long) (span - 1) * 8, dataBytes);
+      offsets.set(NativeLayouts.LE_LONG, (long) (span - 1) * 8, dataBytes);
     } else {
       dictionaryOffset.decodeTo(maxIndex + 1, 1, offsets, (long) (span - 1) * 8, 8);
     }
     validateOffsets(offsets, span, dataBytes);
     for (int row = 0; row < count; row++) {
       if (Validity.isValid(validity, validityBase + row)) {
-        long slot = (indexes.get(Codecs.LE_LONG, (long) row * 8) - minIndex) * 8;
-        ranges.set(Codecs.LE_LONG, (long) row * 16, offsets.get(Codecs.LE_LONG, slot));
-        ranges.set(Codecs.LE_LONG, (long) row * 16 + 8, offsets.get(Codecs.LE_LONG, slot + 8));
+        long slot = (indexes.get(NativeLayouts.LE_LONG, (long) row * 8) - minIndex) * 8;
+        ranges.set(
+            NativeLayouts.LE_LONG, (long) row * 16, offsets.get(NativeLayouts.LE_LONG, slot));
+        ranges.set(
+            NativeLayouts.LE_LONG,
+            (long) row * 16 + 8,
+            offsets.get(NativeLayouts.LE_LONG, slot + 8));
       }
     }
   }
@@ -966,7 +974,7 @@ final class Column {
       if (!Validity.isValid(validity, validityBase + row)) {
         continue;
       }
-      long index = indexes.get(Codecs.LE_LONG, (long) row * 8);
+      long index = indexes.get(NativeLayouts.LE_LONG, (long) row * 8);
       long start = dictionaryOffset.valueAt(index);
       long end = index + 1 >= offsetRows ? dataBytes : dictionaryOffset.valueAt(index + 1);
       if (start < 0 || end > dataBytes || end < start) {
@@ -982,8 +990,8 @@ final class Column {
                 + dataBytes
                 + " bytes");
       }
-      ranges.set(Codecs.LE_LONG, (long) row * 16, start);
-      ranges.set(Codecs.LE_LONG, (long) row * 16 + 8, end);
+      ranges.set(NativeLayouts.LE_LONG, (long) row * 16, start);
+      ranges.set(NativeLayouts.LE_LONG, (long) row * 16 + 8, end);
       metrics.recordBytesDecodedToScratch(16);
     }
   }
@@ -992,7 +1000,7 @@ final class Column {
   private void validateOffsets(MemorySegment offsets, int count, long dataBytes) {
     long previous = -1;
     for (int i = 0; i < count; i++) {
-      long offset = offsets.get(Codecs.LE_LONG, (long) i * 8);
+      long offset = offsets.get(NativeLayouts.LE_LONG, (long) i * 8);
       if (offset < 0 || offset > dataBytes) {
         throw new FormatException(
             dictionaryLocation
@@ -1095,7 +1103,7 @@ final class Column {
      */
     private static void requirePagesHold(
         Codec codec, long numValues, PageRange range, String location, String body) {
-      long valuesPerPage = codec.numValuesPerPage(SystemConfig.PAGE_SIZE);
+      long valuesPerPage = codec.numValuesPerPage(NativeFormat.PAGE_SIZE);
       if (valuesPerPage == Long.MAX_VALUE || numValues == 0) {
         return;
       }
@@ -1135,7 +1143,7 @@ final class Column {
       if (codec == null) {
         return Long.MAX_VALUE;
       }
-      return codec.numValuesPerPage(SystemConfig.PAGE_SIZE);
+      return codec.numValuesPerPage(NativeFormat.PAGE_SIZE);
     }
 
     /** The narrowed statistics bound of the segment's value body. */
@@ -1151,11 +1159,12 @@ final class Column {
     /** The declared page count of this segment including its null side-chunk. */
     long pageCount() {
       long pages = 0;
-      if (codec != null && codec.code() != Codecs.CONSTANT) {
+      if (codec != null && codec.code() != CompressionType.CONSTANT.nativeCode()) {
         pages += data.metadata().pageRange().numPages();
       }
       if (data.nullData() != null
-          && data.nullData().compression().compressionCode() != Codecs.CONSTANT) {
+          && data.nullData().compression().compressionCode()
+              != CompressionType.CONSTANT.nativeCode()) {
         pages += data.nullData().pageRange().numPages();
       }
       return pages;
@@ -1178,7 +1187,8 @@ final class Column {
       if (data.nullData() == null) {
         return 0;
       }
-      if (data.nullData().compression().compressionCode() != Codecs.CONSTANT) {
+      if (data.nullData().compression().compressionCode()
+          != CompressionType.CONSTANT.nativeCode()) {
         return -1;
       }
       return (int) (Codecs.narrow(data.nullData().compression().min(), false) & 1);
@@ -1225,7 +1235,7 @@ final class Column {
         metrics.recordValuesDecoded(inPage);
         if (toScratch) {
           metrics.recordBytesDecodedToScratch((long) inPage * dstWidth);
-        } else if (codec.code() == Codecs.UNCOMPRESSED) {
+        } else if (codec.code() == CompressionType.UNCOMPRESSED.nativeCode()) {
           metrics.recordBytesCopied(CopyReason.DECODE, (long) inPage * decodeWidth);
         } else {
           metrics.recordBytesDecompressed((long) inPage * decodeWidth);
@@ -1270,7 +1280,7 @@ final class Column {
      * {@code dstBit}; returns whether any row is null.
      */
     boolean decodeNulls(long first, int count, MemorySegment validity, long dstBit) {
-      long valuesPerPage = nullCodec.numValuesPerPage(SystemConfig.PAGE_SIZE);
+      long valuesPerPage = nullCodec.numValuesPerPage(NativeFormat.PAGE_SIZE);
       if (valuesPerPage == Long.MAX_VALUE) {
         metrics.recordBytesDecompressed(count);
         return nullCodec.decodeBits(null, 0, count, validity, dstBit, true);

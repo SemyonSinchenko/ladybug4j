@@ -26,7 +26,7 @@ import java.util.Map;
 final class CodegenTemplates {
 
   /** The template ABI version; part of every cache key. */
-  static final int ABI_VERSION = 2;
+  static final int ABI_VERSION = 3;
 
   static final String PACKAGE = "io.github.semyonsinchenko.ladybug4j.codegen.generated";
 
@@ -101,7 +101,6 @@ final class CodegenTemplates {
     StringBuilder out = new StringBuilder();
     out.append("package ").append(PACKAGE).append(";\n\n");
     out.append("import java.lang.foreign.MemorySegment;\n");
-    out.append("import java.nio.ByteOrder;\n");
     out.append("import jdk.incubator.vector.IntVector;\n");
     out.append("import jdk.incubator.vector.LongVector;\n");
     out.append("import jdk.incubator.vector.VectorMask;\n");
@@ -458,7 +457,7 @@ final class CodegenTemplates {
           + segment
           + ", "
           + offset
-          + ", ByteOrder.LITTLE_ENDIAN"
+          + ", VectorOps.ORDER"
           + (tail == null ? "" : ", " + tail)
           + ")";
     }
@@ -475,7 +474,7 @@ final class CodegenTemplates {
           + segment
           + ", ((long) "
           + column(i, "a", "f.base")
-          + " + r) << 3, ByteOrder.LITTLE_ENDIAN"
+          + " + r) << 3, VectorOps.ORDER"
           + (tail == null ? "" : ", " + tail)
           + ")";
     }

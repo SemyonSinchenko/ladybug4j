@@ -1,11 +1,10 @@
 package io.github.semyonsinchenko.ladybug4j.expression;
 
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.Validity;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import java.lang.foreign.MemorySegment;
-import java.lang.foreign.ValueLayout;
-import java.nio.ByteOrder;
 
 /**
  * The native three-valued {@code AND} through {@link BooleanAlgebra}. Both children were evaluated
@@ -14,11 +13,6 @@ import java.nio.ByteOrder;
  * word functions on single lanes.
  */
 final class BooleanKernels implements Kernel {
-
-  private static final ValueLayout.OfInt INT_LE =
-      ValueLayout.JAVA_INT_UNALIGNED.withOrder(ByteOrder.LITTLE_ENDIAN);
-  private static final ValueLayout.OfLong LONG_LE =
-      ValueLayout.JAVA_LONG_UNALIGNED.withOrder(ByteOrder.LITTLE_ENDIAN);
 
   @Override
   public void execute(
@@ -41,14 +35,14 @@ final class BooleanKernels implements Kernel {
         MemorySegment positions = selection.positionsSegment();
         int count = (int) selection.selectedCount();
         for (int i = 0; i < count; i++) {
-          andAt(positions.get(INT_LE, (long) i << 2), left, right, out);
+          andAt(positions.get(NativeLayouts.LE_INT, (long) i << 2), left, right, out);
         }
       }
       case BITMASK -> {
         MemorySegment words = selection.bitmaskWords();
         int wordCount = (int) ((selection.domainCount() + 63L) >>> 6);
         for (int w = 0; w < wordCount; w++) {
-          long word = words.get(LONG_LE, (long) w << 3);
+          long word = words.get(NativeLayouts.LE_LONG, (long) w << 3);
           while (word != 0) {
             int position = (w << 6) + Long.numberOfTrailingZeros(word);
             word &= word - 1;
@@ -78,8 +72,9 @@ final class BooleanKernels implements Kernel {
               : -1L;
       long valid = BooleanAlgebra.andValidity(leftValues, leftValid, rightValues, rightValid);
       long byteOffset = ((long) out.base() + position) >>> 3;
-      values.set(LONG_LE, byteOffset, BooleanAlgebra.andValues(leftValues, rightValues));
-      validity.set(LONG_LE, byteOffset, valid);
+      values.set(
+          NativeLayouts.LE_LONG, byteOffset, BooleanAlgebra.andValues(leftValues, rightValues));
+      validity.set(NativeLayouts.LE_LONG, byteOffset, valid);
       if (valid != -1L) {
         out.declareMayHaveNulls();
       }

@@ -1,6 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.main;
 
 import io.github.semyonsinchenko.ladybug4j.codegen.CodegenOptions;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.processor.ExecutionOptions;
 
 /**
@@ -18,7 +19,7 @@ public record DatabaseOptions(
     ExecutionOptions execution, long queryMemoryLimitBytes, CodegenOptions codegen) {
 
   /** Four GiB: the default per-query native memory limit. */
-  public static final long DEFAULT_QUERY_MEMORY_LIMIT = 4L << 30;
+  public static final long DEFAULT_QUERY_MEMORY_LIMIT = Limits.DEFAULT_QUERY_MEMORY_BYTES;
 
   public DatabaseOptions {
     if (execution == null || codegen == null) {

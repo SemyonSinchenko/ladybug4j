@@ -4,6 +4,8 @@ import io.github.semyonsinchenko.ladybug4j.catalog.Catalog;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.Int128;
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat.CompressionType;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -303,17 +305,18 @@ public final class StorageMetadataReader {
     Int128 min = readStorageValue(reader);
     Int128 max = readStorageValue(reader);
     int compressionCode = reader.readU8();
-    if (compressionCode > Codecs.ALP) {
+    CompressionType compressionType = Codecs.compressionType(compressionCode);
+    if (compressionType == null) {
       throw new FormatException(
           reader.sourceLocation(recordOffset) + ": unknown compression type " + compressionCode);
     }
     StorageMetadata.AlpMetadata alp = null;
-    if (compressionCode == Codecs.ALP) {
+    if (compressionType == CompressionType.ALP) {
       alp =
           new StorageMetadata.AlpMetadata(
               reader.readU8(), reader.readU8(), (int) reader.readU32(), (int) reader.readU32());
     }
-    int childCount = compressionCode == Codecs.ALP ? 1 : 0;
+    int childCount = compressionType == CompressionType.ALP ? 1 : 0;
     List<StorageMetadata.CompressionMetadata> children = new ArrayList<>(childCount);
     for (int i = 0; i < childCount; i++) {
       children.add(readCompressionMetadata(reader));
@@ -351,7 +354,7 @@ public final class StorageMetadataReader {
       long[] deletedVersions = null;
       if (deletionStatus == 1) {
         sameDeletionVersion = reader.readU64();
-        if (sameDeletionVersion == -1L) {
+        if (sameDeletionVersion == NativeFormat.INVALID_ID) {
           // The full per-slot deletion version array follows: one transaction word per vector
           // slot, where INVALID_TRANSACTION marks a row that is not deleted.
           deletedVersions = new long[StorageMetadata.VectorVersionMetadata.DELETED_VERSIONS_SLOTS];

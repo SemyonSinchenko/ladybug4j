@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import java.nio.file.Path;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -60,15 +61,15 @@ class PageFileTest {
       assertEquals(PageRange.exact(0), lease.range());
       FormatException outside = assertThrows(FormatException.class, () -> lease.readPage(1));
       assertTrue(outside.getMessage().contains("leaves the leased range"));
-      byte[] reusable = new byte[SystemConfig.PAGE_SIZE + 8];
+      byte[] reusable = new byte[NativeFormat.PAGE_SIZE + 8];
       lease.readPage(0, reusable, 8);
-      byte[] shifted = new byte[SystemConfig.PAGE_SIZE];
-      System.arraycopy(reusable, 8, shifted, 0, SystemConfig.PAGE_SIZE);
+      byte[] shifted = new byte[NativeFormat.PAGE_SIZE];
+      System.arraycopy(reusable, 8, shifted, 0, NativeFormat.PAGE_SIZE);
       assertArrayEquals(goldenPageZero, shifted);
       FormatException noRoom =
           assertThrows(
               FormatException.class,
-              () -> lease.readPage(0, new byte[SystemConfig.PAGE_SIZE - 1], 0));
+              () -> lease.readPage(0, new byte[NativeFormat.PAGE_SIZE - 1], 0));
       assertTrue(noRoom.getMessage().contains("destination"));
     }
   }

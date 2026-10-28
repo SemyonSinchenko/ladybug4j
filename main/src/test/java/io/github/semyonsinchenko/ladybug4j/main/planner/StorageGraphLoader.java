@@ -1,6 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.main.planner;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.InternalId;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
@@ -17,7 +18,6 @@ import io.github.semyonsinchenko.ladybug4j.storage.RelDirection;
 import io.github.semyonsinchenko.ladybug4j.storage.RelGroup;
 import io.github.semyonsinchenko.ladybug4j.storage.RelTable;
 import io.github.semyonsinchenko.ladybug4j.storage.RelTableScanState;
-import io.github.semyonsinchenko.ladybug4j.storage.SystemConfig;
 import java.lang.foreign.ValueLayout;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -106,7 +106,7 @@ public final class StorageGraphLoader {
     List<InMemoryGraph.Edge> edges = new ArrayList<>();
     try (RelTableScanState scan =
             table.scan(snapshot, RelDirection.FWD, columns, null, governor, scope);
-        DataChunk bound = DataChunk.create(SystemConfig.DEFAULT_VECTOR_CAPACITY, governor, scope);
+        DataChunk bound = DataChunk.create(Limits.DEFAULT_VECTOR_CAPACITY, governor, scope);
         DataChunk output = chunkFor(scan.vectorLayouts(), governor, scope)) {
       ValueVector boundIds =
           ValueVector.allocate(
@@ -144,7 +144,7 @@ public final class StorageGraphLoader {
 
   private static DataChunk chunkFor(
       List<VectorLayout> layouts, MemoryGovernor governor, MemoryScope scope) {
-    DataChunk chunk = DataChunk.create(SystemConfig.DEFAULT_VECTOR_CAPACITY, governor, scope);
+    DataChunk chunk = DataChunk.create(Limits.DEFAULT_VECTOR_CAPACITY, governor, scope);
     for (int slot = 0; slot < layouts.size(); slot++) {
       chunk.setVector(
           slot,

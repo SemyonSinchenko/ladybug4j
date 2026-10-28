@@ -8,6 +8,8 @@ import io.github.semyonsinchenko.ladybug4j.catalog.LogicalTypeFrame;
 import io.github.semyonsinchenko.ladybug4j.catalog.ParsedExpression;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.Int128;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.SerializedLogicalType;
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat.CompressionType;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalTypeUtils;
@@ -80,10 +82,10 @@ final class SyntheticCsrTable {
 
   /** A writer codec for header or data columns. */
   enum CodecKind {
-    UNCOMPRESSED(Codecs.UNCOMPRESSED),
-    INTEGER_BITPACKING(Codecs.INTEGER_BITPACKING),
-    BOOLEAN_BITPACKING(Codecs.BOOLEAN_BITPACKING),
-    CONSTANT(Codecs.CONSTANT),
+    UNCOMPRESSED(CompressionType.UNCOMPRESSED.nativeCode()),
+    INTEGER_BITPACKING(CompressionType.INTEGER_BITPACKING.nativeCode()),
+    BOOLEAN_BITPACKING(CompressionType.BOOLEAN_BITPACKING.nativeCode()),
+    CONSTANT(CompressionType.CONSTANT.nativeCode()),
     /** Native ALP float compression: not a decodable header codec. */
     ALP(4);
 
@@ -511,10 +513,10 @@ final class SyntheticCsrTable {
       List<StorageMetadata.NodeGroupMetadata> groups = new ArrayList<>();
       long children = 0;
       long globalRow = 0;
-      int groupCount = (bound + SystemConfig.NODE_GROUP_SIZE - 1) / SystemConfig.NODE_GROUP_SIZE;
+      int groupCount = (bound + NativeFormat.NODE_GROUP_SIZE - 1) / NativeFormat.NODE_GROUP_SIZE;
       for (int group = 0; group < groupCount; group++) {
-        int groupBase = group * SystemConfig.NODE_GROUP_SIZE;
-        int headerCount = Math.min(SystemConfig.NODE_GROUP_SIZE, bound - groupBase);
+        int groupBase = group * NativeFormat.NODE_GROUP_SIZE;
+        int headerCount = Math.min(NativeFormat.NODE_GROUP_SIZE, bound - groupBase);
         if (emptyGroups) {
           groups.add(
               new StorageMetadata.NodeGroupMetadata(
@@ -801,7 +803,8 @@ final class SyntheticCsrTable {
           new StorageMetadata.ColumnChunkMetadata(
               PageRange.absent(),
               rows,
-              compression(new Int128(0, 0), new Int128(0, 0), Codecs.UNCOMPRESSED),
+              compression(
+                  new Int128(0, 0), new Int128(0, 0), CompressionType.UNCOMPRESSED.nativeCode()),
               "synthetic string property body");
       StorageMetadata.ColumnChunkMetadata nullData =
           anyNull(nulls) ? booleanNullChunk(image, nulls) : null;
@@ -833,7 +836,8 @@ final class SyntheticCsrTable {
           new StorageMetadata.ColumnChunkMetadata(
               range,
               bytes.length,
-              compression(new Int128(0, 0), new Int128(0, 0), Codecs.UNCOMPRESSED),
+              compression(
+                  new Int128(0, 0), new Int128(0, 0), CompressionType.UNCOMPRESSED.nativeCode()),
               "synthetic string dictionary data");
       return new StorageMetadata.ColumnChunk(
           true,
@@ -916,14 +920,10 @@ final class SyntheticCsrTable {
         long[] deleted;
         if (current == null) {
           deleted = new long[StorageMetadata.VectorVersionMetadata.DELETED_VERSIONS_SLOTS];
-          java.util.Arrays.fill(deleted, CommittedVisibility.INVALID_TRANSACTION);
+          java.util.Arrays.fill(deleted, NativeFormat.INVALID_ID);
           current =
               new StorageMetadata.VectorVersionMetadata(
-                  2,
-                  1,
-                  CommittedVisibility.INVALID_TRANSACTION,
-                  deleted,
-                  "synthetic versions of vector " + vector);
+                  2, 1, NativeFormat.INVALID_ID, deleted, "synthetic versions of vector " + vector);
           metadata.set(vector, current);
         }
         current.deletedVersions()[(int) (row & 2047)] = 1L;
@@ -978,7 +978,9 @@ final class SyntheticCsrTable {
         range,
         declared,
         compression(
-            new Int128(minOf(values), 0), new Int128(maxOf(values), 0), Codecs.UNCOMPRESSED),
+            new Int128(minOf(values), 0),
+            new Int128(maxOf(values), 0),
+            CompressionType.UNCOMPRESSED.nativeCode()),
         "synthetic uncompressed column");
   }
 
@@ -995,7 +997,8 @@ final class SyntheticCsrTable {
     return new StorageMetadata.ColumnChunkMetadata(
         PageRange.absent(),
         declared,
-        compression(new Int128(value, 0), new Int128(value, 0), Codecs.CONSTANT),
+        compression(
+            new Int128(value, 0), new Int128(value, 0), CompressionType.CONSTANT.nativeCode()),
         "synthetic constant column");
   }
 
@@ -1010,15 +1013,16 @@ final class SyntheticCsrTable {
       return new StorageMetadata.ColumnChunkMetadata(
           PageRange.absent(),
           declared,
-          compression(new Int128(min, 0), new Int128(max, 0), Codecs.CONSTANT),
+          compression(
+              new Int128(min, 0), new Int128(max, 0), CompressionType.CONSTANT.nativeCode()),
           "synthetic zero-width constant column");
     }
     int fieldBits = width >= 4 ? 32 : 8;
     int bitWidth = info.bitWidth();
     int bytesPerChunk = 32 * bitWidth / 8;
-    long valuesPerPage = (long) SystemConfig.PAGE_SIZE * 8 / bitWidth;
+    long valuesPerPage = (long) NativeFormat.PAGE_SIZE * 8 / bitWidth;
     int pageCount = (int) ((values.length + valuesPerPage - 1) / valuesPerPage);
-    byte[] bytes = new byte[pageCount * SystemConfig.PAGE_SIZE];
+    byte[] bytes = new byte[pageCount * NativeFormat.PAGE_SIZE];
     long mask = (1L << bitWidth) - 1;
     for (int i = 0; i < values.length; i++) {
       long page = i / valuesPerPage;
@@ -1034,7 +1038,7 @@ final class SyntheticCsrTable {
         int field = (int) (bitInChunk / fieldBits);
         int shift = (int) (bitInChunk % fieldBits);
         int byteIndex =
-            (int) page * SystemConfig.PAGE_SIZE
+            (int) page * NativeFormat.PAGE_SIZE
                 + chunk * bytesPerChunk
                 + field * (fieldBits / 8)
                 + shift / 8;
@@ -1045,7 +1049,10 @@ final class SyntheticCsrTable {
     return new StorageMetadata.ColumnChunkMetadata(
         pageCount == 0 ? PageRange.absent() : new PageRange(startPage, pageCount),
         declared,
-        compression(new Int128(min, 0), new Int128(max, 0), Codecs.INTEGER_BITPACKING),
+        compression(
+            new Int128(min, 0),
+            new Int128(max, 0),
+            CompressionType.INTEGER_BITPACKING.nativeCode()),
         "synthetic bit-packed column");
   }
 
@@ -1061,7 +1068,8 @@ final class SyntheticCsrTable {
     return new StorageMetadata.ColumnChunkMetadata(
         bytes.length == 0 ? PageRange.absent() : new PageRange(startPage, image.pageCountOf(bytes)),
         nulls.length,
-        compression(new Int128(0, 0), new Int128(1, 0), Codecs.BOOLEAN_BITPACKING),
+        compression(
+            new Int128(0, 0), new Int128(1, 0), CompressionType.BOOLEAN_BITPACKING.nativeCode()),
         "synthetic header null chunk");
   }
 
@@ -1108,30 +1116,30 @@ final class SyntheticCsrTable {
 
     int append(byte[] bytes) {
       int startPage = pages.size() + 1;
-      int full = bytes.length / SystemConfig.PAGE_SIZE;
-      int remainder = bytes.length % SystemConfig.PAGE_SIZE;
+      int full = bytes.length / NativeFormat.PAGE_SIZE;
+      int remainder = bytes.length % NativeFormat.PAGE_SIZE;
       for (int i = 0; i < full; i++) {
         pages.add(
             java.util.Arrays.copyOfRange(
-                bytes, i * SystemConfig.PAGE_SIZE, (i + 1) * SystemConfig.PAGE_SIZE));
+                bytes, i * NativeFormat.PAGE_SIZE, (i + 1) * NativeFormat.PAGE_SIZE));
       }
       if (remainder > 0) {
-        byte[] tail = new byte[SystemConfig.PAGE_SIZE];
-        System.arraycopy(bytes, full * SystemConfig.PAGE_SIZE, tail, 0, remainder);
+        byte[] tail = new byte[NativeFormat.PAGE_SIZE];
+        System.arraycopy(bytes, full * NativeFormat.PAGE_SIZE, tail, 0, remainder);
         pages.add(tail);
       }
       return startPage;
     }
 
     int pageCountOf(byte[] bytes) {
-      return (bytes.length + SystemConfig.PAGE_SIZE - 1) / SystemConfig.PAGE_SIZE;
+      return (bytes.length + NativeFormat.PAGE_SIZE - 1) / NativeFormat.PAGE_SIZE;
     }
 
     byte[] image() {
-      byte[] out = new byte[(pages.size() + 1) * SystemConfig.PAGE_SIZE];
+      byte[] out = new byte[(pages.size() + 1) * NativeFormat.PAGE_SIZE];
       for (int i = 0; i < pages.size(); i++) {
         System.arraycopy(
-            pages.get(i), 0, out, (i + 1) * SystemConfig.PAGE_SIZE, SystemConfig.PAGE_SIZE);
+            pages.get(i), 0, out, (i + 1) * NativeFormat.PAGE_SIZE, NativeFormat.PAGE_SIZE);
       }
       return out;
     }

@@ -1,6 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.common.vector;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.InternalId;
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
 import io.github.semyonsinchenko.ladybug4j.common.memory.BufferLease;
 import io.github.semyonsinchenko.ladybug4j.common.memory.CopyReason;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
@@ -743,73 +744,73 @@ public final class ValueVector implements AutoCloseable {
   /** Reads the little-endian byte value at {@code index}. */
   public byte getByte(int index) {
     ensureOpen();
-    return value.get(LeLayouts.BYTE, dataOffset(checkRowIndex(index)));
+    return value.get(ValueLayout.JAVA_BYTE, dataOffset(checkRowIndex(index)));
   }
 
   /** Writes the little-endian byte value at {@code index}. */
   public void setByte(int index, byte value) {
     ensureOpen();
-    this.value.set(LeLayouts.BYTE, dataOffset(checkRowIndex(index)), value);
+    this.value.set(ValueLayout.JAVA_BYTE, dataOffset(checkRowIndex(index)), value);
   }
 
   /** Reads the little-endian short value at {@code index}. */
   public short getShort(int index) {
     ensureOpen();
-    return value.get(LeLayouts.SHORT, dataOffset(checkRowIndex(index)));
+    return value.get(NativeLayouts.LE_SHORT, dataOffset(checkRowIndex(index)));
   }
 
   /** Writes the little-endian short value at {@code index}. */
   public void setShort(int index, short value) {
     ensureOpen();
-    this.value.set(LeLayouts.SHORT, dataOffset(checkRowIndex(index)), value);
+    this.value.set(NativeLayouts.LE_SHORT, dataOffset(checkRowIndex(index)), value);
   }
 
   /** Reads the little-endian int value at {@code index}. */
   public int getInt(int index) {
     ensureOpen();
-    return value.get(LeLayouts.INT, dataOffset(checkRowIndex(index)));
+    return value.get(NativeLayouts.LE_INT, dataOffset(checkRowIndex(index)));
   }
 
   /** Writes the little-endian int value at {@code index}. */
   public void setInt(int index, int value) {
     ensureOpen();
-    this.value.set(LeLayouts.INT, dataOffset(checkRowIndex(index)), value);
+    this.value.set(NativeLayouts.LE_INT, dataOffset(checkRowIndex(index)), value);
   }
 
   /** Reads the little-endian long value at {@code index}. */
   public long getLong(int index) {
     ensureOpen();
-    return value.get(LeLayouts.LONG, dataOffset(checkRowIndex(index)));
+    return value.get(NativeLayouts.LE_LONG, dataOffset(checkRowIndex(index)));
   }
 
   /** Writes the little-endian long value at {@code index}. */
   public void setLong(int index, long value) {
     ensureOpen();
-    this.value.set(LeLayouts.LONG, dataOffset(checkRowIndex(index)), value);
+    this.value.set(NativeLayouts.LE_LONG, dataOffset(checkRowIndex(index)), value);
   }
 
   /** Reads the little-endian float value at {@code index}. */
   public float getFloat(int index) {
     ensureOpen();
-    return value.get(LeLayouts.FLOAT, dataOffset(checkRowIndex(index)));
+    return value.get(NativeLayouts.LE_FLOAT, dataOffset(checkRowIndex(index)));
   }
 
   /** Writes the little-endian float value at {@code index}. */
   public void setFloat(int index, float value) {
     ensureOpen();
-    this.value.set(LeLayouts.FLOAT, dataOffset(checkRowIndex(index)), value);
+    this.value.set(NativeLayouts.LE_FLOAT, dataOffset(checkRowIndex(index)), value);
   }
 
   /** Reads the little-endian double value at {@code index}. */
   public double getDouble(int index) {
     ensureOpen();
-    return value.get(LeLayouts.DOUBLE, dataOffset(checkRowIndex(index)));
+    return value.get(NativeLayouts.LE_DOUBLE, dataOffset(checkRowIndex(index)));
   }
 
   /** Writes the little-endian double value at {@code index}. */
   public void setDouble(int index, double value) {
     ensureOpen();
-    this.value.set(LeLayouts.DOUBLE, dataOffset(checkRowIndex(index)), value);
+    this.value.set(NativeLayouts.LE_DOUBLE, dataOffset(checkRowIndex(index)), value);
   }
 
   /** Reads the bit-packed Boolean value at {@code index}. */
@@ -874,14 +875,14 @@ public final class ValueVector implements AutoCloseable {
   public long tableIdAt(int index) {
     ensureOpen();
     requireInternalId();
-    return tableIds.get(LeLayouts.LONG, ((long) base + checkRowIndex(index)) << 3);
+    return tableIds.get(NativeLayouts.LE_LONG, ((long) base + checkRowIndex(index)) << 3);
   }
 
   /** The offset component of the internal identifier at {@code index}, without an object. */
   public long offsetAt(int index) {
     ensureOpen();
     requireInternalId();
-    return idOffsets.get(LeLayouts.LONG, ((long) base + checkRowIndex(index)) << 3);
+    return idOffsets.get(NativeLayouts.LE_LONG, ((long) base + checkRowIndex(index)) << 3);
   }
 
   /**
@@ -934,7 +935,8 @@ public final class ValueVector implements AutoCloseable {
     requireInternalId();
     long row = base + checkRowIndex(index);
     return new InternalId(
-        tableIds.get(LeLayouts.LONG, row << 3), idOffsets.get(LeLayouts.LONG, row << 3));
+        tableIds.get(NativeLayouts.LE_LONG, row << 3),
+        idOffsets.get(NativeLayouts.LE_LONG, row << 3));
   }
 
   /** Writes the internal identifier at {@code index}; only defined for internal-ID layouts. */
@@ -945,8 +947,8 @@ public final class ValueVector implements AutoCloseable {
       throw new IllegalArgumentException("id");
     }
     long row = base + checkRowIndex(index);
-    tableIds.set(LeLayouts.LONG, row << 3, id.tableId());
-    idOffsets.set(LeLayouts.LONG, row << 3, id.offset());
+    tableIds.set(NativeLayouts.LE_LONG, row << 3, id.tableId());
+    idOffsets.set(NativeLayouts.LE_LONG, row << 3, id.offset());
   }
 
   /**
@@ -976,8 +978,10 @@ public final class ValueVector implements AutoCloseable {
     for (int i = 0; i < count; i++) {
       long row = base + i;
       long record = MemorySizes.checkedMultiply((long) i, InternalId.NATIVE_BYTE_WIDTH);
-      idOffsets.set(LeLayouts.LONG, row << 3, nativeBytes.get(LeLayouts.LONG, record));
-      tableIds.set(LeLayouts.LONG, row << 3, nativeBytes.get(LeLayouts.LONG, record + 8));
+      idOffsets.set(
+          NativeLayouts.LE_LONG, row << 3, nativeBytes.get(NativeLayouts.LE_LONG, record));
+      tableIds.set(
+          NativeLayouts.LE_LONG, row << 3, nativeBytes.get(NativeLayouts.LE_LONG, record + 8));
     }
   }
 
@@ -1218,11 +1222,11 @@ public final class ValueVector implements AutoCloseable {
   }
 
   private long readOffset(long index) {
-    return offsets.get(LeLayouts.INT, MemorySizes.checkedMultiply(index, 4L)) & 0xFFFFFFFFL;
+    return offsets.get(NativeLayouts.LE_INT, MemorySizes.checkedMultiply(index, 4L)) & 0xFFFFFFFFL;
   }
 
   private void writeOffset(long index, int value) {
-    offsets.set(LeLayouts.INT, MemorySizes.checkedMultiply(index, 4L), value);
+    offsets.set(NativeLayouts.LE_INT, MemorySizes.checkedMultiply(index, 4L), value);
   }
 
   /**

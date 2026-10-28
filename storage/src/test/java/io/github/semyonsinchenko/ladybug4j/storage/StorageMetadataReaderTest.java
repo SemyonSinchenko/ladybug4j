@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.catalog.Catalog;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
 import java.nio.file.Path;
 import org.junit.jupiter.api.Test;
@@ -92,7 +93,7 @@ class StorageMetadataReaderTest {
     byte[] bytes = CatalogFixtures.database("fixture-db-multi");
     // The node section's tableId sits at the metadata range start plus 8 bytes
     // (metadata starts at page 42 for this fixture); set it to an unknown table id.
-    int tableIdOffset = 42 * SystemConfig.PAGE_SIZE + 8;
+    int tableIdOffset = 42 * NativeFormat.PAGE_SIZE + 8;
     byte[] mutated = CatalogFixtures.withByte(bytes, tableIdOffset, 0x7F);
     Path db = CatalogFixtures.write(mutated, "corrupt-ref.bin", tempDir);
     try (PageFile file = PageFile.open(db)) {
@@ -135,7 +136,7 @@ class StorageMetadataReaderTest {
   void relationshipStorageGroupIdMustReferenceARelationshipGroup(@TempDir Path tempDir) {
     byte[] bytes = CatalogFixtures.database("fixture-db-multi");
     // The metadata section starts at page 42; the first rel-group record begins at offset 678.
-    int groupIdOffset = 42 * SystemConfig.PAGE_SIZE + 678;
+    int groupIdOffset = 42 * NativeFormat.PAGE_SIZE + 678;
     assertEquals(2, bytes[groupIdOffset]);
     byte[] mutated = CatalogFixtures.withByte(bytes, groupIdOffset, 0);
     Path db = CatalogFixtures.write(mutated, "wrong-rel-group-kind.bin", tempDir);
@@ -158,7 +159,7 @@ class StorageMetadataReaderTest {
     // Locate the age chunk's start-page field by scanning the metadata range for the encoded
     // page range (4 pages, 1 page of length) of the INT64 data chunk; the STRING chunk is
     // CONSTANT (INVALID_PAGE_IDX, 0 pages), so the first (4,1) run belongs to the data chunk.
-    int start = 42 * SystemConfig.PAGE_SIZE;
+    int start = 42 * NativeFormat.PAGE_SIZE;
     int candidate = -1;
     for (int i = start + 8; i < start + 900; i++) {
       if ((bytes[i] & 0xFF) == 4
@@ -203,7 +204,7 @@ class StorageMetadataReaderTest {
       boolean inMetadata = page >= metadataStart && page < metadataEnd;
       if (!inCatalog && !inMetadata) {
         java.util.Arrays.fill(
-            blanked, page * SystemConfig.PAGE_SIZE, (page + 1) * SystemConfig.PAGE_SIZE, (byte) 0);
+            blanked, page * NativeFormat.PAGE_SIZE, (page + 1) * NativeFormat.PAGE_SIZE, (byte) 0);
       }
     }
     assertFalse(java.util.Arrays.equals(bytes, blanked), "fixture data pages must be non-zero");

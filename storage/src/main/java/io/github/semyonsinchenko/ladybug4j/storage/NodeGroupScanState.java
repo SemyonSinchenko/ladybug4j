@@ -1,6 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.storage;
 
 import io.github.semyonsinchenko.ladybug4j.catalog.LogicalTypeFrame;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.storage.StorageMetadata.ColumnChunk;
 import java.util.List;
 
@@ -39,7 +40,7 @@ public final class NodeGroupScanState {
   final ScanMetrics metrics = new ScanMetrics();
 
   /** Shared ascending position scratch for one morsel (at most the vector capacity). */
-  final int[] positionScratch = new int[SystemConfig.DEFAULT_VECTOR_CAPACITY];
+  final int[] positionScratch = new int[Limits.DEFAULT_VECTOR_CAPACITY];
 
   private final String tableName;
   private final String[] columnNames;

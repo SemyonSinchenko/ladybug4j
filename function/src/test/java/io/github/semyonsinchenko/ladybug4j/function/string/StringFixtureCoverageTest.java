@@ -2,6 +2,7 @@ package io.github.semyonsinchenko.ladybug4j.function.string;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import java.lang.foreign.MemorySegment;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -108,7 +109,7 @@ class StringFixtureCoverageTest {
     assertNull(nullableBool(contains.get(7), "repeated"));
     assertNull(nullableBool(contains.get(7), "empty"));
     assertNull(nullableBool(contains.get(7), "over"));
-    assertEquals(StringKernels.NULL_HASH, unsigned(numberText(hashes.get(7), "hash")));
+    assertEquals(NativeFormat.HASH_NULL, unsigned(numberText(hashes.get(7), "hash")));
 
     String constants = Files.readString(ROOT.resolve("oracle-constant-hashes.jsonl")).trim();
     assertEquals(hash(""), unsigned(numberText(constants, "emptyHash")));

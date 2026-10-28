@@ -2,6 +2,7 @@ package io.github.semyonsinchenko.ladybug4j.storage;
 
 import io.github.semyonsinchenko.ladybug4j.catalog.Catalog;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
@@ -31,7 +32,7 @@ import java.util.Map;
 public final class IndexStore implements AutoCloseable {
 
   /** How long a caller waits for another worker's first load or rebuild of the same index. */
-  static final Duration DEFAULT_LOAD_WAIT = Duration.ofMinutes(2);
+  static final Duration DEFAULT_LOAD_WAIT = Duration.ofMillis(Limits.INDEX_LOAD_WAIT_MILLIS);
 
   private final ReadSnapshot snapshot;
   private final PageFile file;

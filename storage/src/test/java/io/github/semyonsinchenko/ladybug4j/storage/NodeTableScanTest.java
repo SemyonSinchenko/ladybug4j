@@ -9,6 +9,8 @@ import io.github.semyonsinchenko.ladybug4j.catalog.LogicalTypeFrame;
 import io.github.semyonsinchenko.ladybug4j.common.compat.InternalId;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.SerializedLogicalType;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
@@ -52,7 +54,7 @@ class NodeTableScanTest {
   }
 
   private DataChunk chunkFor(NodeTableScanState scan) {
-    DataChunk chunk = DataChunk.create(SystemConfig.DEFAULT_VECTOR_CAPACITY, governor, scope);
+    DataChunk chunk = DataChunk.create(Limits.DEFAULT_VECTOR_CAPACITY, governor, scope);
     List<VectorLayout> layouts = scan.vectorLayouts();
     for (int slot = 0; slot < layouts.size(); slot++) {
       chunk.setVector(
@@ -121,7 +123,7 @@ class NodeTableScanTest {
     try {
       while (scan.next(chunk)) {
         int count = chunk.rowCount();
-        assertTrue(count > 0 && count <= SystemConfig.DEFAULT_VECTOR_CAPACITY);
+        assertTrue(count > 0 && count <= Limits.DEFAULT_VECTOR_CAPACITY);
         ValueVector idVector = chunk.vector(0);
         ValueVector ageVector = chunk.vector(1);
         ValueVector id2Vector = chunk.vector(2);
@@ -188,7 +190,7 @@ class NodeTableScanTest {
 
   @Test
   void ascendingIdsContinueAcrossNodeGroupBoundaries() {
-    int rows = SystemConfig.NODE_GROUP_SIZE + 2048 + 5;
+    int rows = NativeFormat.NODE_GROUP_SIZE + 2048 + 5;
     long[] values = new long[rows];
     for (int i = 0; i < rows; i++) {
       values[i] = i;
@@ -661,7 +663,7 @@ class NodeTableScanTest {
 
   @Test
   void stringColumnsDecodeByteExactAcrossNodeGroups() {
-    int rows = SystemConfig.NODE_GROUP_SIZE + 3000;
+    int rows = NativeFormat.NODE_GROUP_SIZE + 3000;
     long[] encoded = new long[rows];
     String[] expected = new String[rows];
     boolean[] nulls = new boolean[rows];

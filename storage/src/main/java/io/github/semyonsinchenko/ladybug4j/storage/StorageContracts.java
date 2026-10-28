@@ -3,6 +3,9 @@ package io.github.semyonsinchenko.ladybug4j.storage;
 import static io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry.implemented;
 import static io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry.placeholder;
 
+import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat.CapabilityLevel;
 import io.github.semyonsinchenko.ladybug4j.common.support.StateOwnership;
 import io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry;
 import java.util.List;
@@ -52,7 +55,9 @@ public final class StorageContracts {
           "StorageTable",
           "LBJ-storage-table",
           Set.of(StateOwnership.DURABLE),
-          "read-only node-table and relationship-table storage of clean v0.21.1 files (F0 "
+          "read-only node-table and relationship-table storage of clean v0.21.1 files ("
+              + CapabilityLevel.F0.publishedName()
+              + " "
               + "prerequisites, no pending WAL/shadow artifacts); index declarations and read-only "
               + "index-backed lookups are delivered through IndexStore");
 
@@ -223,7 +228,9 @@ public final class StorageContracts {
           "LBJ-storage-node-table-scan-state",
           Set.of(StateOwnership.WORKER_LOCAL),
           "single-worker morsel iteration across node-group, chunked-group, and vector "
-              + "boundaries into dense stage-05 DataChunks of at most 2048 rows, inside a read "
+              + "boundaries into dense stage-05 DataChunks of at most "
+              + Limits.DEFAULT_VECTOR_CAPACITY
+              + " rows, inside a read "
               + "snapshot, over governed worker-local page-access frames (one whole-file lease, "
               + "clock eviction, read-only pinned pages) and reusable decode scratch; values, "
               + "validity, internal IDs, and dictionary strings decode directly into vector "
@@ -250,23 +257,15 @@ public final class StorageContracts {
           "v0.21.1 IndexInfo fields: user name, type, table ID, column IDs, physical key-type "
               + "codes, primary and builtin flags; metadata only");
 
-  /** Native index constraint vocabulary. */
-  public static final SupportEntry INDEX_CONSTRAINT_TYPE =
+  /** Lookups over the contract index tables. */
+  public static final SupportEntry INDEX_CODES =
       implemented(
           "storage",
-          "IndexConstraintType",
-          "LBJ-storage-index-constraint-type",
+          "IndexCodes",
+          "LBJ-storage-index-codes",
           Set.of(),
-          "native PRIMARY=0 and SECONDARY_NON_UNIQUE=1 codes with checked conversion");
-
-  /** Native index definition vocabulary. */
-  public static final SupportEntry INDEX_DEFINITION_TYPE =
-      implemented(
-          "storage",
-          "IndexDefinitionType",
-          "LBJ-storage-index-definition-type",
-          Set.of(),
-          "native BUILTIN=0 and EXTENSION=1 codes; extension indexes remain unavailable");
+          "native IndexConstraintType and IndexDefinitionType codes and builtin index type names "
+              + "resolved against the contract tables; unknown codes fail as format errors");
 
   /** Decoded index storage-info vocabulary. */
   public static final SupportEntry INDEX_STORAGE_INFO =
@@ -476,7 +475,8 @@ public final class StorageContracts {
           "WalInspector",
           "LBJ-storage-wal-inspector",
           Set.of(StateOwnership.EXECUTION_GLOBAL),
-          "W0 only: read-only validation and inspection of v0.21.1 active and frozen WAL "
+          CapabilityLevel.W0.publishedName()
+              + " only: read-only validation and inspection of v0.21.1 active and frozen WAL "
               + "artifacts - framing, checksums, records, commit boundaries, and tail "
               + "classification; no replay, recovery, shadow, or write support");
 
@@ -496,15 +496,6 @@ public final class StorageContracts {
   public static final SupportEntry WAL_REPLAY =
       placeholder(
           "storage", "WalReplayer", "LBJ-storage-wal-replay", Set.of(StateOwnership.DURABLE));
-
-  /** Pinned native geometry constants of the v0.21.1 release build. */
-  public static final SupportEntry SYSTEM_CONFIG =
-      implemented(
-          "storage",
-          "SystemConfig",
-          "LBJ-storage-system-config",
-          Set.of(),
-          "v0.21.1 release geometry: 4096-byte pages, 2048-slot vectors, 131072-row node groups");
 
   /** Validated contiguous page range. */
   public static final SupportEntry PAGE_RANGE =
@@ -534,6 +525,16 @@ public final class StorageContracts {
               + " eviction, deterministic budget exhaustion, and frame leaks reported on the file;"
               + " no shared cross-worker pool and no mapped pages");
 
+  /** The pinned release geometry, published in the database header scope. */
+  private static final String GEOMETRY_SCOPE =
+      "v0.21.1 release geometry: "
+          + NativeFormat.PAGE_SIZE
+          + "-byte pages, "
+          + Limits.DEFAULT_VECTOR_CAPACITY
+          + "-slot vectors, "
+          + NativeFormat.NODE_GROUP_SIZE
+          + "-row node groups";
+
   /** Strict version-47 database page-zero header codec. */
   public static final SupportEntry DATABASE_HEADER =
       implemented(
@@ -543,7 +544,8 @@ public final class StorageContracts {
           Set.of(StateOwnership.IMMUTABLE_PLAN),
           "v0.21.1 storage-version-47 header: LBUG magic, uint64 storage version 47, two uint32 "
               + "page ranges, int128 database id, uint8 header format version 2, uint32 "
-              + "data-file page count (49 bytes total)");
+              + "data-file page count (49 bytes total); "
+              + GEOMETRY_SCOPE);
 
   /** Catalog/metadata and node/CSR inspection on the validated F0 header. */
   public static final SupportEntry FORMAT_INSPECTOR =
@@ -552,7 +554,10 @@ public final class StorageContracts {
           "FormatInspector",
           "LBJ-storage-format-inspector",
           Set.of(StateOwnership.EXECUTION_GLOBAL),
-          "F1 catalog/metadata and node/CSR inspection on the validated F0 header: catalog sets, "
+          CapabilityLevel.F1.publishedName()
+              + " catalog/metadata and node/CSR inspection on the validated "
+              + CapabilityLevel.F0.publishedName()
+              + " header: catalog sets, "
               + "storage metadata, node-scan and CSR relationship geometry/codecs; data pages, "
               + "index content, WAL replay, writes, and query execution stay unsupported");
 
@@ -579,7 +584,8 @@ public final class StorageContracts {
           "CatalogReader",
           "LBJ-storage-catalog-reader",
           Set.of(StateOwnership.EXECUTION_GLOBAL),
-          "F1 catalog slice: ten native sets in native order with fixture-established tag "
+          CapabilityLevel.F1.publishedName()
+              + " catalog slice: ten native sets in native order with fixture-established tag "
               + "dispatch, table/rel/index/sequence/type/macro/graph frames, logical-type and "
               + "default-expression frames, and pre-publication validation; no data-page reads");
 
@@ -590,7 +596,8 @@ public final class StorageContracts {
           "StorageMetadataReader",
           "LBJ-storage-metadata-reader",
           Set.of(StateOwnership.EXECUTION_GLOBAL),
-          "F1 metadata slice: ID-sorted node tables, node groups, column chunk metadata, "
+          CapabilityLevel.F1.publishedName()
+              + " metadata slice: ID-sorted node tables, node groups, column chunk metadata, "
               + "statistics, index storage info with opaque buffers, relationship CSR records, "
               + "and the page-manager opaque tail, cross-validated against the catalog snapshot");
 
@@ -633,8 +640,7 @@ public final class StorageContracts {
         NODE_TABLE_SCAN_STATE,
         STORAGE_INDEX,
         INDEX_INFO,
-        INDEX_CONSTRAINT_TYPE,
-        INDEX_DEFINITION_TYPE,
+        INDEX_CODES,
         INDEX_STORAGE_INFO,
         INDEX_STORAGE_ENTRY,
         INDEX_DESCRIPTOR,
@@ -660,7 +666,6 @@ public final class StorageContracts {
         CHECKPOINT_APPLICATION,
         WAL_REPLAY,
         SPILLING,
-        SYSTEM_CONFIG,
         PAGE_RANGE,
         PAGE_FILE,
         PAGE_RANGE_READER,

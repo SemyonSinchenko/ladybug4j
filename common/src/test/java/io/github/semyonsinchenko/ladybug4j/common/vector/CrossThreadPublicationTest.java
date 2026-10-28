@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
 import io.github.semyonsinchenko.ladybug4j.common.memory.BufferLease;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
@@ -78,7 +79,7 @@ class CrossThreadPublicationTest {
                   long[] read = new long[ROWS];
                   MemorySegment data = lease.segment();
                   for (int i = 0; i < ROWS; i++) {
-                    read[i] = data.get(LeLayouts.LONG, i * 8L);
+                    read[i] = data.get(NativeLayouts.LE_LONG, i * 8L);
                   }
                   return read;
                 });
@@ -137,7 +138,7 @@ class CrossThreadPublicationTest {
                 () -> {
                   BufferLease lease = queue.poll(30, TimeUnit.SECONDS);
                   assertNotNull(lease, "consumer must receive the published lease");
-                  assertEquals(41, lease.segment().get(LeLayouts.LONG, 0));
+                  assertEquals(41, lease.segment().get(NativeLayouts.LE_LONG, 0));
                   // The consumer releases first; the producer scope closes afterwards.
                   lease.close();
                   return null;

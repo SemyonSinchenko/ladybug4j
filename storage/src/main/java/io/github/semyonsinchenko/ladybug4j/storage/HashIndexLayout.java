@@ -1,6 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.storage;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 
 /**
  * The pinned v0.21.1 geometry of one native primary-hash index.
@@ -18,27 +19,27 @@ final class HashIndexLayout {
   static final int DISK_ARRAYS = 512;
   static final int DISK_ARRAY_HEADERS_PER_PAGE = 255;
   static final int PIP_PAGE_INDICES = 1023;
-  static final int INVALID_PAGE = PageRange.INVALID_PAGE_IDX;
+  static final int INVALID_PAGE = NativeFormat.INVALID_PAGE_IDX;
   static final int SLOT_BYTES = 256;
   static final int SLOT_HEADER_BYTES = 32;
   static final int FINGERPRINT_CAPACITY = 20;
   static final long INVALID_OVERFLOW_SLOT = -1L;
 
-  private final IndexKeyType keyType;
+  private final IndexKeyEncoding keyType;
   private final int entrySize;
   private final int slotCapacity;
   private final int slotStride;
   private final int elementsPerPage;
 
-  private HashIndexLayout(IndexKeyType keyType) {
+  private HashIndexLayout(IndexKeyEncoding keyType) {
     this.keyType = keyType;
     this.entrySize = IndexKeyCodec.entrySize(keyType);
     this.slotCapacity = IndexKeyCodec.slotCapacity(keyType);
     this.slotStride = IndexKeyCodec.slotStride(keyType);
-    this.elementsPerPage = SystemConfig.PAGE_SIZE / slotStride;
+    this.elementsPerPage = NativeFormat.PAGE_SIZE / slotStride;
   }
 
-  static HashIndexLayout of(IndexKeyType keyType) {
+  static HashIndexLayout of(IndexKeyEncoding keyType) {
     if (keyType == null || !keyType.supportsNativeHash()) {
       throw new FormatException(
           "hash geometry is only defined for native INT64 keys, got "
@@ -47,7 +48,7 @@ final class HashIndexLayout {
     return new HashIndexLayout(keyType);
   }
 
-  IndexKeyType keyType() {
+  IndexKeyEncoding keyType() {
     return keyType;
   }
 

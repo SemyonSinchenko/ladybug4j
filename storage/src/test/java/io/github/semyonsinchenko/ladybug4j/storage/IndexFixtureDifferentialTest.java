@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
@@ -530,7 +531,7 @@ class IndexFixtureDifferentialTest {
     List<ScannedRow> rows = new ArrayList<>();
     try (NodeTableScanState scan =
         TestReads.scan(table, List.of(NodeTable.INTERNAL_ID_COLUMN_ID, columnId))) {
-      DataChunk chunk = DataChunk.create(SystemConfig.DEFAULT_VECTOR_CAPACITY, governor, scope);
+      DataChunk chunk = DataChunk.create(Limits.DEFAULT_VECTOR_CAPACITY, governor, scope);
       for (int slot = 0; slot < scan.vectorLayouts().size(); slot++) {
         chunk.setVector(
             slot,

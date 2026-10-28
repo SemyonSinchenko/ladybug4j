@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.storage;
 
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
@@ -47,7 +48,7 @@ final class CatalogFixtures {
     int metadataStart = (int) ((Number) header.get("metadataStart")).longValue();
     int metadataPages = (int) ((Number) header.get("metadataNumPages")).longValue();
     int dataFilePages = (int) ((Number) header.get("dataFileNumPages")).longValue();
-    byte[] file = new byte[dataFilePages * SystemConfig.PAGE_SIZE];
+    byte[] file = new byte[dataFilePages * NativeFormat.PAGE_SIZE];
     ByteBuffer out = ByteBuffer.wrap(file).order(ByteOrder.LITTLE_ENDIAN);
     out.put((byte) 'L').put((byte) 'B').put((byte) 'U').put((byte) 'G');
     out.putLong(((Number) header.get("storageVersion")).longValue());
@@ -62,9 +63,9 @@ final class CatalogFixtures {
     byte[] catalogBytes = Fixtures.bytes("catalog/" + name + "/catalog.bin");
     byte[] metadataBytes = Fixtures.bytes("catalog/" + name + "/metadata.bin");
     System.arraycopy(
-        catalogBytes, 0, file, catalogStart * SystemConfig.PAGE_SIZE, catalogBytes.length);
+        catalogBytes, 0, file, catalogStart * NativeFormat.PAGE_SIZE, catalogBytes.length);
     System.arraycopy(
-        metadataBytes, 0, file, metadataStart * SystemConfig.PAGE_SIZE, metadataBytes.length);
+        metadataBytes, 0, file, metadataStart * NativeFormat.PAGE_SIZE, metadataBytes.length);
     return CatalogFixtures.write(file, name + ".bin", tempDir);
   }
 }

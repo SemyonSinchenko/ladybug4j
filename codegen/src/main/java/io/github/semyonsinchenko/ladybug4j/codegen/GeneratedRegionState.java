@@ -2,6 +2,7 @@ package io.github.semyonsinchenko.ladybug4j.codegen;
 
 import io.github.semyonsinchenko.ladybug4j.codegen.runtime.StageFrame;
 import io.github.semyonsinchenko.ladybug4j.codegen.runtime.StringOps;
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.memory.BufferLease;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryOwner;
@@ -24,8 +25,6 @@ import io.github.semyonsinchenko.ladybug4j.processor.QueryProfile;
 import io.github.semyonsinchenko.ladybug4j.processor.ResultSet;
 import io.github.semyonsinchenko.ladybug4j.processor.WorkerContext;
 import java.lang.foreign.MemorySegment;
-import java.lang.foreign.ValueLayout;
-import java.nio.ByteOrder;
 import java.util.List;
 
 /**
@@ -56,11 +55,6 @@ import java.util.List;
  * borrows the frame for each call and retains nothing.
  */
 final class GeneratedRegionState implements OperatorLocalState {
-
-  private static final ValueLayout.OfInt INT_LE =
-      ValueLayout.JAVA_INT_UNALIGNED.withOrder(ByteOrder.LITTLE_ENDIAN);
-  private static final ValueLayout.OfLong LONG_LE =
-      ValueLayout.JAVA_LONG_UNALIGNED.withOrder(ByteOrder.LITTLE_ENDIAN);
 
   private final GeneratedRegionStage plan;
   private final StageIR ir;
@@ -505,7 +499,7 @@ final class GeneratedRegionState implements OperatorLocalState {
       case BITMASK -> {
         MemorySegment bits = selection.bitmaskWords();
         for (int w = 0; w < words; w++) {
-          mask[w] = bits.get(LONG_LE, (long) w << 3);
+          mask[w] = bits.get(NativeLayouts.LE_LONG, (long) w << 3);
         }
       }
       case INDEXED -> {
@@ -515,7 +509,7 @@ final class GeneratedRegionState implements OperatorLocalState {
         MemorySegment positions = selection.positionsSegment();
         int count = (int) selection.selectedCount();
         for (int i = 0; i < count; i++) {
-          int position = positions.get(INT_LE, (long) i << 2);
+          int position = positions.get(NativeLayouts.LE_INT, (long) i << 2);
           mask[position >>> 6] |= 1L << position;
         }
       }
@@ -536,7 +530,7 @@ final class GeneratedRegionState implements OperatorLocalState {
       if (inputForm[d] == SelectionForm.BITMASK) {
         MemorySegment survivors = writer.beginBitmask(domain);
         for (int w = 0; w < words; w++) {
-          survivors.set(LONG_LE, (long) w << 3, mask[w]);
+          survivors.set(NativeLayouts.LE_LONG, (long) w << 3, mask[w]);
         }
         writer.publishBitmask();
       } else {
@@ -549,7 +543,10 @@ final class GeneratedRegionState implements OperatorLocalState {
         for (int w = 0; w < words; w++) {
           long word = mask[w];
           while (word != 0) {
-            survivors.set(INT_LE, (long) kept++ << 2, (w << 6) + Long.numberOfTrailingZeros(word));
+            survivors.set(
+                NativeLayouts.LE_INT,
+                (long) kept++ << 2,
+                (w << 6) + Long.numberOfTrailingZeros(word));
             word &= word - 1;
           }
         }

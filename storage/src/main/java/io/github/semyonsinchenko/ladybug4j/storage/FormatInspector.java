@@ -4,6 +4,9 @@ import io.github.semyonsinchenko.ladybug4j.catalog.Catalog;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatReader;
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat.CapabilityLevel;
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat.IndexType;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -32,21 +35,22 @@ import java.util.Map;
 public final class FormatInspector {
 
   /** The validated base compatibility level every report carries. */
-  public static final String COMPATIBILITY_LEVEL = "F0";
+  public static final String COMPATIBILITY_LEVEL = CapabilityLevel.F0.publishedName();
 
   /** The delivered-scope statement when the catalog and metadata sections decoded. */
   public static final String F1_METADATA_SCOPE =
-      "F1 catalog/metadata slice on F0: version-47 catalog sets, storage metadata, and page "
+      CapabilityLevel.F1.publishedName()
+          + " catalog/metadata slice on "
+          + CapabilityLevel.F0.publishedName()
+          + ": version-47 catalog sets, storage metadata, and page "
           + "ranges decode; column payloads, index content, WAL replay, and queries stay "
           + "unsupported";
 
   /** The delivered-scope statement when only the header and geometry validated. */
   public static final String F0_ONLY_SCOPE =
-      "F0 only: header, geometry, and page references validated; catalog and metadata ranges "
+      CapabilityLevel.F0.publishedName()
+          + " only: header, geometry, and page references validated; catalog and metadata ranges "
           + "reported as bounded opaque content";
-
-  /** The native compatibility target the reader was derived from. */
-  public static final String NATIVE_TAG = "v0.21.1";
 
   private FormatInspector() {}
 
@@ -95,12 +99,12 @@ public final class FormatInspector {
       }
       return new Report(
           COMPATIBILITY_LEVEL,
-          NATIVE_TAG,
+          NativeFormat.NATIVE_TAG,
           header.storageVersion(),
           header.headerFormatVersion(),
           header.databaseIdString(),
           file.fileSizeBytes(),
-          SystemConfig.PAGE_SIZE,
+          NativeFormat.PAGE_SIZE,
           file.filePageCount(),
           (long) header.dataFileNumPages() & 0xFFFFFFFFL,
           deliveredScope,
@@ -419,14 +423,16 @@ public final class FormatInspector {
             descriptor.storageInfo() instanceof IndexStorageInfo.Art art ? art.treeSize() : 0;
         int storageInfoBytes =
             switch (descriptor.storageInfo()) {
-              case IndexStorageInfo.Hash ignored -> 8;
-              case IndexStorageInfo.Art ignored -> 16;
+              case IndexStorageInfo.Hash ignored -> IndexType.HASH.storageInfoBytes();
+              case IndexStorageInfo.Art ignored -> IndexType.ART.storageInfoBytes();
               case IndexStorageInfo.Opaque opaque -> opaque.bytes().length;
             };
         String capability =
             descriptor.plannedMode() == IndexAccessMode.NATIVE
-                ? "F2-" + descriptor.info().indexType()
-                : descriptor.plannedMode() == IndexAccessMode.REBUILT ? "I0" : "SCAN";
+                ? IndexCodes.indexType(descriptor.info().indexType()).capability().publishedName()
+                : descriptor.plannedMode() == IndexAccessMode.REBUILT
+                    ? CapabilityLevel.I0.publishedName()
+                    : "SCAN";
         scans.add(
             new IndexScan(
                 descriptor.tableName(),

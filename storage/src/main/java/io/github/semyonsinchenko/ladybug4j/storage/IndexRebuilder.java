@@ -2,6 +2,8 @@ package io.github.semyonsinchenko.ladybug4j.storage;
 
 import io.github.semyonsinchenko.ladybug4j.catalog.LogicalTypeFrame;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat.IndexType;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryLimitExceededException;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
@@ -33,12 +35,12 @@ final class IndexRebuilder {
       MemoryGovernor governor,
       MemoryScope parentScope,
       IndexMetrics metrics) {
-    if (info.indexType().equals("HASH") && !info.primary()) {
+    if (info.indexType().equals(IndexType.HASH.typeName()) && !info.primary()) {
       throw new UnsupportedFeatureException(
           StorageContracts.STORAGE_INDEX,
           "secondary HASH index " + info.name() + " is outside the accepted rebuild matrix");
     }
-    if (!info.indexType().equals("HASH") && !info.indexType().equals("ART")) {
+    if (IndexCodes.indexType(info.indexType()) == null) {
       throw new UnsupportedFeatureException(
           StorageContracts.STORAGE_INDEX, "index type " + info.indexType() + " is not rebuildable");
     }
@@ -63,8 +65,8 @@ final class IndexRebuilder {
               + " is physical type "
               + columnType.physicalCode());
     }
-    IndexKeyType keyType =
-        IndexKeyType.of(info.keyTypeCode(), IndexKeyType.isLogicalDate(columnType));
+    IndexKeyEncoding keyType =
+        IndexKeyEncoding.of(info.keyTypeCode(), IndexKeyEncoding.isLogicalDate(columnType));
     keyType.requireSupported(info.name());
     IndexCancellation.check(parentScope);
     long started = System.nanoTime();
@@ -76,7 +78,7 @@ final class IndexRebuilder {
     DataChunk chunk = null;
     boolean published = false;
     try {
-      if (info.indexType().equals("HASH")) {
+      if (info.indexType().equals(IndexType.HASH.typeName())) {
         hashBuilder =
             RebuiltHashIndex.builder(
                 info, keyType, table.cardinality(), parentScope, metrics, memory);
@@ -92,7 +94,7 @@ final class IndexRebuilder {
               List.of(NodeTable.INTERNAL_ID_COLUMN_ID, info.columnId()),
               governor,
               scanScope);
-      chunk = DataChunk.create(SystemConfig.DEFAULT_VECTOR_CAPACITY, governor, scanScope);
+      chunk = DataChunk.create(Limits.DEFAULT_VECTOR_CAPACITY, governor, scanScope);
       for (int slot = 0; slot < scan.vectorLayouts().size(); slot++) {
         chunk.setVector(
             slot,

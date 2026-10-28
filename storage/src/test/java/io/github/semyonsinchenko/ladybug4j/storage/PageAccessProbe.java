@@ -1,6 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.storage;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.InternalId;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
@@ -104,8 +105,7 @@ final class PageAccessProbe {
         }
         try (NodeTableScanState scan =
                 table.scan(opened.file().acquireReadSnapshot(), projection, governor, scope);
-            DataChunk chunk =
-                DataChunk.create(SystemConfig.DEFAULT_VECTOR_CAPACITY, governor, scope)) {
+            DataChunk chunk = DataChunk.create(Limits.DEFAULT_VECTOR_CAPACITY, governor, scope)) {
           for (int slot = 0; slot < projection.size(); slot++) {
             chunk.setVector(
                 slot,
@@ -154,8 +154,8 @@ final class PageAccessProbe {
     try (RelTableScanState scan =
             table.scan(
                 opened.file().acquireReadSnapshot(), direction, projection, governor, scope);
-        DataChunk bound = DataChunk.create(SystemConfig.DEFAULT_VECTOR_CAPACITY, governor, scope);
-        DataChunk out = DataChunk.create(SystemConfig.DEFAULT_VECTOR_CAPACITY, governor, scope)) {
+        DataChunk bound = DataChunk.create(Limits.DEFAULT_VECTOR_CAPACITY, governor, scope);
+        DataChunk out = DataChunk.create(Limits.DEFAULT_VECTOR_CAPACITY, governor, scope)) {
       ValueVector ids =
           ValueVector.allocate(
               VectorLayout.internalId(), bound.capacity(), bound.state(), governor, scope);
@@ -173,8 +173,8 @@ final class PageAccessProbe {
         out.setVector(
             slot, ValueVector.allocate(layout, out.capacity(), out.state(), governor, scope));
       }
-      for (long from = 0; from < boundRows; from += SystemConfig.DEFAULT_VECTOR_CAPACITY) {
-        int count = (int) Math.min(SystemConfig.DEFAULT_VECTOR_CAPACITY, boundRows - from);
+      for (long from = 0; from < boundRows; from += Limits.DEFAULT_VECTOR_CAPACITY) {
+        int count = (int) Math.min(Limits.DEFAULT_VECTOR_CAPACITY, boundRows - from);
         bound.reset(count);
         for (int i = 0; i < count; i++) {
           ids.setId(i, new InternalId(boundTableId, from + i));

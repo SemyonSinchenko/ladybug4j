@@ -4,6 +4,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.InternalId;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
@@ -101,7 +103,7 @@ class ScanAllocationBudgetTest {
   void nodeScanBatchesStayWithinTheBudget(@TempDir Path dir) throws Exception {
     SyntheticScanTable.Opened small = table(dir.resolve("small"), "small", 16);
     SyntheticScanTable.Opened large =
-        table(dir.resolve("large"), "large", 2 * SystemConfig.DEFAULT_VECTOR_CAPACITY);
+        table(dir.resolve("large"), "large", 2 * Limits.DEFAULT_VECTOR_CAPACITY);
     MemoryMetrics metrics = new MemoryMetrics();
     MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, metrics);
     try (PageFile smallFile = small.file();
@@ -142,15 +144,13 @@ class ScanAllocationBudgetTest {
                     largeFile.acquireReadSnapshot(),
                     projection,
                     java.util.Map.of(),
-                    mask(2 * SystemConfig.DEFAULT_VECTOR_CAPACITY, maskStride),
+                    mask(2 * Limits.DEFAULT_VECTOR_CAPACITY, maskStride),
                     governor,
                     scope);
         DataChunkPool smallPool =
-            DataChunkPool.create(
-                "small", 1, SystemConfig.DEFAULT_VECTOR_CAPACITY, governor, scope);
+            DataChunkPool.create("small", 1, Limits.DEFAULT_VECTOR_CAPACITY, governor, scope);
         DataChunkPool largePool =
-            DataChunkPool.create(
-                "large", 1, SystemConfig.DEFAULT_VECTOR_CAPACITY, governor, scope)) {
+            DataChunkPool.create("large", 1, Limits.DEFAULT_VECTOR_CAPACITY, governor, scope)) {
       smallPool.defineShape(smallScan.vectorLayouts());
       largePool.defineShape(largeScan.vectorLayouts());
       NodeBatch few = new NodeBatch(smallScan, smallPool);
@@ -210,7 +210,7 @@ class ScanAllocationBudgetTest {
   @Test
   @Timeout(300)
   void reopenedNodeRangesStayWithinTheBudget(@TempDir Path dir) throws Exception {
-    int vector = SystemConfig.DEFAULT_VECTOR_CAPACITY;
+    int vector = Limits.DEFAULT_VECTOR_CAPACITY;
     SyntheticScanTable.Opened large = table(dir.resolve("ranges"), "ranges", 3 * vector);
     MemoryMetrics metrics = new MemoryMetrics();
     MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, metrics);
@@ -299,7 +299,7 @@ class ScanAllocationBudgetTest {
   @Timeout(300)
   void csrExpansionBatchesAndCountsStayWithinTheBudget() {
     long[] hub = {7};
-    long[] lowDegree = new long[SystemConfig.DEFAULT_VECTOR_CAPACITY];
+    long[] lowDegree = new long[Limits.DEFAULT_VECTOR_CAPACITY];
     for (int i = 0; i < lowDegree.length; i++) {
       lowDegree[i] = 20_000 + i;
     }
@@ -334,15 +334,11 @@ class ScanAllocationBudgetTest {
                   projection,
                   governor,
                   scope);
-          DataChunk hubBound =
-              DataChunk.create(SystemConfig.DEFAULT_VECTOR_CAPACITY, governor, scope);
-          DataChunk lowBound =
-              DataChunk.create(SystemConfig.DEFAULT_VECTOR_CAPACITY, governor, scope);
-          DataChunk smallBound =
-              DataChunk.create(SystemConfig.DEFAULT_VECTOR_CAPACITY, governor, scope);
+          DataChunk hubBound = DataChunk.create(Limits.DEFAULT_VECTOR_CAPACITY, governor, scope);
+          DataChunk lowBound = DataChunk.create(Limits.DEFAULT_VECTOR_CAPACITY, governor, scope);
+          DataChunk smallBound = DataChunk.create(Limits.DEFAULT_VECTOR_CAPACITY, governor, scope);
           DataChunkPool pool =
-              DataChunkPool.create(
-                  "csr", 1, SystemConfig.DEFAULT_VECTOR_CAPACITY, governor, scope)) {
+              DataChunkPool.create("csr", 1, Limits.DEFAULT_VECTOR_CAPACITY, governor, scope)) {
         pool.defineShape(layouts);
         ValueVector hubIds = boundBatch(hubBound, knows.srcTableId(), hub, governor, scope);
         ValueVector lowIds = boundBatch(lowBound, knows.srcTableId(), lowDegree, governor, scope);
@@ -379,7 +375,7 @@ class ScanAllocationBudgetTest {
         long counted =
             AllocationBudget.bytesPerIteration(
                 () -> {
-                  if (lowScan.count(20_000, 20_000 + SystemConfig.DEFAULT_VECTOR_CAPACITY) < 0) {
+                  if (lowScan.count(20_000, 20_000 + Limits.DEFAULT_VECTOR_CAPACITY) < 0) {
                     throw new AssertionError();
                   }
                 });
@@ -414,11 +410,10 @@ class ScanAllocationBudgetTest {
                   projection,
                   governor,
                   scope);
-          DataChunk bound =
-              DataChunk.create(SystemConfig.DEFAULT_VECTOR_CAPACITY, governor, scope);
+          DataChunk bound = DataChunk.create(Limits.DEFAULT_VECTOR_CAPACITY, governor, scope);
           DataChunkPool pool =
               DataChunkPool.create(
-                  "csr-groups", 1, SystemConfig.DEFAULT_VECTOR_CAPACITY, governor, scope)) {
+                  "csr-groups", 1, Limits.DEFAULT_VECTOR_CAPACITY, governor, scope)) {
         pool.defineShape(layouts);
         ValueVector ids = boundBatch(bound, knows.srcTableId(), sparse, governor, scope);
         scan.init(ids);
@@ -458,7 +453,7 @@ class ScanAllocationBudgetTest {
         assertTrue(
             degreeBytes <= headerBudget,
             "group-switching degree allocated " + degreeBytes + "; budget " + headerBudget);
-        long groups = (persons + SystemConfig.NODE_GROUP_SIZE - 1) / SystemConfig.NODE_GROUP_SIZE;
+        long groups = (persons + NativeFormat.NODE_GROUP_SIZE - 1) / NativeFormat.NODE_GROUP_SIZE;
         assertTrue(
             countBytes <= groups * headerBudget,
             "multi-group count allocated " + countBytes + "; budget " + groups * headerBudget);

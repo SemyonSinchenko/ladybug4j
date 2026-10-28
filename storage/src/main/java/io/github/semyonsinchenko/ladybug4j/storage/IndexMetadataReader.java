@@ -4,6 +4,11 @@ import io.github.semyonsinchenko.ladybug4j.catalog.Catalog;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
 import io.github.semyonsinchenko.ladybug4j.catalog.LogicalTypeFrame;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat.IndexConstraintType;
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat.IndexDefinitionType;
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat.IndexType;
 import io.github.semyonsinchenko.ladybug4j.storage.StorageMetadata.NodeTableStorage;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -36,7 +41,12 @@ public final class IndexMetadataReader {
 
   /** Initial rebuild arrays and the bounded scan chunk that a rebuild holds besides its rows. */
   private static final long REBUILD_FIXED_BYTES =
-      64L * 1024 + (long) SystemConfig.DEFAULT_VECTOR_CAPACITY * 64;
+      64L * 1024 + (long) Limits.DEFAULT_VECTOR_CAPACITY * 64;
+
+  /** The published capability levels that gate native HASH and ART reads. */
+  private static final String HASH_GATE = IndexType.HASH.capability().publishedName();
+
+  private static final String ART_GATE = IndexType.ART.capability().publishedName();
 
   private IndexMetadataReader() {}
 
@@ -81,7 +91,7 @@ public final class IndexMetadataReader {
                   + " inside the storage record for table "
                   + unsigned(table.tableId()));
         }
-        IndexKeyType keyType = null;
+        IndexKeyEncoding keyType = null;
         int keyCode = -1;
         if (declaration.keyDataTypeCodes().size() == 1) {
           keyCode = declaration.keyDataTypeCodes().get(0);
@@ -89,7 +99,7 @@ public final class IndexMetadataReader {
               declaration.columnIds().size() == 1
                   ? columns.byColumnId().get(declaration.columnIds().get(0))
                   : null;
-          keyType = IndexKeyType.of(keyCode, IndexKeyType.isLogicalDate(keyColumn));
+          keyType = IndexKeyEncoding.of(keyCode, IndexKeyEncoding.isLogicalDate(keyColumn));
         }
         if (!names.add(declaration.name())) {
           throw new FormatException(
@@ -158,7 +168,7 @@ public final class IndexMetadataReader {
         }
         boolean singleKey =
             declaration.columnIds().size() == 1 && declaration.keyDataTypeCodes().size() == 1;
-        IndexKeyType primaryKeyType = singleKey ? keyType : null;
+        IndexKeyEncoding primaryKeyType = singleKey ? keyType : null;
         String keyTypeName = "COMPOSITE";
         if (singleKey) {
           LogicalTypeFrame columnType = columns.byColumnId().get(declaration.columnIds().get(0));
@@ -166,7 +176,8 @@ public final class IndexMetadataReader {
               columnType == null ? keyType.displayName() : columnType.identity().logicalName();
         }
         String type = declaration.indexType();
-        boolean knownType = type.equals("HASH") || type.equals("ART");
+        IndexType nativeType = IndexCodes.indexType(type);
+        boolean knownType = nativeType != null;
         boolean knownSingleKey = knownType && singleKey;
 
         IndexInfo info =
@@ -183,19 +194,21 @@ public final class IndexMetadataReader {
         boolean supportsEquality;
         boolean supportsRange;
         String unavailable = "";
-        if (type.equals("HASH") && declaration.opaqueStorageBufferSize() == 8) {
+        if (nativeType == IndexType.HASH
+            && declaration.opaqueStorageBufferSize() == IndexType.HASH.storageInfoBytes()) {
           decoded = decodeHash(declaration.opaqueStorageBuffer());
           entries = hashEntries((IndexStorageInfo.Hash) decoded);
           supportsEquality =
               knownSingleKey && primaryKeyType != null && primaryKeyType.isSupported();
           supportsRange = false;
-        } else if (type.equals("ART") && declaration.opaqueStorageBufferSize() == 16) {
+        } else if (nativeType == IndexType.ART
+            && declaration.opaqueStorageBufferSize() == IndexType.ART.storageInfoBytes()) {
           decoded = decodeArt(declaration.opaqueStorageBuffer());
           entries = artEntries((IndexStorageInfo.Art) decoded);
           supportsEquality =
               knownSingleKey && primaryKeyType != null && primaryKeyType.isSupported();
           supportsRange = supportsEquality;
-        } else if (type.equals("HASH") || type.equals("ART")) {
+        } else if (nativeType != null) {
           decoded = new IndexStorageInfo.Opaque(type, declaration.opaqueStorageBuffer());
           entries = List.of();
           supportsEquality = false;
@@ -205,7 +218,7 @@ public final class IndexMetadataReader {
                   + " storage info has "
                   + declaration.opaqueStorageBufferSize()
                   + " bytes; the established "
-                  + (type.equals("HASH") ? "8" : "16")
+                  + nativeType.storageInfoBytes()
                   + "-byte layout is not present";
         } else {
           decoded = new IndexStorageInfo.Opaque(type, declaration.opaqueStorageBuffer());
@@ -403,13 +416,13 @@ public final class IndexMetadataReader {
     PageRange headers = hash.headerPages();
     entries.add(
         new IndexStorageEntry(
-            "hash_index_headers", headers, (long) headers.numPages() * SystemConfig.PAGE_SIZE));
-    if (hash.overflowHeaderPage() != PageRange.INVALID_PAGE_IDX) {
+            "hash_index_headers", headers, (long) headers.numPages() * NativeFormat.PAGE_SIZE));
+    if (hash.overflowHeaderPage() != NativeFormat.INVALID_PAGE_IDX) {
       entries.add(
           new IndexStorageEntry(
               "string_overflow_header",
               PageRange.exact(hash.overflowHeaderPage()),
-              SystemConfig.PAGE_SIZE));
+              NativeFormat.PAGE_SIZE));
     }
     return List.copyOf(entries);
   }
@@ -424,7 +437,7 @@ public final class IndexMetadataReader {
   private static Planned planned(
       String type,
       boolean primary,
-      IndexKeyType keyType,
+      IndexKeyEncoding keyType,
       IndexDefinitionType definition,
       IndexCapabilities capabilities,
       String unavailable) {
@@ -434,7 +447,7 @@ public final class IndexMetadataReader {
     if (!unavailable.isEmpty()) {
       return new Planned(IndexAccessMode.SCAN, false, unavailable);
     }
-    if (type.equals("HASH") && !primary) {
+    if (type.equals(IndexType.HASH.typeName()) && !primary) {
       return new Planned(
           IndexAccessMode.SCAN, false, "secondary HASH indexes are not in the accepted matrix");
     }
@@ -444,14 +457,14 @@ public final class IndexMetadataReader {
           false,
           "unsupported index key type " + (keyType == null ? "COMPOSITE" : keyType.displayName()));
     }
-    if (type.equals("HASH")) {
+    if (type.equals(IndexType.HASH.typeName())) {
       if (keyType.supportsNativeHash() && capabilities.nativeHash()) {
-        return new Planned(IndexAccessMode.NATIVE, true, "F2-HASH gate open");
+        return new Planned(IndexAccessMode.NATIVE, true, HASH_GATE + " gate open");
       }
       if (keyType.supportsRebuild()) {
         String reason;
         if (keyType.supportsNativeHash()) {
-          reason = "F2-HASH gate closed; rebuilt from committed node scan";
+          reason = HASH_GATE + " gate closed; rebuilt from committed node scan";
         } else if (keyType.isString()) {
           reason =
               "native STRING hash overflow layout is not established; rebuilt from committed"
@@ -463,13 +476,15 @@ public final class IndexMetadataReader {
       }
       return new Planned(IndexAccessMode.SCAN, false, "hash key type is not rebuildable");
     }
-    if (type.equals("ART")) {
+    if (type.equals(IndexType.ART.typeName())) {
       if (keyType.supportsNativeArt() && capabilities.nativeArt()) {
-        return new Planned(IndexAccessMode.NATIVE, true, "F2-ART gate open");
+        return new Planned(IndexAccessMode.NATIVE, true, ART_GATE + " gate open");
       }
       if (keyType.supportsRebuild()) {
         return new Planned(
-            IndexAccessMode.REBUILT, true, "F2-ART gate closed; rebuilt from committed node scan");
+            IndexAccessMode.REBUILT,
+            true,
+            ART_GATE + " gate closed; rebuilt from committed node scan");
       }
       return new Planned(IndexAccessMode.SCAN, false, "ART key type is not rebuildable");
     }
@@ -491,12 +506,12 @@ public final class IndexMetadataReader {
    *       its bytes; the merge sort adds two int arrays (8 bytes per row).
    * </ul>
    */
-  static long rebuildEstimate(long cardinality, String indexType, IndexKeyType keyType) {
+  static long rebuildEstimate(long cardinality, String indexType, IndexKeyEncoding keyType) {
     if (cardinality < 0 || keyType == null || !keyType.supportsRebuild()) {
       return 0;
     }
     long perRow;
-    if (indexType.equals("HASH")) {
+    if (indexType.equals(IndexType.HASH.typeName())) {
       perRow = 108 + (keyType.isString() ? 3L * ESTIMATED_STRING_KEY_BYTES : 0);
     } else {
       long keyBytes = keyType.isString() ? ESTIMATED_STRING_KEY_BYTES + 1 : keyType.fixedWidth();

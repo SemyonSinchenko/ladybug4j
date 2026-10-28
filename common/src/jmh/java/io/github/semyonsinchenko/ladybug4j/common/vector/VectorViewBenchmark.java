@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.common.vector;
 
+import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
@@ -22,7 +23,7 @@ import org.openjdk.jmh.annotations.TearDown;
 @OutputTimeUnit(TimeUnit.NANOSECONDS)
 public class VectorViewBenchmark {
 
-  private static final int ROWS = VectorLayout.DEFAULT_CAPACITY;
+  private static final int ROWS = Limits.DEFAULT_VECTOR_CAPACITY;
 
   @Param({"false", "true"})
   public boolean nulls;

@@ -1,6 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.storage;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import io.github.semyonsinchenko.ladybug4j.common.memory.BufferLease;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryLimitExceededException;
@@ -16,7 +17,7 @@ import java.util.Arrays;
 
 /**
  * The worker-local page-access frames of one scan state: a fixed budget of {@value
- * SystemConfig#PAGE_SIZE}-byte frames in one governed native allocation, filled by positioned reads
+ * NativeFormat#PAGE_SIZE}-byte frames in one governed native allocation, filled by positioned reads
  * through one whole-file {@link PageFile.Lease} taken at construction, and evicted by a clock over
  * unpinned frames. A page read once stays resident until evicted, so a scan reads each page at most
  * once while its working set fits the budget.
@@ -81,7 +82,7 @@ final class PageFrames implements AutoCloseable {
     this.file = file;
     this.metrics = metrics;
     this.filePageCount = file.filePageCount();
-    long bytes = (long) frameCount * SystemConfig.PAGE_SIZE;
+    long bytes = (long) frameCount * NativeFormat.PAGE_SIZE;
     PageFile.Lease fileLease = file.leaseWholeFile();
     MemoryOwner frameOwner = null;
     BufferLease frameMemory = null;
@@ -103,7 +104,7 @@ final class PageFrames implements AutoCloseable {
     this.pageViews = new MemorySegment[frameCount];
     for (int frame = 0; frame < frameCount; frame++) {
       MemorySegment slice =
-          frames.asSlice((long) frame * SystemConfig.PAGE_SIZE, SystemConfig.PAGE_SIZE);
+          frames.asSlice((long) frame * NativeFormat.PAGE_SIZE, NativeFormat.PAGE_SIZE);
       readBuffers[frame] = slice.asByteBuffer();
       pageViews[frame] = slice.asReadOnly();
     }
@@ -126,7 +127,7 @@ final class PageFrames implements AutoCloseable {
   static PageFrames transientFrames(PageFile file, int frameCount, ScanMetrics metrics) {
     MemoryGovernor governor =
         new MemoryGovernor(
-            MemorySizes.roundedAllocationBytes((long) frameCount * SystemConfig.PAGE_SIZE),
+            MemorySizes.roundedAllocationBytes((long) frameCount * NativeFormat.PAGE_SIZE),
             new MemoryMetrics());
     MemoryScope scope = MemoryScope.create("transient-page-frames", ScopeRole.PAGE_PIN);
     try {
@@ -179,7 +180,7 @@ final class PageFrames implements AutoCloseable {
           "page-access budget of "
               + pageOfFrame.length
               + " frames ("
-              + (long) pageOfFrame.length * SystemConfig.PAGE_SIZE
+              + (long) pageOfFrame.length * NativeFormat.PAGE_SIZE
               + " bytes) is exhausted: every frame is pinned while page "
               + pageIdx
               + " is requested");
@@ -205,7 +206,7 @@ final class PageFrames implements AutoCloseable {
     outstandingPins++;
     metrics.recordPagePin();
     metrics.recordPageRead();
-    metrics.recordBytesRead(SystemConfig.PAGE_SIZE);
+    metrics.recordBytesRead(NativeFormat.PAGE_SIZE);
     return frame;
   }
 

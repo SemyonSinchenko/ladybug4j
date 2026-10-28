@@ -1,6 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.storage;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import java.util.List;
 
@@ -19,7 +20,7 @@ final class ArtIndexLoader {
   static ArtIndex load(
       IndexInfo info,
       IndexStorageInfo.Art storageInfo,
-      IndexKeyType keyType,
+      IndexKeyEncoding keyType,
       long cardinality,
       PageFile file,
       MemoryScope scope,
@@ -41,7 +42,7 @@ final class ArtIndexLoader {
       IndexMetrics metrics,
       long cardinality) {
     try (ArtPageStream stream =
-        new ArtPageStream(file, layout, metrics, scope, new byte[SystemConfig.PAGE_SIZE])) {
+        new ArtPageStream(file, layout, metrics, scope, new byte[NativeFormat.PAGE_SIZE])) {
       long[] starts = new long[16];
       long[] ends = new long[16];
       int top = 0;

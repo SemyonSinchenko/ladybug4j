@@ -1,5 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.processor;
 
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
@@ -15,7 +17,6 @@ import io.github.semyonsinchenko.ladybug4j.expression.SourceRef;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionOverload;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
 import io.github.semyonsinchenko.ladybug4j.function.KernelDescriptors;
-import io.github.semyonsinchenko.ladybug4j.storage.SystemConfig;
 import io.github.semyonsinchenko.ladybug4j.transaction.Snapshot;
 import io.github.semyonsinchenko.ladybug4j.transaction.Transaction;
 import java.lang.foreign.MemorySegment;
@@ -284,7 +285,7 @@ final class TestPlans {
           MemorySegment positions = writer.beginIndexed(rows, (rows + 1) / 2);
           int count = 0;
           for (int i = 0; i < rows; i += 2) {
-            positions.set(SelectionEdits.LE_INT, (long) count++ << 2, i);
+            positions.set(NativeLayouts.LE_INT, (long) count++ << 2, i);
           }
           writer.publishIndexed(count);
         }
@@ -293,9 +294,9 @@ final class TestPlans {
           for (int i = 0; i < rows; i += 3) {
             long offset = (long) (i >>> 6) << 3;
             words.set(
-                SelectionEdits.LE_LONG,
+                NativeLayouts.LE_LONG,
                 offset,
-                words.get(SelectionEdits.LE_LONG, offset) | (1L << (i & 63)));
+                words.get(NativeLayouts.LE_LONG, offset) | (1L << (i & 63)));
           }
           writer.publishBitmask();
         }
@@ -691,6 +692,6 @@ final class TestPlans {
   }
 
   static int capacity() {
-    return SystemConfig.DEFAULT_VECTOR_CAPACITY;
+    return Limits.DEFAULT_VECTOR_CAPACITY;
   }
 }

@@ -1,5 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.storage;
 
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat.IndexConstraintType;
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat.IndexDefinitionType;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import java.util.List;

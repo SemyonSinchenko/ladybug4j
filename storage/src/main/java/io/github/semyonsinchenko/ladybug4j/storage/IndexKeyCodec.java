@@ -1,10 +1,11 @@
 package io.github.semyonsinchenko.ladybug4j.storage;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
-import java.nio.ByteOrder;
 
 /**
  * Native key encoding, hashing, and unsigned comparison shared by the hash loader, ART loader, and
@@ -18,34 +19,29 @@ import java.nio.ByteOrder;
  */
 final class IndexKeyCodec {
 
-  static final long NULL_HASH = 0xFFFFFFFFFFFFFFFFL;
   static final int MAX_ENCODED_KEY_BYTES = 1 << 24;
-  private static final ValueLayout.OfLong LONG_LITTLE_ENDIAN =
-      ValueLayout.JAVA_LONG_UNALIGNED.withOrder(ByteOrder.LITTLE_ENDIAN);
-  private static final long MURMUR_MULTIPLIER = 0xd6e8feb86659fd93L;
-  private static final long COMBINE_MULTIPLIER = 0xbf58476d1ce4e5b9L;
 
   private IndexKeyCodec() {}
 
   static long murmurHash64(long value) {
     long x = value;
     x ^= x >>> 32;
-    x *= MURMUR_MULTIPLIER;
+    x *= NativeFormat.MURMUR64_MULTIPLIER;
     x ^= x >>> 32;
-    x *= MURMUR_MULTIPLIER;
+    x *= NativeFormat.MURMUR64_MULTIPLIER;
     x ^= x >>> 32;
     return x;
   }
 
   static long combineHashScalar(long left, long right) {
-    return left * COMBINE_MULTIPLIER ^ right;
+    return left * NativeFormat.HASH_COMBINE_MULTIPLIER ^ right;
   }
 
   static long hashString(MemorySegment bytes) {
     long hash = 0;
     long fullBlocks = bytes.byteSize() >>> 3;
     for (long i = 0; i < fullBlocks; i++) {
-      hash = combineHashScalar(hash, murmurHash64(bytes.get(LONG_LITTLE_ENDIAN, i << 3)));
+      hash = combineHashScalar(hash, murmurHash64(bytes.get(NativeLayouts.LE_LONG, i << 3)));
     }
     long last = 0;
     long tailOffset = fullBlocks << 3;
@@ -56,9 +52,9 @@ final class IndexKeyCodec {
     return combineHashScalar(hash, murmurHash64(last));
   }
 
-  static long hash(ValueVector vector, int position, IndexKeyType type) {
+  static long hash(ValueVector vector, int position, IndexKeyEncoding type) {
     if (vector.isNull(position)) {
-      return NULL_HASH;
+      return NativeFormat.HASH_NULL;
     }
     return switch (type.form()) {
       case INT64 -> murmurHash64(vector.getLong(position));
@@ -93,7 +89,7 @@ final class IndexKeyCodec {
    * the native width for integral keys, and for strings the UTF-8 length plus one escape byte per
    * {@code 0x00}/{@code 0x01} byte plus the {@code 0x00} terminator.
    */
-  static int encodedLength(ValueVector vector, int position, IndexKeyType type) {
+  static int encodedLength(ValueVector vector, int position, IndexKeyEncoding type) {
     return switch (type.form()) {
       case INT64 -> 8;
       case INT32 -> 4;
@@ -109,7 +105,7 @@ final class IndexKeyCodec {
    * leading {@code 0x01} and end with {@code 0x00}.
    */
   static void encodeInto(
-      ValueVector vector, int position, IndexKeyType type, byte[] destination, int offset) {
+      ValueVector vector, int position, IndexKeyEncoding type, byte[] destination, int offset) {
     switch (type.form()) {
       case INT64 -> {
         long encoded = vector.getLong(position) ^ Long.MIN_VALUE;
@@ -195,7 +191,7 @@ final class IndexKeyCodec {
   }
 
   /** The native hash of one fixed-width key stored little-endian in a hash slot entry. */
-  static long hashStoredKey(IndexKeyType type, byte[] page, int keyOffset) {
+  static long hashStoredKey(IndexKeyEncoding type, byte[] page, int keyOffset) {
     return switch (type.form()) {
       case INT64 -> murmurHash64(readLongLittleEndian(page, keyOffset));
       case INT32 -> murmurHash64((long) readIntLittleEndian(page, keyOffset));
@@ -205,7 +201,7 @@ final class IndexKeyCodec {
   }
 
   static boolean hashKeyEquals(
-      ValueVector keys, int position, IndexKeyType type, byte[] page, int keyOffset) {
+      ValueVector keys, int position, IndexKeyEncoding type, byte[] page, int keyOffset) {
     return switch (type.form()) {
       case INT64 -> keys.getLong(position) == readLongLittleEndian(page, keyOffset);
       case INT32 -> keys.getInt(position) == readIntLittleEndian(page, keyOffset);
@@ -214,7 +210,7 @@ final class IndexKeyCodec {
     };
   }
 
-  static int entrySize(IndexKeyType type) {
+  static int entrySize(IndexKeyEncoding type) {
     if (type.isString()) {
       return 24;
     }
@@ -225,11 +221,11 @@ final class IndexKeyCodec {
     return Math.max(8, width) + 8;
   }
 
-  static int slotCapacity(IndexKeyType type) {
+  static int slotCapacity(IndexKeyEncoding type) {
     return Math.min((256 - 32) / entrySize(type), 20);
   }
 
-  static int slotStride(IndexKeyType type) {
+  static int slotStride(IndexKeyEncoding type) {
     int logical = 32 + slotCapacity(type) * entrySize(type);
     int stride = 1;
     while (stride < logical) {
@@ -238,7 +234,7 @@ final class IndexKeyCodec {
     return stride;
   }
 
-  static int valueOffset(IndexKeyType type) {
+  static int valueOffset(IndexKeyEncoding type) {
     if (type.isString()) {
       return 16;
     }

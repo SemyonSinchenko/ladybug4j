@@ -1,6 +1,9 @@
 package io.github.semyonsinchenko.ladybug4j.storage;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat.CompressionType;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
@@ -12,8 +15,8 @@ import java.util.List;
 
 /**
  * One checkpointed chunked group: a node group's row window of at most {@value
- * SystemConfig#DEFAULT_VECTOR_CAPACITY} rows, carrying per-column chunks and committed visibility,
- * mirroring native {@code ChunkedNodeGroup::scan}.
+ * NativeFormat#CHUNKED_NODE_GROUP_CAPACITY} rows, carrying per-column chunks and committed
+ * visibility, mirroring native {@code ChunkedNodeGroup::scan}.
  *
  * <p>The morsel order mirrors the native responsibility chain: the chunk-level zone-map check on
  * merged statistics can skip the morsel before any page read; committed visibility builds the
@@ -79,7 +82,7 @@ public final class ChunkedNodeGroup {
       long nodeGroupIndex) {
     String location = "node group " + nodeGroupIndex;
     long startRowIdx = body.startRowIdx();
-    if (startRowIdx < 0 || startRowIdx >= SystemConfig.NODE_GROUP_SIZE) {
+    if (startRowIdx < 0 || startRowIdx >= NativeFormat.NODE_GROUP_SIZE) {
       throw new FormatException(
           tableName
               + " "
@@ -125,7 +128,7 @@ public final class ChunkedNodeGroup {
                 + numRows);
       }
     }
-    if (numRows > SystemConfig.NODE_GROUP_SIZE) {
+    if (numRows > NativeFormat.NODE_GROUP_SIZE) {
       // v0.21.1 checkpoints merge each node group into one chunked group holding all its rows,
       // split into segments; only corruption can exceed the node-group size.
       throw new FormatException(
@@ -135,7 +138,7 @@ public final class ChunkedNodeGroup {
               + ": chunked group holds "
               + numRows
               + " rows over the node-group size "
-              + SystemConfig.NODE_GROUP_SIZE);
+              + NativeFormat.NODE_GROUP_SIZE);
     }
     CommittedVisibility visibility = CommittedVisibility.from(body.versions());
     return new ChunkedNodeGroup(startRowIdx, numRows, body.chunks(), visibility);
@@ -185,7 +188,7 @@ public final class ChunkedNodeGroup {
       return;
     }
     boolean zeroPageConstant =
-        segment.metadata().compression().compressionCode() == Codecs.CONSTANT;
+        segment.metadata().compression().compressionCode() == CompressionType.CONSTANT.nativeCode();
     if (zeroPageConstant) {
       if (!range.isAbsent()) {
         throw new FormatException(
@@ -229,7 +232,9 @@ public final class ChunkedNodeGroup {
       long filePageCount) {
     if (segment.nullData() != null) {
       PageRange nullRange = segment.nullData().pageRange();
-      boolean nullConstant = segment.nullData().compression().compressionCode() == Codecs.CONSTANT;
+      boolean nullConstant =
+          segment.nullData().compression().compressionCode()
+              == CompressionType.CONSTANT.nativeCode();
       if (nullConstant) {
         if (!nullRange.isAbsent()) {
           throw new FormatException(
@@ -381,8 +386,8 @@ public final class ChunkedNodeGroup {
         long tableId = state.tableId;
         for (int i = 0; i < count; i++) {
           long at = base + ((long) i << 3);
-          tableIds.set(Codecs.LE_LONG, at, tableId);
-          offsets.set(Codecs.LE_LONG, at, startNodeOffset + positions[i]);
+          tableIds.set(NativeLayouts.LE_LONG, at, tableId);
+          offsets.set(NativeLayouts.LE_LONG, at, startNodeOffset + positions[i]);
         }
         continue;
       }

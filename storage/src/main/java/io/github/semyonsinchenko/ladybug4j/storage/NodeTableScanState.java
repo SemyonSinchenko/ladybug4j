@@ -1,5 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.storage;
 
+import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
@@ -12,8 +14,8 @@ import java.util.List;
  * NodeTableScanState} for a single worker.
  *
  * <p>{@link #next} fills caller-provided {@link DataChunk}s of at most {@value
- * SystemConfig#DEFAULT_VECTOR_CAPACITY} rows with dense, ascending output and returns whether a
- * morsel was emitted. The chunk capacity bounds the morsel; a chunk of the default vector capacity
+ * Limits#DEFAULT_VECTOR_CAPACITY} rows with dense, ascending output and returns whether a morsel
+ * was emitted. The chunk capacity bounds the morsel; a chunk of the default vector capacity
  * receives exactly one morsel. Empty tables end the scan immediately.
  *
  * <p>Lifetime: one scan, single worker ({@code WORKER_LOCAL}); the state borrows the table and owns
@@ -100,10 +102,10 @@ public final class NodeTableScanState implements AutoCloseable {
   /**
    * Positions the scan at the table-local node offset range {@code [startOffset, endOffset)}, which
    * must lie inside one node group: the start is aligned to the chunked-node-group capacity
-   * ({@value SystemConfig#DEFAULT_VECTOR_CAPACITY} rows) and the end is either aligned or the end
-   * of its node group. {@link #next} then emits only that range, with the same batch windows as the
-   * sequential scan. Frames, scratch, and opened columns are kept, so reopening allocates nothing.
-   * Bounds are checked here, before any page access.
+   * ({@value NativeFormat#CHUNKED_NODE_GROUP_CAPACITY} rows) and the end is either aligned or the
+   * end of its node group. {@link #next} then emits only that range, with the same batch windows as
+   * the sequential scan. Frames, scratch, and opened columns are kept, so reopening allocates
+   * nothing. Bounds are checked here, before any page access.
    *
    * @throws IllegalStateException if the scan state is closed
    * @throws IllegalArgumentException for an empty, out-of-table, misaligned, or group-crossing
@@ -125,7 +127,7 @@ public final class NodeTableScanState implements AutoCloseable {
               + rows
               + " rows or empty");
     }
-    int alignment = SystemConfig.DEFAULT_VECTOR_CAPACITY;
+    int alignment = NativeFormat.CHUNKED_NODE_GROUP_CAPACITY;
     if (startOffset % alignment != 0) {
       throw new IllegalArgumentException(
           table.tableName()
@@ -134,8 +136,8 @@ public final class NodeTableScanState implements AutoCloseable {
               + " is not aligned to "
               + alignment);
     }
-    long group = startOffset / SystemConfig.NODE_GROUP_SIZE;
-    long groupStart = group * SystemConfig.NODE_GROUP_SIZE;
+    long group = startOffset / NativeFormat.NODE_GROUP_SIZE;
+    long groupStart = group * NativeFormat.NODE_GROUP_SIZE;
     long groupEnd = groupStart + table.numRowsInNodeGroup((int) group);
     if (endOffset > groupEnd) {
       throw new IllegalArgumentException(
@@ -185,12 +187,12 @@ public final class NodeTableScanState implements AutoCloseable {
     if (closed) {
       throw new IllegalStateException(table.tableName() + ": node scan state is closed");
     }
-    if (output.capacity() < SystemConfig.DEFAULT_VECTOR_CAPACITY) {
+    if (output.capacity() < Limits.DEFAULT_VECTOR_CAPACITY) {
       throw new IllegalArgumentException(
           "morsel capacity "
               + output.capacity()
               + " below the vector capacity "
-              + SystemConfig.DEFAULT_VECTOR_CAPACITY);
+              + Limits.DEFAULT_VECTOR_CAPACITY);
     }
     output.reset(0);
     List<NodeGroup> groups = table.nodeGroups().groups();

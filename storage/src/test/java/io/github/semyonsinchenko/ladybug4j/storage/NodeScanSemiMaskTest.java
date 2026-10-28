@@ -4,6 +4,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
@@ -40,7 +42,7 @@ class NodeScanSemiMaskTest {
   }
 
   private DataChunk chunkFor(NodeTableScanState scan) {
-    DataChunk chunk = DataChunk.create(SystemConfig.DEFAULT_VECTOR_CAPACITY, governor, scope);
+    DataChunk chunk = DataChunk.create(Limits.DEFAULT_VECTOR_CAPACITY, governor, scope);
     for (int slot = 0; slot < scan.vectorLayouts().size(); slot++) {
       chunk.setVector(
           slot,
@@ -175,7 +177,7 @@ class NodeScanSemiMaskTest {
       values[i] = i;
     }
     long[] deletedVersions = new long[2048];
-    java.util.Arrays.fill(deletedVersions, CommittedVisibility.INVALID_TRANSACTION);
+    java.util.Arrays.fill(deletedVersions, NativeFormat.INVALID_ID);
     deletedVersions[5] = 2L;
     deletedVersions[25] = 2L;
     deletedVersions[55] = 2L;
@@ -183,7 +185,7 @@ class NodeScanSemiMaskTest {
         new VersionInfoMetadata(
             List.of(
                 new StorageMetadata.VectorVersionMetadata(
-                    2, 1, CommittedVisibility.INVALID_TRANSACTION, deletedVersions, "s")),
+                    2, 1, NativeFormat.INVALID_ID, deletedVersions, "s")),
             "synthetic");
     SyntheticScanTable.Opened opened =
         SyntheticScanTable.named("compose")

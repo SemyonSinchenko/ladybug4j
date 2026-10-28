@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.InternalId;
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
@@ -113,7 +114,7 @@ class VectorViewTest {
       strings.appendUtf8(0, "abc".getBytes(StandardCharsets.UTF_8));
       strings.setBaseAndCount(0, 2);
       // A raw write corrupting the terminal offset past the data region.
-      strings.offsetData().set(LeLayouts.INT, 8, Integer.MAX_VALUE);
+      strings.offsetData().set(NativeLayouts.LE_INT, 8, Integer.MAX_VALUE);
       assertThrows(IllegalStateException.class, strings::view);
 
       try (DataChunkPool pool = DataChunkPool.create("views", 1, CAPACITY, governor, scope)) {

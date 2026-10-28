@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryLimitExceededException;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
@@ -24,12 +25,12 @@ class PageFramesTest {
 
   /** A file whose page {@code p} holds the byte {@code p + 1} in every position. */
   private static Path numberedPages(Path dir) throws Exception {
-    byte[] bytes = new byte[PAGES * SystemConfig.PAGE_SIZE];
+    byte[] bytes = new byte[PAGES * NativeFormat.PAGE_SIZE];
     for (int page = 0; page < PAGES; page++) {
       java.util.Arrays.fill(
           bytes,
-          page * SystemConfig.PAGE_SIZE,
-          (page + 1) * SystemConfig.PAGE_SIZE,
+          page * NativeFormat.PAGE_SIZE,
+          (page + 1) * NativeFormat.PAGE_SIZE,
           (byte) (page + 1));
     }
     Path path = dir.resolve("pages.bin");
@@ -66,7 +67,7 @@ class PageFramesTest {
       assertEquals(2, frames.highWaterResidentFrames());
       assertEquals(3, metrics.pagesRead());
       assertEquals(4, metrics.pagePins());
-      assertEquals(3L * SystemConfig.PAGE_SIZE, metrics.bytesRead());
+      assertEquals(3L * NativeFormat.PAGE_SIZE, metrics.bytesRead());
     }
   }
 
@@ -124,7 +125,7 @@ class PageFramesTest {
       assertThrows(FormatException.class, () -> frames.pin(PAGES, new PageRange(0, PAGES + 1)));
       assertThrows(FormatException.class, () -> frames.pin(0, PageRange.absent()));
       try (RandomAccessFile truncate = new RandomAccessFile(path.toFile(), "rw")) {
-        truncate.setLength((long) (PAGES - 1) * SystemConfig.PAGE_SIZE);
+        truncate.setLength((long) (PAGES - 1) * NativeFormat.PAGE_SIZE);
       }
       FormatException shortRead =
           assertThrows(FormatException.class, () -> frames.pin(PAGES - 1, ALL));
@@ -141,8 +142,8 @@ class PageFramesTest {
     try (MemoryScope scope = MemoryScope.create("frames-close", ScopeRole.WORKER);
         PageFile file = PageFile.open(numberedPages(dir))) {
       PageFrames frames = new PageFrames(file, 4, governor, scope, new ScanMetrics());
-      assertEquals(4L * SystemConfig.PAGE_SIZE, governor.outstandingBytes());
-      assertTrue(memoryMetrics.snapshot().highWaterBytes() >= 4L * SystemConfig.PAGE_SIZE);
+      assertEquals(4L * NativeFormat.PAGE_SIZE, governor.outstandingBytes());
+      assertTrue(memoryMetrics.snapshot().highWaterBytes() >= 4L * NativeFormat.PAGE_SIZE);
       assertEquals(1, file.outstandingLeases());
       int frame = frames.pin(5, ALL);
       frames.close();
@@ -151,13 +152,13 @@ class PageFramesTest {
       assertEquals(1, leaks.size());
       assertTrue(leaks.get(0).contains("1 outstanding pin"), leaks.get(0));
       assertFalse(frames.isReleased());
-      assertEquals(4L * SystemConfig.PAGE_SIZE, governor.outstandingBytes());
+      assertEquals(4L * NativeFormat.PAGE_SIZE, governor.outstandingBytes());
       assertEquals(6, frames.page(frame).get(ValueLayout.JAVA_BYTE, 0));
       assertThrows(IllegalStateException.class, () -> frames.pin(0, ALL));
       frames.unpin(frame);
       assertTrue(frames.isReleased());
       assertEquals(0, governor.outstandingBytes());
-      assertTrue(memoryMetrics.snapshot().highWaterBytes() >= 4L * SystemConfig.PAGE_SIZE);
+      assertTrue(memoryMetrics.snapshot().highWaterBytes() >= 4L * NativeFormat.PAGE_SIZE);
       assertEquals(0, file.outstandingLeases());
       assertEquals(0, scope.registeredOwners());
     }
@@ -174,14 +175,14 @@ class PageFramesTest {
       assertThrows(
           IllegalArgumentException.class,
           () -> frames.page(frame).set(ValueLayout.JAVA_BYTE, 0, (byte) 9));
-      assertEquals(SystemConfig.PAGE_SIZE, frames.page(frame).byteSize());
+      assertEquals(NativeFormat.PAGE_SIZE, frames.page(frame).byteSize());
       frames.unpin(frame);
     }
   }
 
   @Test
   void deniedFrameBudgetLeavesNoLeaseOrReservation(@TempDir Path dir) throws Exception {
-    MemoryGovernor governor = new MemoryGovernor(SystemConfig.PAGE_SIZE, new MemoryMetrics());
+    MemoryGovernor governor = new MemoryGovernor(NativeFormat.PAGE_SIZE, new MemoryMetrics());
     try (MemoryScope scope = MemoryScope.create("frames-denied", ScopeRole.WORKER);
         PageFile file = PageFile.open(numberedPages(dir))) {
       assertThrows(

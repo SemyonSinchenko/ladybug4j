@@ -2,7 +2,6 @@ package io.github.semyonsinchenko.ladybug4j.common.compat.ser;
 
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
 import java.nio.ByteBuffer;
-import java.nio.ByteOrder;
 
 /**
  * The Java-side system representation of native {@code int128_t}: a {@code uint64_t low} half and
@@ -19,7 +18,7 @@ public record Int128(long low, long high) {
 
   /** Encodes in native order: little-endian {@code low}, then little-endian {@code high}. */
   public byte[] toNativeBytes() {
-    ByteBuffer buffer = ByteBuffer.allocate(NATIVE_BYTE_WIDTH).order(ByteOrder.LITTLE_ENDIAN);
+    ByteBuffer buffer = ByteBuffer.allocate(NATIVE_BYTE_WIDTH).order(NativeLayouts.ORDER);
     buffer.putLong(low);
     buffer.putLong(high);
     return buffer.array();
@@ -27,7 +26,7 @@ public record Int128(long low, long high) {
 
   /** Decodes {@code NATIVE_BYTE_WIDTH} native bytes starting at {@code buffer}'s position. */
   public static Int128 fromNativeBytes(ByteBuffer buffer) {
-    ByteBuffer view = buffer.duplicate().order(ByteOrder.LITTLE_ENDIAN);
+    ByteBuffer view = buffer.duplicate().order(NativeLayouts.ORDER);
     return new Int128(view.getLong(), view.getLong());
   }
 }

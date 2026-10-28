@@ -4,6 +4,7 @@ import static io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry.im
 import static io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry.partial;
 import static io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry.placeholder;
 
+import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.support.StateOwnership;
 import io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry;
 import java.util.List;
@@ -346,7 +347,9 @@ public final class ProcessorContracts {
           "FactorizedTableScan",
           "LBJ-processor-factorized-table-scan",
           Set.of(StateOwnership.IMMUTABLE_PLAN),
-          "row ranges of up to 2048 rows from a finalized flat-column accumulated table");
+          "row ranges of up to "
+              + Limits.DEFAULT_VECTOR_CAPACITY
+              + " rows from a finalized flat-column accumulated table");
 
   /** ScanRelTable. */
   public static final SupportEntry SCAN_REL_TABLE =

@@ -2,6 +2,7 @@ package io.github.semyonsinchenko.ladybug4j.function.string;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
@@ -33,7 +34,7 @@ class StringKernelAllocationBudgetTest {
     MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
     try (MemoryScope scope = MemoryScope.create("budget", ScopeRole.WORKER)) {
       Batch few = new Batch(16, governor, scope);
-      Batch many = new Batch(VectorLayout.DEFAULT_CAPACITY, governor, scope);
+      Batch many = new Batch(Limits.DEFAULT_VECTOR_CAPACITY, governor, scope);
       // Warm every loop first, so no measurement sees another loop's JIT transitions.
       for (int i = 0; i < AllocationBudget.DEFAULT_WARMUP; i++) {
         for (int loop = 0; loop < Batch.LOOPS.length; loop++) {

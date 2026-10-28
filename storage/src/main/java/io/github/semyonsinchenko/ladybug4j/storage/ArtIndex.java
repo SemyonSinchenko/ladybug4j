@@ -20,7 +20,7 @@ final class ArtIndex implements OwnedIndex {
 
   private final IndexInfo info;
   private final ArtIndexLayout layout;
-  private final IndexKeyType keyType;
+  private final IndexKeyEncoding keyType;
   private final PageFile file;
   private final MemoryScope scope;
   private final long cardinality;
@@ -32,7 +32,7 @@ final class ArtIndex implements OwnedIndex {
   ArtIndex(
       IndexInfo info,
       ArtIndexLayout layout,
-      IndexKeyType keyType,
+      IndexKeyEncoding keyType,
       PageFile file,
       MemoryScope scope,
       long cardinality,
@@ -54,7 +54,7 @@ final class ArtIndex implements OwnedIndex {
   static ArtIndex empty(
       IndexInfo info,
       ArtIndexLayout layout,
-      IndexKeyType keyType,
+      IndexKeyEncoding keyType,
       PageFile file,
       MemoryScope scope,
       long cardinality,

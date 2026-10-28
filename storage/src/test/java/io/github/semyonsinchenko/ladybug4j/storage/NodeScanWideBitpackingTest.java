@@ -2,6 +2,7 @@ package io.github.semyonsinchenko.ladybug4j.storage;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
@@ -24,7 +25,7 @@ class NodeScanWideBitpackingTest {
               IndexFixtures.database(), governor, scope, IndexCapabilities.CLOSED)) {
         NodeTable comment = opened.table("Comment");
         try (NodeTableScanState scan = TestReads.scan(comment, List.of(1))) {
-          DataChunk chunk = DataChunk.create(SystemConfig.DEFAULT_VECTOR_CAPACITY, governor, scope);
+          DataChunk chunk = DataChunk.create(Limits.DEFAULT_VECTOR_CAPACITY, governor, scope);
           chunk.setVector(
               0,
               ValueVector.allocate(

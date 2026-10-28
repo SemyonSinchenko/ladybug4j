@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpression;
 import io.github.semyonsinchenko.ladybug4j.common.compat.InternalId;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
@@ -26,7 +27,6 @@ import io.github.semyonsinchenko.ladybug4j.processor.QueryProfile;
 import io.github.semyonsinchenko.ladybug4j.processor.SemiMasker;
 import io.github.semyonsinchenko.ladybug4j.storage.NodeTable;
 import io.github.semyonsinchenko.ladybug4j.storage.NodeTableScanState;
-import io.github.semyonsinchenko.ladybug4j.storage.SystemConfig;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.OptionalLong;
@@ -259,7 +259,7 @@ class MaskConsumerTest {
                 fixture.governor,
                 scope);
         DataChunk chunk =
-            DataChunk.create(SystemConfig.DEFAULT_VECTOR_CAPACITY, fixture.governor, scope)) {
+            DataChunk.create(Limits.DEFAULT_VECTOR_CAPACITY, fixture.governor, scope)) {
       for (int slot = 0; slot < scan.vectorLayouts().size(); slot++) {
         chunk.setVector(
             slot,

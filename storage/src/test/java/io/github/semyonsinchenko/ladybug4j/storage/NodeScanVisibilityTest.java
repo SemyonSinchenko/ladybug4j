@@ -6,6 +6,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
@@ -114,14 +116,13 @@ class NodeScanVisibilityTest {
   @Test
   void perSlotDeletionArrayDeletesExactlyTheCommittedRows() {
     long[] deletedVersions = new long[VectorVersionMetadata.DELETED_VERSIONS_SLOTS];
-    java.util.Arrays.fill(deletedVersions, CommittedVisibility.INVALID_TRANSACTION);
+    java.util.Arrays.fill(deletedVersions, NativeFormat.INVALID_ID);
     deletedVersions[0] = 5L;
     deletedVersions[2047] = 6L;
     CommittedVisibility visibility =
         CommittedVisibility.from(
             new VersionInfoMetadata(
-                List.of(vector(2, 1, CommittedVisibility.INVALID_TRANSACTION, deletedVersions)),
-                "s"));
+                List.of(vector(2, 1, NativeFormat.INVALID_ID, deletedVersions)), "s"));
     int[] out = new int[2048];
     assertEquals(2046, visibility.visiblePositions(0, 2048, out));
     assertEquals(1, out[0]);
@@ -138,7 +139,7 @@ class NodeScanVisibilityTest {
     }
     // Delete rows 3, 10..11, and the tail 98..99: interiors and the tail of the chunked group.
     long[] deletedVersions = new long[2048];
-    java.util.Arrays.fill(deletedVersions, CommittedVisibility.INVALID_TRANSACTION);
+    java.util.Arrays.fill(deletedVersions, NativeFormat.INVALID_ID);
     deletedVersions[3] = 2L;
     deletedVersions[10] = 2L;
     deletedVersions[11] = 2L;
@@ -146,8 +147,7 @@ class NodeScanVisibilityTest {
     deletedVersions[99] = 2L;
     VersionInfoMetadata versions =
         new VersionInfoMetadata(
-            List.of(vector(2, 1, CommittedVisibility.INVALID_TRANSACTION, deletedVersions)),
-            "synthetic");
+            List.of(vector(2, 1, NativeFormat.INVALID_ID, deletedVersions)), "synthetic");
     SyntheticScanTable.Opened opened =
         SyntheticScanTable.named("deleted")
             .column(
@@ -161,7 +161,7 @@ class NodeScanVisibilityTest {
     try (PageFile file = opened.file()) {
       NodeTable table = opened.table();
       try (NodeTableScanState scan = TestReads.scan(table, List.of(0))) {
-        DataChunk chunk = DataChunk.create(SystemConfig.DEFAULT_VECTOR_CAPACITY, governor, scope);
+        DataChunk chunk = DataChunk.create(Limits.DEFAULT_VECTOR_CAPACITY, governor, scope);
         chunk.setVector(
             0,
             ValueVector.allocate(
@@ -202,8 +202,7 @@ class NodeScanVisibilityTest {
     java.util.Arrays.fill(deletedVersions, 9L); // every row deleted
     VersionInfoMetadata versions =
         new VersionInfoMetadata(
-            List.of(vector(2, 1, CommittedVisibility.INVALID_TRANSACTION, deletedVersions)),
-            "synthetic");
+            List.of(vector(2, 1, NativeFormat.INVALID_ID, deletedVersions)), "synthetic");
     SyntheticScanTable.Opened opened =
         SyntheticScanTable.named("gone")
             .column(
@@ -217,7 +216,7 @@ class NodeScanVisibilityTest {
     try (PageFile file = opened.file()) {
       NodeTable table = opened.table();
       try (NodeTableScanState scan = TestReads.scan(table, List.of(0))) {
-        DataChunk chunk = DataChunk.create(SystemConfig.DEFAULT_VECTOR_CAPACITY, governor, scope);
+        DataChunk chunk = DataChunk.create(Limits.DEFAULT_VECTOR_CAPACITY, governor, scope);
         chunk.setVector(
             0,
             ValueVector.allocate(

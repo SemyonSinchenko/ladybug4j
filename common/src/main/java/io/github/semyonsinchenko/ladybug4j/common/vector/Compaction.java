@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.common.vector;
 
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
 import io.github.semyonsinchenko.ladybug4j.common.memory.CopyReason;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import java.lang.foreign.MemorySegment;
@@ -61,10 +62,10 @@ public final class Compaction {
         int n = (int) selected;
         int i = 0;
         while (i < n) {
-          int runStart = positions.get(LeLayouts.INT, (long) i << 2);
+          int runStart = positions.get(NativeLayouts.LE_INT, (long) i << 2);
           int runLength = 1;
           while (i + runLength < n
-              && positions.get(LeLayouts.INT, (long) (i + runLength) << 2)
+              && positions.get(NativeLayouts.LE_INT, (long) (i + runLength) << 2)
                   == runStart + runLength) {
             runLength++;
           }
@@ -79,7 +80,7 @@ public final class Compaction {
         int runStart = -1;
         int runLength = 0;
         for (int w = 0; w < wordCount; w++) {
-          long word = words.get(LeLayouts.LONG, (long) w << 3);
+          long word = words.get(NativeLayouts.LE_LONG, (long) w << 3);
           while (word != 0) {
             int row = (w << 6) + Long.numberOfTrailingZeros(word);
             word &= word - 1;

@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.processor;
 
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
 import io.github.semyonsinchenko.ladybug4j.common.memory.CopyReason;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.vector.Validity;
@@ -7,7 +8,6 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
-import java.nio.ByteOrder;
 
 /**
  * Writes flat build payloads of matched join rows into probe output vectors. {@link #write} serves
@@ -18,9 +18,6 @@ import java.nio.ByteOrder;
  * Values are read straight from the build chunks' off-heap columns; nothing is allocated per row.
  */
 final class JoinPayloads {
-
-  private static final ValueLayout.OfShort LE_SHORT =
-      ValueLayout.JAVA_SHORT_UNALIGNED.withOrder(ByteOrder.LITTLE_ENDIAN);
 
   private JoinPayloads() {}
 
@@ -72,8 +69,8 @@ final class JoinPayloads {
       out.resetForReuse();
       out.setBaseAndCount(0, window);
       MemorySegment ends = chunk.offsets(column);
-      long start = ends.get(SelectionEdits.LE_LONG, local << 3);
-      long length = ends.get(SelectionEdits.LE_LONG, (local + 1) << 3) - start;
+      long start = ends.get(NativeLayouts.LE_LONG, local << 3);
+      long length = ends.get(NativeLayouts.LE_LONG, (local + 1) << 3) - start;
       out.appendUtf8(position, chunk.bytes(column), start, length);
       if (isNull) {
         out.setNull(position);
@@ -108,9 +105,9 @@ final class JoinPayloads {
     switch (kind) {
       case FIXED -> {
         switch (width) {
-          case 8 -> view.setLong(position, values.get(SelectionEdits.LE_LONG, local << 3));
-          case 4 -> view.setInt(position, values.get(SelectionEdits.LE_INT, local << 2));
-          case 2 -> view.setShort(position, values.get(LE_SHORT, local << 1));
+          case 8 -> view.setLong(position, values.get(NativeLayouts.LE_LONG, local << 3));
+          case 4 -> view.setInt(position, values.get(NativeLayouts.LE_INT, local << 2));
+          case 2 -> view.setShort(position, values.get(NativeLayouts.LE_SHORT, local << 1));
           default -> view.setByte(position, values.get(ValueLayout.JAVA_BYTE, local));
         }
       }
@@ -118,8 +115,8 @@ final class JoinPayloads {
       case INTERNAL_ID ->
           view.setId(
               position,
-              values.get(SelectionEdits.LE_LONG, local << 3),
-              chunk.offsets(column).get(SelectionEdits.LE_LONG, local << 3));
+              values.get(NativeLayouts.LE_LONG, local << 3),
+              chunk.offsets(column).get(NativeLayouts.LE_LONG, local << 3));
       case STRING -> throw new IllegalStateException("a string payload is not fixed-width");
     }
   }
@@ -150,7 +147,7 @@ final class JoinPayloads {
               long local = row & mask;
               view.setLong(
                   positions[i],
-                  table.payloadChunk(row).values(column).get(SelectionEdits.LE_LONG, local << 3));
+                  table.payloadChunk(row).values(column).get(NativeLayouts.LE_LONG, local << 3));
             }
           }
           case 4 -> {
@@ -159,7 +156,7 @@ final class JoinPayloads {
               long local = row & mask;
               view.setInt(
                   positions[i],
-                  table.payloadChunk(row).values(column).get(SelectionEdits.LE_INT, local << 2));
+                  table.payloadChunk(row).values(column).get(NativeLayouts.LE_INT, local << 2));
             }
           }
           case 2 -> {
@@ -167,7 +164,8 @@ final class JoinPayloads {
               int row = rows[i];
               long local = row & mask;
               view.setShort(
-                  positions[i], table.payloadChunk(row).values(column).get(LE_SHORT, local << 1));
+                  positions[i],
+                  table.payloadChunk(row).values(column).get(NativeLayouts.LE_SHORT, local << 1));
             }
           }
           default -> {
@@ -197,8 +195,8 @@ final class JoinPayloads {
           long at = (long) (row & mask) << 3;
           view.setId(
               positions[i],
-              chunk.values(column).get(SelectionEdits.LE_LONG, at),
-              chunk.offsets(column).get(SelectionEdits.LE_LONG, at));
+              chunk.values(column).get(NativeLayouts.LE_LONG, at),
+              chunk.offsets(column).get(NativeLayouts.LE_LONG, at));
         }
       }
       case STRING -> throw new IllegalStateException("a string payload is not fixed-width");
@@ -240,8 +238,8 @@ final class JoinPayloads {
       long local = rows[i] & mask;
       MemorySegment ends = chunk.offsets(column);
       total +=
-          ends.get(SelectionEdits.LE_LONG, (local + 1) << 3)
-              - ends.get(SelectionEdits.LE_LONG, local << 3);
+          ends.get(NativeLayouts.LE_LONG, (local + 1) << 3)
+              - ends.get(NativeLayouts.LE_LONG, local << 3);
     }
     long cursor = out.reserveUtf8(0, total);
     VectorView view = out.openWriteView(0, window);
@@ -256,8 +254,8 @@ final class JoinPayloads {
         RowBuffer chunk = table.payloadChunk(buildRow);
         long local = buildRow & mask;
         MemorySegment ends = chunk.offsets(column);
-        long start = ends.get(SelectionEdits.LE_LONG, local << 3);
-        long length = ends.get(SelectionEdits.LE_LONG, (local + 1) << 3) - start;
+        long start = ends.get(NativeLayouts.LE_LONG, local << 3);
+        long length = ends.get(NativeLayouts.LE_LONG, (local + 1) << 3) - start;
         MemorySegment.copy(chunk.bytes(column), start, data, cursor, length);
         cursor += length;
         if (nullable && !Validity.isValid(chunk.validity(column), local)) {
@@ -265,7 +263,7 @@ final class JoinPayloads {
         }
         next++;
       }
-      endOffsets.set(SelectionEdits.LE_INT, (base + row + 1) << 2, (int) cursor);
+      endOffsets.set(NativeLayouts.LE_INT, (base + row + 1) << 2, (int) cursor);
     }
     out.commitUtf8(0, window);
     return total + 4L * count;

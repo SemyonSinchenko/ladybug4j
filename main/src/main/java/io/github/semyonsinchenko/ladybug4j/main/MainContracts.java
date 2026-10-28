@@ -4,6 +4,7 @@ import static io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry.im
 import static io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry.partial;
 import static io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry.placeholder;
 
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat.CapabilityLevel;
 import io.github.semyonsinchenko.ladybug4j.common.support.StateOwnership;
 import io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry;
 import java.util.List;
@@ -88,7 +89,11 @@ public final class MainContracts {
           "LBJ-main-launcher",
           Set.of(),
           "CLI launcher: --version and --support-matrix output, module and platform validation, "
-              + "the F0 inspect command, and the W0 wal inspect command");
+              + "the "
+              + CapabilityLevel.F0.publishedName()
+              + " inspect command, and the "
+              + CapabilityLevel.W0.publishedName()
+              + " wal inspect command");
 
   /** Named-requirement startup validation before any query processing. */
   public static final SupportEntry STARTUP_VALIDATOR =

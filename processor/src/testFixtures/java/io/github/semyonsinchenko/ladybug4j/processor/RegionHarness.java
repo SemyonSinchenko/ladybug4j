@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.processor;
 
+import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
@@ -12,7 +13,6 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionWriter;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
-import io.github.semyonsinchenko.ladybug4j.storage.SystemConfig;
 import io.github.semyonsinchenko.ladybug4j.transaction.Snapshot;
 import io.github.semyonsinchenko.ladybug4j.transaction.Transaction;
 import java.lang.foreign.MemorySegment;
@@ -760,6 +760,6 @@ public final class RegionHarness {
 
   /** The batch capacity of harness chunks. */
   public static int capacity() {
-    return SystemConfig.DEFAULT_VECTOR_CAPACITY;
+    return Limits.DEFAULT_VECTOR_CAPACITY;
   }
 }

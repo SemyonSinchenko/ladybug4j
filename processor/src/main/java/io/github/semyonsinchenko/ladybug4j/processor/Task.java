@@ -1,9 +1,9 @@
 package io.github.semyonsinchenko.ladybug4j.processor;
 
+import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
-import io.github.semyonsinchenko.ladybug4j.storage.SystemConfig;
 import java.lang.management.ManagementFactory;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -39,7 +39,7 @@ import java.util.concurrent.TimeoutException;
  */
 public final class Task {
 
-  private static final long POLL_NANOS = TimeUnit.MILLISECONDS.toNanos(20);
+  private static final long POLL_NANOS = TimeUnit.MILLISECONDS.toNanos(Limits.TASK_POLL_MILLIS);
   private static final com.sun.management.ThreadMXBean THREADS =
       (com.sun.management.ThreadMXBean) ManagementFactory.getThreadMXBean();
 
@@ -244,7 +244,7 @@ public final class Task {
           continue;
         }
         DataChunk chunk =
-            DataChunk.create(SystemConfig.DEFAULT_VECTOR_CAPACITY, context.governor(), scope);
+            DataChunk.create(Limits.DEFAULT_VECTOR_CAPACITY, context.governor(), scope);
         resultSet.addChunk(chunk);
         chunks.add(chunk);
         if (descriptor.singleState()) {

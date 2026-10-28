@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.UnsupportedFormatException;
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
@@ -184,7 +185,7 @@ class FormatInspectorTest {
     }
     // dataFileNumPages stays 20: ranges are absent, which fits any geometry. The synthetic
     // file carries all 20 pages so the geometry validation passes.
-    byte[] file = new byte[20 * SystemConfig.PAGE_SIZE];
+    byte[] file = new byte[20 * NativeFormat.PAGE_SIZE];
     System.arraycopy(absent, 0, file, 0, absent.length);
     Path copy = tempDir.resolve("absent-ranges.bin");
     try {

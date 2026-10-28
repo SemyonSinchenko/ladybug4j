@@ -1,6 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.storage;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
@@ -44,8 +45,8 @@ public final class PageRangeReader implements AutoCloseable {
   private PageRangeReader(PageFile.Lease lease, PageRange range) {
     this.lease = lease;
     this.range = range;
-    this.rangeBytes = (long) range.numPages() * SystemConfig.PAGE_SIZE;
-    this.window = new byte[SystemConfig.PAGE_SIZE];
+    this.rangeBytes = (long) range.numPages() * NativeFormat.PAGE_SIZE;
+    this.window = new byte[NativeFormat.PAGE_SIZE];
     this.windowPageIndex = -1;
     this.windowFill = 0;
     this.position = 0;
@@ -86,13 +87,13 @@ public final class PageRangeReader implements AutoCloseable {
   /** The absolute page index holding the byte at {@code streamOffset}. */
   public int pageAt(long streamOffset) {
     checkOffset(streamOffset);
-    return range.startPageIdx() + (int) (streamOffset / SystemConfig.PAGE_SIZE);
+    return range.startPageIdx() + (int) (streamOffset / NativeFormat.PAGE_SIZE);
   }
 
   /** The in-page offset of the byte at {@code streamOffset}. */
   public int offsetInPageAt(long streamOffset) {
     checkOffset(streamOffset);
-    return (int) (streamOffset % SystemConfig.PAGE_SIZE);
+    return (int) (streamOffset % NativeFormat.PAGE_SIZE);
   }
 
   /** Human-readable absolute source location of {@code streamOffset}, for diagnostics. */
@@ -101,9 +102,9 @@ public final class PageRangeReader implements AutoCloseable {
       return "stream offset " + streamOffset;
     }
     return "page "
-        + (range.startPageIdx() + streamOffset / SystemConfig.PAGE_SIZE)
+        + (range.startPageIdx() + streamOffset / NativeFormat.PAGE_SIZE)
         + " offset "
-        + (streamOffset % SystemConfig.PAGE_SIZE);
+        + (streamOffset % NativeFormat.PAGE_SIZE);
   }
 
   /** Reads one unsigned byte (0-255). */
@@ -298,7 +299,7 @@ public final class PageRangeReader implements AutoCloseable {
     long remainingBytes = position;
     for (int pageIdx = 0; remainingBytes > 0; pageIdx++) {
       lease.readPage(pageIdx, window, 0);
-      int length = (int) Math.min(remainingBytes, SystemConfig.PAGE_SIZE);
+      int length = (int) Math.min(remainingBytes, NativeFormat.PAGE_SIZE);
       digest.update(window, 0, length);
       remainingBytes -= length;
     }
@@ -323,20 +324,20 @@ public final class PageRangeReader implements AutoCloseable {
 
   /** The current in-page position with the window loaded to cover it. */
   private int ensureWindow() {
-    int inPage = (int) (position % SystemConfig.PAGE_SIZE);
-    if (inPage >= windowFill || windowPageIndex != (int) (position / SystemConfig.PAGE_SIZE)) {
+    int inPage = (int) (position % NativeFormat.PAGE_SIZE);
+    if (inPage >= windowFill || windowPageIndex != (int) (position / NativeFormat.PAGE_SIZE)) {
       loadWindow();
-      inPage = (int) (position % SystemConfig.PAGE_SIZE);
+      inPage = (int) (position % NativeFormat.PAGE_SIZE);
     }
     return inPage;
   }
 
   private void loadWindow() {
-    int indexWithinLease = (int) (position / SystemConfig.PAGE_SIZE);
+    int indexWithinLease = (int) (position / NativeFormat.PAGE_SIZE);
     lease.readPage(indexWithinLease, window, 0);
     windowPageIndex = indexWithinLease;
-    long leftInRange = rangeBytes - (long) indexWithinLease * SystemConfig.PAGE_SIZE;
-    windowFill = (int) Math.min(SystemConfig.PAGE_SIZE, leftInRange);
+    long leftInRange = rangeBytes - (long) indexWithinLease * NativeFormat.PAGE_SIZE;
+    windowFill = (int) Math.min(NativeFormat.PAGE_SIZE, leftInRange);
   }
 
   private void requireAvailable(long count, String what) {

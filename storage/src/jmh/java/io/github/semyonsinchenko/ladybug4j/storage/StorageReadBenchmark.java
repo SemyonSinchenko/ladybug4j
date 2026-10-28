@@ -4,6 +4,7 @@ import io.github.semyonsinchenko.ladybug4j.catalog.Catalog;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
 import io.github.semyonsinchenko.ladybug4j.common.compat.InternalId;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatReader;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.memory.CopyReason;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
@@ -115,8 +116,8 @@ public class StorageReadBenchmark {
                 VectorLayout.internalId(),
                 Column.layoutOf(knows.columnType(2), "KNOWS", 2, knows.columnName(2))),
             governor);
-    hubBoundChunk = DataChunk.create(SystemConfig.DEFAULT_VECTOR_CAPACITY, governor, scope);
-    sparseBoundChunk = DataChunk.create(SystemConfig.DEFAULT_VECTOR_CAPACITY, governor, scope);
+    hubBoundChunk = DataChunk.create(Limits.DEFAULT_VECTOR_CAPACITY, governor, scope);
+    sparseBoundChunk = DataChunk.create(Limits.DEFAULT_VECTOR_CAPACITY, governor, scope);
     hubBound = bound(hubBoundChunk, knows.srcTableId(), new long[] {7}, governor);
     sparseBound = bound(sparseBoundChunk, knows.srcTableId(), SPARSE, governor);
     hubScan.init(hubBound);
@@ -194,7 +195,7 @@ public class StorageReadBenchmark {
   }
 
   private DataChunk chunk(List<VectorLayout> layouts, MemoryGovernor governor) {
-    DataChunk chunk = DataChunk.create(SystemConfig.DEFAULT_VECTOR_CAPACITY, governor, scope);
+    DataChunk chunk = DataChunk.create(Limits.DEFAULT_VECTOR_CAPACITY, governor, scope);
     for (int slot = 0; slot < layouts.size(); slot++) {
       chunk.setVector(
           slot,
@@ -271,7 +272,7 @@ public class StorageReadBenchmark {
   @Benchmark
   public long csrRangeCount(Counters counters) {
     long reads = countScan.metrics().pagesRead();
-    long count = countScan.count(20_000, 20_000 + SystemConfig.DEFAULT_VECTOR_CAPACITY);
+    long count = countScan.count(20_000, 20_000 + Limits.DEFAULT_VECTOR_CAPACITY);
     counters.pageReads += countScan.metrics().pagesRead() - reads;
     counters.ops++;
     return count;

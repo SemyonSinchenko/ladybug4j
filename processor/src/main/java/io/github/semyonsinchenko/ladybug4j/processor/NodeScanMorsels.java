@@ -1,7 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.processor;
 
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import io.github.semyonsinchenko.ladybug4j.storage.NodeTable;
-import io.github.semyonsinchenko.ladybug4j.storage.SystemConfig;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -21,8 +21,7 @@ final class NodeScanMorsels implements OperatorSharedState {
   /**
    * Native {@code StorageConfig::CHUNKED_NODE_GROUP_CAPACITY}: {@code min(2048, NODE_GROUP_SIZE)}.
    */
-  static final int ALIGNMENT =
-      Math.min(SystemConfig.DEFAULT_VECTOR_CAPACITY, SystemConfig.NODE_GROUP_SIZE);
+  static final int ALIGNMENT = NativeFormat.CHUNKED_NODE_GROUP_CAPACITY;
 
   private final int[] tableIndexes;
   private final long[] starts;
@@ -52,7 +51,7 @@ final class NodeScanMorsels implements OperatorSharedState {
         size = (size + ALIGNMENT - 1) / ALIGNMENT * ALIGNMENT;
         morselSizes[t] = Math.max(size, ALIGNMENT);
       } else {
-        morselSizes[t] = SystemConfig.NODE_GROUP_SIZE;
+        morselSizes[t] = NativeFormat.NODE_GROUP_SIZE;
       }
       for (int g = 0; g < groups; g++) {
         long rows = table.numRowsInNodeGroup(g);
@@ -66,7 +65,7 @@ final class NodeScanMorsels implements OperatorSharedState {
     for (int t = 0; t < tables.size(); t++) {
       NodeTable table = tables.get(t);
       for (int g = 0; g < table.numNodeGroups(); g++) {
-        long groupStart = (long) g * SystemConfig.NODE_GROUP_SIZE;
+        long groupStart = (long) g * NativeFormat.NODE_GROUP_SIZE;
         long groupEnd = groupStart + table.numRowsInNodeGroup(g);
         for (long start = groupStart; start < groupEnd; start += morselSizes[t]) {
           tableIndexes[next] = t;

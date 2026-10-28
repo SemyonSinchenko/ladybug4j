@@ -2,6 +2,7 @@ package io.github.semyonsinchenko.ladybug4j.storage;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.Int128;
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat.CompressionType;
 
 /**
  * The stage-07 {@code byte[]}-page, {@code long[]}-destination codec decoders, kept verbatim as the
@@ -30,18 +31,21 @@ final class ReferenceCodecs {
       boolean signed,
       StorageMetadata.ColumnChunkMetadata metadata,
       String sourceLocation) {
-    return switch (compressionCode) {
-      case Codecs.UNCOMPRESSED -> new Uncompressed(valueWidth, sourceLocation);
-      case Codecs.CONSTANT ->
-          new Constant(valueWidth, metadata.compression().min(), sourceLocation);
-      case Codecs.INTEGER_BITPACKING ->
+    CompressionType type = Codecs.compressionType(compressionCode);
+    if (type == null) {
+      throw new FormatException(sourceLocation + ": unknown code " + compressionCode);
+    }
+    return switch (type) {
+      case UNCOMPRESSED -> new Uncompressed(valueWidth, sourceLocation);
+      case CONSTANT -> new Constant(valueWidth, metadata.compression().min(), sourceLocation);
+      case INTEGER_BITPACKING ->
           new IntegerBitpacking(
               Codecs.bitpackInfo(
                   metadata.compression().min(), metadata.compression().max(), signed),
               valueWidth,
               sourceLocation);
-      case Codecs.BOOLEAN_BITPACKING -> new BooleanBitpacking(sourceLocation);
-      default -> throw new FormatException(sourceLocation + ": unknown code " + compressionCode);
+      case BOOLEAN_BITPACKING -> new BooleanBitpacking(sourceLocation);
+      case ALP -> throw new FormatException(sourceLocation + ": unknown code " + compressionCode);
     };
   }
 
@@ -65,7 +69,7 @@ final class ReferenceCodecs {
     }
 
     public int code() {
-      return Codecs.UNCOMPRESSED;
+      return CompressionType.UNCOMPRESSED.nativeCode();
     }
 
     public long numValuesPerPage(int pageSize) {
@@ -97,7 +101,7 @@ final class ReferenceCodecs {
     }
 
     public int code() {
-      return Codecs.CONSTANT;
+      return CompressionType.CONSTANT.nativeCode();
     }
 
     public long numValuesPerPage(int pageSize) {
@@ -135,7 +139,7 @@ final class ReferenceCodecs {
     }
 
     public int code() {
-      return Codecs.INTEGER_BITPACKING;
+      return CompressionType.INTEGER_BITPACKING.nativeCode();
     }
 
     public long numValuesPerPage(int pageSize) {
@@ -228,7 +232,7 @@ final class ReferenceCodecs {
     }
 
     public int code() {
-      return Codecs.BOOLEAN_BITPACKING;
+      return CompressionType.BOOLEAN_BITPACKING.nativeCode();
     }
 
     public long numValuesPerPage(int pageSize) {

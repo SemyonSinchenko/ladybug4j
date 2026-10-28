@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.codegen.runtime;
 
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
 import io.github.semyonsinchenko.ladybug4j.common.vector.Validity;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
@@ -17,17 +18,15 @@ import jdk.incubator.vector.VectorOperators;
 public final class VectorOps {
 
   /** The helper ABI version; part of the template ABI and so of every cache key. */
-  public static final int VERSION = 1;
+  public static final int VERSION = 2;
+
+  /** The byte order of every value and bit-word load and store; generated templates name it. */
+  public static final ByteOrder ORDER = NativeLayouts.ORDER;
 
   public static final VectorOperators.Comparison UNSIGNED_LT = VectorOperators.ULT;
   public static final VectorOperators.Comparison UNSIGNED_LE = VectorOperators.ULE;
   public static final VectorOperators.Comparison UNSIGNED_GT = VectorOperators.UGT;
   public static final VectorOperators.Comparison UNSIGNED_GE = VectorOperators.UGE;
-
-  private static final ValueLayout.OfInt INT_LE =
-      ValueLayout.JAVA_INT_UNALIGNED.withOrder(ByteOrder.LITTLE_ENDIAN);
-  private static final ValueLayout.OfLong LONG_LE =
-      ValueLayout.JAVA_LONG_UNALIGNED.withOrder(ByteOrder.LITTLE_ENDIAN);
 
   private VectorOps() {}
 
@@ -48,7 +47,7 @@ public final class VectorOps {
   public static long wordAt(MemorySegment bitmap, int word) {
     long offset = (long) word << 3;
     if (offset + 8 <= bitmap.byteSize()) {
-      return bitmap.get(LONG_LE, offset);
+      return bitmap.get(NativeLayouts.LE_LONG, offset);
     }
     return Validity.loadWord(bitmap, offset << 3);
   }
@@ -60,7 +59,7 @@ public final class VectorOps {
   public static void storeWord(MemorySegment bitmap, int word, long bits) {
     long offset = (long) word << 3;
     if (offset + 8 <= bitmap.byteSize()) {
-      bitmap.set(LONG_LE, offset, bits);
+      bitmap.set(NativeLayouts.LE_LONG, offset, bits);
       return;
     }
     for (long at = offset; at < bitmap.byteSize(); at++) {
@@ -79,17 +78,17 @@ public final class VectorOps {
 
   /** The little-endian {@code INT64} at row {@code row}. */
   public static long longAt(MemorySegment data, long row) {
-    return data.get(LONG_LE, row << 3);
+    return data.get(NativeLayouts.LE_LONG, row << 3);
   }
 
   /** The little-endian {@code INT32} at row {@code row}. */
   public static int intAt(MemorySegment data, long row) {
-    return data.get(INT_LE, row << 2);
+    return data.get(NativeLayouts.LE_INT, row << 2);
   }
 
   /** Stores the little-endian {@code INT32} at row {@code row}. */
   public static void setInt(MemorySegment data, long row, int value) {
-    data.set(INT_LE, row << 2, value);
+    data.set(NativeLayouts.LE_INT, row << 2, value);
   }
 
   /** The low {@code bits} bits set, for {@code bits} in {@code [0, 64]}. */

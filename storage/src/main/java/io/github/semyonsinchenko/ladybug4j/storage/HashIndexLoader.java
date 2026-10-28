@@ -1,6 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.storage;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.storage.HashIndex.ArrayGeometry;
 import io.github.semyonsinchenko.ladybug4j.storage.HashIndex.Header;
@@ -25,7 +26,7 @@ final class HashIndexLoader {
   static HashIndex load(
       IndexInfo info,
       IndexStorageInfo.Hash storageInfo,
-      IndexKeyType keyType,
+      IndexKeyEncoding keyType,
       long cardinality,
       PageFile file,
       MemoryScope scope,
@@ -265,18 +266,18 @@ final class HashIndexLoader {
         new IndexStorageEntry(
             "hash_index_headers",
             headerRange,
-            (long) headerRange.numPages() * SystemConfig.PAGE_SIZE));
+            (long) headerRange.numPages() * NativeFormat.PAGE_SIZE));
     for (int page : collectionPages) {
       entries.add(
           new IndexStorageEntry(
-              "disk_array_headers", PageRange.exact(page), SystemConfig.PAGE_SIZE));
+              "disk_array_headers", PageRange.exact(page), NativeFormat.PAGE_SIZE));
     }
     for (ArrayGeometry array : arrays) {
       String component =
           array.index < HashIndexLayout.SUB_INDEXES ? "primary_slots" : "overflow_slots";
       for (int page : array.pages) {
         entries.add(
-            new IndexStorageEntry(component, PageRange.exact(page), SystemConfig.PAGE_SIZE));
+            new IndexStorageEntry(component, PageRange.exact(page), NativeFormat.PAGE_SIZE));
       }
     }
     return new HashIndex(info, layout, file, scope, cardinality, metrics, entries, headers, arrays);

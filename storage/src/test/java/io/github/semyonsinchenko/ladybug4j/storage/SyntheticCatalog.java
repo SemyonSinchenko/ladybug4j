@@ -1,6 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.storage;
 
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntryTags;
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 
@@ -182,10 +183,10 @@ final class SyntheticCatalog {
             + emptySet(1L << 63)
             + emptySet(0);
     byte[] catalogBytes = stream.getBytes(java.nio.charset.StandardCharsets.ISO_8859_1);
-    if (catalogBytes.length > SystemConfig.PAGE_SIZE) {
+    if (catalogBytes.length > NativeFormat.PAGE_SIZE) {
       throw new IllegalArgumentException("synthetic catalog must fit one page");
     }
-    byte[] file = new byte[2 * SystemConfig.PAGE_SIZE];
+    byte[] file = new byte[2 * NativeFormat.PAGE_SIZE];
     ByteBuffer header = ByteBuffer.wrap(file).order(ByteOrder.LITTLE_ENDIAN);
     header.put((byte) 'L').put((byte) 'B').put((byte) 'U').put((byte) 'G');
     header.putLong(47);
@@ -196,7 +197,7 @@ final class SyntheticCatalog {
     header.putLong(0).putLong(0); // database id halves
     header.put((byte) 2); // header format version
     header.putInt(2); // data file pages
-    System.arraycopy(catalogBytes, 0, file, SystemConfig.PAGE_SIZE, catalogBytes.length);
+    System.arraycopy(catalogBytes, 0, file, NativeFormat.PAGE_SIZE, catalogBytes.length);
     return file;
   }
 

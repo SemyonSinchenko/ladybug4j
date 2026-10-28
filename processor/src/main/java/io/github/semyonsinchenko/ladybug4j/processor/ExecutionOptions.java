@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.processor;
 
+import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.function.hash.VectorHashFunctions;
 import java.time.Duration;
 
@@ -34,10 +35,12 @@ public record ExecutionOptions(
     boolean vectorIdHash) {
 
   /** Ten minutes: the default execution deadline. */
-  public static final Duration DEFAULT_QUERY_TIMEOUT = Duration.ofMinutes(10);
+  public static final Duration DEFAULT_QUERY_TIMEOUT =
+      Duration.ofMillis(Limits.QUERY_TIMEOUT_MILLIS);
 
   /** Thirty seconds: the default stop deadline after cancellation. */
-  public static final Duration DEFAULT_JOIN_TIMEOUT = Duration.ofSeconds(30);
+  public static final Duration DEFAULT_JOIN_TIMEOUT =
+      Duration.ofMillis(Limits.WORKER_STOP_TIMEOUT_MILLIS);
 
   /**
    * 16384 rows per build chunk: an 8-byte chunk column is 128 KiB, below every G1 humongous

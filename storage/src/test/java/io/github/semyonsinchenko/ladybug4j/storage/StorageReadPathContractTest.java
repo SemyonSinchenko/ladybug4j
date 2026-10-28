@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.InternalId;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
@@ -113,8 +114,7 @@ class StorageReadPathContractTest {
                   List.of(0, 1),
                   governor,
                   scope);
-          DataChunk bound =
-              DataChunk.create(SystemConfig.DEFAULT_VECTOR_CAPACITY, governor, scope);
+          DataChunk bound = DataChunk.create(Limits.DEFAULT_VECTOR_CAPACITY, governor, scope);
           DataChunk out = chunk(layouts, governor, scope)) {
         ValueVector ids =
             ValueVector.allocate(
@@ -186,7 +186,7 @@ class StorageReadPathContractTest {
 
   private static DataChunk chunk(
       List<VectorLayout> layouts, MemoryGovernor governor, MemoryScope scope) {
-    DataChunk chunk = DataChunk.create(SystemConfig.DEFAULT_VECTOR_CAPACITY, governor, scope);
+    DataChunk chunk = DataChunk.create(Limits.DEFAULT_VECTOR_CAPACITY, governor, scope);
     for (int slot = 0; slot < layouts.size(); slot++) {
       chunk.setVector(
           slot,

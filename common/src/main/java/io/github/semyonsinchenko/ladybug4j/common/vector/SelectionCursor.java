@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.common.vector;
 
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
 import java.lang.foreign.MemorySegment;
 
 /**
@@ -53,7 +54,7 @@ public final class SelectionCursor {
         return next < end ? next++ : -1;
       }
       case INDEXED -> {
-        return next < end ? buffer.get(LeLayouts.INT, (long) next++ << 2) : -1;
+        return next < end ? buffer.get(NativeLayouts.LE_INT, (long) next++ << 2) : -1;
       }
       case BITMASK -> {
         while (word == 0) {
@@ -72,6 +73,6 @@ public final class SelectionCursor {
   }
 
   private long readWord(int index) {
-    return buffer.get(LeLayouts.LONG, (long) index << 3);
+    return buffer.get(NativeLayouts.LE_LONG, (long) index << 3);
   }
 }

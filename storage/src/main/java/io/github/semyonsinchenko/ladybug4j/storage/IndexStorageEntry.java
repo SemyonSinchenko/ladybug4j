@@ -1,6 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.storage;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 
 /**
  * One native {@code IndexStorageEntry}: a named component's page range and logical byte size.
@@ -25,7 +26,7 @@ public record IndexStorageEntry(String component, PageRange pageRange, long size
       throw new FormatException(
           "index storage entry " + component + " starts at page 0, the database header");
     }
-    if (!pageRange.isAbsent() && sizeBytes > (long) pageRange.numPages() * SystemConfig.PAGE_SIZE) {
+    if (!pageRange.isAbsent() && sizeBytes > (long) pageRange.numPages() * NativeFormat.PAGE_SIZE) {
       throw new FormatException(
           "index storage entry "
               + component

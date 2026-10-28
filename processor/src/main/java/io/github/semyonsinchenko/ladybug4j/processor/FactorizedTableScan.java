@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.processor;
 
+import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
@@ -18,7 +19,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  */
 public final class FactorizedTableScan implements PhysicalOperator {
 
-  static final int MORSEL_ROWS = 2048;
+  static final int MORSEL_ROWS = Limits.DEFAULT_VECTOR_CAPACITY;
 
   private final int id;
   private final ResultCollector child;

@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.InternalId;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryLeakException;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
@@ -344,7 +345,7 @@ class CsrFailureDisciplineTest {
   }
 
   private static DataChunk output(MemoryGovernor governor, MemoryScope scope) {
-    DataChunk out = DataChunk.create(SystemConfig.DEFAULT_VECTOR_CAPACITY, governor, scope);
+    DataChunk out = DataChunk.create(Limits.DEFAULT_VECTOR_CAPACITY, governor, scope);
     out.setVector(
         0,
         ValueVector.allocate(
@@ -358,7 +359,7 @@ class CsrFailureDisciplineTest {
 
   private static DataChunk bound(
       MemoryGovernor governor, MemoryScope scope, long tableId, long node) {
-    DataChunk bound = DataChunk.create(SystemConfig.DEFAULT_VECTOR_CAPACITY, governor, scope);
+    DataChunk bound = DataChunk.create(Limits.DEFAULT_VECTOR_CAPACITY, governor, scope);
     ValueVector ids =
         ValueVector.allocate(
             VectorLayout.internalId(), bound.capacity(), bound.state(), governor, scope);

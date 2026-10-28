@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.storage;
 
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat.CapabilityLevel;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -60,7 +61,9 @@ public final class PendingWalArtifacts {
             + databaseFile
             + " has pending write-ahead artifacts ("
             + names
-            + "); normal open refuses because W0 read-only inspection does not replay or recover. "
+            + "); normal open refuses because "
+            + CapabilityLevel.W0.publishedName()
+            + " read-only inspection does not replay or recover. "
             + "Inspect the artifacts read-only instead, or remove them after confirming native "
             + "recovery is not needed.");
   }

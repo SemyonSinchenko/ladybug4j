@@ -4,6 +4,7 @@ import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatReader;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeUuid;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.UnsupportedFormatException;
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 
 /**
  * The page-zero database header of a {@code v0.21.1} storage-version-47 file, mirroring native
@@ -29,44 +30,36 @@ public record DatabaseHeader(
     long storageVersion,
     int headerFormatVersion) {
 
-  /** The only storage version this format reader accepts. */
-  public static final long STORAGE_VERSION = 47;
-
-  /** The only header format version {@code v0.21.1} writes. */
-  public static final int HEADER_FORMAT_VERSION = 2;
-
   /** Exact encoded size of the confirmed header fields. */
   public static final int NATIVE_BYTE_WIDTH = 49;
 
-  /** Magic bytes of {@code StorageVersionInfo::MAGIC_BYTES}. */
-  private static final byte[] MAGIC = {'L', 'B', 'U', 'G'};
-
   /** Decodes the strict version-47 header from {@code reader}'s bounded region. */
   public static DatabaseHeader decode(FormatReader reader) {
-    for (byte expected : MAGIC) {
-      if (reader.readU8() != (expected & 0xFF)) {
-        throw new FormatException("file does not start with the LBUG magic bytes");
+    for (int i = 0; i < NativeFormat.MAGIC.length(); i++) {
+      if (reader.readU8() != NativeFormat.MAGIC.charAt(i)) {
+        throw new FormatException(
+            "file does not start with the " + NativeFormat.MAGIC + " magic bytes");
       }
     }
     long version = reader.readU64();
-    if (version != STORAGE_VERSION) {
+    if (version != NativeFormat.STORAGE_VERSION) {
       throw new UnsupportedFormatException(
           "storage version "
               + version
               + "; this reader supports version "
-              + STORAGE_VERSION
+              + NativeFormat.STORAGE_VERSION
               + " only");
     }
     PageRange catalog = new PageRange(reader.readI32(), reader.readI32());
     PageRange metadata = new PageRange(reader.readI32(), reader.readI32());
     NativeUuid databaseId = reader.readUuid();
     int formatVersion = reader.readU8();
-    if (formatVersion != HEADER_FORMAT_VERSION) {
+    if (formatVersion != NativeFormat.HEADER_FORMAT_VERSION) {
       throw new UnsupportedFormatException(
           "header format version "
               + formatVersion
               + "; this reader supports version "
-              + HEADER_FORMAT_VERSION
+              + NativeFormat.HEADER_FORMAT_VERSION
               + " only");
     }
     int dataFileNumPages = reader.readI32();

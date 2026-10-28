@@ -4,6 +4,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
@@ -24,7 +26,7 @@ import org.junit.jupiter.params.provider.CsvSource;
  */
 class NodeScanRangeTest {
 
-  private static final int ALIGNMENT = SystemConfig.DEFAULT_VECTOR_CAPACITY;
+  private static final int ALIGNMENT = Limits.DEFAULT_VECTOR_CAPACITY;
 
   @ParameterizedTest
   @CsvSource({"scan-db, person", "scan-multi-group-db, big", "scan-deletes-db, dl"})
@@ -45,7 +47,7 @@ class NodeScanRangeTest {
           DataChunk chunk = chunkFor(scan, governor, scope)) {
         List<String> byGroup = new ArrayList<>();
         for (int group = 0; group < table.numNodeGroups(); group++) {
-          long start = (long) group * SystemConfig.NODE_GROUP_SIZE;
+          long start = (long) group * NativeFormat.NODE_GROUP_SIZE;
           scan.openRange(start, start + table.numRowsInNodeGroup(group));
           byGroup.addAll(drain(scan, chunk));
         }
@@ -53,7 +55,7 @@ class NodeScanRangeTest {
         for (int span : new int[] {1, 2, 3}) {
           List<String> bySubRange = new ArrayList<>();
           for (int group = 0; group < table.numNodeGroups(); group++) {
-            long start = (long) group * SystemConfig.NODE_GROUP_SIZE;
+            long start = (long) group * NativeFormat.NODE_GROUP_SIZE;
             long end = start + table.numRowsInNodeGroup(group);
             for (long from = start; from < end; from += (long) span * ALIGNMENT) {
               scan.openRange(from, Math.min(end, from + (long) span * ALIGNMENT));
@@ -96,7 +98,7 @@ class NodeScanRangeTest {
             opened
                 .table()
                 .scan(opened.file().acquireReadSnapshot(), List.of(-1), governor, scope)) {
-      long groupEnd = SystemConfig.NODE_GROUP_SIZE;
+      long groupEnd = NativeFormat.NODE_GROUP_SIZE;
       assertThrows(
           IllegalArgumentException.class,
           () -> scan.openRange(groupEnd - ALIGNMENT, groupEnd + ALIGNMENT));
@@ -131,7 +133,7 @@ class NodeScanRangeTest {
   }
 
   static DataChunk chunkFor(NodeTableScanState scan, MemoryGovernor governor, MemoryScope scope) {
-    DataChunk chunk = DataChunk.create(SystemConfig.DEFAULT_VECTOR_CAPACITY, governor, scope);
+    DataChunk chunk = DataChunk.create(Limits.DEFAULT_VECTOR_CAPACITY, governor, scope);
     List<VectorLayout> layouts = scan.vectorLayouts();
     for (int slot = 0; slot < layouts.size(); slot++) {
       chunk.setVector(

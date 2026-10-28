@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.storage;
 
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import io.github.semyonsinchenko.ladybug4j.storage.StorageMetadata.NodeGroupMetadata;
 import io.github.semyonsinchenko.ladybug4j.storage.StorageMetadata.NodeTableStorage;
 import java.util.ArrayList;
@@ -36,12 +37,12 @@ public final class NodeGroupCollection {
     if (offset < 0) {
       return false;
     }
-    long groupIndex = offset / SystemConfig.NODE_GROUP_SIZE;
+    long groupIndex = offset / NativeFormat.NODE_GROUP_SIZE;
     if (groupIndex >= groups.size()) {
       return false;
     }
     NodeGroup group = groups.get((int) groupIndex);
-    return group.isVisible(offset % SystemConfig.NODE_GROUP_SIZE);
+    return group.isVisible(offset % NativeFormat.NODE_GROUP_SIZE);
   }
 
   /** The declared row count across all groups. */

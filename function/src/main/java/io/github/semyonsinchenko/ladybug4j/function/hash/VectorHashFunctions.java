@@ -1,5 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.function.hash;
 
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.Validity;
@@ -9,8 +11,6 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import io.github.semyonsinchenko.ladybug4j.function.string.StringKernelPolicy;
 import io.github.semyonsinchenko.ladybug4j.function.string.StringKernels;
 import java.lang.foreign.MemorySegment;
-import java.lang.foreign.ValueLayout;
-import java.nio.ByteOrder;
 import jdk.incubator.vector.LongVector;
 import jdk.incubator.vector.VectorMask;
 import jdk.incubator.vector.VectorOperators;
@@ -21,7 +21,7 @@ import jdk.incubator.vector.VectorSpecies;
  * for the benchmark key types: {@code BOOL}, {@code INT64}, {@code DATE} (its physical {@code
  * INT32}), {@code STRING}, and {@code INTERNAL_ID}. Integers are sign-extended to 64 bits and mixed
  * with {@code murmurhash64}; an internal ID hashes as {@code mm(offset) ^ mm(tableId)}; a string
- * hashes as {@link StringKernels#hash}; a null key hashes to {@link StringKernels#NULL_HASH}.
+ * hashes as {@link StringKernels#hash}; a null key hashes to {@link NativeFormat#HASH_NULL}.
  * Several keys combine left to right as {@code combine(previous, keyHash)}.
  *
  * <p>The key and the hash vector share one row domain: the hash of selected position {@code p} is
@@ -39,11 +39,6 @@ import jdk.incubator.vector.VectorSpecies;
  * <p>Lifetime: stateless utility.
  */
 public final class VectorHashFunctions {
-
-  private static final ValueLayout.OfInt INT_LE =
-      ValueLayout.JAVA_INT_UNALIGNED.withOrder(ByteOrder.LITTLE_ENDIAN);
-  private static final ValueLayout.OfLong LONG_LE =
-      ValueLayout.JAVA_LONG_UNALIGNED.withOrder(ByteOrder.LITTLE_ENDIAN);
 
   private static final VectorSpecies<Long> LONGS = LongVector.SPECIES_PREFERRED;
 
@@ -67,8 +62,6 @@ public final class VectorHashFunctions {
               StringKernelPolicy.currentMachineFacts().cpu(),
               Runtime.version().feature(),
               LONGS.vectorBitSize()));
-
-  private static final long MURMUR_MULTIPLIER = 0xd6e8feb86659fd93L;
 
   private VectorHashFunctions() {}
 
@@ -202,7 +195,7 @@ public final class VectorHashFunctions {
         MemorySegment positions = selection.positionsSegment();
         int count = (int) selection.selectedCount();
         for (int i = 0; i < count; i++) {
-          int row = positions.get(INT_LE, (long) i << 2);
+          int row = positions.get(NativeLayouts.LE_INT, (long) i << 2);
           store(hashes, row, boolHash(nullable, validity, data, base, row), combine);
         }
       }
@@ -210,7 +203,7 @@ public final class VectorHashFunctions {
         MemorySegment words = selection.bitmaskWords();
         int wordCount = (int) ((selection.domainCount() + 63L) >>> 6);
         for (int w = 0; w < wordCount; w++) {
-          long word = words.get(LONG_LE, (long) w << 3);
+          long word = words.get(NativeLayouts.LE_LONG, (long) w << 3);
           while (word != 0) {
             int row = (w << 6) + Long.numberOfTrailingZeros(word);
             word &= word - 1;
@@ -224,7 +217,7 @@ public final class VectorHashFunctions {
   private static long boolHash(
       boolean nullable, MemorySegment validity, MemorySegment data, int base, int row) {
     if (isNull(nullable, validity, base, row)) {
-      return StringKernels.NULL_HASH;
+      return NativeFormat.HASH_NULL;
     }
     return StringKernels.murmurHash64(Validity.isValid(data, (long) base + row) ? 1 : 0);
   }
@@ -246,7 +239,7 @@ public final class VectorHashFunctions {
         MemorySegment positions = selection.positionsSegment();
         int count = (int) selection.selectedCount();
         for (int i = 0; i < count; i++) {
-          int row = positions.get(INT_LE, (long) i << 2);
+          int row = positions.get(NativeLayouts.LE_INT, (long) i << 2);
           store(hashes, row, int64Hash(nullable, validity, data, base, row), combine);
         }
       }
@@ -254,7 +247,7 @@ public final class VectorHashFunctions {
         MemorySegment words = selection.bitmaskWords();
         int wordCount = (int) ((selection.domainCount() + 63L) >>> 6);
         for (int w = 0; w < wordCount; w++) {
-          long word = words.get(LONG_LE, (long) w << 3);
+          long word = words.get(NativeLayouts.LE_LONG, (long) w << 3);
           while (word != 0) {
             int row = (w << 6) + Long.numberOfTrailingZeros(word);
             word &= word - 1;
@@ -268,9 +261,9 @@ public final class VectorHashFunctions {
   private static long int64Hash(
       boolean nullable, MemorySegment validity, MemorySegment data, int base, int row) {
     if (isNull(nullable, validity, base, row)) {
-      return StringKernels.NULL_HASH;
+      return NativeFormat.HASH_NULL;
     }
-    return StringKernels.murmurHash64(data.get(LONG_LE, ((long) base + row) << 3));
+    return StringKernels.murmurHash64(data.get(NativeLayouts.LE_LONG, ((long) base + row) << 3));
   }
 
   private static void hashInt32(
@@ -290,7 +283,7 @@ public final class VectorHashFunctions {
         MemorySegment positions = selection.positionsSegment();
         int count = (int) selection.selectedCount();
         for (int i = 0; i < count; i++) {
-          int row = positions.get(INT_LE, (long) i << 2);
+          int row = positions.get(NativeLayouts.LE_INT, (long) i << 2);
           store(hashes, row, int32Hash(nullable, validity, data, base, row), combine);
         }
       }
@@ -298,7 +291,7 @@ public final class VectorHashFunctions {
         MemorySegment words = selection.bitmaskWords();
         int wordCount = (int) ((selection.domainCount() + 63L) >>> 6);
         for (int w = 0; w < wordCount; w++) {
-          long word = words.get(LONG_LE, (long) w << 3);
+          long word = words.get(NativeLayouts.LE_LONG, (long) w << 3);
           while (word != 0) {
             int row = (w << 6) + Long.numberOfTrailingZeros(word);
             word &= word - 1;
@@ -312,10 +305,10 @@ public final class VectorHashFunctions {
   private static long int32Hash(
       boolean nullable, MemorySegment validity, MemorySegment data, int base, int row) {
     if (isNull(nullable, validity, base, row)) {
-      return StringKernels.NULL_HASH;
+      return NativeFormat.HASH_NULL;
     }
     // The int-to-long conversion is the native sign extension to uint64_t.
-    return StringKernels.murmurHash64(data.get(INT_LE, ((long) base + row) << 2));
+    return StringKernels.murmurHash64(data.get(NativeLayouts.LE_INT, ((long) base + row) << 2));
   }
 
   private static void hashString(
@@ -334,7 +327,7 @@ public final class VectorHashFunctions {
         MemorySegment positions = selection.positionsSegment();
         int count = (int) selection.selectedCount();
         for (int i = 0; i < count; i++) {
-          int row = positions.get(INT_LE, (long) i << 2);
+          int row = positions.get(NativeLayouts.LE_INT, (long) i << 2);
           store(hashes, row, stringHash(nullable, validity, base, keys, row), combine);
         }
       }
@@ -342,7 +335,7 @@ public final class VectorHashFunctions {
         MemorySegment words = selection.bitmaskWords();
         int wordCount = (int) ((selection.domainCount() + 63L) >>> 6);
         for (int w = 0; w < wordCount; w++) {
-          long word = words.get(LONG_LE, (long) w << 3);
+          long word = words.get(NativeLayouts.LE_LONG, (long) w << 3);
           while (word != 0) {
             int row = (w << 6) + Long.numberOfTrailingZeros(word);
             word &= word - 1;
@@ -357,7 +350,7 @@ public final class VectorHashFunctions {
   private static long stringHash(
       boolean nullable, MemorySegment validity, int base, VectorView keys, int row) {
     if (isNull(nullable, validity, base, row)) {
-      return StringKernels.NULL_HASH;
+      return NativeFormat.HASH_NULL;
     }
     long start = keys.utf8Start(row);
     long end = keys.utf8End(row);
@@ -386,7 +379,7 @@ public final class VectorHashFunctions {
         MemorySegment positions = selection.positionsSegment();
         int count = (int) selection.selectedCount();
         for (int i = 0; i < count; i++) {
-          int row = positions.get(INT_LE, (long) i << 2);
+          int row = positions.get(NativeLayouts.LE_INT, (long) i << 2);
           store(hashes, row, idHash(nullable, validity, tableIds, offsets, base, row), combine);
         }
       }
@@ -394,7 +387,7 @@ public final class VectorHashFunctions {
         MemorySegment words = selection.bitmaskWords();
         int wordCount = (int) ((selection.domainCount() + 63L) >>> 6);
         for (int w = 0; w < wordCount; w++) {
-          long word = words.get(LONG_LE, (long) w << 3);
+          long word = words.get(NativeLayouts.LE_LONG, (long) w << 3);
           while (word != 0) {
             int row = (w << 6) + Long.numberOfTrailingZeros(word);
             word &= word - 1;
@@ -413,11 +406,11 @@ public final class VectorHashFunctions {
       int base,
       int row) {
     if (isNull(nullable, validity, base, row)) {
-      return StringKernels.NULL_HASH;
+      return NativeFormat.HASH_NULL;
     }
     long byteOffset = ((long) base + row) << 3;
-    return StringKernels.murmurHash64(offsets.get(LONG_LE, byteOffset))
-        ^ StringKernels.murmurHash64(tableIds.get(LONG_LE, byteOffset));
+    return StringKernels.murmurHash64(offsets.get(NativeLayouts.LE_LONG, byteOffset))
+        ^ StringKernels.murmurHash64(tableIds.get(NativeLayouts.LE_LONG, byteOffset));
   }
 
   /**
@@ -458,7 +451,7 @@ public final class VectorHashFunctions {
     long keyBase = (long) keys.base() << 3;
     long outBase = (long) hashes.base() << 3;
     int first = words == null ? from : firstSelected(words);
-    long table = tableIds.get(LONG_LE, keyBase + ((long) first << 3));
+    long table = tableIds.get(NativeLayouts.LE_LONG, keyBase + ((long) first << 3));
     if (sameTable(tableIds, keyBase, words, from, to, table)) {
       long tableHash = StringKernels.murmurHash64(table);
       if (words == null) {
@@ -483,13 +476,13 @@ public final class VectorHashFunctions {
       for (; row + lanes <= to; row += lanes) {
         LongVector tables =
             LongVector.fromMemorySegment(
-                LONGS, tableIds, keyBase + ((long) row << 3), ByteOrder.LITTLE_ENDIAN);
+                LONGS, tableIds, keyBase + ((long) row << 3), NativeLayouts.ORDER);
         if (tables.compare(VectorOperators.NE, table).anyTrue()) {
           return false;
         }
       }
       for (; row < to; row++) {
-        if (tableIds.get(LONG_LE, keyBase + ((long) row << 3)) != table) {
+        if (tableIds.get(NativeLayouts.LE_LONG, keyBase + ((long) row << 3)) != table) {
           return false;
         }
       }
@@ -499,7 +492,7 @@ public final class VectorHashFunctions {
       VectorMask<Long> active = selected(words, row, to);
       LongVector tables =
           LongVector.fromMemorySegment(
-              LONGS, tableIds, keyBase + ((long) row << 3), ByteOrder.LITTLE_ENDIAN, active);
+              LONGS, tableIds, keyBase + ((long) row << 3), NativeLayouts.ORDER, active);
       if (tables.compare(VectorOperators.NE, table, active).anyTrue()) {
         return false;
       }
@@ -519,16 +512,16 @@ public final class VectorHashFunctions {
     int row = from;
     for (; row + lanes <= to; row += lanes) {
       long at = (long) row << 3;
-      murmur(LongVector.fromMemorySegment(LONGS, offsets, keyBase + at, ByteOrder.LITTLE_ENDIAN))
+      murmur(LongVector.fromMemorySegment(LONGS, offsets, keyBase + at, NativeLayouts.ORDER))
           .lanewise(VectorOperators.XOR, tableHash)
-          .intoMemorySegment(out, outBase + at, ByteOrder.LITTLE_ENDIAN);
+          .intoMemorySegment(out, outBase + at, NativeLayouts.ORDER);
     }
     for (; row < to; row++) {
       long at = (long) row << 3;
       out.set(
-          LONG_LE,
+          NativeLayouts.LE_LONG,
           outBase + at,
-          StringKernels.murmurHash64(offsets.get(LONG_LE, keyBase + at)) ^ tableHash);
+          StringKernels.murmurHash64(offsets.get(NativeLayouts.LE_LONG, keyBase + at)) ^ tableHash);
     }
   }
 
@@ -544,21 +537,20 @@ public final class VectorHashFunctions {
     int row = from;
     for (; row + lanes <= to; row += lanes) {
       long at = (long) row << 3;
-      murmur(LongVector.fromMemorySegment(LONGS, offsets, keyBase + at, ByteOrder.LITTLE_ENDIAN))
+      murmur(LongVector.fromMemorySegment(LONGS, offsets, keyBase + at, NativeLayouts.ORDER))
           .lanewise(
               VectorOperators.XOR,
               murmur(
-                  LongVector.fromMemorySegment(
-                      LONGS, tableIds, keyBase + at, ByteOrder.LITTLE_ENDIAN)))
-          .intoMemorySegment(out, outBase + at, ByteOrder.LITTLE_ENDIAN);
+                  LongVector.fromMemorySegment(LONGS, tableIds, keyBase + at, NativeLayouts.ORDER)))
+          .intoMemorySegment(out, outBase + at, NativeLayouts.ORDER);
     }
     for (; row < to; row++) {
       long at = (long) row << 3;
       out.set(
-          LONG_LE,
+          NativeLayouts.LE_LONG,
           outBase + at,
-          StringKernels.murmurHash64(offsets.get(LONG_LE, keyBase + at))
-              ^ StringKernels.murmurHash64(tableIds.get(LONG_LE, keyBase + at)));
+          StringKernels.murmurHash64(offsets.get(NativeLayouts.LE_LONG, keyBase + at))
+              ^ StringKernels.murmurHash64(tableIds.get(NativeLayouts.LE_LONG, keyBase + at)));
     }
   }
 
@@ -576,9 +568,9 @@ public final class VectorHashFunctions {
       long at = (long) row << 3;
       murmur(
               LongVector.fromMemorySegment(
-                  LONGS, offsets, keyBase + at, ByteOrder.LITTLE_ENDIAN, active))
+                  LONGS, offsets, keyBase + at, NativeLayouts.ORDER, active))
           .lanewise(VectorOperators.XOR, tableHash)
-          .intoMemorySegment(out, outBase + at, ByteOrder.LITTLE_ENDIAN, active);
+          .intoMemorySegment(out, outBase + at, NativeLayouts.ORDER, active);
     }
   }
 
@@ -596,13 +588,13 @@ public final class VectorHashFunctions {
       long at = (long) row << 3;
       murmur(
               LongVector.fromMemorySegment(
-                  LONGS, offsets, keyBase + at, ByteOrder.LITTLE_ENDIAN, active))
+                  LONGS, offsets, keyBase + at, NativeLayouts.ORDER, active))
           .lanewise(
               VectorOperators.XOR,
               murmur(
                   LongVector.fromMemorySegment(
-                      LONGS, tableIds, keyBase + at, ByteOrder.LITTLE_ENDIAN, active)))
-          .intoMemorySegment(out, outBase + at, ByteOrder.LITTLE_ENDIAN, active);
+                      LONGS, tableIds, keyBase + at, NativeLayouts.ORDER, active)))
+          .intoMemorySegment(out, outBase + at, NativeLayouts.ORDER, active);
     }
   }
 
@@ -611,13 +603,13 @@ public final class VectorHashFunctions {
    * rows start at 0, so a vector never spans two words; bits at or past the domain are clear.
    */
   private static VectorMask<Long> selected(MemorySegment words, int row, int to) {
-    long word = words.get(LONG_LE, (long) (row >>> 6) << 3);
+    long word = words.get(NativeLayouts.LE_LONG, (long) (row >>> 6) << 3);
     return VectorMask.fromLong(LONGS, word >>> (row & 63));
   }
 
   private static int firstSelected(MemorySegment words) {
     for (int w = 0; ; w++) {
-      long word = words.get(LONG_LE, (long) w << 3);
+      long word = words.get(NativeLayouts.LE_LONG, (long) w << 3);
       if (word != 0) {
         return (w << 6) + Long.numberOfTrailingZeros(word);
       }
@@ -627,9 +619,9 @@ public final class VectorHashFunctions {
   /** {@link StringKernels#murmurHash64} lane-wise. */
   private static LongVector murmur(LongVector value) {
     LongVector v = value.lanewise(VectorOperators.XOR, value.lanewise(VectorOperators.LSHR, 32));
-    v = v.mul(MURMUR_MULTIPLIER);
+    v = v.mul(NativeFormat.MURMUR64_MULTIPLIER);
     v = v.lanewise(VectorOperators.XOR, v.lanewise(VectorOperators.LSHR, 32));
-    v = v.mul(MURMUR_MULTIPLIER);
+    v = v.mul(NativeFormat.MURMUR64_MULTIPLIER);
     return v.lanewise(VectorOperators.XOR, v.lanewise(VectorOperators.LSHR, 32));
   }
 }

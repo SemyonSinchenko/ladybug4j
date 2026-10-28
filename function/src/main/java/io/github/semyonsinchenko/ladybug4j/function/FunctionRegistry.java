@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.function;
 
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.TypeSupport;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalTypeUtils;
@@ -36,9 +37,11 @@ public final class FunctionRegistry {
    * Bumped by any change to registered descriptors, overloads, metadata, or the native name list;
    * {@code FunctionRegistryTest} pins it next to a fingerprint of that content.
    */
-  public static final String VERSION = "ladybug4j-functions-v0.21.1-stage12-1";
+  public static final String VERSION =
+      "ladybug4j-functions-" + NativeFormat.NATIVE_TAG + "-stage12-1";
 
-  private static final String NATIVE_NAMES = "native-function-names-v0.21.1.txt";
+  private static final String NATIVE_NAMES =
+      "native-function-names-" + NativeFormat.NATIVE_TAG + ".txt";
 
   private final Map<String, FunctionDescriptor> descriptors;
   private final Map<String, String> nativeEntryKinds;

@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.expression;
 
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.Validity;
@@ -7,8 +8,6 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import io.github.semyonsinchenko.ladybug4j.function.ScalarImplementation;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.ScalarFunctions;
 import java.lang.foreign.MemorySegment;
-import java.lang.foreign.ValueLayout;
-import java.nio.ByteOrder;
 
 /**
  * The six native comparisons over {@code BOOL}, {@code INT64}, {@code DATE} ({@code INT32}), {@code
@@ -22,11 +21,6 @@ import java.nio.ByteOrder;
  * operand reads its fixed row.
  */
 final class ComparisonKernels implements Kernel {
-
-  private static final ValueLayout.OfInt INT_LE =
-      ValueLayout.JAVA_INT_UNALIGNED.withOrder(ByteOrder.LITTLE_ENDIAN);
-  private static final ValueLayout.OfLong LONG_LE =
-      ValueLayout.JAVA_LONG_UNALIGNED.withOrder(ByteOrder.LITTLE_ENDIAN);
 
   private final PhysicalTypeId type;
   private final int acceptedOrders;
@@ -77,14 +71,14 @@ final class ComparisonKernels implements Kernel {
         MemorySegment positions = selection.positionsSegment();
         int count = (int) selection.selectedCount();
         for (int i = 0; i < count; i++) {
-          compareInt64At(positions.get(INT_LE, (long) i << 2), left, right, out);
+          compareInt64At(positions.get(NativeLayouts.LE_INT, (long) i << 2), left, right, out);
         }
       }
       case BITMASK -> {
         MemorySegment words = selection.bitmaskWords();
         int wordCount = (int) ((selection.domainCount() + 63L) >>> 6);
         for (int w = 0; w < wordCount; w++) {
-          long word = words.get(LONG_LE, (long) w << 3);
+          long word = words.get(NativeLayouts.LE_LONG, (long) w << 3);
           while (word != 0) {
             int position = (w << 6) + Long.numberOfTrailingZeros(word);
             word &= word - 1;
@@ -108,14 +102,14 @@ final class ComparisonKernels implements Kernel {
         MemorySegment positions = selection.positionsSegment();
         int count = (int) selection.selectedCount();
         for (int i = 0; i < count; i++) {
-          compareInt32At(positions.get(INT_LE, (long) i << 2), left, right, out);
+          compareInt32At(positions.get(NativeLayouts.LE_INT, (long) i << 2), left, right, out);
         }
       }
       case BITMASK -> {
         MemorySegment words = selection.bitmaskWords();
         int wordCount = (int) ((selection.domainCount() + 63L) >>> 6);
         for (int w = 0; w < wordCount; w++) {
-          long word = words.get(LONG_LE, (long) w << 3);
+          long word = words.get(NativeLayouts.LE_LONG, (long) w << 3);
           while (word != 0) {
             int position = (w << 6) + Long.numberOfTrailingZeros(word);
             word &= word - 1;
@@ -138,14 +132,14 @@ final class ComparisonKernels implements Kernel {
         MemorySegment positions = selection.positionsSegment();
         int count = (int) selection.selectedCount();
         for (int i = 0; i < count; i++) {
-          compareBoolAt(positions.get(INT_LE, (long) i << 2), left, right, out);
+          compareBoolAt(positions.get(NativeLayouts.LE_INT, (long) i << 2), left, right, out);
         }
       }
       case BITMASK -> {
         MemorySegment words = selection.bitmaskWords();
         int wordCount = (int) ((selection.domainCount() + 63L) >>> 6);
         for (int w = 0; w < wordCount; w++) {
-          long word = words.get(LONG_LE, (long) w << 3);
+          long word = words.get(NativeLayouts.LE_LONG, (long) w << 3);
           while (word != 0) {
             int position = (w << 6) + Long.numberOfTrailingZeros(word);
             word &= word - 1;
@@ -169,14 +163,14 @@ final class ComparisonKernels implements Kernel {
         MemorySegment positions = selection.positionsSegment();
         int count = (int) selection.selectedCount();
         for (int i = 0; i < count; i++) {
-          compareStringAt(positions.get(INT_LE, (long) i << 2), left, right, out);
+          compareStringAt(positions.get(NativeLayouts.LE_INT, (long) i << 2), left, right, out);
         }
       }
       case BITMASK -> {
         MemorySegment words = selection.bitmaskWords();
         int wordCount = (int) ((selection.domainCount() + 63L) >>> 6);
         for (int w = 0; w < wordCount; w++) {
-          long word = words.get(LONG_LE, (long) w << 3);
+          long word = words.get(NativeLayouts.LE_LONG, (long) w << 3);
           while (word != 0) {
             int position = (w << 6) + Long.numberOfTrailingZeros(word);
             word &= word - 1;
@@ -199,14 +193,14 @@ final class ComparisonKernels implements Kernel {
         MemorySegment positions = selection.positionsSegment();
         int count = (int) selection.selectedCount();
         for (int i = 0; i < count; i++) {
-          compareIdAt(positions.get(INT_LE, (long) i << 2), left, right, out);
+          compareIdAt(positions.get(NativeLayouts.LE_INT, (long) i << 2), left, right, out);
         }
       }
       case BITMASK -> {
         MemorySegment words = selection.bitmaskWords();
         int wordCount = (int) ((selection.domainCount() + 63L) >>> 6);
         for (int w = 0; w < wordCount; w++) {
-          long word = words.get(LONG_LE, (long) w << 3);
+          long word = words.get(NativeLayouts.LE_LONG, (long) w << 3);
           while (word != 0) {
             int position = (w << 6) + Long.numberOfTrailingZeros(word);
             word &= word - 1;
@@ -232,8 +226,8 @@ final class ComparisonKernels implements Kernel {
     store(
         position,
         Long.compare(
-            left.data.get(LONG_LE, ((long) left.base + l) << 3),
-            right.data.get(LONG_LE, ((long) right.base + r) << 3)),
+            left.data.get(NativeLayouts.LE_LONG, ((long) left.base + l) << 3),
+            right.data.get(NativeLayouts.LE_LONG, ((long) right.base + r) << 3)),
         out);
   }
 
@@ -247,8 +241,8 @@ final class ComparisonKernels implements Kernel {
     store(
         position,
         Integer.compare(
-            left.data.get(INT_LE, ((long) left.base + l) << 2),
-            right.data.get(INT_LE, ((long) right.base + r) << 2)),
+            left.data.get(NativeLayouts.LE_INT, ((long) left.base + l) << 2),
+            right.data.get(NativeLayouts.LE_INT, ((long) right.base + r) << 2)),
         out);
   }
 

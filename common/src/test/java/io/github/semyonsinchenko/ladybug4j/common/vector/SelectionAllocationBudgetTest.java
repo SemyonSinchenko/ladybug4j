@@ -2,6 +2,8 @@ package io.github.semyonsinchenko.ladybug4j.common.vector;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
@@ -19,7 +21,7 @@ import org.junit.jupiter.api.Timeout;
  */
 class SelectionAllocationBudgetTest {
 
-  private static final int ROWS = VectorLayout.DEFAULT_CAPACITY;
+  private static final int ROWS = Limits.DEFAULT_VECTOR_CAPACITY;
 
   @Test
   @Timeout(120)
@@ -96,7 +98,10 @@ class SelectionAllocationBudgetTest {
       for (int row = 0; row < ROWS; row++) {
         if (values.getLong(row) % 3 == 0) {
           long offset = (long) (row >>> 6) << 3;
-          words.set(LeLayouts.LONG, offset, words.get(LeLayouts.LONG, offset) | 1L << (row & 63));
+          words.set(
+              NativeLayouts.LE_LONG,
+              offset,
+              words.get(NativeLayouts.LE_LONG, offset) | 1L << (row & 63));
         }
       }
       writer.publishBitmask();
@@ -107,7 +112,7 @@ class SelectionAllocationBudgetTest {
       int written = 0;
       for (int row = cursor.next(); row >= 0; row = cursor.next()) {
         if ((values.getLong(row) & 1) == 0) {
-          positions.set(LeLayouts.INT, (long) written++ << 2, row);
+          positions.set(NativeLayouts.LE_INT, (long) written++ << 2, row);
         }
       }
       writer.publishIndexed(written);

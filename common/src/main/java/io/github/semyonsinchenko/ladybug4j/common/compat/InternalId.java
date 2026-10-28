@@ -1,8 +1,9 @@
 package io.github.semyonsinchenko.ladybug4j.common.compat;
 
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
 import java.nio.ByteBuffer;
-import java.nio.ByteOrder;
 
 /**
  * Internal graph entity identifier, mirroring native {@code internalID_t}.
@@ -18,17 +19,11 @@ import java.nio.ByteOrder;
  */
 public record InternalId(long tableId, long offset) {
 
-  /** Native {@code INVALID_TABLE_ID} ({@code UINT64_MAX}). */
-  public static final long INVALID_TABLE_ID = -1L;
-
-  /** Native {@code INVALID_OFFSET} ({@code UINT64_MAX}). */
-  public static final long INVALID_OFFSET = -1L;
-
   /** Width of the native AoS byte representation. */
   public static final int NATIVE_BYTE_WIDTH = PhysicalTypeId.INTERNAL_ID.width();
 
   public static InternalId invalid() {
-    return new InternalId(INVALID_TABLE_ID, INVALID_OFFSET);
+    return new InternalId(NativeFormat.INVALID_ID, NativeFormat.INVALID_ID);
   }
 
   /**
@@ -36,7 +31,7 @@ public record InternalId(long tableId, long offset) {
    * tableId}.
    */
   public byte[] toNativeAos() {
-    ByteBuffer buffer = ByteBuffer.allocate(NATIVE_BYTE_WIDTH).order(ByteOrder.LITTLE_ENDIAN);
+    ByteBuffer buffer = ByteBuffer.allocate(NATIVE_BYTE_WIDTH).order(NativeLayouts.ORDER);
     buffer.putLong(offset);
     buffer.putLong(tableId);
     return buffer.array();
@@ -44,7 +39,7 @@ public record InternalId(long tableId, long offset) {
 
   /** Decodes {@code NATIVE_BYTE_WIDTH} native AoS bytes starting at {@code buffer}'s position. */
   public static InternalId fromNativeAos(ByteBuffer buffer) {
-    ByteBuffer view = buffer.duplicate().order(ByteOrder.LITTLE_ENDIAN);
+    ByteBuffer view = buffer.duplicate().order(NativeLayouts.ORDER);
     long offset = view.getLong();
     long tableId = view.getLong();
     return new InternalId(tableId, offset);

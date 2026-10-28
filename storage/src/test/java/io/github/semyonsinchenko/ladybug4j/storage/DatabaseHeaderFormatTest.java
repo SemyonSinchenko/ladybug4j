@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatReader;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.UnsupportedFormatException;
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -34,7 +35,7 @@ class DatabaseHeaderFormatTest {
   @Test
   void multiTableFixtureDecodesItsOwnRecordedValues() {
     byte[] pageZero = Fixtures.bytes("databases/fixture-db-multi");
-    DatabaseHeader header = decode(java.util.Arrays.copyOf(pageZero, SystemConfig.PAGE_SIZE));
+    DatabaseHeader header = decode(java.util.Arrays.copyOf(pageZero, NativeFormat.PAGE_SIZE));
     assertEquals(new PageRange(41, 1), header.catalogPageRange());
     assertEquals(new PageRange(42, 2), header.metadataPageRange());
     assertEquals(44, header.dataFileNumPages());

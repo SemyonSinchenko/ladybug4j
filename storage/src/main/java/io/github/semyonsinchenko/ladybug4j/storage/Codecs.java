@@ -2,10 +2,12 @@ package io.github.semyonsinchenko.ladybug4j.storage;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.Int128;
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat.CodecSupport;
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat.CompressionType;
 import io.github.semyonsinchenko.ladybug4j.common.vector.Validity;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
-import java.nio.ByteOrder;
 
 /**
  * The version-47 codec set required by benchmark fixtures: uncompressed, constant, integer
@@ -22,67 +24,76 @@ import java.nio.ByteOrder;
  */
 public final class Codecs {
 
-  /** Native {@code CompressionType::UNCOMPRESSED}. */
-  public static final int UNCOMPRESSED = 0;
+  /** The compression table rows indexed by native code; {@code null} where native has none. */
+  private static final CompressionType[] BY_CODE = byCode();
 
-  /** Native {@code CompressionType::INTEGER_BITPACKING}. */
-  public static final int INTEGER_BITPACKING = 1;
-
-  /** Native {@code CompressionType::BOOLEAN_BITPACKING}. */
-  public static final int BOOLEAN_BITPACKING = 2;
-
-  /** Native {@code CompressionType::CONSTANT}. */
-  public static final int CONSTANT = 3;
-
-  /** Native {@code CompressionType::ALP}; named for diagnostics, outside the supported set. */
-  public static final int ALP = 4;
-
-  static final ValueLayout.OfLong LE_LONG =
-      ValueLayout.JAVA_LONG_UNALIGNED.withOrder(ByteOrder.LITTLE_ENDIAN);
-  static final ValueLayout.OfInt LE_INT =
-      ValueLayout.JAVA_INT_UNALIGNED.withOrder(ByteOrder.LITTLE_ENDIAN);
-  static final ValueLayout.OfShort LE_SHORT =
-      ValueLayout.JAVA_SHORT_UNALIGNED.withOrder(ByteOrder.LITTLE_ENDIAN);
+  private static final String SUPPORTED_CODES = supportedCodeList();
 
   private Codecs() {}
 
   /** The stable rendering used by inspection reports and diagnostics. */
   public static String name(int compressionCode) {
-    return switch (compressionCode) {
-      case UNCOMPRESSED -> "UNCOMPRESSED";
-      case INTEGER_BITPACKING -> "INTEGER_BITPACKING";
-      case BOOLEAN_BITPACKING -> "BOOLEAN_BITPACKING";
-      case CONSTANT -> "CONSTANT";
-      case ALP -> "ALP";
-      default -> "COMPRESSION<" + compressionCode + ">";
-    };
+    CompressionType type = compressionType(compressionCode);
+    return type == null ? "COMPRESSION<" + compressionCode + ">" : type.name();
+  }
+
+  /** The compression table row of a native code, or {@code null} for a code native lacks. */
+  public static CompressionType compressionType(int compressionCode) {
+    return compressionCode >= 0 && compressionCode < BY_CODE.length
+        ? BY_CODE[compressionCode]
+        : null;
   }
 
   /** The supported compression codes, in native numeric order. */
   public static String supportedCodes() {
-    return "UNCOMPRESSED(0), INTEGER_BITPACKING(1), BOOLEAN_BITPACKING(2), CONSTANT(3)";
+    return SUPPORTED_CODES;
   }
 
   /** Whether {@code compressionCode} is in the supported set. */
   static boolean isSupported(int compressionCode) {
-    return compressionCode == UNCOMPRESSED
-        || compressionCode == CONSTANT
-        || compressionCode == INTEGER_BITPACKING
-        || compressionCode == BOOLEAN_BITPACKING;
+    CompressionType type = compressionType(compressionCode);
+    return type != null && type.support() == CodecSupport.DECODED;
   }
 
   /** Rejects a compression code outside the required set. */
   static void requireKnown(int compressionCode, String sourceLocation) {
-    switch (compressionCode) {
-      case UNCOMPRESSED, CONSTANT, INTEGER_BITPACKING, BOOLEAN_BITPACKING -> {}
-      default ->
-          throw new FormatException(
-              sourceLocation
-                  + ": compression code "
-                  + compressionCode
-                  + " is outside the supported set of "
-                  + supportedCodes());
+    if (!isSupported(compressionCode)) {
+      throw outsideSupportedSet(compressionCode, sourceLocation);
     }
+  }
+
+  private static FormatException outsideSupportedSet(int compressionCode, String sourceLocation) {
+    return new FormatException(
+        sourceLocation
+            + ": compression code "
+            + compressionCode
+            + " is outside the supported set of "
+            + supportedCodes());
+  }
+
+  private static CompressionType[] byCode() {
+    int maxCode = 0;
+    for (CompressionType type : CompressionType.values()) {
+      maxCode = Math.max(maxCode, type.nativeCode());
+    }
+    CompressionType[] byCode = new CompressionType[maxCode + 1];
+    for (CompressionType type : CompressionType.values()) {
+      byCode[type.nativeCode()] = type;
+    }
+    return byCode;
+  }
+
+  private static String supportedCodeList() {
+    StringBuilder codes = new StringBuilder();
+    for (CompressionType type : CompressionType.values()) {
+      if (type.support() == CodecSupport.DECODED) {
+        if (!codes.isEmpty()) {
+          codes.append(", ");
+        }
+        codes.append(type.name()).append('(').append(type.nativeCode()).append(')');
+      }
+    }
+    return codes.toString();
   }
 
   /**
@@ -104,7 +115,11 @@ public final class Codecs {
               + " for "
               + name(compressionCode));
     }
-    return switch (compressionCode) {
+    CompressionType type = compressionType(compressionCode);
+    if (type == null) {
+      throw outsideSupportedSet(compressionCode, sourceLocation);
+    }
+    return switch (type) {
       case UNCOMPRESSED -> new Uncompressed(valueWidth, sourceLocation);
       case CONSTANT -> new Constant(valueWidth, metadata.compression().min(), sourceLocation);
       case INTEGER_BITPACKING ->
@@ -114,13 +129,7 @@ public final class Codecs {
               signed,
               sourceLocation);
       case BOOLEAN_BITPACKING -> new BooleanBitpacking(sourceLocation);
-      default ->
-          throw new FormatException(
-              sourceLocation
-                  + ": compression code "
-                  + compressionCode
-                  + " is outside the supported set of "
-                  + supportedCodes());
+      case ALP -> throw outsideSupportedSet(compressionCode, sourceLocation);
     };
   }
 
@@ -205,9 +214,9 @@ public final class Codecs {
   /** Stores the low {@code width} bytes of {@code value} little-endian at {@code offset}. */
   static void store(MemorySegment dst, long offset, int width, long value) {
     switch (width) {
-      case 8 -> dst.set(LE_LONG, offset, value);
-      case 4 -> dst.set(LE_INT, offset, (int) value);
-      case 2 -> dst.set(LE_SHORT, offset, (short) value);
+      case 8 -> dst.set(NativeLayouts.LE_LONG, offset, value);
+      case 4 -> dst.set(NativeLayouts.LE_INT, offset, (int) value);
+      case 2 -> dst.set(NativeLayouts.LE_SHORT, offset, (short) value);
       case 1 -> dst.set(ValueLayout.JAVA_BYTE, offset, (byte) value);
       default -> throw new IllegalArgumentException("unsupported destination width " + width);
     }
@@ -216,9 +225,9 @@ public final class Codecs {
   /** Loads a {@code width}-byte little-endian value at {@code offset}, zero-extended. */
   static long loadUnsigned(MemorySegment src, long offset, int width) {
     return switch (width) {
-      case 8 -> src.get(LE_LONG, offset);
-      case 4 -> src.get(LE_INT, offset) & 0xFFFFFFFFL;
-      case 2 -> src.get(LE_SHORT, offset) & 0xFFFFL;
+      case 8 -> src.get(NativeLayouts.LE_LONG, offset);
+      case 4 -> src.get(NativeLayouts.LE_INT, offset) & 0xFFFFFFFFL;
+      case 2 -> src.get(NativeLayouts.LE_SHORT, offset) & 0xFFFFL;
       case 1 -> src.get(ValueLayout.JAVA_BYTE, offset) & 0xFFL;
       default -> {
         long value = 0;
@@ -252,7 +261,7 @@ public final class Codecs {
 
     @Override
     public int code() {
-      return UNCOMPRESSED;
+      return CompressionType.UNCOMPRESSED.nativeCode();
     }
 
     @Override
@@ -325,7 +334,7 @@ public final class Codecs {
 
     @Override
     public int code() {
-      return CONSTANT;
+      return CompressionType.CONSTANT.nativeCode();
     }
 
     @Override
@@ -346,12 +355,12 @@ public final class Codecs {
       switch (dstWidth) {
         case 8 -> {
           for (long at = dstByteOffset; at < end; at += 8) {
-            dst.set(LE_LONG, at, value);
+            dst.set(NativeLayouts.LE_LONG, at, value);
           }
         }
         case 4 -> {
           for (long at = dstByteOffset; at < end; at += 4) {
-            dst.set(LE_INT, at, (int) value);
+            dst.set(NativeLayouts.LE_INT, at, (int) value);
           }
         }
         default -> {
@@ -410,7 +419,7 @@ public final class Codecs {
 
     @Override
     public int code() {
-      return INTEGER_BITPACKING;
+      return CompressionType.INTEGER_BITPACKING.nativeCode();
     }
 
     @Override
@@ -454,13 +463,16 @@ public final class Codecs {
       switch (dstWidth) {
         case 8 -> {
           for (long at = dstByteOffset; at < end; at += 8, bit += bitWidth) {
-            dst.set(LE_LONG, at, bit <= fastEndBit ? unpack(page, bit) : unpackTail(page, bit));
+            dst.set(
+                NativeLayouts.LE_LONG,
+                at,
+                bit <= fastEndBit ? unpack(page, bit) : unpackTail(page, bit));
           }
         }
         case 4 -> {
           for (long at = dstByteOffset; at < end; at += 4, bit += bitWidth) {
             long value = bit <= fastEndBit ? unpack(page, bit) : unpackTail(page, bit);
-            dst.set(LE_INT, at, (int) value);
+            dst.set(NativeLayouts.LE_INT, at, (int) value);
           }
         }
         default -> {
@@ -497,7 +509,7 @@ public final class Codecs {
     private long unpack(MemorySegment page, long bit) {
       long byteIndex = bit >>> 3;
       int shift = (int) (bit & 7);
-      long raw = page.get(LE_LONG, byteIndex) >>> shift;
+      long raw = page.get(NativeLayouts.LE_LONG, byteIndex) >>> shift;
       if (shift + bitWidth > 64) {
         raw |= (page.get(ValueLayout.JAVA_BYTE, byteIndex + 8) & 0xFFL) << (64 - shift);
       }
@@ -541,7 +553,7 @@ public final class Codecs {
 
     @Override
     public int code() {
-      return BOOLEAN_BITPACKING;
+      return CompressionType.BOOLEAN_BITPACKING.nativeCode();
     }
 
     @Override

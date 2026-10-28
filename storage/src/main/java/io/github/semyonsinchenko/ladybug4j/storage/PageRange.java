@@ -1,6 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.storage;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 
 /**
  * A validated contiguous page range, mirroring native {@code PageRange}: a {@code uint32_t
@@ -15,17 +16,14 @@ import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
  */
 public record PageRange(int startPageIdx, int numPages) {
 
-  /** Native {@code INVALID_PAGE_IDX} ({@code UINT32_MAX}), carried as two's-complement int. */
-  public static final int INVALID_PAGE_IDX = -1;
-
   public PageRange {
     if (numPages < 0) {
       throw new FormatException("page range declares a negative page count " + numPages);
     }
-    if (numPages > 0 && startPageIdx == INVALID_PAGE_IDX) {
+    if (numPages > 0 && startPageIdx == NativeFormat.INVALID_PAGE_IDX) {
       throw new FormatException("page range starts at INVALID_PAGE_IDX but declares pages");
     }
-    if (startPageIdx != INVALID_PAGE_IDX && startPageIdx < 0) {
+    if (startPageIdx != NativeFormat.INVALID_PAGE_IDX && startPageIdx < 0) {
       throw new FormatException(
           "page range start index "
               + (startPageIdx & 0xFFFFFFFFL)
@@ -43,7 +41,7 @@ public record PageRange(int startPageIdx, int numPages) {
 
   /** The absent range ({@code INVALID_PAGE_IDX}, 0) used for unallocated ranges. */
   public static PageRange absent() {
-    return new PageRange(INVALID_PAGE_IDX, 0);
+    return new PageRange(NativeFormat.INVALID_PAGE_IDX, 0);
   }
 
   /** A one-page range anchored at {@code pageIdx}. */
@@ -53,7 +51,7 @@ public record PageRange(int startPageIdx, int numPages) {
 
   /** Whether the range is the absent range. */
   public boolean isAbsent() {
-    return startPageIdx == INVALID_PAGE_IDX && numPages == 0;
+    return startPageIdx == NativeFormat.INVALID_PAGE_IDX && numPages == 0;
   }
 
   /** The first page index outside the range; never overflows for a checked range. */

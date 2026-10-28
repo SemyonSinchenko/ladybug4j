@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
@@ -72,7 +73,7 @@ class SelectionWriterTest {
         MemorySegment positions = writer.beginIndexed(100, 10);
         int written = Math.min(bad.length, (int) (positions.byteSize() >>> 2));
         for (int i = 0; i < written; i++) {
-          positions.set(LeLayouts.INT, (long) i << 2, bad[i]);
+          positions.set(NativeLayouts.LE_INT, (long) i << 2, bad[i]);
         }
         assertThrows(IllegalArgumentException.class, () -> writer.publishIndexed(bad.length));
         assertSame(installed, chunk.state().selection());
@@ -97,16 +98,16 @@ class SelectionWriterTest {
       SelectionWriter writer = chunk.selectionWriter();
       MemorySegment words = writer.beginBitmask(100);
       // Whole-word stores without tail masking, including bits past row 99.
-      words.set(LeLayouts.LONG, 0, -1L);
-      words.set(LeLayouts.LONG, 8, -1L);
+      words.set(NativeLayouts.LE_LONG, 0, -1L);
+      words.set(NativeLayouts.LE_LONG, 8, -1L);
       writer.publishBitmask();
       SelectionVector published = chunk.state().selection();
       assertEquals(100, published.selectedCount());
       MemorySegment read = published.bitmaskWords();
-      assertEquals(-1L, read.get(LeLayouts.LONG, 0));
-      assertEquals((1L << 36) - 1, read.get(LeLayouts.LONG, 8));
+      assertEquals(-1L, read.get(NativeLayouts.LE_LONG, 0));
+      assertEquals((1L << 36) - 1, read.get(NativeLayouts.LE_LONG, 8));
       for (long offset = 16; offset + 8 <= read.byteSize(); offset += 8) {
-        assertEquals(0L, read.get(LeLayouts.LONG, offset), "no stale bits past the domain");
+        assertEquals(0L, read.get(NativeLayouts.LE_LONG, offset), "no stale bits past the domain");
       }
       assertArrayEquals(IntStream.range(0, 100).toArray(), positions(published));
       chunk.close();
@@ -128,7 +129,7 @@ class SelectionWriterTest {
       assertEquals(0, chunk.state().selection().selectedCount());
       MemorySegment positions = writer.beginIndexed(CAPACITY, CAPACITY);
       for (int i = 0; i < CAPACITY; i++) {
-        positions.set(LeLayouts.INT, (long) i << 2, i);
+        positions.set(NativeLayouts.LE_INT, (long) i << 2, i);
       }
       writer.publishIndexed(CAPACITY);
       assertArrayEquals(
@@ -145,26 +146,29 @@ class SelectionWriterTest {
       chunk.reset(CAPACITY);
       SelectionWriter writer = chunk.selectionWriter();
       MemorySegment positions = writer.beginIndexed(CAPACITY, 3);
-      positions.set(LeLayouts.INT, 0, 3);
-      positions.set(LeLayouts.INT, 4, 70);
-      positions.set(LeLayouts.INT, 8, 199);
+      positions.set(NativeLayouts.LE_INT, 0, 3);
+      positions.set(NativeLayouts.LE_INT, 4, 70);
+      positions.set(NativeLayouts.LE_INT, 8, 199);
       writer.publishIndexed(3);
       MemorySegment read = chunk.state().selection().positionsSegment();
       assertTrue(read.isReadOnly());
-      assertEquals(70, read.get(LeLayouts.INT, 4));
-      assertThrows(RuntimeException.class, () -> read.set(LeLayouts.INT, 0, 1));
+      assertEquals(70, read.get(NativeLayouts.LE_INT, 4));
+      assertThrows(RuntimeException.class, () -> read.set(NativeLayouts.LE_INT, 0, 1));
       assertThrows(IllegalStateException.class, () -> chunk.state().selection().bitmaskWords());
 
       MemorySegment words = writer.beginBitmask(CAPACITY);
       for (int row = 0; row < CAPACITY; row += 7) {
         long offset = (long) (row >>> 6) << 3;
-        words.set(LeLayouts.LONG, offset, words.get(LeLayouts.LONG, offset) | 1L << (row & 63));
+        words.set(
+            NativeLayouts.LE_LONG,
+            offset,
+            words.get(NativeLayouts.LE_LONG, offset) | 1L << (row & 63));
       }
       writer.publishBitmask();
       SelectionVector bitmask = chunk.state().selection();
       MemorySegment bits = bitmask.bitmaskWords();
       assertTrue(bits.isReadOnly());
-      assertThrows(RuntimeException.class, () -> bits.set(LeLayouts.LONG, 0, 0L));
+      assertThrows(RuntimeException.class, () -> bits.set(NativeLayouts.LE_LONG, 0, 0L));
       assertThrows(IllegalStateException.class, bitmask::positionsSegment);
       VectorSpecies<Long> species = LongVector.SPECIES_PREFERRED;
       int domainWords = (CAPACITY + 63) >>> 6;
@@ -193,13 +197,13 @@ class SelectionWriterTest {
       SelectionWriter writer = chunk.selectionWriter();
 
       MemorySegment positions = writer.beginIndexed(70, 2);
-      positions.set(LeLayouts.INT, 0, 5);
-      positions.set(LeLayouts.INT, 4, 69);
+      positions.set(NativeLayouts.LE_INT, 0, 5);
+      positions.set(NativeLayouts.LE_INT, 4, 69);
       writer.publishIndexed(2);
       assertEquals(70, chunk.state().selection().domainCount());
 
       MemorySegment words = writer.beginBitmask(130);
-      words.set(LeLayouts.LONG, 16, 1L);
+      words.set(NativeLayouts.LE_LONG, 16, 1L);
       writer.publishBitmask();
       SelectionVector bitmask = chunk.state().selection();
       assertEquals(130, bitmask.domainCount());
@@ -228,7 +232,7 @@ class SelectionWriterTest {
       assertThrows(IllegalStateException.class, () -> scratch.reset(5));
       SelectionWriter writer = chunk.selectionWriter();
       MemorySegment positions = writer.beginIndexed(CAPACITY, 1);
-      positions.set(LeLayouts.INT, 0, CAPACITY - 1);
+      positions.set(NativeLayouts.LE_INT, 0, CAPACITY - 1);
       writer.publishIndexed(1);
       SelectionVector written = chunk.state().selection();
       assertThrows(IllegalStateException.class, () -> written.reset(5));
@@ -289,7 +293,7 @@ class SelectionWriterTest {
       int written = 0;
       for (int row = cursor.next(); row >= 0; row = cursor.next()) {
         if ((row & 1) == 0) {
-          out.set(LeLayouts.INT, (long) written++ << 2, row);
+          out.set(NativeLayouts.LE_INT, (long) written++ << 2, row);
         }
       }
       writer.publishIndexed(written);
@@ -298,7 +302,10 @@ class SelectionWriterTest {
       for (int row = cursor.next(); row >= 0; row = cursor.next()) {
         if ((row & 1) == 0) {
           long offset = (long) (row >>> 6) << 3;
-          out.set(LeLayouts.LONG, offset, out.get(LeLayouts.LONG, offset) | 1L << (row & 63));
+          out.set(
+              NativeLayouts.LE_LONG,
+              offset,
+              out.get(NativeLayouts.LE_LONG, offset) | 1L << (row & 63));
         }
       }
       writer.publishBitmask();

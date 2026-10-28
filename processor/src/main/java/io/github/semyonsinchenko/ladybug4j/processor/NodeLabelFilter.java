@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.processor;
 
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunkState;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionCursor;
@@ -98,9 +99,9 @@ public final class NodeLabelFilter implements PhysicalOperator {
             if (accepts(view.tableIdAt(position))) {
               long offset = (long) (position >>> 6) << 3;
               words.set(
-                  SelectionEdits.LE_LONG,
+                  NativeLayouts.LE_LONG,
                   offset,
-                  words.get(SelectionEdits.LE_LONG, offset) | (1L << (position & 63)));
+                  words.get(NativeLayouts.LE_LONG, offset) | (1L << (position & 63)));
             }
           }
           writer.publishBitmask();
@@ -109,7 +110,7 @@ public final class NodeLabelFilter implements PhysicalOperator {
           int kept = 0;
           for (int position = cursor.next(); position >= 0; position = cursor.next()) {
             if (accepts(view.tableIdAt(position))) {
-              positions.set(SelectionEdits.LE_INT, (long) kept++ << 2, position);
+              positions.set(NativeLayouts.LE_INT, (long) kept++ << 2, position);
             }
           }
           writer.publishIndexed(kept);

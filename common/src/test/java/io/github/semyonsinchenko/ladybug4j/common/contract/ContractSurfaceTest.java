@@ -26,7 +26,7 @@ class ContractSurfaceTest {
   void everyContractFileIsListedAndEveryEntryExists() throws IOException {
     assertEquals(List.of(), ContractSurfaceRules.fileListViolations(CONTRACT_DIRECTORY));
     assertEquals(
-        List.of("SupportStatus.java", "Types.java"),
+        List.of("Limits.java", "NativeFormat.java", "SupportStatus.java", "Types.java"),
         ContractSurfaceRules.listedFiles(CONTRACT_DIRECTORY));
   }
 

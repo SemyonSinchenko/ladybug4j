@@ -15,4 +15,4 @@ PIPELINE 0
       refine n8 step 2 #3
     materialized none
     selection d0 ALL dense vector loop; BITMASK at or above 0.25 selected masked vector loop; INDEXED and sparser BITMASK scalar selected
-    class Stage_HASH cache MISS source 6468 chars
+    class Stage_HASH cache MISS source 6409 chars

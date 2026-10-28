@@ -2,6 +2,7 @@ package io.github.semyonsinchenko.ladybug4j.processor;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
@@ -30,10 +31,10 @@ class ResultSetPoolAllocationBudgetTest {
     MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, metrics);
     try (MemoryScope scope = MemoryScope.create("results", ScopeRole.WORKER)) {
       ResultSetPool pool =
-          ResultSetPool.create("results", 1, VectorLayout.DEFAULT_CAPACITY, governor, scope);
+          ResultSetPool.create("results", 1, Limits.DEFAULT_VECTOR_CAPACITY, governor, scope);
       pool.defineShape(SHAPE);
       ResultLoop fewRows = new ResultLoop(pool, 16);
-      ResultLoop manyRows = new ResultLoop(pool, VectorLayout.DEFAULT_CAPACITY);
+      ResultLoop manyRows = new ResultLoop(pool, Limits.DEFAULT_VECTOR_CAPACITY);
       for (int i = 0; i < AllocationBudget.DEFAULT_WARMUP; i++) {
         fewRows.run();
         manyRows.run();

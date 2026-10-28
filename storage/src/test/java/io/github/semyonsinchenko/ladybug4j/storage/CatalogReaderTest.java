@@ -11,6 +11,7 @@ import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntryTags;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogSet;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import java.nio.file.Path;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -142,7 +143,7 @@ class CatalogReaderTest {
     Path db = CatalogFixtures.write(CatalogFixtures.database("fixture-db"), "person.bin", tempDir);
     byte[] original = CatalogFixtures.database("fixture-db");
     // Page 17 offset 16 is the first entry's tag byte (validated by the happy path above).
-    int firstEntryOffset = 17 * SystemConfig.PAGE_SIZE + 16;
+    int firstEntryOffset = 17 * NativeFormat.PAGE_SIZE + 16;
     assertEquals(0, original[firstEntryOffset]);
     assertTagRejected(db, tempDir, firstEntryOffset, 99, "unknown catalog entry tag 99");
     assertTagRejected(db, tempDir, firstEntryOffset, 21, "never serialized by version 47");
@@ -167,7 +168,7 @@ class CatalogReaderTest {
   void truncatedEntryCountsFailAtTheRangeEnd(@TempDir Path tempDir) {
     byte[] bytes = CatalogFixtures.database("fixture-db");
     // The set entry count sits at page 17 offset 8; a huge count must exhaust the range.
-    int countOffset = 17 * SystemConfig.PAGE_SIZE + 8;
+    int countOffset = 17 * NativeFormat.PAGE_SIZE + 8;
     byte[] mutated = CatalogFixtures.withByte(bytes, countOffset + 1, 0x01);
     Path db = CatalogFixtures.write(mutated, "truncated.bin", tempDir);
     try (PageFile file = PageFile.open(db)) {
@@ -293,7 +294,7 @@ class CatalogReaderTest {
     for (int i = 0; i < 8; i++) {
       absent[12 + i] = (byte) (packedAbsent >>> (8 * i));
     }
-    byte[] file = new byte[20 * SystemConfig.PAGE_SIZE];
+    byte[] file = new byte[20 * NativeFormat.PAGE_SIZE];
     System.arraycopy(absent, 0, file, 0, absent.length);
     Path db = CatalogFixtures.write(file, "absent-catalog.bin", tempDir);
     try (PageFile pageFile = PageFile.open(db)) {

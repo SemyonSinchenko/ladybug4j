@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.function.string;
 
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionCursor;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionForm;
@@ -11,8 +12,6 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import io.github.semyonsinchenko.ladybug4j.common.vector.WritableRegion;
 import java.lang.foreign.MemorySegment;
-import java.lang.foreign.ValueLayout;
-import java.nio.ByteOrder;
 import java.util.List;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
@@ -33,11 +32,6 @@ import java.util.function.Consumer;
  * scalar.
  */
 public final class StringMorselKernels {
-
-  private static final ValueLayout.OfInt INT_LE =
-      ValueLayout.JAVA_INT_UNALIGNED.withOrder(ByteOrder.LITTLE_ENDIAN);
-  private static final ValueLayout.OfLong LONG_LE =
-      ValueLayout.JAVA_LONG_UNALIGNED.withOrder(ByteOrder.LITTLE_ENDIAN);
 
   /**
    * Reusable evaluation-local state for one predicate: the constant, operation, policy, machine
@@ -347,7 +341,7 @@ public final class StringMorselKernels {
       long start = in.utf8Start(row);
       int length = (int) (in.utf8End(row) - start);
       if (StringKernels.equals(data, start, length, needle, 0, needleLength, metrics)) {
-        survivors.setAtIndex(INT_LE, written++, row);
+        survivors.setAtIndex(NativeLayouts.LE_INT, written++, row);
       }
     }
     metrics.recordScalarRows(evaluated);
@@ -371,7 +365,7 @@ public final class StringMorselKernels {
       long start = in.utf8Start(row);
       int length = (int) (in.utf8End(row) - start);
       if (StringKernels.contains(data, start, length, needle, 0, needleLength, metrics)) {
-        survivors.setAtIndex(INT_LE, written++, row);
+        survivors.setAtIndex(NativeLayouts.LE_INT, written++, row);
       }
     }
     metrics.recordScalarRows(evaluated);
@@ -395,7 +389,7 @@ public final class StringMorselKernels {
       long start = in.utf8Start(row);
       int length = (int) (in.utf8End(row) - start);
       if (AsciiVectorKernels.equals(data, start, length, needle, 0, needleLength, metrics)) {
-        survivors.setAtIndex(INT_LE, written++, row);
+        survivors.setAtIndex(NativeLayouts.LE_INT, written++, row);
       }
     }
     metrics.recordVectorRows(evaluated);
@@ -419,7 +413,7 @@ public final class StringMorselKernels {
       long start = in.utf8Start(row);
       int length = (int) (in.utf8End(row) - start);
       if (AsciiVectorKernels.contains(data, start, length, needle, 0, needleLength, metrics)) {
-        survivors.setAtIndex(INT_LE, written++, row);
+        survivors.setAtIndex(NativeLayouts.LE_INT, written++, row);
       }
     }
     metrics.recordVectorRows(evaluated);
@@ -482,7 +476,9 @@ public final class StringMorselKernels {
           case INDEXED ->
               selected == 0
                   ? -1
-                  : selection.positionsSegment().getAtIndex(INT_LE, (int) selected - 1);
+                  : selection
+                      .positionsSegment()
+                      .getAtIndex(NativeLayouts.LE_INT, (int) selected - 1);
           case BITMASK -> lastBitmaskPosition(selection);
         };
     if (last >= rows) {
@@ -494,7 +490,7 @@ public final class StringMorselKernels {
   private static int lastBitmaskPosition(SelectionVector selection) {
     MemorySegment words = selection.bitmaskWords();
     for (int word = (int) ((selection.domainCount() + 63L) >>> 6) - 1; word >= 0; word--) {
-      long bits = words.getAtIndex(LONG_LE, word);
+      long bits = words.getAtIndex(NativeLayouts.LE_LONG, word);
       if (bits != 0) {
         return (word << 6) + 63 - Long.numberOfLeadingZeros(bits);
       }

@@ -1,5 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.common.support;
 
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import java.nio.ByteOrder;
 
 /**
@@ -19,16 +21,17 @@ public final class PlatformSupport {
   /** Overload for callers that already hold the effective byte order. */
   public static void requireSupported(ByteOrder byteOrder) {
     String os = System.getProperty("os.name", "");
-    if (!os.toLowerCase().contains("linux")) {
+    if (!os.toLowerCase().contains(NativeFormat.OPERATING_SYSTEM.toLowerCase())) {
       throw new UnsupportedPlatformException(
           "unsupported operating system '" + os + "'; this build supports Linux/POSIX only");
     }
     String arch = System.getProperty("os.arch", "");
-    if (!arch.equals("amd64") && !arch.equals("x86_64")) {
+    // "amd64" is the JVM's os.arch spelling of x86-64.
+    if (!arch.equals("amd64") && !arch.equals(NativeFormat.ARCHITECTURE)) {
       throw new UnsupportedPlatformException(
           "unsupported architecture '" + arch + "'; this build supports x86-64 only");
     }
-    if (byteOrder != ByteOrder.LITTLE_ENDIAN) {
+    if (byteOrder != NativeLayouts.ORDER) {
       throw new UnsupportedPlatformException(
           "unsupported byte order " + byteOrder + "; this build supports little-endian only");
     }

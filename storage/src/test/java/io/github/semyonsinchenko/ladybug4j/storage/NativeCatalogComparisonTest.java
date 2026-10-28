@@ -11,6 +11,7 @@ import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntryTags;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogNames;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
@@ -705,7 +706,7 @@ class NativeCatalogComparisonTest {
             (section.equals("catalog")
                 ? ((Number) header.get("catalogStart")).longValue()
                 : ((Number) header.get("metadataStart")).longValue());
-    int spliceAt = sectionStartPage * SystemConfig.PAGE_SIZE + (int) offset;
+    int spliceAt = sectionStartPage * NativeFormat.PAGE_SIZE + (int) offset;
     byte[] replacement =
         java.util.HexFormat.of().parseHex(String.valueOf(mutation.get("replacementBytes")));
     System.arraycopy(replacement, 0, file, spliceAt, replacement.length);

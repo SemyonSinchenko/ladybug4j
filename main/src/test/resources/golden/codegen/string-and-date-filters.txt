@@ -10,7 +10,7 @@ PIPELINE 0
     materialized none
     selection d0 no vector block; every form scalar selected per row
     string n2 CONTAINS input i0 fact UNKNOWN: scalar byte path (no producer confirms ASCII)
-    class Stage_HASH cache MISS source 2647 chars
+    class Stage_HASH cache MISS source 2620 chars
   REGION #7 PROJECTION
     barriers #6 SCAN_REL_TABLE before, #8 SEMI_MASKER after
     status EMPTY: no expression is evaluated; the operators pass batches through
@@ -25,7 +25,7 @@ PIPELINE 1
       refine n2 step 0 #1
     materialized none
     selection d0 ALL dense vector loop; BITMASK at or above 0.25 selected masked vector loop; INDEXED and sparser BITMASK scalar selected
-    class Stage_HASH cache MISS source 2954 chars
+    class Stage_HASH cache MISS source 2911 chars
   REGION #11 PROJECTION
     barriers #10 HASH_JOIN_PROBE before, #12 RESULT_COLLECTOR after
     status EMPTY: no expression is evaluated; the operators pass batches through

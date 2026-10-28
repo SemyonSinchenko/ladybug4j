@@ -15,12 +15,7 @@ import org.junit.jupiter.api.Test;
 class FormatReadOnlyArchitectureTest {
 
   private static final List<String> FORMAT_SOURCES =
-      List.of(
-          "SystemConfig.java",
-          "PageRange.java",
-          "PageFile.java",
-          "DatabaseHeader.java",
-          "FormatInspector.java");
+      List.of("PageRange.java", "PageFile.java", "DatabaseHeader.java", "FormatInspector.java");
 
   private static final List<String> FORBIDDEN =
       List.of(

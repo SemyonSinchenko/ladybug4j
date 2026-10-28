@@ -7,6 +7,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.InternalId;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryLimitExceededException;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
@@ -21,7 +23,6 @@ import io.github.semyonsinchenko.ladybug4j.processor.PhysicalPlan;
 import io.github.semyonsinchenko.ladybug4j.processor.QueryExecutionException;
 import io.github.semyonsinchenko.ladybug4j.processor.QueryProfile;
 import io.github.semyonsinchenko.ladybug4j.storage.NodeTable;
-import io.github.semyonsinchenko.ladybug4j.storage.SystemConfig;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -98,12 +99,12 @@ class PipelineExecutionTest {
       List<Long> visible = new ArrayList<>();
       long nonEmptyWindows = 0;
       for (int group = 0; group < table.numNodeGroups(); group++) {
-        long start = (long) group * SystemConfig.NODE_GROUP_SIZE;
+        long start = (long) group * NativeFormat.NODE_GROUP_SIZE;
         long end = start + table.numRowsInNodeGroup(group);
-        for (long window = start; window < end; window += SystemConfig.DEFAULT_VECTOR_CAPACITY) {
+        for (long window = start; window < end; window += Limits.DEFAULT_VECTOR_CAPACITY) {
           boolean any = false;
           for (long offset = window;
-              offset < Math.min(end, window + SystemConfig.DEFAULT_VECTOR_CAPACITY);
+              offset < Math.min(end, window + Limits.DEFAULT_VECTOR_CAPACITY);
               offset++) {
             if (table.isVisible(offset)) {
               visible.add(offset);

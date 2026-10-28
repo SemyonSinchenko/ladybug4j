@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.storage;
 
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -60,7 +61,7 @@ final class ReferenceDecoder {
             signed,
             metadata,
             metadata.sourceLocation());
-    long valuesPerPage = codec.numValuesPerPage(SystemConfig.PAGE_SIZE);
+    long valuesPerPage = codec.numValuesPerPage(NativeFormat.PAGE_SIZE);
     if (valuesPerPage == Long.MAX_VALUE) {
       codec.decodePage(null, 0, (int) count, dst, dstOffset);
       return;

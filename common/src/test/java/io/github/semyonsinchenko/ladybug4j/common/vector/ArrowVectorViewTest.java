@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.InternalId;
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
 import io.github.semyonsinchenko.ladybug4j.common.memory.BufferLease;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
@@ -230,7 +231,7 @@ class ArrowVectorViewTest {
           ValueVector.allocate(VectorLayout.fixedWidth(4, false), 8, state, governor, scope);
       vector.setFloat(0, 1.0f);
       assertEquals(1.0f, vector.getFloat(0));
-      assertEquals(1.0f, vector.dataSnapshot().getAtIndex(LeLayouts.FLOAT, 0));
+      assertEquals(1.0f, vector.dataSnapshot().getAtIndex(NativeLayouts.LE_FLOAT, 0));
       try (SelectionVector mask =
               SelectionVector.bitmask(new long[] {0b1010L}, 2, 8, governor, scope);
           SelectionVector destination = SelectionVector.uninitialized(8, governor, scope)) {
@@ -265,8 +266,8 @@ class ArrowVectorViewTest {
         view.close();
         view.close();
         assertEquals(7.5f, vector.getFloat(2));
-        assertEquals(7.5f, vectorLease.segment().getAtIndex(LeLayouts.FLOAT, 2));
-        assertEquals(7.5f, resultRetain.segment().getAtIndex(LeLayouts.FLOAT, 2));
+        assertEquals(7.5f, vectorLease.segment().getAtIndex(NativeLayouts.LE_FLOAT, 2));
+        assertEquals(7.5f, resultRetain.segment().getAtIndex(NativeLayouts.LE_FLOAT, 2));
       } finally {
         vectorLease.close();
         resultRetain.close();

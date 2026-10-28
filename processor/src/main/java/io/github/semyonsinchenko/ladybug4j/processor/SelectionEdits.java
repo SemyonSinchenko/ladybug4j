@@ -1,13 +1,12 @@
 package io.github.semyonsinchenko.ladybug4j.processor;
 
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemorySizes;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionForm;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionWriter;
 import java.lang.foreign.MemorySegment;
-import java.lang.foreign.ValueLayout;
-import java.nio.ByteOrder;
 
 /**
  * In-place selection edits of the streaming operators, through the chunk's reusable selection
@@ -16,11 +15,6 @@ import java.nio.ByteOrder;
  * Per-batch work is a primitive loop over selected positions; nothing is allocated.
  */
 final class SelectionEdits {
-
-  static final ValueLayout.OfInt LE_INT =
-      ValueLayout.JAVA_INT_UNALIGNED.withOrder(ByteOrder.LITTLE_ENDIAN);
-  static final ValueLayout.OfLong LE_LONG =
-      ValueLayout.JAVA_LONG_UNALIGNED.withOrder(ByteOrder.LITTLE_ENDIAN);
 
   private SelectionEdits() {}
 
@@ -49,7 +43,7 @@ final class SelectionEdits {
         SelectionWriter writer = chunk.selectionWriter();
         MemorySegment out = writer.beginIndexed(domain, keep);
         for (int i = 0; i < keep; i++) {
-          out.set(LE_INT, (long) i << 2, start + i);
+          out.set(NativeLayouts.LE_INT, (long) i << 2, start + i);
         }
         writer.publishIndexed(keep);
       }
@@ -58,7 +52,7 @@ final class SelectionEdits {
         SelectionWriter writer = chunk.selectionWriter();
         MemorySegment out = writer.beginIndexed(domain, keep);
         for (int i = 0; i < keep; i++) {
-          out.set(LE_INT, (long) i << 2, in.get(LE_INT, (long) i << 2));
+          out.set(NativeLayouts.LE_INT, (long) i << 2, in.get(NativeLayouts.LE_INT, (long) i << 2));
         }
         writer.publishIndexed(keep);
       }
@@ -69,13 +63,13 @@ final class SelectionEdits {
         int words = (domain + 63) >>> 6;
         int remaining = keep;
         for (int w = 0; w < words && remaining > 0; w++) {
-          long word = in.get(LE_LONG, (long) w << 3);
+          long word = in.get(NativeLayouts.LE_LONG, (long) w << 3);
           int bits = Long.bitCount(word);
           while (bits > remaining) {
             word &= ~Long.highestOneBit(word);
             bits--;
           }
-          out.set(LE_LONG, (long) w << 3, word);
+          out.set(NativeLayouts.LE_LONG, (long) w << 3, word);
           remaining -= bits;
         }
         writer.publishBitmask();
@@ -95,7 +89,7 @@ final class SelectionEdits {
         SelectionWriter writer = chunk.selectionWriter();
         MemorySegment out = writer.beginIndexed(domain, keep);
         for (int i = 0; i < keep; i++) {
-          out.set(LE_INT, (long) i << 2, start + skip + i);
+          out.set(NativeLayouts.LE_INT, (long) i << 2, start + skip + i);
         }
         writer.publishIndexed(keep);
       }
@@ -104,7 +98,10 @@ final class SelectionEdits {
         SelectionWriter writer = chunk.selectionWriter();
         MemorySegment out = writer.beginIndexed(domain, keep);
         for (int i = 0; i < keep; i++) {
-          out.set(LE_INT, (long) i << 2, in.get(LE_INT, (long) (i + skip) << 2));
+          out.set(
+              NativeLayouts.LE_INT,
+              (long) i << 2,
+              in.get(NativeLayouts.LE_INT, (long) (i + skip) << 2));
         }
         writer.publishIndexed(keep);
       }
@@ -115,12 +112,12 @@ final class SelectionEdits {
         int words = (domain + 63) >>> 6;
         int toDrop = skip;
         for (int w = 0; w < words; w++) {
-          long word = in.get(LE_LONG, (long) w << 3);
+          long word = in.get(NativeLayouts.LE_LONG, (long) w << 3);
           while (toDrop > 0 && word != 0) {
             word &= word - 1;
             toDrop--;
           }
-          out.set(LE_LONG, (long) w << 3, word);
+          out.set(NativeLayouts.LE_LONG, (long) w << 3, word);
         }
         writer.publishBitmask();
       }
@@ -163,7 +160,7 @@ final class SelectionEdits {
         case INDEXED -> {
           MemorySegment in = selection.positionsSegment();
           for (int i = 0; i < selected; i++) {
-            positions[i] = in.get(LE_INT, (long) i << 2);
+            positions[i] = in.get(NativeLayouts.LE_INT, (long) i << 2);
           }
         }
         case BITMASK -> {
@@ -171,7 +168,7 @@ final class SelectionEdits {
           int count = 0;
           int wordCount = (domain + 63) >>> 6;
           for (int w = 0; w < wordCount; w++) {
-            long word = in.get(LE_LONG, (long) w << 3);
+            long word = in.get(NativeLayouts.LE_LONG, (long) w << 3);
             words[w] = word;
             while (word != 0) {
               positions[count++] = (w << 6) + Long.numberOfTrailingZeros(word);
@@ -208,7 +205,7 @@ final class SelectionEdits {
           MemorySegment out = writer.beginBitmask(domain);
           int wordCount = (domain + 63) >>> 6;
           for (int w = 0; w < wordCount; w++) {
-            out.set(LE_LONG, (long) w << 3, words[w]);
+            out.set(NativeLayouts.LE_LONG, (long) w << 3, words[w]);
           }
           writer.publishBitmask();
         }
@@ -219,7 +216,7 @@ final class SelectionEdits {
       SelectionWriter writer = chunk.selectionWriter();
       MemorySegment out = writer.beginIndexed(domain, selected);
       for (int i = 0; i < selected; i++) {
-        out.set(LE_INT, (long) i << 2, positions[i]);
+        out.set(NativeLayouts.LE_INT, (long) i << 2, positions[i]);
       }
       writer.publishIndexed(selected);
     }

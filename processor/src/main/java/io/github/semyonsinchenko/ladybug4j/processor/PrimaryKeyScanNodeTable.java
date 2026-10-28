@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.processor;
 
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
@@ -11,7 +12,6 @@ import io.github.semyonsinchenko.ladybug4j.storage.IndexMetrics;
 import io.github.semyonsinchenko.ladybug4j.storage.IndexReadContext;
 import io.github.semyonsinchenko.ladybug4j.storage.NodeTable;
 import io.github.semyonsinchenko.ladybug4j.storage.NodeTableScanState;
-import io.github.semyonsinchenko.ladybug4j.storage.SystemConfig;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -198,10 +198,10 @@ public final class PrimaryKeyScanNodeTable implements PhysicalOperator {
 
     /** Scans the aligned window holding {@code offset} and returns the node's row, or -1. */
     private int readRow(long offset) {
-      long group = offset / SystemConfig.NODE_GROUP_SIZE;
-      long groupEnd = group * SystemConfig.NODE_GROUP_SIZE + table.numRowsInNodeGroup((int) group);
-      long start = offset - offset % SystemConfig.DEFAULT_VECTOR_CAPACITY;
-      rows.openRange(start, Math.min(groupEnd, start + SystemConfig.DEFAULT_VECTOR_CAPACITY));
+      long group = offset / NativeFormat.NODE_GROUP_SIZE;
+      long groupEnd = group * NativeFormat.NODE_GROUP_SIZE + table.numRowsInNodeGroup((int) group);
+      long start = offset - offset % NativeFormat.CHUNKED_NODE_GROUP_CAPACITY;
+      rows.openRange(start, Math.min(groupEnd, start + NativeFormat.CHUNKED_NODE_GROUP_CAPACITY));
       while (rows.next(chunk)) {
         VectorView view = ids.view();
         for (int row = 0; row < chunk.rowCount(); row++) {

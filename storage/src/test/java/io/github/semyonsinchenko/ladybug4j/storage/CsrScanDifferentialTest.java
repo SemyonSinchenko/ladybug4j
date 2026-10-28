@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.InternalId;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
@@ -53,7 +54,7 @@ class CsrScanDifferentialTest {
   }
 
   private ValueVector boundVector(long tableId, long... offsets) {
-    DataChunk chunk = DataChunk.create(SystemConfig.DEFAULT_VECTOR_CAPACITY, governor, scope);
+    DataChunk chunk = DataChunk.create(Limits.DEFAULT_VECTOR_CAPACITY, governor, scope);
     ValueVector ids =
         ValueVector.allocate(
             VectorLayout.internalId(), chunk.capacity(), chunk.state(), governor, scope);
@@ -70,7 +71,7 @@ class CsrScanDifferentialTest {
   private final List<DataChunk> boundChunks = new ArrayList<>();
 
   private DataChunk outputFor(RelTable table, List<Integer> projection) {
-    DataChunk chunk = DataChunk.create(SystemConfig.DEFAULT_VECTOR_CAPACITY, governor, scope);
+    DataChunk chunk = DataChunk.create(Limits.DEFAULT_VECTOR_CAPACITY, governor, scope);
     boundChunks.add(chunk);
     for (int slot = 0; slot < projection.size(); slot++) {
       int columnId = projection.get(slot);
@@ -404,7 +405,7 @@ class CsrScanDifferentialTest {
       RelTable table = opened.table();
       DataChunk out = outputFor(table, List.of(0, 1));
 
-      DataChunk indexed = DataChunk.create(SystemConfig.DEFAULT_VECTOR_CAPACITY, governor, scope);
+      DataChunk indexed = DataChunk.create(Limits.DEFAULT_VECTOR_CAPACITY, governor, scope);
       boundChunks.add(indexed);
       ValueVector indexedIds =
           ValueVector.allocate(
@@ -425,7 +426,7 @@ class CsrScanDifferentialTest {
         assertEquals(3, out.state().packedSlices().parentPosition(1));
         indexedSelection.close();
 
-        DataChunk flat = DataChunk.create(SystemConfig.DEFAULT_VECTOR_CAPACITY, governor, scope);
+        DataChunk flat = DataChunk.create(Limits.DEFAULT_VECTOR_CAPACITY, governor, scope);
         boundChunks.add(flat);
         ValueVector flatIds =
             ValueVector.allocate(
@@ -840,7 +841,7 @@ class CsrScanDifferentialTest {
           table.scan(
               TestReads.snapshot(table), RelDirection.FWD, List.of(0, 1, 2), governor, scope)) {
         DataChunk out = outputFor(table, List.of(0, 1, 2));
-        DataChunk chunk = DataChunk.create(SystemConfig.DEFAULT_VECTOR_CAPACITY, governor, scope);
+        DataChunk chunk = DataChunk.create(Limits.DEFAULT_VECTOR_CAPACITY, governor, scope);
         boundChunks.add(chunk);
         ValueVector ids =
             ValueVector.allocate(

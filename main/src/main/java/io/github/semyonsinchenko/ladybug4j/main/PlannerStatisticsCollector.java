@@ -12,6 +12,7 @@ import io.github.semyonsinchenko.ladybug4j.binder.QueryGraph;
 import io.github.semyonsinchenko.ladybug4j.catalog.Catalog;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics;
@@ -68,7 +69,8 @@ import java.util.concurrent.locks.ReentrantLock;
 public final class PlannerStatisticsCollector {
 
   /** How long {@link #collect} waits for a concurrent collection before failing. */
-  public static final Duration DEFAULT_LOCK_WAIT = Duration.ofMinutes(2);
+  public static final Duration DEFAULT_LOCK_WAIT =
+      Duration.ofMillis(Limits.STATISTICS_LOCK_WAIT_MILLIS);
 
   private final PageFile file;
   private final Catalog catalog;

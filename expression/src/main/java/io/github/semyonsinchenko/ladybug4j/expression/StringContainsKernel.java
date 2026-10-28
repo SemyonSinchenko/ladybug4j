@@ -1,11 +1,10 @@
 package io.github.semyonsinchenko.ladybug4j.expression;
 
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import io.github.semyonsinchenko.ladybug4j.function.string.StringKernels;
 import java.lang.foreign.MemorySegment;
-import java.lang.foreign.ValueLayout;
-import java.nio.ByteOrder;
 
 /**
  * Native {@code CONTAINS} through the stage-08 scalar segment kernel {@link
@@ -15,11 +14,6 @@ import java.nio.ByteOrder;
  * API path is used, so this kernel stays the oracle of the SIMD string kernels.
  */
 final class StringContainsKernel implements Kernel {
-
-  private static final ValueLayout.OfInt INT_LE =
-      ValueLayout.JAVA_INT_UNALIGNED.withOrder(ByteOrder.LITTLE_ENDIAN);
-  private static final ValueLayout.OfLong LONG_LE =
-      ValueLayout.JAVA_LONG_UNALIGNED.withOrder(ByteOrder.LITTLE_ENDIAN);
 
   @Override
   public void execute(
@@ -37,14 +31,14 @@ final class StringContainsKernel implements Kernel {
         MemorySegment positions = selection.positionsSegment();
         int count = (int) selection.selectedCount();
         for (int i = 0; i < count; i++) {
-          containsAt(positions.get(INT_LE, (long) i << 2), haystack, needle, out);
+          containsAt(positions.get(NativeLayouts.LE_INT, (long) i << 2), haystack, needle, out);
         }
       }
       case BITMASK -> {
         MemorySegment words = selection.bitmaskWords();
         int wordCount = (int) ((selection.domainCount() + 63L) >>> 6);
         for (int w = 0; w < wordCount; w++) {
-          long word = words.get(LONG_LE, (long) w << 3);
+          long word = words.get(NativeLayouts.LE_LONG, (long) w << 3);
           while (word != 0) {
             int position = (w << 6) + Long.numberOfTrailingZeros(word);
             word &= word - 1;

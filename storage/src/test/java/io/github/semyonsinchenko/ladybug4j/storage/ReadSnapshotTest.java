@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.InternalId;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
@@ -103,8 +104,7 @@ class ReadSnapshotTest {
       ReadSnapshot snapshot = opened.file().acquireReadSnapshot();
       try (NodeTableScanState scan =
               table.scan(snapshot, List.of(NodeTable.INTERNAL_ID_COLUMN_ID, 0), governor, scope);
-          DataChunk chunk =
-              DataChunk.create(SystemConfig.DEFAULT_VECTOR_CAPACITY, governor, scope)) {
+          DataChunk chunk = DataChunk.create(Limits.DEFAULT_VECTOR_CAPACITY, governor, scope)) {
         for (int slot = 0; slot < scan.vectorLayouts().size(); slot++) {
           chunk.setVector(
               slot,
@@ -173,9 +173,8 @@ class ReadSnapshotTest {
       long children = 0;
       try (RelTableScanState scan =
               knows.scan(relSnapshot, RelDirection.FWD, List.of(0, 1), governor, scope);
-          DataChunk bound =
-              DataChunk.create(SystemConfig.DEFAULT_VECTOR_CAPACITY, governor, scope);
-          DataChunk out = DataChunk.create(SystemConfig.DEFAULT_VECTOR_CAPACITY, governor, scope)) {
+          DataChunk bound = DataChunk.create(Limits.DEFAULT_VECTOR_CAPACITY, governor, scope);
+          DataChunk out = DataChunk.create(Limits.DEFAULT_VECTOR_CAPACITY, governor, scope)) {
         ValueVector ids =
             ValueVector.allocate(
                 VectorLayout.internalId(), bound.capacity(), bound.state(), governor, scope);
@@ -214,7 +213,7 @@ class ReadSnapshotTest {
     MemoryGovernor governor = new MemoryGovernor(64L << 20, new MemoryMetrics());
     try (NodeTableScanState scan =
             table.scan(snapshot, List.of(NodeTable.INTERNAL_ID_COLUMN_ID, 0), governor, scope);
-        DataChunk chunk = DataChunk.create(SystemConfig.DEFAULT_VECTOR_CAPACITY, governor, scope)) {
+        DataChunk chunk = DataChunk.create(Limits.DEFAULT_VECTOR_CAPACITY, governor, scope)) {
       for (int slot = 0; slot < scan.vectorLayouts().size(); slot++) {
         chunk.setVector(
             slot,

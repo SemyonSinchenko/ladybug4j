@@ -1,6 +1,8 @@
 package io.github.semyonsinchenko.ladybug4j.storage;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.storage.StorageMetadata.NodeGroupMetadata;
@@ -9,7 +11,7 @@ import java.util.List;
 
 /**
  * A node group: the durable chunking unit of node table column data, holding the checkpointed
- * chunked groups of one {@value SystemConfig#NODE_GROUP_SIZE}-row window and mirroring native
+ * chunked groups of one {@value NativeFormat#NODE_GROUP_SIZE}-row window and mirroring native
  * {@code NodeGroup::scan}: morsels span at most one vector capacity, never cross a chunked-group
  * boundary, and honor the declared chunked-group row counts.
  *
@@ -118,7 +120,7 @@ public final class NodeGroup {
   }
 
   /**
-   * Scans the next morsel of at most {@value SystemConfig#DEFAULT_VECTOR_CAPACITY} rows into {@code
+   * Scans the next morsel of at most {@value Limits#DEFAULT_VECTOR_CAPACITY} rows into {@code
    * output} as one dense batch and returns its row count, or {@code -1} when the node group is
    * exhausted. Advances the state's chunked-group and row cursors.
    */
@@ -140,10 +142,10 @@ public final class NodeGroup {
       int numRowsToScan =
           (int)
               Math.min(
-                  Math.min(chunked.numRows() - rowIdxInChunk, SystemConfig.DEFAULT_VECTOR_CAPACITY),
+                  Math.min(chunked.numRows() - rowIdxInChunk, Limits.DEFAULT_VECTOR_CAPACITY),
                   state.scanEndRow - state.nextRowToScan);
       long startNodeOffset =
-          groupIndex * (long) SystemConfig.NODE_GROUP_SIZE + chunked.startRowIdx();
+          groupIndex * (long) NativeFormat.NODE_GROUP_SIZE + chunked.startRowIdx();
       // Opening resolves metadata and codecs only; no page is read.
       state.openColumnsFor(chunked, state.chunkedGroupIdx, chunked.chunks());
       // Cheap semi-mask range pre-check: skip column I/O when the morsel holds no masked offset.

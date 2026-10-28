@@ -1,6 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.storage;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import io.github.semyonsinchenko.ladybug4j.common.support.PlatformSupport;
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -45,7 +46,7 @@ public final class PageFile implements AutoCloseable {
     this.path = path;
     this.channel = channel;
     this.fileSizeBytes = fileSizeBytes;
-    this.filePageCount = fileSizeBytes / SystemConfig.PAGE_SIZE;
+    this.filePageCount = fileSizeBytes / NativeFormat.PAGE_SIZE;
   }
 
   /**
@@ -70,7 +71,7 @@ public final class PageFile implements AutoCloseable {
     } catch (IOException e) {
       throw new FormatException("database file cannot be opened read-only", e);
     }
-    if (size <= 0 || size % SystemConfig.PAGE_SIZE != 0) {
+    if (size <= 0 || size % NativeFormat.PAGE_SIZE != 0) {
       try {
         channel.close();
       } catch (IOException e) {
@@ -82,7 +83,7 @@ public final class PageFile implements AutoCloseable {
           "file is not a page-structured database file: size "
               + size
               + " is not a non-empty multiple of "
-              + SystemConfig.PAGE_SIZE);
+              + NativeFormat.PAGE_SIZE);
     }
     return new PageFile(path, channel, size);
   }
@@ -92,7 +93,7 @@ public final class PageFile implements AutoCloseable {
     return path;
   }
 
-  /** The file size in bytes; always a non-empty multiple of {@link SystemConfig#PAGE_SIZE}. */
+  /** The file size in bytes; always a non-empty multiple of {@link NativeFormat#PAGE_SIZE}. */
   public long fileSizeBytes() {
     return fileSizeBytes;
   }
@@ -237,26 +238,26 @@ public final class PageFile implements AutoCloseable {
     }
 
     /**
-     * Reads the page at {@code indexWithinLease} into a fresh {@value SystemConfig#PAGE_SIZE}-byte
+     * Reads the page at {@code indexWithinLease} into a fresh {@value NativeFormat#PAGE_SIZE}-byte
      * array. The index must fall inside the leased range and the source must still be open; a
      * failed read never corrupts the lease.
      */
     public byte[] readPage(int indexWithinLease) {
-      byte[] page = new byte[SystemConfig.PAGE_SIZE];
+      byte[] page = new byte[NativeFormat.PAGE_SIZE];
       readPage(indexWithinLease, page, 0);
       return page;
     }
 
     /** Reads one leased page into {@code dest} at {@code destOffset}. */
     public void readPage(int indexWithinLease, byte[] dest, int destOffset) {
-      if (destOffset < 0 || destOffset > dest.length - SystemConfig.PAGE_SIZE) {
+      if (destOffset < 0 || destOffset > dest.length - NativeFormat.PAGE_SIZE) {
         throw new FormatException("destination holds no room for one page at offset " + destOffset);
       }
-      readPage(indexWithinLease, ByteBuffer.wrap(dest, destOffset, SystemConfig.PAGE_SIZE));
+      readPage(indexWithinLease, ByteBuffer.wrap(dest, destOffset, NativeFormat.PAGE_SIZE));
     }
 
     /**
-     * Reads one leased page into the {@value SystemConfig#PAGE_SIZE} bytes remaining in {@code
+     * Reads one leased page into the {@value NativeFormat#PAGE_SIZE} bytes remaining in {@code
      * dest}, which may be a reused direct buffer over governed native frame memory. Takes no
      * monitor: positioned channel reads share no position, and the lease range was validated when
      * the lease was granted.
@@ -269,14 +270,14 @@ public final class PageFile implements AutoCloseable {
         throw new FormatException(
             "page index " + indexWithinLease + " leaves the leased range " + range);
       }
-      if (dest.remaining() != SystemConfig.PAGE_SIZE) {
+      if (dest.remaining() != NativeFormat.PAGE_SIZE) {
         throw new FormatException("destination holds " + dest.remaining() + " bytes, not one page");
       }
       long fileOffset =
-          (long) range.startPageIdx() * SystemConfig.PAGE_SIZE
-              + (long) indexWithinLease * SystemConfig.PAGE_SIZE;
+          (long) range.startPageIdx() * NativeFormat.PAGE_SIZE
+              + (long) indexWithinLease * NativeFormat.PAGE_SIZE;
       try {
-        long expectedEnd = fileOffset + SystemConfig.PAGE_SIZE;
+        long expectedEnd = fileOffset + NativeFormat.PAGE_SIZE;
         if (expectedEnd > fileSizeBytes) {
           throw new FormatException(
               "page read [" + fileOffset + ", " + expectedEnd + ") leaves the file");
@@ -293,12 +294,12 @@ public final class PageFile implements AutoCloseable {
           }
           totalRead += read;
         }
-        if (totalRead != SystemConfig.PAGE_SIZE) {
+        if (totalRead != NativeFormat.PAGE_SIZE) {
           throw new FormatException(
               "short page read: "
                   + totalRead
                   + " of "
-                  + SystemConfig.PAGE_SIZE
+                  + NativeFormat.PAGE_SIZE
                   + " bytes at offset "
                   + fileOffset);
         }

@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
@@ -17,7 +18,8 @@ class IndexContractTest {
     assertEquals(left.hashCode(), right.hashCode());
     assertNotEquals(left, new IndexInfo("_PK", "HASH", 7, List.of(1), List.of(2), true, true));
     assertEquals(
-        new IndexStorageInfo.Hash(4, -1), new IndexStorageInfo.Hash(4, PageRange.INVALID_PAGE_IDX));
+        new IndexStorageInfo.Hash(4, -1),
+        new IndexStorageInfo.Hash(4, NativeFormat.INVALID_PAGE_IDX));
     assertEquals(new IndexStorageInfo.Art(9, 2, 100), new IndexStorageInfo.Art(9, 2, 100));
     assertEquals(
         new IndexStorageEntry("tree", PageRange.exact(3), 100),

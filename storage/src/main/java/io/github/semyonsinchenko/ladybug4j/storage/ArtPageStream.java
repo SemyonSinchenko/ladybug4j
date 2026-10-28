@@ -1,6 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.storage;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 
 /**
@@ -30,7 +31,7 @@ final class ArtPageStream implements AutoCloseable {
       IndexMetrics metrics,
       MemoryScope scope,
       byte[] pageBuffer) {
-    if (pageBuffer == null || pageBuffer.length < SystemConfig.PAGE_SIZE) {
+    if (pageBuffer == null || pageBuffer.length < NativeFormat.PAGE_SIZE) {
       throw new IllegalArgumentException("ART page buffer must hold one page");
     }
     this.page = pageBuffer;
@@ -60,7 +61,7 @@ final class ArtPageStream implements AutoCloseable {
       throw new FormatException("ART stream ended at " + position + " of " + treeSize);
     }
     ensurePage();
-    int inPage = (int) (position % SystemConfig.PAGE_SIZE);
+    int inPage = (int) (position % NativeFormat.PAGE_SIZE);
     position++;
     return page[inPage] & 0xFF;
   }
@@ -122,7 +123,7 @@ final class ArtPageStream implements AutoCloseable {
   }
 
   private void ensurePage() {
-    int pageWithin = (int) (position / SystemConfig.PAGE_SIZE);
+    int pageWithin = (int) (position / NativeFormat.PAGE_SIZE);
     if (pageWithin != currentPage) {
       lease.readPage(pageWithin, page, 0);
       metrics.recordPageRead();

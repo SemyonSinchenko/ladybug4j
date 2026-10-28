@@ -1,6 +1,9 @@
 package io.github.semyonsinchenko.ladybug4j.storage;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.support.StateOwnership;
@@ -19,9 +22,9 @@ import java.util.List;
 /**
  * The reusable worker-local scan state of one relationship table: a captured bound internal-ID
  * batch sorted by node offset, CSR headers decoded once per batch for the batch's bound parents,
- * packed one-hop expansion into at most {@value SystemConfig#DEFAULT_VECTOR_CAPACITY} children
- * whose neighbor IDs are decoded once straight into the output, and exact degree and range-count
- * helpers over the same frames and scratch.
+ * packed one-hop expansion into at most {@value Limits#DEFAULT_VECTOR_CAPACITY} children whose
+ * neighbor IDs are decoded once straight into the output, and exact degree and range-count helpers
+ * over the same frames and scratch.
  *
  * <p>The state publishes the served parent positions in serving (ascending node-offset) order and a
  * monotonic prefix-offset array whose terminal entry is the batch child count, then installs the
@@ -54,7 +57,7 @@ public final class RelTableScanState implements AutoCloseable {
               + "reusable exact degree/count helpers that read only header pages when no row is "
               + "hidden and no mask applies");
 
-  private static final int BATCH_CAPACITY = SystemConfig.DEFAULT_VECTOR_CAPACITY;
+  private static final int BATCH_CAPACITY = Limits.DEFAULT_VECTOR_CAPACITY;
 
   /**
    * Bound parents of one group are decoded as a contiguous header window when their node-offset
@@ -475,7 +478,7 @@ public final class RelTableScanState implements AutoCloseable {
     long runStart = (base + childCount) << 3;
     neighbor.decodeValuesInto(row0, take, offsets, runStart, 8);
     for (int i = 0; i < take; i++) {
-      long neighborOffset = offsets.get(Codecs.LE_LONG, runStart + ((long) i << 3));
+      long neighborOffset = offsets.get(NativeLayouts.LE_LONG, runStart + ((long) i << 3));
       if (neighborOffset < 0 || neighborOffset >= neighborRowCount) {
         throw neighborOutOfRange(group, row0 + i, neighborOffset);
       }
@@ -491,14 +494,14 @@ public final class RelTableScanState implements AutoCloseable {
         metrics.recordRowsDroppedByVisibility(1);
         continue;
       }
-      long neighborOffset = offsets.get(Codecs.LE_LONG, runStart + ((long) i << 3));
+      long neighborOffset = offsets.get(NativeLayouts.LE_LONG, runStart + ((long) i << 3));
       if (masked && !mask.isMasked(neighborOffset)) {
         metrics.recordRowsDroppedByNeighborMask(1);
         continue;
       }
       long at = (base + kept) << 3;
-      offsets.set(Codecs.LE_LONG, at, neighborOffset);
-      tableIds.set(Codecs.LE_LONG, at, neighborTableId);
+      offsets.set(NativeLayouts.LE_LONG, at, neighborOffset);
+      tableIds.set(NativeLayouts.LE_LONG, at, neighborTableId);
       rowScratch[kept++] = row;
     }
     childCount = kept;
@@ -529,11 +532,11 @@ public final class RelTableScanState implements AutoCloseable {
    * parents' own entries, whose pages the frames keep resident.
    */
   private void decodeHeaders(CsrGroup group, int from) {
-    long groupIndex = boundOffsets[from] / SystemConfig.NODE_GROUP_SIZE;
+    long groupIndex = boundOffsets[from] / NativeFormat.NODE_GROUP_SIZE;
     int to = from + 1;
     while (to < boundCount
         && to - from < BATCH_CAPACITY
-        && boundOffsets[to] / SystemConfig.NODE_GROUP_SIZE == groupIndex) {
+        && boundOffsets[to] / NativeFormat.NODE_GROUP_SIZE == groupIndex) {
       to++;
     }
     // The cached window is published only after every entry validated.
@@ -576,7 +579,7 @@ public final class RelTableScanState implements AutoCloseable {
       int nodes = windowEnd - window + 1;
       // offsets[k] holds the end of node (window + k - 1); node 0 starts at zero.
       if (window == 0) {
-        offsets.set(Codecs.LE_LONG, 0, 0L);
+        offsets.set(NativeLayouts.LE_LONG, 0, 0L);
         offsetColumn.decodeTo(0, nodes, offsets, 8, 8);
       } else {
         offsetColumn.decodeTo(window - 1L, nodes + 1, offsets, 0, 8);
@@ -584,9 +587,9 @@ public final class RelTableScanState implements AutoCloseable {
       lengthColumn.decodeTo(window, nodes, lengths, 0, 8);
       while (parent < to && nodeInGroup(parent) <= windowEnd) {
         int k = nodeInGroup(parent) - window;
-        long start = offsets.get(Codecs.LE_LONG, (long) k * 8);
-        long end = offsets.get(Codecs.LE_LONG, (long) (k + 1) * 8);
-        long length = lengths.get(Codecs.LE_LONG, (long) k * 8);
+        long start = offsets.get(NativeLayouts.LE_LONG, (long) k * 8);
+        long end = offsets.get(NativeLayouts.LE_LONG, (long) (k + 1) * 8);
+        long length = lengths.get(NativeLayouts.LE_LONG, (long) k * 8);
         publishHeader(parent - from, nodeInGroup(parent), start, end, length);
         parent++;
       }
@@ -651,7 +654,7 @@ public final class RelTableScanState implements AutoCloseable {
   }
 
   private int nodeInGroup(int parent) {
-    return (int) (boundOffsets[parent] & (SystemConfig.NODE_GROUP_SIZE - 1));
+    return (int) (boundOffsets[parent] & (NativeFormat.NODE_GROUP_SIZE - 1));
   }
 
   /**
@@ -879,16 +882,16 @@ public final class RelTableScanState implements AutoCloseable {
       for (int window = 0; window < headerCount; window += BATCH_CAPACITY) {
         int nodes = Math.min(BATCH_CAPACITY, headerCount - window);
         if (window == 0) {
-          offsets.set(Codecs.LE_LONG, 0, 0L);
+          offsets.set(NativeLayouts.LE_LONG, 0, 0L);
           offsetColumn.decodeTo(0, nodes, offsets, 8, 8);
         } else {
           offsetColumn.decodeTo(window - 1L, nodes + 1, offsets, 0, 8);
         }
         lengthColumn.decodeTo(window, nodes, lengths, 0, 8);
         for (int k = 0; k < nodes; k++) {
-          long start = offsets.get(Codecs.LE_LONG, (long) k * 8);
-          long end = offsets.get(Codecs.LE_LONG, (long) (k + 1) * 8);
-          long length = lengths.get(Codecs.LE_LONG, (long) k * 8);
+          long start = offsets.get(NativeLayouts.LE_LONG, (long) k * 8);
+          long end = offsets.get(NativeLayouts.LE_LONG, (long) (k + 1) * 8);
+          long length = lengths.get(NativeLayouts.LE_LONG, (long) k * 8);
           validateHeader(group, window + k, start, end, length);
           long degree =
               needsVisibility && length > 0
@@ -915,8 +918,8 @@ public final class RelTableScanState implements AutoCloseable {
     long total = 0;
     long node = start;
     while (node < endExclusive) {
-      long groupBase = node / SystemConfig.NODE_GROUP_SIZE * SystemConfig.NODE_GROUP_SIZE;
-      long groupEnd = Math.min(endExclusive, groupBase + SystemConfig.NODE_GROUP_SIZE);
+      long groupBase = node / NativeFormat.NODE_GROUP_SIZE * NativeFormat.NODE_GROUP_SIZE;
+      long groupEnd = Math.min(endExclusive, groupBase + NativeFormat.NODE_GROUP_SIZE);
       CsrGroup group = data.groupFor(node);
       if (group != null && !group.isEmpty()) {
         total =
@@ -944,16 +947,16 @@ public final class RelTableScanState implements AutoCloseable {
     for (int window = fromNode; window < to; window += BATCH_CAPACITY) {
       int nodes = Math.min(BATCH_CAPACITY, to - window);
       if (window == 0) {
-        offsets.set(Codecs.LE_LONG, 0, 0L);
+        offsets.set(NativeLayouts.LE_LONG, 0, 0L);
         offsetColumn.decodeTo(0, nodes, offsets, 8, 8);
       } else {
         offsetColumn.decodeTo(window - 1L, nodes + 1, offsets, 0, 8);
       }
       lengthColumn.decodeTo(window, nodes, lengths, 0, 8);
       for (int k = 0; k < nodes; k++) {
-        long start = offsets.get(Codecs.LE_LONG, (long) k * 8);
-        long end = offsets.get(Codecs.LE_LONG, (long) (k + 1) * 8);
-        long length = lengths.get(Codecs.LE_LONG, (long) k * 8);
+        long start = offsets.get(NativeLayouts.LE_LONG, (long) k * 8);
+        long end = offsets.get(NativeLayouts.LE_LONG, (long) (k + 1) * 8);
+        long length = lengths.get(NativeLayouts.LE_LONG, (long) k * 8);
         validateHeader(group, window + k, start, end, length);
         if (length == 0) {
           continue;
@@ -981,7 +984,7 @@ public final class RelTableScanState implements AutoCloseable {
       if (needsMask) {
         neighbor.decodeTo(row, take, neighbors, 0, 8);
         for (int j = 0; j < take; j++) {
-          long neighborOffset = neighbors.get(Codecs.LE_LONG, (long) j * 8);
+          long neighborOffset = neighbors.get(NativeLayouts.LE_LONG, (long) j * 8);
           if (neighborOffset < 0 || neighborOffset >= neighborRowCount) {
             throw neighborOutOfRange(group, row + j, neighborOffset);
           }
@@ -991,7 +994,7 @@ public final class RelTableScanState implements AutoCloseable {
         if (needsVisibility && !group.visibility().isVisible(row + j)) {
           continue;
         }
-        if (needsMask && !mask.isMasked(neighbors.get(Codecs.LE_LONG, (long) j * 8))) {
+        if (needsMask && !mask.isMasked(neighbors.get(NativeLayouts.LE_LONG, (long) j * 8))) {
           continue;
         }
         visible++;

@@ -2,19 +2,20 @@ package io.github.semyonsinchenko.ladybug4j.storage;
 
 import io.github.semyonsinchenko.ladybug4j.catalog.LogicalTypeFrame;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat.IndexKeyType;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalTypeUtils;
 
 /**
- * The fixture-established physical key types of stage-10 indexes.
+ * The key encodings of stage-10 indexes, built from the contract's accepted index key types.
  *
  * <p>Keys are physically INT64, INT32, or STRING. A v0.21.1 {@code DATE} is physically INT32; an
  * INT32 key is the supported DATE key only when the catalog's key column is logically DATE, and is
  * otherwise the unsupported INT32 key. Any other code remains an unsupported key type and is marked
  * unavailable before index content is read.
  */
-final class IndexKeyType {
+final class IndexKeyEncoding {
 
   /** The key value encoding the index codecs dispatch on. */
   enum KeyForm {
@@ -25,62 +26,57 @@ final class IndexKeyType {
     OTHER
   }
 
-  static final IndexKeyType INT64 = fixed(PhysicalTypeId.INT64, "INT64", KeyForm.INT64, false);
-  static final IndexKeyType DATE = fixed(PhysicalTypeId.INT32, "DATE", KeyForm.INT32, true);
-  static final IndexKeyType STRING =
-      new IndexKeyType(
-          PhysicalTypeId.STRING.nativeCode(), "STRING", 0, KeyForm.STRING, false, true);
+  static final IndexKeyEncoding INT64 = accepted(IndexKeyType.INT64, KeyForm.INT64);
+  static final IndexKeyEncoding DATE = accepted(IndexKeyType.DATE, KeyForm.INT32);
+  static final IndexKeyEncoding STRING = accepted(IndexKeyType.STRING, KeyForm.STRING);
 
   private final int physicalCode;
   private final String displayName;
   private final int fixedWidth;
   private final KeyForm form;
-  private final boolean date;
-  private final boolean string;
 
-  private IndexKeyType(
-      int physicalCode,
-      String displayName,
-      int fixedWidth,
-      KeyForm form,
-      boolean date,
-      boolean string) {
+  /** The accepted contract key type, or {@code null} for an unsupported key. */
+  private final IndexKeyType keyType;
+
+  private IndexKeyEncoding(
+      int physicalCode, String displayName, int fixedWidth, KeyForm form, IndexKeyType keyType) {
     this.physicalCode = physicalCode;
     this.displayName = displayName;
     this.fixedWidth = fixedWidth;
     this.form = form;
-    this.date = date;
-    this.string = string;
+    this.keyType = keyType;
   }
 
-  private static IndexKeyType fixed(
-      PhysicalTypeId physical, String displayName, KeyForm form, boolean date) {
-    return new IndexKeyType(
-        physical.nativeCode(), displayName, physical.width(), form, date, false);
+  private static IndexKeyEncoding accepted(IndexKeyType keyType, KeyForm form) {
+    PhysicalTypeId physical = keyType.logicalType().physicalType();
+    return new IndexKeyEncoding(
+        physical.nativeCode(), keyType.name(), fixedWidthOf(physical.nativeCode()), form, keyType);
   }
 
   /**
    * The key type of a single-key index. {@code logicalDate} is whether the catalog's key column is
    * logically DATE; callers without one key column pass {@code false}.
    */
-  static IndexKeyType of(int physicalCode, boolean logicalDate) {
+  static IndexKeyEncoding of(int physicalCode, boolean logicalDate) {
     PhysicalTypeId physical = LogicalTypeUtils.physicalOrNull(physicalCode);
     if (physical == PhysicalTypeId.INT64) {
       return INT64;
     }
     if (physical == PhysicalTypeId.INT32) {
-      return logicalDate ? DATE : fixed(PhysicalTypeId.INT32, "INT32", KeyForm.INT32, false);
+      return logicalDate
+          ? DATE
+          : new IndexKeyEncoding(
+              physicalCode, "INT32", PhysicalTypeId.INT32.width(), KeyForm.INT32, null);
     }
     if (physical == PhysicalTypeId.STRING) {
       return STRING;
     }
-    return new IndexKeyType(
+    return new IndexKeyEncoding(
         physicalCode,
         "TYPE<" + physicalCode + ">",
         fixedWidthOf(physicalCode),
         KeyForm.OTHER,
-        false,
-        false);
+        null);
   }
 
   /** Whether {@code columnType}, which may be absent, is the logical DATE type. */
@@ -118,19 +114,20 @@ final class IndexKeyType {
   }
 
   boolean isDate() {
-    return date;
+    return keyType == IndexKeyType.DATE;
   }
 
   boolean isString() {
-    return string;
+    return keyType == IndexKeyType.STRING;
   }
 
+  /** Whether the key type is one of the contract's accepted index key types. */
   boolean isSupported() {
-    return this == INT64 || this == DATE || this == STRING;
+    return keyType != null;
   }
 
   boolean supportsNativeHash() {
-    return this == INT64;
+    return keyType == IndexKeyType.INT64;
   }
 
   boolean supportsNativeArt() {

@@ -56,7 +56,7 @@ final class HashIndex implements OwnedIndex {
       IndexInfo info, PageFile file, MemoryScope scope, long cardinality, IndexMetrics metrics) {
     return new HashIndex(
         info,
-        HashIndexLayout.of(IndexKeyType.INT64),
+        HashIndexLayout.of(IndexKeyEncoding.INT64),
         file,
         scope,
         cardinality,

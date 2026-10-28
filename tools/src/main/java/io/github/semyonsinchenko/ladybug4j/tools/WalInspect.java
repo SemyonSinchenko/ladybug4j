@@ -1,6 +1,8 @@
 package io.github.semyonsinchenko.ladybug4j.tools;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat.CapabilityLevel;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedPlatformException;
 import io.github.semyonsinchenko.ladybug4j.storage.wal.SerializedValueVector;
 import io.github.semyonsinchenko.ladybug4j.storage.wal.WalInspector;
@@ -92,7 +94,7 @@ public final class WalInspect {
       Map<String, Object> document = new LinkedHashMap<>();
       document.put("compatibilityLevel", WalInspector.COMPATIBILITY_LEVEL);
       document.put("prerequisiteLevel", WalInspector.PREREQUISITE_LEVEL);
-      document.put("nativeTag", WalInspector.NATIVE_TAG);
+      document.put("nativeTag", NativeFormat.NATIVE_TAG);
       document.put("fileSizeBytes", report.fileSizeBytes());
       document.put("databaseId", report.hasHeader() ? report.header().databaseIdString() : null);
       document.put(
@@ -110,8 +112,16 @@ public final class WalInspect {
           "firstAffectedOffset",
           report.firstAffectedOffset() < 0 ? null : report.firstAffectedOffset());
       document.put("availableExtent", report.availableExtent());
-      document.put("replay", "unsupported: W0 inspection does not replay or recover");
-      document.put("shadow", "unsupported: W0 inspection does not parse or apply shadows");
+      document.put(
+          "replay",
+          "unsupported: "
+              + CapabilityLevel.W0.publishedName()
+              + " inspection does not replay or recover");
+      document.put(
+          "shadow",
+          "unsupported: "
+              + CapabilityLevel.W0.publishedName()
+              + " inspection does not parse or apply shadows");
       document.put("diagnostics", List.copyOf(report.diagnostics()));
       return JsonObject.emit(document);
     }
@@ -381,7 +391,7 @@ public final class WalInspect {
       out.append("  compatibility:      ")
           .append(WalInspector.COMPATIBILITY_LEVEL)
           .append(" (native tag ")
-          .append(WalInspector.NATIVE_TAG)
+          .append(NativeFormat.NATIVE_TAG)
           .append(", prerequisite ")
           .append(WalInspector.PREREQUISITE_LEVEL)
           .append(")\n");
@@ -415,7 +425,10 @@ public final class WalInspect {
       for (String diagnostic : report.diagnostics()) {
         out.append("  diagnostic:         ").append(diagnostic).append("\n");
       }
-      out.append("  replay/recovery:    unsupported; W0 inspection does not replay\n");
+      out.append(
+          "  replay/recovery:    unsupported; "
+              + CapabilityLevel.W0.publishedName()
+              + " inspection does not replay\n");
       return out.toString();
     }
 

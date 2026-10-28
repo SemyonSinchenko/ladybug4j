@@ -1,6 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.storage;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 
 /**
  * Validated geometry of one native v0.21.1 ART tree: a page range plus the exact logical {@code
@@ -20,7 +21,7 @@ final class ArtIndexLayout {
 
   static ArtIndexLayout of(IndexStorageInfo.Art storageInfo, PageFile file) {
     if (storageInfo.treeSize() == 0) {
-      return new ArtIndexLayout(PageRange.INVALID_PAGE_IDX, 0, 0);
+      return new ArtIndexLayout(NativeFormat.INVALID_PAGE_IDX, 0, 0);
     }
     HashIndexLayout.requirePage("ART tree", storageInfo.startPageIdx(), file.filePageCount());
     long end = (long) storageInfo.startPageIdx() + storageInfo.numPages();
@@ -34,7 +35,7 @@ final class ArtIndexLayout {
               + file.filePageCount()
               + " pages");
     }
-    if (storageInfo.treeSize() > (long) storageInfo.numPages() * SystemConfig.PAGE_SIZE) {
+    if (storageInfo.treeSize() > (long) storageInfo.numPages() * NativeFormat.PAGE_SIZE) {
       throw new FormatException("ART tree size leaves its declared page range");
     }
     return new ArtIndexLayout(

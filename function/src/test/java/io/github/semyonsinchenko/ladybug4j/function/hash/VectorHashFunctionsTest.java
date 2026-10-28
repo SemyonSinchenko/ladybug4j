@@ -3,6 +3,7 @@ package io.github.semyonsinchenko.ladybug4j.function.hash;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
@@ -89,11 +90,11 @@ class VectorHashFunctionsTest {
     }
     // A trailing null row hashes to NULL_HASH.
     int64.add(null);
-    int64Hashes.add(StringKernels.NULL_HASH);
+    int64Hashes.add(NativeFormat.HASH_NULL);
     dates.add(null);
-    dateHashes.add(StringKernels.NULL_HASH);
+    dateHashes.add(NativeFormat.HASH_NULL);
     bools.add(null);
-    boolHashes.add(StringKernels.NULL_HASH);
+    boolHashes.add(NativeFormat.HASH_NULL);
     checkEveryForm(
         TestVectors.int64(state, governor, scope, int64.toArray(Long[]::new)), int64Hashes);
     checkEveryForm(
@@ -123,7 +124,7 @@ class VectorHashFunctionsTest {
     }
     assertEquals(26, values.size());
     values.add(null);
-    hashes.add(StringKernels.NULL_HASH);
+    hashes.add(NativeFormat.HASH_NULL);
     checkEveryForm(
         TestVectors.strings(state, governor, scope, values.toArray(String[]::new)), hashes);
   }

@@ -21,7 +21,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /** Key widths follow native value sizes, and an INT32 key is DATE only when the column is DATE. */
-class IndexKeyTypeTest {
+class IndexKeyEncodingTest {
 
   private static final LogicalTypeFrame INT32_TYPE =
       new LogicalTypeFrame(
@@ -51,28 +51,28 @@ class IndexKeyTypeTest {
       {17, 16}, // UINT128
     };
     for (int[] entry : widths) {
-      IndexKeyType keyType = IndexKeyType.of(entry[0], false);
+      IndexKeyEncoding keyType = IndexKeyEncoding.of(entry[0], false);
       assertEquals(entry[1], keyType.fixedWidth(), "code " + entry[0]);
       assertTrue(keyType.isFixedWidth(), "code " + entry[0]);
     }
-    assertEquals(4, IndexKeyType.of(PhysicalTypeId.INT32.nativeCode(), true).fixedWidth());
-    assertFalse(IndexKeyType.of(PhysicalTypeId.STRING.nativeCode(), false).isFixedWidth());
+    assertEquals(4, IndexKeyEncoding.of(PhysicalTypeId.INT32.nativeCode(), true).fixedWidth());
+    assertFalse(IndexKeyEncoding.of(PhysicalTypeId.STRING.nativeCode(), false).isFixedWidth());
   }
 
   @Test
   void anInt32KeyIsDateOnlyWhenTheColumnIsLogicallyDate() {
-    assertTrue(IndexKeyType.isLogicalDate(SyntheticScanTable.DATE_TYPE));
-    assertFalse(IndexKeyType.isLogicalDate(INT32_TYPE));
-    assertFalse(IndexKeyType.isLogicalDate(null));
+    assertTrue(IndexKeyEncoding.isLogicalDate(SyntheticScanTable.DATE_TYPE));
+    assertFalse(IndexKeyEncoding.isLogicalDate(INT32_TYPE));
+    assertFalse(IndexKeyEncoding.isLogicalDate(null));
 
-    IndexKeyType date = IndexKeyType.of(PhysicalTypeId.INT32.nativeCode(), true);
-    assertSame(IndexKeyType.DATE, date);
+    IndexKeyEncoding date = IndexKeyEncoding.of(PhysicalTypeId.INT32.nativeCode(), true);
+    assertSame(IndexKeyEncoding.DATE, date);
     assertEquals("DATE", date.displayName());
     assertTrue(date.isDate());
     assertTrue(date.isSupported());
     date.requireSupported("dateKey");
 
-    IndexKeyType int32 = IndexKeyType.of(PhysicalTypeId.INT32.nativeCode(), false);
+    IndexKeyEncoding int32 = IndexKeyEncoding.of(PhysicalTypeId.INT32.nativeCode(), false);
     assertEquals("INT32", int32.displayName());
     assertEquals(PhysicalTypeId.INT32.nativeCode(), int32.physicalCode());
     assertFalse(int32.isDate());
@@ -85,9 +85,12 @@ class IndexKeyTypeTest {
 
   @Test
   void theSupportedKeysAreUnchanged() {
-    assertSame(IndexKeyType.INT64, IndexKeyType.of(PhysicalTypeId.INT64.nativeCode(), false));
-    assertSame(IndexKeyType.STRING, IndexKeyType.of(PhysicalTypeId.STRING.nativeCode(), false));
-    assertSame(IndexKeyType.INT64, IndexKeyType.of(PhysicalTypeId.INT64.nativeCode(), true));
+    assertSame(
+        IndexKeyEncoding.INT64, IndexKeyEncoding.of(PhysicalTypeId.INT64.nativeCode(), false));
+    assertSame(
+        IndexKeyEncoding.STRING, IndexKeyEncoding.of(PhysicalTypeId.STRING.nativeCode(), false));
+    assertSame(
+        IndexKeyEncoding.INT64, IndexKeyEncoding.of(PhysicalTypeId.INT64.nativeCode(), true));
   }
 
   @Test

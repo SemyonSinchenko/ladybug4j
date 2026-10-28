@@ -3,6 +3,7 @@ package io.github.semyonsinchenko.ladybug4j.storage.wal;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatReader;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.SerializedLogicalType;
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat.CapabilityLevel;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalTypeUtils;
@@ -198,7 +199,9 @@ final class WalPayloadDecoder {
       throw new FormatException(
           "serialized scalar value declares "
               + childrenSize
-              + " children; nested value bodies are outside the W0 decode scope");
+              + " children; nested value bodies are outside the "
+              + CapabilityLevel.W0.publishedName()
+              + " decode scope");
     }
     if (valueType.physicalCode() != vectorType.physicalCode()) {
       throw new FormatException(
@@ -214,7 +217,10 @@ final class WalPayloadDecoder {
   private static void skipValue(
       PayloadReader reader, int expectedPhysicalCode, Boolean expectedNull, int depth) {
     if (depth > MAX_LOGICAL_TYPE_DEPTH) {
-      throw new FormatException("serialized value nesting exceeds the W0 depth cap");
+      throw new FormatException(
+          "serialized value nesting exceeds the "
+              + CapabilityLevel.W0.publishedName()
+              + " depth cap");
     }
     SerializedLogicalType valueType = decodeLogicalType(reader, depth);
     boolean isNull = reader.readBool();
@@ -224,7 +230,11 @@ final class WalPayloadDecoder {
     long childrenSize = reader.readU32();
     if (childrenSize > MAX_VALUE_CHILDREN) {
       throw new FormatException(
-          "serialized value declares " + childrenSize + " children beyond the W0 cap");
+          "serialized value declares "
+              + childrenSize
+              + " children beyond the "
+              + CapabilityLevel.W0.publishedName()
+              + " cap");
     }
     int physicalCode = valueType.physicalCode();
     if (expectedPhysicalCode >= 0 && physicalCode != expectedPhysicalCode) {
@@ -294,7 +304,10 @@ final class WalPayloadDecoder {
 
   private static SerializedLogicalType decodeLogicalType(PayloadReader reader, int depth) {
     if (depth > MAX_LOGICAL_TYPE_DEPTH) {
-      throw new FormatException("serialized logical type nesting exceeds the W0 depth cap");
+      throw new FormatException(
+          "serialized logical type nesting exceeds the "
+              + CapabilityLevel.W0.publishedName()
+              + " depth cap");
     }
     int logicalCode = reader.readU8();
     int physicalCode = reader.readU8();
@@ -327,7 +340,9 @@ final class WalPayloadDecoder {
           throw new FormatException(
               "serialized struct declares "
                   + Long.toUnsignedString(fields)
-                  + " fields beyond the W0 cap");
+                  + " fields beyond the "
+                  + CapabilityLevel.W0.publishedName()
+                  + " cap");
         }
         for (long i = 0; i < fields; i++) {
           reader.skipString(MAX_STRING_BYTES);
@@ -400,7 +415,11 @@ final class WalPayloadDecoder {
 
   private static FormatException noValueDecoding(SerializedLogicalType valueType) {
     return new FormatException(
-        "physical type " + valueType.physicalCode() + " has no W0 value decoding");
+        "physical type "
+            + valueType.physicalCode()
+            + " has no "
+            + CapabilityLevel.W0.publishedName()
+            + " value decoding");
   }
 
   private interface PayloadReader {

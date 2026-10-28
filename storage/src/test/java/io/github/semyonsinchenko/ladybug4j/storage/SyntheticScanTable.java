@@ -8,6 +8,9 @@ import io.github.semyonsinchenko.ladybug4j.catalog.LogicalTypeFrame;
 import io.github.semyonsinchenko.ladybug4j.catalog.ParsedExpression;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.Int128;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.SerializedLogicalType;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat.CompressionType;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalTypeUtils;
@@ -96,7 +99,7 @@ final class SyntheticScanTable {
   private final String tableName;
   private final long tableId;
   private final List<ColumnSpec> columns = new ArrayList<>();
-  private int rowsPerChunkedGroup = SystemConfig.DEFAULT_VECTOR_CAPACITY;
+  private int rowsPerChunkedGroup = Limits.DEFAULT_VECTOR_CAPACITY;
   private int segmentsPerChunk = 1;
   private StorageMetadata.VersionInfoMetadata versionInfo;
 
@@ -163,10 +166,10 @@ final class SyntheticScanTable {
     }
     PageImage image = new PageImage();
     List<StorageMetadata.NodeGroupMetadata> groups = new ArrayList<>();
-    int nodeGroups = (rows + SystemConfig.NODE_GROUP_SIZE - 1) / SystemConfig.NODE_GROUP_SIZE;
+    int nodeGroups = (rows + NativeFormat.NODE_GROUP_SIZE - 1) / NativeFormat.NODE_GROUP_SIZE;
     for (int nodeGroup = 0; nodeGroup < nodeGroups; nodeGroup++) {
-      int groupFrom = nodeGroup * SystemConfig.NODE_GROUP_SIZE;
-      int groupTo = Math.min(rows, groupFrom + SystemConfig.NODE_GROUP_SIZE);
+      int groupFrom = nodeGroup * NativeFormat.NODE_GROUP_SIZE;
+      int groupTo = Math.min(rows, groupFrom + NativeFormat.NODE_GROUP_SIZE);
       if (groupTo == groupFrom) {
         continue;
       }
@@ -461,7 +464,7 @@ final class SyntheticScanTable {
     return new StorageMetadata.ColumnChunkMetadata(
         PageRange.absent(),
         numValues,
-        compression(new Int128(0, 0), new Int128(0, 0), Codecs.UNCOMPRESSED),
+        compression(new Int128(0, 0), new Int128(0, 0), CompressionType.UNCOMPRESSED.nativeCode()),
         "synthetic zero-page string body");
   }
 
@@ -481,7 +484,9 @@ final class SyntheticScanTable {
         new PageRange(startPage, image.pageCountOf(bytes)),
         values.length,
         compression(
-            new Int128(minOf(values), 0), new Int128(maxOf(values), 0), Codecs.UNCOMPRESSED),
+            new Int128(minOf(values), 0),
+            new Int128(maxOf(values), 0),
+            CompressionType.UNCOMPRESSED.nativeCode()),
         "synthetic uncompressed segment");
   }
 
@@ -490,7 +495,8 @@ final class SyntheticScanTable {
     return new StorageMetadata.ColumnChunkMetadata(
         PageRange.absent(),
         numValues,
-        compression(new Int128(value, 0), new Int128(value, 0), Codecs.CONSTANT),
+        compression(
+            new Int128(value, 0), new Int128(value, 0), CompressionType.CONSTANT.nativeCode()),
         "synthetic constant segment");
   }
 
@@ -504,21 +510,24 @@ final class SyntheticScanTable {
       return new StorageMetadata.ColumnChunkMetadata(
           PageRange.absent(),
           values.length,
-          compression(new Int128(min, 0), new Int128(max, 0), Codecs.INTEGER_BITPACKING),
+          compression(
+              new Int128(min, 0),
+              new Int128(max, 0),
+              CompressionType.INTEGER_BITPACKING.nativeCode()),
           "synthetic zero-width bit-packed segment");
     }
     int fieldBits = width >= 4 ? 32 : 8;
     int bitWidth = info.bitWidth();
     int bytesPerChunk = 32 * bitWidth / 8;
-    long valuesPerPage = (long) SystemConfig.PAGE_SIZE * 8 / bitWidth;
+    long valuesPerPage = (long) NativeFormat.PAGE_SIZE * 8 / bitWidth;
     int pageCount = (int) ((values.length + valuesPerPage - 1) / valuesPerPage);
-    byte[] bytes = new byte[pageCount * SystemConfig.PAGE_SIZE];
+    byte[] bytes = new byte[pageCount * NativeFormat.PAGE_SIZE];
     long mask = (1L << bitWidth) - 1;
     for (int i = 0; i < values.length; i++) {
       // Pages restart the bit stream at a value boundary; page tails stay unused.
       long page = i / valuesPerPage;
       long posInPage = i % valuesPerPage;
-      long pageBaseBit = page * (long) SystemConfig.PAGE_SIZE * 8;
+      long pageBaseBit = page * (long) NativeFormat.PAGE_SIZE * 8;
       long packed = (values[i] - info.offset()) & mask;
       for (int bit = 0; bit < bitWidth; bit++) {
         if ((packed >>> bit & 1) == 0) {
@@ -531,7 +540,7 @@ final class SyntheticScanTable {
         int field = (int) (bitInChunk / fieldBits);
         int shift = (int) (bitInChunk % fieldBits);
         int byteIndex =
-            (int) page * SystemConfig.PAGE_SIZE
+            (int) page * NativeFormat.PAGE_SIZE
                 + chunk * bytesPerChunk
                 + field * (fieldBits / 8)
                 + shift / 8;
@@ -542,7 +551,10 @@ final class SyntheticScanTable {
     return new StorageMetadata.ColumnChunkMetadata(
         new PageRange(startPage, pageCount),
         values.length,
-        compression(new Int128(min, 0), new Int128(max, 0), Codecs.INTEGER_BITPACKING),
+        compression(
+            new Int128(min, 0),
+            new Int128(max, 0),
+            CompressionType.INTEGER_BITPACKING.nativeCode()),
         "synthetic bit-packed segment");
   }
 
@@ -559,7 +571,9 @@ final class SyntheticScanTable {
         new PageRange(startPage, image.pageCountOf(bytes)),
         bits.length,
         compression(
-            new Int128(minOf(bits), 0), new Int128(maxOf(bits), 0), Codecs.BOOLEAN_BITPACKING),
+            new Int128(minOf(bits), 0),
+            new Int128(maxOf(bits), 0),
+            CompressionType.BOOLEAN_BITPACKING.nativeCode()),
         "synthetic boolean-bit-packed segment");
   }
 
@@ -631,16 +645,16 @@ final class SyntheticScanTable {
     /** Appends {@code bytes}, page-padded, and returns the first page index. */
     int append(byte[] bytes) {
       int startPage = pages.size() + 1; // page zero is the dummy header page
-      int full = bytes.length / SystemConfig.PAGE_SIZE;
-      int remainder = bytes.length % SystemConfig.PAGE_SIZE;
+      int full = bytes.length / NativeFormat.PAGE_SIZE;
+      int remainder = bytes.length % NativeFormat.PAGE_SIZE;
       for (int i = 0; i < full; i++) {
         pages.add(
             java.util.Arrays.copyOfRange(
-                bytes, i * SystemConfig.PAGE_SIZE, (i + 1) * SystemConfig.PAGE_SIZE));
+                bytes, i * NativeFormat.PAGE_SIZE, (i + 1) * NativeFormat.PAGE_SIZE));
       }
       if (remainder > 0) {
-        byte[] tail = new byte[SystemConfig.PAGE_SIZE];
-        System.arraycopy(bytes, full * SystemConfig.PAGE_SIZE, tail, 0, remainder);
+        byte[] tail = new byte[NativeFormat.PAGE_SIZE];
+        System.arraycopy(bytes, full * NativeFormat.PAGE_SIZE, tail, 0, remainder);
         pages.add(tail);
       }
       return startPage;
@@ -648,15 +662,15 @@ final class SyntheticScanTable {
 
     /** The page count {@code bytes} occupies. */
     int pageCountOf(byte[] bytes) {
-      return (bytes.length + SystemConfig.PAGE_SIZE - 1) / SystemConfig.PAGE_SIZE;
+      return (bytes.length + NativeFormat.PAGE_SIZE - 1) / NativeFormat.PAGE_SIZE;
     }
 
     /** The full image: a dummy page zero plus the appended pages. */
     byte[] image() {
-      byte[] out = new byte[(pages.size() + 1) * SystemConfig.PAGE_SIZE];
+      byte[] out = new byte[(pages.size() + 1) * NativeFormat.PAGE_SIZE];
       for (int i = 0; i < pages.size(); i++) {
         System.arraycopy(
-            pages.get(i), 0, out, (i + 1) * SystemConfig.PAGE_SIZE, SystemConfig.PAGE_SIZE);
+            pages.get(i), 0, out, (i + 1) * NativeFormat.PAGE_SIZE, NativeFormat.PAGE_SIZE);
       }
       return out;
     }

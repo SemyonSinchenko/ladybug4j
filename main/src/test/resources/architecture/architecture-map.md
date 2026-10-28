@@ -191,6 +191,7 @@ native counterpart to claim.
 | `LBJ-common-selection-writer` | `common.SelectionWriter` | in-place selection refinement of native filter operators | double-buffered state scratch; validated INDEXED/BITMASK publication, tail bits cleared, prior selection kept on failure |
 | `LBJ-common-vector-view` | `common.VectorView` | JVM-specific (batch-level view of `value_vector.h` buffers) | per-batch validated segments and may-have-nulls flag; unchecked typed row helpers; borrow-only |
 | `LBJ-common-worker-memory-credit` | `common.WorkerMemoryCredit` | JVM-specific (no native counterpart) | bounded per-worker admission credit; returned at worker scope close and before a denial |
+| `LBJ-common-native-layouts` | `common.compat.ser.NativeLayouts` | JVM-specific (native reads host-order values) | shared little-endian unaligned value layouts derived from the contract byte order |
 | `LBJ-common-native-uuid` | `common.NativeUuid` | `src/common/types/uuid.cpp` | int128 storage with the sign-bit-flipped 8-4-4-4-12 rendering |
 | `LBJ-common-placeholder` | `common.Placeholder` | JVM-specific (no native counterpart) | side-effect-free rejection helper |
 | `LBJ-common-scope-role` | `common.ScopeRole` | JVM-specific (no native counterpart) | stable QUERY/WORKER/POOL/SINK/PAGE_PIN/RESULT role codes |
@@ -210,6 +211,8 @@ native counterpart to claim.
 | `LBJ-common-support-entry` | `common.SupportEntry` | JVM-specific (no native counterpart) | per-contract metadata record |
 | `LBJ-common-support-registry` | `common.SupportRegistry` | JVM-specific (no native counterpart) | validated entry aggregation |
 | `LBJ-common-support-status` | `common.contract.SupportStatus` | JVM-specific (no native counterpart) | support metadata vocabulary |
+| `LBJ-common-native-format` | `common.contract.NativeFormat` | `src/include/storage/storage_version_info.h`, `src/storage/database_header.cpp`, `cmake/templates/system_config.h.in`, `src/include/common/types/types.h` (invalid sentinels), `src/include/common/null_mask.h`, `src/include/function/hash/hash_functions.h`, `src/include/storage/compression/compression.h` (`CompressionType`), `src/include/storage/index/index.h` | human-owned format table: version, magic, geometry, sentinels, platform, polarity, hash constants, codec, index type, and capability level tables |
+| `LBJ-common-limits` | `common.contract.Limits` | `DEFAULT_VECTOR_CAPACITY` of `cmake/templates/system_config.h.in`, `BufferPoolConstants` of `src/include/common/constants.h`; otherwise JVM-specific | human-owned engine limits: vector capacity, memory limits, pool shares, timeouts |
 | `LBJ-common-types` | `common.contract.Types` | `src/include/common/types/types.h` (`LogicalTypeID`, `PhysicalTypeID`), `src/common/types/types.cpp` (`getFixedTypeSize`), `src/common/arrow/arrow_converter.cpp` (`setArrowFormat`) | human-owned type tables: native codes, names, physical mapping, widths, Arrow formats, support classes |
 | `LBJ-common-unsupported-feature-exception` | `common.UnsupportedFeatureException` | `src/include/common/exception` | one stable error type replaces the native exception taxonomy for unsupported paths |
 | `LBJ-common-validity` | `common.Validity` | null-mask handling of `src/include/common/vector/value_vector.h` | Arrow-polarity LSB-first utility; native null bits invert exactly once at import |
@@ -448,8 +451,7 @@ native counterpart to claim.
 | `LBJ-storage-csr-placeholders` | `storage.CsrPlaceholders` | unsupported CSR write/traversal surface of `src/include/storage` | deterministic refusals for recursive/path expansion, writes, checkpoint merging, index-backed access, multi-inner scans, relationship predicates, local rows, and update overlays before any page read or durable allocation |
 | `LBJ-storage-index` | `storage.StorageIndex` | `src/include/storage/index/index.h` (+ `hash_index.h`, `art_index.h`) | read-only native-shaped equality/range contract with mutation placeholders |
 | `LBJ-storage-index-info` | `storage.IndexInfo` | `IndexInfo` in `src/include/storage/index/index.h` | decoded declaration fields; metadata only |
-| `LBJ-storage-index-constraint-type` | `storage.IndexConstraintType` | `IndexConstraintType` in `src/include/storage/index/index.h` | PRIMARY and SECONDARY_NON_UNIQUE codes |
-| `LBJ-storage-index-definition-type` | `storage.IndexDefinitionType` | `IndexDefinitionType` in `src/include/storage/index/index.h` | BUILTIN and EXTENSION codes; extension unavailable |
+| `LBJ-storage-index-codes` | `storage.IndexCodes` | `IndexConstraintType`, `IndexDefinitionType`, and the builtin `IndexType` names of `src/include/storage/index/index.h`, `hash_index.h`, `art_index.h` | by-code and by-name lookups over the contract index tables; unknown codes are format errors |
 | `LBJ-storage-index-storage-info` | `storage.IndexStorageInfo` | `IndexStorageInfo` subclasses in `src/include/storage/index` | 8-byte HASH, 16-byte ART, opaque fallback |
 | `LBJ-storage-index-storage-entry` | `storage.IndexStorageEntry` | `IndexStorageEntry` in `src/include/storage/index/index.h` | component/page-range/size metadata |
 | `LBJ-storage-index-descriptor` | `storage.IndexDescriptor` | planner-facing facts derived from native index declarations | capability, modes, estimates, reasons |
@@ -479,7 +481,6 @@ native counterpart to claim.
 | `LBJ-storage-page-file` | `storage.PageFile` | read-only file access of `src/include/common/file_system/file_info.h` | positioned page reads with bounded, exactly-once leases; no raw-address or writable API |
 | `LBJ-storage-page-range` | `storage.PageRange` | `src/include/storage/page_range.h` | uint32 range with `INVALID_PAGE_IDX`; overflow rejected at construction |
 | `LBJ-storage-page-range-reader` | `storage.PageRangeReader` | native Serializer/Deserializer over checkpoint page ranges | bounded little-endian virtual stream over one header PageRange; no data-page access |
-| `LBJ-storage-system-config` | `storage.SystemConfig` | `CMakeLists.txt`, `cmake/templates/system_config.h.in` | pinned v0.21.1 geometry constants |
 | `LBJ-storage-spilling` | `storage.Spilling` | out-of-core paths of `src/include/storage/buffer_manager` | deferred: worker-local spill placeholder |
 | `LBJ-storage-table` | `storage.StorageTable` | `src/include/storage/table/table.h` | durable table |
 | `LBJ-storage-wal` | `storage.WriteAheadLog` | `src/include/storage/wal/wal.h` | durable WAL manager; the write side stays a placeholder |

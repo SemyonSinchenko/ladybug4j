@@ -5,6 +5,8 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
@@ -44,10 +46,10 @@ class PackedChildSlicesTest {
       // off-heap parent-position buffer.
       MemorySegment offsets = slices.prefixOffsets();
       assertTrue(offsets.isNative(), "the prefix buffer must be off-heap");
-      assertEquals(0L, offsets.getAtIndex(LeLayouts.LONG, 0));
-      assertEquals(2L, offsets.getAtIndex(LeLayouts.LONG, 1));
-      assertEquals(2L, offsets.getAtIndex(LeLayouts.LONG, 2));
-      assertEquals(3L, offsets.getAtIndex(LeLayouts.LONG, 3));
+      assertEquals(0L, offsets.getAtIndex(NativeLayouts.LE_LONG, 0));
+      assertEquals(2L, offsets.getAtIndex(NativeLayouts.LE_LONG, 1));
+      assertEquals(2L, offsets.getAtIndex(NativeLayouts.LE_LONG, 2));
+      assertEquals(3L, offsets.getAtIndex(NativeLayouts.LE_LONG, 3));
       slices.close();
       assertEquals(0, allocator.getAllocatedMemory());
     }
@@ -81,7 +83,7 @@ class PackedChildSlicesTest {
           PackedChildSlices.validate(new int[0], new long[] {0L}, 0, 8, governor, scope);
       assertEquals(0, slices.parentCount());
       assertEquals(0L, slices.childCount());
-      assertEquals(0L, slices.prefixOffsets().getAtIndex(LeLayouts.LONG, 0));
+      assertEquals(0L, slices.prefixOffsets().getAtIndex(NativeLayouts.LE_LONG, 0));
       slices.close();
       assertEquals(0, governor.metrics().snapshot().currentBytes());
     }
@@ -177,7 +179,7 @@ class PackedChildSlicesTest {
       assertThrows(IllegalStateException.class, () -> slices.validateConsistency(1));
 
       // Offsets rewritten behind the descriptor's back fail the re-check at publication.
-      slices.prefixOffsets().setAtIndex(LeLayouts.LONG, 2, 5L);
+      slices.prefixOffsets().setAtIndex(NativeLayouts.LE_LONG, 2, 5L);
       assertThrows(IllegalStateException.class, () -> slices.validateConsistency(2));
       slices.close();
       assertThrows(IllegalStateException.class, () -> slices.parentChildStart(0));
@@ -296,7 +298,7 @@ class PackedChildSlicesTest {
       chunk.reset(1);
       PackedSliceWriter writer = chunk.packedSliceWriter();
       assertThrows(
-          IllegalArgumentException.class, () -> writer.begin(1, VectorLayout.MAX_CAPACITY + 1));
+          IllegalArgumentException.class, () -> writer.begin(1, Limits.MAX_VECTOR_CAPACITY + 1));
       assertThrows(IllegalStateException.class, () -> writer.publish(1), "nothing was begun");
       assertEquals(null, chunk.state().packedSlices());
       write(writer, new int[] {0}, new long[] {0, 1}, 8);

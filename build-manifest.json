@@ -721,6 +721,14 @@
       },
       {
         "area": "common",
+        "contract": "Limits",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-common-limits",
+        "ownership": [],
+        "supportedScope": "engine-wide default vector capacity, memory limits, pool shares, and timeouts"
+      },
+      {
+        "area": "common",
         "contract": "LogicalType",
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-common-logical-type",
@@ -811,6 +819,24 @@
         "diagnosticId": "LBJ-common-memory-sizes",
         "ownership": [],
         "supportedScope": "checked add/multiply/alignment; overflow fails deterministically before allocation"
+      },
+      {
+        "area": "common",
+        "contract": "NativeFormat",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-common-native-format",
+        "ownership": [],
+        "supportedScope": "v0.21.1 storage version 47 format constants, platform, byte order, mask polarity, hash constants, and the codec, index type, and capability level tables"
+      },
+      {
+        "area": "common",
+        "contract": "NativeLayouts",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-common-native-layouts",
+        "ownership": [
+          "IMMUTABLE_PLAN"
+        ],
+        "supportedScope": "little-endian unaligned short, int, long, float, and double layouts derived from the contract byte order"
       },
       {
         "area": "common",
@@ -3136,7 +3162,7 @@
         "ownership": [
           "IMMUTABLE_PLAN"
         ],
-        "supportedScope": "v0.21.1 storage-version-47 header: LBUG magic, uint64 storage version 47, two uint32 page ranges, int128 database id, uint8 header format version 2, uint32 data-file page count (49 bytes total)"
+        "supportedScope": "v0.21.1 storage-version-47 header: LBUG magic, uint64 storage version 47, two uint32 page ranges, int128 database id, uint8 header format version 2, uint32 data-file page count (49 bytes total); v0.21.1 release geometry: 4096-byte pages, 2048-slot vectors, 131072-row node groups"
       },
       {
         "area": "storage",
@@ -3177,19 +3203,11 @@
       },
       {
         "area": "storage",
-        "contract": "IndexConstraintType",
+        "contract": "IndexCodes",
         "status": "IMPLEMENTED",
-        "diagnosticId": "LBJ-storage-index-constraint-type",
+        "diagnosticId": "LBJ-storage-index-codes",
         "ownership": [],
-        "supportedScope": "native PRIMARY=0 and SECONDARY_NON_UNIQUE=1 codes with checked conversion"
-      },
-      {
-        "area": "storage",
-        "contract": "IndexDefinitionType",
-        "status": "IMPLEMENTED",
-        "diagnosticId": "LBJ-storage-index-definition-type",
-        "ownership": [],
-        "supportedScope": "native BUILTIN=0 and EXTENSION=1 codes; extension indexes remain unavailable"
+        "supportedScope": "native IndexConstraintType and IndexDefinitionType codes and builtin index type names resolved against the contract tables; unknown codes fail as format errors"
       },
       {
         "area": "storage",
@@ -3494,14 +3512,6 @@
           "WORKER_LOCAL"
         ],
         "supportedScope": ""
-      },
-      {
-        "area": "storage",
-        "contract": "SystemConfig",
-        "status": "IMPLEMENTED",
-        "diagnosticId": "LBJ-storage-system-config",
-        "ownership": [],
-        "supportedScope": "v0.21.1 release geometry: 4096-byte pages, 2048-slot vectors, 131072-row node groups"
       },
       {
         "area": "storage",
@@ -4140,6 +4150,60 @@
         "status": "PARTIAL",
         "since": "06",
         "scope": "declared in catalog metadata; values are not read"
+      }
+    ],
+    "codecs": [
+      {
+        "name": "UNCOMPRESSED",
+        "nativeCode": 0,
+        "support": "DECODED",
+        "status": "IMPLEMENTED",
+        "since": "07",
+        "scope": "segment pages decode into vectors"
+      },
+      {
+        "name": "INTEGER_BITPACKING",
+        "nativeCode": 1,
+        "support": "DECODED",
+        "status": "IMPLEMENTED",
+        "since": "07",
+        "scope": "segment pages decode into vectors"
+      },
+      {
+        "name": "BOOLEAN_BITPACKING",
+        "nativeCode": 2,
+        "support": "DECODED",
+        "status": "IMPLEMENTED",
+        "since": "07",
+        "scope": "segment pages decode into vectors"
+      },
+      {
+        "name": "CONSTANT",
+        "nativeCode": 3,
+        "support": "DECODED",
+        "status": "IMPLEMENTED",
+        "since": "07",
+        "scope": "segment pages decode into vectors"
+      },
+      {
+        "name": "ALP",
+        "nativeCode": 4,
+        "support": "METADATA_ONLY",
+        "status": "PLACEHOLDER",
+        "since": "06",
+        "scope": "segment metadata decodes; pages are rejected before any read"
+      }
+    ],
+    "indexTypes": [
+      {
+        "name": "HASH",
+        "storageInfoBytes": 8,
+        "capability": "F2-HASH"
+      },
+      {
+        "name": "ART",
+        "storageInfoBytes": 16,
+        "capability": "F2-ART"
       }
     ]
   }

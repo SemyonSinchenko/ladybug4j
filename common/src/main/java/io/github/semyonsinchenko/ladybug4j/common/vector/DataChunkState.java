@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.common.vector;
 
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import java.lang.foreign.MemorySegment;
@@ -279,7 +280,8 @@ public final class DataChunkState {
         packedWriter.setParentPosition(i, packedSlices.parentPosition(i));
       }
       for (int i = 0; i <= parents; i++) {
-        packedWriter.setPrefixOffset(i, packedSlices.prefixOffsets().getAtIndex(LeLayouts.LONG, i));
+        packedWriter.setPrefixOffset(
+            i, packedSlices.prefixOffsets().getAtIndex(NativeLayouts.LE_LONG, i));
       }
       packedWriter.publish(packedSlices.childCount());
     } finally {

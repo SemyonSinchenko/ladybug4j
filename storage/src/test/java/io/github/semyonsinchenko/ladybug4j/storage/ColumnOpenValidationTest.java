@@ -8,6 +8,8 @@ import io.github.semyonsinchenko.ladybug4j.catalog.LogicalTypeFrame;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.Int128;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.SerializedLogicalType;
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat.CompressionType;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
@@ -24,7 +26,7 @@ import org.junit.jupiter.api.Test;
  */
 class ColumnOpenValidationTest {
 
-  private static final int INT64_PER_PAGE = SystemConfig.PAGE_SIZE / 8;
+  private static final int INT64_PER_PAGE = NativeFormat.PAGE_SIZE / 8;
 
   @Test
   void valueCountTheDataPagesCannotHoldIsRejected() {
@@ -56,13 +58,13 @@ class ColumnOpenValidationTest {
 
   @Test
   void nullBodyThePagesCannotHoldIsRejected() {
-    long values = SystemConfig.PAGE_SIZE * 8L + 1;
+    long values = NativeFormat.PAGE_SIZE * 8L + 1;
     long dataPages = (values + INT64_PER_PAGE - 1) / INT64_PER_PAGE;
     StorageMetadata.ColumnChunkMetadata nulls =
         new StorageMetadata.ColumnChunkMetadata(
             new PageRange(1, 1),
             values,
-            compression(Codecs.BOOLEAN_BITPACKING, 0, 1),
+            compression(CompressionType.BOOLEAN_BITPACKING.nativeCode(), 0, 1),
             "synthetic null chunk");
     FormatException failure =
         assertThrows(
@@ -78,7 +80,10 @@ class ColumnOpenValidationTest {
     long half = Long.MAX_VALUE / 2 + 1;
     StorageMetadata.ColumnChunkMetadata constant =
         new StorageMetadata.ColumnChunkMetadata(
-            PageRange.absent(), half, compression(Codecs.CONSTANT, 7, 7), "synthetic constant");
+            PageRange.absent(),
+            half,
+            compression(CompressionType.CONSTANT.nativeCode(), 7, 7),
+            "synthetic constant");
     StorageMetadata.ColumnChunk chunk =
         new StorageMetadata.ColumnChunk(
             true, List.of(data(constant, null), data(constant, null)), "synthetic chunk");
@@ -93,12 +98,18 @@ class ColumnOpenValidationTest {
         sub(
             type(LogicalTypeId.UINT32.nativeCode(), PhysicalTypeId.UINT32.nativeCode()),
             new StorageMetadata.ColumnChunkMetadata(
-                PageRange.absent(), 4, compression(Codecs.CONSTANT, 0, 0), "index"));
+                PageRange.absent(),
+                4,
+                compression(CompressionType.CONSTANT.nativeCode(), 0, 0),
+                "index"));
     StorageMetadata.ColumnChunkData offsets =
         sub(
             type(LogicalTypeId.UINT64.nativeCode(), PhysicalTypeId.UINT64.nativeCode()),
             new StorageMetadata.ColumnChunkMetadata(
-                PageRange.absent(), 1, compression(Codecs.CONSTANT, 0, 0), "offsets"));
+                PageRange.absent(),
+                1,
+                compression(CompressionType.CONSTANT.nativeCode(), 0, 0),
+                "offsets"));
     // Native DictionaryChunk writes the data body uncompressed; a bit-packed one must not be
     // copied as raw string bytes.
     StorageMetadata.ColumnChunkData bytes =
@@ -107,13 +118,16 @@ class ColumnOpenValidationTest {
             new StorageMetadata.ColumnChunkMetadata(
                 new PageRange(1, 1),
                 16,
-                compression(Codecs.INTEGER_BITPACKING, 0, 255),
+                compression(CompressionType.INTEGER_BITPACKING.nativeCode(), 0, 255),
                 "dictionary data"));
     StorageMetadata.ColumnChunkData body =
         new StorageMetadata.ColumnChunkData(
             SyntheticScanTable.STRING_TYPE,
             new StorageMetadata.ColumnChunkMetadata(
-                PageRange.absent(), 4, compression(Codecs.UNCOMPRESSED, 0, 0), "string body"),
+                PageRange.absent(),
+                4,
+                compression(CompressionType.UNCOMPRESSED.nativeCode(), 0, 0),
+                "string body"),
             true,
             null,
             new StorageMetadata.StringChunkData(index, offsets, bytes),
@@ -181,7 +195,10 @@ class ColumnOpenValidationTest {
 
   private static StorageMetadata.ColumnChunkMetadata metadata(long values, PageRange range) {
     return new StorageMetadata.ColumnChunkMetadata(
-        range, values, compression(Codecs.UNCOMPRESSED, 0, 0), "synthetic metadata");
+        range,
+        values,
+        compression(CompressionType.UNCOMPRESSED.nativeCode(), 0, 0),
+        "synthetic metadata");
   }
 
   private static StorageMetadata.CompressionMetadata compression(int code, long min, long max) {

@@ -1,6 +1,8 @@
 package io.github.semyonsinchenko.ladybug4j.common.vector;
 
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
 import java.lang.foreign.MemorySegment;
+import java.lang.foreign.ValueLayout;
 
 /**
  * A per-batch, validated view of one {@link ValueVector}: its layout, row window, and component
@@ -155,51 +157,51 @@ public final class VectorView {
   }
 
   public byte getByte(int row) {
-    return data.get(LeLayouts.BYTE, (long) base + row);
+    return data.get(ValueLayout.JAVA_BYTE, (long) base + row);
   }
 
   public void setByte(int row, byte value) {
-    data.set(LeLayouts.BYTE, (long) base + row, value);
+    data.set(ValueLayout.JAVA_BYTE, (long) base + row, value);
   }
 
   public short getShort(int row) {
-    return data.get(LeLayouts.SHORT, ((long) base + row) << 1);
+    return data.get(NativeLayouts.LE_SHORT, ((long) base + row) << 1);
   }
 
   public void setShort(int row, short value) {
-    data.set(LeLayouts.SHORT, ((long) base + row) << 1, value);
+    data.set(NativeLayouts.LE_SHORT, ((long) base + row) << 1, value);
   }
 
   public int getInt(int row) {
-    return data.get(LeLayouts.INT, ((long) base + row) << 2);
+    return data.get(NativeLayouts.LE_INT, ((long) base + row) << 2);
   }
 
   public void setInt(int row, int value) {
-    data.set(LeLayouts.INT, ((long) base + row) << 2, value);
+    data.set(NativeLayouts.LE_INT, ((long) base + row) << 2, value);
   }
 
   public long getLong(int row) {
-    return data.get(LeLayouts.LONG, ((long) base + row) << 3);
+    return data.get(NativeLayouts.LE_LONG, ((long) base + row) << 3);
   }
 
   public void setLong(int row, long value) {
-    data.set(LeLayouts.LONG, ((long) base + row) << 3, value);
+    data.set(NativeLayouts.LE_LONG, ((long) base + row) << 3, value);
   }
 
   public float getFloat(int row) {
-    return data.get(LeLayouts.FLOAT, ((long) base + row) << 2);
+    return data.get(NativeLayouts.LE_FLOAT, ((long) base + row) << 2);
   }
 
   public void setFloat(int row, float value) {
-    data.set(LeLayouts.FLOAT, ((long) base + row) << 2, value);
+    data.set(NativeLayouts.LE_FLOAT, ((long) base + row) << 2, value);
   }
 
   public double getDouble(int row) {
-    return data.get(LeLayouts.DOUBLE, ((long) base + row) << 3);
+    return data.get(NativeLayouts.LE_DOUBLE, ((long) base + row) << 3);
   }
 
   public void setDouble(int row, double value) {
-    data.set(LeLayouts.DOUBLE, ((long) base + row) << 3, value);
+    data.set(NativeLayouts.LE_DOUBLE, ((long) base + row) << 3, value);
   }
 
   /** The bit-packed Boolean value of view row {@code row}. */
@@ -218,28 +220,28 @@ public final class VectorView {
 
   /** The start byte offset of the UTF-8 value of view row {@code row} inside {@link #data()}. */
   public long utf8Start(int row) {
-    return offsets.get(LeLayouts.INT, ((long) base + row) << 2) & 0xFFFFFFFFL;
+    return offsets.get(NativeLayouts.LE_INT, ((long) base + row) << 2) & 0xFFFFFFFFL;
   }
 
   /** The end byte offset (exclusive) of the UTF-8 value of view row {@code row}. */
   public long utf8End(int row) {
-    return offsets.get(LeLayouts.INT, ((long) base + row + 1) << 2) & 0xFFFFFFFFL;
+    return offsets.get(NativeLayouts.LE_INT, ((long) base + row + 1) << 2) & 0xFFFFFFFFL;
   }
 
   /** The table-ID component of the internal ID at view row {@code row}. */
   public long tableIdAt(int row) {
-    return tableIds.get(LeLayouts.LONG, ((long) base + row) << 3);
+    return tableIds.get(NativeLayouts.LE_LONG, ((long) base + row) << 3);
   }
 
   /** The offset component of the internal ID at view row {@code row}. */
   public long offsetAt(int row) {
-    return idOffsets.get(LeLayouts.LONG, ((long) base + row) << 3);
+    return idOffsets.get(NativeLayouts.LE_LONG, ((long) base + row) << 3);
   }
 
   /** Stores both struct-of-arrays components of the internal ID at view row {@code row}. */
   public void setId(int row, long tableId, long offset) {
     long byteOffset = ((long) base + row) << 3;
-    tableIds.set(LeLayouts.LONG, byteOffset, tableId);
-    idOffsets.set(LeLayouts.LONG, byteOffset, offset);
+    tableIds.set(NativeLayouts.LE_LONG, byteOffset, tableId);
+    idOffsets.set(NativeLayouts.LE_LONG, byteOffset, offset);
   }
 }

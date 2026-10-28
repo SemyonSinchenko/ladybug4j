@@ -4,6 +4,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.InternalId;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
@@ -59,7 +61,7 @@ class CsrHeaderAccessTest {
                 false,
                 segment.metadata(),
                 "test");
-        long perPage = codec.numValuesPerPage(SystemConfig.PAGE_SIZE);
+        long perPage = codec.numValuesPerPage(NativeFormat.PAGE_SIZE);
         return segment.metadata().pageRange().startPageIdx() + (int) ((position - start) / perPage);
       }
       start += segment.numValues();
@@ -129,9 +131,8 @@ class CsrHeaderAccessTest {
                     mask,
                     governor,
                     scope);
-        DataChunk boundChunk =
-            DataChunk.create(SystemConfig.DEFAULT_VECTOR_CAPACITY, governor, scope);
-        DataChunk out = DataChunk.create(SystemConfig.DEFAULT_VECTOR_CAPACITY, governor, scope)) {
+        DataChunk boundChunk = DataChunk.create(Limits.DEFAULT_VECTOR_CAPACITY, governor, scope);
+        DataChunk out = DataChunk.create(Limits.DEFAULT_VECTOR_CAPACITY, governor, scope)) {
       out.setVector(
           0,
           ValueVector.allocate(
@@ -146,7 +147,7 @@ class CsrHeaderAccessTest {
 
   @Test
   void denseBoundBatchReadsEachTouchedHeaderPageOnce() {
-    int[] nodes = new int[SystemConfig.DEFAULT_VECTOR_CAPACITY];
+    int[] nodes = new int[Limits.DEFAULT_VECTOR_CAPACITY];
     for (int i = 0; i < nodes.length; i++) {
       nodes[i] = 500 + i;
     }

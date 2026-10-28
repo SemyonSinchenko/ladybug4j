@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.codegen.runtime;
 
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionForm;
 import io.github.semyonsinchenko.ladybug4j.common.vector.Validity;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.ScalarFunctions;
@@ -10,8 +11,6 @@ import io.github.semyonsinchenko.ladybug4j.function.string.StringKernelPolicy;
 import io.github.semyonsinchenko.ladybug4j.function.string.StringKernels;
 import io.github.semyonsinchenko.ladybug4j.function.string.Utf8Constant;
 import java.lang.foreign.MemorySegment;
-import java.lang.foreign.ValueLayout;
-import java.nio.ByteOrder;
 
 /**
  * The stage-08 byte-string semantics of generated stages. Per-row helpers are static: equality and
@@ -30,9 +29,6 @@ public final class StringOps {
 
   /** The string-template ABI version; part of every cache key. */
   public static final int VERSION = 1;
-
-  private static final ValueLayout.OfInt INT_LE =
-      ValueLayout.JAVA_INT_UNALIGNED.withOrder(ByteOrder.LITTLE_ENDIAN);
 
   private final StringKernelPolicy policy;
   private final StringKernelPolicy.MachineFacts machine;
@@ -76,8 +72,8 @@ public final class StringOps {
         long valid = Validity.countSetBits(validity, base, (long) base + end);
         nullPercent = (int) ((end - valid) * 100L / end);
       }
-      long first = offsets.get(INT_LE, (long) base << 2) & 0xFFFFFFFFL;
-      long last = offsets.get(INT_LE, ((long) base + end) << 2) & 0xFFFFFFFFL;
+      long first = offsets.get(NativeLayouts.LE_INT, (long) base << 2) & 0xFFFFFFFFL;
+      long last = offsets.get(NativeLayouts.LE_INT, ((long) base + end) << 2) & 0xFFFFFFFFL;
       meanLength = (int) ((last - first) / end);
     }
     int selectedPercent = domain == 0 ? 100 : (int) (selected * 100L / domain);
@@ -174,8 +170,8 @@ public final class StringOps {
    */
   static long start(MemorySegment data, MemorySegment offsets, int base, int row) {
     long index = (long) base + row;
-    long start = offsets.get(INT_LE, index << 2) & 0xFFFFFFFFL;
-    long end = offsets.get(INT_LE, (index + 1) << 2) & 0xFFFFFFFFL;
+    long start = offsets.get(NativeLayouts.LE_INT, index << 2) & 0xFFFFFFFFL;
+    long end = offsets.get(NativeLayouts.LE_INT, (index + 1) << 2) & 0xFFFFFFFFL;
     if (start > end || end > data.byteSize() || end - start > Integer.MAX_VALUE) {
       throw new IllegalStateException(
           "UTF-8 offsets ["
@@ -192,7 +188,7 @@ public final class StringOps {
   }
 
   static int length(MemorySegment offsets, int base, int row, long start) {
-    long end = offsets.get(INT_LE, ((long) base + row + 1) << 2) & 0xFFFFFFFFL;
+    long end = offsets.get(NativeLayouts.LE_INT, ((long) base + row + 1) << 2) & 0xFFFFFFFFL;
     return (int) (end - start);
   }
 }

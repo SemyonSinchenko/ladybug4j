@@ -1,5 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.catalog;
 
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
+
 /**
  * Catalog entry identifier (native {@code oid_t}).
  *
@@ -14,12 +16,9 @@ package io.github.semyonsinchenko.ladybug4j.catalog;
  */
 public record CatalogEntryId(long value) implements Comparable<CatalogEntryId> {
 
-  /** Native {@code UINT64_MAX} sentinel, represented as the signed {@code long} {@code -1}. */
-  public static final long INVALID = -1L;
-
   /** The invalid catalog entry identifier. */
   public static CatalogEntryId invalid() {
-    return new CatalogEntryId(INVALID);
+    return new CatalogEntryId(NativeFormat.INVALID_ID);
   }
 
   /**
@@ -32,7 +31,7 @@ public record CatalogEntryId(long value) implements Comparable<CatalogEntryId> {
 
   /** Whether this identifier is the native invalid sentinel. */
   public boolean isInvalid() {
-    return value == INVALID;
+    return value == NativeFormat.INVALID_ID;
   }
 
   /** Unsigned comparison, matching native {@code oid_t} ordering. */

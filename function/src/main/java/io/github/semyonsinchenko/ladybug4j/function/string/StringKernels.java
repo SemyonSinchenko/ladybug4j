@@ -1,15 +1,12 @@
 package io.github.semyonsinchenko.ladybug4j.function.string;
 
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
-import java.nio.ByteOrder;
 
 /** Allocation-free scalar byte semantics matching Ladybug v0.21.1 string operations. */
 public final class StringKernels {
-  public static final long NULL_HASH = -1L;
-  private static final long COMBINE_MULTIPLIER = 0xbf58476d1ce4e5b9L;
-  private static final ValueLayout.OfLong LE_LONG =
-      ValueLayout.JAVA_LONG_UNALIGNED.withOrder(ByteOrder.LITTLE_ENDIAN);
 
   private StringKernels() {}
 
@@ -115,7 +112,7 @@ public final class StringKernels {
   }
 
   public static long hash(boolean isNull, ByteStringView value) {
-    return isNull ? NULL_HASH : hash(value);
+    return isNull ? NativeFormat.HASH_NULL : hash(value);
   }
 
   public static long hash(
@@ -124,7 +121,7 @@ public final class StringKernels {
     long result = 0;
     int position = 0;
     while (position + 8 <= length) {
-      long block = bytes.get(LE_LONG, offset + position);
+      long block = bytes.get(NativeLayouts.LE_LONG, offset + position);
       result = combineHashScalar(result, murmurHash64(block));
       position += 8;
     }
@@ -140,14 +137,14 @@ public final class StringKernels {
   }
 
   public static long combineHashScalar(long left, long right) {
-    return left * COMBINE_MULTIPLIER ^ right;
+    return left * NativeFormat.HASH_COMBINE_MULTIPLIER ^ right;
   }
 
   public static long murmurHash64(long value) {
     value ^= value >>> 32;
-    value *= 0xd6e8feb86659fd93L;
+    value *= NativeFormat.MURMUR64_MULTIPLIER;
     value ^= value >>> 32;
-    value *= 0xd6e8feb86659fd93L;
+    value *= NativeFormat.MURMUR64_MULTIPLIER;
     value ^= value >>> 32;
     return value;
   }

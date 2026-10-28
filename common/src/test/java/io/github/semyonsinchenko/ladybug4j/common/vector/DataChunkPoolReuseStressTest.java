@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.InternalId;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
@@ -28,7 +29,7 @@ class DataChunkPoolReuseStressTest {
   void defaultCapacityStressKeepsAllocationBoundedAcrossFormsAndSlices(SegmentLifetimeMode mode) {
     try (MemoryScope scope = MemoryScope.create("stress", ScopeRole.WORKER)) {
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics(), mode);
-      int capacity = VectorLayout.DEFAULT_CAPACITY;
+      int capacity = Limits.DEFAULT_VECTOR_CAPACITY;
       DataChunkPool pool = DataChunkPool.create("chunks", 1, capacity, governor, scope);
       pool.defineShape(
           List.of(

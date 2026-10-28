@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.common.memory;
 
+import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
@@ -18,8 +19,6 @@ import java.util.concurrent.atomic.AtomicLong;
  * EXECUTION_GLOBAL}).
  */
 public final class MemoryGovernor {
-
-  private static final long MAX_CREDIT_CHUNK_BYTES = 1L << 20;
 
   private final long limitBytes;
   private final MemoryMetrics metrics;
@@ -135,7 +134,7 @@ public final class MemoryGovernor {
    * Credit chunk size for {@link WorkerMemoryCredit}: at most 1 MiB and a sixteenth of the limit.
    */
   long creditChunkBytes() {
-    return Math.min(MAX_CREDIT_CHUNK_BYTES, limitBytes >>> 4);
+    return Math.min(Limits.WORKER_CREDIT_CHUNK_BYTES, limitBytes >>> 4);
   }
 
   /**

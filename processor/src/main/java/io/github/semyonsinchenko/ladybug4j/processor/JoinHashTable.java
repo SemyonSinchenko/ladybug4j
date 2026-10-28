@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.processor;
 
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
 import io.github.semyonsinchenko.ladybug4j.common.memory.BufferLease;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryOwner;
@@ -243,11 +244,11 @@ final class JoinHashTable implements OperatorSharedState {
       for (int local = 0; local < chunkRowsUsed; local++) {
         int row = (c << chunkShift) | local;
         long index = keyOffset(0, row) - minOffset;
-        if (array.getAtIndex(SelectionEdits.LE_INT, index) != 0) {
+        if (array.getAtIndex(NativeLayouts.LE_INT, index) != 0) {
           releaseStructure();
           return false;
         }
-        array.setAtIndex(SelectionEdits.LE_INT, index, row + 1);
+        array.setAtIndex(NativeLayouts.LE_INT, index, row + 1);
       }
     }
     direct = array;
@@ -266,16 +267,15 @@ final class JoinHashTable implements OperatorSharedState {
       int chunkRowsUsed = rowsIn(c);
       for (int local = 0; local < chunkRowsUsed; local++) {
         int row = (c << chunkShift) | local;
-        long hash = control.get(SelectionEdits.LE_LONG, hashBase + ((long) local << 3));
+        long hash = control.get(NativeLayouts.LE_LONG, hashBase + ((long) local << 3));
         long slot = hash & slotMask;
-        long word = table.getAtIndex(SelectionEdits.LE_LONG, slot);
+        long word = table.getAtIndex(NativeLayouts.LE_LONG, slot);
         if (uniqueKeys) {
           requireNewKey(row, hash, (int) (word & HEAD_MASK) - 1);
         }
-        control.set(
-            SelectionEdits.LE_INT, nextBase + ((long) local << 2), (int) (word & HEAD_MASK));
+        control.set(NativeLayouts.LE_INT, nextBase + ((long) local << 2), (int) (word & HEAD_MASK));
         long tag = 1L << (TAG_BASE + (int) (hash >>> 60));
-        table.setAtIndex(SelectionEdits.LE_LONG, slot, (word & ~HEAD_MASK) | tag | (row + 1L));
+        table.setAtIndex(NativeLayouts.LE_LONG, slot, (word & ~HEAD_MASK) | tag | (row + 1L));
       }
     }
     directory = table;
@@ -347,7 +347,7 @@ final class JoinHashTable implements OperatorSharedState {
 
   /** The head row of the chain {@code hash} maps to, or -1 when the tag filter rejects it. */
   int head(long hash) {
-    long word = directory.getAtIndex(SelectionEdits.LE_LONG, hash & slotMask);
+    long word = directory.getAtIndex(NativeLayouts.LE_LONG, hash & slotMask);
     if (((word >>> (TAG_BASE + (int) (hash >>> 60))) & 1L) == 0) {
       return -1;
     }
@@ -356,13 +356,13 @@ final class JoinHashTable implements OperatorSharedState {
 
   /** The raw directory word {@code hash} maps to; a diagnostic for directory tests. */
   long slotWord(long hash) {
-    return directory.getAtIndex(SelectionEdits.LE_LONG, hash & slotMask);
+    return directory.getAtIndex(NativeLayouts.LE_LONG, hash & slotMask);
   }
 
   /** The next row on {@code row}'s chain, or -1. */
   int next(int row) {
     return controls[row >>> chunkShift].get(
-            SelectionEdits.LE_INT, nextBase + ((long) (row & chunkMask) << 2))
+            NativeLayouts.LE_INT, nextBase + ((long) (row & chunkMask) << 2))
         - 1;
   }
 
@@ -372,23 +372,23 @@ final class JoinHashTable implements OperatorSharedState {
     if (tableId != directTableId || index < 0 || index >= directRange) {
       return -1;
     }
-    return direct.getAtIndex(SelectionEdits.LE_INT, index) - 1;
+    return direct.getAtIndex(NativeLayouts.LE_INT, index) - 1;
   }
 
   long hash(int row) {
     return controls[row >>> chunkShift].get(
-        SelectionEdits.LE_LONG, hashBase + ((long) (row & chunkMask) << 3));
+        NativeLayouts.LE_LONG, hashBase + ((long) (row & chunkMask) << 3));
   }
 
   long keyTableId(int key, int row) {
     return controls[row >>> chunkShift].get(
-        SelectionEdits.LE_LONG,
+        NativeLayouts.LE_LONG,
         keyTablesBase + (((long) key << chunkShift) + (row & chunkMask)) * Long.BYTES);
   }
 
   long keyOffset(int key, int row) {
     return controls[row >>> chunkShift].get(
-        SelectionEdits.LE_LONG,
+        NativeLayouts.LE_LONG,
         keyOffsetsBase + (((long) key << chunkShift) + (row & chunkMask)) * Long.BYTES);
   }
 
@@ -404,13 +404,13 @@ final class JoinHashTable implements OperatorSharedState {
 
   long listStart(int group, int row) {
     return controls[row >>> chunkShift].get(
-        SelectionEdits.LE_LONG,
+        NativeLayouts.LE_LONG,
         listStartBase + (((long) group << chunkShift) + (row & chunkMask)) * Long.BYTES);
   }
 
   int listCount(int group, int row) {
     return controls[row >>> chunkShift].get(
-        SelectionEdits.LE_INT,
+        NativeLayouts.LE_INT,
         listCountBase + (((long) group << chunkShift) + (row & chunkMask)) * Integer.BYTES);
   }
 
@@ -565,19 +565,19 @@ final class JoinHashTable implements OperatorSharedState {
             long keyTable = keys[k].tableIdAt(position);
             long keyOffset = keys[k].offsetAt(position);
             long at = (((long) k << table.chunkShift) + local) * Long.BYTES;
-            control.set(SelectionEdits.LE_LONG, table.keyTablesBase + at, keyTable);
-            control.set(SelectionEdits.LE_LONG, table.keyOffsetsBase + at, keyOffset);
+            control.set(NativeLayouts.LE_LONG, table.keyTablesBase + at, keyTable);
+            control.set(NativeLayouts.LE_LONG, table.keyOffsetsBase + at, keyOffset);
             if (k == 0) {
               track(keyTable, keyOffset);
             }
           }
-          control.set(SelectionEdits.LE_LONG, table.hashBase + (local << 3), hashes.getLong(tuple));
+          control.set(NativeLayouts.LE_LONG, table.hashBase + (local << 3), hashes.getLong(tuple));
           for (int g = 0; g < listStarts.length; g++) {
             long at = ((long) g << table.chunkShift) + local;
             control.set(
-                SelectionEdits.LE_LONG, table.listStartBase + at * Long.BYTES, listStarts[g]);
+                NativeLayouts.LE_LONG, table.listStartBase + at * Long.BYTES, listStarts[g]);
             control.set(
-                SelectionEdits.LE_INT, table.listCountBase + at * Integer.BYTES, listCounts[g]);
+                NativeLayouts.LE_INT, table.listCountBase + at * Integer.BYTES, listCounts[g]);
           }
         }
         for (int c = 0; c < payloadViews.length; c++) {

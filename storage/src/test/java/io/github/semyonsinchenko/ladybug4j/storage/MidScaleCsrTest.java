@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.InternalId;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
@@ -44,7 +45,7 @@ class MidScaleCsrTest {
 
   private Expansion expand(
       MidScaleFixtures.Opened opened, RelTable table, RelDirection direction, long[] nodes) {
-    return expand(opened, table, direction, nodes, SystemConfig.DEFAULT_VECTOR_CAPACITY);
+    return expand(opened, table, direction, nodes, Limits.DEFAULT_VECTOR_CAPACITY);
   }
 
   /** Expands {@code nodes} in bound batches of at most {@code boundBatch} parents. */
@@ -66,8 +67,8 @@ class MidScaleCsrTest {
     try (RelTableScanState scan =
             table.scan(
                 opened.file().acquireReadSnapshot(), direction, projection, governor, scope);
-        DataChunk bound = DataChunk.create(SystemConfig.DEFAULT_VECTOR_CAPACITY, governor, scope);
-        DataChunk out = DataChunk.create(SystemConfig.DEFAULT_VECTOR_CAPACITY, governor, scope)) {
+        DataChunk bound = DataChunk.create(Limits.DEFAULT_VECTOR_CAPACITY, governor, scope);
+        DataChunk out = DataChunk.create(Limits.DEFAULT_VECTOR_CAPACITY, governor, scope)) {
       ValueVector ids =
           ValueVector.allocate(
               VectorLayout.internalId(), bound.capacity(), bound.state(), governor, scope);
@@ -199,10 +200,9 @@ class MidScaleCsrTest {
                   MidScaleFixtures.checksum(set, "degreeChecksum"),
                   degreeChecksum,
                   setWhere + " degree checksum");
-              if (setName.equals("hub")
-                  && expansion.children() > SystemConfig.DEFAULT_VECTOR_CAPACITY) {
+              if (setName.equals("hub") && expansion.children() > Limits.DEFAULT_VECTOR_CAPACITY) {
                 assertTrue(expansion.batches() > 1, setWhere + " spans several batches");
-                assertEquals(SystemConfig.DEFAULT_VECTOR_CAPACITY, expansion.maxBatch());
+                assertEquals(Limits.DEFAULT_VECTOR_CAPACITY, expansion.maxBatch());
                 hubsSpanningBatches++;
               }
             }
@@ -217,7 +217,7 @@ class MidScaleCsrTest {
   void stridedBoundBatchesSpanningSeveralHeaderWindowsMatchSingleParentExpansion() {
     // Every second node: each 2,048-parent bound batch spans 4,095 node offsets, so the dense
     // header path decodes two windows per batch and maps parents into both.
-    long[] strided = new long[2 * SystemConfig.DEFAULT_VECTOR_CAPACITY];
+    long[] strided = new long[2 * Limits.DEFAULT_VECTOR_CAPACITY];
     for (int i = 0; i < strided.length; i++) {
       strided[i] = 2L * i;
     }

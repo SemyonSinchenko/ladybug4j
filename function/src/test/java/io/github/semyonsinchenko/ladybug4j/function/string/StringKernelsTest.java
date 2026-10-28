@@ -2,6 +2,7 @@ package io.github.semyonsinchenko.ladybug4j.function.string;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import java.lang.foreign.MemorySegment;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -42,7 +43,7 @@ class StringKernelsTest {
           Long.parseUnsignedLong(longFieldText(line, "hash")), hash(bytes), "length=" + length);
     }
     assertEquals(0x73d06351edd60aacL, hash("🙂".getBytes(StandardCharsets.UTF_8)));
-    assertEquals(StringKernels.NULL_HASH, StringKernels.hash(true, null));
+    assertEquals(NativeFormat.HASH_NULL, StringKernels.hash(true, null));
   }
 
   @Test

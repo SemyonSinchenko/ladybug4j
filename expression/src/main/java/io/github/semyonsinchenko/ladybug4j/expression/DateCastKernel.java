@@ -1,12 +1,11 @@
 package io.github.semyonsinchenko.ladybug4j.expression;
 
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.DateParser;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.FunctionConversionException;
 import java.lang.foreign.MemorySegment;
-import java.lang.foreign.ValueLayout;
-import java.nio.ByteOrder;
 
 /**
  * Native string-to-date conversion ({@code Date::fromCString}) through {@link
@@ -15,11 +14,6 @@ import java.nio.ByteOrder;
  * unparsable value aborts the batch with its native message and position.
  */
 final class DateCastKernel implements Kernel {
-
-  private static final ValueLayout.OfInt INT_LE =
-      ValueLayout.JAVA_INT_UNALIGNED.withOrder(ByteOrder.LITTLE_ENDIAN);
-  private static final ValueLayout.OfLong LONG_LE =
-      ValueLayout.JAVA_LONG_UNALIGNED.withOrder(ByteOrder.LITTLE_ENDIAN);
 
   @Override
   public void execute(
@@ -36,14 +30,14 @@ final class DateCastKernel implements Kernel {
         MemorySegment positions = selection.positionsSegment();
         int count = (int) selection.selectedCount();
         for (int i = 0; i < count; i++) {
-          castAt(positions.get(INT_LE, (long) i << 2), input, out, source);
+          castAt(positions.get(NativeLayouts.LE_INT, (long) i << 2), input, out, source);
         }
       }
       case BITMASK -> {
         MemorySegment words = selection.bitmaskWords();
         int wordCount = (int) ((selection.domainCount() + 63L) >>> 6);
         for (int w = 0; w < wordCount; w++) {
-          long word = words.get(LONG_LE, (long) w << 3);
+          long word = words.get(NativeLayouts.LE_LONG, (long) w << 3);
           while (word != 0) {
             int position = (w << 6) + Long.numberOfTrailingZeros(word);
             word &= word - 1;

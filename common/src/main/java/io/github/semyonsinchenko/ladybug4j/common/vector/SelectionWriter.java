@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.common.vector;
 
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
 import java.lang.foreign.MemorySegment;
 
 /**
@@ -65,7 +66,7 @@ public final class SelectionWriter {
     MemorySegment buffer = begin(SelectionForm.BITMASK, rowDomain, rowDomain);
     long words = (rowDomain + 63L) >>> 6;
     for (long word = 0; word < words; word++) {
-      buffer.set(LeLayouts.LONG, word << 3, 0L);
+      buffer.set(NativeLayouts.LE_LONG, word << 3, 0L);
     }
     return buffer;
   }
@@ -86,7 +87,7 @@ public final class SelectionWriter {
     }
     int previous = -1;
     for (int i = 0; i < count; i++) {
-      int position = buffer.get(LeLayouts.INT, (long) i << 2);
+      int position = buffer.get(NativeLayouts.LE_INT, (long) i << 2);
       if (position <= previous || position >= pendingDomain) {
         throw invalidPosition(i, previous, position);
       }
@@ -107,17 +108,20 @@ public final class SelectionWriter {
     int tailBits = pendingDomain & 63;
     if (tailBits != 0) {
       long last = (words - 1) << 3;
-      buffer.set(LeLayouts.LONG, last, buffer.get(LeLayouts.LONG, last) & ((1L << tailBits) - 1));
+      buffer.set(
+          NativeLayouts.LE_LONG,
+          last,
+          buffer.get(NativeLayouts.LE_LONG, last) & ((1L << tailBits) - 1));
     }
     long selected = 0;
     for (long word = 0; word < words; word++) {
-      selected += Long.bitCount(buffer.get(LeLayouts.LONG, word << 3));
+      selected += Long.bitCount(buffer.get(NativeLayouts.LE_LONG, word << 3));
     }
     // Words past the domain belong to the scratch buffer, not the selection: keep them zero so
     // whole-buffer readers see no stale bits.
     long storedWords = buffer.byteSize() >>> 3;
     for (long word = words; word < storedWords; word++) {
-      buffer.set(LeLayouts.LONG, word << 3, 0L);
+      buffer.set(NativeLayouts.LE_LONG, word << 3, 0L);
     }
     state.installWrittenSelection(SelectionForm.BITMASK, selected, pendingDomain);
   }

@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryLimitExceededException;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
@@ -128,7 +129,7 @@ class IndexMetricsTest {
         if (type.equals("HASH")) {
           RebuiltHashIndex.Builder builder =
               RebuiltHashIndex.builder(
-                  info, IndexKeyType.INT64, rows, scope, new IndexMetrics(), memory);
+                  info, IndexKeyEncoding.INT64, rows, scope, new IndexMetrics(), memory);
           for (int row = 0; row < rows; row++) {
             key.setLong(0, row * 7919L);
             builder.add(key, 0, row);
@@ -137,14 +138,14 @@ class IndexMetricsTest {
         } else {
           RebuiltOrderedIndex.Builder builder =
               RebuiltOrderedIndex.builder(
-                  info, IndexKeyType.INT64, rows, scope, new IndexMetrics(), memory);
+                  info, IndexKeyEncoding.INT64, rows, scope, new IndexMetrics(), memory);
           for (int row = 0; row < rows; row++) {
             key.setLong(0, row * 7919L);
             builder.add(key, 0, row);
           }
           built = builder.build();
         }
-        long estimate = IndexMetadataReader.rebuildEstimate(rows, type, IndexKeyType.INT64);
+        long estimate = IndexMetadataReader.rebuildEstimate(rows, type, IndexKeyEncoding.INT64);
         long peak = memoryMetrics.highWaterBytes();
         assertTrue(peak <= estimate, type + " peak " + peak + " exceeds estimate " + estimate);
         assertTrue(peak * 3 >= estimate, type + " estimate " + estimate + " is loose: " + peak);
@@ -159,7 +160,7 @@ class IndexMetricsTest {
     MemoryGovernor governor = new MemoryGovernor(1L << 20, new MemoryMetrics());
     long before = governor.outstandingBytes();
     IndexReadContext context = new IndexReadContext(governor);
-    assertTrue(context.reservedBytes() > SystemConfig.PAGE_SIZE);
+    assertTrue(context.reservedBytes() > NativeFormat.PAGE_SIZE);
     assertEquals(before + context.reservedBytes(), governor.outstandingBytes());
     context.close();
     context.close();

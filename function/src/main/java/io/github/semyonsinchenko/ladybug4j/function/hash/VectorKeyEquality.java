@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.function.hash;
 
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.vector.Validity;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
@@ -7,8 +8,6 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import io.github.semyonsinchenko.ladybug4j.function.string.StringKernels;
 import java.lang.foreign.MemorySegment;
-import java.lang.foreign.ValueLayout;
-import java.nio.ByteOrder;
 
 /**
  * Native key equality of Ladybug {@code v0.21.1} for the benchmark key types, over position pairs:
@@ -25,11 +24,6 @@ import java.nio.ByteOrder;
  * <p>Lifetime: stateless utility.
  */
 public final class VectorKeyEquality {
-
-  private static final ValueLayout.OfInt INT_LE =
-      ValueLayout.JAVA_INT_UNALIGNED.withOrder(ByteOrder.LITTLE_ENDIAN);
-  private static final ValueLayout.OfLong LONG_LE =
-      ValueLayout.JAVA_LONG_UNALIGNED.withOrder(ByteOrder.LITTLE_ENDIAN);
 
   private VectorKeyEquality() {}
 
@@ -94,7 +88,7 @@ public final class VectorKeyEquality {
           side + " positions hold fewer than " + pairs + " int32 entries");
     }
     for (int i = 0; i < pairs; i++) {
-      int position = positions.get(INT_LE, (long) i << 2);
+      int position = positions.get(NativeLayouts.LE_INT, (long) i << 2);
       if (position < 0 || position >= rows) {
         throw new IllegalArgumentException(
             side + " position " + position + " at pair " + i + " outside [0, " + rows + ")");
@@ -134,8 +128,8 @@ public final class VectorKeyEquality {
     int leftBase = left.base();
     int rightBase = right.base();
     for (int i = 0; i < pairs; i++) {
-      int l = leftPositions.get(INT_LE, (long) i << 2);
-      int r = rightPositions.get(INT_LE, (long) i << 2);
+      int l = leftPositions.get(NativeLayouts.LE_INT, (long) i << 2);
+      int r = rightPositions.get(NativeLayouts.LE_INT, (long) i << 2);
       int outcome =
           nullOutcome(
               isNull(leftNullable, leftValidity, leftBase, l),
@@ -167,8 +161,8 @@ public final class VectorKeyEquality {
     int leftBase = left.base();
     int rightBase = right.base();
     for (int i = 0; i < pairs; i++) {
-      int l = leftPositions.get(INT_LE, (long) i << 2);
-      int r = rightPositions.get(INT_LE, (long) i << 2);
+      int l = leftPositions.get(NativeLayouts.LE_INT, (long) i << 2);
+      int r = rightPositions.get(NativeLayouts.LE_INT, (long) i << 2);
       int outcome =
           nullOutcome(
               isNull(leftNullable, leftValidity, leftBase, l),
@@ -177,8 +171,8 @@ public final class VectorKeyEquality {
       out.setBoolean(
           i,
           outcome < 0
-              ? leftData.get(LONG_LE, ((long) leftBase + l) << 3)
-                  == rightData.get(LONG_LE, ((long) rightBase + r) << 3)
+              ? leftData.get(NativeLayouts.LE_LONG, ((long) leftBase + l) << 3)
+                  == rightData.get(NativeLayouts.LE_LONG, ((long) rightBase + r) << 3)
               : outcome == 1);
     }
   }
@@ -200,8 +194,8 @@ public final class VectorKeyEquality {
     int leftBase = left.base();
     int rightBase = right.base();
     for (int i = 0; i < pairs; i++) {
-      int l = leftPositions.get(INT_LE, (long) i << 2);
-      int r = rightPositions.get(INT_LE, (long) i << 2);
+      int l = leftPositions.get(NativeLayouts.LE_INT, (long) i << 2);
+      int r = rightPositions.get(NativeLayouts.LE_INT, (long) i << 2);
       int outcome =
           nullOutcome(
               isNull(leftNullable, leftValidity, leftBase, l),
@@ -210,8 +204,8 @@ public final class VectorKeyEquality {
       out.setBoolean(
           i,
           outcome < 0
-              ? leftData.get(INT_LE, ((long) leftBase + l) << 2)
-                  == rightData.get(INT_LE, ((long) rightBase + r) << 2)
+              ? leftData.get(NativeLayouts.LE_INT, ((long) leftBase + l) << 2)
+                  == rightData.get(NativeLayouts.LE_INT, ((long) rightBase + r) << 2)
               : outcome == 1);
     }
   }
@@ -233,8 +227,8 @@ public final class VectorKeyEquality {
     int leftBase = left.base();
     int rightBase = right.base();
     for (int i = 0; i < pairs; i++) {
-      int l = leftPositions.get(INT_LE, (long) i << 2);
-      int r = rightPositions.get(INT_LE, (long) i << 2);
+      int l = leftPositions.get(NativeLayouts.LE_INT, (long) i << 2);
+      int r = rightPositions.get(NativeLayouts.LE_INT, (long) i << 2);
       int outcome =
           nullOutcome(
               isNull(leftNullable, leftValidity, leftBase, l),
@@ -286,8 +280,8 @@ public final class VectorKeyEquality {
     int leftBase = left.base();
     int rightBase = right.base();
     for (int i = 0; i < pairs; i++) {
-      int l = leftPositions.get(INT_LE, (long) i << 2);
-      int r = rightPositions.get(INT_LE, (long) i << 2);
+      int l = leftPositions.get(NativeLayouts.LE_INT, (long) i << 2);
+      int r = rightPositions.get(NativeLayouts.LE_INT, (long) i << 2);
       int outcome =
           nullOutcome(
               isNull(leftNullable, leftValidity, leftBase, l),
@@ -298,8 +292,10 @@ public final class VectorKeyEquality {
       out.setBoolean(
           i,
           outcome < 0
-              ? leftTables.get(LONG_LE, leftByte) == rightTables.get(LONG_LE, rightByte)
-                  && leftOffsets.get(LONG_LE, leftByte) == rightOffsets.get(LONG_LE, rightByte)
+              ? leftTables.get(NativeLayouts.LE_LONG, leftByte)
+                      == rightTables.get(NativeLayouts.LE_LONG, rightByte)
+                  && leftOffsets.get(NativeLayouts.LE_LONG, leftByte)
+                      == rightOffsets.get(NativeLayouts.LE_LONG, rightByte)
               : outcome == 1);
     }
   }

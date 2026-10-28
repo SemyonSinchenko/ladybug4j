@@ -3,6 +3,7 @@ package io.github.semyonsinchenko.ladybug4j.storage;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
@@ -20,9 +21,9 @@ class IndexKeyCodecTest {
     assertEquals(0x00b86df6750dba00L, hash);
     assertEquals(0, IndexKeyCodec.subIndex(hash));
     assertEquals(184, IndexKeyCodec.fingerprint(hash));
-    assertEquals(16, IndexKeyCodec.entrySize(IndexKeyType.INT64));
-    assertEquals(14, IndexKeyCodec.slotCapacity(IndexKeyType.INT64));
-    assertEquals(256, IndexKeyCodec.slotStride(IndexKeyType.INT64));
+    assertEquals(16, IndexKeyCodec.entrySize(IndexKeyEncoding.INT64));
+    assertEquals(14, IndexKeyCodec.slotCapacity(IndexKeyEncoding.INT64));
+    assertEquals(256, IndexKeyCodec.slotStride(IndexKeyEncoding.INT64));
   }
 
   @Test
@@ -76,7 +77,7 @@ class IndexKeyCodecTest {
       try (ValueVector key = IndexStoreSmokeTest.longVector(governor, scope, 1)) {
         byte[] destination = new byte[12];
         java.util.Arrays.fill(destination, (byte) 0x5A);
-        IndexKeyCodec.encodeInto(key, 0, IndexKeyType.INT64, destination, 2);
+        IndexKeyCodec.encodeInto(key, 0, IndexKeyEncoding.INT64, destination, 2);
         assertEquals("5a5a80000000000000015a5a", hex(destination));
       }
     }
@@ -86,30 +87,30 @@ class IndexKeyCodecTest {
   void aKeyThatHashesToTheNullSentinelIsStillARealKey() {
     long key = 8273811411650234755L;
     long hash = IndexKeyCodec.murmurHash64(key);
-    assertEquals(IndexKeyCodec.NULL_HASH, hash);
+    assertEquals(NativeFormat.HASH_NULL, hash);
     assertEquals(0xFF, IndexKeyCodec.subIndex(hash));
     assertEquals(0xFF, IndexKeyCodec.fingerprint(hash));
   }
 
   private static String encodeLong(MemoryGovernor governor, MemoryScope scope, long value) {
     try (ValueVector key = IndexStoreSmokeTest.longVector(governor, scope, value)) {
-      return encode(key, IndexKeyType.INT64);
+      return encode(key, IndexKeyEncoding.INT64);
     }
   }
 
   private static String encodeInt(MemoryGovernor governor, MemoryScope scope, int value) {
     try (ValueVector key = IndexStoreSmokeTest.intVector(governor, scope, value)) {
-      return encode(key, IndexKeyType.DATE);
+      return encode(key, IndexKeyEncoding.DATE);
     }
   }
 
   private static String encodeString(MemoryGovernor governor, MemoryScope scope, String value) {
     try (ValueVector key = IndexStoreSmokeTest.stringVector(governor, scope, value)) {
-      return encode(key, IndexKeyType.STRING);
+      return encode(key, IndexKeyEncoding.STRING);
     }
   }
 
-  private static String encode(ValueVector key, IndexKeyType type) {
+  private static String encode(ValueVector key, IndexKeyEncoding type) {
     byte[] out = new byte[IndexKeyCodec.encodedLength(key, 0, type)];
     IndexKeyCodec.encodeInto(key, 0, type, out, 0);
     return hex(out);

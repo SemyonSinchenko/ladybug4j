@@ -1,5 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.processor;
 
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.memory.BufferLease;
 import io.github.semyonsinchenko.ladybug4j.common.memory.CopyReason;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
@@ -14,7 +16,6 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
-import java.nio.ByteOrder;
 import java.util.List;
 import java.util.Map;
 
@@ -39,9 +40,7 @@ import java.util.Map;
  */
 final class RowBuffer implements AutoCloseable {
 
-  private static final long INITIAL_ROWS = 2048;
-  private static final ValueLayout.OfShort LE_SHORT =
-      ValueLayout.JAVA_SHORT_UNALIGNED.withOrder(ByteOrder.LITTLE_ENDIAN);
+  private static final long INITIAL_ROWS = Limits.DEFAULT_VECTOR_CAPACITY;
   private static final long INITIAL_STRING_BYTES = 16 * 1024;
 
   enum Kind {
@@ -167,8 +166,8 @@ final class RowBuffer implements AutoCloseable {
           MemorySegment offsets = column.offsets.segment;
           for (int i = 0; i < count; i++) {
             long at = (rows + i) << 3;
-            tables.set(SelectionEdits.LE_LONG, at, view.tableIdAt(rowsOf[i]));
-            offsets.set(SelectionEdits.LE_LONG, at, view.offsetAt(rowsOf[i]));
+            tables.set(NativeLayouts.LE_LONG, at, view.tableIdAt(rowsOf[i]));
+            offsets.set(NativeLayouts.LE_LONG, at, view.offsetAt(rowsOf[i]));
           }
           copiedBytes += 16L * count;
         }
@@ -194,17 +193,17 @@ final class RowBuffer implements AutoCloseable {
     switch (column.width) {
       case 8 -> {
         for (int i = 0; i < count; i++) {
-          out.set(SelectionEdits.LE_LONG, (rows + i) << 3, view.getLong(rowsOf[i]));
+          out.set(NativeLayouts.LE_LONG, (rows + i) << 3, view.getLong(rowsOf[i]));
         }
       }
       case 4 -> {
         for (int i = 0; i < count; i++) {
-          out.set(SelectionEdits.LE_INT, (rows + i) << 2, view.getInt(rowsOf[i]));
+          out.set(NativeLayouts.LE_INT, (rows + i) << 2, view.getInt(rowsOf[i]));
         }
       }
       case 2 -> {
         for (int i = 0; i < count; i++) {
-          out.set(LE_SHORT, (rows + i) << 1, view.getShort(rowsOf[i]));
+          out.set(NativeLayouts.LE_SHORT, (rows + i) << 1, view.getShort(rowsOf[i]));
         }
       }
       case 1 -> {
@@ -234,7 +233,7 @@ final class RowBuffer implements AutoCloseable {
       long length = view.utf8End(row) - start;
       MemorySegment.copy(source, start, bytes, cursor, length);
       cursor += length;
-      offsets.set(SelectionEdits.LE_LONG, (rows + i + 1) << 3, cursor);
+      offsets.set(NativeLayouts.LE_LONG, (rows + i + 1) << 3, cursor);
     }
     copiedBytes += total + 8L * count;
     column.bytesUsed = cursor;
@@ -260,9 +259,9 @@ final class RowBuffer implements AutoCloseable {
           for (int i = 0; i < count; i++) {
             long row = start + i;
             switch (column.width) {
-              case 8 -> out.setLong(i, in.get(SelectionEdits.LE_LONG, row << 3));
-              case 4 -> out.setInt(i, in.get(SelectionEdits.LE_INT, row << 2));
-              case 2 -> out.setShort(i, in.get(LE_SHORT, row << 1));
+              case 8 -> out.setLong(i, in.get(NativeLayouts.LE_LONG, row << 3));
+              case 4 -> out.setInt(i, in.get(NativeLayouts.LE_INT, row << 2));
+              case 2 -> out.setShort(i, in.get(NativeLayouts.LE_SHORT, row << 1));
               default -> out.setByte(i, in.get(ValueLayout.JAVA_BYTE, row));
             }
           }
@@ -281,7 +280,7 @@ final class RowBuffer implements AutoCloseable {
           for (int i = 0; i < count; i++) {
             long at = (start + i) << 3;
             out.setId(
-                i, tables.get(SelectionEdits.LE_LONG, at), offsets.get(SelectionEdits.LE_LONG, at));
+                i, tables.get(NativeLayouts.LE_LONG, at), offsets.get(NativeLayouts.LE_LONG, at));
           }
           copied += 16L * count;
         }
@@ -296,8 +295,8 @@ final class RowBuffer implements AutoCloseable {
 
   private long copyStrings(Column column, long start, int count, ValueVector vector) {
     MemorySegment offsets = column.offsets.segment;
-    long first = offsets.get(SelectionEdits.LE_LONG, start << 3);
-    long last = offsets.get(SelectionEdits.LE_LONG, (start + count) << 3);
+    long first = offsets.get(NativeLayouts.LE_LONG, start << 3);
+    long last = offsets.get(NativeLayouts.LE_LONG, (start + count) << 3);
     long cursor = vector.reserveUtf8(0, last - first);
     VectorView out = vector.openWriteView(0, count);
     MemorySegment data = out.data();
@@ -305,8 +304,8 @@ final class RowBuffer implements AutoCloseable {
     long base = out.base();
     MemorySegment.copy(column.bytes.segment, first, data, cursor, last - first);
     for (int i = 0; i < count; i++) {
-      long end = offsets.get(SelectionEdits.LE_LONG, (start + i + 1) << 3);
-      endOffsets.set(SelectionEdits.LE_INT, (base + i + 1) << 2, (int) (cursor + end - first));
+      long end = offsets.get(NativeLayouts.LE_LONG, (start + i + 1) << 3);
+      endOffsets.set(NativeLayouts.LE_INT, (base + i + 1) << 2, (int) (cursor + end - first));
     }
     copyValidity(column, start, count, out);
     vector.commitUtf8(0, count);
@@ -384,9 +383,9 @@ final class RowBuffer implements AutoCloseable {
       case BOOLEAN -> in.get(ValueLayout.JAVA_BYTE, row);
       case FIXED ->
           switch (c.width) {
-            case 8 -> in.get(SelectionEdits.LE_LONG, row << 3);
-            case 4 -> in.get(SelectionEdits.LE_INT, row << 2);
-            case 2 -> in.get(LE_SHORT, row << 1);
+            case 8 -> in.get(NativeLayouts.LE_LONG, row << 3);
+            case 4 -> in.get(NativeLayouts.LE_INT, row << 2);
+            case 2 -> in.get(NativeLayouts.LE_SHORT, row << 1);
             default -> in.get(ValueLayout.JAVA_BYTE, row);
           };
       default -> throw new IllegalStateException("column " + column + " is " + c.kind);
@@ -394,17 +393,17 @@ final class RowBuffer implements AutoCloseable {
   }
 
   long tableIdAt(long row, int column) {
-    return columns[column].values.segment.get(SelectionEdits.LE_LONG, row << 3);
+    return columns[column].values.segment.get(NativeLayouts.LE_LONG, row << 3);
   }
 
   long offsetAt(long row, int column) {
-    return columns[column].offsets.segment.get(SelectionEdits.LE_LONG, row << 3);
+    return columns[column].offsets.segment.get(NativeLayouts.LE_LONG, row << 3);
   }
 
   byte[] bytesAt(long row, int column) {
     Column c = columns[column];
-    long start = c.offsets.segment.get(SelectionEdits.LE_LONG, row << 3);
-    long end = c.offsets.segment.get(SelectionEdits.LE_LONG, (row + 1) << 3);
+    long start = c.offsets.segment.get(NativeLayouts.LE_LONG, row << 3);
+    long end = c.offsets.segment.get(NativeLayouts.LE_LONG, (row + 1) << 3);
     return c.bytes.segment.asSlice(start, end - start).toArray(ValueLayout.JAVA_BYTE);
   }
 

@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.InternalId;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryOwner;
@@ -815,23 +816,23 @@ class ValueVectorTest {
         MemoryScope scope = MemoryScope.create("test", ScopeRole.WORKER)) {
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
       DataChunkState defaultState =
-          DataChunkState.create(VectorLayout.DEFAULT_CAPACITY, governor, scope);
+          DataChunkState.create(Limits.DEFAULT_VECTOR_CAPACITY, governor, scope);
       DataChunkState customState = DataChunkState.create(4096, governor, scope);
       ValueVector defaultVector =
           ValueVector.allocate(
               VectorLayout.fixedWidth(4, false),
-              VectorLayout.DEFAULT_CAPACITY,
+              Limits.DEFAULT_VECTOR_CAPACITY,
               defaultState,
               governor,
               scope);
       ValueVector customVector =
           ValueVector.allocate(
               VectorLayout.fixedWidth(4, false), 4096, customState, governor, scope);
-      assertEquals(VectorLayout.DEFAULT_CAPACITY, defaultVector.capacity());
+      assertEquals(Limits.DEFAULT_VECTOR_CAPACITY, defaultVector.capacity());
       assertEquals(4096, customVector.capacity());
-      defaultVector.setInt(VectorLayout.DEFAULT_CAPACITY - 1, 7);
+      defaultVector.setInt(Limits.DEFAULT_VECTOR_CAPACITY - 1, 7);
       customVector.setInt(4095, 7);
-      assertEquals(7, defaultVector.getInt(VectorLayout.DEFAULT_CAPACITY - 1));
+      assertEquals(7, defaultVector.getInt(Limits.DEFAULT_VECTOR_CAPACITY - 1));
       assertEquals(7, customVector.getInt(4095));
       for (ValueVector vector : new ValueVector[] {defaultVector, customVector}) {
         assertThrows(IndexOutOfBoundsException.class, () -> vector.getInt(vector.capacity()));

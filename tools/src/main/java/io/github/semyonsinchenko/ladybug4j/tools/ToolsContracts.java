@@ -4,6 +4,7 @@ import static io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry.im
 import static io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry.partial;
 import static io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry.placeholder;
 
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat.CapabilityLevel;
 import io.github.semyonsinchenko.ladybug4j.common.support.StateOwnership;
 import io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry;
 import java.util.List;
@@ -26,7 +27,10 @@ public final class ToolsContracts {
           "Inspector",
           "LBJ-tools-inspector",
           Set.of(StateOwnership.EXECUTION_GLOBAL),
-          "F1 catalog/metadata and node/CSR inspection on validated F0 headers of Ladybug v0.21.1 "
+          CapabilityLevel.F1.publishedName()
+              + " catalog/metadata and node/CSR inspection on validated "
+              + CapabilityLevel.F0.publishedName()
+              + " headers of Ladybug v0.21.1 "
               + "storage-version-47 database files; index declarations and storage entries are "
               + "reported from metadata, data/index content pages stay unread, and WAL artifacts "
               + "are inspected by WalInspect instead");
@@ -38,8 +42,10 @@ public final class ToolsContracts {
           "WalInspect",
           "LBJ-tools-wal-inspect",
           Set.of(StateOwnership.EXECUTION_GLOBAL),
-          "W0: wal inspect <wal-artifact> [--json] renders deterministic human/JSON reports over "
-              + "one explicitly selected active or frozen WAL; no query execution and no replay");
+          CapabilityLevel.W0.publishedName()
+              + ": wal inspect <wal-artifact> [--json] renders deterministic human/JSON reports"
+              + " over one explicitly selected active or frozen WAL; no query execution and no"
+              + " replay");
 
   private ToolsContracts() {}
 

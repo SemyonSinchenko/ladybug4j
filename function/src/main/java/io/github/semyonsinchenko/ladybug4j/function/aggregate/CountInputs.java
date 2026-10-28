@@ -1,12 +1,11 @@
 package io.github.semyonsinchenko.ladybug4j.function.aggregate;
 
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.Validity;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import java.lang.foreign.MemorySegment;
-import java.lang.foreign.ValueLayout;
-import java.nio.ByteOrder;
 
 /**
  * Native {@code COUNT_STAR} and {@code COUNT} batch inputs of Ladybug {@code v0.21.1}: {@code
@@ -20,11 +19,6 @@ import java.nio.ByteOrder;
  * <p>Lifetime: stateless utility.
  */
 public final class CountInputs {
-
-  private static final ValueLayout.OfInt INT_LE =
-      ValueLayout.JAVA_INT_UNALIGNED.withOrder(ByteOrder.LITTLE_ENDIAN);
-  private static final ValueLayout.OfLong LONG_LE =
-      ValueLayout.JAVA_LONG_UNALIGNED.withOrder(ByteOrder.LITTLE_ENDIAN);
 
   private CountInputs() {}
 
@@ -76,7 +70,7 @@ public final class CountInputs {
         int count = (int) selection.selectedCount();
         long valid = 0;
         for (int i = 0; i < count; i++) {
-          int row = positions.get(INT_LE, (long) i << 2);
+          int row = positions.get(NativeLayouts.LE_INT, (long) i << 2);
           valid += Validity.isValid(validity, (long) base + row) ? 1 : 0;
         }
         return valid;
@@ -86,7 +80,7 @@ public final class CountInputs {
         int wordCount = (int) ((selection.domainCount() + 63L) >>> 6);
         long valid = 0;
         for (int w = 0; w < wordCount; w++) {
-          long selected = words.get(LONG_LE, (long) w << 3);
+          long selected = words.get(NativeLayouts.LE_LONG, (long) w << 3);
           if (selected != 0) {
             valid += Long.bitCount(selected & Validity.loadWord(validity, base + ((long) w << 6)));
           }

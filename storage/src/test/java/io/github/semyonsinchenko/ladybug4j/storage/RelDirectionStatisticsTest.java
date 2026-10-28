@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
@@ -326,9 +327,9 @@ class RelDirectionStatisticsTest {
    * degree-40 hub in the second group's second header batch.
    */
   private static long[][] multiGroupLists() {
-    long[][] lists = new long[SystemConfig.NODE_GROUP_SIZE + 3000][];
+    long[][] lists = new long[NativeFormat.NODE_GROUP_SIZE + 3000][];
     for (int node = 0; node < lists.length; node++) {
-      int degree = node == SystemConfig.NODE_GROUP_SIZE + 2100 ? 40 : node % 4;
+      int degree = node == NativeFormat.NODE_GROUP_SIZE + 2100 ? 40 : node % 4;
       lists[node] = new long[degree];
       for (int k = 0; k < degree; k++) {
         lists[node][k] = (node + k) % MULTI_GROUP_DESTINATIONS;
@@ -342,9 +343,9 @@ class RelDirectionStatisticsTest {
     long rows = 0;
     long active = 0;
     long max = 0;
-    for (int groupBase = 0; groupBase < lists.length; groupBase += SystemConfig.NODE_GROUP_SIZE) {
+    for (int groupBase = 0; groupBase < lists.length; groupBase += NativeFormat.NODE_GROUP_SIZE) {
       long cursor = 0;
-      int groupEnd = Math.min(lists.length, groupBase + SystemConfig.NODE_GROUP_SIZE);
+      int groupEnd = Math.min(lists.length, groupBase + NativeFormat.NODE_GROUP_SIZE);
       for (int node = groupBase; node < groupEnd; node++) {
         long degree = 0;
         for (int k = 0; k < lists[node].length; k++) {
@@ -403,7 +404,7 @@ class RelDirectionStatisticsTest {
                 false,
                 segment.metadata(),
                 "test");
-        long perPage = codec.numValuesPerPage(SystemConfig.PAGE_SIZE);
+        long perPage = codec.numValuesPerPage(NativeFormat.PAGE_SIZE);
         return segment.metadata().pageRange().startPageIdx() + (int) ((position - start) / perPage);
       }
       start += segment.numValues();

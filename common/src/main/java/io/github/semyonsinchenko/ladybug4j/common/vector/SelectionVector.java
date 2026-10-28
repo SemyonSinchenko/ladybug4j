@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.common.vector;
 
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
 import io.github.semyonsinchenko.ladybug4j.common.memory.BufferLease;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
@@ -177,7 +178,7 @@ public final class SelectionVector implements AutoCloseable {
       allocateOwned(4L);
     }
     form = SelectionForm.INDEXED;
-    segment.setAtIndex(LeLayouts.INT, 0, position);
+    segment.setAtIndex(NativeLayouts.LE_INT, 0, position);
     selectedCount = 1;
     start = 0;
     count = 0;
@@ -226,7 +227,7 @@ public final class SelectionVector implements AutoCloseable {
         new SelectionVector(SelectionForm.INDEXED, 0, 0, domainCount, -1, governor, scope);
     selection.allocateOwned(MemorySizes.checkedMultiply((long) positions.length, 4L));
     for (int i = 0; i < positions.length; i++) {
-      selection.segment.setAtIndex(LeLayouts.INT, i, positions[i]);
+      selection.segment.setAtIndex(NativeLayouts.LE_INT, i, positions[i]);
     }
     selection.selectedCount = positions.length;
     return selection;
@@ -343,10 +344,12 @@ public final class SelectionVector implements AutoCloseable {
     return switch (form) {
       case ALL -> count == 0 ? -1 : start + count - 1;
       case INDEXED ->
-          selectedCount == 0 ? -1 : segment.getAtIndex(LeLayouts.INT, (int) selectedCount - 1);
+          selectedCount == 0
+              ? -1
+              : segment.getAtIndex(NativeLayouts.LE_INT, (int) selectedCount - 1);
       case BITMASK -> {
         for (int word = (int) ((domainCount + 63L) >>> 6) - 1; word >= 0; word--) {
-          long bits = segment.getAtIndex(LeLayouts.LONG, word);
+          long bits = segment.getAtIndex(NativeLayouts.LE_LONG, word);
           if (bits != 0) {
             yield (word << 6) + 63 - Long.numberOfLeadingZeros(bits);
           }
@@ -375,7 +378,7 @@ public final class SelectionVector implements AutoCloseable {
           throw new IndexOutOfBoundsException(
               "selection index " + index + " outside [0, " + selectedCount + ")");
         }
-        return segment.getAtIndex(LeLayouts.INT, index);
+        return segment.getAtIndex(NativeLayouts.LE_INT, index);
       }
       case BITMASK ->
           throw new IllegalStateException(
@@ -478,13 +481,13 @@ public final class SelectionVector implements AutoCloseable {
     int high = (int) selectedCount;
     while (low < high) {
       int mid = (low + high) >>> 1;
-      if (segment.getAtIndex(LeLayouts.INT, mid) < fromInclusive) {
+      if (segment.getAtIndex(NativeLayouts.LE_INT, mid) < fromInclusive) {
         low = mid + 1;
       } else {
         high = mid;
       }
     }
-    return low == (int) selectedCount ? -1 : segment.getAtIndex(LeLayouts.INT, low);
+    return low == (int) selectedCount ? -1 : segment.getAtIndex(NativeLayouts.LE_INT, low);
   }
 
   private int nextBitmaskPosition(int fromInclusive) {
@@ -650,7 +653,7 @@ public final class SelectionVector implements AutoCloseable {
       case INDEXED -> {
         int index = 0;
         for (int position = nextPosition(0); position >= 0; position = nextPosition(position + 1)) {
-          target.setAtIndex(LeLayouts.INT, index++, position);
+          target.setAtIndex(NativeLayouts.LE_INT, index++, position);
         }
       }
       case BITMASK -> {

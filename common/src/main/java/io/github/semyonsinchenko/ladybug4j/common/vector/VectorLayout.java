@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.common.vector;
 
+import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemorySizes;
 import java.util.Objects;
@@ -24,15 +25,6 @@ import java.util.Objects;
  * <p>Lifetime: immutable metadata ({@code IMMUTABLE_PLAN}); no state, no buffers.
  */
 public final class VectorLayout {
-
-  /** The compatibility default capacity of chunks and vectors. */
-  public static final int DEFAULT_CAPACITY = 2048;
-
-  /** The largest supported capacity; rejected capacities never reserve memory. */
-  static final int MAX_CAPACITY = 1_000_000_000;
-
-  /** The largest accepted fixed byte width. */
-  private static final int MAX_BYTE_WIDTH = 64;
 
   /** The physical form of vectors carrying this layout. */
   public enum Form {
@@ -65,9 +57,12 @@ public final class VectorLayout {
    * from 1 through 64.
    */
   public static VectorLayout fixedWidth(int byteWidth, boolean nullable) {
-    if (byteWidth < 1 || byteWidth > MAX_BYTE_WIDTH) {
+    if (byteWidth < 1 || byteWidth > Limits.MAX_FIXED_BYTE_WIDTH) {
       throw new IllegalArgumentException(
-          "fixed byte width must be between 1 and " + MAX_BYTE_WIDTH + ": " + byteWidth);
+          "fixed byte width must be between 1 and "
+              + Limits.MAX_FIXED_BYTE_WIDTH
+              + ": "
+              + byteWidth);
     }
     return new VectorLayout(Form.FIXED_WIDTH, byteWidth, nullable, null);
   }
@@ -180,9 +175,9 @@ public final class VectorLayout {
 
   /** Rejects capacities below one or above one billion before any sizing or reservation. */
   public static void checkCapacity(int capacity) {
-    if (capacity < 1 || capacity > MAX_CAPACITY) {
+    if (capacity < 1 || capacity > Limits.MAX_VECTOR_CAPACITY) {
       throw new IllegalArgumentException(
-          "capacity must be between 1 and " + MAX_CAPACITY + ": " + capacity);
+          "capacity must be between 1 and " + Limits.MAX_VECTOR_CAPACITY + ": " + capacity);
     }
   }
 

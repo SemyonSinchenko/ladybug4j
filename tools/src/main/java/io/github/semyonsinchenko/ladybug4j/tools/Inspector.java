@@ -5,12 +5,13 @@ import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogSet;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.UnsupportedFormatException;
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat.CapabilityLevel;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedPlatformException;
 import io.github.semyonsinchenko.ladybug4j.storage.Codecs;
 import io.github.semyonsinchenko.ladybug4j.storage.FormatInspector;
 import io.github.semyonsinchenko.ladybug4j.storage.PendingWalArtifacts;
 import io.github.semyonsinchenko.ladybug4j.storage.StorageMetadata;
-import io.github.semyonsinchenko.ladybug4j.storage.SystemConfig;
 import java.io.PrintStream;
 import java.nio.file.Path;
 import java.util.List;
@@ -131,7 +132,7 @@ public final class Inspector {
           out.append(", \"consumedBytes\": ")
               .append(consumed)
               .append(", \"unverifiedTailBytes\": ")
-              .append((long) range.pages().numPages() * SystemConfig.PAGE_SIZE - consumed);
+              .append((long) range.pages().numPages() * NativeFormat.PAGE_SIZE - consumed);
         }
         out.append("}");
         out.append(i == ranges.size() - 1 ? "\n" : ",\n");
@@ -401,7 +402,10 @@ public final class Inspector {
               .append(range.pages().startPageIdx() & 0xFFFFFFFFL)
               .append("..")
               .append(range.pages().endPageExclusive() - 1)
-              .append(report.catalogDecoded() ? " (decoded)" : " (undecoded, outside F0 scope)")
+              .append(
+                  report.catalogDecoded()
+                      ? " (decoded)"
+                      : " (undecoded, outside " + CapabilityLevel.F0.publishedName() + " scope)")
               .append("\n");
         }
       }

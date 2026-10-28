@@ -5,6 +5,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.binder.BinderContracts;
 import io.github.semyonsinchenko.ladybug4j.common.CommonContracts;
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat.CompressionType;
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat.IndexType;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.TypeSupport;
 import io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry;
@@ -55,9 +57,7 @@ class SupportMatrixTest {
   @Test
   void committedMatrixHasOneTypeRowPerLogicalTypeInNativeCodeOrder() throws IOException {
     String json = Files.readString(Path.of("../support-matrix.json"), StandardCharsets.UTF_8);
-    int start = json.indexOf("\"types\": [");
-    assertTrue(start > 0, "support-matrix.json has no types array");
-    String types = json.substring(start);
+    String types = section(json, "types", "codecs");
     assertEquals(LogicalTypeId.values().length, countOccurrences(types, "\"nativeCode\":"));
     int previousIndex = -1;
     int previousCode = -1;
@@ -109,6 +109,72 @@ class SupportMatrixTest {
                   "alignment": 1,
             """),
         types);
+  }
+
+  @Test
+  void committedMatrixHasOneRowPerCodecAndIndexTypeTableRow() throws IOException {
+    String json = Files.readString(Path.of("../support-matrix.json"), StandardCharsets.UTF_8);
+    String codecs = section(json, "codecs", "indexTypes");
+    assertEquals(CompressionType.values().length, countOccurrences(codecs, "\"nativeCode\":"));
+    int previousIndex = -1;
+    for (CompressionType codec : CompressionType.values()) {
+      String row =
+          "      \"name\": \""
+              + codec.name()
+              + "\",\n      \"nativeCode\": "
+              + codec.nativeCode()
+              + ",\n      \"support\": \""
+              + codec.support().name()
+              + "\",\n      \"status\": \""
+              + codec.support().status().name()
+              + "\",\n      \"since\": \""
+              + codec.since()
+              + "\",\n      \"scope\": \""
+              + codec.support().scope()
+              + "\"\n";
+      int index = codecs.indexOf(row);
+      assertTrue(index > previousIndex, codec.name() + " row in native-code order:\n" + codecs);
+      previousIndex = index;
+    }
+    assertTrue(
+        codecs.contains(
+            "\"name\": \"ALP\",\n"
+                + "      \"nativeCode\": 4,\n"
+                + "      \"support\": \"METADATA_ONLY\",\n"
+                + "      \"status\": \"PLACEHOLDER\""),
+        codecs);
+
+    String indexTypes = section(json, "indexTypes", null);
+    assertEquals(IndexType.values().length, countOccurrences(indexTypes, "\"storageInfoBytes\":"));
+    previousIndex = -1;
+    for (IndexType type : IndexType.values()) {
+      String row =
+          "      \"name\": \""
+              + type.typeName()
+              + "\",\n      \"storageInfoBytes\": "
+              + type.storageInfoBytes()
+              + ",\n      \"capability\": \""
+              + type.capability().publishedName()
+              + "\"\n";
+      int index = indexTypes.indexOf(row);
+      assertTrue(index > previousIndex, type.name() + " row in table order:\n" + indexTypes);
+      previousIndex = index;
+    }
+    assertTrue(
+        indexTypes.contains(
+            "\"name\": \"ART\",\n"
+                + "      \"storageInfoBytes\": 16,\n"
+                + "      \"capability\": \"F2-ART\""),
+        indexTypes);
+  }
+
+  /** The text of top-level array {@code name}, up to array {@code next} or the end. */
+  private static String section(String json, String name, String next) {
+    int start = json.indexOf("\"" + name + "\": [");
+    assertTrue(start > 0, "support-matrix.json has no " + name + " array");
+    int end = next == null ? json.length() : json.indexOf("\"" + next + "\": [", start);
+    assertTrue(end > start, "support-matrix.json has no " + next + " array after " + name);
+    return json.substring(start, end);
   }
 
   /**

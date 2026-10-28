@@ -21,7 +21,7 @@ import java.util.List;
 final class RebuiltHashIndex implements OwnedIndex {
 
   private final IndexInfo info;
-  private final IndexKeyType keyType;
+  private final IndexKeyEncoding keyType;
   private final long cardinality;
   private final MemoryScope scope;
   private final IndexMetrics metrics;
@@ -45,7 +45,7 @@ final class RebuiltHashIndex implements OwnedIndex {
 
   private RebuiltHashIndex(
       IndexInfo info,
-      IndexKeyType keyType,
+      IndexKeyEncoding keyType,
       long cardinality,
       MemoryScope scope,
       IndexMetrics metrics,
@@ -92,7 +92,7 @@ final class RebuiltHashIndex implements OwnedIndex {
 
   static Builder builder(
       IndexInfo info,
-      IndexKeyType keyType,
+      IndexKeyEncoding keyType,
       long cardinality,
       MemoryScope scope,
       IndexMetrics metrics,
@@ -252,7 +252,7 @@ final class RebuiltHashIndex implements OwnedIndex {
   /** Mutable builder that publishes only after the complete scan succeeds. */
   static final class Builder implements AutoCloseable {
     private final IndexInfo info;
-    private final IndexKeyType keyType;
+    private final IndexKeyEncoding keyType;
     private final long cardinality;
     private final MemoryScope scope;
     private final IndexMetrics metrics;
@@ -276,7 +276,7 @@ final class RebuiltHashIndex implements OwnedIndex {
 
     private Builder(
         IndexInfo info,
-        IndexKeyType keyType,
+        IndexKeyEncoding keyType,
         long cardinality,
         MemoryScope scope,
         IndexMetrics metrics,

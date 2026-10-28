@@ -1,6 +1,8 @@
 package io.github.semyonsinchenko.ladybug4j.storage;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat.IndexType;
 import java.util.Arrays;
 
 /**
@@ -20,10 +22,10 @@ public sealed interface IndexStorageInfo
   /** The native primary-hash storage info: two page indices. */
   record Hash(int firstHeaderPage, int overflowHeaderPage) implements IndexStorageInfo {
     public Hash {
-      boolean firstInvalid = firstHeaderPage == PageRange.INVALID_PAGE_IDX;
-      boolean overflowInvalid = overflowHeaderPage == PageRange.INVALID_PAGE_IDX;
-      if (firstHeaderPage < PageRange.INVALID_PAGE_IDX
-          || overflowHeaderPage < PageRange.INVALID_PAGE_IDX) {
+      boolean firstInvalid = firstHeaderPage == NativeFormat.INVALID_PAGE_IDX;
+      boolean overflowInvalid = overflowHeaderPage == NativeFormat.INVALID_PAGE_IDX;
+      if (firstHeaderPage < NativeFormat.INVALID_PAGE_IDX
+          || overflowHeaderPage < NativeFormat.INVALID_PAGE_IDX) {
         throw new FormatException("negative hash index header page index");
       }
       if (firstInvalid && !overflowInvalid) {
@@ -37,12 +39,12 @@ public sealed interface IndexStorageInfo
 
     @Override
     public String form() {
-      return "HASH";
+      return IndexType.HASH.typeName();
     }
 
     /** Whether the index declares no native header pages. */
     public boolean isEmpty() {
-      return firstHeaderPage == PageRange.INVALID_PAGE_IDX;
+      return firstHeaderPage == NativeFormat.INVALID_PAGE_IDX;
     }
 
     /** The two contiguous hash header pages. */
@@ -60,8 +62,8 @@ public sealed interface IndexStorageInfo
       if (treeSize < 0) {
         throw new FormatException("ART tree declares negative size " + treeSize);
       }
-      boolean invalidStart = startPageIdx == PageRange.INVALID_PAGE_IDX;
-      if (startPageIdx < PageRange.INVALID_PAGE_IDX) {
+      boolean invalidStart = startPageIdx == NativeFormat.INVALID_PAGE_IDX;
+      if (startPageIdx < NativeFormat.INVALID_PAGE_IDX) {
         throw new FormatException("ART tree declares a negative start page");
       }
       if (treeSize == 0) {
@@ -75,7 +77,7 @@ public sealed interface IndexStorageInfo
         if (startPageIdx == 0) {
           throw new FormatException("ART tree starts at page 0, the database header");
         }
-        if (treeSize > (long) numPages * SystemConfig.PAGE_SIZE) {
+        if (treeSize > (long) numPages * NativeFormat.PAGE_SIZE) {
           throw new FormatException(
               "ART tree size " + treeSize + " exceeds " + numPages + " pages");
         }
@@ -84,7 +86,7 @@ public sealed interface IndexStorageInfo
 
     @Override
     public String form() {
-      return "ART";
+      return IndexType.ART.typeName();
     }
 
     /** The declared tree page range, or the absent range for an empty tree. */

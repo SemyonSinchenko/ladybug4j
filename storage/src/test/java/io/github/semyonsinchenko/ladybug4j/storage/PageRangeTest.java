@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import org.junit.jupiter.api.Test;
 
 class PageRangeTest {
@@ -25,7 +26,7 @@ class PageRangeTest {
   void absentRangeUsesTheNativeInvalidIndex() {
     PageRange absent = PageRange.absent();
     assertTrue(absent.isAbsent());
-    assertEquals(PageRange.INVALID_PAGE_IDX, absent.startPageIdx());
+    assertEquals(NativeFormat.INVALID_PAGE_IDX, absent.startPageIdx());
     assertEquals(0, absent.numPages());
     assertFalse(absent.contains(0));
     assertEquals("[invalid]", absent.toString());
@@ -44,7 +45,7 @@ class PageRangeTest {
   @Test
   void impossibleRangesFailDeterministically() {
     assertThrows(FormatException.class, () -> new PageRange(5, -1));
-    assertThrows(FormatException.class, () -> new PageRange(PageRange.INVALID_PAGE_IDX, 3));
+    assertThrows(FormatException.class, () -> new PageRange(NativeFormat.INVALID_PAGE_IDX, 3));
     // Start index beyond the native uint32 width, not the invalid marker itself.
     int beyondWidth = -2;
     assertThrows(FormatException.class, () -> new PageRange(beyondWidth, 1));

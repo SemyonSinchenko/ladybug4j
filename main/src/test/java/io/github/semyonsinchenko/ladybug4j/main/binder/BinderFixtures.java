@@ -2,12 +2,12 @@ package io.github.semyonsinchenko.ladybug4j.main.binder;
 
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogSnapshot;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatReader;
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import io.github.semyonsinchenko.ladybug4j.parser.Parser;
 import io.github.semyonsinchenko.ladybug4j.parser.Statement;
 import io.github.semyonsinchenko.ladybug4j.storage.CatalogReader;
 import io.github.semyonsinchenko.ladybug4j.storage.DatabaseHeader;
 import io.github.semyonsinchenko.ladybug4j.storage.PageFile;
-import io.github.semyonsinchenko.ladybug4j.storage.SystemConfig;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
@@ -107,7 +107,7 @@ public final class BinderFixtures {
     int metadataStart = number(header, "metadataStart");
     int metadataPages = number(header, "metadataNumPages");
     int dataFilePages = number(header, "dataFileNumPages");
-    byte[] file = new byte[dataFilePages * SystemConfig.PAGE_SIZE];
+    byte[] file = new byte[dataFilePages * NativeFormat.PAGE_SIZE];
     ByteBuffer out = ByteBuffer.wrap(file).order(ByteOrder.LITTLE_ENDIAN);
     out.put((byte) 'L').put((byte) 'B').put((byte) 'U').put((byte) 'G');
     out.putLong(((Number) header.get("storageVersion")).longValue());
@@ -120,8 +120,8 @@ public final class BinderFixtures {
     out.putInt(dataFilePages);
     byte[] catalog = Files.readAllBytes(sections.resolve("catalog.bin"));
     byte[] metadata = Files.readAllBytes(sections.resolve("metadata.bin"));
-    System.arraycopy(catalog, 0, file, catalogStart * SystemConfig.PAGE_SIZE, catalog.length);
-    System.arraycopy(metadata, 0, file, metadataStart * SystemConfig.PAGE_SIZE, metadata.length);
+    System.arraycopy(catalog, 0, file, catalogStart * NativeFormat.PAGE_SIZE, catalog.length);
+    System.arraycopy(metadata, 0, file, metadataStart * NativeFormat.PAGE_SIZE, metadata.length);
     return file;
   }
 

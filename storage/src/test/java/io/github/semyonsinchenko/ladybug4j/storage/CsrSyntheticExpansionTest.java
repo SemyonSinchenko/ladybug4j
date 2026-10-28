@@ -4,6 +4,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.InternalId;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
@@ -26,7 +28,7 @@ class CsrSyntheticExpansionTest {
 
   @Test
   void dataRowsBeyondTheNodeGroupCapDrainInCheckedLongBatches(@TempDir Path tempDir) {
-    int length = SystemConfig.NODE_GROUP_SIZE + 1;
+    int length = NativeFormat.NODE_GROUP_SIZE + 1;
     long[] neighbors = new long[length];
     for (int i = 0; i < length; i++) {
       neighbors[i] = i;
@@ -41,8 +43,8 @@ class CsrSyntheticExpansionTest {
       MemoryGovernor governor = new MemoryGovernor(128L * 1024 * 1024, new MemoryMetrics());
       RelTable table = built.open().tables().get(0);
       assertEquals(length, table.degree(TestReads.snapshot(table), RelDirection.FWD, 0));
-      DataChunk out = DataChunk.create(SystemConfig.DEFAULT_VECTOR_CAPACITY, governor, scope);
-      DataChunk bound = DataChunk.create(SystemConfig.DEFAULT_VECTOR_CAPACITY, governor, scope);
+      DataChunk out = DataChunk.create(Limits.DEFAULT_VECTOR_CAPACITY, governor, scope);
+      DataChunk bound = DataChunk.create(Limits.DEFAULT_VECTOR_CAPACITY, governor, scope);
       try {
         ValueVector ids =
             ValueVector.allocate(
@@ -70,7 +72,7 @@ class CsrSyntheticExpansionTest {
               break;
             }
             batches++;
-            assertTrue(count <= SystemConfig.DEFAULT_VECTOR_CAPACITY);
+            assertTrue(count <= Limits.DEFAULT_VECTOR_CAPACITY);
             assertEquals(1, scan.servedParentCount());
             assertEquals(0, scan.prefixOffsets()[0]);
             assertEquals(count, scan.prefixOffsets()[1]);
@@ -84,8 +86,7 @@ class CsrSyntheticExpansionTest {
           }
           assertEquals(length, next);
           assertEquals(
-              (length + SystemConfig.DEFAULT_VECTOR_CAPACITY - 1)
-                  / SystemConfig.DEFAULT_VECTOR_CAPACITY,
+              (length + Limits.DEFAULT_VECTOR_CAPACITY - 1) / Limits.DEFAULT_VECTOR_CAPACITY,
               batches);
           assertEquals(length, scan.metrics().childrenEmitted());
           assertEquals(batches, scan.metrics().parentsServed());
@@ -115,8 +116,8 @@ class CsrSyntheticExpansionTest {
                 .build(tempDir)) {
       MemoryGovernor governor = new MemoryGovernor(128L * 1024 * 1024, new MemoryMetrics());
       RelTable table = built.open().tables().get(0);
-      DataChunk out = DataChunk.create(SystemConfig.DEFAULT_VECTOR_CAPACITY, governor, scope);
-      DataChunk bound = DataChunk.create(SystemConfig.DEFAULT_VECTOR_CAPACITY, governor, scope);
+      DataChunk out = DataChunk.create(Limits.DEFAULT_VECTOR_CAPACITY, governor, scope);
+      DataChunk bound = DataChunk.create(Limits.DEFAULT_VECTOR_CAPACITY, governor, scope);
       try {
         ValueVector ids =
             ValueVector.allocate(

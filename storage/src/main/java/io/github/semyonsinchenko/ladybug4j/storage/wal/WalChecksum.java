@@ -1,5 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.storage.wal;
 
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
+
 /**
  * The exact Ladybug {@code v0.21.1} WAL object checksum ({@code src/common/checksum.cpp}, derived
  * from DuckDB). Native objects checksum every byte between {@code onObjectBegin} and {@code
@@ -19,7 +21,6 @@ package io.github.semyonsinchenko.ladybug4j.storage.wal;
 public final class WalChecksum {
 
   private static final long INITIAL = 5381L;
-  private static final long WORD_MULTIPLIER = 0xbf58476d1ce4e5b9L;
   private static final long REMAINDER_MULTIPLIER = 0xc6a4a7935bd1e995L;
   private static final long REMAINDER_SEED = 0xe17a1465L;
   private static final int REMAINDER_SHIFT = 47;
@@ -96,7 +97,7 @@ public final class WalChecksum {
   }
 
   private void absorbWord(long word) {
-    value ^= word * WORD_MULTIPLIER;
+    value ^= word * NativeFormat.HASH_COMBINE_MULTIPLIER;
   }
 
   private static long wordAt(byte[] data, int position) {

@@ -7,6 +7,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import io.github.semyonsinchenko.ladybug4j.catalog.LogicalTypeFrame;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.Int128;
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat.CompressionType;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalTypeUtils;
 import io.github.semyonsinchenko.ladybug4j.common.vector.Validity;
@@ -25,7 +28,7 @@ import org.junit.jupiter.api.Test;
  */
 class CodecDifferentialTest {
 
-  private static final int PAGE = SystemConfig.PAGE_SIZE;
+  private static final int PAGE = NativeFormat.PAGE_SIZE;
 
   /** One decodable segment body: its metadata, value count, physical width, and signedness. */
   private record Body(
@@ -188,7 +191,7 @@ class CodecDifferentialTest {
         new StorageMetadata.CompressionMetadata(
             new Int128(min, min < 0 ? -1 : 0),
             new Int128(max, max < 0 ? -1 : 0),
-            Codecs.INTEGER_BITPACKING,
+            CompressionType.INTEGER_BITPACKING.nativeCode(),
             null,
             List.of(),
             "seeded"),
@@ -246,10 +249,19 @@ class CodecDifferentialTest {
           MemorySegment.copy(MemorySegment.ofArray(bytes), 0, page, 0, PAGE);
           StorageMetadata.ColumnChunkMetadata metadata = stats(pair[0], pair[1]);
           Codec codec =
-              Codec.open(Codecs.INTEGER_BITPACKING, valueWidth, signed, metadata, "seeded");
+              Codec.open(
+                  CompressionType.INTEGER_BITPACKING.nativeCode(),
+                  valueWidth,
+                  signed,
+                  metadata,
+                  "seeded");
           ReferenceCodecs.ReferenceCodec reference =
               ReferenceCodecs.open(
-                  Codecs.INTEGER_BITPACKING, valueWidth, signed, metadata, "seeded");
+                  CompressionType.INTEGER_BITPACKING.nativeCode(),
+                  valueWidth,
+                  signed,
+                  metadata,
+                  "seeded");
           int valuesPerPage = (int) codec.numValuesPerPage(PAGE);
           int[][] runs = {
             {0, valuesPerPage},
@@ -330,7 +342,7 @@ class CodecDifferentialTest {
       long extended = signed ? (expected[i] << shift) >> shift : (expected[i] << shift) >>> shift;
       assertEquals(
           extended,
-          dst.get(Codecs.LE_LONG, (long) i * 8),
+          dst.get(NativeLayouts.LE_LONG, (long) i * 8),
           "widened run at " + offsetInPage + " value " + i + " width " + width);
     }
     long one = signed ? (expected[0] << shift) >> shift : (expected[0] << shift) >>> shift;
@@ -348,9 +360,11 @@ class CodecDifferentialTest {
       MemorySegment dst = arena.allocate((long) PAGE * 8 * 8);
       for (int width : new int[] {1, 2, 4, 8}) {
         StorageMetadata.ColumnChunkMetadata metadata = stats(-5, 77);
-        Codec codec = Codec.open(Codecs.UNCOMPRESSED, width, true, metadata, "seeded");
+        Codec codec =
+            Codec.open(CompressionType.UNCOMPRESSED.nativeCode(), width, true, metadata, "seeded");
         ReferenceCodecs.ReferenceCodec reference =
-            ReferenceCodecs.open(Codecs.UNCOMPRESSED, width, true, metadata, "seeded");
+            ReferenceCodecs.open(
+                CompressionType.UNCOMPRESSED.nativeCode(), width, true, metadata, "seeded");
         int valuesPerPage = PAGE / width;
         int start = random.nextInt(valuesPerPage);
         int count = 1 + random.nextInt(valuesPerPage - start);
@@ -365,18 +379,22 @@ class CodecDifferentialTest {
                 "uncompressed width " + width + " into " + dstWidth);
           }
         }
-        Codec constant = Codec.open(Codecs.CONSTANT, width, true, metadata, "seeded");
+        Codec constant =
+            Codec.open(CompressionType.CONSTANT.nativeCode(), width, true, metadata, "seeded");
         long[] filled = new long[9];
-        ReferenceCodecs.open(Codecs.CONSTANT, width, true, metadata, "seeded")
+        ReferenceCodecs.open(CompressionType.CONSTANT.nativeCode(), width, true, metadata, "seeded")
             .decodePage(null, 0, 9, filled, 0);
         constant.decode(null, 0, 9, dst, 0, width);
         for (int i = 0; i < 9; i++) {
           assertEquals(narrow(filled[i], width), Codecs.loadUnsigned(dst, (long) i * width, width));
         }
       }
-      Codec bits = Codec.open(Codecs.BOOLEAN_BITPACKING, 1, false, stats(0, 1), "seeded");
+      Codec bits =
+          Codec.open(
+              CompressionType.BOOLEAN_BITPACKING.nativeCode(), 1, false, stats(0, 1), "seeded");
       ReferenceCodecs.ReferenceCodec referenceBits =
-          ReferenceCodecs.open(Codecs.BOOLEAN_BITPACKING, 1, false, stats(0, 1), "seeded");
+          ReferenceCodecs.open(
+              CompressionType.BOOLEAN_BITPACKING.nativeCode(), 1, false, stats(0, 1), "seeded");
       for (int trial = 0; trial < 50; trial++) {
         int start = random.nextInt(PAGE * 8);
         int count = 1 + random.nextInt(PAGE * 8 - start);

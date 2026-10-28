@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
 import io.github.semyonsinchenko.ladybug4j.common.memory.BufferLease;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
@@ -269,7 +270,7 @@ class PoolConcurrencyRaceTest {
         rebuilt.close();
         pool.close();
         MemorySegment data = retained.segment();
-        assertEquals(8L, data.get(LeLayouts.LONG, 8L));
+        assertEquals(8L, data.get(NativeLayouts.LE_LONG, 8L));
         retained.close();
         consumerScope.close();
 
@@ -404,7 +405,7 @@ class PoolConcurrencyRaceTest {
   private static void assertAllValuesReadable(BufferLease lease, long base) {
     MemorySegment data = lease.segment();
     for (int i = 0; i < CAPACITY; i++) {
-      assertEquals(base + i, data.get(LeLayouts.LONG, i * 8L), "row " + i);
+      assertEquals(base + i, data.get(NativeLayouts.LE_LONG, i * 8L), "row " + i);
     }
   }
 
