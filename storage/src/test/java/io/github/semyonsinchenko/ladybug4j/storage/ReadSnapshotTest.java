@@ -83,8 +83,8 @@ class ReadSnapshotTest {
       MemoryGovernor governor = new MemoryGovernor(64L << 20, new MemoryMetrics());
       long checksBefore = opened.file().snapshotChecks();
       ReadSnapshot snapshot = opened.file().acquireReadSnapshot();
-      long degree = table.degree(snapshot, RelDirection.FWD, 0);
-      long count = table.count(snapshot, RelDirection.FWD, 0, 1);
+      long degree = table.degree(snapshot, TestReads.GOVERNOR, RelDirection.FWD, 0);
+      long count = table.count(snapshot, TestReads.GOVERNOR, RelDirection.FWD, 0, 1);
       assertEquals(degree, count);
       try (RelTableScanState scan =
           table.scan(snapshot, RelDirection.FWD, List.of(0), governor, scope)) {
@@ -137,9 +137,11 @@ class ReadSnapshotTest {
       assertTrue(nodeFailure.getMessage().contains("read snapshot belongs to"));
       ReadSnapshot nodeSnapshot = nodes.file().acquireReadSnapshot();
       assertThrows(
-          FormatException.class, () -> rels.table().degree(nodeSnapshot, RelDirection.FWD, 0));
+          FormatException.class,
+          () -> rels.table().degree(nodeSnapshot, TestReads.GOVERNOR, RelDirection.FWD, 0));
       assertThrows(
-          FormatException.class, () -> rels.table().count(nodeSnapshot, RelDirection.FWD, 0, 1));
+          FormatException.class,
+          () -> rels.table().count(nodeSnapshot, TestReads.GOVERNOR, RelDirection.FWD, 0, 1));
     }
   }
 
@@ -194,7 +196,7 @@ class ReadSnapshotTest {
         assertEquals(scan.degree(11), children);
         assertEquals(scan.count(11, 12), children);
       }
-      assertEquals(knows.degree(relSnapshot, RelDirection.FWD, 11), children);
+      assertEquals(knows.degree(relSnapshot, TestReads.GOVERNOR, RelDirection.FWD, 11), children);
       // Node 11 holds 2,049 children, so the expansion spans two batches.
       assertEquals(2049, children);
 

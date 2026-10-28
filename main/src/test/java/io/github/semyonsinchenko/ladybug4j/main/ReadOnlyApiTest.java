@@ -14,6 +14,7 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryLeakException;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryOwner;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryStatus;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ScratchBuffers;
@@ -22,6 +23,7 @@ import io.github.semyonsinchenko.ladybug4j.processor.ExecutionOptions;
 import io.github.semyonsinchenko.ladybug4j.processor.QueryExecutionException;
 import io.github.semyonsinchenko.ladybug4j.storage.PendingWalArtifacts;
 import java.io.IOException;
+import java.lang.management.ManagementFactory;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -277,6 +279,51 @@ class ReadOnlyApiTest {
       IllegalStateException closed = assertInstanceOf(IllegalStateException.class, failure);
       assertTrue(closed.getMessage().contains("database is closed"), closed.getMessage());
     }
+  }
+
+  @Test
+  void theDefaultBudgetIsEightyPercentOfPhysicalMemory() {
+    long physical =
+        ((com.sun.management.OperatingSystemMXBean) ManagementFactory.getOperatingSystemMXBean())
+            .getTotalMemorySize();
+    long expected = physical / 100 * 80 + physical % 100 * 80 / 100;
+    assertEquals(expected, DatabaseOptions.defaults().memoryBudgetBytes());
+    try (Database database = Database.open(benchmarkDatabase())) {
+      MemoryStatus status = database.memoryStatus();
+      assertEquals(expected, status.budgetBytes());
+      assertEquals(Math.min(expected, 4L << 30), status.queryLimitBytes());
+    }
+  }
+
+  @Test
+  void anExplicitBudgetCapsTheEffectiveQueryLimit() {
+    DatabaseOptions options =
+        DatabaseOptions.defaults()
+            .withQueryMemoryLimitBytes(4L << 30)
+            .withMemoryBudgetBytes(256L << 20);
+    assertEquals(256L << 20, options.effectiveQueryMemoryLimitBytes());
+    try (Database database = Database.open(benchmarkDatabase(), options)) {
+      MemoryStatus status = database.memoryStatus();
+      assertEquals(256L << 20, status.budgetBytes());
+      assertEquals(256L << 20, status.queryLimitBytes());
+    }
+  }
+
+  @Test
+  void aZeroOrNegativeBudgetIsRejectedBeforeAnyFileOpens(@TempDir Path directory) {
+    Path missing = directory.resolve("never-opened");
+    for (long budget : new long[] {0, -1}) {
+      IllegalArgumentException rejected =
+          assertThrows(
+              IllegalArgumentException.class,
+              () ->
+                  Database.open(missing, DatabaseOptions.defaults().withMemoryBudgetBytes(budget)));
+      assertTrue(rejected.getMessage().contains("memoryBudgetBytes"), rejected.getMessage());
+    }
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> DatabaseOptions.defaults().withMemoryWaitTimeout(Duration.ZERO));
+    assertTrue(Files.notExists(missing));
   }
 
   private static DatabaseOptions options(int threads) {

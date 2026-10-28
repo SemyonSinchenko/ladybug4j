@@ -172,7 +172,11 @@ native counterpart to claim.
 | `LBJ-common-packed-slice-writer` | `common.PackedSliceWriter` | JVM-specific (writer for the native packed-slice state) | validated per-batch publication into retained state buffers; no native allocation in steady state |
 | `LBJ-common-contract-coverage` | `common.ContractCoverage` | JVM-specific test utility (no native counterpart) | catalog-to-type coverage validation |
 | `LBJ-common-copy-reason` | `common.CopyReason` | JVM-specific (no native counterpart) | stable DECODE/COMPACT/INTEROP/SPILL/GROW attribution; unattributed copies are impossible |
-| `LBJ-common-memory-governor` | `common.MemoryGovernor` | JVM-specific (native memory-limit analog) | hard byte limit admitted by compare-and-set on one outstanding total; reserves complete aligned targets before allocation; chooses the segment lifetime mode |
+| `LBJ-common-memory-governor` | `common.MemoryGovernor` | JVM-specific (native memory-limit analog) | hard byte limit admitted by compare-and-set on one outstanding total, then reserved from the database budget through its holder; reserves complete aligned targets before allocation; chooses the segment lifetime mode |
+| `LBJ-common-memory-manager` | `common.MemoryManager` | `BufferManager`/`MemoryManager` budget of `src/include/storage/buffer_manager` | one lock-free database budget: named holders, per-pool accounting, eviction then bounded polling waits, status, leak report at close |
+| `LBJ-common-memory-pool` | `common.MemoryPool` | JVM-specific (pool split of the native buffer-manager budget) | stable PAGE_CACHE/EXECUTION/CLIENT_RESULTS/DERIVED codes; evictable pools capped at their share |
+| `LBJ-common-memory-evictor` | `common.MemoryEvictor` | eviction of `src/include/storage/buffer_manager` | non-blocking release of unpinned evictable-pool memory on request |
+| `LBJ-common-memory-status` | `common.MemoryStatus` | JVM-specific (no native counterpart) | immutable budget, pool, and holder snapshot taken without blocking |
 | `LBJ-common-data-chunk` | `common.DataChunk` | `src/include/common/data_chunk/data_chunk.h` | one batch over one row/factorization domain |
 | `LBJ-common-format-exception` | `common.FormatException` | deserialization failure paths of `src/common/serializer` | one stable invalid-format diagnostic for truncated, oversized, or mistyped input |
 | `LBJ-common-format-reader` | `common.FormatReader` | `src/include/common/serializer/serializer.h`, `src/include/common/serializer/deserializer.h` | bounded little-endian cursor over the confirmed v0.21.1 primitive encodings |
@@ -180,6 +184,8 @@ native counterpart to claim.
 | `LBJ-common-int128` | `common.Int128` | `src/include/common/types/int128_t.h` | system representation: little-endian uint64 low, then int64 high |
 | `LBJ-common-memory-leak-exception` | `common.MemoryLeakException` | JVM-specific (no native counterpart) | names the scope and escaped allocation identifiers after deterministic cleanup |
 | `LBJ-common-memory-limit-exceeded-exception` | `common.MemoryLimitExceededException` | JVM-specific (no native counterpart) | typed hard-limit denial from `MemoryGovernor.reserve`; no governor state changes |
+| `LBJ-common-memory-budget-exceeded-exception` | `common.MemoryBudgetExceededException` | JVM-specific (native buffer-manager out-of-memory analog) | managed budget denial naming pool, bytes, budget, free bytes, wait, and holders; a memory limit denial |
+| `LBJ-common-memory-budget-leak-exception` | `common.MemoryBudgetLeakException` | JVM-specific (no native counterpart) | holders still holding budget bytes when the database closed |
 | `LBJ-common-publication-retain` | `common.PublicationRetain` | JVM-specific (no native counterpart) | the one sanctioned Arrow boundary retain; audited-package address diagnostics, closed exactly once by the wrapper |
 | `LBJ-common-memory-metrics` | `common.MemoryMetrics` | JVM-specific (no native counterpart) | thread-safe instrumentation; snapshots exact after bounded joins |
 | `LBJ-common-memory-owner` | `common.MemoryOwner` | `BufferPool`/`BaseBuffer` ownership of `src/include/common/vector/value_vector.h` | one owner per allocation; idempotent close; physical release at the final lease close |

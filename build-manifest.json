@@ -747,13 +747,37 @@
       },
       {
         "area": "common",
+        "contract": "MemoryBudgetExceededException",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-common-memory-budget-exceeded-exception",
+        "ownership": [],
+        "supportedScope": "budget denial naming pool, requested bytes, budget, free bytes, waited time, and holders; a MemoryLimitExceededException; no budget state changes"
+      },
+      {
+        "area": "common",
+        "contract": "MemoryBudgetLeakException",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-common-memory-budget-leak-exception",
+        "ownership": [],
+        "supportedScope": "raised by Database.close after every cleanup step, naming each holder with its pool and bytes"
+      },
+      {
+        "area": "common",
+        "contract": "MemoryEvictor",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-common-memory-evictor",
+        "ownership": [],
+        "supportedScope": "non-blocking eviction hook for PAGE_CACHE and DERIVED consumers; never releases pinned bytes; only test consumers exist yet"
+      },
+      {
+        "area": "common",
         "contract": "MemoryGovernor",
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-common-memory-governor",
         "ownership": [
           "EXECUTION_GLOBAL"
         ],
-        "supportedScope": "reserves the complete aligned target before allocation; denial changes no state"
+        "supportedScope": "reserves the complete aligned target before allocation, first against the query limit and then from the database budget through its holder, with an optional floor; denial changes no state"
       },
       {
         "area": "common",
@@ -770,6 +794,16 @@
         "diagnosticId": "LBJ-common-memory-limit-exceeded-exception",
         "ownership": [],
         "supportedScope": "typed hard-limit denial from MemoryGovernor.reserve; no governor state changes"
+      },
+      {
+        "area": "common",
+        "contract": "MemoryManager",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-common-memory-manager",
+        "ownership": [
+          "EXECUTION_GLOBAL"
+        ],
+        "supportedScope": "one lock-free database budget with named holders, per-pool accounting, eviction of PAGE_CACHE then DERIVED, bounded polling waits, status, and a leak report at close; no real evictable consumer and no spilling yet"
       },
       {
         "area": "common",
@@ -792,6 +826,14 @@
           "WORKER_LOCAL"
         ],
         "supportedScope": "Arrow-owned allocations: idempotent close, deferred physical release at the final lease close, no arbitrary deallocators"
+      },
+      {
+        "area": "common",
+        "contract": "MemoryPool",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-common-memory-pool",
+        "ownership": [],
+        "supportedScope": "PAGE_CACHE, EXECUTION, CLIENT_RESULTS, DERIVED with stable codes and Limits shares; evictable pools are capped at their share and never wait"
       },
       {
         "area": "common",
@@ -819,6 +861,14 @@
         "diagnosticId": "LBJ-common-memory-sizes",
         "ownership": [],
         "supportedScope": "checked add/multiply/alignment; overflow fails deterministically before allocation"
+      },
+      {
+        "area": "common",
+        "contract": "MemoryStatus",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-common-memory-status",
+        "ownership": [],
+        "supportedScope": "budget, effective query limit, per-pool share/current/high-water/eviction/denial/wait counters, and current holders; taken without blocking"
       },
       {
         "area": "common",

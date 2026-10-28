@@ -1,6 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.processor;
 
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryLimitExceededException;
+import java.util.concurrent.CancellationException;
 
 /**
  * The deterministic failure of one execution: the first worker failure, wrapped with the failing
@@ -52,12 +53,18 @@ public class QueryExecutionException extends RuntimeException {
   }
 
   /**
-   * Wraps a worker failure: {@link #MEMORY_LIMIT} when the governor denied an allocation anywhere
-   * in its cause chain, {@link #FAILED} otherwise. A region stage reports the failure of the
-   * covered operator whose step failed, exactly as that operator would.
+   * Wraps a worker failure: the cancellation diagnostic when a cancelled wait, such as a memory
+   * wait ended by {@code MemoryGovernor.cancelWaits()}, is in its cause chain; {@link
+   * #MEMORY_LIMIT} when the governor or the database budget denied an allocation; {@link #FAILED}
+   * otherwise. A region stage reports the failure of the covered operator whose step failed,
+   * exactly as that operator would.
    */
   public static QueryExecutionException failed(Throwable cause, int operatorId, int pipelineId) {
-    String diagnosticId = causedByMemoryLimit(cause) ? MEMORY_LIMIT : FAILED;
+    if (causedBy(cause, CancellationException.class)) {
+      return cancelled(operatorId, pipelineId);
+    }
+    String diagnosticId =
+        causedBy(cause, MemoryLimitExceededException.class) ? MEMORY_LIMIT : FAILED;
     return new QueryExecutionException(
         diagnosticId,
         diagnosticId
@@ -72,11 +79,11 @@ public class QueryExecutionException extends RuntimeException {
         cause);
   }
 
-  private static boolean causedByMemoryLimit(Throwable failure) {
+  private static boolean causedBy(Throwable failure, Class<? extends Throwable> type) {
     // Bounded: a cyclic cause chain is cut after a fixed depth.
     Throwable cause = failure;
     for (int depth = 0; cause != null && depth < 32; depth++) {
-      if (cause instanceof MemoryLimitExceededException) {
+      if (type.isInstance(cause)) {
         return true;
       }
       cause = cause.getCause();

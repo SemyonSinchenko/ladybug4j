@@ -87,7 +87,7 @@ class RelDirectionStatisticsTest {
         long active = 0;
         long max = 0;
         for (long node = 0; node < bound; node++) {
-          long degree = table.degree(snapshot, direction, node);
+          long degree = table.degree(snapshot, TestReads.GOVERNOR, direction, node);
           rows += degree;
           active += degree > 0 ? 1 : 0;
           max = Math.max(max, degree);

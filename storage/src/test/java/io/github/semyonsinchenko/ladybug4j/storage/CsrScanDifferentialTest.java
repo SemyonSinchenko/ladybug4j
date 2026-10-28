@@ -179,14 +179,23 @@ class CsrScanDifferentialTest {
   void degreeAndCountAreExactAndAgreeWithExpansion() {
     try (CsrFixtures.Opened opened = CsrFixtures.open("csr-scan-db", "knows")) {
       RelTable table = opened.table();
-      assertEquals(0, table.degree(TestReads.snapshot(table), RelDirection.FWD, 0));
-      assertEquals(1, table.degree(TestReads.snapshot(table), RelDirection.FWD, 1));
-      assertEquals(2047, table.degree(TestReads.snapshot(table), RelDirection.FWD, 8));
-      assertEquals(2048, table.degree(TestReads.snapshot(table), RelDirection.FWD, 10));
-      assertEquals(2049, table.degree(TestReads.snapshot(table), RelDirection.FWD, 11));
-      assertEquals(6144, table.degree(TestReads.snapshot(table), RelDirection.BWD, 9));
-      assertEquals(1, table.degree(TestReads.snapshot(table), RelDirection.FWD, 3099));
-      assertEquals(6144, table.count(TestReads.snapshot(table), RelDirection.BWD, 9, 10));
+      assertEquals(
+          0, table.degree(TestReads.snapshot(table), TestReads.GOVERNOR, RelDirection.FWD, 0));
+      assertEquals(
+          1, table.degree(TestReads.snapshot(table), TestReads.GOVERNOR, RelDirection.FWD, 1));
+      assertEquals(
+          2047, table.degree(TestReads.snapshot(table), TestReads.GOVERNOR, RelDirection.FWD, 8));
+      assertEquals(
+          2048, table.degree(TestReads.snapshot(table), TestReads.GOVERNOR, RelDirection.FWD, 10));
+      assertEquals(
+          2049, table.degree(TestReads.snapshot(table), TestReads.GOVERNOR, RelDirection.FWD, 11));
+      assertEquals(
+          6144, table.degree(TestReads.snapshot(table), TestReads.GOVERNOR, RelDirection.BWD, 9));
+      assertEquals(
+          1, table.degree(TestReads.snapshot(table), TestReads.GOVERNOR, RelDirection.FWD, 3099));
+      assertEquals(
+          6144,
+          table.count(TestReads.snapshot(table), TestReads.GOVERNOR, RelDirection.BWD, 9, 10));
     }
   }
 
@@ -196,22 +205,36 @@ class CsrScanDifferentialTest {
       RelTable table = opened.table();
       ScanMetrics first = new ScanMetrics();
       ScanMetrics second = new ScanMetrics();
-      assertEquals(2047, table.degree(TestReads.snapshot(table), RelDirection.FWD, 8, null, first));
       assertEquals(
-          2047, table.degree(TestReads.snapshot(table), RelDirection.FWD, 8, null, second));
+          2047,
+          table.degree(
+              TestReads.snapshot(table), TestReads.GOVERNOR, RelDirection.FWD, 8, null, first));
+      assertEquals(
+          2047,
+          table.degree(
+              TestReads.snapshot(table), TestReads.GOVERNOR, RelDirection.FWD, 8, null, second));
       assertEquals(first.snapshot(), second.snapshot());
       assertTrue(first.pagesRead() > 0);
       assertTrue(first.valuesDecoded() > 0);
 
       ScanMetrics empty = new ScanMetrics();
       assertEquals(
-          0, table.degree(TestReads.snapshot(table), RelDirection.FWD, 8, emptyMask(), empty));
+          0,
+          table.degree(
+              TestReads.snapshot(table),
+              TestReads.GOVERNOR,
+              RelDirection.FWD,
+              8,
+              emptyMask(),
+              empty));
       assertEquals(0, empty.pagesRead());
       assertEquals(1, empty.pagesSkipped(ScanMetrics.SkipReason.SEMI_MASK_EMPTY));
 
       ScanMetrics range = new ScanMetrics();
       assertEquals(
-          6144, table.count(TestReads.snapshot(table), RelDirection.BWD, 9, 10, null, range));
+          6144,
+          table.count(
+              TestReads.snapshot(table), TestReads.GOVERNOR, RelDirection.BWD, 9, 10, null, range));
       assertTrue(range.pagesRead() > 0);
     }
   }
@@ -221,8 +244,12 @@ class CsrScanDifferentialTest {
     try (CsrFixtures.Opened opened = CsrFixtures.open("csr-scan-db", "bulkempty")) {
       RelTable table = opened.table();
       long tail = 100_000;
-      assertEquals(0, table.degree(TestReads.snapshot(table), RelDirection.FWD, tail));
-      assertEquals(0, table.count(TestReads.snapshot(table), RelDirection.FWD, tail, tail + 1));
+      assertEquals(
+          0, table.degree(TestReads.snapshot(table), TestReads.GOVERNOR, RelDirection.FWD, tail));
+      assertEquals(
+          0,
+          table.count(
+              TestReads.snapshot(table), TestReads.GOVERNOR, RelDirection.FWD, tail, tail + 1));
       try (RelTableScanState scan =
           table.scan(TestReads.snapshot(table), RelDirection.FWD, List.of(0, 1), governor, scope)) {
         DataChunk out = outputFor(table, List.of(0, 1));
@@ -538,14 +565,18 @@ class CsrScanDifferentialTest {
     try (CsrFixtures.Opened opened = CsrFixtures.open("csr-direction-db", "fwd_only")) {
       RelTable table = opened.table();
       assertEquals(List.of(RelDirection.FWD), table.storedDirections());
-      assertEquals(1, table.degree(TestReads.snapshot(table), RelDirection.FWD, 0));
-      assertEquals(2, table.degree(TestReads.snapshot(table), RelDirection.FWD, 1));
+      assertEquals(
+          1, table.degree(TestReads.snapshot(table), TestReads.GOVERNOR, RelDirection.FWD, 0));
+      assertEquals(
+          2, table.degree(TestReads.snapshot(table), TestReads.GOVERNOR, RelDirection.FWD, 1));
     }
     try (CsrFixtures.Opened opened = CsrFixtures.open("csr-direction-db", "bwd_only")) {
       RelTable table = opened.table();
       assertEquals(List.of(RelDirection.BWD), table.storedDirections());
-      assertEquals(0, table.degree(TestReads.snapshot(table), RelDirection.BWD, 0));
-      assertEquals(0, table.count(TestReads.snapshot(table), RelDirection.BWD, 0, 3));
+      assertEquals(
+          0, table.degree(TestReads.snapshot(table), TestReads.GOVERNOR, RelDirection.BWD, 0));
+      assertEquals(
+          0, table.count(TestReads.snapshot(table), TestReads.GOVERNOR, RelDirection.BWD, 0, 3));
       assertThrows(
           UnsupportedFeatureException.class,
           () ->
@@ -554,10 +585,14 @@ class CsrScanDifferentialTest {
     }
     try (CsrFixtures.Opened opened = CsrFixtures.open("csr-deletes-db", "dr")) {
       RelTable table = opened.table();
-      assertEquals(6, table.degree(TestReads.snapshot(table), RelDirection.FWD, 0));
-      assertEquals(2, table.degree(TestReads.snapshot(table), RelDirection.FWD, 1));
-      assertEquals(0, table.degree(TestReads.snapshot(table), RelDirection.FWD, 2));
-      assertEquals(1, table.degree(TestReads.snapshot(table), RelDirection.FWD, 3));
+      assertEquals(
+          6, table.degree(TestReads.snapshot(table), TestReads.GOVERNOR, RelDirection.FWD, 0));
+      assertEquals(
+          2, table.degree(TestReads.snapshot(table), TestReads.GOVERNOR, RelDirection.FWD, 1));
+      assertEquals(
+          0, table.degree(TestReads.snapshot(table), TestReads.GOVERNOR, RelDirection.FWD, 2));
+      assertEquals(
+          1, table.degree(TestReads.snapshot(table), TestReads.GOVERNOR, RelDirection.FWD, 3));
     }
   }
 
@@ -615,8 +650,10 @@ class CsrScanDifferentialTest {
       assertEquals(8, fwd.get(0)[1]);
       assertEquals(6, bwd.get(0)[0]);
       assertEquals(8, bwd.get(0)[1]);
-      assertEquals(1, table.degree(TestReads.snapshot(table), RelDirection.FWD, 6));
-      assertEquals(1, table.degree(TestReads.snapshot(table), RelDirection.BWD, 6));
+      assertEquals(
+          1, table.degree(TestReads.snapshot(table), TestReads.GOVERNOR, RelDirection.FWD, 6));
+      assertEquals(
+          1, table.degree(TestReads.snapshot(table), TestReads.GOVERNOR, RelDirection.BWD, 6));
     }
   }
 
@@ -795,9 +832,14 @@ class CsrScanDifferentialTest {
         int count = scan.next(out);
         assertEquals(2048, count);
         assertEquals(2048, scan.prefixOffsets()[1]);
-        assertEquals(2048, table.degree(TestReads.snapshot(table), RelDirection.BWD, 9, mask));
+        assertEquals(
+            2048,
+            table.degree(TestReads.snapshot(table), TestReads.GOVERNOR, RelDirection.BWD, 9, mask));
         assertTrue(scan.metrics().rowsDroppedByNeighborMask() > 0);
-        assertEquals(0, table.degree(TestReads.snapshot(table), RelDirection.BWD, 9, emptyMask()));
+        assertEquals(
+            0,
+            table.degree(
+                TestReads.snapshot(table), TestReads.GOVERNOR, RelDirection.BWD, 9, emptyMask()));
       }
     }
   }
@@ -916,7 +958,9 @@ class CsrScanDifferentialTest {
   void maskedRangeCountMatchesDegreeAcrossGroups() {
     try (CsrFixtures.Opened opened = CsrFixtures.open("csr-scan-db", "bulkrel")) {
       RelTable table = opened.table();
-      assertEquals(5, table.count(TestReads.snapshot(table), RelDirection.FWD, 0, 131080));
+      assertEquals(
+          5,
+          table.count(TestReads.snapshot(table), TestReads.GOVERNOR, RelDirection.FWD, 0, 131080));
     }
     try (CsrFixtures.Opened opened = CsrFixtures.open("csr-scan-db", "knows")) {
       RelTable table = opened.table();
@@ -924,8 +968,9 @@ class CsrScanDifferentialTest {
       mask.mask(10);
       mask.enable();
       assertEquals(
-          table.degree(TestReads.snapshot(table), RelDirection.BWD, 9, mask),
-          table.count(TestReads.snapshot(table), RelDirection.BWD, 9, 10, mask));
+          table.degree(TestReads.snapshot(table), TestReads.GOVERNOR, RelDirection.BWD, 9, mask),
+          table.count(
+              TestReads.snapshot(table), TestReads.GOVERNOR, RelDirection.BWD, 9, 10, mask));
     }
   }
 
@@ -983,7 +1028,9 @@ class CsrScanDifferentialTest {
   void csrcReadsLeaveTheDatabaseFileUnchanged() {
     String before = CsrFixtures.sha256(CsrFixtures.db("csr-scan-db"));
     try (CsrFixtures.Opened opened = CsrFixtures.open("csr-scan-db", "knows")) {
-      opened.table().degree(TestReads.snapshot(opened.table()), RelDirection.FWD, 8);
+      opened
+          .table()
+          .degree(TestReads.snapshot(opened.table()), TestReads.GOVERNOR, RelDirection.FWD, 8);
       assertEquals(0, opened.file().outstandingLeases());
     }
     assertEquals(before, CsrFixtures.sha256(CsrFixtures.db("csr-scan-db")));

@@ -8,7 +8,6 @@ import io.github.semyonsinchenko.ladybug4j.common.compat.ser.SerializedLogicalTy
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
-import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
 import io.github.semyonsinchenko.ladybug4j.common.support.StateOwnership;
@@ -53,9 +52,6 @@ public final class RelTable implements StorageTable {
               + "one-hop expansion with an owned descriptor on the output chunk, and exact "
               + "degree/count helpers, all inside a read snapshot; writes, recursive traversal, "
               + "and index-backed access are not delivered");
-
-  /** The private governor limit of one allocating degree/count boundary helper call. */
-  private static final long BOUNDARY_HELPER_LIMIT_BYTES = 64L << 20;
 
   private final String tableName;
   private final long relTableId;
@@ -373,14 +369,19 @@ public final class RelTable implements StorageTable {
    * state per call; hot paths use {@link RelTableScanState#degree} and {@link
    * RelTableScanState#count}.
    */
-  public long degree(ReadSnapshot snapshot, RelDirection direction, long nodeOffset) {
-    return degree(snapshot, direction, nodeOffset, null, new ScanMetrics());
+  public long degree(
+      ReadSnapshot snapshot, MemoryGovernor governor, RelDirection direction, long nodeOffset) {
+    return degree(snapshot, governor, direction, nodeOffset, null, new ScanMetrics());
   }
 
   /** Exact visible degree with an optional neighbor mask. */
   public long degree(
-      ReadSnapshot snapshot, RelDirection direction, long nodeOffset, SemiMask mask) {
-    return degree(snapshot, direction, nodeOffset, mask, new ScanMetrics());
+      ReadSnapshot snapshot,
+      MemoryGovernor governor,
+      RelDirection direction,
+      long nodeOffset,
+      SemiMask mask) {
+    return degree(snapshot, governor, direction, nodeOffset, mask, new ScanMetrics());
   }
 
   /**
@@ -389,12 +390,13 @@ public final class RelTable implements StorageTable {
    */
   public long degree(
       ReadSnapshot snapshot,
+      MemoryGovernor governor,
       RelDirection direction,
       long nodeOffset,
       SemiMask mask,
       ScanMetrics metrics) {
-    if (metrics == null) {
-      throw new IllegalArgumentException("metrics");
+    if (governor == null || metrics == null) {
+      throw new IllegalArgumentException("governor and metrics are required");
     }
     requireSnapshot(snapshot);
     RelTableData data = requireDirection(direction);
@@ -418,18 +420,28 @@ public final class RelTable implements StorageTable {
     if (group == null || group.isEmpty()) {
       return 0;
     }
-    return countWithTemporaryState(data, mask, metrics, nodeOffset, nodeOffset + 1);
+    return countWithTemporaryState(data, governor, mask, metrics, nodeOffset, nodeOffset + 1);
   }
 
   /** The exact visible degree summed over {@code [start, endExclusive)}. */
-  public long count(ReadSnapshot snapshot, RelDirection direction, long start, long endExclusive) {
-    return count(snapshot, direction, start, endExclusive, null, new ScanMetrics());
+  public long count(
+      ReadSnapshot snapshot,
+      MemoryGovernor governor,
+      RelDirection direction,
+      long start,
+      long endExclusive) {
+    return count(snapshot, governor, direction, start, endExclusive, null, new ScanMetrics());
   }
 
   /** Exact visible degree summed over a half-open bound-node range with an optional mask. */
   public long count(
-      ReadSnapshot snapshot, RelDirection direction, long start, long endExclusive, SemiMask mask) {
-    return count(snapshot, direction, start, endExclusive, mask, new ScanMetrics());
+      ReadSnapshot snapshot,
+      MemoryGovernor governor,
+      RelDirection direction,
+      long start,
+      long endExclusive,
+      SemiMask mask) {
+    return count(snapshot, governor, direction, start, endExclusive, mask, new ScanMetrics());
   }
 
   /**
@@ -438,13 +450,14 @@ public final class RelTable implements StorageTable {
    */
   public long count(
       ReadSnapshot snapshot,
+      MemoryGovernor governor,
       RelDirection direction,
       long start,
       long endExclusive,
       SemiMask mask,
       ScanMetrics metrics) {
-    if (metrics == null) {
-      throw new IllegalArgumentException("metrics");
+    if (governor == null || metrics == null) {
+      throw new IllegalArgumentException("governor and metrics are required");
     }
     requireSnapshot(snapshot);
     if (endExclusive < start) {
@@ -474,17 +487,22 @@ public final class RelTable implements StorageTable {
       metrics.recordPagesSkipped(ScanMetrics.SkipReason.SEMI_MASK_EMPTY, 1);
       return 0;
     }
-    return countWithTemporaryState(data, mask, metrics, start, endExclusive);
+    return countWithTemporaryState(data, governor, mask, metrics, start, endExclusive);
   }
 
   /**
-   * Runs one degree or range count on a temporary single-use scan state under a private governor
-   * and scope. These helpers sit at the inspection and test boundary and allocate a state per call;
-   * hot callers keep a {@link RelTableScanState} and call its {@code count}/{@code degree}.
+   * Runs one degree or range count on a temporary single-use scan state under the caller's governor
+   * and a private scope. These helpers sit at the inspection and test boundary and allocate a state
+   * per call; hot callers keep a {@link RelTableScanState} and call its {@code count}/{@code
+   * degree}.
    */
   private long countWithTemporaryState(
-      RelTableData data, SemiMask mask, ScanMetrics metrics, long start, long endExclusive) {
-    MemoryGovernor governor = new MemoryGovernor(BOUNDARY_HELPER_LIMIT_BYTES, new MemoryMetrics());
+      RelTableData data,
+      MemoryGovernor governor,
+      SemiMask mask,
+      ScanMetrics metrics,
+      long start,
+      long endExclusive) {
     try (MemoryScope scope = MemoryScope.create(tableName + "-count", ScopeRole.WORKER);
         RelTableScanState state =
             new RelTableScanState(

@@ -5,9 +5,14 @@ import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogSnapshot;
 import io.github.semyonsinchenko.ladybug4j.codegen.CodegenBackend;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatReader;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryBudgetLeakException;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryManager;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryPool;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryStatus;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
 import io.github.semyonsinchenko.ladybug4j.processor.ExecutionContext;
 import io.github.semyonsinchenko.ladybug4j.processor.StorageView;
@@ -21,11 +26,16 @@ import io.github.semyonsinchenko.ladybug4j.storage.RelGroup;
 import io.github.semyonsinchenko.ladybug4j.storage.StorageMetadata;
 import io.github.semyonsinchenko.ladybug4j.storage.StorageMetadataReader;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.locks.LockSupport;
 
 /**
  * An opened read-only database: the decoded catalog and storage metadata, every node table and
@@ -40,11 +50,18 @@ import java.util.concurrent.atomic.AtomicLong;
  *
  * <p>Lifetime: shared by its connections ({@code EXECUTION_GLOBAL}) over the durable native files
  * ({@code DURABLE}); {@link #close()} joins the workers within the join timeout and releases the
- * file, index store, and scope.
+ * file, index store, and scope, then closes the memory budget and reports holders that still hold
+ * bytes.
+ *
+ * <p>Memory: the database owns one {@link MemoryManager} budget. Rebuilt indexes and planner
+ * statistics state reserve from its {@code DERIVED} pool under the {@code database derived} holder;
+ * each query's governor is an {@code EXECUTION} child created by its connection.
  */
 public final class Database implements AutoCloseable {
 
   private final DatabaseOptions options;
+  private final MemoryManager memory;
+  private final MemoryGovernor derivedGovernor;
   private final MemoryScope scope;
   private final PageFile file;
   private final CatalogSnapshot catalog;
@@ -54,12 +71,15 @@ public final class Database implements AutoCloseable {
   private final TaskScheduler scheduler;
   private final CodegenBackend codegen;
   private final Set<ExecutionContext> running = ConcurrentHashMap.newKeySet();
+  private final AtomicInteger openGovernors = new AtomicInteger();
   private final AtomicLong statementIds = new AtomicLong();
   private final AtomicLong executionIds = new AtomicLong();
   private volatile boolean closed;
 
   private Database(
       DatabaseOptions options,
+      MemoryManager memory,
+      MemoryGovernor derivedGovernor,
       MemoryScope scope,
       PageFile file,
       CatalogSnapshot catalog,
@@ -68,6 +88,8 @@ public final class Database implements AutoCloseable {
       StorageView storage,
       TaskScheduler scheduler) {
     this.options = options;
+    this.memory = memory;
+    this.derivedGovernor = derivedGovernor;
     this.scope = scope;
     this.file = file;
     this.catalog = catalog;
@@ -93,8 +115,28 @@ public final class Database implements AutoCloseable {
    *     unsupported or malformed file
    */
   public static Database open(Path path, DatabaseOptions options) {
+    return open(
+        path,
+        options,
+        new MemoryManager(
+            options.memoryBudgetBytes(),
+            options.queryMemoryLimitBytes(),
+            options.memoryWaitTimeout()));
+  }
+
+  /**
+   * Opens {@code path} over the budget {@code memory}, which the database owns from now on. On
+   * failure everything opened is released and the budget is closed.
+   */
+  static Database open(Path path, DatabaseOptions options, MemoryManager memory) {
     MemoryGovernor governor =
-        new MemoryGovernor(options.queryMemoryLimitBytes(), new MemoryMetrics());
+        MemoryGovernor.child(
+            memory,
+            MemoryPool.DERIVED,
+            "database derived",
+            memory.queryLimitBytes(),
+            0,
+            new MemoryMetrics());
     MemoryScope scope = MemoryScope.create("database", ScopeRole.QUERY);
     PageFile file = null;
     IndexStore indexes = null;
@@ -138,7 +180,17 @@ public final class Database implements AutoCloseable {
               scope);
       StorageView storage = new StorageView(catalog, nodeTables, relGroups, indexes);
       TaskScheduler scheduler = TaskScheduler.create(options.execution().maxThreads());
-      return new Database(options, scope, file, snapshot, indexes, statistics, storage, scheduler);
+      return new Database(
+          options,
+          memory,
+          governor,
+          scope,
+          file,
+          snapshot,
+          indexes,
+          statistics,
+          storage,
+          scheduler);
     } catch (RuntimeException | Error failure) {
       if (indexes != null) {
         indexes.close();
@@ -147,6 +199,11 @@ public final class Database implements AutoCloseable {
         file.close();
       }
       scope.close();
+      governor.close();
+      List<MemoryStatus.HolderStatus> leaked = memory.close();
+      if (!leaked.isEmpty()) {
+        failure.addSuppressed(new MemoryBudgetLeakException(leaked));
+      }
       throw failure;
     }
   }
@@ -159,6 +216,19 @@ public final class Database implements AutoCloseable {
 
   DatabaseOptions options() {
     return options;
+  }
+
+  /**
+   * A snapshot of this database's memory budget: the budget, the effective per-query limit, each
+   * pool's counters, and the current holders. Never blocks reservations or releases.
+   */
+  public MemoryStatus memoryStatus() {
+    return memory.status();
+  }
+
+  /** The database memory budget; query governors are its children. */
+  MemoryManager memory() {
+    return memory;
   }
 
   /** The code generation backend and its stage cache, shared by every connection. */
@@ -219,11 +289,42 @@ public final class Database implements AutoCloseable {
   }
 
   /**
+   * Counts a query governor about to be created, so {@link #close()} closes the budget only after
+   * it; rejects it once closing began.
+   */
+  void governorOpened() {
+    openGovernors.incrementAndGet();
+    if (closed) {
+      openGovernors.decrementAndGet();
+      throw new IllegalStateException("database is closed");
+    }
+  }
+
+  void governorClosed() {
+    openGovernors.decrementAndGet();
+  }
+
+  /**
+   * Waits up to {@code timeout} for the query governors of cancelled executions to close; their
+   * connections close them right after the workers stopped.
+   */
+  private void awaitGovernorsClosed(Duration timeout) {
+    long deadline = System.nanoTime() + timeout.toNanos();
+    while (openGovernors.get() > 0 && deadline - System.nanoTime() > 0) {
+      LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(Limits.TASK_POLL_MILLIS));
+    }
+  }
+
+  /**
    * Cancels running executions, stops the workers with a bounded join, then releases the index
-   * store, the file, and the scope, each even if an earlier one failed; idempotent. Queued worker
-   * jobs never start, and their executions fail with the cancellation diagnostic.
+   * store, the file, and the scope, each even if an earlier one failed, and finally closes the
+   * memory budget; idempotent. Queued worker jobs never start, and their executions fail with the
+   * cancellation diagnostic. After close the budget rejects new reservations and still accepts
+   * releases of results that outlived the database.
    *
    * @throws IllegalStateException if a worker did not stop within the join timeout
+   * @throws MemoryBudgetLeakException if holders, such as unclosed query results, still hold budget
+   *     bytes; attached as suppressed when an earlier step failed
    */
   @Override
   public void close() {
@@ -239,6 +340,17 @@ public final class Database implements AutoCloseable {
     failure = closeRecording(indexes, failure);
     failure = closeRecording(file, failure);
     failure = closeRecording(scope, failure);
+    derivedGovernor.close();
+    awaitGovernorsClosed(options.execution().joinTimeout());
+    List<MemoryStatus.HolderStatus> leaked = memory.close();
+    if (!leaked.isEmpty()) {
+      MemoryBudgetLeakException leak = new MemoryBudgetLeakException(leaked);
+      if (failure == null) {
+        failure = leak;
+      } else {
+        failure.addSuppressed(leak);
+      }
+    }
     if (!stopped) {
       IllegalStateException timeout =
           new IllegalStateException(

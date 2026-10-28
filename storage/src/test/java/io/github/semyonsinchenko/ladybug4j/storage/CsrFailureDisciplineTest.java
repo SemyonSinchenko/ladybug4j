@@ -80,10 +80,11 @@ class CsrFailureDisciplineTest {
                 table.scan(TestReads.snapshot(table), RelDirection.FWD, List.of(0, 1), null, null));
         assertThrows(
             PendingWalArtifacts.PendingArtifactException.class,
-            () -> table.degree(TestReads.snapshot(table), RelDirection.FWD, 0));
+            () -> table.degree(TestReads.snapshot(table), TestReads.GOVERNOR, RelDirection.FWD, 0));
         assertThrows(
             PendingWalArtifacts.PendingArtifactException.class,
-            () -> table.count(TestReads.snapshot(table), RelDirection.FWD, 0, 1));
+            () ->
+                table.count(TestReads.snapshot(table), TestReads.GOVERNOR, RelDirection.FWD, 0, 1));
       } finally {
         Files.deleteIfExists(artifact);
       }
@@ -237,8 +238,8 @@ class CsrFailureDisciplineTest {
       mask.enable();
       ReadSnapshot snapshot = TestReads.snapshot(table);
       built.file().close();
-      assertEquals(0, table.degree(snapshot, RelDirection.FWD, 0, mask));
-      assertEquals(0, table.count(snapshot, RelDirection.FWD, 0, 2, mask));
+      assertEquals(0, table.degree(snapshot, TestReads.GOVERNOR, RelDirection.FWD, 0, mask));
+      assertEquals(0, table.count(snapshot, TestReads.GOVERNOR, RelDirection.FWD, 0, 2, mask));
     }
   }
 

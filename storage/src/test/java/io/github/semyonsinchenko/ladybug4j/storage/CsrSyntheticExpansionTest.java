@@ -42,7 +42,8 @@ class CsrSyntheticExpansionTest {
                 .build(tempDir)) {
       MemoryGovernor governor = new MemoryGovernor(128L * 1024 * 1024, new MemoryMetrics());
       RelTable table = built.open().tables().get(0);
-      assertEquals(length, table.degree(TestReads.snapshot(table), RelDirection.FWD, 0));
+      assertEquals(
+          length, table.degree(TestReads.snapshot(table), TestReads.GOVERNOR, RelDirection.FWD, 0));
       DataChunk out = DataChunk.create(Limits.DEFAULT_VECTOR_CAPACITY, governor, scope);
       DataChunk bound = DataChunk.create(Limits.DEFAULT_VECTOR_CAPACITY, governor, scope);
       try {

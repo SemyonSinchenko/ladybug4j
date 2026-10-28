@@ -44,11 +44,13 @@ public final class WorkerMemoryCredit implements AutoCloseable {
 
   /**
    * Reserves {@code bytes} like {@link MemoryGovernor#reserve(long)}, drawing on local credit first
-   * and refilling it with one chunk from the governor when short. When the governor cannot supply a
-   * chunk, the worker returns its unused credit and retries the exact request once.
+   * and refilling it with one chunk from the governor when short; the refill never waits. When the
+   * governor cannot supply a chunk, the worker returns its unused credit and retries the exact
+   * request once: the query limit denies immediately, while the database budget may evict and wait.
    *
-   * @throws MemoryLimitExceededException if the retry is denied as well; the message reports the
-   *     credit still held by other workers
+   * @throws MemoryLimitExceededException if the retry is denied as well; the message of a limit
+   *     denial reports the credit still held by other workers, a budget denial is the {@link
+   *     MemoryBudgetExceededException}
    * @throws IllegalStateException if the credit has closed
    */
   public void reserve(long bytes) {
@@ -69,9 +71,7 @@ public final class WorkerMemoryCredit implements AutoCloseable {
         long returned = availableBytes;
         governor.returnCredit(returned);
         availableBytes = 0;
-        if (!governor.tryGrantCredit(bytes)) {
-          throw governor.denial(bytes, returned);
-        }
+        governor.grantCredit(bytes, returned);
         availableBytes = bytes;
       }
     }

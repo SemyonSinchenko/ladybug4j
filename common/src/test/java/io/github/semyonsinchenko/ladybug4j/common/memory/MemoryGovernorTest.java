@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
@@ -14,6 +15,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import org.apache.arrow.memory.RootAllocator;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -304,6 +306,222 @@ class MemoryGovernorTest {
       assertEquals(0, governor.metrics().creditBytes());
       assertEquals(0, governor.metrics().currentBytes());
       assertEquals(0, governor.metrics().reservedBytes());
+    } finally {
+      executor.shutdownNow();
+      assertTrue(executor.awaitTermination(10, TimeUnit.SECONDS));
+    }
+  }
+
+  private static MemoryManager budget(long bytes, Duration waitTimeout) {
+    return new MemoryManager(bytes, Long.MAX_VALUE, waitTimeout);
+  }
+
+  private static MemoryGovernor child(MemoryManager manager, String name, long limit, long floor) {
+    return MemoryGovernor.child(
+        manager, MemoryPool.EXECUTION, name, limit, floor, new MemoryMetrics());
+  }
+
+  @Test
+  void queryLimitDenialLeavesTheBudgetUnchanged() {
+    MemoryManager manager = budget(10_000, Duration.ofSeconds(10));
+    MemoryGovernor governor = child(manager, "query 1", 1_000, 0);
+    governor.reserve(600);
+    MemoryLimitExceededException denied =
+        assertThrows(MemoryLimitExceededException.class, () -> governor.reserve(500));
+    assertTrue(!(denied instanceof MemoryBudgetExceededException), denied.toString());
+    assertEquals(600, manager.totalBytes());
+    assertEquals(600, governor.holder().bytes());
+    assertEquals(600, governor.outstandingBytes());
+  }
+
+  @Test
+  @Timeout(30)
+  void budgetDenialLeavesTheGovernorUnchanged() {
+    MemoryManager manager = budget(1_000, Duration.ofMillis(100));
+    MemoryGovernor other = child(manager, "query 1", 10_000, 0);
+    MemoryGovernor governor = child(manager, "query 2", 10_000, 0);
+    other.reserve(700);
+    governor.reserve(200);
+    MemoryBudgetExceededException denied =
+        assertThrows(MemoryBudgetExceededException.class, () -> governor.reserve(200));
+    assertTrue(denied.getMessage().contains("'query 1' EXECUTION 700 bytes"), denied.getMessage());
+    assertEquals(200, governor.outstandingBytes());
+    assertEquals(200, governor.metrics().reservedBytes());
+    assertEquals(200, governor.holder().bytes());
+    assertEquals(900, manager.totalBytes());
+  }
+
+  @Test
+  void resultBytesStayOnTheHolderAfterTheGovernorClosesUntilReleased() {
+    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
+      MemoryManager manager = budget(1L << 30, Duration.ofSeconds(10));
+      MemoryGovernor governor = child(manager, "query 7", 1L << 30, 4L << 20);
+      assertEquals(4L << 20, manager.totalBytes(), "the floor is reserved at creation");
+      MemoryScope result = MemoryScope.create("result", ScopeRole.RESULT);
+      MemoryOwner owner =
+          MemoryOwner.allocate(allocator, 8L << 20, MemoryPurpose.DATA, governor, result);
+      assertEquals(8L << 20, manager.totalBytes(), "the floor was consumed first");
+      governor.close();
+      assertEquals(8L << 20, governor.holder().bytes(), "result bytes stay on the holder");
+      assertEquals(
+          List.of(new MemoryStatus.HolderStatus("query 7", MemoryPool.EXECUTION, 8L << 20)),
+          manager.status().holders());
+      owner.close();
+      result.close();
+      assertEquals(0, governor.holder().bytes());
+      assertEquals(0, manager.totalBytes());
+      assertEquals(List.of(), manager.status().holders());
+    }
+  }
+
+  @Test
+  @Timeout(30)
+  void startedQueryKeepsItsFloorWhileAnotherHolderFillsTheBudget() {
+    MemoryManager manager = budget(10_000, Duration.ofMillis(100));
+    MemoryGovernor first = child(manager, "query 1", 10_000, 2_000);
+    MemoryGovernor second = child(manager, "query 2", 10_000, 0);
+    second.reserve(8_000);
+    assertEquals(10_000, manager.totalBytes());
+    long start = System.nanoTime();
+    first.reserve(1_500);
+    first.reserve(500);
+    assertTrue(System.nanoTime() - start < TimeUnit.MILLISECONDS.toNanos(50), "no wait");
+    assertThrows(MemoryBudgetExceededException.class, () -> first.reserve(1));
+    // Releases refill the floor before returning bytes to the budget.
+    first.abandonReservation(2_000);
+    assertEquals(10_000, manager.totalBytes());
+    first.reserve(2_000);
+    first.abandonReservation(2_000);
+    first.close();
+    assertEquals(8_000, manager.totalBytes(), "close returns the unused floor");
+    second.abandonReservation(8_000);
+    assertEquals(0, manager.totalBytes());
+  }
+
+  @Test
+  @Timeout(30)
+  void floorAdmissionWaitsAndSucceedsAfterARelease() throws Exception {
+    MemoryManager manager = budget(10_000, Duration.ofSeconds(10));
+    MemoryGovernor other = child(manager, "query 1", 10_000, 0);
+    other.reserve(9_000);
+    ExecutorService executor = Executors.newSingleThreadExecutor();
+    try {
+      Future<MemoryGovernor> admission =
+          executor.submit(() -> child(manager, "query 2", 10_000, 4_000));
+      Thread.sleep(100);
+      assertTrue(!admission.isDone(), "admission waits for its floor");
+      other.abandonReservation(5_000);
+      MemoryGovernor admitted = admission.get(5, TimeUnit.SECONDS);
+      assertEquals(4_000, admitted.holder().bytes());
+      admitted.close();
+      assertEquals(4_000, manager.totalBytes());
+    } finally {
+      executor.shutdownNow();
+      assertTrue(executor.awaitTermination(10, TimeUnit.SECONDS));
+    }
+  }
+
+  @Test
+  @Timeout(30)
+  void floorAdmissionTimesOutWithNothingReserved() {
+    MemoryManager manager = budget(10_000, Duration.ofMillis(100));
+    MemoryGovernor other = child(manager, "query 1", 10_000, 0);
+    other.reserve(9_000);
+    MemoryBudgetExceededException denied =
+        assertThrows(
+            MemoryBudgetExceededException.class, () -> child(manager, "query 2", 10_000, 4_000));
+    assertEquals(MemoryPool.EXECUTION, denied.pool());
+    assertEquals(9_000, manager.totalBytes());
+    assertEquals(
+        List.of(new MemoryStatus.HolderStatus("query 1", MemoryPool.EXECUTION, 9_000)),
+        manager.status().holders());
+  }
+
+  @Test
+  @Timeout(30)
+  void creditRefillDeniedByTheBudgetWaitsForTheExactRequest() throws Exception {
+    MemoryManager manager = budget(64L << 20, Duration.ofSeconds(10));
+    MemoryGovernor other = child(manager, "query 1", 1L << 30, 0);
+    MemoryGovernor governor = child(manager, "query 2", 1L << 30, 0);
+    other.reserve((64L << 20) - 512);
+    MemoryScope worker = MemoryScope.create("worker", ScopeRole.WORKER);
+    WorkerMemoryCredit credit = worker.createWorkerCredit(governor);
+    credit.reserve(256);
+    assertEquals(256, governor.outstandingBytes(), "the refill took the exact request");
+    ExecutorService executor = Executors.newSingleThreadExecutor();
+    try {
+      AtomicReference<Throwable> failure = new AtomicReference<>();
+      Future<?> waiting =
+          executor.submit(
+              () -> {
+                try {
+                  credit.reserve(4096);
+                } catch (Throwable denied) {
+                  failure.set(denied);
+                }
+              });
+      Thread.sleep(100);
+      assertTrue(!waiting.isDone(), "the exact request waits for the budget");
+      other.abandonReservation(1L << 20);
+      waiting.get(5, TimeUnit.SECONDS);
+      assertEquals(null, failure.get());
+      assertEquals(256 + 4096, governor.outstandingBytes());
+    } finally {
+      executor.shutdownNow();
+      assertTrue(executor.awaitTermination(10, TimeUnit.SECONDS));
+    }
+    governor.abandonReservation(256 + 4096);
+    worker.close();
+    assertEquals(0, governor.holder().bytes());
+  }
+
+  @Test
+  void twoQueriesCreditCountsInTheirGovernorsAndExecutionAndReturnsOnClose() {
+    MemoryManager manager = budget(1L << 30, Duration.ofSeconds(10));
+    MemoryGovernor first = child(manager, "query 1", 64L << 20, 0);
+    MemoryGovernor second = child(manager, "query 2", 64L << 20, 0);
+    MemoryScope firstWorker = MemoryScope.create("first", ScopeRole.WORKER);
+    MemoryScope secondWorker = MemoryScope.create("second", ScopeRole.WORKER);
+    WorkerMemoryCredit a = firstWorker.createWorkerCredit(first);
+    WorkerMemoryCredit b = secondWorker.createWorkerCredit(second);
+    a.reserve(10);
+    b.reserve(10);
+    first.abandonReservation(10);
+    second.abandonReservation(10);
+    long chunk = 1L << 20;
+    assertEquals(chunk - 10, first.metrics().creditBytes());
+    assertEquals(chunk - 10, first.outstandingBytes());
+    assertEquals(chunk - 10, second.outstandingBytes());
+    assertEquals(
+        2 * (chunk - 10), manager.status().pool(MemoryPool.EXECUTION).currentBytes(), "credit");
+    firstWorker.close();
+    secondWorker.close();
+    assertEquals(0, first.outstandingBytes());
+    assertEquals(0, second.outstandingBytes());
+    assertEquals(0, manager.status().pool(MemoryPool.EXECUTION).currentBytes());
+  }
+
+  @Test
+  @Timeout(30)
+  void cancelWaitsEndsAGovernorWaitWithACancellation() throws Exception {
+    MemoryManager manager = budget(1_000, Duration.ofSeconds(10));
+    MemoryGovernor other = child(manager, "query 1", 10_000, 0);
+    MemoryGovernor governor = child(manager, "query 2", 10_000, 0);
+    other.reserve(1_000);
+    ExecutorService executor = Executors.newSingleThreadExecutor();
+    try {
+      Future<?> waiting = executor.submit(() -> governor.reserve(10));
+      Thread.sleep(100);
+      governor.cancelWaits();
+      java.util.concurrent.ExecutionException failure =
+          assertThrows(
+              java.util.concurrent.ExecutionException.class,
+              () -> waiting.get(5, TimeUnit.SECONDS));
+      assertTrue(
+          failure.getCause() instanceof java.util.concurrent.CancellationException,
+          String.valueOf(failure.getCause()));
+      assertEquals(0, governor.outstandingBytes());
+      assertEquals(1_000, manager.totalBytes());
     } finally {
       executor.shutdownNow();
       assertTrue(executor.awaitTermination(10, TimeUnit.SECONDS));

@@ -121,7 +121,9 @@ class CsrNegativeTest {
       // The deletes fixture has 12 bound source nodes; staying in range reaches the mutated
       // header window instead of failing on a deliberately out-of-range bound node.
       for (int node = 0; node < 12; node++) {
-        opened.table().degree(TestReads.snapshot(opened.table()), RelDirection.FWD, node);
+        opened
+            .table()
+            .degree(TestReads.snapshot(opened.table()), TestReads.GOVERNOR, RelDirection.FWD, node);
       }
     }
   }
@@ -346,7 +348,8 @@ class CsrNegativeTest {
       FormatException failure =
           assertThrows(
               FormatException.class,
-              () -> table.degree(TestReads.snapshot(table), RelDirection.FWD, 0));
+              () ->
+                  table.degree(TestReads.snapshot(table), TestReads.GOVERNOR, RelDirection.FWD, 0));
       assertTrue(
           failure.getMessage().contains(expected),
           "unexpected diagnostic: " + failure.getMessage());

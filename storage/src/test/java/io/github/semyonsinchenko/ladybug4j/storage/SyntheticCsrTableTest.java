@@ -80,20 +80,30 @@ class SyntheticCsrTableTest {
             NativeFormat.NODE_GROUP_SIZE + 7
           }) {
         assertEquals(
-            nativeTable.degree(TestReads.snapshot(nativeTable), RelDirection.FWD, node),
-            table.degree(TestReads.snapshot(table), RelDirection.FWD, node));
+            nativeTable.degree(
+                TestReads.snapshot(nativeTable), TestReads.GOVERNOR, RelDirection.FWD, node),
+            table.degree(TestReads.snapshot(table), TestReads.GOVERNOR, RelDirection.FWD, node));
         assertEquals(
-            nativeTable.degree(TestReads.snapshot(nativeTable), RelDirection.BWD, node),
-            table.degree(TestReads.snapshot(table), RelDirection.BWD, node));
+            nativeTable.degree(
+                TestReads.snapshot(nativeTable), TestReads.GOVERNOR, RelDirection.BWD, node),
+            table.degree(TestReads.snapshot(table), TestReads.GOVERNOR, RelDirection.BWD, node));
       }
       assertEquals(
           5,
           table.count(
-              TestReads.snapshot(table), RelDirection.FWD, 0, NativeFormat.NODE_GROUP_SIZE + 8));
+              TestReads.snapshot(table),
+              TestReads.GOVERNOR,
+              RelDirection.FWD,
+              0,
+              NativeFormat.NODE_GROUP_SIZE + 8));
       assertEquals(
           5,
           table.count(
-              TestReads.snapshot(table), RelDirection.BWD, 0, NativeFormat.NODE_GROUP_SIZE + 8));
+              TestReads.snapshot(table),
+              TestReads.GOVERNOR,
+              RelDirection.BWD,
+              0,
+              NativeFormat.NODE_GROUP_SIZE + 8));
 
       assertEquals(
           neighbors(expand(nativeTable, RelDirection.FWD, NativeFormat.NODE_GROUP_SIZE + 7)),
@@ -117,9 +127,11 @@ class SyntheticCsrTableTest {
             .build(tempDir)) {
       RelTable table = built.open().tables().get(0);
       for (int node = 0; node < 4; node++) {
-        assertEquals(0, table.degree(TestReads.snapshot(table), RelDirection.FWD, node));
+        assertEquals(
+            0, table.degree(TestReads.snapshot(table), TestReads.GOVERNOR, RelDirection.FWD, node));
       }
-      assertEquals(0, table.count(TestReads.snapshot(table), RelDirection.FWD, 0, 4));
+      assertEquals(
+          0, table.count(TestReads.snapshot(table), TestReads.GOVERNOR, RelDirection.FWD, 0, 4));
       assertEquals(0, expand(table, RelDirection.FWD, 0).size());
     }
     try (SyntheticCsrTable.Built built =
@@ -129,7 +141,8 @@ class SyntheticCsrTableTest {
             .emptyGroups()
             .build(tempDir)) {
       RelTable table = built.open().tables().get(0);
-      assertEquals(0, table.degree(TestReads.snapshot(table), RelDirection.FWD, 0));
+      assertEquals(
+          0, table.degree(TestReads.snapshot(table), TestReads.GOVERNOR, RelDirection.FWD, 0));
       assertEquals(0, expand(table, RelDirection.FWD, 0).size());
     }
   }
@@ -143,8 +156,10 @@ class SyntheticCsrTableTest {
             .direction(RelDirection.FWD, fwd)
             .build(tempDir)) {
       RelTable table = built.open().tables().get(0);
-      assertEquals(0, table.degree(TestReads.snapshot(table), RelDirection.FWD, 0));
-      assertEquals(0, table.count(TestReads.snapshot(table), RelDirection.FWD, 0, 4));
+      assertEquals(
+          0, table.degree(TestReads.snapshot(table), TestReads.GOVERNOR, RelDirection.FWD, 0));
+      assertEquals(
+          0, table.count(TestReads.snapshot(table), TestReads.GOVERNOR, RelDirection.FWD, 0, 4));
       assertEquals(0, expand(table, RelDirection.FWD, 0).size());
     }
   }
@@ -161,8 +176,10 @@ class SyntheticCsrTableTest {
             .nextRelOffset(2)
             .build(tempDir)) {
       RelTable table = built.open().tables().get(0);
-      assertEquals(1, table.degree(TestReads.snapshot(table), RelDirection.FWD, 0));
-      assertEquals(1, table.count(TestReads.snapshot(table), RelDirection.FWD, 0, 2));
+      assertEquals(
+          1, table.degree(TestReads.snapshot(table), TestReads.GOVERNOR, RelDirection.FWD, 0));
+      assertEquals(
+          1, table.count(TestReads.snapshot(table), TestReads.GOVERNOR, RelDirection.FWD, 0, 2));
       assertEquals(1, expand(table, RelDirection.FWD, 0).size());
     }
   }
@@ -179,7 +196,8 @@ class SyntheticCsrTableTest {
             .build(tempDir)) {
       RelTable table = built.open().tables().get(0);
       assertEquals(List.of(RelDirection.FWD), table.storedDirections());
-      assertEquals(1, table.degree(TestReads.snapshot(table), RelDirection.FWD, 0));
+      assertEquals(
+          1, table.degree(TestReads.snapshot(table), TestReads.GOVERNOR, RelDirection.FWD, 0));
       assertThrows(
           UnsupportedFeatureException.class,
           () ->
@@ -192,7 +210,8 @@ class SyntheticCsrTableTest {
             .build(tempDir)) {
       RelTable table = built.open().tables().get(0);
       assertEquals(List.of(RelDirection.BWD), table.storedDirections());
-      assertEquals(1, table.degree(TestReads.snapshot(table), RelDirection.BWD, 1));
+      assertEquals(
+          1, table.degree(TestReads.snapshot(table), TestReads.GOVERNOR, RelDirection.BWD, 1));
       assertThrows(
           UnsupportedFeatureException.class,
           () ->
@@ -213,7 +232,8 @@ class SyntheticCsrTableTest {
                 .build(tempDir)) {
       MemoryGovernor governor = new MemoryGovernor(64L * 1024 * 1024, new MemoryMetrics());
       RelTable table = built.open().tables().get(0);
-      assertEquals(2, table.degree(TestReads.snapshot(table), RelDirection.FWD, 0));
+      assertEquals(
+          2, table.degree(TestReads.snapshot(table), TestReads.GOVERNOR, RelDirection.FWD, 0));
       List<long[]> children = expand(table, RelDirection.FWD, 0, governor, scope);
       assertEquals(2, children.size());
       assertEquals(1, children.get(0)[0]);
@@ -232,8 +252,10 @@ class SyntheticCsrTableTest {
             .dataCodec(SyntheticCsrTable.CodecKind.INTEGER_BITPACKING)
             .build(tempDir)) {
       RelTable table = built.open().tables().get(0);
-      assertEquals(2, table.degree(TestReads.snapshot(table), RelDirection.FWD, 0));
-      assertEquals(0, table.degree(TestReads.snapshot(table), RelDirection.FWD, 1));
+      assertEquals(
+          2, table.degree(TestReads.snapshot(table), TestReads.GOVERNOR, RelDirection.FWD, 0));
+      assertEquals(
+          0, table.degree(TestReads.snapshot(table), TestReads.GOVERNOR, RelDirection.FWD, 1));
       assertEquals(2, expand(table, RelDirection.FWD, 0).size());
     }
     try (SyntheticCsrTable.Built built =
@@ -242,7 +264,8 @@ class SyntheticCsrTableTest {
             .headerCodec(SyntheticCsrTable.CodecKind.CONSTANT)
             .build(tempDir)) {
       RelTable table = built.open().tables().get(0);
-      assertEquals(0, table.degree(TestReads.snapshot(table), RelDirection.FWD, 0));
+      assertEquals(
+          0, table.degree(TestReads.snapshot(table), TestReads.GOVERNOR, RelDirection.FWD, 0));
       assertEquals(0, expand(table, RelDirection.FWD, 0).size());
     }
   }
@@ -267,7 +290,9 @@ class SyntheticCsrTableTest {
       for (int node = 0; node < 4; node++) {
         expanded += expand(table, RelDirection.FWD, node, governor, scope).size();
       }
-      assertEquals(expanded, table.count(TestReads.snapshot(table), RelDirection.FWD, 0, 4));
+      assertEquals(
+          expanded,
+          table.count(TestReads.snapshot(table), TestReads.GOVERNOR, RelDirection.FWD, 0, 4));
 
       SemiMask mask = SemiMask.create(4);
       mask.mask(1);
@@ -276,7 +301,9 @@ class SyntheticCsrTableTest {
       for (int node = 0; node < 4; node++) {
         masked += expand(table, RelDirection.FWD, node, governor, scope, mask).size();
       }
-      assertEquals(masked, table.count(TestReads.snapshot(table), RelDirection.FWD, 0, 4, mask));
+      assertEquals(
+          masked,
+          table.count(TestReads.snapshot(table), TestReads.GOVERNOR, RelDirection.FWD, 0, 4, mask));
     }
   }
 

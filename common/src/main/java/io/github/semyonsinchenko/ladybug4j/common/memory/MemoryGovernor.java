@@ -1,60 +1,141 @@
 package io.github.semyonsinchenko.ladybug4j.common.memory;
 
 import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
+import java.time.Duration;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
- * The hard byte limit and checked reserve/release accounting for one execution. Allocation and
- * growth reserve the complete aligned target before any allocation call is made; a failed
- * allocation rolls its reservation back. Denied reservations and overflow fail deterministically
- * and change no state.
+ * The hard byte limit and checked reserve/release accounting for one execution, as a child of a
+ * {@link MemoryManager} budget. Allocation and growth reserve the complete aligned target before
+ * any allocation call is made; a failed allocation rolls its reservation back. Denied reservations
+ * and overflow fail deterministically and change no state.
  *
- * <p>Admission holds no monitor: one atomic outstanding total (reserved, current, and unused worker
- * credit) is advanced by compare-and-set against the limit. Workers that allocate often draw on a
- * {@link WorkerMemoryCredit} instead, which takes budget from this total in bounded chunks. Byte
+ * <p>Admission is two steps without a monitor. First one atomic outstanding total (reserved,
+ * current, and unused worker credit) is advanced by compare-and-set against the query limit; a
+ * failure is the immediate {@link MemoryLimitExceededException} and the budget is untouched. Then
+ * the same bytes are reserved from the budget through the governor's {@link MemoryManager.Holder};
+ * a budget denial rolls the first step back. Workers that allocate often draw on a {@link
+ * WorkerMemoryCredit}, so the budget is reached at credit-chunk granularity, never per batch. Byte
  * gauges live in the governor's {@link MemoryMetrics} and are diagnostics; the outstanding total is
  * the limit authority.
+ *
+ * <p>A governor may hold a floor: budget reserved at creation that admissions consume before they
+ * reach the budget, and that releases refill before they return bytes to the budget. {@link
+ * #close()} returns the unused floor; bytes of results that outlive the governor stay on its holder
+ * until they are released.
  *
  * <p>Lifetime: one governor is shared for one execution and closed by its owner ({@code
  * EXECUTION_GLOBAL}).
  */
 public final class MemoryGovernor {
 
+  /** {@link #floorRemaining} after {@link #close()}: releases no longer refill the floor. */
+  private static final long FLOOR_CLOSED = -1;
+
   private final long limitBytes;
   private final MemoryMetrics metrics;
+  private final MemoryManager.Holder holder;
 
   /** Reserved plus current plus unused worker credit; the only admission authority. */
   private final AtomicLong outstanding = new AtomicLong();
 
+  private final long floorBytes;
+
+  /** Unconsumed floor bytes held in the budget, or {@link #FLOOR_CLOSED}. */
+  private final AtomicLong floorRemaining;
+
+  /** Bytes reserved from the budget beyond the floor. */
+  private final AtomicLong aboveFloor = new AtomicLong();
+
   private final SegmentLifetimeMode segmentLifetimeMode;
 
   /**
-   * Creates a governor with the hard limit {@code limitBytes} reporting into {@code metrics}, using
-   * the default {@link SegmentLifetimeMode#OWNER} segment lifetime.
+   * Creates a standalone root governor with the hard limit {@code limitBytes} reporting into {@code
+   * metrics}, using the default {@link SegmentLifetimeMode#OWNER} segment lifetime. For unit tests
+   * and benchmarks; production governors are {@link #child children} of a database budget.
    */
   public MemoryGovernor(long limitBytes, MemoryMetrics metrics) {
     this(limitBytes, metrics, SegmentLifetimeMode.OWNER);
   }
 
   /**
-   * Creates a governor with the hard limit {@code limitBytes} reporting into {@code metrics}. A
-   * limit of zero admits no positive reservation; negative limits are rejected. Every owner
-   * allocated or adopted under this governor scopes its segments by {@code segmentLifetimeMode}.
+   * Creates a standalone root governor with the hard limit {@code limitBytes} reporting into {@code
+   * metrics}: its private budget equals the limit, so only the limit ever denies. A limit of zero
+   * admits no positive reservation; negative limits are rejected. Every owner allocated or adopted
+   * under this governor scopes its segments by {@code segmentLifetimeMode}.
    */
   public MemoryGovernor(
       long limitBytes, MemoryMetrics metrics, SegmentLifetimeMode segmentLifetimeMode) {
-    if (limitBytes < 0) {
-      throw new IllegalArgumentException("negative memory limit: " + limitBytes);
-    }
+    this(standaloneHolder(limitBytes), limitBytes, 0, metrics, segmentLifetimeMode);
+  }
+
+  private MemoryGovernor(
+      MemoryManager.Holder holder,
+      long limitBytes,
+      long floorBytes,
+      MemoryMetrics metrics,
+      SegmentLifetimeMode segmentLifetimeMode) {
     if (metrics == null) {
       throw new IllegalArgumentException("metrics");
     }
     if (segmentLifetimeMode == null) {
       throw new IllegalArgumentException("segmentLifetimeMode");
     }
+    if (floorBytes < 0 || floorBytes > limitBytes) {
+      throw new IllegalArgumentException(
+          "memory floor " + floorBytes + " outside [0, limit " + limitBytes + "]");
+    }
+    this.holder = holder;
     this.limitBytes = limitBytes;
+    this.floorBytes = floorBytes;
+    this.floorRemaining = new AtomicLong();
     this.metrics = metrics;
     this.segmentLifetimeMode = segmentLifetimeMode;
+  }
+
+  private static MemoryManager.Holder standaloneHolder(long limitBytes) {
+    if (limitBytes < 0) {
+      throw new IllegalArgumentException("negative memory limit: " + limitBytes);
+    }
+    // A budget must be positive; a zero limit still denies every positive request first.
+    MemoryManager manager =
+        new MemoryManager(
+            Math.max(1, limitBytes),
+            limitBytes,
+            Duration.ofMillis(Limits.MEMORY_WAIT_TIMEOUT_MILLIS));
+    return manager.createHolder("standalone governor", MemoryPool.EXECUTION);
+  }
+
+  /**
+   * Creates a governor under {@code manager} with a new holder named {@code holderName} in {@code
+   * pool}, and reserves its floor of {@code floorBytes} from the budget with the waiting path, so a
+   * query that obtains its floor keeps it until {@link #close()}.
+   *
+   * @throws MemoryBudgetExceededException if the floor cannot be reserved within the wait timeout;
+   *     nothing stays reserved
+   * @throws java.util.concurrent.CancellationException if the wait was cancelled
+   */
+  public static MemoryGovernor child(
+      MemoryManager manager,
+      MemoryPool pool,
+      String holderName,
+      long limitBytes,
+      long floorBytes,
+      MemoryMetrics metrics) {
+    if (limitBytes < 0) {
+      throw new IllegalArgumentException("negative memory limit: " + limitBytes);
+    }
+    MemoryManager.Holder holder = manager.createHolder(holderName, pool);
+    try {
+      MemoryGovernor governor =
+          new MemoryGovernor(holder, limitBytes, floorBytes, metrics, SegmentLifetimeMode.OWNER);
+      manager.reserve(holder, floorBytes);
+      governor.floorRemaining.set(floorBytes);
+      return governor;
+    } catch (RuntimeException | Error failure) {
+      holder.close();
+      throw failure;
+    }
   }
 
   /** How owners under this governor scope their bounded segments. */
@@ -72,21 +153,52 @@ public final class MemoryGovernor {
     return metrics;
   }
 
+  /** The budget holder every admitted byte of this governor is reserved under. */
+  public MemoryManager.Holder holder() {
+    return holder;
+  }
+
+  /** The floor reserved at creation; 0 for standalone governors. */
+  public long floorBytes() {
+    return floorBytes;
+  }
+
+  /**
+   * Ends every current and future budget wait of this governor with a cancellation; idempotent and
+   * callable from any thread.
+   */
+  public void cancelWaits() {
+    holder.cancelWaits();
+  }
+
+  /**
+   * Returns the unused floor to the budget and closes the holder; idempotent. Bytes still
+   * outstanding, such as those of a live result, stay reserved under the holder until released.
+   */
+  public void close() {
+    long unused = floorRemaining.getAndSet(FLOOR_CLOSED);
+    if (unused > 0) {
+      holder.manager().release(holder, unused);
+    }
+    holder.close();
+  }
+
   /**
    * Reserves {@code bytes} for an imminent allocation of the complete aligned target. Admission is
    * one compare-and-set against the outstanding total, so the limit decision is exact under
-   * concurrent reservers without a monitor.
+   * concurrent reservers without a monitor, followed by the budget reservation, which may evict and
+   * wait.
    *
-   * @throws MemoryLimitExceededException if the reservation would exceed the limit
+   * @throws MemoryLimitExceededException if the reservation would exceed the limit; a {@link
+   *     MemoryBudgetExceededException} if it fits the limit but not the budget. Either way no state
+   *     changed
    */
   public void reserve(long bytes) {
     checkRequest(bytes);
     if (bytes == 0) {
       return;
     }
-    if (!tryAdmit(bytes)) {
-      throw denial(bytes, 0);
-    }
+    admit(bytes, 0);
     metrics.reserveBytes(bytes);
   }
 
@@ -108,6 +220,7 @@ public final class MemoryGovernor {
     }
     metrics.abandonReservation(bytes);
     outstanding.addAndGet(-bytes);
+    releaseToBudget(bytes);
   }
 
   /** Releases live allocation bytes when an allocation is physically released. */
@@ -118,6 +231,7 @@ public final class MemoryGovernor {
     }
     metrics.releaseBytes(bytes);
     outstanding.addAndGet(-bytes);
+    releaseToBudget(bytes);
   }
 
   /**
@@ -138,17 +252,34 @@ public final class MemoryGovernor {
   }
 
   /**
-   * Grants {@code bytes} of worker credit when the limit admits them; changes nothing otherwise.
+   * Grants {@code bytes} of worker credit when the limit and the budget admit them without waiting;
+   * changes nothing otherwise.
    */
   boolean tryGrantCredit(long bytes) {
     if (bytes == 0) {
       return true;
     }
-    if (!tryAdmit(bytes)) {
+    if (!tryAdmitLimit(bytes)) {
+      return false;
+    }
+    if (!tryReserveFromBudget(bytes)) {
+      outstanding.addAndGet(-bytes);
       return false;
     }
     metrics.addCreditBytes(bytes);
     return true;
+  }
+
+  /**
+   * Grants exactly {@code bytes} of worker credit after the worker returned {@code
+   * callerCreditReturned} bytes of its own: an immediate limit denial, or the budget's waiting
+   * path.
+   *
+   * @throws MemoryLimitExceededException on denial; no state changed
+   */
+  void grantCredit(long bytes, long callerCreditReturned) {
+    admit(bytes, callerCreditReturned);
+    metrics.addCreditBytes(bytes);
   }
 
   /** Returns unused worker credit to the global budget. */
@@ -158,6 +289,7 @@ public final class MemoryGovernor {
     }
     metrics.addCreditBytes(-bytes);
     outstanding.addAndGet(-bytes);
+    releaseToBudget(bytes);
   }
 
   /** Turns {@code bytes} of already admitted worker credit into a reservation. */
@@ -188,7 +320,116 @@ public final class MemoryGovernor {
                 : ""));
   }
 
-  private boolean tryAdmit(long bytes) {
+  /** Both admission steps with the budget's waiting path; rolls the limit step back on failure. */
+  private void admit(long bytes, long callerCreditReturned) {
+    if (!tryAdmitLimit(bytes)) {
+      throw denial(bytes, callerCreditReturned);
+    }
+    try {
+      reserveFromBudget(bytes);
+    } catch (RuntimeException | Error failure) {
+      outstanding.addAndGet(-bytes);
+      throw failure;
+    }
+  }
+
+  private void reserveFromBudget(long bytes) {
+    long fromFloor = takeFloor(bytes);
+    long rest = bytes - fromFloor;
+    if (rest == 0) {
+      return;
+    }
+    try {
+      holder.manager().reserve(holder, rest);
+    } catch (RuntimeException | Error failure) {
+      returnFloor(fromFloor);
+      throw failure;
+    }
+    aboveFloor.addAndGet(rest);
+  }
+
+  private boolean tryReserveFromBudget(long bytes) {
+    long fromFloor = takeFloor(bytes);
+    long rest = bytes - fromFloor;
+    if (rest == 0) {
+      return true;
+    }
+    if (!holder.manager().tryReserve(holder, rest)) {
+      returnFloor(fromFloor);
+      return false;
+    }
+    aboveFloor.addAndGet(rest);
+    return true;
+  }
+
+  /**
+   * Returns {@code bytes} to the budget: bytes above the floor first, then refills the floor. After
+   * close the floor no longer refills and everything goes back to the budget.
+   */
+  private void releaseToBudget(long bytes) {
+    long fromAbove = takeAtMost(aboveFloor, bytes);
+    long notAbsorbed = (bytes - fromAbove) - refillFloor(bytes - fromAbove);
+    long toBudget = fromAbove + notAbsorbed;
+    if (toBudget > 0) {
+      holder.manager().release(holder, toBudget);
+    }
+  }
+
+  /** Takes up to {@code bytes} of the unconsumed floor; returns the amount taken. */
+  private long takeFloor(long bytes) {
+    if (floorBytes == 0) {
+      return 0;
+    }
+    while (true) {
+      long remaining = floorRemaining.get();
+      if (remaining <= 0) {
+        return 0;
+      }
+      long taken = Math.min(remaining, bytes);
+      if (floorRemaining.compareAndSet(remaining, remaining - taken)) {
+        return taken;
+      }
+    }
+  }
+
+  private void returnFloor(long bytes) {
+    long notAbsorbed = bytes - refillFloor(bytes);
+    if (notAbsorbed > 0) {
+      holder.manager().release(holder, notAbsorbed);
+    }
+  }
+
+  /** Refills the floor with up to {@code bytes}, never above its size; returns the amount kept. */
+  private long refillFloor(long bytes) {
+    if (floorBytes == 0 || bytes == 0) {
+      return 0;
+    }
+    while (true) {
+      long remaining = floorRemaining.get();
+      if (remaining == FLOOR_CLOSED) {
+        return 0;
+      }
+      long kept = Math.min(bytes, floorBytes - remaining);
+      if (floorRemaining.compareAndSet(remaining, remaining + kept)) {
+        return kept;
+      }
+    }
+  }
+
+  private static long takeAtMost(AtomicLong counter, long bytes) {
+    while (true) {
+      long current = counter.get();
+      if (current <= 0) {
+        return 0;
+      }
+      long taken = Math.min(current, bytes);
+      if (counter.compareAndSet(current, current - taken)) {
+        return taken;
+      }
+    }
+  }
+
+  private boolean tryAdmitLimit(long bytes) {
     while (true) {
       long current = outstanding.get();
       long next = MemorySizes.checkedAdd(current, bytes);

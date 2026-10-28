@@ -8,10 +8,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryManager;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryPool;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -112,5 +115,34 @@ class IndexRebuildTest {
         assertEquals(0, governor.outstandingBytes());
       }
     }
+  }
+
+  @Test
+  void rebuildAboveTheDerivedShareTakesTheScanFallback() {
+    // A 1 MiB budget leaves a DERIVED share of about 100 KiB while the budget itself is free.
+    MemoryManager manager = new MemoryManager(1L << 20, Long.MAX_VALUE, Duration.ofSeconds(10));
+    MemoryGovernor governor =
+        MemoryGovernor.child(
+            manager, MemoryPool.DERIVED, "database derived", 1L << 20, 0, new MemoryMetrics());
+    try (MemoryScope scope = MemoryScope.create("index-rebuild-derived", ScopeRole.QUERY)) {
+      try (IndexFixtures.Opened opened =
+          IndexFixtures.open("index-db", governor, scope, IndexCapabilities.CLOSED)) {
+        NodeTable person = opened.table("Person");
+        assertNull(person.storageIndex("personFirstName"));
+        IndexDescriptor descriptor = person.indexDescriptor("personFirstName");
+        assertEquals(IndexAccessMode.REBUILT, descriptor.plannedMode());
+        assertEquals(IndexAccessMode.SCAN, descriptor.effectiveMode());
+        assertTrue(
+            descriptor.unavailableReason().contains("rebuild denied"),
+            descriptor.unavailableReason());
+        assertTrue(
+            descriptor.unavailableReason().contains("pool DERIVED"),
+            descriptor.unavailableReason());
+        assertTrue(manager.status().pool(MemoryPool.DERIVED).denialCount() > 0);
+        assertEquals(0, manager.status().pool(MemoryPool.EXECUTION).currentBytes());
+      }
+    }
+    governor.close();
+    assertEquals(0, manager.totalBytes());
   }
 }

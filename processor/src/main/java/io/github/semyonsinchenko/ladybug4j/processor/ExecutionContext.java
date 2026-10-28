@@ -130,9 +130,13 @@ public final class ExecutionContext {
     return stageBindings;
   }
 
-  /** Requests cancellation; idempotent and callable from any thread. */
+  /**
+   * Requests cancellation; idempotent and callable from any thread. Ends the governor's memory
+   * waits as well, so a worker waiting for the database budget stops within one poll interval.
+   */
   public void cancel() {
     cancelled = true;
+    governor.cancelWaits();
   }
 
   /** Whether cancellation was requested or a worker failed. */
@@ -187,11 +191,12 @@ public final class ExecutionContext {
 
   /**
    * Keeps {@code failure} if it is the first one and raises the cancellation flag, so siblings stop
-   * at their next batch or morsel.
+   * at their next batch or morsel or memory wait poll.
    */
   void recordFailure(QueryExecutionException failure) {
     firstError.compareAndSet(null, failure);
     cancelled = true;
+    governor.cancelWaits();
   }
 
   QueryExecutionException firstError() {

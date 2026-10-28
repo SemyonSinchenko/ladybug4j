@@ -1,5 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.common.memory;
 
+import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
+import java.time.Duration;
 import java.util.concurrent.TimeUnit;
 import org.openjdk.jmh.annotations.Benchmark;
 import org.openjdk.jmh.annotations.BenchmarkMode;
@@ -14,7 +16,9 @@ import org.openjdk.jmh.annotations.Threads;
 
 /**
  * A 4 KiB reserve followed by its release on four threads: the pre-change monitor admission
- * (reproduced here as a baseline), the compare-and-set governor, and per-worker credit.
+ * (reproduced here as a baseline), the compare-and-set governor, per-worker credit, and per-worker
+ * credit under a governor that is a child of a database budget with a query floor of one chunk per
+ * thread.
  */
 @BenchmarkMode(Mode.AverageTime)
 @OutputTimeUnit(TimeUnit.NANOSECONDS)
@@ -49,17 +53,28 @@ public class GovernorAdmissionBenchmark {
   public static class Shared {
     final MonitorBudget monitor = new MonitorBudget(1L << 40);
     final MemoryGovernor governor = new MemoryGovernor(1L << 40, new MemoryMetrics());
+    final MemoryManager manager = new MemoryManager(1L << 40, 1L << 40, Duration.ofSeconds(30));
+    final MemoryGovernor managed =
+        MemoryGovernor.child(
+            manager,
+            MemoryPool.EXECUTION,
+            "query 1",
+            1L << 40,
+            4 * Limits.WORKER_CREDIT_CHUNK_BYTES,
+            new MemoryMetrics());
   }
 
   @State(Scope.Thread)
   public static class Worker {
     MemoryScope scope;
     WorkerMemoryCredit credit;
+    WorkerMemoryCredit managedCredit;
 
     @Setup(Level.Trial)
     public void setUp(Shared shared) {
       scope = MemoryScope.create("worker", ScopeRole.WORKER);
       credit = scope.createWorkerCredit(shared.governor);
+      managedCredit = scope.createWorkerCredit(shared.managed);
     }
 
     @TearDown(Level.Trial)
@@ -84,5 +99,11 @@ public class GovernorAdmissionBenchmark {
   public void credit(Shared shared, Worker worker) {
     worker.credit.reserve(BYTES);
     shared.governor.abandonReservation(BYTES);
+  }
+
+  @Benchmark
+  public void managedCredit(Shared shared, Worker worker) {
+    worker.managedCredit.reserve(BYTES);
+    shared.managed.abandonReservation(BYTES);
   }
 }

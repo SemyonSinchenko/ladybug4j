@@ -3,8 +3,10 @@ package io.github.semyonsinchenko.ladybug4j.main;
 import io.github.semyonsinchenko.ladybug4j.binder.Binder;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundStatement;
 import io.github.semyonsinchenko.ladybug4j.codegen.StatementStages;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryPool;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
@@ -18,6 +20,7 @@ import io.github.semyonsinchenko.ladybug4j.processor.CollectedTable;
 import io.github.semyonsinchenko.ladybug4j.processor.ExecutionContext;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalMapper;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalPlan;
+import io.github.semyonsinchenko.ladybug4j.processor.QueryExecutionException;
 import io.github.semyonsinchenko.ladybug4j.processor.QueryProcessor;
 import io.github.semyonsinchenko.ladybug4j.processor.QueryProfile;
 import io.github.semyonsinchenko.ladybug4j.processor.StageBindings;
@@ -110,9 +113,16 @@ public final class Connection implements AutoCloseable {
    * before the snapshot is acquired; in tiered mode that is where a statement reaching its
    * threshold compiles. A rejected concurrent call does not count as an execution.
    *
+   * <p>Before anything runs, the query's governor is created as an {@code EXECUTION} child of the
+   * database budget named {@code query <executionId>}, and reserves its minimum of one worker
+   * credit chunk per worker, waiting up to the memory wait timeout. The governor closes after the
+   * query scope; the result's bytes stay reserved under its holder until the result closes.
+   *
    * @throws io.github.semyonsinchenko.ladybug4j.processor.QueryExecutionException for a failure or
    *     cancellation, with no partial result; a leak reported by the query scope's closure is
-   *     attached to it as suppressed rather than replacing it
+   *     attached to it as suppressed rather than replacing it. A query that cannot obtain its
+   *     minimum memory fails with {@link QueryExecutionException#MEMORY_LIMIT} before any operator
+   *     runs
    * @throws IllegalStateException if this connection is already executing a statement
    */
   public QueryResult execute(PreparedStatement statement) {
@@ -133,8 +143,29 @@ public final class Connection implements AutoCloseable {
     QueryEvent event = new QueryEvent();
     event.begin();
     StageBindings bindings = statement.stages().bindingsForExecution();
-    MemoryGovernor governor =
-        new MemoryGovernor(database.options().queryMemoryLimitBytes(), new MemoryMetrics());
+    long executionId = database.nextExecutionId();
+    database.governorOpened();
+    MemoryGovernor governor;
+    try {
+      governor = admitQuery(executionId);
+    } catch (RuntimeException | Error admissionFailure) {
+      database.governorClosed();
+      throw admissionFailure;
+    }
+    try {
+      return executeAdmitted(statement, event, bindings, executionId, governor);
+    } finally {
+      governor.close();
+      database.governorClosed();
+    }
+  }
+
+  private QueryResult executeAdmitted(
+      PreparedStatement statement,
+      QueryEvent event,
+      StageBindings bindings,
+      long executionId,
+      MemoryGovernor governor) {
     try (ReadOnlyTransaction transaction = ReadOnlyTransaction.open(database.file())) {
       MemoryScope queryScope = MemoryScope.create("query", ScopeRole.QUERY);
       ExecutionContext context =
@@ -144,7 +175,7 @@ public final class Connection implements AutoCloseable {
               queryScope,
               database.options().execution(),
               bindings,
-              database.nextExecutionId());
+              executionId);
       Throwable failure = null;
       CollectedTable rows = null;
       running.set(context);
@@ -167,6 +198,33 @@ public final class Connection implements AutoCloseable {
         throw error;
       }
       return new QueryResult(rows, context.profile(), statement.plan());
+    }
+  }
+
+  /**
+   * Creates the query governor and reserves its minimum: one worker credit chunk per worker, capped
+   * at the effective per-query limit.
+   *
+   * @throws QueryExecutionException with {@link QueryExecutionException#MEMORY_LIMIT} when the
+   *     minimum is not available within the memory wait timeout
+   */
+  private MemoryGovernor admitQuery(long executionId) {
+    long limit = database.memory().queryLimitBytes();
+    long floor =
+        Math.min(
+            limit,
+            (long) database.options().execution().maxThreads() * Limits.WORKER_CREDIT_CHUNK_BYTES);
+    try {
+      return MemoryGovernor.child(
+          database.memory(),
+          MemoryPool.EXECUTION,
+          "query " + executionId,
+          limit,
+          floor,
+          new MemoryMetrics());
+    } catch (RuntimeException admissionFailure) {
+      throw QueryExecutionException.failed(
+          admissionFailure, QueryExecutionException.NO_OPERATOR, -1);
     }
   }
 

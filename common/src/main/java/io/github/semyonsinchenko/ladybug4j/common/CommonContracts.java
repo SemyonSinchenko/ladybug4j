@@ -450,14 +450,57 @@ public final class CommonContracts {
           "allocation/retain/release/resize/view/wrapper/pin/pool/conversion/compaction/copy "
               + "counters plus byte gauges; exact after bounded joins");
 
-  /** Hard-limit reserve/release accounting for one execution. */
+  /** Hard-limit reserve/release accounting for one execution under the database budget. */
   public static final SupportEntry MEMORY_GOVERNOR =
       implemented(
           "common",
           "MemoryGovernor",
           "LBJ-common-memory-governor",
           Set.of(StateOwnership.EXECUTION_GLOBAL),
-          "reserves the complete aligned target before allocation; denial changes no state");
+          "reserves the complete aligned target before allocation, first against the query limit"
+              + " and then from the database budget through its holder, with an optional floor;"
+              + " denial changes no state");
+
+  /** The single memory budget of one database. */
+  public static final SupportEntry MEMORY_MANAGER =
+      implemented(
+          "common",
+          "MemoryManager",
+          "LBJ-common-memory-manager",
+          Set.of(StateOwnership.EXECUTION_GLOBAL),
+          "one lock-free database budget with named holders, per-pool accounting, eviction of"
+              + " PAGE_CACHE then DERIVED, bounded polling waits, status, and a leak report at"
+              + " close; no real evictable consumer and no spilling yet");
+
+  /** The named pools of the database budget. */
+  public static final SupportEntry MEMORY_POOL =
+      implemented(
+          "common",
+          "MemoryPool",
+          "LBJ-common-memory-pool",
+          Set.of(),
+          "PAGE_CACHE, EXECUTION, CLIENT_RESULTS, DERIVED with stable codes and Limits shares;"
+              + " evictable pools are capped at their share and never wait");
+
+  /** A consumer of an evictable pool that releases unpinned memory on request. */
+  public static final SupportEntry MEMORY_EVICTOR =
+      implemented(
+          "common",
+          "MemoryEvictor",
+          "LBJ-common-memory-evictor",
+          Set.of(),
+          "non-blocking eviction hook for PAGE_CACHE and DERIVED consumers; never releases"
+              + " pinned bytes; only test consumers exist yet");
+
+  /** Immutable snapshot of a database budget. */
+  public static final SupportEntry MEMORY_STATUS =
+      implemented(
+          "common",
+          "MemoryStatus",
+          "LBJ-common-memory-status",
+          Set.of(),
+          "budget, effective query limit, per-pool share/current/high-water/eviction/denial/wait"
+              + " counters, and current holders; taken without blocking");
 
   /** The one owning abstraction for every production native buffer. */
   public static final SupportEntry MEMORY_OWNER =
@@ -524,6 +567,26 @@ public final class CommonContracts {
           "LBJ-common-memory-limit-exceeded-exception",
           Set.of(),
           "typed hard-limit denial from MemoryGovernor.reserve; no governor state changes");
+
+  /** The managed memory error of the database budget. */
+  public static final SupportEntry MEMORY_BUDGET_EXCEEDED_EXCEPTION =
+      implemented(
+          "common",
+          "MemoryBudgetExceededException",
+          "LBJ-common-memory-budget-exceeded-exception",
+          Set.of(),
+          "budget denial naming pool, requested bytes, budget, free bytes, waited time, and"
+              + " holders; a MemoryLimitExceededException; no budget state changes");
+
+  /** The leak report of a database budget closed with held bytes. */
+  public static final SupportEntry MEMORY_BUDGET_LEAK_EXCEPTION =
+      implemented(
+          "common",
+          "MemoryBudgetLeakException",
+          "LBJ-common-memory-budget-leak-exception",
+          Set.of(),
+          "raised by Database.close after every cleanup step, naming each holder with its pool"
+              + " and bytes");
 
   /** Per-execution segment lifetime mode. */
   public static final SupportEntry SEGMENT_LIFETIME_MODE =
@@ -645,11 +708,17 @@ public final class CommonContracts {
         MEMORY_SIZES,
         MEMORY_METRICS,
         MEMORY_GOVERNOR,
+        MEMORY_MANAGER,
+        MEMORY_POOL,
+        MEMORY_EVICTOR,
+        MEMORY_STATUS,
         MEMORY_OWNER,
         BUFFER_LEASE,
         MEMORY_SCOPE,
         MEMORY_LEAK_EXCEPTION,
         MEMORY_LIMIT_EXCEEDED_EXCEPTION,
+        MEMORY_BUDGET_EXCEEDED_EXCEPTION,
+        MEMORY_BUDGET_LEAK_EXCEPTION,
         PUBLICATION_RETAIN,
         SEGMENT_LIFETIME_MODE,
         WORKER_MEMORY_CREDIT,
