@@ -26,7 +26,6 @@ Usage:
 
 from __future__ import annotations
 
-import ctypes
 import hashlib
 import json
 import subprocess
@@ -41,14 +40,7 @@ from lbug_oracle import (  # noqa: E402
     NATIVE_TARGET,
     ORACLE_ASSET,
     REPO,
-    FlatTuple,
-    QueryResult,
-    Value,
-    close,
-    load,
-    open_in_memory,
     oracle_library,
-    version,
 )
 
 ROOT = REPO / "fixtures/native-v47/expression"
@@ -252,14 +244,21 @@ def queries() -> list[tuple[str, str]]:
     return out
 
 
-def string_result(lib, pointer: int) -> str:
-    text = ctypes.string_at(pointer).decode()
-    lib.lbug_destroy_string(ctypes.c_void_p(pointer))
-    return text
-
-
 def worker(library_path: str) -> None:
     """Run the setup statements, then every query; print rows or error messages as JSON."""
+    import ctypes
+
+    from lbug_capi import (
+        FlatTuple,
+        QueryResult,
+        Value,
+        close,
+        load,
+        open_in_memory,
+        string_result,
+        version,
+    )
+
     request = json.loads(sys.stdin.read())
     lib = load(library_path)
     database, connection = open_in_memory(lib)

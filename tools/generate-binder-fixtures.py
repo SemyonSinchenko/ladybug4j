@@ -17,7 +17,6 @@ Usage:
 
 from __future__ import annotations
 
-import ctypes
 import json
 import subprocess
 import sys
@@ -28,22 +27,13 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from lbug_oracle import (  # noqa: E402
     NATIVE_TARGET,
-    FlatTuple,
-    Value,
     ORACLE_ASSET,
     REPO,
     SCHEMA_FILE,
-    LogicalType,
-    PreparedStatement,
-    QueryResult,
     benchmark_schema,
-    close,
-    load,
-    open_in_memory,
     oracle_library,
     read_restricted_yaml,
     sha,
-    version,
 )
 
 ROOT = REPO / "fixtures/native-v47/binder"
@@ -278,14 +268,23 @@ def classify(answer: dict) -> dict:
 # Oracle access
 
 
-def string_result(lib, pointer: int) -> str:
-    text = ctypes.string_at(pointer).decode()
-    lib.lbug_destroy_string(ctypes.c_void_p(pointer))
-    return text
-
-
 def worker(library_path: str) -> None:
     """Prepare and execute one query on the empty benchmark schema; print the outcome as JSON."""
+    import ctypes
+
+    from lbug_capi import (
+        FlatTuple,
+        LogicalType,
+        PreparedStatement,
+        QueryResult,
+        Value,
+        close,
+        load,
+        open_in_memory,
+        string_result,
+        version,
+    )
+
     request = json.loads(sys.stdin.read())
     lib = load(library_path)
     database, connection = open_in_memory(lib)

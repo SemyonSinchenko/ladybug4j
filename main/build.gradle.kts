@@ -42,8 +42,38 @@ val writeSupportMatrix = tasks.register<JavaExec>("writeSupportMatrix") {
     args(layout.projectDirectory.file("../support-matrix.json").asFile.absolutePath)
 }
 
+// NativeProcessGateTest scans the compiled main, test, and test-fixture classes of every Java
+// subproject. Resolved lazily so every project is configured; only source sets with Java
+// sources are listed, so a listed directory that is missing at test time is a real gap.
+val scannedSourceSets = setOf("main", "test", "testFixtures")
+val scannedClassDirs = provider {
+    rootProject.subprojects
+        .filter { it.pluginManager.hasPlugin("java") }
+        .flatMap { subproject ->
+            subproject.extensions.getByType<SourceSetContainer>()
+                .filter { it.name in scannedSourceSets && !it.java.isEmpty }
+                .map { it.java.destinationDirectory.get().asFile }
+        }
+}
+
 tasks.named<Test>("test") {
     timeout = Duration.ofMinutes(10)
+    dependsOn(provider {
+        rootProject.subprojects
+            .filter { it.pluginManager.hasPlugin("java") }
+            .flatMap { subproject ->
+                subproject.extensions.getByType<SourceSetContainer>()
+                    .filter { it.name in scannedSourceSets }
+                    .map { subproject.tasks.named(it.classesTaskName) }
+            }
+    })
+    // Declared as inputs so a change in any scanned module reruns the gate instead of UP-TO-DATE.
+    inputs.files(scannedClassDirs)
+        .withPropertyName("scannedClassDirs")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+    jvmArgumentProviders.add(CommandLineArgumentProvider {
+        listOf("-Dladybug4j.scanClassDirs=" + scannedClassDirs.get().joinToString(File.pathSeparator))
+    })
     // The catalog-backed binder and planner acceptance tests read the oracle corpus, the catalog fixtures, and
     // the benchmark queries from the root project.
     systemProperty("ladybug4j.rootDir", rootDir.absolutePath)

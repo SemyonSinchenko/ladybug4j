@@ -142,7 +142,7 @@ tasks.named("distTar") { dependsOn(":main:installDist", "checkBuildManifest") }
 val checkProvenance = tasks.register<Exec>("checkProvenance") {
     group = "verification"
     description = "Verifies copied grammar and workload files against recorded checksums."
-    commandLine("python3", "tools/verify-provenance.py")
+    commandLine("timeout", "60", "python3", "tools/offline_check.py", "tools/verify-provenance.py")
 }
 
 val checkAttributionFiles = tasks.register("checkAttributionFiles") {
@@ -177,67 +177,70 @@ val generateBuildManifest = tasks.register<Exec>("generateBuildManifest") {
 val checkBuildManifest = tasks.register<Exec>("checkBuildManifest") {
     group = "verification"
     description = "Fails when build-manifest.json is stale or hand-edited."
-    commandLine("python3", "tools/generate-build-manifest.py", "--check")
+    commandLine("timeout", "60", "python3", "tools/offline_check.py", "tools/generate-build-manifest.py", "--check")
 }
 
 val checkCatalogFixtures = tasks.register<Exec>("checkCatalogFixtures") {
     group = "verification"
     description = "Verifies the committed catalog fixtures against their manifest (hashes, facts, and required coverage)."
-    commandLine("python3", "tools/generate-catalog-fixtures.py", "--check")
+    commandLine("timeout", "120", "python3", "tools/offline_check.py", "tools/generate-catalog-fixtures.py", "--check")
 }
 
 val checkIndexFixtures = tasks.register<Exec>("checkIndexFixtures") {
     group = "verification"
     description = "Verifies committed index fixtures, negative mutations, and required coverage."
-    commandLine("python3", "tools/generate-index-fixtures.py", "--check")
+    commandLine("timeout", "120", "python3", "tools/offline_check.py", "tools/generate-index-fixtures.py", "--check")
 }
 
 val checkStringKernelFixtures = tasks.register<Exec>("checkStringKernelFixtures") {
     group = "verification"
     description = "Verifies committed native string-kernel oracle fixtures and coverage."
-    commandLine("python3", "tools/generate-string-kernel-fixtures.py", "--check")
+    commandLine("timeout", "60", "python3", "tools/offline_check.py", "tools/generate-string-kernel-fixtures.py", "--check")
 }
 
 val checkParserFixtures = tasks.register<Exec>("checkParserFixtures") {
     group = "verification"
     description = "Verifies the committed parser oracle corpus, expectations, and manifest."
-    commandLine("timeout", "120", "python3", "tools/generate-parser-fixtures.py", "--check")
+    commandLine("timeout", "120", "python3", "tools/offline_check.py", "tools/generate-parser-fixtures.py", "--check")
 }
 
 val checkBinderFixtures = tasks.register<Exec>("checkBinderFixtures") {
     group = "verification"
     description = "Verifies the committed binder oracle corpus, expectations, and manifest."
-    commandLine("timeout", "120", "python3", "tools/generate-binder-fixtures.py", "--check")
+    commandLine("timeout", "120", "python3", "tools/offline_check.py", "tools/generate-binder-fixtures.py", "--check")
 }
 
 val checkPlannerFixtures = tasks.register<Exec>("checkPlannerFixtures") {
     group = "verification"
     description = "Verifies the committed planner native-fact manifest."
-    commandLine("timeout", "60", "python3", "tools/generate-planner-fixtures.py", "--check")
+    commandLine("timeout", "60", "python3", "tools/offline_check.py", "tools/generate-planner-fixtures.py", "--check")
 }
 
 val checkOptimizerFixtures = tasks.register<Exec>("checkOptimizerFixtures") {
     group = "verification"
     description = "Verifies the committed optimizer fixture database and manifest offline (hash, size budget, coverage, cited facts)."
-    commandLine("timeout", "60", "python3", "tools/generate-optimizer-fixtures.py", "--check-offline")
+    commandLine("timeout", "60", "python3", "tools/offline_check.py", "tools/generate-optimizer-fixtures.py", "--check-offline")
 }
 
 val checkExpressionFixtures = tasks.register<Exec>("checkExpressionFixtures") {
     group = "verification"
     description = "Verifies the committed expression fixture manifest and cases file offline (coverage, cited facts, staleness)."
-    commandLine("timeout", "60", "python3", "tools/generate-expression-fixtures.py", "--check-offline")
+    commandLine("timeout", "60", "python3", "tools/offline_check.py", "tools/generate-expression-fixtures.py", "--check-offline")
 }
 
 val checkPipelineFixtures = tasks.register<Exec>("checkPipelineFixtures") {
     group = "verification"
     description = "Verifies the committed pipeline fixture manifest offline (database identity, cited facts, oracle query list, staleness)."
-    commandLine("timeout", "60", "python3", "tools/generate-pipeline-fixtures.py", "--check-offline")
+    commandLine("timeout", "60", "python3", "tools/offline_check.py", "tools/generate-pipeline-fixtures.py", "--check-offline")
 }
 
 val checkMidScaleFixture = tasks.register<Exec>("checkMidScaleFixture") {
     group = "verification"
     description = "Verifies the committed mid-scale fixture against its manifest (size, hash, no pending artifacts, coverage)."
-    commandLine("timeout", "120", "python3", "tools/generate-node-scan-fixtures.py", "--profile", "mid-scale", "--check")
+    commandLine(
+        "timeout", "120", "python3", "tools/offline_check.py",
+        "tools/generate-node-scan-fixtures.py", "--profile", "mid-scale", "--check",
+    )
 }
 
 val checkDependencyEdges = tasks.register("checkDependencyEdges") {
@@ -365,8 +368,75 @@ val checkNoDynamicVersions = tasks.register("checkNoDynamicVersions") {
     }
 }
 
+// Native oracle runs are opt-in: they must never be reachable from check, build, test, or
+// integrationTest, only named explicitly.
+val nativeOracleTasks = setOf(
+    ":benchmark:fetchLadybug",
+    ":benchmark:buildNative",
+    ":benchmark:generateFixtures",
+    ":benchmark:differentialTest",
+)
+val offlineGuard = file("tools/offline_check.py")
+var guardedVerifierCount = 0
+
+// An Exec is guarded when its command line is `[timeout <n>] python3 <tools/offline_check.py> ...`,
+// with the guard path resolved against the task's working directory.
+fun isGuardedVerifier(task: Exec): Boolean {
+    val command = task.commandLine.toList()
+    val rest = if (command.firstOrNull() == "timeout") command.drop(2) else command
+    return rest.size >= 3 && rest[0] == "python3" &&
+        task.workingDir.resolve(rest[1]).canonicalFile == offlineGuard.canonicalFile
+}
+
+val checkOfflineVerifiers = tasks.register("checkOfflineVerifiers") {
+    group = "verification"
+    description = "Fails before execution when check reaches an unguarded Exec or a native oracle task."
+    doLast {
+        logger.lifecycle(
+            "checked $guardedVerifierCount Exec tasks reachable from check/build/test/integrationTest: " +
+                "all run under tools/offline_check.py"
+        )
+    }
+}
+
+// Inspects the real task graph, so the failure happens before any offending task runs.
+gradle.taskGraph.whenReady {
+    val graph = this
+    val roots = graph.allTasks.filter { it.name in setOf("check", "build", "test", "integrationTest") }
+    // Each reachable task maps to the first root that reaches it, for the diagnostic.
+    val reachedFrom = linkedMapOf<Task, Task>()
+    for (root in roots) {
+        val pending = ArrayDeque(listOf(root))
+        while (pending.isNotEmpty()) {
+            val task = pending.removeFirst()
+            if (reachedFrom.putIfAbsent(task, root) == null) {
+                // Tasks excluded with -x are still reported as dependencies but have no plan entry.
+                pending.addAll(graph.getDependencies(task).filter { graph.hasTask(it) })
+            }
+        }
+    }
+    val offenders = mutableListOf<String>()
+    var guarded = 0
+    for ((task, root) in reachedFrom) {
+        if (task.path in nativeOracleTasks) {
+            offenders += "${task.path} runs the native oracle and must not be a dependency of ${root.path}"
+        } else if (task is Exec) {
+            if (isGuardedVerifier(task)) {
+                guarded++
+            } else {
+                offenders += "${task.path} runs `${task.commandLine.joinToString(" ")}` outside tools/offline_check.py"
+            }
+        }
+    }
+    if (offenders.isNotEmpty()) {
+        throw GradleException("check would reach native processes:\n  " + offenders.joinToString("\n  "))
+    }
+    guardedVerifierCount = guarded
+}
+
 tasks.named("check") {
     dependsOn(
+        checkOfflineVerifiers,
         checkProvenance,
         checkAttributionFiles,
         checkNoDynamicVersions,

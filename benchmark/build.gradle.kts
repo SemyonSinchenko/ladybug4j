@@ -50,7 +50,7 @@ tasks.register<Exec>("generateFixtures") {
 tasks.register<Exec>("compatibilityFixtures") {
     group = "verification"
     description = "Verifies committed fixture bytes against fixtures/data/manifest.json."
-    commandLine("python3", "harness/verify_fixtures.py")
+    commandLine("timeout", "60", "python3", "../tools/offline_check.py", "harness/verify_fixtures.py")
 }
 
 tasks.register<Exec>("differentialTest") {

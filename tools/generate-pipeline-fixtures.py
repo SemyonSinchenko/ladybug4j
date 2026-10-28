@@ -26,7 +26,6 @@ Usage:
 
 from __future__ import annotations
 
-import ctypes
 import hashlib
 import json
 import shutil
@@ -41,13 +40,7 @@ from lbug_oracle import (  # noqa: E402
     NATIVE_TARGET,
     ORACLE_ASSET,
     REPO,
-    FlatTuple,
-    Handle,
-    QueryResult,
-    Value,
-    load,
     oracle_library,
-    version,
 )
 
 ROOT = REPO / "fixtures/native-v47/pipeline"
@@ -364,14 +357,12 @@ QUERIES = [
 ]
 
 
-def string_result(lib, pointer: int) -> str:
-    text = ctypes.string_at(pointer).decode()
-    lib.lbug_destroy_string(ctypes.c_void_p(pointer))
-    return text
-
-
 def worker(library_path: str, db_path: str) -> None:
     """Run each query of the JSON request on the read-only database; print rows as JSON."""
+    import ctypes
+
+    from lbug_capi import FlatTuple, Handle, QueryResult, Value, load, string_result, version
+
     queries = json.loads(sys.stdin.read())
     lib = load(library_path)
     config = lib.lbug_default_system_config()

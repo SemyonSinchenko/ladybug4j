@@ -15,7 +15,6 @@ Usage:
 
 from __future__ import annotations
 
-import ctypes
 import json
 import re
 import subprocess
@@ -30,16 +29,10 @@ from lbug_oracle import (  # noqa: E402
     ORACLE_ASSET,
     REPO,
     SCHEMA_FILE,
-    PreparedStatement,
-    QueryResult,
     benchmark_schema,
-    close,
-    load,
-    open_in_memory,
     oracle_library,
     read_restricted_yaml,
     sha,
-    version,
 )
 
 ROOT = REPO / "fixtures/native-v47/parser"
@@ -144,6 +137,10 @@ def classify(success: bool, message: str | None) -> dict:
 
 def query_columns(lib, connection, query: str) -> list[str] | None:
     """Run a read-only query on the empty schema; return its column names or None on error."""
+    import ctypes
+
+    from lbug_capi import QueryResult
+
     result = QueryResult()
     lib.lbug_connection_query(ctypes.byref(connection), query.encode(), ctypes.byref(result))
     columns = None
@@ -167,6 +164,10 @@ def worker(library_path: str) -> None:
     queries bind; with `columns`, a successfully prepared read-only query also runs on the
     empty tables to record the native result column names.
     """
+    import ctypes
+
+    from lbug_capi import PreparedStatement, close, load, open_in_memory, version
+
     request = json.loads(sys.stdin.read())
     query = request["query"]
     lib = load(library_path)

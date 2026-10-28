@@ -24,7 +24,6 @@ Usage:
 from __future__ import annotations
 
 import csv
-import ctypes
 import hashlib
 import json
 import random
@@ -42,15 +41,9 @@ from lbug_oracle import (  # noqa: E402
     ORACLE_ASSET,
     REPO,
     SCHEMA_FILE,
-    FlatTuple,
-    Handle,
-    QueryResult,
-    Value,
     benchmark_schema,
-    load,
     oracle_library,
     sha,
-    version,
 )
 
 ROOT = REPO / "fixtures/native-v47/optimizer"
@@ -615,14 +608,12 @@ def build_database(scratch: Path) -> Path:
     return db
 
 
-def string_result(lib, pointer: int) -> str:
-    text = ctypes.string_at(pointer).decode()
-    lib.lbug_destroy_string(ctypes.c_void_p(pointer))
-    return text
-
-
 def worker(library_path: str, db_path: str) -> None:
     """Run each query of the JSON request on the read-only database; print rows as JSON."""
+    import ctypes
+
+    from lbug_capi import FlatTuple, Handle, QueryResult, Value, load, string_result, version
+
     queries = json.loads(sys.stdin.read())
     lib = load(library_path)
     config = lib.lbug_default_system_config()

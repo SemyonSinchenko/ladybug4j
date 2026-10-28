@@ -2357,17 +2357,15 @@ def check_capture_rows(manifest_capture: dict) -> tuple:
 
 
 def check() -> int:
-    identity = load_identity()
-    binary = ORACLE_DIR / identity["binaryPath"]
-    if binary.is_file():
-        reported = subprocess.run([str(binary), "--version"], capture_output=True,
-                                  text=True, timeout=60)
-        first = (reported.stdout + reported.stderr).strip().splitlines()[0]
-        if first != ORACLE_VERSION:
-            die(f"oracle binary reports {first!r}, expected {ORACLE_VERSION!r}")
-    tarball = ORACLE_DIR / Path(identity["assetUrl"]).name
-    if tarball.is_file() and sha256_bytes(tarball.read_bytes()) != identity["assetSha256"]:
-        die(f"release asset hash mismatch: {tarball}")
+    # Offline: the oracle identity record lives in the never-committed .build-cache, so a
+    # fresh clone verifies against manifest provenance alone. When the cache exists, the
+    # release tarball is verified by its recorded SHA-256 only; the binary's `--version`
+    # identity is asserted at generation time and never executed here.
+    identity = load_identity() if IDENTITY.is_file() else None
+    if identity is not None:
+        tarball = ORACLE_DIR / Path(identity["assetUrl"]).name
+        if tarball.is_file() and sha256_bytes(tarball.read_bytes()) != identity["assetSha256"]:
+            die(f"release asset hash mismatch: {tarball}")
 
     if not MANIFEST.is_file():
         die(f"missing manifest: {MANIFEST}")
@@ -2387,9 +2385,9 @@ def check() -> int:
             or geometry["maxSegmentSize"] != MAX_SEGMENT_SIZE):
         die("manifest geometry disagrees with the pinned constants")
     oracle = manifest["oracle"]
-    if oracle["assetUrl"] != identity["assetUrl"] \
-            or oracle["assetSha256"] != identity["assetSha256"] \
-            or oracle["reportedVersion"] != identity["reportedVersion"]:
+    if identity is not None and (oracle["assetUrl"] != identity["assetUrl"]
+                                 or oracle["assetSha256"] != identity["assetSha256"]
+                                 or oracle["reportedVersion"] != identity["reportedVersion"]):
         die("manifest oracle identity does not match the recorded release")
 
     # every recorded file must exist with the recorded digest; no unlisted files

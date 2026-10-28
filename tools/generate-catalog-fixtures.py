@@ -1783,16 +1783,11 @@ def _consumed_of(section: str, bin_bytes: bytes) -> int:
 def check() -> int:
     # The oracle identity record lives in the never-committed .build-cache, so a fresh
     # clone verifies the committed fixtures offline against manifest provenance alone;
-    # the local binary/tarball cross-checks below only run when the cache exists.
+    # the local tarball cross-check below only runs when the cache exists. It compares the
+    # recorded SHA-256 and never executes the binary: the `--version` identity is asserted
+    # at generation time.
     identity = load_identity() if IDENTITY.is_file() else None
     if identity is not None:
-        binary = ORACLE_DIR / identity["binaryPath"]
-        if binary.is_file():
-            reported = subprocess.run([str(binary), "--version"], capture_output=True,
-                                      text=True, timeout=60)
-            first = (reported.stdout + reported.stderr).strip().splitlines()[0]
-            if first != ORACLE_VERSION:
-                die(f"oracle binary reports {first!r}, expected {ORACLE_VERSION!r}")
         tarball = ORACLE_DIR / Path(identity["assetUrl"]).name
         if tarball.is_file() and sha256_bytes(tarball.read_bytes()) != identity["assetSha256"]:
             die(f"release asset hash mismatch: {tarball}")
