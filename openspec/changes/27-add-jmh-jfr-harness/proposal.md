@@ -46,5 +46,7 @@ dependency.
 
 ## Impact
 
-Build logic, a `benchmark` Gradle task, and JFR event classes in `processor` and
-`main`.
+Build logic, a `benchmark` Gradle task with its Java entry point, and JFR event
+classes in `processor`, `codegen`, and `main`. `optimizer` gains an entry point that
+takes an already planned logical plan, so planning and optimization are timed
+separately.

@@ -2,6 +2,7 @@ package io.github.semyonsinchenko.ladybug4j.main;
 
 import io.github.semyonsinchenko.ladybug4j.binder.Binder;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundStatement;
+import io.github.semyonsinchenko.ladybug4j.codegen.StatementStages;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
@@ -12,11 +13,13 @@ import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics;
 import io.github.semyonsinchenko.ladybug4j.parser.Parser;
 import io.github.semyonsinchenko.ladybug4j.parser.Statement;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalPlan;
+import io.github.semyonsinchenko.ladybug4j.planner.Planner;
 import io.github.semyonsinchenko.ladybug4j.processor.CollectedTable;
 import io.github.semyonsinchenko.ladybug4j.processor.ExecutionContext;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalMapper;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalPlan;
 import io.github.semyonsinchenko.ladybug4j.processor.QueryProcessor;
+import io.github.semyonsinchenko.ladybug4j.processor.QueryProfile;
 import io.github.semyonsinchenko.ladybug4j.processor.StageBindings;
 import io.github.semyonsinchenko.ladybug4j.transaction.ReadOnlyTransaction;
 import java.util.List;
@@ -26,8 +29,9 @@ import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * A session over a read-only database: prepares Cypher text through parse, bind, plan, optimize
- * with collected statistics, and physical mapping, and executes prepared statements. This is the
- * only place the optimizer and the processor meet.
+ * with collected statistics, physical mapping, and code generation preparation, each timed as a JFR
+ * prepare-phase event, and executes prepared statements, each emitting one JFR query event. This is
+ * the only place the optimizer and the processor meet.
  *
  * <p>Native counterpart: {@code src/include/main/connection.h}. {@link #interrupt()} cancels the
  * running execution, which then fails with the stable cancellation diagnostic.
@@ -55,23 +59,43 @@ public final class Connection implements AutoCloseable {
    */
   public PreparedStatement prepare(String query) {
     requireOpen();
-    List<Statement> statements = Parser.parseQuery(query);
-    if (statements.size() != 1) {
-      throw new IllegalArgumentException(
-          "prepare takes exactly one statement, got " + statements.size());
+    long statementId = database.nextStatementId();
+    PreparePhaseEvent.Recorder phases = new PreparePhaseEvent.Recorder(statementId);
+    try {
+      phases.begin(PreparePhaseEvent.Phase.PARSE);
+      List<Statement> statements = Parser.parseQuery(query);
+      if (statements.size() != 1) {
+        throw new IllegalArgumentException(
+            "prepare takes exactly one statement, got " + statements.size());
+      }
+      phases.begin(PreparePhaseEvent.Phase.BIND);
+      BoundStatement bound =
+          Binder.bind(statements.getFirst(), database.catalog(), FunctionRegistry.builtIn());
+      phases.begin(PreparePhaseEvent.Phase.STATISTICS);
+      PlannerStatistics statistics = database.statistics().collect(bound);
+      phases.begin(PreparePhaseEvent.Phase.PLAN);
+      LogicalPlan reference = Planner.plan(bound);
+      phases.begin(PreparePhaseEvent.Phase.OPTIMIZE);
+      LogicalPlan plan =
+          Optimizer.optimize(bound, reference, Optional.of(statistics), statistics.snapshotId())
+              .plan();
+      phases.begin(PreparePhaseEvent.Phase.MAP);
+      PhysicalPlan physical = PhysicalMapper.map(plan, database.storage());
+      phases.begin(PreparePhaseEvent.Phase.CODEGEN);
+      StatementStages stages = database.codegen().prepare(physical);
+      phases.end(false);
+      return new PreparedStatement(statementId, query, physical, stages);
+    } catch (RuntimeException | Error failure) {
+      phases.end(true);
+      throw failure;
     }
-    BoundStatement bound =
-        Binder.bind(statements.getFirst(), database.catalog(), FunctionRegistry.builtIn());
-    PlannerStatistics statistics = database.statistics().collect(bound);
-    LogicalPlan plan =
-        Optimizer.optimize(bound, Optional.of(statistics), statistics.snapshotId()).plan();
-    return prepare(query, PhysicalMapper.map(plan, database.storage()));
   }
 
   /** A statement over an already mapped plan, with this database's code generation state. */
   PreparedStatement prepare(String query, PhysicalPlan physical) {
     requireOpen();
-    return new PreparedStatement(query, physical, database.codegen().prepare(physical));
+    return new PreparedStatement(
+        database.nextStatementId(), query, physical, database.codegen().prepare(physical));
   }
 
   /** Prepares and executes {@code query}. */
@@ -106,6 +130,8 @@ public final class Connection implements AutoCloseable {
 
   /** {@link #execute} once this connection has claimed its single execution slot. */
   private QueryResult executeExclusive(PreparedStatement statement) {
+    QueryEvent event = new QueryEvent();
+    event.begin();
     StageBindings bindings = statement.stages().bindingsForExecution();
     MemoryGovernor governor =
         new MemoryGovernor(database.options().queryMemoryLimitBytes(), new MemoryMetrics());
@@ -113,7 +139,12 @@ public final class Connection implements AutoCloseable {
       MemoryScope queryScope = MemoryScope.create("query", ScopeRole.QUERY);
       ExecutionContext context =
           ExecutionContext.create(
-              transaction, governor, queryScope, database.options().execution(), bindings);
+              transaction,
+              governor,
+              queryScope,
+              database.options().execution(),
+              bindings,
+              database.nextExecutionId());
       Throwable failure = null;
       CollectedTable rows = null;
       running.set(context);
@@ -127,6 +158,8 @@ public final class Connection implements AutoCloseable {
         running.set(null);
       }
       failure = closeQueryScope(queryScope, failure, rows);
+      commitQueryEvent(
+          event, statement, context, governor.metrics(), failure == null ? rows : null);
       if (failure instanceof RuntimeException runtime) {
         throw runtime;
       }
@@ -135,6 +168,40 @@ public final class Connection implements AutoCloseable {
       }
       return new QueryResult(rows, context.profile(), statement.plan());
     }
+  }
+
+  /** Commits the execution's query event; {@code rows} is null for a failed execution. */
+  private static void commitQueryEvent(
+      QueryEvent event,
+      PreparedStatement statement,
+      ExecutionContext context,
+      MemoryMetrics metrics,
+      CollectedTable rows) {
+    event.end();
+    if (!event.shouldCommit()) {
+      return;
+    }
+    QueryProfile profile = context.profile();
+    int pipelines = statement.plan().pipelines().size();
+    int workers = 0;
+    for (int pipeline = 0; profile != null && pipeline < pipelines; pipeline++) {
+      workers = Math.max(workers, profile.pipelineWorkers(pipeline));
+    }
+    MemoryMetrics.Snapshot memory = metrics.snapshot();
+    event.executionId = context.executionId();
+    event.statementId = statement.statementId();
+    event.workers = workers;
+    event.pipelines = pipelines;
+    event.rows = rows == null ? 0 : rows.rowCount();
+    event.memoryHighWaterBytes = memory.highWaterBytes();
+    event.copiedDecodeBytes = memory.decodedCopyBytes();
+    event.copiedCompactBytes = memory.compactedBytes();
+    event.copiedInteropBytes = memory.interopCopyBytes();
+    event.copiedSpillBytes = memory.spillCopyBytes();
+    event.copiedGrowBytes = memory.growCopyBytes();
+    event.copiedResultBytes = memory.resultCopyBytes();
+    event.failed = rows == null;
+    event.commit();
   }
 
   /**

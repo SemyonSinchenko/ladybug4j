@@ -11,9 +11,10 @@ import java.util.List;
 import java.util.Optional;
 
 /**
- * The optimizer entry point (design D1, D3): plans one bound statement, then runs {@link
- * PassSequence#nativeOrder()} over it. The returned plan passed the before-physical-mapping
- * checkpoint, and it carries an estimate per operator when the statistics were usable.
+ * The optimizer entry point (design D1, D3): plans one bound statement, or takes its already
+ * planned reference plan, then runs {@link PassSequence#nativeOrder()} over it. The returned plan
+ * passed the before-physical-mapping checkpoint, and it carries an estimate per operator when the
+ * statistics were usable.
  *
  * <p>The optimizer reads statistics only from the immutable snapshot it is given; it reads no
  * storage, allocates no native memory, and mutates neither the statement, the statistics, nor any
@@ -37,14 +38,34 @@ public final class Optimizer {
     return optimize(statement, statistics, snapshotId, PassSequence.nativeOrder());
   }
 
+  /**
+   * Optimizes {@code reference}, the {@link Planner#plan} result of {@code statement}, so callers
+   * can time planning and optimization separately.
+   */
+  public static OptimizedPlan optimize(
+      BoundStatement statement,
+      LogicalPlan reference,
+      Optional<PlannerStatistics> statistics,
+      long snapshotId) {
+    return optimize(statement, reference, statistics, snapshotId, PassSequence.nativeOrder());
+  }
+
   /** {@link #optimize(BoundStatement, Optional, long)} with an explicit pipeline. */
   public static OptimizedPlan optimize(
       BoundStatement statement,
       Optional<PlannerStatistics> statistics,
       long snapshotId,
       PassSequence sequence) {
+    return optimize(statement, Planner.plan(statement), statistics, snapshotId, sequence);
+  }
+
+  private static OptimizedPlan optimize(
+      BoundStatement statement,
+      LogicalPlan reference,
+      Optional<PlannerStatistics> statistics,
+      long snapshotId,
+      PassSequence sequence) {
     PassContext context = PassContext.create(statement, statistics, snapshotId);
-    LogicalPlan reference = Planner.plan(statement);
     LogicalOperator root = reference.root();
     String lastChanged = "planner";
     List<OptimizerTrace.Entry> entries = new ArrayList<>();

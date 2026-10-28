@@ -165,9 +165,11 @@ public final class PrimaryKeyScanNodeTable implements PhysicalOperator {
     @Override
     boolean next() {
       if (!morsel.claim()) {
+        worker.morsels().sourceExhausted();
         return false;
       }
       profile.add(QueryProfile.Metric.MORSELS, operatorId, 1);
+      worker.morsels().morselClaimed(operatorId, 0, 1, rows == null ? null : rows.metrics());
       long offset = table.lookupPrimaryKey(keyEvaluator.resultVector(), keyPosition, readContext);
       IndexMetrics.Snapshot metrics = readContext.metrics().snapshot();
       profile.recordIndexMode(

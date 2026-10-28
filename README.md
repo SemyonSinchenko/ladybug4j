@@ -63,6 +63,8 @@ requirements installation is intentionally empty. After this, builds run offline
 | Native oracle differential run | `./gradlew :benchmark:differentialTest` |
 | Launcher distribution | `./gradlew installShellDist` (zip: `./gradlew assemble`) |
 | Build manifest | `./gradlew generateBuildManifest` |
+| JMH microbenchmarks | `./gradlew jmh -Ppreset=smoke [-Pinclude=<regex>] [-Pjfr=true]`; results in `build/perf/<timestamp>-jmh/` (`-Ppreset=full` is maintainer-run) |
+| Single-query profile | `./gradlew :benchmark:profileQuery -Pdb=<path> -Pquery=<text\|@file> [-Pcodegen=interpreted\|eager\|tiered] [-Pwarmups=<n>]`; results in `build/perf/<timestamp>-profile/` |
 | Full benchmark | maintainer-only (AWS); `./gradlew benchmark` explains and refuses |
 
 Later changes and CI must use these commands instead of ad-hoc scripts.

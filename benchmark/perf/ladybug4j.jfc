@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Ladybug4j event settings. Recordings combine this file with the JDK `default` settings
+  (`settings=default,<this file>`), so the effective configuration is the JDK default plus every
+  ladybug4j.* event enabled. The events are disabled unless a recording names this file.
+-->
+<configuration version="2.0" label="Ladybug4j" description="Ladybug4j query, prepare, codegen, pipeline, worker, and morsel events" provider="Ladybug4j">
+
+  <event name="ladybug4j.PreparePhase">
+    <setting name="enabled">true</setting>
+    <setting name="threshold">0 ms</setting>
+    <setting name="stackTrace">false</setting>
+  </event>
+
+  <event name="ladybug4j.Query">
+    <setting name="enabled">true</setting>
+    <setting name="threshold">0 ms</setting>
+    <setting name="stackTrace">false</setting>
+  </event>
+
+  <event name="ladybug4j.RegionCompile">
+    <setting name="enabled">true</setting>
+    <setting name="threshold">0 ms</setting>
+    <setting name="stackTrace">false</setting>
+  </event>
+
+  <event name="ladybug4j.PipelineTask">
+    <setting name="enabled">true</setting>
+    <setting name="threshold">0 ms</setting>
+    <setting name="stackTrace">false</setting>
+  </event>
+
+  <event name="ladybug4j.TaskWorker">
+    <setting name="enabled">true</setting>
+    <setting name="threshold">0 ms</setting>
+    <setting name="stackTrace">false</setting>
+  </event>
+
+  <event name="ladybug4j.Morsel">
+    <setting name="enabled">true</setting>
+    <setting name="threshold">0 ms</setting>
+    <setting name="stackTrace">false</setting>
+  </event>
+
+  <event name="ladybug4j.OperatorMorsel">
+    <setting name="enabled">true</setting>
+    <setting name="threshold">0 ms</setting>
+    <setting name="stackTrace">false</setting>
+  </event>
+
+</configuration>

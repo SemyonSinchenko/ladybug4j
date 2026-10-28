@@ -113,9 +113,13 @@ public final class FactorizedTableScan implements PhysicalOperator {
         worker.checkCancelled(operatorId);
         int range = ranges.next();
         if (range < 0) {
+          worker.morsels().sourceExhausted();
           return false;
         }
         int rows = ranges.counts[range];
+        worker
+            .morsels()
+            .morselClaimed(operatorId, ranges.starts[range], ranges.starts[range] + rows, null);
         chunk.reset(rows);
         long copied =
             ranges

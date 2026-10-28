@@ -63,9 +63,11 @@ public final class DummyScan implements PhysicalOperator {
       @Override
       boolean next() {
         if (!morsel.claim()) {
+          worker.morsels().sourceExhausted();
           return false;
         }
         profile.add(QueryProfile.Metric.MORSELS, operatorId, 1);
+        worker.morsels().morselClaimed(operatorId, 0, 1, null);
         chunk.reset(1);
         if (flat) {
           chunk.setFlatSingleValue(0);

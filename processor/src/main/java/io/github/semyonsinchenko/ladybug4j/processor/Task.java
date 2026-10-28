@@ -5,7 +5,6 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.storage.SystemConfig;
 import java.lang.management.ManagementFactory;
-import java.lang.management.ThreadMXBean;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -33,12 +32,16 @@ import java.util.concurrent.TimeoutException;
  * abandoned, and the execution fails with {@link ExecutionTimeoutException}, carrying any earlier
  * first error as suppressed. Happens-before comes from the futures' completion.
  *
+ * <p>Each task emits one JFR pipeline-task event and each worker one task-worker event; the
+ * worker's sources report their morsels through its {@link MorselTracker}.
+ *
  * <p>Lifetime: one pipeline of one execution; worker jobs are {@code WORKER_LOCAL}.
  */
 public final class Task {
 
   private static final long POLL_NANOS = TimeUnit.MILLISECONDS.toNanos(20);
-  private static final ThreadMXBean THREADS = ManagementFactory.getThreadMXBean();
+  private static final com.sun.management.ThreadMXBean THREADS =
+      (com.sun.management.ThreadMXBean) ManagementFactory.getThreadMXBean();
 
   private final Pipeline pipeline;
   private final ExecutionContext context;
@@ -57,6 +60,8 @@ public final class Task {
   private record WorkerOutcome(OperatorProfile profile, long cpuNanos) {}
 
   void run(TaskScheduler scheduler) {
+    PipelineTaskEvent event = new PipelineTaskEvent();
+    event.begin();
     context.governor().metrics().startHighWaterWindow();
     List<PhysicalOperator> byId = new ArrayList<>(pipeline.operators());
     byId.sort(Comparator.comparingInt(PhysicalOperator::id));
@@ -116,6 +121,14 @@ public final class Task {
             cpu,
             workers,
             context.governor().metrics().windowHighWaterBytes());
+    event.end();
+    if (event.shouldCommit()) {
+      event.executionId = context.executionId();
+      event.pipelineId = pipeline.id();
+      event.workers = workers;
+      event.cpuNanos = cpu;
+      event.commit();
+    }
     QueryExecutionException failure = context.firstError();
     if (stuck != null) {
       if (failure != null) {
@@ -211,6 +224,9 @@ public final class Task {
 
   private WorkerOutcome runWorker(int index) {
     long cpuStart = THREADS.getCurrentThreadCpuTime();
+    TaskWorkerEvent event = new TaskWorkerEvent();
+    long allocatedStart = event.isEnabled() ? THREADS.getCurrentThreadAllocatedBytes() : 0;
+    event.begin();
     OperatorProfile profile = new OperatorProfile(plan.operatorCount());
     MemoryScope scope = null;
     ResultSet resultSet = null;
@@ -277,6 +293,16 @@ public final class Task {
             QueryExecutionException.failed(
                 cleanup, QueryExecutionException.NO_OPERATOR, pipeline.id()));
       }
+    }
+    event.end();
+    if (event.shouldCommit()) {
+      event.executionId = context.executionId();
+      event.pipelineId = pipeline.id();
+      event.workerIndex = index;
+      event.morsels =
+          profile.get(QueryProfile.Metric.MORSELS, pipeline.operators().getFirst().id());
+      event.allocatedBytes = THREADS.getCurrentThreadAllocatedBytes() - allocatedStart;
+      event.commit();
     }
     return new WorkerOutcome(profile, THREADS.getCurrentThreadCpuTime() - cpuStart);
   }

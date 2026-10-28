@@ -180,18 +180,23 @@ public final class ScanNodeTable implements PhysicalOperator {
         int morsel = morsels.next();
         if (morsel < 0) {
           current = null;
+          worker.morsels().sourceExhausted();
           return false;
         }
         int tableIndex = morsels.tableIndex(morsel);
+        long start = morsels.start(morsel);
+        long end = morsels.end(morsel);
         profile.add(QueryProfile.Metric.MORSELS, operatorId, 1);
         SemiMask mask = morsels.masks().mask(tableIndex);
-        if (mask != null && !mask.anyMasked(morsels.start(morsel), morsels.end(morsel))) {
+        if (mask != null && !mask.anyMasked(start, end)) {
           current = null;
+          worker.morsels().morselClaimed(operatorId, start, end, null);
           profile.add(QueryProfile.Metric.MASK_GROUPS_SKIPPED, operatorId, 1);
           continue;
         }
         current = open(tableIndex);
-        current.openRange(morsels.start(morsel), morsels.end(morsel));
+        worker.morsels().morselClaimed(operatorId, start, end, current.metrics());
+        current.openRange(start, end);
       }
     }
 

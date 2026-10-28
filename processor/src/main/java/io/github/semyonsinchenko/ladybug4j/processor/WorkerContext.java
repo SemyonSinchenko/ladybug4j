@@ -10,7 +10,7 @@ import java.util.List;
 /**
  * The state of one worker of one task: its {@code WORKER} memory scope, its result set (one chunk
  * per factorization group of the pipeline's descriptor, reused for every batch of the task), and
- * its profile counters.
+ * its profile counters, and its morsel boundary hook.
  *
  * <p>Native counterpart: the per-thread {@code ResultSet} and operator copy of {@code
  * ProcessorTask::run} ({@code src/processor/processor_task.cpp}).
@@ -27,6 +27,7 @@ public final class WorkerContext {
   private final ResultSet resultSet;
   private final List<DataChunk> chunks;
   private final OperatorProfile profile;
+  private final MorselTracker morsels;
 
   WorkerContext(
       ExecutionContext execution,
@@ -43,6 +44,7 @@ public final class WorkerContext {
     this.resultSet = resultSet;
     this.chunks = new ArrayList<>(chunks);
     this.profile = profile;
+    this.morsels = MorselTracker.forWorker(execution, pipeline, workerIndex, profile);
   }
 
   /**
@@ -105,6 +107,11 @@ public final class WorkerContext {
   /** The worker-local profile counters. */
   public OperatorProfile profile() {
     return profile;
+  }
+
+  /** The morsel boundary hook every source of this worker calls. */
+  MorselTracker morsels() {
+    return morsels;
   }
 
   /**

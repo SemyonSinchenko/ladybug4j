@@ -1,6 +1,6 @@
 package io.github.semyonsinchenko.buildlogic
 
-import java.time.Duration
+import java.io.File
 import org.gradle.api.Plugin
 import org.gradle.api.Project
 import org.gradle.api.artifacts.VersionCatalogsExtension
@@ -12,12 +12,10 @@ import org.gradle.kotlin.dsl.register
 
 /**
  * Focused JMH microbenchmarks without a third-party plugin: a `jmh` source set that sees the main
- * classes, the pinned JMH annotation processor, and one bounded `jmhSmoke` task. The smoke options
- * are fixed so local runs stay within minutes and report time and allocation per operation; full
- * benchmark campaigns are maintainer-only. `jmhSmoke` is deliberately not part of `check`, but
- * `check` compiles the `jmh` sources so a benchmark cannot silently stop compiling.
- *
- * Select cases with `-Pjmh.include=<regex>`.
+ * classes, the pinned JMH annotation processor, and the module's `jmhRun` task. `jmhRun` is not a
+ * command of its own: the root `jmh` task ([JmhRootPlugin]) resolves the preset, include regex, JFR
+ * flag, and result directory, and runs every module's `jmhRun` one at a time. `check` compiles the
+ * `jmh` sources so a benchmark cannot silently stop compiling, but runs none.
  */
 class JmhPlugin : Plugin<Project> {
     override fun apply(project: Project) {
@@ -46,24 +44,30 @@ class JmhPlugin : Plugin<Project> {
             dependsOn(jmh.classesTaskName)
         }
 
-        project.tasks.register<JavaExec>("jmhSmoke") {
-            group = "benchmark"
-            description = "Runs the focused JMH cases at bounded smoke scope (not part of check)."
+        val settings = project.rootProject.extensions.getByType(JmhRunSettings::class.java)
+        val service = JmhRunService.service(project)
+        project.tasks.register<JavaExec>("jmhRun") {
+            description = "Runs this module's JMH benchmarks for the root `jmh` task."
             classpath = jmh.runtimeClasspath
             mainClass.set("org.openjdk.jmh.Main")
-            // Smoke scope: one fork, two 1 s warmups, three 1 s measurements, GC profiler.
-            args("-f", "1", "-wi", "2", "-w", "1s", "-i", "3", "-r", "1s", "-prof", "gc")
-            args("-foe", "true", "-rf", "json")
-            args("-rff", project.layout.buildDirectory.file("jmh/smoke.json").get().asFile.path)
-            val include = project.findProperty("jmh.include")?.toString()
-            if (include != null) {
-                args(include)
-            }
             jvmArgs("--enable-native-access=ALL-UNNAMED")
-            timeout.set(Duration.ofMinutes(20))
+            timeout.set(settings.preset.timeout)
+            usesService(service)
+            dependsOn(project.rootProject.tasks.named("jmhPrepare"))
+            argumentProviders.add { settings.jmhArgs(project) }
+            onlyIf("a benchmark matches the include regex") {
+                settings.selectedBenchmarks(project).isNotEmpty()
+            }
             doFirst {
-                project.layout.buildDirectory.dir("jmh").get().asFile.mkdirs()
+                service.get().ran += project.name
             }
         }
+    }
+
+    companion object {
+        /** The compiled `jmh` classes directory, which holds `META-INF/BenchmarkList`. */
+        fun classesDir(project: Project): File =
+            project.extensions.getByType<SourceSetContainer>().getByName("jmh")
+                .java.destinationDirectory.get().asFile
     }
 }

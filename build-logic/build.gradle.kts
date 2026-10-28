@@ -1,3 +1,5 @@
+import java.time.Duration
+
 plugins {
     `kotlin-dsl`
 }
@@ -20,9 +22,41 @@ gradlePlugin {
             id = "ladybug4j.jmh"
             implementationClass = "io.github.semyonsinchenko.buildlogic.JmhPlugin"
         }
+        create("ladybug4jJmhRoot") {
+            id = "ladybug4j.jmh-root"
+            implementationClass = "io.github.semyonsinchenko.buildlogic.JmhRootPlugin"
+        }
         create("ladybug4jIncubatorVector") {
             id = "ladybug4j.incubator-vector"
             implementationClass = "io.github.semyonsinchenko.buildlogic.IncubatorVectorPlugin"
         }
     }
+}
+
+// The JMH jars the TestKit projects resolve from a flat directory, so the test runs offline with
+// the verified, locked artifacts of this build.
+val jmhTestKitJars: Configuration by configurations.creating {
+    isCanBeConsumed = false
+}
+
+dependencies {
+    testImplementation(gradleTestKit())
+    testImplementation(libs.junit.jupiter)
+    testRuntimeOnly(libs.junit.platform.launcher)
+    jmhTestKitJars(libs.jmh.core)
+    jmhTestKitJars(libs.jmh.generator.annprocess)
+}
+
+val jmhTestKitRepo = tasks.register<Sync>("jmhTestKitRepo") {
+    from(jmhTestKitJars)
+    into(layout.buildDirectory.dir("jmh-testkit-repo"))
+}
+
+tasks.test {
+    useJUnitPlatform()
+    timeout.set(Duration.ofMinutes(5))
+    dependsOn(jmhTestKitRepo)
+    inputs.files(jmhTestKitJars).withPropertyName("jmhTestKitJars")
+    systemProperty("ladybug4j.jmhTestKitRepo", jmhTestKitRepo.get().destinationDir.absolutePath)
+    systemProperty("ladybug4j.jmhVersion", libs.versions.jmh.get())
 }

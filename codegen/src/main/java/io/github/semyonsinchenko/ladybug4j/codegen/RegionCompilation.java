@@ -121,7 +121,8 @@ final class RegionCompilation {
   /**
    * Compiles or fetches the region's class and binds it to the statement's constants. Rendering
    * happens only on a cache miss. Any failure, including one while rendering or binding, records
-   * its reason and leaves the region scalar; it never fails the statement.
+   * its reason and leaves the region scalar; it never fails the statement. Each request emits one
+   * JFR region-compile event.
    */
   void compile(
       StageCache cache,
@@ -132,6 +133,31 @@ final class RegionCompilation {
     if (!eligible() || stage != null || compileFailure != null) {
       return;
     }
+    RegionCompileEvent event = new RegionCompileEvent();
+    event.begin();
+    try {
+      lookUpAndBind(cache, options, policy, stringPolicy, machine);
+    } finally {
+      event.end();
+      if (event.shouldCommit()) {
+        event.pipelineId = pipeline.id();
+        event.firstOperatorId = region.operatorIds().getFirst();
+        event.cacheStatus = cacheStatus == null ? null : cacheStatus.name();
+        event.generated = generated();
+        event.fallbackReason = fallback() == null ? null : fallback().name();
+        event.renderNanos = renderNanos;
+        event.compileNanos = compileNanos;
+        event.commit();
+      }
+    }
+  }
+
+  private void lookUpAndBind(
+      StageCache cache,
+      CodegenOptions options,
+      SpeciesPolicy policy,
+      StringKernelPolicy stringPolicy,
+      StringKernelPolicy.MachineFacts machine) {
     key = StageCacheKey.of(ir, policy, options);
     StageCache.Lookup lookup =
         cache.getOrCompile(key, () -> renderAndCompile(options, policy), options.compileTimeout());

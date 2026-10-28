@@ -1,5 +1,6 @@
 plugins {
     id("ladybug4j.locking")
+    id("ladybug4j.jmh-root")
     base
     distribution
 }
@@ -79,6 +80,8 @@ tasks.register("format") {
 
 tasks.named("check") {
     dependsOn("checkFormat")
+    // The build-logic TestKit tests (JmhPluginTest) cover the `jmh` entry point.
+    dependsOn(gradle.includedBuild("build-logic").task(":test"))
 }
 
 tasks.register("integrationTest") {

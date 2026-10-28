@@ -16,11 +16,13 @@ import java.util.Map;
  */
 public final class PreparedStatement {
 
+  private final long statementId;
   private final String query;
   private final PhysicalPlan plan;
   private final StatementStages stages;
 
-  PreparedStatement(String query, PhysicalPlan plan, StatementStages stages) {
+  PreparedStatement(long statementId, String query, PhysicalPlan plan, StatementStages stages) {
+    this.statementId = statementId;
     this.query = query;
     this.plan = plan;
     this.stages = stages;
@@ -60,6 +62,11 @@ public final class PreparedStatement {
    */
   public Map<Integer, String> codegenStatus() {
     return stages.regionStatus();
+  }
+
+  /** The database-assigned statement ID that this statement's JFR events carry. */
+  long statementId() {
+    return statementId;
   }
 
   StatementStages stages() {

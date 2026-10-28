@@ -27,6 +27,7 @@ public final class ExecutionContext {
   private final MemoryScope queryScope;
   private final ExecutionOptions options;
   private final StageBindings stageBindings;
+  private final long executionId;
   private final AtomicReference<QueryExecutionException> firstError = new AtomicReference<>();
   private volatile boolean cancelled;
   private OperatorSharedState[] sharedStates;
@@ -40,12 +41,14 @@ public final class ExecutionContext {
       MemoryGovernor governor,
       MemoryScope queryScope,
       ExecutionOptions options,
-      StageBindings stageBindings) {
+      StageBindings stageBindings,
+      long executionId) {
     this.transaction = transaction;
     this.governor = governor;
     this.queryScope = queryScope;
     this.options = options;
     this.stageBindings = stageBindings;
+    this.executionId = executionId;
   }
 
   /**
@@ -70,6 +73,21 @@ public final class ExecutionContext {
       MemoryScope queryScope,
       ExecutionOptions options,
       StageBindings stageBindings) {
+    return create(transaction, governor, queryScope, options, stageBindings, 0);
+  }
+
+  /**
+   * Creates the context of one execution with the database-assigned {@code executionId} that its
+   * JFR events carry; 0 means unassigned. Nothing is allocated until {@link QueryProcessor#execute}
+   * runs.
+   */
+  public static ExecutionContext create(
+      Transaction transaction,
+      MemoryGovernor governor,
+      MemoryScope queryScope,
+      ExecutionOptions options,
+      StageBindings stageBindings,
+      long executionId) {
     if (transaction == null
         || governor == null
         || queryScope == null
@@ -78,7 +96,13 @@ public final class ExecutionContext {
       throw new IllegalArgumentException(
           "transaction, governor, scope, options, and stage bindings are required");
     }
-    return new ExecutionContext(transaction, governor, queryScope, options, stageBindings);
+    return new ExecutionContext(
+        transaction, governor, queryScope, options, stageBindings, executionId);
+  }
+
+  /** The execution ID every JFR event of this execution carries; 0 when unassigned. */
+  public long executionId() {
+    return executionId;
   }
 
   /** The storage snapshot token every scan and lookup of this execution uses. */

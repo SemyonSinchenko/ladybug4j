@@ -25,6 +25,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * An opened read-only database: the decoded catalog and storage metadata, every node table and
@@ -53,6 +54,8 @@ public final class Database implements AutoCloseable {
   private final TaskScheduler scheduler;
   private final CodegenBackend codegen;
   private final Set<ExecutionContext> running = ConcurrentHashMap.newKeySet();
+  private final AtomicLong statementIds = new AtomicLong();
+  private final AtomicLong executionIds = new AtomicLong();
   private volatile boolean closed;
 
   private Database(
@@ -181,6 +184,16 @@ public final class Database implements AutoCloseable {
 
   TaskScheduler scheduler() {
     return scheduler;
+  }
+
+  /** The next statement ID, from 1; JFR prepare and query events correlate on it. */
+  long nextStatementId() {
+    return statementIds.incrementAndGet();
+  }
+
+  /** The next execution ID, from 1; every JFR event of one execution carries it. */
+  long nextExecutionId() {
+    return executionIds.incrementAndGet();
   }
 
   void requireOpen() {
