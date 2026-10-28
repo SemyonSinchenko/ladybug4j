@@ -23,6 +23,18 @@ the physical operator is missing.
     reports "not yet spillable".
 - Factorized inputs are consumed without flattening repeated parent payloads where
   the aggregate semantics allow.
+- **Result-state pooling decision (change 25 report C3).** The aggregate is the first
+  operator whose worker alternates result-state shapes. Decide, by measurement with the
+  change-27 harness, whether to:
+  - wire `processor.ResultSetPool` and `common.vector.DataChunkPool` for it, after
+    removing their per-batch monitors (report REF-06; `DataChunkPool.java:189–396`,
+    `ResultSetPool.java:167–289`). The `pipeline-runtime` requirement allows a pool
+    only without per-batch synchronization; or
+  - delete the pool classes (about 1.1K main and 1.9K test lines), with spec deltas to
+    the `common/vector-memory` "Reusable bounded buffer pools" requirement and the
+    affected `support-matrix.json` entries.
+
+  Record the choice and its numbers in this change directory.
 - **Tests, unit first:** duplicates, nulls, empty input, grouping, multiple workers,
   memory-limit errors, and allocation budgets. Add a small compatibility set for the
   LDBC regression shapes.

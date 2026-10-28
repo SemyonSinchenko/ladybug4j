@@ -1,0 +1,39 @@
+# commit: 903658244d24446c2ede10c3736381a16f949e54
+# command: python3 scripts/inventory.py
+type	module	reachability	inbound_test_classes	verdict	evidence
+binder.RecursivePath	binder	test-only-reachable	2	dropped: placeholder	PLACEHOLDER entry named by string in BinderContracts; placeholder policy requires the located contract; owner in placeholders-unreferenced.tsv
+catalog.CatalogDdl	catalog	test-only-reachable	2	dropped: placeholder	PLACEHOLDER entry named by string in CatalogContracts; placeholder policy requires the located contract; owner in placeholders-unreferenced.tsv
+catalog.CatalogTransactions	catalog	test-only-reachable	1	dropped: placeholder	PLACEHOLDER entry named by string in CatalogContracts; placeholder policy requires the located contract; owner in placeholders-unreferenced.tsv
+codegen.runtime.DateOps	codegen	test-only-reachable	1	dropped: false positive	generated Janino source imports it: CodegenTemplates.java:111 and uses DateOps.parse at :524
+codegen.runtime.VectorOps	codegen	unreferenced	0	dropped: false positive	generated Janino source imports it: CodegenTemplates.java:115, VectorOps.* at :395-402,:533; no direct unit test (RuntimeHelpersTest covers DateOps only)
+common.compat.StableCodes	common	test-only-reachable	7	CONFIRMED test-only	StableCode lookup helpers used only by 7 tests; production enums decode by their own fromCode; fold into change 28/29 contract enums
+common.compat.TypeDescriptor	common	test-only-reachable	1	CONFIRMED unused	stage-02 name-level type identity (TypeDescriptor.java); only TypeDescriptorTest; superseded by LogicalTypeId; remove or absorb in change 28
+common.compat.ser.FormatWriter	common	test-only-reachable	3	CONFIRMED test-only	Javadoc: round-trip verification support, never writes native files (FormatWriter.java); 3 tests; belongs in common testFixtures
+common.support.ContractCoverage	common	test-only-reachable	15	CONFIRMED test-only	Javadoc 'Test-side validation' (ContractCoverage.java:1-7); 15 test classes, no main caller; belongs in common testFixtures
+common.vector.ArrowVectorView	common	test-only-reachable	3	built-ahead	Arrow publication boundary with no production caller yet (ValueVector mentions it in Javadoc only); natural consumer change 35 (Arrow C Data export)
+common.vector.Compaction	common	test-only-reachable	2	built-ahead	sanctioned explicit compaction (Compaction.java Javadoc); no production consumer; referenced only in Javadoc of MemoryMetrics:246 and StringMorselKernels:26
+common.vector.DataChunkPool	common	unreachable-island	8	built-ahead (unwired)	bounded chunk-slot pool; only PooledBatch and ResultSetPool reach it; Task.runWorker allocates its ResultSet/DataChunks directly (Task.java:224-231); see Contradictions C3
+common.vector.PooledBatch	common	unreachable-island	8	built-ahead (unwired)	borrow handle of DataChunkPool; same island
+function.ArbitraryUserFunctions	function	test-only-reachable	2	dropped: placeholder	PLACEHOLDER entry named by string in FunctionContracts; placeholder policy requires the located contract; owner in placeholders-unreferenced.tsv
+function.ExtensionFunctions	function	test-only-reachable	2	dropped: placeholder	PLACEHOLDER entry named by string in FunctionContracts; placeholder policy requires the located contract; owner in placeholders-unreferenced.tsv
+function.aggregate.CountInputs	function	test-only-reachable	1	built-ahead	COUNT/COUNT_STAR batch inputs; only CountInputsTest; natural consumer change 40 (hash aggregate); see oracle section for COUNT
+function.string.DictionaryStringFilter	function	test-only-reachable	2	built-ahead	dictionary predicate evaluation; only tests (StringDifferentialHarnessTest, DictionaryAndPolicyTest); natural consumer change 55
+function.string.StringMorselKernels	function	test-only-reachable	4	built-ahead	string predicate kernels with no production caller; production path is codegen.runtime.StringOps and expression evaluators; see oracle section
+function.string.UnsupportedStringOperations	function	test-only-reachable	1	dropped: placeholder	PLACEHOLDER entry named by string in FunctionContracts; placeholder policy requires the located contract; owner in placeholders-unreferenced.tsv
+graph.GraphEntry	graph	unreferenced	0	dropped: placeholder	PLACEHOLDER entry named by string in GraphContracts; placeholder policy requires the located contract; owner in placeholders-unreferenced.tsv
+graph.GraphPath	graph	unreferenced	0	dropped: placeholder	PLACEHOLDER entry named by string in GraphContracts; placeholder policy requires the located contract; owner in placeholders-unreferenced.tsv
+main.DdlExecution	main	test-only-reachable	2	dropped: placeholder	PLACEHOLDER entry named by string in MainContracts; placeholder policy requires the located contract; owner in placeholders-unreferenced.tsv
+main.Launcher	main	test-only-reachable+cli-entry	1	dropped: CLI entry	mainClass in main/build.gradle.kts and root build.gradle.kts distribution; LauncherTest
+main.WritePath	main	test-only-reachable	2	dropped: placeholder	PLACEHOLDER entry named by string in MainContracts; placeholder policy requires the located contract; owner in placeholders-unreferenced.tsv
+parser.antlr.CypherBaseVisitor	parser	unreferenced	0	dropped: generated	ANTLR-generated output (parser/src/antlr4); not hand-editable; generator option -no-visitor or keep
+processor.PhysicalOperatorKind	processor	test-only-reachable	1	CONFIRMED unused	coarse vocabulary next to PhysicalOperatorType (PhysicalOperatorType.java:8 links it in Javadoc only); only ProcessorContractsTest
+processor.PooledResult	processor	unreachable-island	3	built-ahead (unwired)	borrow handle of ResultSetPool; same island
+processor.ResultSetPool	processor	unreachable-island	3	built-ahead (unwired)	bounded result-slot pool; no main caller (grep over */src/main); tests only; see Contradictions C3
+storage.CheckpointApplication	storage	test-only-reachable	2	dropped: placeholder	PLACEHOLDER entry named by string in StorageContracts; placeholder policy requires the located contract; owner in placeholders-unreferenced.tsv
+storage.Spilling	storage	test-only-reachable	2	dropped: placeholder	PLACEHOLDER entry named by string in StorageContracts; placeholder policy requires the located contract; owner in placeholders-unreferenced.tsv
+storage.WriteAheadLog	storage	unreferenced	0	dropped: placeholder	PLACEHOLDER entry named by string in StorageContracts; placeholder policy requires the located contract; owner in placeholders-unreferenced.tsv
+storage.WritePath	storage	test-only-reachable	2	dropped: placeholder	PLACEHOLDER entry named by string in StorageContracts; placeholder policy requires the located contract; owner in placeholders-unreferenced.tsv
+storage.wal.WalReplayPlan	storage	unreachable-island	2	dropped: placeholder companion	immutable WAL replay description for the WalReplayer placeholder (WalReplayPlan.java:3-8); only WalReplayer refers to it
+storage.wal.WalReplayer	storage	test-only-reachable	2	dropped: placeholder	PLACEHOLDER entry named by string in StorageContracts; placeholder policy requires the located contract; owner in placeholders-unreferenced.tsv
+tools.Shell	tools	unreferenced	0	dropped: placeholder	PLACEHOLDER entry named by string in ToolsContracts; placeholder policy requires the located contract; owner in placeholders-unreferenced.tsv
+transaction.Mvcc	transaction	unreferenced	0	dropped: placeholder	PLACEHOLDER entry named by string in TransactionContracts; placeholder policy requires the located contract; owner in placeholders-unreferenced.tsv

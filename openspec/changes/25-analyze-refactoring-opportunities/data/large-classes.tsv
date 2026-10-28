@@ -1,0 +1,24 @@
+# commit: 903658244d24446c2ede10c3736381a16f949e54
+# command: python3 scripts/large_classes.py
+module	class	raw_loc	code_loc	top_level_methods	top_level_fields	nested_class_files	fan_in_main	fan_out_main	fan_in_test
+common	common.vector.ValueVector	1525	1149	94	32	1	45	20	86
+storage	storage.Column	1319	1105	39	19	3	7	23	7
+processor	processor.PhysicalMapper	1240	1081	41	8	5	1	80	3
+planner	planner.LogicalOperator	1197	953	8	0	20	42	17	34
+codegen	codegen.CodegenTemplates	1176	1070	7	9	2	3	7	2
+tools	tools.Inspector	1031	955	5	0	7	2	16	1
+storage	storage.RelTableScanState	1002	838	36	45	0	4	30	15
+storage	storage.CatalogReader	1000	881	28	21	0	3	19	15
+planner	planner.PlanValidator	832	701	35	3	2	4	36	11
+parser	parser.Transformer	758	668	48	5	0	1	34	0
+common	common.vector.SelectionVector	747	552	36	13	1	30	10	38
+processor	processor.HashJoinProbe	685	590	9	13	4	1	36	2
+codegen	codegen.GeneratedRegionState	684	608	22	36	2	2	34	3
+storage	storage.StorageContracts	673	531	2	61	0	19	7	1
+storage	storage.wal.WalPayloadDecoder	673	573	13	13	4	1	8	3
+optimizer	optimizer.CardinalityEstimator	666	518	33	11	3	7	17	3
+codegen	codegen.StageIR	659	511	27	9	12	10	11	8
+processor	processor.JoinHashTable	650	537	28	38	3	4	17	3
+function	function.hash.VectorHashFunctions	635	530	28	7	1	4	10	4
+storage	storage.StorageMetadataReader	634	556	20	9	0	3	15	13
+common	common.CommonContracts	627	501	2	57	0	3	2	1

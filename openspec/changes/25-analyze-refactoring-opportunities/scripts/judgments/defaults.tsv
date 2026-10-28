@@ -1,0 +1,161 @@
+key	subject_type	domain	classification	contract_table	change_30_action
+binder/src/main/java/io/github/semyonsinchenko/ladybug4j/binder/ExpressionBinder.java:86	ExpressionType	enum	hides-exhaustiveness	-	remove default; list unsupported ExpressionType constants explicitly, each rejecting
+binder/src/main/java/io/github/semyonsinchenko/ladybug4j/binder/ExpressionBinder.java:205	String	String	open-domain	-	keep: native function-entry kind string table; default throws BinderException
+binder/src/main/java/io/github/semyonsinchenko/ladybug4j/binder/ExpressionBinder.java:516	BoundExpression	sealed	hides-exhaustiveness	-	remove default; list remaining BoundExpression subtypes returning false
+catalog/src/main/java/io/github/semyonsinchenko/ladybug4j/catalog/Catalog.java:127	String	String	open-domain	-	keep: native catalog-set name lookup; null means not found
+catalog/src/main/java/io/github/semyonsinchenko/ladybug4j/catalog/CatalogEntry.java:119	int	int-code	open-domain	-	keep: diagnostic rendering of raw partition-method code with raw fallback
+catalog/src/main/java/io/github/semyonsinchenko/ladybug4j/catalog/CatalogEntry.java:170	int	int-code	open-domain	-	keep: diagnostic rendering of raw multiplicity code with raw fallback
+catalog/src/main/java/io/github/semyonsinchenko/ladybug4j/catalog/CatalogEntry.java:203	int	int-code	open-domain	-	keep: diagnostic rendering of raw storage-direction code with raw fallback
+catalog/src/main/java/io/github/semyonsinchenko/ladybug4j/catalog/CatalogEntryTags.java:73	int	int-code	open-domain	-	keep: open domain, catalog tag decode fails with FormatException
+catalog/src/main/java/io/github/semyonsinchenko/ladybug4j/catalog/CatalogEntryTags.java:89	int	int-code	open-domain	-	keep: diagnostic reason text; raw unknown-tag fallback
+codegen/src/main/java/io/github/semyonsinchenko/ladybug4j/codegen/Capabilities.java:108	ScalarImplementation	enum	hides-exhaustiveness	-	remove default; list non-equality constants returning false
+codegen/src/main/java/io/github/semyonsinchenko/ladybug4j/codegen/Capabilities.java:117	PhysicalTypeId	enum	hides-exhaustiveness	Types	remove default; list remaining PhysicalTypeId constants as UNSUPPORTED
+codegen/src/main/java/io/github/semyonsinchenko/ladybug4j/codegen/CodegenTemplates.java:296	ScalarImplementation	enum	hides-exhaustiveness	-	remove default; list comparison constants explicitly; others throw
+codegen/src/main/java/io/github/semyonsinchenko/ladybug4j/codegen/CodegenTemplates.java:325	ScalarImplementation	enum	hides-exhaustiveness	-	remove default; list non-comparison constants with explicit throw
+codegen/src/main/java/io/github/semyonsinchenko/ladybug4j/codegen/CodegenTemplates.java:392	ScalarImplementation	enum	hides-exhaustiveness	-	remove default; list ordered comparisons, others throw explicitly
+codegen/src/main/java/io/github/semyonsinchenko/ladybug4j/codegen/CodegenTemplates.java:402	ScalarImplementation	enum	hides-exhaustiveness	-	remove default; make GREATER_THAN_EQUALS explicit, others throw
+codegen/src/main/java/io/github/semyonsinchenko/ladybug4j/codegen/CodegenTemplates.java:428	ScalarImplementation	enum	hides-exhaustiveness	-	remove default; make GREATER_THAN_EQUALS explicit, others throw
+codegen/src/main/java/io/github/semyonsinchenko/ladybug4j/codegen/CodegenTemplates.java:582	ScalarImplementation	enum	hides-exhaustiveness	-	remove default; list ordered comparisons, others throw explicitly
+codegen/src/main/java/io/github/semyonsinchenko/ladybug4j/codegen/CodegenTemplates.java:649	ScalarImplementation	enum	hides-exhaustiveness	-	remove default; list comparison constants, others throw explicitly
+codegen/src/main/java/io/github/semyonsinchenko/ladybug4j/codegen/CodegenTemplates.java:720	ScalarImplementation	enum	hides-exhaustiveness	-	remove default; list ordered comparisons, others throw explicitly
+codegen/src/main/java/io/github/semyonsinchenko/ladybug4j/codegen/CodegenTemplates.java:1043	PhysicalTypeId	enum	hides-exhaustiveness	Types	remove default; make INT64/INTERNAL_ID explicit, others throw
+codegen/src/main/java/io/github/semyonsinchenko/ladybug4j/codegen/CodegenTemplates.java:1056	PhysicalTypeId	enum	hides-exhaustiveness	Types	remove default; make INT64/INTERNAL_ID explicit, others throw
+codegen/src/main/java/io/github/semyonsinchenko/ladybug4j/codegen/CodegenTemplates.java:1061	StageIR.Op	enum	hides-exhaustiveness	-	remove default; list CALL and UNSUPPORTED explicitly
+codegen/src/main/java/io/github/semyonsinchenko/ladybug4j/codegen/CodegenTemplates.java:1098	StageIR.Op	enum	hides-exhaustiveness	-	remove default; list CALL and UNSUPPORTED explicitly
+codegen/src/main/java/io/github/semyonsinchenko/ladybug4j/codegen/CodegenTemplates.java:1135	String	String	open-domain	-	keep: internal codegen prefix table; consider explicit "d","n" cases and throwing default
+codegen/src/main/java/io/github/semyonsinchenko/ladybug4j/codegen/CodegenTemplates.java:1158	ScalarImplementation	enum	hides-exhaustiveness	-	remove default; list non-comparison constants with explicit throw
+codegen/src/main/java/io/github/semyonsinchenko/ladybug4j/codegen/CodegenTemplates.java:1173	ScalarImplementation	enum	hides-exhaustiveness	-	remove default; list symmetric/non-order constants returning op
+codegen/src/main/java/io/github/semyonsinchenko/ladybug4j/codegen/GeneratedRegionStage.java:115	PhysicalTypeId	enum	hides-exhaustiveness	Types	remove default; list remaining PhysicalTypeId constants with explicit throw
+codegen/src/main/java/io/github/semyonsinchenko/ladybug4j/codegen/Partition.java:193	NodeClass	enum	hides-exhaustiveness	-	remove default; list VECTOR_GATHER, SCALAR_BATCH, BARRIER, SIDE_EFFECT, ... explicitly
+codegen/src/main/java/io/github/semyonsinchenko/ladybug4j/codegen/StageIR.java:439	NullRule	enum	hides-exhaustiveness	-	remove default; list remaining NullRule constants
+codegen/src/main/java/io/github/semyonsinchenko/ladybug4j/codegen/StageIR.java:634	PhysicalTypeId	enum	hides-exhaustiveness	Types	remove default; list remaining PhysicalTypeId constants returning null
+codegen/src/main/java/io/github/semyonsinchenko/ladybug4j/codegen/VerifyingRegionStage.java:280	PhysicalTypeId	enum	hides-exhaustiveness	Types	remove default; list remaining PhysicalTypeId constants with explicit throw
+codegen/src/main/java/io/github/semyonsinchenko/ladybug4j/codegen/runtime/StageConstants.java:40	Object	other	open-domain	-	keep: Object slot values; default throws IllegalArgumentException
+common/src/main/java/io/github/semyonsinchenko/ladybug4j/common/compat/ser/SerializedLogicalType.java:79	int	int-code	closed-primitive	Types	decode physical code to contract type enum, then exhaustive width lookup
+common/src/main/java/io/github/semyonsinchenko/ladybug4j/common/compat/ser/SerializedLogicalType.java:160	int	int-code	closed-primitive	Types	render via Types table; keep LOGICAL<code> only for undecodable raw codes
+common/src/main/java/io/github/semyonsinchenko/ladybug4j/common/compat/ser/SerializedLogicalType.java:191	int	int-code	closed-primitive	Types	render via Types table; keep PHYSICAL<code> only for undecodable raw codes
+common/src/main/java/io/github/semyonsinchenko/ladybug4j/common/support/ContractCoverage.java:107	String	String	open-domain	-	keep: URL protocol string table; other protocols contribute no classes
+common/src/main/java/io/github/semyonsinchenko/ladybug4j/common/types/LogicalTypeId.java:120	LogicalTypeId	enum	hides-exhaustiveness	Types	remove default (or move nested flag into Types table); list constants
+common/src/main/java/io/github/semyonsinchenko/ladybug4j/common/types/LogicalTypeId.java:144	LogicalTypeId	enum	hides-exhaustiveness	Types	remove default (or move numerical flag into Types table); list constants
+common/src/main/java/io/github/semyonsinchenko/ladybug4j/common/vector/ArrowVectorView.java:422	int	int-code	open-domain	-	keep: byte width already validated; default throws AssertionError
+expression/src/main/java/io/github/semyonsinchenko/ladybug4j/expression/ComparisonKernels.java:44	ScalarImplementation	enum	hides-exhaustiveness	-	remove default; list non-comparison constants with explicit throw
+expression/src/main/java/io/github/semyonsinchenko/ladybug4j/expression/ComparisonKernels.java:48	PhysicalTypeId	enum	hides-exhaustiveness	Types	remove default; list unsupported PhysicalTypeId constants with explicit throw
+expression/src/main/java/io/github/semyonsinchenko/ladybug4j/expression/ComparisonKernels.java:63	PhysicalTypeId	enum	hides-exhaustiveness	Types	remove default; list remaining PhysicalTypeId constants with explicit throw
+expression/src/main/java/io/github/semyonsinchenko/ladybug4j/expression/ExpressionDescription.java:54	LogicalTypeId	enum	hides-exhaustiveness	Types	remove default; list remaining LogicalTypeId constants returning false
+expression/src/main/java/io/github/semyonsinchenko/ladybug4j/expression/FunctionExpressionEvaluator.java:120	PhysicalTypeId	enum	hides-exhaustiveness	Types	remove default; list remaining PhysicalTypeId constants with explicit throw
+expression/src/main/java/io/github/semyonsinchenko/ladybug4j/expression/LiteralExpressionEvaluator.java:57	LogicalTypeId	enum	hides-exhaustiveness	Types	remove default; list remaining LogicalTypeId constants with explicit throw
+expression/src/main/java/io/github/semyonsinchenko/ladybug4j/expression/LiteralExpressionEvaluator.java:73	Object	other	open-domain	-	keep: Object literal payload; default throws AssertionError
+function/src/main/java/io/github/semyonsinchenko/ladybug4j/function/CastRules.java:37	LogicalTypeId	enum	hides-exhaustiveness	Types	remove default; list UNDEFINED targets explicitly (or derive from Types cast table)
+function/src/main/java/io/github/semyonsinchenko/ladybug4j/function/CastRules.java:42	LogicalTypeId	enum	hides-exhaustiveness	Types	remove default; list UNDEFINED targets explicitly (or derive from Types cast table)
+function/src/main/java/io/github/semyonsinchenko/ladybug4j/function/CastRules.java:47	LogicalTypeId	enum	hides-exhaustiveness	Types	remove default; list UNDEFINED targets explicitly (or derive from Types cast table)
+function/src/main/java/io/github/semyonsinchenko/ladybug4j/function/CastRules.java:52	LogicalTypeId	enum	hides-exhaustiveness	Types	remove default; list UNDEFINED targets explicitly (or derive from Types cast table)
+function/src/main/java/io/github/semyonsinchenko/ladybug4j/function/CastRules.java:57	LogicalTypeId	enum	hides-exhaustiveness	Types	remove default; list UNDEFINED targets explicitly (or derive from Types cast table)
+function/src/main/java/io/github/semyonsinchenko/ladybug4j/function/CastRules.java:62	LogicalTypeId	enum	hides-exhaustiveness	Types	remove default; list UNDEFINED targets explicitly (or derive from Types cast table)
+function/src/main/java/io/github/semyonsinchenko/ladybug4j/function/CastRules.java:67	LogicalTypeId	enum	hides-exhaustiveness	Types	remove default; list UNDEFINED targets explicitly (or derive from Types cast table)
+function/src/main/java/io/github/semyonsinchenko/ladybug4j/function/CastRules.java:73	LogicalTypeId	enum	hides-exhaustiveness	Types	remove default; list UNDEFINED targets explicitly (or derive from Types cast table)
+function/src/main/java/io/github/semyonsinchenko/ladybug4j/function/CastRules.java:89	LogicalTypeId	enum	hides-exhaustiveness	Types	remove default; list UNDEFINED targets explicitly (or derive from Types cast table)
+function/src/main/java/io/github/semyonsinchenko/ladybug4j/function/CastRules.java:99	LogicalTypeId	enum	hides-exhaustiveness	Types	remove default; list remaining input LogicalTypeId constants as UNDEFINED
+function/src/main/java/io/github/semyonsinchenko/ladybug4j/function/CastRules.java:106	LogicalTypeId	enum	hides-exhaustiveness	Types	remove default; list castable-from-string constants explicitly
+function/src/main/java/io/github/semyonsinchenko/ladybug4j/function/CastRules.java:122	LogicalTypeId	enum	hides-exhaustiveness	Types	remove default; list cost-110 constants explicitly (native getTargetTypeCost)
+function/src/main/java/io/github/semyonsinchenko/ladybug4j/function/CastRules.java:189	LogicalTypeId	enum	hides-exhaustiveness	Types	remove default; list remaining constants returning -1
+function/src/main/java/io/github/semyonsinchenko/ladybug4j/function/CastRules.java:197	LogicalTypeId	enum	hides-exhaustiveness	Types	remove default (or read integral flag from Types table); list constants
+function/src/main/java/io/github/semyonsinchenko/ladybug4j/function/CastRules.java:204	LogicalTypeId	enum	hides-exhaustiveness	Types	remove default (or read unsigned flag from Types table); list constants
+function/src/main/java/io/github/semyonsinchenko/ladybug4j/function/CastRules.java:216	LogicalTypeId	enum	hides-exhaustiveness	Types	remove default; list remaining constants returning null
+function/src/main/java/io/github/semyonsinchenko/ladybug4j/function/CastRules.java:230	PhysicalTypeId	enum	hides-exhaustiveness	Types	replace with Types fixed-width column; or remove default and list constants
+function/src/main/java/io/github/semyonsinchenko/ladybug4j/function/CastRules.java:242	LogicalTypeId	enum	hides-exhaustiveness	Types	remove default; list non-temporal constants returning 0
+function/src/main/java/io/github/semyonsinchenko/ladybug4j/function/hash/VectorHashFunctions.java:154	PhysicalTypeId	enum	hides-exhaustiveness	Types	remove default; list unsupported key PhysicalTypeId constants with explicit throw
+function/src/main/java/io/github/semyonsinchenko/ladybug4j/function/hash/VectorHashFunctions.java:170	PhysicalTypeId	enum	hides-exhaustiveness	Types	remove default; list unsupported key PhysicalTypeId constants with explicit throw
+function/src/main/java/io/github/semyonsinchenko/ladybug4j/function/hash/VectorHashFunctions.java:448	SelectionForm	enum	hides-exhaustiveness	-	remove default; make INDEXED explicit
+function/src/main/java/io/github/semyonsinchenko/ladybug4j/function/hash/VectorKeyEquality.java:87	PhysicalTypeId	enum	hides-exhaustiveness	Types	remove default; list unsupported key PhysicalTypeId constants with explicit throw
+function/src/main/java/io/github/semyonsinchenko/ladybug4j/function/scalar/ScalarFunctions.java:134	ScalarImplementation	enum	hides-exhaustiveness	-	remove default; list non-comparison constants with explicit throw
+function/src/main/java/io/github/semyonsinchenko/ladybug4j/function/string/StringKernelPolicy.java:273	String	String	open-domain	-	keep: os.arch string normalization; unknown architectures pass through
+main/src/main/java/io/github/semyonsinchenko/ladybug4j/main/SupportMatrix.java:82	char	char	open-domain	-	keep: JSON escape over open char domain
+optimizer/src/main/java/io/github/semyonsinchenko/ladybug4j/optimizer/CardinalityEstimator.java:308	LogicalOperator	sealed	hides-exhaustiveness	-	remove default; list single-child operators explicitly (native visitOperatorDefault)
+optimizer/src/main/java/io/github/semyonsinchenko/ladybug4j/optimizer/FilterPushDownOptimizer.java:114	LogicalOperator	sealed	hides-exhaustiveness	-	remove default; list pass-through operators explicitly
+optimizer/src/main/java/io/github/semyonsinchenko/ladybug4j/optimizer/HashJoinSipOptimizer.java:67	LogicalOperator	sealed	hides-exhaustiveness	-	remove default; list unchanged operators explicitly
+optimizer/src/main/java/io/github/semyonsinchenko/ladybug4j/optimizer/LimitPushDownOptimizer.java:58	LogicalOperator	sealed	hides-exhaustiveness	-	remove default; list limit-blocking operators explicitly
+optimizer/src/main/java/io/github/semyonsinchenko/ladybug4j/optimizer/OptimizerContracts.java:228	String	String	open-domain	-	keep: native optimizer-name string table; empty list for others
+optimizer/src/main/java/io/github/semyonsinchenko/ladybug4j/optimizer/PlannerSipProhibitions.java:94	LogicalOperator	sealed	hides-exhaustiveness	-	remove default; list unchanged operators explicitly
+optimizer/src/main/java/io/github/semyonsinchenko/ladybug4j/optimizer/ProjectionPushDownOptimizer.java:108	LogicalOperator	sealed	hides-exhaustiveness	-	remove default; list generic-prune operators explicitly
+optimizer/src/main/java/io/github/semyonsinchenko/ladybug4j/optimizer/ProjectionPushDownOptimizer.java:160	LogicalOperator	sealed	hides-exhaustiveness	-	remove default; list expression-free operators explicitly
+optimizer/src/main/java/io/github/semyonsinchenko/ladybug4j/optimizer/ProjectionPushDownOptimizer.java:181	BoundExpression	sealed	hides-exhaustiveness	-	remove default; list recursing BoundExpression subtypes explicitly
+optimizer/src/main/java/io/github/semyonsinchenko/ladybug4j/optimizer/RemoveUnnecessaryDistinctOptimizer.java:90	LogicalOperator	sealed	hides-exhaustiveness	-	remove default; list chain-breaking operators returning null
+optimizer/src/main/java/io/github/semyonsinchenko/ladybug4j/optimizer/RemoveUnnecessaryOrderByOptimizer.java:56	LogicalOperator	sealed	hides-exhaustiveness	-	remove default; list non-pass-through operators explicitly
+optimizer/src/main/java/io/github/semyonsinchenko/ladybug4j/optimizer/TopKOptimizer.java:37	LogicalOperator	sealed	hides-exhaustiveness	-	add unguarded Projection case; remove default; list remaining operators
+parser/src/main/java/io/github/semyonsinchenko/ladybug4j/parser/StringLiterals.java:70	char	char	open-domain	-	keep: escape char domain open; lexer-guaranteed, default throws IllegalStateException
+parser/src/main/java/io/github/semyonsinchenko/ladybug4j/parser/Transformer.java:419	String	String	open-domain	-	keep: parser token text table; default throws IllegalStateException
+planner/src/main/java/io/github/semyonsinchenko/ladybug4j/planner/BooleanFolding.java:32	BoundValue	sealed	hides-exhaustiveness	-	remove default; list remaining BoundValue subtypes returning UNKNOWN
+planner/src/main/java/io/github/semyonsinchenko/ladybug4j/planner/BooleanFolding.java:49	ExpressionType	enum	hides-exhaustiveness	-	remove default; list remaining ExpressionType constants returning UNKNOWN
+planner/src/main/java/io/github/semyonsinchenko/ladybug4j/planner/FlattenRules.java:62	LogicalOperator	sealed	hides-exhaustiveness	-	remove default; list no-flatten operators explicitly
+planner/src/main/java/io/github/semyonsinchenko/ladybug4j/planner/JoinOrderEnumerator.java:266	LogicalOperator	sealed	hides-exhaustiveness	-	remove default; list chain-breaking operators returning false
+planner/src/main/java/io/github/semyonsinchenko/ladybug4j/planner/OperatorSchemas.java:127	LogicalOperator	sealed	hides-exhaustiveness	-	remove default; list non-unique operators returning false
+planner/src/main/java/io/github/semyonsinchenko/ladybug4j/planner/PlanBuilder.java:95	BoundExpression	sealed	hides-exhaustiveness	-	remove default; list recursing BoundExpression subtypes explicitly
+planner/src/main/java/io/github/semyonsinchenko/ladybug4j/planner/PlanPrinter.java:81	LogicalOperator	sealed	hides-exhaustiveness	-	remove default; list operators without SIP info
+planner/src/main/java/io/github/semyonsinchenko/ladybug4j/planner/PlanPrinter.java:87	LogicalOperator	sealed	hides-exhaustiveness	-	convert chain to pattern switch; list operators without printed fields
+planner/src/main/java/io/github/semyonsinchenko/ladybug4j/planner/PlanPrinter.java:173	LogicalOperator	sealed	hides-exhaustiveness	-	remove default; list child-only operators explicitly
+planner/src/main/java/io/github/semyonsinchenko/ladybug4j/planner/PlanValidator.java:281	LogicalOperator	sealed	hides-exhaustiveness	-	remove default; list operators with no extra support check
+planner/src/main/java/io/github/semyonsinchenko/ladybug4j/planner/PlanValidator.java:379	LogicalOperator	sealed	hides-exhaustiveness	-	remove default; list operators with no extra checks
+planner/src/main/java/io/github/semyonsinchenko/ladybug4j/planner/PlanValidator.java:407	LogicalOperator	sealed	hides-exhaustiveness	-	remove default; list planner-shape operators returning false
+planner/src/main/java/io/github/semyonsinchenko/ladybug4j/planner/PlanValidator.java:494	LogicalOperator	sealed	hides-exhaustiveness	-	remove default; list non-target operators with explicit invariant throw
+planner/src/main/java/io/github/semyonsinchenko/ladybug4j/planner/PlanValidator.java:622	LogicalOperator	sealed	hides-exhaustiveness	-	remove default; list child-union operators explicitly
+planner/src/main/java/io/github/semyonsinchenko/ladybug4j/planner/PlanValidator.java:752	LogicalOperator	sealed	hides-exhaustiveness	-	remove default; list non-root operators with explicit invariant throw
+planner/src/main/java/io/github/semyonsinchenko/ladybug4j/planner/PlanValidator.java:773	LogicalOperator	sealed	hides-exhaustiveness	-	remove default; list operators contributing nothing
+planner/src/main/java/io/github/semyonsinchenko/ladybug4j/planner/Planner.java:162	LogicalOperatorType	enum	hides-exhaustiveness	-	remove default; list never-emitted LogicalOperatorType constants
+planner/src/main/java/io/github/semyonsinchenko/ladybug4j/planner/SemiMaskTargets.java:107	LogicalOperator	sealed	hides-exhaustiveness	-	remove default; list non-join operators with explicit invariant throw
+planner/src/main/java/io/github/semyonsinchenko/ladybug4j/planner/SemiMaskTargets.java:159	SemiMaskTargetType	enum	hides-exhaustiveness	-	remove default; list remaining SemiMaskTargetType constants returning false
+processor/src/main/java/io/github/semyonsinchenko/ladybug4j/processor/ExpressionMapper.java:72	BoundExpression	sealed	hides-exhaustiveness	-	remove default; list unresolvable BoundExpression subtypes with explicit throw
+processor/src/main/java/io/github/semyonsinchenko/ladybug4j/processor/JoinPayloads.java:114	int	int-code	closed-primitive	Types	make width 1 explicit; default must throw (or switch on Types fixed width)
+processor/src/main/java/io/github/semyonsinchenko/ladybug4j/processor/JoinPayloads.java:173	int	int-code	closed-primitive	Types	make width 1 explicit; default must throw (or switch on Types fixed width)
+processor/src/main/java/io/github/semyonsinchenko/ladybug4j/processor/PhysicalMapper.java:141	LogicalOperator	sealed	hides-exhaustiveness	-	remove default; list operators needing no deferral check
+processor/src/main/java/io/github/semyonsinchenko/ladybug4j/processor/PhysicalMapper.java:496	LogicalOperator	sealed	hides-exhaustiveness	-	remove default; list unbuildable operators with explicit invariant throw
+processor/src/main/java/io/github/semyonsinchenko/ladybug4j/processor/PhysicalMapper.java:1078	ExpressionDescription	sealed	hides-exhaustiveness	-	remove default; list Literal (and other subtypes) returning -1
+processor/src/main/java/io/github/semyonsinchenko/ladybug4j/processor/PhysicalMapper.java:1108	ExpressionDescription	sealed	hides-exhaustiveness	-	remove default; list Literal (and other subtypes) explicitly
+processor/src/main/java/io/github/semyonsinchenko/ladybug4j/processor/PhysicalMapper.java:1223	String	String	open-domain	-	keep: function-name string table (or switch on ScalarImplementation); -1 = not pushable
+processor/src/main/java/io/github/semyonsinchenko/ladybug4j/processor/PhysicalMapper.java:1237	BoundValue	sealed	hides-exhaustiveness	-	guards force a catch-all; add unguarded cases per BoundValue subtype, remove default
+processor/src/main/java/io/github/semyonsinchenko/ladybug4j/processor/RowBuffer.java:215	int	int-code	open-domain	-	keep: width validated at column creation; default throws IllegalStateException
+processor/src/main/java/io/github/semyonsinchenko/ladybug4j/processor/RowBuffer.java:266	int	int-code	closed-primitive	Types	make width 1 explicit; default must throw (or switch on Types fixed width)
+processor/src/main/java/io/github/semyonsinchenko/ladybug4j/processor/RowBuffer.java:390	int	int-code	closed-primitive	Types	make width 1 explicit; default must throw (or switch on Types fixed width)
+processor/src/main/java/io/github/semyonsinchenko/ladybug4j/processor/RowBuffer.java:392	RowBuffer.Kind	enum	hides-exhaustiveness	-	remove default; list STRING and INTERNAL_ID with explicit throw
+processor/src/main/java/io/github/semyonsinchenko/ladybug4j/processor/VectorLayouts.java:32	PhysicalTypeId	enum	hides-exhaustiveness	Types	remove default (or read Arrow layout from Types table); list unsupported constants
+storage/src/main/java/io/github/semyonsinchenko/ladybug4j/storage/CatalogReader.java:182	int	int-code	open-domain	-	keep: open domain, catalog tag decode fails with FormatException
+storage/src/main/java/io/github/semyonsinchenko/ladybug4j/storage/CatalogReader.java:740	int	int-code	closed-primitive	Types	derive logical-to-physical mapping from Types table; unknown code -> null at decode
+storage/src/main/java/io/github/semyonsinchenko/ladybug4j/storage/CatalogReader.java:815	int	int-code	open-domain	-	keep: open domain, expression type byte decode fails with FormatException
+storage/src/main/java/io/github/semyonsinchenko/ladybug4j/storage/CatalogReader.java:866	int	int-code	closed-primitive	Types	decode to contract physical type enum then exhaustive switch
+storage/src/main/java/io/github/semyonsinchenko/ladybug4j/storage/CatalogReader.java:882	int	int-code	closed-primitive	Types	decode to contract physical type enum then exhaustive switch; keep FormatException
+storage/src/main/java/io/github/semyonsinchenko/ladybug4j/storage/Codecs.java:53	int	int-code	closed-primitive	NativeFormat	render via NativeFormat codec table; keep raw fallback for unknown codes
+storage/src/main/java/io/github/semyonsinchenko/ladybug4j/storage/Codecs.java:74	int	int-code	closed-primitive	NativeFormat	decode to NativeFormat codec enum (FormatException on unknown) at the boundary
+storage/src/main/java/io/github/semyonsinchenko/ladybug4j/storage/Codecs.java:113	int	int-code	closed-primitive	NativeFormat	decode to contract codec enum then exhaustive switch
+storage/src/main/java/io/github/semyonsinchenko/ladybug4j/storage/Codecs.java:208	int	int-code	open-domain	-	keep: open width domain; default throws IllegalArgumentException
+storage/src/main/java/io/github/semyonsinchenko/ladybug4j/storage/Codecs.java:219	int	int-code	open-domain	-	keep: arbitrary bitpacked widths need the generic byte loop
+storage/src/main/java/io/github/semyonsinchenko/ladybug4j/storage/Codecs.java:353	int	int-code	open-domain	-	keep: 8/4 fast paths; generic store() rejects other widths
+storage/src/main/java/io/github/semyonsinchenko/ladybug4j/storage/Codecs.java:462	int	int-code	open-domain	-	keep: 8/4 fast paths; generic store() rejects other widths
+storage/src/main/java/io/github/semyonsinchenko/ladybug4j/storage/Column.java:462	int	int-code	closed-primitive	Types	decode to contract logical type enum then exhaustive switch; unsupported throw
+storage/src/main/java/io/github/semyonsinchenko/ladybug4j/storage/Column.java:735	Column.ValueForm	enum	hides-exhaustiveness	-	remove default; list STRING/BYTES and other forms with explicit throw
+storage/src/main/java/io/github/semyonsinchenko/ladybug4j/storage/ColumnPredicate.java:63	int	int-code	closed-primitive	-	replace predicate int codes with an enum; exhaustive switch (no contract table)
+storage/src/main/java/io/github/semyonsinchenko/ladybug4j/storage/ColumnPredicate.java:125	int	int-code	closed-primitive	-	replace predicate int codes with an enum; exhaustive switch (no contract table)
+storage/src/main/java/io/github/semyonsinchenko/ladybug4j/storage/ColumnPredicate.java:162	int	int-code	closed-primitive	-	replace predicate int codes with an enum; exhaustive switch (no contract table)
+storage/src/main/java/io/github/semyonsinchenko/ladybug4j/storage/ColumnPredicate.java:178	int	int-code	closed-primitive	-	replace predicate int codes with an enum; exhaustive switch (no contract table)
+storage/src/main/java/io/github/semyonsinchenko/ladybug4j/storage/ColumnPredicate.java:203	int	int-code	closed-primitive	-	replace predicate int codes with an enum; exhaustive switch (no contract table)
+storage/src/main/java/io/github/semyonsinchenko/ladybug4j/storage/IndexConstraintType.java:30	int	int-code	open-domain	NativeFormat	keep: index-kind decode boundary; move to NativeFormat table, fail with FormatException
+storage/src/main/java/io/github/semyonsinchenko/ladybug4j/storage/IndexDefinitionType.java:30	int	int-code	open-domain	NativeFormat	keep: index-kind decode boundary; move to NativeFormat table, fail with FormatException
+storage/src/main/java/io/github/semyonsinchenko/ladybug4j/storage/IndexKeyCodec.java:67	int	int-code	closed-primitive	Types	decode to contract physical type enum then exhaustive switch
+storage/src/main/java/io/github/semyonsinchenko/ladybug4j/storage/IndexKeyCodec.java:101	int	int-code	closed-primitive	Types	decode to contract physical type enum then exhaustive switch
+storage/src/main/java/io/github/semyonsinchenko/ladybug4j/storage/IndexKeyCodec.java:138	int	int-code	closed-primitive	Types	decode to contract physical type enum then exhaustive switch
+storage/src/main/java/io/github/semyonsinchenko/ladybug4j/storage/IndexKeyCodec.java:202	int	int-code	closed-primitive	Types	decode to contract physical type enum then exhaustive switch
+storage/src/main/java/io/github/semyonsinchenko/ladybug4j/storage/IndexKeyCodec.java:216	int	int-code	closed-primitive	Types	decode to contract physical type enum then exhaustive switch
+storage/src/main/java/io/github/semyonsinchenko/ladybug4j/storage/IndexKeyType.java:44	int	int-code	closed-primitive	Types	decode to contract physical type enum; unsupported keys keep explicit descriptor
+storage/src/main/java/io/github/semyonsinchenko/ladybug4j/storage/IndexKeyType.java:56	int	int-code	closed-primitive	Types	read fixed width from Types table instead of raw-code switch
+storage/src/main/java/io/github/semyonsinchenko/ladybug4j/storage/RelDirection.java:68	int	int-code	open-domain	-	keep: open domain, storage direction decode fails with FormatException
+storage/src/main/java/io/github/semyonsinchenko/ladybug4j/storage/RelDirection.java:80	int	int-code	open-domain	-	keep: open domain, direction decode fails with FormatException
+storage/src/main/java/io/github/semyonsinchenko/ladybug4j/storage/StorageMetadata.java:224	int	int-code	closed-primitive	NativeFormat	render via NativeFormat codec table (duplicates Codecs.name; ALP only here)
+storage/src/main/java/io/github/semyonsinchenko/ladybug4j/storage/StorageMetadataReader.java:261	int	int-code	closed-primitive	Types	decode to contract physical type enum then exhaustive switch
+storage/src/main/java/io/github/semyonsinchenko/ladybug4j/storage/wal/WalInspector.java:238	WalRecord	sealed	hides-exhaustiveness	-	convert chain to pattern switch; list record types without vectors
+storage/src/main/java/io/github/semyonsinchenko/ladybug4j/storage/wal/WalPayloadDecoder.java:262	int	int-code	closed-primitive	Types	decode to contract physical type enum then exhaustive switch; keep FormatException
+storage/src/main/java/io/github/semyonsinchenko/ladybug4j/storage/wal/WalPayloadDecoder.java:316	int	int-code	closed-primitive	Types	decode to contract physical type enum then exhaustive switch
+storage/src/main/java/io/github/semyonsinchenko/ladybug4j/storage/wal/WalPayloadDecoder.java:349	int	int-code	closed-primitive	Types	read payload width from Types table; null for variable/none
+storage/src/main/java/io/github/semyonsinchenko/ladybug4j/storage/wal/WalPayloadDecoder.java:367	int	int-code	closed-primitive	Types	decode to contract physical type enum then exhaustive switch; keep FormatException
+tools/src/main/java/io/github/semyonsinchenko/ladybug4j/tools/Inspector.java:169	String	String	open-domain	-	keep: opaque-range role string table; null for others
+tools/src/main/java/io/github/semyonsinchenko/ladybug4j/tools/Inspector.java:184	char	char	open-domain	-	keep: JSON escape over open char domain
+tools/src/main/java/io/github/semyonsinchenko/ladybug4j/tools/Inspector.java:894	int	int-code	open-domain	-	keep: diagnostic rendering of raw storage-format code with raw fallback
+tools/src/main/java/io/github/semyonsinchenko/ladybug4j/tools/WalInspect.java:164	Object	other	open-domain	-	keep: open Object JSON rendering; default uses toString
+tools/src/main/java/io/github/semyonsinchenko/ladybug4j/tools/WalInspect.java:436	WalRecord	sealed	hides-exhaustiveness	-	convert chain to pattern switch; list record types without extra fields

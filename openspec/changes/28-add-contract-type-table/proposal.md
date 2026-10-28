@@ -15,7 +15,8 @@ vocabulary, while support is decided separately in `LogicalType`, the binder and
   module/package placement follows the change 25 report.
 - **`Types.java`:** one enum written as a table. Each row is a logical type with its
   native ID, physical type, fixed width (or variable), alignment, Arrow type, and
-  Ladybug4j support level (`SUPPORTED`, `PARTIAL` or `PLACEHOLDER`) together with the
+  Ladybug4j support level (`IMPLEMENTED`, `PARTIAL` or `PLACEHOLDER`, the existing
+  `SupportStatus` names published in `support-matrix.json`) together with the
   change that introduced that level.
 - Existing type identity and support decisions move into this table, and callers
   read it. Native codes and names are unchanged and stay fixture-tested.

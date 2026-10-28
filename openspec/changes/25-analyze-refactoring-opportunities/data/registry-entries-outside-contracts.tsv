@@ -1,0 +1,8 @@
+# commit: 903658244d24446c2ede10c3736381a16f949e54
+# command: python3 scripts/registry.py
+module	file	support_entries
+storage	storage/src/main/java/io/github/semyonsinchenko/ladybug4j/storage/CsrGroup.java	1
+storage	storage/src/main/java/io/github/semyonsinchenko/ladybug4j/storage/CsrPlaceholders.java	1
+storage	storage/src/main/java/io/github/semyonsinchenko/ladybug4j/storage/RelGroup.java	1
+storage	storage/src/main/java/io/github/semyonsinchenko/ladybug4j/storage/RelTable.java	1
+storage	storage/src/main/java/io/github/semyonsinchenko/ladybug4j/storage/RelTableScanState.java	1

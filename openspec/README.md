@@ -122,6 +122,7 @@ Changes run strictly one at a time, in the order of this table. Numbers are stab
 | # | Change | Milestone |
 |---:|---|---|
 | 25 | `25-analyze-refactoring-opportunities` | M0 reset |
+| 25.1 | `25-1-mid-run-code-polishing` | M0 reset |
 | 26 | `26-inventory-tests-and-gate-native-processes` | M0 reset |
 | 27 | `27-add-jmh-jfr-harness` | M0 reset |
 | 28 | `28-add-contract-type-table` | M1 contract and memory foundation |
