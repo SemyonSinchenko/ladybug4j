@@ -6,6 +6,7 @@ import io.github.semyonsinchenko.ladybug4j.catalog.CatalogSet;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.UnsupportedFormatException;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedPlatformException;
+import io.github.semyonsinchenko.ladybug4j.storage.Codecs;
 import io.github.semyonsinchenko.ladybug4j.storage.FormatInspector;
 import io.github.semyonsinchenko.ladybug4j.storage.PendingWalArtifacts;
 import io.github.semyonsinchenko.ladybug4j.storage.StorageMetadata;
@@ -672,7 +673,7 @@ public final class Inspector {
                   .append(" values ")
                   .append(segment.numValues())
                   .append(" (")
-                  .append(segment.metadata().compression().compressionName())
+                  .append(Codecs.name(segment.metadata().compression().compressionCode()))
                   .append(") at ")
                   .append(segment.sourceLocation())
                   .append("\n");
@@ -1018,7 +1019,7 @@ public final class Inspector {
                 .append(", \"numValues\": ")
                 .append(segment.numValues())
                 .append(", \"compression\": \"")
-                .append(segment.metadata().compression().compressionName())
+                .append(Codecs.name(segment.metadata().compression().compressionCode()))
                 .append("\", \"source\": \"")
                 .append(Json.escape(segment.sourceLocation()))
                 .append("\"}");

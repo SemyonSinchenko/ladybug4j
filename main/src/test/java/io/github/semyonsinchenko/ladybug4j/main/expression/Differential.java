@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression;
 import io.github.semyonsinchenko.ladybug4j.codegen.CodegenBackend;
+import io.github.semyonsinchenko.ladybug4j.codegen.CodegenBackends;
 import io.github.semyonsinchenko.ladybug4j.codegen.CodegenOptions;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
@@ -35,13 +36,15 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.UnaryOperator;
+import jdk.incubator.vector.IntVector;
 
 /**
  * Differential checks of the vector evaluators and of stage-21 generated stages against {@link
  * RowReferenceEvaluator}: per seed, a {@link RandomBatch} is evaluated by the scalar evaluator, by
  * the shape's generated filter region, and by its generated projection region, and results,
- * validity, filter selections, and first errors must be identical to the row oracle. A failing seed
- * names itself in the assertion message.
+ * validity, filter selections, and first errors must be identical to the row oracle. The generated
+ * regions are compiled under each of the 128-, 256-, and 512-bit species. A failing seed names
+ * itself, and a failing generated leg its species, in the assertion message.
  */
 final class Differential {
 
@@ -67,34 +70,75 @@ final class Differential {
       UnaryOperator<ExpressionDescription> tamper) {
     long compared = 0;
     long failedSeeds = 0;
+    ExpressionDescription description =
+        tamper.apply(ExpressionMapper.map(shape, name -> resolve(name, unflat, flat)));
     for (long seed = 0; seed < seeds; seed++) {
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
       try (MemoryScope scope = MemoryScope.create("differential", ScopeRole.WORKER);
           RandomBatch batch =
-              RandomBatch.generate(seed, unflat, flat, invalidDates, governor, scope)) {
-        ExpressionDescription description =
-            tamper.apply(ExpressionMapper.map(shape, name -> resolve(name, unflat, flat)));
-        try (ExpressionEvaluator evaluator =
-            ExpressionEvaluators.create(description, batch.chunks(), governor, scope)) {
-          long rows = compare(shape, batch, evaluator, "seed " + seed + " " + shape.render());
-          compared += Math.max(rows, 0);
-          failedSeeds += rows < 0 ? 1 : 0;
+              RandomBatch.generate(seed, unflat, flat, invalidDates, governor, scope);
+          ExpressionEvaluator evaluator =
+              ExpressionEvaluators.create(description, batch.chunks(), governor, scope)) {
+        long rows = compare(shape, batch, evaluator, "seed " + seed + " " + shape.render());
+        compared += Math.max(rows, 0);
+        failedSeeds += rows < 0 ? 1 : 0;
+      }
+      // A generated projection writes its output into the batch, so every species gets the
+      // seed's batch afresh.
+      for (SpeciesLeg leg : SPECIES_LEGS) {
+        if (seed >= leg.seeds(seeds)) {
+          continue;
         }
-        compareGenerated(
-            shape,
-            description,
-            batch,
-            unflat.size(),
-            governor,
-            scope,
-            "seed " + seed + " " + shape.render() + " (generated)");
+        try (MemoryScope scope = MemoryScope.create("differential", ScopeRole.WORKER);
+            RandomBatch batch =
+                RandomBatch.generate(seed, unflat, flat, invalidDates, governor, scope)) {
+          compareGenerated(
+              leg.backend(),
+              shape,
+              description,
+              batch,
+              unflat.size(),
+              governor,
+              scope,
+              "seed "
+                  + seed
+                  + " "
+                  + shape.render()
+                  + " (generated, "
+                  + leg.vectorBits()
+                  + "-bit species)");
+        }
       }
     }
     return new Stats(compared, failedSeeds);
   }
 
-  /** The stage-21 backend the generated legs compile with; its cache is shared by all seeds. */
-  private static final CodegenBackend CODEGEN = new CodegenBackend(CodegenOptions.defaults());
+  /**
+   * One species the generated legs compile with; its backend's cache is shared by all seeds. The
+   * running JVM's preferred species gets the full seed budget; the others, which may be emulated by
+   * the Vector API and therefore slow, get an eighth of it.
+   */
+  private record SpeciesLeg(int vectorBits, CodegenBackend backend, boolean preferred) {
+
+    int seeds(int budget) {
+      return preferred ? budget : Math.max(1, budget / 8);
+    }
+  }
+
+  private static final List<SpeciesLeg> SPECIES_LEGS = speciesLegs();
+
+  private static List<SpeciesLeg> speciesLegs() {
+    int preferred = Math.clamp(IntVector.SPECIES_PREFERRED.vectorBitSize(), 128, 512);
+    List<SpeciesLeg> legs = new ArrayList<>();
+    for (int bits : new int[] {128, 256, 512}) {
+      legs.add(
+          new SpeciesLeg(
+              bits,
+              CodegenBackends.withSpecies(CodegenOptions.defaults(), bits),
+              bits == preferred));
+    }
+    return List.copyOf(legs);
+  }
 
   /**
    * The generated leg: the shape as a one-filter region and as a one-projection region, each run
@@ -102,6 +146,7 @@ final class Differential {
    * region falls back (a leaf, or a result type a projection cannot write) have no generated leg.
    */
   private static void compareGenerated(
+      CodegenBackend codegen,
       BoundExpression shape,
       ExpressionDescription description,
       RandomBatch batch,
@@ -127,7 +172,7 @@ final class Differential {
               List.of(
                   new ExpressionStageRegion.FilterStep(1, description, flat ? -1 : 0, List.of(0))),
               flatChunks);
-      RegionStage stage = CODEGEN.compile(filter).orElseThrow(() -> new AssertionError(context));
+      RegionStage stage = codegen.compile(filter).orElseThrow(() -> new AssertionError(context));
       DataChunk chunk = batch.chunks().get(0);
       SelectionVector before = chunk.state().selection();
       long beforeCount = before.selectedCount();
@@ -184,7 +229,7 @@ final class Differential {
                     List.of(),
                     List.of(0))),
             flatChunks);
-    RegionStage stage = CODEGEN.compile(projection).orElseThrow(() -> new AssertionError(context));
+    RegionStage stage = codegen.compile(projection).orElseThrow(() -> new AssertionError(context));
     WorkerContext worker = RegionHarness.workerOver(batch.chunks(), governor, scope, 3);
     try (OperatorLocalState state = stage.createLocalState(worker, oneBatch())) {
       try {

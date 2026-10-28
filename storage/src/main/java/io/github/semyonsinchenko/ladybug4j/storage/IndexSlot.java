@@ -237,7 +237,12 @@ final class IndexSlot implements AutoCloseable {
 
   private OwnedIndex loadNative() {
     IndexInfo info = descriptor.info();
-    IndexKeyType keyType = IndexKeyType.of(descriptor.keyTypeCode());
+    int columnId = info.columnId();
+    boolean logicalDate =
+        columnId >= 0
+            && columnId < table.columnCount()
+            && IndexKeyType.isLogicalDate(table.columnType(columnId));
+    IndexKeyType keyType = IndexKeyType.of(descriptor.keyTypeCode(), logicalDate);
     if (descriptor.storageInfo() instanceof IndexStorageInfo.Hash hash) {
       if (!store.capabilities().nativeHash()) {
         throw new FormatException("F2-HASH gate is closed");

@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.storage;
 
+import io.github.semyonsinchenko.ladybug4j.catalog.LogicalTypeFrame;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryLimitExceededException;
@@ -45,15 +46,13 @@ final class IndexRebuilder {
       throw new UnsupportedFeatureException(
           StorageContracts.STORAGE_INDEX, "composite index " + info.name() + " is not rebuildable");
     }
-    IndexKeyType keyType = IndexKeyType.of(info.keyTypeCode());
-    keyType.requireSupported(info.name());
     int columnId = info.columnId();
     if (columnId < 0 || columnId >= table.columnCount()) {
       throw new FormatException(
           "rebuild for " + info.name() + " names stored column " + columnId + " outside the table");
     }
-    int columnCode = table.columnType(columnId).physicalCode();
-    if (columnCode != info.keyTypeCode()) {
+    LogicalTypeFrame columnType = table.columnType(columnId);
+    if (columnType.physicalCode() != info.keyTypeCode()) {
       throw new FormatException(
           "rebuild for "
               + info.name()
@@ -62,8 +61,11 @@ final class IndexRebuilder {
               + " but column "
               + columnId
               + " is physical type "
-              + columnCode);
+              + columnType.physicalCode());
     }
+    IndexKeyType keyType =
+        IndexKeyType.of(info.keyTypeCode(), IndexKeyType.isLogicalDate(columnType));
+    keyType.requireSupported(info.name());
     IndexCancellation.check(parentScope);
     long started = System.nanoTime();
     RebuildMemory memory = new RebuildMemory(governor);

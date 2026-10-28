@@ -34,6 +34,9 @@ public final class Codecs {
   /** Native {@code CompressionType::CONSTANT}. */
   public static final int CONSTANT = 3;
 
+  /** Native {@code CompressionType::ALP}; named for diagnostics, outside the supported set. */
+  public static final int ALP = 4;
+
   static final ValueLayout.OfLong LE_LONG =
       ValueLayout.JAVA_LONG_UNALIGNED.withOrder(ByteOrder.LITTLE_ENDIAN);
   static final ValueLayout.OfInt LE_INT =
@@ -50,6 +53,7 @@ public final class Codecs {
       case INTEGER_BITPACKING -> "INTEGER_BITPACKING";
       case BOOLEAN_BITPACKING -> "BOOLEAN_BITPACKING";
       case CONSTANT -> "CONSTANT";
+      case ALP -> "ALP";
       default -> "COMPRESSION<" + compressionCode + ">";
     };
   }

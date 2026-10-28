@@ -1,5 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.storage;
 
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
+
 /**
  * Native {@code IndexConstraintType}: whether an index enforces a unique primary key or indexes a
  * non-unique secondary key.
@@ -27,7 +29,7 @@ public enum IndexConstraintType {
     return switch (code) {
       case 0 -> PRIMARY;
       case 1 -> SECONDARY_NON_UNIQUE;
-      default -> throw new IllegalArgumentException("unknown index constraint type code " + code);
+      default -> throw new FormatException("unknown index constraint type code " + code);
     };
   }
 }

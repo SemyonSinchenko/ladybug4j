@@ -2,7 +2,7 @@ package io.github.semyonsinchenko.ladybug4j.storage;
 
 /**
  * The pinned {@code v0.21.1} native geometry constants (generated {@code system_config.h} values of
- * the release build): 4096-byte pages, 2048-slot vectors, and 131072-page node groups. They are
+ * the release build): 4096-byte pages, 2048-slot vectors, and 131072-row node groups. They are
  * facts of the pinned build configuration, not configurable Java settings; format validation
  * rejects files whose geometry disagrees with them.
  *

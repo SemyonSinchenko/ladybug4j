@@ -3,6 +3,7 @@ package io.github.semyonsinchenko.ladybug4j.main.expression;
 import static io.github.semyonsinchenko.ladybug4j.main.expression.Shapes.call;
 import static io.github.semyonsinchenko.ladybug4j.main.expression.Shapes.column;
 import static io.github.semyonsinchenko.ladybug4j.main.expression.Shapes.generated;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -83,6 +84,12 @@ class ScalarDifferentialTest {
   }
 
   @Test
+  void theShapeListCoversEveryTypeOperatorAndInputForm() {
+    // Per type: six comparisons in four input forms, and IS_NOT_NULL; then twelve mixed shapes.
+    assertEquals(TYPES.size() * (COMPARISONS.size() * 4 + 1) + 12, shapes().size());
+  }
+
+  @Test
   void aDeliberatelyFlippedOperatorFailsTheDifferential() {
     PropertyExpression a = column("u", "a", LogicalTypeId.INT64);
     PropertyExpression b = column("u", "b", LogicalTypeId.INT64);
@@ -126,6 +133,7 @@ class ScalarDifferentialTest {
       PropertyExpression a = column("u", "a", type);
       PropertyExpression b = column("u", "b", type);
       PropertyExpression f = column("f", "a", type);
+      PropertyExpression g = column("f", "b", type);
       for (String comparison : COMPARISONS) {
         shapes.add(
             new Shape(
@@ -148,11 +156,16 @@ class ScalarDifferentialTest {
                 List.of(a),
                 List.of(f),
                 false));
-      }
-      if (type != LogicalTypeId.INTERNAL_ID) {
         shapes.add(
-            new Shape("IS_NOT_NULL " + type, call("IS_NOT_NULL", a), List.of(a), List.of(), false));
+            new Shape(
+                comparison + " " + type + " flat-flat",
+                call(comparison, f, g),
+                List.of(a),
+                List.of(f, g),
+                false));
       }
+      shapes.add(
+          new Shape("IS_NOT_NULL " + type, call("IS_NOT_NULL", a), List.of(a), List.of(), false));
     }
     PropertyExpression i = column("u", "i", LogicalTypeId.INT64);
     PropertyExpression j = column("u", "j", LogicalTypeId.INT64);
@@ -163,9 +176,11 @@ class ScalarDifferentialTest {
     PropertyExpression d = column("u", "d", LogicalTypeId.DATE);
     PropertyExpression fs = column("f", "s", LogicalTypeId.STRING);
     PropertyExpression fp = column("f", "p", LogicalTypeId.BOOL);
+    PropertyExpression fq = column("f", "q", LogicalTypeId.BOOL);
     PropertyExpression fi = column("f", "i", LogicalTypeId.INT64);
     shapes.add(new Shape("AND bool columns", call("AND", p, q), List.of(p, q), List.of(), false));
     shapes.add(new Shape("AND unflat-flat", call("AND", p, fp), List.of(p), List.of(fp), false));
+    shapes.add(new Shape("AND flat-flat", call("AND", fp, fq), List.of(p), List.of(fp, fq), false));
     shapes.add(
         new Shape(
             "AND of comparisons",

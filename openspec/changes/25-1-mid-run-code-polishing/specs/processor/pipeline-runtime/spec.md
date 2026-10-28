@@ -11,4 +11,5 @@ Each worker SHALL create one bounded set of result sets and vectors for its pipe
 
 #### Scenario: One result set per worker and pipeline
 - **WHEN** a pipeline runs to completion on several workers over many batches
-- **THEN** each worker allocates its result sets and vectors once, before its first batch, and closes them exactly once when it ends, with no further result-set allocation between batches
+- **THEN** each worker creates its result sets, chunks, and vectors once, before its first batch, reuses the same ones for every batch, and closes them exactly once when it ends
+- **AND** after warm-up, once each chunk state's two reusable selection scratches have their buffers, the worker makes no further result-set allocation between batches

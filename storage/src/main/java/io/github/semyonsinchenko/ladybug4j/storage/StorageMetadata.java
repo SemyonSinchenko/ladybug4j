@@ -213,18 +213,6 @@ public record StorageMetadata(
       children = List.copyOf(children);
     }
 
-    /** Stable compression-algorithm rendering ({@code UNCOMPRESSED}, {@code CONSTANT}, ...). */
-    public String compressionName() {
-      return switch (compressionCode) {
-        case 0 -> "UNCOMPRESSED";
-        case 1 -> "INTEGER_BITPACKING";
-        case 2 -> "BOOLEAN_BITPACKING";
-        case 3 -> "CONSTANT";
-        case 4 -> "ALP";
-        default -> "COMPRESSION<" + compressionCode + ">";
-      };
-    }
-
     /** Whether the frame claims constant compression. */
     public boolean isConstant() {
       return compressionCode == 3;

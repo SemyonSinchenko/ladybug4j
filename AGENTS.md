@@ -31,10 +31,13 @@ Optimize for:
 
 Do not add production ceremony that the prototype does not need. In particular, do not add migration frameworks, rolling-upgrade support, compatibility shims, deprecated aliases, abstract extension systems, or complicated backward-compatibility paths unless the user explicitly requests them. Internal Ladybug4j APIs may change freely; update callers and tests in the same change.
 
-Public API is the exception. `main` (`Database`, `Connection`, `PreparedStatement`, `QueryResult`, `DatabaseOptions`), the Arrow export contract, and the Python package API follow a 0.x policy:
-- changes are allowed, but each one is listed in `CHANGELOG.md`;
-- no semantic change is silent;
-- no compatibility shims are added.
+The project is a research prototype at version 0.0.0.x, and its shape changes on the fly. No API is stable yet, including `main` (`Database`, `Connection`, `PreparedStatement`, `QueryResult`, `DatabaseOptions`), the Arrow export contract, and the Python package API. Change them like internal APIs, and update callers and tests in the same change. Do not produce compatibility-tracking artifacts of any kind:
+- no `CHANGELOG.md` or other changelog file;
+- no migration notes, upgrade guides, or "breaking changes" sections;
+- no deprecation notices, deprecated aliases, or backward-compatibility paths;
+- no change-proposal tasks or design sections that call for any of the above.
+
+A change's own proposal, design, and spec deltas already record what it changes, including visible diagnostic or `support-matrix.json` text. That record is enough.
 
 This does **not** relax native-format correctness. Compatibility with the pinned Ladybug source is an explicit, fixture-tested contract and must never be approximated.
 

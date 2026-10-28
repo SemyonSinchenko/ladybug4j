@@ -1,5 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.storage;
 
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
+
 /**
  * Native {@code IndexDefinitionType}: a builtin index shipped by the engine or an extension-owned
  * index.
@@ -27,7 +29,7 @@ public enum IndexDefinitionType {
     return switch (code) {
       case 0 -> BUILTIN;
       case 1 -> EXTENSION;
-      default -> throw new IllegalArgumentException("unknown index definition type code " + code);
+      default -> throw new FormatException("unknown index definition type code " + code);
     };
   }
 }

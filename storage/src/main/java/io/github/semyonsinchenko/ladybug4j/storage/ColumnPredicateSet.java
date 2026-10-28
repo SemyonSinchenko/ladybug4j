@@ -5,8 +5,7 @@ import java.util.List;
 
 /**
  * The pushed predicates of one scanned column, mirroring the native {@code ColumnPredicateSet}: a
- * range is skipped only when at least one predicate proves it irrelevant, and a row survives only
- * when it satisfies every predicate.
+ * range is skipped only when at least one predicate proves it irrelevant.
  *
  * <p>Lifetime: immutable scan configuration ({@code IMMUTABLE_PLAN}).
  */
@@ -62,26 +61,6 @@ public final class ColumnPredicateSet {
       }
     }
     return ColumnPredicate.ZoneMapCheckResult.ALWAYS_SCAN;
-  }
-
-  /** Whether one decoded value/null-marker pair survives every predicate. */
-  public boolean matches(long value, boolean isNull) {
-    for (ColumnPredicate predicate : predicates) {
-      if (!(isNull ? predicate.matchesNull() : predicate.matchesValue(value))) {
-        return false;
-      }
-    }
-    return true;
-  }
-
-  /** Whether one decoded string value survives every predicate. */
-  public boolean matchesString(byte[] utf8Bytes) {
-    for (ColumnPredicate predicate : predicates) {
-      if (predicate.stringConstant() != null && !predicate.matchesString(utf8Bytes)) {
-        return false;
-      }
-    }
-    return true;
   }
 
   /** Stable rendering like the native {@code ColumnPredicateSet::toString}. */

@@ -504,7 +504,7 @@ public final class StorageContracts {
           "SystemConfig",
           "LBJ-storage-system-config",
           Set.of(),
-          "v0.21.1 release geometry: 4096-byte pages, 2048-slot vectors, 131072-page node groups");
+          "v0.21.1 release geometry: 4096-byte pages, 2048-slot vectors, 131072-row node groups");
 
   /** Validated contiguous page range. */
   public static final SupportEntry PAGE_RANGE =

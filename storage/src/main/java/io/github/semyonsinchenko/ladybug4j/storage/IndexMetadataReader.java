@@ -85,7 +85,11 @@ public final class IndexMetadataReader {
         int keyCode = -1;
         if (declaration.keyDataTypeCodes().size() == 1) {
           keyCode = declaration.keyDataTypeCodes().get(0);
-          keyType = IndexKeyType.of(keyCode);
+          LogicalTypeFrame keyColumn =
+              declaration.columnIds().size() == 1
+                  ? columns.byColumnId().get(declaration.columnIds().get(0))
+                  : null;
+          keyType = IndexKeyType.of(keyCode, IndexKeyType.isLogicalDate(keyColumn));
         }
         if (!names.add(declaration.name())) {
           throw new FormatException(

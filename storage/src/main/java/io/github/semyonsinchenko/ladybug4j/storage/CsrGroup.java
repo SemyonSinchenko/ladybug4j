@@ -339,7 +339,7 @@ public final class CsrGroup {
                 + ": CSR header "
                 + name
                 + " uses unsupported codec "
-                + segment.metadata().compression().compressionName());
+                + Codecs.name(segment.metadata().compression().compressionCode()));
       }
       PageRange range = segment.metadata().pageRange();
       if (code == Codecs.CONSTANT) {

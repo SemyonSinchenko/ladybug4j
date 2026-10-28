@@ -303,17 +303,17 @@ public final class StorageMetadataReader {
     Int128 min = readStorageValue(reader);
     Int128 max = readStorageValue(reader);
     int compressionCode = reader.readU8();
-    if (compressionCode > 4) {
+    if (compressionCode > Codecs.ALP) {
       throw new FormatException(
           reader.sourceLocation(recordOffset) + ": unknown compression type " + compressionCode);
     }
     StorageMetadata.AlpMetadata alp = null;
-    if (compressionCode == 4) {
+    if (compressionCode == Codecs.ALP) {
       alp =
           new StorageMetadata.AlpMetadata(
               reader.readU8(), reader.readU8(), (int) reader.readU32(), (int) reader.readU32());
     }
-    int childCount = compressionCode == 4 ? 1 : 0;
+    int childCount = compressionCode == Codecs.ALP ? 1 : 0;
     List<StorageMetadata.CompressionMetadata> children = new ArrayList<>(childCount);
     for (int i = 0; i < childCount; i++) {
       children.add(readCompressionMetadata(reader));

@@ -75,8 +75,6 @@ visible text changes, the change says so.
   `DataChunkPool` stay as they are, and change 40 decides whether to wire or delete
   them.
 
-Every changed diagnostic or `support-matrix.json` string is listed in `CHANGELOG.md`, which this change creates (it does not exist yet).
-
 ## Non-goals
 
 - The larger refactoring candidates of report 25 (REF-01 to REF-11). The maintainer
@@ -102,4 +100,4 @@ requirements and native behavior.
 
 - Modules: `storage`, `tools`, `main` (tests only), and `processor` (one test).
 - Regenerated artifacts: `support-matrix.json` and `build-manifest.json`.
-- No public API change. Diagnostic text changes are listed in `CHANGELOG.md`.
+- No public API change. The visible diagnostic text changes are the ones listed above.

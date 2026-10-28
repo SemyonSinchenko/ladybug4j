@@ -1,7 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.storage;
 
 import java.nio.charset.StandardCharsets;
-import java.util.Arrays;
 
 /**
  * One pushed constant predicate on a column: typed comparisons against a constant value or null
@@ -146,45 +145,6 @@ public final class ColumnPredicate {
       return ZoneMapCheckResult.SKIP_SCAN;
     }
     return ZoneMapCheckResult.ALWAYS_SCAN;
-  }
-
-  /** Whether one decoded value survives this predicate. */
-  public boolean matchesValue(long value) {
-    return switch (expressionType) {
-      case EQUALS -> value == constant;
-      case NOT_EQUALS -> value != constant;
-      case GREATER_THAN -> value > constant;
-      case GREATER_THAN_EQUALS -> value >= constant;
-      case LESS_THAN -> value < constant;
-      case LESS_THAN_EQUALS -> value <= constant;
-      case IS_NULL -> false;
-      case IS_NOT_NULL -> true;
-      default -> throw new IllegalStateException("unsupported predicate " + expressionType);
-    };
-  }
-
-  /** Whether one decoded null marker survives this predicate. */
-  public boolean matchesNull() {
-    return switch (expressionType) {
-      case IS_NULL -> true;
-      case EQUALS,
-          NOT_EQUALS,
-          GREATER_THAN,
-          GREATER_THAN_EQUALS,
-          LESS_THAN,
-          LESS_THAN_EQUALS,
-          IS_NOT_NULL ->
-          false;
-      default -> throw new IllegalStateException("unsupported predicate " + expressionType);
-    };
-  }
-
-  /** Whether one decoded string value (UTF-8 bytes) survives this predicate. */
-  public boolean matchesString(byte[] utf8Bytes) {
-    if (stringConstant == null) {
-      throw new IllegalStateException("predicate carries no string constant");
-    }
-    return Arrays.equals(utf8Bytes, stringConstant);
   }
 
   /** Stable rendering like the native {@code ColumnPredicate::toString}. */

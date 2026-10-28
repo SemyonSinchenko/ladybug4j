@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.storage;
 
+import io.github.semyonsinchenko.ladybug4j.catalog.LogicalTypeFrame;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.SerializedLogicalType;
 
@@ -7,15 +8,18 @@ import io.github.semyonsinchenko.ladybug4j.common.compat.ser.SerializedLogicalTy
  * The fixture-established physical key types of stage-10 indexes.
  *
  * <p>Native {@code PhysicalTypeID} codes: {@code INT64 = 2}, {@code INT32 = 3}, {@code STRING =
- * 20}. A v0.21.1 {@code DATE} is physically INT32 and is named DATE here because that is the
- * logical benchmark key. Any other code remains an unsupported key type and is marked unavailable
- * before index content is read.
+ * 20}. A v0.21.1 {@code DATE} is physically INT32; an INT32 key is the supported DATE key only when
+ * the catalog's key column is logically DATE, and is otherwise the unsupported INT32 key. Any other
+ * code remains an unsupported key type and is marked unavailable before index content is read.
  */
 final class IndexKeyType {
 
   static final int PHYSICAL_INT64 = SerializedLogicalType.PHYSICAL_INT64;
   static final int PHYSICAL_INT32 = SerializedLogicalType.PHYSICAL_INT32;
   static final int PHYSICAL_STRING = SerializedLogicalType.PHYSICAL_STRING;
+
+  /** Native {@code LogicalTypeID::DATE}. */
+  private static final int LOGICAL_DATE = 34;
 
   static final IndexKeyType INT64 = new IndexKeyType(PHYSICAL_INT64, "INT64", 8, false, false);
   static final IndexKeyType DATE = new IndexKeyType(PHYSICAL_INT32, "DATE", 4, true, false);
@@ -36,10 +40,15 @@ final class IndexKeyType {
     this.string = string;
   }
 
-  static IndexKeyType of(int physicalCode) {
+  /**
+   * The key type of a single-key index. {@code logicalDate} is whether the catalog's key column is
+   * logically DATE; callers without one key column pass {@code false}.
+   */
+  static IndexKeyType of(int physicalCode, boolean logicalDate) {
     return switch (physicalCode) {
       case PHYSICAL_INT64 -> INT64;
-      case PHYSICAL_INT32 -> DATE;
+      case PHYSICAL_INT32 ->
+          logicalDate ? DATE : new IndexKeyType(PHYSICAL_INT32, "INT32", 4, false, false);
       case PHYSICAL_STRING -> STRING;
       default ->
           new IndexKeyType(
@@ -47,12 +56,19 @@ final class IndexKeyType {
     };
   }
 
+  /** Whether {@code columnType}, which may be absent, is the logical DATE type. */
+  static boolean isLogicalDate(LogicalTypeFrame columnType) {
+    return columnType != null && columnType.logicalCode() == LOGICAL_DATE;
+  }
+
   private static int fixedWidthOf(int code) {
     return switch (code) {
       case 1, 5, 9 -> 1;
       case 4, 8 -> 2;
       case 3, 7, 12 -> 4;
-      case 2, 6, 11, 14, 17 -> 8;
+      case 2, 6, 11 -> 8;
+      // INTERNAL_ID (14) is never a native hash-index key; its width serves only diagnostics.
+      case 10, 14, 17 -> 16;
       default -> 0;
     };
   }

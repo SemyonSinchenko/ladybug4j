@@ -25,6 +25,7 @@ dependencies {
     testImplementation(testFixtures(project(":common")))
     testImplementation(testFixtures(project(":function")))
     testImplementation(testFixtures(project(":processor")))
+    testImplementation(testFixtures(project(":codegen")))
 }
 
 application {
