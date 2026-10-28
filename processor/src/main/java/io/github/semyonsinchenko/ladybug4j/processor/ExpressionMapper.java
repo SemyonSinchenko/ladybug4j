@@ -69,7 +69,9 @@ public final class ExpressionMapper {
               "aggregate "
                   + aggregate.render()
                   + " reached scalar expression mapping; aggregates are sink inputs");
-      default ->
+      case BoundExpression.NodeExpression _,
+          BoundExpression.RelExpression _,
+          BoundExpression.PropertyExpression _ ->
           throw new PlannerInvariantException(
               "expression " + expression.render() + " is not resolvable to an input position");
     };

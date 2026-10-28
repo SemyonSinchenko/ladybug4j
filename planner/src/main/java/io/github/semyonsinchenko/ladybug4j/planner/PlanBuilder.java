@@ -1,10 +1,12 @@
 package io.github.semyonsinchenko.ladybug4j.planner;
 
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.AggregateFunctionExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.LiteralExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.NodeExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.RelExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.ScalarFunctionExpression;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ExpressionType;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Extend;
@@ -92,7 +94,7 @@ final class PlanBuilder {
       case PropertyExpression property -> out.add(property.variableUniqueName());
       case NodeExpression node -> out.add(node.uniqueName());
       case RelExpression rel -> out.add(rel.uniqueName());
-      default -> {
+      case LiteralExpression _, ScalarFunctionExpression _, AggregateFunctionExpression _ -> {
         for (BoundExpression child : expression.children()) {
           collectVariables(child, out);
         }

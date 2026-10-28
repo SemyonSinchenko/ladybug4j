@@ -277,7 +277,28 @@ final class VerifyingRegionStage implements RegionStage {
                   || switch (type) {
                     case BOOL -> expected.getBoolean(row) == actual.getBoolean(row);
                     case INT32 -> expected.getInt(row) == actual.getInt(row);
-                    default ->
+                    case ANY,
+                        INT64,
+                        INT16,
+                        INT8,
+                        UINT64,
+                        UINT32,
+                        UINT16,
+                        UINT8,
+                        INT128,
+                        DOUBLE,
+                        FLOAT,
+                        INTERVAL,
+                        INTERNAL_ID,
+                        ALP_EXCEPTION_FLOAT,
+                        ALP_EXCEPTION_DOUBLE,
+                        UINT128,
+                        STRING,
+                        JSON,
+                        LIST,
+                        ARRAY,
+                        STRUCT,
+                        POINTER ->
                         throw new IllegalStateException("no verification of " + type + " outputs");
                   });
       if (!equal) {

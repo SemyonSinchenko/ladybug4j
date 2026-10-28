@@ -83,7 +83,24 @@ final class ExpressionBinder {
       case EQUALS, NOT_EQUALS, LESS_THAN, LESS_THAN_EQUALS, GREATER_THAN, GREATER_THAN_EQUALS ->
           bindComparison(parsed.type(), children, parsed.span());
       case IS_NOT_NULL -> bindIsNotNull(children.get(0), parsed.span());
-      default -> {
+      case OR,
+          XOR,
+          NOT,
+          IS_NULL,
+          PROPERTY,
+          LITERAL,
+          STAR,
+          VARIABLE,
+          PATH,
+          PATTERN,
+          PARAMETER,
+          FUNCTION,
+          AGGREGATE_FUNCTION,
+          SUBQUERY,
+          CASE_ELSE,
+          GRAPH,
+          LAMBDA,
+          INVALID -> {
         throw UnsupportedExpressions.reject(parsed.type() + " operator: " + parsed.rawName());
       }
     };
@@ -513,7 +530,8 @@ final class ExpressionBinder {
       case LiteralExpression ignored -> true;
       case ScalarFunctionExpression function ->
           function.children().stream().allMatch(ExpressionBinder::isConstant);
-      default -> false;
+      case NodeExpression _, RelExpression _, PropertyExpression _, AggregateFunctionExpression _ ->
+          false;
     };
   }
 

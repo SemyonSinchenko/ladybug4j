@@ -124,7 +124,20 @@ final class OperatorSchemas {
       case LogicalOperator.Projection projection -> isUnique(projection.child(), nodeId);
       case LogicalOperator.SemiMasker masker -> isUnique(masker.child(), nodeId);
       case LogicalOperator.ScanNodeTable scan -> scan.node().internalId().equals(nodeId);
-      default -> false;
+      case LogicalOperator.Extend _,
+          LogicalOperator.NodeLabelFilter _,
+          LogicalOperator.Aggregate _,
+          LogicalOperator.Distinct _,
+          LogicalOperator.OrderBy _,
+          LogicalOperator.MultiplicityReducer _,
+          LogicalOperator.HashJoin _,
+          LogicalOperator.Intersect _,
+          LogicalOperator.CrossProduct _,
+          LogicalOperator.Accumulate _,
+          LogicalOperator.CountRelTable _,
+          LogicalOperator.DummyScan _,
+          LogicalOperator.EmptyResult _ ->
+          false;
     };
   }
 

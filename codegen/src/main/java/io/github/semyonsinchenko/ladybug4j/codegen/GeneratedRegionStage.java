@@ -112,7 +112,29 @@ final class GeneratedRegionStage implements RegionStage {
           io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout.booleanLayout(true);
       case INT32 ->
           io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout.fixedWidth(4, true);
-      default -> throw new IllegalStateException("no projection output layout for " + type);
+      case ANY,
+          INT64,
+          INT16,
+          INT8,
+          UINT64,
+          UINT32,
+          UINT16,
+          UINT8,
+          INT128,
+          DOUBLE,
+          FLOAT,
+          INTERVAL,
+          INTERNAL_ID,
+          ALP_EXCEPTION_FLOAT,
+          ALP_EXCEPTION_DOUBLE,
+          UINT128,
+          STRING,
+          JSON,
+          LIST,
+          ARRAY,
+          STRUCT,
+          POINTER ->
+          throw new IllegalStateException("no projection output layout for " + type);
     };
   }
 }

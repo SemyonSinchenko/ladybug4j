@@ -108,7 +108,8 @@ final class JoinPayloads {
           case 8 -> view.setLong(position, values.get(NativeLayouts.LE_LONG, local << 3));
           case 4 -> view.setInt(position, values.get(NativeLayouts.LE_INT, local << 2));
           case 2 -> view.setShort(position, values.get(NativeLayouts.LE_SHORT, local << 1));
-          default -> view.setByte(position, values.get(ValueLayout.JAVA_BYTE, local));
+          case 1 -> view.setByte(position, values.get(ValueLayout.JAVA_BYTE, local));
+          default -> throw new IllegalStateException("unsupported fixed width " + width);
         }
       }
       case BOOLEAN -> view.setBoolean(position, values.get(ValueLayout.JAVA_BYTE, local) != 0);
@@ -168,7 +169,7 @@ final class JoinPayloads {
                   table.payloadChunk(row).values(column).get(NativeLayouts.LE_SHORT, local << 1));
             }
           }
-          default -> {
+          case 1 -> {
             for (int i = 0; i < count; i++) {
               int row = rows[i];
               long local = row & mask;
@@ -177,6 +178,7 @@ final class JoinPayloads {
                   table.payloadChunk(row).values(column).get(ValueLayout.JAVA_BYTE, local));
             }
           }
+          default -> throw new IllegalStateException("unsupported fixed width " + width);
         }
       }
       case BOOLEAN -> {

@@ -78,7 +78,26 @@ public final class VectorKeyEquality {
               leftView, leftPositions, rightView, rightPositions, pairs, nullsEqual, boolOut);
       case INTERNAL_ID ->
           equalIds(leftView, leftPositions, rightView, rightPositions, pairs, nullsEqual, boolOut);
-      default -> throw new IllegalStateException("unreachable key type " + keyType);
+      case ANY,
+          INT16,
+          INT8,
+          UINT64,
+          UINT32,
+          UINT16,
+          UINT8,
+          INT128,
+          DOUBLE,
+          FLOAT,
+          INTERVAL,
+          ALP_EXCEPTION_FLOAT,
+          ALP_EXCEPTION_DOUBLE,
+          UINT128,
+          JSON,
+          LIST,
+          ARRAY,
+          STRUCT,
+          POINTER ->
+          throw new IllegalStateException("unreachable key type " + keyType);
     }
   }
 

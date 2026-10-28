@@ -15,7 +15,9 @@ import io.github.semyonsinchenko.ladybug4j.parser.expression.ExpressionType;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Accumulate;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Aggregate;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.CountRelTable;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.CrossProduct;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Distinct;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.DummyScan;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.EmptyResult;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Extend;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Filter;
@@ -278,7 +280,20 @@ public final class PlanValidator {
           throw UnsupportedPlans.reject("secondary index scan");
         }
       }
-      default -> {}
+      case Extend _,
+          NodeLabelFilter _,
+          Flatten _,
+          Filter _,
+          Projection _,
+          Aggregate _,
+          Distinct _,
+          OrderBy _,
+          MultiplicityReducer _,
+          Limit _,
+          CrossProduct _,
+          CountRelTable _,
+          DummyScan _,
+          EmptyResult _ -> {}
     }
   }
 
@@ -376,7 +391,12 @@ public final class PlanValidator {
         requireInScope(masker.child().schema(), masker.key());
         checkMaskTargets(plan, id, masker);
       }
-      default -> {}
+      case MultiplicityReducer _,
+          CrossProduct _,
+          Accumulate _,
+          CountRelTable _,
+          DummyScan _,
+          EmptyResult _ -> {}
     }
     if (checkpoint.checksFlatness()) {
       List<LogicalOperator> children = operator.children();
@@ -404,7 +424,17 @@ public final class PlanValidator {
       case Extend extend -> !extend.pushedPredicates().isEmpty();
       case OrderBy orderBy -> orderBy.skip().isPresent() || orderBy.limit().isPresent();
       case Distinct distinct -> distinct.skip().isPresent() || distinct.limit().isPresent();
-      default -> false;
+      case NodeLabelFilter _,
+          Flatten _,
+          Filter _,
+          Projection _,
+          Aggregate _,
+          MultiplicityReducer _,
+          Limit _,
+          CrossProduct _,
+          DummyScan _,
+          EmptyResult _ ->
+          false;
     };
   }
 
@@ -491,7 +521,24 @@ public final class PlanValidator {
           switch (plan.operator(target)) {
             case ScanNodeTable scan -> new TreeSet<>(scan.tableIds());
             case Extend extend -> new TreeSet<>(PlanBuilder.tableIds(extend.nbrNode().entries()));
-            default -> throw new PlannerInvariantException("unexpected mask target");
+            case NodeLabelFilter _,
+                Flatten _,
+                Filter _,
+                Projection _,
+                Aggregate _,
+                Distinct _,
+                OrderBy _,
+                MultiplicityReducer _,
+                Limit _,
+                HashJoin _,
+                Intersect _,
+                CrossProduct _,
+                SemiMasker _,
+                Accumulate _,
+                CountRelTable _,
+                DummyScan _,
+                EmptyResult _ ->
+                throw new PlannerInvariantException("unexpected mask target");
           };
       if (!targetTables.equals(maskTables)) {
         throw new PlannerInvariantException(
@@ -619,7 +666,19 @@ public final class PlanValidator {
         addOnce(result, List.of(intersectNode));
         yield result;
       }
-      default -> {
+      case NodeLabelFilter _,
+          Flatten _,
+          Filter _,
+          Projection _,
+          Aggregate _,
+          Distinct _,
+          OrderBy _,
+          MultiplicityReducer _,
+          Limit _,
+          CrossProduct _,
+          SemiMasker _,
+          Accumulate _,
+          DummyScan _ -> {
         Set<String> result = new LinkedHashSet<>();
         for (LogicalOperator child : operator.children()) {
           addOnce(result, boundNodes(child));
@@ -749,7 +808,23 @@ public final class PlanValidator {
         switch (current) {
           case Projection projection -> projection.expressions();
           case Distinct distinct -> distinct.keys();
-          default ->
+          case ScanNodeTable _,
+              Extend _,
+              NodeLabelFilter _,
+              Flatten _,
+              Filter _,
+              Aggregate _,
+              OrderBy _,
+              MultiplicityReducer _,
+              Limit _,
+              HashJoin _,
+              Intersect _,
+              CrossProduct _,
+              SemiMasker _,
+              Accumulate _,
+              CountRelTable _,
+              DummyScan _,
+              EmptyResult _ ->
               throw new PlannerInvariantException(
                   "the plan root is not a final projection or distinct");
         };
@@ -770,7 +845,22 @@ public final class PlanValidator {
       case Extend extend -> extendedRels.merge(extend.rel().uniqueName(), 1, Integer::sum);
       case CountRelTable count -> extendedRels.merge(count.rel().uniqueName(), 1, Integer::sum);
       case Filter filter -> filters.add(filter.predicate());
-      default -> {}
+      case ScanNodeTable _,
+          NodeLabelFilter _,
+          Flatten _,
+          Projection _,
+          Aggregate _,
+          Distinct _,
+          OrderBy _,
+          MultiplicityReducer _,
+          Limit _,
+          HashJoin _,
+          Intersect _,
+          CrossProduct _,
+          SemiMasker _,
+          Accumulate _,
+          DummyScan _,
+          EmptyResult _ -> {}
     }
     for (LogicalOperator child : operator.children()) {
       walk(child, extendedRels, filters);

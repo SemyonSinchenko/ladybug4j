@@ -20,6 +20,7 @@ import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Accumulate;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Aggregate;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.CountRelTable;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.CrossProduct;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Distinct;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.DummyScan;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.EmptyResult;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Extend;
@@ -28,8 +29,12 @@ import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Flatten;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.HashJoin;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Intersect;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Limit;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.MultiplicityReducer;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.NodeLabelFilter;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.OrderBy;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Projection;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.ScanNodeTable;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.SemiMasker;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalPlan;
 import io.github.semyonsinchenko.ladybug4j.planner.PlanEstimates;
 import io.github.semyonsinchenko.ladybug4j.planner.PredicateForms;
@@ -305,7 +310,13 @@ public final class CardinalityEstimator {
           case CountRelTable ignored -> new Estimate(1, 0, Map.of());
           case DummyScan ignored -> new Estimate(1, 0, Map.of());
           case EmptyResult ignored -> new Estimate(1, 0, Map.of());
-          default -> {
+          case NodeLabelFilter _,
+              Projection _,
+              Distinct _,
+              OrderBy _,
+              MultiplicityReducer _,
+              SemiMasker _,
+              Accumulate _ -> {
             // Native visitOperatorDefault: a single-child operator keeps its child's estimate.
             Estimate child = estimate(operator.children().getFirst());
             yield new Estimate(child.cardinality(), child.cost(), carried(child, operator));

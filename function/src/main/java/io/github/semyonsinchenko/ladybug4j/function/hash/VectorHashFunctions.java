@@ -144,7 +144,26 @@ public final class VectorHashFunctions {
           hashInternalId(keys, selection, hashes, combine);
         }
       }
-      default -> throw new IllegalStateException("unreachable key type " + keyType);
+      case ANY,
+          INT16,
+          INT8,
+          UINT64,
+          UINT32,
+          UINT16,
+          UINT8,
+          INT128,
+          DOUBLE,
+          FLOAT,
+          INTERVAL,
+          ALP_EXCEPTION_FLOAT,
+          ALP_EXCEPTION_DOUBLE,
+          UINT128,
+          JSON,
+          LIST,
+          ARRAY,
+          STRUCT,
+          POINTER ->
+          throw new IllegalStateException("unreachable key type " + keyType);
     }
   }
 
@@ -160,7 +179,26 @@ public final class VectorHashFunctions {
           case INT32 -> layout.form() == VectorLayout.Form.FIXED_WIDTH && layout.byteWidth() == 4;
           case STRING -> layout.form() == VectorLayout.Form.UTF8;
           case INTERNAL_ID -> layout.form() == VectorLayout.Form.INTERNAL_ID;
-          default -> throw new IllegalArgumentException("no native key kernel for type " + keyType);
+          case ANY,
+              INT16,
+              INT8,
+              UINT64,
+              UINT32,
+              UINT16,
+              UINT8,
+              INT128,
+              DOUBLE,
+              FLOAT,
+              INTERVAL,
+              ALP_EXCEPTION_FLOAT,
+              ALP_EXCEPTION_DOUBLE,
+              UINT128,
+              JSON,
+              LIST,
+              ARRAY,
+              STRUCT,
+              POINTER ->
+              throw new IllegalArgumentException("no native key kernel for type " + keyType);
         };
     if (!matches) {
       throw new IllegalArgumentException(
@@ -423,8 +461,8 @@ public final class VectorHashFunctions {
       return false;
     }
     MemorySegment words = null;
-    int from;
-    int to;
+    int from = 0;
+    int to = 0;
     switch (selection.form()) {
       case ALL -> {
         from = selection.start();
@@ -438,7 +476,7 @@ public final class VectorHashFunctions {
         from = 0;
         to = selection.lastPosition() + 1;
       }
-      default -> {
+      case INDEXED -> {
         return false;
       }
     }

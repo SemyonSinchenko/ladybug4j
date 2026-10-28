@@ -292,7 +292,17 @@ final class CodegenTemplates {
               .append(";\n");
           body.append("      final long m").append(n).append(" = -1L;\n");
         }
-        default -> comparisonWord(node, inputs);
+        case UNIMPLEMENTED,
+            EQUALS,
+            NOT_EQUALS,
+            LESS_THAN,
+            LESS_THAN_EQUALS,
+            GREATER_THAN,
+            GREATER_THAN_EQUALS,
+            CONTAINS,
+            TO_DATE,
+            AGGREGATE ->
+            comparisonWord(node, inputs);
       }
       storeWord(node);
     }
@@ -321,7 +331,8 @@ final class CodegenTemplates {
               case LESS_THAN_EQUALS -> "~(" + l + ") | (" + r + ")";
               case GREATER_THAN -> "(" + l + ") & ~(" + r + ")";
               case GREATER_THAN_EQUALS -> "(" + l + ") | ~(" + r + ")";
-              default -> throw new IllegalStateException("not a comparison: " + op);
+              case UNIMPLEMENTED, AND, IS_NOT_NULL, CONTAINS, TO_DATE, AGGREGATE ->
+                  throw new IllegalStateException("not a comparison: " + op);
             };
         body.append("      final long v").append(n).append(" = ").append(formula).append(";\n");
         return;
@@ -388,7 +399,16 @@ final class CodegenTemplates {
                   + ".compare(VectorOperators.NE, "
                   + or
                   + "))";
-          default -> {
+          case UNIMPLEMENTED,
+              LESS_THAN,
+              LESS_THAN_EQUALS,
+              GREATER_THAN,
+              GREATER_THAN_EQUALS,
+              AND,
+              IS_NOT_NULL,
+              CONTAINS,
+              TO_DATE,
+              AGGREGATE -> {
             String strict =
                 op == ScalarImplementation.LESS_THAN || op == ScalarImplementation.LESS_THAN_EQUALS
                     ? "VectorOps.UNSIGNED_LT"
@@ -398,7 +418,16 @@ final class CodegenTemplates {
                   case LESS_THAN -> "VectorOps.UNSIGNED_LT";
                   case LESS_THAN_EQUALS -> "VectorOps.UNSIGNED_LE";
                   case GREATER_THAN -> "VectorOps.UNSIGNED_GT";
-                  default -> "VectorOps.UNSIGNED_GE";
+                  case UNIMPLEMENTED,
+                      EQUALS,
+                      NOT_EQUALS,
+                      GREATER_THAN_EQUALS,
+                      AND,
+                      IS_NOT_NULL,
+                      CONTAINS,
+                      TO_DATE,
+                      AGGREGATE ->
+                      "VectorOps.UNSIGNED_GE";
                 };
             yield tl
                 + ".compare("
@@ -424,7 +453,14 @@ final class CodegenTemplates {
             case LESS_THAN -> "VectorOperators.LT";
             case LESS_THAN_EQUALS -> "VectorOperators.LE";
             case GREATER_THAN -> "VectorOperators.GT";
-            default -> "VectorOperators.GE";
+            case UNIMPLEMENTED,
+                GREATER_THAN_EQUALS,
+                AND,
+                IS_NOT_NULL,
+                CONTAINS,
+                TO_DATE,
+                AGGREGATE ->
+                "VectorOperators.GE";
           };
       if (left.domain() == StageIR.FLAT) {
         // A broadcast left operand compares the mirrored operator against the right lanes.
@@ -578,7 +614,16 @@ final class CodegenTemplates {
         case CONTAINS -> "StringOps.containsBytes(" + vector + ", " + arguments;
         case EQUALS -> "StringOps.equalsBytes(" + vector + ", " + arguments;
         case NOT_EQUALS -> "!StringOps.equalsBytes(" + vector + ", " + arguments;
-        default -> "StringOps.compareBytes(" + arguments + " " + orderTest(op) + " 0";
+        case UNIMPLEMENTED,
+            LESS_THAN,
+            LESS_THAN_EQUALS,
+            GREATER_THAN,
+            GREATER_THAN_EQUALS,
+            AND,
+            IS_NOT_NULL,
+            TO_DATE,
+            AGGREGATE ->
+            "StringOps.compareBytes(" + arguments + " " + orderTest(op) + " 0";
       };
     }
 
@@ -597,8 +642,9 @@ final class CodegenTemplates {
         }
         valid.append(flatValid(input));
       }
-      String truth;
-      String validity;
+      // Every arm but TO_DATE, which returns, assigns both.
+      String truth = null;
+      String validity = null;
       switch (op) {
         case AND -> {
           String l = flatValue(inputs.get(0));
@@ -645,7 +691,15 @@ final class CodegenTemplates {
           finishBatch(node, slot, out);
           return;
         }
-        default -> {
+        case UNIMPLEMENTED,
+            EQUALS,
+            NOT_EQUALS,
+            LESS_THAN,
+            LESS_THAN_EQUALS,
+            GREATER_THAN,
+            GREATER_THAN_EQUALS,
+            CONTAINS,
+            AGGREGATE -> {
           truth = flatComparison(op, inputs.get(0), inputs.get(1));
           validity = valid.toString();
         }
@@ -716,7 +770,16 @@ final class CodegenTemplates {
           case CONTAINS -> "StringOps.containsBytes(false, " + arguments;
           case EQUALS -> "StringOps.equalsBytes(false, " + arguments;
           case NOT_EQUALS -> "!StringOps.equalsBytes(false, " + arguments;
-          default -> "StringOps.compareBytes(" + arguments + " " + orderTest(op) + " 0";
+          case UNIMPLEMENTED,
+              LESS_THAN,
+              LESS_THAN_EQUALS,
+              GREATER_THAN,
+              GREATER_THAN_EQUALS,
+              AND,
+              IS_NOT_NULL,
+              TO_DATE,
+              AGGREGATE ->
+              "StringOps.compareBytes(" + arguments + " " + orderTest(op) + " 0";
         };
       }
       if (type == PhysicalTypeId.INTERNAL_ID) {
@@ -1032,17 +1095,39 @@ final class CodegenTemplates {
     private String flatValue(StageIR.Node node) {
       int n = node.id();
       boolean ints = node.physicalType() == PhysicalTypeId.INT32;
-      switch (node.op()) {
+      return switch (node.op()) {
         case LITERAL -> {
           int s = node.slot();
           String read =
               switch (node.physicalType()) {
                 case INT32 -> "c.intAt(" + s + ")";
                 case BOOL -> "c.booleanAt(" + s + ") ? 1L : 0L";
-                default -> "c.longAt(" + s + ")";
+                case ANY,
+                    INT64,
+                    INT16,
+                    INT8,
+                    UINT64,
+                    UINT32,
+                    UINT16,
+                    UINT8,
+                    INT128,
+                    DOUBLE,
+                    FLOAT,
+                    INTERVAL,
+                    INTERNAL_ID,
+                    ALP_EXCEPTION_FLOAT,
+                    ALP_EXCEPTION_DOUBLE,
+                    UINT128,
+                    STRING,
+                    JSON,
+                    LIST,
+                    ARRAY,
+                    STRUCT,
+                    POINTER ->
+                    "c.longAt(" + s + ")";
               };
           declare("l" + s, "final " + (ints ? "int" : "long") + " l" + s + " = " + read + ";");
-          return "l" + s;
+          yield "l" + s;
         }
         case COLUMN -> {
           int i = node.column();
@@ -1052,30 +1137,52 @@ final class CodegenTemplates {
               switch (node.physicalType()) {
                 case INT32 -> "VectorOps.intAt(" + data + ", " + at + ")";
                 case BOOL -> "VectorOps.bit(" + data + ", " + at + ") ? 1L : 0L";
-                default -> "VectorOps.longAt(" + data + ", " + at + ")";
+                case ANY,
+                    INT64,
+                    INT16,
+                    INT8,
+                    UINT64,
+                    UINT32,
+                    UINT16,
+                    UINT8,
+                    INT128,
+                    DOUBLE,
+                    FLOAT,
+                    INTERVAL,
+                    INTERNAL_ID,
+                    ALP_EXCEPTION_FLOAT,
+                    ALP_EXCEPTION_DOUBLE,
+                    UINT128,
+                    STRING,
+                    JSON,
+                    LIST,
+                    ARRAY,
+                    STRUCT,
+                    POINTER ->
+                    "VectorOps.longAt(" + data + ", " + at + ")";
               };
           declare("k" + i, "final " + (ints ? "int" : "long") + " k" + i + " = " + read + ";");
-          return "k" + i;
+          yield "k" + i;
         }
-        default -> {
+        case CALL, UNSUPPORTED -> {
           if (!localBatch.contains(n)) {
             declare(
                 "b" + n,
                 "final long b" + n + " = f.batchValue[" + partition.storageIndex(n) + "];");
           }
-          return ints ? "(int) b" + n : "b" + n;
+          yield ints ? "(int) b" + n : "b" + n;
         }
-      }
+      };
     }
 
     /** The hoisted validity of a flat node. */
     private String flatValid(StageIR.Node node) {
       int n = node.id();
-      switch (node.op()) {
+      return switch (node.op()) {
         case LITERAL -> {
           int s = node.slot();
           declare("lv" + s, "final boolean lv" + s + " = c.isValid(" + s + ");");
-          return "lv" + s;
+          yield "lv" + s;
         }
         case COLUMN -> {
           int i = node.column();
@@ -1092,17 +1199,17 @@ final class CodegenTemplates {
                   + " + "
                   + column(i, "r", "f.flatRow")
                   + ");");
-          return "kv" + i;
+          yield "kv" + i;
         }
-        default -> {
+        case CALL, UNSUPPORTED -> {
           if (!localBatch.contains(n)) {
             declare(
                 "bv" + n,
                 "final boolean bv" + n + " = f.batchValid[" + partition.storageIndex(n) + "];");
           }
-          return "bv" + n;
+          yield "bv" + n;
         }
-      }
+      };
     }
 
     /** The hoisted table-ID ({@code t}) or offset ({@code q}) of a flat ID column. */
@@ -1131,7 +1238,8 @@ final class CodegenTemplates {
           switch (prefix) {
             case "a", "r" -> "int";
             case "z" -> "boolean";
-            default -> "MemorySegment";
+            case "d", "t", "q", "n", "o" -> "MemorySegment";
+            default -> throw new IllegalArgumentException("unknown column prefix " + prefix);
           };
       declare(name, "final " + type + " " + name + " = " + array + "[" + i + "];");
       return name;
@@ -1154,7 +1262,8 @@ final class CodegenTemplates {
       case LESS_THAN_EQUALS -> "<=";
       case GREATER_THAN -> ">";
       case GREATER_THAN_EQUALS -> ">=";
-      default -> throw new IllegalStateException("not a comparison: " + op);
+      case UNIMPLEMENTED, AND, IS_NOT_NULL, CONTAINS, TO_DATE, AGGREGATE ->
+          throw new IllegalStateException("not a comparison: " + op);
     };
   }
 
@@ -1169,7 +1278,7 @@ final class CodegenTemplates {
       case LESS_THAN_EQUALS -> ScalarImplementation.GREATER_THAN_EQUALS;
       case GREATER_THAN -> ScalarImplementation.LESS_THAN;
       case GREATER_THAN_EQUALS -> ScalarImplementation.LESS_THAN_EQUALS;
-      default -> op;
+      case UNIMPLEMENTED, EQUALS, NOT_EQUALS, AND, IS_NOT_NULL, CONTAINS, TO_DATE, AGGREGATE -> op;
     };
   }
 }

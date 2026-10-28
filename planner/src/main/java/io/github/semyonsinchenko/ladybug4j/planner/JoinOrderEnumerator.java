@@ -8,11 +8,25 @@ import io.github.semyonsinchenko.ladybug4j.binder.BoundMatchClause;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundStatement;
 import io.github.semyonsinchenko.ladybug4j.binder.NormalizedQueryPart;
 import io.github.semyonsinchenko.ladybug4j.binder.QueryGraph;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Accumulate;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Aggregate;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.CountRelTable;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.CrossProduct;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Distinct;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.DummyScan;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.EmptyResult;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Extend;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Filter;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Flatten;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.HashJoin;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Intersect;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Limit;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.MultiplicityReducer;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.NodeLabelFilter;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.OrderBy;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Projection;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.ScanNodeTable;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.SemiMasker;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -263,7 +277,20 @@ public final class JoinOrderEnumerator {
         case ScanNodeTable scan -> {
           return boundByExtend || scan.node().equals(node);
         }
-        default -> {
+        case NodeLabelFilter _,
+            Aggregate _,
+            Distinct _,
+            OrderBy _,
+            MultiplicityReducer _,
+            Limit _,
+            HashJoin _,
+            Intersect _,
+            CrossProduct _,
+            SemiMasker _,
+            Accumulate _,
+            CountRelTable _,
+            DummyScan _,
+            EmptyResult _ -> {
           return false;
         }
       }

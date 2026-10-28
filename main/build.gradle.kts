@@ -56,6 +56,18 @@ val scannedClassDirs = provider {
         }
 }
 
+// ExhaustiveSwitchArchitectureTest analyzes the hand-written main sources of every Java subproject;
+// generated source directories under a build directory are excluded.
+val scannedSourceRoots = provider {
+    rootProject.subprojects
+        .filter { it.pluginManager.hasPlugin("java") }
+        .flatMap { subproject ->
+            val buildDir = subproject.layout.buildDirectory.get().asFile
+            subproject.extensions.getByType<SourceSetContainer>().getByName("main").java.srcDirs
+                .filter { it.isDirectory && !it.startsWith(buildDir) }
+        }
+}
+
 tasks.named<Test>("test") {
     timeout = Duration.ofMinutes(10)
     dependsOn(provider {
@@ -71,6 +83,12 @@ tasks.named<Test>("test") {
     inputs.files(scannedClassDirs)
         .withPropertyName("scannedClassDirs")
         .withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.files(scannedSourceRoots)
+        .withPropertyName("scannedSourceRoots")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+    jvmArgumentProviders.add(CommandLineArgumentProvider {
+        listOf("-Dladybug4j.scanSourceRoots=" + scannedSourceRoots.get().joinToString(File.pathSeparator))
+    })
     jvmArgumentProviders.add(CommandLineArgumentProvider {
         listOf("-Dladybug4j.scanClassDirs=" + scannedClassDirs.get().joinToString(File.pathSeparator))
     })

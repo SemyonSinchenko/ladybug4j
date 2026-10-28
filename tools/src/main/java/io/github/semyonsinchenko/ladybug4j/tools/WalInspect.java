@@ -446,22 +446,34 @@ public final class WalInspect {
           .append(" ")
           .append(entry.support());
       WalRecord record = entry.record();
-      if (record instanceof WalRecord.TableInsertion insertion) {
-        out.append(" table ")
-            .append(insertion.tableId())
-            .append(" rows ")
-            .append(insertion.numRows());
-      } else if (record instanceof WalRecord.CopyTable copy) {
-        out.append(" table ").append(copy.tableId());
-      } else if (record instanceof WalRecord.NodeUpdate update) {
-        out.append(" table ")
-            .append(update.tableId())
-            .append(" column ")
-            .append(update.columnId())
-            .append(" offset ")
-            .append(update.nodeOffset());
-      } else if (record instanceof WalRecord.LoadExtension extension) {
-        out.append(" path ").append(extension.path());
+      switch (record) {
+        case null -> {}
+        case WalRecord.TableInsertion insertion ->
+            out.append(" table ")
+                .append(insertion.tableId())
+                .append(" rows ")
+                .append(insertion.numRows());
+        case WalRecord.CopyTable copy -> out.append(" table ").append(copy.tableId());
+        case WalRecord.NodeUpdate update ->
+            out.append(" table ")
+                .append(update.tableId())
+                .append(" column ")
+                .append(update.columnId())
+                .append(" offset ")
+                .append(update.nodeOffset());
+        case WalRecord.LoadExtension extension -> out.append(" path ").append(extension.path());
+        case WalRecord.BeginTransaction _,
+            WalRecord.Commit _,
+            WalRecord.Checkpoint _,
+            WalRecord.CreateCatalogEntry _,
+            WalRecord.CreateIndex _,
+            WalRecord.DropCatalogEntry _,
+            WalRecord.AlterTableEntry _,
+            WalRecord.UpdateSequence _,
+            WalRecord.NodeDeletion _,
+            WalRecord.RelDeletion _,
+            WalRecord.RelDetachDelete _,
+            WalRecord.RelUpdate _ -> {}
       }
       out.append("\n");
     }

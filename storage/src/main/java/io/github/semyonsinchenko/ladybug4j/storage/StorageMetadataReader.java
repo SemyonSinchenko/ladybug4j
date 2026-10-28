@@ -7,6 +7,7 @@ import io.github.semyonsinchenko.ladybug4j.common.compat.ser.Int128;
 import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat.CompressionType;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalTypeUtils;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
@@ -239,20 +240,21 @@ public final class StorageMetadataReader {
     StorageMetadata.StringChunkData stringData = null;
     StorageMetadata.ListChunkData listData = null;
     List<StorageMetadata.ColumnChunkData> structChildren = List.of();
-    switch (type.physicalCode()) {
-      case 20, 21 -> {
+    // readLogicalType has rejected unknown physical codes with a located FormatException.
+    switch (LogicalTypeUtils.physicalByCode(type.physicalCode())) {
+      case STRING, JSON -> {
         StorageMetadata.ColumnChunkData index = readColumnChunkData(reader, header);
         StorageMetadata.ColumnChunkData dictionaryOffset = readColumnChunkData(reader, header);
         StorageMetadata.ColumnChunkData dictionaryData = readColumnChunkData(reader, header);
         stringData = new StorageMetadata.StringChunkData(index, dictionaryOffset, dictionaryData);
       }
-      case 22, 23 -> {
+      case LIST, ARRAY -> {
         StorageMetadata.ColumnChunkData size = readColumnChunkData(reader, header);
         StorageMetadata.ColumnChunkData data = readColumnChunkData(reader, header);
         StorageMetadata.ColumnChunkData offset = readColumnChunkData(reader, header);
         listData = new StorageMetadata.ListChunkData(size, data, offset);
       }
-      case 24 -> {
+      case STRUCT -> {
         long childCount = reader.readVectorCount(MAX_SEGMENTS, 1);
         List<StorageMetadata.ColumnChunkData> children = new ArrayList<>();
         for (long i = 0; i < childCount; i++) {
@@ -260,7 +262,25 @@ public final class StorageMetadataReader {
         }
         structChildren = children;
       }
-      default -> {
+      case ANY,
+          BOOL,
+          INT64,
+          INT32,
+          INT16,
+          INT8,
+          UINT64,
+          UINT32,
+          UINT16,
+          UINT8,
+          INT128,
+          DOUBLE,
+          FLOAT,
+          INTERVAL,
+          INTERNAL_ID,
+          ALP_EXCEPTION_FLOAT,
+          ALP_EXCEPTION_DOUBLE,
+          UINT128,
+          POINTER -> {
         // Fixed-width and opaque payloads carry no child frames.
       }
     }

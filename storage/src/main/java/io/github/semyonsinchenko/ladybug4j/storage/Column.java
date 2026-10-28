@@ -733,7 +733,8 @@ final class Column {
           segment.decodeValues(inSegment, step, out.idOffsets(), bufferRow << 3, 8, false);
           fillTableIds(out.tableIds(), bufferRow, step);
         }
-        default -> throw new IllegalStateException(form + " bodies do not decode into vectors");
+        case STRING, BYTES ->
+            throw new IllegalStateException(form + " bodies do not decode into vectors");
       }
       if (nullable) {
         writeValidity(segment, out, bufferRow, inSegment, step);

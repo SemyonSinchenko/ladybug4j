@@ -84,41 +84,69 @@ final class Capabilities {
 
   private static Classification comparison(
       StageIR ir, StageIR.Node node, PhysicalTypeId type, boolean flat, SpeciesPolicy policy) {
-    switch (type) {
+    return switch (type) {
       case INT64, INT32, INTERNAL_ID -> {
         if (flat) {
-          return batch();
+          yield batch();
         }
         if (!policy.supports(type)) {
-          return new Classification(
+          yield new Classification(
               NodeClass.SCALAR_LANE, "species policy has no vector support for " + type + " lanes");
         }
-        return new Classification(NodeClass.VECTOR_MASKED, type + " lanes, masked tail");
+        yield new Classification(NodeClass.VECTOR_MASKED, type + " lanes, masked tail");
       }
       case BOOL -> {
-        return flat ? batch() : new Classification(NodeClass.VECTOR_MASKED, "64-row value words");
+        yield flat ? batch() : new Classification(NodeClass.VECTOR_MASKED, "64-row value words");
       }
       case STRING -> {
         if (flat) {
-          return batch();
+          yield batch();
         }
         boolean equality =
             switch (node.kernel().implementation()) {
               case EQUALS, NOT_EQUALS -> true;
-              default -> false;
+              case UNIMPLEMENTED,
+                  LESS_THAN,
+                  LESS_THAN_EQUALS,
+                  GREATER_THAN,
+                  GREATER_THAN_EQUALS,
+                  AND,
+                  IS_NOT_NULL,
+                  CONTAINS,
+                  TO_DATE,
+                  AGGREGATE ->
+                  false;
             };
         boolean constant = constantOperand(ir, node, 0) || constantOperand(ir, node, 1);
-        return new Classification(
+        yield new Classification(
             NodeClass.SCALAR_LANE,
             equality && constant
                 ? "string template: length prefilter and byte equality"
                 : "string byte ordering per row");
       }
-      default -> {
-        return new Classification(
+      case ANY,
+          INT16,
+          INT8,
+          UINT64,
+          UINT32,
+          UINT16,
+          UINT8,
+          INT128,
+          DOUBLE,
+          FLOAT,
+          INTERVAL,
+          ALP_EXCEPTION_FLOAT,
+          ALP_EXCEPTION_DOUBLE,
+          UINT128,
+          JSON,
+          LIST,
+          ARRAY,
+          STRUCT,
+          POINTER -> {
+        yield new Classification(
             NodeClass.UNSUPPORTED, "no template for the physical encoding " + type);
       }
-    }
+    };
   }
 
   private static boolean constantOperand(StageIR ir, StageIR.Node node, int input) {

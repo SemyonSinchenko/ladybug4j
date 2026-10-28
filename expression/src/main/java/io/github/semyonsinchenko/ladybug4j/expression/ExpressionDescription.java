@@ -51,7 +51,39 @@ public sealed interface ExpressionDescription {
             case DATE -> value == null || value instanceof Integer;
             case STRING -> value == null || value instanceof Utf8Constant;
             case ANY -> value == null;
-            default -> false;
+            case NODE,
+                REL,
+                RECURSIVE_REL,
+                SERIAL,
+                INT32,
+                INT16,
+                INT8,
+                UINT64,
+                UINT32,
+                UINT16,
+                UINT8,
+                INT128,
+                DOUBLE,
+                FLOAT,
+                TIMESTAMP,
+                TIMESTAMP_SEC,
+                TIMESTAMP_MS,
+                TIMESTAMP_NS,
+                TIMESTAMP_TZ,
+                INTERVAL,
+                DECIMAL,
+                INTERNAL_ID,
+                UINT128,
+                BLOB,
+                LIST,
+                ARRAY,
+                STRUCT,
+                MAP,
+                UNION,
+                POINTER,
+                UUID,
+                JSON ->
+                false;
           };
       if (!typed) {
         throw new IllegalArgumentException(

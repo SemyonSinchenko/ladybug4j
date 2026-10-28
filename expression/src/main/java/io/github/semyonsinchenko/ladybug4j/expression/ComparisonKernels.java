@@ -35,11 +35,31 @@ final class ComparisonKernels implements Kernel {
           case LESS_THAN_EQUALS -> 0b011;
           case GREATER_THAN -> 0b100;
           case GREATER_THAN_EQUALS -> 0b110;
-          default -> throw new IllegalArgumentException(operator + " is not a comparison");
+          case UNIMPLEMENTED, AND, IS_NOT_NULL, CONTAINS, TO_DATE, AGGREGATE ->
+              throw new IllegalArgumentException(operator + " is not a comparison");
         };
     switch (type) {
       case BOOL, INT64, INT32, STRING, INTERNAL_ID -> {}
-      default -> throw new IllegalArgumentException("no comparison kernel for " + type);
+      case ANY,
+          INT16,
+          INT8,
+          UINT64,
+          UINT32,
+          UINT16,
+          UINT8,
+          INT128,
+          DOUBLE,
+          FLOAT,
+          INTERVAL,
+          ALP_EXCEPTION_FLOAT,
+          ALP_EXCEPTION_DOUBLE,
+          UINT128,
+          JSON,
+          LIST,
+          ARRAY,
+          STRUCT,
+          POINTER ->
+          throw new IllegalArgumentException("no comparison kernel for " + type);
     }
   }
 
@@ -54,7 +74,26 @@ final class ComparisonKernels implements Kernel {
       case BOOL -> compareBool(left, right, selection, out);
       case STRING -> compareString(left, right, selection, out);
       case INTERNAL_ID -> compareId(left, right, selection, out);
-      default -> throw new AssertionError(type);
+      case ANY,
+          INT16,
+          INT8,
+          UINT64,
+          UINT32,
+          UINT16,
+          UINT8,
+          INT128,
+          DOUBLE,
+          FLOAT,
+          INTERVAL,
+          ALP_EXCEPTION_FLOAT,
+          ALP_EXCEPTION_DOUBLE,
+          UINT128,
+          JSON,
+          LIST,
+          ARRAY,
+          STRUCT,
+          POINTER ->
+          throw new AssertionError(type);
     }
   }
 

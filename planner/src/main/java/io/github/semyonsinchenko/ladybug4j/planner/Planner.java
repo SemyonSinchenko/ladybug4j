@@ -159,7 +159,46 @@ public final class Planner {
           "DDL";
       case EXPRESSIONS_SCAN -> "subqueries";
       case SEMI_MASKER, ACCUMULATE -> "operator " + type.printName() + " (optimizer rewrites only)";
-      default -> "operator " + type.printName() + " (not emitted by the planner)";
+      case AGGREGATE,
+          ANALYZE,
+          ATTACH_DATABASE,
+          COPY_TO,
+          COUNT_ANTI_EDGE_CHAIN,
+          COUNT_EXTEND_CHAIN,
+          COUNT_REL_TABLE,
+          CROSS_PRODUCT,
+          DETACH_DATABASE,
+          DISTINCT,
+          DUMMY_SCAN,
+          DUMMY_SINK,
+          EMPTY_RESULT,
+          EXPLAIN,
+          EXTEND,
+          EXTENSION,
+          EXPORT_DATABASE,
+          FILTER,
+          FLATTEN,
+          HASH_JOIN,
+          IMPORT_DATABASE,
+          INDEX_LOOK_UP,
+          INTERSECT,
+          LIMIT,
+          MULTIPLICITY_REDUCER,
+          NODE_LABEL_FILTER,
+          NOOP,
+          ORDER_BY,
+          PACKED_EXTEND,
+          PROJECTION,
+          QUERY_PRIMARY_KEY_LOOKUP,
+          REACHABLE_COUNT,
+          REL_DEGREE_TABLE,
+          SCAN_NODE_TABLE,
+          STANDALONE_CALL,
+          TRANSACTION,
+          USE_DATABASE,
+          USE_GRAPH,
+          EXTENSION_CLAUSE ->
+          "operator " + type.printName() + " (not emitted by the planner)";
     };
   }
 

@@ -131,7 +131,8 @@ public final class ScalarFunctions {
       case LESS_THAN_EQUALS -> order <= 0;
       case GREATER_THAN -> order > 0;
       case GREATER_THAN_EQUALS -> order >= 0;
-      default -> throw new IllegalArgumentException(operator + " is not a comparison");
+      case UNIMPLEMENTED, AND, IS_NOT_NULL, CONTAINS, TO_DATE, AGGREGATE ->
+          throw new IllegalArgumentException(operator + " is not a comparison");
     };
   }
 }

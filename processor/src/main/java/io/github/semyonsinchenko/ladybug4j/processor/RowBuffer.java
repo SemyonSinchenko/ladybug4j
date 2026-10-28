@@ -262,7 +262,8 @@ final class RowBuffer implements AutoCloseable {
               case 8 -> out.setLong(i, in.get(NativeLayouts.LE_LONG, row << 3));
               case 4 -> out.setInt(i, in.get(NativeLayouts.LE_INT, row << 2));
               case 2 -> out.setShort(i, in.get(NativeLayouts.LE_SHORT, row << 1));
-              default -> out.setByte(i, in.get(ValueLayout.JAVA_BYTE, row));
+              case 1 -> out.setByte(i, in.get(ValueLayout.JAVA_BYTE, row));
+              default -> throw new IllegalStateException("unsupported fixed width " + column.width);
             }
           }
           copied += (long) column.width * count;
@@ -386,9 +387,11 @@ final class RowBuffer implements AutoCloseable {
             case 8 -> in.get(NativeLayouts.LE_LONG, row << 3);
             case 4 -> in.get(NativeLayouts.LE_INT, row << 2);
             case 2 -> in.get(NativeLayouts.LE_SHORT, row << 1);
-            default -> in.get(ValueLayout.JAVA_BYTE, row);
+            case 1 -> in.get(ValueLayout.JAVA_BYTE, row);
+            default -> throw new IllegalStateException("unsupported fixed width " + c.width);
           };
-      default -> throw new IllegalStateException("column " + column + " is " + c.kind);
+      case STRING, INTERNAL_ID ->
+          throw new IllegalStateException("column " + column + " is " + c.kind);
     };
   }
 

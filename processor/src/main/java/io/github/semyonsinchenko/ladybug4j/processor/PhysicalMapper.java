@@ -138,7 +138,14 @@ public final class PhysicalMapper {
       case LogicalOperator.ScanNodeTable scan -> rejectScan(scan);
       case LogicalOperator.Extend extend -> rejectExtend(extend);
       case LogicalOperator.Accumulate accumulate -> rejectAccumulate(accumulate);
-      default -> {}
+      case LogicalOperator.NodeLabelFilter _,
+          LogicalOperator.Flatten _,
+          LogicalOperator.Filter _,
+          LogicalOperator.Projection _,
+          LogicalOperator.MultiplicityReducer _,
+          LogicalOperator.Limit _,
+          LogicalOperator.DummyScan _,
+          LogicalOperator.EmptyResult _ -> {}
     }
     for (LogicalOperator child : operator.children()) {
       rejectDeferred(child);
@@ -493,7 +500,12 @@ public final class PhysicalMapper {
       case LogicalOperator.Accumulate accumulate -> accumulate(accumulate, layout);
       case LogicalOperator.HashJoin join -> hashJoin(join, layout);
       case LogicalOperator.SemiMasker masker -> semiMasker(masker, layout);
-      default ->
+      case LogicalOperator.Aggregate _,
+          LogicalOperator.Distinct _,
+          LogicalOperator.OrderBy _,
+          LogicalOperator.Intersect _,
+          LogicalOperator.CrossProduct _,
+          LogicalOperator.CountRelTable _ ->
           throw new PlannerInvariantException(
               logical.type() + " reached physical construction after validation");
     };
@@ -1075,7 +1087,7 @@ public final class PhysicalMapper {
           }
           yield -1;
         }
-        default -> -1;
+        case ExpressionDescription.Literal _, ExpressionDescription.Unsupported _ -> -1;
       };
     }
 
@@ -1105,7 +1117,7 @@ public final class PhysicalMapper {
           collectReferences(child, inputs, outputs);
         }
       }
-      default -> {}
+      case ExpressionDescription.Literal _, ExpressionDescription.Unsupported _ -> {}
     }
   }
 
@@ -1234,7 +1246,12 @@ public final class PhysicalMapper {
       case BoundValue.StringValue value
           when type == LogicalTypeId.STRING && code == ColumnPredicate.EQUALS ->
           Optional.of(ColumnPredicate.stringEquals(value.value().copyBytes()));
-      default -> Optional.empty();
+      case BoundValue.Int64Value _,
+          BoundValue.DateValue _,
+          BoundValue.StringValue _,
+          BoundValue.NullValue _,
+          BoundValue.BooleanValue _ ->
+          Optional.empty();
     };
   }
 }

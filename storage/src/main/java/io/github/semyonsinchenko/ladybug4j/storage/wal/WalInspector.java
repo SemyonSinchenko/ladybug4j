@@ -236,30 +236,32 @@ public final class WalInspector {
   }
 
   private static boolean hasOpaqueVector(WalRecord record) {
-    if (record instanceof WalRecord.TableInsertion insertion) {
-      return hasOpaqueVector(insertion.vectors());
-    }
-    if (record instanceof WalRecord.NodeDeletion deletion) {
-      return !deletion.pkVector().decoded();
-    }
-    if (record instanceof WalRecord.NodeUpdate update) {
-      return !update.propertyVector().decoded();
-    }
-    if (record instanceof WalRecord.RelDeletion deletion) {
-      return !deletion.srcNodeVector().decoded()
-          || !deletion.dstNodeVector().decoded()
-          || !deletion.relIdVector().decoded();
-    }
-    if (record instanceof WalRecord.RelDetachDelete deletion) {
-      return !deletion.srcNodeVector().decoded();
-    }
-    if (record instanceof WalRecord.RelUpdate update) {
-      return !update.srcNodeVector().decoded()
-          || !update.dstNodeVector().decoded()
-          || !update.relIdVector().decoded()
-          || !update.propertyVector().decoded();
-    }
-    return false;
+    return switch (record) {
+      case WalRecord.TableInsertion insertion -> hasOpaqueVector(insertion.vectors());
+      case WalRecord.NodeDeletion deletion -> !deletion.pkVector().decoded();
+      case WalRecord.NodeUpdate update -> !update.propertyVector().decoded();
+      case WalRecord.RelDeletion deletion ->
+          !deletion.srcNodeVector().decoded()
+              || !deletion.dstNodeVector().decoded()
+              || !deletion.relIdVector().decoded();
+      case WalRecord.RelDetachDelete deletion -> !deletion.srcNodeVector().decoded();
+      case WalRecord.RelUpdate update ->
+          !update.srcNodeVector().decoded()
+              || !update.dstNodeVector().decoded()
+              || !update.relIdVector().decoded()
+              || !update.propertyVector().decoded();
+      case WalRecord.BeginTransaction _,
+          WalRecord.Commit _,
+          WalRecord.Checkpoint _,
+          WalRecord.CopyTable _,
+          WalRecord.CreateCatalogEntry _,
+          WalRecord.CreateIndex _,
+          WalRecord.DropCatalogEntry _,
+          WalRecord.AlterTableEntry _,
+          WalRecord.UpdateSequence _,
+          WalRecord.LoadExtension _ ->
+          false;
+    };
   }
 
   private static boolean hasOpaqueVector(List<SerializedValueVector> vectors) {

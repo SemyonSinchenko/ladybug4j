@@ -190,7 +190,7 @@ final class Partition {
     return switch (nodeClass) {
       case VECTOR_DENSE, VECTOR_MASKED -> Kind.VECTOR;
       case SCALAR_LANE -> Kind.ISLAND;
-      default -> Kind.BATCH;
+      case VECTOR_GATHER, SCALAR_BATCH, BARRIER, SIDE_EFFECT, UNSUPPORTED -> Kind.BATCH;
     };
   }
 

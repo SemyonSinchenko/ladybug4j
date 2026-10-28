@@ -35,43 +35,290 @@ public final class CastRules {
           switch (target) {
             case INT128, FLOAT, DOUBLE, DECIMAL -> targetCost(target);
             case SERIAL -> 0;
-            default -> UNDEFINED;
+            case ANY,
+                NODE,
+                REL,
+                RECURSIVE_REL,
+                BOOL,
+                INT64,
+                INT32,
+                INT16,
+                INT8,
+                UINT64,
+                UINT32,
+                UINT16,
+                UINT8,
+                DATE,
+                TIMESTAMP,
+                TIMESTAMP_SEC,
+                TIMESTAMP_MS,
+                TIMESTAMP_NS,
+                TIMESTAMP_TZ,
+                INTERVAL,
+                INTERNAL_ID,
+                UINT128,
+                STRING,
+                BLOB,
+                LIST,
+                ARRAY,
+                STRUCT,
+                MAP,
+                UNION,
+                POINTER,
+                UUID,
+                JSON ->
+                UNDEFINED;
           };
       case INT32 ->
           switch (target) {
             case SERIAL, INT64, INT128, FLOAT, DOUBLE, DECIMAL -> targetCost(target);
-            default -> UNDEFINED;
+            case ANY,
+                NODE,
+                REL,
+                RECURSIVE_REL,
+                BOOL,
+                INT32,
+                INT16,
+                INT8,
+                UINT64,
+                UINT32,
+                UINT16,
+                UINT8,
+                DATE,
+                TIMESTAMP,
+                TIMESTAMP_SEC,
+                TIMESTAMP_MS,
+                TIMESTAMP_NS,
+                TIMESTAMP_TZ,
+                INTERVAL,
+                INTERNAL_ID,
+                UINT128,
+                STRING,
+                BLOB,
+                LIST,
+                ARRAY,
+                STRUCT,
+                MAP,
+                UNION,
+                POINTER,
+                UUID,
+                JSON ->
+                UNDEFINED;
           };
       case INT16 ->
           switch (target) {
             case SERIAL, INT32, INT64, INT128, FLOAT, DOUBLE, DECIMAL -> targetCost(target);
-            default -> UNDEFINED;
+            case ANY,
+                NODE,
+                REL,
+                RECURSIVE_REL,
+                BOOL,
+                INT16,
+                INT8,
+                UINT64,
+                UINT32,
+                UINT16,
+                UINT8,
+                DATE,
+                TIMESTAMP,
+                TIMESTAMP_SEC,
+                TIMESTAMP_MS,
+                TIMESTAMP_NS,
+                TIMESTAMP_TZ,
+                INTERVAL,
+                INTERNAL_ID,
+                UINT128,
+                STRING,
+                BLOB,
+                LIST,
+                ARRAY,
+                STRUCT,
+                MAP,
+                UNION,
+                POINTER,
+                UUID,
+                JSON ->
+                UNDEFINED;
           };
       case INT8 ->
           switch (target) {
             case SERIAL, INT16, INT32, INT64, INT128, FLOAT, DOUBLE, DECIMAL -> targetCost(target);
-            default -> UNDEFINED;
+            case ANY,
+                NODE,
+                REL,
+                RECURSIVE_REL,
+                BOOL,
+                INT8,
+                UINT64,
+                UINT32,
+                UINT16,
+                UINT8,
+                DATE,
+                TIMESTAMP,
+                TIMESTAMP_SEC,
+                TIMESTAMP_MS,
+                TIMESTAMP_NS,
+                TIMESTAMP_TZ,
+                INTERVAL,
+                INTERNAL_ID,
+                UINT128,
+                STRING,
+                BLOB,
+                LIST,
+                ARRAY,
+                STRUCT,
+                MAP,
+                UNION,
+                POINTER,
+                UUID,
+                JSON ->
+                UNDEFINED;
           };
       case UINT64 ->
           switch (target) {
             case INT128, FLOAT, DOUBLE, DECIMAL -> targetCost(target);
-            default -> UNDEFINED;
+            case ANY,
+                NODE,
+                REL,
+                RECURSIVE_REL,
+                SERIAL,
+                BOOL,
+                INT64,
+                INT32,
+                INT16,
+                INT8,
+                UINT64,
+                UINT32,
+                UINT16,
+                UINT8,
+                DATE,
+                TIMESTAMP,
+                TIMESTAMP_SEC,
+                TIMESTAMP_MS,
+                TIMESTAMP_NS,
+                TIMESTAMP_TZ,
+                INTERVAL,
+                INTERNAL_ID,
+                UINT128,
+                STRING,
+                BLOB,
+                LIST,
+                ARRAY,
+                STRUCT,
+                MAP,
+                UNION,
+                POINTER,
+                UUID,
+                JSON ->
+                UNDEFINED;
           };
       case INT128 ->
           switch (target) {
             case FLOAT, DOUBLE, DECIMAL -> targetCost(target);
-            default -> UNDEFINED;
+            case ANY,
+                NODE,
+                REL,
+                RECURSIVE_REL,
+                SERIAL,
+                BOOL,
+                INT64,
+                INT32,
+                INT16,
+                INT8,
+                UINT64,
+                UINT32,
+                UINT16,
+                UINT8,
+                INT128,
+                DATE,
+                TIMESTAMP,
+                TIMESTAMP_SEC,
+                TIMESTAMP_MS,
+                TIMESTAMP_NS,
+                TIMESTAMP_TZ,
+                INTERVAL,
+                INTERNAL_ID,
+                UINT128,
+                STRING,
+                BLOB,
+                LIST,
+                ARRAY,
+                STRUCT,
+                MAP,
+                UNION,
+                POINTER,
+                UUID,
+                JSON ->
+                UNDEFINED;
           };
       case UINT32 ->
           switch (target) {
             case SERIAL, INT64, INT128, UINT64, FLOAT, DOUBLE, DECIMAL -> targetCost(target);
-            default -> UNDEFINED;
+            case ANY,
+                NODE,
+                REL,
+                RECURSIVE_REL,
+                BOOL,
+                INT32,
+                INT16,
+                INT8,
+                UINT32,
+                UINT16,
+                UINT8,
+                DATE,
+                TIMESTAMP,
+                TIMESTAMP_SEC,
+                TIMESTAMP_MS,
+                TIMESTAMP_NS,
+                TIMESTAMP_TZ,
+                INTERVAL,
+                INTERNAL_ID,
+                UINT128,
+                STRING,
+                BLOB,
+                LIST,
+                ARRAY,
+                STRUCT,
+                MAP,
+                UNION,
+                POINTER,
+                UUID,
+                JSON ->
+                UNDEFINED;
           };
       case UINT16 ->
           switch (target) {
             case INT32, SERIAL, INT64, INT128, UINT32, UINT64, FLOAT, DOUBLE, DECIMAL ->
                 targetCost(target);
-            default -> UNDEFINED;
+            case ANY,
+                NODE,
+                REL,
+                RECURSIVE_REL,
+                BOOL,
+                INT16,
+                INT8,
+                UINT16,
+                UINT8,
+                DATE,
+                TIMESTAMP,
+                TIMESTAMP_SEC,
+                TIMESTAMP_MS,
+                TIMESTAMP_NS,
+                TIMESTAMP_TZ,
+                INTERVAL,
+                INTERNAL_ID,
+                UINT128,
+                STRING,
+                BLOB,
+                LIST,
+                ARRAY,
+                STRUCT,
+                MAP,
+                UNION,
+                POINTER,
+                UUID,
+                JSON ->
+                UNDEFINED;
           };
       case UINT8 ->
           switch (target) {
@@ -87,7 +334,33 @@ public final class CastRules {
                 DOUBLE,
                 DECIMAL ->
                 targetCost(target);
-            default -> UNDEFINED;
+            case ANY,
+                NODE,
+                REL,
+                RECURSIVE_REL,
+                BOOL,
+                INT8,
+                UINT8,
+                DATE,
+                TIMESTAMP,
+                TIMESTAMP_SEC,
+                TIMESTAMP_MS,
+                TIMESTAMP_NS,
+                TIMESTAMP_TZ,
+                INTERVAL,
+                INTERNAL_ID,
+                UINT128,
+                STRING,
+                BLOB,
+                LIST,
+                ARRAY,
+                STRUCT,
+                MAP,
+                UNION,
+                POINTER,
+                UUID,
+                JSON ->
+                UNDEFINED;
           };
       case FLOAT -> target == DOUBLE ? targetCost(target) : UNDEFINED;
       case DECIMAL -> target == FLOAT || target == DOUBLE ? targetCost(target) : UNDEFINED;
@@ -97,14 +370,63 @@ public final class CastRules {
       case LIST -> target == ARRAY ? targetCost(target) : UNDEFINED;
       case ARRAY -> target == LIST ? targetCost(target) : UNDEFINED;
       case JSON -> castFromString(target);
-      default -> UNDEFINED;
+      case ANY,
+          NODE,
+          REL,
+          RECURSIVE_REL,
+          BOOL,
+          DOUBLE,
+          TIMESTAMP,
+          INTERVAL,
+          INTERNAL_ID,
+          UINT128,
+          STRING,
+          BLOB,
+          STRUCT,
+          MAP,
+          UNION,
+          POINTER,
+          UUID ->
+          UNDEFINED;
     };
   }
 
   private static int castFromString(LogicalTypeId input) {
     return switch (input) {
       case BLOB, INTERNAL_ID, NODE, REL, RECURSIVE_REL -> UNDEFINED;
-      default -> targetCost(STRING);
+      case ANY,
+          SERIAL,
+          BOOL,
+          INT64,
+          INT32,
+          INT16,
+          INT8,
+          UINT64,
+          UINT32,
+          UINT16,
+          UINT8,
+          INT128,
+          DOUBLE,
+          FLOAT,
+          DATE,
+          TIMESTAMP,
+          TIMESTAMP_SEC,
+          TIMESTAMP_MS,
+          TIMESTAMP_NS,
+          TIMESTAMP_TZ,
+          INTERVAL,
+          DECIMAL,
+          UINT128,
+          STRING,
+          LIST,
+          ARRAY,
+          STRUCT,
+          MAP,
+          UNION,
+          POINTER,
+          UUID,
+          JSON ->
+          targetCost(STRING);
     };
   }
 
@@ -120,7 +442,29 @@ public final class CastRules {
       case TIMESTAMP -> 120;
       case STRING -> 149;
       case JSON, STRUCT, MAP, ARRAY, LIST, UNION -> 160;
-      default -> 110;
+      case ANY,
+          NODE,
+          REL,
+          RECURSIVE_REL,
+          BOOL,
+          INT8,
+          UINT64,
+          UINT32,
+          UINT16,
+          UINT8,
+          FLOAT,
+          DATE,
+          TIMESTAMP_SEC,
+          TIMESTAMP_MS,
+          TIMESTAMP_NS,
+          TIMESTAMP_TZ,
+          INTERVAL,
+          INTERNAL_ID,
+          UINT128,
+          BLOB,
+          POINTER,
+          UUID ->
+          110;
     };
   }
 
@@ -190,7 +534,42 @@ public final class CastRules {
     return switch (id) {
       case ANY -> 0;
       case STRING -> 2;
-      default -> -1;
+      case NODE,
+          REL,
+          RECURSIVE_REL,
+          SERIAL,
+          BOOL,
+          INT64,
+          INT32,
+          INT16,
+          INT8,
+          UINT64,
+          UINT32,
+          UINT16,
+          UINT8,
+          INT128,
+          DOUBLE,
+          FLOAT,
+          DATE,
+          TIMESTAMP,
+          TIMESTAMP_SEC,
+          TIMESTAMP_MS,
+          TIMESTAMP_NS,
+          TIMESTAMP_TZ,
+          INTERVAL,
+          DECIMAL,
+          INTERNAL_ID,
+          UINT128,
+          BLOB,
+          LIST,
+          ARRAY,
+          STRUCT,
+          MAP,
+          UNION,
+          POINTER,
+          UUID,
+          JSON ->
+          -1;
     };
   }
 
@@ -198,14 +577,72 @@ public final class CastRules {
     return switch (id) {
       case INT64, INT32, INT16, INT8, UINT64, UINT32, UINT16, UINT8, INT128, UINT128, SERIAL ->
           true;
-      default -> false;
+      case ANY,
+          NODE,
+          REL,
+          RECURSIVE_REL,
+          BOOL,
+          DOUBLE,
+          FLOAT,
+          DATE,
+          TIMESTAMP,
+          TIMESTAMP_SEC,
+          TIMESTAMP_MS,
+          TIMESTAMP_NS,
+          TIMESTAMP_TZ,
+          INTERVAL,
+          DECIMAL,
+          INTERNAL_ID,
+          STRING,
+          BLOB,
+          LIST,
+          ARRAY,
+          STRUCT,
+          MAP,
+          UNION,
+          POINTER,
+          UUID,
+          JSON ->
+          false;
     };
   }
 
   private static boolean isUnsigned(LogicalTypeId id) {
     return switch (id) {
       case UINT64, UINT32, UINT16, UINT8, UINT128 -> true;
-      default -> false;
+      case ANY,
+          NODE,
+          REL,
+          RECURSIVE_REL,
+          SERIAL,
+          BOOL,
+          INT64,
+          INT32,
+          INT16,
+          INT8,
+          INT128,
+          DOUBLE,
+          FLOAT,
+          DATE,
+          TIMESTAMP,
+          TIMESTAMP_SEC,
+          TIMESTAMP_MS,
+          TIMESTAMP_NS,
+          TIMESTAMP_TZ,
+          INTERVAL,
+          DECIMAL,
+          INTERNAL_ID,
+          STRING,
+          BLOB,
+          LIST,
+          ARRAY,
+          STRUCT,
+          MAP,
+          UNION,
+          POINTER,
+          UUID,
+          JSON ->
+          false;
     };
   }
 
@@ -217,7 +654,40 @@ public final class CastRules {
           case UINT16 -> INT32;
           case UINT32 -> INT64;
           case UINT64 -> INT128;
-          default -> null;
+          case ANY,
+              NODE,
+              REL,
+              RECURSIVE_REL,
+              SERIAL,
+              BOOL,
+              INT64,
+              INT32,
+              INT16,
+              INT8,
+              INT128,
+              DOUBLE,
+              FLOAT,
+              DATE,
+              TIMESTAMP,
+              TIMESTAMP_SEC,
+              TIMESTAMP_MS,
+              TIMESTAMP_NS,
+              TIMESTAMP_TZ,
+              INTERVAL,
+              DECIMAL,
+              INTERNAL_ID,
+              UINT128,
+              STRING,
+              BLOB,
+              LIST,
+              ARRAY,
+              STRUCT,
+              MAP,
+              UNION,
+              POINTER,
+              UUID,
+              JSON ->
+              null;
         };
     if (unsignedToSigned == null) {
       return DOUBLE;
@@ -235,7 +705,38 @@ public final class CastRules {
       case TIMESTAMP -> 53;
       case TIMESTAMP_TZ -> 54;
       case TIMESTAMP_NS -> 55;
-      default -> 0;
+      case ANY,
+          NODE,
+          REL,
+          RECURSIVE_REL,
+          SERIAL,
+          BOOL,
+          INT64,
+          INT32,
+          INT16,
+          INT8,
+          UINT64,
+          UINT32,
+          UINT16,
+          UINT8,
+          INT128,
+          DOUBLE,
+          FLOAT,
+          INTERVAL,
+          DECIMAL,
+          INTERNAL_ID,
+          UINT128,
+          STRING,
+          BLOB,
+          LIST,
+          ARRAY,
+          STRUCT,
+          MAP,
+          UNION,
+          POINTER,
+          UUID,
+          JSON ->
+          0;
     };
   }
 }

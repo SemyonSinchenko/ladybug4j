@@ -436,7 +436,7 @@ public final class StageIR {
     boolean nullable =
         switch (kernel.nullRule()) {
           case NEVER_NULL_INPUT_SENSITIVE -> false;
-          default -> anyNullable(node, nodes);
+          case PROPAGATE, THREE_VALUED_AND, IGNORE_NULLS -> anyNullable(node, nodes);
         };
     if (kernel.nullRule() != NullRule.IGNORE_NULLS && nullable != node.nullable()) {
       throw invariant(name(node) + " records nullable=" + node.nullable());
@@ -631,7 +631,27 @@ public final class StageIR {
       case INT32 -> SlotType.INT;
       case BOOL -> SlotType.BOOLEAN;
       case STRING -> SlotType.UTF8;
-      default -> null;
+      case ANY,
+          INT16,
+          INT8,
+          UINT64,
+          UINT32,
+          UINT16,
+          UINT8,
+          INT128,
+          DOUBLE,
+          FLOAT,
+          INTERVAL,
+          INTERNAL_ID,
+          ALP_EXCEPTION_FLOAT,
+          ALP_EXCEPTION_DOUBLE,
+          UINT128,
+          JSON,
+          LIST,
+          ARRAY,
+          STRUCT,
+          POINTER ->
+          null;
     };
   }
 

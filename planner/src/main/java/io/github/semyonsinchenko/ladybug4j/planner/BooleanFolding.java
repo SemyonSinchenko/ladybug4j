@@ -29,7 +29,8 @@ public final class BooleanFolding {
       return switch (literal.value()) {
         case BoundValue.BooleanValue bool -> bool.value() ? Value.TRUE : Value.FALSE;
         case BoundValue.NullValue ignored -> Value.NULL;
-        default -> Value.UNKNOWN;
+        case BoundValue.Int64Value _, BoundValue.DateValue _, BoundValue.StringValue _ ->
+            Value.UNKNOWN;
       };
     }
     return switch (predicate.expressionType()) {
@@ -46,7 +47,30 @@ public final class BooleanFolding {
       }
       case AND -> combine(predicate, Value.FALSE, Value.TRUE);
       case OR -> combine(predicate, Value.TRUE, Value.FALSE);
-      default -> Value.UNKNOWN;
+      case XOR,
+          EQUALS,
+          NOT_EQUALS,
+          GREATER_THAN,
+          GREATER_THAN_EQUALS,
+          LESS_THAN,
+          LESS_THAN_EQUALS,
+          IS_NULL,
+          IS_NOT_NULL,
+          PROPERTY,
+          LITERAL,
+          STAR,
+          VARIABLE,
+          PATH,
+          PATTERN,
+          PARAMETER,
+          FUNCTION,
+          AGGREGATE_FUNCTION,
+          SUBQUERY,
+          CASE_ELSE,
+          GRAPH,
+          LAMBDA,
+          INVALID ->
+          Value.UNKNOWN;
     };
   }
 
