@@ -108,7 +108,7 @@ Retention SHALL detect duplicate candidates through a fingerprint computed once 
 
 #### Scenario: Canonical retention unchanged
 - **WHEN** every benchmark query graph is enumerated with canonical retention
-- **THEN** the plan lists and truncation counts equal the stage-13 results
+- **THEN** the plan lists and truncation counts equal the results of retention by structural comparison alone
 
 ### Requirement: Public plan assembly
 The planner SHALL provide a public entry point that completes a bound statement from one chosen plan per query graph. It combines them in collection order with cross products, applies the leftover conjuncts, plans the native projection body, and validates the result at the planner-output checkpoint. A graph plan that does not cover its query graph, or that applies the wrong conjuncts, MUST be rejected. An empty result SHALL stand only for the whole plan of a query graph that binds no table.

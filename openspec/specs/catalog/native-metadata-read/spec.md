@@ -3,7 +3,7 @@
 ## Purpose
 
 Defines read-only decoding of Ladybug v0.21.1 (storage-version-47) catalog and
-storage-manager metadata needed to locate the benchmark schema's node tables,
+storage-manager metadata needed to locate a database's node tables,
 properties, relationships, and indexes, without implying DDL mutation, catalog
 transactions, recovery, or any column-payload reading.
 
@@ -91,7 +91,7 @@ The system SHALL decode relationship-group entries with both endpoint multiplici
 - **THEN** validation fails with a deterministic reference diagnostic before snapshot publication
 
 ### Requirement: Benchmark logical type decoding
-The system SHALL decode the version-47 logical-type frame (logical type ID, physical type, type category, and extra type information) for the benchmark schema types `INT64`, `STRING`, and `DATE` as concrete metadata-only types, and `TIMESTAMP` as a parsed frame with explicit value-unsupported status. A physical type that contradicts its logical type MUST fail deterministically.
+The system SHALL decode the version-47 logical-type frame (logical type ID, physical type, type category, and extra type information) for the baseline types `INT64`, `STRING`, and `DATE` as concrete metadata-only types, and `TIMESTAMP` as a parsed frame with explicit value-unsupported status. A physical type that contradicts its logical type MUST fail deterministically.
 
 #### Scenario: Benchmark types are identified
 - **WHEN** fixture entries declare `INT64`, `STRING`, `DATE`, and `TIMESTAMP` properties
@@ -124,7 +124,7 @@ The system SHALL decode index entries with their index type name, target table I
 - **THEN** the snapshot reports an empty index set rather than an error or a placeholder entry
 
 ### Requirement: On-disk entry-kind coverage
-The system SHALL consume the exact frame of every entry kind version 47 can persist, so decoding always advances by whole entries. Kinds whose semantics are outside the benchmark path SHALL be decoded at frame level, published as entries with explicit support status, and MUST NOT claim implemented semantics.
+The system SHALL consume the exact frame of every entry kind version 47 can persist, so decoding always advances by whole entries. Kinds whose semantics are not yet implemented SHALL be decoded at frame level, published as entries with explicit support status, and MUST NOT claim implemented semantics.
 
 #### Scenario: Sequence and graph entries are consumed
 - **WHEN** a fixture catalog contains sequence and graph entries beside the benchmark tables

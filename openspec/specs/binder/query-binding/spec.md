@@ -140,7 +140,7 @@ String literals SHALL bind to validated immutable UTF-8 constants interned by on
 - **THEN** both bound constants reference the same immutable pooled constant
 
 ### Requirement: Function registry descriptors
-The function registry SHALL expose scalar, aggregate, and table descriptor families by upper-cased native name. Each resolved overload SHALL declare parameter and return types, null rule, determinism, side effects, error behavior, a scalar implementation identity, vector capability, and a codegen ABI version. Table functions MUST remain an explicit placeholder.
+The function registry SHALL expose scalar, aggregate, and table descriptor families by upper-cased native name. Each resolved overload SHALL declare parameter and return types, null rule, determinism, side effects, error behavior, a scalar implementation identity, vector capability, and a codegen ABI version. Table functions SHALL be explicit placeholders until a change implements them; a placeholder table function fails with the stable unsupported-feature diagnostic.
 
 #### Scenario: Resolved overload metadata
 - **WHEN** `CONTAINS(STRING, STRING)` is resolved
@@ -170,7 +170,7 @@ Scalar overloads SHALL resolve by native cast-cost matching and tie-breaking; ag
 - **THEN** binding fails with the stable unsupported-feature diagnostic for casts
 
 ### Requirement: Benchmark functions and operators
-The registry SHALL implement `EQUALS`, `NOT_EQUALS`, `LESS_THAN`, `LESS_THAN_EQUALS`, `GREATER_THAN`, `GREATER_THAN_EQUALS` for the benchmark types, three-valued `AND`, `CONTAINS`, `IS_NOT_NULL`, `DATE` string conversion, `COUNT`, `COUNT(DISTINCT)`, and `COUNT_STAR`, each with a scalar implementation matching native semantics. Other parsed operators MUST fail as explicit unsupported features.
+The registry SHALL implement `EQUALS`, `NOT_EQUALS`, `LESS_THAN`, `LESS_THAN_EQUALS`, `GREATER_THAN`, `GREATER_THAN_EQUALS` for the supported types (`INTERNAL_ID`, `BOOL`, `INT64`, `STRING`, `DATE`), three-valued `AND`, `CONTAINS`, `IS_NOT_NULL`, `DATE` string conversion, `COUNT`, `COUNT(DISTINCT)`, and `COUNT_STAR`, each with a scalar implementation matching native semantics. Other parsed operators MUST fail as explicit unsupported features.
 
 #### Scenario: Three-valued AND
 - **WHEN** the `AND` implementation evaluates every combination of true, false, and null
@@ -288,13 +288,63 @@ A bound statement SHALL record the catalog snapshot identity and the function re
 - **WHEN** a bound statement is checked against a snapshot with a different identity
 - **THEN** the check fails with a stable diagnostic and nothing executes
 
-### Requirement: Native differential validation
-Binding outcomes SHALL be differential-tested against the released Ladybug `v0.21.1` library on the benchmark fixture database: accept/reject agreement, exact error text, and output column names and types, covering nulls, Unicode constants, dates, aggregate aliases, and all 30 benchmark queries.
+### Requirement: Binder compatibility corpus
+Binding outcomes SHALL be checked against expectations captured from the released Ladybug `v0.21.1` library and committed with provenance: accept/reject agreement, exact error text, and output column names and types, covering nulls, Unicode constants, dates, aggregate aliases, and the LDBC regression queries. Binding semantics that do not depend on native text SHALL additionally be pinned by self-contained unit tests. No test run by `check` SHALL invoke the native library.
 
-#### Scenario: Benchmark columns match native
-- **WHEN** each of the 30 benchmark queries is executed by the oracle and bound by Ladybug4j
-- **THEN** column names and logical types are identical
+#### Scenario: Regression columns match captured native expectations
+- **WHEN** each LDBC regression query is bound by Ladybug4j
+- **THEN** column names and logical types equal the committed captured native expectations
 
 #### Scenario: Oracle corpus coverage
 - **WHEN** the binder corpus check runs
 - **THEN** every supported function, every native binder error template in scope, and every unsupported feature identity has at least one corpus entry
+
+### Requirement: Match normalization
+Consecutive `MATCH` clauses SHALL merge into one. The match predicate SHALL AND, in order, internal-ID equalities of rewritten self-loops, one `EQUALS` per inline property, then `WHERE`, each new predicate as the left operand. When a projection aggregates, grouping keys SHALL be every non-aggregate item extended by pattern internal IDs. Duplicate result column names SHALL be allowed.
+
+#### Scenario: Merged matches
+- **WHEN** `MATCH (p:Person)-[:studyAt]->(o:Organisation), (p)-[:hasInterest]->(t:Tag) WHERE o.name = "Indian_Institute_of_Science" RETURN t.name, COUNT(*) AS tag_count ORDER BY tag_count DESC LIMIT 1` is bound
+- **THEN** the columns are `t.name:STRING, tag_count:INT64`
+
+### Requirement: Post-binding rewrites
+After binding, the native `BoundStatementRewriter` steps SHALL run: label pruning by relationship connectivity (a pattern left with no tables plans to an empty result) and `ANY`-to-`STRING` resolution of projected untyped `NULL`. Every node and relationship reference reachable from the bound statement MUST carry the final pattern state.
+
+#### Scenario: Final pattern state
+- **WHEN** a bound LDBC regression statement is audited
+- **THEN** every reference reflects variable reuse, the self-loop rewrite, and label pruning
+
+### Requirement: Nullability rules
+Nullability SHALL never change native typing. Properties and null literals are nullable; pattern internal IDs, non-null literals, `IS_NOT_NULL`, `COUNT`, and `COUNT_STAR` are not; comparisons, `CONTAINS`, `TO_DATE`, and `AND` are nullable when an input is.
+
+#### Scenario: Count is non-null
+- **WHEN** `MATCH (p:Person) RETURN COUNT(p.ID) > 0 AS liked, COUNT(*)` is bound
+- **THEN** the columns are `liked:BOOL, COUNT_STAR():INT64` and `COUNT_STAR()` is non-nullable
+
+### Requirement: Bind-time constant folding
+Constant expressions SHALL fold at bind time through the scalar functions, consuming one unique-name ID for the folded literal, which keeps the original rendering as its alias. `AND` with a boolean-literal operand SHALL simplify first, as native does.
+
+#### Scenario: Folded columns
+- **WHEN** `RETURN "abc" CONTAINS "b" AS found, 1 < 2, true AND NULL` is bound
+- **THEN** the columns are `found:BOOL, LESS_THAN(1,2):BOOL, :BOOL`
+
+### Requirement: Registry version pinning
+Comparisons and `COUNT` SHALL register every native overload, with overloads over unsupported types marked `UNIMPLEMENTED`. A committed native function-name list SHALL separate natively known functions (`LBJ-function-unsupported-builtin`) from unknown ones (native catalog message). `FunctionRegistry.VERSION` SHALL be pinned together with a fingerprint of every descriptor and the name list, so any registry change fails the build until the version changes. Verifying the name list MUST NOT need the `ladybug/` checkout.
+
+#### Scenario: Known but unsupported function
+- **WHEN** `MATCH (p:Person) RETURN lower(p.firstName)` is bound
+- **THEN** it fails with `LBJ-function-unsupported-builtin`
+
+#### Scenario: Unbumped change
+- **WHEN** a descriptor changes without a version bump
+- **THEN** `./gradlew check` fails
+
+### Requirement: Unsupported binder categories
+Unsupported constructs SHALL bind their children first, so that a native error inside them takes precedence, then fail with: `LBJ-binder-unsupported-expressions` (`OR`, `XOR`, `NOT`, `IS NULL`, `STARTS WITH`, `ENDS WITH`, `NULL` row count); `LBJ-binder-unsupported-literals` (DOUBLE, INT128, UINT128); `LBJ-binder-unsupported-casts` (implicit runtime casts, non-constant `DATE`); `LBJ-binder-unsupported-types` (`TIMESTAMP` operations, node and relationship projections); `LBJ-binder-unsupported-patterns` (several inline properties on one pattern, partitioned tables, attached-database relationship types); `LBJ-binder-recursive-path`. A change that implements one of these constructs removes it from this list through its spec delta.
+
+#### Scenario: Implicit cast
+- **WHEN** `MATCH (p:Person) WHERE p.ID = "1" RETURN p.ID` is bound
+- **THEN** it fails with `LBJ-binder-unsupported-casts`
+
+#### Scenario: Two inline properties
+- **WHEN** `MATCH (p:Person {firstName: "Ann", lastName: "Lee"}) RETURN p.ID` is bound
+- **THEN** it fails with `LBJ-binder-unsupported-patterns`

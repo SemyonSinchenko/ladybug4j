@@ -289,11 +289,11 @@ A vector path for hashing node internal-ID keys SHALL produce hashes equal to th
 - **WHEN** the running machine's architecture, JDK feature release, or preferred vector size differs from every measured machine
 - **THEN** the vector hash path is off by default
 
-### Requirement: Benchmark generated-stage acceptance
-Every expression-stage region of the 30 benchmark plans that evaluates an expression and whose nodes are all supported SHALL run as a generated stage in eager mode. Every executable benchmark plan fragment SHALL return the scalar and row reference results, and every native-oracle query SHALL return the native result, with code generation enabled.
+### Requirement: Generated-stage regression coverage
+Every expression-stage region of the LDBC regression plans that evaluates an expression and whose nodes are all supported SHALL run as a generated stage in eager mode. Every executable regression plan fragment SHALL return the scalar and row reference results, and every query of the compatibility suite SHALL return its captured native result, with code generation enabled. The LDBC regression plans are a regression set, not an acceptance target.
 
-#### Scenario: Benchmark regions are generated
-- **WHEN** the benchmark plan fragments that map are executed in eager and verification modes on the benchmark fixture database
+#### Scenario: Regression regions are generated
+- **WHEN** the regression plan fragments that map are executed in eager and verification modes on the benchmark fixture database
 - **THEN** every eligible region reports generated execution, each other region reports `EMPTY` or its fallback reason, and every result multiset equals the scalar and row reference results
 
 #### Scenario: Native oracle queries

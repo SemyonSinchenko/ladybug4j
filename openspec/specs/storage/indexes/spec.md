@@ -357,6 +357,10 @@ The fixture manifest SHALL record the released v0.21.1 oracle asset URL and SHA-
 - **WHEN** a fixture file differs from its manifest hash
 - **THEN** verification fails before any index test uses it
 
+#### Scenario: Key edge cases covered
+- **WHEN** fixture coverage is checked
+- **THEN** the corpus includes negative and minimum `INT64` ART keys, `0x01`-escaped string keys, a one-key tree, and a multi-page ART
+
 ### Requirement: Index placeholder boundary
 Index DDL, index insert/delete/update, checkpoint serialization, extension indexes, composite keys outside the accepted matrix, WAL index replay, and unsupported native layouts SHALL remain deterministic placeholders that fail with the stable unsupported-feature diagnostic before reading pages or allocating durable state.
 
@@ -371,3 +375,35 @@ Index DDL, index insert/delete/update, checkpoint serialization, extension index
 #### Scenario: Composite or extension index is a placeholder
 - **WHEN** an index declares multiple keys, an extension definition, or WAL replay state
 - **THEN** it remains inspectable but unavailable, and any lookup request fails before reading index content
+
+#### Scenario: Single DDL entry point
+- **WHEN** index creation or drop is requested
+- **THEN** it fails through `CatalogDdl` (`LBJ-catalog-ddl`) and storage exposes no second DDL entry point
+
+### Requirement: Accepted index key matrix
+The builtin `_PK` `HASH` index over `INT64` SHALL be read natively (`F2-HASH`) and be rebuildable; `_PK` `HASH` over `STRING` or `DATE` (physical `INT32`) SHALL be rebuild-only; secondary `ART` over `STRING`, `DATE`, or `INT64` SHALL support equality and range lookups natively (`F2-ART`) and by rebuild. Other key codes, composite keys, extension indexes, and unestablished layouts SHALL be unavailable (`SCAN`).
+
+#### Scenario: String primary key
+- **WHEN** a `STRING` primary hash index is first used
+- **THEN** it is `REBUILT` and native hash pages are not read
+
+### Requirement: Honest effective mode
+`effectiveMode` SHALL become `NATIVE` or `REBUILT` only after the load or rebuild completes, and SHALL be `SCAN` with the planned-path reason before first use. A denied rebuild, including one that exceeds the Java array limit, SHALL end in `SCAN` with the reason. A lookup on an index that ended in `SCAN` MUST fail with `UnsupportedFeatureException`, never report a miss.
+
+#### Scenario: Before first use
+- **WHEN** a descriptor is read before any lookup
+- **THEN** `plannedMode` is `NATIVE` or `REBUILT` and `effectiveMode` is `SCAN`
+
+### Requirement: Index store lifetime and concurrency
+First use SHALL load or rebuild under the slot's load lock; waiters SHALL time out after a bounded wait (`DEFAULT_LOAD_WAIT`) with a deterministic failure, and reads of a loaded index MUST NOT wait. Interruption, cancellation, pending-artifact refusal, lock timeout, or resource failure SHALL leave the slot retryable; only a `FormatException` SHALL mark it failed. A WAL or shadow file appearing after open SHALL make the load refuse. Returned indexes are borrowed and have no `close()`; reads after store close fail with `IllegalStateException`. `IndexStore.close()` SHALL close every slot even if one fails.
+
+#### Scenario: Interrupted load retries
+- **WHEN** a load is interrupted and then retried
+- **THEN** the retry loads normally
+
+### Requirement: Lookup caller errors
+An unknown index name or an over-long probe key SHALL throw `IllegalArgumentException` without affecting the index; a range lookup on an index without range support, a placeholder, or a `SCAN` fallback MUST fail with `UnsupportedFeatureException` before reading index content.
+
+#### Scenario: Unknown name
+- **WHEN** a secondary lookup names a missing index
+- **THEN** it throws `IllegalArgumentException`

@@ -2,9 +2,24 @@
 
 ## Purpose and current state
 
-Ladybug4j is a research prototype for a read-only Java reimplementation of selected Ladybug behavior, plus an experiment in query-specific Vector API code generation. It is not a production database yet.
+Ladybug4j is a read-only Java library for Ladybug databases. It aims at feature parity with the read path of the pinned C++ Ladybug (`v0.21.1`, storage version 47) and ships a companion Python package (`python/`) that embeds the JVM, offers a TUI, and returns Arrow results. Query-specific Vector API code generation is one execution backend; it must earn its place through measurements and is not the project's goal in itself.
 
-As of 2026-10-27, OpenSpec stages 01–20 are implemented and archived: baseline/tooling, native-shaped contracts, F0 format read, W0 WAL inspection, the vector memory model, catalog, node columns, byte-string kernels, CSR relationships, indexes, Cypher parser, binder/functions, the logical planner, plan representation for optimization, vector-memory hot paths, native read paths, the graph-aware optimizer, the scalar expression engine, the physical pipeline runtime, and ID-keyed hash join with semi masks. Read-only queries built from streaming operators (node scans, primary-key lookups, CSR extends, filters, projections, flatten, skip/limit, flat-column accumulate), inner hash joins on node internal IDs, and node-key semi masks execute end to end through the `main` `Database`/`Connection` API with morsel-driven workers; hash joins on other keys or of other join types, intersect, aggregates, distinct, order-by, unflat accumulates, and the other deferred operators fail at mapping with stable diagnostics. Stage 21 (generated SIMD stages) is implemented and pending archive: every expression-stage region (adjacent filters and projections) is lowered after mapping to typed stage IR, classified, partitioned into Vector API blocks and scalar islands, rendered from trusted templates, compiled with Janino through a bounded per-database cache, and bound per execution in interpreted, eager (default), or tiered mode, with the scalar evaluators as oracle and complete fallback, a verification mode, and `PreparedStatement.explainCodegen()`. Every benchmark-fragment region that evaluates an expression runs generated, and pass-through projections report `EMPTY` and keep their operators; only local smoke measurements exist. Stages 22–24 are ordered proposals under `openspec/changes/` and must not have implementation code yet. Stages 14–16 and 20 were inserted after a design review: plan representation for optimization, vector-memory hot paths, native read paths, and ID-keyed hash join with SIP. The former stages 14–20 were renumbered; `openspec/README.md` maps the old numbers used in archived documents to the current ones. Check `support-matrix.json` for the exact compatibility claims, and verify current progress against `openspec/changes/archive/` rather than this guide before assuming what exists.
+History: OpenSpec stages 01–21 are archived under `openspec/changes/archive/` and are the implemented baseline. They were planned as a benchmark-driven hypothesis test; that framing is retired. The old stages 22–24 were withdrawn and exist only in git history; do not implement them. Work now proceeds as one strictly sequential series of changes numbered from 25, in the order table of `openspec/README.md`.
+
+Do not trust any prose, including this guide, for what exists today. `support-matrix.json` is the authoritative list of capability claims. `openspec/changes/archive/` and `openspec/specs/` are the record of what was accepted. Archived `design.md` files are history: they explain past decisions, and they do not instruct current work.
+
+## OpenSpec is the source of truth
+
+- OpenSpec is the single source of rules. The main specs (`openspec/specs/**/spec.md`) hold the binding constraints as requirements with BDD scenarios. `openspec/README.md` fixes the target, change order, and cross-cutting invariants. This guide covers the working process.
+- `docs/` is for human-written documentation only. Agents do not write to `docs/`, and nothing in `docs/` is normative.
+- Agent-produced reports, inventories, decision records, and smoke measurements go into the directory of the change that produced them, and are archived with it.
+- A constraint that a scenario can check belongs in a spec, not in prose, comments, or `docs/`.
+- **Stop on contradiction.** Sometimes, while planning or implementing, you find that two sources disagree. The sources are: a user request, a change proposal, design, or tasks, a main-spec requirement, this guide, existing code or tests, and pinned native behavior or fixtures. When that happens:
+  - stop immediately, before writing code or artifacts that depend on the conflict;
+  - escalate to the maintainer with the conflicting texts quoted (file and line), and your recommended resolution with its reason;
+  - never choose the convenient interpretation silently, and never edit a main spec to remove the conflict on your own initiative.
+- **Change constraints through spec deltas.** A constraint changes through a change's spec delta (`ADDED`/`MODIFIED`/`REMOVED` requirements), synced into the main specs when the change is archived. Main specs are edited outside a change only when the maintainer directs it.
+
 
 Optimize for:
 
@@ -14,17 +29,22 @@ Optimize for:
 4. human-readable code;
 5. measured performance.
 
-Do not add production ceremony that the prototype does not need. In particular, do not add migration frameworks, rolling-upgrade support, compatibility shims, deprecated aliases, abstract extension systems, or complicated backward-compatibility paths unless the user explicitly requests them. Internal Ladybug4j APIs may change during the prototype; update callers and tests in the same change.
+Do not add production ceremony that the prototype does not need. In particular, do not add migration frameworks, rolling-upgrade support, compatibility shims, deprecated aliases, abstract extension systems, or complicated backward-compatibility paths unless the user explicitly requests them. Internal Ladybug4j APIs may change freely; update callers and tests in the same change.
+
+Public API is the exception. `main` (`Database`, `Connection`, `PreparedStatement`, `QueryResult`, `DatabaseOptions`), the Arrow export contract, and the Python package API follow a 0.x policy:
+- changes are allowed, but each one is listed in `CHANGELOG.md`;
+- no semantic change is silent;
+- no compatibility shims are added.
 
 This does **not** relax native-format correctness. Compatibility with the pinned Ladybug source is an explicit, fixture-tested contract and must never be approximated.
 
 ## Sources of truth
 
-Read these before implementing a stage:
+Read these before implementing a change:
 
-1. `openspec/README.md` — normative architecture, target, capability levels, and stage order.
-2. The relevant `openspec/changes/<stage>/proposal.md`.
-3. Accepted earlier proposals on which that stage depends.
+1. `openspec/README.md` — normative architecture, target, capability levels, change order, and invariants.
+2. The main specs under `openspec/specs/` for every capability the change touches.
+3. The relevant `openspec/changes/<nn>-<slug>/` proposal, design, and tasks, and the archived changes it depends on.
 4. Ladybug tag `v0.21.1` source and generated golden fixtures for native behavior.
 5. `specifications/jvm/` for architectural rationale and detailed concepts.
 
@@ -32,13 +52,23 @@ Read these before implementing a stage:
 
 If prose, pinned source, and fixtures disagree, stop and investigate. Do not guess a layout or silently choose the convenient interpretation. Record the resolution in the relevant specification or fixture manifest.
 
-Implement stages in OpenSpec order. A stage may use only behavior accepted in earlier stages. Do not solve a dependency by quietly implementing a large part of a later stage.
+Work on exactly one change at a time, in the order table of `openspec/README.md`. Do not start the next change until the current one is archived. A change may use only the archived stage 01–21 baseline and changes earlier in the order table. Do not solve a dependency by quietly implementing a large part of a later change. If a dependency is missing, stop and propose a new change to the maintainer, who assigns it the next free number and its place in the order table.
 
 ## Repository boundaries
 
 - Root project code follows the native-shaped Gradle subprojects and packages listed in `openspec/README.md`.
 - `ladybug/` is the upstream source/oracle checkout. Do not modify it as part of Ladybug4j implementation unless the task explicitly asks for an upstream patch or fixture-only instrumentation. Its nested `AGENTS.md` applies inside that directory.
 - The Java build must not require the `ladybug/` checkout at runtime.
+- `python/` holds the companion Python package. It embeds the JVM in-process (JPype) and receives results only through the Arrow C Data Interface. It does not use a socket protocol, and it does not reimplement engine behavior in Python. Python-side code owns argument parsing, JVM startup flags, and the TUI. Engine semantics stay in Java.
+- One base feeds both the Python API and the TUI. The Java `ClientSession` facade is primitive-in and Arrow-out, with opaque `long` handles checked against a session table. `ladybug4j._bridge` is the only Python module that imports `jpype`. The public Python API and `ladybug4j.tui` never touch Java objects; the TUI uses only the public Python API.
+- FFI discipline:
+  - Follow the Arrow C Data Interface member-allocation rule. The consumer (pyarrow) allocates only the top-level base structs (`ArrowArrayStream`/`ArrowArray`/`ArrowSchema`). Java, the producer, allocates and owns every buffer, child struct, dictionary, string, and `private_data` they point to, and frees them only from its `release` callback. Import happens in the same call; on import failure the bridge calls `release`.
+  - No raw address is stored after import, and Java never retains a pointer to Python-owned memory.
+  - The release callback is the only way ownership returns; release paths are thread-safe, non-blocking, and never call into Python.
+  - Exported buffers are read-only result buffers, never mapped pages or spill mappings.
+  - The JVM is never destroyed while exports are live.
+  - Every change touching the bridge adds stress tests: release order, release from foreign threads, GC-driven release, exit with live arrays, and cancellation.
+- Optional integrations (for example a JGraphT adapter) live in their own Gradle subproject. Core modules must not depend on them.
 - Generated ANTLR sources, generated fixtures, and generated benchmark artifacts must be reproducible. Do not hand-edit generated output.
 - Preserve upstream license notices and provenance for copied grammar, source fragments, workloads, and fixtures.
 
@@ -63,6 +93,14 @@ Prefer straightforward Java over framework-shaped or “enterprise” Java.
 - Keep changes focused. Do not reformat or redesign unrelated code.
 
 Mirror responsibilities, not boilerplate. A support registry plus one meaningful placeholder boundary is usually better than dozens of empty classes created only to resemble a C++ directory tree.
+
+### Human-owned contract surface
+
+Changes 28–29 create the contract files (`contract` package: `Types.java`, `NativeFormat.java`, `Limits.java`, and any file listed in `contract/HUMAN_OWNED`). They are owned by the maintainer:
+- They contain only enums, records, and `static final` constants. An architecture test checks this.
+- Do not change them unless the user explicitly asks for that contract change. A test checks the committed `contract.sha256`; never update it on your own initiative. If a task seems to need a contract change, stop and propose it.
+- Every behavioral `switch` over a contract enum or a sealed type is a switch expression or pattern switch with no `default`, so the compiler reports every place a contract change affects. `default` is allowed only for open domains, such as raw native codes read from bytes, and must then fail deterministically.
+- Structure-specific binary offsets stay next to their decoder and its fixture tests. They do not belong in the contract surface.
 
 ## Comments and documentation
 
@@ -120,6 +158,7 @@ These rules are mandatory, including in prototype code.
 ### Arrow, FFM, and mapped storage
 
 - Arrow-owned memory is the initial execution mode. Arrow reference counts remain authoritative.
+- Results cross into Python through the Arrow C Data Interface. The `ArrowArray` release callback is the only way the client gives up result leases. Export must not copy fixed-width or offsets+data buffers. Factorized results are flattened at this boundary only, and the copy is counted and reported.
 - Create bounded FFM views only through the sanctioned adapter established by the feasibility spike.
 - Do not use unbounded raw-address segments, internal Netty APIs, or direct `ArrowBuf.memoryAddress()` calls from kernels.
 - Never make Arrow and an Arena both believe they own and may free the same address.
@@ -137,6 +176,17 @@ These rules are mandatory, including in prototype code.
 - Validate variable-width offsets as monotonic and within the data buffer.
 - Vector loops require full-vector bounds or safe in-range tail masks. A masked load is not permission to form an out-of-bounds address.
 
+### Unified memory manager and spilling
+
+These rules apply from change 31 (memory manager) and change 45 (spilling) onward. Before those changes, the per-query `MemoryGovernor` remains the authority.
+
+- One database-level `MemoryManager` owns the budget. Per-query governors and worker credits draw from it. Do not create a second, independent budget or allocator.
+- Every data-sized allocation — page frames, operator state, exported client results, rebuilt indexes, projected CSR graphs, and algorithm state — is leased through it under a named pool.
+- Blocking operators register as spillable consumers from the start; do not write an operator that can only fail on memory pressure when the operator class supports spilling.
+- Spilled data uses Arrow IPC files written from the existing Arrow-owned buffers. Do not introduce Kryo, Fory, Java serialization, or any object serializer for operator state; state that needs one is a contract violation (it is a Java object graph).
+- Spill files live under the configured spill directory, count against the disk quota, are deleted on query close or failure, and are never confused with database files. Stale spill files are removed at open.
+- Waits for memory carry finite timeouts and fail with a managed memory error.
+
 ### Reuse, concurrency, and cleanup
 
 - Reuse bounded per-worker/per-pipeline buffers and metadata shells. Grow geometrically under the memory governor; do not allocate per batch when reuse is possible.
@@ -147,7 +197,7 @@ These rules are mandatory, including in prototype code.
 
 ## Hot paths: object graph, GC pressure, and allocation
 
-These rules apply to all new code and to every change that touches existing code on a hot path. Some existing code violates them; stages 15–16 track those cases. Do not copy patterns from that code.
+These rules apply to all new code and to every change that touches existing code on a hot path. If existing code violates them, fix it in the change that touches it or record a REF finding. Do not copy such patterns.
 
 A hot path is any loop that runs per row, value, edge, page, or steady-state batch: storage decode, CSR expansion, index probes, selection handling, expression kernels, generated stages, operators, and sink updates. Planner and optimizer enumeration loops are plan-time hot paths.
 
@@ -208,6 +258,7 @@ A hot path is any loop that runs per row, value, edge, page, or steady-state bat
 - Cache keys include every semantic/configuration input required by OpenSpec. Caches are bounded and class loaders must be reclaimable or deliberately bounded.
 - Keep generated methods within explicit source/bytecode budgets; split oversized stages rather than producing giant methods.
 - A compilation failure may fall back only to a semantically complete scalar implementation and must remain visible in diagnostics/profiling.
+- New Vector API kernels or generated-stage coverage need a decision record (introduced by change 49). The record shows a measured win over a plain scalar loop under C2 for the relevant densities and selections. A kernel that loses its record is removed rather than kept "just in case". Kernels with several flavors choose per batch from exact batch facts, never per row.
 
 ## Unsupported features and prototype evolution
 
@@ -218,6 +269,8 @@ A hot path is any loop that runs per row, value, edge, page, or steady-state bat
 - Do not add database migration code or on-disk Ladybug4j formats unless a later approved proposal defines them.
 
 ## Native oracle binaries
+
+Native binaries are used to **generate and regenerate committed fixtures** (format, storage, and a small end-to-end compatibility suite). No test run by `./gradlew check` may spawn `lbug_cli` or load `liblbug`. Semantic behavior (binder, expressions, operators, planner) is pinned by self-contained unit tests over in-memory test sources. Do not add new native-captured expectations for purely semantic cases unless the native behavior is the open question, such as error text, null ordering, or overflow.
 
 Prefer the released binaries of ladybug from
 https://github.com/LadybugDB/ladybug/releases over compiling the native
@@ -256,7 +309,7 @@ Run the smallest useful checks first:
 3. relevant architecture, golden-fixture, differential, leak, or generated-vs-scalar tests;
 4. broader tests only when justified.
 
-Once the wrapper exists, use the checked-in `./gradlew`; do not depend on an arbitrary system Gradle. Follow stage-01 standard commands rather than inventing competing scripts. Before reporting a change complete, both of these bounded repository-wide gates must pass:
+Once the wrapper exists, use the checked-in `./gradlew`; do not depend on an arbitrary system Gradle. Follow the standard commands in the root `README.md` rather than inventing competing scripts. Before reporting a change complete, both of these bounded repository-wide gates must pass:
 
 ```bash
 timeout 600s ./gradlew checkFormat --no-daemon
@@ -264,6 +317,11 @@ timeout 600s ./gradlew check --no-daemon
 ```
 
 Run focused tests first; these commands are the final formatting and full-build gates, not a substitute for package-specific validation.
+
+Tests fall into three tiers:
+- **unit**: self-contained data and hand-checked expected values. This is the default for semantics.
+- **golden**: Java-produced snapshots such as plans and explain output.
+- **compatibility**: expected values captured from native `v0.21.1`. Required for storage/format; kept small elsewhere.
 
 For native behavior, prefer small deterministic fixtures. For execution behavior, include empty, null, tail, sliced/misaligned, dense, sparse, cancellation, and close-order cases as applicable. Every generated/vector operation needs scalar differential coverage.
 
@@ -287,24 +345,31 @@ It is fine to run quick smoke benchmarks, one or two representative queries, sma
 
 When a change needs heavy validation, add or update the reproducible command/configuration, run a small smoke check, and clearly report that the full AWS matrix was not run.
 
-## Stage completion and git hygiene
+Once change 27 provides it, use the measurement harness, not ad-hoc scripts:
+- JMH with the `smoke` preset for local runs, using the GC profiler (and the JFR profiler when attributing time);
+- JFR recordings with the project's custom events for end-to-end profiles.
 
-OpenSpec state and git state are different things. Archiving a change under `openspec/changes/archive/` does not deliver it. A stage counts as done only when one atomic commit contains:
+The `full` preset is maintainer-run.
+
+## Change completion and git hygiene
+
+OpenSpec state and git state are different things. Archiving a change under `openspec/changes/archive/` does not deliver it. A change may be delivered over several commits, but every commit must build on its own. The change counts as done only when the committed tree contains:
 
 - the implementation and its tests;
 - committed fixtures with their manifests;
 - the archived change documents and any synced `openspec/specs/` deltas;
 - the regenerated `support-matrix.json` and `build-manifest.json`.
 
-Never commit dependents without the code they reference. A commit where tracked code imports untracked classes, or whose committed support matrix claims behavior the committed code cannot perform, is a broken delivery even when the working tree builds. Before reporting a stage complete, run `git status --porcelain` and confirm nothing belonging to the stage is left untracked, and verify that the committed tree alone — not the working tree — builds and passes its tests. A green working-tree build says nothing about what a fresh clone sees.
+Never commit dependents without the code they reference. A commit where tracked code imports untracked classes, or whose committed support matrix claims behavior the committed code cannot perform, is a broken delivery even when the working tree builds. Before reporting a change complete, run `git status --porcelain` and confirm nothing belonging to the change is left untracked, and verify that the committed tree alone — not the working tree — builds and passes its tests. A green working-tree build says nothing about what a fresh clone sees.
 
 ## Before finishing a change
 
-- Confirm the implementation belongs to the requested OpenSpec stage.
-- Check module dependency direction and avoid later-stage dependencies.
+- Confirm the implementation belongs to the requested OpenSpec change and uses only earlier changes in the order table.
+- Confirm no contradiction with a main-spec requirement remains unresolved. If you found one, you should already have stopped and escalated.
+- Check module dependency direction.
 - Verify ownership and failure cleanup on every path.
 - Verify unsupported paths fail explicitly before side effects.
 - Run focused correctness tests and `git diff --check`.
-- Confirm the change is fully committed: `git status --porcelain` shows no untracked implementation, fixture, spec, or manifest files belonging to the change, and the committed tree builds and passes its tests on its own (see "Stage completion and git hygiene").
+- Confirm the change is fully committed: `git status --porcelain` shows no untracked implementation, fixture, spec, or manifest files belonging to the change, and the committed tree builds and passes its tests on its own (see "Change completion and git hygiene").
 - Do not run heavy benchmarks unless requested.
 - Report files changed, tests run, and important tests intentionally not run.

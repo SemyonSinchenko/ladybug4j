@@ -4,7 +4,7 @@
 
 Establishes the reproducible toolchain, platform gates, licensing and provenance
 records, pinned workload corpus, native-oracle tooling, and dependency foundation
-that every later Ladybug4j stage builds on and against which compatibility claims
+that every later Ladybug4j change builds on and against which compatibility claims
 are verified.
 
 ## Requirements
@@ -88,13 +88,13 @@ and every Java-target modification. The Java build MUST NOT require the
 - **WHEN** the provenance record for copied grammar files is checked
 - **THEN** every copied grammar file has a recorded upstream path and checksum, and every local modification is listed
 
-### Requirement: Pinned benchmark workload corpus
+### Requirement: Pinned LDBC regression corpus
 The canonical 30-query workload SHALL be vendored from one pinned
 `prrao87/graph-benchmark-ldbc` revision. The record SHALL contain every query
 ID, its exact text and checksum, the expected query ordering, the required
-syntax/operators/types, schema-generation inputs, and every local change. Later
-stages consume this corpus; the benchmark stage MUST NOT introduce or modify
-it.
+syntax/operators/types, schema-generation inputs, and every local change. The
+corpus is a regression and profiling set, not an acceptance target. Changes
+MUST NOT modify vendored query text; any local change is recorded.
 
 #### Scenario: Query corpus checksums match the record
 - **WHEN** the workload corpus is validated
@@ -119,8 +119,9 @@ only and MUST NOT become Java runtime dependencies.
 ### Requirement: Machine-readable native-oracle runner
 A minimal runner SHALL execute recorded fixture/query scripts against the
 native database and capture schemas, values, nulls, errors, and ordering
-metadata in a machine-readable form that later stages compare against Java
-behavior.
+metadata in a machine-readable form, committed as captured expectations for the
+format, storage, and compatibility-suite tests. The runner is an explicit opt-in
+tool and MUST NOT be invoked by `check`.
 
 #### Scenario: Oracle output captures result shape and order
 - **WHEN** the runner executes a recorded query against a fixture database
@@ -128,9 +129,11 @@ behavior.
 
 ### Requirement: Standard commands
 The repository SHALL document and provide standard commands for: build,
-unit/integration tests, formatting, compatibility fixtures, Python differential
-tests, shell distribution, and the final benchmark. Later stages and CI MUST
-use these commands rather than ad-hoc scripts.
+unit/integration tests, formatting, committed-fixture verification, opt-in
+native-oracle runs, and launcher distribution. Changes that add an activity
+(for example measurement or the Python package) add its standard command. Later
+changes and CI MUST use these commands rather than ad-hoc scripts. No command
+run by `check` SHALL invoke a native binary.
 
 #### Scenario: Standard commands exist and are documented
 - **WHEN** a contributor follows the repository documentation

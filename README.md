@@ -1,25 +1,30 @@
 # Ladybug4j
 
-A research prototype: a read-only Java reimplementation of selected Ladybug
-(LadybugDB) behavior, plus an experiment in query-specific Vector API code
-generation. The first acceptance target is the 30-query LDBC workload reading
-a database produced by Ladybug tag `v0.21.1`. See
-`openspec/README.md` for the normative roadmap and
-`openspec/changes/` for the ordered stage proposals.
+A read-only Java library for databases written by Ladybug (LadybugDB) tag `v0.21.1`,
+aiming at feature parity with the native read path. It comes with a companion Python
+package that embeds the JVM, provides a terminal UI, and returns results as zero-copy
+Arrow. Query-specific Vector API code generation is one execution backend. Each
+kernel keeps its place only while measurements show it beats plain Java.
+
+See `openspec/README.md` for the change order and invariants, `openspec/specs/` for the
+binding requirements, and `support-matrix.json` for
+exact, versioned capability claims. "Compatible" without a level is never claimed.
 
 ## Current state
 
-Read-only queries of streaming operators, inner hash joins on node internal
-IDs, and node-key semi masks execute end to end through the `Database` and
-`Connection` API. Adjacent filters and projections that evaluate expressions run as
-query-specific generated Java stages (Janino-compiled, Vector API blocks with
-scalar islands) by default, with the scalar evaluators as semantic oracle and
-fallback;
-`DatabaseOptions.withCodegen` selects interpreted, eager, or tiered
-compilation and verification mode, and `PreparedStatement.explainCodegen()`
-reports what each region runs. Aggregates, ordering, and the other deferred
-operators fail at mapping with stable diagnostics. `support-matrix.json` lists
-the exact compatibility claims; only local smoke measurements exist.
+- **Read path:** catalog, node columns (uncompressed, constant, bit-packed, and
+  dictionary strings), CSR relationships, native INT64 primary HASH/ART indexes, and
+  rebuilt STRING indexes.
+- **Types:** INTERNAL_ID, BOOL, INT64, STRING, and DATE.
+- **Queries:** single-part `MATCH … [WHERE] RETURN` with streaming operators,
+  primary-key lookup, CSR extend, ID-keyed hash join, and semi masks. They run with
+  morsel-driven workers through the `Database`/`Connection` API.
+- **Codegen:** adjacent filters and projections run as Janino-compiled stages
+  (Vector API blocks plus scalar islands), with scalar evaluators as the oracle.
+- **Not yet supported:** aggregates, DISTINCT, ORDER BY, intersect, multi-part
+  queries, most types, and WAL replay. These fail with stable diagnostics.
+- **Coverage:** 6 of the 30 LDBC regression queries run end to end.
+- **Python:** the Python package and TUI are planned (changes 34–39).
 
 ## Requirements
 
@@ -60,7 +65,7 @@ requirements installation is intentionally empty. After this, builds run offline
 | Build manifest | `./gradlew generateBuildManifest` |
 | Full benchmark | maintainer-only (AWS); `./gradlew benchmark` explains and refuses |
 
-Later stages and CI must use these commands instead of ad-hoc scripts.
+Later changes and CI must use these commands instead of ad-hoc scripts.
 
 ## Launching
 

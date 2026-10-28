@@ -20,7 +20,7 @@ Every top-level native layer of Ladybug `v0.21.1` SHALL have a corresponding Gra
 - **AND** injected violations such as storage-format code depending on Arrow, parser depending on processor or codegen, or generated-code packages depending on storage internals fail the build
 
 ### Requirement: Architecture map
-The repository SHALL contain a published architecture map that links every Java module and public contract to corresponding Ladybug `v0.21.1` implementation and `src/include` paths and documents every intentional Java difference. The map SHALL include the `expression_evaluator` to `expression` mapping, the handling of native `c_api`, `extension`, `antlr4`, and `include`, and the JVM/project-specific `codegen`, `tools`, `benchmark`, and `spike` areas.
+The repository SHALL contain an architecture map, committed as test data at `main/src/test/resources/architecture/architecture-map.md` and checked by an architecture test, that links every Java module and public contract to corresponding Ladybug `v0.21.1` implementation and `src/include` paths and documents every intentional Java difference. It is data verified against the support registry, not human documentation. The map SHALL include the `expression_evaluator` to `expression` mapping, the handling of native `c_api`, `extension`, `antlr4`, and `include`, and the JVM/project-specific `codegen`, `tools`, `benchmark`, and `spike` areas.
 
 #### Scenario: Map covers every module and public contract
 - **WHEN** the architecture map is checked against Gradle projects and the support registry
@@ -66,7 +66,7 @@ Every public contract SHALL have exactly one support entry with status `IMPLEMEN
 - **THEN** every public contract appears exactly once, diagnostic identifiers are unique, required fields are complete, and unregistered or multiply registered contracts fail the check
 
 ### Requirement: Support status semantics
-`IMPLEMENTED` SHALL mean all behavior currently declared by a contract is supported for its listed scope. `PARTIAL` SHALL identify its supported subset and deterministically reject the remainder. `PLACEHOLDER` SHALL provide only contract metadata and deterministic unsupported behavior. A status MUST NOT claim behavior assigned to a later roadmap stage.
+`IMPLEMENTED` SHALL mean all behavior currently declared by a contract is supported for its listed scope. `PARTIAL` SHALL identify its supported subset and deterministically reject the remainder. `PLACEHOLDER` SHALL provide only contract metadata and deterministic unsupported behavior. A status MUST NOT claim behavior that the archived changes do not implement.
 
 #### Scenario: Status agrees with callable behavior
 - **WHEN** a contract's support status and callable paths are compared
@@ -112,3 +112,17 @@ The launcher and version output SHALL include a deterministically generated supp
 - **WHEN** CLI version or support-matrix output is produced
 - **THEN** it lists every registered contract area, status, supported scope, and diagnostic identifier in deterministic order
 - **AND** the build manifest contains the same generated matrix
+
+### Requirement: Project classification
+Every project included by `settings.gradle.kts` SHALL be classified exactly once in the committed dependency-edge table (`main/src/test/resources/dependency-edges.json`) as a runtime module or a build/support project; `build-logic` SHALL be an included build, not a runtime module.
+
+#### Scenario: Unclassified project fails
+- **WHEN** a Gradle project is added without a dependency-table classification
+- **THEN** the architecture check fails naming the project
+
+### Requirement: Module dependency invariants
+The default-deny dependency-edge table SHALL preserve these invariants: `common` depends on no module; `codegen` depends only on `common`, `function`, `expression`, and `processor`, and `processor` MUST NOT depend on `codegen`; `expression` depends only on `common` and `function`; `main` is the only module that may depend on `tools` and `codegen`; `tools` MUST NOT depend on `main`; `planner` MUST NOT depend on `storage`; runtime modules MUST NOT depend on `benchmark` or `spike`.
+
+#### Scenario: Forbidden edge
+- **WHEN** a compiled reference from `processor` to `codegen`, from `tools` to `main`, or from `planner` to `storage` is injected
+- **THEN** the dependency check fails

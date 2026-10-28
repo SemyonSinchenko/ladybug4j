@@ -85,7 +85,7 @@ The probe SHALL preserve the selection, multiplicity, and factorization of its i
 - **THEN** the matches are emitted across consecutive batches, each exactly once, and the flattened rows are counted
 
 ### Requirement: Build state memory accounting
-All data-sized build state SHALL be native memory accounted by the query memory governor. The number of live Java objects of a join SHALL depend on plan size, worker count, and chunk count, never on the number of build tuples. A build that exceeds the memory limit SHALL fail with the stable memory-limit diagnostic and SHALL return no partial result.
+All data-sized build state SHALL be native memory accounted by the query memory governor. The number of live Java objects of a join SHALL depend on plan size, worker count, and chunk count, never on the number of build tuples. Until partition-wise spilling is implemented for the join, a build that exceeds the memory limit SHALL fail with the stable memory-limit diagnostic and SHALL return no partial result.
 
 #### Scenario: Memory limit during build
 - **WHEN** the governor limit is smaller than the build state of a join
@@ -197,8 +197,8 @@ The profile SHALL report per hash join: build rows, join table bytes, chosen var
 - **WHEN** a hash join with a semi masker runs on the benchmark fixture database
 - **THEN** the build rows equal the build side's output rows, the matches equal the result rows before any later filter, and the counters are equal with one and with several workers
 
-### Requirement: Benchmark hash-join fragment equivalence
-Every maximal fragment of the 30 optimized benchmark plans whose deferred operators are only hash joins and semi maskers SHALL execute through mapped pipelines. Its result multiset SHALL equal the reference interpreter's, with one and with several workers. Fixed benchmark-shaped hash-join queries SHALL equal captured native `v0.21.1` results.
+### Requirement: LDBC regression hash-join fragment equivalence
+Every maximal fragment of the optimized LDBC regression plans whose deferred operators are only hash joins and semi maskers SHALL execute through mapped pipelines. Its result multiset SHALL equal the reference interpreter's, with one and with several workers. Fixed benchmark-shaped hash-join queries SHALL equal captured native `v0.21.1` results.
 
 #### Scenario: Hash-join fragment equals reference
 - **WHEN** each such benchmark fragment runs with one and with four workers

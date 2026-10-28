@@ -79,9 +79,13 @@ Concurrent statistics collections SHALL be serialized. A caller waits a bounded 
 - **WHEN** a collection waits for a concurrent collection longer than its bound
 - **THEN** it fails deterministically and publishes nothing
 
-### Requirement: Benchmark-schema statistics fixture
+### Requirement: Statistics fixture
 A small native database with the benchmark schema SHALL be generated reproducibly by the released `v0.21.1` oracle, with seeded skewed data. Its manifest SHALL record row and edge counts, native distinct-value estimates, and native `EXPLAIN LOGICAL` cardinalities for the queries the estimator tests use, along with the asset URL and SHA-256.
 
 #### Scenario: Fixture check
-- **WHEN** the fixture checker runs
-- **THEN** it regenerates the recorded facts from the oracle and they equal the manifest
+- **WHEN** `check` runs
+- **THEN** the statistics tests verify the committed fixture against its manifest hashes and recorded facts without invoking a native binary
+
+#### Scenario: Opt-in regeneration
+- **WHEN** the explicit opt-in regeneration task runs
+- **THEN** it regenerates the facts from the released oracle and they equal the manifest

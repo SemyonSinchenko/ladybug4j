@@ -195,10 +195,6 @@ Every plan SHALL render deterministic explain text. The text lists each operator
 - **WHEN** a plan containing a primary-key scan is encoded
 - **THEN** that scan is encoded as native `IndexScan(var)` instead of `S(var)`
 
-#### Scenario: Stage-13 goldens unchanged
-- **WHEN** the 30 benchmark plans are planned after this change
-- **THEN** their explain text and join encoding are byte-identical to the stage-13 goldens
-
 ### Requirement: Semantic equivalence before optimization
 On deterministic small in-memory graphs, a test row interpreter SHALL agree with a naive evaluation of the bound statement. Each reference plan SHALL return the same statement result, with bags compared as bags and ordered results as sequences. Each enumerated alternative is a query-graph plan, so it SHALL return the same multiset of pattern bindings.
 
@@ -317,3 +313,35 @@ Node scans and extensions SHALL carry pushed property predicates: each pairs one
 #### Scenario: Unconvertible predicate
 - **WHEN** a pushed predicate compares two properties, or references a property the operator does not scan
 - **THEN** every checkpoint rejects the plan
+
+### Requirement: Reference plan rule
+Each connected query graph SHALL be planned for the reference plan by: scanning the first node with its collected properties; repeatedly extending the first relationship with exactly one bound endpoint (`FWD` from the source, `BWD` from the destination, `BOTH` if undirected); joining each remaining relationship as its single-relationship scan, closing a cycle with a two-key node-ID hash join; and joining each other node that has collected properties through its own scan.
+
+#### Scenario: Property node joined by scan
+- **WHEN** `MATCH (p:Person)<-[:postHasCreator]-(post:Post) WHERE p.firstName = "Lei" AND p.lastName = "Zhang" AND post.content CONTAINS "Zulu" RETURN post.ID` is planned
+- **THEN** its join encoding is `HJ(post._ID){E(post)Filter()Filter()S(p)}{Filter()S(post)}`
+
+#### Scenario: Cross-graph conjunct
+- **WHEN** `MATCH (a:Person), (t:Tag) WHERE a.ID = t.ID RETURN a.ID` is planned
+- **THEN** its join encoding is `Filter()CP(){S(a)}{S(t)}`
+
+### Requirement: Recorded planner divergences
+Where native relies on hash-container order, the planner SHALL use conjunct order, ascending group positions, and first-use order. Every flat transition SHALL be an explicit `Flatten` operator. Nodes without collected properties MUST NOT be joined. Undirected extensions MUST NOT materialize `_DIRECTION`.
+
+#### Scenario: No empty node join
+- **WHEN** a pattern node has no collected properties
+- **THEN** the reference plan contains no scan or join for it beyond its binding extension
+
+### Requirement: Native enumeration limits
+Join-order enumeration SHALL plan levels up to 7 exactly and use left-deep approximation above; canonical retention SHALL keep at most 17 plans per root join kind (native `MAX_NUM_PLANS = 16` with a `>` check); a level SHALL stop accepting subgraphs above 128 (`MAX_NUM_SUBGRAPH`). Every rejected candidate SHALL be counted in the truncation counters.
+
+#### Scenario: Cap reported
+- **WHEN** a level exceeds 128 subgraphs
+- **THEN** further subgraphs are rejected and counted as truncation
+
+### Requirement: Planner error classes
+`PlannerInvariantException` SHALL signal only planner defects and MUST NOT be used as a user diagnostic; `PlannerException` SHALL carry native planning messages with their prefix.
+
+#### Scenario: Defect is not user-facing
+- **WHEN** an operator consumes an out-of-scope expression
+- **THEN** a `PlannerInvariantException` is raised, never a `PlannerException`

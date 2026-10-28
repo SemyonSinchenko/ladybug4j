@@ -196,14 +196,14 @@ Execution SHALL report, per operator: wall time, morsels, batches, output rows, 
 - **THEN** row, expansion, and morsel totals are equal
 
 ### Requirement: Result ordering
-With one worker, a result SHALL list rows in source morsel order and batch order, and repeated runs SHALL produce the same order. With several workers, only the multiset of rows SHALL be guaranteed, unless a later stage's ordering operator declares an order.
+With one worker, a result SHALL list rows in source morsel order and batch order, and repeated runs SHALL produce the same order. With several workers, only the multiset of rows SHALL be guaranteed, unless an ordering operator in the plan declares an order.
 
 #### Scenario: Single-worker determinism
 - **WHEN** a plan without an ordering operator runs twice with one worker
 - **THEN** both results list identical rows in identical order
 
-### Requirement: Benchmark fragment equivalence
-Every maximal fragment of the 30 optimized benchmark plans that contains no deferred operator, rooted by a result collector, SHALL execute through mapped pipelines with scalar evaluators. Its results SHALL equal the row reference interpreter over the same fixture database. Hash-join-free whole benchmark-shaped queries SHALL also equal captured native `v0.21.1` results.
+### Requirement: LDBC regression fragment equivalence
+Every maximal fragment of the optimized LDBC regression plans that contains no deferred operator, rooted by a result collector, SHALL execute through mapped pipelines with scalar evaluators. Its results SHALL equal the row reference interpreter over the same fixture database. Hash-join-free whole benchmark-shaped queries SHALL also equal captured native `v0.21.1` results.
 
 #### Scenario: Fragment equals reference
 - **WHEN** each benchmark fragment is executed with one and with several workers

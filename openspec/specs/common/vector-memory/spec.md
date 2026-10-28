@@ -151,7 +151,7 @@ Internal IDs SHALL be logically exposed as `(tableId, offset)` and held in named
 - **THEN** the execution view reports the same ID as named table-ID and offset components
 
 ### Requirement: Auxiliary and unsupported nested vectors
-UTF-8 auxiliary storage SHALL use checked Arrow-compatible offsets and bytes with resettable cursors suitable for reuse. Nested and extension vectors outside this stage SHALL retain explicit contracts but MUST fail with the stable unsupported-feature diagnostic before allocating partial child state.
+UTF-8 auxiliary storage SHALL use checked Arrow-compatible offsets and bytes with resettable cursors suitable for reuse. Nested and extension vectors not yet implemented SHALL retain explicit contracts but MUST fail with the stable unsupported-feature diagnostic before allocating partial child state.
 
 #### Scenario: UTF-8 auxiliary reset
 - **WHEN** a reused UTF-8 vector is reset after a larger prior batch

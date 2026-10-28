@@ -198,7 +198,7 @@ Syntax errors SHALL fail the whole input with a deterministic parser diagnostic 
 - **THEN** the message, line, and offset equal those recorded from the `v0.21.1` oracle
 
 ### Requirement: Unsupported syntax fails with source location
-Input the grammar accepts but this stage does not transform SHALL fail with the stable unsupported-feature diagnostic naming a parser feature identifier and the exact source span of the unsupported construct. Writes, DDL, transactions, and other non-query statements MUST NOT be reinterpreted, dropped, or partially parsed.
+Input the grammar accepts but whose construct is not yet transformed (a `PLACEHOLDER` or excluded `PARTIAL` support entry) SHALL fail with the stable unsupported-feature diagnostic naming a parser feature identifier and the exact source span of the unsupported construct. Writes, DDL, transactions, and other non-query statements MUST NOT be reinterpreted, dropped, or partially parsed.
 
 #### Scenario: Write clause is not ignored
 - **WHEN** `MATCH (a:Person) SET a.x = 1 RETURN a` is parsed
@@ -248,3 +248,43 @@ The parser SHALL depend only on `common` and the ANTLR runtime, and MUST NOT ref
 #### Scenario: Generated classes are not public contracts
 - **WHEN** the public parser API and support inventory are inspected
 - **THEN** no generated ANTLR type appears in any public signature or support entry
+
+### Requirement: Input trimming and failure classes
+The parser SHALL trim leading C-locale whitespace (space, `\t`, `\n`, `\v`, `\f`, `\r`) before parsing; `ParserException` line and offset SHALL be measured after the trim while spans use the original input; spans MUST exclude surrounding whitespace and comments, and lines break on `\n` only. An integer beyond UINT128, or an unsigned decimal with a leading `0` followed by a digit, MUST fail with `ConversionException`; `-01.5` MUST be accepted.
+
+#### Scenario: Conversion failures
+- **WHEN** `RETURN 340282366920938463463374607431768211456` or `RETURN 01.5` is parsed
+- **THEN** parsing fails with `ConversionException`
+
+#### Scenario: Leading blank lines
+- **WHEN** a syntax error follows two leading blank lines
+- **THEN** the reported line excludes them while the span locates the token in the original input
+
+### Requirement: Escape and raw-name details
+A `\u`/`\U` escape that is a surrogate, beyond U+10FFFF, or a `\U` with fewer than eight hex digits MUST fail as `INVALID_UNICODE_ESCAPE` with the string literal's span; `\x` escapes SHALL be kept verbatim; a doubled backtick SHALL denote one backtick. Raw names SHALL join `AND`/`OR`/`XOR` children with ` AND `/` OR `/` XOR `, prefix `NOT `, and append a space plus the operator text for string and null operators; a negated number literal SHALL keep its unsigned raw name.
+
+#### Scenario: Surrogate escape
+- **WHEN** `RETURN '\uD83D\uDE00'` is parsed
+- **THEN** it fails as `INVALID_UNICODE_ESCAPE` with the span of the string literal
+
+#### Scenario: CONTAINS raw name
+- **WHEN** `post.content CONTAINS "Zulu"` is parsed
+- **THEN** its raw name is `post.content  CONTAINS "Zulu"` with two spaces
+
+### Requirement: Unsupported syntax categories
+`UnsupportedSyntaxException` SHALL report the first unsupported construct in source order, with the diagnostic ID of its category: statements (every non-`QUERY` statement type, `EXPLAIN`, `PROFILE`) → `LBJ-parser-unsupported-statements`; clauses → `LBJ-parser-unsupported-clauses`; `NAMED_PATH` and `RECURSIVE_RELATIONSHIP` → `LBJ-parser-unsupported-patterns`; expression identifiers including `INVALID_UNICODE_ESCAPE` → `LBJ-parser-unsupported-expressions`.
+
+#### Scenario: Category diagnostic
+- **WHEN** `BEGIN TRANSACTION` is parsed
+- **THEN** it fails with identifier `TRANSACTION`, diagnostic `LBJ-parser-unsupported-statements`, and the statement's span
+
+### Requirement: Recorded parser divergences
+The projection alias SHALL live on `ProjectionItem`, not on the expression. Non-`QUERY` statements SHALL be rejected as unsupported before native transformer checks. `CREATE USER`/`CREATE ROLE` SHALL fail with the native message `Failed parse the statement. Do you forget to load the extension?`. A number literal followed by a property lookup SHALL fold to the literal as native does.
+
+#### Scenario: DDL without primary key
+- **WHEN** `CREATE NODE TABLE` without a primary key is parsed
+- **THEN** it fails as unsupported `CREATE_TABLE`, not with the native primary-key message
+
+#### Scenario: Literal property lookup
+- **WHEN** `RETURN 5.x` is parsed
+- **THEN** the projection is the literal `5`

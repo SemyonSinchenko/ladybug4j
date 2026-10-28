@@ -65,7 +65,7 @@ The system SHALL expose per-table scans that take a column projection and emit o
 - **THEN** per-batch heap allocation does not grow with the batch's row count
 
 ### Requirement: Fixed-width value decoding
-The system SHALL decode the benchmark fixed-width column types `INT64` and `DATE` — plus any other fixed-width physical type whose value body the shared serialized-type vocabulary already supports — into the stage-05 execution layout with little-endian bytes and Arrow-polarity validity, and MUST refuse a column whose logical/physical pairing has no decodable value body.
+The system SHALL decode the baseline fixed-width column types `INT64` and `DATE` — plus any other fixed-width physical type whose value body the shared serialized-type vocabulary already supports — into the stage-05 execution layout with little-endian bytes and Arrow-polarity validity, and MUST refuse a column whose logical/physical pairing has no decodable value body.
 
 #### Scenario: Values match native output
 - **WHEN** fixture `INT64` and `DATE` columns are scanned with nulls present
@@ -76,7 +76,7 @@ The system SHALL decode the benchmark fixed-width column types `INT64` and `DATE
 - **THEN** opening the scan fails with the stable unsupported-feature diagnostic before reading pages
 
 ### Requirement: Required codec decoding
-The system SHALL decode the version-47 compression codecs required by benchmark fixtures — uncompressed, constant, integer bit-packing, and boolean bit-packing — reproducing native values exactly, and decode null side-chunks into inverted-validity masks. Bit-packing layout (per-32-value chunks, in-stream bit widths, frame-of-reference offsets), values-per-page, and zero-page constant segments MUST follow the pinned source, and a codec code outside the required set MUST fail deterministically.
+The system SHALL decode the version-47 compression codecs of the baseline tranche — uncompressed, constant, integer bit-packing, and boolean bit-packing — reproducing native values exactly, and decode null side-chunks into inverted-validity masks. Bit-packing layout (per-32-value chunks, in-stream bit widths, frame-of-reference offsets), values-per-page, and zero-page constant segments MUST follow the pinned source, and a codec code outside the required set MUST fail deterministically.
 
 #### Scenario: Each required codec decodes correctly
 - **WHEN** fixtures containing uncompressed, constant, integer bit-packed, and boolean bit-packed segments are scanned

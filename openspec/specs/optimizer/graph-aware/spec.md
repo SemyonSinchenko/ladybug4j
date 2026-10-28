@@ -51,7 +51,7 @@ Each optimization SHALL produce a deterministic trace that lists every pass in o
 - **THEN** every result has identical explain text, estimates, and trace
 
 ### Requirement: Placeholder passes are disclosed
-A native pass not implemented in this stage SHALL be present in the sequence as a placeholder that returns its input unchanged. The optimizer support output SHALL list each placeholder by its native name. A placeholder MUST NOT be reported as implemented, and it MUST be used only where skipping the pass preserves query results.
+A native pass not yet implemented SHALL be present in the sequence as a placeholder that returns its input unchanged. The optimizer support output SHALL list each placeholder by its native name. A placeholder MUST NOT be reported as implemented, and it MUST be used only where skipping the pass preserves query results.
 
 #### Scenario: Placeholders listed
 - **WHEN** the optimizer support entries are read
