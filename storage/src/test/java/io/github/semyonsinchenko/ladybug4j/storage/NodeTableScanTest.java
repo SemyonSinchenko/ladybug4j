@@ -9,6 +9,7 @@ import io.github.semyonsinchenko.ladybug4j.catalog.LogicalTypeFrame;
 import io.github.semyonsinchenko.ladybug4j.common.compat.InternalId;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.SerializedLogicalType;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
@@ -528,7 +529,7 @@ class NodeTableScanTest {
     // A DECIMAL logical type paired with the INT64 physical body has no decodable value body.
     LogicalTypeFrame decimal =
         new LogicalTypeFrame(
-            new SerializedLogicalType(41, SerializedLogicalType.PHYSICAL_INT64, 0),
+            new SerializedLogicalType(41, PhysicalTypeId.INT64.nativeCode(), 0),
             LogicalTypeFrame.ExtraTypeInfo.None.NONE);
     SyntheticScanTable.Opened opened =
         SyntheticScanTable.named("decimal")

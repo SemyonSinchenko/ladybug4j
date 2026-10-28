@@ -15,6 +15,7 @@ class CommonContractsTest {
         getClass().getClassLoader(),
         CommonContracts.all(),
         java.util.Set.of(CommonContracts.class),
+        "io.github.semyonsinchenko.ladybug4j.common.contract",
         "io.github.semyonsinchenko.ladybug4j.common.support",
         "io.github.semyonsinchenko.ladybug4j.common.compat",
         "io.github.semyonsinchenko.ladybug4j.common.compat.ser",

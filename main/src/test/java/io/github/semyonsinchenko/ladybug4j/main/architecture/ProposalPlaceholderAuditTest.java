@@ -326,12 +326,12 @@ class ProposalPlaceholderAuditTest {
       assertEquals(row.area, entry.area(), row.proposalArea() + ": wrong location");
       assertTrue(
           entry.status()
-                  == io.github.semyonsinchenko.ladybug4j.common.support.SupportStatus.PLACEHOLDER
+                  == io.github.semyonsinchenko.ladybug4j.common.contract.SupportStatus.PLACEHOLDER
               || entry.status()
-                  == io.github.semyonsinchenko.ladybug4j.common.support.SupportStatus.PARTIAL,
+                  == io.github.semyonsinchenko.ladybug4j.common.contract.SupportStatus.PARTIAL,
           row.proposalArea() + ": deferred areas must be PLACEHOLDER or bounded PARTIAL");
       if (entry.status()
-          == io.github.semyonsinchenko.ladybug4j.common.support.SupportStatus.PLACEHOLDER) {
+          == io.github.semyonsinchenko.ladybug4j.common.contract.SupportStatus.PLACEHOLDER) {
         assertEquals(
             "", entry.supportedScope(), row.proposalArea() + ": placeholders claim no scope");
       }
@@ -379,7 +379,7 @@ class ProposalPlaceholderAuditTest {
           registry.area("optimizer").stream().filter(e -> e.contract().equals(name)).toList();
       assertEquals(1, entries.size(), name);
       assertEquals(
-          io.github.semyonsinchenko.ladybug4j.common.support.SupportStatus.PLACEHOLDER,
+          io.github.semyonsinchenko.ladybug4j.common.contract.SupportStatus.PLACEHOLDER,
           entries.getFirst().status(),
           name);
       assertEquals("", entries.getFirst().supportedScope(), name);

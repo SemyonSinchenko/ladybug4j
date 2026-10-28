@@ -3,6 +3,9 @@ package io.github.semyonsinchenko.ladybug4j.storage.wal;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatReader;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.SerializedLogicalType;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalTypeUtils;
 import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.CodingErrorAction;
@@ -231,35 +234,49 @@ final class WalPayloadDecoder {
               + " differs from the vector's "
               + expectedPhysicalCode);
     }
-    Integer width = valuePayloadSkipBytes(physicalCode);
-    if (width != null) {
-      if (childrenSize != 0) {
-        throw new FormatException(
-            "fixed-width serialized value declares " + childrenSize + " children");
-      }
-      reader.skip(width);
-      return;
+    PhysicalTypeId physical = LogicalTypeUtils.physicalOrNull(physicalCode);
+    if (physical == null) {
+      throw new FormatException("physical type " + physicalCode + " has no v0.21.1 value grammar");
     }
-    switch (physicalCode) {
-      case SerializedLogicalType.PHYSICAL_STRING, SerializedLogicalType.PHYSICAL_JSON -> {
+    switch (physical) {
+      case BOOL,
+          INT8,
+          UINT8,
+          INT16,
+          UINT16,
+          INT32,
+          UINT32,
+          FLOAT,
+          INT64,
+          UINT64,
+          DOUBLE,
+          INT128,
+          INTERVAL,
+          INTERNAL_ID,
+          UINT128 -> {
+        if (childrenSize != 0) {
+          throw new FormatException(
+              "fixed-width serialized value declares " + childrenSize + " children");
+        }
+        reader.skip(physical.width());
+      }
+      case STRING, JSON -> {
         if (childrenSize != 0) {
           throw new FormatException("serialized string value declares child values");
         }
         reader.skipLengthPrefixedBytes();
       }
-      case SerializedLogicalType.PHYSICAL_LIST,
-          SerializedLogicalType.PHYSICAL_ARRAY,
-          SerializedLogicalType.PHYSICAL_STRUCT -> {
+      case LIST, ARRAY, STRUCT -> {
         for (long i = 0; i < childrenSize; i++) {
           skipValue(reader, -1, null, depth + 1);
         }
       }
-      case SerializedLogicalType.PHYSICAL_ANY -> {
+      case ANY -> {
         if (!isNull || childrenSize != 0) {
           throw new FormatException("ANY serialized value must be null and childless");
         }
       }
-      default ->
+      case ALP_EXCEPTION_FLOAT, ALP_EXCEPTION_DOUBLE, POINTER ->
           throw new FormatException(
               "physical type " + physicalCode + " has no v0.21.1 value grammar");
     }
@@ -294,13 +311,17 @@ final class WalPayloadDecoder {
     if (categoryCode != SerializedLogicalType.CATEGORY_INTERNAL) {
       throw new FormatException("unknown serialized type category " + categoryCode);
     }
-    switch (physicalCode) {
-      case SerializedLogicalType.PHYSICAL_LIST -> decodeLogicalType(reader, depth + 1);
-      case SerializedLogicalType.PHYSICAL_ARRAY -> {
+    PhysicalTypeId physical = LogicalTypeUtils.physicalOrNull(physicalCode);
+    if (physical == null) {
+      throw new FormatException("physical type " + physicalCode + " is not defined by v0.21.1");
+    }
+    switch (physical) {
+      case LIST -> decodeLogicalType(reader, depth + 1);
+      case ARRAY -> {
         decodeLogicalType(reader, depth + 1);
         reader.readU64();
       }
-      case SerializedLogicalType.PHYSICAL_STRUCT -> {
+      case STRUCT -> {
         long fields = reader.readU64();
         if (fields < 0 || fields > MAX_STRUCT_FIELDS) {
           throw new FormatException(
@@ -313,11 +334,28 @@ final class WalPayloadDecoder {
           decodeLogicalType(reader, depth + 1);
         }
       }
-      default -> {
-        if (!SerializedLogicalType.isKnownPhysicalCode(physicalCode)) {
-          throw new FormatException("physical type " + physicalCode + " is not defined by v0.21.1");
-        }
-        if (logicalCode == SerializedLogicalType.LOGICAL_DECIMAL) {
+      case ANY,
+          BOOL,
+          INT64,
+          INT32,
+          INT16,
+          INT8,
+          UINT64,
+          UINT32,
+          UINT16,
+          UINT8,
+          INT128,
+          DOUBLE,
+          FLOAT,
+          INTERVAL,
+          INTERNAL_ID,
+          ALP_EXCEPTION_FLOAT,
+          ALP_EXCEPTION_DOUBLE,
+          UINT128,
+          STRING,
+          JSON,
+          POINTER -> {
+        if (logicalCode == LogicalTypeId.DECIMAL.nativeCode()) {
           reader.readU32();
           reader.readU32();
         }
@@ -326,48 +364,43 @@ final class WalPayloadDecoder {
     return logicalType;
   }
 
-  private static Integer valuePayloadSkipBytes(int physicalCode) {
-    return switch (physicalCode) {
-      case SerializedLogicalType.PHYSICAL_BOOL,
-          SerializedLogicalType.PHYSICAL_INT8,
-          SerializedLogicalType.PHYSICAL_UINT8 ->
-          1;
-      case SerializedLogicalType.PHYSICAL_INT16, SerializedLogicalType.PHYSICAL_UINT16 -> 2;
-      case SerializedLogicalType.PHYSICAL_FLOAT,
-          SerializedLogicalType.PHYSICAL_INT32,
-          SerializedLogicalType.PHYSICAL_UINT32 ->
-          4;
-      case SerializedLogicalType.PHYSICAL_DOUBLE,
-          SerializedLogicalType.PHYSICAL_INT64,
-          SerializedLogicalType.PHYSICAL_UINT64 ->
-          8;
-      case SerializedLogicalType.PHYSICAL_INT128,
-          SerializedLogicalType.PHYSICAL_INTERVAL,
-          SerializedLogicalType.PHYSICAL_INTERNAL_ID,
-          SerializedLogicalType.PHYSICAL_UINT128 ->
-          16;
-      default -> null;
+  private static Object readPrimitive(PayloadReader reader, SerializedLogicalType valueType) {
+    PhysicalTypeId physical = LogicalTypeUtils.physicalOrNull(valueType.physicalCode());
+    if (physical == null) {
+      throw noValueDecoding(valueType);
+    }
+    return switch (physical) {
+      case BOOL -> reader.readBool();
+      case INT8 -> reader.readI8();
+      case INT16 -> reader.readI16();
+      case INT32 -> reader.readI32();
+      case INT64 -> reader.readI64();
+      case UINT8 -> reader.readU8();
+      case UINT16 -> reader.readU16();
+      case UINT32 -> reader.readU32();
+      case UINT64 -> reader.readU64();
+      case FLOAT -> reader.readF32();
+      case DOUBLE -> reader.readF64();
+      case STRING -> reader.readString(MAX_STRING_BYTES);
+      case ANY,
+          INT128,
+          INTERVAL,
+          INTERNAL_ID,
+          ALP_EXCEPTION_FLOAT,
+          ALP_EXCEPTION_DOUBLE,
+          UINT128,
+          JSON,
+          LIST,
+          ARRAY,
+          STRUCT,
+          POINTER ->
+          throw noValueDecoding(valueType);
     };
   }
 
-  private static Object readPrimitive(PayloadReader reader, SerializedLogicalType valueType) {
-    return switch (valueType.physicalCode()) {
-      case SerializedLogicalType.PHYSICAL_BOOL -> reader.readBool();
-      case SerializedLogicalType.PHYSICAL_INT8 -> reader.readI8();
-      case SerializedLogicalType.PHYSICAL_INT16 -> reader.readI16();
-      case SerializedLogicalType.PHYSICAL_INT32 -> reader.readI32();
-      case SerializedLogicalType.PHYSICAL_INT64 -> reader.readI64();
-      case SerializedLogicalType.PHYSICAL_UINT8 -> reader.readU8();
-      case SerializedLogicalType.PHYSICAL_UINT16 -> reader.readU16();
-      case SerializedLogicalType.PHYSICAL_UINT32 -> reader.readU32();
-      case SerializedLogicalType.PHYSICAL_UINT64 -> reader.readU64();
-      case SerializedLogicalType.PHYSICAL_FLOAT -> reader.readF32();
-      case SerializedLogicalType.PHYSICAL_DOUBLE -> reader.readF64();
-      case SerializedLogicalType.PHYSICAL_STRING -> reader.readString(MAX_STRING_BYTES);
-      default ->
-          throw new FormatException(
-              "physical type " + valueType.physicalCode() + " has no W0 value decoding");
-    };
+  private static FormatException noValueDecoding(SerializedLogicalType valueType) {
+    return new FormatException(
+        "physical type " + valueType.physicalCode() + " has no W0 value decoding");
   }
 
   private interface PayloadReader {

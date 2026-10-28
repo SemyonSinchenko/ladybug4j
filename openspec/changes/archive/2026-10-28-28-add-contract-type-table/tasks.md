@@ -1,0 +1,40 @@
+# Tasks
+
+## 1. Native facts and contract files
+
+- [x] 1.1 Read every table value from tag `v0.21.1` with `git -C ladybug show v0.21.1:<path>`, because the checkout is at `v0.21.2-103` (design Context). Cover the `LogicalTypeID` and `PhysicalTypeID` codes, `getFixedTypeSize` (including the `string_t` and `EncodeException<T>::sizeInBytes()` sizes), and `setArrowFormat` (including the `UNION` prefix, which resolves the design's open question). Record each fact with its tag path and line in `openspec/changes/28-add-contract-type-table/native-facts.md`. Done when every value used in 1.3 has a cited row.
+- [x] 1.2 Check the D3 class assignment and the D6 provenance values against `CatalogReader`, `Column.pairing`, the catalog fixtures, and the archived proposals and specs. Record the final assignment with its evidence in `native-facts.md`. Done when every row has evidence. If any archived record contradicts D3 or D6, stop and escalate to the maintainer before going on.
+- [x] 1.3 Create `common/.../common/contract/Types.java` (D1, D2, D4, D5, D3) as column-aligned tables, with `ArrowFormat` and `TypeSupport`. Move `SupportStatus` into the package unchanged. Add the contract directory exclusion to `projectJavaSources()` in the root `build.gradle.kts` (D8). Done when `timeout 600s ./gradlew :common:compileJava checkFormat --no-daemon` passes and the formatter leaves the contract files untouched.
+- [x] 1.4 Write `HUMAN_OWNED` and `contract.sha256` (D1). Done when `sha256sum -c contract.sha256` in the contract directory reports `OK` for all three lines.
+- [x] 1.5 Add `ContractSurfaceTest` (D7): file list, hash, reflection shape, the source scan, and negative cases for each rule. Done when `timeout 600s ./gradlew :common:test --tests '*ContractSurfaceTest' --no-daemon` passes. Then confirm by hand that two edits fail: one byte appended to `Types.java`, and an `if` added to an accessor in a scratch copy. Revert both.
+- [x] 1.6 Add `TypesTest` (D7). It pins codes, names, pairings, widths, alignment, Arrow formats, class to status, the literal class assignment, and `since` against `openspec/changes/archive/` and `openspec/changes/`. Done when the test passes and covers every row of both enums.
+
+## 2. Move type identity to the table (common, catalog, function)
+
+- [x] 2.1 Add `common.types.LogicalTypeUtils` (D2) with `logicalByCode`, `physicalByCode`, `nameOrUnknown`, `isNested`, `isNumerical`, and `ALL_VALID`. Delete `common.types.LogicalTypeId` and `PhysicalTypeId`. Move `LogicalTypeTest`'s tag data and the `ALL_VALID` checks into `TypesTest` and a `LogicalTypeUtilsTest`. Done when `:common:test` passes, the `LOGICAL<n>`/`PHYSICAL<n>` fallback strings are pinned for unknown codes, and every unknown code fails the lookups with `FormatException`.
+- [x] 2.2 Rewrite `SerializedLogicalType` to read the table. Delete the `LOGICAL_*`/`PHYSICAL_*` constants and the `logicalName`/`physicalName` switches, and back `isKnownLogicalCode`/`isKnownPhysicalCode` and `fixedPayloadBytes` with the table. Keep `CATEGORY_*` (design Non-Goals). Done when a property test shows that `isKnown*Code` and the names are unchanged for every code from 0 to 255, and the `common` and `catalog` tests pass.
+- [x] 2.3 Update every import in `common`, `catalog`, `function`, `binder`, `expression`, `processor`, `codegen`, `storage`, `tools`, and `main` (about 100 files; `SupportStatus` in 12). Change nothing else in those files except `isNested`/`isNumerical`/`ALL_VALID`/`StableCodes` call sites. Done when `timeout 600s ./gradlew classes testClasses --no-daemon` passes and `git grep -n "common.types.LogicalTypeId\|common.types.PhysicalTypeId\|common.support.SupportStatus"` finds nothing.
+- [x] 2.4 Replace `CastRules.fixedSize` with the physical width column. Done when the `function` cast tests pass unchanged.
+
+## 3. Read support and widths from the table (binder, storage, expression, processor)
+
+- [x] 3.1 Delete `FunctionRegistry.BENCHMARK_TYPES`. The binder checks in `ExpressionBinder` and `QueryBinder`, and the overload-implementation flags in `FunctionRegistry`, read `support() == TypeSupport.QUERY`, keeping the explicit `NODE`/`REL` pattern line (D3). Make the `UnsupportedTypes` and `LogicalType` Javadoc point to the table. Done when `BinderPlaceholdersTest`, the binder oracle corpus, `FunctionRegistryTest`, and `FunctionMetadataTest` pass with unchanged diagnostic text and an unchanged `FunctionRegistry.VERSION` fingerprint. If the fingerprint changes, explain why in the task notes.
+- [x] 3.2 In `storage`, gate `Column`'s layout on the `SCAN`/`QUERY` class before pairing, and replace the literal codes `34`/`42` with table constants. Rewrite `CatalogReader.expectedPhysicalType` from the logical-to-physical column, keeping the DECIMAL precision rule, and `typeName` from `nameOrUnknown`. In `IndexKeyType`, derive `fixedWidthOf` and `LOGICAL_DATE` from the table. Add `ColumnTypeSupportTest` (D7). Done when `ColumnTypeSupportTest` passes, and the `storage` catalog, WAL, index, and node-scan fixture tests pass unchanged.
+- [x] 3.3 Add `VectorLayout.forPhysicalType` in `common.vector` and use it in `processor.VectorLayouts`, `LiteralExpressionEvaluator.layoutOf`, and `FunctionExpressionEvaluator.resultLayout` (D4). Done when the `expression`, `processor`, and `codegen` tests pass, including the `PipelineRuntimeTest` allocation budget and the scalar/generated differential suite.
+- [x] 3.4 Walk every definition site of the `TYPE-<logical>`, `TYPE-PHYS-*`, `TYPE-WIDTH-*`, `TYPE-SUPPORT-EXPRESSION`, and `TYPE-SUPPORT-VECTOR-LAYOUT` rows in change 25's `data/contract-facts.tsv`. Record each as deleted, reading the table, or decoder-local on-disk width, with the current `file:line`, in `openspec/changes/28-add-contract-type-table/site-audit.md`. Done when every row is accounted for and no site is left without a status. This is the "No second type vocabulary" scenario.
+
+## 4. Support matrix and registry
+
+- [x] 4.1 In `CommonContracts`, replace the `LogicalTypeId`/`PhysicalTypeId` entries with one `Types` entry, add `LogicalTypeUtils`, and update `SupportStatus` for its new package. Update the architecture map to match. Done when the `*ContractsTest` (`ContractCoverage`), `SupportRegistryTest`, `ArchitectureMapTest`, and `OwnershipMetadataTest` suites pass.
+- [x] 4.2 Add the `"types"` array to `SupportMatrix.toJson` (D9). Add the `SupportMatrixTest` case that compares the generator output byte for byte with the committed `../support-matrix.json`, plus a case asserting one type row per `LogicalTypeId` in native-code order with every field. Done when both tests fail before regeneration and pass after `timeout 300s ./gradlew :main:writeSupportMatrix --no-daemon`.
+- [x] 4.3 Regenerate `build-manifest.json` with the existing task, and confirm that the stale-manifest check passes. In the `contracts` array of `support-matrix.json`, confirm that the only differences are the registry entry renames from 4.1, using `git diff --stat` and a `jq` comparison of the arrays. Done when the diff is recorded in `site-audit.md`.
+
+## 5. Integration
+
+- [x] 5.1 Run `timeout 600s ./gradlew checkFormat --no-daemon`, `timeout 600s ./gradlew check --no-daemon`, `git diff --check`, and `timeout 30s openspec validate 28-add-contract-type-table --strict`. Done when all pass, and the commands and results are recorded in `site-audit.md`.
+- [x] 5.2 Run `git status --porcelain`. Confirm that every new file belonging to the change is listed for the host-side commit: the contract files, `HUMAN_OWNED`, `contract.sha256`, the new tests and helpers, `native-facts.md`, and `site-audit.md`. Done when the list is reported to the maintainer with the reminder that `contract.sha256` is now maintainer-owned.
+
+## Workflow follow-up
+
+- The maintainer reviews `Types.java` and `contract.sha256`, commits from the host (git is read-only in the container), and verifies that the committed tree builds on its own.
+- Archive the change with `/openspec-archive-change`, syncing both spec deltas into `openspec/specs/`.

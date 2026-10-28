@@ -5,8 +5,8 @@ import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.LiteralExpress
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.ScalarFunctionExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundValue;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
-import io.github.semyonsinchenko.ladybug4j.common.types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionOverload;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
 import io.github.semyonsinchenko.ladybug4j.function.string.Utf8ConstantPool;

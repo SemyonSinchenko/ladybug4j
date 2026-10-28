@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.common.compat.ser;
 
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import java.nio.ByteBuffer;
 
 /**
@@ -13,7 +14,7 @@ import java.nio.ByteBuffer;
 public record NativeUuid(Int128 value) {
 
   /** Width of the native byte representation (the carried int128). */
-  public static final int NATIVE_BYTE_WIDTH = Int128.NATIVE_BYTE_WIDTH;
+  public static final int NATIVE_BYTE_WIDTH = LogicalTypeId.UUID.physicalType().width();
 
   /** Renders in the native 8-4-4-4-12 form, undoing the order-preserving sign-bit flip. */
   public String toStandardString() {

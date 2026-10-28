@@ -5,7 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.StableCode;
-import io.github.semyonsinchenko.ladybug4j.common.types.LogicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;

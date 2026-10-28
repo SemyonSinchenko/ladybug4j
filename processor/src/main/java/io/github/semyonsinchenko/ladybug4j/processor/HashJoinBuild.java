@@ -1,6 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.processor;
 
-import io.github.semyonsinchenko.ladybug4j.common.types.PhysicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunkState;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionCursor;

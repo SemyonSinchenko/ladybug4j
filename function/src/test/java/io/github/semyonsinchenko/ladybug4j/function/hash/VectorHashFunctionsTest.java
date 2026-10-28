@@ -3,13 +3,13 @@ package io.github.semyonsinchenko.ladybug4j.function.hash;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
 import io.github.semyonsinchenko.ladybug4j.common.testing.AllocationBudget;
 import io.github.semyonsinchenko.ladybug4j.common.testing.TestVectors;
-import io.github.semyonsinchenko.ladybug4j.common.types.PhysicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunkState;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionForm;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionVector;

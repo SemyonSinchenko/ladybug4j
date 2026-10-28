@@ -4,7 +4,7 @@ import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.AggregateFunct
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.LiteralExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.NodeExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.RelExpression;
-import io.github.semyonsinchenko.ladybug4j.common.types.LogicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.parser.SourceSpan;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.LiteralValue;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedExpression;

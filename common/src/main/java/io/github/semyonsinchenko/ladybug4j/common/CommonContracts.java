@@ -114,24 +114,25 @@ public final class CommonContracts {
           Set.of(StateOwnership.IMMUTABLE_PLAN),
           "explicit Java-side type code and name; no native numeric encoding claimed");
 
-  /** Native logical type identities with their codes and names. */
-  public static final SupportEntry LOGICAL_TYPE_ID =
+  /** The human-owned contract type tables. */
+  public static final SupportEntry TYPES =
       implemented(
           "common",
-          "LogicalTypeId",
-          "LBJ-common-logical-type-id",
+          "Types",
+          "LBJ-common-types",
           Set.of(),
-          "v0.21.1 LogicalTypeID codes, LogicalTypeUtils::toString names, physical mapping, and "
-              + "getAllValidLogicTypeIDs order");
+          "v0.21.1 LogicalTypeID and PhysicalTypeID codes, names, physical mapping, fixed widths, "
+              + "Arrow formats, and the Ladybug4j support class of every logical type");
 
-  /** Native physical type identities with their codes. */
-  public static final SupportEntry PHYSICAL_TYPE_ID =
+  /** Lookups and native predicates over the contract type tables. */
+  public static final SupportEntry LOGICAL_TYPE_UTILS =
       implemented(
           "common",
-          "PhysicalTypeId",
-          "LBJ-common-physical-type-id",
+          "LogicalTypeUtils",
+          "LBJ-common-logical-type-utils",
           Set.of(),
-          "v0.21.1 PhysicalTypeID codes");
+          "by-code lookups, diagnostic names, isNested, isNumerical, and getAllValidLogicTypeIDs "
+              + "order");
 
   /** Logical types without extra type information. */
   public static final SupportEntry LOGICAL_TYPE =
@@ -579,8 +580,8 @@ public final class CommonContracts {
         STABLE_CODES,
         TYPE_DESCRIPTOR,
         SERIALIZED_LOGICAL_TYPE,
-        LOGICAL_TYPE_ID,
-        PHYSICAL_TYPE_ID,
+        TYPES,
+        LOGICAL_TYPE_UTILS,
         LOGICAL_TYPE,
         FORMAT_READER,
         FORMAT_EXCEPTION,

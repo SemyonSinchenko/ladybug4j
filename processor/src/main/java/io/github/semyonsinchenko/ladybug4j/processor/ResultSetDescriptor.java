@@ -1,6 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.processor;
 
-import io.github.semyonsinchenko.ladybug4j.common.types.LogicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import java.util.List;
 import java.util.Objects;
 

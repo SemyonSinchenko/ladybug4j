@@ -3,11 +3,14 @@ package io.github.semyonsinchenko.ladybug4j.storage;
 import io.github.semyonsinchenko.ladybug4j.catalog.LogicalTypeFrame;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.Int128;
-import io.github.semyonsinchenko.ladybug4j.common.compat.ser.SerializedLogicalType;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.TypeSupport;
 import io.github.semyonsinchenko.ladybug4j.common.memory.CopyReason;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemorySizes;
 import io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalTypeUtils;
 import io.github.semyonsinchenko.ladybug4j.common.vector.Validity;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
@@ -395,76 +398,70 @@ final class Column {
       String columnName,
       LogicalTypeFrame type,
       SupportEntry support) {
-    int logical = type.logicalCode();
-    int physical = type.physicalCode();
-    switch (logical) {
-      case SerializedLogicalType.LOGICAL_INT64:
-        requirePhysical(
-            tableName, columnId, columnName, type, physical, SerializedLogicalType.PHYSICAL_INT64);
-        return new Pairing(ValueForm.INTEGER, 8, true);
-      case SerializedLogicalType.LOGICAL_INT32:
-        requirePhysical(
-            tableName, columnId, columnName, type, physical, SerializedLogicalType.PHYSICAL_INT32);
-        return new Pairing(ValueForm.INTEGER, 4, true);
-      case SerializedLogicalType.LOGICAL_INT16:
-        requirePhysical(
-            tableName, columnId, columnName, type, physical, SerializedLogicalType.PHYSICAL_INT16);
-        return new Pairing(ValueForm.INTEGER, 2, true);
-      case SerializedLogicalType.LOGICAL_INT8:
-        requirePhysical(
-            tableName, columnId, columnName, type, physical, SerializedLogicalType.PHYSICAL_INT8);
-        return new Pairing(ValueForm.INTEGER, 1, true);
-      case SerializedLogicalType.LOGICAL_UINT64:
-        requirePhysical(
-            tableName, columnId, columnName, type, physical, SerializedLogicalType.PHYSICAL_UINT64);
-        return new Pairing(ValueForm.INTEGER, 8, false);
-      case SerializedLogicalType.LOGICAL_UINT32:
-        requirePhysical(
-            tableName, columnId, columnName, type, physical, SerializedLogicalType.PHYSICAL_UINT32);
-        return new Pairing(ValueForm.INTEGER, 4, false);
-      case SerializedLogicalType.LOGICAL_UINT16:
-        requirePhysical(
-            tableName, columnId, columnName, type, physical, SerializedLogicalType.PHYSICAL_UINT16);
-        return new Pairing(ValueForm.INTEGER, 2, false);
-      case SerializedLogicalType.LOGICAL_UINT8:
-        requirePhysical(
-            tableName, columnId, columnName, type, physical, SerializedLogicalType.PHYSICAL_UINT8);
-        return new Pairing(ValueForm.INTEGER, 1, false);
-      case SerializedLogicalType.LOGICAL_DOUBLE:
-        requirePhysical(
-            tableName, columnId, columnName, type, physical, SerializedLogicalType.PHYSICAL_DOUBLE);
-        return new Pairing(ValueForm.INTEGER, 8, true);
-      case SerializedLogicalType.LOGICAL_FLOAT:
-        requirePhysical(
-            tableName, columnId, columnName, type, physical, SerializedLogicalType.PHYSICAL_FLOAT);
-        return new Pairing(ValueForm.INTEGER, 4, true);
-      case 34: // DATE decodes as INT32 day counts through the shared value vocabulary
-        requirePhysical(
-            tableName, columnId, columnName, type, physical, SerializedLogicalType.PHYSICAL_INT32);
-        return new Pairing(ValueForm.INTEGER, 4, true);
-      case SerializedLogicalType.LOGICAL_BOOL:
-        requirePhysical(
-            tableName, columnId, columnName, type, physical, SerializedLogicalType.PHYSICAL_BOOL);
-        return new Pairing(ValueForm.BOOLEAN, 1, false);
-      case SerializedLogicalType.LOGICAL_STRING:
-        requirePhysical(
-            tableName, columnId, columnName, type, physical, SerializedLogicalType.PHYSICAL_STRING);
-        return new Pairing(ValueForm.STRING, 0, false);
-      case 42: // INTERNAL_ID: on disk one eight-byte unsigned offset
-        requirePhysical(
-            tableName,
-            columnId,
-            columnName,
-            type,
-            physical,
-            SerializedLogicalType.PHYSICAL_INTERNAL_ID);
-        return new Pairing(ValueForm.INTERNAL_ID, 8, false);
-      default:
-        throw new UnsupportedFeatureException(
-            support,
-            where(tableName, columnId, columnName, type)
-                + ": no decodable value body for the logical/physical pairing");
+    LogicalTypeId id = LogicalTypeUtils.logicalOrNull(type.logicalCode());
+    if (id == null || id.support() != TypeSupport.SCAN && id.support() != TypeSupport.QUERY) {
+      throw noDecodableBody(tableName, columnId, columnName, type, support);
     }
+    int physical = type.physicalCode();
+    return switch (id) {
+      case INT64, INT32, INT16, INT8, DOUBLE, FLOAT, DATE -> {
+        requirePhysical(tableName, columnId, columnName, type, physical, id.physicalType());
+        yield new Pairing(ValueForm.INTEGER, id.physicalType().width(), true);
+      }
+      case UINT64, UINT32, UINT16, UINT8 -> {
+        requirePhysical(tableName, columnId, columnName, type, physical, id.physicalType());
+        yield new Pairing(ValueForm.INTEGER, id.physicalType().width(), false);
+      }
+      case BOOL -> {
+        requirePhysical(tableName, columnId, columnName, type, physical, id.physicalType());
+        yield new Pairing(ValueForm.BOOLEAN, 1, false);
+      }
+      case STRING -> {
+        requirePhysical(tableName, columnId, columnName, type, physical, id.physicalType());
+        yield new Pairing(ValueForm.STRING, 0, false);
+      }
+      case INTERNAL_ID -> {
+        requirePhysical(tableName, columnId, columnName, type, physical, id.physicalType());
+        // On disk one eight-byte unsigned offset, not the 16-byte in-memory internalID_t.
+        yield new Pairing(ValueForm.INTERNAL_ID, 8, false);
+      }
+      case ANY,
+          NODE,
+          REL,
+          RECURSIVE_REL,
+          SERIAL,
+          INT128,
+          TIMESTAMP,
+          TIMESTAMP_SEC,
+          TIMESTAMP_MS,
+          TIMESTAMP_NS,
+          TIMESTAMP_TZ,
+          INTERVAL,
+          DECIMAL,
+          UINT128,
+          BLOB,
+          LIST,
+          ARRAY,
+          STRUCT,
+          MAP,
+          UNION,
+          POINTER,
+          UUID,
+          JSON ->
+          throw noDecodableBody(tableName, columnId, columnName, type, support);
+    };
+  }
+
+  private static UnsupportedFeatureException noDecodableBody(
+      String tableName,
+      int columnId,
+      String columnName,
+      LogicalTypeFrame type,
+      SupportEntry support) {
+    return new UnsupportedFeatureException(
+        support,
+        where(tableName, columnId, columnName, type)
+            + ": no decodable value body for the logical/physical pairing");
   }
 
   private static void requirePhysical(
@@ -473,7 +470,8 @@ final class Column {
       String columnName,
       LogicalTypeFrame type,
       int actual,
-      int expected) {
+      PhysicalTypeId expectedType) {
+    int expected = expectedType.nativeCode();
     if (actual != expected) {
       throw new FormatException(
           where(tableName, columnId, columnName, type)

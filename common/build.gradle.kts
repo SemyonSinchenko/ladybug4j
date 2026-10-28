@@ -10,3 +10,11 @@ dependencies {
     implementation(libs.arrow.memory.unsafe)
     implementation(libs.arrow.vector)
 }
+
+tasks.named<Test>("test") {
+    // ContractSurfaceTest hashes and scans the contract sources and list files byte for byte.
+    inputs.dir(layout.projectDirectory.dir("src/main/java/io/github/semyonsinchenko/ladybug4j/common/contract"))
+        .withPropertyName("contractSources")
+    // TypesTest maps every provenance value to a change directory.
+    inputs.dir(rootProject.layout.projectDirectory.dir("openspec/changes")).withPropertyName("changes")
+}

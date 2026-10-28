@@ -6,9 +6,9 @@ import static io.github.semyonsinchenko.ladybug4j.expression.Descriptions.ref;
 import static io.github.semyonsinchenko.ladybug4j.expression.Descriptions.string;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.testing.AllocationBudget;
 import io.github.semyonsinchenko.ladybug4j.common.testing.TestVectors;
-import io.github.semyonsinchenko.ladybug4j.common.types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionForm;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionVector;

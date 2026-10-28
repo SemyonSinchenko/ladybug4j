@@ -1,8 +1,8 @@
 package io.github.semyonsinchenko.ladybug4j.expression;
 
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
-import io.github.semyonsinchenko.ladybug4j.common.types.PhysicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunkState;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionVector;
@@ -114,11 +114,10 @@ final class FunctionExpressionEvaluator implements ExpressionEvaluator {
   }
 
   private static VectorLayout resultLayout(PhysicalTypeId type) {
-    return switch (type) {
-      case BOOL -> VectorLayout.booleanLayout(true);
-      case INT32 -> VectorLayout.fixedWidth(4, true);
-      default -> throw new IllegalArgumentException("no function result layout for " + type);
-    };
+    if (type != PhysicalTypeId.BOOL && type != PhysicalTypeId.INT32) {
+      throw new IllegalArgumentException("no function result layout for " + type);
+    }
+    return VectorLayout.forPhysicalType(type);
   }
 
   @Override

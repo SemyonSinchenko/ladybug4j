@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import org.junit.jupiter.api.Test;
@@ -111,5 +112,22 @@ class VectorLayoutTest {
     assertEquals(0, governor.metrics().snapshot().ownersAllocated());
     assertTrue(layout.isSupported());
     assertFalse(VectorLayout.unsupported("MAP").isSupported());
+  }
+
+  @Test
+  void physicalTypesMapToTheirExecutionLayouts() {
+    for (PhysicalTypeId type : PhysicalTypeId.values()) {
+      VectorLayout layout = VectorLayout.forPhysicalType(type);
+      switch (type) {
+        case BOOL -> assertEquals(VectorLayout.booleanLayout(true), layout);
+        case INT64, INT32, INT16, INT8, UINT64, UINT32, UINT16, UINT8, DOUBLE, FLOAT ->
+            assertEquals(VectorLayout.fixedWidth(type.width(), true), layout, type.name());
+        case STRING -> assertEquals(VectorLayout.utf8(true), layout);
+        case INTERNAL_ID -> assertEquals(VectorLayout.internalId(), layout);
+        default -> assertEquals(VectorLayout.unsupported(type.name()), layout, type.name());
+      }
+    }
+    assertEquals(8, VectorLayout.forPhysicalType(PhysicalTypeId.DOUBLE).byteWidth());
+    assertEquals(2, VectorLayout.forPhysicalType(PhysicalTypeId.UINT16).byteWidth());
   }
 }

@@ -5,8 +5,9 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
-import io.github.semyonsinchenko.ladybug4j.common.types.LogicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalTypeUtils;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -100,7 +101,7 @@ class FunctionRegistryTest {
   void countRegistersEveryNativeTypeTimesDistinct() {
     FunctionDescriptor count = registry.lookup("COUNT").orElseThrow();
     assertEquals(FunctionKind.AGGREGATE, count.kind());
-    assertEquals(2 * LogicalTypeId.ALL_VALID.size(), count.overloads().size());
+    assertEquals(2 * LogicalTypeUtils.ALL_VALID.size(), count.overloads().size());
     FunctionOverload distinctInt64 = count.matchAggregate(List.of(LogicalTypeId.INT64), true);
     assertTrue(distinctInt64.distinct());
     assertEquals(ScalarImplementation.AGGREGATE, distinctInt64.scalarImplementation());
@@ -115,9 +116,9 @@ class FunctionRegistryTest {
   @Test
   void comparisonsImplementOnlyTheBenchmarkTypes() {
     FunctionDescriptor equals = registry.lookup("EQUALS").orElseThrow();
-    assertEquals(LogicalTypeId.ALL_VALID.size() + 1, equals.overloads().size());
-    for (int i = 0; i < LogicalTypeId.ALL_VALID.size(); i++) {
-      LogicalTypeId type = LogicalTypeId.ALL_VALID.get(i);
+    assertEquals(LogicalTypeUtils.ALL_VALID.size() + 1, equals.overloads().size());
+    for (int i = 0; i < LogicalTypeUtils.ALL_VALID.size(); i++) {
+      LogicalTypeId type = LogicalTypeUtils.ALL_VALID.get(i);
       FunctionOverload overload = equals.overloads().get(i);
       boolean benchmark =
           List.of(
@@ -132,7 +133,7 @@ class FunctionRegistryTest {
     }
     assertEquals(
         List.of(LogicalTypeId.DECIMAL, LogicalTypeId.DECIMAL),
-        equals.overloads().get(LogicalTypeId.ALL_VALID.size()).parameterTypes());
+        equals.overloads().get(LogicalTypeUtils.ALL_VALID.size()).parameterTypes());
     FunctionOverload and = registry.lookup("AND").orElseThrow().overloads().get(0);
     assertEquals(NullRule.THREE_VALUED_AND, and.nullRule());
     FunctionOverload isNotNull = registry.lookup("IS_NOT_NULL").orElseThrow().overloads().get(0);

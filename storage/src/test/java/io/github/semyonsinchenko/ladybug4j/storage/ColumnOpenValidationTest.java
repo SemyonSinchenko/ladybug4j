@@ -8,6 +8,8 @@ import io.github.semyonsinchenko.ladybug4j.catalog.LogicalTypeFrame;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.Int128;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.SerializedLogicalType;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
@@ -89,19 +91,19 @@ class ColumnOpenValidationTest {
   void compressedDictionaryDataIsRejected() {
     StorageMetadata.ColumnChunkData index =
         sub(
-            type(SerializedLogicalType.LOGICAL_UINT32, SerializedLogicalType.PHYSICAL_UINT32),
+            type(LogicalTypeId.UINT32.nativeCode(), PhysicalTypeId.UINT32.nativeCode()),
             new StorageMetadata.ColumnChunkMetadata(
                 PageRange.absent(), 4, compression(Codecs.CONSTANT, 0, 0), "index"));
     StorageMetadata.ColumnChunkData offsets =
         sub(
-            type(SerializedLogicalType.LOGICAL_UINT64, SerializedLogicalType.PHYSICAL_UINT64),
+            type(LogicalTypeId.UINT64.nativeCode(), PhysicalTypeId.UINT64.nativeCode()),
             new StorageMetadata.ColumnChunkMetadata(
                 PageRange.absent(), 1, compression(Codecs.CONSTANT, 0, 0), "offsets"));
     // Native DictionaryChunk writes the data body uncompressed; a bit-packed one must not be
     // copied as raw string bytes.
     StorageMetadata.ColumnChunkData bytes =
         sub(
-            type(SerializedLogicalType.LOGICAL_UINT8, SerializedLogicalType.PHYSICAL_UINT8),
+            type(LogicalTypeId.UINT8.nativeCode(), PhysicalTypeId.UINT8.nativeCode()),
             new StorageMetadata.ColumnChunkMetadata(
                 new PageRange(1, 1),
                 16,

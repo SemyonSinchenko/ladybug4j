@@ -156,8 +156,9 @@ public final class RelTableScanState implements AutoCloseable {
       streams +=
           projection[i] >= 2
                   && table.columnType(projection[i]).logicalCode()
-                      == io.github.semyonsinchenko.ladybug4j.common.compat.ser.SerializedLogicalType
-                          .LOGICAL_STRING
+                      == io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId
+                          .STRING
+                          .nativeCode()
               ? 5
               : 2;
     }

@@ -7,7 +7,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import io.github.semyonsinchenko.ladybug4j.catalog.LogicalTypeFrame;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.Int128;
-import io.github.semyonsinchenko.ladybug4j.common.compat.ser.SerializedLogicalType;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalTypeUtils;
 import io.github.semyonsinchenko.ladybug4j.common.vector.Validity;
 import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
@@ -95,7 +96,7 @@ class CodecDifferentialTest {
   private static List<Body> bodies(StorageMetadata.ColumnChunkData segment, String where) {
     List<Body> out = new ArrayList<>();
     int physical = segment.dataType().physicalCode();
-    if (physical != SerializedLogicalType.PHYSICAL_STRING) {
+    if (physical != PhysicalTypeId.STRING.nativeCode()) {
       out.add(
           new Body(
               segment.metadata(),
@@ -124,30 +125,17 @@ class CodecDifferentialTest {
   }
 
   private static int width(LogicalTypeFrame type) {
-    return switch (type.physicalCode()) {
-      case SerializedLogicalType.PHYSICAL_INT64,
-          SerializedLogicalType.PHYSICAL_UINT64,
-          SerializedLogicalType.PHYSICAL_DOUBLE,
-          SerializedLogicalType.PHYSICAL_INTERNAL_ID ->
-          8;
-      case SerializedLogicalType.PHYSICAL_INT32,
-          SerializedLogicalType.PHYSICAL_UINT32,
-          SerializedLogicalType.PHYSICAL_FLOAT ->
-          4;
-      case SerializedLogicalType.PHYSICAL_INT16, SerializedLogicalType.PHYSICAL_UINT16 -> 2;
+    return switch (LogicalTypeUtils.physicalByCode(type.physicalCode())) {
+      case INT64, UINT64, DOUBLE, INTERNAL_ID -> 8;
+      case INT32, UINT32, FLOAT -> 4;
+      case INT16, UINT16 -> 2;
       default -> 1;
     };
   }
 
   private static boolean signed(LogicalTypeFrame type) {
-    return switch (type.physicalCode()) {
-      case SerializedLogicalType.PHYSICAL_INT64,
-          SerializedLogicalType.PHYSICAL_INT32,
-          SerializedLogicalType.PHYSICAL_INT16,
-          SerializedLogicalType.PHYSICAL_INT8,
-          SerializedLogicalType.PHYSICAL_DOUBLE,
-          SerializedLogicalType.PHYSICAL_FLOAT ->
-          true;
+    return switch (LogicalTypeUtils.physicalByCode(type.physicalCode())) {
+      case INT64, INT32, INT16, INT8, DOUBLE, FLOAT -> true;
       default -> false;
     };
   }

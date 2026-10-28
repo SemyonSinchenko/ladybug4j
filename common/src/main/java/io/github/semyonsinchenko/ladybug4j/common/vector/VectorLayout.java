@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.common.vector;
 
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemorySizes;
 import java.util.Objects;
 
@@ -98,6 +99,33 @@ public final class VectorLayout {
    */
   public static VectorLayout internalId(boolean nullable) {
     return new VectorLayout(Form.INTERNAL_ID, 0, nullable, null);
+  }
+
+  /**
+   * The nullable execution layout of a physical type: bit-packed booleans, fixed widths from the
+   * contract table, UTF-8 strings, and internal IDs. Every other physical type gets an unsupported
+   * layout named after it.
+   */
+  public static VectorLayout forPhysicalType(PhysicalTypeId type) {
+    return switch (type) {
+      case BOOL -> booleanLayout(true);
+      case INT64, INT32, INT16, INT8, UINT64, UINT32, UINT16, UINT8, DOUBLE, FLOAT ->
+          fixedWidth(type.width(), true);
+      case STRING -> utf8(true);
+      case INTERNAL_ID -> internalId();
+      case ANY,
+          INT128,
+          INTERVAL,
+          ALP_EXCEPTION_FLOAT,
+          ALP_EXCEPTION_DOUBLE,
+          UINT128,
+          JSON,
+          LIST,
+          ARRAY,
+          STRUCT,
+          POINTER ->
+          unsupported(type.name());
+    };
   }
 
   /**

@@ -8,6 +8,9 @@ import io.github.semyonsinchenko.ladybug4j.catalog.LogicalTypeFrame;
 import io.github.semyonsinchenko.ladybug4j.catalog.ParsedExpression;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.Int128;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.SerializedLogicalType;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalTypeUtils;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
@@ -37,8 +40,8 @@ final class SyntheticCsrTable {
   static final LogicalTypeFrame UINT64_TYPE =
       new LogicalTypeFrame(
           new SerializedLogicalType(
-              SerializedLogicalType.LOGICAL_UINT64,
-              SerializedLogicalType.PHYSICAL_UINT64,
+              LogicalTypeId.UINT64.nativeCode(),
+              PhysicalTypeId.UINT64.nativeCode(),
               SerializedLogicalType.CATEGORY_INTERNAL),
           LogicalTypeFrame.ExtraTypeInfo.None.NONE);
 
@@ -46,17 +49,15 @@ final class SyntheticCsrTable {
   static final LogicalTypeFrame INTERNAL_ID_TYPE =
       new LogicalTypeFrame(
           new SerializedLogicalType(
-              42,
-              SerializedLogicalType.PHYSICAL_INTERNAL_ID,
-              SerializedLogicalType.CATEGORY_INTERNAL),
+              42, PhysicalTypeId.INTERNAL_ID.nativeCode(), SerializedLogicalType.CATEGORY_INTERNAL),
           LogicalTypeFrame.ExtraTypeInfo.None.NONE);
 
   /** The native {@code UINT8} type of a string dictionary data byte. */
   static final LogicalTypeFrame UINT8_TYPE =
       new LogicalTypeFrame(
           new SerializedLogicalType(
-              SerializedLogicalType.LOGICAL_UINT8,
-              SerializedLogicalType.PHYSICAL_UINT8,
+              LogicalTypeId.UINT8.nativeCode(),
+              PhysicalTypeId.UINT8.nativeCode(),
               SerializedLogicalType.CATEGORY_INTERNAL),
           LogicalTypeFrame.ExtraTypeInfo.None.NONE);
 
@@ -67,7 +68,7 @@ final class SyntheticCsrTable {
   static final LogicalTypeFrame TIMESTAMP_TYPE =
       new LogicalTypeFrame(
           new SerializedLogicalType(
-              35, SerializedLogicalType.PHYSICAL_INT64, SerializedLogicalType.CATEGORY_INTERNAL),
+              35, PhysicalTypeId.INT64.nativeCode(), SerializedLogicalType.CATEGORY_INTERNAL),
           LogicalTypeFrame.ExtraTypeInfo.None.NONE);
 
   private SyntheticCsrTable() {}
@@ -590,7 +591,7 @@ final class SyntheticCsrTable {
               propertyNulls[i] = true;
             }
           }
-          if (relationshipPropertyType.physicalCode() == SerializedLogicalType.PHYSICAL_STRING) {
+          if (relationshipPropertyType.physicalCode() == PhysicalTypeId.STRING.nativeCode()) {
             dataChunks.add(stringPropertyChunk(image, (int) cursor, propertyNulls));
           } else {
             long[] propertyValues = new long[(int) cursor];
@@ -1069,15 +1070,12 @@ final class SyntheticCsrTable {
   }
 
   private static int widthOf(LogicalTypeFrame type) {
-    return switch (type.physicalCode()) {
-      case SerializedLogicalType.PHYSICAL_BOOL,
-          SerializedLogicalType.PHYSICAL_INT8,
-          SerializedLogicalType.PHYSICAL_UINT8 ->
-          1;
-      case SerializedLogicalType.PHYSICAL_INTERNAL_ID -> 8;
-      case SerializedLogicalType.PHYSICAL_INT16, SerializedLogicalType.PHYSICAL_UINT16 -> 2;
-      case SerializedLogicalType.PHYSICAL_INT32, SerializedLogicalType.PHYSICAL_UINT32 -> 4;
-      case SerializedLogicalType.PHYSICAL_INT64, SerializedLogicalType.PHYSICAL_UINT64 -> 8;
+    return switch (LogicalTypeUtils.physicalByCode(type.physicalCode())) {
+      case BOOL, INT8, UINT8 -> 1;
+      case INTERNAL_ID -> 8;
+      case INT16, UINT16 -> 2;
+      case INT32, UINT32 -> 4;
+      case INT64, UINT64 -> 8;
       default -> throw new IllegalStateException("unsupported synthetic physical type " + type);
     };
   }

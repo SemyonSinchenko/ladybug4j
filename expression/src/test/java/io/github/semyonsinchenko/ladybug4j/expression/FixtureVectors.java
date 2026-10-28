@@ -1,7 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.expression;
 
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.testing.TestVectors;
-import io.github.semyonsinchenko.ladybug4j.common.types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.function.testing.ExpressionCases;
 import java.util.List;

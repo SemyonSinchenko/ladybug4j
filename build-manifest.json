@@ -731,11 +731,11 @@
       },
       {
         "area": "common",
-        "contract": "LogicalTypeId",
+        "contract": "LogicalTypeUtils",
         "status": "IMPLEMENTED",
-        "diagnosticId": "LBJ-common-logical-type-id",
+        "diagnosticId": "LBJ-common-logical-type-utils",
         "ownership": [],
-        "supportedScope": "v0.21.1 LogicalTypeID codes, LogicalTypeUtils::toString names, physical mapping, and getAllValidLogicTypeIDs order"
+        "supportedScope": "by-code lookups, diagnostic names, isNested, isNumerical, and getAllValidLogicTypeIDs order"
       },
       {
         "area": "common",
@@ -849,14 +849,6 @@
           "BATCH_LOCAL"
         ],
         "supportedScope": "validated packed parent/child slice publication into state-owned buffers retained across batches"
-      },
-      {
-        "area": "common",
-        "contract": "PhysicalTypeId",
-        "status": "IMPLEMENTED",
-        "diagnosticId": "LBJ-common-physical-type-id",
-        "ownership": [],
-        "supportedScope": "v0.21.1 PhysicalTypeID codes"
       },
       {
         "area": "common",
@@ -1028,6 +1020,14 @@
           "IMMUTABLE_PLAN"
         ],
         "supportedScope": "explicit Java-side type code and name; no native numeric encoding claimed"
+      },
+      {
+        "area": "common",
+        "contract": "Types",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-common-types",
+        "ownership": [],
+        "supportedScope": "v0.21.1 LogicalTypeID and PhysicalTypeID codes, names, physical mapping, fixed widths, Arrow formats, and the Ladybug4j support class of every logical type"
       },
       {
         "area": "common",
@@ -3694,6 +3694,452 @@
           "EXECUTION_GLOBAL"
         ],
         "supportedScope": "read-only transactions over one clean snapshot; write transactions, commit, and rollback fail with the write-behavior diagnostic"
+      }
+    ],
+    "types": [
+      {
+        "name": "ANY",
+        "nativeCode": 0,
+        "physicalType": "ANY",
+        "width": "variable",
+        "alignment": 1,
+        "arrowFormat": "NOT_EXPORTABLE",
+        "support": "CATALOG",
+        "status": "PARTIAL",
+        "since": "06",
+        "scope": "declared in catalog metadata; values are not read"
+      },
+      {
+        "name": "NODE",
+        "nativeCode": 10,
+        "physicalType": "STRUCT",
+        "width": "variable",
+        "alignment": 1,
+        "arrowFormat": "STRUCT",
+        "support": "NONE",
+        "status": "PLACEHOLDER",
+        "since": "02",
+        "scope": "vocabulary and diagnostics only"
+      },
+      {
+        "name": "REL",
+        "nativeCode": 11,
+        "physicalType": "STRUCT",
+        "width": "variable",
+        "alignment": 1,
+        "arrowFormat": "STRUCT",
+        "support": "NONE",
+        "status": "PLACEHOLDER",
+        "since": "02",
+        "scope": "vocabulary and diagnostics only"
+      },
+      {
+        "name": "RECURSIVE_REL",
+        "nativeCode": 12,
+        "physicalType": "STRUCT",
+        "width": "variable",
+        "alignment": 1,
+        "arrowFormat": "STRUCT",
+        "support": "NONE",
+        "status": "PLACEHOLDER",
+        "since": "02",
+        "scope": "vocabulary and diagnostics only"
+      },
+      {
+        "name": "SERIAL",
+        "nativeCode": 13,
+        "physicalType": "INT64",
+        "width": 8,
+        "alignment": 1,
+        "arrowFormat": "INT64",
+        "support": "CATALOG",
+        "status": "PARTIAL",
+        "since": "06",
+        "scope": "declared in catalog metadata; values are not read"
+      },
+      {
+        "name": "BOOL",
+        "nativeCode": 22,
+        "physicalType": "BOOL",
+        "width": 1,
+        "alignment": 1,
+        "arrowFormat": "BOOLEAN",
+        "support": "QUERY",
+        "status": "IMPLEMENTED",
+        "since": "19",
+        "scope": "bound, evaluated, and returned within the Q1 subset"
+      },
+      {
+        "name": "INT64",
+        "nativeCode": 23,
+        "physicalType": "INT64",
+        "width": 8,
+        "alignment": 1,
+        "arrowFormat": "INT64",
+        "support": "QUERY",
+        "status": "IMPLEMENTED",
+        "since": "19",
+        "scope": "bound, evaluated, and returned within the Q1 subset"
+      },
+      {
+        "name": "INT32",
+        "nativeCode": 24,
+        "physicalType": "INT32",
+        "width": 4,
+        "alignment": 1,
+        "arrowFormat": "INT32",
+        "support": "SCAN",
+        "status": "PARTIAL",
+        "since": "07",
+        "scope": "stored values decode into vectors; no expressions"
+      },
+      {
+        "name": "INT16",
+        "nativeCode": 25,
+        "physicalType": "INT16",
+        "width": 2,
+        "alignment": 1,
+        "arrowFormat": "INT16",
+        "support": "SCAN",
+        "status": "PARTIAL",
+        "since": "07",
+        "scope": "stored values decode into vectors; no expressions"
+      },
+      {
+        "name": "INT8",
+        "nativeCode": 26,
+        "physicalType": "INT8",
+        "width": 1,
+        "alignment": 1,
+        "arrowFormat": "INT8",
+        "support": "SCAN",
+        "status": "PARTIAL",
+        "since": "07",
+        "scope": "stored values decode into vectors; no expressions"
+      },
+      {
+        "name": "UINT64",
+        "nativeCode": 27,
+        "physicalType": "UINT64",
+        "width": 8,
+        "alignment": 1,
+        "arrowFormat": "UINT64",
+        "support": "SCAN",
+        "status": "PARTIAL",
+        "since": "07",
+        "scope": "stored values decode into vectors; no expressions"
+      },
+      {
+        "name": "UINT32",
+        "nativeCode": 28,
+        "physicalType": "UINT32",
+        "width": 4,
+        "alignment": 1,
+        "arrowFormat": "UINT32",
+        "support": "SCAN",
+        "status": "PARTIAL",
+        "since": "07",
+        "scope": "stored values decode into vectors; no expressions"
+      },
+      {
+        "name": "UINT16",
+        "nativeCode": 29,
+        "physicalType": "UINT16",
+        "width": 2,
+        "alignment": 1,
+        "arrowFormat": "UINT16",
+        "support": "SCAN",
+        "status": "PARTIAL",
+        "since": "07",
+        "scope": "stored values decode into vectors; no expressions"
+      },
+      {
+        "name": "UINT8",
+        "nativeCode": 30,
+        "physicalType": "UINT8",
+        "width": 1,
+        "alignment": 1,
+        "arrowFormat": "UINT8",
+        "support": "SCAN",
+        "status": "PARTIAL",
+        "since": "07",
+        "scope": "stored values decode into vectors; no expressions"
+      },
+      {
+        "name": "INT128",
+        "nativeCode": 31,
+        "physicalType": "INT128",
+        "width": 16,
+        "alignment": 1,
+        "arrowFormat": "DECIMAL128_38_0",
+        "support": "CATALOG",
+        "status": "PARTIAL",
+        "since": "06",
+        "scope": "declared in catalog metadata; values are not read"
+      },
+      {
+        "name": "DOUBLE",
+        "nativeCode": 32,
+        "physicalType": "DOUBLE",
+        "width": 8,
+        "alignment": 1,
+        "arrowFormat": "DOUBLE",
+        "support": "SCAN",
+        "status": "PARTIAL",
+        "since": "07",
+        "scope": "stored values decode into vectors; no expressions"
+      },
+      {
+        "name": "FLOAT",
+        "nativeCode": 33,
+        "physicalType": "FLOAT",
+        "width": 4,
+        "alignment": 1,
+        "arrowFormat": "FLOAT",
+        "support": "SCAN",
+        "status": "PARTIAL",
+        "since": "07",
+        "scope": "stored values decode into vectors; no expressions"
+      },
+      {
+        "name": "DATE",
+        "nativeCode": 34,
+        "physicalType": "INT32",
+        "width": 4,
+        "alignment": 1,
+        "arrowFormat": "DATE_DAY",
+        "support": "QUERY",
+        "status": "IMPLEMENTED",
+        "since": "19",
+        "scope": "bound, evaluated, and returned within the Q1 subset"
+      },
+      {
+        "name": "TIMESTAMP",
+        "nativeCode": 35,
+        "physicalType": "INT64",
+        "width": 8,
+        "alignment": 1,
+        "arrowFormat": "TIMESTAMP_MICRO",
+        "support": "CATALOG",
+        "status": "PARTIAL",
+        "since": "06",
+        "scope": "declared in catalog metadata; values are not read"
+      },
+      {
+        "name": "TIMESTAMP_SEC",
+        "nativeCode": 36,
+        "physicalType": "INT64",
+        "width": 8,
+        "alignment": 1,
+        "arrowFormat": "TIMESTAMP_SEC",
+        "support": "CATALOG",
+        "status": "PARTIAL",
+        "since": "06",
+        "scope": "declared in catalog metadata; values are not read"
+      },
+      {
+        "name": "TIMESTAMP_MS",
+        "nativeCode": 37,
+        "physicalType": "INT64",
+        "width": 8,
+        "alignment": 1,
+        "arrowFormat": "TIMESTAMP_MILLI",
+        "support": "CATALOG",
+        "status": "PARTIAL",
+        "since": "06",
+        "scope": "declared in catalog metadata; values are not read"
+      },
+      {
+        "name": "TIMESTAMP_NS",
+        "nativeCode": 38,
+        "physicalType": "INT64",
+        "width": 8,
+        "alignment": 1,
+        "arrowFormat": "TIMESTAMP_NANO",
+        "support": "CATALOG",
+        "status": "PARTIAL",
+        "since": "06",
+        "scope": "declared in catalog metadata; values are not read"
+      },
+      {
+        "name": "TIMESTAMP_TZ",
+        "nativeCode": 39,
+        "physicalType": "INT64",
+        "width": 8,
+        "alignment": 1,
+        "arrowFormat": "TIMESTAMP_MICRO_UTC",
+        "support": "CATALOG",
+        "status": "PARTIAL",
+        "since": "06",
+        "scope": "declared in catalog metadata; values are not read"
+      },
+      {
+        "name": "INTERVAL",
+        "nativeCode": 40,
+        "physicalType": "INTERVAL",
+        "width": 16,
+        "alignment": 1,
+        "arrowFormat": "DURATION_MICRO",
+        "support": "CATALOG",
+        "status": "PARTIAL",
+        "since": "06",
+        "scope": "declared in catalog metadata; values are not read"
+      },
+      {
+        "name": "DECIMAL",
+        "nativeCode": 41,
+        "physicalType": null,
+        "width": null,
+        "alignment": null,
+        "arrowFormat": "DECIMAL",
+        "support": "CATALOG",
+        "status": "PARTIAL",
+        "since": "06",
+        "scope": "declared in catalog metadata; values are not read"
+      },
+      {
+        "name": "INTERNAL_ID",
+        "nativeCode": 42,
+        "physicalType": "INTERNAL_ID",
+        "width": 16,
+        "alignment": 1,
+        "arrowFormat": "STRUCT",
+        "support": "QUERY",
+        "status": "IMPLEMENTED",
+        "since": "19",
+        "scope": "bound, evaluated, and returned within the Q1 subset"
+      },
+      {
+        "name": "UINT128",
+        "nativeCode": 43,
+        "physicalType": "UINT128",
+        "width": 16,
+        "alignment": 1,
+        "arrowFormat": "NOT_EXPORTABLE",
+        "support": "CATALOG",
+        "status": "PARTIAL",
+        "since": "06",
+        "scope": "declared in catalog metadata; values are not read"
+      },
+      {
+        "name": "STRING",
+        "nativeCode": 50,
+        "physicalType": "STRING",
+        "width": "variable",
+        "alignment": 1,
+        "arrowFormat": "UTF8",
+        "support": "QUERY",
+        "status": "IMPLEMENTED",
+        "since": "19",
+        "scope": "bound, evaluated, and returned within the Q1 subset"
+      },
+      {
+        "name": "BLOB",
+        "nativeCode": 51,
+        "physicalType": "STRING",
+        "width": "variable",
+        "alignment": 1,
+        "arrowFormat": "BINARY",
+        "support": "CATALOG",
+        "status": "PARTIAL",
+        "since": "06",
+        "scope": "declared in catalog metadata; values are not read"
+      },
+      {
+        "name": "LIST",
+        "nativeCode": 52,
+        "physicalType": "LIST",
+        "width": "variable",
+        "alignment": 1,
+        "arrowFormat": "LIST",
+        "support": "NONE",
+        "status": "PLACEHOLDER",
+        "since": "02",
+        "scope": "vocabulary and diagnostics only"
+      },
+      {
+        "name": "ARRAY",
+        "nativeCode": 53,
+        "physicalType": "ARRAY",
+        "width": "variable",
+        "alignment": 1,
+        "arrowFormat": "FIXED_SIZE_LIST",
+        "support": "NONE",
+        "status": "PLACEHOLDER",
+        "since": "02",
+        "scope": "vocabulary and diagnostics only"
+      },
+      {
+        "name": "STRUCT",
+        "nativeCode": 54,
+        "physicalType": "STRUCT",
+        "width": "variable",
+        "alignment": 1,
+        "arrowFormat": "STRUCT",
+        "support": "NONE",
+        "status": "PLACEHOLDER",
+        "since": "02",
+        "scope": "vocabulary and diagnostics only"
+      },
+      {
+        "name": "MAP",
+        "nativeCode": 55,
+        "physicalType": "LIST",
+        "width": "variable",
+        "alignment": 1,
+        "arrowFormat": "MAP",
+        "support": "NONE",
+        "status": "PLACEHOLDER",
+        "since": "02",
+        "scope": "vocabulary and diagnostics only"
+      },
+      {
+        "name": "UNION",
+        "nativeCode": 56,
+        "physicalType": "STRUCT",
+        "width": "variable",
+        "alignment": 1,
+        "arrowFormat": "UNION",
+        "support": "NONE",
+        "status": "PLACEHOLDER",
+        "since": "02",
+        "scope": "vocabulary and diagnostics only"
+      },
+      {
+        "name": "POINTER",
+        "nativeCode": 58,
+        "physicalType": "POINTER",
+        "width": "variable",
+        "alignment": 1,
+        "arrowFormat": "NOT_EXPORTABLE",
+        "support": "CATALOG",
+        "status": "PARTIAL",
+        "since": "06",
+        "scope": "declared in catalog metadata; values are not read"
+      },
+      {
+        "name": "UUID",
+        "nativeCode": 59,
+        "physicalType": "INT128",
+        "width": 16,
+        "alignment": 1,
+        "arrowFormat": "UUID",
+        "support": "CATALOG",
+        "status": "PARTIAL",
+        "since": "06",
+        "scope": "declared in catalog metadata; values are not read"
+      },
+      {
+        "name": "JSON",
+        "nativeCode": 60,
+        "physicalType": "JSON",
+        "width": 16,
+        "alignment": 1,
+        "arrowFormat": "NOT_EXPORTABLE",
+        "support": "CATALOG",
+        "status": "PARTIAL",
+        "since": "06",
+        "scope": "declared in catalog metadata; values are not read"
       }
     ]
   }

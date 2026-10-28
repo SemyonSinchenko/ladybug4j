@@ -1,6 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.function;
 
-import io.github.semyonsinchenko.ladybug4j.common.types.PhysicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
 import java.util.List;
 import java.util.Objects;
 

@@ -60,11 +60,11 @@ final class IndexKeyCodec {
     if (vector.isNull(position)) {
       return NULL_HASH;
     }
-    return switch (type.physicalCode()) {
-      case IndexKeyType.PHYSICAL_INT64 -> murmurHash64(vector.getLong(position));
-      case IndexKeyType.PHYSICAL_INT32 -> murmurHash64((long) vector.getInt(position));
-      case IndexKeyType.PHYSICAL_STRING -> hashString(vector.utf8Bytes(position));
-      default -> throw new FormatException("unsupported hash key type " + type.displayName());
+    return switch (type.form()) {
+      case INT64 -> murmurHash64(vector.getLong(position));
+      case INT32 -> murmurHash64((long) vector.getInt(position));
+      case STRING -> hashString(vector.utf8Bytes(position));
+      case OTHER -> throw new FormatException("unsupported hash key type " + type.displayName());
     };
   }
 
@@ -94,11 +94,11 @@ final class IndexKeyCodec {
    * {@code 0x00}/{@code 0x01} byte plus the {@code 0x00} terminator.
    */
   static int encodedLength(ValueVector vector, int position, IndexKeyType type) {
-    return switch (type.physicalCode()) {
-      case IndexKeyType.PHYSICAL_INT64 -> 8;
-      case IndexKeyType.PHYSICAL_INT32 -> 4;
-      case IndexKeyType.PHYSICAL_STRING -> encodedStringLength(vector.utf8Bytes(position));
-      default -> throw new FormatException("unsupported ART key type " + type.displayName());
+    return switch (type.form()) {
+      case INT64 -> 8;
+      case INT32 -> 4;
+      case STRING -> encodedStringLength(vector.utf8Bytes(position));
+      case OTHER -> throw new FormatException("unsupported ART key type " + type.displayName());
     };
   }
 
@@ -110,20 +110,20 @@ final class IndexKeyCodec {
    */
   static void encodeInto(
       ValueVector vector, int position, IndexKeyType type, byte[] destination, int offset) {
-    switch (type.physicalCode()) {
-      case IndexKeyType.PHYSICAL_INT64 -> {
+    switch (type.form()) {
+      case INT64 -> {
         long encoded = vector.getLong(position) ^ Long.MIN_VALUE;
         for (int i = 0; i < 8; i++) {
           destination[offset + 7 - i] = (byte) (encoded >>> (i * 8));
         }
       }
-      case IndexKeyType.PHYSICAL_INT32 -> {
+      case INT32 -> {
         int encoded = vector.getInt(position) ^ Integer.MIN_VALUE;
         for (int i = 0; i < 4; i++) {
           destination[offset + 3 - i] = (byte) (encoded >>> (i * 8));
         }
       }
-      case IndexKeyType.PHYSICAL_STRING -> {
+      case STRING -> {
         MemorySegment utf8 = vector.utf8Bytes(position);
         int out = offset;
         for (long i = 0; i < utf8.byteSize(); i++) {
@@ -135,7 +135,7 @@ final class IndexKeyCodec {
         }
         destination[out] = 0;
       }
-      default -> throw new FormatException("unsupported ART key type " + type.displayName());
+      case OTHER -> throw new FormatException("unsupported ART key type " + type.displayName());
     }
   }
 
@@ -196,24 +196,21 @@ final class IndexKeyCodec {
 
   /** The native hash of one fixed-width key stored little-endian in a hash slot entry. */
   static long hashStoredKey(IndexKeyType type, byte[] page, int keyOffset) {
-    return switch (type.physicalCode()) {
-      case IndexKeyType.PHYSICAL_INT64 -> murmurHash64(readLongLittleEndian(page, keyOffset));
-      case IndexKeyType.PHYSICAL_INT32 -> murmurHash64((long) readIntLittleEndian(page, keyOffset));
-      default ->
+    return switch (type.form()) {
+      case INT64 -> murmurHash64(readLongLittleEndian(page, keyOffset));
+      case INT32 -> murmurHash64((long) readIntLittleEndian(page, keyOffset));
+      case STRING, OTHER ->
           throw new FormatException("native " + type.displayName() + " hash slots are not decoded");
     };
   }
 
   static boolean hashKeyEquals(
       ValueVector keys, int position, IndexKeyType type, byte[] page, int keyOffset) {
-    return switch (type.physicalCode()) {
-      case IndexKeyType.PHYSICAL_INT64 ->
-          keys.getLong(position) == readLongLittleEndian(page, keyOffset);
-      case IndexKeyType.PHYSICAL_INT32 ->
-          keys.getInt(position) == readIntLittleEndian(page, keyOffset);
-      case IndexKeyType.PHYSICAL_STRING ->
-          throw new FormatException("native STRING hash slots are not decoded");
-      default -> throw new FormatException("unsupported hash key type " + type.displayName());
+    return switch (type.form()) {
+      case INT64 -> keys.getLong(position) == readLongLittleEndian(page, keyOffset);
+      case INT32 -> keys.getInt(position) == readIntLittleEndian(page, keyOffset);
+      case STRING -> throw new FormatException("native STRING hash slots are not decoded");
+      case OTHER -> throw new FormatException("unsupported hash key type " + type.displayName());
     };
   }
 

@@ -1,7 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.storage;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
-import io.github.semyonsinchenko.ladybug4j.common.compat.ser.SerializedLogicalType;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
@@ -150,8 +150,8 @@ public final class ChunkedNodeGroup {
     // Resolve every segment codec eagerly so unsupported or corrupt codec declarations fail at
     // open, before any page read or row publication.
     int compressionCode = segment.metadata().compression().compressionCode();
-    if (segment.dataType().physicalCode() != SerializedLogicalType.PHYSICAL_STRING
-        && segment.dataType().physicalCode() != SerializedLogicalType.PHYSICAL_JSON) {
+    if (segment.dataType().physicalCode() != PhysicalTypeId.STRING.nativeCode()
+        && segment.dataType().physicalCode() != PhysicalTypeId.JSON.nativeCode()) {
       Codec.requireKnown(compressionCode, segment.sourceLocation());
     }
     if (segment.nullData() != null) {

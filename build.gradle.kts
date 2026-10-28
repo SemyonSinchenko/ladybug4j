@@ -46,6 +46,8 @@ val formatterExports = listOf(
 fun projectJavaSources(): List<File> = fileTree(rootDir) {
     include("**/src/**/*.java")
     exclude("**/build/**", "ladybug/**", ".build-cache/**")
+    // Human-owned contract tables keep their column layout; contract.sha256 guards them instead.
+    exclude("common/src/main/java/io/github/semyonsinchenko/ladybug4j/common/contract/**")
 }.files.sorted()
 
 tasks.register<JavaExec>("formatJava") {

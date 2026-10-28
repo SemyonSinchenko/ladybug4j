@@ -2,7 +2,8 @@ package io.github.semyonsinchenko.ladybug4j.storage;
 
 import io.github.semyonsinchenko.ladybug4j.catalog.LogicalTypeFrame;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
-import io.github.semyonsinchenko.ladybug4j.common.compat.ser.SerializedLogicalType;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.support.StateOwnership;
 import io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
@@ -299,8 +300,8 @@ public final class CsrGroup {
     long values = 0;
     for (StorageMetadata.ColumnChunkData segment : chunk.segments()) {
       LogicalTypeFrame type = segment.dataType();
-      if (type.logicalCode() != SerializedLogicalType.LOGICAL_UINT64
-          || type.physicalCode() != SerializedLogicalType.PHYSICAL_UINT64) {
+      if (type.logicalCode() != LogicalTypeId.UINT64.nativeCode()
+          || type.physicalCode() != PhysicalTypeId.UINT64.nativeCode()) {
         throw new FormatException(
             segment.sourceLocation()
                 + ": "

@@ -14,6 +14,9 @@ import io.github.semyonsinchenko.ladybug4j.catalog.NestedTypes;
 import io.github.semyonsinchenko.ladybug4j.catalog.ParsedExpression;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.SerializedLogicalType;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalTypeUtils;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
@@ -77,13 +80,6 @@ public final class CatalogReader {
   private static final int MIN_EXPRESSION_BYTES = 25;
 
   private static final int EXPRESSION_SUBQUERY = 190;
-
-  private static final int TYPE_CATEGORY_INTERNAL = 0;
-  private static final int TYPE_CATEGORY_UDT = 1;
-  private static final int PHYSICAL_LIST = 22;
-  private static final int PHYSICAL_ARRAY = 23;
-  private static final int PHYSICAL_STRUCT = 24;
-  private static final int LOGICAL_DECIMAL = 41;
 
   private CatalogReader() {}
 
@@ -632,29 +628,23 @@ public final class CatalogReader {
           reader.sourceLocation(frameOffset) + ": unknown physical type code " + physicalCode);
     }
     LogicalTypeFrame.ExtraTypeInfo extra;
-    if (categoryCode == TYPE_CATEGORY_UDT) {
+    if (categoryCode == SerializedLogicalType.CATEGORY_UDT) {
       ExtensionTypes.reject(
-          typeName(logicalCode, physicalCode),
-          entryName,
-          frameOffset,
-          frameOffset + reader.remaining());
+          typeName(logicalCode), entryName, frameOffset, frameOffset + reader.remaining());
       throw new AssertionError("extension-type rejection returned");
     }
-    if (categoryCode != TYPE_CATEGORY_INTERNAL) {
+    if (categoryCode != SerializedLogicalType.CATEGORY_INTERNAL) {
       throw new FormatException(
           reader.sourceLocation(frameOffset) + ": unknown type category " + categoryCode);
     }
-    if (physicalCode == PHYSICAL_LIST
-        || physicalCode == PHYSICAL_ARRAY
-        || physicalCode == PHYSICAL_STRUCT) {
+    if (physicalCode == PhysicalTypeId.LIST.nativeCode()
+        || physicalCode == PhysicalTypeId.ARRAY.nativeCode()
+        || physicalCode == PhysicalTypeId.STRUCT.nativeCode()) {
       NestedTypes.reject(
-          typeName(logicalCode, physicalCode),
-          entryName,
-          frameOffset,
-          frameOffset + reader.remaining());
+          typeName(logicalCode), entryName, frameOffset, frameOffset + reader.remaining());
       throw new AssertionError("nested-type rejection returned");
     }
-    if (logicalCode == LOGICAL_DECIMAL) {
+    if (logicalCode == LogicalTypeId.DECIMAL.nativeCode()) {
       int precision = reader.readI32();
       int scale = reader.readI32();
       // Native getPhysicalType rejects decimal precision above 38, so version 47 never persists
@@ -705,40 +695,21 @@ public final class CatalogReader {
     }
   }
 
-  private static String typeName(int logicalCode, int physicalCode) {
-    return new SerializedLogicalType(logicalCode, physicalCode, 0).logicalName();
+  private static String typeName(int logicalCode) {
+    return LogicalTypeUtils.nameOrUnknown(logicalCode);
   }
 
+  /** Native {@code LogicalType::getPhysicalType}; DECIMAL derives it from the precision. */
   private static Integer expectedPhysicalType(
       int logicalCode, LogicalTypeFrame.ExtraTypeInfo extra) {
-    return switch (logicalCode) {
-      case 0 -> 0; // ANY
-      case 22 -> 1; // BOOL
-      case 23, 13 -> 2; // INT64, SERIAL
-      case 35, 36, 37, 38, 39 -> 2; // TIMESTAMP and its SEC/MS/NS/TZ variants
-      case 24, 34 -> 3; // INT32, DATE
-      case 25 -> 4; // INT16
-      case 26 -> 5; // INT8
-      case 27 -> 6; // UINT64
-      case 28 -> 7; // UINT32
-      case 29 -> 8; // UINT16
-      case 30 -> 9; // UINT8
-      case 31, 59 -> 10; // INT128, UUID
-      case 32 -> 11; // DOUBLE
-      case 33 -> 12; // FLOAT
-      case 40 -> 13; // INTERVAL
-      case 42 -> 14; // INTERNAL_ID
-      case 43 -> 17; // UINT128
-      case 50, 51 -> 20; // STRING, BLOB
-      case 60 -> 21; // JSON
-      case 41 ->
-          decimalPhysicalType((LogicalTypeFrame.ExtraTypeInfo.DecimalOpaque) extra); // DECIMAL
-      case 52, 55 -> PHYSICAL_LIST; // LIST, MAP
-      case 53 -> PHYSICAL_ARRAY; // ARRAY
-      case 10, 11, 12, 54, 56 -> PHYSICAL_STRUCT; // NODE, REL, RECURSIVE_REL, STRUCT, UNION
-      case 58 -> 25; // POINTER
-      default -> null;
-    };
+    LogicalTypeId id = LogicalTypeUtils.logicalOrNull(logicalCode);
+    if (id == null) {
+      return null;
+    }
+    if (id == LogicalTypeId.DECIMAL) {
+      return decimalPhysicalType((LogicalTypeFrame.ExtraTypeInfo.DecimalOpaque) extra);
+    }
+    return id.physicalType().nativeCode();
   }
 
   private static int decimalPhysicalType(LogicalTypeFrame.ExtraTypeInfo.DecimalOpaque decimal) {
@@ -746,15 +717,15 @@ public final class CatalogReader {
       throw new FormatException("decimal logical type without its precision/scale extra frame");
     }
     if (decimal.precision() <= 4) {
-      return 4; // INT16
+      return PhysicalTypeId.INT16.nativeCode();
     }
     if (decimal.precision() <= 9) {
-      return 3; // INT32
+      return PhysicalTypeId.INT32.nativeCode();
     }
     if (decimal.precision() <= 18) {
-      return 2; // INT64
+      return PhysicalTypeId.INT64.nativeCode();
     }
-    return 10; // INT128
+    return PhysicalTypeId.INT128.nativeCode();
   }
 
   /**
@@ -842,20 +813,20 @@ public final class CatalogReader {
     // null string still serializes its empty body. Decoding always consumes the exact frame and
     // reports the payload as null when the native null flag is set.
     Object decoded =
-        switch (type.physicalCode()) {
-          case 1 -> (Object) reader.readBool(); // BOOL
-          case 2 -> (Object) reader.readI64(); // INT64
-          case 3 -> (Object) (long) reader.readI32(); // INT32
-          case 4 -> (Object) (long) reader.readI16(); // INT16
-          case 5 -> (Object) (long) (byte) reader.readU8(); // INT8
-          case 6 -> (Object) reader.readU64(); // UINT64
-          case 7 -> (Object) reader.readU32(); // UINT32
-          case 8 -> (Object) (long) reader.readU16(); // UINT16
-          case 9 -> (Object) (long) reader.readU8(); // UINT8
-          case 11 -> (Object) Double.longBitsToDouble(reader.readI64()); // DOUBLE
-          case 12 -> (Object) (double) Float.intBitsToFloat(reader.readI32()); // FLOAT
-          case 20, 21 -> (Object) reader.readString(MAX_STRING_BYTES); // STRING, JSON
-          case 0 -> {
+        switch (LogicalTypeUtils.physicalByCode(type.physicalCode())) {
+          case BOOL -> (Object) reader.readBool();
+          case INT64 -> (Object) reader.readI64();
+          case INT32 -> (Object) (long) reader.readI32();
+          case INT16 -> (Object) (long) reader.readI16();
+          case INT8 -> (Object) (long) (byte) reader.readU8();
+          case UINT64 -> (Object) reader.readU64();
+          case UINT32 -> (Object) reader.readU32();
+          case UINT16 -> (Object) (long) reader.readU16();
+          case UINT8 -> (Object) (long) reader.readU8();
+          case DOUBLE -> (Object) Double.longBitsToDouble(reader.readI64());
+          case FLOAT -> (Object) (double) Float.intBitsToFloat(reader.readI32());
+          case STRING, JSON -> (Object) reader.readString(MAX_STRING_BYTES);
+          case ANY -> {
             if (!isNull) {
               throw new FormatException(
                   reader.sourceLocation(reader.position())
@@ -863,7 +834,17 @@ public final class CatalogReader {
             }
             yield null;
           }
-          default -> readOpaqueValueBody(reader, type.physicalCode(), childrenSize);
+          case INT128,
+              INTERVAL,
+              INTERNAL_ID,
+              ALP_EXCEPTION_FLOAT,
+              ALP_EXCEPTION_DOUBLE,
+              UINT128,
+              LIST,
+              ARRAY,
+              STRUCT,
+              POINTER ->
+              readOpaqueValueBody(reader, type.physicalCode(), childrenSize);
         };
     Object value = isNull ? null : decoded;
     return new ParsedExpression.LiteralValue(type, isNull, childrenSize, value);
@@ -871,22 +852,21 @@ public final class CatalogReader {
 
   private static String readOpaqueValueBody(
       PageRangeReader reader, int physicalCode, int childrenSize) {
-    // Exact encoded widths of the remaining valid physical payloads (value.cpp): int128 and
-    // uint128 carry 16 bytes, interval 4+4+8, internal ID 8+8. POINTER is unreachable in native
+    // The remaining valid physical payloads (value.cpp) are encoded at their fixed width: int128
+    // and uint128, interval 4+4+8, internal ID 8+8. POINTER is unreachable in native
     // Value::serialize, so version 47 never writes one.
-    int width =
-        switch (physicalCode) {
-          case 10, 17 -> 16; // INT128, UINT128
-          case 13 -> 16; // INTERVAL
-          case 14 -> 16; // INTERNAL_ID
-          default ->
-              throw new FormatException(
-                  reader.sourceLocation(reader.position())
-                      + ": value frame uses physical type "
-                      + physicalCode
-                      + " whose payload width version 47 does not confirm");
-        };
-    reader.skip(width);
+    PhysicalTypeId id = LogicalTypeUtils.physicalOrNull(physicalCode);
+    if (id != PhysicalTypeId.INT128
+        && id != PhysicalTypeId.UINT128
+        && id != PhysicalTypeId.INTERVAL
+        && id != PhysicalTypeId.INTERNAL_ID) {
+      throw new FormatException(
+          reader.sourceLocation(reader.position())
+              + ": value frame uses physical type "
+              + physicalCode
+              + " whose payload width version 47 does not confirm");
+    }
+    reader.skip(id.width());
     return "opaque<" + physicalCode + "x" + childrenSize + ">";
   }
 

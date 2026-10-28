@@ -202,15 +202,15 @@ native counterpart to claim.
 | `LBJ-common-stable-codes` | `common.StableCodes` | JVM-specific (no native counterpart) | declaration-order-independent lookup |
 | `LBJ-common-platform-support` | `common.PlatformSupport` | JVM-specific (native platform assumptions are compile-time) | runtime gate: little-endian x86-64 Linux/POSIX before any native file access |
 | `LBJ-common-logical-type` | `common.types.LogicalType` | `src/include/common/types/types.h` (`LogicalType` without extra type info) | benchmark expression types; serialized identities map, nested/decimal/UDT rejected |
-| `LBJ-common-logical-type-id` | `common.types.LogicalTypeId` | `src/include/common/types/types.h` (`LogicalTypeID`) | native codes, names, physical mapping, valid-type order |
-| `LBJ-common-physical-type-id` | `common.types.PhysicalTypeId` | `src/include/common/types/types.h` (`PhysicalTypeID`) | native codes |
+| `LBJ-common-logical-type-utils` | `common.types.LogicalTypeUtils` | `src/common/types/types.cpp` (`LogicalTypeUtils`) | by-code lookups, diagnostic names, nested/numerical predicates, valid-type order |
 | `LBJ-common-type-descriptor` | `common.TypeDescriptor` | `src/include/common/types/types.h` (`LogicalType`, name-level mapping only) | explicit Java-side code/name; no unverified native numeric encoding |
 | `LBJ-common-unsupported-format-exception` | `common.UnsupportedFormatException` | `validateStorageVersion` in `src/storage/database_header.cpp` | stable diagnostic for well-formed input outside the supported version-47 format |
 | `LBJ-common-unsupported-platform-exception` | `common.UnsupportedPlatformException` | JVM-specific | stable diagnostic naming the unmet platform requirement |
 | `LBJ-common-state-ownership` | `common.StateOwnership` | JVM-specific (no native counterpart) | ownership classification vocabulary |
 | `LBJ-common-support-entry` | `common.SupportEntry` | JVM-specific (no native counterpart) | per-contract metadata record |
 | `LBJ-common-support-registry` | `common.SupportRegistry` | JVM-specific (no native counterpart) | validated entry aggregation |
-| `LBJ-common-support-status` | `common.SupportStatus` | JVM-specific (no native counterpart) | support metadata vocabulary |
+| `LBJ-common-support-status` | `common.contract.SupportStatus` | JVM-specific (no native counterpart) | support metadata vocabulary |
+| `LBJ-common-types` | `common.contract.Types` | `src/include/common/types/types.h` (`LogicalTypeID`, `PhysicalTypeID`), `src/common/types/types.cpp` (`getFixedTypeSize`), `src/common/arrow/arrow_converter.cpp` (`setArrowFormat`) | human-owned type tables: native codes, names, physical mapping, widths, Arrow formats, support classes |
 | `LBJ-common-unsupported-feature-exception` | `common.UnsupportedFeatureException` | `src/include/common/exception` | one stable error type replaces the native exception taxonomy for unsupported paths |
 | `LBJ-common-validity` | `common.Validity` | null-mask handling of `src/include/common/vector/value_vector.h` | Arrow-polarity LSB-first utility; native null bits invert exactly once at import |
 | `LBJ-common-scratch-buffers` | `common.ScratchBuffers` | JVM-specific: native allocations are owned by the buffer manager in native | governed native scratch owners for storage page frames and decode scratch |

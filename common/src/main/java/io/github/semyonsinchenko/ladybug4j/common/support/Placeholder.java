@@ -1,5 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.common.support;
 
+import io.github.semyonsinchenko.ladybug4j.common.contract.SupportStatus;
+
 /**
  * The shared rejection helper for every {@link SupportStatus#PLACEHOLDER} and unsupported {@link
  * SupportStatus#PARTIAL} path. It performs no allocation, file access, or state publication: it

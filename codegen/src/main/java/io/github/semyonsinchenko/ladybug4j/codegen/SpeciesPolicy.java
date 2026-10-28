@@ -1,6 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.codegen;
 
-import io.github.semyonsinchenko.ladybug4j.common.types.PhysicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.function.string.StringKernelPolicy;
 import jdk.incubator.vector.IntVector;
 

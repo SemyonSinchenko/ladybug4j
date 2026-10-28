@@ -6,13 +6,13 @@ import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.NodeExpression
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.RelExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.ScalarFunctionExpression;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.TypeSupport;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
-import io.github.semyonsinchenko.ladybug4j.common.types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.function.CastRules;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionDescriptor;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionMismatchException;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionOverload;
-import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
 import io.github.semyonsinchenko.ladybug4j.function.NullRule;
 import io.github.semyonsinchenko.ladybug4j.function.ScalarImplementation;
 import io.github.semyonsinchenko.ladybug4j.function.UnsupportedBuiltin;
@@ -270,7 +270,7 @@ final class ExpressionBinder {
       LogicalTypeId type = child.type().id();
       if (type != LogicalTypeId.NODE
           && type != LogicalTypeId.REL
-          && !FunctionRegistry.BENCHMARK_TYPES.contains(type)) {
+          && type.support() != TypeSupport.QUERY) {
         UnsupportedTypes.reject(name + " over " + child.type() + ": " + parsed.rawName());
       }
     }
@@ -541,7 +541,7 @@ final class ExpressionBinder {
   }
 
   void requireBenchmarkType(BoundExpression expression, String operation) {
-    if (!FunctionRegistry.BENCHMARK_TYPES.contains(expression.type().id())) {
+    if (expression.type().id().support() != TypeSupport.QUERY) {
       UnsupportedTypes.reject(
           operation + " over " + expression.type() + ": " + expression.render());
     }

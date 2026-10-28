@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.common.compat;
 
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 
@@ -24,7 +25,7 @@ public record InternalId(long tableId, long offset) {
   public static final long INVALID_OFFSET = -1L;
 
   /** Width of the native AoS byte representation. */
-  public static final int NATIVE_BYTE_WIDTH = 16;
+  public static final int NATIVE_BYTE_WIDTH = PhysicalTypeId.INTERNAL_ID.width();
 
   public static InternalId invalid() {
     return new InternalId(INVALID_TABLE_ID, INVALID_OFFSET);

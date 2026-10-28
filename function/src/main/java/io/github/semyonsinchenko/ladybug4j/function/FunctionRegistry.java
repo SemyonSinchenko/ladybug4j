@@ -1,6 +1,8 @@
 package io.github.semyonsinchenko.ladybug4j.function;
 
-import io.github.semyonsinchenko.ladybug4j.common.types.LogicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.TypeSupport;
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalTypeUtils;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
@@ -13,7 +15,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 
 /**
  * The immutable built-in function registry: the benchmark subset of Ladybug {@code v0.21.1}
@@ -38,19 +39,6 @@ public final class FunctionRegistry {
   public static final String VERSION = "ladybug4j-functions-v0.21.1-stage12-1";
 
   private static final String NATIVE_NAMES = "native-function-names-v0.21.1.txt";
-
-  /**
-   * The logical types Ladybug4j evaluates. Overloads over other types stay registered (native
-   * matching and mismatch messages need them) but are unimplemented, and the binder rejects
-   * operations over them as unsupported.
-   */
-  public static final Set<LogicalTypeId> BENCHMARK_TYPES =
-      Set.of(
-          LogicalTypeId.INTERNAL_ID,
-          LogicalTypeId.BOOL,
-          LogicalTypeId.INT64,
-          LogicalTypeId.STRING,
-          LogicalTypeId.DATE);
 
   private final Map<String, FunctionDescriptor> descriptors;
   private final Map<String, String> nativeEntryKinds;
@@ -125,10 +113,12 @@ public final class FunctionRegistry {
     // Native SCALAR_FUNCTION_ALIAS: the DATE entry reuses the TO_DATE function set.
     register(descriptors, new FunctionDescriptor("DATE", FunctionKind.SCALAR, List.of(toDate)));
     List<FunctionOverload> count = new ArrayList<>();
-    for (LogicalTypeId type : LogicalTypeId.ALL_VALID) {
+    for (LogicalTypeId type : LogicalTypeUtils.ALL_VALID) {
       // Native COUNT counts a node or rel argument by its internal ID (paramRewriteFunc).
       boolean implemented =
-          BENCHMARK_TYPES.contains(type) || type == LogicalTypeId.NODE || type == LogicalTypeId.REL;
+          type.support() == TypeSupport.QUERY
+              || type == LogicalTypeId.NODE
+              || type == LogicalTypeId.REL;
       for (boolean distinct : new boolean[] {true, false}) {
         count.add(aggregate("COUNT", List.of(type), distinct, implemented));
       }
@@ -186,8 +176,10 @@ public final class FunctionRegistry {
   private static void comparison(
       Map<String, FunctionDescriptor> descriptors, String name, ScalarImplementation operator) {
     List<FunctionOverload> overloads = new ArrayList<>();
-    for (LogicalTypeId type : LogicalTypeId.ALL_VALID) {
-      boolean implemented = BENCHMARK_TYPES.contains(type);
+    for (LogicalTypeId type : LogicalTypeUtils.ALL_VALID) {
+      // Overloads over types outside QUERY stay registered (native matching and mismatch
+      // messages need them) but are unimplemented.
+      boolean implemented = type.support() == TypeSupport.QUERY;
       VectorCapability capability =
           !implemented
               ? VectorCapability.SCALAR_ONLY

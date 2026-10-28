@@ -2,9 +2,9 @@ package io.github.semyonsinchenko.ladybug4j.expression;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import io.github.semyonsinchenko.ladybug4j.common.contract.SupportStatus;
 import io.github.semyonsinchenko.ladybug4j.common.support.ContractCoverage;
 import io.github.semyonsinchenko.ladybug4j.common.support.SupportRegistry;
-import io.github.semyonsinchenko.ladybug4j.common.support.SupportStatus;
 import org.junit.jupiter.api.Test;
 
 class ExpressionContractsTest {

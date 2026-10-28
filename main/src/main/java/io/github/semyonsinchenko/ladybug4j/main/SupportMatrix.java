@@ -1,5 +1,8 @@
 package io.github.semyonsinchenko.ladybug4j.main;
 
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.support.StateOwnership;
 import io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry;
 import io.github.semyonsinchenko.ladybug4j.common.support.SupportRegistry;
@@ -8,6 +11,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
 import java.util.List;
 
 /**
@@ -15,7 +20,8 @@ import java.util.List;
  *
  * <p>The {@code :main:writeSupportMatrix} task writes the committed matrix; the launcher prints the
  * same document for {@code --version} and {@code --support-matrix}. Serialization is byte-identical
- * across runs: contracts are ordered by diagnostic identifier and ownership classes alphabetically.
+ * across runs: contracts are ordered by diagnostic identifier and ownership classes alphabetically,
+ * and the type rows of the contract logical type table by native code.
  */
 public final class SupportMatrix {
 
@@ -40,9 +46,44 @@ public final class SupportMatrix {
     for (int i = 0; i < entries.size(); i++) {
       appendEntry(json, entries.get(i), i == entries.size() - 1);
     }
+    json.append("  ],\n");
+    json.append("  \"types\": [\n");
+    List<LogicalTypeId> types =
+        Arrays.stream(LogicalTypeId.values())
+            .sorted(Comparator.comparingInt(LogicalTypeId::nativeCode))
+            .toList();
+    for (int i = 0; i < types.size(); i++) {
+      appendType(json, types.get(i), i == types.size() - 1);
+    }
     json.append("  ]\n");
     json.append("}\n");
     return json.toString();
+  }
+
+  private static void appendType(StringBuilder json, LogicalTypeId type, boolean last) {
+    PhysicalTypeId physical = type.physicalType();
+    json.append("    {\n");
+    json.append("      \"name\": ").append(quote(type.name())).append(",\n");
+    json.append("      \"nativeCode\": ").append(type.nativeCode()).append(",\n");
+    json.append("      \"physicalType\": ")
+        .append(physical == null ? "null" : quote(physical.name()))
+        .append(",\n");
+    json.append("      \"width\": ")
+        .append(physical == null ? "null" : bytes(physical.width()))
+        .append(",\n");
+    json.append("      \"alignment\": ")
+        .append(physical == null ? "null" : bytes(physical.alignment()))
+        .append(",\n");
+    json.append("      \"arrowFormat\": ").append(quote(type.arrowFormat().name())).append(",\n");
+    json.append("      \"support\": ").append(quote(type.support().name())).append(",\n");
+    json.append("      \"status\": ").append(quote(type.support().status().name())).append(",\n");
+    json.append("      \"since\": ").append(quote(type.since())).append(",\n");
+    json.append("      \"scope\": ").append(quote(type.support().scope())).append("\n");
+    json.append("    }").append(last ? "\n" : ",\n");
+  }
+
+  private static String bytes(int value) {
+    return value == Types.VARIABLE ? quote("variable") : Integer.toString(value);
   }
 
   private static void appendEntry(StringBuilder json, SupportEntry entry, boolean last) {

@@ -1,7 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.function;
 
-import io.github.semyonsinchenko.ladybug4j.common.types.LogicalTypeId;
-import io.github.semyonsinchenko.ladybug4j.common.types.PhysicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;

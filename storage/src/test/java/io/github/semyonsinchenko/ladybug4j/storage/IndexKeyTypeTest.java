@@ -9,6 +9,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import io.github.semyonsinchenko.ladybug4j.catalog.LogicalTypeFrame;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.SerializedLogicalType;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
@@ -24,8 +26,8 @@ class IndexKeyTypeTest {
   private static final LogicalTypeFrame INT32_TYPE =
       new LogicalTypeFrame(
           new SerializedLogicalType(
-              SerializedLogicalType.LOGICAL_INT32,
-              SerializedLogicalType.PHYSICAL_INT32,
+              LogicalTypeId.INT32.nativeCode(),
+              PhysicalTypeId.INT32.nativeCode(),
               SerializedLogicalType.CATEGORY_INTERNAL),
           LogicalTypeFrame.ExtraTypeInfo.None.NONE);
 
@@ -53,8 +55,8 @@ class IndexKeyTypeTest {
       assertEquals(entry[1], keyType.fixedWidth(), "code " + entry[0]);
       assertTrue(keyType.isFixedWidth(), "code " + entry[0]);
     }
-    assertEquals(4, IndexKeyType.of(IndexKeyType.PHYSICAL_INT32, true).fixedWidth());
-    assertFalse(IndexKeyType.of(IndexKeyType.PHYSICAL_STRING, false).isFixedWidth());
+    assertEquals(4, IndexKeyType.of(PhysicalTypeId.INT32.nativeCode(), true).fixedWidth());
+    assertFalse(IndexKeyType.of(PhysicalTypeId.STRING.nativeCode(), false).isFixedWidth());
   }
 
   @Test
@@ -63,16 +65,16 @@ class IndexKeyTypeTest {
     assertFalse(IndexKeyType.isLogicalDate(INT32_TYPE));
     assertFalse(IndexKeyType.isLogicalDate(null));
 
-    IndexKeyType date = IndexKeyType.of(IndexKeyType.PHYSICAL_INT32, true);
+    IndexKeyType date = IndexKeyType.of(PhysicalTypeId.INT32.nativeCode(), true);
     assertSame(IndexKeyType.DATE, date);
     assertEquals("DATE", date.displayName());
     assertTrue(date.isDate());
     assertTrue(date.isSupported());
     date.requireSupported("dateKey");
 
-    IndexKeyType int32 = IndexKeyType.of(IndexKeyType.PHYSICAL_INT32, false);
+    IndexKeyType int32 = IndexKeyType.of(PhysicalTypeId.INT32.nativeCode(), false);
     assertEquals("INT32", int32.displayName());
-    assertEquals(IndexKeyType.PHYSICAL_INT32, int32.physicalCode());
+    assertEquals(PhysicalTypeId.INT32.nativeCode(), int32.physicalCode());
     assertFalse(int32.isDate());
     assertFalse(int32.isSupported());
     assertFalse(int32.supportsRebuild());
@@ -83,9 +85,9 @@ class IndexKeyTypeTest {
 
   @Test
   void theSupportedKeysAreUnchanged() {
-    assertSame(IndexKeyType.INT64, IndexKeyType.of(IndexKeyType.PHYSICAL_INT64, false));
-    assertSame(IndexKeyType.STRING, IndexKeyType.of(IndexKeyType.PHYSICAL_STRING, false));
-    assertSame(IndexKeyType.INT64, IndexKeyType.of(IndexKeyType.PHYSICAL_INT64, true));
+    assertSame(IndexKeyType.INT64, IndexKeyType.of(PhysicalTypeId.INT64.nativeCode(), false));
+    assertSame(IndexKeyType.STRING, IndexKeyType.of(PhysicalTypeId.STRING.nativeCode(), false));
+    assertSame(IndexKeyType.INT64, IndexKeyType.of(PhysicalTypeId.INT64.nativeCode(), true));
   }
 
   @Test
@@ -103,7 +105,7 @@ class IndexKeyTypeTest {
     try (MemoryScope scope = MemoryScope.create("index-rebuild-int32", ScopeRole.QUERY)) {
       IndexInfo info =
           new IndexInfo(
-              "_PK", "HASH", 0, List.of(0), List.of(IndexKeyType.PHYSICAL_INT32), true, true);
+              "_PK", "HASH", 0, List.of(0), List.of(PhysicalTypeId.INT32.nativeCode()), true, true);
       FormatException failure =
           assertThrows(
               FormatException.class,

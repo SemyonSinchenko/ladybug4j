@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.expression;
 
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
@@ -48,14 +49,18 @@ final class LiteralExpressionEvaluator implements ExpressionEvaluator {
   }
 
   private static VectorLayout layoutOf(ExpressionDescription.Literal literal) {
-    return switch (literal.type()) {
-      case INT64 -> VectorLayout.fixedWidth(8, true);
-      case DATE -> VectorLayout.fixedWidth(4, true);
-      case STRING -> VectorLayout.utf8(true);
-      // A null literal of ANY type takes any layout; the Boolean one is the smallest.
-      case BOOL, ANY -> VectorLayout.booleanLayout(true);
-      default -> throw new IllegalArgumentException("no literal layout for " + literal.type());
-    };
+    LogicalTypeId type = literal.type();
+    // A null literal of ANY type takes any layout; the Boolean one is the smallest.
+    if (type == LogicalTypeId.ANY) {
+      return VectorLayout.booleanLayout(true);
+    }
+    if (type != LogicalTypeId.INT64
+        && type != LogicalTypeId.DATE
+        && type != LogicalTypeId.STRING
+        && type != LogicalTypeId.BOOL) {
+      throw new IllegalArgumentException("no literal layout for " + type);
+    }
+    return VectorLayout.forPhysicalType(type.physicalType());
   }
 
   private static void fill(ValueVector vector, Object value) {

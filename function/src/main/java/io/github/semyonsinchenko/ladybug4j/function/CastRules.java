@@ -1,8 +1,9 @@
 package io.github.semyonsinchenko.ladybug4j.function;
 
-import static io.github.semyonsinchenko.ladybug4j.common.types.LogicalTypeId.*;
+import static io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId.*;
 
-import io.github.semyonsinchenko.ladybug4j.common.types.LogicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalTypeUtils;
 
 /**
  * Native implicit-cast rules of Ladybug {@code v0.21.1} over type identities without extra type
@@ -137,7 +138,10 @@ public final class CastRules {
     if (canAlwaysCast(right)) {
       return left;
     }
-    if (left == DECIMAL || right == DECIMAL || left.isNested() || right.isNested()) {
+    if (left == DECIMAL
+        || right == DECIMAL
+        || LogicalTypeUtils.isNested(left)
+        || LogicalTypeUtils.isNested(right)) {
       return null;
     }
     int leftToRight = castCost(left, right);
@@ -162,13 +166,13 @@ public final class CastRules {
 
   /** Native {@code CastFunction::hasImplicitCast} for types without extra type information. */
   public static boolean hasImplicitCast(LogicalTypeId source, LogicalTypeId target) {
-    if (source.isNested() || target.isNested()) {
+    if (LogicalTypeUtils.isNested(source) || LogicalTypeUtils.isNested(target)) {
       return false;
     }
     if (castCost(source, target) != UNDEFINED) {
       return true;
     }
-    return source.isNumerical() && target.isNumerical();
+    return LogicalTypeUtils.isNumerical(source) && LogicalTypeUtils.isNumerical(target);
   }
 
   /**
@@ -218,17 +222,9 @@ public final class CastRules {
     if (unsignedToSigned == null) {
       return DOUBLE;
     }
-    return fixedSize(signedType) > fixedSize(unsignedToSigned) ? signedType : unsignedToSigned;
-  }
-
-  private static int fixedSize(LogicalTypeId id) {
-    return switch (id.physicalType()) {
-      case INT128, UINT128 -> 16;
-      case INT64, UINT64 -> 8;
-      case INT32, UINT32 -> 4;
-      case INT16, UINT16 -> 2;
-      default -> 1;
-    };
+    return signedType.physicalType().width() > unsignedToSigned.physicalType().width()
+        ? signedType
+        : unsignedToSigned;
   }
 
   private static int internalTimeOrder(LogicalTypeId id) {

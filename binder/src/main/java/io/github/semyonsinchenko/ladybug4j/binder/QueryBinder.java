@@ -8,9 +8,9 @@ import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.RelExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.ScalarFunctionExpression;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogSnapshot;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.TypeSupport;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
-import io.github.semyonsinchenko.ladybug4j.common.types.LogicalTypeId;
-import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
 import io.github.semyonsinchenko.ladybug4j.parser.query.MatchClause;
 import io.github.semyonsinchenko.ladybug4j.parser.query.ReadingClause;
 import io.github.semyonsinchenko.ladybug4j.parser.query.RegularQuery;
@@ -335,7 +335,7 @@ final class QueryBinder {
     }
     for (BoundExpression expression : keyed) {
       LogicalTypeId type = expression.type().id();
-      if (!FunctionRegistry.BENCHMARK_TYPES.contains(type)) {
+      if (type.support() != TypeSupport.QUERY) {
         UnsupportedTypes.reject(
             "ordering, grouping, or DISTINCT over " + type + ": " + expression.render());
       }

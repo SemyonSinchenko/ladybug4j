@@ -399,7 +399,7 @@ public final class StatementStages {
       StageIR.Node node = region.ir.nodes().get(event.node());
       if (region.classes.get(node.id()).nodeClass() != NodeClass.VECTOR_MASKED
           || node.kernel().inputTypes().getFirst()
-              == io.github.semyonsinchenko.ladybug4j.common.types.PhysicalTypeId.BOOL) {
+              == io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId.BOOL) {
         continue;
       }
       String name =

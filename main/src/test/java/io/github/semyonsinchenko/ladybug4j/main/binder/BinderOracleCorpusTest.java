@@ -16,8 +16,8 @@ import io.github.semyonsinchenko.ladybug4j.binder.BoundStatement;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundStatementResult;
 import io.github.semyonsinchenko.ladybug4j.binder.NormalizedQueryPart;
 import io.github.semyonsinchenko.ladybug4j.binder.NormalizedSingleQuery;
+import io.github.semyonsinchenko.ladybug4j.common.contract.SupportStatus;
 import io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry;
-import io.github.semyonsinchenko.ladybug4j.common.support.SupportStatus;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionContracts;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
@@ -111,7 +111,7 @@ class BinderOracleCorpusTest {
     List<BoundStatementResult.Column> columns = bound.statementResult().columns();
     List<String> actual = new ArrayList<>();
     for (BoundStatementResult.Column column : columns) {
-      actual.add(column.name() + ":" + column.type().id().stableCode());
+      actual.add(column.name() + ":" + column.type().id().nativeCode());
     }
     List<String> expected = new ArrayList<>();
     for (BinderFixtures.Column column : entry.columns()) {

@@ -5,6 +5,8 @@ import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntryId;
 import io.github.semyonsinchenko.ladybug4j.catalog.LogicalTypeFrame;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.SerializedLogicalType;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
@@ -34,8 +36,8 @@ public final class RelTable implements StorageTable {
   private static final LogicalTypeFrame INTERNAL_ID_TYPE =
       new LogicalTypeFrame(
           new SerializedLogicalType(
-              42,
-              SerializedLogicalType.PHYSICAL_INTERNAL_ID,
+              LogicalTypeId.INTERNAL_ID.nativeCode(),
+              PhysicalTypeId.INTERNAL_ID.nativeCode(),
               SerializedLogicalType.CATEGORY_INTERNAL),
           LogicalTypeFrame.ExtraTypeInfo.None.NONE);
 

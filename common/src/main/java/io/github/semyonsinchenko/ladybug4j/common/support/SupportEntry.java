@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.common.support;
 
+import io.github.semyonsinchenko.ladybug4j.common.contract.SupportStatus;
 import java.util.Set;
 import java.util.regex.Pattern;
 

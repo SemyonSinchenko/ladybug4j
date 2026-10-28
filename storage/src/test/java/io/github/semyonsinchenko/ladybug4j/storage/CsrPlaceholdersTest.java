@@ -6,6 +6,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.catalog.LogicalTypeFrame;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.SerializedLogicalType;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
@@ -24,8 +26,8 @@ class CsrPlaceholdersTest {
   private static final LogicalTypeFrame NESTED_TYPE =
       new LogicalTypeFrame(
           new SerializedLogicalType(
-              SerializedLogicalType.LOGICAL_DECIMAL,
-              SerializedLogicalType.PHYSICAL_LIST,
+              LogicalTypeId.DECIMAL.nativeCode(),
+              PhysicalTypeId.LIST.nativeCode(),
               SerializedLogicalType.CATEGORY_INTERNAL),
           LogicalTypeFrame.ExtraTypeInfo.None.NONE);
 

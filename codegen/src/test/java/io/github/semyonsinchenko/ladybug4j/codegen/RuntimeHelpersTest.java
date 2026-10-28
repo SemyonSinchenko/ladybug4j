@@ -63,7 +63,7 @@ class RuntimeHelpersTest {
             TestRegions.call("DATE", TestRegions.string(bad)).overload(),
             TestRegions.call("DATE", TestRegions.string(bad)).kernel(),
             List.of(TestRegions.string(bad)),
-            io.github.semyonsinchenko.ladybug4j.common.types.LogicalTypeId.DATE,
+            io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId.DATE,
             source);
     ExpressionEvaluationException scalar;
     try (MemoryScope scope = MemoryScope.create("dates", ScopeRole.QUERY)) {

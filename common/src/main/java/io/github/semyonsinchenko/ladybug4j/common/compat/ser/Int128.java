@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.common.compat.ser;
 
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 
@@ -14,7 +15,7 @@ import java.nio.ByteOrder;
 public record Int128(long low, long high) {
 
   /** Width of the native byte representation. */
-  public static final int NATIVE_BYTE_WIDTH = 16;
+  public static final int NATIVE_BYTE_WIDTH = PhysicalTypeId.INT128.width();
 
   /** Encodes in native order: little-endian {@code low}, then little-endian {@code high}. */
   public byte[] toNativeBytes() {

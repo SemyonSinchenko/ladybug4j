@@ -1,11 +1,11 @@
 package io.github.semyonsinchenko.ladybug4j.function;
 
-import static io.github.semyonsinchenko.ladybug4j.common.types.LogicalTypeId.*;
+import static io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId.*;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
-import io.github.semyonsinchenko.ladybug4j.common.types.LogicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
