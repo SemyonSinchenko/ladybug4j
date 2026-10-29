@@ -2,6 +2,7 @@ package io.github.semyonsinchenko.ladybug4j.storage;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -24,6 +25,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.SplittableRandom;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -407,6 +409,100 @@ class BufferManagerTest {
       assertFailsWith(FormatException.class, loader, "short page read");
       assertFailsWith(FormatException.class, waiter, "short page read");
       assertEquals(0, cache.status().residentFrames());
+      assertEquals(0, cache.status().outstandingPins());
+    } finally {
+      threads.shutdownNow();
+    }
+  }
+
+  @Test
+  void anInterruptedPageWaitIsACancellationAndTheLoaderStillPublishes(@TempDir Path dir)
+      throws Exception {
+    int pages = 20;
+    Path path = numberedPages(dir, pages);
+    ExecutorService threads = Executors.newFixedThreadPool(1);
+    try (Arena arena = Arena.ofShared();
+        PageFile file = PageFile.open(path);
+        BufferManager cache = TestPageCaches.open(file)) {
+      CountDownLatch loading = new CountDownLatch(1);
+      CountDownLatch release = new CountDownLatch(1);
+      cache.loadHook =
+          page -> {
+            loading.countDown();
+            await(release);
+          };
+      Future<Integer> loader =
+          threads.submit(() -> cache.pin(3, staging(arena), new ScanMetrics()));
+      assertTrue(loading.await(TIMEOUT_SECONDS, TimeUnit.SECONDS));
+      AtomicReference<Throwable> waitFailure = new AtomicReference<>();
+      AtomicBoolean flagKept = new AtomicBoolean();
+      Thread waiter =
+          new Thread(
+              () -> {
+                try {
+                  cache.pin(3, staging(arena), new ScanMetrics());
+                } catch (Throwable t) {
+                  waitFailure.set(t);
+                }
+                flagKept.set(Thread.currentThread().isInterrupted());
+              });
+      waiter.start();
+      Thread.sleep(50);
+      waiter.interrupt();
+      waiter.join(TimeUnit.SECONDS.toMillis(TIMEOUT_SECONDS));
+      CancellationException cancelled =
+          assertInstanceOf(CancellationException.class, waitFailure.get());
+      assertTrue(cancelled.getMessage().contains("page 3"), cancelled.getMessage());
+      assertTrue(flagKept.get(), "the waiter's interrupt status is restored");
+      release.countDown();
+      int frame = loader.get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+      cache.loadHook = null;
+      cache.unpin(3);
+      long loads = cache.status().loads();
+      assertEquals(frame, cache.pin(3, staging(arena), new ScanMetrics()), "the page is published");
+      assertEquals(loads, cache.status().loads(), "a later reader hits the published page");
+      cache.unpin(3);
+      assertEquals(0, cache.status().outstandingPins());
+    } finally {
+      threads.shutdownNow();
+    }
+  }
+
+  @Test
+  void anInterruptedFrameLockWaitIsACancellation(@TempDir Path dir) throws Exception {
+    Path path = numberedPages(dir, 20);
+    ExecutorService threads = Executors.newFixedThreadPool(1);
+    try (Arena arena = Arena.ofShared();
+        PageFile file = PageFile.open(path);
+        BufferManager cache = TestPageCaches.open(file)) {
+      CountDownLatch held = new CountDownLatch(1);
+      CountDownLatch release = new CountDownLatch(1);
+      Future<?> holder =
+          threads.submit(
+              () -> {
+                cache.frameLock().lock();
+                try {
+                  held.countDown();
+                  await(release);
+                } finally {
+                  cache.frameLock().unlock();
+                }
+              });
+      assertTrue(held.await(TIMEOUT_SECONDS, TimeUnit.SECONDS));
+      Thread.currentThread().interrupt();
+      try {
+        CancellationException cancelled =
+            assertThrows(
+                CancellationException.class, () -> cache.pin(5, staging(arena), new ScanMetrics()));
+        assertTrue(cancelled.getMessage().contains("frame lock"), cancelled.getMessage());
+        assertTrue(Thread.currentThread().isInterrupted(), "the interrupt status is restored");
+      } finally {
+        Thread.interrupted();
+        release.countDown();
+      }
+      holder.get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+      cache.pin(5, staging(arena), new ScanMetrics());
+      cache.unpin(5);
       assertEquals(0, cache.status().outstandingPins());
     } finally {
       threads.shutdownNow();

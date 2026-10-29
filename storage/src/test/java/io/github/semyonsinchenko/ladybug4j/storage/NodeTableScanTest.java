@@ -17,6 +17,7 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
@@ -545,7 +546,7 @@ class NodeTableScanTest {
     LogicalTypeFrame decimal =
         new LogicalTypeFrame(
             new SerializedLogicalType(41, PhysicalTypeId.INT64.nativeCode(), 0),
-            LogicalTypeFrame.ExtraTypeInfo.None.NONE);
+            LogicalType.decimal(18, 3));
     SyntheticScanTable.Opened opened =
         SyntheticScanTable.named("decimal")
             .column("v", decimal, values, null, SyntheticScanTable.SegmentCodec.UNCOMPRESSED)

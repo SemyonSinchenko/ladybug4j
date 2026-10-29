@@ -40,38 +40,36 @@ final class SyntheticCsrTable {
 
   /** The native {@code UINT64} header value type. */
   static final LogicalTypeFrame UINT64_TYPE =
-      new LogicalTypeFrame(
+      LogicalTypeFrame.scalar(
           new SerializedLogicalType(
               LogicalTypeId.UINT64.nativeCode(),
               PhysicalTypeId.UINT64.nativeCode(),
-              SerializedLogicalType.CATEGORY_INTERNAL),
-          LogicalTypeFrame.ExtraTypeInfo.None.NONE);
+              SerializedLogicalType.CATEGORY_INTERNAL));
 
   /** The native {@code INTERNAL_ID} value type: one eight-byte offset, table ID not on disk. */
   static final LogicalTypeFrame INTERNAL_ID_TYPE =
-      new LogicalTypeFrame(
+      LogicalTypeFrame.scalar(
           new SerializedLogicalType(
-              42, PhysicalTypeId.INTERNAL_ID.nativeCode(), SerializedLogicalType.CATEGORY_INTERNAL),
-          LogicalTypeFrame.ExtraTypeInfo.None.NONE);
+              42,
+              PhysicalTypeId.INTERNAL_ID.nativeCode(),
+              SerializedLogicalType.CATEGORY_INTERNAL));
 
   /** The native {@code UINT8} type of a string dictionary data byte. */
   static final LogicalTypeFrame UINT8_TYPE =
-      new LogicalTypeFrame(
+      LogicalTypeFrame.scalar(
           new SerializedLogicalType(
               LogicalTypeId.UINT8.nativeCode(),
               PhysicalTypeId.UINT8.nativeCode(),
-              SerializedLogicalType.CATEGORY_INTERNAL),
-          LogicalTypeFrame.ExtraTypeInfo.None.NONE);
+              SerializedLogicalType.CATEGORY_INTERNAL));
 
   /** The INT64 type of the relationship {@code _ID} catalog property frame. */
   private static final LogicalTypeFrame ID_TYPE = SyntheticScanTable.INT64_TYPE;
 
   /** The TIMESTAMP type: decodes as a frame but has no supported value body. */
   static final LogicalTypeFrame TIMESTAMP_TYPE =
-      new LogicalTypeFrame(
+      LogicalTypeFrame.scalar(
           new SerializedLogicalType(
-              35, PhysicalTypeId.INT64.nativeCode(), SerializedLogicalType.CATEGORY_INTERNAL),
-          LogicalTypeFrame.ExtraTypeInfo.None.NONE);
+              35, PhysicalTypeId.INT64.nativeCode(), SerializedLogicalType.CATEGORY_INTERNAL));
 
   private SyntheticCsrTable() {}
 

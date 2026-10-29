@@ -74,8 +74,10 @@ public final class StorageContracts {
           "projected, visibility-aware node-column scans of clean v0.21.1 files: INT64/DATE/BOOL/"
               + "STRING plus other fixed-width bodies under uncompressed, constant, integer "
               + "bit-packing, and boolean bit-packing codecs, STRING only as single-segment "
-              + "dictionary chunks; no writes, local storage, "
-              + "transaction-local rows, nested columns, CSR rows, or index page content; "
+              + "dictionary chunks; LIST, ARRAY, and STRUCT columns (MAP and UNION included) "
+              + "open with every nested child chunk validated against the declared type but "
+              + "refuse scans; no writes, local storage, "
+              + "transaction-local rows, CSR rows, or index page content; "
               + "IndexStore provides lazy read-only index lookups over the same tables");
 
   /** Durable node group contract: checkpointed chunked groups of one node-group window. */
@@ -525,6 +527,18 @@ public final class StorageContracts {
               + " eviction of clean unpinned frames, budget eviction, deterministic exhaustion, and"
               + " pin leaks reported on the file; no mapped pages");
 
+  /** The read-only POSIX descriptor behind page and WAL reads. */
+  public static final SupportEntry NATIVE_FILE =
+      implemented(
+          "storage",
+          "NativeFile",
+          "LBJ-storage-native-file",
+          Set.of(StateOwnership.EXECUTION_GLOBAL),
+          "one read-only O_CLOEXEC descriptor per file, opened once and closed once, read with"
+              + " positional pread through FFM; a thread interrupt never closes it, reads leave"
+              + " the interrupt status untouched, EINTR retries are bounded, and a JVM without"
+              + " native access fails at open with a diagnostic");
+
   /** The shared page cache of one database file, in the PAGE_CACHE pool. */
   public static final SupportEntry BUFFER_MANAGER =
       implemented(
@@ -692,6 +706,7 @@ public final class StorageContracts {
         SPILLING,
         PAGE_RANGE,
         PAGE_FILE,
+        NATIVE_FILE,
         BUFFER_MANAGER,
         PAGE_CACHE_STATUS,
         PAGE_RANGE_READER,

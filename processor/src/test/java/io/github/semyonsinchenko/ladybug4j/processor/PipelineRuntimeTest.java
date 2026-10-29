@@ -4,6 +4,7 @@ import static io.github.semyonsinchenko.ladybug4j.processor.TestPlans.call;
 import static io.github.semyonsinchenko.ladybug4j.processor.TestPlans.literal;
 import static io.github.semyonsinchenko.ladybug4j.processor.TestPlans.ref;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -307,6 +308,70 @@ class PipelineRuntimeTest {
       }
       scope.close();
     }
+    assertBalanced(local);
+  }
+
+  @Test
+  @Timeout(60)
+  void anAbandonedWorkerIsNeverInterrupted() throws Exception {
+    MemoryGovernor local = new MemoryGovernor(1L << 30, new MemoryMetrics());
+    TestPlans.NumberSource source = TestPlans.NumberSource.of(0, 100, 64, SelectionForm.ALL);
+    TestPlans.BlockingOperator blocking = new TestPlans.BlockingOperator(1, source, 1_000);
+    ResultSetDescriptor descriptor = TestPlans.descriptor(1);
+    ResultCollector sink =
+        collector(2, blocking, List.of(new DataPos(0, 0)), new int[] {0}, descriptor);
+    PhysicalPlan plan = TestPlans.plan(descriptor, source, blocking, sink);
+    ExecutionOptions options =
+        new ExecutionOptions(2, Duration.ofMillis(200), Duration.ofMillis(200));
+    try (TaskScheduler scheduler = TaskScheduler.create(2)) {
+      MemoryScope scope = MemoryScope.create("abandoned-query", ScopeRole.QUERY);
+      assertThrows(
+          ExecutionTimeoutException.class,
+          () ->
+              new QueryProcessor(scheduler)
+                  .execute(plan, TestPlans.context(local, scope, options)));
+      assertTrue(blocking.released.await(10, TimeUnit.SECONDS));
+      assertFalse(blocking.interrupted.get(), "the abandoned worker was interrupted");
+      long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+      while (local.metrics().snapshot().ownersOutstanding() > 0 && System.nanoTime() < deadline) {
+        Thread.sleep(10);
+      }
+      scope.close();
+    }
+    assertBalanced(local);
+  }
+
+  @Test
+  @Timeout(60)
+  void closingTheSchedulerNeverInterruptsARunningWorker() throws Exception {
+    MemoryGovernor local = new MemoryGovernor(1L << 30, new MemoryMetrics());
+    TestPlans.NumberSource source = TestPlans.NumberSource.of(0, 100, 64, SelectionForm.ALL);
+    TestPlans.BlockingOperator blocking = new TestPlans.BlockingOperator(1, source, 500);
+    ResultSetDescriptor descriptor = TestPlans.descriptor(1);
+    ResultCollector sink =
+        collector(2, blocking, List.of(new DataPos(0, 0)), new int[] {0}, descriptor);
+    PhysicalPlan plan = TestPlans.plan(descriptor, source, blocking, sink);
+    TaskScheduler scheduler = TaskScheduler.create(1);
+    MemoryScope scope = MemoryScope.create("closing-query", ScopeRole.QUERY);
+    ExecutionContext context =
+        TestPlans.context(
+            local, scope, new ExecutionOptions(1, Duration.ofMinutes(1), Duration.ofSeconds(5)));
+    CompletableFuture<Throwable> outcome =
+        CompletableFuture.supplyAsync(
+            () -> {
+              try {
+                new QueryProcessor(scheduler).execute(plan, context).close();
+                return null;
+              } catch (Throwable t) {
+                return t;
+              }
+            });
+    assertTrue(blocking.blocked.await(10, TimeUnit.SECONDS));
+    context.cancel();
+    assertTrue(scheduler.close(Duration.ofSeconds(10)), "the worker stops on its own");
+    assertFalse(blocking.interrupted.get(), "scheduler close interrupted a running worker");
+    assertInstanceOf(QueryExecutionException.class, outcome.get(10, TimeUnit.SECONDS));
+    scope.close();
     assertBalanced(local);
   }
 

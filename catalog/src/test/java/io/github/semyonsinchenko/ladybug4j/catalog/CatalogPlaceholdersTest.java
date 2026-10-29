@@ -10,15 +10,6 @@ import org.junit.jupiter.api.Test;
 class CatalogPlaceholdersTest {
 
   @Test
-  void nestedTypesFailWithTheStableDiagnostic() {
-    UnsupportedFeatureException failure =
-        assertThrows(UnsupportedFeatureException.class, () -> NestedTypes.reject("STRUCT"));
-    assertEquals("LBJ-catalog-nested-types", failure.diagnosticId());
-    assertEquals("NestedTypes", failure.contract());
-    assertTrue(failure.getMessage().contains("STRUCT"));
-  }
-
-  @Test
   void extensionTypesFailWithTheStableDiagnostic() {
     UnsupportedFeatureException failure =
         assertThrows(UnsupportedFeatureException.class, () -> ExtensionTypes.reject("HNSW"));

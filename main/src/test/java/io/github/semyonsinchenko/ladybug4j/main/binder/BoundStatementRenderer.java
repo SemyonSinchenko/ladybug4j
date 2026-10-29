@@ -5,6 +5,7 @@ import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.NodeExpression
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.RelExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundMatchClause;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundProjectionBody;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundReadingClause;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundRegularQuery;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundStatement;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundStatementResult;
@@ -27,7 +28,11 @@ final class BoundStatementRenderer {
     BoundRegularQuery query = (BoundRegularQuery) statement;
     out.append("registry ").append(query.dependencies().functionRegistryVersion()).append('\n');
     for (NormalizedQueryPart part : query.singleQueries().get(0).queryParts()) {
-      for (BoundMatchClause match : part.readingClauses()) {
+      for (BoundReadingClause reading : part.readingClauses()) {
+        BoundMatchClause match =
+            switch (reading) {
+              case BoundMatchClause clause -> clause;
+            };
         out.append(match.matchClauseType()).append('\n');
         List<QueryGraph> graphs = match.collection().graphs();
         for (int i = 0; i < graphs.size(); i++) {

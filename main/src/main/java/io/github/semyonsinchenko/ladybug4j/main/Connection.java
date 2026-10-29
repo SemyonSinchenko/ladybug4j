@@ -28,6 +28,7 @@ import io.github.semyonsinchenko.ladybug4j.processor.StageBindings;
 import io.github.semyonsinchenko.ladybug4j.transaction.ReadOnlyTransaction;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -60,6 +61,8 @@ public final class Connection implements AutoCloseable {
    * @throws io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException with the
    *     stable diagnostic of a deferred operator (for example {@code LBJ-processor-hash-join}) or
    *     of any earlier unsupported stage
+   * @throws QueryExecutionException with {@link QueryExecutionException#CANCELLED} when the calling
+   *     thread is interrupted while preparation reads pages; the interrupt status stays set
    */
   public PreparedStatement prepare(String query) {
     requireOpen();
@@ -89,6 +92,16 @@ public final class Connection implements AutoCloseable {
       StatementStages stages = database.codegen().prepare(physical);
       phases.end(false);
       return new PreparedStatement(statementId, query, physical, stages);
+    } catch (CancellationException cancelled) {
+      phases.end(true);
+      // A caller interrupted while preparation reads pages, such as planner statistics, fails
+      // with the same stable diagnostic as an interrupted execution. Other cancellations, such as
+      // a closed database, keep their own exception.
+      if (Thread.currentThread().isInterrupted()) {
+        throw QueryExecutionException.failed(
+            cancelled, QueryExecutionException.NO_OPERATOR, QueryExecutionException.NO_OPERATOR);
+      }
+      throw cancelled;
     } catch (RuntimeException | Error failure) {
       phases.end(true);
       throw failure;

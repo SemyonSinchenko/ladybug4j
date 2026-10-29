@@ -7,6 +7,7 @@ import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpres
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.RelExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundMatchClause;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundProjectionBody;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundReadingClause;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundRegularQuery;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundStatement;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundStatementResult;
@@ -37,7 +38,11 @@ final class NaiveMatcher {
     BoundRegularQuery query = (BoundRegularQuery) statement;
     NormalizedQueryPart part = query.singleQueries().getFirst().queryParts().getFirst();
     List<Map<String, Object>> rows = List.of(new HashMap<>());
-    for (BoundMatchClause clause : part.readingClauses()) {
+    for (BoundReadingClause reading : part.readingClauses()) {
+      BoundMatchClause clause =
+          switch (reading) {
+            case BoundMatchClause match -> match;
+          };
       rows = matches(clause, graph);
     }
     return project(part.projectionBody(), rows, statement.statementResult());

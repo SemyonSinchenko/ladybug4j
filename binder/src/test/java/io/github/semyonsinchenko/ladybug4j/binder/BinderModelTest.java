@@ -10,7 +10,9 @@ import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.LiteralExpress
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyInfo;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
+import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
 import io.github.semyonsinchenko.ladybug4j.parser.SourceSpan;
+import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedVariableExpression;
 import java.util.List;
 import java.util.OptionalLong;
 import org.junit.jupiter.api.Test;
@@ -72,6 +74,51 @@ class BinderModelTest {
     assertSame(refreshed, scope.get("p"));
     scope.clear();
     assertFalse(scope.contains("p"));
+  }
+
+  private static LiteralExpression literal(String uniqueName, long value) {
+    return new LiteralExpression(
+        uniqueName, new BoundValue.Int64Value(value), LogicalType.INT64, null, A);
+  }
+
+  @Test
+  void restoringASavedScopeDropsLaterVariables() {
+    BindingState state = new BindingState(null, FunctionRegistry.builtIn());
+    QueryBinder binder = new QueryBinder(state);
+    ExpressionBinder expressions = new ExpressionBinder(state);
+    PropertyExpression p = property(null, A);
+    state.scope.add("p", p);
+    BinderScope saved = binder.saveScope();
+    state.scope.add("q", literal("_1_q", 1));
+    assertEquals("_1_q", expressions.bind(new ParsedVariableExpression("q", "q", B)).uniqueName());
+    binder.restoreScope(saved);
+    assertSame(p, expressions.bind(new ParsedVariableExpression("p", "p", A)));
+    BinderException missing =
+        assertThrows(
+            BinderException.class,
+            () -> expressions.bind(new ParsedVariableExpression("q", "q", B)));
+    assertTrue(missing.getMessage().endsWith("Variable q is not in scope."), missing.getMessage());
+  }
+
+  @Test
+  void aSavedScopeIsIndependentOfTheLiveScope() {
+    BindingState state = new BindingState(null, FunctionRegistry.builtIn());
+    QueryBinder binder = new QueryBinder(state);
+    LiteralExpression a = literal("_0_a", 1);
+    LiteralExpression b = literal("_1_b", 2);
+    state.scope.add("a", a);
+    state.scope.add("b", b);
+    BinderScope saved = binder.saveScope();
+    state.scope.clear();
+    state.scope.add("c", literal("_2_c", 3));
+    state.scope.add("a", literal("_3_a", 4));
+    assertEquals(List.of(a, b), saved.expressions(), "the saved copy is untouched");
+    binder.restoreScope(saved);
+    assertEquals(List.of(a, b), state.scope.expressions());
+    assertSame(a, state.scope.get("A"));
+    assertFalse(state.scope.contains("c"));
+    state.scope.add("d", literal("_4_d", 5));
+    assertEquals(List.of(a, b), saved.expressions(), "restoring does not alias the saved copy");
   }
 
   @Test

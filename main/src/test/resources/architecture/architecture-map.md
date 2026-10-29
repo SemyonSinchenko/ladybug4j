@@ -117,6 +117,7 @@ native counterpart to claim.
 | `LBJ-binder-binder` | `binder.Binder` | `src/binder/binder.cpp`, `src/binder/bind/bind_query.cpp`, `src/binder/bound_statement_rewriter.cpp` | single-part MATCH/RETURN binding of the benchmark subset |
 | `LBJ-binder-binding-dependencies` | `binder.BindingDependencies` | JVM prepared-statement dependency check | catalog version plus registry version |
 | `LBJ-binder-bound-expression` | `binder.BoundExpression` | `src/include/binder/expression` | sealed bound expressions with native unique names |
+| `LBJ-binder-bound-reading-clause` | `binder.BoundReadingClause` | `src/include/binder/query/reading_clause/bound_reading_clause.h` | sealed reading-clause kinds with exhaustive dispatch |
 | `LBJ-binder-bound-match-clause` | `binder.BoundMatchClause` | `src/include/binder/query/reading_clause/bound_match_clause.h` | query graph collection plus predicate |
 | `LBJ-binder-bound-projection-body` | `binder.BoundProjectionBody` | `src/include/binder/query/return_with_clause/bound_projection_body.h` | projection, grouping, aggregates, order, row counts |
 | `LBJ-binder-bound-regular-query` | `binder.BoundRegularQuery` | `src/include/binder/query/bound_regular_query.h` | bound QUERY statement |
@@ -124,7 +125,7 @@ native counterpart to claim.
 | `LBJ-binder-bound-statement-result` | `binder.BoundStatementResult` | `src/include/binder/bound_statement_result.h` | native column names, types, nullability |
 | `LBJ-binder-bound-value` | `binder.BoundValue` | `src/include/common/types/value/value.h` (`Value` of a literal) | typed constants without executable strings |
 | `LBJ-binder-exception` | `binder.BinderException` | `src/include/common/exception/binder.h` | exact native message plus span |
-| `LBJ-binder-normalized-query-part` | `binder.NormalizedQueryPart` | `src/include/binder/query/normalized_query_part.h` | reading clauses plus projection |
+| `LBJ-binder-normalized-query-part` | `binder.NormalizedQueryPart` | `src/include/binder/query/normalized_query_part.h` | reading clauses, projection, and projection-body predicate |
 | `LBJ-binder-normalized-single-query` | `binder.NormalizedSingleQuery` | `src/include/binder/query/normalized_single_query.h` | query parts plus result |
 | `LBJ-binder-query-graph` | `binder.QueryGraph` | `src/include/binder/query/query_graph.h` | connected pattern graph |
 | `LBJ-binder-query-graph-collection` | `binder.QueryGraphCollection` | `src/include/binder/query/query_graph.h` (`QueryGraphCollection`) | connected components in native merge order |
@@ -144,7 +145,6 @@ native counterpart to claim.
 | `LBJ-catalog-names` | `catalog.CatalogNames` | `case_insensitive_map` comparator of `src/include/catalog/catalog_map.h` | one native name fold (ASCII A-Z) shared by duplicate validation, lookup, and reports |
 | `LBJ-catalog-extension-types` | `catalog.ExtensionTypes` | `src/extension`, `src/include/storage/storage_extension.h` | deferred: extension-provided types placeholder |
 | `LBJ-catalog-logical-type-frame` | `catalog.LogicalTypeFrame` | LogicalType in src/include/common/types/types.h, src/common/types/types.cpp | version-47 type frames; benchmark types concrete, nested/UDT frames reject through stable placeholders |
-| `LBJ-catalog-nested-types` | `catalog.NestedTypes` | native STRUCT/LIST/MAP/UNION type surface | deferred: nested types placeholder |
 | `LBJ-catalog-parsed-expression` | `catalog.ParsedExpression` | src/include/parser/expression/parsed_expression.h, src/parser/expression/parsed_expression.cpp | unevaluated default-expression frames, never evaluated |
 | `LBJ-catalog-schema` | `catalog.CatalogSchema` | `src/include/catalog` | schema handling |
 | `LBJ-catalog-snapshot` | `catalog.CatalogSnapshot` | `src/include/catalog/catalog.h` (one read transaction's catalog view) | decoded catalog paired with its durable identity |
@@ -382,7 +382,7 @@ native counterpart to claim.
 | `LBJ-planner-plan-estimates` | `planner.PlanEstimates` | operator cardinality in `src/include/planner/operator/logical_operator.h`, plan cost in `logical_plan.h` | side table outside plan equality |
 | `LBJ-planner-plan-rewrites` | `planner.PlanRewrites` | `LogicalOperatorVisitor::visitOperatorReplaceSwitch` in `src/optimizer/logical_operator_visitor.cpp` | copy-on-write path rebuilds |
 | `LBJ-planner-plan-validator` | `planner.PlanValidator` | JVM-specific (no native counterpart) | named validation checkpoints |
-| `LBJ-planner-planner` | `planner.Planner` | `src/include/planner/planner.h`, `src/planner/plan` | statistics-free reference plans and plan assembly |
+| `LBJ-planner-planner` | `planner.Planner` | `src/include/planner/planner.h`, `src/planner/plan` | statistics-free reference plans and plan assembly over every query part; recorded divergence: native's primary-key-lookup and seeded-chain shortcuts on a non-empty left plan are not ported |
 | `LBJ-planner-primary-key-scan` | `planner.PrimaryKeyScan` | `PrimaryKeyScanInfo` in `src/include/planner/operator/scan/logical_scan_node_table.h` | equality key only |
 | `LBJ-planner-boolean-folding` | `planner.BooleanFolding` | `foldBool` in `src/optimizer/bool_folding_optimizer.cpp` | three-valued literal folding (native folds null as false) |
 | `LBJ-planner-predicate-forms` | `planner.PredicateForms` | `estimateFilter` in `src/planner/join_order/cardinality_estimator.cpp`; `ColumnPredicateUtil::tryConvert` in `src/storage/predicate/column_predicate.cpp` | equality and column-predicate shapes |
@@ -398,7 +398,7 @@ native counterpart to claim.
 | `LBJ-planner-sip-direction` | `planner.SipDirection` | `src/include/planner/operator/sip/side_way_info_passing.h` | native codes; forced direction unsupported |
 | `LBJ-planner-sip-info` | `planner.SipInfo` | `SIPInfo` in `src/include/planner/operator/sip/side_way_info_passing.h` | hash-join and intersect SIP |
 | `LBJ-planner-subgraph-plan-retention` | `planner.SubgraphPlanRetention` | `src/include/planner/subplans_table.h` | retention boundary |
-| `LBJ-planner-unsupported-plans` | `planner.UnsupportedPlans` | `src/planner/plan` clause planners | deferred: optional match, recursive paths, subqueries, multi-part, UNWIND, UNION, table functions, DDL, writes, non-inner joins, optional accumulate, path masks, recursive and GDS mask targets, forced SIP, secondary index scans |
+| `LBJ-planner-unsupported-plans` | `planner.UnsupportedPlans` | `src/planner/plan` clause planners | deferred: optional match, recursive paths, subqueries, UNWIND, UNION, table functions, DDL, writes, non-inner joins, optional accumulate, path masks, recursive and GDS mask targets, forced SIP, secondary index scans |
 | `LBJ-processor-accumulate-factorized` | `processor.FactorizedAccumulate` | `src/processor/map/map_accumulate.cpp` (unflat-column `FactorizedTable`) | deferred: accumulate with unflat payloads |
 | `LBJ-processor-aggregate` | `processor.Aggregate` | `src/processor/operator/aggregate` | deferred to stage 22 |
 | `LBJ-processor-collected-table` | `processor.CollectedTable` | `src/include/processor/result/factorized_table.h` | flat result rows in a RESULT scope |
@@ -493,6 +493,7 @@ native counterpart to claim.
 | `LBJ-storage-semi-mask` | `storage.SemiMask` | `src/include/common/mask.h` `SemiMask` | mask, maskRange, isMasked, range, enable; the scan pre-checks and intersects |
 | `LBJ-storage-buffer-manager` | `storage.BufferManager` | `src/include/storage/buffer_manager/buffer_manager.h`, `page_state.h` | one shared page cache per database: CAS page-state words, pinned read-only frames, second-chance eviction of clean frames, PAGE_CACHE evictor |
 | `LBJ-storage-page-cache-status` | `storage.PageCacheStatus` | JVM-specific diagnostics of the native buffer manager | lock-free snapshot of frames, pins, loads, and evictions |
+| `LBJ-storage-native-file` | `storage.NativeFile` | `pread` on the descriptor of `src/common/file_system/local_file_system.cpp` | one read-only descriptor per file, positional reads that a thread interrupt cannot close; no writing call |
 | `LBJ-storage-page-file` | `storage.PageFile` | read-only file access of `src/include/common/file_system/file_info.h` | positioned page reads with bounded, exactly-once leases; no raw-address or writable API |
 | `LBJ-storage-page-range` | `storage.PageRange` | `src/include/storage/page_range.h` | uint32 range with `INVALID_PAGE_IDX`; overflow rejected at construction |
 | `LBJ-storage-page-range-reader` | `storage.PageRangeReader` | native Serializer/Deserializer over checkpoint page ranges | bounded little-endian virtual stream over one header PageRange; no data-page access |

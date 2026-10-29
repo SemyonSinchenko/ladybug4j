@@ -10,12 +10,12 @@ import io.github.semyonsinchenko.ladybug4j.catalog.CatalogSnapshot;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogVersion;
 import io.github.semyonsinchenko.ladybug4j.catalog.ExtensionTypes;
 import io.github.semyonsinchenko.ladybug4j.catalog.LogicalTypeFrame;
-import io.github.semyonsinchenko.ladybug4j.catalog.NestedTypes;
 import io.github.semyonsinchenko.ladybug4j.catalog.ParsedExpression;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.SerializedLogicalType;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalTypeUtils;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -597,7 +597,7 @@ public final class CatalogReader {
     }
     long auxOffset = reader.position();
     long auxSize = reader.readU64();
-    if (auxSize > MAX_INDEX_AUX_BYTES) {
+    if (Long.compareUnsigned(auxSize, MAX_INDEX_AUX_BYTES) > 0) {
       throw new FormatException(
           reader.sourceLocation(auxOffset)
               + ": index aux buffer of "
@@ -610,24 +610,72 @@ public final class CatalogReader {
   }
 
   /**
-   * Decodes one version-47 {@code LogicalType} frame: identity prefix, then the extra-type-info
-   * dispatch (UDT first, then list/array/struct physicals, then decimal). Nested, user-defined, and
-   * extension frames reject through the stable placeholders with a bounded byte range.
+   * The deepest type nesting a frame may declare. Native imposes no limit; this bound only keeps a
+   * hostile frame from exhausting the stack, far above any type a schema declares.
+   */
+  static final int MAX_TYPE_NESTING_DEPTH = 32;
+
+  /** Smallest encoded type frame: logical, physical, and category bytes. */
+  private static final int MIN_TYPE_FRAME_BYTES = 3;
+
+  /** Smallest encoded struct field: a {@code u64} name length and a type frame. */
+  private static final int MIN_STRUCT_FIELD_BYTES = 8 + MIN_TYPE_FRAME_BYTES;
+
+  /** A located type-frame diagnostic that already names its entry and byte range. */
+  private static final class TypeFrameException extends FormatException {
+    TypeFrameException(String message, Throwable cause) {
+      super(message, cause);
+    }
+  }
+
+  /**
+   * Decodes one version-47 {@code LogicalType} frame as native {@code LogicalType::deserialize}
+   * does: the identity prefix, then the extra type information chosen by the category (user-defined
+   * first) and then by the physical type ({@code LIST}, {@code ARRAY}, {@code STRUCT}, or the
+   * {@code DECIMAL} precision and scale), recursing into children. Every count, name length, and
+   * nesting level is bounded before it is acted on, and the frame's physical code must be the one
+   * native derives for the decoded type. User-defined and extension frames reject through the
+   * stable placeholder; every other failure names the entry and a bounded byte range.
    */
   public static LogicalTypeFrame readLogicalType(PageRangeReader reader, String entryName) {
     long frameOffset = reader.position();
+    try {
+      LogicalType type = readType(reader, entryName, frameOffset, 1);
+      SerializedLogicalType identity =
+          new SerializedLogicalType(
+              type.id().nativeCode(),
+              type.physicalType().nativeCode(),
+              SerializedLogicalType.CATEGORY_INTERNAL);
+      return new LogicalTypeFrame(identity, type);
+    } catch (TypeFrameException located) {
+      throw located;
+    } catch (FormatException unlocated) {
+      throw typeFrameFailure(reader, entryName, frameOffset, unlocated.getMessage(), unlocated);
+    }
+  }
+
+  private static LogicalType readType(
+      PageRangeReader reader, String entryName, long frameOffset, int depth) {
+    long typeOffset = reader.position();
+    if (depth > MAX_TYPE_NESTING_DEPTH) {
+      throw typeFrameFailure(
+          reader,
+          entryName,
+          frameOffset,
+          "type nests deeper than " + MAX_TYPE_NESTING_DEPTH + " levels",
+          null);
+    }
     int logicalCode = reader.readU8();
     int physicalCode = reader.readU8();
     int categoryCode = reader.readU8();
     if (!SerializedLogicalType.isKnownLogicalCode(logicalCode)) {
       throw new FormatException(
-          reader.sourceLocation(frameOffset) + ": unknown logical type code " + logicalCode);
+          reader.sourceLocation(typeOffset) + ": unknown logical type code " + logicalCode);
     }
     if (!SerializedLogicalType.isKnownPhysicalCode(physicalCode)) {
       throw new FormatException(
-          reader.sourceLocation(frameOffset) + ": unknown physical type code " + physicalCode);
+          reader.sourceLocation(typeOffset) + ": unknown physical type code " + physicalCode);
     }
-    LogicalTypeFrame.ExtraTypeInfo extra;
     if (categoryCode == SerializedLogicalType.CATEGORY_UDT) {
       ExtensionTypes.reject(
           typeName(logicalCode), entryName, frameOffset, frameOffset + reader.remaining());
@@ -635,97 +683,123 @@ public final class CatalogReader {
     }
     if (categoryCode != SerializedLogicalType.CATEGORY_INTERNAL) {
       throw new FormatException(
-          reader.sourceLocation(frameOffset) + ": unknown type category " + categoryCode);
+          reader.sourceLocation(typeOffset) + ": unknown type category " + categoryCode);
     }
-    if (physicalCode == PhysicalTypeId.LIST.nativeCode()
-        || physicalCode == PhysicalTypeId.ARRAY.nativeCode()
-        || physicalCode == PhysicalTypeId.STRUCT.nativeCode()) {
-      NestedTypes.reject(
-          typeName(logicalCode), entryName, frameOffset, frameOffset + reader.remaining());
-      throw new AssertionError("nested-type rejection returned");
+    LogicalTypeId id = LogicalTypeUtils.logicalByCode(logicalCode);
+    PhysicalTypeId physical = LogicalTypeUtils.physicalByCode(physicalCode);
+    LogicalType.ExtraTypeInfo extra =
+        switch (physical) {
+          case LIST ->
+              new LogicalType.ListTypeInfo(readType(reader, entryName, frameOffset, depth + 1));
+          case ARRAY -> {
+            LogicalType child = readType(reader, entryName, frameOffset, depth + 1);
+            long numElementsOffset = reader.position();
+            long numElements = reader.readU64();
+            // Native's binder rejects a zero-length ARRAY, so version 47 never persists one.
+            if (numElements <= 0) {
+              throw typeFrameFailure(
+                  reader,
+                  entryName,
+                  frameOffset,
+                  "ARRAY declares "
+                      + Long.toUnsignedString(numElements)
+                      + " elements at "
+                      + reader.sourceLocation(numElementsOffset),
+                  null);
+            }
+            yield new LogicalType.ArrayTypeInfo(child, numElements);
+          }
+          case STRUCT -> {
+            long fieldCount = reader.readVectorCount(MAX_PROPERTIES, MIN_STRUCT_FIELD_BYTES);
+            List<LogicalType.StructField> fields = new ArrayList<>((int) fieldCount);
+            for (long i = 0; i < fieldCount; i++) {
+              String name = reader.readString(MAX_STRING_BYTES);
+              fields.add(
+                  new LogicalType.StructField(
+                      name, readType(reader, entryName, frameOffset, depth + 1)));
+            }
+            yield new LogicalType.StructTypeInfo(fields);
+          }
+          case ANY,
+              BOOL,
+              INT64,
+              INT32,
+              INT16,
+              INT8,
+              UINT64,
+              UINT32,
+              UINT16,
+              UINT8,
+              INT128,
+              DOUBLE,
+              FLOAT,
+              INTERVAL,
+              INTERNAL_ID,
+              ALP_EXCEPTION_FLOAT,
+              ALP_EXCEPTION_DOUBLE,
+              UINT128,
+              STRING,
+              JSON,
+              POINTER -> {
+            if (id != LogicalTypeId.DECIMAL) {
+              yield LogicalType.None.NONE;
+            }
+            long precision = reader.readU32();
+            long scale = reader.readU32();
+            // Native getPhysicalType rejects decimal precision above 38, so version 47 never
+            // persists one.
+            if (precision < 1
+                || precision > LogicalType.MAX_DECIMAL_PRECISION
+                || scale > precision) {
+              throw typeFrameFailure(
+                  reader,
+                  entryName,
+                  frameOffset,
+                  "decimal frame declares precision " + precision + " and scale " + scale,
+                  null);
+            }
+            yield new LogicalType.DecimalTypeInfo((int) precision, (int) scale);
+          }
+        };
+    LogicalType type;
+    try {
+      type = LogicalType.withExtraTypeInfo(id, extra);
+    } catch (IllegalArgumentException malformed) {
+      throw typeFrameFailure(reader, entryName, frameOffset, malformed.getMessage(), malformed);
     }
-    if (logicalCode == LogicalTypeId.DECIMAL.nativeCode()) {
-      int precision = reader.readI32();
-      int scale = reader.readI32();
-      // Native getPhysicalType rejects decimal precision above 38, so version 47 never persists
-      // one.
-      if (precision < 0 || precision > 38 || scale < 0 || scale > precision) {
-        throw new FormatException(
-            reader.sourceLocation(frameOffset)
-                + ": decimal frame declares precision "
-                + precision
-                + " and scale "
-                + scale);
-      }
-      extra = new LogicalTypeFrame.ExtraTypeInfo.DecimalOpaque(precision, scale);
-    } else {
-      extra = LogicalTypeFrame.ExtraTypeInfo.None.NONE;
-    }
-    validateTypePair(reader, frameOffset, entryName, logicalCode, physicalCode, extra);
-    return new LogicalTypeFrame(
-        new SerializedLogicalType(logicalCode, physicalCode, categoryCode), extra);
-  }
-
-  /**
-   * The fixture-established logical-to-physical pairs of version 47 (native {@code
-   * LogicalType::getPhysicalType}); a contradicting pair is invalid format, never reinterpreted.
-   */
-  private static void validateTypePair(
-      PageRangeReader reader,
-      long frameOffset,
-      String entryName,
-      int logicalCode,
-      int physicalCode,
-      LogicalTypeFrame.ExtraTypeInfo extra) {
-    Integer expected = expectedPhysicalType(logicalCode, extra);
-    if (expected == null) {
-      return; // pair shape not pinned by the reader for this logical type
-    }
-    if (expected != physicalCode) {
-      throw new FormatException(
-          reader.sourceLocation(frameOffset)
-              + ": entry "
-              + entryName
-              + " pairs logical type code "
+    if (type.physicalType() != physical) {
+      throw typeFrameFailure(
+          reader,
+          entryName,
+          frameOffset,
+          "pairs logical type code "
               + logicalCode
               + " with physical type code "
               + physicalCode
               + "; version 47 writes physical type "
-              + expected);
+              + type.physicalType().nativeCode(),
+          null);
     }
+    return type;
+  }
+
+  private static TypeFrameException typeFrameFailure(
+      PageRangeReader reader, String entryName, long frameOffset, String detail, Throwable cause) {
+    return new TypeFrameException(
+        reader.sourceLocation(frameOffset)
+            + ": entry "
+            + entryName
+            + " type frame bytes ["
+            + frameOffset
+            + ", "
+            + reader.position()
+            + "): "
+            + detail,
+        cause);
   }
 
   private static String typeName(int logicalCode) {
     return LogicalTypeUtils.nameOrUnknown(logicalCode);
-  }
-
-  /** Native {@code LogicalType::getPhysicalType}; DECIMAL derives it from the precision. */
-  private static Integer expectedPhysicalType(
-      int logicalCode, LogicalTypeFrame.ExtraTypeInfo extra) {
-    LogicalTypeId id = LogicalTypeUtils.logicalOrNull(logicalCode);
-    if (id == null) {
-      return null;
-    }
-    if (id == LogicalTypeId.DECIMAL) {
-      return decimalPhysicalType((LogicalTypeFrame.ExtraTypeInfo.DecimalOpaque) extra);
-    }
-    return id.physicalType().nativeCode();
-  }
-
-  private static int decimalPhysicalType(LogicalTypeFrame.ExtraTypeInfo.DecimalOpaque decimal) {
-    if (decimal == null) {
-      throw new FormatException("decimal logical type without its precision/scale extra frame");
-    }
-    if (decimal.precision() <= 4) {
-      return PhysicalTypeId.INT16.nativeCode();
-    }
-    if (decimal.precision() <= 9) {
-      return PhysicalTypeId.INT32.nativeCode();
-    }
-    if (decimal.precision() <= 18) {
-      return PhysicalTypeId.INT64.nativeCode();
-    }
-    return PhysicalTypeId.INT128.nativeCode();
   }
 
   /**
@@ -793,15 +867,33 @@ public final class CatalogReader {
     return new ParsedExpression(type, alias, rawName, children, payload);
   }
 
+  /** Smallest encoded value frame: a type frame, the null flag, and the child count. */
+  private static final int MIN_VALUE_FRAME_BYTES = MIN_TYPE_FRAME_BYTES + 1 + 4;
+
   /**
    * Decodes one native {@code Value} frame: logical type, null flag, child count, then the
-   * physical-type payload. Fixed-width payloads become typed Java values. Nested list/array/struct
-   * physicals cannot reach this frame - the logical-type decoder rejects them before any value byte
-   * is read - so every remaining payload width is either decoded or fails with a width the
-   * version-47 writer cannot emit.
+   * physical-type payload. Fixed-width payloads become typed Java values. A list, array, or struct
+   * payload is its {@code childrenSize} child value frames, as native {@code Value::serialize}
+   * writes them; they are consumed structurally and kept opaque, since no parameterized value is
+   * evaluated. Every remaining payload width is either decoded or fails with a width the version-47
+   * writer cannot emit.
    */
   public static ParsedExpression.LiteralValue readLiteral(
       PageRangeReader reader, String entryName) {
+    return readLiteral(reader, entryName, 1);
+  }
+
+  private static ParsedExpression.LiteralValue readLiteral(
+      PageRangeReader reader, String entryName, int depth) {
+    long frameOffset = reader.position();
+    if (depth > MAX_TYPE_NESTING_DEPTH) {
+      throw typeFrameFailure(
+          reader,
+          entryName,
+          frameOffset,
+          "value nests deeper than " + MAX_TYPE_NESTING_DEPTH + " levels",
+          null);
+    }
     LogicalTypeFrame type = readLogicalType(reader, entryName);
     boolean isNull = reader.readBool();
     int childrenSize = reader.readI32();
@@ -834,15 +926,33 @@ public final class CatalogReader {
             }
             yield null;
           }
+          case LIST, ARRAY, STRUCT -> {
+            long childOffset = reader.position();
+            if ((long) childrenSize * MIN_VALUE_FRAME_BYTES > reader.remaining()) {
+              throw typeFrameFailure(
+                  reader,
+                  entryName,
+                  frameOffset,
+                  "value declares "
+                      + childrenSize
+                      + " children at "
+                      + reader.sourceLocation(childOffset)
+                      + " but only "
+                      + reader.remaining()
+                      + " bytes remain",
+                  null);
+            }
+            for (int i = 0; i < childrenSize; i++) {
+              readLiteral(reader, entryName, depth + 1);
+            }
+            yield "opaque<" + type.physicalCode() + "x" + childrenSize + ">";
+          }
           case INT128,
               INTERVAL,
               INTERNAL_ID,
               ALP_EXCEPTION_FLOAT,
               ALP_EXCEPTION_DOUBLE,
               UINT128,
-              LIST,
-              ARRAY,
-              STRUCT,
               POINTER ->
               readOpaqueValueBody(reader, type.physicalCode(), childrenSize);
         };

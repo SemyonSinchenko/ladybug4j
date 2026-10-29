@@ -12,7 +12,9 @@ import org.gradle.kotlin.dsl.getByType
 import org.gradle.kotlin.dsl.withType
 
 /**
- * Baseline JVM configuration: JDK 25 toolchain and JUnit Platform tests.
+ * Baseline JVM configuration: JDK 25 toolchain and JUnit Platform tests. Every test JVM grants
+ * native access, because storage reads database files through FFM `pread` and refuses to open
+ * them without it.
  * Versions come from the root version catalog so this plugin never drifts
  * from the pins declared there.
  */
@@ -35,6 +37,7 @@ class LadybugJvmPlugin : Plugin<Project> {
 
         project.tasks.withType<Test>().configureEach {
             useJUnitPlatform()
+            jvmArgs("--enable-native-access=ALL-UNNAMED")
         }
     }
 }

@@ -207,8 +207,7 @@ class ColumnOpenValidationTest {
   }
 
   private static LogicalTypeFrame type(int logical, int physical) {
-    return new LogicalTypeFrame(
-        new SerializedLogicalType(logical, physical, SerializedLogicalType.CATEGORY_INTERNAL),
-        LogicalTypeFrame.ExtraTypeInfo.None.NONE);
+    return LogicalTypeFrame.scalar(
+        new SerializedLogicalType(logical, physical, SerializedLogicalType.CATEGORY_INTERNAL));
   }
 }

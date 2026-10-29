@@ -6,7 +6,7 @@ import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpres
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.RelExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundMatchClause;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundStatement;
-import io.github.semyonsinchenko.ladybug4j.binder.NormalizedQueryPart;
+import io.github.semyonsinchenko.ladybug4j.binder.NormalizedSingleQuery;
 import io.github.semyonsinchenko.ladybug4j.binder.QueryGraph;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Accumulate;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Aggregate;
@@ -72,19 +72,21 @@ public final class JoinOrderEnumerator {
   }
 
   /**
-   * The legal complete plans of every query graph of {@code statement}, in collection order. Each
-   * plan covers its graph and applies exactly the conjuncts the reference planner assigns to it.
+   * The legal complete plans of every query graph of {@code statement}, in the planning order of
+   * {@link Planner#referenceGraphPlans}: single queries, parts, reading clauses, graphs. Each plan
+   * covers its graph and applies exactly the conjuncts the reference planner assigns to it.
    *
    * @throws PlannerException with the native message when a graph has no complete plan
    */
   public static List<EnumeratedPlans> enumerate(
       BoundStatement statement, SubgraphPlanRetention retention) {
-    NormalizedQueryPart part = Planner.singlePart(statement);
-    Map<String, List<PropertyExpression>> properties = PropertyCollector.collect(part);
     List<EnumeratedPlans> result = new ArrayList<>();
-    for (BoundMatchClause clause : part.readingClauses()) {
-      for (PlanBuilder graphBuilder : Planner.graphBuilders(clause, properties)) {
-        result.add(new JoinOrderEnumerator(graphBuilder, retention).run());
+    for (NormalizedSingleQuery single : Planner.supportedQuery(statement).singleQueries()) {
+      Map<String, List<PropertyExpression>> properties = PropertyCollector.collect(single);
+      for (BoundMatchClause clause : Planner.matchClauses(single)) {
+        for (PlanBuilder graphBuilder : Planner.graphBuilders(clause, properties)) {
+          result.add(new JoinOrderEnumerator(graphBuilder, retention).run());
+        }
       }
     }
     return result;

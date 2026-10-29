@@ -76,9 +76,8 @@ val scannedSourceRoots = provider {
 
 tasks.named<Test>("test") {
     timeout = Duration.ofMinutes(10)
-    // Arrow C Data export loads its JNI library and wraps C structs as direct buffers; the release
-    // stress test calls pthread through FFM.
-    jvmArgs("--enable-native-access=ALL-UNNAMED", "--add-opens=java.base/java.nio=ALL-UNNAMED")
+    // Arrow C Data export wraps C structs as direct buffers; native access comes from the JVM plugin.
+    jvmArgs("--add-opens=java.base/java.nio=ALL-UNNAMED")
     dependsOn(provider {
         rootProject.subprojects
             .filter { it.pluginManager.hasPlugin("java") }

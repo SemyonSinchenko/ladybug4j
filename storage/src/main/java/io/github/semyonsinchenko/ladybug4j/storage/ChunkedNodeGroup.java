@@ -4,7 +4,9 @@ import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
 import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat.CompressionType;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
@@ -150,6 +152,16 @@ public final class ChunkedNodeGroup {
       int columnId,
       StorageMetadata.ColumnChunkData segment,
       long filePageCount) {
+    validateChunk(tableName + " " + location + " column " + columnId, segment, filePageCount);
+  }
+
+  /**
+   * Validates one chunk and, for nested physical types, its child chunks recursively. {@code where}
+   * names the column and the child path, such as {@code "T node group 0 column 3 list data"}. The
+   * recursion depth is bounded by the type nesting the catalog decoder already capped.
+   */
+  private static void validateChunk(
+      String where, StorageMetadata.ColumnChunkData segment, long filePageCount) {
     // Resolve every segment codec eagerly so unsupported or corrupt codec declarations fail at
     // open, before any page read or row publication.
     int compressionCode = segment.metadata().compression().compressionCode();
@@ -172,19 +184,25 @@ public final class ChunkedNodeGroup {
     }
     PageRange range = segment.metadata().pageRange();
     int physical = segment.dataType().physicalCode();
-    if (physical == 20 || physical == 21) {
+    if (physical == PhysicalTypeId.STRING.nativeCode()
+        || physical == PhysicalTypeId.JSON.nativeCode()) {
       // String/JSON bodies store zero-width values; the dictionary sub-chunks carry the bytes.
       if (!range.isAbsent()) {
-        throw new FormatException(
-            tableName
-                + " "
-                + location
-                + " column "
-                + columnId
-                + ": string body must occupy zero pages, got "
-                + range);
+        throw new FormatException(where + ": string body must occupy zero pages, got " + range);
       }
-      validateNullRange(tableName, location, columnId, segment, filePageCount);
+      validateNullRange(where, segment, filePageCount);
+      return;
+    }
+    if (physical == PhysicalTypeId.LIST.nativeCode()
+        || physical == PhysicalTypeId.ARRAY.nativeCode()
+        || physical == PhysicalTypeId.STRUCT.nativeCode()) {
+      // Native getDataTypeSizeInChunk is zero for nested types: the parent chunk stores only its
+      // null mask, and the child chunks carry the values.
+      if (!range.isAbsent()) {
+        throw new FormatException(where + ": nested body must occupy zero pages, got " + range);
+      }
+      validateNullRange(where, segment, filePageCount);
+      validateNestedChildren(where, segment, filePageCount);
       return;
     }
     boolean zeroPageConstant =
@@ -192,44 +210,128 @@ public final class ChunkedNodeGroup {
     if (zeroPageConstant) {
       if (!range.isAbsent()) {
         throw new FormatException(
-            tableName
-                + " "
-                + location
-                + " column "
-                + columnId
-                + ": constant segment must occupy zero pages, got "
-                + range);
+            where + ": constant segment must occupy zero pages, got " + range);
       }
     } else if ((range.isAbsent() || range.numPages() == 0) && segment.numValues() != 0) {
-      throw new FormatException(
-          tableName
-              + " "
-              + location
-              + " column "
-              + columnId
-              + ": non-constant segment declares no pages");
+      throw new FormatException(where + ": non-constant segment declares no pages");
     } else if (!range.isAbsent() && range.endPageExclusive() > filePageCount) {
       throw new FormatException(
-          tableName
-              + " "
-              + location
-              + " column "
-              + columnId
-              + ": page range "
-              + range
-              + " leaves the file's "
-              + filePageCount
-              + " pages");
+          where + ": page range " + range + " leaves the file's " + filePageCount + " pages");
     }
-    validateNullRange(tableName, location, columnId, segment, filePageCount);
+    validateNullRange(where, segment, filePageCount);
+  }
+
+  /**
+   * Checks the child chunks of a nested chunk against its decoded type, following native {@code
+   * ListChunkData} and {@code StructChunkData}: the size ({@code UINT32}) and offset ({@code
+   * UINT64}) chunks and every struct field chunk hold one value per parent row, while the list data
+   * chunk holds the elements, so its length is independent of the row count.
+   */
+  private static void validateNestedChildren(
+      String where, StorageMetadata.ColumnChunkData segment, long filePageCount) {
+    switch (segment.dataType().type().extraTypeInfo()) {
+      case LogicalType.ListTypeInfo list ->
+          validateListChildren(where, segment, list.child(), filePageCount);
+      case LogicalType.ArrayTypeInfo array ->
+          validateListChildren(where, segment, array.child(), filePageCount);
+      case LogicalType.StructTypeInfo struct ->
+          validateStructChildren(where, segment, struct.fields(), filePageCount);
+      case LogicalType.None _, LogicalType.DecimalTypeInfo _ ->
+          throw new FormatException(
+              where + ": nested chunk of type " + segment.dataType().type() + " has no children");
+    }
+  }
+
+  private static void validateListChildren(
+      String where,
+      StorageMetadata.ColumnChunkData segment,
+      LogicalType elementType,
+      long filePageCount) {
+    StorageMetadata.ListChunkData children = segment.listData();
+    if (children == null) {
+      throw new FormatException(where + ": list chunk carries no child chunks");
+    }
+    requireRowAligned(where + " list size", children.sizeChunk(), LogicalTypeId.UINT32, segment);
+    requireRowAligned(
+        where + " list offset", children.offsetChunk(), LogicalTypeId.UINT64, segment);
+    StorageMetadata.ColumnChunkData data = children.dataChunk();
+    if (!data.dataType().type().equals(elementType)) {
+      throw new FormatException(
+          where
+              + " list data: chunk stores "
+              + data.dataType().type()
+              + " instead of the element type "
+              + elementType);
+    }
+    if (data.numValues() < 0) {
+      throw new FormatException(where + " list data: chunk declares a negative value count");
+    }
+    validateChunk(where + " list size", children.sizeChunk(), filePageCount);
+    validateChunk(where + " list data", data, filePageCount);
+    validateChunk(where + " list offset", children.offsetChunk(), filePageCount);
+  }
+
+  private static void validateStructChildren(
+      String where,
+      StorageMetadata.ColumnChunkData segment,
+      List<LogicalType.StructField> fields,
+      long filePageCount) {
+    List<StorageMetadata.ColumnChunkData> children = segment.structChildren();
+    if (children.size() != fields.size()) {
+      throw new FormatException(
+          where
+              + ": struct chunk carries "
+              + children.size()
+              + " field chunks but its type declares "
+              + fields.size()
+              + " fields");
+    }
+    for (int i = 0; i < fields.size(); i++) {
+      String fieldWhere = where + " field " + fields.get(i).name();
+      StorageMetadata.ColumnChunkData child = children.get(i);
+      LogicalType expected = fields.get(i).type();
+      if (!child.dataType().type().equals(expected)) {
+        throw new FormatException(
+            fieldWhere
+                + ": chunk stores "
+                + child.dataType().type()
+                + " instead of the field type "
+                + expected);
+      }
+      if (child.numValues() != segment.numValues()) {
+        throw rowMisaligned(fieldWhere, child, segment);
+      }
+      validateChunk(fieldWhere, child, filePageCount);
+    }
+  }
+
+  private static void requireRowAligned(
+      String where,
+      StorageMetadata.ColumnChunkData child,
+      LogicalTypeId expected,
+      StorageMetadata.ColumnChunkData parent) {
+    if (child.dataType().logicalCode() != expected.nativeCode()
+        || child.dataType().physicalCode() != expected.physicalType().nativeCode()) {
+      throw new FormatException(
+          where + ": chunk stores " + child.dataType().type() + " instead of " + expected);
+    }
+    if (child.numValues() != parent.numValues()) {
+      throw rowMisaligned(where, child, parent);
+    }
+  }
+
+  private static FormatException rowMisaligned(
+      String where, StorageMetadata.ColumnChunkData child, StorageMetadata.ColumnChunkData parent) {
+    return new FormatException(
+        where
+            + ": chunk declares "
+            + child.numValues()
+            + " values but its parent declares "
+            + parent.numValues());
   }
 
   private static void validateNullRange(
-      String tableName,
-      String location,
-      int columnId,
-      StorageMetadata.ColumnChunkData segment,
-      long filePageCount) {
+      String where, StorageMetadata.ColumnChunkData segment, long filePageCount) {
     if (segment.nullData() != null) {
       PageRange nullRange = segment.nullData().pageRange();
       boolean nullConstant =
@@ -238,21 +340,11 @@ public final class ChunkedNodeGroup {
       if (nullConstant) {
         if (!nullRange.isAbsent()) {
           throw new FormatException(
-              tableName
-                  + " "
-                  + location
-                  + " column "
-                  + columnId
-                  + ": constant null segment must occupy zero pages, got "
-                  + nullRange);
+              where + ": constant null segment must occupy zero pages, got " + nullRange);
         }
       } else if (nullRange.isAbsent() || nullRange.endPageExclusive() > filePageCount) {
         throw new FormatException(
-            tableName
-                + " "
-                + location
-                + " column "
-                + columnId
+            where
                 + ": null page range "
                 + nullRange
                 + " is absent or leaves the file's "

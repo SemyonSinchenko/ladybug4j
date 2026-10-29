@@ -93,7 +93,18 @@ public final class BinderContracts {
           "NormalizedQueryPart",
           "LBJ-binder-normalized-query-part",
           PLAN,
-          "merged MATCH clause and the RETURN projection body");
+          "reading clauses, the projection body, and the optional projection-body predicate of "
+              + "one part; the binder produces one part with merged MATCH clauses, closed by "
+              + "RETURN, and no predicate");
+
+  /** The closed set of bound reading clauses. */
+  public static final SupportEntry BOUND_READING_CLAUSE =
+      implemented(
+          "binder",
+          "BoundReadingClause",
+          "LBJ-binder-bound-reading-clause",
+          PLAN,
+          "sealed over BoundMatchClause, dispatched exhaustively by every consumer");
 
   /** A bound MATCH clause. */
   public static final SupportEntry BOUND_MATCH_CLAUSE =
@@ -198,6 +209,7 @@ public final class BinderContracts {
         BOUND_REGULAR_QUERY,
         NORMALIZED_SINGLE_QUERY,
         NORMALIZED_QUERY_PART,
+        BOUND_READING_CLAUSE,
         BOUND_MATCH_CLAUSE,
         BOUND_PROJECTION_BODY,
         BOUND_STATEMENT_RESULT,

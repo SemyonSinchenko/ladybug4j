@@ -93,6 +93,14 @@ public enum UnsupportedSyntax implements StableCode {
     return category;
   }
 
+  /**
+   * The stable rejection of this construct at {@code span}, for later stages that meet a statement
+   * shape the parser itself would have rejected, such as a hand-built {@code WITH} part.
+   */
+  public UnsupportedSyntaxException at(SourceSpan span) {
+    return new UnsupportedSyntaxException(this, span);
+  }
+
   @Override
   public int stableCode() {
     return stableCode;

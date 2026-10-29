@@ -187,7 +187,7 @@ public final class PageRangeReader implements AutoCloseable {
       throw new IllegalArgumentException("negative maximum string length " + maxBytes);
     }
     long length = readU64();
-    if (length > maxBytes) {
+    if (Long.compareUnsigned(length, maxBytes) > 0) {
       throw failAt(
           position - 8,
           "string length "
@@ -225,7 +225,8 @@ public final class PageRangeReader implements AutoCloseable {
     }
     long countOffset = position;
     long count = readU64();
-    if (count > maxElements) {
+    // Unsigned: a u64 count with its high bit set is negative as a long and must not pass.
+    if (Long.compareUnsigned(count, maxElements) > 0) {
       throw failAt(
           countOffset,
           "vector element count "

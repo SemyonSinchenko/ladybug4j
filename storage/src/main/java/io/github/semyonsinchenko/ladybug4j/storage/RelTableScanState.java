@@ -346,7 +346,8 @@ public final class RelTableScanState implements AutoCloseable {
       throw new IllegalStateException(table.tableName() + ": output chunk is closed");
     }
     if (Thread.currentThread().isInterrupted()) {
-      throw new IllegalStateException(table.tableName() + ": CSR scan interrupted before a batch");
+      throw ScanCancellation.interrupted(
+          table.tableName() + ": CSR scan interrupted before a batch");
     }
     if (output.capacity() < BATCH_CAPACITY) {
       throw new FormatException(
@@ -381,7 +382,7 @@ public final class RelTableScanState implements AutoCloseable {
       }
       requireOpenScope();
       if (Thread.currentThread().isInterrupted()) {
-        throw new IllegalStateException(
+        throw ScanCancellation.interrupted(
             table.tableName() + ": CSR scan interrupted before publishing " + childCount + " rows");
       }
       decodeBatch(output);

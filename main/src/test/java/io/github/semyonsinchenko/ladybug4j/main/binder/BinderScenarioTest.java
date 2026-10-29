@@ -35,13 +35,19 @@ import io.github.semyonsinchenko.ladybug4j.function.SideEffect;
 import io.github.semyonsinchenko.ladybug4j.function.string.StringEncodingFact;
 import io.github.semyonsinchenko.ladybug4j.function.string.StringKernels;
 import io.github.semyonsinchenko.ladybug4j.parser.Statement;
+import io.github.semyonsinchenko.ladybug4j.parser.UnsupportedSyntax;
+import io.github.semyonsinchenko.ladybug4j.parser.UnsupportedSyntaxException;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ExpressionType;
+import io.github.semyonsinchenko.ladybug4j.parser.query.QueryPart;
+import io.github.semyonsinchenko.ladybug4j.parser.query.RegularQuery;
+import io.github.semyonsinchenko.ladybug4j.parser.query.SingleQuery;
 import java.io.IOException;
 import java.lang.foreign.MemorySegment;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.OptionalLong;
 import org.junit.jupiter.api.Test;
 
@@ -63,7 +69,8 @@ class BinderScenarioTest {
   }
 
   private static BoundMatchClause match(BoundRegularQuery query) {
-    return query.singleQueries().get(0).queryParts().get(0).readingClauses().get(0);
+    return (BoundMatchClause)
+        query.singleQueries().get(0).queryParts().get(0).readingClauses().get(0);
   }
 
   private static BoundProjectionBody projection(BoundRegularQuery query) {
@@ -72,6 +79,82 @@ class BinderScenarioTest {
 
   private static List<String> tables(List<CatalogEntry> entries) {
     return entries.stream().map(CatalogEntry::name).toList();
+  }
+
+  @Test
+  void handBuiltUnionAndWithShapesRejectWithTheParserCodes() {
+    RegularQuery parsed = (RegularQuery) BinderFixtures.parse("MATCH (a:Person) RETURN a.ID");
+    SingleQuery single = parsed.singleQueries().getFirst();
+    RegularQuery union = new RegularQuery(List.of(single, single), List.of(false), parsed.span());
+    UnsupportedSyntaxException unionFailure =
+        assertThrows(
+            UnsupportedSyntaxException.class,
+            () -> Binder.bind(union, BinderFixtures.benchmarkSnapshot(), REGISTRY));
+    assertEquals(UnsupportedSyntax.UNION, unionFailure.feature());
+    assertEquals(40, unionFailure.feature().stableCode());
+
+    QueryPart part =
+        new QueryPart(
+            single.readingClauses(),
+            single.returnClause().projectionBody(),
+            Optional.empty(),
+            single.span());
+    RegularQuery withPart =
+        new RegularQuery(
+            List.of(
+                new SingleQuery(
+                    List.of(part), single.readingClauses(), single.returnClause(), single.span())),
+            List.of(),
+            parsed.span());
+    UnsupportedSyntaxException withFailure =
+        assertThrows(
+            UnsupportedSyntaxException.class,
+            () -> Binder.bind(withPart, BinderFixtures.benchmarkSnapshot(), REGISTRY));
+    assertEquals(UnsupportedSyntax.WITH, withFailure.feature());
+    assertEquals(41, withFailure.feature().stableCode());
+    for (String query :
+        List.of("MATCH (a) WITH a RETURN a", "MATCH (a) RETURN a UNION MATCH (b) RETURN b")) {
+      UnsupportedSyntaxException parserFailure =
+          assertThrows(UnsupportedSyntaxException.class, () -> BinderFixtures.parse(query));
+      UnsupportedSyntaxException binderFailure =
+          query.contains("WITH") ? withFailure : unionFailure;
+      assertEquals(parserFailure.diagnosticId(), binderFailure.diagnosticId(), query);
+      assertEquals(parserFailure.feature(), binderFailure.feature(), query);
+    }
+  }
+
+  @Test
+  void parameterizedPropertiesBindButEveryUseIsRejected() {
+    var snapshot = BinderFixtures.typedDeclSnapshot();
+    Binder.bind(BinderFixtures.parse("MATCH (t:T) RETURN t.id"), snapshot, REGISTRY);
+    UnsupportedFeatureException projected =
+        assertThrows(
+            UnsupportedFeatureException.class,
+            () -> Binder.bind(BinderFixtures.parse("MATCH (t:T) RETURN t.l"), snapshot, REGISTRY));
+    assertEquals("LBJ-binder-unsupported-types", projected.diagnosticId());
+    assertTrue(
+        projected.getMessage().contains("property t.l of nested type"), projected.getMessage());
+    UnsupportedFeatureException filtered =
+        assertThrows(
+            UnsupportedFeatureException.class,
+            () ->
+                Binder.bind(
+                    BinderFixtures.parse("MATCH (t:T) WHERE t.d > 1 RETURN t.id"),
+                    snapshot,
+                    REGISTRY));
+    assertEquals("LBJ-binder-unsupported-types", filtered.diagnosticId());
+    assertTrue(
+        filtered.getMessage().contains("property t.d of nested type"), filtered.getMessage());
+    for (String property : new String[] {"d38", "a", "s", "m", "u", "n"}) {
+      UnsupportedFeatureException failure =
+          assertThrows(
+              UnsupportedFeatureException.class,
+              () ->
+                  Binder.bind(
+                      BinderFixtures.parse("MATCH (t:T) RETURN t." + property), snapshot, REGISTRY),
+              property);
+      assertEquals("LBJ-binder-unsupported-types", failure.diagnosticId(), property);
+    }
   }
 
   @Test

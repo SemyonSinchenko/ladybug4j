@@ -10,6 +10,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
 import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import java.nio.file.Path;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -136,6 +139,51 @@ class PageFileTest {
       assertEquals(44, file.filePageCount());
       assertEquals('L', lease.readPage(0)[0]);
       assertEquals('B', lease.readPage(0)[1]);
+    }
+  }
+
+  @Test
+  void repeatedInterruptsDuringWholeFileReadsLeaveTheHandleUsable(@TempDir Path tempDir)
+      throws Exception {
+    Path multi = Fixtures.copy("databases/fixture-db-multi", tempDir);
+    byte[] expected = java.nio.file.Files.readAllBytes(multi);
+    try (PageFile file = PageFile.open(multi);
+        PageFile.Lease lease = file.leaseWholeFile()) {
+      int pages = lease.range().numPages();
+      AtomicBoolean stop = new AtomicBoolean();
+      AtomicReference<Throwable> failure = new AtomicReference<>();
+      CountDownLatch started = new CountDownLatch(1);
+      Thread reader =
+          new Thread(
+              () -> {
+                byte[] page = new byte[NativeFormat.PAGE_SIZE];
+                started.countDown();
+                try {
+                  for (int round = 0; round < 200 && !stop.get(); round++) {
+                    for (int p = 0; p < pages; p++) {
+                      lease.readPage(p, page, 0);
+                    }
+                  }
+                } catch (Throwable t) {
+                  failure.set(t);
+                }
+              });
+      reader.start();
+      started.await();
+      while (reader.isAlive()) {
+        reader.interrupt();
+        Thread.onSpinWait();
+      }
+      reader.join(30_000);
+      stop.set(true);
+      assertEquals(null, failure.get());
+      byte[] page = new byte[NativeFormat.PAGE_SIZE];
+      for (int p = 0; p < pages; p++) {
+        lease.readPage(p, page, 0);
+        byte[] slice = new byte[NativeFormat.PAGE_SIZE];
+        System.arraycopy(expected, p * NativeFormat.PAGE_SIZE, slice, 0, NativeFormat.PAGE_SIZE);
+        assertArrayEquals(slice, page, "page " + p);
+      }
     }
   }
 }

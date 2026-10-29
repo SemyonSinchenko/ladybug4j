@@ -372,6 +372,10 @@ final class TestPlans {
     final CountDownLatch blocked = new CountDownLatch(1);
     final CountDownLatch released = new CountDownLatch(1);
 
+    /** Set when the blocked worker sees an interrupt; cancellation must never interrupt it. */
+    final java.util.concurrent.atomic.AtomicBoolean interrupted =
+        new java.util.concurrent.atomic.AtomicBoolean();
+
     BlockingOperator(int id, PhysicalOperator child, long blockMillis) {
       this.id = id;
       this.child = child;
@@ -409,6 +413,7 @@ final class TestPlans {
                 Thread.sleep(5);
               } catch (InterruptedException ignored) {
                 // Deliberately ignores interrupts: the stuck-worker timeout scenario.
+                interrupted.set(true);
               }
             }
             released.countDown();

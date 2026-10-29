@@ -101,17 +101,6 @@ The system SHALL decode the version-47 logical-type frame (logical type ID, phys
 - **WHEN** a type frame pairs a logical type with an impossible physical type
 - **THEN** decoding fails with a deterministic invalid-format diagnostic instead of reinterpreting the frame
 
-### Requirement: Unconfirmable type frames are preserved or rejected
-The system SHALL preserve fully bounded, source-confirmed scalar extra type information without interpretation, and MUST fail deterministically on nested and extension type frames whose boundaries are not established for this stage, reporting the entry name and bounded byte range.
-
-#### Scenario: Bounded scalar extra info is preserved
-- **WHEN** a scalar type carries a source-confirmed bounded extra payload such as decimal precision and scale
-- **THEN** the payload is preserved and reported as unsupported metadata without being interpreted
-
-#### Scenario: Nested type frame is rejected
-- **WHEN** a property type frame uses a nested list, array, struct, or user-defined category
-- **THEN** decoding fails with the stable nested-or-extension diagnostic including the entry and bounded byte range
-
 ### Requirement: Index entry metadata
 The system SHALL decode index entries with their index type name, target table ID, index name, indexed property IDs, and an explicitly sized opaque auxiliary buffer that is retained as bounded bytes and never interpreted in this stage. The presence or absence of index declarations MUST be observable per table.
 
@@ -213,3 +202,33 @@ The fixture manifest SHALL record the Ladybug v0.21.1 oracle provenance (release
 #### Scenario: Required coverage is incomplete
 - **WHEN** a required entry kind, type, direction, or negative case lacks a fixture
 - **THEN** fixture verification fails before the catalog read capability is advertised
+
+### Requirement: Parameterized type frames decode
+The system SHALL decode the version-47 extra type information of `DECIMAL`, `LIST`, `ARRAY`, `STRUCT`, `MAP`, and `UNION` type frames, recursively, into parameterized logical types. Every declared length, count, and nesting level MUST be bounded by the remaining frame bytes and by a fixed nesting depth before it is acted on. User-defined and extension type frames MUST still fail deterministically, reporting the entry name and bounded byte range.
+
+#### Scenario: Bounded scalar extra info is decoded
+- **WHEN** a property declares `DECIMAL(18, 3)`
+- **THEN** its decoded type is `DECIMAL(18, 3)` with physical type `INT64`, and the property stays unsupported for scanning and binding
+
+#### Scenario: Nested type frame is decoded
+- **WHEN** a property type frame declares a list, array, struct, map, or union type, including one nested inside another
+- **THEN** decoding returns the complete parameterized type with native field names and order, and the frame's physical type matches the contract's physical type for its logical type
+
+#### Scenario: Malformed nested frame is rejected
+- **WHEN** a nested type frame declares a field count or name length beyond the remaining bytes, including a `u64` value with its high bit set, nests deeper than the fixed depth, a `MAP` child that is not a two-field `KEY`/`VALUE` struct, or a `UNION` whose first field is not `tag UINT16`
+- **THEN** decoding fails with a deterministic invalid-format diagnostic naming the entry and bounded byte range, and no snapshot is published
+
+#### Scenario: User-defined type frame is rejected
+- **WHEN** a property type frame uses the user-defined category
+- **THEN** decoding fails with the stable extension-type diagnostic including the entry and bounded byte range
+
+### Requirement: Parameterized type declaration fixture
+A compatibility fixture written by native `v0.21.1` SHALL declare node properties of type `DECIMAL`, `LIST`, `ARRAY`, `STRUCT`, `MAP`, `UNION`, and at least one doubly nested type. Its manifest SHALL record each property's native type name as the oracle reports it.
+
+#### Scenario: Declarations match the oracle
+- **WHEN** the catalog of the parameterized-type fixture is decoded
+- **THEN** every property's rendered type name equals the native name recorded in the manifest
+
+#### Scenario: Columns stay unsupported for scanning
+- **WHEN** a scan of one of the fixture's parameterized-type columns is requested
+- **THEN** it fails with the existing stable unsupported diagnostic for that type, before any page of the column is read

@@ -11,8 +11,7 @@ import java.util.Set;
 /**
  * The {@code catalog} contract catalog: exactly one support entry for every public contract type of
  * this module. The read-implemented entries claim the F1 catalog/metadata decode scope only: DDL
- * mutation, transactions, nested types, extension types, and value-level type support stay
- * placeholders.
+ * mutation, transactions, extension types, and value-level type support stay placeholders.
  */
 public final class CatalogContracts {
 
@@ -131,9 +130,12 @@ public final class CatalogContracts {
           "LogicalTypeFrame",
           "LBJ-catalog-logical-type-frame",
           Set.of(StateOwnership.IMMUTABLE_PLAN),
-          "v0.21.1 version-47 type frames for the benchmark types INT64, STRING, DATE, and "
-              + "TIMESTAMP (value-unsupported) plus bounded decimal extras; nested, UDT, and "
-              + "extension frames reject through the stable placeholders");
+          "v0.21.1 version-47 type frames of every internal type, including the parameterized "
+              + "DECIMAL, LIST, ARRAY, STRUCT, MAP, and UNION declarations decoded recursively "
+              + "into common LogicalType with counts, name lengths, and a nesting depth of 32 "
+              + "bounded before use; declarations only, their columns stay unsupported for "
+              + "scanning and binding; UDT and extension frames reject through the stable "
+              + "placeholder");
 
   /** One decoded unevaluated parsed-expression frame. */
   public static final SupportEntry PARSED_EXPRESSION =
@@ -143,11 +145,8 @@ public final class CatalogContracts {
           "LBJ-catalog-parsed-expression",
           Set.of(StateOwnership.IMMUTABLE_PLAN),
           "unevaluated default-expression frames: literal, variable, property, function, and "
-              + "case variants consumed or preserved as bounded metadata; never evaluated");
-
-  /** Nested/structured types placeholder. */
-  public static final SupportEntry NESTED_TYPES =
-      placeholder("catalog", "NestedTypes", "LBJ-catalog-nested-types");
+              + "case variants consumed or preserved as bounded metadata, with list, array, and "
+              + "struct literal bodies consumed structurally and kept opaque; never evaluated");
 
   /** Extension-provided types placeholder. */
   public static final SupportEntry EXTENSION_TYPES =
@@ -172,7 +171,6 @@ public final class CatalogContracts {
         CATALOG_TRANSACTIONS,
         LOGICAL_TYPE_FRAME,
         PARSED_EXPRESSION,
-        NESTED_TYPES,
         EXTENSION_TYPES);
   }
 }

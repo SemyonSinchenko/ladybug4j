@@ -11,6 +11,7 @@ import io.github.semyonsinchenko.ladybug4j.catalog.CatalogSnapshot;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.TypeSupport;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
+import io.github.semyonsinchenko.ladybug4j.parser.UnsupportedSyntax;
 import io.github.semyonsinchenko.ladybug4j.parser.query.MatchClause;
 import io.github.semyonsinchenko.ladybug4j.parser.query.ReadingClause;
 import io.github.semyonsinchenko.ladybug4j.parser.query.RegularQuery;
@@ -49,15 +50,46 @@ final class QueryBinder {
     this.projections = new ProjectionBinder(state, expressions);
   }
 
+  /**
+   * Native {@code bindQuery}: binds every single query with a cleared scope. A {@code UNION} of
+   * several single queries and a {@code WITH} query part have no supported semantics yet; they are
+   * rejected with the parser's stable syntax codes before anything binds, which only a statement
+   * built without the parser can reach.
+   */
   BoundRegularQuery bind(RegularQuery query, CatalogSnapshot snapshot) {
-    if (query.singleQueries().size() != 1 || !query.singleQueries().get(0).queryParts().isEmpty()) {
-      throw new IllegalArgumentException("the parser admits one single query without WITH parts");
+    if (query.singleQueries().size() > 1) {
+      throw UnsupportedSyntax.UNION.at(query.singleQueries().get(1).span());
     }
-    SingleQuery single = query.singleQueries().get(0);
-    state.scope.clear();
+    for (SingleQuery single : query.singleQueries()) {
+      if (!single.queryParts().isEmpty()) {
+        throw UnsupportedSyntax.WITH.at(single.queryParts().getFirst().span());
+      }
+    }
+    List<NormalizedSingleQuery> singleQueries = new ArrayList<>();
+    for (SingleQuery single : query.singleQueries()) {
+      state.scope.clear();
+      singleQueries.add(bindSingleQuery(single));
+    }
+    return new BoundRegularQuery(
+        singleQueries,
+        singleQueries.getFirst().statementResult(),
+        new BindingDependencies(snapshot.version(), state.registry.version()));
+  }
+
+  /** Native {@code saveScope}: an independent copy of the current variable scope. */
+  BinderScope saveScope() {
+    return state.scope.copy();
+  }
+
+  /** Native {@code restoreScope}: the scope holds exactly {@code saved}'s variables again. */
+  void restoreScope(BinderScope saved) {
+    state.scope.restore(saved);
+  }
+
+  private NormalizedSingleQuery bindSingleQuery(SingleQuery single) {
     List<MatchBinder.Bound> clauses = new ArrayList<>();
     for (ReadingClause clause : single.readingClauses()) {
-      clauses.add(matches.bindMatchClause((MatchClause) clause));
+      clauses.add(bindReadingClause(clause));
     }
     ProjectionBinder.Bound projection = projections.bindReturnClause(single.returnClause());
 
@@ -100,18 +132,21 @@ final class QueryBinder {
               expression));
     }
     BoundStatementResult result = new BoundStatementResult(columns);
-    List<BoundMatchClause> readingClauses =
+    List<BoundReadingClause> readingClauses =
         match == null
             ? List.of()
             : List.of(
                 new BoundMatchClause(
                     match.collection.snapshot(), Optional.ofNullable(match.predicate), match.type));
-    NormalizedSingleQuery normalized =
-        new NormalizedSingleQuery(List.of(new NormalizedQueryPart(readingClauses, body)), result);
-    return new BoundRegularQuery(
-        List.of(normalized),
-        result,
-        new BindingDependencies(snapshot.version(), state.registry.version()));
+    return new NormalizedSingleQuery(
+        List.of(new NormalizedQueryPart(readingClauses, body, Optional.empty())), result);
+  }
+
+  /** Native {@code bindReadingClause}: one case per reading-clause kind. */
+  private MatchBinder.Bound bindReadingClause(ReadingClause clause) {
+    return switch (clause) {
+      case MatchClause match -> matches.bindMatchClause(match);
+    };
   }
 
   /** Native {@code NormalizedQueryPartMatchRewriter}: one leading clause absorbs the others. */

@@ -1,50 +1,45 @@
 package io.github.semyonsinchenko.ladybug4j.storage.wal;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
-import io.github.semyonsinchenko.ladybug4j.common.support.PlatformSupport;
+import io.github.semyonsinchenko.ladybug4j.storage.NativeFile;
 import java.io.IOException;
-import java.nio.ByteBuffer;
-import java.nio.channels.FileChannel;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
 
 /**
  * Read-only positioned input over one WAL artifact with a fixed snapshot of the file length,
  * mirroring native read-only WAL access. Every read is a bounds-checked positioned copy into caller
- * memory; the artifact is never read into one array and never opened for writing.
+ * memory through a {@link NativeFile} descriptor, which a thread interrupt does not close; the
+ * artifact is never read into one array and never opened for writing.
  *
  * <p>All offset arithmetic is checked against the snapshotted size before any read or allocation,
  * so a file that grows or shrinks after open cannot extend a scan beyond the snapshot.
  *
- * <p>Lifetime: the input owns the channel for one inspection ({@code EXECUTION_GLOBAL}); {@code
+ * <p>Lifetime: the input owns the descriptor for one inspection ({@code EXECUTION_GLOBAL}); {@code
  * close()} is idempotent and every read after it fails.
  */
 public final class WalInput implements AutoCloseable {
 
-  private final FileChannel channel;
+  private final NativeFile file;
   private final long sizeBytes;
   private boolean closed;
 
-  private WalInput(FileChannel channel, long sizeBytes) {
-    this.channel = channel;
-    this.sizeBytes = sizeBytes;
+  private WalInput(NativeFile file) {
+    this.file = file;
+    this.sizeBytes = file.sizeBytes();
   }
 
   /** Opens {@code path} read-only after the platform gate and snapshots its length. */
   public static WalInput open(Path path) {
-    PlatformSupport.requireSupported();
-    FileChannel channel;
-    long size;
+    NativeFile file;
     try {
-      channel = FileChannel.open(path, StandardOpenOption.READ);
-      size = channel.size();
+      file = NativeFile.open(path);
     } catch (NoSuchFileException e) {
       throw new FormatException("WAL artifact does not exist: " + path, e);
     } catch (IOException e) {
       throw new FormatException("WAL artifact cannot be opened read-only: " + path, e);
     }
-    return new WalInput(channel, size);
+    return new WalInput(file);
   }
 
   /** The file length snapshotted at open; scans never read past it. */
@@ -62,21 +57,15 @@ public final class WalInput implements AutoCloseable {
       throw new IllegalArgumentException(
           "destination [" + destOffset + ", " + (destOffset + length) + ") holds " + dest.length);
     }
-    ByteBuffer buffer = ByteBuffer.wrap(dest, destOffset, length);
-    long position = offset;
+    long read;
     try {
-      while (buffer.hasRemaining()) {
-        int read = channel.read(buffer, position);
-        if (read < 0) {
-          throw new FormatException("WAL ended at offset " + position + " inside a checked read");
-        }
-        if (read == 0) {
-          throw new FormatException("WAL read made no progress at offset " + position);
-        }
-        position += read;
-      }
+      read = file.read(dest, destOffset, length, offset);
     } catch (IOException e) {
-      throw new FormatException("WAL read failed at offset " + position, e);
+      throw new FormatException("WAL read failed at offset " + offset, e);
+    }
+    if (read != length) {
+      throw new FormatException(
+          "WAL ended at offset " + (offset + read) + " inside a checked read");
     }
   }
 
@@ -106,7 +95,7 @@ public final class WalInput implements AutoCloseable {
     }
   }
 
-  /** Idempotently closes the channel. */
+  /** Idempotently closes the descriptor. */
   @Override
   public void close() {
     if (closed) {
@@ -114,9 +103,9 @@ public final class WalInput implements AutoCloseable {
     }
     closed = true;
     try {
-      channel.close();
+      file.close();
     } catch (IOException e) {
-      System.err.println("ladybug4j: WAL input close failed: " + e.getClass().getSimpleName());
+      System.err.println("ladybug4j: WAL input close failed: " + e.getMessage());
     }
   }
 }

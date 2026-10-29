@@ -142,7 +142,7 @@ public final class StorageMetadataReader {
     boolean builtin = reader.readBool();
     int bufferOffset = (int) reader.position();
     long bufferSize = reader.readU64();
-    if (bufferSize > CatalogReader.MAX_INDEX_AUX_BYTES) {
+    if (Long.compareUnsigned(bufferSize, CatalogReader.MAX_INDEX_AUX_BYTES) > 0) {
       throw new FormatException(
           reader.sourceLocation(bufferOffset)
               + ": index storage buffer of "

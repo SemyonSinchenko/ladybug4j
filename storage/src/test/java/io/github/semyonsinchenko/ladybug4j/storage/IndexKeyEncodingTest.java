@@ -24,12 +24,11 @@ import org.junit.jupiter.api.io.TempDir;
 class IndexKeyEncodingTest {
 
   private static final LogicalTypeFrame INT32_TYPE =
-      new LogicalTypeFrame(
+      LogicalTypeFrame.scalar(
           new SerializedLogicalType(
               LogicalTypeId.INT32.nativeCode(),
               PhysicalTypeId.INT32.nativeCode(),
-              SerializedLogicalType.CATEGORY_INTERNAL),
-          LogicalTypeFrame.ExtraTypeInfo.None.NONE);
+              SerializedLogicalType.CATEGORY_INTERNAL));
 
   @Test
   void fixedWidthsFollowNativeValueSizes() {

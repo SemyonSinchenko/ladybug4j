@@ -6,6 +6,7 @@ import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.NodeExpression
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.RelExpression;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.parser.SourceSpan;
+import io.github.semyonsinchenko.ladybug4j.parser.UnsupportedSyntax;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.LiteralValue;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedExpression;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedLiteralExpression;
@@ -64,8 +65,28 @@ final class ProjectionBinder {
       Optional<RowCount> skip,
       Optional<RowCount> limit) {}
 
+  /** The clause that closes a query part with a projection body. */
+  enum ProjectionKind {
+    RETURN,
+    WITH
+  }
+
+  /** Native {@code bindReturnClause}. */
   Bound bindReturnClause(ReturnClause clause) {
-    ProjectionBody body = clause.projectionBody();
+    return bindProjectionBody(clause.projectionBody(), ProjectionKind.RETURN);
+  }
+
+  /**
+   * Native {@code bindProjectionBody}: projection items, aggregates and implicit grouping keys,
+   * {@code DISTINCT}, {@code ORDER BY}, {@code SKIP}, and {@code LIMIT} of a {@code RETURN} or a
+   * {@code WITH}. {@code WITH} has no supported semantics yet and is rejected with the parser's
+   * {@code WITH} syntax code.
+   */
+  Bound bindProjectionBody(ProjectionBody body, ProjectionKind kind) {
+    switch (kind) {
+      case RETURN -> {}
+      case WITH -> throw UnsupportedSyntax.WITH.at(body.span());
+    }
     List<BoundExpression> projection = new ArrayList<>();
     List<String> aliases = new ArrayList<>();
     for (ProjectionItem item : body.items()) {

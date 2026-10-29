@@ -10,6 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.SerializedLogicalType;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
@@ -100,16 +101,12 @@ class CatalogSnapshotTest {
 
   @Test
   void logicalTypeFramesPairValidateAndRenderTheBenchmarkTypes() {
-    var int64 =
-        new LogicalTypeFrame(
-            new SerializedLogicalType(23, 2, 0), LogicalTypeFrame.ExtraTypeInfo.None.NONE);
+    var int64 = LogicalTypeFrame.scalar(new SerializedLogicalType(23, 2, 0));
     assertEquals("INT64(INT64)", int64.toString());
     assertTrue(!int64.isValueSupported() || int64.identity().decodableValueBody());
     var decimal =
-        new LogicalTypeFrame(
-            new SerializedLogicalType(41, 2, 0),
-            new LogicalTypeFrame.ExtraTypeInfo.DecimalOpaque(18, 3));
-    assertEquals("DECIMAL(18,3)", decimal.toString());
+        new LogicalTypeFrame(new SerializedLogicalType(41, 2, 0), LogicalType.decimal(18, 3));
+    assertEquals("DECIMAL(18, 3)", decimal.toString());
   }
 
   @Test
@@ -144,14 +141,7 @@ class CatalogSnapshotTest {
   }
 
   @Test
-  void nestedAndExtensionRejectionsCarryTheEntryAndRange() {
-    UnsupportedFeatureException nested =
-        assertThrows(
-            UnsupportedFeatureException.class,
-            () -> NestedTypes.reject("STRUCT", "Person", 40, 96));
-    assertEquals("LBJ-catalog-nested-types", nested.diagnosticId());
-    assertTrue(nested.getMessage().contains("Person"));
-    assertTrue(nested.getMessage().contains("[40, 96)"));
+  void extensionRejectionsCarryTheEntryAndRange() {
     UnsupportedFeatureException extension =
         assertThrows(
             UnsupportedFeatureException.class,
@@ -173,11 +163,7 @@ class CatalogSnapshotTest {
     var definitions = new java.util.ArrayList<CatalogEntry.PropertyDefinition>();
     definitions.add(
         new CatalogEntry.PropertyDefinition(
-            0,
-            "id",
-            new LogicalTypeFrame(
-                new SerializedLogicalType(23, 2, 0), LogicalTypeFrame.ExtraTypeInfo.None.NONE),
-            null));
+            0, "id", LogicalTypeFrame.scalar(new SerializedLogicalType(23, 2, 0)), null));
     var collection = new CatalogEntry.PropertyCollection(1, 1, definitions, properties);
     definitions.clear();
     assertEquals(1, collection.definitions().size());

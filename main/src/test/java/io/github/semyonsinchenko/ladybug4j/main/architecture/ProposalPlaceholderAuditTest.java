@@ -13,7 +13,6 @@ import io.github.semyonsinchenko.ladybug4j.binder.UnsupportedLiterals;
 import io.github.semyonsinchenko.ladybug4j.binder.UnsupportedPatterns;
 import io.github.semyonsinchenko.ladybug4j.binder.UnsupportedTypes;
 import io.github.semyonsinchenko.ladybug4j.catalog.ExtensionTypes;
-import io.github.semyonsinchenko.ladybug4j.catalog.NestedTypes;
 import io.github.semyonsinchenko.ladybug4j.common.support.Placeholder;
 import io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry;
 import io.github.semyonsinchenko.ladybug4j.common.support.SupportRegistry;
@@ -173,8 +172,6 @@ class ProposalPlaceholderAuditTest {
         "binder",
         "LBJ-binder-unsupported-patterns",
         () -> UnsupportedPatterns.reject("several inline properties")),
-    new Row(
-        "nested types", "catalog", "LBJ-catalog-nested-types", () -> NestedTypes.reject("STRUCT")),
     new Row(
         "extension types",
         "catalog",

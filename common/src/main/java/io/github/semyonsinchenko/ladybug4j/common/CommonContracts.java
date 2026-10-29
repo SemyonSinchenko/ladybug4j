@@ -154,16 +154,19 @@ public final class CommonContracts {
           "by-code lookups, diagnostic names, isNested, isNumerical, and getAllValidLogicTypeIDs "
               + "order");
 
-  /** Logical types without extra type information. */
+  /** Logical types with their native extra type information. */
   public static final SupportEntry LOGICAL_TYPE =
       implemented(
           "common",
           "LogicalType",
           "LBJ-common-logical-type",
           Set.of(StateOwnership.IMMUTABLE_PLAN),
-          "v0.21.1 logical types without extra type info; benchmark expression types INTERNAL_ID, "
-              + "INT64, STRING, DATE, and BOOL; serialized identities map with nested, decimal, "
-              + "and user-defined types rejected");
+          "v0.21.1 logical types with native extra type info: decimal precision and scale, list "
+              + "and map children, array child and size, and struct, union, node, and rel fields, "
+              + "with maps and unions in native layout; structural identity with cached hashes, "
+              + "native type names, and physical types from the contract, decimals by precision; "
+              + "expression types INTERNAL_ID, INT64, STRING, DATE, and BOOL; parameterized types "
+              + "are declarations only");
 
   /** The one shared serialized native logical-type vocabulary. */
   public static final SupportEntry SERIALIZED_LOGICAL_TYPE =

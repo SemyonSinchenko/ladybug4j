@@ -4,7 +4,9 @@ import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundMatchClause;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundProjectionBody;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundReadingClause;
 import io.github.semyonsinchenko.ladybug4j.binder.NormalizedQueryPart;
+import io.github.semyonsinchenko.ladybug4j.binder.NormalizedSingleQuery;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ExpressionType;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -23,22 +25,36 @@ final class PropertyCollector {
 
   private PropertyCollector() {}
 
-  /** Every property the query part reads, grouped by the unique name of its variable. */
-  static Map<String, List<PropertyExpression>> collect(NormalizedQueryPart part) {
+  /**
+   * Every property the single query reads, in all of its parts, grouped by the unique name of its
+   * variable.
+   */
+  static Map<String, List<PropertyExpression>> collect(NormalizedSingleQuery single) {
     PropertyCollector collector = new PropertyCollector();
-    for (BoundMatchClause clause : part.readingClauses()) {
-      clause.predicate().ifPresent(collector::visit);
-    }
-    BoundProjectionBody body = part.projectionBody();
-    for (BoundExpression expression : body.projectionExpressions()) {
-      collector.visit(expression);
-    }
-    for (BoundExpression expression : body.orderByExpressions()) {
-      collector.visit(expression);
+    for (NormalizedQueryPart part : single.queryParts()) {
+      collector.visitPart(part);
     }
     Map<String, List<PropertyExpression>> result = new LinkedHashMap<>();
     collector.byVariable.forEach((name, properties) -> result.put(name, List.copyOf(properties)));
     return result;
+  }
+
+  private void visitPart(NormalizedQueryPart part) {
+    for (BoundReadingClause reading : part.readingClauses()) {
+      BoundMatchClause clause =
+          switch (reading) {
+            case BoundMatchClause match -> match;
+          };
+      clause.predicate().ifPresent(this::visit);
+    }
+    BoundProjectionBody body = part.projectionBody();
+    for (BoundExpression expression : body.projectionExpressions()) {
+      visit(expression);
+    }
+    for (BoundExpression expression : body.orderByExpressions()) {
+      visit(expression);
+    }
+    part.projectionBodyPredicate().ifPresent(this::visit);
   }
 
   private void visit(BoundExpression expression) {

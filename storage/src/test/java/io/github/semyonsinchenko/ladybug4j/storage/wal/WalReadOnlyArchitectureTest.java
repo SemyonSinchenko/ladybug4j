@@ -55,7 +55,9 @@ class WalReadOnlyArchitectureTest {
       }
     }
     String input = find(sourceRoot, "WalInput.java");
-    assertTrue(input.contains("StandardOpenOption.READ"), "WalInput opens read-only");
+    assertTrue(
+        input.contains("NativeFile.open(path)"), "WalInput opens through read-only NativeFile");
+    assertTrue(!input.contains("FileChannel"), "WalInput must not read through a FileChannel");
   }
 
   private static String find(Path root, String name) throws IOException {

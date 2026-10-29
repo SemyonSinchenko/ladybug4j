@@ -8,6 +8,7 @@ import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpres
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.RelExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundMatchClause;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundProjectionBody;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundReadingClause;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundRegularQuery;
 import io.github.semyonsinchenko.ladybug4j.binder.NormalizedQueryPart;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
@@ -59,7 +60,11 @@ final class BoundQueries {
           "expected one single query, got " + query.singleQueries().size());
     }
     for (NormalizedQueryPart part : query.singleQueries().get(0).queryParts()) {
-      for (BoundMatchClause match : part.readingClauses()) {
+      for (BoundReadingClause reading : part.readingClauses()) {
+        BoundMatchClause match =
+            switch (reading) {
+              case BoundMatchClause clause -> clause;
+            };
         match.predicate().ifPresent(filters::add);
       }
       BoundProjectionBody body = part.projectionBody();

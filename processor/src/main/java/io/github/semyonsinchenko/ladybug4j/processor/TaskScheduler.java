@@ -2,6 +2,7 @@ package io.github.semyonsinchenko.ladybug4j.processor;
 
 import java.lang.management.ManagementFactory;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -79,14 +80,19 @@ public final class TaskScheduler implements AutoCloseable {
   }
 
   /**
-   * Stops accepting jobs, cancels queued ones, interrupts running ones, and waits at most {@code
-   * timeout} for the threads to end. Returns whether they ended; idempotent.
+   * Stops accepting jobs, cancels queued ones, and waits at most {@code timeout} for the threads to
+   * end. Running jobs are never interrupted: they stop when they observe their execution's
+   * cancellation flag, which the database raises before closing the scheduler. Returns whether the
+   * threads ended; idempotent.
    */
   public boolean close(Duration timeout) {
+    executor.shutdown();
     // Queued jobs never start; cancelling their futures lets waiting coordinators fail at once
     // with the cancellation diagnostic instead of waiting for their deadline.
-    for (Runnable queued : executor.shutdownNow()) {
-      if (queued instanceof Future<?> future) {
+    List<Runnable> queued = new ArrayList<>();
+    executor.getQueue().drainTo(queued);
+    for (Runnable job : queued) {
+      if (job instanceof Future<?> future) {
         future.cancel(false);
       }
     }

@@ -4,7 +4,8 @@
 Stdlib-only. The databases are created by the released Ladybug v0.21.1 CLI oracle
 recorded in .build-cache/oracle-v0.21.1/oracle-identity.json; the generator asserts
 the oracle version, builds three small benchmark-schema databases (full schema,
-schema-only, schema+explicit index), extracts the catalog and metadata page ranges
+schema-only, schema+explicit index) and one parameterized-type declaration database
+(typed-decl-db), extracts the catalog and metadata page ranges
 named by the page-zero header, captures native `CALL show_tables()` /
 `CALL table_info()` output, derives negative fixtures by byte mutation, and records
 everything in fixtures/native-v47/catalog/catalog-manifest.json.
@@ -19,6 +20,9 @@ ColumnChunkData.
 Usage:
     python3 tools/generate-catalog-fixtures.py           # (re)generate fixtures + manifest
     python3 tools/generate-catalog-fixtures.py --check   # verify hashes + expected facts offline
+    python3 tools/generate-catalog-fixtures.py --typed-decl-only
+        # (re)generate only typed-decl-db and its manifest section, leaving the benchmark
+        # fixtures byte-identical (their raw captures and padding bytes are not deterministic)
 """
 
 from __future__ import annotations
@@ -147,6 +151,8 @@ def value(r):
     elif ph == "UINT8": payload = r.u8()
     elif ph == "DOUBLE": payload = struct.unpack("<d", r.raw(8))[0]
     elif ph == "FLOAT": payload = struct.unpack("<f", r.raw(4))[0]
+    elif ph in ("INT128", "UINT128"):
+        payload = int.from_bytes(r.raw(16), "little", signed=ph == "INT128")
     elif ph in ("STRING", "JSON"): payload = r.s()
     elif ph in ("LIST", "ARRAY", "STRUCT"): payload = [value(r) for _ in range(nchild)]
     elif ph == "ANY":
@@ -841,6 +847,95 @@ def build_index_db(binary: Path, db_path: Path, history_dir: Path) -> None:
         schema_session(),
         [INDEX_STATEMENT + ";"],
     ])
+
+
+# One node table declaring every parameterized type, including a doubly nested one,
+# and a few rows; verified against the released v0.21.1 CLI.
+TYPED_DECL_DB = "typed-decl-db"
+TYPED_DECL_TABLE = "T"
+TYPED_DECL_SCHEMA = (
+    "CREATE NODE TABLE T(id INT64, d DECIMAL(18, 3), d38 DECIMAL(38, 10), l INT64[], "
+    "a STRING[3], s STRUCT(a INT64, b STRING), m MAP(STRING, INT64), "
+    "u UNION(x INT64, y STRING), n STRUCT(a INT64[])[], PRIMARY KEY(id))")
+TYPED_DECL_ROWS = [
+    "CREATE (:T {id: 1, d: CAST(1.5 AS DECIMAL(18, 3)), d38: CAST(2.25 AS DECIMAL(38, 10)), "
+    "l: [1, 2, 3], a: CAST(['x', 'y', 'z'] AS STRING[3]), s: {a: 7, b: 'seven'}, "
+    "m: map(['k'], [1]), u: union_value(x := 5), n: [{a: [1, 2]}]})",
+    "CREATE (:T {id: 2, d: CAST(-0.125 AS DECIMAL(18, 3)), d38: CAST(0 AS DECIMAL(38, 10)), "
+    "l: [], a: CAST(['p', 'q', 'r'] AS STRING[3]), s: {a: 8, b: 'eight'}, "
+    "m: map(['a', 'b'], [2, 3]), u: union_value(y := 'why'), n: []})",
+    "CREATE (:T {id: 3})",
+]
+TYPED_DECL_TYPE_NAMES_STATEMENT = f"CALL table_info('{TYPED_DECL_TABLE}') RETURN name, type;"
+
+
+def build_typed_decl_db(binary: Path, db_path: Path, history_dir: Path) -> None:
+    build_database(binary, db_path, history_dir, [
+        [TYPED_DECL_SCHEMA + ";"],
+        [row + ";" for row in TYPED_DECL_ROWS],
+    ])
+
+
+def native_type_name(t) -> str:
+    """Native LogicalType::toString over the reference decoder's type tuple."""
+    name, _physical, _category, extra = t
+    if extra is None:
+        return name
+    kind = extra[0]
+    if kind == "DECIMAL":
+        return f"DECIMAL({extra[1]}, {extra[2]})"
+    if kind == "LIST":
+        if name == "MAP":
+            fields = extra[1][3][1]
+            return f"MAP({native_type_name(fields[0][1])}, {native_type_name(fields[1][1])})"
+        return native_type_name(extra[1]) + "[]"
+    if kind == "ARRAY":
+        return f"{native_type_name(extra[1])}[{extra[2]}]"
+    if kind == "STRUCT":
+        fields = extra[1]
+        if name == "UNION":
+            fields = fields[1:]
+        return name + "(" + ", ".join(f"{f} {native_type_name(ft)}" for f, ft in fields) + ")"
+    die(f"no native name for extra type info {kind}")
+
+
+def decoded_type_names(cat_bin: bytes, table: str) -> dict:
+    """Property name -> native type name of one node table, by the reference decoder."""
+    catalog, _, _ = read_catalog(cat_bin, 0, len(cat_bin) // PAGE_SIZE)
+    for tag, name, _oid, _hp, payload in catalog["tables"][1]:
+        if tag == "NODE_TABLE_ENTRY" and name == table:
+            defs = payload["props"][2]
+            return {d[0]: native_type_name(d[1]) for _, d in sorted(defs.items())}
+    die(f"node table {table} missing from the catalog")
+
+
+def parse_type_names_csv(text: str) -> dict:
+    """The `name,type` CSV the CLI prints for TYPED_DECL_TYPE_NAMES_STATEMENT."""
+    import csv
+    import io
+    rows = list(csv.reader(io.StringIO(text)))
+    if not rows or rows[0] != ["name", "type"]:
+        die(f"unexpected table_info CSV header: {rows[:1]}")
+    return {row[0]: row[1] for row in rows[1:] if row}
+
+
+def capture_type_names(binary: Path, db_path: Path, history_dir: Path, files: dict) -> dict:
+    """Runs table_info read-only in CSV mode without stats or progress output."""
+    try:
+        r = subprocess.run(
+            [str(binary), str(db_path), "-p", str(history_dir), "-m", "csv", "-s", "-b", "-r"],
+            input=TYPED_DECL_TYPE_NAMES_STATEMENT + "\n:quit\n",
+            capture_output=True, text=True, timeout=180)
+    except subprocess.TimeoutExpired:
+        die(f"{db_path.name}: table_info capture timed out")
+    if r.returncode != 0:
+        die(f"{db_path.name}: table_info capture failed rc={r.returncode}: {r.stderr[:400]}")
+    rel = f"{TYPED_DECL_DB}/native-table-info-{TYPED_DECL_TABLE}.csv"
+    write_file(rel, r.stdout.encode(), files)
+    return {"statement": TYPED_DECL_TYPE_NAMES_STATEMENT,
+            "cliFlags": ["-m", "csv", "-s", "-b", "-r"],
+            "exitCode": r.returncode, "file": rel,
+            "names": parse_type_names_csv(r.stdout)}
 
 
 # ---------------------------------------------------------------------------
@@ -1646,6 +1741,33 @@ def assert_negatives_effective(payloads: dict) -> None:
         die(f"corrupt-rel-src mutation is ineffective: {json.dumps(corrupt)}")
 
 
+def typed_decl_record(binary: Path, db_path: Path, history_dir: Path, files: dict) -> dict:
+    """Ships typed-decl-db's sections and its native type names, cross-checked by the decoder."""
+    db_bytes = db_path.read_bytes()
+    header = parse_db_header(db_bytes, TYPED_DECL_DB)
+    cat_bin = section_slice(db_bytes, header["catalogStart"], header["catalogNumPages"])
+    met_bin = section_slice(db_bytes, header["metadataStart"], header["metadataNumPages"])
+    write_file(f"{TYPED_DECL_DB}/catalog.bin", cat_bin, files)
+    write_file(f"{TYPED_DECL_DB}/metadata.bin", met_bin, files)
+    capture = capture_type_names(binary, db_path, history_dir, files)
+    assert_clean_close(db_path)
+    decoded = decoded_type_names(cat_bin, TYPED_DECL_TABLE)
+    if decoded != capture["names"]:
+        die(f"reference decoder names {decoded} disagree with the oracle {capture['names']}")
+    return {
+        "database": TYPED_DECL_DB,
+        "description": "one node table T declaring DECIMAL, LIST, ARRAY, STRUCT, MAP, UNION, "
+                       "and a doubly nested STRUCT(a INT64[])[] property, with three rows",
+        "statements": [TYPED_DECL_SCHEMA + ";"] + [row + ";" for row in TYPED_DECL_ROWS],
+        "header": header,
+        "dbFile": {"size": len(db_bytes), "sha256": sha256_bytes(db_bytes)},
+        "walOrShadowFiles": [],
+        "table": TYPED_DECL_TABLE,
+        "nativeTypeNames": capture["names"],
+        "nativeCapture": {k: v for k, v in capture.items() if k != "names"},
+    }
+
+
 def generate() -> int:
     binary = oracle_binary()
     identity = verify_oracle(binary)
@@ -1667,6 +1789,8 @@ def generate() -> int:
     build_bench_db(binary, db_paths["bench-db"], csv_dir, history_dir)
     build_schema_only_db(binary, db_paths["bench-schema-only-db"], history_dir)
     build_index_db(binary, db_paths["bench-index-db"], history_dir)
+    typed_path = tmp_dir / TYPED_DECL_DB
+    build_typed_decl_db(binary, typed_path, history_dir)
 
     shipped = {}
     databases = {}
@@ -1754,6 +1878,7 @@ def generate() -> int:
 
     manifest = build_manifest(identity, commit, databases, index_probe, captures,
                               expected, negatives, files)
+    manifest["parameterizedTypes"] = typed_decl_record(binary, typed_path, history_dir, files)
     MANIFEST.write_text(json.dumps(manifest, indent=2) + "\n")
 
     listed = {str(p.relative_to(FIXTURE_ROOT)) for p in FIXTURE_ROOT.rglob("*") if p.is_file()}
@@ -1763,6 +1888,29 @@ def generate() -> int:
         die(f"generated files not recorded in the manifest: {sorted(missing)}")
     print(f"generated catalog fixtures under {FIXTURE_ROOT.relative_to(REPO)}: "
           f"{len(files)} files, {len(negatives)} negative cases")
+    return 0
+
+
+def generate_typed_decl_only() -> int:
+    binary = oracle_binary()
+    verify_oracle(binary)
+    target_commit()
+    if not MANIFEST.is_file():
+        die(f"missing manifest: {MANIFEST}; run a full generation first")
+    manifest = json.loads(MANIFEST.read_text())
+    files = {rel: rec for rel, rec in manifest["files"].items()
+             if not rel.startswith(TYPED_DECL_DB + "/")}
+    tmp_dir = Path(tempfile.mkdtemp(prefix="lbug-typed-decl-fixture-"))
+    history_dir = tmp_dir / "cli-history"
+    history_dir.mkdir()
+    typed_path = tmp_dir / TYPED_DECL_DB
+    build_typed_decl_db(binary, typed_path, history_dir)
+    for stale in (FIXTURE_ROOT / TYPED_DECL_DB).glob("*"):
+        stale.unlink()
+    manifest["parameterizedTypes"] = typed_decl_record(binary, typed_path, history_dir, files)
+    manifest["files"] = files
+    MANIFEST.write_text(json.dumps(manifest, indent=2) + "\n")
+    print(f"generated {TYPED_DECL_DB} under {FIXTURE_ROOT.relative_to(REPO)}")
     return 0
 
 
@@ -1900,6 +2048,21 @@ def check() -> int:
         die("shipped fixture coverage falls short of the required minimum:\n  "
             + "\n  ".join(gaps))
 
+    typed = manifest.get("parameterizedTypes")
+    if typed is None or typed["database"] != TYPED_DECL_DB:
+        die("manifest lacks the parameterized-type declaration database")
+    if typed["header"]["storageVersion"] != STORAGE_VERSION or typed["walOrShadowFiles"]:
+        die(f"{TYPED_DECL_DB}: recorded header or leftover artifacts are wrong")
+    typed_cat = (FIXTURE_ROOT / TYPED_DECL_DB / "catalog.bin").read_bytes()
+    if len(typed_cat) != typed["header"]["catalogNumPages"] * PAGE_SIZE:
+        die(f"{TYPED_DECL_DB}: shipped catalog.bin size disagrees with the recorded page range")
+    captured = parse_type_names_csv(
+        (FIXTURE_ROOT / typed["nativeCapture"]["file"]).read_text())
+    if captured != typed["nativeTypeNames"]:
+        die(f"{TYPED_DECL_DB}: recorded native type names disagree with the shipped capture")
+    if decoded_type_names(typed_cat, typed["table"]) != typed["nativeTypeNames"]:
+        die(f"{TYPED_DECL_DB}: decoded type names disagree with the recorded native names")
+
     print(f"catalog fixtures OK: {len(manifest['files'])} files match the manifest, "
           f"{len(manifest['negatives'])} negative cases verified, "
           f"{len(claims)} coverage claims verified")
@@ -1909,9 +2072,13 @@ def check() -> int:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true", help="verify instead of generate")
+    parser.add_argument("--typed-decl-only", action="store_true",
+                        help="regenerate only the parameterized-type declaration database")
     args = parser.parse_args()
     if args.check:
         return check()
+    if args.typed_decl_only:
+        return generate_typed_decl_only()
     return generate()
 
 

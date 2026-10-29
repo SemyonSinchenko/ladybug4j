@@ -10,6 +10,7 @@ import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.NodeExpression
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundMatchClause;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundProjectionBody;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundReadingClause;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundRegularQuery;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundStatement;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundValue;
@@ -248,7 +249,7 @@ class PlanEquivalenceTest {
   }
 
   static List<Map<String, Object>> naiveBindings(BoundStatement statement, InMemoryGraph graph) {
-    BoundMatchClause clause = part(statement).readingClauses().getFirst();
+    BoundMatchClause clause = (BoundMatchClause) part(statement).readingClauses().getFirst();
     return NaiveMatcher.matches(clause, graph);
   }
 
@@ -287,7 +288,8 @@ class PlanEquivalenceTest {
   /** Constants the statement compares each property with, keyed by lower-cased property name. */
   static Map<String, List<Planted>> planted(BoundStatement statement) {
     Map<String, List<Planted>> result = new HashMap<>();
-    for (BoundMatchClause clause : part(statement).readingClauses()) {
+    for (BoundReadingClause reading : part(statement).readingClauses()) {
+      BoundMatchClause clause = (BoundMatchClause) reading;
       clause.predicate().ifPresent(predicate -> collect(predicate, result));
     }
     return result;

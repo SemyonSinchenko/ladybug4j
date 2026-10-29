@@ -37,37 +37,33 @@ final class SyntheticScanTable {
 
   /** The DATE logical type frame (INT32 physical, day counts). */
   static final LogicalTypeFrame DATE_TYPE =
-      new LogicalTypeFrame(
+      LogicalTypeFrame.scalar(
           new SerializedLogicalType(
-              34, PhysicalTypeId.INT32.nativeCode(), SerializedLogicalType.CATEGORY_INTERNAL),
-          LogicalTypeFrame.ExtraTypeInfo.None.NONE);
+              34, PhysicalTypeId.INT32.nativeCode(), SerializedLogicalType.CATEGORY_INTERNAL));
 
   /** The INT64 logical type frame. */
   static final LogicalTypeFrame INT64_TYPE =
-      new LogicalTypeFrame(
+      LogicalTypeFrame.scalar(
           new SerializedLogicalType(
               LogicalTypeId.INT64.nativeCode(),
               PhysicalTypeId.INT64.nativeCode(),
-              SerializedLogicalType.CATEGORY_INTERNAL),
-          LogicalTypeFrame.ExtraTypeInfo.None.NONE);
+              SerializedLogicalType.CATEGORY_INTERNAL));
 
   /** The BOOL logical type frame. */
   static final LogicalTypeFrame BOOL_TYPE =
-      new LogicalTypeFrame(
+      LogicalTypeFrame.scalar(
           new SerializedLogicalType(
               LogicalTypeId.BOOL.nativeCode(),
               PhysicalTypeId.BOOL.nativeCode(),
-              SerializedLogicalType.CATEGORY_INTERNAL),
-          LogicalTypeFrame.ExtraTypeInfo.None.NONE);
+              SerializedLogicalType.CATEGORY_INTERNAL));
 
   /** The STRING logical type frame. */
   static final LogicalTypeFrame STRING_TYPE =
-      new LogicalTypeFrame(
+      LogicalTypeFrame.scalar(
           new SerializedLogicalType(
               LogicalTypeId.STRING.nativeCode(),
               PhysicalTypeId.STRING.nativeCode(),
-              SerializedLogicalType.CATEGORY_INTERNAL),
-          LogicalTypeFrame.ExtraTypeInfo.None.NONE);
+              SerializedLogicalType.CATEGORY_INTERNAL));
 
   /** One authored column: values with null markers and the codec each segment uses. */
   record ColumnSpec(
@@ -91,10 +87,9 @@ final class SyntheticScanTable {
 
   /** The TIMESTAMP logical type frame: decodes as a frame but has no supported value body. */
   static final LogicalTypeFrame TIMESTAMP_TYPE =
-      new LogicalTypeFrame(
+      LogicalTypeFrame.scalar(
           new SerializedLogicalType(
-              35, PhysicalTypeId.INT64.nativeCode(), SerializedLogicalType.CATEGORY_INTERNAL),
-          LogicalTypeFrame.ExtraTypeInfo.None.NONE);
+              35, PhysicalTypeId.INT64.nativeCode(), SerializedLogicalType.CATEGORY_INTERNAL));
 
   private final String tableName;
   private final long tableId;
@@ -415,30 +410,27 @@ final class SyntheticScanTable {
   }
 
   private static LogicalTypeFrame uint32Type() {
-    return new LogicalTypeFrame(
+    return LogicalTypeFrame.scalar(
         new SerializedLogicalType(
             LogicalTypeId.UINT32.nativeCode(),
             PhysicalTypeId.UINT32.nativeCode(),
-            SerializedLogicalType.CATEGORY_INTERNAL),
-        LogicalTypeFrame.ExtraTypeInfo.None.NONE);
+            SerializedLogicalType.CATEGORY_INTERNAL));
   }
 
   private static LogicalTypeFrame uint64Type() {
-    return new LogicalTypeFrame(
+    return LogicalTypeFrame.scalar(
         new SerializedLogicalType(
             LogicalTypeId.UINT64.nativeCode(),
             PhysicalTypeId.UINT64.nativeCode(),
-            SerializedLogicalType.CATEGORY_INTERNAL),
-        LogicalTypeFrame.ExtraTypeInfo.None.NONE);
+            SerializedLogicalType.CATEGORY_INTERNAL));
   }
 
   private static LogicalTypeFrame uint8Type() {
-    return new LogicalTypeFrame(
+    return LogicalTypeFrame.scalar(
         new SerializedLogicalType(
             LogicalTypeId.UINT8.nativeCode(),
             PhysicalTypeId.UINT8.nativeCode(),
-            SerializedLogicalType.CATEGORY_INTERNAL),
-        LogicalTypeFrame.ExtraTypeInfo.None.NONE);
+            SerializedLogicalType.CATEGORY_INTERNAL));
   }
 
   /** Decodes the string an authored column row carries: bytes are the low 8 of the long. */

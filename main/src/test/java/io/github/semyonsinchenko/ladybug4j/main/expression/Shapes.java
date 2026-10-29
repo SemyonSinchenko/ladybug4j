@@ -28,7 +28,7 @@ final class Shapes {
   /** A property column {@code <variable>.<name>}; its unique name keys the generated rows. */
   static PropertyExpression column(String variable, String name, LogicalTypeId type) {
     return new PropertyExpression(
-        name, "_" + variable, variable, new LogicalType(type), List.of(), null, SPAN);
+        name, "_" + variable, variable, LogicalType.of(type), List.of(), null, SPAN);
   }
 
   static RandomBatch.Column generated(PropertyExpression column) {
@@ -39,7 +39,7 @@ final class Shapes {
     return new LiteralExpression(
         "_lit_" + value,
         new BoundValue.Int64Value(value),
-        new LogicalType(LogicalTypeId.INT64),
+        LogicalType.of(LogicalTypeId.INT64),
         null,
         SPAN);
   }
@@ -48,7 +48,7 @@ final class Shapes {
     return new LiteralExpression(
         "_date_" + days,
         new BoundValue.DateValue(days),
-        new LogicalType(LogicalTypeId.DATE),
+        LogicalType.of(LogicalTypeId.DATE),
         null,
         SPAN);
   }
@@ -57,7 +57,7 @@ final class Shapes {
     return new LiteralExpression(
         "_str_" + value,
         new BoundValue.StringValue(CONSTANTS.encode(value)),
-        new LogicalType(LogicalTypeId.STRING),
+        LogicalType.of(LogicalTypeId.STRING),
         null,
         SPAN);
   }
@@ -86,7 +86,7 @@ final class Shapes {
         expressionType,
         overload,
         List.of(children),
-        new LogicalType(overload.returnType()),
+        LogicalType.of(overload.returnType()),
         !name.equals("IS_NOT_NULL"),
         null,
         SPAN);

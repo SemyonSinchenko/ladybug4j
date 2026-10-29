@@ -485,7 +485,7 @@ public sealed interface BoundExpression {
 
     @Override
     public LogicalType type() {
-      return new LogicalType(overload.returnType());
+      return LogicalType.of(overload.returnType());
     }
 
     /** {@code COUNT} and {@code COUNT_STAR} never return null. */

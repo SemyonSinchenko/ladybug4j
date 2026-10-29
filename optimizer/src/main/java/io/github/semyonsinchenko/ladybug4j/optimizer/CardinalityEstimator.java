@@ -5,6 +5,7 @@ import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.NodeExpression
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyInfo;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundMatchClause;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundReadingClause;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundRegularQuery;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundStatement;
 import io.github.semyonsinchenko.ladybug4j.binder.NormalizedQueryPart;
@@ -144,7 +145,11 @@ public final class CardinalityEstimator {
         };
     for (NormalizedSingleQuery single : query.singleQueries()) {
       for (NormalizedQueryPart part : single.queryParts()) {
-        for (BoundMatchClause clause : part.readingClauses()) {
+        for (BoundReadingClause reading : part.readingClauses()) {
+          BoundMatchClause clause =
+              switch (reading) {
+                case BoundMatchClause match -> match;
+              };
           for (QueryGraph graph : clause.collection().graphs()) {
             for (NodeExpression node : graph.nodes()) {
               long domain = 0;

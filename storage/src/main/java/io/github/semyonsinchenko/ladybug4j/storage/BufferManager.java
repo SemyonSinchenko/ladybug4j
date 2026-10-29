@@ -17,6 +17,7 @@ import java.lang.foreign.MemorySegment;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.VarHandle;
 import java.nio.ByteBuffer;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.LockSupport;
@@ -210,7 +211,9 @@ public final class BufferManager implements MemoryEvictor, AutoCloseable {
                     + " ms");
           }
           if (Thread.currentThread().isInterrupted()) {
-            throw new FormatException(
+            // A cancellation, not a format error; the flag stays set and the loader still
+            // publishes the page for later readers.
+            throw new CancellationException(
                 "interrupted while waiting for another reader to load page " + pageIdx);
           }
           LockSupport.parkNanos(LOAD_POLL_NANOS);
@@ -665,10 +668,12 @@ public final class BufferManager implements MemoryEvictor, AutoCloseable {
       locked = frameLock.tryLock(waitTimeoutNanos, TimeUnit.NANOSECONDS);
     } catch (InterruptedException interrupted) {
       Thread.currentThread().interrupt();
-      throw new IllegalStateException(
-          "interrupted while waiting for the page cache frame lock"
-              + (pageIdx >= 0 ? " for page " + pageIdx : ""),
-          interrupted);
+      CancellationException cancelled =
+          new CancellationException(
+              "interrupted while waiting for the page cache frame lock"
+                  + (pageIdx >= 0 ? " for page " + pageIdx : ""));
+      cancelled.initCause(interrupted);
+      throw cancelled;
     }
     if (!locked) {
       throw new IllegalStateException(

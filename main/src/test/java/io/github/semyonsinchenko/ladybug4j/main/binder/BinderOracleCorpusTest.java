@@ -11,6 +11,7 @@ import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.LiteralExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundMatchClause;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundProjectionBody;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundReadingClause;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundRegularQuery;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundStatement;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundStatementResult;
@@ -208,7 +209,11 @@ class BinderOracleCorpusTest {
                     REGISTRY);
         for (NormalizedSingleQuery single : query.singleQueries()) {
           for (NormalizedQueryPart part : single.queryParts()) {
-            for (BoundMatchClause match : part.readingClauses()) {
+            for (BoundReadingClause reading : part.readingClauses()) {
+              BoundMatchClause match =
+                  switch (reading) {
+                    case BoundMatchClause clause -> clause;
+                  };
               match.predicate().ifPresent(p -> collectFunctions(p, usedFunctions));
             }
             BoundProjectionBody body = part.projectionBody();

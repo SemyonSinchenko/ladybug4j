@@ -5031,6 +5031,18 @@
     "bench-schema-only-db/native-show-tables.txt": {
       "sha256": "6afb2490e1e664da037f535bf84b49aedbd784e37ab52fa809c34bf9588dfaa2",
       "size": 2833
+    },
+    "typed-decl-db/catalog.bin": {
+      "sha256": "a30bd07ff9582596a84e06233c9e932887191039ffec7acde31663f330f7cd34",
+      "size": 4096
+    },
+    "typed-decl-db/metadata.bin": {
+      "sha256": "c4f8c31c7f6d9cb44fb6d6362cdbaabcea47ab31dde6d34d55c1b73542b14830",
+      "size": 12288
+    },
+    "typed-decl-db/native-table-info-T.csv": {
+      "sha256": "52c82f1c993024658ab3a0e37a999997e268cd54629cfabc9242bcbcdfa79be0",
+      "size": 186
     }
   },
   "notes": [
@@ -5049,5 +5061,58 @@
     "Type-mismatch evidence: in recorded runs the native oracle OPENS a database whose STRING property declares physical INT64; enforcing logical/physical consistency is the reader's job (see the negative's oracle.observation). Corrupt-rel-src evidence: the native oracle SEGFAULTS (exit -11) dereferencing the missing table; the Java reader must reject deterministically instead.",
     "u64 fields that can exceed 2^53 are recorded as JSON strings: every CatalogSet nextOID (internal sets carry 2^63 = 9223372036854775808) and the internalSets coverage detail. Ordinary counts, entry counts and small ids stay JSON numbers.",
     "Sequence and macro coverage: CREATE SEQUENCE bench_seq START 10 INCREMENT 2 MINVALUE 0 MAXVALUE 1000 and CREATE MACRO add_one(x) AS x + 1 both succeed on the released CLI ('Sequence bench_seq has been created.' / 'Macro: ADD_ONE has been created.'); the binder uppercases the macro name, so the catalog entry serializes as ADD_ONE with a FUNCTION expression for '+'."
-  ]
+  ],
+  "parameterizedTypes": {
+    "database": "typed-decl-db",
+    "description": "one node table T declaring DECIMAL, LIST, ARRAY, STRUCT, MAP, UNION, and a doubly nested STRUCT(a INT64[])[] property, with three rows",
+    "statements": [
+      "CREATE NODE TABLE T(id INT64, d DECIMAL(18, 3), d38 DECIMAL(38, 10), l INT64[], a STRING[3], s STRUCT(a INT64, b STRING), m MAP(STRING, INT64), u UNION(x INT64, y STRING), n STRUCT(a INT64[])[], PRIMARY KEY(id));",
+      "CREATE (:T {id: 1, d: CAST(1.5 AS DECIMAL(18, 3)), d38: CAST(2.25 AS DECIMAL(38, 10)), l: [1, 2, 3], a: CAST(['x', 'y', 'z'] AS STRING[3]), s: {a: 7, b: 'seven'}, m: map(['k'], [1]), u: union_value(x := 5), n: [{a: [1, 2]}]});",
+      "CREATE (:T {id: 2, d: CAST(-0.125 AS DECIMAL(18, 3)), d38: CAST(0 AS DECIMAL(38, 10)), l: [], a: CAST(['p', 'q', 'r'] AS STRING[3]), s: {a: 8, b: 'eight'}, m: map(['a', 'b'], [2, 3]), u: union_value(y := 'why'), n: []});",
+      "CREATE (:T {id: 3});"
+    ],
+    "header": {
+      "storageVersion": 47,
+      "catalogStart": 1,
+      "catalogNumPages": 1,
+      "metadataStart": 49,
+      "metadataNumPages": 3,
+      "databaseId": "fcc65a1c9db75597424898f2eeefa60b",
+      "headerFormatVersion": 2,
+      "dataFileNumPages": 52,
+      "fileSize": 212992,
+      "filePages": 52,
+      "trailingStalePages": 0,
+      "dataFileNumPagesField": "u32 at offset 45; page-zero bytes 49+ are stale uninitialized bytes and must not be decoded"
+    },
+    "dbFile": {
+      "size": 212992,
+      "sha256": "0f5ee68f4934b944aa859422cc8979d660c625dfe3bf0fd8aa2a977ce67bc480"
+    },
+    "walOrShadowFiles": [],
+    "table": "T",
+    "nativeTypeNames": {
+      "id": "INT64",
+      "d": "DECIMAL(18, 3)",
+      "d38": "DECIMAL(38, 10)",
+      "l": "INT64[]",
+      "a": "STRING[3]",
+      "s": "STRUCT(a INT64, b STRING)",
+      "m": "MAP(STRING, INT64)",
+      "u": "UNION(x INT64, y STRING)",
+      "n": "STRUCT(a INT64[])[]"
+    },
+    "nativeCapture": {
+      "statement": "CALL table_info('T') RETURN name, type;",
+      "cliFlags": [
+        "-m",
+        "csv",
+        "-s",
+        "-b",
+        "-r"
+      ],
+      "exitCode": 0,
+      "file": "typed-decl-db/native-table-info-T.csv"
+    }
+  }
 }

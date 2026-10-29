@@ -23,6 +23,11 @@ final class BinderScope {
     return expressions.get(index.get(CatalogNames.fold(name)));
   }
 
+  /** Native {@code BinderScope::getExpressions}: the bound expressions in insertion order. */
+  List<BoundExpression> expressions() {
+    return List.copyOf(expressions);
+  }
+
   void add(String name, BoundExpression expression) {
     index.putIfAbsent(CatalogNames.fold(name), expressions.size());
     expressions.add(expression);
@@ -40,5 +45,21 @@ final class BinderScope {
   void clear() {
     expressions.clear();
     index.clear();
+  }
+
+  /** An independent copy with the same expressions in the same order. */
+  BinderScope copy() {
+    BinderScope copy = new BinderScope();
+    copy.expressions.addAll(expressions);
+    copy.index.putAll(index);
+    return copy;
+  }
+
+  /** Replaces this scope's contents with {@code saved}'s; {@code saved} stays unchanged. */
+  void restore(BinderScope saved) {
+    expressions.clear();
+    index.clear();
+    expressions.addAll(saved.expressions);
+    index.putAll(saved.index);
   }
 }

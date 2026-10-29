@@ -1,0 +1,10 @@
+name,type
+id,INT64
+d,"DECIMAL(18, 3)"
+d38,"DECIMAL(38, 10)"
+l,INT64[]
+a,STRING[3]
+s,"STRUCT(a INT64, b STRING)"
+m,"MAP(STRING, INT64)"
+u,"UNION(x INT64, y STRING)"
+n,STRUCT(a INT64[])[]

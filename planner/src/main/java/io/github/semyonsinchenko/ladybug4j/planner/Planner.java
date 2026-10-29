@@ -8,6 +8,7 @@ import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpres
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.RelExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundMatchClause;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundProjectionBody;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundReadingClause;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundRegularQuery;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundStatement;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundValue;
@@ -39,9 +40,10 @@ import java.util.Set;
  * native-shaped logical plan (design D3).
  *
  * <p>Planning is deterministic and statistics-free. It reads no storage, allocates no native
- * memory, and mutates nothing; concurrent calls share no state. The join order is the reference
- * rule of {@link QueryGraphPlanner}; the legal alternatives are enumerated separately by {@link
- * JoinOrderEnumerator}, and choosing among them by cost is optimizer scope.
+ * memory, and mutates nothing it was given; each call plans with its own planner state, so
+ * concurrent calls share none. The join order is the reference rule of {@link QueryGraphPlanner};
+ * the legal alternatives are enumerated separately by {@link JoinOrderEnumerator}, and choosing
+ * among them by cost is optimizer scope.
  */
 public final class Planner {
 
@@ -65,71 +67,276 @@ public final class Planner {
           LogicalOperatorType.DUMMY_SCAN,
           LogicalOperatorType.EMPTY_RESULT);
 
-  private Planner() {}
+  /** The chosen plan of every query graph, consumed in planning order. */
+  private final List<LogicalOperator> graphPlans;
+
+  private int nextGraphPlan;
+  private Map<String, List<PropertyExpression>> properties = Map.of();
+  private PlanningContext context = new PlanningContext();
+
+  /** A planner that consumes {@code graphPlans}, one per query graph, in planning order. */
+  Planner(List<LogicalOperator> graphPlans) {
+    this.graphPlans = List.copyOf(graphPlans);
+  }
 
   /**
    * Plans {@code statement}.
    *
    * @throws io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException for a
-   *     construct listed by {@link UnsupportedPlans}, before any plan is built
+   *     construct listed by {@link UnsupportedPlans}; no plan is returned
    */
   public static LogicalPlan plan(BoundStatement statement) {
     return assemble(statement, referenceGraphPlans(statement));
   }
 
   /**
-   * The statistics-free reference plan of each query graph of {@code statement}, in collection
-   * order: the input {@link #plan} passes to {@link #assemble}.
+   * The statistics-free reference plan of each query graph of {@code statement}, in planning order:
+   * single queries, then their parts, reading clauses, and query graphs. This is the input {@link
+   * #plan} passes to {@link #assemble}.
    *
    * @throws io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException for an
    *     unsupported statement shape
    */
   public static List<LogicalOperator> referenceGraphPlans(BoundStatement statement) {
-    NormalizedQueryPart part = singlePart(statement);
-    Map<String, List<PropertyExpression>> properties = PropertyCollector.collect(part);
     List<LogicalOperator> graphPlans = new ArrayList<>();
-    for (BoundMatchClause clause : part.readingClauses()) {
-      for (PlanBuilder builder : graphBuilders(clause, properties)) {
-        graphPlans.add(QueryGraphPlanner.plan(builder));
+    for (NormalizedSingleQuery single : supportedQuery(statement).singleQueries()) {
+      Map<String, List<PropertyExpression>> properties = PropertyCollector.collect(single);
+      for (BoundMatchClause clause : matchClauses(single)) {
+        for (PlanBuilder builder : graphBuilders(clause, properties)) {
+          graphPlans.add(QueryGraphPlanner.plan(builder));
+        }
       }
     }
     return List.copyOf(graphPlans);
   }
 
   /**
-   * Completes {@code statement} from one chosen plan per query graph, in collection order (design
-   * D5): native {@code planQueryGraphCollection} combines them by cross products left to right and
-   * filters the leftover conjuncts, then the projection body is planned. Each graph plan is
-   * validated against the conjuncts native assigns to its graph, and the result at {@link
+   * Completes {@code statement} from one chosen plan per query graph, in the order of {@link
+   * #referenceGraphPlans} (design D5), following native {@code planRegularQuery}: every single
+   * query plans its parts in order on top of the previous part's plan. Each graph plan is validated
+   * against the conjuncts native assigns to its graph, and the result at {@link
    * PlanValidator.Checkpoint#PLANNER_OUTPUT}.
    *
    * @throws PlannerInvariantException for a wrong number of graph plans, or a graph plan that does
    *     not cover its graph or applies other conjuncts
    * @throws io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException for an
-   *     unsupported statement shape
+   *     unsupported statement shape, including a {@code UNION} of several single queries, which is
+   *     rejected after every single query has planned
    */
   public static LogicalPlan assemble(BoundStatement statement, List<LogicalOperator> graphPlans) {
-    NormalizedQueryPart part = singlePart(statement);
-    Map<String, List<PropertyExpression>> properties = PropertyCollector.collect(part);
-    LogicalOperator root = null;
-    int next = 0;
-    for (BoundMatchClause clause : part.readingClauses()) {
-      List<PlanBuilder> builders = graphBuilders(clause, properties);
-      if (graphPlans.size() != next + builders.size()) {
-        throw new PlannerInvariantException(
-            "expected " + builders.size() + " query-graph plans, got " + graphPlans.size());
+    BoundRegularQuery query = supportedQuery(statement);
+    int expected = 0;
+    for (NormalizedSingleQuery single : query.singleQueries()) {
+      Map<String, List<PropertyExpression>> properties = PropertyCollector.collect(single);
+      for (BoundMatchClause clause : matchClauses(single)) {
+        expected += graphBuilders(clause, properties).size();
       }
-      root = planMatch(clause, builders, graphPlans.subList(next, next + builders.size()));
-      next += builders.size();
     }
-    if (graphPlans.size() != next) {
+    if (graphPlans.size() != expected) {
       throw new PlannerInvariantException(
-          "expected " + next + " query-graph plans, got " + graphPlans.size());
+          "expected " + expected + " query-graph plans, got " + graphPlans.size());
     }
-    root = planProjectionBody(part.projectionBody(), root);
-    LogicalPlan plan = new LogicalPlan(root, statement.statementResult());
-    PlanValidator.validate(plan, part, PlanValidator.Checkpoint.PLANNER_OUTPUT);
+    return new Planner(graphPlans).planRegularQuery(query, statement);
+  }
+
+  /**
+   * The regular query of {@code statement} after rejecting the shapes no plan supports yet: an
+   * {@code OPTIONAL MATCH}.
+   */
+  static BoundRegularQuery supportedQuery(BoundStatement statement) {
+    BoundRegularQuery query =
+        switch (statement) {
+          case BoundRegularQuery regular -> regular;
+        };
+    for (NormalizedSingleQuery single : query.singleQueries()) {
+      for (BoundMatchClause clause : matchClauses(single)) {
+        if (clause.matchClauseType() == MatchClauseType.OPTIONAL_MATCH) {
+          throw UnsupportedPlans.reject("optional match");
+        }
+      }
+    }
+    return query;
+  }
+
+  /** The match clauses of every part of {@code single}, in planning order. */
+  static List<BoundMatchClause> matchClauses(NormalizedSingleQuery single) {
+    List<BoundMatchClause> clauses = new ArrayList<>();
+    for (NormalizedQueryPart part : single.queryParts()) {
+      for (BoundReadingClause reading : part.readingClauses()) {
+        switch (reading) {
+          case BoundMatchClause match -> clauses.add(match);
+        }
+      }
+    }
+    return clauses;
+  }
+
+  // Regular query, single query, and query part.
+
+  /** Native {@code planRegularQuery}: every single query plans; a union is not supported. */
+  private LogicalPlan planRegularQuery(BoundRegularQuery query, BoundStatement statement) {
+    List<LogicalOperator> roots = new ArrayList<>();
+    for (NormalizedSingleQuery single : query.singleQueries()) {
+      roots.add(planSingleQuery(single));
+    }
+    if (roots.size() > 1) {
+      throw UnsupportedPlans.reject("UNION");
+    }
+    LogicalPlan plan = new LogicalPlan(roots.getFirst(), statement.statementResult());
+    PlanValidator.validate(
+        plan, query.singleQueries().getFirst(), PlanValidator.Checkpoint.PLANNER_OUTPUT);
     return plan;
+  }
+
+  /**
+   * Native {@code planSingleQuery}: collects the properties of every part, resets the planning
+   * state, and plans the parts in order, each on top of the previous one's plan.
+   */
+  private LogicalOperator planSingleQuery(NormalizedSingleQuery single) {
+    beginSingleQuery(single);
+    LogicalOperator plan = null;
+    for (NormalizedQueryPart part : single.queryParts()) {
+      plan = planQueryPart(part, plan);
+    }
+    return plan;
+  }
+
+  /** Resets the planning state for {@code single}: its properties and a fresh context. */
+  void beginSingleQuery(NormalizedSingleQuery single) {
+    properties = PropertyCollector.collect(single);
+    context = new PlanningContext();
+  }
+
+  /**
+   * Native {@code planQueryPart}: the reading clauses on top of {@code previous}, then the
+   * projection body, then a filter for the projection-body predicate.
+   */
+  LogicalOperator planQueryPart(NormalizedQueryPart part, LogicalOperator previous) {
+    LogicalOperator plan = previous;
+    for (BoundReadingClause clause : part.readingClauses()) {
+      plan = planReadingClause(clause, plan);
+    }
+    plan = planProjectionBody(part.projectionBody(), plan);
+    if (part.projectionBodyPredicate().isPresent()) {
+      plan = PlanBuilder.filters(plan, List.of(part.projectionBodyPredicate().get()));
+    }
+    return plan;
+  }
+
+  /** Native {@code planReadingClause}: one case per reading-clause kind. */
+  private LogicalOperator planReadingClause(BoundReadingClause clause, LogicalOperator previous) {
+    return switch (clause) {
+      case BoundMatchClause match -> planMatchClause(match, previous);
+    };
+  }
+
+  // Reading clause.
+
+  /**
+   * Native {@code planMatchClause}: the first clause plans its query-graph collection directly; a
+   * clause over a previous plan is a regular match.
+   */
+  private LogicalOperator planMatchClause(BoundMatchClause clause, LogicalOperator previous) {
+    return switch (clause.matchClauseType()) {
+      case MATCH ->
+          previous == null
+              ? planQueryGraphCollection(clause, conjuncts(clause))
+              : planRegularMatch(clause, previous);
+      case OPTIONAL_MATCH -> throw UnsupportedPlans.reject("optional match");
+    };
+  }
+
+  /**
+   * Native {@code planRegularMatch}. Conjuncts that read only variables of the new query graphs are
+   * pushed into their planning; the others are pulled up as filters above the join. The graphs are
+   * planned in a new context and joined to {@code previous} by an inner hash join on the node IDs
+   * {@code previous} already projects, or by a cross product when there are none.
+   *
+   * <p>Not ported: native's primary-key lookup and seeded-chain shortcuts on a non-empty left plan.
+   */
+  private LogicalOperator planRegularMatch(BoundMatchClause clause, LogicalOperator previous) {
+    List<BoundExpression> pushedDown = new ArrayList<>();
+    List<BoundExpression> pulledUp = new ArrayList<>();
+    for (BoundExpression conjunct : conjuncts(clause)) {
+      Set<String> variables = PlanBuilder.variables(conjunct);
+      if (!variables.isEmpty() && belongsTo(clause.collection().graphs(), variables)) {
+        pushedDown.add(conjunct);
+      } else {
+        pulledUp.add(conjunct);
+      }
+    }
+    List<PropertyExpression> joinNodeIds = new ArrayList<>();
+    for (QueryGraph graph : clause.collection().graphs()) {
+      for (NodeExpression node : graph.nodes()) {
+        PropertyExpression id = node.internalId();
+        if (previous.schema().inScope(id) && !joinNodeIds.contains(id)) {
+          joinNodeIds.add(id);
+        }
+      }
+    }
+    LogicalOperator right = planQueryGraphCollectionInNewContext(clause, pushedDown);
+    LogicalOperator plan =
+        joinNodeIds.isEmpty()
+            ? new CrossProduct(previous, right)
+            : PlanBuilder.hashJoin(previous, right, joinNodeIds, List.of());
+    return PlanBuilder.filters(plan, pulledUp);
+  }
+
+  /**
+   * Native {@code planQueryGraphCollectionInNewContext}: plans with a fresh context and restores
+   * the enclosing one, whose recorded plans stay exactly as they were.
+   */
+  LogicalOperator planQueryGraphCollectionInNewContext(
+      BoundMatchClause clause, List<BoundExpression> predicates) {
+    PlanningContext saved = enterNewContext();
+    try {
+      return planQueryGraphCollection(clause, predicates);
+    } finally {
+      exitContext(saved);
+    }
+  }
+
+  /** Native {@code enterNewContext}: installs a fresh context and returns the enclosing one. */
+  PlanningContext enterNewContext() {
+    PlanningContext saved = context;
+    context = new PlanningContext();
+    return saved;
+  }
+
+  /** Native {@code exitContext}: reinstalls {@code saved}. */
+  void exitContext(PlanningContext saved) {
+    context = saved;
+  }
+
+  /** The current planning context. */
+  PlanningContext context() {
+    return context;
+  }
+
+  /**
+   * Native {@code planQueryGraphCollection}: the next chosen plan per query graph, combined by
+   * cross products left to right, then the {@code predicates} no graph took as filters.
+   */
+  private LogicalOperator planQueryGraphCollection(
+      BoundMatchClause clause, List<BoundExpression> predicates) {
+    List<PlanBuilder> builders = graphBuilders(clause, properties);
+    LogicalOperator plan = null;
+    List<BoundExpression> assigned = new ArrayList<>();
+    for (PlanBuilder builder : builders) {
+      LogicalOperator graphPlan = graphPlans.get(nextGraphPlan++);
+      PlanValidator.validateGraphPlan(graphPlan, builder.context().graph(), builder.conjuncts());
+      context.init();
+      context.addSubgraphPlan(SubqueryGraph.full(builder.context()), graphPlan);
+      plan = plan == null ? graphPlan : new CrossProduct(plan, graphPlan);
+      assigned.addAll(builder.conjuncts());
+    }
+    List<BoundExpression> remaining = new ArrayList<>();
+    for (BoundExpression conjunct : predicates) {
+      if (!assigned.contains(conjunct)) {
+        remaining.add(conjunct);
+      }
+    }
+    return PlanBuilder.filters(plan, remaining);
   }
 
   /**
@@ -202,56 +409,6 @@ public final class Planner {
     };
   }
 
-  // Statement shape.
-
-  /** The statement's only query part, after rejecting every unsupported statement shape. */
-  static NormalizedQueryPart singlePart(BoundStatement statement) {
-    BoundRegularQuery query =
-        switch (statement) {
-          case BoundRegularQuery regular -> regular;
-        };
-    if (query.singleQueries().size() != 1) {
-      throw UnsupportedPlans.reject("UNION");
-    }
-    NormalizedSingleQuery single = query.singleQueries().getFirst();
-    if (single.queryParts().size() != 1) {
-      throw UnsupportedPlans.reject("multi-part queries");
-    }
-    NormalizedQueryPart part = single.queryParts().getFirst();
-    if (part.readingClauses().size() > 1) {
-      throw UnsupportedPlans.reject("several reading clauses in one query part");
-    }
-    for (BoundMatchClause clause : part.readingClauses()) {
-      if (clause.matchClauseType() == MatchClauseType.OPTIONAL_MATCH) {
-        throw UnsupportedPlans.reject("optional match");
-      }
-    }
-    return part;
-  }
-
-  // Reading clause.
-
-  /** Native {@code planQueryGraphCollection}: per-graph plans, cross products, leftover filters. */
-  private static LogicalOperator planMatch(
-      BoundMatchClause clause, List<PlanBuilder> builders, List<LogicalOperator> graphPlans) {
-    LogicalOperator plan = null;
-    List<BoundExpression> assigned = new ArrayList<>();
-    for (int i = 0; i < builders.size(); i++) {
-      PlanBuilder builder = builders.get(i);
-      LogicalOperator graphPlan = graphPlans.get(i);
-      PlanValidator.validateGraphPlan(graphPlan, builder.context().graph(), builder.conjuncts());
-      plan = plan == null ? graphPlan : new CrossProduct(plan, graphPlan);
-      assigned.addAll(builder.conjuncts());
-    }
-    List<BoundExpression> remaining = new ArrayList<>();
-    for (BoundExpression conjunct : conjuncts(clause)) {
-      if (!assigned.contains(conjunct)) {
-        remaining.add(conjunct);
-      }
-    }
-    return PlanBuilder.filters(plan, remaining);
-  }
-
   private static List<BoundExpression> conjuncts(BoundMatchClause clause) {
     return clause.predicate().map(PropertyCollector::splitOnAnd).orElse(List.of());
   }
@@ -281,6 +438,20 @@ public final class Planner {
     return result;
   }
 
+  /** Whether every variable is a node or rel of one of {@code graphs}. */
+  private static boolean belongsTo(List<QueryGraph> graphs, Set<String> variables) {
+    for (String variable : variables) {
+      boolean found = false;
+      for (QueryGraph graph : graphs) {
+        found |= belongsTo(graph, Set.of(variable));
+      }
+      if (!found) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   /** Native {@code QueryGraph::canProjectExpression}: every variable is a node or rel of it. */
   static boolean belongsTo(QueryGraph graph, Set<String> variables) {
     for (String variable : variables) {
@@ -301,8 +472,7 @@ public final class Planner {
   // Projection body.
 
   /** Native {@code planProjectionBody}. */
-  private static LogicalOperator planProjectionBody(
-      BoundProjectionBody body, LogicalOperator input) {
+  private LogicalOperator planProjectionBody(BoundProjectionBody body, LogicalOperator input) {
     LogicalOperator plan = input == null ? new DummyScan() : input;
     List<BoundExpression> projection = body.projectionExpressions();
     if (body.hasAggregates()) {

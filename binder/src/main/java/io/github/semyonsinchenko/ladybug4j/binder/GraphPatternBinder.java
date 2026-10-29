@@ -352,7 +352,7 @@ final class GraphPatternBinder {
     List<PropertyExpression> properties = new ArrayList<>();
     for (String name : names.values()) {
       List<PropertyInfo> infos = new ArrayList<>();
-      LogicalTypeId combined = null;
+      LogicalType combined = null;
       boolean unmappable = false;
       for (CatalogEntry entry : entries) {
         CatalogEntry.PropertyDefinition definition = definition(entry, name);
@@ -364,14 +364,17 @@ final class GraphPatternBinder {
           continue;
         }
         infos.add(new PropertyInfo(entry.oid().value(), true, primaryKey, definition.propertyId()));
-        LogicalTypeId type = mapType(definition);
-        if (type == null) {
-          unmappable = true;
+        LogicalType type = definition.type().type();
+        if (combined == null) {
+          combined = type;
+        } else if (isParameterized(combined) || isParameterized(type)) {
+          // Differing parameterized declarations have no common type here.
+          unmappable |= !combined.equals(type);
         } else {
-          combined = combined == null ? type : combineTypes(combined, type);
+          combined = LogicalType.of(combineTypes(combined.id(), type.id()));
         }
       }
-      LogicalType type = unmappable ? LogicalType.ANY : new LogicalType(combined);
+      LogicalType type = unmappable ? LogicalType.ANY : combined;
       properties.add(new PropertyExpression(name, uniqueName, parsedName, type, infos, null, span));
     }
     return properties;
@@ -386,12 +389,8 @@ final class GraphPatternBinder {
     return null;
   }
 
-  private static LogicalTypeId mapType(CatalogEntry.PropertyDefinition definition) {
-    try {
-      return LogicalType.fromSerialized(definition.type().identity()).id();
-    } catch (RuntimeException e) {
-      return null;
-    }
+  private static boolean isParameterized(LogicalType type) {
+    return type.extraTypeInfo() != LogicalType.None.NONE;
   }
 
   /** Native {@code LogicalTypeUtils::combineTypes} for two types without extra information. */

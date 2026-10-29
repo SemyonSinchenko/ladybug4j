@@ -12,6 +12,7 @@ import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureExce
 import io.github.semyonsinchenko.ladybug4j.parser.query.MatchClauseType;
 import io.github.semyonsinchenko.ladybug4j.planner.Planner;
 import java.util.List;
+import java.util.Optional;
 import org.junit.jupiter.api.Test;
 
 /** Unsupported plans fail before any plan is produced (task 3.6). */
@@ -30,18 +31,31 @@ class UnsupportedPlansTest {
         (BoundRegularQuery) PlannerFixtures.bind(PlannerFixtures.benchmarkQuery(1));
     NormalizedSingleQuery single = bound.singleQueries().getFirst();
     NormalizedQueryPart part = single.queryParts().getFirst();
-    BoundMatchClause match = part.readingClauses().getFirst();
+    BoundMatchClause match = (BoundMatchClause) part.readingClauses().getFirst();
     BoundMatchClause optional =
         new BoundMatchClause(match.collection(), match.predicate(), MatchClauseType.OPTIONAL_MATCH);
     BoundRegularQuery rewritten =
         new BoundRegularQuery(
             List.of(
                 new NormalizedSingleQuery(
-                    List.of(new NormalizedQueryPart(List.of(optional), part.projectionBody())),
+                    List.of(
+                        new NormalizedQueryPart(
+                            List.of(optional), part.projectionBody(), Optional.empty())),
                     single.statementResult())),
             bound.statementResult(),
             bound.dependencies());
     assertUnsupported("optional match", () -> Planner.plan(rewritten));
+  }
+
+  @Test
+  void aUnionIsRejectedAfterEverySingleQueryPlanned() {
+    BoundRegularQuery one =
+        (BoundRegularQuery) PlannerFixtures.bind("MATCH (a:Person) RETURN a.ID");
+    NormalizedSingleQuery single = one.singleQueries().getFirst();
+    BoundRegularQuery union =
+        new BoundRegularQuery(List.of(single, single), one.statementResult(), one.dependencies());
+    assertEquals(2, Planner.referenceGraphPlans(union).size(), "both single queries plan");
+    assertUnsupported("UNION", () -> Planner.plan(union));
   }
 
   @Test

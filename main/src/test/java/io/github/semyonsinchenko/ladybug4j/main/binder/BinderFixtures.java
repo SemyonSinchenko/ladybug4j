@@ -74,12 +74,31 @@ public final class BinderFixtures {
   /** A freshly decoded snapshot of one catalog fixture database. */
   @SuppressWarnings("unchecked")
   static CatalogSnapshot snapshot(String name) {
-    Path fixtures = repositoryRoot().resolve("fixtures/native-v47/catalog");
-    Map<String, Object> manifest =
-        (Map<String, Object>) MiniJson.parse(fixtures.resolve("catalog-manifest.json"));
     Map<String, Object> database =
-        (Map<String, Object>) ((Map<String, Object>) manifest.get("databases")).get(name);
-    Map<String, Object> header = (Map<String, Object>) database.get("header");
+        (Map<String, Object>) ((Map<String, Object>) catalogManifest().get("databases")).get(name);
+    return snapshot(name, (Map<String, Object>) database.get("header"));
+  }
+
+  /**
+   * The decoded catalog of {@code typed-decl-db}: node table {@code T} declaring a property of
+   * every parameterized type.
+   */
+  @SuppressWarnings("unchecked")
+  static CatalogSnapshot typedDeclSnapshot() {
+    Map<String, Object> record = (Map<String, Object>) catalogManifest().get("parameterizedTypes");
+    return snapshot(
+        String.valueOf(record.get("database")), (Map<String, Object>) record.get("header"));
+  }
+
+  @SuppressWarnings("unchecked")
+  private static Map<String, Object> catalogManifest() {
+    return (Map<String, Object>)
+        MiniJson.parse(
+            repositoryRoot().resolve("fixtures/native-v47/catalog/catalog-manifest.json"));
+  }
+
+  private static CatalogSnapshot snapshot(String name, Map<String, Object> header) {
+    Path fixtures = repositoryRoot().resolve("fixtures/native-v47/catalog");
     try {
       Path file = Files.createTempFile("ladybug4j-binder-" + name, ".lbdb");
       file.toFile().deleteOnExit();

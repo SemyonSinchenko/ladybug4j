@@ -50,7 +50,7 @@ class LogicalTypeTest {
     assertThrows(
         UnsupportedFormatException.class,
         () -> LogicalType.fromSerialized(new SerializedLogicalType(23, 2, 1)));
-    assertThrows(IllegalArgumentException.class, () -> new LogicalType(LogicalTypeId.LIST));
+    assertThrows(IllegalArgumentException.class, () -> LogicalType.of(LogicalTypeId.LIST));
     assertEquals("NODE", LogicalType.NODE.toString());
   }
 }

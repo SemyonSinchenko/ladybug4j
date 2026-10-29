@@ -11,6 +11,7 @@ import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.storage.StorageMetadata.VectorVersionMetadata;
 import io.github.semyonsinchenko.ladybug4j.storage.StorageMetadata.VersionInfoMetadata;
 import java.nio.file.Files;
@@ -29,7 +30,7 @@ class CsrPlaceholdersTest {
               LogicalTypeId.DECIMAL.nativeCode(),
               PhysicalTypeId.LIST.nativeCode(),
               SerializedLogicalType.CATEGORY_INTERNAL),
-          LogicalTypeFrame.ExtraTypeInfo.None.NONE);
+          LogicalType.decimal(18, 3));
 
   @Test
   void everyUnsupportedCsrOperationFailsWithTheStableDiagnostic(@TempDir Path tempDir) {

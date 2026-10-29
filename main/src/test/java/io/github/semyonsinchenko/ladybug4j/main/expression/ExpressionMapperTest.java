@@ -131,13 +131,13 @@ class ExpressionMapperTest {
     SourceSpan span = new SourceSpan(0, 3, 1, 0);
     PropertyExpression score =
         new PropertyExpression(
-            "score", "_0_n", "n", new LogicalType(LogicalTypeId.DOUBLE), List.of(), null, span);
+            "score", "_0_n", "n", LogicalType.of(LogicalTypeId.DOUBLE), List.of(), null, span);
     BoundExpression equals =
         new ScalarFunctionExpression(
             ExpressionType.EQUALS,
             doubleEquals,
             List.of(score, score),
-            new LogicalType(LogicalTypeId.BOOL),
+            LogicalType.of(LogicalTypeId.BOOL),
             true,
             null,
             span);

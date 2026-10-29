@@ -65,6 +65,16 @@ of it:
   - The catalog reader decodes these extra type infos from version-47 catalogs instead
     of rejecting them. Columns of these types stay unsupported for scanning and binding,
     and fail with the existing deterministic diagnostics.
+  - Database open validates the storage metadata of nested columns, as native writes it.
+    Once the catalog decodes, open reaches the nested column chunks. Those chunks store no
+    value pages of their own; their child chunks do. Open-time chunk validation recurses
+    into the list size, data, and offset chunks and the struct field chunks, and checks
+    each one against the declared type. A database with nested columns then opens, and
+    scanning those columns refuses with the stable unsupported diagnostic. Value decoding
+    stays in changes 78 and 79.
+  - Declared `u64` counts and lengths in catalog and storage-metadata frames are bounded
+    as unsigned values, so a count with its high bit set is rejected instead of passing
+    as a negative `long`.
   - Widths, physical-type derivation and support levels are still read from the
     contract surface. Logical and physical type IDs keep their values.
   - No edit to the human-owned contract files is expected. If one turns out to be
@@ -74,6 +84,9 @@ of it:
     - round-trip of every `ExtraTypeInfo` shape;
     - catalog decode of nested and DECIMAL column declarations from a small
       compatibility fixture;
+    - the same fixture opens, and each parameterized column refuses a scan before any
+      page read;
+    - synthetic malformed nested chunk metadata and high-bit counts are rejected;
     - binder rejection unchanged.
 - **Multi-part binder and planner structure, without new clauses.**
   - Binder:
@@ -111,10 +124,12 @@ None.
 
 ### Modified Capabilities
 - `storage/page-access`: shared file handles survive thread interrupts.
+- `storage/wal-read`: WAL inspection survives thread interrupts.
 - `processor/pipeline-runtime`: cancellation is cooperative and never interrupts
   storage reads.
 - `common/vector-memory` (logical types) and `catalog/native-metadata-read`: extra
   type information is represented and decoded.
+- `storage/native-node-scan`: nested column chunk metadata validates at open.
 - `binder/query-binding` and `planner/logical-query`: multi-part structure, scope save
   and restore, and correlation context. The supported surface is unchanged.
 
@@ -122,4 +137,6 @@ None.
 
 `storage`, `processor`, `common`, `catalog`, `binder` and `planner`. Support-matrix
 delta: no capability changes status. The catalog-level scope text of DECIMAL, LIST,
-ARRAY, STRUCT, MAP and UNION may change to say that their declarations decode.
+ARRAY, STRUCT, MAP and UNION may change to say that their declarations decode. The
+`NodeTable` scope text says that nested columns open but refuse scans. The unused
+`NestedTypes` placeholder and its `LBJ-catalog-nested-types` entry are removed.

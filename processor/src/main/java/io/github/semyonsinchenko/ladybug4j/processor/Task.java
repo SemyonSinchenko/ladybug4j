@@ -95,10 +95,12 @@ public final class Task {
         try {
           outcome = await(futures.get(i));
         } catch (ExecutionTimeoutException timeout) {
-          // The remaining workers are interrupted and abandoned, not waited for; the caller's
-          // scope closure reports their state, and shared-arena buffers reject later accesses.
+          // The remaining workers are abandoned, not waited for and never interrupted: an
+          // interrupt must not reach a storage read. Queued ones never start; running ones stop at
+          // their next cancellation check. The caller's scope closure reports their state, and
+          // shared-arena buffers reject later accesses.
           for (int j = i; j < futures.size(); j++) {
-            futures.get(j).cancel(true);
+            futures.get(j).cancel(false);
           }
           stuck = timeout;
           continue;

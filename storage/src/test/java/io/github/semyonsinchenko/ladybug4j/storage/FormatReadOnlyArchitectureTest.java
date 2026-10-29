@@ -10,7 +10,8 @@ import org.junit.jupiter.api.Test;
 
 /**
  * The format layer stays read-only and raw-address free: positioned reads are the supported page
- * source, and no mapped, writable, or unsafe native-file API is reachable from format code.
+ * source, and no mapped, writable, or unsafe native-file API is reachable from format code. The one
+ * FFM boundary, {@code NativeFile}, opens descriptors read-only and links no writing call.
  */
 class FormatReadOnlyArchitectureTest {
 
@@ -41,8 +42,33 @@ class FormatReadOnlyArchitectureTest {
         assertTrue(!source.contains(token), name + " references forbidden API: " + token);
       }
       if (name.equals("PageFile.java")) {
-        assertTrue(source.contains("StandardOpenOption.READ"), name + " opens read-only");
+        assertTrue(source.contains("NativeFile.open(path)"), name + " opens through NativeFile");
+        assertTrue(!source.contains("FileChannel"), name + " must not read through a FileChannel");
       }
+    }
+  }
+
+  /** Open flags and linked libc symbols of the only descriptor-owning class. */
+  @Test
+  void nativeFileOpensReadOnlyAndLinksNoWritingCall() throws IOException {
+    String source = find(Path.of("src", "main", "java"), "NativeFile.java");
+    assertTrue(source.contains("O_RDONLY | O_CLOEXEC"), "NativeFile opens read-only");
+    for (String token :
+        List.of(
+            "O_WRONLY",
+            "O_RDWR",
+            "O_CREAT",
+            "O_TRUNC",
+            "O_APPEND",
+            "\"write\"",
+            "\"pwrite\"",
+            "\"ftruncate\"",
+            "\"unlink\"",
+            "\"mmap\"",
+            "\"fcntl\"",
+            "address()",
+            "Unsafe")) {
+      assertTrue(!source.contains(token), "NativeFile references forbidden API: " + token);
     }
   }
 

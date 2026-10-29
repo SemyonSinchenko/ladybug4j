@@ -10,8 +10,11 @@ import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.TypeSupport;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
+import io.github.semyonsinchenko.ladybug4j.common.types.LogicalTypeUtils;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import java.util.EnumSet;
+import java.util.List;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 
@@ -82,12 +85,25 @@ class ColumnTypeSupportTest {
   }
 
   private static LogicalTypeFrame frame(int logical, int physical) {
-    LogicalTypeFrame.ExtraTypeInfo extra =
-        logical == LogicalTypeId.DECIMAL.nativeCode()
-            ? new LogicalTypeFrame.ExtraTypeInfo.DecimalOpaque(18, 2)
-            : LogicalTypeFrame.ExtraTypeInfo.None.NONE;
-    return new LogicalTypeFrame(
-        new SerializedLogicalType(logical, physical, SerializedLogicalType.CATEGORY_INTERNAL),
-        extra);
+    SerializedLogicalType identity =
+        new SerializedLogicalType(logical, physical, SerializedLogicalType.CATEGORY_INTERNAL);
+    return new LogicalTypeFrame(identity, sampleType(LogicalTypeUtils.logicalByCode(logical)));
+  }
+
+  /** A representative declared type of {@code id}, with extra information where it needs it. */
+  private static LogicalType sampleType(LogicalTypeId id) {
+    List<LogicalType.StructField> fields =
+        List.of(new LogicalType.StructField("a", LogicalType.INT64));
+    return switch (id) {
+      case DECIMAL -> LogicalType.decimal(18, 2);
+      case LIST -> LogicalType.list(LogicalType.INT64);
+      case ARRAY -> LogicalType.array(LogicalType.INT64, 2);
+      case STRUCT -> LogicalType.struct(fields);
+      case MAP -> LogicalType.map(LogicalType.STRING, LogicalType.INT64);
+      case UNION -> LogicalType.union(fields);
+      case RECURSIVE_REL ->
+          LogicalType.withExtraTypeInfo(id, new LogicalType.StructTypeInfo(List.of()));
+      default -> LogicalType.of(id);
+    };
   }
 }

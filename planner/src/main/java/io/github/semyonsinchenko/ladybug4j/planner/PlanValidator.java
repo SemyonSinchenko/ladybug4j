@@ -10,6 +10,7 @@ import io.github.semyonsinchenko.ladybug4j.binder.BoundMatchClause;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundStatement;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundStatementResult;
 import io.github.semyonsinchenko.ladybug4j.binder.NormalizedQueryPart;
+import io.github.semyonsinchenko.ladybug4j.binder.NormalizedSingleQuery;
 import io.github.semyonsinchenko.ladybug4j.binder.QueryGraph;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ExpressionType;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Accumulate;
@@ -128,14 +129,19 @@ public final class PlanValidator {
    *     unsupported statement shape or a representable but unsupported plan kind
    */
   public static void validate(LogicalPlan plan, BoundStatement statement, Checkpoint checkpoint) {
-    validate(plan, Planner.singlePart(statement), checkpoint);
+    List<NormalizedSingleQuery> singles = Planner.supportedQuery(statement).singleQueries();
+    if (singles.size() != 1) {
+      throw UnsupportedPlans.reject("UNION");
+    }
+    validate(plan, singles.getFirst(), checkpoint);
   }
 
-  static void validate(LogicalPlan plan, NormalizedQueryPart part, Checkpoint checkpoint) {
+  /** Validates the plan of one single query, over every part. */
+  static void validate(LogicalPlan plan, NormalizedSingleQuery single, Checkpoint checkpoint) {
     validateOperators(plan, checkpoint);
     List<EmptyResult> emptyResults = new ArrayList<>();
     collectEmptyResults(plan.root(), emptyResults);
-    Map<String, List<PropertyExpression>> properties = PropertyCollector.collect(part);
+    Map<String, List<PropertyExpression>> properties = PropertyCollector.collect(single);
     List<BoundExpression> expectedConjuncts = new ArrayList<>();
     List<BoundExpression> replacedConjuncts = new ArrayList<>();
     Set<String> replacedVariables = new HashSet<>();
@@ -143,7 +149,7 @@ public final class PlanValidator {
     boolean rewrite = checkpoint.allowsRewriteShape();
     try {
       Set<EmptyResult> standing = Collections.newSetFromMap(new IdentityHashMap<>());
-      for (BoundMatchClause clause : part.readingClauses()) {
+      for (BoundMatchClause clause : Planner.matchClauses(single)) {
         List<BoundExpression> clauseConjuncts = new ArrayList<>();
         clause.predicate().ifPresent(p -> clauseConjuncts.addAll(PropertyCollector.splitOnAnd(p)));
         boolean foldsEmpty = rewrite && foldsEmpty(clauseConjuncts);
@@ -166,6 +172,9 @@ public final class PlanValidator {
           }
         }
         expectedConjuncts.addAll(clauseConjuncts);
+      }
+      for (NormalizedQueryPart part : single.queryParts()) {
+        part.projectionBodyPredicate().ifPresent(expectedConjuncts::add);
       }
       if (standing.size() != emptyResults.size()) {
         throw new PlannerInvariantException(

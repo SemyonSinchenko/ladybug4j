@@ -200,6 +200,16 @@
       },
       {
         "area": "binder",
+        "contract": "BoundReadingClause",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-binder-bound-reading-clause",
+        "ownership": [
+          "IMMUTABLE_PLAN"
+        ],
+        "supportedScope": "sealed over BoundMatchClause, dispatched exhaustively by every consumer"
+      },
+      {
+        "area": "binder",
         "contract": "BoundRegularQuery",
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-binder-bound-regular-query",
@@ -254,7 +264,7 @@
         "ownership": [
           "IMMUTABLE_PLAN"
         ],
-        "supportedScope": "merged MATCH clause and the RETURN projection body"
+        "supportedScope": "reading clauses, the projection body, and the optional projection-body predicate of one part; the binder produces one part with merged MATCH clauses, closed by RETURN, and no predicate"
       },
       {
         "area": "binder",
@@ -415,7 +425,7 @@
         "ownership": [
           "IMMUTABLE_PLAN"
         ],
-        "supportedScope": "v0.21.1 version-47 type frames for the benchmark types INT64, STRING, DATE, and TIMESTAMP (value-unsupported) plus bounded decimal extras; nested, UDT, and extension frames reject through the stable placeholders"
+        "supportedScope": "v0.21.1 version-47 type frames of every internal type, including the parameterized DECIMAL, LIST, ARRAY, STRUCT, MAP, and UNION declarations decoded recursively into common LogicalType with counts, name lengths, and a nesting depth of 32 bounded before use; declarations only, their columns stay unsupported for scanning and binding; UDT and extension frames reject through the stable placeholder"
       },
       {
         "area": "catalog",
@@ -427,21 +437,13 @@
       },
       {
         "area": "catalog",
-        "contract": "NestedTypes",
-        "status": "PLACEHOLDER",
-        "diagnosticId": "LBJ-catalog-nested-types",
-        "ownership": [],
-        "supportedScope": ""
-      },
-      {
-        "area": "catalog",
         "contract": "ParsedExpression",
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-catalog-parsed-expression",
         "ownership": [
           "IMMUTABLE_PLAN"
         ],
-        "supportedScope": "unevaluated default-expression frames: literal, variable, property, function, and case variants consumed or preserved as bounded metadata; never evaluated"
+        "supportedScope": "unevaluated default-expression frames: literal, variable, property, function, and case variants consumed or preserved as bounded metadata, with list, array, and struct literal bodies consumed structurally and kept opaque; never evaluated"
       },
       {
         "area": "catalog",
@@ -735,7 +737,7 @@
         "ownership": [
           "IMMUTABLE_PLAN"
         ],
-        "supportedScope": "v0.21.1 logical types without extra type info; benchmark expression types INTERNAL_ID, INT64, STRING, DATE, and BOOL; serialized identities map with nested, decimal, and user-defined types rejected"
+        "supportedScope": "v0.21.1 logical types with native extra type info: decimal precision and scale, list and map children, array child and size, and struct, union, node, and rel fields, with maps and unions in native layout; structural identity with cached hashes, native type names, and physical types from the contract, decimals by precision; expression types INTERNAL_ID, INT64, STRING, DATE, and BOOL; parameterized types are declarations only"
       },
       {
         "area": "common",
@@ -3432,6 +3434,16 @@
       },
       {
         "area": "storage",
+        "contract": "NativeFile",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-storage-native-file",
+        "ownership": [
+          "EXECUTION_GLOBAL"
+        ],
+        "supportedScope": "one read-only O_CLOEXEC descriptor per file, opened once and closed once, read with positional pread through FFM; a thread interrupt never closes it, reads leave the interrupt status untouched, EINTR retries are bounded, and a JVM without native access fails at open with a diagnostic"
+      },
+      {
+        "area": "storage",
         "contract": "NodeGroup",
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-storage-node-group",
@@ -3469,7 +3481,7 @@
           "EXECUTION_GLOBAL",
           "WORKER_LOCAL"
         ],
-        "supportedScope": "projected, visibility-aware node-column scans of clean v0.21.1 files: INT64/DATE/BOOL/STRING plus other fixed-width bodies under uncompressed, constant, integer bit-packing, and boolean bit-packing codecs, STRING only as single-segment dictionary chunks; no writes, local storage, transaction-local rows, nested columns, CSR rows, or index page content; IndexStore provides lazy read-only index lookups over the same tables"
+        "supportedScope": "projected, visibility-aware node-column scans of clean v0.21.1 files: INT64/DATE/BOOL/STRING plus other fixed-width bodies under uncompressed, constant, integer bit-packing, and boolean bit-packing codecs, STRING only as single-segment dictionary chunks; LIST, ARRAY, and STRUCT columns (MAP and UNION included) open with every nested child chunk validated against the declared type but refuse scans; no writes, local storage, transaction-local rows, CSR rows, or index page content; IndexStore provides lazy read-only index lookups over the same tables"
       },
       {
         "area": "storage",

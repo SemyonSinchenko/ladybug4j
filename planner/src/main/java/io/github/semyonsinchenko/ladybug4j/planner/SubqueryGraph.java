@@ -72,6 +72,16 @@ record SubqueryGraph(QueryGraphContext context, long nodes, long rels)
     return new SubqueryGraph(context, 0, 0);
   }
 
+  /** The subgraph of every node and relationship of the context's query graph. */
+  static SubqueryGraph full(QueryGraphContext context) {
+    int nodes = context.graph().nodes().size();
+    int rels = context.graph().rels().size();
+    return new SubqueryGraph(
+        context,
+        nodes == 0 ? 0 : -1L >>> (Long.SIZE - nodes),
+        rels == 0 ? 0 : -1L >>> (Long.SIZE - rels));
+  }
+
   SubqueryGraph withNode(int pos) {
     return new SubqueryGraph(context, nodes | (1L << pos), rels);
   }

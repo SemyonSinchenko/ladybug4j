@@ -5,36 +5,35 @@ import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import io.github.semyonsinchenko.ladybug4j.common.support.PlatformSupport;
 import java.io.IOException;
 import java.nio.ByteBuffer;
-import java.nio.channels.FileChannel;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.List;
 
 /**
  * A read-only positioned source over one page-structured database file, mirroring native read-only
- * file access for storage files. The source owns the file channel; page bytes reach callers only
- * through a {@link Lease} whose range was validated against the file bounds at lease time, and
- * every page read is a positioned bounded copy into caller memory.
+ * file access for storage files. The source owns one {@link NativeFile} descriptor for its whole
+ * life, so a thread interrupt never closes it; page bytes reach callers only through a {@link
+ * Lease} whose range was validated against the file bounds at lease time, and every page read is a
+ * positioned bounded copy into caller memory.
  *
  * <p>Ownership follows the project lease contract: {@link #close()} is idempotent, rejects new
- * leases, and defers the physical channel close until every outstanding lease closes; lease close
- * is idempotent; and a close that defers over outstanding leases records a leak report. The
+ * leases, and defers the physical descriptor close until every outstanding lease closes; lease
+ * close is idempotent; and a close that defers over outstanding leases records a leak report. The
  * source's lease accounting (lease, lease close, source close, leak reports) is synchronized, so
  * several workers may lease and read pages concurrently, as shared read-only indexes do; positioned
- * channel reads need no shared position. A single lease belongs to one owner; its page reads are
- * safe from several threads while it is open, as the page cache's misses are.
+ * {@code pread} calls need no shared position. A single lease belongs to one owner; its page reads
+ * are safe from several threads while it is open, as the page cache's misses are.
  *
- * <p>Lifetime: the source owns the channel ({@code DURABLE} file, {@code EXECUTION_GLOBAL} handle).
- * Parse leases live inside one parse ({@code BATCH_LOCAL}); the whole-file lease of the database's
- * {@link BufferManager} lives as long as that cache ({@code EXECUTION_GLOBAL}). Every lease must
- * close before the file is released.
+ * <p>Lifetime: the source owns the descriptor ({@code DURABLE} file, {@code EXECUTION_GLOBAL}
+ * handle). Parse leases live inside one parse ({@code BATCH_LOCAL}); the whole-file lease of the
+ * database's {@link BufferManager} lives as long as that cache ({@code EXECUTION_GLOBAL}). Every
+ * lease must close before the file is released.
  */
 public final class PageFile implements AutoCloseable {
 
   private final Path path;
-  private final FileChannel channel;
+  private final NativeFile file;
   private final long fileSizeBytes;
   private final long filePageCount;
   private final List<String> leakReports = new ArrayList<>();
@@ -42,9 +41,9 @@ public final class PageFile implements AutoCloseable {
   private int outstandingLeases;
   private long snapshotChecks;
 
-  private PageFile(Path path, FileChannel channel, long fileSizeBytes) {
+  private PageFile(Path path, NativeFile file, long fileSizeBytes) {
     this.path = path;
-    this.channel = channel;
+    this.file = file;
     this.fileSizeBytes = fileSizeBytes;
     this.filePageCount = fileSizeBytes / NativeFormat.PAGE_SIZE;
   }
@@ -55,29 +54,27 @@ public final class PageFile implements AutoCloseable {
    * database file.
    *
    * @throws PendingWalArtifacts.PendingArtifactException when a WAL or shadow sibling exists; the
-   *     channel is never opened
+   *     descriptor is never opened
    * @throws FormatException when the file cannot be read or is not page-structured
    */
   public static PageFile open(Path path) {
     PlatformSupport.requireSupported();
     PendingWalArtifacts.requireClean(path);
-    FileChannel channel;
-    long size;
+    NativeFile file;
     try {
-      channel = FileChannel.open(path, StandardOpenOption.READ);
-      size = channel.size();
+      file = NativeFile.open(path);
     } catch (NoSuchFileException e) {
       throw new FormatException("database file does not exist", e);
     } catch (IOException e) {
       throw new FormatException("database file cannot be opened read-only", e);
     }
+    long size = file.sizeBytes();
     if (size <= 0 || size % NativeFormat.PAGE_SIZE != 0) {
       try {
-        channel.close();
+        file.close();
       } catch (IOException e) {
         System.err.println(
-            "ladybug4j: page source open failed and channel close failed: "
-                + e.getClass().getSimpleName());
+            "ladybug4j: page source open failed and descriptor close failed: " + e.getMessage());
       }
       throw new FormatException(
           "file is not a page-structured database file: size "
@@ -85,7 +82,7 @@ public final class PageFile implements AutoCloseable {
               + " is not a non-empty multiple of "
               + NativeFormat.PAGE_SIZE);
     }
-    return new PageFile(path, channel, size);
+    return new PageFile(path, file, size);
   }
 
   /** The path this source was opened from, for open-boundary guards such as pending artifacts. */
@@ -174,7 +171,7 @@ public final class PageFile implements AutoCloseable {
     }
     closed = true;
     if (outstandingLeases == 0) {
-      closeChannel();
+      closeFile();
     } else {
       leakReports.add(
           "closed with "
@@ -207,21 +204,21 @@ public final class PageFile implements AutoCloseable {
   private synchronized void releaseLease() {
     outstandingLeases--;
     if (closed && outstandingLeases == 0) {
-      closeChannel();
+      closeFile();
     }
   }
 
-  private void closeChannel() {
+  private void closeFile() {
     try {
-      channel.close();
+      file.close();
     } catch (IOException e) {
-      leakReports.add("channel close failed: " + e.getClass().getSimpleName());
+      leakReports.add("descriptor close failed: " + e.getMessage());
     }
   }
 
   /**
    * The authority for one validated bounded page range. Page reads are positioned bounded copies; a
-   * lease never exposes the channel or the file system.
+   * lease never exposes the descriptor or the file system.
    */
   public final class Lease implements AutoCloseable {
 
@@ -253,16 +250,37 @@ public final class PageFile implements AutoCloseable {
       if (destOffset < 0 || destOffset > dest.length - NativeFormat.PAGE_SIZE) {
         throw new FormatException("destination holds no room for one page at offset " + destOffset);
       }
-      readPage(indexWithinLease, ByteBuffer.wrap(dest, destOffset, NativeFormat.PAGE_SIZE));
+      long fileOffset = pageFileOffset(indexWithinLease);
+      long read;
+      try {
+        read = file.read(dest, destOffset, NativeFormat.PAGE_SIZE, fileOffset);
+      } catch (IOException e) {
+        throw new FormatException("page read failed at file offset " + fileOffset, e);
+      }
+      requireWholePage(read, fileOffset);
     }
 
     /**
-     * Reads one leased page into the {@value NativeFormat#PAGE_SIZE} bytes remaining in {@code
-     * dest}, which may be a reused direct buffer over governed native frame memory. Takes no
-     * monitor: positioned channel reads share no position, and the lease range was validated when
-     * the lease was granted.
+     * Reads one leased page into the {@value NativeFormat#PAGE_SIZE} bytes remaining in the direct
+     * buffer {@code dest}, which may be a reused buffer over governed native frame memory. Takes no
+     * monitor: positioned reads share no position, and the lease range was validated when the lease
+     * was granted.
      */
     public void readPage(int indexWithinLease, ByteBuffer dest) {
+      if (dest.remaining() != NativeFormat.PAGE_SIZE) {
+        throw new FormatException("destination holds " + dest.remaining() + " bytes, not one page");
+      }
+      long fileOffset = pageFileOffset(indexWithinLease);
+      long read;
+      try {
+        read = file.read(dest, fileOffset);
+      } catch (IOException e) {
+        throw new FormatException("page read failed at file offset " + fileOffset, e);
+      }
+      requireWholePage(read, fileOffset);
+    }
+
+    private long pageFileOffset(int indexWithinLease) {
       if (leaseClosed) {
         throw new FormatException("page lease is closed");
       }
@@ -270,41 +288,26 @@ public final class PageFile implements AutoCloseable {
         throw new FormatException(
             "page index " + indexWithinLease + " leaves the leased range " + range);
       }
-      if (dest.remaining() != NativeFormat.PAGE_SIZE) {
-        throw new FormatException("destination holds " + dest.remaining() + " bytes, not one page");
-      }
       long fileOffset =
           (long) range.startPageIdx() * NativeFormat.PAGE_SIZE
               + (long) indexWithinLease * NativeFormat.PAGE_SIZE;
-      try {
-        long expectedEnd = fileOffset + NativeFormat.PAGE_SIZE;
-        if (expectedEnd > fileSizeBytes) {
-          throw new FormatException(
-              "page read [" + fileOffset + ", " + expectedEnd + ") leaves the file");
-        }
-        int totalRead = 0;
-        while (dest.hasRemaining()) {
-          int read = channel.read(dest, fileOffset + totalRead);
-          if (read < 0) {
-            break;
-          }
-          if (read == 0) {
-            throw new FormatException(
-                "page read made no progress after " + totalRead + " bytes at offset " + fileOffset);
-          }
-          totalRead += read;
-        }
-        if (totalRead != NativeFormat.PAGE_SIZE) {
-          throw new FormatException(
-              "short page read: "
-                  + totalRead
-                  + " of "
-                  + NativeFormat.PAGE_SIZE
-                  + " bytes at offset "
-                  + fileOffset);
-        }
-      } catch (IOException e) {
-        throw new FormatException("page read failed at file offset " + fileOffset, e);
+      long expectedEnd = fileOffset + NativeFormat.PAGE_SIZE;
+      if (expectedEnd > fileSizeBytes) {
+        throw new FormatException(
+            "page read [" + fileOffset + ", " + expectedEnd + ") leaves the file");
+      }
+      return fileOffset;
+    }
+
+    private static void requireWholePage(long read, long fileOffset) {
+      if (read != NativeFormat.PAGE_SIZE) {
+        throw new FormatException(
+            "short page read: "
+                + read
+                + " of "
+                + NativeFormat.PAGE_SIZE
+                + " bytes at offset "
+                + fileOffset);
       }
     }
 

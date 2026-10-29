@@ -169,7 +169,7 @@ final class ExpressionBinder {
     if (!overload.isImplemented() && !allNull) {
       UnsupportedTypes.reject(type + " over " + combined + ": " + renderCall(type, children));
     }
-    LogicalType target = new LogicalType(combined);
+    LogicalType target = LogicalType.of(combined);
     List<BoundExpression> casted = new ArrayList<>();
     boolean nullable = false;
     for (BoundExpression child : children) {
@@ -254,7 +254,7 @@ final class ExpressionBinder {
     }
     List<BoundExpression> casted = new ArrayList<>();
     for (int i = 0; i < children.size(); i++) {
-      casted.add(implicitCast(children.get(i), new LogicalType(overload.parameterTypes().get(i))));
+      casted.add(implicitCast(children.get(i), LogicalType.of(overload.parameterTypes().get(i))));
     }
     if (overload.scalarImplementation() == ScalarImplementation.TO_DATE
         && !(casted.get(0) instanceof LiteralExpression)) {
@@ -264,7 +264,7 @@ final class ExpressionBinder {
         ExpressionType.FUNCTION,
         overload,
         casted,
-        new LogicalType(overload.returnType()),
+        LogicalType.of(overload.returnType()),
         nullable(overload, casted),
         null,
         parsed.span());
@@ -367,7 +367,12 @@ final class ExpressionBinder {
     for (PropertyExpression property : properties) {
       if (io.github.semyonsinchenko.ladybug4j.catalog.CatalogNames.equal(
           property.propertyName(), propertyName)) {
-        if (property.type().id() == LogicalTypeId.ANY) {
+        LogicalType type = property.type();
+        // Differing declarations (ANY) and parameterized types the contract does not query, such
+        // as DECIMAL(18, 3) or INT64[], are rejected at their first use.
+        if (type.id() == LogicalTypeId.ANY
+            || (type.extraTypeInfo() != LogicalType.None.NONE
+                && type.id().support() != TypeSupport.QUERY)) {
           UnsupportedTypes.reject("property " + property.renderInternal() + " of nested type");
         }
         return property.at(span);

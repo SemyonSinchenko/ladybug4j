@@ -14,7 +14,8 @@ import java.util.Optional;
 public record BoundMatchClause(
     QueryGraphCollection collection,
     Optional<BoundExpression> predicate,
-    MatchClauseType matchClauseType) {
+    MatchClauseType matchClauseType)
+    implements BoundReadingClause {
 
   public BoundMatchClause {
     Objects.requireNonNull(collection, "collection");
