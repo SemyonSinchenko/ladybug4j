@@ -149,6 +149,20 @@ def support_matrix() -> dict:
     return json.loads(path.read_text())
 
 
+def runtime_dependencies() -> dict:
+    """The committed runtime dependency allowlist and fat-jar size budget."""
+    path = REPO / "runtime-dependencies.json"
+    if not path.is_file():
+        print("FAIL: runtime-dependencies.json is missing")
+        raise SystemExit(1)
+    allowlist = json.loads(path.read_text())
+    return {
+        "source": "runtime-dependencies.json",
+        "fat-jar-budget-bytes": allowlist["fat-jar-budget-bytes"],
+        "artifacts": allowlist["artifacts"],
+    }
+
+
 def build_manifest() -> dict:
     return {
         "schema": "ladybug4j.build-manifest/1",
@@ -166,6 +180,7 @@ def build_manifest() -> dict:
         "spike": SPIKE_OUTCOME,
         "index-fixtures": index_fixtures(),
         "support-matrix": support_matrix(),
+        "runtime-dependencies": runtime_dependencies(),
     }
 
 

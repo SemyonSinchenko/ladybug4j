@@ -30,6 +30,15 @@ class LadybugJvmPlugin : Plugin<Project> {
             .getByType<VersionCatalogsExtension>()
             .named("libs")
 
+        // Applied to every configuration, test classpaths included, so the whole suite proves
+        // these Arrow transitives are unneeded.
+        project.configurations.configureEach {
+            // Only Arrow's ObjectMapperFactory (JSON rendering in ValueVector.toString) needs it.
+            exclude(mapOf("group" to "com.fasterxml.jackson.datatype", "module" to "jackson-datatype-jsr310"))
+            // Only Arrow's JsonFileReader/JsonFileWriter (JSON integration format) need it.
+            exclude(mapOf("group" to "commons-codec", "module" to "commons-codec"))
+        }
+
         project.dependencies {
             add("testImplementation", libs.findLibrary("junit-jupiter").get())
             add("testRuntimeOnly", libs.findLibrary("junit-platform-launcher").get())

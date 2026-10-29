@@ -12,6 +12,13 @@ dependencies {
     implementation(libs.antlr4.runtime)
 }
 
+// The antlr plugin makes `api` extend `antlr`, which leaks the whole ANTLR tool (ST4, the
+// ANTLR 3 runtime, ICU4J, treelayout) onto every consumer's runtime classpath. Generation
+// resolves the `antlr` configuration directly; at runtime only antlr4-runtime is needed.
+configurations.named("api") {
+    setExtendsFrom(extendsFrom.filterNot { it.name == "antlr" })
+}
+
 sourceSets.named("main") {
     antlr {
         // Same directory layout as the upstream native tree.

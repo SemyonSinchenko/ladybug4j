@@ -1,11 +1,14 @@
 package io.github.semyonsinchenko.ladybug4j.main;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
@@ -30,13 +33,51 @@ class StartupValidatorTest {
   }
 
   @Test
-  void missingVectorModuleNamesTheModule() {
-    // The test JVM runs with --add-modules jdk.incubator.vector, so the
-    // positive case is covered by supportedHostPassesAllRequirements; here
-    // we pin the diagnostic contract of the failure type itself.
-    StartupValidator.StartupFailure failure =
-        new StartupValidator.StartupFailure("missing required module jdk.incubator.vector");
-    assertTrue(failure.getMessage().contains("jdk.incubator.vector"));
+  void everyPresentAndMissingOptionCombinationIsReportedInListOrder() {
+    for (int mask = 0; mask < 8; mask++) {
+      boolean vectorModule = (mask & 1) != 0;
+      boolean nativeAccess = (mask & 2) != 0;
+      boolean nioOpened = (mask & 4) != 0;
+      List<String> expected = new ArrayList<>();
+      if (!vectorModule) {
+        expected.add("--add-modules jdk.incubator.vector");
+      }
+      if (!nativeAccess) {
+        expected.add("--enable-native-access=ALL-UNNAMED");
+      }
+      if (!nioOpened) {
+        expected.add("--add-opens=java.base/java.nio=ALL-UNNAMED");
+      }
+      assertEquals(
+          expected,
+          StartupValidator.missingJvmOptions(vectorModule, nativeAccess, nioOpened),
+          "mask " + mask);
+      if (expected.isEmpty()) {
+        assertDoesNotThrow(() -> StartupValidator.validateJvmOptions(true, true, true));
+      } else {
+        StartupValidator.StartupFailure failure =
+            assertThrows(
+                StartupValidator.StartupFailure.class,
+                () -> StartupValidator.validateJvmOptions(vectorModule, nativeAccess, nioOpened));
+        assertEquals(
+            "missing required JVM options: "
+                + String.join(", ", expected)
+                + "; start the JVM with "
+                + String.join(" ", expected),
+            failure.getMessage(),
+            "mask " + mask);
+      }
+    }
+  }
+
+  @Test
+  void allMissingListsTheRequiredOptionsInOrder() {
+    assertEquals(RequiredJvmOptions.all(), StartupValidator.missingJvmOptions(false, false, false));
+  }
+
+  @Test
+  void testJvmCarriesEveryRequiredOption() {
+    assertDoesNotThrow(() -> StartupValidator.validateJvmOptions());
   }
 
   @Test

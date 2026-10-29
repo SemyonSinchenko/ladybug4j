@@ -5,10 +5,8 @@
 com.fasterxml.jackson.core:jackson-annotations:2.21=runtimeClasspath,testRuntimeClasspath
 com.fasterxml.jackson.core:jackson-core:2.21.0=runtimeClasspath,testRuntimeClasspath
 com.fasterxml.jackson.core:jackson-databind:2.21.0=runtimeClasspath,testRuntimeClasspath
-com.fasterxml.jackson.datatype:jackson-datatype-jsr310:2.21.0=runtimeClasspath,testRuntimeClasspath
 com.fasterxml.jackson:jackson-bom:2.21.0=runtimeClasspath,testRuntimeClasspath
 com.google.flatbuffers:flatbuffers-java:25.2.10=runtimeClasspath,testRuntimeClasspath
-commons-codec:commons-codec:1.21.0=runtimeClasspath,testRuntimeClasspath
 org.apache.arrow:arrow-format:19.0.0=runtimeClasspath,testRuntimeClasspath
 org.apache.arrow:arrow-memory-core:19.0.0=runtimeClasspath,testRuntimeClasspath
 org.apache.arrow:arrow-memory-unsafe:19.0.0=runtimeClasspath,testRuntimeClasspath

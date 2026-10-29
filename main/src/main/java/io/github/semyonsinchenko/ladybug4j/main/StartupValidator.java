@@ -3,6 +3,8 @@ package io.github.semyonsinchenko.ladybug4j.main;
 import io.github.semyonsinchenko.ladybug4j.common.support.PlatformSupport;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedPlatformException;
 import java.nio.ByteOrder;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * Fails startup with a named-requirement diagnostic when a mandatory module or platform requirement
@@ -16,10 +18,10 @@ public final class StartupValidator {
 
   private StartupValidator() {}
 
-  /** Validates every mandatory module and platform requirement. */
+  /** Validates every mandatory module, JVM option, and platform requirement. */
   public static void validate() {
     validateJavaVersion();
-    validateVectorModule();
+    validateJvmOptions();
     validatePlatform();
   }
 
@@ -32,13 +34,44 @@ public final class StartupValidator {
     }
   }
 
-  /** Fails when the incubator vector module is not resolved in the boot layer. */
-  public static void validateVectorModule() {
-    if (ModuleLayer.boot().findModule("jdk.incubator.vector").isEmpty()) {
+  /**
+   * Fails when any {@link RequiredJvmOptions required JVM option} is absent, naming every missing
+   * option in list order in one diagnostic.
+   */
+  public static void validateJvmOptions() {
+    Module self = StartupValidator.class.getModule();
+    validateJvmOptions(
+        ModuleLayer.boot().findModule("jdk.incubator.vector").isPresent(),
+        self.isNativeAccessEnabled(),
+        Object.class.getModule().isOpen("java.nio", self));
+  }
+
+  /** Decision half of {@link #validateJvmOptions()}, taking the probed facts. */
+  static void validateJvmOptions(boolean vectorModule, boolean nativeAccess, boolean nioOpened) {
+    List<String> missing = missingJvmOptions(vectorModule, nativeAccess, nioOpened);
+    if (!missing.isEmpty()) {
       throw new StartupFailure(
-          "missing required module jdk.incubator.vector; "
-              + "start the JVM with --add-modules jdk.incubator.vector");
+          "missing required JVM options: "
+              + String.join(", ", missing)
+              + "; start the JVM with "
+              + String.join(" ", missing));
     }
+  }
+
+  /** Missing options in {@link RequiredJvmOptions#all()} order. */
+  static List<String> missingJvmOptions(
+      boolean vectorModule, boolean nativeAccess, boolean nioOpened) {
+    List<String> missing = new ArrayList<>();
+    if (!vectorModule) {
+      missing.add(RequiredJvmOptions.VECTOR_MODULE);
+    }
+    if (!nativeAccess) {
+      missing.add(RequiredJvmOptions.NATIVE_ACCESS);
+    }
+    if (!nioOpened) {
+      missing.add(RequiredJvmOptions.NIO_OPENING);
+    }
+    return missing;
   }
 
   /**

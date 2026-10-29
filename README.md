@@ -62,6 +62,7 @@ requirements installation is intentionally empty. After this, builds run offline
 | Committed fixture verification | `./gradlew :benchmark:compatibilityFixtures` |
 | Native oracle differential run | `./gradlew :benchmark:differentialTest` |
 | Launcher distribution | `./gradlew installShellDist` (zip: `./gradlew assemble`) |
+| Self-contained jar | `./gradlew :main:fatJar` → `main/build/libs/ladybug4j-<version>-all.jar`; run with `java --add-modules jdk.incubator.vector -jar <jar>` |
 | Build manifest | `./gradlew generateBuildManifest` |
 | JMH microbenchmarks | `./gradlew jmh -Ppreset=smoke [-Pinclude=<regex>] [-Pjfr=true]`; results in `build/perf/<timestamp>-jmh/` (`-Ppreset=full` is maintainer-run) |
 | Single-query profile | `./gradlew :benchmark:profileQuery -Pdb=<path> -Pquery=<text\|@file> [-Pcodegen=interpreted\|eager\|tiered] [-Pwarmups=<n>]`; results in `build/perf/<timestamp>-profile/` |

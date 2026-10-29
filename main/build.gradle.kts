@@ -48,10 +48,10 @@ val writeSupportMatrix = tasks.register<JavaExec>("writeSupportMatrix") {
     args(layout.projectDirectory.file("../support-matrix.json").asFile.absolutePath)
 }
 
-// NativeProcessGateTest scans the compiled main, test, and test-fixture classes of every Java
+// NativeProcessGateTest scans the compiled main, test, test-fixture, and smoke classes of every Java
 // subproject. Resolved lazily so every project is configured; only source sets with Java
 // sources are listed, so a listed directory that is missing at test time is a real gap.
-val scannedSourceSets = setOf("main", "test", "testFixtures")
+val scannedSourceSets = setOf("main", "test", "testFixtures", "smoke")
 val scannedClassDirs = provider {
     rootProject.subprojects
         .filter { it.pluginManager.hasPlugin("java") }
@@ -113,3 +113,294 @@ tasks.named<Test>("test") {
     // SupportMatrixTest compares the generator output with the committed matrix byte for byte.
     inputs.file(rootProject.layout.projectDirectory.file("support-matrix.json"))
 }
+
+// runtime-dependencies.json at the repository root is the reviewed list of every external
+// artifact allowed on this runtime classpath; the allowlist check, the fat jar's license
+// packing, and the build manifest all read it. Platform components such as jackson-bom
+// contribute no artifact and are not listed.
+val runtimeDependenciesFile = rootProject.layout.projectDirectory.file("runtime-dependencies.json").asFile
+val runtimeArtifacts = configurations.named("runtimeClasspath").map { it.incoming.artifacts }
+
+data class RuntimeArtifact(val module: String, val version: String, val file: File)
+
+fun resolvedRuntimeArtifacts(): List<RuntimeArtifact> =
+    runtimeArtifacts.get().artifacts.mapNotNull { artifact ->
+        val id = artifact.id.componentIdentifier
+        if (id is org.gradle.api.artifacts.component.ModuleComponentIdentifier) {
+            RuntimeArtifact("${id.group}:${id.module}", id.version, artifact.file)
+        } else {
+            null
+        }
+    }
+
+@Suppress("UNCHECKED_CAST")
+fun runtimeAllowlist(): Map<String, Any?> =
+    groovy.json.JsonSlurper().parse(runtimeDependenciesFile) as Map<String, Any?>
+
+@Suppress("UNCHECKED_CAST")
+fun allowlistEntries(): List<Map<String, Any?>> = runtimeAllowlist()["artifacts"] as List<Map<String, Any?>>
+
+tasks.register("checkRuntimeDependencies") {
+    group = "verification"
+    description = "Fails when the resolved runtime artifacts differ from runtime-dependencies.json."
+    inputs.file(runtimeDependenciesFile)
+    inputs.files(configurations.named("runtimeClasspath")).withPropertyName("runtimeClasspath")
+    doLast {
+        val resolved = resolvedRuntimeArtifacts().associateBy { it.module }
+        val entries = allowlistEntries()
+        val offenders = mutableListOf<String>()
+        val modules = entries.map { it["module"] as String? ?: "" }
+        if (modules != modules.sorted()) {
+            offenders += "entries are not sorted by module"
+        }
+        val listed = mutableSetOf<String>()
+        for (entry in entries) {
+            val module = entry["module"] as String? ?: ""
+            val version = entry["version"] as String? ?: ""
+            if (!listed.add(module)) {
+                offenders += "$module is listed twice"
+            }
+            if ((entry["reason"] as String?).isNullOrBlank()) {
+                offenders += "$module has no reason"
+            }
+            if ((entry["license"] as String?).isNullOrBlank()) {
+                offenders += "$module has no license"
+            }
+            val source = entry["license-source"] as String?
+            if (source.isNullOrBlank()) {
+                offenders += "$module has no license source"
+            } else if (source != "jar" && !(source.startsWith("licenses/") && rootProject.file(source).isFile)) {
+                offenders += "$module license source $source is neither `jar` nor a file under licenses/"
+            }
+            val actual = resolved[module]?.version
+            if (actual == null) {
+                offenders += "$module:$version is allowlisted but no longer on the runtime classpath"
+            } else if (actual != version) {
+                offenders += "$module resolves to $actual but the allowlist pins $version"
+            }
+        }
+        for (artifact in resolved.values) {
+            if (artifact.module !in listed) {
+                offenders += "${artifact.module}:${artifact.version} is on the runtime classpath but not allowlisted"
+            }
+        }
+        if (offenders.isNotEmpty()) {
+            throw GradleException(
+                "runtime dependency allowlist violations (runtime-dependencies.json):\n  " +
+                    offenders.joinToString("\n  ")
+            )
+        }
+        logger.lifecycle("checked ${resolved.size} runtime artifacts against runtime-dependencies.json")
+    }
+}
+
+// Design D4 of change 35-2: the self-contained distributable jar. Every input keeps its paths;
+// nothing is minimized, shaded, or relocated. Shared metadata is merged by mergeJarMetadata and
+// every other duplicate path fails the build.
+val fatJarExcludes = listOf(
+    "module-info.class",
+    "META-INF/versions/*/module-info.class",
+    "META-INF/*.SF",
+    "META-INF/*.DSA",
+    "META-INF/*.RSA",
+    "META-INF/*.EC",
+    "META-INF/MANIFEST.MF",
+    "META-INF/INDEX.LIST",
+    // Maven's generated per-artifact listing of transitive dependencies (Arrow jars). It names
+    // artifacts this jar does not bundle; runtime-dependencies.json and THIRD_PARTY_NOTICES.md
+    // record what is bundled and under which license.
+    "META-INF/DEPENDENCIES",
+) + io.github.semyonsinchenko.buildlogic.JarMetadataMerger.MERGED_PATTERNS
+
+val mergedMetadataDir = layout.buildDirectory.dir("merged-metadata")
+val mainResourcesDir = sourceSets.named("main").map { it.output.resourcesDir!! }
+
+val mergeJarMetadata = tasks.register("mergeJarMetadata") {
+    group = "build"
+    description = "Merges service files, license texts, and notices of the fat jar's inputs."
+    dependsOn(tasks.named("processResources"))
+    inputs.file(runtimeDependenciesFile)
+    inputs.files(configurations.named("runtimeClasspath")).withPropertyName("runtimeClasspath")
+    inputs.files(mainResourcesDir).withPropertyName("mainResources")
+    outputs.dir(mergedMetadataDir)
+    doLast {
+        val entries = allowlistEntries().associateBy { it["module"] as String }
+        val inputs = mutableListOf(
+            io.github.semyonsinchenko.buildlogic.JarMetadataMerger.Input(project.path, mainResourcesDir.get(), null, emptyMap(), false)
+        )
+        for (artifact in runtimeArtifacts.get().artifacts) {
+            val id = artifact.id.componentIdentifier
+            if (id is org.gradle.api.artifacts.component.ModuleComponentIdentifier) {
+                val module = "${id.group}:${id.module}"
+                val entry = entries[module] ?: throw GradleException("$module is not in runtime-dependencies.json")
+                @Suppress("UNCHECKED_CAST")
+                inputs += io.github.semyonsinchenko.buildlogic.JarMetadataMerger.Input(
+                    module,
+                    artifact.file,
+                    entry["license"] as String,
+                    (entry["license-texts"] as Map<String, String>?) ?: emptyMap(),
+                    entry["license-source"] == "jar",
+                )
+            } else {
+                inputs += io.github.semyonsinchenko.buildlogic.JarMetadataMerger.Input(
+                    id.displayName, artifact.file, null, emptyMap(), false
+                )
+            }
+        }
+        io.github.semyonsinchenko.buildlogic.JarMetadataMerger().merge(inputs, mergedMetadataDir.get().asFile)
+    }
+}
+
+val fatJar = tasks.register<Jar>("fatJar") {
+    group = "build"
+    description = "Builds the self-contained distributable jar ladybug4j-<version>-all.jar."
+    archiveBaseName = "ladybug4j"
+    archiveClassifier = "all"
+    dependsOn(configurations.named("runtimeClasspath"))
+    // Child-spec excludes over archive trees are not part of the task's fingerprint.
+    inputs.property("fatJarExcludes", fatJarExcludes)
+    from(sourceSets.named("main").map { it.output }) { exclude(fatJarExcludes) }
+    // Resolution order of the locked graph; duplicates fail, so order never picks a winner.
+    from(configurations.named("runtimeClasspath").map { classpath -> classpath.files.map { zipTree(it) } }) {
+        exclude(fatJarExcludes)
+    }
+    from(mergeJarMetadata)
+    from(rootProject.layout.projectDirectory.file("LICENSE")) { into("META-INF") }
+    from(rootProject.layout.projectDirectory.file("THIRD_PARTY_NOTICES.md")) { into("META-INF") }
+    from(rootProject.layout.projectDirectory.dir("licenses")) { into("META-INF/licenses") }
+    duplicatesStrategy = DuplicatesStrategy.FAIL
+    isPreserveFileTimestamps = false
+    isReproducibleFileOrder = true
+    manifest {
+        attributes(
+            "Main-Class" to "io.github.semyonsinchenko.ladybug4j.main.Launcher",
+            // Jackson is a multi-release jar; its versioned classes stay under META-INF/versions.
+            "Multi-Release" to "true",
+            // The two required JVM options a manifest can carry; --add-modules cannot be.
+            "Add-Opens" to "java.base/java.nio",
+            "Enable-Native-Access" to "ALL-UNNAMED",
+            "Implementation-Version" to project.version.toString(),
+        )
+    }
+}
+
+val checkFatJarSize = tasks.register("checkFatJarSize") {
+    group = "verification"
+    description = "Fails when the fat jar exceeds fat-jar-budget-bytes in runtime-dependencies.json."
+    inputs.file(runtimeDependenciesFile)
+    inputs.files(fatJar).withPropertyName("fatJar")
+    doLast {
+        val jar = fatJar.get().archiveFile.get().asFile
+        val size = jar.length()
+        val budget = (runtimeAllowlist()["fat-jar-budget-bytes"] as Number).toLong()
+        if (size > budget) {
+            val largest = resolvedRuntimeArtifacts().sortedByDescending { it.file.length() }.take(5)
+                .joinToString("\n  ") { "${it.module}:${it.version} ${it.file.length()} bytes" }
+            throw GradleException(
+                "${jar.name} is $size bytes, over the budget of $budget bytes in runtime-dependencies.json; " +
+                    "largest bundled artifacts:\n  $largest"
+            )
+        }
+        logger.lifecycle("${jar.name}: $size bytes, budget $budget bytes")
+    }
+}
+
+tasks.named("check") { dependsOn(checkFatJarSize) }
+
+// Design D6 of change 35-2: the smoke driver compiles against the fat jar alone, so it can use
+// nothing the jar does not carry.
+val smoke = sourceSets.create("smoke") {
+    compileClasspath = files(fatJar)
+    runtimeClasspath = output + files(fatJar)
+}
+
+val smokeFixture = rootProject.layout.projectDirectory.file("fixtures/native-v47/optimizer/benchmark-small-db")
+val committedSupportMatrix = rootProject.layout.projectDirectory.file("support-matrix.json")
+val smokeLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }
+val smokeJvmBounds = listOf("-Xmx256m", "-XX:+ExitOnOutOfMemoryError")
+val smokeWatchdogSeconds = 120
+
+// Runs the pinned JDK's `java` on the fat jar; not a native oracle binary. A single-jar class
+// path without a main class makes Gradle launch it as `java -jar`.
+val fatJarSmoke = tasks.register("fatJarSmoke") {
+    group = "verification"
+    description = "Starts separate JVMs on the fat jar alone: launcher output, startup validation, and a query."
+    timeout = Duration.ofMinutes(5)
+    dependsOn(fatJar, smoke.classesTaskName)
+    inputs.files(fatJar).withPropertyName("fatJar")
+    inputs.files(smoke.output).withPropertyName("smokeClasses")
+    inputs.file(smokeFixture).withPropertyName("fixture")
+    inputs.file(committedSupportMatrix)
+    doLast {
+        val jar = fatJar.get().archiveFile.get().asFile
+        val java = smokeLauncher.get().executablePath.asFile.absolutePath
+
+        fun step(name: String, configure: JavaExecSpec.() -> Unit): ExecOutput {
+            logger.lifecycle("fatJarSmoke step $name")
+            val output = providers.javaexec {
+                executable = java
+                jvmArgs(smokeJvmBounds)
+                isIgnoreExitValue = true
+                configure()
+            }
+            output.result.get()
+            return output
+        }
+
+        fun failure(name: String, output: ExecOutput, problem: String): GradleException =
+            GradleException(
+                "fatJarSmoke step $name: $problem (exit ${output.result.get().exitValue})\n" +
+                    "stdout:\n${output.standardOutput.asText.get()}\nstderr:\n${output.standardError.asText.get()}"
+            )
+
+        val version = "1 (-jar --version)"
+        val versionRun = step(version) {
+            classpath(jar)
+            jvmArgs("--add-modules", "jdk.incubator.vector")
+            args("--version")
+        }
+        val firstLine = versionRun.standardOutput.asText.get().lineSequence().firstOrNull()
+        if (versionRun.result.get().exitValue != 0 || firstLine != "ladybug4j ${project.version}") {
+            throw failure(version, versionRun, "expected exit 0 and first line `ladybug4j ${project.version}`")
+        }
+
+        val matrix = "2 (-jar --support-matrix)"
+        val matrixRun = step(matrix) {
+            classpath(jar)
+            jvmArgs("--add-modules", "jdk.incubator.vector")
+            args("--support-matrix")
+        }
+        if (matrixRun.result.get().exitValue != 0 ||
+            matrixRun.standardOutput.asText.get() != committedSupportMatrix.asFile.readText()
+        ) {
+            throw failure(matrix, matrixRun, "expected exit 0 and the committed support-matrix.json")
+        }
+
+        val missingModule = "3 (-jar without --add-modules)"
+        val missingModuleRun = step(missingModule) { classpath(jar) }
+        if (missingModuleRun.result.get().exitValue == 0 ||
+            !missingModuleRun.standardError.asText.get().contains("--add-modules jdk.incubator.vector")
+        ) {
+            throw failure(missingModule, missingModuleRun, "expected a non-zero exit naming --add-modules jdk.incubator.vector")
+        }
+
+        // Manifest attributes apply only to -jar launches, so a class-path launch passes every option.
+        val query = "4 (FatJarSmoke on the jar plus the smoke classes)"
+        val queryRun = step(query) {
+            classpath(jar, smoke.output.classesDirs)
+            mainClass = "io.github.semyonsinchenko.ladybug4j.main.smoke.FatJarSmoke"
+            jvmArgs(
+                "--add-modules", "jdk.incubator.vector",
+                "--enable-native-access=ALL-UNNAMED",
+                "--add-opens=java.base/java.nio=ALL-UNNAMED",
+            )
+            args(smokeFixture.asFile.absolutePath, smokeWatchdogSeconds.toString())
+        }
+        if (queryRun.result.get().exitValue != 0) {
+            throw failure(query, queryRun, "the smoke driver failed")
+        }
+        logger.lifecycle("fatJarSmoke: all four steps passed on ${jar.name}")
+    }
+}
+
+tasks.named("check") { dependsOn(fatJarSmoke) }

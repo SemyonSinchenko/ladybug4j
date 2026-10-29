@@ -1,0 +1,102 @@
+{
+  "schema": "ladybug4j.runtime-dependencies/1",
+  "fat-jar-budget-bytes": 8716288,
+  "artifacts": [
+    {
+      "module": "com.fasterxml.jackson.core:jackson-annotations",
+      "version": "2.21",
+      "license": "Apache-2.0",
+      "license-source": "jar",
+      "reason": "Required by jackson-databind."
+    },
+    {
+      "module": "com.fasterxml.jackson.core:jackson-core",
+      "version": "2.21.0",
+      "license": "Apache-2.0 AND MIT AND BSL-1.0 AND BSD-2-Clause",
+      "license-source": "jar",
+      "license-texts": {
+        "META-INF/FastDoubleParser-LICENSE": "Apache-2.0",
+        "META-INF/LICENSE": "Apache-2.0",
+        "META-INF/thirdparty-LICENSE": "LicenseRef-FastDoubleParser-thirdparty"
+      },
+      "reason": "Required by jackson-databind."
+    },
+    {
+      "module": "com.fasterxml.jackson.core:jackson-databind",
+      "version": "2.21.0",
+      "license": "Apache-2.0",
+      "license-source": "jar",
+      "reason": "Arrow's Schema builds an ObjectMapper when the class loads."
+    },
+    {
+      "module": "com.google.flatbuffers:flatbuffers-java",
+      "version": "25.2.10",
+      "license": "Apache-2.0",
+      "license-source": "licenses/flatbuffers-Apache-2.0.txt",
+      "reason": "Arrow IPC schema and message encoding (arrow-format), needed for spilling."
+    },
+    {
+      "module": "org.antlr:antlr4-runtime",
+      "version": "4.13.2",
+      "license": "BSD-3-Clause",
+      "license-source": "licenses/antlr4-runtime-BSD-3-Clause.txt",
+      "reason": "Runtime of the generated Cypher parser."
+    },
+    {
+      "module": "org.apache.arrow:arrow-c-data",
+      "version": "19.0.0",
+      "license": "Apache-2.0",
+      "license-source": "jar",
+      "reason": "Exports results through the Arrow C Data Interface and C stream."
+    },
+    {
+      "module": "org.apache.arrow:arrow-format",
+      "version": "19.0.0",
+      "license": "Apache-2.0",
+      "license-source": "jar",
+      "reason": "Arrow IPC flatbuffer types, needed by arrow-vector and spilling."
+    },
+    {
+      "module": "org.apache.arrow:arrow-memory-core",
+      "version": "19.0.0",
+      "license": "Apache-2.0",
+      "license-source": "jar",
+      "reason": "Arrow-owned execution and result buffers and their reference counts."
+    },
+    {
+      "module": "org.apache.arrow:arrow-memory-unsafe",
+      "version": "19.0.0",
+      "license": "Apache-2.0",
+      "license-source": "jar",
+      "reason": "The allocation manager Arrow loads by class name at runtime."
+    },
+    {
+      "module": "org.apache.arrow:arrow-vector",
+      "version": "19.0.0",
+      "license": "Apache-2.0",
+      "license-source": "jar",
+      "reason": "Arrow vectors and schemas for result batches."
+    },
+    {
+      "module": "org.codehaus.janino:commons-compiler",
+      "version": "3.1.12",
+      "license": "BSD-3-Clause",
+      "license-source": "licenses/janino-BSD-3-Clause.txt",
+      "reason": "Compiler API that janino implements."
+    },
+    {
+      "module": "org.codehaus.janino:janino",
+      "version": "3.1.12",
+      "license": "BSD-3-Clause",
+      "license-source": "licenses/janino-BSD-3-Clause.txt",
+      "reason": "Compiles generated stages at prepare time."
+    },
+    {
+      "module": "org.slf4j:slf4j-api",
+      "version": "2.0.17",
+      "license": "MIT",
+      "license-source": "jar",
+      "reason": "Logging API that Arrow calls; no binding is bundled."
+    }
+  ]
+}

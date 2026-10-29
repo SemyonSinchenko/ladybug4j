@@ -140,6 +140,8 @@ tasks.named("installDist") {
     dependsOn(":main:installDist", "checkBuildManifest")
 }
 
+tasks.named("assemble") { dependsOn(":main:fatJar") }
+
 // Archive and install tasks consume the same fully assembled distribution.
 tasks.named("distZip") { dependsOn(":main:installDist", "checkBuildManifest") }
 tasks.named("distTar") { dependsOn(":main:installDist", "checkBuildManifest") }
@@ -161,6 +163,9 @@ val checkAttributionFiles = tasks.register("checkAttributionFiles") {
             "licenses/openCypher-Apache-2.0.txt",
             "licenses/graph-benchmark-ldbc-MIT.txt",
             "licenses/CC-BY-4.0.txt",
+            "licenses/antlr4-runtime-BSD-3-Clause.txt",
+            "licenses/flatbuffers-Apache-2.0.txt",
+            "licenses/janino-BSD-3-Clause.txt",
             "benchmark/harness/workload/schema-generation/LICENSE",
             "parser/provenance/grammar.yaml",
             "parser/provenance/checksums.json",
@@ -457,6 +462,7 @@ tasks.named("check") {
         checkPipelineFixtures,
         checkMidScaleFixture,
         checkDependencyEdges,
+        ":main:checkRuntimeDependencies",
         ":benchmark:compatibilityFixtures",
     )
 }
