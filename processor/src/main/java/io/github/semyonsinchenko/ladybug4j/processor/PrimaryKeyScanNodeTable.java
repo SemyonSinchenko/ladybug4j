@@ -23,7 +23,9 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * equals the key expression, and its projected properties. Properties are read by scanning the
  * aligned vector-capacity window holding the node and selecting its row, as native {@code
  * table.lookup} reads one row. The planned index access mode was confirmed against the opened index
- * store at mapping; the mode the lookup actually used is reported in the profile.
+ * store at mapping; the mode the lookup actually used is reported in the profile. The index read
+ * scratch is the worker's {@code EXECUTION} memory, and the read window ends with each {@code
+ * next}.
  *
  * <p>Lifetime: immutable prototype ({@code IMMUTABLE_PLAN}); each execution's shared state hands
  * out the single morsel once.
@@ -155,15 +157,24 @@ public final class PrimaryKeyScanNodeTable implements PhysicalOperator {
           layouts = rows.vectorLayouts();
         }
         ids = VectorLayouts.install(chunk, layouts, worker.governor(), worker.scope())[0];
-        readContext = table.newIndexReadContext();
+        readContext = table.newIndexReadContext(worker.governor());
       } catch (RuntimeException | Error failure) {
         close();
         throw failure;
       }
     }
 
+    /** One lookup; its read window ends before returning, so the index is evictable again. */
     @Override
     boolean next() {
+      try {
+        return lookupAndEmit();
+      } finally {
+        readContext.endWindow();
+      }
+    }
+
+    private boolean lookupAndEmit() {
       if (!morsel.claim()) {
         worker.morsels().sourceExhausted();
         return false;

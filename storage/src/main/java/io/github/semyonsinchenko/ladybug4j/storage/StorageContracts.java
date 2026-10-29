@@ -350,8 +350,9 @@ public final class StorageContracts {
           Set.of(StateOwnership.EXECUTION_GLOBAL),
           "zero-index-page open, one lazy slot per declaration, native or rebuilt first-use "
               + "load with a bounded wait for concurrent loaders, lookups that fail with the "
-              + "stable diagnostic (never a miss) on SCAN fallbacks, idempotent close, and "
-              + "process-local rebuild cache");
+              + "stable diagnostic (never a miss) on SCAN fallbacks, idempotent close, and a "
+              + "process-local rebuild cache held off-heap in DERIVED, pinned per read window, "
+              + "evicted when unpinned, and rebuilt on next use");
 
   /** Worker-local index read scratch, accounting, and truncation reporting. */
   public static final SupportEntry INDEX_READ_CONTEXT =

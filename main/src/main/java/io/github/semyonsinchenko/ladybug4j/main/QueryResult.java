@@ -2,6 +2,7 @@ package io.github.semyonsinchenko.ladybug4j.main;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.InternalId;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryManager;
 import io.github.semyonsinchenko.ladybug4j.processor.CollectedTable;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalPlan;
 import io.github.semyonsinchenko.ladybug4j.processor.QueryProfile;
@@ -11,18 +12,23 @@ import io.github.semyonsinchenko.ladybug4j.processor.QueryProfile;
  *
  * <p>Native counterpart: {@code src/include/main/query_result.h}. The result owns independently
  * retained leases in its own result scope, so it stays readable after the query scope was cleaned
- * up, until {@link #close()}. Cleaners are never the normal release path.
+ * up, until {@link #close()}. Its bytes are held in the {@code CLIENT_RESULTS} pool under its own
+ * holder {@code result <executionId>}, listed in the database's memory status while the result is
+ * open. Cleaners are never the normal release path.
  *
  * <p>Lifetime: owned by the caller until closed ({@code EXECUTION_GLOBAL}); single-threaded reads.
  */
 public final class QueryResult implements AutoCloseable {
 
   private final CollectedTable rows;
+  private final MemoryManager.Holder holder;
   private final QueryProfile profile;
   private final PhysicalPlan plan;
 
-  QueryResult(CollectedTable rows, QueryProfile profile, PhysicalPlan plan) {
+  QueryResult(
+      CollectedTable rows, MemoryManager.Holder holder, QueryProfile profile, PhysicalPlan plan) {
     this.rows = rows;
+    this.holder = holder;
     this.profile = profile;
     this.plan = plan;
   }
@@ -87,9 +93,18 @@ public final class QueryResult implements AutoCloseable {
     return profile.render(plan);
   }
 
-  /** Releases the rows exactly once; idempotent. */
+  /** Releases the rows exactly once, then closes the result's holder; idempotent. */
   @Override
   public void close() {
-    rows.close();
+    try {
+      rows.close();
+    } finally {
+      holder.close();
+    }
+  }
+
+  /** The rows; for tests in this package. */
+  CollectedTable rows() {
+    return rows;
   }
 }

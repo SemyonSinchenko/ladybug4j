@@ -470,8 +470,9 @@ public final class CommonContracts {
           Set.of(StateOwnership.EXECUTION_GLOBAL),
           "one lock-free database budget with named holders, per-pool accounting, eviction of"
               + " PAGE_CACHE then DERIVED, bounded polling waits, status, and a leak report at"
-              + " close; the database page cache is the PAGE_CACHE consumer; no DERIVED evictor"
-              + " and no spilling yet");
+              + " close; the database page cache is the PAGE_CACHE consumer, the index store's"
+              + " rebuilt indexes are the DERIVED consumer, and a successful query's result bytes"
+              + " move total-neutrally to a per-result CLIENT_RESULTS holder; no spilling yet");
 
   /** The named pools of the database budget. */
   public static final SupportEntry MEMORY_POOL =
@@ -491,8 +492,9 @@ public final class CommonContracts {
           "LBJ-common-memory-evictor",
           Set.of(),
           "non-blocking eviction hook for PAGE_CACHE and DERIVED consumers; never releases"
-              + " pinned bytes; the database page cache is the PAGE_CACHE consumer, no DERIVED"
-              + " consumer exists yet");
+              + " pinned bytes; the database page cache is the PAGE_CACHE consumer and the index"
+              + " store, releasing unpinned rebuilt indexes least recently pinned first, is the"
+              + " DERIVED consumer");
 
   /** Immutable snapshot of a database budget. */
   public static final SupportEntry MEMORY_STATUS =
@@ -502,7 +504,9 @@ public final class CommonContracts {
           "LBJ-common-memory-status",
           Set.of(),
           "budget, effective query limit, per-pool share/current/high-water/eviction/denial/wait"
-              + " counters, and current holders; taken without blocking");
+              + " counters, and current holders, each open result as its own CLIENT_RESULTS"
+              + " holder; JVM heap, metaspace, and code cache reported separately, never in the"
+              + " budget, with -1 for unknown; taken without blocking");
 
   /** The one owning abstraction for every production native buffer. */
   public static final SupportEntry MEMORY_OWNER =

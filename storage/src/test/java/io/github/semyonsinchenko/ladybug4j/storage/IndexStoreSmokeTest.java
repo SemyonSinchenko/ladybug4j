@@ -39,7 +39,7 @@ class IndexStoreSmokeTest {
         assertEquals(IndexAccessMode.SCAN, pk.effectiveMode());
         assertEquals(TestPageCaches.CACHE_LEASES, opened.file().outstandingLeases());
 
-        try (IndexReadContext context = person.newIndexReadContext()) {
+        try (IndexReadContext context = person.newIndexReadContext(governor)) {
           try (ValueVector key = longVector(governor, scope, 42)) {
             assertEquals(41, person.lookupPrimaryKey(key, 0, context));
             assertEquals(IndexAccessMode.NATIVE, person.indexDescriptor("_PK").effectiveMode());
@@ -72,7 +72,7 @@ class IndexStoreSmokeTest {
       try (IndexFixtures.Opened opened = IndexFixtures.open("index-db", governor, scope)) {
         NodeTable person = opened.table("Person");
         StorageIndex index = person.storageIndex("_PK");
-        try (IndexReadContext context = person.newIndexReadContext()) {
+        try (IndexReadContext context = person.newIndexReadContext(governor)) {
           UnsupportedFeatureException failure =
               assertThrows(
                   UnsupportedFeatureException.class,
@@ -110,7 +110,7 @@ class IndexStoreSmokeTest {
       try (IndexFixtures.Opened opened = IndexFixtures.open("index-db", governor, scope)) {
         NodeTable person = opened.table("Person");
         try (ValueVector key = stringVector(governor, scope, "Alice");
-            IndexReadContext context = person.newIndexReadContext()) {
+            IndexReadContext context = person.newIndexReadContext(governor)) {
           long[] out = new long[4];
           long[] warm = new long[8];
           assertEquals(
@@ -141,7 +141,7 @@ class IndexStoreSmokeTest {
         byte[] oversized = new byte[IndexKeyCodec.MAX_ENCODED_KEY_BYTES];
         java.util.Arrays.fill(oversized, (byte) 'a');
         try (ValueVector key = utf8Vector(governor, scope, oversized);
-            IndexReadContext context = person.newIndexReadContext()) {
+            IndexReadContext context = person.newIndexReadContext(governor)) {
           long[] out = new long[4];
           assertThrows(
               IllegalArgumentException.class,
@@ -161,7 +161,7 @@ class IndexStoreSmokeTest {
           java.util.List.of(IndexCapabilities.OPEN, IndexCapabilities.CLOSED)) {
         try (IndexFixtures.Opened opened =
                 IndexFixtures.open("index-db", governor, scope, capabilities);
-            IndexReadContext context = opened.store().newReadContext();
+            IndexReadContext context = opened.store().newReadContext(governor);
             ValueVector pk = longVector(governor, scope, 42);
             ValueVector name = stringVector(governor, scope, "Alice")) {
           for (NodeTable table : opened.tables().values()) {
@@ -184,7 +184,7 @@ class IndexStoreSmokeTest {
       }
       try (IndexFixtures.Opened opened =
               IndexFixtures.openNegative("hash-invalid-validity-mask", governor, scope);
-          IndexReadContext context = opened.store().newReadContext();
+          IndexReadContext context = opened.store().newReadContext(governor);
           ValueVector key = longVector(governor, scope, 89)) {
         assertThrows(
             RuntimeException.class, () -> opened.table("Person").lookupPrimaryKey(key, 0, context));

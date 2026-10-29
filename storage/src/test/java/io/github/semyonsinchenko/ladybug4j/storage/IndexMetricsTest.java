@@ -30,7 +30,7 @@ class IndexMetricsTest {
         assertTrue(load.pagesRead() > 0);
         assertEquals(IndexAccessMode.NATIVE, load.mode());
         try (ValueVector key = longVector(governor, scope, 42);
-            IndexReadContext context = opened.store().newReadContext()) {
+            IndexReadContext context = opened.store().newReadContext(governor)) {
           long[] out = new long[2];
           index.lookupAll(key, 0, out, out.length, StorageIndex.Visibility.all(), context);
           IndexMetrics.Snapshot first = context.metrics().snapshot();
@@ -124,7 +124,7 @@ class IndexMetricsTest {
                 java.util.List.of(2),
                 type.equals("HASH"),
                 true);
-        RebuildMemory memory = new RebuildMemory(governor);
+        RebuildMemory memory = new RebuildMemory(governor, "test");
         OwnedIndex built;
         if (type.equals("HASH")) {
           RebuiltHashIndex.Builder builder =

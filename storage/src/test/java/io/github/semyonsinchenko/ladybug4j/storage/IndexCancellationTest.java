@@ -80,7 +80,7 @@ class IndexCancellationTest {
       MemoryGovernor governor = new MemoryGovernor(128L * 1024 * 1024, new MemoryMetrics());
       try (IndexFixtures.Opened opened =
               IndexFixtures.open("index-db", governor, scope, IndexCapabilities.OPEN);
-          IndexReadContext context = opened.store().newReadContext()) {
+          IndexReadContext context = opened.store().newReadContext(governor)) {
         NodeTable person = opened.table("Person");
         NodeTable chain = opened.table("Chain");
         person.storageIndex("personFirstName");
@@ -185,7 +185,7 @@ class IndexCancellationTest {
                   executor.submit(
                       () -> {
                         int mismatches = 0;
-                        try (IndexReadContext context = person.newIndexReadContext();
+                        try (IndexReadContext context = person.newIndexReadContext(governor);
                             ValueVector name =
                                 IndexStoreSmokeTest.stringVector(governor, scope, "Alice");
                             ValueVector pk = IndexStoreSmokeTest.longVector(governor, scope, 42)) {
@@ -221,7 +221,7 @@ class IndexCancellationTest {
   void closedScopeDuringOrderedBuildPublishesNothing() {
     try (MemoryScope scope = MemoryScope.create("index-cancel-sort", ScopeRole.QUERY)) {
       MemoryGovernor governor = new MemoryGovernor(64L * 1024 * 1024, new MemoryMetrics());
-      RebuildMemory memory = new RebuildMemory(governor);
+      RebuildMemory memory = new RebuildMemory(governor, "test");
       RebuiltOrderedIndex.Builder builder =
           RebuiltOrderedIndex.builder(
               new IndexInfo("ordered", "ART", 0, List.of(0), List.of(2), false, true),
@@ -251,7 +251,7 @@ class IndexCancellationTest {
   void interruptedHashRehashPublishesNothing() {
     MemoryGovernor governor = new MemoryGovernor(64L * 1024 * 1024, new MemoryMetrics());
     try (MemoryScope scope = MemoryScope.create("index-cancel-rehash", ScopeRole.QUERY)) {
-      RebuildMemory memory = new RebuildMemory(governor);
+      RebuildMemory memory = new RebuildMemory(governor, "test");
       RebuiltHashIndex.Builder builder =
           RebuiltHashIndex.builder(
               new IndexInfo("_PK", "HASH", 0, List.of(0), List.of(2), true, true),
@@ -322,7 +322,7 @@ class IndexCancellationTest {
       NodeTable person = opened.table("Person");
       StorageIndex index = person.storageIndex("personFirstName");
       long[] out = new long[512];
-      IndexReadContext context = opened.store().newReadContext();
+      IndexReadContext context = opened.store().newReadContext(governor);
       assertThrows(
           IndexCancellation.IndexCancelledException.class,
           () ->
@@ -355,7 +355,7 @@ class IndexCancellationTest {
           IndexFixtures.open("index-db", governor, scope, IndexCapabilities.OPEN);
       NodeTable person = opened.table("Person");
       StorageIndex held = person.storageIndex("_PK");
-      IndexReadContext context = opened.store().newReadContext();
+      IndexReadContext context = opened.store().newReadContext(governor);
       opened.store().close();
       assertTrue(opened.store().isClosed());
       try (io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector key =
@@ -374,7 +374,7 @@ class IndexCancellationTest {
         assertThrows(
             FormatException.class,
             () -> person.lookupSecondary("_PK", key, 0, new long[1], 1, context));
-        assertThrows(FormatException.class, () -> opened.store().newReadContext());
+        assertThrows(FormatException.class, () -> opened.store().newReadContext(governor));
       }
       assertThrows(FormatException.class, () -> person.storageIndex("_PK"));
       context.close();

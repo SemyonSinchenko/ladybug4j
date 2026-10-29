@@ -70,7 +70,7 @@ final class IndexRebuilder {
     keyType.requireSupported(info.name());
     IndexCancellation.check(parentScope);
     long started = System.nanoTime();
-    RebuildMemory memory = new RebuildMemory(governor);
+    RebuildMemory memory = new RebuildMemory(governor, info.name());
     RebuiltHashIndex.Builder hashBuilder = null;
     RebuiltOrderedIndex.Builder orderedBuilder = null;
     MemoryScope scanScope = null;
@@ -172,7 +172,7 @@ final class IndexRebuilder {
       published = true;
       return index;
     } catch (MemoryLimitExceededException denied) {
-      throw new IndexRebuildDeniedException(
+      throw IndexRebuildDeniedException.budget(
           "memory governor denied the rebuild scan for " + info.name() + ": " + denied.getMessage(),
           denied);
     } finally {

@@ -427,6 +427,11 @@ final class ArtIndex implements OwnedIndex {
   }
 
   @Override
+  public RebuiltIndexResidency residency() {
+    return null;
+  }
+
+  @Override
   public synchronized void release() {
     closed = true;
   }

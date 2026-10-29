@@ -71,7 +71,8 @@ public final class MainContracts {
           "LBJ-main-query-result",
           Set.of(StateOwnership.EXECUTION_GLOBAL),
           "flat typed rows in a result scope readable until closed, with the execution profile; "
-              + "fixed-width, Boolean, string, and internal-ID columns");
+              + "fixed-width, Boolean, string, and internal-ID columns; its bytes are held under "
+              + "its own 'result <executionId>' CLIENT_RESULTS holder until closed");
 
   /** The API-surface write path. */
   public static final SupportEntry WRITE_PATH =

@@ -62,6 +62,18 @@ public final class CollectedTable implements AutoCloseable {
     return types.get(column);
   }
 
+  /**
+   * The budget bytes the rows retain: the size of every transferred allocation, each held by one
+   * retain until {@link #close()}.
+   */
+  public long retainedBytes() {
+    long bytes = 0;
+    for (BufferLease retain : retains) {
+      bytes += retain.size();
+    }
+    return bytes;
+  }
+
   /** The number of rows. */
   public long rowCount() {
     return starts[starts.length - 1];

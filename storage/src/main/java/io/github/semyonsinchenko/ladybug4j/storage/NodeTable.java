@@ -227,9 +227,12 @@ public final class NodeTable implements StorageTable {
     return indexStore == null ? null : indexStore.storageIndex(tableId, name);
   }
 
-  /** A new worker-local index read context; see {@link IndexStore#newReadContext()}. */
-  public IndexReadContext newIndexReadContext() {
-    return requireIndexStore().newReadContext();
+  /**
+   * A new worker-local index read context whose scratch {@code governor} admits; see {@link
+   * IndexStore#newReadContext(MemoryGovernor)}.
+   */
+  public IndexReadContext newIndexReadContext(MemoryGovernor governor) {
+    return requireIndexStore().newReadContext(governor);
   }
 
   /**

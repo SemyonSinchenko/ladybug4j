@@ -7,6 +7,14 @@ package io.github.semyonsinchenko.ladybug4j.storage;
  */
 interface OwnedIndex extends StorageIndex {
 
-  /** Idempotently releases process-local storage; native indexes own none. */
+  /**
+   * Idempotently releases process-local storage, at once or, for a pinned rebuilt index, on its
+   * last unpin; native indexes own none.
+   */
   void release();
+
+  /**
+   * The residency word of a rebuilt index; {@code null} for a native index, which owns no memory.
+   */
+  RebuiltIndexResidency residency();
 }

@@ -10,10 +10,16 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
  * of allocating per key, records its counters into {@link #metrics()}, and reports through {@link
  * #truncated()} whether its result cap cut off further visible rows.
  *
+ * <p>Read windows: the first lookup on a rebuilt index pins it for this context's current window,
+ * and later lookups on it take no atomic step. A pinned index is never evicted. {@link
+ * #endWindow()} unpins every index the window pinned; the caller ends a window at least once per
+ * batch, and {@link #close()} ends the last one. The pinned-index array starts at four entries and
+ * doubles when full, so it grows a few times per context and never per lookup.
+ *
  * <p>Lifetime: {@code WORKER_LOCAL}. One worker uses a context at a time; it is not thread-safe and
- * must not be shared between concurrent reads. Scratch is reserved through the memory governor
- * before allocation and grows geometrically; {@link #close()} releases every reservation and is
- * idempotent. A denied growth fails the read with {@link
+ * must not be shared between concurrent reads. Scratch is reserved through the caller's memory
+ * governor before allocation and grows geometrically; {@link #close()} releases every reservation
+ * and is idempotent. A denied growth fails the read with {@link
  * io.github.semyonsinchenko.ladybug4j.common.memory.MemoryLimitExceededException}.
  */
 public final class IndexReadContext implements AutoCloseable {
@@ -31,6 +37,8 @@ public final class IndexReadContext implements AutoCloseable {
   private long[] offsets;
   private long[] visitedSlots;
   private ArtIndex.RangeFrame[] frames = new ArtIndex.RangeFrame[0];
+  private RebuiltIndexResidency[] pinned = new RebuiltIndexResidency[4];
+  private int pinnedCount;
   private long reservedBytes;
   private boolean truncated;
   private boolean closed;
@@ -73,14 +81,77 @@ public final class IndexReadContext implements AutoCloseable {
     return reservedBytes;
   }
 
+  /**
+   * Ends the current read window: unpins every rebuilt index this context pinned since the last
+   * window ended, so eviction may release them. Idempotent; the next lookup starts a new window.
+   */
+  public void endWindow() {
+    RuntimeException failure = null;
+    for (int i = 0; i < pinnedCount; i++) {
+      RebuiltIndexResidency residency = pinned[i];
+      pinned[i] = null;
+      try {
+        residency.unpin();
+      } catch (RuntimeException unpinFailure) {
+        if (failure == null) {
+          failure = unpinFailure;
+        } else {
+          failure.addSuppressed(unpinFailure);
+        }
+      }
+    }
+    pinnedCount = 0;
+    if (failure != null) {
+      throw failure;
+    }
+  }
+
+  /** Ends the read window and releases every scratch reservation; idempotent. */
   @Override
   public void close() {
     if (closed) {
       return;
     }
     closed = true;
-    governor.releaseAllocation(reservedBytes);
-    reservedBytes = 0;
+    try {
+      endWindow();
+    } finally {
+      governor.releaseAllocation(reservedBytes);
+      reservedBytes = 0;
+    }
+  }
+
+  /**
+   * Pins {@code residency} for the current window: a few reference comparisons when this window
+   * already pins it, otherwise one compare-and-set.
+   *
+   * @return false when the index was already released, so the caller must not read it
+   */
+  boolean pin(RebuiltIndexResidency residency) {
+    if (closed) {
+      throw new IllegalStateException("index read context is closed");
+    }
+    for (int i = 0; i < pinnedCount; i++) {
+      if (pinned[i] == residency) {
+        return true;
+      }
+    }
+    if (pinnedCount == pinned.length) {
+      RebuiltIndexResidency[] grown = new RebuiltIndexResidency[pinned.length * 2];
+      System.arraycopy(pinned, 0, grown, 0, pinnedCount);
+      pinned = grown;
+    }
+    if (!residency.tryPin()) {
+      return false;
+    }
+    pinned[pinnedCount++] = residency;
+    residency.touch(System.nanoTime());
+    return true;
+  }
+
+  /** The number of rebuilt indexes the current window pins. */
+  int pinnedIndexes() {
+    return pinnedCount;
   }
 
   void begin() {

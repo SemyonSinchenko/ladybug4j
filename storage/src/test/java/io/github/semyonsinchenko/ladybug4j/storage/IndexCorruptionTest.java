@@ -81,7 +81,7 @@ class IndexCorruptionTest {
         assertEquals(IndexAccessMode.NATIVE, before.plannedMode());
         assertEquals(IndexAccessMode.SCAN, before.effectiveMode());
         try (ValueVector key = vector(trigger.get("key"), "INT64", governor, scope);
-            IndexReadContext context = opened.store().newReadContext()) {
+            IndexReadContext context = opened.store().newReadContext(governor)) {
           assertThrows(RuntimeException.class, () -> table.lookupPrimaryKey(key, 0, context));
         }
         IndexDescriptor after = table.indexDescriptor("_PK");
@@ -206,7 +206,7 @@ class IndexCorruptionTest {
       MemoryGovernor governor = new MemoryGovernor(128L * 1024 * 1024, new MemoryMetrics());
       try (IndexFixtures.Opened opened =
               IndexFixtures.openAt(db, governor, scope, IndexCapabilities.OPEN);
-          IndexReadContext context = opened.store().newReadContext();
+          IndexReadContext context = opened.store().newReadContext(governor);
           ValueVector vector = vector(key, "INT64", governor, scope)) {
         NodeTable table = opened.table(tableName);
         RuntimeException failure =
@@ -265,7 +265,7 @@ class IndexCorruptionTest {
           Object key = trigger.get("key");
           try (ValueVector vector =
                   vector(key, String.valueOf(trigger.get("keyType")), governor, scope);
-              IndexReadContext context = opened.store().newReadContext()) {
+              IndexReadContext context = opened.store().newReadContext(governor)) {
             long[] out = new long[8];
             index.lookupAll(vector, 0, out, out.length, StorageIndex.Visibility.all(), context);
           }

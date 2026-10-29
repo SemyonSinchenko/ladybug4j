@@ -3,19 +3,23 @@ package io.github.semyonsinchenko.ladybug4j.storage;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
-import java.util.Arrays;
+import java.lang.foreign.MemorySegment;
+import java.lang.foreign.ValueLayout;
 import java.util.List;
 
 /**
  * A process-local ordered index rebuilt from committed node scans: native order-preserving encoded
- * keys in one byte arena plus parallel key-offset/length/row arrays and a primitive merge sort.
+ * keys in one off-heap byte arena plus off-heap key-offset/length/row columns and a primitive merge
+ * sort permutation, all leased from the store's {@code DERIVED} governor.
  *
  * <p>Equality and range lookup are binary searches over the sorted permutation; a range returns
  * encoded-key-then-offset order, preserves duplicates across distinct rows, applies visibility and
  * cardinality, and reports deterministic cap truncation. No {@code TreeMap<byte[], Long>} or Java
- * object per key is used.
+ * object per key is used, and the heap holds a constant number of objects whatever the entry count.
  *
- * <p>Lifetime: owned by one {@link IndexStore} and released by {@link #release()}.
+ * <p>Lifetime: owned by one {@link IndexSlot}. Every lookup pins the index through its read
+ * context's window; eviction and {@link #release()} free the memory only while it is unpinned, and
+ * a lookup through a stale reference fails with {@link IllegalStateException}.
  */
 final class RebuiltOrderedIndex implements OwnedIndex {
 
@@ -24,54 +28,28 @@ final class RebuiltOrderedIndex implements OwnedIndex {
   private final long cardinality;
   private final MemoryScope scope;
   private final IndexMetrics metrics;
-  private final RebuildMemory memory;
-  private final RebuildMemory.IntStore keyOffsets;
-  private final RebuildMemory.IntStore keyLengths;
-  private final RebuildMemory.LongStore rows;
-  private final RebuildMemory.ByteStore arena;
-  private final RebuildMemory.Allocation orderAllocation;
-  private final RebuildMemory.Allocation tempAllocation;
-  private final int[] order;
-  private final int[] temp;
-  private final int[] sorted;
+  private final RebuiltIndexResidency residency;
+  private final MemorySegment keyOffsets;
+  private final MemorySegment keyLengths;
+  private final MemorySegment rows;
+  private final MemorySegment arena;
+  private final MemorySegment sorted;
   private final int count;
-  private volatile boolean closed;
 
-  private RebuiltOrderedIndex(
-      IndexInfo info,
-      IndexKeyEncoding keyType,
-      long cardinality,
-      MemoryScope scope,
-      IndexMetrics metrics,
-      RebuildMemory memory,
-      RebuildMemory.IntStore keyOffsets,
-      RebuildMemory.IntStore keyLengths,
-      RebuildMemory.LongStore rows,
-      RebuildMemory.ByteStore arena,
-      RebuildMemory.Allocation orderAllocation,
-      RebuildMemory.Allocation tempAllocation,
-      int[] order,
-      int[] temp,
-      int[] sorted,
-      int count) {
-    this.info = info;
-    this.keyType = keyType;
-    this.cardinality = cardinality;
-    this.scope = scope;
-    this.metrics = metrics;
-    this.memory = memory;
-    this.keyOffsets = keyOffsets;
-    this.keyLengths = keyLengths;
-    this.rows = rows;
-    this.arena = arena;
-    this.orderAllocation = orderAllocation;
-    this.tempAllocation = tempAllocation;
-    this.order = order;
-    this.temp = temp;
+  private RebuiltOrderedIndex(Builder builder, MemorySegment sorted, int count) {
+    this.info = builder.info;
+    this.keyType = builder.keyType;
+    this.cardinality = builder.cardinality;
+    this.scope = builder.scope;
+    this.metrics = builder.metrics;
+    this.keyOffsets = builder.keyOffsets.segment();
+    this.keyLengths = builder.keyLengths.segment();
+    this.rows = builder.rows.segment();
+    this.arena = builder.arena.segment();
     this.sorted = sorted;
     this.count = count;
+    this.residency = new RebuiltIndexResidency(builder.memory);
     metrics.setMode(IndexAccessMode.REBUILT);
-    metrics.recordRebuild(count, memory.bytes(), 0);
   }
 
   static Builder builder(
@@ -128,8 +106,7 @@ final class RebuiltOrderedIndex implements OwnedIndex {
       Visibility visibility,
       IndexReadContext context) {
     HashIndex.IndexArguments.checkOutput(out, maxResults);
-    ensureOpen();
-    context.begin();
+    begin(context);
     if (keys.isNull(position)) {
       return 0;
     }
@@ -144,7 +121,7 @@ final class RebuiltOrderedIndex implements OwnedIndex {
       if ((checked++ & 255) == 0) {
         IndexCancellation.check(scope);
       }
-      long offset = rows.get(sorted[index]);
+      long offset = rowAt(index);
       validateOffset(offset);
       if (!visibility.isVisible(offset)) {
         readMetrics.recordEntryHidden();
@@ -174,8 +151,7 @@ final class RebuiltOrderedIndex implements OwnedIndex {
       Visibility visibility,
       IndexReadContext context) {
     HashIndex.IndexArguments.checkOutput(out, maxResults);
-    ensureOpen();
-    context.begin();
+    begin(context);
     if (HashIndex.IndexArguments.hasNullBound(
         lowerBound, lowerPosition, upperBound, upperPosition)) {
       return 0;
@@ -221,7 +197,7 @@ final class RebuiltOrderedIndex implements OwnedIndex {
           break;
         }
       }
-      long offset = rows.get(sorted[index]);
+      long offset = rowAt(index);
       validateOffset(offset);
       if (!visibility.isVisible(offset)) {
         readMetrics.recordEntryHidden();
@@ -248,18 +224,30 @@ final class RebuiltOrderedIndex implements OwnedIndex {
   }
 
   @Override
-  public synchronized void release() {
-    if (!closed) {
-      closed = true;
-      memory.close();
+  public void release() {
+    residency.releaseWhenUnpinned();
+  }
+
+  @Override
+  public RebuiltIndexResidency residency() {
+    return residency;
+  }
+
+  /**
+   * Checks cancellation, starts the read on {@code context}, and pins this index for its window.
+   */
+  private void begin(IndexReadContext context) {
+    IndexCancellation.check(scope);
+    context.begin();
+    if (!context.pin(residency)) {
+      throw new IllegalStateException(
+          "rebuilt ordered index " + info.name() + " was released; no offset is read");
     }
   }
 
-  private void ensureOpen() {
-    IndexCancellation.check(scope);
-    if (closed) {
-      throw new IllegalStateException("rebuilt ordered index " + info.name() + " is closed");
-    }
+  private long rowAt(int sortedIndex) {
+    return rows.getAtIndex(
+        ValueLayout.JAVA_LONG, sorted.getAtIndex(ValueLayout.JAVA_INT, sortedIndex));
   }
 
   private void validateOffset(long offset) {
@@ -306,9 +294,13 @@ final class RebuiltOrderedIndex implements OwnedIndex {
 
   private int compareToEntry(byte[] key, int keyLength, int sortedIndex, IndexMetrics readMetrics) {
     readMetrics.recordKeyComparison();
-    int entry = sorted[sortedIndex];
+    int entry = sorted.getAtIndex(ValueLayout.JAVA_INT, sortedIndex);
     return IndexKeyCodec.compareUnsigned(
-        key, 0, keyLength, arena.data(), keyOffsets.get(entry), keyLengths.get(entry));
+        key,
+        keyLength,
+        arena,
+        keyOffsets.getAtIndex(ValueLayout.JAVA_INT, entry),
+        keyLengths.getAtIndex(ValueLayout.JAVA_INT, entry));
   }
 
   /** Mutable builder; publishes only after the complete scan and sort succeed. */
@@ -366,7 +358,7 @@ final class RebuiltOrderedIndex implements OwnedIndex {
             oversized);
       }
       int keyOffset = arena.appendSpace(keyLength);
-      IndexKeyCodec.encodeInto(keys, position, keyType, arena.data(), keyOffset);
+      IndexKeyCodec.encodeInto(keys, position, keyType, arena.segment(), keyOffset);
       keyOffsets.add(keyOffset);
       keyLengths.add(keyLength);
       rows.add(rowOffset);
@@ -375,18 +367,19 @@ final class RebuiltOrderedIndex implements OwnedIndex {
     RebuiltOrderedIndex build() {
       IndexCancellation.check(scope);
       int count = rows.size();
-      RebuildMemory.Allocation orderAllocation =
-          memory.allocateIntArray(Math.max(1, count), "rebuild sort order");
-      RebuildMemory.Allocation tempAllocation =
-          memory.allocateIntArray(Math.max(1, count), "rebuild sort scratch");
-      int[] order = orderAllocation.ints();
-      int[] temp = tempAllocation.ints();
+      RebuildMemory.Allocation order =
+          memory.allocateInts(Math.max(1, count), "rebuild sort order");
+      RebuildMemory.Allocation temp =
+          memory.allocateInts(Math.max(1, count), "rebuild sort scratch");
+      MemorySegment source = order.segment();
+      MemorySegment destination = temp.segment();
       for (int i = 0; i < count; i++) {
-        order[i] = i;
+        source.setAtIndex(ValueLayout.JAVA_INT, i, i);
       }
-      int[] source = order;
-      int[] destination = temp;
-      Builder sortView = this;
+      final MemorySegment keyData = arena.segment();
+      final MemorySegment offsets = keyOffsets.segment();
+      final MemorySegment lengths = keyLengths.segment();
+      final MemorySegment rowOffsets = rows.segment();
       int checks = 0;
       for (int width = 1; width < count; width = width > count / 2 ? count : width * 2) {
         IndexCancellation.check(scope);
@@ -396,34 +389,13 @@ final class RebuiltOrderedIndex implements OwnedIndex {
           }
           int middle = Math.min(start + width, count);
           int end = Math.min(start + width * 2, count);
-          merge(sortView, source, destination, start, middle, end);
+          merge(keyData, offsets, lengths, rowOffsets, source, destination, start, middle, end);
         }
-        int[] swap = source;
+        MemorySegment swap = source;
         source = destination;
         destination = swap;
       }
-      if (count == 0) {
-        Arrays.fill(order, 0);
-        source = order;
-      }
-      RebuiltOrderedIndex index =
-          new RebuiltOrderedIndex(
-              info,
-              keyType,
-              cardinality,
-              scope,
-              metrics,
-              memory,
-              keyOffsets,
-              keyLengths,
-              rows,
-              arena,
-              orderAllocation,
-              tempAllocation,
-              order,
-              temp,
-              source,
-              count);
+      RebuiltOrderedIndex index = new RebuiltOrderedIndex(this, source, count);
       published = true;
       return index;
     }
@@ -436,38 +408,56 @@ final class RebuiltOrderedIndex implements OwnedIndex {
     }
 
     private static void merge(
-        Builder view, int[] source, int[] destination, int start, int middle, int end) {
+        MemorySegment keyData,
+        MemorySegment offsets,
+        MemorySegment lengths,
+        MemorySegment rowOffsets,
+        MemorySegment source,
+        MemorySegment destination,
+        int start,
+        int middle,
+        int end) {
       int left = start;
       int right = middle;
       int out = start;
       while (left < middle && right < end) {
-        if (view.compareEntries(source[left], source[right]) <= 0) {
-          destination[out++] = source[left++];
+        int leftEntry = source.getAtIndex(ValueLayout.JAVA_INT, left);
+        int rightEntry = source.getAtIndex(ValueLayout.JAVA_INT, right);
+        if (compareEntries(keyData, offsets, lengths, rowOffsets, leftEntry, rightEntry) <= 0) {
+          destination.setAtIndex(ValueLayout.JAVA_INT, out++, leftEntry);
+          left++;
         } else {
-          destination[out++] = source[right++];
+          destination.setAtIndex(ValueLayout.JAVA_INT, out++, rightEntry);
+          right++;
         }
       }
-      while (left < middle) {
-        destination[out++] = source[left++];
-      }
-      while (right < end) {
-        destination[out++] = source[right++];
-      }
+      MemorySegment.copy(
+          source, (long) left * 4, destination, (long) out * 4, (long) (middle - left) * 4);
+      out += middle - left;
+      MemorySegment.copy(
+          source, (long) right * 4, destination, (long) out * 4, (long) (end - right) * 4);
     }
 
-    private int compareEntries(int left, int right) {
+    private static int compareEntries(
+        MemorySegment keyData,
+        MemorySegment offsets,
+        MemorySegment lengths,
+        MemorySegment rowOffsets,
+        int left,
+        int right) {
       int keyComparison =
           IndexKeyCodec.compareUnsigned(
-              arena.data(),
-              keyOffsets.get(left),
-              keyLengths.get(left),
-              arena.data(),
-              keyOffsets.get(right),
-              keyLengths.get(right));
+              keyData,
+              offsets.getAtIndex(ValueLayout.JAVA_INT, left),
+              lengths.getAtIndex(ValueLayout.JAVA_INT, left),
+              offsets.getAtIndex(ValueLayout.JAVA_INT, right),
+              lengths.getAtIndex(ValueLayout.JAVA_INT, right));
       if (keyComparison != 0) {
         return keyComparison;
       }
-      return Long.compare(rows.get(left), rows.get(right));
+      return Long.compare(
+          rowOffsets.getAtIndex(ValueLayout.JAVA_LONG, left),
+          rowOffsets.getAtIndex(ValueLayout.JAVA_LONG, right));
     }
   }
 }

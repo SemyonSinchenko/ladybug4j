@@ -24,12 +24,12 @@ class IndexRebuildTest {
   @Test
   void rebuildStoresGrowGeometrically() {
     MemoryGovernor governor = new MemoryGovernor(64L * 1024 * 1024, new MemoryMetrics());
-    RebuildMemory memory = new RebuildMemory(governor);
+    RebuildMemory memory = new RebuildMemory(governor, "growth");
     try (RebuildMemory.IntStore store = new RebuildMemory.IntStore(memory, "growth", 4)) {
       for (int i = 0; i < 9; i++) {
         store.add(i);
       }
-      assertEquals(16, store.data().length);
+      assertEquals(16, store.capacity());
     }
     memory.close();
     assertEquals(0, governor.outstandingBytes());

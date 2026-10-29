@@ -3,7 +3,9 @@ package io.github.semyonsinchenko.ladybug4j.storage;
 import io.github.semyonsinchenko.ladybug4j.catalog.Catalog;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryEvictor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryPool;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
@@ -19,20 +21,35 @@ import java.util.Map;
  * geometry without reading any index page; each declared index gets one slot that loads a native
  * index or rebuilds from committed node scans on first use.
  *
- * <p>Lookups take a worker-local {@link IndexReadContext} from {@link #newReadContext()}. A lookup
- * on an index that is not served by an index structure (a placeholder, or a disclosed SCAN fallback
- * such as a denied rebuild) fails with the stable unsupported-feature diagnostic; it is never
- * reported as a miss. Callers that plan access paths consult {@link #descriptor} first.
+ * <p>Lookups take a worker-local {@link IndexReadContext} from {@link
+ * #newReadContext(MemoryGovernor)}, whose scratch the caller's governor admits. A lookup on an
+ * index that is not served by an index structure (a placeholder, or a disclosed SCAN fallback such
+ * as a denied rebuild) fails with the stable unsupported-feature diagnostic; it is never reported
+ * as a miss. Callers that plan access paths consult {@link #descriptor} first.
+ *
+ * <p>Memory: every rebuilt index, including its scan scratch, is admitted through the store's
+ * governor; in a database that is the {@code rebuilt indexes} holder of {@link MemoryPool#DERIVED}.
+ * The store is that pool's {@link MemoryEvictor}: it releases unpinned rebuilt indexes, least
+ * recently pinned first, and the next lookup rebuilds them. A read context pins every rebuilt index
+ * it reads until it ends its window, so callers of the lookup methods end a window at least once
+ * per batch; a long-open window keeps its indexes resident.
  *
  * <p>Lifetime: one store per open database ({@code EXECUTION_GLOBAL}); closing it is idempotent and
- * releases every rebuilt index and partial owner. Native indexes borrow the open {@link PageFile}
- * and retain no page lease between calls. Concurrent callers waiting for another worker's first
- * load wait at most the load-wait timeout.
+ * releases every unpinned rebuilt index and partial owner. A rebuilt index still pinned at close is
+ * released by its last unpin, so its bytes stay on the store's holder until then. Native indexes
+ * borrow the open {@link PageFile} and retain no page lease between calls. Concurrent callers
+ * waiting for another worker's first load wait at most the load-wait timeout.
  */
-public final class IndexStore implements AutoCloseable {
+public final class IndexStore implements MemoryEvictor, AutoCloseable {
 
   /** How long a caller waits for another worker's first load or rebuild of the same index. */
   static final Duration DEFAULT_LOAD_WAIT = Duration.ofMillis(Limits.INDEX_LOAD_WAIT_MILLIS);
+
+  /**
+   * How often a store lookup reloads an index whose pin it lost to an eviction. A third eviction
+   * during one lookup means the budget is thrashing, and the lookup fails.
+   */
+  static final int LOST_PIN_RETRIES = 2;
 
   private final ReadSnapshot snapshot;
   private final PageFile file;
@@ -178,8 +195,11 @@ public final class IndexStore implements AutoCloseable {
     return slot == null ? null : slot.get();
   }
 
-  /** A new worker-local read context whose scratch is admitted through this store's governor. */
-  public IndexReadContext newReadContext() {
+  /**
+   * A new worker-local read context whose scratch is admitted through the caller's {@code
+   * governor}, so a query's lookups count against that query, never against the store's pool.
+   */
+  public IndexReadContext newReadContext(MemoryGovernor governor) {
     requireOpen();
     return new IndexReadContext(governor);
   }
@@ -199,7 +219,7 @@ public final class IndexStore implements AutoCloseable {
       IndexReadContext context) {
     requireOpen();
     IndexSlot slot = requireSlot(tableId, indexName);
-    StorageIndex index = requireIndex(slot);
+    StorageIndex index = pinnedIndex(slot, context);
     try {
       return index.lookupPrimary(keys, position, visibility, context);
     } catch (FormatException corruption) {
@@ -227,7 +247,7 @@ public final class IndexStore implements AutoCloseable {
     requireOpen();
     HashIndex.IndexArguments.checkOutput(out, maxResults);
     IndexSlot slot = requireSlot(tableId, indexName);
-    StorageIndex index = requireIndex(slot);
+    StorageIndex index = pinnedIndex(slot, context);
     try {
       return index.lookupAll(keys, position, out, maxResults, visibility, context);
     } catch (FormatException corruption) {
@@ -267,7 +287,7 @@ public final class IndexStore implements AutoCloseable {
           StorageContracts.STORAGE_INDEX,
           "index " + indexName + " has no range support; no index content is read");
     }
-    StorageIndex index = requireIndex(slot);
+    StorageIndex index = pinnedIndex(slot, context);
     try {
       return index.scanRange(
           lowerBound,
@@ -289,6 +309,60 @@ public final class IndexStore implements AutoCloseable {
   /** Whether this store has been closed. */
   public boolean isClosed() {
     return closed;
+  }
+
+  /**
+   * Releases unpinned rebuilt indexes of {@link MemoryPool#DERIVED}, least recently pinned first,
+   * until at least {@code bytes} were released. Never waits: a slot whose load lock is busy, or
+   * whose index is pinned or native, is skipped. Returns 0 once the store closed.
+   *
+   * @return exactly the bytes released from the store's governor
+   */
+  @Override
+  public long evict(MemoryPool pool, long bytes) {
+    if (pool != MemoryPool.DERIVED) {
+      return 0;
+    }
+    return evictUnpinned(null, bytes);
+  }
+
+  /**
+   * The eviction walk of {@link #evict} on behalf of {@code excluded}, whose rebuild was denied
+   * while it holds its own load lock; other slots are only ever {@code tryLock}ed, so no lock-order
+   * deadlock is possible.
+   */
+  long evictIdle(IndexSlot excluded, long bytes) {
+    return evictUnpinned(excluded, bytes);
+  }
+
+  private long evictUnpinned(IndexSlot excluded, long bytes) {
+    if (closed || bytes <= 0) {
+      return 0;
+    }
+    // Pressure path only: the snapshot is bounded by the number of declared indexes.
+    List<IndexSlot> owned = slots;
+    IndexSlot[] candidates = new IndexSlot[owned.size()];
+    long[] stamps = new long[owned.size()];
+    int count = 0;
+    for (IndexSlot slot : owned) {
+      long stamp = slot == excluded ? -1 : slot.evictionStamp();
+      if (stamp < 0) {
+        continue;
+      }
+      int at = count++;
+      while (at > 0 && stamps[at - 1] > stamp) {
+        candidates[at] = candidates[at - 1];
+        stamps[at] = stamps[at - 1];
+        at--;
+      }
+      candidates[at] = slot;
+      stamps[at] = stamp;
+    }
+    long released = 0;
+    for (int i = 0; i < count && released < bytes; i++) {
+      released += candidates[i].tryEvict();
+    }
+    return released;
   }
 
   @Override
@@ -329,8 +403,31 @@ public final class IndexStore implements AutoCloseable {
     return slot;
   }
 
-  private static StorageIndex requireIndex(IndexSlot slot) {
-    StorageIndex index = slot.lookupIndex();
+  /**
+   * The served index of {@code slot}, pinned for {@code context}'s window when it is rebuilt. A pin
+   * lost to an eviction reloads the slot, which rebuilds it, at most {@link #LOST_PIN_RETRIES}
+   * times.
+   */
+  private static StorageIndex pinnedIndex(IndexSlot slot, IndexReadContext context) {
+    OwnedIndex index = requireIndex(slot, slot.lookupIndex());
+    for (int retry = 0; ; retry++) {
+      RebuiltIndexResidency residency = index.residency();
+      if (residency == null || context.pin(residency)) {
+        return index;
+      }
+      if (retry == LOST_PIN_RETRIES) {
+        throw new IllegalStateException(
+            "index "
+                + slot.descriptor().info().name()
+                + " was evicted "
+                + (LOST_PIN_RETRIES + 1)
+                + " times during one lookup; the DERIVED budget is thrashing");
+      }
+      index = requireIndex(slot, slot.lookupIndexAfterLostPin());
+    }
+  }
+
+  private static OwnedIndex requireIndex(IndexSlot slot, OwnedIndex index) {
     if (index == null) {
       IndexDescriptor descriptor = slot.descriptor();
       throw new UnsupportedFeatureException(

@@ -13,8 +13,10 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryPool;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
+import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunkState;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -42,6 +44,10 @@ import org.openjdk.jmh.annotations.TearDown;
  * auxiliary counters report page reads (each a positioned read syscall), DECODE-copied bytes, and
  * operations for the iteration, so per-operation values are the counter divided by {@code ops}; the
  * GC profiler reports B/op.
+ *
+ * <p>The rebuilt-lookup cases open the stage-10 index fixture with the native index gates closed,
+ * warm its rebuilt {@code _PK} indexes, and then perform one primary-key lookup per operation
+ * through one read context, cycling over every key of the table.
  */
 @State(Scope.Thread)
 @BenchmarkMode(Mode.AverageTime)
@@ -63,6 +69,96 @@ public class StorageReadBenchmark {
       pageReads = 0;
       copiedBytes = 0;
       ops = 0;
+    }
+  }
+
+  /** A warm rebuilt {@code _PK} index of the INT64 and the STRING primary-key tables. */
+  @State(Scope.Thread)
+  public static class RebuiltIndexes {
+    private static final String[] STRING_KEYS = {"alpha", "beta", "gamma", "delta"};
+    private static final int PERSON_ROWS = 400;
+
+    private PageFile file;
+    private BufferManager pageCache;
+    private IndexStore store;
+    private MemoryScope scope;
+    private NodeTable person;
+    private NodeTable stringPk;
+    private IndexReadContext context;
+    private ValueVector int64Keys;
+    private ValueVector stringKeys;
+    private int int64Position;
+    private int stringPosition;
+
+    @Setup(Level.Trial)
+    public void setUp() {
+      MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
+      scope = MemoryScope.create("rebuilt-index-benchmark", ScopeRole.WORKER);
+      file = PageFile.open(fixtureRoot().resolve("fixtures/native-v47/indexes/index-db"));
+      MemoryManager memory = new MemoryManager(1L << 30, 1L << 30, Duration.ofSeconds(30));
+      pageCache = new BufferManager(file, memory);
+      memory.registerEvictor(MemoryPool.PAGE_CACHE, pageCache);
+      byte[] pageZero;
+      try (PageFile.Lease lease = file.leaseHeaderPage()) {
+        pageZero = lease.readPage(0);
+      }
+      DatabaseHeader header =
+          DatabaseHeader.decode(FormatReader.over(pageZero, 0, DatabaseHeader.NATIVE_BYTE_WIDTH));
+      Catalog catalog = CatalogReader.read(file, header);
+      StorageMetadata metadata = StorageMetadataReader.read(file, header, catalog);
+      Map<Long, NodeTable> tables = new LinkedHashMap<>();
+      for (CatalogEntry entry : catalog.nodeTables()) {
+        for (StorageMetadata.NodeTableStorage storage : metadata.nodeTables()) {
+          if (storage.tableId() == entry.oid().value()) {
+            tables.put(entry.oid().value(), NodeTable.open(entry, storage, pageCache));
+          }
+        }
+      }
+      store =
+          IndexStore.open(
+              file.acquireReadSnapshot(),
+              catalog,
+              metadata,
+              tables,
+              governor,
+              scope,
+              IndexCapabilities.CLOSED);
+      person = tables.get(catalog.tableByName("Person").oid().value());
+      stringPk = tables.get(catalog.tableByName("StringPk").oid().value());
+      context = person.newIndexReadContext(governor);
+      DataChunkState int64State = DataChunkState.create(PERSON_ROWS, governor, scope);
+      int64Keys =
+          ValueVector.allocate(
+              VectorLayout.fixedWidth(8, false), PERSON_ROWS, int64State, governor, scope);
+      for (int i = 0; i < PERSON_ROWS; i++) {
+        int64Keys.setLong(i, i + 1);
+      }
+      int64Keys.setBaseAndCount(0, PERSON_ROWS);
+      DataChunkState stringState = DataChunkState.create(STRING_KEYS.length, governor, scope);
+      stringKeys =
+          ValueVector.allocate(
+              VectorLayout.utf8(false), STRING_KEYS.length, stringState, governor, scope);
+      for (int i = 0; i < STRING_KEYS.length; i++) {
+        stringKeys.appendUtf8(i, STRING_KEYS[i].getBytes(StandardCharsets.UTF_8));
+      }
+      stringKeys.setBaseAndCount(0, STRING_KEYS.length);
+      if (person.lookupPrimaryKey(int64Keys, 0, context) != 0
+          || stringPk.lookupPrimaryKey(stringKeys, 0, context) != 0
+          || person.indexDescriptor("_PK").effectiveMode() != IndexAccessMode.REBUILT
+          || stringPk.indexDescriptor("_PK").effectiveMode() != IndexAccessMode.REBUILT) {
+        throw new IllegalStateException("rebuilt _PK indexes did not warm up as expected");
+      }
+    }
+
+    @TearDown(Level.Trial)
+    public void tearDown() {
+      int64Keys.close();
+      stringKeys.close();
+      context.close();
+      store.close();
+      scope.close();
+      pageCache.close();
+      file.close();
     }
   }
 
@@ -173,14 +269,18 @@ public class StorageReadBenchmark {
   }
 
   private static Path fixture() {
+    return fixtureRoot().resolve("fixtures/native-v47/mid-scale/mid-scale-db");
+  }
+
+  private static Path fixtureRoot() {
     Path dir = Path.of("").toAbsolutePath();
     while (dir != null && !Files.isDirectory(dir.resolve("fixtures/native-v47/mid-scale"))) {
       dir = dir.getParent();
     }
     if (dir == null) {
-      throw new IllegalStateException("cannot locate fixtures/native-v47/mid-scale");
+      throw new IllegalStateException("cannot locate fixtures/native-v47");
     }
-    return dir.resolve("fixtures/native-v47/mid-scale/mid-scale-db");
+    return dir;
   }
 
   private NodeTable nodeTable(Catalog catalog, StorageMetadata metadata, String name) {
@@ -307,5 +407,19 @@ public class StorageReadBenchmark {
     counters.pageReads += countScan.metrics().pagesRead() - reads;
     counters.ops++;
     return count;
+  }
+
+  @Benchmark
+  public long rebuiltPrimaryLookupInt64(RebuiltIndexes indexes) {
+    int position = indexes.int64Position;
+    indexes.int64Position = position + 1 == RebuiltIndexes.PERSON_ROWS ? 0 : position + 1;
+    return indexes.person.lookupPrimaryKey(indexes.int64Keys, position, indexes.context);
+  }
+
+  @Benchmark
+  public long rebuiltPrimaryLookupString(RebuiltIndexes indexes) {
+    int position = indexes.stringPosition;
+    indexes.stringPosition = position + 1 == RebuiltIndexes.STRING_KEYS.length ? 0 : position + 1;
+    return indexes.stringPk.lookupPrimaryKey(indexes.stringKeys, position, indexes.context);
   }
 }

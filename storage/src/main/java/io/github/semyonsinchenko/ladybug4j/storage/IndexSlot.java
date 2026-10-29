@@ -13,9 +13,15 @@ import java.util.concurrent.locks.ReentrantLock;
  * never silently converted into a rebuild while the capability gate is open. A cancelled load or
  * rebuild publishes nothing and may be retried by a later caller.
  *
+ * <p>A rebuilt index is evictable: {@link #tryEvict()} releases it while no reader pins it and
+ * returns the slot to its before-first-use state, so the next use rebuilds it. A rebuild denied by
+ * the budget first asks the store to evict its other idle rebuilt indexes and retries once; a
+ * second denial ends in the disclosed SCAN fallback, which stays until the store closes.
+ *
  * <p>Concurrency: the first caller loads under {@code loadLock}; concurrent callers wait at most
- * the store's load-wait timeout and then fail deterministically. The descriptor and the published
- * index are volatile, so descriptor reads and lookups on a loaded index never wait.
+ * the store's load-wait timeout and then fail deterministically. Eviction only ever {@code
+ * tryLock}s, so it never waits. The descriptor and the published index are volatile, so descriptor
+ * reads and lookups on a loaded index never wait.
  */
 final class IndexSlot implements AutoCloseable {
 
@@ -31,6 +37,8 @@ final class IndexSlot implements AutoCloseable {
   private volatile String failure;
   // Guarded by loadLock.
   private boolean attempted;
+  // Guarded by loadLock: the next rebuild follows an eviction.
+  private boolean evicted;
 
   IndexSlot(IndexStore store, IndexDescriptor descriptor, NodeTable table, Duration loadWait) {
     this.store = store;
@@ -61,48 +69,68 @@ final class IndexSlot implements AutoCloseable {
   }
 
   /** Loads an index for a lookup, rejecting placeholder declarations first. */
-  StorageIndex lookupIndex() {
+  OwnedIndex lookupIndex() {
     requireLookupSupported();
     return get();
+  }
+
+  /**
+   * The loaded index after a lookup lost the pin on a reference that eviction released. Taking the
+   * load lock orders this read after the eviction's slot reset, so the stale reference is never
+   * returned again; the slot rebuilds on this call.
+   */
+  OwnedIndex lookupIndexAfterLostPin() {
+    requireLookupSupported();
+    lockForLoad();
+    try {
+      return getLocked();
+    } finally {
+      loadLock.unlock();
+    }
   }
 
   /**
    * The loaded index, loading or rebuilding it on first use; {@code null} when the slot is a
    * placeholder or a disclosed SCAN fallback.
    */
-  StorageIndex get() {
-    StorageIndex published = index;
+  OwnedIndex get() {
+    OwnedIndex published = index;
     if (published != null && !failed && !closed && !storeClosed()) {
       return published;
     }
     lockForLoad();
     try {
-      if (closed) {
-        throw new FormatException("index store is closed");
-      }
-      if (storeClosed()) {
-        throw new FormatException("index store or owning scope is closed");
-      }
-      if (failed) {
-        throw new FormatException("index " + descriptor.info().name() + " is unusable: " + failure);
-      }
-      if (index != null) {
-        return index;
-      }
-      if (!descriptor.selectable() || attempted) {
-        if (!descriptor.selectable()) {
-          metrics.setMode(IndexAccessMode.SCAN);
-        }
-        return null;
-      }
-      attempted = true;
-      return load();
+      return getLocked();
     } finally {
       loadLock.unlock();
     }
   }
 
-  private StorageIndex load() {
+  /** The locked part of {@link #get()}; callers hold the load lock. */
+  private OwnedIndex getLocked() {
+    if (closed) {
+      throw new FormatException("index store is closed");
+    }
+    if (storeClosed()) {
+      throw new FormatException("index store or owning scope is closed");
+    }
+    if (failed) {
+      throw new FormatException("index " + descriptor.info().name() + " is unusable: " + failure);
+    }
+    if (index != null) {
+      return index;
+    }
+    if (!descriptor.selectable() || attempted) {
+      if (!descriptor.selectable()) {
+        metrics.setMode(IndexAccessMode.SCAN);
+      }
+      return null;
+    }
+    attempted = true;
+    return load();
+  }
+
+  private OwnedIndex load() {
     try {
       OwnedIndex loaded;
       IndexDescriptor next;
@@ -115,20 +143,16 @@ final class IndexSlot implements AutoCloseable {
                     IndexAccessMode.NATIVE,
                     "loaded from validated native " + descriptor.info().indexType() + " pages");
       } else if (descriptor.plannedMode() == IndexAccessMode.REBUILT) {
-        loaded =
-            IndexRebuilder.rebuild(
-                store.snapshot(),
-                descriptor.info(),
-                table,
-                store.governor(),
-                store.scope(),
-                metrics);
-        next =
-            descriptor.withEffectiveMode(
-                IndexAccessMode.REBUILT,
-                descriptor.accessPath().reason().isEmpty()
-                    ? "rebuilt from committed node scan"
-                    : descriptor.accessPath().reason());
+        loaded = rebuild();
+        String reason;
+        if (evicted) {
+          reason = "rebuilt after eviction";
+        } else if (descriptor.accessPath().reason().isEmpty()) {
+          reason = "rebuilt from committed node scan";
+        } else {
+          reason = descriptor.accessPath().reason();
+        }
+        next = descriptor.withEffectiveMode(IndexAccessMode.REBUILT, reason);
       } else {
         return null;
       }
@@ -138,6 +162,7 @@ final class IndexSlot implements AutoCloseable {
             "index store closed while index " + descriptor.info().name() + " was loading");
       }
       descriptor = next;
+      evicted = false;
       index = loaded;
       return loaded;
     } catch (IndexCancellation.IndexCancelledException cancelled) {
@@ -166,6 +191,77 @@ final class IndexSlot implements AutoCloseable {
       attempted = false;
       throw transientFailure;
     }
+  }
+
+  /**
+   * Rebuilds from the committed node scan. A budget denial first evicts the store's other idle
+   * rebuilt indexes, without waiting, and retries once if that released anything; an entry-limit
+   * denial, or a second denial, propagates and ends in SCAN.
+   */
+  private OwnedIndex rebuild() {
+    try {
+      return IndexRebuilder.rebuild(
+          store.snapshot(), descriptor.info(), table, store.governor(), store.scope(), metrics);
+    } catch (IndexRebuildDeniedException denied) {
+      if (!denied.budgetDenial()
+          || store.evictIdle(this, Math.max(1, descriptor.estimatedRebuildBytes())) == 0) {
+        throw denied;
+      }
+      return IndexRebuilder.rebuild(
+          store.snapshot(), descriptor.info(), table, store.governor(), store.scope(), metrics);
+    }
+  }
+
+  /**
+   * When the published rebuilt index was last pinned, for the store's least-recently-pinned order;
+   * {@code -1} when the slot holds no evictable index.
+   */
+  long evictionStamp() {
+    OwnedIndex published = index;
+    RebuiltIndexResidency residency = published == null ? null : published.residency();
+    return residency == null || residency.released() ? -1 : residency.lastPinnedNanos();
+  }
+
+  /**
+   * Releases the published rebuilt index if no reader pins it and returns the slot to its
+   * before-first-use state. Never waits: a busy load lock, a pinned index, or a native index
+   * releases nothing.
+   *
+   * @return the bytes released from the store's governor; 0 when nothing was released
+   */
+  long tryEvict() {
+    if (loadLock.isHeldByCurrentThread() || !loadLock.tryLock()) {
+      return 0;
+    }
+    try {
+      OwnedIndex published = index;
+      if (published == null || closed || failed) {
+        return 0;
+      }
+      RebuiltIndexResidency residency = published.residency();
+      if (residency == null || !residency.tryRelease()) {
+        return 0;
+      }
+      index = null;
+      attempted = false;
+      evicted = true;
+      descriptor = descriptor.withEvicted();
+      metrics.recordEviction();
+      metrics.setMode(IndexAccessMode.SCAN);
+      return residency.bytes();
+    } finally {
+      loadLock.unlock();
+    }
+  }
+
+  /** The slot's own load and rebuild counters. */
+  IndexMetrics.Snapshot metrics() {
+    return metrics.snapshot();
+  }
+
+  /** The published index, without loading; for tests. */
+  OwnedIndex published() {
+    return index;
   }
 
   /** Marks a loaded index unusable after a deterministic read failure such as corruption. */

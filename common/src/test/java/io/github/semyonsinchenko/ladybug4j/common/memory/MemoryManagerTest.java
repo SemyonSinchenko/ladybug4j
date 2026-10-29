@@ -5,6 +5,9 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.lang.management.ManagementFactory;
+import java.lang.management.MemoryMXBean;
+import java.lang.management.MemoryPoolMXBean;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -445,6 +448,152 @@ class MemoryManagerTest {
     assertThrows(
         IllegalArgumentException.class,
         () -> first.registerEvictor(MemoryPool.EXECUTION, (pool, bytes) -> 0));
+  }
+
+  @Test
+  void moveToPoolKeepsTheTotalAndMovesTheBytesBetweenPools() {
+    MemoryManager manager = manager(1000, LONG_WAIT);
+    MemoryManager.Holder query = manager.createHolder("query 7", MemoryPool.EXECUTION);
+    MemoryManager.Holder other = manager.createHolder("query 8", MemoryPool.EXECUTION);
+    manager.reserve(other, 100);
+    manager.reserve(query, 300);
+    query.close();
+    MemoryStatus before = manager.status();
+    long start = System.nanoTime();
+    manager.moveToPool(query, MemoryPool.CLIENT_RESULTS, "result 7");
+    assertTrue(System.nanoTime() - start < TimeUnit.SECONDS.toNanos(1), "the move never waits");
+    MemoryStatus after = manager.status();
+    assertEquals(before.totalBytes(), after.totalBytes());
+    assertEquals(400, manager.totalBytes());
+    assertEquals(100, after.pool(MemoryPool.EXECUTION).currentBytes());
+    assertEquals(400, after.pool(MemoryPool.EXECUTION).highWaterBytes());
+    assertEquals(300, after.pool(MemoryPool.CLIENT_RESULTS).currentBytes());
+    assertEquals(300, after.pool(MemoryPool.CLIENT_RESULTS).highWaterBytes());
+    for (MemoryStatus.PoolStatus pool : after.pools()) {
+      MemoryStatus.PoolStatus previous = before.pool(pool.pool());
+      assertEquals(previous.waitCount(), pool.waitCount(), pool.pool().name());
+      assertEquals(previous.denialCount(), pool.denialCount(), pool.pool().name());
+      assertEquals(previous.evictionCount(), pool.evictionCount(), pool.pool().name());
+    }
+    assertEquals("result 7", query.name());
+    assertEquals(MemoryPool.CLIENT_RESULTS, query.pool());
+    assertTrue(
+        after
+            .holders()
+            .contains(new MemoryStatus.HolderStatus("result 7", MemoryPool.CLIENT_RESULTS, 300)));
+    assertFalse(holderNames(after).contains("query 7"));
+
+    manager.release(query, 120);
+    assertEquals(180, manager.status().pool(MemoryPool.CLIENT_RESULTS).currentBytes());
+    assertEquals(100, manager.status().pool(MemoryPool.EXECUTION).currentBytes());
+    assertEquals(280, manager.totalBytes());
+  }
+
+  @Test
+  void moveToPoolRejectsOpenHoldersEvictableTargetsAndOtherSources() {
+    MemoryManager manager = manager(1000, LONG_WAIT);
+    MemoryManager.Holder open = manager.createHolder("query 1", MemoryPool.EXECUTION);
+    manager.reserve(open, 10);
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> manager.moveToPool(open, MemoryPool.CLIENT_RESULTS, "result 1"));
+    open.close();
+    for (MemoryPool target :
+        List.of(MemoryPool.PAGE_CACHE, MemoryPool.DERIVED, MemoryPool.EXECUTION)) {
+      assertThrows(
+          IllegalArgumentException.class,
+          () -> manager.moveToPool(open, target, "result 1"),
+          target.name());
+    }
+    MemoryManager.Holder derived = manager.createHolder("rebuilt indexes", MemoryPool.DERIVED);
+    derived.close();
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> manager.moveToPool(derived, MemoryPool.CLIENT_RESULTS, "result 2"));
+    MemoryManager otherBudget = manager(1000, LONG_WAIT);
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> otherBudget.moveToPool(open, MemoryPool.CLIENT_RESULTS, "result 1"));
+    assertEquals(10, manager.status().pool(MemoryPool.EXECUTION).currentBytes());
+    assertEquals(0, manager.status().pool(MemoryPool.CLIENT_RESULTS).currentBytes());
+    assertEquals("query 1", open.name());
+  }
+
+  @Test
+  void movedEmptyHolderStaysListedUntilItCloses() {
+    MemoryManager manager = manager(1000, LONG_WAIT);
+    MemoryManager.Holder query = manager.createHolder("query 3", MemoryPool.EXECUTION);
+    query.close();
+    manager.moveToPool(query, MemoryPool.CLIENT_RESULTS, "result 3");
+    // Creating another holder prunes finished holders; the reopened result is not finished.
+    manager.createHolder("query 4", MemoryPool.EXECUTION).close();
+    assertTrue(
+        manager
+            .status()
+            .holders()
+            .contains(new MemoryStatus.HolderStatus("result 3", MemoryPool.CLIENT_RESULTS, 0)));
+    query.close();
+    manager.createHolder("query 5", MemoryPool.EXECUTION).close();
+    assertFalse(holderNames(manager.status()).contains("result 3"));
+  }
+
+  @Test
+  void movedResultLeakNamesTheResultHolderAndAcceptsALateRelease() {
+    MemoryManager manager = manager(1000, LONG_WAIT);
+    MemoryManager.Holder query = manager.createHolder("query 9", MemoryPool.EXECUTION);
+    manager.reserve(query, 64);
+    query.close();
+    manager.moveToPool(query, MemoryPool.CLIENT_RESULTS, "result 9");
+    assertEquals(
+        List.of(new MemoryStatus.HolderStatus("result 9", MemoryPool.CLIENT_RESULTS, 64)),
+        manager.close());
+    manager.release(query, 64);
+    query.close();
+    assertEquals(0, manager.status().pool(MemoryPool.CLIENT_RESULTS).currentBytes());
+    assertEquals(0, manager.totalBytes());
+    assertEquals(List.of(), manager.close());
+  }
+
+  @Test
+  void statusReportsJvmMemoryOutsideTheBudget() {
+    MemoryManager manager = manager(1000, LONG_WAIT);
+    MemoryManager.Holder query = manager.createHolder("query 1", MemoryPool.EXECUTION);
+    manager.reserve(query, 250);
+    MemoryStatus status = manager.status();
+    MemoryStatus.JvmMemory jvm = status.jvm();
+    assertTrue(jvm.heapUsed() > 0, jvm.toString());
+    assertTrue(jvm.heapCommitted() >= jvm.heapUsed(), jvm.toString());
+    assertTrue(jvm.metaspaceUsed() > 0, jvm.toString());
+    assertTrue(jvm.metaspaceCommitted() >= jvm.metaspaceUsed(), jvm.toString());
+    assertTrue(jvm.codeCacheUsed() > 0, jvm.toString());
+    assertTrue(jvm.codeCacheCommitted() >= jvm.codeCacheUsed(), jvm.toString());
+    assertEquals(250, status.totalBytes());
+    assertEquals(250, manager.totalBytes());
+    assertEquals(250, status.pool(MemoryPool.EXECUTION).currentBytes());
+    for (MemoryStatus.PoolStatus pool : status.pools()) {
+      if (pool.pool() != MemoryPool.EXECUTION) {
+        assertEquals(0, pool.currentBytes(), pool.pool().name());
+      }
+    }
+  }
+
+  @Test
+  void missingCodeCachePoolIsReportedAsUnknown() {
+    MemoryMXBean memory = ManagementFactory.getMemoryMXBean();
+    List<MemoryPoolMXBean> withoutCodeCache = new ArrayList<>();
+    for (MemoryPoolMXBean pool : ManagementFactory.getMemoryPoolMXBeans()) {
+      if (!pool.getName().equals("Code Cache") && !pool.getName().startsWith("CodeHeap")) {
+        withoutCodeCache.add(pool);
+      }
+    }
+    MemoryStatus.JvmMemory jvm = MemoryStatus.JvmMemory.read(memory, withoutCodeCache);
+    assertEquals(-1, jvm.codeCacheUsed());
+    assertEquals(-1, jvm.codeCacheCommitted());
+    assertTrue(jvm.heapUsed() > 0, jvm.toString());
+    assertTrue(jvm.metaspaceUsed() > 0, jvm.toString());
+    MemoryStatus.JvmMemory none = MemoryStatus.JvmMemory.read(memory, List.of());
+    assertEquals(-1, none.metaspaceUsed());
+    assertEquals(-1, none.codeCacheCommitted());
   }
 
   private static List<String> holderNames(MemoryStatus status) {

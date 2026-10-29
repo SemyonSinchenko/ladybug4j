@@ -5,6 +5,7 @@ import io.github.semyonsinchenko.ladybug4j.binder.BoundStatement;
 import io.github.semyonsinchenko.ladybug4j.codegen.StatementStages;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryManager;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryPool;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
@@ -116,7 +117,9 @@ public final class Connection implements AutoCloseable {
    * <p>Before anything runs, the query's governor is created as an {@code EXECUTION} child of the
    * database budget named {@code query <executionId>}, and reserves its minimum of one worker
    * credit chunk per worker, waiting up to the memory wait timeout. The governor closes after the
-   * query scope; the result's bytes stay reserved under its holder until the result closes.
+   * query scope; a successful result's bytes then move, without waiting, to the {@code
+   * CLIENT_RESULTS} holder {@code result <executionId>} and stay there until the result closes. A
+   * failed or cancelled execution creates no result holder.
    *
    * @throws io.github.semyonsinchenko.ladybug4j.processor.QueryExecutionException for a failure or
    *     cancellation, with no partial result; a leak reported by the query scope's closure is
@@ -138,7 +141,12 @@ public final class Connection implements AutoCloseable {
     }
   }
 
-  /** {@link #execute} once this connection has claimed its single execution slot. */
+  /**
+   * {@link #execute} once this connection has claimed its single execution slot. After a success
+   * the governor closes, the result's bytes move from the query holder to {@code result
+   * <executionId>} in {@code CLIENT_RESULTS}, and only then is the governor counted closed, so
+   * {@link Database#close()} never closes the budget between the two.
+   */
   private QueryResult executeExclusive(PreparedStatement statement) {
     QueryEvent event = new QueryEvent();
     event.begin();
@@ -152,15 +160,64 @@ public final class Connection implements AutoCloseable {
       database.governorClosed();
       throw admissionFailure;
     }
+    Executed executed;
     try {
-      return executeAdmitted(statement, event, bindings, executionId, governor);
-    } finally {
+      executed = executeAdmitted(statement, event, bindings, executionId, governor);
+    } catch (RuntimeException | Error failure) {
       governor.close();
+      database.governorClosed();
+      throw failure;
+    }
+    try {
+      governor.close();
+      MemoryManager.Holder holder =
+          moveToClientResults(database.memory(), governor.holder(), executed.rows(), executionId);
+      return new QueryResult(executed.rows(), holder, executed.profile(), statement.plan());
+    } finally {
       database.governorClosed();
     }
   }
 
-  private QueryResult executeAdmitted(
+  /** The successful rows of one execution and its profile. */
+  private record Executed(CollectedTable rows, QueryProfile profile) {}
+
+  /**
+   * Moves the closed query holder's bytes to {@code CLIENT_RESULTS} as {@code result
+   * <executionId>}. No other thread can release them meanwhile: the workers are joined, the query
+   * scope closed without a leak, and the rows are not yet returned. So the holder's bytes are
+   * exactly the rows' retained bytes; a mismatch closes the rows and fails deterministically
+   * instead of misattributing bytes.
+   *
+   * @throws IllegalStateException if the holder's bytes differ from the rows' retained bytes
+   */
+  static MemoryManager.Holder moveToClientResults(
+      MemoryManager memory, MemoryManager.Holder holder, CollectedTable rows, long executionId) {
+    try {
+      long held = holder.bytes();
+      long retained = rows.retainedBytes();
+      if (held != retained) {
+        throw new IllegalStateException(
+            "query "
+                + executionId
+                + " holder holds "
+                + held
+                + " bytes but its result retains "
+                + retained
+                + "; the result is closed rather than misattributed");
+      }
+      memory.moveToPool(holder, MemoryPool.CLIENT_RESULTS, "result " + executionId);
+      return holder;
+    } catch (RuntimeException | Error failure) {
+      try {
+        rows.close();
+      } catch (RuntimeException | Error closeFailure) {
+        failure.addSuppressed(closeFailure);
+      }
+      throw failure;
+    }
+  }
+
+  private Executed executeAdmitted(
       PreparedStatement statement,
       QueryEvent event,
       StageBindings bindings,
@@ -197,7 +254,7 @@ public final class Connection implements AutoCloseable {
       if (failure instanceof Error error) {
         throw error;
       }
-      return new QueryResult(rows, context.profile(), statement.plan());
+      return new Executed(rows, context.profile());
     }
   }
 

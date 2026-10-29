@@ -1,5 +1,10 @@
 package io.github.semyonsinchenko.ladybug4j.common.memory;
 
+import java.lang.management.ManagementFactory;
+import java.lang.management.MemoryMXBean;
+import java.lang.management.MemoryPoolMXBean;
+import java.lang.management.MemoryType;
+import java.lang.management.MemoryUsage;
 import java.util.List;
 
 /**
@@ -11,13 +16,22 @@ import java.util.List;
  *     budget
  * @param pools one entry per {@link MemoryPool}, in declaration order
  * @param holders the holders that are open or still hold bytes
+ * @param jvm the JVM's own memory regions; never part of the budget, the pools, or {@link
+ *     #totalBytes()}
  */
 public record MemoryStatus(
-    long budgetBytes, long queryLimitBytes, List<PoolStatus> pools, List<HolderStatus> holders) {
+    long budgetBytes,
+    long queryLimitBytes,
+    List<PoolStatus> pools,
+    List<HolderStatus> holders,
+    JvmMemory jvm) {
 
   public MemoryStatus {
     pools = List.copyOf(pools);
     holders = List.copyOf(holders);
+    if (jvm == null) {
+      throw new IllegalArgumentException("jvm");
+    }
   }
 
   /** The status of {@code pool}. */
@@ -61,4 +75,61 @@ public record MemoryStatus(
 
   /** One holder of budget bytes: its name, pool, and current bytes. */
   public record HolderStatus(String name, MemoryPool pool, long bytes) {}
+
+  /**
+   * The JVM's heap, metaspace, and code cache as reported by its management interface, in bytes. A
+   * value the JVM does not report is {@code -1}, the {@link MemoryUsage} convention for unknown.
+   */
+  public record JvmMemory(
+      long heapUsed,
+      long heapCommitted,
+      long heapMax,
+      long metaspaceUsed,
+      long metaspaceCommitted,
+      long codeCacheUsed,
+      long codeCacheCommitted) {
+
+    /** Reads the running JVM. */
+    static JvmMemory read() {
+      return read(ManagementFactory.getMemoryMXBean(), ManagementFactory.getMemoryPoolMXBeans());
+    }
+
+    /**
+     * Reads {@code memory} and the {@code NON_HEAP} pools of {@code pools}: metaspace is the pool
+     * named {@code Metaspace}, and the code cache is the sum of the pools named {@code Code Cache}
+     * or starting with {@code CodeHeap}.
+     */
+    static JvmMemory read(MemoryMXBean memory, List<MemoryPoolMXBean> pools) {
+      MemoryUsage heap = memory.getHeapMemoryUsage();
+      long metaspaceUsed = -1;
+      long metaspaceCommitted = -1;
+      long codeCacheUsed = -1;
+      long codeCacheCommitted = -1;
+      for (MemoryPoolMXBean pool : pools) {
+        if (pool.getType() != MemoryType.NON_HEAP) {
+          continue;
+        }
+        String name = pool.getName();
+        MemoryUsage usage = pool.getUsage();
+        if (usage == null) {
+          continue;
+        }
+        if (name.equals("Metaspace")) {
+          metaspaceUsed = usage.getUsed();
+          metaspaceCommitted = usage.getCommitted();
+        } else if (name.equals("Code Cache") || name.startsWith("CodeHeap")) {
+          codeCacheUsed = Math.max(0, codeCacheUsed) + usage.getUsed();
+          codeCacheCommitted = Math.max(0, codeCacheCommitted) + usage.getCommitted();
+        }
+      }
+      return new JvmMemory(
+          heap.getUsed(),
+          heap.getCommitted(),
+          heap.getMax(),
+          metaspaceUsed,
+          metaspaceCommitted,
+          codeCacheUsed,
+          codeCacheCommitted);
+    }
+  }
 }

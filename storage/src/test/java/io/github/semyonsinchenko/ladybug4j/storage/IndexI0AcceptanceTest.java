@@ -140,7 +140,7 @@ class IndexI0AcceptanceTest {
                 IndexFixtures.asMap(IndexFixtures.asList(facts.get("lookupCases")).get(0));
             long[] expected = offsets(IndexFixtures.asList(lookup.get("expectedOffsets")));
             try (ValueVector key = keyVector(lookup.get("key"), keyType, governor, scope);
-                IndexReadContext context = table.newIndexReadContext()) {
+                IndexReadContext context = table.newIndexReadContext(governor)) {
               long[] out = new long[expected.length + 4];
               assertEquals(
                   expected.length,
@@ -160,7 +160,7 @@ class IndexI0AcceptanceTest {
             long[] rangeExpected = offsets(IndexFixtures.asList(range.get("expectedOffsets")));
             try (ValueVector lower = bound(range.get("lower"), keyType, governor, scope);
                 ValueVector upper = bound(range.get("upper"), keyType, governor, scope);
-                IndexReadContext context = table.newIndexReadContext()) {
+                IndexReadContext context = table.newIndexReadContext(governor)) {
               long[] out = new long[Math.max(1, cap)];
               assertEquals(
                   rangeExpected.length,

@@ -4,7 +4,7 @@ import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Set;
+import java.util.Map;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -42,7 +42,14 @@ public final class MemoryManager {
   private final long waitTimeoutNanos;
   private final AtomicLong total = new AtomicLong();
   private final PoolState[] pools;
-  private final Set<Holder> holders = ConcurrentHashMap.newKeySet();
+
+  /**
+   * Listed holders, each with the token of its current listing. Pruning a finished holder removes
+   * it only together with the token it observed, so a holder that {@link #moveToPool} reopened and
+   * re-listed under a new token is never dropped by a racing prune.
+   */
+  private final ConcurrentHashMap<Holder, Object> holders = new ConcurrentHashMap<>();
+
   private volatile boolean closed;
 
   /**
@@ -114,9 +121,9 @@ public final class MemoryManager {
       throw new IllegalArgumentException("holder name and pool are required");
     }
     requireOpen();
-    holders.removeIf(Holder::finished);
+    pruneFinishedHolders();
     Holder holder = new Holder(this, name, pool);
-    holders.add(holder);
+    holders.put(holder, new Object());
     return holder;
   }
 
@@ -187,19 +194,71 @@ public final class MemoryManager {
     total.addAndGet(-bytes);
   }
 
-  /** A snapshot of the budget; it never blocks reservations or releases. */
+  /**
+   * Moves every byte of the closed {@link MemoryPool#EXECUTION} holder {@code holder} into the
+   * non-evictable {@code pool}, renames the holder {@code name}, and reopens it. The budget total
+   * is untouched, so the move can never be denied, never waits, and never evicts; the target pool's
+   * high-water mark is raised.
+   *
+   * <p>The caller guarantees that no other thread releases the holder's bytes during the move: the
+   * holder's bytes are read once and moved between the two pool counters, and a concurrent release
+   * would be charged to whichever pool the holder names at that instant.
+   *
+   * @throws IllegalArgumentException if the holder is open, its pool is not {@code EXECUTION}, or
+   *     {@code pool} is evictable or {@code EXECUTION}
+   */
+  public void moveToPool(Holder holder, MemoryPool pool, String name) {
+    if (holder == null || holder.manager != this) {
+      throw new IllegalArgumentException("holder does not belong to this memory budget");
+    }
+    if (pool == null || name == null) {
+      throw new IllegalArgumentException("target pool and holder name are required");
+    }
+    if (!holder.closed) {
+      throw new IllegalArgumentException("holder '" + holder.name + "' is still open");
+    }
+    if (holder.pool != MemoryPool.EXECUTION) {
+      throw new IllegalArgumentException(
+          "holder '" + holder.name + "' is in " + holder.pool + ", not EXECUTION");
+    }
+    if (pool.evictable() || pool == MemoryPool.EXECUTION) {
+      throw new IllegalArgumentException("cannot move holder bytes into " + pool);
+    }
+    long bytes = holder.bytes.get();
+    PoolState target = pools[pool.ordinal()];
+    target.raiseHighWater(target.current.addAndGet(bytes));
+    holder.pool = pool;
+    holder.name = name;
+    holder.closed = false;
+    holders.put(holder, new Object());
+    pools[MemoryPool.EXECUTION.ordinal()].current.addAndGet(-bytes);
+  }
+
+  private void pruneFinishedHolders() {
+    for (Map.Entry<Holder, Object> listed : holders.entrySet()) {
+      if (listed.getKey().finished()) {
+        holders.remove(listed.getKey(), listed.getValue());
+      }
+    }
+  }
+
+  /**
+   * A snapshot of the budget, followed by the JVM's own memory regions; it never blocks
+   * reservations or releases.
+   */
   public MemoryStatus status() {
     List<MemoryStatus.PoolStatus> poolStatus = new ArrayList<>(pools.length);
     for (PoolState pool : pools) {
       poolStatus.add(pool.status());
     }
     List<MemoryStatus.HolderStatus> holderStatus = new ArrayList<>();
-    for (Holder holder : holders) {
+    for (Holder holder : holders.keySet()) {
       if (!holder.finished()) {
         holderStatus.add(holder.status());
       }
     }
-    return new MemoryStatus(budgetBytes, queryLimitBytes, poolStatus, holderStatus);
+    return new MemoryStatus(
+        budgetBytes, queryLimitBytes, poolStatus, holderStatus, MemoryStatus.JvmMemory.read());
   }
 
   /**
@@ -211,7 +270,7 @@ public final class MemoryManager {
   public List<MemoryStatus.HolderStatus> close() {
     closed = true;
     List<MemoryStatus.HolderStatus> leaked = new ArrayList<>();
-    for (Holder holder : holders) {
+    for (Holder holder : holders.keySet()) {
       long held = holder.bytes.get();
       if (held != 0) {
         leaked.add(new MemoryStatus.HolderStatus(holder.name, holder.pool, held));
@@ -327,7 +386,7 @@ public final class MemoryManager {
             .append(", waited ")
             .append(TimeUnit.NANOSECONDS.toMillis(waitedNanos))
             .append(" ms; holders:");
-    for (Holder other : holders) {
+    for (Holder other : holders.keySet()) {
       long held = other.bytes.get();
       if (held != 0) {
         message
@@ -360,7 +419,8 @@ public final class MemoryManager {
 
   /**
    * One named holder of budget bytes in one pool. A closed holder stays listed until its bytes
-   * return to zero, so bytes of results that outlive their query are still named.
+   * return to zero, so bytes of results that outlive their query are still named. {@link
+   * MemoryManager#moveToPool} may re-pool and rename a closed holder once.
    *
    * <p>Threading: reservations and releases may come from any thread; {@link #cancelWaits()} may be
    * called from any thread.
@@ -368,8 +428,8 @@ public final class MemoryManager {
   public static final class Holder {
 
     private final MemoryManager manager;
-    private final String name;
-    private final MemoryPool pool;
+    private volatile String name;
+    private volatile MemoryPool pool;
     private final AtomicLong bytes = new AtomicLong();
     private volatile boolean cancelled;
     private volatile boolean closed;

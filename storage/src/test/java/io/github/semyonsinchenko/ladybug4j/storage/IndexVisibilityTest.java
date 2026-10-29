@@ -31,7 +31,7 @@ class IndexVisibilityTest {
       for (IndexCapabilities capabilities :
           List.of(IndexCapabilities.OPEN, IndexCapabilities.CLOSED)) {
         try (IndexFixtures.Opened opened = IndexFixtures.openAt(db, governor, scope, capabilities);
-            IndexReadContext context = opened.store().newReadContext()) {
+            IndexReadContext context = opened.store().newReadContext(governor)) {
           NodeTable table = opened.table("dl");
           Set<Long> visible = visibleOffsets(table, governor, scope);
           assertEquals(6863, visible.size());
@@ -71,7 +71,7 @@ class IndexVisibilityTest {
           StorageIndex index = person.storageIndex("personFirstName");
           long[] out = new long[64];
           try (ValueVector key = stringVector(governor, scope, "Alice");
-              IndexReadContext context = opened.store().newReadContext()) {
+              IndexReadContext context = opened.store().newReadContext(governor)) {
             int count =
                 index.lookupAll(key, 0, out, out.length, StorageIndex.Visibility.all(), context);
             assertEquals(49, count);

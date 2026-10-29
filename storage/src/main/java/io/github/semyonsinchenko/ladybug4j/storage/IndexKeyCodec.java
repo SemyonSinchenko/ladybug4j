@@ -6,6 +6,7 @@ import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
+import java.nio.ByteOrder;
 
 /**
  * Native key encoding, hashing, and unsigned comparison shared by the hash loader, ART loader, and
@@ -20,6 +21,11 @@ import java.lang.foreign.ValueLayout;
 final class IndexKeyCodec {
 
   static final int MAX_ENCODED_KEY_BYTES = 1 << 24;
+
+  private static final ValueLayout.OfLong LONG_BIG_ENDIAN =
+      ValueLayout.JAVA_LONG_UNALIGNED.withOrder(ByteOrder.BIG_ENDIAN);
+  private static final ValueLayout.OfInt INT_BIG_ENDIAN =
+      ValueLayout.JAVA_INT_UNALIGNED.withOrder(ByteOrder.BIG_ENDIAN);
 
   private IndexKeyCodec() {}
 
@@ -38,14 +44,23 @@ final class IndexKeyCodec {
   }
 
   static long hashString(MemorySegment bytes) {
+    return hashString(bytes, 0, bytes.byteSize());
+  }
+
+  /**
+   * {@link #hashString(MemorySegment)} of {@code bytes[offset, offset + length)}, without a slice.
+   */
+  static long hashString(MemorySegment bytes, long offset, long length) {
     long hash = 0;
-    long fullBlocks = bytes.byteSize() >>> 3;
+    long fullBlocks = length >>> 3;
     for (long i = 0; i < fullBlocks; i++) {
-      hash = combineHashScalar(hash, murmurHash64(bytes.get(NativeLayouts.LE_LONG, i << 3)));
+      hash =
+          combineHashScalar(
+              hash, murmurHash64(bytes.get(NativeLayouts.LE_LONG, offset + (i << 3))));
     }
     long last = 0;
-    long tailOffset = fullBlocks << 3;
-    int tail = (int) (bytes.byteSize() & 7);
+    long tailOffset = offset + (fullBlocks << 3);
+    int tail = (int) (length & 7);
     for (int i = 0; i < tail; i++) {
       last |= (bytes.get(ValueLayout.JAVA_BYTE, tailOffset + i) & 0xFFL) << (i << 3);
     }
@@ -59,7 +74,9 @@ final class IndexKeyCodec {
     return switch (type.form()) {
       case INT64 -> murmurHash64(vector.getLong(position));
       case INT32 -> murmurHash64((long) vector.getInt(position));
-      case STRING -> hashString(vector.utf8Bytes(position));
+      case STRING ->
+          hashString(
+              vector.dataSnapshot(), vector.utf8Offset(position), vector.utf8Length(position));
       case OTHER -> throw new FormatException("unsupported hash key type " + type.displayName());
     };
   }
@@ -93,7 +110,9 @@ final class IndexKeyCodec {
     return switch (type.form()) {
       case INT64 -> 8;
       case INT32 -> 4;
-      case STRING -> encodedStringLength(vector.utf8Bytes(position));
+      case STRING ->
+          encodedStringLength(
+              vector.dataSnapshot(), vector.utf8Offset(position), vector.utf8Length(position));
       case OTHER -> throw new FormatException("unsupported ART key type " + type.displayName());
     };
   }
@@ -120,10 +139,12 @@ final class IndexKeyCodec {
         }
       }
       case STRING -> {
-        MemorySegment utf8 = vector.utf8Bytes(position);
+        MemorySegment data = vector.dataSnapshot();
+        long start = vector.utf8Offset(position);
+        long end = start + vector.utf8Length(position);
         int out = offset;
-        for (long i = 0; i < utf8.byteSize(); i++) {
-          byte b = utf8.get(ValueLayout.JAVA_BYTE, i);
+        for (long i = start; i < end; i++) {
+          byte b = data.get(ValueLayout.JAVA_BYTE, i);
           if (b == 0 || b == 1) {
             destination[out++] = 1;
           }
@@ -135,10 +156,40 @@ final class IndexKeyCodec {
     }
   }
 
-  private static int encodedStringLength(MemorySegment utf8) {
-    long length = utf8.byteSize() + 1;
-    for (long i = 0; i < utf8.byteSize(); i++) {
-      byte b = utf8.get(ValueLayout.JAVA_BYTE, i);
+  /** {@link #encodeInto(ValueVector, int, IndexKeyEncoding, byte[], int)} into a segment. */
+  static void encodeInto(
+      ValueVector vector,
+      int position,
+      IndexKeyEncoding type,
+      MemorySegment destination,
+      long offset) {
+    switch (type.form()) {
+      case INT64 ->
+          destination.set(LONG_BIG_ENDIAN, offset, vector.getLong(position) ^ Long.MIN_VALUE);
+      case INT32 ->
+          destination.set(INT_BIG_ENDIAN, offset, vector.getInt(position) ^ Integer.MIN_VALUE);
+      case STRING -> {
+        MemorySegment data = vector.dataSnapshot();
+        long start = vector.utf8Offset(position);
+        long end = start + vector.utf8Length(position);
+        long out = offset;
+        for (long i = start; i < end; i++) {
+          byte b = data.get(ValueLayout.JAVA_BYTE, i);
+          if (b == 0 || b == 1) {
+            destination.set(ValueLayout.JAVA_BYTE, out++, (byte) 1);
+          }
+          destination.set(ValueLayout.JAVA_BYTE, out++, b);
+        }
+        destination.set(ValueLayout.JAVA_BYTE, out, (byte) 0);
+      }
+      case OTHER -> throw new FormatException("unsupported ART key type " + type.displayName());
+    }
+  }
+
+  private static int encodedStringLength(MemorySegment data, long start, int utf8Length) {
+    long length = utf8Length + 1L;
+    for (long i = start; i < start + utf8Length; i++) {
+      byte b = data.get(ValueLayout.JAVA_BYTE, i);
       if (b == 0 || b == 1) {
         length++;
       }
@@ -162,17 +213,33 @@ final class IndexKeyCodec {
     return Integer.compare(leftLength, rightLength);
   }
 
+  /** Compares {@code left[0, leftLength)} with {@code right[rightOffset, +rightLength)}. */
   static int compareUnsigned(
-      byte[] left, int leftOffset, int leftLength, byte[] right, int rightOffset, int rightLength) {
+      byte[] left, int leftLength, MemorySegment right, long rightOffset, int rightLength) {
     int common = Math.min(leftLength, rightLength);
     for (int i = 0; i < common; i++) {
-      int l = left[leftOffset + i] & 0xFF;
-      int r = right[rightOffset + i] & 0xFF;
+      int l = left[i] & 0xFF;
+      int r = right.get(ValueLayout.JAVA_BYTE, rightOffset + i) & 0xFF;
       if (l != r) {
         return l < r ? -1 : 1;
       }
     }
     return Integer.compare(leftLength, rightLength);
+  }
+
+  /** Compares two byte ranges of one segment as unsigned strings. */
+  static int compareUnsigned(
+      MemorySegment data, long leftOffset, int leftLength, long rightOffset, int rightLength) {
+    int common = Math.min(leftLength, rightLength);
+    long mismatch =
+        MemorySegment.mismatch(
+            data, leftOffset, leftOffset + common, data, rightOffset, rightOffset + common);
+    if (mismatch < 0) {
+      return Integer.compare(leftLength, rightLength);
+    }
+    int l = data.get(ValueLayout.JAVA_BYTE, leftOffset + mismatch) & 0xFF;
+    int r = data.get(ValueLayout.JAVA_BYTE, rightOffset + mismatch) & 0xFF;
+    return l < r ? -1 : 1;
   }
 
   static long readLongLittleEndian(byte[] bytes, int offset) {

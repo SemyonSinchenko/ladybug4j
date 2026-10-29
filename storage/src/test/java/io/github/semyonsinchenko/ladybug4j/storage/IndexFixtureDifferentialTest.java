@@ -88,7 +88,7 @@ class IndexFixtureDifferentialTest {
               continue;
             }
             try (ValueVector nullKey = nullVector(keyType, governor, scope);
-                IndexReadContext context = opened.store().newReadContext()) {
+                IndexReadContext context = opened.store().newReadContext(governor)) {
               long[] out = new long[4];
               assertEquals(
                   0,
@@ -164,8 +164,8 @@ class IndexFixtureDifferentialTest {
       int rebuiltCount;
       try (ValueVector lowerVector = bound(lower, keyType, governor, scope);
           ValueVector upperVector = bound(upper, keyType, governor, scope);
-          IndexReadContext nativeContext = nativeStore.store().newReadContext();
-          IndexReadContext rebuiltContext = rebuiltStore.store().newReadContext()) {
+          IndexReadContext nativeContext = nativeStore.store().newReadContext(governor);
+          IndexReadContext rebuiltContext = rebuiltStore.store().newReadContext(governor)) {
         StorageIndex nativeIndex = nativeStore.store().storageIndex(tableId, name);
         StorageIndex rebuiltIndex = rebuiltStore.store().storageIndex(tableId, name);
         nativeCount =
@@ -305,8 +305,8 @@ class IndexFixtureDifferentialTest {
           boolean rebuiltTruncated;
           try (ValueVector lowerVector = bound(shape.lower(), shape.keyType(), governor, scope);
               ValueVector upperVector = bound(shape.upper(), shape.keyType(), governor, scope);
-              IndexReadContext nativeContext = nativeTable.newIndexReadContext();
-              IndexReadContext rebuiltContext = rebuiltTable.newIndexReadContext()) {
+              IndexReadContext nativeContext = nativeTable.newIndexReadContext(governor);
+              IndexReadContext rebuiltContext = rebuiltTable.newIndexReadContext(governor)) {
             nativeCount =
                 nativeTable.scanSecondaryRange(
                     shape.index(),
@@ -391,7 +391,7 @@ class IndexFixtureDifferentialTest {
             StorageIndex index = opened.store().storageIndex(tableId, name);
             long[] out = new long[16];
             try (ValueVector nullBound = nullVector(keyType, governor, scope);
-                IndexReadContext context = opened.store().newReadContext()) {
+                IndexReadContext context = opened.store().newReadContext(governor)) {
               assertEquals(0, runRange(index, nullBound, null, true, true, out, 16, context), name);
               assertEquals(0, runRange(index, null, nullBound, true, true, out, 16, context), name);
               assertEquals(0, context.metrics().snapshot().pagesRead(), name);
@@ -461,7 +461,7 @@ class IndexFixtureDifferentialTest {
       int cap) {
     long[] out = new long[cap];
     try (ValueVector vector = keyVector(key, keyType, governor, scope);
-        IndexReadContext context = opened.store().newReadContext()) {
+        IndexReadContext context = opened.store().newReadContext(governor)) {
       StorageIndex index = opened.store().storageIndex(tableId, name);
       int count = index.lookupAll(vector, 0, out, cap, StorageIndex.Visibility.all(), context);
       assertEquals(false, context.truncated());

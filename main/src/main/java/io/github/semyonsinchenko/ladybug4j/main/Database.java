@@ -57,15 +57,18 @@ import java.util.concurrent.locks.LockSupport;
  *
  * <p>Memory: the database owns one {@link MemoryManager} budget. Its one {@link BufferManager} page
  * cache holds the {@code PAGE_CACHE} pool under the {@code page cache} holder and is that pool's
- * evictor. Rebuilt indexes and planner statistics state reserve from its {@code DERIVED} pool under
- * the {@code database derived} holder; each query's governor is an {@code EXECUTION} child created
- * by its connection.
+ * evictor. Rebuilt indexes reserve from its {@code DERIVED} pool under the {@code rebuilt indexes}
+ * holder, and the index store is that pool's evictor; planner statistics state reserves under its
+ * own {@code planner statistics} {@code DERIVED} holder. Each query's governor is an {@code
+ * EXECUTION} child created by its connection; a successful query's result bytes move to a {@code
+ * result <executionId>} holder in {@code CLIENT_RESULTS} until the result closes.
  */
 public final class Database implements AutoCloseable {
 
   private final DatabaseOptions options;
   private final MemoryManager memory;
-  private final MemoryGovernor derivedGovernor;
+  private final MemoryGovernor indexGovernor;
+  private final MemoryGovernor statisticsGovernor;
   private final MemoryScope scope;
   private final PageFile file;
   private final BufferManager pageCache;
@@ -84,7 +87,8 @@ public final class Database implements AutoCloseable {
   private Database(
       DatabaseOptions options,
       MemoryManager memory,
-      MemoryGovernor derivedGovernor,
+      MemoryGovernor indexGovernor,
+      MemoryGovernor statisticsGovernor,
       MemoryScope scope,
       PageFile file,
       BufferManager pageCache,
@@ -95,7 +99,8 @@ public final class Database implements AutoCloseable {
       TaskScheduler scheduler) {
     this.options = options;
     this.memory = memory;
-    this.derivedGovernor = derivedGovernor;
+    this.indexGovernor = indexGovernor;
+    this.statisticsGovernor = statisticsGovernor;
     this.scope = scope;
     this.file = file;
     this.pageCache = pageCache;
@@ -136,14 +141,8 @@ public final class Database implements AutoCloseable {
    * failure everything opened is released and the budget is closed.
    */
   static Database open(Path path, DatabaseOptions options, MemoryManager memory) {
-    MemoryGovernor governor =
-        MemoryGovernor.child(
-            memory,
-            MemoryPool.DERIVED,
-            "database derived",
-            memory.queryLimitBytes(),
-            0,
-            new MemoryMetrics());
+    MemoryGovernor indexGovernor = derivedGovernor(memory, "rebuilt indexes");
+    MemoryGovernor statisticsGovernor = derivedGovernor(memory, "planner statistics");
     MemoryScope scope = MemoryScope.create("database", ScopeRole.QUERY);
     PageFile file = null;
     BufferManager pageCache = null;
@@ -177,7 +176,8 @@ public final class Database implements AutoCloseable {
       }
       indexes =
           IndexStore.open(
-              file.acquireReadSnapshot(), catalog, metadata, nodeTables, governor, scope);
+              file.acquireReadSnapshot(), catalog, metadata, nodeTables, indexGovernor, scope);
+      memory.registerEvictor(MemoryPool.DERIVED, indexes);
       PlannerStatisticsCollector statistics =
           new PlannerStatisticsCollector(
               file,
@@ -186,14 +186,15 @@ public final class Database implements AutoCloseable {
               nodeTables,
               relGroups,
               PlannerStatisticsCollector.snapshotIdOf(header),
-              governor,
+              statisticsGovernor,
               scope);
       StorageView storage = new StorageView(catalog, nodeTables, relGroups, indexes);
       TaskScheduler scheduler = TaskScheduler.create(options.execution().maxThreads());
       return new Database(
           options,
           memory,
-          governor,
+          indexGovernor,
+          statisticsGovernor,
           scope,
           file,
           pageCache,
@@ -217,13 +218,20 @@ public final class Database implements AutoCloseable {
       if (cleanup != null) {
         failure.addSuppressed(cleanup);
       }
-      governor.close();
+      indexGovernor.close();
+      statisticsGovernor.close();
       List<MemoryStatus.HolderStatus> leaked = memory.close();
       if (!leaked.isEmpty()) {
         failure.addSuppressed(new MemoryBudgetLeakException(leaked));
       }
       throw failure;
     }
+  }
+
+  /** A {@code DERIVED} governor with no floor, limited to the effective per-query limit. */
+  private static MemoryGovernor derivedGovernor(MemoryManager memory, String holderName) {
+    return MemoryGovernor.child(
+        memory, MemoryPool.DERIVED, holderName, memory.queryLimitBytes(), 0, new MemoryMetrics());
   }
 
   /** Opens a connection; connections share this database's workers. */
@@ -372,7 +380,8 @@ public final class Database implements AutoCloseable {
     failure = closeRecording(pageCache, failure);
     failure = closeRecording(file, failure);
     failure = closeRecording(scope, failure);
-    derivedGovernor.close();
+    indexGovernor.close();
+    statisticsGovernor.close();
     awaitGovernorsClosed(options.execution().joinTimeout());
     List<MemoryStatus.HolderStatus> leaked = memory.close();
     if (!leaked.isEmpty()) {

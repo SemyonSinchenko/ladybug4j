@@ -9,11 +9,16 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryBudgetExceededException;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryBudgetLeakException;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryManager;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryPool;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryStatus;
+import io.github.semyonsinchenko.ladybug4j.main.binder.BinderFixtures;
 import io.github.semyonsinchenko.ladybug4j.processor.ExecutionOptions;
 import io.github.semyonsinchenko.ladybug4j.processor.QueryExecutionException;
+import io.github.semyonsinchenko.ladybug4j.storage.IndexReadContext;
+import io.github.semyonsinchenko.ladybug4j.storage.NodeTable;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -56,6 +61,23 @@ class DatabaseMemoryTest {
     return hog;
   }
 
+  /** The STRING primary key of the index fixture is planned REBUILT under the shipped gates. */
+  private static final String STRING_PK_QUERY =
+      "MATCH (n:StringPk) WHERE n.ID = 'beta' RETURN n.ID, n.value";
+
+  private static Path indexDatabase() {
+    return BinderFixtures.repositoryRoot().resolve("fixtures/native-v47/indexes/index-db");
+  }
+
+  private static long holderBytes(MemoryStatus status, String name) {
+    for (MemoryStatus.HolderStatus holder : status.holders()) {
+      if (holder.name().equals(name)) {
+        return holder.bytes();
+      }
+    }
+    throw new AssertionError("no holder " + name + " in " + status.holders());
+  }
+
   private static List<String> holderNames(MemoryStatus status) {
     List<String> names = new ArrayList<>();
     for (MemoryStatus.HolderStatus holder : status.holders()) {
@@ -91,14 +113,21 @@ class DatabaseMemoryTest {
       try (QueryResult result = connection.query(BULK_QUERY)) {
         assertEquals(131_080, result.rowCount());
         MemoryStatus during = database.memoryStatus();
-        assertTrue(holderNames(during).stream().anyMatch(name -> name.startsWith("query ")));
-        assertTrue(during.pool(MemoryPool.EXECUTION).currentBytes() > before, "result bytes");
+        assertFalse(holderNames(during).stream().anyMatch(name -> name.startsWith("query ")));
+        assertTrue(holderNames(during).stream().anyMatch(name -> name.startsWith("result ")));
+        assertEquals(
+            before,
+            during.pool(MemoryPool.EXECUTION).currentBytes(),
+            "the result's bytes left EXECUTION");
+        assertTrue(during.pool(MemoryPool.CLIENT_RESULTS).currentBytes() > 0, "result bytes");
       }
       MemoryStatus after = database.memoryStatus();
       assertEquals(before, after.pool(MemoryPool.EXECUTION).currentBytes());
+      assertEquals(0, after.pool(MemoryPool.CLIENT_RESULTS).currentBytes());
       // The peak covers at least the floor of one chunk per worker plus the result.
       assertTrue(after.pool(MemoryPool.EXECUTION).highWaterBytes() >= 2 * MIB);
       assertFalse(holderNames(after).stream().anyMatch(name -> name.startsWith("query ")));
+      assertFalse(holderNames(after).stream().anyMatch(name -> name.startsWith("result ")));
     }
     database.close();
     MemoryStatus closed = database.memoryStatus();
@@ -117,12 +146,14 @@ class DatabaseMemoryTest {
             options(2, 1L << 30, DatabaseOptions.DEFAULT_MEMORY_WAIT_TIMEOUT));
     Connection connection = database.connect();
     QueryResult result = connection.query(BULK_QUERY);
-    long resultBytes = database.memoryStatus().pool(MemoryPool.EXECUTION).currentBytes();
+    long resultBytes = database.memoryStatus().pool(MemoryPool.CLIENT_RESULTS).currentBytes();
+    assertTrue(resultBytes > 0);
+    assertEquals(0, database.memoryStatus().pool(MemoryPool.EXECUTION).currentBytes());
     MemoryBudgetLeakException leak = assertThrows(MemoryBudgetLeakException.class, database::close);
     assertEquals(1, leak.holders().size(), leak.getMessage());
     MemoryStatus.HolderStatus holder = leak.holders().getFirst();
-    assertTrue(holder.name().startsWith("query "), holder.name());
-    assertEquals(MemoryPool.EXECUTION, holder.pool());
+    assertTrue(holder.name().matches("result \\d+"), holder.name());
+    assertEquals(MemoryPool.CLIENT_RESULTS, holder.pool());
     assertEquals(resultBytes, holder.bytes());
     assertTrue(leak.getMessage().contains(holder.name()), leak.getMessage());
     // The file, indexes, and workers were released before the leak was reported.
@@ -235,6 +266,9 @@ class DatabaseMemoryTest {
       QueryExecutionException cancelled = assertInstanceOf(QueryExecutionException.class, failure);
       assertEquals(QueryExecutionException.CANCELLED, cancelled.diagnosticId());
       assertEquals(0, database.memoryStatus().pool(MemoryPool.EXECUTION).denialCount());
+      assertEquals(0, database.memoryStatus().pool(MemoryPool.CLIENT_RESULTS).highWaterBytes());
+      assertFalse(
+          holderNames(database.memoryStatus()).stream().anyMatch(n -> n.startsWith("result ")));
       database.memory().release(hog, hog.bytes());
       assertEquals(
           0, database.memoryStatus().pool(MemoryPool.EXECUTION).currentBytes(), "all returned");
@@ -367,13 +401,234 @@ class DatabaseMemoryTest {
       long start = System.nanoTime();
       try (QueryResult result = connection.query(BULK_QUERY)) {
         assertEquals(131_080, result.rowCount());
-        assertTrue(second.memoryStatus().pool(MemoryPool.EXECUTION).currentBytes() > 0);
+        assertTrue(second.memoryStatus().pool(MemoryPool.CLIENT_RESULTS).currentBytes() > 0);
       }
       assertTrue(System.nanoTime() - start < TimeUnit.SECONDS.toNanos(30));
       assertEquals(0, second.memoryStatus().pool(MemoryPool.EXECUTION).waitCount());
       assertEquals(firstTotal, first.memoryStatus().totalBytes());
       assertEquals(0, first.memoryStatus().pool(MemoryPool.EXECUTION).waitCount());
       first.memory().release(hog, hog.bytes());
+    }
+  }
+
+  @Test
+  @Timeout(60)
+  void rebuiltIndexBytesLiveUnderTheirOwnDerivedHolder() {
+    Database database =
+        Database.open(
+            indexDatabase(), options(1, 1L << 30, DatabaseOptions.DEFAULT_MEMORY_WAIT_TIMEOUT));
+    try (Connection connection = database.connect()) {
+      MemoryStatus opened = database.memoryStatus();
+      assertTrue(holderNames(opened).contains("rebuilt indexes"));
+      assertTrue(holderNames(opened).contains("planner statistics"));
+      assertFalse(holderNames(opened).contains("database derived"));
+      assertEquals(0, holderBytes(opened, "rebuilt indexes"));
+      long executionBefore = opened.pool(MemoryPool.EXECUTION).currentBytes();
+      try (QueryResult result = connection.query(STRING_PK_QUERY)) {
+        assertEquals(1, result.rowCount());
+        assertEquals("beta", result.getString(0, 0));
+        assertTrue(result.renderProfile().contains("indexMode=REBUILT"), result.renderProfile());
+      }
+      MemoryStatus after = database.memoryStatus();
+      long rebuilt = holderBytes(after, "rebuilt indexes");
+      assertTrue(rebuilt > 0, "the rebuild is held under 'rebuilt indexes'");
+      // Lookup scratch was the query's EXECUTION memory, released with the query.
+      assertEquals(
+          rebuilt + holderBytes(after, "planner statistics"),
+          after.pool(MemoryPool.DERIVED).currentBytes(),
+          "DERIVED holds only rebuilt index and statistics memory");
+      assertEquals(executionBefore, after.pool(MemoryPool.EXECUTION).currentBytes());
+      try (QueryResult again = connection.query(STRING_PK_QUERY)) {
+        assertEquals(1, again.rowCount());
+      }
+      assertEquals(rebuilt, holderBytes(database.memoryStatus(), "rebuilt indexes"));
+    }
+    database.close();
+    MemoryStatus closed = database.memoryStatus();
+    assertEquals(0, closed.pool(MemoryPool.DERIVED).currentBytes());
+    assertEquals(List.of(), closed.holders());
+  }
+
+  @Test
+  @Timeout(60)
+  void indexReadScratchIsHeldUnderTheQueryHolderAndNeverInDerived() {
+    try (Database database =
+        Database.open(
+            indexDatabase(), options(1, 1L << 30, DatabaseOptions.DEFAULT_MEMORY_WAIT_TIMEOUT))) {
+      NodeTable stringPk = null;
+      for (NodeTable table : database.storage().nodeTables().values()) {
+        if (table.tableName().equals("StringPk")) {
+          stringPk = table;
+        }
+      }
+      assertTrue(stringPk != null, "the fixture declares StringPk");
+      MemoryStatus before = database.memoryStatus();
+      // The governor a connection creates for one query, as the scan operator's worker sees it.
+      MemoryGovernor query =
+          MemoryGovernor.child(
+              database.memory(),
+              MemoryPool.EXECUTION,
+              "query 4242",
+              database.memory().queryLimitBytes(),
+              0,
+              new MemoryMetrics());
+      try (IndexReadContext context = stringPk.newIndexReadContext(query)) {
+        assertTrue(context.reservedBytes() > 0);
+        MemoryStatus reading = database.memoryStatus();
+        assertEquals(context.reservedBytes(), holderBytes(reading, "query 4242"));
+        assertEquals(
+            before.pool(MemoryPool.DERIVED).currentBytes(),
+            reading.pool(MemoryPool.DERIVED).currentBytes(),
+            "read scratch is never DERIVED memory");
+        assertEquals(
+            before.pool(MemoryPool.EXECUTION).currentBytes() + context.reservedBytes(),
+            reading.pool(MemoryPool.EXECUTION).currentBytes());
+      }
+      assertEquals(0, holderBytes(database.memoryStatus(), "query 4242"));
+      query.close();
+      assertFalse(holderNames(database.memoryStatus()).contains("query 4242"));
+    }
+  }
+
+  @Test
+  @Timeout(60)
+  void executionPressureEvictsAnUnpinnedRebuiltIndexWithoutWaiting() {
+    try (Database database =
+            Database.open(indexDatabase(), options(1, 64 * MIB, Duration.ofSeconds(20)));
+        Connection connection = database.connect()) {
+      List<String> expected;
+      try (QueryResult result = connection.query(STRING_PK_QUERY)) {
+        expected = List.of(result.getString(0, 0), String.valueOf(result.getLong(0, 1)));
+      }
+      // Drop every unpinned page first; the page cache keeps only its fixed frame table.
+      database.pageCache().evict(MemoryPool.PAGE_CACHE, Long.MAX_VALUE);
+      MemoryStatus before = database.memoryStatus();
+      long rebuilt = holderBytes(before, "rebuilt indexes");
+      assertTrue(rebuilt > 0);
+      MemoryManager memory = database.memory();
+      MemoryManager.Holder hog = fillBudget(database, 0);
+      MemoryManager.Holder request = memory.createHolder("pressure", MemoryPool.EXECUTION);
+      // The page cache has no evictable block left, so the whole shortfall reaches DERIVED.
+      assertEquals(0, database.pageCacheStatus().blocks());
+      memory.reserve(request, rebuilt);
+      MemoryStatus pressured = database.memoryStatus();
+      assertEquals(
+          before.pool(MemoryPool.EXECUTION).waitCount(),
+          pressured.pool(MemoryPool.EXECUTION).waitCount(),
+          "the reservation succeeded without waiting");
+      assertEquals(0, holderBytes(pressured, "rebuilt indexes"));
+      assertEquals(
+          before.pool(MemoryPool.DERIVED).evictionCount() + 1,
+          pressured.pool(MemoryPool.DERIVED).evictionCount());
+      assertEquals(
+          before.pool(MemoryPool.DERIVED).evictedBytes() + rebuilt,
+          pressured.pool(MemoryPool.DERIVED).evictedBytes());
+      memory.release(request, request.bytes());
+      request.close();
+      memory.release(hog, hog.bytes());
+      hog.close();
+      try (QueryResult result = connection.query(STRING_PK_QUERY)) {
+        assertEquals(
+            expected, List.of(result.getString(0, 0), String.valueOf(result.getLong(0, 1))));
+        assertTrue(result.renderProfile().contains("indexMode=REBUILT"), result.renderProfile());
+      }
+      assertEquals(rebuilt, holderBytes(database.memoryStatus(), "rebuilt indexes"));
+    }
+  }
+
+  @Test
+  @Timeout(60)
+  void resultBytesMoveToTheirOwnClientResultsHolder() {
+    try (Database database =
+            Database.open(
+                ReadOnlyApiTest.bulkDatabase(),
+                options(2, 1L << 30, DatabaseOptions.DEFAULT_MEMORY_WAIT_TIMEOUT));
+        Connection first = database.connect();
+        Connection second = database.connect()) {
+      long executionBefore = database.memoryStatus().pool(MemoryPool.EXECUTION).currentBytes();
+      QueryResult one = first.query(BULK_QUERY);
+      QueryResult two = second.query("MATCH (b:bulk) WHERE b.id < 10 RETURN b.id");
+      MemoryStatus open = database.memoryStatus();
+      assertEquals(executionBefore, open.pool(MemoryPool.EXECUTION).currentBytes());
+      List<MemoryStatus.HolderStatus> results = new ArrayList<>();
+      for (MemoryStatus.HolderStatus holder : open.holders()) {
+        if (holder.name().startsWith("result ")) {
+          assertEquals(MemoryPool.CLIENT_RESULTS, holder.pool());
+          results.add(holder);
+        }
+        assertFalse(holder.name().startsWith("query "), holder.name());
+      }
+      assertEquals(2, results.size(), String.valueOf(results));
+      assertFalse(results.get(0).name().equals(results.get(1).name()));
+      assertEquals(
+          results.get(0).bytes() + results.get(1).bytes(),
+          open.pool(MemoryPool.CLIENT_RESULTS).currentBytes());
+      assertEquals(
+          one.rows().retainedBytes() + two.rows().retainedBytes(),
+          results.get(0).bytes() + results.get(1).bytes());
+      assertEquals(131_080, one.rowCount());
+      assertEquals(10, two.rowCount());
+      assertTrue(one.getLong(0, 0) >= 0, "rows readable after query cleanup");
+
+      long oneBytes = one.rows().retainedBytes();
+      one.close();
+      MemoryStatus afterOne = database.memoryStatus();
+      assertEquals(
+          open.pool(MemoryPool.CLIENT_RESULTS).currentBytes() - oneBytes,
+          afterOne.pool(MemoryPool.CLIENT_RESULTS).currentBytes());
+      assertEquals(1, holderNames(afterOne).stream().filter(n -> n.startsWith("result ")).count());
+      two.close();
+      MemoryStatus closed = database.memoryStatus();
+      assertEquals(0, closed.pool(MemoryPool.CLIENT_RESULTS).currentBytes());
+      assertFalse(holderNames(closed).stream().anyMatch(n -> n.startsWith("result ")));
+    }
+  }
+
+  @Test
+  @Timeout(60)
+  void aFailedQueryCreatesNoResultHolder() {
+    try (Database database =
+            Database.open(
+                ReadOnlyApiTest.bulkDatabase(),
+                options(1, 1L << 30, DatabaseOptions.DEFAULT_MEMORY_WAIT_TIMEOUT)
+                    .withQueryMemoryLimitBytes(MIB));
+        Connection connection = database.connect()) {
+      QueryExecutionException failure =
+          assertThrows(QueryExecutionException.class, () -> connection.query(BULK_QUERY));
+      assertEquals(QueryExecutionException.MEMORY_LIMIT, failure.diagnosticId());
+      MemoryStatus after = database.memoryStatus();
+      assertEquals(0, after.pool(MemoryPool.CLIENT_RESULTS).currentBytes());
+      assertEquals(0, after.pool(MemoryPool.CLIENT_RESULTS).highWaterBytes());
+      assertFalse(holderNames(after).stream().anyMatch(n -> n.startsWith("result ")));
+      assertEquals(0, after.pool(MemoryPool.EXECUTION).currentBytes());
+    }
+  }
+
+  @Test
+  @Timeout(60)
+  void aByteMismatchClosesTheRowsAndFailsDeterministically() {
+    try (Database database =
+            Database.open(
+                ReadOnlyApiTest.bulkDatabase(),
+                options(1, 1L << 30, DatabaseOptions.DEFAULT_MEMORY_WAIT_TIMEOUT));
+        Connection connection = database.connect()) {
+      QueryResult result = connection.query(BULK_QUERY);
+      MemoryManager memory = database.memory();
+      MemoryManager.Holder skewed = memory.createHolder("query 999", MemoryPool.EXECUTION);
+      memory.reserve(skewed, result.rows().retainedBytes() + 64);
+      skewed.close();
+      IllegalStateException mismatch =
+          assertThrows(
+              IllegalStateException.class,
+              () -> Connection.moveToClientResults(memory, skewed, result.rows(), 999));
+      assertTrue(mismatch.getMessage().contains("query 999"), mismatch.getMessage());
+      assertThrows(IllegalStateException.class, () -> result.getLong(0, 0), "rows are closed");
+      assertEquals("query 999", skewed.name());
+      assertEquals(MemoryPool.EXECUTION, skewed.pool());
+      memory.release(skewed, skewed.bytes());
+      result.close();
+      assertEquals(0, database.memoryStatus().pool(MemoryPool.CLIENT_RESULTS).currentBytes());
+      assertEquals(0, database.memoryStatus().pool(MemoryPool.EXECUTION).currentBytes());
     }
   }
 }

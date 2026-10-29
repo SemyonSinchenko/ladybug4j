@@ -12,8 +12,9 @@ import java.util.List;
  * Before first use its effective mode is {@code SCAN} and its access reason names the planned path;
  * the planned mode names the path a successful first use would take. Loading the index updates the
  * store's descriptor to the actual {@link IndexAccessMode}; a native corruption therefore never
- * leaves a {@code NATIVE} claim behind. A declaration-level placeholder is never selectable and
- * rejects lookups with the stable unsupported-feature diagnostic.
+ * leaves a {@code NATIVE} claim behind, and an evicted rebuilt index returns to {@code SCAN} until
+ * its next use rebuilds it. A declaration-level placeholder is never selectable and rejects lookups
+ * with the stable unsupported-feature diagnostic.
  *
  * <p>Lifetime: immutable plan metadata ({@code IMMUTABLE_PLAN}); {@link IndexStore} replaces its
  * map entry when a lazy load changes the effective mode.
@@ -97,6 +98,17 @@ public record IndexDescriptor(
         estimatedRebuildBytes,
         unavailableReason,
         new IndexAccessPath(mode, info.name(), text, estimatedRebuildBytes));
+  }
+
+  /** The disclosed reason of a descriptor whose rebuilt index was evicted. */
+  public static final String EVICTED_REASON = "evicted under memory pressure; rebuilds on next use";
+
+  /**
+   * A descriptor back in its before-first-use state after its rebuilt index was evicted: effective
+   * mode {@code SCAN} with {@link #EVICTED_REASON}, planned mode and selectability unchanged.
+   */
+  public IndexDescriptor withEvicted() {
+    return withEffectiveMode(IndexAccessMode.SCAN, EVICTED_REASON);
   }
 
   /** A descriptor that records a disclosed SCAN fallback and removes planner selectability. */

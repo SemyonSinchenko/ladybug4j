@@ -9,10 +9,11 @@ package io.github.semyonsinchenko.ladybug4j.storage;
  * HashIndex::lookupInPersistentIndex}, {@code ArtPrimaryKeyIndex::collectDiskRange}, and the
  * rebuild scan used when binary compatibility is not claimed.
  *
- * <p>Lifetime and threading: single writer. Each index slot owns one instance written only while
- * that slot loads or rebuilds (load pages, rebuild entries/bytes/nanos, access mode), and each
- * {@link IndexReadContext} owns one instance for its worker's reads. Counters are therefore never
- * shared between concurrent writers; {@link #snapshot()} returns an immutable value.
+ * <p>Lifetime and threading: single writer. Each index slot owns one instance written only under
+ * its load lock, while it loads, rebuilds, or is evicted (load pages, rebuild entries/bytes/nanos,
+ * rebuild and eviction counts, access mode), and each {@link IndexReadContext} owns one instance
+ * for its worker's reads. Counters are therefore never shared between concurrent writers; {@link
+ * #snapshot()} returns an immutable value.
  */
 public final class IndexMetrics {
 
@@ -27,6 +28,8 @@ public final class IndexMetrics {
   private long rebuildEntries;
   private long rebuildBytes;
   private long rebuildNanos;
+  private long rebuilds;
+  private long evictions;
   private volatile IndexAccessMode mode;
 
   /** Zeroes the read counters; rebuild accounting and the access mode are retained. */
@@ -55,6 +58,8 @@ public final class IndexMetrics {
         rebuildEntries,
         rebuildBytes,
         rebuildNanos,
+        rebuilds,
+        evictions,
         mode);
   }
 
@@ -97,6 +102,7 @@ public final class IndexMetrics {
     truncations++;
   }
 
+  /** Records one completed rebuild: its entries, bytes, and elapsed time. */
   void recordRebuild(long entries, long bytes, long nanos) {
     if (entries < 0 || bytes < 0 || nanos < 0) {
       throw new IllegalArgumentException("negative rebuild accounting");
@@ -104,6 +110,13 @@ public final class IndexMetrics {
     rebuildEntries = entries;
     rebuildBytes = bytes;
     rebuildNanos = nanos;
+    rebuilds++;
+  }
+
+  /** Records one eviction; the index holds no bytes until it is rebuilt. */
+  void recordEviction() {
+    evictions++;
+    rebuildBytes = 0;
   }
 
   void setMode(IndexAccessMode mode) {
@@ -123,5 +136,7 @@ public final class IndexMetrics {
       long rebuildEntries,
       long rebuildBytes,
       long rebuildNanos,
+      long rebuilds,
+      long evictions,
       IndexAccessMode mode) {}
 }

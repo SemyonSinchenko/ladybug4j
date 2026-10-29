@@ -767,7 +767,7 @@
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-common-memory-evictor",
         "ownership": [],
-        "supportedScope": "non-blocking eviction hook for PAGE_CACHE and DERIVED consumers; never releases pinned bytes; the database page cache is the PAGE_CACHE consumer, no DERIVED consumer exists yet"
+        "supportedScope": "non-blocking eviction hook for PAGE_CACHE and DERIVED consumers; never releases pinned bytes; the database page cache is the PAGE_CACHE consumer and the index store, releasing unpinned rebuilt indexes least recently pinned first, is the DERIVED consumer"
       },
       {
         "area": "common",
@@ -803,7 +803,7 @@
         "ownership": [
           "EXECUTION_GLOBAL"
         ],
-        "supportedScope": "one lock-free database budget with named holders, per-pool accounting, eviction of PAGE_CACHE then DERIVED, bounded polling waits, status, and a leak report at close; the database page cache is the PAGE_CACHE consumer; no DERIVED evictor and no spilling yet"
+        "supportedScope": "one lock-free database budget with named holders, per-pool accounting, eviction of PAGE_CACHE then DERIVED, bounded polling waits, status, and a leak report at close; the database page cache is the PAGE_CACHE consumer, the index store's rebuilt indexes are the DERIVED consumer, and a successful query's result bytes move total-neutrally to a per-result CLIENT_RESULTS holder; no spilling yet"
       },
       {
         "area": "common",
@@ -868,7 +868,7 @@
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-common-memory-status",
         "ownership": [],
-        "supportedScope": "budget, effective query limit, per-pool share/current/high-water/eviction/denial/wait counters, and current holders; taken without blocking"
+        "supportedScope": "budget, effective query limit, per-pool share/current/high-water/eviction/denial/wait counters, and current holders, each open result as its own CLIENT_RESULTS holder; JVM heap, metaspace, and code cache reported separately, never in the budget, with -1 for unknown; taken without blocking"
       },
       {
         "area": "common",
@@ -1696,7 +1696,7 @@
         "ownership": [
           "EXECUTION_GLOBAL"
         ],
-        "supportedScope": "flat typed rows in a result scope readable until closed, with the execution profile; fixed-width, Boolean, string, and internal-ID columns"
+        "supportedScope": "flat typed rows in a result scope readable until closed, with the execution profile; fixed-width, Boolean, string, and internal-ID columns; its bytes are held under its own 'result <executionId>' CLIENT_RESULTS holder until closed"
       },
       {
         "area": "main",
@@ -3347,7 +3347,7 @@
         "ownership": [
           "EXECUTION_GLOBAL"
         ],
-        "supportedScope": "zero-index-page open, one lazy slot per declaration, native or rebuilt first-use load with a bounded wait for concurrent loaders, lookups that fail with the stable diagnostic (never a miss) on SCAN fallbacks, idempotent close, and process-local rebuild cache"
+        "supportedScope": "zero-index-page open, one lazy slot per declaration, native or rebuilt first-use load with a bounded wait for concurrent loaders, lookups that fail with the stable diagnostic (never a miss) on SCAN fallbacks, idempotent close, and a process-local rebuild cache held off-heap in DERIVED, pinned per read window, evicted when unpinned, and rebuilt on next use"
       },
       {
         "area": "storage",

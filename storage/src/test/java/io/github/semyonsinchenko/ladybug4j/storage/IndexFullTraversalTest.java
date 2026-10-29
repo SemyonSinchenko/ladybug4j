@@ -31,7 +31,7 @@ class IndexFullTraversalTest {
       MemoryGovernor governor = new MemoryGovernor(512L * 1024 * 1024, new MemoryMetrics());
       try (IndexFixtures.Opened opened =
               IndexFixtures.open("index-db", governor, scope, IndexCapabilities.OPEN);
-          IndexReadContext context = opened.store().newReadContext()) {
+          IndexReadContext context = opened.store().newReadContext(governor)) {
         NodeTable person = opened.table("Person");
         for (long id = 1; id <= 400; id++) {
           try (ValueVector key = longVector(governor, scope, id)) {
@@ -88,7 +88,7 @@ class IndexFullTraversalTest {
       MemoryGovernor governor = new MemoryGovernor(128L * 1024 * 1024, new MemoryMetrics());
       try (IndexFixtures.Opened opened =
               IndexFixtures.open("index-db", governor, scope, IndexCapabilities.OPEN);
-          IndexReadContext context = opened.store().newReadContext()) {
+          IndexReadContext context = opened.store().newReadContext(governor)) {
         NodeTable person = opened.table("Person");
         HashIndex index = (HashIndex) person.storageIndex("_PK");
         // Person ids 1..400 are present. Find an absent key that lands in the same sub-index and
