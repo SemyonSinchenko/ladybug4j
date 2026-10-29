@@ -302,7 +302,7 @@ class CsrNegativeTest {
       assertTrue(
           failure.getMessage().contains("unsupported codec"),
           "unexpected diagnostic: " + failure.getMessage());
-      assertEquals(0, built.file().outstandingLeases());
+      assertEquals(TestPageCaches.CACHE_LEASES, built.file().outstandingLeases());
     }
   }
 
@@ -338,7 +338,7 @@ class CsrNegativeTest {
       assertTrue(
           failure.getMessage().contains(expected),
           "unexpected diagnostic: " + failure.getMessage());
-      assertEquals(0, built.file().outstandingLeases());
+      assertEquals(TestPageCaches.CACHE_LEASES, built.file().outstandingLeases());
     }
   }
 
@@ -353,7 +353,8 @@ class CsrNegativeTest {
       assertTrue(
           failure.getMessage().contains(expected),
           "unexpected diagnostic: " + failure.getMessage());
-      assertEquals(0, built.file().outstandingLeases());
+      assertEquals(0, built.cache().status().outstandingPins(), "a failed degree keeps no pin");
+      assertEquals(TestPageCaches.CACHE_LEASES, built.file().outstandingLeases());
     }
   }
 
@@ -394,6 +395,7 @@ class CsrNegativeTest {
                 "diagnostic names no group and node: " + failure.getMessage());
             assertEquals(0, out.rowCount());
             assertEquals(0, scan.frames().outstandingPins());
+            assertEquals(0, built.cache().status().outstandingPins(), "a failed expansion");
             // A failed batch is not resumable, and a fresh init never serves unvalidated headers.
             assertThrows(IllegalStateException.class, () -> scan.next(out));
             scan.init(ids);
@@ -402,7 +404,7 @@ class CsrNegativeTest {
             assertEquals(0, out.rowCount());
             assertEquals(0, scan.frames().outstandingPins());
           }
-          assertEquals(0, built.file().outstandingLeases());
+          assertEquals(TestPageCaches.CACHE_LEASES, built.file().outstandingLeases());
         } finally {
           bound.close();
         }

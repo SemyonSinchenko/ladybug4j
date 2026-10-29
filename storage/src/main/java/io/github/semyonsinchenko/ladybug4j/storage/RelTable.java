@@ -62,7 +62,7 @@ public final class RelTable implements StorageTable {
   private final Map<RelDirection, RelTableData> directions;
   private final long srcRows;
   private final long dstRows;
-  private final PageFile file;
+  private final BufferManager cache;
 
   private RelTable(
       String tableName,
@@ -74,7 +74,7 @@ public final class RelTable implements StorageTable {
       Map<RelDirection, RelTableData> directions,
       long srcRows,
       long dstRows,
-      PageFile file) {
+      BufferManager cache) {
     this.tableName = tableName;
     this.relTableId = relTableId;
     this.srcTableId = srcTableId;
@@ -84,7 +84,7 @@ public final class RelTable implements StorageTable {
     this.directions = directions;
     this.srcRows = srcRows;
     this.dstRows = dstRows;
-    this.file = file;
+    this.cache = cache;
   }
 
   static RelTable open(
@@ -92,7 +92,7 @@ public final class RelTable implements StorageTable {
       CatalogEntry.RelTableInfo info,
       StorageMetadata.InnerRelStorage inner,
       Map<Long, Long> nodeTableRows,
-      PageFile file) {
+      BufferManager cache) {
     if (!(entry.payload() instanceof CatalogEntry.RelGroupPayload payload)) {
       throw new FormatException(entry.name() + " is not a relationship-group entry");
     }
@@ -184,7 +184,7 @@ public final class RelTable implements StorageTable {
             inner.sourceLocation() + ": " + entry.name() + ": missing metadata for " + direction);
       }
       RelTableData tableData =
-          RelTableData.open(entry.name(), direction, inner, directionStorage, columnCount, file);
+          RelTableData.open(entry.name(), direction, inner, directionStorage, columnCount, cache);
       RelTableData.validateColumnTypes(entry.name(), tableData.groups(), types);
       data.put(direction, tableData);
     }
@@ -207,7 +207,7 @@ public final class RelTable implements StorageTable {
         data,
         srcRows,
         dstRows,
-        file);
+        cache);
   }
 
   /** The catalog name of the relationship table. */
@@ -326,7 +326,7 @@ public final class RelTable implements StorageTable {
         tableData,
         ids,
         mask,
-        file,
+        cache,
         boundRowCount(tableData),
         neighborRowCount(tableData),
         tableData.nextRelOffset(),
@@ -510,7 +510,7 @@ public final class RelTable implements StorageTable {
                 data,
                 new int[] {0},
                 mask,
-                file,
+                cache,
                 boundRowCount(data),
                 neighborRowCount(data),
                 data.nextRelOffset(),
@@ -526,7 +526,7 @@ public final class RelTable implements StorageTable {
     if (snapshot == null) {
       throw new IllegalArgumentException("snapshot");
     }
-    snapshot.requireFile(file, tableName);
+    snapshot.requireFile(cache.file(), tableName);
   }
 
   private long boundRowCount(RelTableData data) {
@@ -538,7 +538,12 @@ public final class RelTable implements StorageTable {
   }
 
   PageFile file() {
-    return file;
+    return cache.file();
+  }
+
+  /** The page cache this table reads through. */
+  BufferManager cache() {
+    return cache;
   }
 
   static String unsigned(long value) {

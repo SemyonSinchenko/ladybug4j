@@ -106,8 +106,10 @@ class NodeScanNegativeTest {
         }
       }
       assertNotNull(storage);
-      NodeTable table = NodeTable.open(entry, storage, copy);
-      try (NodeTableScanState scan = TestReads.scan(table, List.of(5))) {
+      BufferManager cache = TestPageCaches.open(copy);
+      NodeTable table = NodeTable.open(entry, storage, cache);
+      try (cache;
+          NodeTableScanState scan = TestReads.scan(table, List.of(5))) {
         DataChunk chunk = DataChunk.create(Limits.DEFAULT_VECTOR_CAPACITY, governor, scope);
         chunk.setVector(
             0,
@@ -117,6 +119,8 @@ class NodeScanNegativeTest {
           // The mutated offset fails the dictionary validation before any row is published.
           assertThrows(FormatException.class, () -> assertTrue(scan.next(chunk)));
           assertEquals(0, scan.frames().outstandingPins());
+          assertTrue(cache.status().loads() > 0, "the failing batch pinned pages");
+          assertEquals(0, cache.status().outstandingPins(), "a failed scan keeps no pin");
         } finally {
           chunk.close();
           copy.close();

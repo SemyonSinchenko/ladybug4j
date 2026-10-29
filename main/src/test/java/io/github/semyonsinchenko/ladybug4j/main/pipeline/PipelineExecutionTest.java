@@ -385,7 +385,8 @@ class PipelineExecutionTest {
       MemoryMetrics.Snapshot balances = small.metrics().snapshot();
       assertEquals(0, balances.ownersOutstanding());
       assertEquals(0, balances.leasesOutstanding());
-      assertEquals(0, fixture.file.outstandingLeases(), "no page pin or file lease left");
+      assertEquals(1, fixture.file.outstandingLeases(), "only the page cache's lease is left");
+      assertEquals(0, fixture.pageCache.status().outstandingPins(), "no page pin left");
     }
   }
 

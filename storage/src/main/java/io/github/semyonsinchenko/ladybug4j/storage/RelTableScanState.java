@@ -24,19 +24,20 @@ import java.util.List;
  * batch sorted by node offset, CSR headers decoded once per batch for the batch's bound parents,
  * packed one-hop expansion into at most {@value Limits#DEFAULT_VECTOR_CAPACITY} children whose
  * neighbor IDs are decoded once straight into the output, and exact degree and range-count helpers
- * over the same frames and scratch.
+ * over the same page pins and scratch.
  *
  * <p>The state publishes the served parent positions in serving (ascending node-offset) order and a
  * monotonic prefix-offset array whose terminal entry is the batch child count, then installs the
  * owned {@link PackedChildSlices} descriptor on the output chunk state. A single served parent is
  * reported as one {@code {0, childCount}} slice.
  *
- * <p>Lifetime: one scan, one worker ({@code WORKER_LOCAL}); the state owns its page-access frames
- * (one whole-file lease plus governed frame memory) and decode scratch, released by {@link
- * #close()}. Header columns and projected columns are reopened per CSR group; degree and count
- * helpers open only the header columns (plus the neighbor column under a mask). A failed batch
- * leaves the cursor unusable, so {@link #next(DataChunk)} refuses until the next {@link
- * #init(ValueVector)}. The packed descriptor is batch-local and released by the output chunk reset.
+ * <p>Lifetime: one scan, one worker ({@code WORKER_LOCAL}); the state borrows its database's {@link
+ * BufferManager} and owns its page pins and decode scratch, released by {@link #close()}. Every
+ * batch and helper call returns its shared page pins before it returns. Header columns and
+ * projected columns are reopened per CSR group; degree and count helpers open only the header
+ * columns (plus the neighbor column under a mask). A failed batch leaves the cursor unusable, so
+ * {@link #next(DataChunk)} refuses until the next {@link #init(ValueVector)}. The packed descriptor
+ * is batch-local and released by the output chunk reset.
  */
 public final class RelTableScanState implements AutoCloseable {
 
@@ -53,7 +54,7 @@ public final class RelTableScanState implements AutoCloseable {
               + "positions plus prefix offsets) installed on the output chunk, duplicate parents "
               + "preserved, zero-child parents omitted, cursor resume inside a long list, optional "
               + "neighbor semi mask, batch-decoded CSR headers (dense windows or sparse entries), "
-              + "neighbor IDs decoded once into the output, governed page-access frames, and "
+              + "neighbor IDs decoded once into the output, shared page-cache pins, and "
               + "reusable exact degree/count helpers that read only header pages when no row is "
               + "hidden and no mask applies");
 
@@ -87,7 +88,7 @@ public final class RelTableScanState implements AutoCloseable {
   private final long nextRelOffset;
   private final int neighborSlot;
   private final MemoryScope scope;
-  private final PageFrames frames;
+  private final PagePins frames;
   private final DecodeScratch scratch;
   private int parentDomain;
   private final ScanMetrics metrics = new ScanMetrics();
@@ -132,7 +133,7 @@ public final class RelTableScanState implements AutoCloseable {
       RelTableData data,
       int[] projection,
       SemiMask mask,
-      PageFile file,
+      BufferManager cache,
       long boundRowCount,
       long neighborRowCount,
       long nextRelOffset,
@@ -166,8 +167,8 @@ public final class RelTableScanState implements AutoCloseable {
               : 2;
     }
     this.neighborSlot = slot;
-    int frameCount = Math.max(PageFrames.DEFAULT_FRAME_COUNT, 4 * streams);
-    this.frames = new PageFrames(file, frameCount, governor, scope, metrics);
+    int capacity = Math.max(PagePins.DEFAULT_CAPACITY, 4 * streams);
+    this.frames = new PagePins(cache, capacity, governor, scope, metrics);
     try {
       this.scratch = new DecodeScratch(governor, scope);
     } catch (RuntimeException | Error failure) {
@@ -231,8 +232,8 @@ public final class RelTableScanState implements AutoCloseable {
     return copy;
   }
 
-  /** The page-access frames of this scan, for accounting and tests. */
-  PageFrames frames() {
+  /** The page pins of this scan, for accounting and tests. */
+  PagePins frames() {
     return frames;
   }
 
@@ -243,68 +244,73 @@ public final class RelTableScanState implements AutoCloseable {
    */
   public void init(ValueVector bound) {
     requireOpen();
-    if (bound.layout().form()
-        != io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout.Form.INTERNAL_ID) {
-      throw new FormatException(table.tableName() + ": bound vector is not an internal-ID column");
-    }
-    SelectionVector selection = bound.state().selection();
-    parentDomain = selection.domainCount();
-    int selected = (int) selection.selectedCount();
-    if (selected > BATCH_CAPACITY) {
-      throw new FormatException(
-          table.tableName() + ": bound selection of " + selected + " exceeds the batch capacity");
-    }
-    long boundTableId = data.boundTableId();
-    VectorView ids = bound.view();
-    // A flat bound chunk may select a position past the vector's published row count, so the
-    // bound is the vector's buffer rather than its window.
-    int positionLimit = bound.capacity() - ids.base();
-    int captured = 0;
-    boundCursor.reset(selection);
-    for (int position = boundCursor.next(); position >= 0; position = boundCursor.next()) {
-      if (position >= positionLimit) {
-        throw new IndexOutOfBoundsException(
-            table.tableName()
-                + ": bound selection position "
-                + position
-                + " is outside the bound vector's "
-                + positionLimit
-                + " rows");
-      }
-      long tableId = ids.tableIdAt(position);
-      long offset = ids.offsetAt(position);
-      if (tableId != boundTableId) {
+    try {
+      if (bound.layout().form()
+          != io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout.Form.INTERNAL_ID) {
         throw new FormatException(
-            table.tableName()
-                + ": bound node "
-                + tableId
-                + ":"
-                + offset
-                + " is not in the bound table "
-                + boundTableId);
+            table.tableName() + ": bound vector is not an internal-ID column");
       }
-      if (offset < 0 || offset >= boundRowCount) {
+      SelectionVector selection = bound.state().selection();
+      parentDomain = selection.domainCount();
+      int selected = (int) selection.selectedCount();
+      if (selected > BATCH_CAPACITY) {
         throw new FormatException(
-            table.tableName()
-                + " "
-                + data.direction().lowerName()
-                + ": bound node offset "
-                + offset
-                + " leaves the bound table's "
-                + boundRowCount
-                + " rows");
+            table.tableName() + ": bound selection of " + selected + " exceeds the batch capacity");
       }
-      boundPositions[captured] = position;
-      boundOffsets[captured] = offset;
-      captured++;
+      long boundTableId = data.boundTableId();
+      VectorView ids = bound.view();
+      // A flat bound chunk may select a position past the vector's published row count, so the
+      // bound is the vector's buffer rather than its window.
+      int positionLimit = bound.capacity() - ids.base();
+      int captured = 0;
+      boundCursor.reset(selection);
+      for (int position = boundCursor.next(); position >= 0; position = boundCursor.next()) {
+        if (position >= positionLimit) {
+          throw new IndexOutOfBoundsException(
+              table.tableName()
+                  + ": bound selection position "
+                  + position
+                  + " is outside the bound vector's "
+                  + positionLimit
+                  + " rows");
+        }
+        long tableId = ids.tableIdAt(position);
+        long offset = ids.offsetAt(position);
+        if (tableId != boundTableId) {
+          throw new FormatException(
+              table.tableName()
+                  + ": bound node "
+                  + tableId
+                  + ":"
+                  + offset
+                  + " is not in the bound table "
+                  + boundTableId);
+        }
+        if (offset < 0 || offset >= boundRowCount) {
+          throw new FormatException(
+              table.tableName()
+                  + " "
+                  + data.direction().lowerName()
+                  + ": bound node offset "
+                  + offset
+                  + " leaves the bound table's "
+                  + boundRowCount
+                  + " rows");
+        }
+        boundPositions[captured] = position;
+        boundOffsets[captured] = offset;
+        captured++;
+      }
+      sortByOffset(captured);
+      boundCount = captured;
+      parentCursor = 0;
+      resumeRow = -1;
+      headerGroup = null;
+      failed = false;
+      initialized = true;
+    } finally {
+      frames.endWindow();
     }
-    sortByOffset(captured);
-    boundCount = captured;
-    parentCursor = 0;
-    resumeRow = -1;
-    headerGroup = null;
-    failed = false;
-    initialized = true;
   }
 
   private void sortByOffset(int count) {
@@ -401,6 +407,8 @@ public final class RelTableScanState implements AutoCloseable {
       headerGroup = null;
       output.reset(0);
       throw failure;
+    } finally {
+      frames.endWindow();
     }
     metrics.recordChildrenEmitted(childCount);
     metrics.recordMorselEmitted();
@@ -529,7 +537,7 @@ public final class RelTableScanState implements AutoCloseable {
    * Decodes the list windows of the bound parents from {@code from} that share {@code group}, at
    * most one batch of parents, and validates every window before any child of the batch is
    * published. A dense parent span decodes contiguous header windows; a sparse one decodes only the
-   * parents' own entries, whose pages the frames keep resident.
+   * parents' own entries, whose pages the shared page cache keeps resident.
    */
   private void decodeHeaders(CsrGroup group, int from) {
     long groupIndex = boundOffsets[from] / NativeFormat.NODE_GROUP_SIZE;
@@ -658,8 +666,8 @@ public final class RelTableScanState implements AutoCloseable {
   }
 
   /**
-   * Closes this scan state, releasing its page-access frames and decode scratch; idempotent, and
-   * later batches are never published.
+   * Closes this scan state, releasing its page pins and decode scratch; idempotent, and later
+   * batches are never published.
    */
   @Override
   public void close() {
@@ -818,14 +826,18 @@ public final class RelTableScanState implements AutoCloseable {
               + boundRowCount
               + " rows");
     }
-    return countRange(nodeOffset, nodeOffset + 1);
+    try {
+      return countRange(nodeOffset, nodeOffset + 1);
+    } finally {
+      frames.endWindow();
+    }
   }
 
   /**
    * The exact visible degree summed over bound nodes {@code [start, endExclusive)}, honoring this
    * scan's neighbor mask. Header lengths are summed directly, reading only header pages, when a
    * group's visibility tracks no hidden row and no mask is enabled; otherwise each list is walked
-   * against visibility and the mask. Reuses the scan's frames and scratch, so repeated calls
+   * against visibility and the mask. Reuses the scan's page pins and scratch, so repeated calls
    * allocate nothing.
    *
    * @throws FormatException if the range leaves the bound table or a header is corrupt
@@ -850,7 +862,11 @@ public final class RelTableScanState implements AutoCloseable {
               + boundRowCount
               + " rows");
     }
-    return countRange(start, endExclusive);
+    try {
+      return countRange(start, endExclusive);
+    } finally {
+      frames.endWindow();
+    }
   }
 
   /**
@@ -872,38 +888,42 @@ public final class RelTableScanState implements AutoCloseable {
     long rows = totals[0];
     long active = totals[1];
     long maxDegree = totals[2];
-    for (CsrGroup group : data.groups()) {
-      cancellation.run();
-      if (group == null || group.isEmpty()) {
-        continue;
-      }
-      openHeaderColumns(group);
-      boolean needsVisibility = group.visibility().tracksAnyRow();
-      for (int window = 0; window < headerCount; window += BATCH_CAPACITY) {
-        int nodes = Math.min(BATCH_CAPACITY, headerCount - window);
-        if (window == 0) {
-          offsets.set(NativeLayouts.LE_LONG, 0, 0L);
-          offsetColumn.decodeTo(0, nodes, offsets, 8, 8);
-        } else {
-          offsetColumn.decodeTo(window - 1L, nodes + 1, offsets, 0, 8);
+    try {
+      for (CsrGroup group : data.groups()) {
+        cancellation.run();
+        if (group == null || group.isEmpty()) {
+          continue;
         }
-        lengthColumn.decodeTo(window, nodes, lengths, 0, 8);
-        for (int k = 0; k < nodes; k++) {
-          long start = offsets.get(NativeLayouts.LE_LONG, (long) k * 8);
-          long end = offsets.get(NativeLayouts.LE_LONG, (long) (k + 1) * 8);
-          long length = lengths.get(NativeLayouts.LE_LONG, (long) k * 8);
-          validateHeader(group, window + k, start, end, length);
-          long degree =
-              needsVisibility && length > 0
-                  ? countVisible(group, start, start + length, true, false)
-                  : length;
-          if (degree > 0) {
-            rows = Math.addExact(rows, degree);
-            active++;
-            maxDegree = Math.max(maxDegree, degree);
+        openHeaderColumns(group);
+        boolean needsVisibility = group.visibility().tracksAnyRow();
+        for (int window = 0; window < headerCount; window += BATCH_CAPACITY) {
+          int nodes = Math.min(BATCH_CAPACITY, headerCount - window);
+          if (window == 0) {
+            offsets.set(NativeLayouts.LE_LONG, 0, 0L);
+            offsetColumn.decodeTo(0, nodes, offsets, 8, 8);
+          } else {
+            offsetColumn.decodeTo(window - 1L, nodes + 1, offsets, 0, 8);
+          }
+          lengthColumn.decodeTo(window, nodes, lengths, 0, 8);
+          for (int k = 0; k < nodes; k++) {
+            long start = offsets.get(NativeLayouts.LE_LONG, (long) k * 8);
+            long end = offsets.get(NativeLayouts.LE_LONG, (long) (k + 1) * 8);
+            long length = lengths.get(NativeLayouts.LE_LONG, (long) k * 8);
+            validateHeader(group, window + k, start, end, length);
+            long degree =
+                needsVisibility && length > 0
+                    ? countVisible(group, start, start + length, true, false)
+                    : length;
+            if (degree > 0) {
+              rows = Math.addExact(rows, degree);
+              active++;
+              maxDegree = Math.max(maxDegree, degree);
+            }
           }
         }
       }
+    } finally {
+      frames.endWindow();
     }
     totals[0] = rows;
     totals[1] = active;

@@ -12,7 +12,9 @@ import io.github.semyonsinchenko.ladybug4j.codegen.StatementStages;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatReader;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryManager;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryPool;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
@@ -33,6 +35,7 @@ import io.github.semyonsinchenko.ladybug4j.processor.QueryProfile;
 import io.github.semyonsinchenko.ladybug4j.processor.StageBindings;
 import io.github.semyonsinchenko.ladybug4j.processor.StorageView;
 import io.github.semyonsinchenko.ladybug4j.processor.TaskScheduler;
+import io.github.semyonsinchenko.ladybug4j.storage.BufferManager;
 import io.github.semyonsinchenko.ladybug4j.storage.CatalogReader;
 import io.github.semyonsinchenko.ladybug4j.storage.DatabaseHeader;
 import io.github.semyonsinchenko.ladybug4j.storage.IndexStore;
@@ -46,6 +49,7 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -63,6 +67,7 @@ public final class PipelineFixture implements AutoCloseable {
   public final MemoryGovernor governor = new MemoryGovernor(1L << 30, new MemoryMetrics());
   public final MemoryScope scope = MemoryScope.create("pipeline-fixture", ScopeRole.QUERY);
   public final PageFile file;
+  public final BufferManager pageCache;
   public final CatalogSnapshot snapshot;
   public final Map<Long, NodeTable> nodeTables;
   public final Map<Long, RelGroup> relGroups;
@@ -72,7 +77,10 @@ public final class PipelineFixture implements AutoCloseable {
 
   private PipelineFixture(Path path) {
     PageFile opened = PageFile.open(path);
+    BufferManager cache = null;
     try {
+      cache =
+          new BufferManager(opened, new MemoryManager(1L << 30, 1L << 30, Duration.ofSeconds(30)));
       byte[] pageZero;
       try (PageFile.Lease lease = opened.leaseHeaderPage()) {
         pageZero = lease.readPage(0);
@@ -86,7 +94,7 @@ public final class PipelineFixture implements AutoCloseable {
       Map<Long, NodeTable> tables = new LinkedHashMap<>();
       for (StorageMetadata.NodeTableStorage table : metadata.nodeTables()) {
         CatalogEntry entry = catalog.tableEntriesById().get(table.tableId());
-        tables.put(table.tableId(), NodeTable.open(entry, table, opened));
+        tables.put(table.tableId(), NodeTable.open(entry, table, cache));
         nodeRows.put(table.tableId(), table.declaredCardinality());
       }
       Map<Long, RelGroup> groups = new LinkedHashMap<>();
@@ -94,11 +102,12 @@ public final class PipelineFixture implements AutoCloseable {
         CatalogEntry entry = catalog.tableEntriesById().get(group.groupId());
         groups.put(
             group.groupId(),
-            RelGroup.open(entry, group, opened, nodeRows, catalog.tableEntriesById()));
+            RelGroup.open(entry, group, cache, nodeRows, catalog.tableEntriesById()));
       }
       this.indexes =
           IndexStore.open(opened.acquireReadSnapshot(), catalog, metadata, tables, governor, scope);
       this.file = opened;
+      this.pageCache = cache;
       this.snapshot = catalogSnapshot;
       this.nodeTables = tables;
       this.relGroups = groups;
@@ -114,6 +123,9 @@ public final class PipelineFixture implements AutoCloseable {
               scope);
       this.storage = new StorageView(catalog, tables, groups, indexes);
     } catch (RuntimeException failure) {
+      if (cache != null) {
+        cache.close();
+      }
       opened.close();
       throw failure;
     }
@@ -358,9 +370,15 @@ public final class PipelineFixture implements AutoCloseable {
     };
   }
 
+  /** Drops every unpinned page-cache frame, so the next execution reads its pages cold. */
+  public void coldStart() {
+    pageCache.evict(MemoryPool.PAGE_CACHE, Long.MAX_VALUE);
+  }
+
   @Override
   public void close() {
     indexes.close();
+    pageCache.close();
     file.close();
     scope.close();
   }

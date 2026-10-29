@@ -9,10 +9,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.memory.BufferLease;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryBudgetLeakException;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryLeakException;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryManager;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryOwner;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryPool;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryStatus;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
@@ -21,6 +24,8 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.ScratchBuffers;
 import io.github.semyonsinchenko.ladybug4j.main.binder.BinderFixtures;
 import io.github.semyonsinchenko.ladybug4j.processor.ExecutionOptions;
 import io.github.semyonsinchenko.ladybug4j.processor.QueryExecutionException;
+import io.github.semyonsinchenko.ladybug4j.storage.BufferManager;
+import io.github.semyonsinchenko.ladybug4j.storage.PageCachePins;
 import io.github.semyonsinchenko.ladybug4j.storage.PendingWalArtifacts;
 import java.io.IOException;
 import java.lang.management.ManagementFactory;
@@ -324,6 +329,71 @@ class ReadOnlyApiTest {
         IllegalArgumentException.class,
         () -> DatabaseOptions.defaults().withMemoryWaitTimeout(Duration.ZERO));
     assertTrue(Files.notExists(missing));
+  }
+
+  @Test
+  @Timeout(60)
+  void aCleanCloseAfterSeveralQueriesLeavesNoPageCacheBytes() {
+    Database database = Database.open(benchmarkDatabase(), options(2));
+    try (Connection connection = database.connect()) {
+      for (String query :
+          new String[] {
+            "MATCH (t:Tag) RETURN t.name",
+            "MATCH (p:Person) WHERE p.firstName = 'First001' RETURN p.ID, p.lastName",
+            "MATCH (a:Person)-[s:studyAt]->(o:Organisation) RETURN a.ID, s.classYear"
+          }) {
+        try (QueryResult result = connection.query(query)) {
+          assertTrue(result.rowCount() > 0, query);
+        }
+      }
+      assertTrue(database.memoryStatus().pool(MemoryPool.PAGE_CACHE).currentBytes() > 0);
+    }
+    database.close();
+    MemoryStatus closed = database.memoryStatus();
+    assertEquals(0, closed.pool(MemoryPool.PAGE_CACHE).currentBytes());
+    assertTrue(closed.pool(MemoryPool.PAGE_CACHE).highWaterBytes() > 0);
+    assertEquals(java.util.List.of(), closed.holders());
+    assertEquals(java.util.List.of(), database.file().drainLeakReports());
+  }
+
+  @Test
+  void anOpenFailureAfterThePageCacheOpenedLeavesNoHolder(@TempDir Path directory)
+      throws IOException {
+    // Page-structured, so the file and its page cache open before the header decode fails.
+    Path garbage = directory.resolve("garbage-db");
+    Files.write(garbage, new byte[16 * 4096]);
+    MemoryManager memory = new MemoryManager(256L << 20, Long.MAX_VALUE, Duration.ofSeconds(1));
+    RuntimeException failure =
+        assertThrows(
+            RuntimeException.class,
+            () -> Database.open(garbage, DatabaseOptions.defaults(), memory));
+    assertEquals(0, failure.getSuppressed().length, "no leak was reported");
+    assertTrue(memory.status().pool(MemoryPool.PAGE_CACHE).highWaterBytes() > 0);
+    assertEquals(0, memory.status().pool(MemoryPool.PAGE_CACHE).currentBytes());
+    assertEquals(java.util.List.of(), memory.status().holders());
+    assertTrue(memory.isClosed());
+  }
+
+  @Test
+  @Timeout(60)
+  void anOutstandingPinAtCloseIsAPageCacheLeak() {
+    Database database = Database.open(benchmarkDatabase(), options(1));
+    BufferManager pageCache = database.pageCache();
+    PageCachePins.pin(pageCache, 1);
+    long stateBytes = database.file().filePageCount() * Long.BYTES;
+    MemoryBudgetLeakException leak = assertThrows(MemoryBudgetLeakException.class, database::close);
+    assertEquals(1, leak.holders().size(), leak.getMessage());
+    MemoryStatus.HolderStatus holder = leak.holders().getFirst();
+    assertEquals("page cache", holder.name());
+    assertEquals(MemoryPool.PAGE_CACHE, holder.pool());
+    assertEquals(256 * 1024 + stateBytes, holder.bytes(), "the pinned block and the state array");
+    assertTrue(leak.getMessage().contains("'page cache' PAGE_CACHE"), leak.getMessage());
+    assertTrue(
+        database.file().drainLeakReports().stream()
+            .anyMatch(report -> report.contains("1 outstanding pin")));
+    PageCachePins.unpin(pageCache, 1);
+    assertEquals(0, database.memoryStatus().pool(MemoryPool.PAGE_CACHE).currentBytes());
+    assertEquals(java.util.List.of(), database.memoryStatus().holders());
   }
 
   private static DatabaseOptions options(int threads) {

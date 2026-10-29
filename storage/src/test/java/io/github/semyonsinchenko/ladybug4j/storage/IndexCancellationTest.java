@@ -39,7 +39,7 @@ class IndexCancellationTest {
         Thread.interrupted();
       }
       assertEquals(IndexAccessMode.SCAN, person.indexDescriptor("personFirstName").effectiveMode());
-      assertEquals(0, opened.file().outstandingLeases());
+      assertEquals(TestPageCaches.CACHE_LEASES, opened.file().outstandingLeases());
       // A cancellation is not corruption: a later caller may retry the rebuild.
       assertTrue(person.storageIndex("personFirstName") instanceof RebuiltOrderedIndex);
       assertEquals(
@@ -65,7 +65,7 @@ class IndexCancellationTest {
           } finally {
             Thread.interrupted();
           }
-          assertEquals(0, opened.file().outstandingLeases());
+          assertEquals(TestPageCaches.CACHE_LEASES, opened.file().outstandingLeases());
           assertEquals(IndexAccessMode.SCAN, person.indexDescriptor(name).effectiveMode());
           assertTrue(person.storageIndex(name) != null);
           assertEquals(IndexAccessMode.NATIVE, person.indexDescriptor(name).effectiveMode());
@@ -114,7 +114,7 @@ class IndexCancellationTest {
           } finally {
             Thread.interrupted();
           }
-          assertEquals(0, opened.file().outstandingLeases());
+          assertEquals(TestPageCaches.CACHE_LEASES, opened.file().outstandingLeases());
           assertEquals(49, person.lookupSecondary("personFirstName", name, 0, out, 64, context));
           assertEquals(
               IndexAccessMode.NATIVE, person.indexDescriptor("personFirstName").effectiveMode());
@@ -211,7 +211,7 @@ class IndexCancellationTest {
             executor.shutdownNow();
             assertTrue(executor.awaitTermination(30, TimeUnit.SECONDS));
           }
-          assertEquals(0, opened.file().outstandingLeases());
+          assertEquals(TestPageCaches.CACHE_LEASES, opened.file().outstandingLeases());
         }
       }
     }
@@ -291,7 +291,7 @@ class IndexCancellationTest {
       NodeTable person = opened.table("Person");
       scope.close();
       assertThrows(FormatException.class, () -> person.storageIndex("_PK"));
-      assertEquals(0, opened.file().outstandingLeases());
+      assertEquals(TestPageCaches.CACHE_LEASES, opened.file().outstandingLeases());
       opened.store().close();
       opened.store().close();
       opened.close();
@@ -307,7 +307,7 @@ class IndexCancellationTest {
       NodeTable person = opened.table("Person");
       opened.file().close();
       assertThrows(FormatException.class, () -> person.storageIndex("_PK"));
-      assertEquals(0, opened.file().outstandingLeases());
+      assertEquals(TestPageCaches.CACHE_LEASES, opened.file().outstandingLeases());
       opened.store().close();
       opened.close();
     }
@@ -341,7 +341,7 @@ class IndexCancellationTest {
                   },
                   context));
       context.close();
-      assertEquals(0, opened.file().outstandingLeases());
+      assertEquals(TestPageCaches.CACHE_LEASES, opened.file().outstandingLeases());
       opened.store().close();
       opened.close();
     }

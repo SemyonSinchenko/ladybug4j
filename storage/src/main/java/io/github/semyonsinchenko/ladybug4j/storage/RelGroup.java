@@ -49,15 +49,16 @@ public final class RelGroup implements StorageTable {
   }
 
   /**
-   * Opens and cross-checks one relationship group; the pending-artifact refusal already ran when
-   * {@code file} was opened, and reads re-check at read-snapshot acquisition. {@code nodeTableRows}
-   * maps every metadata node table ID to its decoded row count, and {@code nodeEntries} supplies
-   * the catalog entries used to reject partitioned endpoints.
+   * Opens and cross-checks one relationship group, reading pages through {@code cache}; the
+   * pending-artifact refusal already ran when its file was opened, and reads re-check at
+   * read-snapshot acquisition. {@code nodeTableRows} maps every metadata node table ID to its
+   * decoded row count, and {@code nodeEntries} supplies the catalog entries used to reject
+   * partitioned endpoints.
    */
   public static RelGroup open(
       CatalogEntry entry,
       StorageMetadata.RelGroupStorage storage,
-      PageFile file,
+      BufferManager cache,
       Map<Long, Long> nodeTableRows,
       Map<Long, CatalogEntry> nodeEntries) {
     if (!(entry.payload() instanceof CatalogEntry.RelGroupPayload payload)) {
@@ -113,7 +114,7 @@ public final class RelGroup implements StorageTable {
                 + " references a node table absent from the metadata snapshot");
       }
       requireNativeEndpoints(entry.name(), info, inner.sourceLocation(), nodeEntries);
-      RelTable table = RelTable.open(entry, info, inner, nodeTableRows, file);
+      RelTable table = RelTable.open(entry, info, inner, nodeTableRows, cache);
       tables.put(table.relTableId(), table);
       ordered.add(table);
     }

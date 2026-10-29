@@ -178,7 +178,7 @@ class PlannerTableStatisticsTest {
   void aTableWithoutIndexDescriptorsReportsScanWithAReason() {
     NodeTable bare =
         NodeTable.open(
-            opened.catalog().tableByName("Tag"), opened.nodeStorage().get("Tag"), opened.file());
+            opened.catalog().tableByName("Tag"), opened.nodeStorage().get("Tag"), opened.cache());
     PlannerTableStatistics.PrimaryKeyAvailability availability =
         PlannerTableStatistics.primaryKey(bare);
     assertEquals(IndexAccessMode.SCAN, availability.mode());

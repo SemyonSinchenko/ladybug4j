@@ -31,7 +31,8 @@ import java.util.Map;
  * IndexStore} and leaves scans unchanged when no index is used.
  *
  * <p>Lifetime: one open database file ({@code EXECUTION_GLOBAL}); the table borrows the catalog
- * snapshot, the decoded storage metadata, and the page file, and owns no buffers or leases.
+ * snapshot, the decoded storage metadata, and the database's page cache, and owns no buffers or
+ * leases.
  */
 public final class NodeTable implements StorageTable {
 
@@ -52,7 +53,7 @@ public final class NodeTable implements StorageTable {
   private final LogicalTypeFrame[] columnTypes;
   private final NodeGroupCollection nodeGroups;
   private final long cardinality;
-  private final PageFile file;
+  private final BufferManager cache;
   private final int primaryKeyColumnId;
   private final StorageIndex.Visibility visibility = this::isVisible;
   private volatile IndexStore indexStore;
@@ -64,7 +65,7 @@ public final class NodeTable implements StorageTable {
       LogicalTypeFrame[] columnTypes,
       NodeGroupCollection nodeGroups,
       long cardinality,
-      PageFile file,
+      BufferManager cache,
       int primaryKeyColumnId) {
     this.tableName = tableName;
     this.tableId = tableId;
@@ -72,17 +73,17 @@ public final class NodeTable implements StorageTable {
     this.columnTypes = columnTypes;
     this.nodeGroups = nodeGroups;
     this.cardinality = cardinality;
-    this.file = file;
+    this.cache = cache;
     this.primaryKeyColumnId = primaryKeyColumnId;
   }
 
   /**
    * Opens the node table named by the catalog entry over its decoded storage section, validating
    * the full scan geometry before any page read. The entry must be a node-table entry and the
-   * storage section must carry the same table id.
+   * storage section must carry the same table id. Scans read pages through {@code cache}.
    */
   public static NodeTable open(
-      CatalogEntry entry, StorageMetadata.NodeTableStorage storage, PageFile file) {
+      CatalogEntry entry, StorageMetadata.NodeTableStorage storage, BufferManager cache) {
     CatalogEntry.Payload payload = entry.payload();
     if (!(payload instanceof CatalogEntry.NodeTablePayload nodePayload)) {
       throw new FormatException("catalog entry " + entry.name() + " is not a node table entry");
@@ -117,7 +118,7 @@ public final class NodeTable implements StorageTable {
       columnTypes[columnId] = definition.type();
     }
     NodeGroupCollection nodeGroups =
-        NodeGroupCollection.open(entry.name(), storage, columnCount, file.filePageCount());
+        NodeGroupCollection.open(entry.name(), storage, columnCount, cache.file().filePageCount());
     int primaryKeyColumnId = findPrimaryKeyColumnId(entry.name(), nodePayload);
     return new NodeTable(
         entry.name(),
@@ -126,7 +127,7 @@ public final class NodeTable implements StorageTable {
         columnTypes,
         nodeGroups,
         storage.declaredCardinality(),
-        file,
+        cache,
         primaryKeyColumnId);
   }
 
@@ -324,7 +325,12 @@ public final class NodeTable implements StorageTable {
 
   /** The page file this table reads. */
   PageFile file() {
-    return file;
+    return cache.file();
+  }
+
+  /** The page cache this table reads through. */
+  BufferManager cache() {
+    return cache;
   }
 
   /**
@@ -333,8 +339,8 @@ public final class NodeTable implements StorageTable {
    * 0..columnCount-1}) or {@link #INTERNAL_ID_COLUMN_ID}; duplicates and unknown ids fail before
    * any page read. {@code predicates} attaches an optional {@link ColumnPredicateSet} to an output
    * slot (keyed by slot, not column id); {@code semiMask} may be {@code null}. The scan state's
-   * page-access frames are allocated through {@code governor} and registered in {@code scope}; the
-   * caller closes the returned state.
+   * staging page and decode scratch are allocated through {@code governor} and registered in {@code
+   * scope}; the caller closes the returned state.
    */
   public NodeTableScanState scan(
       ReadSnapshot snapshot,
@@ -348,7 +354,7 @@ public final class NodeTable implements StorageTable {
 
   /**
    * {@link #scan(ReadSnapshot, List, Map, SemiMask, MemoryGovernor, MemoryScope)} with an explicit
-   * page-access frame budget; {@code 0} selects the default sizing from the projection.
+   * page pin capacity; {@code 0} selects the default sizing from the projection.
    */
   NodeTableScanState scan(
       ReadSnapshot snapshot,
@@ -357,11 +363,11 @@ public final class NodeTable implements StorageTable {
       SemiMask semiMask,
       MemoryGovernor governor,
       MemoryScope scope,
-      int frameCount) {
+      int pinCapacity) {
     if (snapshot == null || governor == null || scope == null) {
       throw new IllegalArgumentException("snapshot, governor, and scope");
     }
-    snapshot.requireFile(file, tableName);
+    snapshot.requireFile(cache.file(), tableName);
     if (columnIds.isEmpty()) {
       throw new FormatException(tableName + ": a scan must project at least one column");
     }
@@ -400,7 +406,7 @@ public final class NodeTable implements StorageTable {
     NodeGroupScanState groupState =
         new NodeGroupScanState(
             tableName, tableId, columnNames, columnTypes, ids, predicateSets, semiMask);
-    return new NodeTableScanState(this, groupState, file, governor, scope, frameCount);
+    return new NodeTableScanState(this, groupState, cache, governor, scope, pinCapacity);
   }
 
   /** Convenience overload: a full-table scan of the given columns without predicates or mask. */

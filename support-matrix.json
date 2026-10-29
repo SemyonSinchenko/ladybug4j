@@ -535,7 +535,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-common-memory-evictor",
       "ownership": [],
-      "supportedScope": "non-blocking eviction hook for PAGE_CACHE and DERIVED consumers; never releases pinned bytes; only test consumers exist yet"
+      "supportedScope": "non-blocking eviction hook for PAGE_CACHE and DERIVED consumers; never releases pinned bytes; the database page cache is the PAGE_CACHE consumer, no DERIVED consumer exists yet"
     },
     {
       "area": "common",
@@ -567,7 +567,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-common-memory-manager",
       "ownership": ["EXECUTION_GLOBAL"],
-      "supportedScope": "one lock-free database budget with named holders, per-pool accounting, eviction of PAGE_CACHE then DERIVED, bounded polling waits, status, and a leak report at close; no real evictable consumer and no spilling yet"
+      "supportedScope": "one lock-free database budget with named holders, per-pool accounting, eviction of PAGE_CACHE then DERIVED, bounded polling waits, status, and a leak report at close; the database page cache is the PAGE_CACHE consumer; no DERIVED evictor and no spilling yet"
     },
     {
       "area": "common",
@@ -2635,6 +2635,14 @@
     },
     {
       "area": "storage",
+      "contract": "BufferManager",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-storage-buffer-manager",
+      "ownership": ["EXECUTION_GLOBAL"],
+      "supportedScope": "one shared page cache per database file: per-page CAS state words, lock-free pinned hits, single-reader loads with bounded waits, 256 KiB frame blocks reserved in PAGE_CACHE under the 'page cache' holder, second-chance clock over clean unpinned frames, non-blocking budget eviction of fully unpinned blocks, and close that defers pinned blocks and reports the leak; no prefetching, asynchronous I/O, or compressed-page caching"
+    },
+    {
+      "area": "storage",
       "contract": "CatalogReader",
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-storage-catalog-reader",
@@ -2879,7 +2887,15 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-storage-node-table-scan-state",
       "ownership": ["WORKER_LOCAL"],
-      "supportedScope": "single-worker morsel iteration across node-group, chunked-group, and vector boundaries into dense stage-05 DataChunks of at most 2048 rows, inside a read snapshot, over governed worker-local page-access frames (one whole-file lease, clock eviction, read-only pinned pages) and reusable decode scratch; values, validity, internal IDs, and dictionary strings decode directly into vector memory with no per-row objects"
+      "supportedScope": "single-worker morsel iteration across node-group, chunked-group, and vector boundaries into dense stage-05 DataChunks of at most 2048 rows, inside a read snapshot, over worker-local pins of the database's shared page cache (read-only pinned pages, pins returned after every batch) and reusable decode scratch; values, validity, internal IDs, and dictionary strings decode directly into vector memory with no per-row objects"
+    },
+    {
+      "area": "storage",
+      "contract": "PageCacheStatus",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-storage-page-cache-status",
+      "ownership": ["IMMUTABLE_PLAN"],
+      "supportedScope": "blocks, frames, resident and pinned frames, outstanding pins, high-water frames, loads, and miss and budget evictions, read without a lock"
     },
     {
       "area": "storage",
@@ -2887,7 +2903,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-storage-page-file",
       "ownership": ["BATCH_LOCAL", "EXECUTION_GLOBAL", "WORKER_LOCAL"],
-      "supportedScope": "read-only positioned access to v0.21.1 storage-version-47 database files: open refuses pending WAL/shadow artifacts, read snapshots repeat that check once per acquisition, and leases close exactly once with close-order cleanup reported. Scan states read through worker-local page frames over one whole-file lease: a governor-accounted frame budget, validated pins, read-only page views, clock eviction, deterministic budget exhaustion, and frame leaks reported on the file; no shared cross-worker pool and no mapped pages"
+      "supportedScope": "read-only positioned access to v0.21.1 storage-version-47 database files: open refuses pending WAL/shadow artifacts, read snapshots repeat that check once per acquisition, and leases close exactly once with close-order cleanup reported. Scan states read through one shared page cache per database in the PAGE_CACHE pool: lock-free pinned hits, read-only one-page views, second-chance clock eviction of clean unpinned frames, budget eviction, deterministic exhaustion, and pin leaks reported on the file; no mapped pages"
     },
     {
       "area": "storage",
@@ -2967,7 +2983,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-storage-rel-table-scan-state",
       "ownership": ["WORKER_LOCAL"],
-      "supportedScope": "single-worker packed CSR expansion over ALL/INDEXED/BITMASK/flat bound selections: parents served in node-offset order with an owned packed descriptor (ordered parent positions plus prefix offsets) installed on the output chunk, duplicate parents preserved, zero-child parents omitted, cursor resume inside a long list, optional neighbor semi mask, batch-decoded CSR headers (dense windows or sparse entries), neighbor IDs decoded once into the output, governed page-access frames, and reusable exact degree/count helpers that read only header pages when no row is hidden and no mask applies"
+      "supportedScope": "single-worker packed CSR expansion over ALL/INDEXED/BITMASK/flat bound selections: parents served in node-offset order with an owned packed descriptor (ordered parent positions plus prefix offsets) installed on the output chunk, duplicate parents preserved, zero-child parents omitted, cursor resume inside a long list, optional neighbor semi mask, batch-decoded CSR headers (dense windows or sparse entries), neighbor IDs decoded once into the output, shared page-cache pins, and reusable exact degree/count helpers that read only header pages when no row is hidden and no mask applies"
     },
     {
       "area": "storage",
@@ -2975,7 +2991,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-storage-scan-metrics",
       "ownership": ["WORKER_LOCAL"],
-      "supportedScope": "page pins, frame hits, page reads, and frame evictions; pages skipped by reason, groups and segments skipped, bytes read/decompressed/decoded into scratch/copied with reasons, values decoded, rows dropped by visibility, predicates, and neighbor masks, parents served, children emitted, and morsels emitted"
+      "supportedScope": "page pins, page-cache hits, and page reads; pages skipped by reason, groups and segments skipped, bytes read/decompressed/decoded into scratch/copied with reasons, values decoded, rows dropped by visibility, predicates, and neighbor masks, parents served, children emitted, and morsels emitted"
     },
     {
       "area": "storage",

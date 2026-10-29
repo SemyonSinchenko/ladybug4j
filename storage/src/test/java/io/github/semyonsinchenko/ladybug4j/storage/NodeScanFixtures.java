@@ -4,6 +4,7 @@ import io.github.semyonsinchenko.ladybug4j.catalog.Catalog;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatReader;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryManager;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
@@ -62,8 +63,21 @@ final class NodeScanFixtures {
 
   /** {@link #open(String, String)} over an explicit path, such as a temporary fixture copy. */
   static Opened openPath(Path path, String tableName) {
+    return openPath(path, tableName, null);
+  }
+
+  /**
+   * {@link #open(String, String)} with the page cache under {@code memory}, or under a generous
+   * test budget when {@code memory} is {@code null}.
+   */
+  static Opened open(String databaseName, String tableName, MemoryManager memory) {
+    return openPath(db(databaseName), tableName, memory);
+  }
+
+  private static Opened openPath(Path path, String tableName, MemoryManager memory) {
     String databaseName = path.getFileName().toString();
     PageFile file = PageFile.open(path);
+    BufferManager cache = null;
     try {
       byte[] pageZero;
       try (PageFile.Lease lease = file.leaseHeaderPage()) {
@@ -89,18 +103,27 @@ final class NodeScanFixtures {
         throw new FormatException(
             "fixture database " + databaseName + " has no storage section for " + tableName);
       }
-      return new Opened(path, file, NodeTable.open(entry, storage, file));
+      cache = memory == null ? TestPageCaches.open(file) : TestPageCaches.open(file, memory);
+      return new Opened(path, file, cache, NodeTable.open(entry, storage, cache));
     } catch (RuntimeException failure) {
+      if (cache != null) {
+        cache.close();
+      }
       file.close();
       throw failure;
     }
   }
 
-  record Opened(Path path, PageFile file, NodeTable table) implements AutoCloseable {
+  record Opened(Path path, PageFile file, BufferManager cache, NodeTable table)
+      implements AutoCloseable {
 
     @Override
     public void close() {
-      file.close();
+      try {
+        cache.close();
+      } finally {
+        file.close();
+      }
     }
   }
 

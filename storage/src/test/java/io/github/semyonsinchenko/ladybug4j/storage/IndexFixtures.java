@@ -148,7 +148,9 @@ final class IndexFixtures {
       IndexCapabilities capabilities,
       Duration loadWait) {
     PageFile file = PageFile.open(path);
+    BufferManager cache = null;
     try {
+      cache = TestPageCaches.open(file);
       byte[] pageZero;
       try (PageFile.Lease lease = file.leaseHeaderPage()) {
         pageZero = lease.readPage(0);
@@ -169,7 +171,7 @@ final class IndexFixtures {
         if (storage == null) {
           continue;
         }
-        tables.put(entry.oid().value(), NodeTable.open(entry, storage, file));
+        tables.put(entry.oid().value(), NodeTable.open(entry, storage, cache));
       }
       IndexStore store =
           IndexStore.open(
@@ -181,8 +183,11 @@ final class IndexFixtures {
               scope,
               capabilities,
               loadWait);
-      return new Opened(path, file, catalog, metadata, tables, store);
+      return new Opened(path, file, cache, catalog, metadata, tables, store);
     } catch (RuntimeException failure) {
+      if (cache != null) {
+        cache.close();
+      }
       file.close();
       throw failure;
     }
@@ -231,6 +236,7 @@ final class IndexFixtures {
   record Opened(
       Path path,
       PageFile file,
+      BufferManager cache,
       Catalog catalog,
       StorageMetadata metadata,
       Map<Long, NodeTable> tables,
@@ -247,8 +253,12 @@ final class IndexFixtures {
 
     @Override
     public void close() {
-      store.close();
-      file.close();
+      try {
+        store.close();
+        cache.close();
+      } finally {
+        file.close();
+      }
     }
   }
 }

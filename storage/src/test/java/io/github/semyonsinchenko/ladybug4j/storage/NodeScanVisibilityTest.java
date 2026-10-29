@@ -158,7 +158,8 @@ class NodeScanVisibilityTest {
                 SyntheticScanTable.SegmentCodec.UNCOMPRESSED)
             .versionInfo(versions)
             .build(tempDir);
-    try (PageFile file = opened.file()) {
+    try (PageFile file = opened.file();
+        opened) {
       NodeTable table = opened.table();
       try (NodeTableScanState scan = TestReads.scan(table, List.of(0))) {
         DataChunk chunk = DataChunk.create(Limits.DEFAULT_VECTOR_CAPACITY, governor, scope);
@@ -213,7 +214,8 @@ class NodeScanVisibilityTest {
                 SyntheticScanTable.SegmentCodec.UNCOMPRESSED)
             .versionInfo(versions)
             .build(tempDir);
-    try (PageFile file = opened.file()) {
+    try (PageFile file = opened.file();
+        opened) {
       NodeTable table = opened.table();
       try (NodeTableScanState scan = TestReads.scan(table, List.of(0))) {
         DataChunk chunk = DataChunk.create(Limits.DEFAULT_VECTOR_CAPACITY, governor, scope);

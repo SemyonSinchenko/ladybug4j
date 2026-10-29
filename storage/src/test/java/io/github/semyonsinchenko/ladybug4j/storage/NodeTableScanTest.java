@@ -96,12 +96,14 @@ class NodeTableScanTest {
                 null,
                 SyntheticScanTable.SegmentCodec.UNCOMPRESSED)
             .build(tempDir);
-    try (PageFile file = opened.file()) {
+    try (PageFile file = opened.file();
+        opened) {
       NodeTable table = opened.table();
       assertEquals(5000, table.cardinality());
       try (NodeTableScanState scan =
           TestReads.scan(table, List.of(NodeTable.INTERNAL_ID_COLUMN_ID, 0, 1))) {
         long[] firstScanCounters = drainAndVerify(scan, ages, ageNulls, ids);
+        TestPageCaches.coldStart(opened.cache());
         try (NodeTableScanState second =
             TestReads.scan(table, List.of(NodeTable.INTERNAL_ID_COLUMN_ID, 0, 1))) {
           DataChunk chunk = chunkFor(second);
@@ -109,7 +111,7 @@ class NodeTableScanTest {
             // drain
           }
           chunk.close();
-          // Two identical scans over one fixture report identical counters.
+          // Two identical cold-start scans over one fixture report identical counters.
           assertEquals(second.metrics().snapshot(), scan.metrics().snapshot());
         }
       }
@@ -164,7 +166,8 @@ class NodeTableScanTest {
                 null,
                 SyntheticScanTable.SegmentCodec.BITPACKED)
             .build(tempDir);
-    try (PageFile file = opened.file()) {
+    try (PageFile file = opened.file();
+        opened) {
       NodeTable table = opened.table();
       try (NodeTableScanState scan = TestReads.scan(table, List.of(0))) {
         DataChunk chunk = chunkFor(scan);
@@ -204,7 +207,8 @@ class NodeTableScanTest {
                 null,
                 SyntheticScanTable.SegmentCodec.BITPACKED)
             .build(tempDir);
-    try (PageFile file = opened.file()) {
+    try (PageFile file = opened.file();
+        opened) {
       NodeTable table = opened.table();
       assertEquals(2, table.nodeGroups().numGroups());
       try (NodeTableScanState scan =
@@ -240,7 +244,8 @@ class NodeTableScanTest {
                 null,
                 SyntheticScanTable.SegmentCodec.UNCOMPRESSED)
             .build(tempDir);
-    try (PageFile file = opened.file()) {
+    try (PageFile file = opened.file();
+        opened) {
       NodeTable table = opened.table();
       assertEquals(0, table.cardinality());
       try (NodeTableScanState scan = TestReads.scan(table, List.of(0))) {
@@ -270,7 +275,8 @@ class NodeTableScanTest {
                 null,
                 SyntheticScanTable.SegmentCodec.BITPACKED)
             .build(tempDir);
-    try (PageFile file = opened.file()) {
+    try (PageFile file = opened.file();
+        opened) {
       NodeTable table = opened.table();
       try (NodeTableScanState scan = TestReads.scan(table, List.of(0))) {
         DataChunk chunk = chunkFor(scan);
@@ -311,7 +317,8 @@ class NodeTableScanTest {
                 null,
                 SyntheticScanTable.SegmentCodec.BITPACKED)
             .build(tempDir);
-    try (PageFile file = opened.file()) {
+    try (PageFile file = opened.file();
+        opened) {
       NodeTable table = opened.table();
       try (NodeTableScanState scan = TestReads.scan(table, List.of(1))) {
         DataChunk chunk = chunkFor(scan);
@@ -348,7 +355,8 @@ class NodeTableScanTest {
                 null,
                 SyntheticScanTable.SegmentCodec.UNCOMPRESSED)
             .build(tempDir);
-    try (PageFile file = opened.file()) {
+    try (PageFile file = opened.file();
+        opened) {
       byte[] before = java.nio.file.Files.readAllBytes(opened.path());
       // A page range past the file geometry fails at open, before any page is read.
       StorageMetadata.NodeGroupMetadata group = opened.storage().nodeGroups().get(0);
@@ -392,7 +400,8 @@ class NodeTableScanTest {
               opened.storage().indexes(),
               opened.storage().sourceLocation());
       assertThrows(
-          FormatException.class, () -> NodeTable.open(opened.entry(), brokenStorage, file));
+          FormatException.class,
+          () -> NodeTable.open(opened.entry(), brokenStorage, opened.cache()));
       byte[] after = java.nio.file.Files.readAllBytes(opened.path());
       assertTrue(java.util.Arrays.equals(before, after), "a failing open must not mutate the file");
     }
@@ -420,7 +429,8 @@ class NodeTableScanTest {
                 null,
                 SyntheticScanTable.SegmentCodec.UNCOMPRESSED)
             .build(tempDir);
-    try (PageFile file = opened.file()) {
+    try (PageFile file = opened.file();
+        opened) {
       // Truncate column b's segment value count so the two columns disagree.
       StorageMetadata.NodeGroupMetadata group = opened.storage().nodeGroups().get(0);
       ColumnChunk chunkB = group.checkpointed().body().chunks().get(1);
@@ -462,7 +472,8 @@ class NodeTableScanTest {
               opened.storage().indexes(),
               opened.storage().sourceLocation());
       assertThrows(
-          FormatException.class, () -> NodeTable.open(opened.entry(), brokenStorage, file));
+          FormatException.class,
+          () -> NodeTable.open(opened.entry(), brokenStorage, opened.cache()));
     }
   }
 
@@ -482,7 +493,8 @@ class NodeTableScanTest {
                 null,
                 SyntheticScanTable.SegmentCodec.UNCOMPRESSED)
             .build(tempDir);
-    try (PageFile file = opened.file()) {
+    try (PageFile file = opened.file();
+        opened) {
       NodeTable table = opened.table();
       assertThrows(UnsupportedFeatureException.class, () -> TestReads.scan(table, List.of(0)));
     }
@@ -516,11 +528,12 @@ class NodeTableScanTest {
             opened.storage().stats(),
             opened.storage().indexes(),
             opened.storage().sourceLocation());
-    try (PageFile file = opened.file()) {
+    try (PageFile file = opened.file();
+        opened) {
       UnsupportedFeatureException failure =
           assertThrows(
               UnsupportedFeatureException.class,
-              () -> NodeTable.open(opened.entry(), storage, file));
+              () -> NodeTable.open(opened.entry(), storage, opened.cache()));
       assertEquals("LBJ-storage-csr-group", failure.diagnosticId());
     }
   }
@@ -537,7 +550,8 @@ class NodeTableScanTest {
         SyntheticScanTable.named("decimal")
             .column("v", decimal, values, null, SyntheticScanTable.SegmentCodec.UNCOMPRESSED)
             .build(tempDir);
-    try (PageFile file = opened.file()) {
+    try (PageFile file = opened.file();
+        opened) {
       NodeTable table = opened.table();
       UnsupportedFeatureException failure =
           assertThrows(UnsupportedFeatureException.class, () -> TestReads.scan(table, List.of(0)));
@@ -557,7 +571,8 @@ class NodeTableScanTest {
                 null,
                 SyntheticScanTable.SegmentCodec.UNCOMPRESSED)
             .build(tempDir);
-    try (PageFile file = opened.file()) {
+    try (PageFile file = opened.file();
+        opened) {
       NodeTable table = opened.table();
       assertThrows(FormatException.class, () -> TestReads.scan(table, List.of()));
       assertThrows(FormatException.class, () -> TestReads.scan(table, List.of(7)));
@@ -602,7 +617,8 @@ class NodeTableScanTest {
                 flagNulls,
                 SyntheticScanTable.SegmentCodec.BOOLEAN_BITPACKED)
             .build(tempDir);
-    try (PageFile file = opened.file()) {
+    try (PageFile file = opened.file();
+        opened) {
       NodeTable table = opened.table();
       try (NodeTableScanState scan = TestReads.scan(table, List.of(0, 1, 2))) {
         DataChunk chunk = chunkFor(scan);
@@ -643,7 +659,8 @@ class NodeTableScanTest {
                 null,
                 SyntheticScanTable.SegmentCodec.UNCOMPRESSED)
             .build(tempDir);
-    try (PageFile file = opened.file()) {
+    try (PageFile file = opened.file();
+        opened) {
       NodeTable table = opened.table();
       try (NodeTableScanState scan = TestReads.scan(table, List.of(0))) {
         DataChunk chunk = chunkFor(scan);
@@ -681,7 +698,8 @@ class NodeTableScanTest {
                 nulls,
                 SyntheticScanTable.SegmentCodec.DICTIONARY)
             .build(tempDir);
-    try (PageFile file = opened.file()) {
+    try (PageFile file = opened.file();
+        opened) {
       NodeTable table = opened.table();
       try (NodeTableScanState scan = TestReads.scan(table, List.of(0))) {
         DataChunk chunk = chunkFor(scan);

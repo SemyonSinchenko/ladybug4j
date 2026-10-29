@@ -470,7 +470,8 @@ public final class CommonContracts {
           Set.of(StateOwnership.EXECUTION_GLOBAL),
           "one lock-free database budget with named holders, per-pool accounting, eviction of"
               + " PAGE_CACHE then DERIVED, bounded polling waits, status, and a leak report at"
-              + " close; no real evictable consumer and no spilling yet");
+              + " close; the database page cache is the PAGE_CACHE consumer; no DERIVED evictor"
+              + " and no spilling yet");
 
   /** The named pools of the database budget. */
   public static final SupportEntry MEMORY_POOL =
@@ -490,7 +491,8 @@ public final class CommonContracts {
           "LBJ-common-memory-evictor",
           Set.of(),
           "non-blocking eviction hook for PAGE_CACHE and DERIVED consumers; never releases"
-              + " pinned bytes; only test consumers exist yet");
+              + " pinned bytes; the database page cache is the PAGE_CACHE consumer, no DERIVED"
+              + " consumer exists yet");
 
   /** Immutable snapshot of a database budget. */
   public static final SupportEntry MEMORY_STATUS =

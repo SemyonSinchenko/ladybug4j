@@ -40,3 +40,7 @@ None.
 ## Impact
 
 `storage` (`PageFile` frame management) and the scan paths.
+
+Support-matrix delta: no entry changes status. The `supportedScope` texts of `MemoryManager`
+and `MemoryEvictor` change from "no real evictable consumer" / "only test consumers exist yet"
+to naming the page cache as the `PAGE_CACHE` consumer.

@@ -33,7 +33,6 @@ public final class ScanMetrics {
   private long pagesRead;
   private long pagePins;
   private long pageHits;
-  private long pageEvictions;
   private final long[] pagesSkipped = new long[SkipReason.values().length];
   private long chunkedGroupsSkipped;
   private long segmentsSkipped;
@@ -63,11 +62,6 @@ public final class ScanMetrics {
   /** Counts one page pin served by an already resident frame. */
   public void recordPageHit() {
     pageHits++;
-  }
-
-  /** Counts one resident frame evicted to make room for another page. */
-  public void recordPageEviction() {
-    pageEvictions++;
   }
 
   /** Counts {@code count} pages skipped for {@code reason}. */
@@ -163,11 +157,6 @@ public final class ScanMetrics {
     return pageHits;
   }
 
-  /** Frames evicted to make room for another page. */
-  public long pageEvictions() {
-    return pageEvictions;
-  }
-
   /** Pages skipped for {@code reason}. */
   public long pagesSkipped(SkipReason reason) {
     return pagesSkipped[reason.ordinal()];
@@ -249,7 +238,6 @@ public final class ScanMetrics {
         pagesRead,
         pagePins,
         pageHits,
-        pageEvictions,
         pagesSkipped.clone(),
         chunkedGroupsSkipped,
         segmentsSkipped,
@@ -272,7 +260,6 @@ public final class ScanMetrics {
     pagesRead += other.pagesRead;
     pagePins += other.pagePins;
     pageHits += other.pageHits;
-    pageEvictions += other.pageEvictions;
     for (int i = 0; i < pagesSkipped.length; i++) {
       pagesSkipped[i] += other.pagesSkipped[i];
     }
@@ -299,7 +286,6 @@ public final class ScanMetrics {
     pagesRead = 0;
     pagePins = 0;
     pageHits = 0;
-    pageEvictions = 0;
     Arrays.fill(pagesSkipped, 0L);
     chunkedGroupsSkipped = 0;
     segmentsSkipped = 0;
@@ -322,7 +308,6 @@ public final class ScanMetrics {
       long pagesRead,
       long pagePins,
       long pageHits,
-      long pageEvictions,
       long[] pagesSkippedByReason,
       long chunkedGroupsSkipped,
       long segmentsSkipped,
@@ -370,7 +355,6 @@ public final class ScanMetrics {
       return pagesRead == that.pagesRead
           && pagePins == that.pagePins
           && pageHits == that.pageHits
-          && pageEvictions == that.pageEvictions
           && Arrays.equals(pagesSkippedByReason, that.pagesSkippedByReason)
           && chunkedGroupsSkipped == that.chunkedGroupsSkipped
           && segmentsSkipped == that.segmentsSkipped
@@ -392,7 +376,6 @@ public final class ScanMetrics {
       int result = Long.hashCode(pagesRead);
       result = 31 * result + Long.hashCode(pagePins);
       result = 31 * result + Long.hashCode(pageHits);
-      result = 31 * result + Long.hashCode(pageEvictions);
       result = 31 * result + Arrays.hashCode(pagesSkippedByReason);
       result = 31 * result + Long.hashCode(chunkedGroupsSkipped);
       result = 31 * result + Long.hashCode(segmentsSkipped);
@@ -418,8 +401,6 @@ public final class ScanMetrics {
           + pagePins
           + ", pageHits="
           + pageHits
-          + ", pageEvictions="
-          + pageEvictions
           + ", pagesSkipped="
           + pagesSkippedTotal()
           + ", chunkedGroupsSkipped="

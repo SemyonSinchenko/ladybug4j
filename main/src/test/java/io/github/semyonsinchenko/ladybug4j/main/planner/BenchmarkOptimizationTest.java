@@ -139,7 +139,8 @@ class BenchmarkOptimizationTest {
         PlanValidator.validate(plan, statement, Checkpoint.PHYSICAL_MAPPING);
         assertEveryOperatorHasOneEstimate(plan, "q" + query);
       }
-      assertEquals(0, database.file.outstandingLeases());
+      assertEquals(1, database.file.outstandingLeases(), "only the page cache's lease");
+      assertEquals(0, database.pageCache.status().outstandingPins());
     }
   }
 

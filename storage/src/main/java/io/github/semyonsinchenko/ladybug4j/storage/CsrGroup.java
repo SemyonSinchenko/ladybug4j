@@ -87,7 +87,8 @@ public final class CsrGroup {
       RelDirection direction,
       NodeGroupMetadata metadata,
       int columnCount,
-      PageFile file) {
+      BufferManager cache) {
+    PageFile file = cache.file();
     String where = tableName + " " + direction.lowerName() + " group " + metadata.groupIndex();
     if (!metadata.isCsr()) {
       throw new FormatException(
@@ -183,7 +184,7 @@ public final class CsrGroup {
       }
     }
     long dataRows = rows == null ? 0 : rows;
-    validateTerminalOffset(tableName, where, offsetChunks.get(0), offsetValues, dataRows, file);
+    validateTerminalOffset(tableName, where, offsetChunks.get(0), offsetValues, dataRows, cache);
     return new CsrGroup(
         tableName,
         direction,
@@ -246,7 +247,7 @@ public final class CsrGroup {
       ColumnChunk offsetChunk,
       long headerValues,
       long dataRows,
-      PageFile file) {
+      BufferManager cache) {
     if (headerValues == 0) {
       if (dataRows != 0) {
         throw new FormatException(
@@ -261,7 +262,8 @@ public final class CsrGroup {
     }
     StorageMetadata.ColumnChunkData first = offsetChunk.segments().get(0);
     long terminal;
-    try (PageFrames frames = PageFrames.transientFrames(file, 1, new ScanMetrics())) {
+    ScanMetrics metrics = new ScanMetrics();
+    try (PagePins frames = cache.openPins(1, metrics)) {
       Column offsets =
           Column.open(
               tableName,
@@ -272,7 +274,7 @@ public final class CsrGroup {
               frames,
               null,
               headerValues,
-              new ScanMetrics());
+              metrics);
       terminal = offsets.valueAt(headerValues - 1);
     }
     if (terminal < 0 || terminal != dataRows) {
@@ -470,18 +472,18 @@ public final class CsrGroup {
     return chunk == null ? "unknown source" : chunk.sourceLocation();
   }
 
-  /** Opens the CSR offset header column over one scan's page frames. */
-  Column openOffsetColumn(PageFrames frames, ScanMetrics metrics) {
+  /** Opens the CSR offset header column over one scan's page pins. */
+  Column openOffsetColumn(PagePins frames, ScanMetrics metrics) {
     return openHeaderColumn("csrOffset", offsetChunk, frames, metrics);
   }
 
-  /** Opens the CSR length header column over one scan's page frames. */
-  Column openLengthColumn(PageFrames frames, ScanMetrics metrics) {
+  /** Opens the CSR length header column over one scan's page pins. */
+  Column openLengthColumn(PagePins frames, ScanMetrics metrics) {
     return openHeaderColumn("csrLength", lengthChunk, frames, metrics);
   }
 
   private Column openHeaderColumn(
-      String name, ColumnChunk chunk, PageFrames frames, ScanMetrics metrics) {
+      String name, ColumnChunk chunk, PagePins frames, ScanMetrics metrics) {
     if (chunk == null) {
       return null;
     }

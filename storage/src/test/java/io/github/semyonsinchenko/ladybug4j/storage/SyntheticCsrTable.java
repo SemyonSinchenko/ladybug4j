@@ -451,7 +451,8 @@ final class SyntheticCsrTable {
         nodeRows.remove(dstTableId);
         nodeEntries.remove(dstTableId);
       }
-      return new Built(path, file, entry, storage, nodeRows, nodeEntries);
+      return new Built(
+          path, file, TestPageCaches.open(file), entry, storage, nodeRows, nodeEntries);
     }
 
     private long boundRows(RelDirection direction) {
@@ -938,6 +939,7 @@ final class SyntheticCsrTable {
   record Built(
       Path path,
       PageFile file,
+      BufferManager cache,
       CatalogEntry entry,
       StorageMetadata.RelGroupStorage storage,
       Map<Long, Long> nodeRows,
@@ -945,12 +947,16 @@ final class SyntheticCsrTable {
       implements AutoCloseable {
 
     RelGroup open() {
-      return RelGroup.open(entry, storage, file, nodeRows, nodeEntries);
+      return RelGroup.open(entry, storage, cache, nodeRows, nodeEntries);
     }
 
     @Override
     public void close() {
-      file.close();
+      try {
+        cache.close();
+      } finally {
+        file.close();
+      }
     }
   }
 

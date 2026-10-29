@@ -54,7 +54,7 @@ class CsrFailureDisciplineTest {
         } finally {
           Files.deleteIfExists(artifact);
         }
-        assertEquals(0, built.file().outstandingLeases());
+        assertEquals(TestPageCaches.CACHE_LEASES, built.file().outstandingLeases());
         assertEquals(before, CsrFixtures.sha256(built.path()));
       }
     }
@@ -88,7 +88,7 @@ class CsrFailureDisciplineTest {
       } finally {
         Files.deleteIfExists(artifact);
       }
-      assertEquals(0, built.file().outstandingLeases());
+      assertEquals(TestPageCaches.CACHE_LEASES, built.file().outstandingLeases());
     }
   }
 
@@ -118,7 +118,7 @@ class CsrFailureDisciplineTest {
       } finally {
         out.close();
       }
-      assertEquals(0, built.file().outstandingLeases());
+      assertEquals(TestPageCaches.CACHE_LEASES, built.file().outstandingLeases());
     }
   }
 
@@ -148,7 +148,7 @@ class CsrFailureDisciplineTest {
       } finally {
         out.close();
       }
-      assertEquals(0, built.file().outstandingLeases());
+      assertEquals(TestPageCaches.CACHE_LEASES, built.file().outstandingLeases());
     }
   }
 
@@ -341,7 +341,7 @@ class CsrFailureDisciplineTest {
       } finally {
         out.close();
       }
-      assertEquals(0, built.file().outstandingLeases());
+      assertEquals(TestPageCaches.CACHE_LEASES, built.file().outstandingLeases());
     }
   }
 

@@ -18,9 +18,9 @@ import java.util.List;
  * was emitted. The chunk capacity bounds the morsel; a chunk of the default vector capacity
  * receives exactly one morsel. Empty tables end the scan immediately.
  *
- * <p>Lifetime: one scan, single worker ({@code WORKER_LOCAL}); the state borrows the table and owns
- * its page-access frames (one whole-file lease plus governed frame memory) and decode scratch,
- * which {@link #close()} releases.
+ * <p>Lifetime: one scan, single worker ({@code WORKER_LOCAL}); the state borrows the table and its
+ * database's {@link BufferManager}, and owns its page pins (returned after every batch) and decode
+ * scratch, which {@link #close()} releases.
  */
 public final class NodeTableScanState implements AutoCloseable {
 
@@ -47,10 +47,10 @@ public final class NodeTableScanState implements AutoCloseable {
   NodeTableScanState(
       NodeTable table,
       NodeGroupScanState groupState,
-      PageFile file,
+      BufferManager cache,
       MemoryGovernor governor,
       MemoryScope scope,
-      int frameCount) {
+      int pinCapacity) {
     this.table = table;
     this.groupState = groupState;
     // Validate every projected stored column's pairing at scan open, before any page read.
@@ -61,11 +61,11 @@ public final class NodeTableScanState implements AutoCloseable {
             table.columnType(columnId), table.tableName(), columnId, table.columnName(columnId));
       }
     }
-    int budget =
-        frameCount > 0
-            ? frameCount
-            : Math.max(PageFrames.DEFAULT_FRAME_COUNT, 4 * groupState.streamCount());
-    PageFrames frames = new PageFrames(file, budget, governor, scope, groupState.metrics);
+    int capacity =
+        pinCapacity > 0
+            ? pinCapacity
+            : Math.max(PagePins.DEFAULT_CAPACITY, 4 * groupState.streamCount());
+    PagePins frames = new PagePins(cache, capacity, governor, scope, groupState.metrics);
     try {
       groupState.scratch = new DecodeScratch(governor, scope);
     } catch (RuntimeException | Error failure) {
@@ -196,29 +196,33 @@ public final class NodeTableScanState implements AutoCloseable {
     }
     output.reset(0);
     List<NodeGroup> groups = table.nodeGroups().groups();
-    while (nodeGroupCursor < endGroupExclusive) {
-      groupState.metrics.reset();
-      groupState.scanEndRow =
-          nodeGroupCursor == endGroupExclusive - 1 ? lastGroupEndRow : Long.MAX_VALUE;
-      NodeGroup group = groups.get(nodeGroupCursor);
-      int emitted = group.scan(groupState, output);
-      if (emitted < 0) {
-        nodeGroupCursor++;
-        groupState.nextRowToScan = 0;
-        groupState.chunkedGroupIdx = -1;
+    try {
+      while (nodeGroupCursor < endGroupExclusive) {
+        groupState.metrics.reset();
+        groupState.scanEndRow =
+            nodeGroupCursor == endGroupExclusive - 1 ? lastGroupEndRow : Long.MAX_VALUE;
+        NodeGroup group = groups.get(nodeGroupCursor);
+        int emitted = group.scan(groupState, output);
+        if (emitted < 0) {
+          nodeGroupCursor++;
+          groupState.nextRowToScan = 0;
+          groupState.chunkedGroupIdx = -1;
+          metrics.accumulate(groupState.metrics);
+          continue;
+        }
         metrics.accumulate(groupState.metrics);
-        continue;
+        finish(output, emitted);
+        return true;
       }
-      metrics.accumulate(groupState.metrics);
-      finish(output, emitted);
-      return true;
+      return false;
+    } finally {
+      groupState.frames.endWindow();
     }
-    return false;
   }
 
   /**
-   * Idempotently closes the scan state, releasing its page-access frames and decode scratch; later
-   * {@link #next} calls fail.
+   * Idempotently closes the scan state, releasing its page pins and decode scratch; later {@link
+   * #next} calls fail.
    */
   @Override
   public void close() {
@@ -241,8 +245,8 @@ public final class NodeTableScanState implements AutoCloseable {
     openWholeTable();
   }
 
-  /** The page-access frames of this scan, for accounting and tests. */
-  PageFrames frames() {
+  /** The page pins of this scan, for accounting and tests. */
+  PagePins frames() {
     return groupState.frames;
   }
 

@@ -205,7 +205,7 @@ public final class StorageContracts {
           "ScanMetrics",
           "LBJ-storage-scan-metrics",
           Set.of(StateOwnership.WORKER_LOCAL),
-          "page pins, frame hits, page reads, and frame evictions; pages skipped by reason, "
+          "page pins, page-cache hits, and page reads; pages skipped by reason, "
               + "groups and segments skipped, bytes read/decompressed/decoded into scratch/copied "
               + "with reasons, values decoded, rows dropped by visibility, predicates, and "
               + "neighbor masks, parents served, children emitted, and morsels emitted");
@@ -230,11 +230,10 @@ public final class StorageContracts {
           "single-worker morsel iteration across node-group, chunked-group, and vector "
               + "boundaries into dense stage-05 DataChunks of at most "
               + Limits.DEFAULT_VECTOR_CAPACITY
-              + " rows, inside a read "
-              + "snapshot, over governed worker-local page-access frames (one whole-file lease, "
-              + "clock eviction, read-only pinned pages) and reusable decode scratch; values, "
-              + "validity, internal IDs, and dictionary strings decode directly into vector "
-              + "memory with no per-row objects");
+              + " rows, inside a read snapshot, over worker-local pins of the database's shared"
+              + " page cache (read-only pinned pages, pins returned after every batch) and reusable"
+              + " decode scratch; values, validity, internal IDs, and dictionary strings decode"
+              + " directly into vector memory with no per-row objects");
 
   /** Native-shaped read-only index contract: equality/range lookup and mutation placeholders. */
   public static final SupportEntry STORAGE_INDEX =
@@ -520,10 +519,34 @@ public final class StorageContracts {
           "read-only positioned access to v0.21.1 storage-version-47 database files: open refuses"
               + " pending WAL/shadow artifacts, read snapshots repeat that check once per"
               + " acquisition, and leases close exactly once with close-order cleanup reported."
-              + " Scan states read through worker-local page frames over one whole-file lease: a"
-              + " governor-accounted frame budget, validated pins, read-only page views, clock"
-              + " eviction, deterministic budget exhaustion, and frame leaks reported on the file;"
-              + " no shared cross-worker pool and no mapped pages");
+              + " Scan states read through one shared page cache per database in the PAGE_CACHE"
+              + " pool: lock-free pinned hits, read-only one-page views, second-chance clock"
+              + " eviction of clean unpinned frames, budget eviction, deterministic exhaustion, and"
+              + " pin leaks reported on the file; no mapped pages");
+
+  /** The shared page cache of one database file, in the PAGE_CACHE pool. */
+  public static final SupportEntry BUFFER_MANAGER =
+      implemented(
+          "storage",
+          "BufferManager",
+          "LBJ-storage-buffer-manager",
+          Set.of(StateOwnership.EXECUTION_GLOBAL),
+          "one shared page cache per database file: per-page CAS state words, lock-free pinned"
+              + " hits, single-reader loads with bounded waits, 256 KiB frame blocks reserved in"
+              + " PAGE_CACHE under the 'page cache' holder, second-chance clock over clean unpinned"
+              + " frames, non-blocking budget eviction of fully unpinned blocks, and close that"
+              + " defers pinned blocks and reports the leak; no prefetching, asynchronous I/O, or"
+              + " compressed-page caching");
+
+  /** A diagnostic snapshot of the shared page cache. */
+  public static final SupportEntry PAGE_CACHE_STATUS =
+      implemented(
+          "storage",
+          "PageCacheStatus",
+          "LBJ-storage-page-cache-status",
+          Set.of(StateOwnership.IMMUTABLE_PLAN),
+          "blocks, frames, resident and pinned frames, outstanding pins, high-water frames,"
+              + " loads, and miss and budget evictions, read without a lock");
 
   /** The pinned release geometry, published in the database header scope. */
   private static final String GEOMETRY_SCOPE =
@@ -668,6 +691,8 @@ public final class StorageContracts {
         SPILLING,
         PAGE_RANGE,
         PAGE_FILE,
+        BUFFER_MANAGER,
+        PAGE_CACHE_STATUS,
         PAGE_RANGE_READER,
         DATABASE_HEADER,
         FORMAT_INSPECTOR,

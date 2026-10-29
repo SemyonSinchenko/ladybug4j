@@ -124,7 +124,8 @@ class PlannerStatisticsCollectorTest {
         assertEquals(facts2.get("boundKeysUnique"), actual.boundKeysUnique());
       }
     }
-    assertEquals(0, database.file.outstandingLeases());
+    assertEquals(1, database.file.outstandingLeases(), "only the page cache's lease");
+    assertEquals(0, database.pageCache.status().outstandingPins());
     assertEquals(List.of(), database.file.drainLeakReports());
   }
 
@@ -463,12 +464,13 @@ class PlannerStatisticsCollectorTest {
   }
 
   /**
-   * Governor bytes and file leases are back at their baseline, and no page frames were closed over
-   * outstanding pins: such frames report a leak to their file and keep their whole-file lease.
+   * Governor bytes are back at their baseline, the file holds only its page cache's lease, and no
+   * page pin is outstanding or was closed while outstanding.
    */
   private void assertBalanced(long baselineBytes, String where) {
     assertEquals(baselineBytes, governor.outstandingBytes(), where);
-    assertEquals(0, database.file.outstandingLeases(), where);
+    assertEquals(1, database.file.outstandingLeases(), where);
+    assertEquals(0, database.pageCache.status().outstandingPins(), where);
     assertEquals(List.of(), database.file.drainLeakReports(), where);
   }
 }

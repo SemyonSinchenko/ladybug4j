@@ -119,11 +119,11 @@ class IndexRebuildTest {
 
   @Test
   void rebuildAboveTheDerivedShareTakesTheScanFallback() {
-    // A 1 MiB budget leaves a DERIVED share of about 100 KiB while the budget itself is free.
-    MemoryManager manager = new MemoryManager(1L << 20, Long.MAX_VALUE, Duration.ofSeconds(10));
+    // A 64 KiB budget leaves a DERIVED share of about 6 KiB while the budget itself is free.
+    MemoryManager manager = new MemoryManager(1L << 16, Long.MAX_VALUE, Duration.ofSeconds(10));
     MemoryGovernor governor =
         MemoryGovernor.child(
-            manager, MemoryPool.DERIVED, "database derived", 1L << 20, 0, new MemoryMetrics());
+            manager, MemoryPool.DERIVED, "database derived", 1L << 16, 0, new MemoryMetrics());
     try (MemoryScope scope = MemoryScope.create("index-rebuild-derived", ScopeRole.QUERY)) {
       try (IndexFixtures.Opened opened =
           IndexFixtures.open("index-db", governor, scope, IndexCapabilities.CLOSED)) {

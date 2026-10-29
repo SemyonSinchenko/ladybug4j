@@ -23,13 +23,13 @@ import java.util.List;
  * is idempotent; and a close that defers over outstanding leases records a leak report. The
  * source's lease accounting (lease, lease close, source close, leak reports) is synchronized, so
  * several workers may lease and read pages concurrently, as shared read-only indexes do; positioned
- * channel reads need no shared position. A single lease is not thread-safe and belongs to one
- * worker.
+ * channel reads need no shared position. A single lease belongs to one owner; its page reads are
+ * safe from several threads while it is open, as the page cache's misses are.
  *
  * <p>Lifetime: the source owns the channel ({@code DURABLE} file, {@code EXECUTION_GLOBAL} handle).
- * Parse leases live inside one parse ({@code BATCH_LOCAL}); the whole-file lease of a scan state's
- * page frames lives as long as that scan state ({@code WORKER_LOCAL}). Every lease must close
- * before the file is released.
+ * Parse leases live inside one parse ({@code BATCH_LOCAL}); the whole-file lease of the database's
+ * {@link BufferManager} lives as long as that cache ({@code EXECUTION_GLOBAL}). Every lease must
+ * close before the file is released.
  */
 public final class PageFile implements AutoCloseable {
 
@@ -150,7 +150,7 @@ public final class PageFile implements AutoCloseable {
     return lease(PageRange.exact(pageIdx));
   }
 
-  /** Leases every page of the file, for a scan state's long-lived page-access frames. */
+  /** Leases every page of the file, for the long-lived misses of a {@link BufferManager}. */
   public Lease leaseWholeFile() {
     if (filePageCount > Integer.MAX_VALUE) {
       throw new FormatException("file of " + filePageCount + " pages exceeds the page index range");
@@ -190,7 +190,7 @@ public final class PageFile implements AutoCloseable {
   }
 
   /**
-   * Records a leak observed by a borrower of this file, such as page frames closed over pins, so
+   * Records a leak observed by a borrower of this file, such as a page cache closed over pins, so
    * every leak of one file drains from one place.
    */
   synchronized void recordLeak(String report) {

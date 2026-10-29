@@ -121,6 +121,7 @@ class CsrHeaderAccessTest {
   }
 
   private ScanMetrics.Snapshot expand(int[] nodes, SemiMask mask) {
+    TestPageCaches.coldStart(opened.cache());
     try (RelTableScanState scan =
             opened
                 .table()
@@ -207,6 +208,7 @@ class CsrHeaderAccessTest {
     for (long length : headerLengths) {
       expected += length;
     }
+    TestPageCaches.coldStart(opened.cache());
     try (RelTableScanState scan =
         opened
             .table()
@@ -219,7 +221,7 @@ class CsrHeaderAccessTest {
       assertTrue(!group.visibility().tracksAnyRow());
       assertEquals(expected, scan.count(0, headerOffsets.length));
       assertEquals(headerPages.size(), scan.metrics().pagesRead());
-      // Repeated counts are served from resident frames: no further file reads.
+      // Repeated counts are served from the shared cache: no further file reads.
       for (int i = 0; i < 10; i++) {
         assertEquals(expected, scan.count(0, headerOffsets.length));
       }

@@ -68,7 +68,8 @@ class NodeScanSemiMaskTest {
                 null,
                 SyntheticScanTable.SegmentCodec.BITPACKED)
             .build(tempDir);
-    try (PageFile file = opened.file()) {
+    try (PageFile file = opened.file();
+        opened) {
       NodeTable table = opened.table();
       SemiMask mask = SemiMask.create(table.cardinality() - 1);
       mask.mask(0);
@@ -117,7 +118,8 @@ class NodeScanSemiMaskTest {
                 null,
                 SyntheticScanTable.SegmentCodec.BITPACKED)
             .build(tempDir);
-    try (PageFile file = opened.file()) {
+    try (PageFile file = opened.file();
+        opened) {
       NodeTable table = opened.table();
       SemiMask mask = SemiMask.create(table.cardinality() - 1);
       // No offset masked: every morsel range is empty and every page must be skipped.
@@ -151,7 +153,8 @@ class NodeScanSemiMaskTest {
                 null,
                 SyntheticScanTable.SegmentCodec.BITPACKED)
             .build(tempDir);
-    try (PageFile file = opened.file()) {
+    try (PageFile file = opened.file();
+        opened) {
       NodeTable table = opened.table();
       SemiMask mask = SemiMask.create(table.cardinality() - 1);
       mask.mask(3);
@@ -197,7 +200,8 @@ class NodeScanSemiMaskTest {
                 SyntheticScanTable.SegmentCodec.BITPACKED)
             .versionInfo(versions)
             .build(tempDir);
-    try (PageFile file = opened.file()) {
+    try (PageFile file = opened.file();
+        opened) {
       NodeTable table = opened.table();
       SemiMask mask = SemiMask.create(table.cardinality() - 1);
       mask.mask(12);

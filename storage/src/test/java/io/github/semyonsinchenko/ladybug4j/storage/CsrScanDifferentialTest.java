@@ -205,10 +205,12 @@ class CsrScanDifferentialTest {
       RelTable table = opened.table();
       ScanMetrics first = new ScanMetrics();
       ScanMetrics second = new ScanMetrics();
+      TestPageCaches.coldStart(opened.cache());
       assertEquals(
           2047,
           table.degree(
               TestReads.snapshot(table), TestReads.GOVERNOR, RelDirection.FWD, 8, null, first));
+      TestPageCaches.coldStart(opened.cache());
       assertEquals(
           2047,
           table.degree(
@@ -360,7 +362,7 @@ class CsrScanDifferentialTest {
                   table.scan(
                       TestReads.snapshot(table), RelDirection.FWD, List.of(1), governor, scope));
       assertTrue(failure.getMessage().contains("neighbor-ID"));
-      assertEquals(0, opened.file().outstandingLeases());
+      assertEquals(TestPageCaches.CACHE_LEASES, opened.file().outstandingLeases());
     }
   }
 
@@ -395,6 +397,7 @@ class CsrScanDifferentialTest {
   }
 
   private ScanMetrics.Snapshot accountingFor(RelTable table, List<Integer> projection, long node) {
+    TestPageCaches.coldStart(table.cache());
     try (RelTableScanState scan =
         table.scan(TestReads.snapshot(table), RelDirection.FWD, projection, governor, scope)) {
       DataChunk out = outputFor(table, projection);
@@ -935,7 +938,7 @@ class CsrScanDifferentialTest {
         assertTrue(failure.getMessage().contains("5000"));
         assertEquals(0, scan.frames().outstandingPins());
       }
-      assertEquals(0, opened.file().outstandingLeases());
+      assertEquals(TestPageCaches.CACHE_LEASES, opened.file().outstandingLeases());
     }
   }
 
@@ -950,7 +953,7 @@ class CsrScanDifferentialTest {
         assertTrue(failure.getMessage().contains("not in the bound table"));
         assertEquals(0, scan.frames().outstandingPins());
       }
-      assertEquals(0, opened.file().outstandingLeases());
+      assertEquals(TestPageCaches.CACHE_LEASES, opened.file().outstandingLeases());
     }
   }
 
@@ -1013,6 +1016,7 @@ class CsrScanDifferentialTest {
   }
 
   private ScanMetrics.Snapshot runAccounting(RelTable table) {
+    TestPageCaches.coldStart(table.cache());
     try (RelTableScanState scan =
         table.scan(TestReads.snapshot(table), RelDirection.FWD, List.of(0, 1), governor, scope)) {
       DataChunk out = outputFor(table, List.of(0, 1));
@@ -1031,7 +1035,7 @@ class CsrScanDifferentialTest {
       opened
           .table()
           .degree(TestReads.snapshot(opened.table()), TestReads.GOVERNOR, RelDirection.FWD, 8);
-      assertEquals(0, opened.file().outstandingLeases());
+      assertEquals(TestPageCaches.CACHE_LEASES, opened.file().outstandingLeases());
     }
     assertEquals(before, CsrFixtures.sha256(CsrFixtures.db("csr-scan-db")));
   }

@@ -67,7 +67,7 @@ class CsrPlaceholdersTest {
           assertThrows(UnsupportedFeatureException.class, built::open);
       assertEquals("LBJ-storage-table", failure.diagnosticId());
       assertTrue(failure.getMessage().contains("partitioned node endpoint"));
-      assertEquals(0, built.file().outstandingLeases());
+      assertEquals(TestPageCaches.CACHE_LEASES, built.file().outstandingLeases());
     }
   }
 
@@ -85,7 +85,7 @@ class CsrPlaceholdersTest {
           assertThrows(UnsupportedFeatureException.class, built::open);
       assertEquals("LBJ-storage-table", failure.diagnosticId());
       assertTrue(failure.getMessage().contains("partitioned node endpoint"));
-      assertEquals(0, built.file().outstandingLeases());
+      assertEquals(TestPageCaches.CACHE_LEASES, built.file().outstandingLeases());
     }
   }
 
@@ -107,7 +107,7 @@ class CsrPlaceholdersTest {
       assertTrue(
           failure.getMessage().contains("page ")
               || failure.getMessage().contains("synthetic inner relationship table"));
-      assertEquals(0, built.file().outstandingLeases());
+      assertEquals(TestPageCaches.CACHE_LEASES, built.file().outstandingLeases());
     }
   }
 
@@ -130,7 +130,7 @@ class CsrPlaceholdersTest {
             assertThrows(UnsupportedFeatureException.class, built::open);
         assertEquals("LBJ-storage-table", failure.diagnosticId());
         assertTrue(failure.getMessage().contains("foreign/scan-function"));
-        assertEquals(0, built.file().outstandingLeases());
+        assertEquals(TestPageCaches.CACHE_LEASES, built.file().outstandingLeases());
       }
     }
   }
@@ -159,7 +159,7 @@ class CsrPlaceholdersTest {
                       governor,
                       null));
       assertEquals("LBJ-storage-rel-table", failure.diagnosticId());
-      assertEquals(0, built.file().outstandingLeases());
+      assertEquals(TestPageCaches.CACHE_LEASES, built.file().outstandingLeases());
     }
   }
 
@@ -186,7 +186,7 @@ class CsrPlaceholdersTest {
                       governor,
                       null));
       assertEquals("LBJ-storage-rel-table", failure.diagnosticId());
-      assertEquals(0, built.file().outstandingLeases());
+      assertEquals(TestPageCaches.CACHE_LEASES, built.file().outstandingLeases());
     }
   }
 
@@ -212,7 +212,7 @@ class CsrPlaceholdersTest {
                       governor,
                       null));
       assertEquals("LBJ-storage-rel-table", failure.diagnosticId());
-      assertEquals(0, built.file().outstandingLeases());
+      assertEquals(TestPageCaches.CACHE_LEASES, built.file().outstandingLeases());
     }
   }
 

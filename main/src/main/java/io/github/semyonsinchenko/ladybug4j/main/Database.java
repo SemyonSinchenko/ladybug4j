@@ -17,10 +17,12 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
 import io.github.semyonsinchenko.ladybug4j.processor.ExecutionContext;
 import io.github.semyonsinchenko.ladybug4j.processor.StorageView;
 import io.github.semyonsinchenko.ladybug4j.processor.TaskScheduler;
+import io.github.semyonsinchenko.ladybug4j.storage.BufferManager;
 import io.github.semyonsinchenko.ladybug4j.storage.CatalogReader;
 import io.github.semyonsinchenko.ladybug4j.storage.DatabaseHeader;
 import io.github.semyonsinchenko.ladybug4j.storage.IndexStore;
 import io.github.semyonsinchenko.ladybug4j.storage.NodeTable;
+import io.github.semyonsinchenko.ladybug4j.storage.PageCacheStatus;
 import io.github.semyonsinchenko.ladybug4j.storage.PageFile;
 import io.github.semyonsinchenko.ladybug4j.storage.RelGroup;
 import io.github.semyonsinchenko.ladybug4j.storage.StorageMetadata;
@@ -50,12 +52,14 @@ import java.util.concurrent.locks.LockSupport;
  *
  * <p>Lifetime: shared by its connections ({@code EXECUTION_GLOBAL}) over the durable native files
  * ({@code DURABLE}); {@link #close()} joins the workers within the join timeout and releases the
- * file, index store, and scope, then closes the memory budget and reports holders that still hold
- * bytes.
+ * index store, the page cache, the file, and the scope, then closes the memory budget and reports
+ * holders that still hold bytes.
  *
- * <p>Memory: the database owns one {@link MemoryManager} budget. Rebuilt indexes and planner
- * statistics state reserve from its {@code DERIVED} pool under the {@code database derived} holder;
- * each query's governor is an {@code EXECUTION} child created by its connection.
+ * <p>Memory: the database owns one {@link MemoryManager} budget. Its one {@link BufferManager} page
+ * cache holds the {@code PAGE_CACHE} pool under the {@code page cache} holder and is that pool's
+ * evictor. Rebuilt indexes and planner statistics state reserve from its {@code DERIVED} pool under
+ * the {@code database derived} holder; each query's governor is an {@code EXECUTION} child created
+ * by its connection.
  */
 public final class Database implements AutoCloseable {
 
@@ -64,6 +68,7 @@ public final class Database implements AutoCloseable {
   private final MemoryGovernor derivedGovernor;
   private final MemoryScope scope;
   private final PageFile file;
+  private final BufferManager pageCache;
   private final CatalogSnapshot catalog;
   private final IndexStore indexes;
   private final PlannerStatisticsCollector statistics;
@@ -82,6 +87,7 @@ public final class Database implements AutoCloseable {
       MemoryGovernor derivedGovernor,
       MemoryScope scope,
       PageFile file,
+      BufferManager pageCache,
       CatalogSnapshot catalog,
       IndexStore indexes,
       PlannerStatisticsCollector statistics,
@@ -92,6 +98,7 @@ public final class Database implements AutoCloseable {
     this.derivedGovernor = derivedGovernor;
     this.scope = scope;
     this.file = file;
+    this.pageCache = pageCache;
     this.catalog = catalog;
     this.indexes = indexes;
     this.statistics = statistics;
@@ -139,9 +146,12 @@ public final class Database implements AutoCloseable {
             new MemoryMetrics());
     MemoryScope scope = MemoryScope.create("database", ScopeRole.QUERY);
     PageFile file = null;
+    BufferManager pageCache = null;
     IndexStore indexes = null;
     try {
       file = PageFile.open(path);
+      pageCache = new BufferManager(file, memory);
+      memory.registerEvictor(MemoryPool.PAGE_CACHE, pageCache);
       byte[] pageZero;
       try (PageFile.Lease lease = file.leaseHeaderPage()) {
         pageZero = lease.readPage(0);
@@ -155,7 +165,7 @@ public final class Database implements AutoCloseable {
       Map<Long, NodeTable> nodeTables = new LinkedHashMap<>();
       for (StorageMetadata.NodeTableStorage table : metadata.nodeTables()) {
         CatalogEntry entry = catalog.tableEntriesById().get(table.tableId());
-        nodeTables.put(table.tableId(), NodeTable.open(entry, table, file));
+        nodeTables.put(table.tableId(), NodeTable.open(entry, table, pageCache));
         nodeRows.put(table.tableId(), table.declaredCardinality());
       }
       Map<Long, RelGroup> relGroups = new LinkedHashMap<>();
@@ -163,7 +173,7 @@ public final class Database implements AutoCloseable {
         CatalogEntry entry = catalog.tableEntriesById().get(group.groupId());
         relGroups.put(
             group.groupId(),
-            RelGroup.open(entry, group, file, nodeRows, catalog.tableEntriesById()));
+            RelGroup.open(entry, group, pageCache, nodeRows, catalog.tableEntriesById()));
       }
       indexes =
           IndexStore.open(
@@ -186,6 +196,7 @@ public final class Database implements AutoCloseable {
           governor,
           scope,
           file,
+          pageCache,
           snapshot,
           indexes,
           statistics,
@@ -194,6 +205,9 @@ public final class Database implements AutoCloseable {
     } catch (RuntimeException | Error failure) {
       if (indexes != null) {
         indexes.close();
+      }
+      if (pageCache != null) {
+        pageCache.close();
       }
       if (file != null) {
         file.close();
@@ -238,6 +252,19 @@ public final class Database implements AutoCloseable {
 
   PageFile file() {
     return file;
+  }
+
+  /** The shared page cache every scan of this database reads through. */
+  BufferManager pageCache() {
+    return pageCache;
+  }
+
+  /**
+   * A snapshot of this database's page cache: frames, resident and pinned frames, outstanding pins,
+   * loads, and evictions. Never blocks pins.
+   */
+  public PageCacheStatus pageCacheStatus() {
+    return pageCache.status();
   }
 
   CatalogSnapshot catalog() {
@@ -317,10 +344,10 @@ public final class Database implements AutoCloseable {
 
   /**
    * Cancels running executions, stops the workers with a bounded join, then releases the index
-   * store, the file, and the scope, each even if an earlier one failed, and finally closes the
-   * memory budget; idempotent. Queued worker jobs never start, and their executions fail with the
-   * cancellation diagnostic. After close the budget rejects new reservations and still accepts
-   * releases of results that outlived the database.
+   * store, the page cache, the file, and the scope, each even if an earlier one failed, and finally
+   * closes the memory budget; idempotent. Queued worker jobs never start, and their executions fail
+   * with the cancellation diagnostic. After close the budget rejects new reservations and still
+   * accepts releases of results that outlived the database.
    *
    * @throws IllegalStateException if a worker did not stop within the join timeout
    * @throws MemoryBudgetLeakException if holders, such as unclosed query results, still hold budget
@@ -338,6 +365,7 @@ public final class Database implements AutoCloseable {
     boolean stopped = scheduler.close(options.execution().joinTimeout());
     RuntimeException failure = null;
     failure = closeRecording(indexes, failure);
+    failure = closeRecording(pageCache, failure);
     failure = closeRecording(file, failure);
     failure = closeRecording(scope, failure);
     derivedGovernor.close();

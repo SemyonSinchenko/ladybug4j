@@ -88,6 +88,11 @@ public final class MemoryManager {
     return queryLimitBytes;
   }
 
+  /** The bound of every memory wait, in nanoseconds; other resource waits reuse it. */
+  public long waitTimeoutNanos() {
+    return waitTimeoutNanos;
+  }
+
   /** The share of {@code pool}; a hard cap only for evictable pools. */
   public long shareBytes(MemoryPool pool) {
     return pools[pool.ordinal()].shareBytes;

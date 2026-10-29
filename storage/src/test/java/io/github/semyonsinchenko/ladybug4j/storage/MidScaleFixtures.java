@@ -67,25 +67,40 @@ final class MidScaleFixtures {
     return hash;
   }
 
-  /** The opened fixture: its page file, catalog, metadata, and node row counts. */
-  record Opened(PageFile file, Catalog catalog, StorageMetadata metadata, Map<Long, Long> nodeRows)
+  /** The opened fixture: its page file and cache, catalog, metadata, and node row counts. */
+  record Opened(
+      PageFile file,
+      BufferManager cache,
+      Catalog catalog,
+      StorageMetadata metadata,
+      Map<Long, Long> nodeRows)
       implements AutoCloseable {
 
     NodeTable nodeTable(String name) {
+      return nodeTable(name, cache);
+    }
+
+    /** The named node table reading through {@code pageCache}, a cache of this file. */
+    NodeTable nodeTable(String name, BufferManager pageCache) {
       CatalogEntry entry = catalog.tableByName(name);
       for (StorageMetadata.NodeTableStorage storage : metadata.nodeTables()) {
         if (storage.tableId() == entry.oid().value()) {
-          return NodeTable.open(entry, storage, file);
+          return NodeTable.open(entry, storage, pageCache);
         }
       }
       throw new FormatException("mid-scale fixture has no node storage for " + name);
     }
 
     RelTable relTable(String name) {
+      return relTable(name, cache);
+    }
+
+    /** The named relationship table reading through {@code pageCache}, a cache of this file. */
+    RelTable relTable(String name, BufferManager pageCache) {
       CatalogEntry entry = catalog.tableByName(name);
       for (StorageMetadata.RelGroupStorage storage : metadata.relGroups()) {
         if (storage.groupId() == entry.oid().value()) {
-          return RelGroup.open(entry, storage, file, nodeRows, catalog.tableEntriesById())
+          return RelGroup.open(entry, storage, pageCache, nodeRows, catalog.tableEntriesById())
               .tables()
               .get(0);
         }
@@ -95,7 +110,11 @@ final class MidScaleFixtures {
 
     @Override
     public void close() {
-      file.close();
+      try {
+        cache.close();
+      } finally {
+        file.close();
+      }
     }
   }
 
@@ -121,7 +140,7 @@ final class MidScaleFixtures {
       for (StorageMetadata.NodeTableStorage nodeTable : metadata.nodeTables()) {
         nodeRows.put(nodeTable.tableId(), nodeTable.declaredCardinality());
       }
-      return new Opened(file, catalog, metadata, nodeRows);
+      return new Opened(file, TestPageCaches.open(file), catalog, metadata, nodeRows);
     } catch (RuntimeException failure) {
       file.close();
       throw failure;

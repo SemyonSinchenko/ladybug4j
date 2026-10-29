@@ -41,7 +41,7 @@ class StorageReadPathContractTest {
           "Column.java",
           "CsrGroup.java",
           "DecodeScratch.java",
-          "PageFrames.java",
+          "PagePins.java",
           "ChunkedNodeGroup.java",
           "NodeGroup.java",
           "NodeGroupScanState.java",
@@ -92,7 +92,7 @@ class StorageReadPathContractTest {
           DataChunk chunk = chunk(scan.vectorLayouts(), governor, scope)) {
         int batches = 0;
         while (scan.next(chunk)) {
-          assertNoAlias(chunk, scan.frames());
+          assertNoAlias(chunk, opened.cache());
           batches++;
         }
         assertTrue(batches > 1);
@@ -128,7 +128,7 @@ class StorageReadPathContractTest {
         scan.init(ids);
         long children = 0;
         for (int produced = scan.next(out); produced >= 0; produced = scan.next(out)) {
-          assertNoAlias(out, scan.frames());
+          assertNoAlias(out, opened.cache());
           children += produced;
         }
         assertEquals(2047 + 2048 + 2049, children);
@@ -166,7 +166,8 @@ class StorageReadPathContractTest {
     }
   }
 
-  private static void assertNoAlias(DataChunk chunk, PageFrames frames) {
+  private static void assertNoAlias(DataChunk chunk, BufferManager cache) {
+    int frames = (int) cache.status().frames();
     for (int slot = 0; slot < chunk.vectorSlots(); slot++) {
       VectorView view = chunk.vector(slot).view();
       for (MemorySegment buffer :
@@ -175,9 +176,9 @@ class StorageReadPathContractTest {
         if (buffer.byteSize() == 0) {
           continue;
         }
-        for (int frame = 0; frame < frames.frameCount(); frame++) {
+        for (int frame = 0; frame < frames; frame++) {
           assertTrue(
-              buffer.asOverlappingSlice(frames.page(frame)).isEmpty(),
+              buffer.asOverlappingSlice(cache.view(frame)).isEmpty(),
               "output slot " + slot + " aliases page frame " + frame);
         }
       }

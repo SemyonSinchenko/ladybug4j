@@ -46,6 +46,7 @@ final class OptimizerFixtures {
   /** The opened fixture with every node table, relationship table, and an index store. */
   record Opened(
       PageFile file,
+      BufferManager cache,
       Catalog catalog,
       StorageMetadata metadata,
       Map<String, NodeTable> nodeTables,
@@ -56,8 +57,12 @@ final class OptimizerFixtures {
 
     @Override
     public void close() {
-      indexes.close();
-      file.close();
+      try {
+        indexes.close();
+        cache.close();
+      } finally {
+        file.close();
+      }
     }
   }
 
@@ -70,7 +75,9 @@ final class OptimizerFixtures {
       throw new AssertionError("optimizer fixture hash " + actual + " differs from the manifest");
     }
     PageFile file = PageFile.open(path);
+    BufferManager cache = null;
     try {
+      cache = TestPageCaches.open(file);
       byte[] pageZero;
       try (PageFile.Lease lease = file.leaseHeaderPage()) {
         pageZero = lease.readPage(0);
@@ -85,7 +92,7 @@ final class OptimizerFixtures {
       Map<String, StorageMetadata.NodeTableStorage> nodeStorage = new LinkedHashMap<>();
       for (StorageMetadata.NodeTableStorage storage : metadata.nodeTables()) {
         CatalogEntry entry = catalog.tableEntriesById().get(storage.tableId());
-        NodeTable table = NodeTable.open(entry, storage, file);
+        NodeTable table = NodeTable.open(entry, storage, cache);
         nodeRows.put(storage.tableId(), storage.declaredCardinality());
         byId.put(storage.tableId(), table);
         nodeTables.put(entry.name(), table);
@@ -94,14 +101,18 @@ final class OptimizerFixtures {
       Map<String, RelTable> relTables = new LinkedHashMap<>();
       for (StorageMetadata.RelGroupStorage storage : metadata.relGroups()) {
         CatalogEntry entry = catalog.tableEntriesById().get(storage.groupId());
-        RelGroup group = RelGroup.open(entry, storage, file, nodeRows, catalog.tableEntriesById());
+        RelGroup group = RelGroup.open(entry, storage, cache, nodeRows, catalog.tableEntriesById());
         relTables.put(entry.name(), group.tables().get(0));
       }
       IndexStore indexes =
           IndexStore.open(
               file.acquireReadSnapshot(), catalog, metadata, byId, governor, scope, capabilities);
-      return new Opened(file, catalog, metadata, nodeTables, nodeStorage, relTables, indexes);
+      return new Opened(
+          file, cache, catalog, metadata, nodeTables, nodeStorage, relTables, indexes);
     } catch (RuntimeException failure) {
+      if (cache != null) {
+        cache.close();
+      }
       file.close();
       throw failure;
     }

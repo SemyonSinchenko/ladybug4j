@@ -69,6 +69,7 @@ final class CsrFixtures {
   private static Opened openVerified(Path path, String relName) {
     String databaseName = path.getFileName().toString();
     PageFile file = PageFile.open(path);
+    BufferManager cache = null;
     try {
       byte[] pageZero;
       try (PageFile.Lease lease = file.leaseHeaderPage()) {
@@ -96,12 +97,16 @@ final class CsrFixtures {
       for (StorageMetadata.NodeTableStorage nodeTable : metadata.nodeTables()) {
         nodeRows.put(nodeTable.tableId(), nodeTable.declaredCardinality());
       }
-      RelGroup group = RelGroup.open(entry, storage, file, nodeRows, catalog.tableEntriesById());
+      cache = TestPageCaches.open(file);
+      RelGroup group = RelGroup.open(entry, storage, cache, nodeRows, catalog.tableEntriesById());
       if (group.tables().isEmpty()) {
         throw new FormatException(relName + " has no inner relationship table");
       }
-      return new Opened(path, file, group, group.tables().get(0));
+      return new Opened(path, file, cache, group, group.tables().get(0));
     } catch (RuntimeException failure) {
+      if (cache != null) {
+        cache.close();
+      }
       file.close();
       throw failure;
     }
@@ -174,10 +179,15 @@ final class CsrFixtures {
     VERIFIED.put(path.toAbsolutePath().normalize(), new VerifiedFile(size, modified, expectedSha));
   }
 
-  record Opened(Path path, PageFile file, RelGroup group, RelTable table) implements AutoCloseable {
+  record Opened(Path path, PageFile file, BufferManager cache, RelGroup group, RelTable table)
+      implements AutoCloseable {
     @Override
     public void close() {
-      file.close();
+      try {
+        cache.close();
+      } finally {
+        file.close();
+      }
     }
   }
 }

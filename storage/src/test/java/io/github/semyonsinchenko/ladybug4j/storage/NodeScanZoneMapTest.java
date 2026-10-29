@@ -68,7 +68,8 @@ class NodeScanZoneMapTest {
                 null,
                 SyntheticScanTable.SegmentCodec.BITPACKED)
             .build(tempDir);
-    try (PageFile file = opened.file()) {
+    try (PageFile file = opened.file();
+        opened) {
       NodeTable table = opened.table();
       Map<Integer, ColumnPredicateSet> predicates = new HashMap<>();
       predicates.put(
@@ -105,7 +106,8 @@ class NodeScanZoneMapTest {
                 null,
                 SyntheticScanTable.SegmentCodec.BITPACKED)
             .build(tempDir);
-    try (PageFile file = opened.file()) {
+    try (PageFile file = opened.file();
+        opened) {
       NodeTable table = opened.table();
       Map<Integer, ColumnPredicateSet> predicates = new HashMap<>();
       predicates.put(
@@ -147,7 +149,8 @@ class NodeScanZoneMapTest {
                 SyntheticScanTable.SegmentCodec.BITPACKED)
             .segmentsPerChunk(3)
             .build(tempDir);
-    try (PageFile file = opened.file()) {
+    try (PageFile file = opened.file();
+        opened) {
       NodeTable table = opened.table();
       Map<Integer, ColumnPredicateSet> predicates = new HashMap<>();
       predicates.put(
@@ -193,7 +196,8 @@ class NodeScanZoneMapTest {
                 null,
                 SyntheticScanTable.SegmentCodec.CONSTANT)
             .build(tempDir);
-    try (PageFile file = opened.file()) {
+    try (PageFile file = opened.file();
+        opened) {
       NodeTable table = opened.table();
       Map<Integer, ColumnPredicateSet> predicates = new HashMap<>();
       predicates.put(
@@ -242,7 +246,8 @@ class NodeScanZoneMapTest {
                 nulls,
                 SyntheticScanTable.SegmentCodec.BITPACKED)
             .build(tempDir);
-    try (PageFile file = opened.file()) {
+    try (PageFile file = opened.file();
+        opened) {
       NodeTable table = opened.table();
       // IS NOT NULL keeps the non-null rows; the packed null chunk must be read for the mask.
       Map<Integer, ColumnPredicateSet> keep = new HashMap<>();

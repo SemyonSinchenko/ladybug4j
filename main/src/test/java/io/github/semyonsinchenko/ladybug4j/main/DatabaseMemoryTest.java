@@ -165,7 +165,12 @@ class DatabaseMemoryTest {
       assertTrue(denied.getMessage().contains("'hog' EXECUTION"), denied.getMessage());
       assertTrue(denied.getMessage().contains("budget " + 256 * MIB), denied.getMessage());
       MemoryStatus after = database.memoryStatus();
-      assertEquals(before.totalBytes(), after.totalBytes(), "nothing of the query stays reserved");
+      // Execution pressure may evict unpinned page-cache frames before the denial.
+      assertEquals(
+          before.totalBytes() - before.pool(MemoryPool.PAGE_CACHE).currentBytes(),
+          after.totalBytes() - after.pool(MemoryPool.PAGE_CACHE).currentBytes(),
+          "nothing of the query stays reserved");
+      assertEquals(0, database.pageCacheStatus().outstandingPins());
       assertEquals(
           before.pool(MemoryPool.EXECUTION).denialCount() + 1,
           after.pool(MemoryPool.EXECUTION).denialCount());
@@ -330,7 +335,10 @@ class DatabaseMemoryTest {
         MemoryStatus status = database.memoryStatus();
         assertEquals(0, status.pool(MemoryPool.EXECUTION).currentBytes());
         assertEquals(0, status.pool(MemoryPool.CLIENT_RESULTS).currentBytes());
-        assertEquals(0, status.pool(MemoryPool.PAGE_CACHE).currentBytes());
+        assertTrue(
+            status.pool(MemoryPool.PAGE_CACHE).currentBytes()
+                <= status.pool(MemoryPool.PAGE_CACHE).shareBytes());
+        assertEquals(0, database.pageCacheStatus().outstandingPins());
       } finally {
         executor.shutdownNow();
         assertTrue(executor.awaitTermination(10, TimeUnit.SECONDS));

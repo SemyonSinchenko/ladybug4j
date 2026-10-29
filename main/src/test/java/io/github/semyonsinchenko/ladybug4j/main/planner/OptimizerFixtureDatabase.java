@@ -7,10 +7,12 @@ import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogSnapshot;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatReader;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryManager;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
 import io.github.semyonsinchenko.ladybug4j.main.PlannerStatisticsCollector;
 import io.github.semyonsinchenko.ladybug4j.main.binder.BinderFixtures;
+import io.github.semyonsinchenko.ladybug4j.storage.BufferManager;
 import io.github.semyonsinchenko.ladybug4j.storage.CatalogReader;
 import io.github.semyonsinchenko.ladybug4j.storage.DatabaseHeader;
 import io.github.semyonsinchenko.ladybug4j.storage.IndexStore;
@@ -25,6 +27,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.Duration;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -38,6 +41,7 @@ import java.util.Map;
 public final class OptimizerFixtureDatabase implements AutoCloseable {
 
   public final PageFile file;
+  public final BufferManager pageCache;
   public final CatalogSnapshot snapshot;
   public final StorageMetadata metadata;
   public final Map<Long, NodeTable> nodeTables;
@@ -47,6 +51,7 @@ public final class OptimizerFixtureDatabase implements AutoCloseable {
 
   private OptimizerFixtureDatabase(
       PageFile file,
+      BufferManager pageCache,
       CatalogSnapshot snapshot,
       StorageMetadata metadata,
       Map<Long, NodeTable> nodeTables,
@@ -54,6 +59,7 @@ public final class OptimizerFixtureDatabase implements AutoCloseable {
       IndexStore indexes,
       PlannerStatisticsCollector collector) {
     this.file = file;
+    this.pageCache = pageCache;
     this.snapshot = snapshot;
     this.metadata = metadata;
     this.nodeTables = nodeTables;
@@ -92,7 +98,10 @@ public final class OptimizerFixtureDatabase implements AutoCloseable {
       throw new AssertionError("optimizer fixture hash differs from the manifest");
     }
     PageFile file = PageFile.open(path);
+    BufferManager cache = null;
     try {
+      cache =
+          new BufferManager(file, new MemoryManager(1L << 30, 1L << 30, Duration.ofSeconds(30)));
       byte[] pageZero;
       try (PageFile.Lease lease = file.leaseHeaderPage()) {
         pageZero = lease.readPage(0);
@@ -106,7 +115,7 @@ public final class OptimizerFixtureDatabase implements AutoCloseable {
       Map<Long, NodeTable> nodeTables = new LinkedHashMap<>();
       for (StorageMetadata.NodeTableStorage storage : metadata.nodeTables()) {
         CatalogEntry entry = catalog.tableEntriesById().get(storage.tableId());
-        nodeTables.put(storage.tableId(), NodeTable.open(entry, storage, file));
+        nodeTables.put(storage.tableId(), NodeTable.open(entry, storage, cache));
         nodeRows.put(storage.tableId(), storage.declaredCardinality());
       }
       Map<Long, RelGroup> relGroups = new LinkedHashMap<>();
@@ -114,7 +123,7 @@ public final class OptimizerFixtureDatabase implements AutoCloseable {
         CatalogEntry entry = catalog.tableEntriesById().get(storage.groupId());
         relGroups.put(
             storage.groupId(),
-            RelGroup.open(entry, storage, file, nodeRows, catalog.tableEntriesById()));
+            RelGroup.open(entry, storage, cache, nodeRows, catalog.tableEntriesById()));
       }
       IndexStore indexes =
           IndexStore.open(
@@ -130,8 +139,11 @@ public final class OptimizerFixtureDatabase implements AutoCloseable {
               governor,
               scope);
       return new OptimizerFixtureDatabase(
-          file, snapshot, metadata, nodeTables, relGroups, indexes, collector);
+          file, cache, snapshot, metadata, nodeTables, relGroups, indexes, collector);
     } catch (RuntimeException failure) {
+      if (cache != null) {
+        cache.close();
+      }
       file.close();
       throw failure;
     }
@@ -145,6 +157,7 @@ public final class OptimizerFixtureDatabase implements AutoCloseable {
   @Override
   public void close() {
     indexes.close();
+    pageCache.close();
     file.close();
   }
 

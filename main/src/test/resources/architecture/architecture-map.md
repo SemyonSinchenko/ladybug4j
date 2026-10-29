@@ -484,6 +484,8 @@ native counterpart to claim.
 | `LBJ-storage-node-group-scan-state` | `storage.NodeGroupScanState` | native `NodeGroupScanState` in `src/include/storage/table/node_group.h` | projected columns opened per chunked group, pushed predicates, and decode accounting |
 | `LBJ-storage-scan-metrics` | `storage.ScanMetrics` | JVM-specific accounting of the native scan counters | pages read/skipped by reason, skips, byte attribution, values, dropped rows, emitted morsels |
 | `LBJ-storage-semi-mask` | `storage.SemiMask` | `src/include/common/mask.h` `SemiMask` | mask, maskRange, isMasked, range, enable; the scan pre-checks and intersects |
+| `LBJ-storage-buffer-manager` | `storage.BufferManager` | `src/include/storage/buffer_manager/buffer_manager.h`, `page_state.h` | one shared page cache per database: CAS page-state words, pinned read-only frames, second-chance eviction of clean frames, PAGE_CACHE evictor |
+| `LBJ-storage-page-cache-status` | `storage.PageCacheStatus` | JVM-specific diagnostics of the native buffer manager | lock-free snapshot of frames, pins, loads, and evictions |
 | `LBJ-storage-page-file` | `storage.PageFile` | read-only file access of `src/include/common/file_system/file_info.h` | positioned page reads with bounded, exactly-once leases; no raw-address or writable API |
 | `LBJ-storage-page-range` | `storage.PageRange` | `src/include/storage/page_range.h` | uint32 range with `INVALID_PAGE_IDX`; overflow rejected at construction |
 | `LBJ-storage-page-range-reader` | `storage.PageRangeReader` | native Serializer/Deserializer over checkpoint page ranges | bounded little-endian virtual stream over one header PageRange; no data-page access |

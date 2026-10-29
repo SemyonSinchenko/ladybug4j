@@ -46,8 +46,8 @@ public final class NodeGroupScanState {
   private final String[] columnNames;
   private final LogicalTypeFrame[] columnTypes;
 
-  /** The scan's page-access frames; set by the owning table scan state. */
-  PageFrames frames;
+  /** The scan's page pins; set by the owning table scan state. */
+  PagePins frames;
 
   /** The scan's reusable decode scratch; set by the owning table scan state. */
   DecodeScratch scratch;

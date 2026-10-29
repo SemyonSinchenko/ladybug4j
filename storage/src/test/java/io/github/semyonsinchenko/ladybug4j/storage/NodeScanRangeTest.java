@@ -85,7 +85,7 @@ class NodeScanRangeTest {
       assertThrows(IllegalArgumentException.class, () -> scan.openRange(start, end));
       assertEquals(0, scan.metrics().pagesRead(), "no page read before the range check");
       assertEquals(0, scan.metrics().pagePins(), "no page pinned before the range check");
-      assertEquals(0, scan.frames().residentFrames(), "no frame filled before the range check");
+      assertEquals(0, opened.cache().status().loads(), "no frame filled before the range check");
     }
   }
 

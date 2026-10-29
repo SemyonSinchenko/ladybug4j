@@ -88,7 +88,7 @@ class IndexCorruptionTest {
         assertEquals(IndexAccessMode.SCAN, after.effectiveMode());
         assertFalse(after.selectable());
         assertThrows(RuntimeException.class, () -> table.storageIndex("_PK"));
-        assertEquals(0, opened.file().outstandingLeases());
+        assertEquals(TestPageCaches.CACHE_LEASES, opened.file().outstandingLeases());
       }
     }
   }
@@ -195,7 +195,7 @@ class IndexCorruptionTest {
                       scope,
                       new IndexMetrics()),
               "tree size " + treeSize);
-          assertEquals(0, opened.file().outstandingLeases());
+          assertEquals(TestPageCaches.CACHE_LEASES, opened.file().outstandingLeases());
         }
       }
     }
@@ -211,7 +211,7 @@ class IndexCorruptionTest {
         NodeTable table = opened.table(tableName);
         RuntimeException failure =
             assertThrows(RuntimeException.class, () -> table.lookupPrimaryKey(vector, 0, context));
-        assertEquals(0, opened.file().outstandingLeases());
+        assertEquals(TestPageCaches.CACHE_LEASES, opened.file().outstandingLeases());
         assertEquals(IndexAccessMode.SCAN, table.indexDescriptor("_PK").effectiveMode());
         return failure;
       }
@@ -272,7 +272,10 @@ class IndexCorruptionTest {
         }
         throw new AssertionError(name + " did not fail");
       } catch (RuntimeException expected) {
-        assertEquals(0, opened.file().outstandingLeases(), name + " leaked a page lease");
+        assertEquals(
+            TestPageCaches.CACHE_LEASES,
+            opened.file().outstandingLeases(),
+            name + " leaked a page lease");
         return expected;
       }
     }

@@ -80,7 +80,7 @@ class IndexMetricsTest {
         assertEquals(IndexAccessMode.SCAN, descriptor.effectiveMode());
         assertFalse(descriptor.selectable());
         assertTrue(descriptor.accessPath().reason().contains("rebuild denied"));
-        assertEquals(0, opened.file().outstandingLeases());
+        assertEquals(TestPageCaches.CACHE_LEASES, opened.file().outstandingLeases());
       }
       assertEquals(0, governor.outstandingBytes());
     }

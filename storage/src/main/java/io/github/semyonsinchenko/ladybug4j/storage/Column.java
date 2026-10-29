@@ -36,8 +36,8 @@ import java.util.List;
  * reusable native scratch and copy each referenced value's bytes from pinned pages into the output
  * exactly once; they never materialize Java strings.
  *
- * <p>Lifetime: one open scan ({@code WORKER_LOCAL}); the column borrows the scan state's page
- * frames and decode scratch and holds a page pin only for one decoded run.
+ * <p>Lifetime: one open scan ({@code WORKER_LOCAL}); the column borrows the scan state's page pins
+ * and decode scratch and holds a local page pin only for one decoded run.
  */
 final class Column {
 
@@ -61,7 +61,7 @@ final class Column {
   private final ValueForm form;
   private final int valueWidth;
   private final boolean signed;
-  private final PageFrames frames;
+  private final PagePins frames;
   private final DecodeScratch scratch;
   private final ScanMetrics metrics;
   private final List<Segment> segments;
@@ -87,7 +87,7 @@ final class Column {
       ValueForm form,
       int valueWidth,
       boolean signed,
-      PageFrames frames,
+      PagePins frames,
       DecodeScratch scratch,
       ScanMetrics metrics,
       List<Segment> segments,
@@ -130,7 +130,7 @@ final class Column {
       String columnName,
       LogicalTypeFrame type,
       StorageMetadata.ColumnChunk chunk,
-      PageFrames frames,
+      PagePins frames,
       DecodeScratch scratch,
       long expectedRows,
       ScanMetrics metrics) {
@@ -153,7 +153,7 @@ final class Column {
       String columnName,
       LogicalTypeFrame type,
       StorageMetadata.ColumnChunk chunk,
-      PageFrames frames,
+      PagePins frames,
       DecodeScratch scratch,
       long expectedRows,
       ScanMetrics metrics,
@@ -259,7 +259,7 @@ final class Column {
       String columnName,
       LogicalTypeFrame type,
       StorageMetadata.ColumnChunk chunk,
-      PageFrames frames,
+      PagePins frames,
       long expectedRows,
       ScanMetrics metrics,
       long commonTableId,
@@ -318,7 +318,7 @@ final class Column {
       int columnId,
       String columnName,
       StorageMetadata.ColumnChunkData segmentData,
-      PageFrames frames,
+      PagePins frames,
       ScanMetrics metrics,
       SupportEntry support,
       boolean byteBody) {
@@ -498,7 +498,7 @@ final class Column {
       String columnName,
       Pairing pairing,
       StorageMetadata.ColumnChunk chunk,
-      PageFrames frames,
+      PagePins frames,
       ScanMetrics metrics) {
     List<Segment> segments = new ArrayList<>(chunk.segments().size());
     long startValue = 0;
@@ -1062,7 +1062,7 @@ final class Column {
     private final Codec codec;
     private final Codec nullCodec;
     private final int decodeWidth;
-    private final PageFrames frames;
+    private final PagePins frames;
     private final ScanMetrics metrics;
 
     private Segment(
@@ -1071,7 +1071,7 @@ final class Column {
         Codec codec,
         Codec nullCodec,
         int decodeWidth,
-        PageFrames frames,
+        PagePins frames,
         ScanMetrics metrics) {
       String location = data.sourceLocation();
       if (data.numValues() < 0) {

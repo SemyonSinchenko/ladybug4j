@@ -37,7 +37,7 @@ class IndexStoreSmokeTest {
         assertNotNull(pk);
         assertEquals(IndexAccessMode.NATIVE, pk.plannedMode());
         assertEquals(IndexAccessMode.SCAN, pk.effectiveMode());
-        assertEquals(0, opened.file().outstandingLeases());
+        assertEquals(TestPageCaches.CACHE_LEASES, opened.file().outstandingLeases());
 
         try (IndexReadContext context = person.newIndexReadContext()) {
           try (ValueVector key = longVector(governor, scope, 42)) {
@@ -254,7 +254,7 @@ class IndexStoreSmokeTest {
               () -> opened.file().acquireReadSnapshot(),
               suffix);
           assertEquals("", Files.readString(artifact), suffix);
-          assertEquals(0, opened.file().outstandingLeases(), suffix);
+          assertEquals(TestPageCaches.CACHE_LEASES, opened.file().outstandingLeases(), suffix);
         }
       }
     }
@@ -276,7 +276,8 @@ class IndexStoreSmokeTest {
   /** Opens the file cleanly, then lets {@code artifact} appear before the store's snapshot. */
   private static void assertStoreOpenRefused(Path db, Path artifact) throws Exception {
     try (MemoryScope scope = MemoryScope.create("index-pending-wal", ScopeRole.QUERY);
-        PageFile file = PageFile.open(db)) {
+        PageFile file = PageFile.open(db);
+        BufferManager cache = TestPageCaches.open(file)) {
       byte[] pageZero;
       try (PageFile.Lease lease = file.leaseHeaderPage()) {
         pageZero = lease.readPage(0);
@@ -289,7 +290,7 @@ class IndexStoreSmokeTest {
       for (CatalogEntry entry : catalog.nodeTables()) {
         for (StorageMetadata.NodeTableStorage storage : metadata.nodeTables()) {
           if (storage.tableId() == entry.oid().value()) {
-            tables.put(entry.oid().value(), NodeTable.open(entry, storage, file));
+            tables.put(entry.oid().value(), NodeTable.open(entry, storage, cache));
             break;
           }
         }

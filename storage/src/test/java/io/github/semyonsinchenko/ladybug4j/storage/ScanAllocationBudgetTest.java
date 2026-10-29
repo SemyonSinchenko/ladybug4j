@@ -7,8 +7,11 @@ import io.github.semyonsinchenko.ladybug4j.common.compat.InternalId;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryManager;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryPool;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryStatus;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
 import io.github.semyonsinchenko.ladybug4j.common.testing.AllocationBudget;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
@@ -17,6 +20,7 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.PooledBatch;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -27,7 +31,8 @@ import org.junit.jupiter.api.io.TempDir;
  * Steady-state allocation budgets of the storage read paths: a warm node scan over pooled chunks
  * and a warm CSR expansion allocate per batch at most the stage-15 per-borrow shell constant plus
  * the documented scan-state allowance, independent of the batch row count, with no native
- * allocation or arena creation per batch; a repeated range count allocates nothing per call.
+ * allocation or arena creation per batch; a repeated range count allocates nothing per call. Over a
+ * managed budget, warm batches over resident pages make no budget reservation or release.
  */
 class ScanAllocationBudgetTest {
 
@@ -106,7 +111,9 @@ class ScanAllocationBudgetTest {
         table(dir.resolve("large"), "large", 2 * Limits.DEFAULT_VECTOR_CAPACITY);
     MemoryMetrics metrics = new MemoryMetrics();
     MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, metrics);
-    try (PageFile smallFile = small.file();
+    try (small;
+        large;
+        PageFile smallFile = small.file();
         PageFile largeFile = large.file()) {
       for (List<Integer> projection :
           List.of(List.of(0), List.of(1), List.of(2), List.of(-1, 0, 1, 2))) {
@@ -459,6 +466,133 @@ class ScanAllocationBudgetTest {
             "multi-group count allocated " + countBytes + "; budget " + groups * headerBudget);
         assertTrue(batch.children > 0);
       }
+    }
+  }
+
+  /** The budget-side counters that any reservation or release would move. */
+  private record BudgetCounters(
+      MemoryMetrics.Snapshot query,
+      MemoryMetrics.Snapshot cache,
+      long pageCacheBytes,
+      long executionBytes,
+      long evictions,
+      long totalBytes) {
+
+    static BudgetCounters of(
+        MemoryManager memory, MemoryMetrics queryMetrics, BufferManager pageCache) {
+      MemoryStatus status = memory.status();
+      return new BudgetCounters(
+          queryMetrics.snapshot(),
+          pageCache.governor().metrics().snapshot(),
+          status.pool(MemoryPool.PAGE_CACHE).currentBytes(),
+          status.pool(MemoryPool.EXECUTION).currentBytes(),
+          status.pool(MemoryPool.PAGE_CACHE).evictionCount(),
+          memory.totalBytes());
+    }
+
+    void assertUnchangedBy(BudgetCounters after, String what) {
+      assertEquals(query.ownersAllocated(), after.query.ownersAllocated(), what + " query alloc");
+      assertEquals(query.ownersReleased(), after.query.ownersReleased(), what + " query release");
+      assertEquals(query.reservedBytes(), after.query.reservedBytes(), what + " query reserve");
+      assertEquals(cache.ownersAllocated(), after.cache.ownersAllocated(), what + " cache growth");
+      assertEquals(cache.ownersReleased(), after.cache.ownersReleased(), what + " cache release");
+      assertEquals(pageCacheBytes, after.pageCacheBytes, what + " PAGE_CACHE bytes");
+      assertEquals(executionBytes, after.executionBytes, what + " EXECUTION bytes");
+      assertEquals(evictions, after.evictions, what + " evictions");
+      assertEquals(totalBytes, after.totalBytes, what + " budget bytes");
+    }
+  }
+
+  @Test
+  @Timeout(300)
+  void warmSharedCacheBatchesMakeNoBudgetCall(@TempDir Path dir) throws Exception {
+    MemoryManager memory = new MemoryManager(1L << 30, 1L << 30, Duration.ofSeconds(30));
+    MemoryMetrics queryMetrics = new MemoryMetrics();
+    MemoryGovernor governor =
+        MemoryGovernor.child(memory, MemoryPool.EXECUTION, "query", 1L << 28, 0, queryMetrics);
+    List<Integer> projection = List.of(-1, 0, 1, 2);
+    try (SyntheticScanTable.Opened large =
+            table(dir.resolve("warm"), "warm", 2 * Limits.DEFAULT_VECTOR_CAPACITY);
+        BufferManager pageCache = TestPageCaches.open(large.file(), memory);
+        MemoryScope scope = MemoryScope.create("warm-node-budget", ScopeRole.WORKER)) {
+      NodeTable table = NodeTable.open(large.entry(), large.storage(), pageCache);
+      try (NodeTableScanState scan =
+              table.scan(large.file().acquireReadSnapshot(), projection, governor, scope);
+          DataChunkPool pool =
+              DataChunkPool.create("warm", 1, Limits.DEFAULT_VECTOR_CAPACITY, governor, scope)) {
+        pool.defineShape(scan.vectorLayouts());
+        NodeBatch batch = new NodeBatch(scan, pool);
+        for (int i = 0; i < AllocationBudget.DEFAULT_WARMUP; i++) {
+          batch.run();
+        }
+        long loads = pageCache.status().loads();
+        BudgetCounters before = BudgetCounters.of(memory, queryMetrics, pageCache);
+        long bytes = AllocationBudget.bytesPerIteration(batch);
+        before.assertUnchangedBy(BudgetCounters.of(memory, queryMetrics, pageCache), "node scan");
+        assertEquals(loads, pageCache.status().loads(), "warm batches read no page");
+        assertEquals(0, pageCache.status().outstandingPins());
+        long budget =
+            DataChunkPool.borrowShellBudgetBytes(projection.size())
+                + NodeTableScanState.SCAN_STATE_BUDGET_BYTES;
+        assertTrue(bytes <= budget, "warm node batch allocated " + bytes + "; budget " + budget);
+      }
+    } finally {
+      governor.close();
+    }
+  }
+
+  @Test
+  @Timeout(300)
+  void warmSharedCacheExpansionMakesNoBudgetCall() {
+    MemoryManager memory = new MemoryManager(1L << 30, 1L << 30, Duration.ofSeconds(30));
+    MemoryMetrics queryMetrics = new MemoryMetrics();
+    MemoryGovernor governor =
+        MemoryGovernor.child(memory, MemoryPool.EXECUTION, "query", 1L << 28, 0, queryMetrics);
+    long[] lowDegree = new long[Limits.DEFAULT_VECTOR_CAPACITY];
+    for (int i = 0; i < lowDegree.length; i++) {
+      lowDegree[i] = 20_000 + i;
+    }
+    try (MidScaleFixtures.Opened opened = MidScaleFixtures.open();
+        BufferManager pageCache = TestPageCaches.open(opened.file(), memory);
+        MemoryScope scope = MemoryScope.create("warm-csr-budget", ScopeRole.WORKER)) {
+      RelTable knows = opened.relTable("KNOWS", pageCache);
+      List<Integer> projection = List.of(0, 1, 2);
+      List<VectorLayout> layouts = new ArrayList<>();
+      layouts.add(VectorLayout.internalId());
+      layouts.add(VectorLayout.internalId());
+      layouts.add(Column.layoutOf(knows.columnType(2), "KNOWS", 2, knows.columnName(2)));
+      try (RelTableScanState scan =
+              knows.scan(
+                  opened.file().acquireReadSnapshot(),
+                  RelDirection.FWD,
+                  projection,
+                  governor,
+                  scope);
+          DataChunk bound = DataChunk.create(Limits.DEFAULT_VECTOR_CAPACITY, governor, scope);
+          DataChunkPool pool =
+              DataChunkPool.create(
+                  "warm-csr", 1, Limits.DEFAULT_VECTOR_CAPACITY, governor, scope)) {
+        pool.defineShape(layouts);
+        ValueVector ids = boundBatch(bound, knows.srcTableId(), lowDegree, governor, scope);
+        scan.init(ids);
+        CsrBatch batch = new CsrBatch(scan, ids, pool);
+        for (int i = 0; i < AllocationBudget.DEFAULT_WARMUP; i++) {
+          batch.run();
+        }
+        long loads = pageCache.status().loads();
+        BudgetCounters before = BudgetCounters.of(memory, queryMetrics, pageCache);
+        long bytes = AllocationBudget.bytesPerIteration(batch);
+        before.assertUnchangedBy(
+            BudgetCounters.of(memory, queryMetrics, pageCache), "CSR expansion");
+        assertEquals(loads, pageCache.status().loads(), "warm batches read no page");
+        assertEquals(0, pageCache.status().outstandingPins());
+        long budget =
+            DataChunkPool.borrowShellBudgetBytes(projection.size())
+                + NodeTableScanState.SCAN_STATE_BUDGET_BYTES;
+        assertTrue(bytes <= budget, "warm CSR batch allocated " + bytes + "; budget " + budget);
+      }
+    } finally {
+      governor.close();
     }
   }
 }

@@ -116,6 +116,7 @@ class RelDirectionStatisticsTest {
         }
       }
       ScanMetrics metrics = new ScanMetrics();
+      TestPageCaches.coldStart(knows.cache());
       RelDirectionStatistics.compute(
           knows, direction, opened.file().acquireReadSnapshot(), governor, scope, metrics);
       assertEquals(headerPages.size(), metrics.pagesRead(), direction.lowerName());
@@ -203,6 +204,7 @@ class RelDirectionStatisticsTest {
                     throw new IllegalStateException("injected failure");
                   }));
       assertEquals(0, state.frames().outstandingPins(), "failure");
+      assertEquals(0, knows.cache().status().outstandingPins(), "failure");
       assertArrayEquals(new long[3], totals);
       state.accumulateDegreeStatistics(totals, () -> {});
       assertEquals(0, state.frames().outstandingPins(), "success");
@@ -374,12 +376,12 @@ class RelDirectionStatisticsTest {
   }
 
   /**
-   * Governor bytes and file leases are back at their baseline, and no page frames were closed over
-   * outstanding pins: such frames report a leak to their file and keep their whole-file lease.
+   * Governor bytes are back at their baseline, the file holds only its page cache's lease, and no
+   * page pins were closed while outstanding: such pins report a leak to their file.
    */
   private void assertBalanced(long baselineBytes, PageFile file, String where) {
     assertEquals(baselineBytes, governor.outstandingBytes(), where);
-    assertEquals(0, file.outstandingLeases(), where);
+    assertEquals(TestPageCaches.CACHE_LEASES, file.outstandingLeases(), where);
     assertEquals(List.of(), file.drainLeakReports(), where);
   }
 

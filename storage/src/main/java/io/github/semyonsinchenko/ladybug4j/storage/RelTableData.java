@@ -52,7 +52,7 @@ final class RelTableData {
       StorageMetadata.InnerRelStorage inner,
       StorageMetadata.RelDirectionStorage storage,
       int columnCount,
-      PageFile file) {
+      BufferManager cache) {
     if (inner.nextRelOffset() < 0) {
       throw new FormatException(
           inner.sourceLocation()
@@ -80,7 +80,7 @@ final class RelTableData {
                 + (expectedGroup - 1));
       }
       expectedGroup++;
-      groups.add(CsrGroup.open(tableName, direction, group, columnCount, file));
+      groups.add(CsrGroup.open(tableName, direction, group, columnCount, cache));
     }
     long neighborTableId = direction.neighborTableId(inner.srcTableId(), inner.dstTableId());
     int multiplicity =

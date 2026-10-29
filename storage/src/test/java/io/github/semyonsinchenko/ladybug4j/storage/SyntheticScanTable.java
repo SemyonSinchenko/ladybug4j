@@ -141,14 +141,26 @@ final class SyntheticScanTable {
     return this;
   }
 
-  /** The built table with its backing file; the caller closes the file. */
+  /** The built table with its backing file and page cache; the caller closes both. */
   record Opened(
       Path path,
       PageFile file,
+      BufferManager cache,
       NodeTable table,
       List<ColumnSpec> columns,
       CatalogEntry entry,
-      StorageMetadata.NodeTableStorage storage) {}
+      StorageMetadata.NodeTableStorage storage)
+      implements AutoCloseable {
+
+    @Override
+    public void close() {
+      try {
+        cache.close();
+      } finally {
+        file.close();
+      }
+    }
+  }
 
   /**
    * Builds the database: every chunked group's segments are authored page by page into one
@@ -217,8 +229,9 @@ final class SyntheticScanTable {
       throw new UncheckedIOException(e);
     }
     PageFile file = PageFile.open(path);
-    NodeTable table = NodeTable.open(entry, storage, file);
-    return new Opened(path, file, table, columns, entry, storage);
+    BufferManager cache = TestPageCaches.open(file);
+    NodeTable table = NodeTable.open(entry, storage, cache);
+    return new Opened(path, file, cache, table, columns, entry, storage);
   }
 
   private CatalogEntry.PropertyCollection propertyCollection() {

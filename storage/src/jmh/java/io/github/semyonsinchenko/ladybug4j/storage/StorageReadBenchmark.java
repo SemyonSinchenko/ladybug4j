@@ -7,7 +7,9 @@ import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatReader;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.memory.CopyReason;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryManager;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryPool;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
@@ -15,6 +17,7 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -34,9 +37,11 @@ import org.openjdk.jmh.annotations.TearDown;
  * Stage-16 native read-path smoke cases over the mid-scale fixture, one output batch per operation:
  * node-column scans of a bit-packed INT64, a nullable DATE, and a dictionary STRING column; CSR
  * expansion of a batch-spanning hub and of a sparse bound set; and a range count over one bound
- * batch. The auxiliary counters report page reads (each a positioned read syscall), DECODE-copied
- * bytes, and operations for the iteration, so per-operation values are the counter divided by
- * {@code ops}; the GC profiler reports B/op.
+ * batch; and a warm shared-cache case in which two scan states, as two queries would, alternate
+ * batches over the same column. Every scan reads through one shared {@link BufferManager}. The
+ * auxiliary counters report page reads (each a positioned read syscall), DECODE-copied bytes, and
+ * operations for the iteration, so per-operation values are the counter divided by {@code ops}; the
+ * GC profiler reports B/op.
  */
 @State(Scope.Thread)
 @BenchmarkMode(Mode.AverageTime)
@@ -62,8 +67,13 @@ public class StorageReadBenchmark {
   }
 
   private PageFile file;
+  private BufferManager pageCache;
   private MemoryScope scope;
   private NodeTableScanState int64Scan;
+  private NodeTableScanState warmScan;
+  private NodeTableScanState warmPeerScan;
+  private DataChunk warmChunk;
+  private boolean warmPeerTurn;
   private NodeTableScanState dateScan;
   private NodeTableScanState stringScan;
   private DataChunk int64Chunk;
@@ -83,6 +93,9 @@ public class StorageReadBenchmark {
     MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
     scope = MemoryScope.create("storage-read-benchmark", ScopeRole.WORKER);
     file = PageFile.open(fixture());
+    MemoryManager memory = new MemoryManager(1L << 30, 1L << 30, Duration.ofSeconds(30));
+    pageCache = new BufferManager(file, memory);
+    memory.registerEvictor(MemoryPool.PAGE_CACHE, pageCache);
     byte[] pageZero;
     try (PageFile.Lease lease = file.leaseHeaderPage()) {
       pageZero = lease.readPage(0);
@@ -97,6 +110,10 @@ public class StorageReadBenchmark {
     dateScan = person.scan(snapshot, List.of(columnId(person, "birthday")), governor, scope);
     stringScan = person.scan(snapshot, List.of(columnId(person, "city")), governor, scope);
     int64Chunk = chunk(int64Scan.vectorLayouts(), governor);
+    warmScan = person.scan(snapshot, List.of(columnId(person, "creationDate")), governor, scope);
+    warmPeerScan =
+        person.scan(snapshot, List.of(columnId(person, "creationDate")), governor, scope);
+    warmChunk = chunk(warmScan.vectorLayouts(), governor);
     dateChunk = chunk(dateScan.vectorLayouts(), governor);
     stringChunk = chunk(stringScan.vectorLayouts(), governor);
 
@@ -129,6 +146,9 @@ public class StorageReadBenchmark {
     for (AutoCloseable closeable :
         new AutoCloseable[] {
           int64Scan,
+          warmScan,
+          warmPeerScan,
+          warmChunk,
           dateScan,
           stringScan,
           hubScan,
@@ -148,6 +168,7 @@ public class StorageReadBenchmark {
       }
     }
     scope.close();
+    pageCache.close();
     file.close();
   }
 
@@ -166,7 +187,7 @@ public class StorageReadBenchmark {
     CatalogEntry entry = catalog.tableByName(name);
     for (StorageMetadata.NodeTableStorage storage : metadata.nodeTables()) {
       if (storage.tableId() == entry.oid().value()) {
-        return NodeTable.open(entry, storage, file);
+        return NodeTable.open(entry, storage, pageCache);
       }
     }
     throw new IllegalStateException("no node table " + name);
@@ -177,7 +198,7 @@ public class StorageReadBenchmark {
     CatalogEntry entry = catalog.tableByName(name);
     for (StorageMetadata.RelGroupStorage storage : metadata.relGroups()) {
       if (storage.groupId() == entry.oid().value()) {
-        return RelGroup.open(entry, storage, file, nodeRows, catalog.tableEntriesById())
+        return RelGroup.open(entry, storage, pageCache, nodeRows, catalog.tableEntriesById())
             .tables()
             .get(0);
       }
@@ -247,6 +268,16 @@ public class StorageReadBenchmark {
   @Benchmark
   public int nodeScanBitpackedInt64(Counters counters) {
     return nodeBatch(int64Scan, int64Chunk, counters);
+  }
+
+  /**
+   * Two scan states alternate batches over one column: each batch's pages were loaded by the other
+   * state's pass, so after warm-up they come from the shared cache without a file read.
+   */
+  @Benchmark
+  public int nodeScanWarmSharedCache(Counters counters) {
+    warmPeerTurn = !warmPeerTurn;
+    return nodeBatch(warmPeerTurn ? warmPeerScan : warmScan, warmChunk, counters);
   }
 
   @Benchmark
