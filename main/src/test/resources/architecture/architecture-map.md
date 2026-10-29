@@ -276,12 +276,12 @@ native counterpart to claim.
 | `LBJ-function-utf8-constant-pool` | `function.string.Utf8ConstantPool` | JVM parser/plan constant pool | one encoding per distinct literal |
 | `LBJ-graph-graph-entry` | `graph.GraphEntry` | `src/include/graph/graph_entry.h` | graph entry |
 | `LBJ-graph-path` | `graph.GraphPath` | path surface of `src/include/graph` | graph path |
+| `LBJ-main-arrow-export` | `main.client.ArrowExport` | `ArrowConverter` in `src/include/common/arrow/arrow_converter.h`; `QueryResult::getArrowSchema`/`getNextArrowChunk` in `src/include/main/query_result.h` | A0 Arrow C stream export of results and session tables; views of result buffers, BOOL as one counted interop copy |
+| `LBJ-main-arrow-export-type` | `main.client.ArrowExportType` | `ArrowConverter` in `src/include/common/arrow/arrow_converter.h` | deferred: Arrow export of logical types without a mapping |
 | `LBJ-main-client-error-codes` | `main.client.ClientErrorCodes` | JVM-specific (native `c_api` is the closest surface) | stable codes of the client facade's own errors |
 | `LBJ-main-client-exception` | `main.client.ClientException` | JVM-specific (native `c_api` is the closest surface) | the only exception crossing the client boundary |
-| `LBJ-main-client-export` | `main.client.ClientExport` | JVM-specific (native `c_api` result export is the closest surface) | deferred: Arrow C stream export placeholder |
 | `LBJ-main-client-parameters` | `main.client.ClientParameters` | parameter binding of `src/include/c_api/lbug.h` prepared statements | deferred: query parameters placeholder |
 | `LBJ-main-client-session` | `main.client.ClientSession` | `src/include/c_api/lbug.h` | primitive-in facade for in-process foreign callers |
-| `LBJ-main-client-table` | `main.client.ClientTable` | JVM-specific (no native counterpart) | diagnostics-sized heap table of the client facade |
 | `LBJ-main-connection` | `main.Connection` | `src/include/main/connection.h` | per-session API |
 | `LBJ-main-database` | `main.Database` | `src/include/main/database.h` | opened read-only database entry |
 | `LBJ-main-database-options` | `main.DatabaseOptions` | `src/include/main/db_config.h` | execution limits and per-query memory limit |

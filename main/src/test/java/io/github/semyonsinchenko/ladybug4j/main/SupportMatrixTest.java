@@ -79,6 +79,7 @@ class SupportMatrixTest {
                   "width": 4,
                   "alignment": 1,
                   "arrowFormat": "DATE_DAY",
+                  "arrowExport": { "level": "A0", "format": "tdD", "copy": "ZERO_COPY" },
                   "support": "QUERY",
                   "status": "IMPLEMENTED",
                   "since": "19",
@@ -94,6 +95,7 @@ class SupportMatrixTest {
                   "width": null,
                   "alignment": null,
                   "arrowFormat": "DECIMAL",
+                  "arrowExport": null,
                   "support": "CATALOG",
                   "status": "PARTIAL",
                   "since": "06",
@@ -109,6 +111,31 @@ class SupportMatrixTest {
                   "alignment": 1,
             """),
         types);
+  }
+
+  @Test
+  void committedMatrixClaimsA0ForExactlyTheExportedTypes() throws IOException {
+    String json = Files.readString(Path.of("../support-matrix.json"), StandardCharsets.UTF_8);
+    String types = section(json, "types", "codecs");
+    assertEquals(6, countOccurrences(types, "\"level\": \"A0\""));
+    for (String exported :
+        List.of(
+            "\"name\": \"INT64\"",
+            "\"name\": \"INT32\"",
+            "\"name\": \"DATE\"",
+            "\"name\": \"BOOL\"",
+            "\"name\": \"STRING\"",
+            "\"name\": \"INTERNAL_ID\"")) {
+      String row = types.substring(types.indexOf(exported));
+      row = row.substring(0, row.indexOf("}"));
+      assertTrue(row.contains("\"arrowExport\": { \"level\": \"A0\""), exported);
+    }
+    assertTrue(
+        types.contains(
+            "\"arrowExport\": { \"level\": \"A0\", \"format\": \"b\", \"copy\": \"INTEROP\" }"));
+    assertTrue(
+        types.contains(
+            "\"arrowExport\": { \"level\": \"A0\", \"format\": \"U\", \"copy\": \"ZERO_COPY\" }"));
   }
 
   @Test

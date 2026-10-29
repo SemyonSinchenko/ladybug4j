@@ -14,6 +14,9 @@ import java.util.List;
  * @param budgetBytes the database budget
  * @param queryLimitBytes the effective per-query limit: the smaller of the configured limit and the
  *     budget
+ * @param exportInteropCopyBytes the interop bytes copied by the Arrow exports handed out so far,
+ *     such as packed Boolean bitmaps
+ * @param exportCopiedBytes the bytes copied by those exports over every copy reason
  * @param pools one entry per {@link MemoryPool}, in declaration order
  * @param holders the holders that are open or still hold bytes
  * @param jvm the JVM's own memory regions; never part of the budget, the pools, or {@link
@@ -22,6 +25,8 @@ import java.util.List;
 public record MemoryStatus(
     long budgetBytes,
     long queryLimitBytes,
+    long exportInteropCopyBytes,
+    long exportCopiedBytes,
     List<PoolStatus> pools,
     List<HolderStatus> holders,
     JvmMemory jvm) {

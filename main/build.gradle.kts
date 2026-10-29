@@ -22,6 +22,7 @@ dependencies {
     implementation(project(":graph"))
     implementation(project(":codegen"))
     implementation(project(":tools"))
+    implementation(libs.arrow.c.data)
     testImplementation(testFixtures(project(":common")))
     testImplementation(testFixtures(project(":function")))
     testImplementation(testFixtures(project(":processor")))
@@ -31,7 +32,12 @@ dependencies {
 application {
     applicationName = "ladybug4j"
     mainClass = "io.github.semyonsinchenko.ladybug4j.main.Launcher"
-    applicationDefaultJvmArgs = listOf("--add-modules", "jdk.incubator.vector")
+    applicationDefaultJvmArgs =
+        listOf(
+            "--add-modules",
+            "jdk.incubator.vector",
+            "--enable-native-access=ALL-UNNAMED",
+            "--add-opens=java.base/java.nio=ALL-UNNAMED")
 }
 
 val writeSupportMatrix = tasks.register<JavaExec>("writeSupportMatrix") {
@@ -70,6 +76,9 @@ val scannedSourceRoots = provider {
 
 tasks.named<Test>("test") {
     timeout = Duration.ofMinutes(10)
+    // Arrow C Data export loads its JNI library and wraps C structs as direct buffers; the release
+    // stress test calls pthread through FFM.
+    jvmArgs("--enable-native-access=ALL-UNNAMED", "--add-opens=java.base/java.nio=ALL-UNNAMED")
     dependsOn(provider {
         rootProject.subprojects
             .filter { it.pluginManager.hasPlugin("java") }

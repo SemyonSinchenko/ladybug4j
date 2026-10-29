@@ -18,6 +18,7 @@ jmh = "1.37"
 arrow-memory-core = { module = "org.apache.arrow:arrow-memory-core", version.ref = "arrow" }
 arrow-memory-unsafe = { module = "org.apache.arrow:arrow-memory-unsafe", version.ref = "arrow" }
 arrow-vector = { module = "org.apache.arrow:arrow-vector", version.ref = "arrow" }
+arrow-c-data = { module = "org.apache.arrow:arrow-c-data", version.ref = "arrow" }
 janino = { module = "org.codehaus.janino:janino", version.ref = "janino" }
 antlr4 = { module = "org.antlr:antlr4", version.ref = "antlr4" }
 antlr4-runtime = { module = "org.antlr:antlr4-runtime", version.ref = "antlr4" }

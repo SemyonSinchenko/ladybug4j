@@ -538,6 +538,47 @@ class MemoryManagerTest {
   }
 
   @Test
+  void aLiveExportIsNotALeakAndItsLateReleaseReturnsTheBytes() {
+    MemoryManager manager = manager(1000, LONG_WAIT);
+    MemoryManager.Holder unmarked = manager.createHolder("result 1", MemoryPool.CLIENT_RESULTS);
+    MemoryManager.Holder exported = manager.createHolder("result 2", MemoryPool.CLIENT_RESULTS);
+    MemoryManager.Holder export = manager.createHolder("export 2", MemoryPool.CLIENT_RESULTS);
+    manager.reserve(unmarked, 100);
+    manager.reserve(exported, 200);
+    manager.reserve(export, 8);
+    exported.markLiveExport();
+    export.markLiveExport();
+    exported.markLiveExport();
+    unmarked.close();
+    exported.close();
+    export.close();
+    assertEquals(
+        List.of(new MemoryStatus.HolderStatus("result 1", MemoryPool.CLIENT_RESULTS, 100)),
+        manager.close());
+    assertEquals(
+        List.of("export 2", "result 1", "result 2"),
+        holderNames(manager.status()).stream().sorted().toList());
+    manager.release(exported, 200);
+    manager.release(export, 8);
+    assertEquals(0, exported.bytes());
+    assertEquals(List.of("result 1"), holderNames(manager.status()));
+    assertThrows(IllegalStateException.class, () -> manager.reserve(exported, 1));
+    manager.release(unmarked, 100);
+    assertEquals(0, manager.totalBytes());
+    assertEquals(0, manager.status().pool(MemoryPool.CLIENT_RESULTS).currentBytes());
+  }
+
+  @Test
+  void releaseFailuresAreCountedAlsoAfterClose() {
+    MemoryManager manager = manager(1000, LONG_WAIT);
+    assertEquals(0, manager.releaseFailures());
+    manager.recordReleaseFailure();
+    manager.close();
+    manager.recordReleaseFailure();
+    assertEquals(2, manager.releaseFailures());
+  }
+
+  @Test
   void movedResultLeakNamesTheResultHolderAndAcceptsALateRelease() {
     MemoryManager manager = manager(1000, LONG_WAIT);
     MemoryManager.Holder query = manager.createHolder("query 9", MemoryPool.EXECUTION);

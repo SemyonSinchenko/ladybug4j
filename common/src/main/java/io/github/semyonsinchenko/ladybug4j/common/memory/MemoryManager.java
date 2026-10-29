@@ -50,6 +50,10 @@ public final class MemoryManager {
    */
   private final ConcurrentHashMap<Holder, Object> holders = new ConcurrentHashMap<>();
 
+  private final AtomicLong releaseFailures = new AtomicLong();
+  private final AtomicLong exportInteropCopyBytes = new AtomicLong();
+  private final AtomicLong exportCopiedBytes = new AtomicLong();
+
   private volatile boolean closed;
 
   /**
@@ -258,25 +262,55 @@ public final class MemoryManager {
       }
     }
     return new MemoryStatus(
-        budgetBytes, queryLimitBytes, poolStatus, holderStatus, MemoryStatus.JvmMemory.read());
+        budgetBytes,
+        queryLimitBytes,
+        exportInteropCopyBytes.get(),
+        exportCopiedBytes.get(),
+        poolStatus,
+        holderStatus,
+        MemoryStatus.JvmMemory.read());
   }
 
   /**
    * Closes the budget: new holders and reservations are rejected from now on, releases are still
    * accepted. Idempotent.
    *
-   * @return the holders that still hold bytes; empty after a clean shutdown
+   * @return the holders that still hold bytes, except those marked {@link Holder#markLiveExport()
+   *     live exports}; empty after a clean shutdown
    */
   public List<MemoryStatus.HolderStatus> close() {
     closed = true;
     List<MemoryStatus.HolderStatus> leaked = new ArrayList<>();
     for (Holder holder : holders.keySet()) {
       long held = holder.bytes.get();
-      if (held != 0) {
+      if (held != 0 && !holder.liveExport) {
         leaked.add(new MemoryStatus.HolderStatus(holder.name, holder.pool, held));
       }
     }
     return leaked;
+  }
+
+  /**
+   * Counts one release that failed where it cannot be reported to a caller, such as a cleanup run
+   * from an Arrow release callback. Lock-free and callable from any thread, also after close.
+   */
+  public void recordReleaseFailure() {
+    releaseFailures.incrementAndGet();
+  }
+
+  /**
+   * Adds the copies of one Arrow export that was handed to its consumer: its interop bytes and its
+   * copied bytes over every reason, as {@code copies} records them. Lock-free, callable from any
+   * thread.
+   */
+  public void recordExportCopies(MemoryMetrics.Snapshot copies) {
+    exportInteropCopyBytes.addAndGet(copies.interopCopyBytes());
+    exportCopiedBytes.addAndGet(copies.totalCopiedBytes());
+  }
+
+  /** The number of {@link #recordReleaseFailure() recorded} release failures. */
+  public long releaseFailures() {
+    return releaseFailures.get();
   }
 
   /** Whether {@link #close()} ran. */
@@ -433,6 +467,7 @@ public final class MemoryManager {
     private final AtomicLong bytes = new AtomicLong();
     private volatile boolean cancelled;
     private volatile boolean closed;
+    private volatile boolean liveExport;
 
     private Holder(MemoryManager manager, String name, MemoryPool pool) {
       this.manager = manager;
@@ -466,6 +501,15 @@ public final class MemoryManager {
      */
     public void cancelWaits() {
       cancelled = true;
+    }
+
+    /**
+     * Marks the holder's bytes as held by a live Arrow export, which an external consumer releases
+     * on its own schedule and which may outlive the database: {@link MemoryManager#close()} does
+     * not report the holder as a leak. Idempotent; the holder stays listed until its bytes return.
+     */
+    public void markLiveExport() {
+      liveExport = true;
     }
 
     /** Marks the holder closed; it disappears from the status once its bytes reach zero. */

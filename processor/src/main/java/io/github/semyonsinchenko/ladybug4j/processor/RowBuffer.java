@@ -9,6 +9,7 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryOwner;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemorySizes;
+import io.github.semyonsinchenko.ladybug4j.common.memory.PublicationRetain;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ScratchBuffers;
 import io.github.semyonsinchenko.ladybug4j.common.vector.Validity;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
@@ -357,6 +358,42 @@ final class RowBuffer implements AutoCloseable {
   /** The Arrow-polarity validity bitmap of a column. */
   MemorySegment validity(int column) {
     return columns[column].validity.segment;
+  }
+
+  /** The bytes used by a string column. */
+  long stringBytes(int column) {
+    return columns[column].bytesUsed;
+  }
+
+  /**
+   * One publication retain of {@code column}'s buffer of {@code part}, taken from the buffer's
+   * lease, or {@code null} when the column has no such buffer.
+   */
+  PublicationRetain retainForPublication(int column, Part part) {
+    Buffer buffer = buffer(columns[column], part);
+    return buffer.lease == null ? null : buffer.lease.retainForPublication();
+  }
+
+  /** The current segment of {@code column}'s buffer of {@code part}, or {@code null}. */
+  MemorySegment segment(int column, Part part) {
+    return buffer(columns[column], part).segment;
+  }
+
+  private static Buffer buffer(Column column, Part part) {
+    return switch (part) {
+      case VALIDITY -> column.validity;
+      case VALUES -> column.values;
+      case OFFSETS -> column.offsets;
+      case BYTES -> column.bytes;
+    };
+  }
+
+  /** The buffers of a column; which of them a kind allocates is listed on {@link #values}. */
+  enum Part {
+    VALIDITY,
+    VALUES,
+    OFFSETS,
+    BYTES
   }
 
   /** The native bytes this buffer holds, over every column buffer. */

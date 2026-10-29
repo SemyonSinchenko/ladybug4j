@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.main;
 
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat.CapabilityLevel;
 import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat.CompressionType;
 import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat.IndexType;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types;
@@ -8,6 +9,7 @@ import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.support.StateOwnership;
 import io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry;
 import io.github.semyonsinchenko.ladybug4j.common.support.SupportRegistry;
+import io.github.semyonsinchenko.ladybug4j.main.client.ArrowExport;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -93,6 +95,19 @@ public final class SupportMatrix {
         .append(physical == null ? "null" : bytes(physical.alignment()))
         .append(",\n");
     json.append("      \"arrowFormat\": ").append(quote(type.arrowFormat().name())).append(",\n");
+    ArrowExport.Mapping export = ArrowExport.mapping(type);
+    json.append("      \"arrowExport\": ");
+    if (export == null) {
+      json.append("null,\n");
+    } else {
+      json.append("{ \"level\": ")
+          .append(quote(CapabilityLevel.A0.publishedName()))
+          .append(", \"format\": ")
+          .append(quote(export.format()))
+          .append(", \"copy\": ")
+          .append(quote(export.copy().name()))
+          .append(" },\n");
+    }
     json.append("      \"support\": ").append(quote(type.support().name())).append(",\n");
     json.append("      \"status\": ").append(quote(type.support().status().name())).append(",\n");
     json.append("      \"since\": ").append(quote(type.since())).append(",\n");

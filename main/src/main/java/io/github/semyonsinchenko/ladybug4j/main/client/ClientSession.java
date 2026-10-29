@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.main.client;
 
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryManager;
 import io.github.semyonsinchenko.ladybug4j.common.support.Placeholder;
 import io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
@@ -19,12 +20,15 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
+import org.apache.arrow.c.ArrowArrayStream;
+import org.apache.arrow.c.Data;
 
 /**
  * The single facade for foreign in-process callers such as the Python package and its TUI. Its
- * methods take primitives and strings and return opaque handles, {@link ClientTable}s, or nothing;
- * every failure is a {@link ClientException}, except a JVM {@link VirtualMachineError}, which
- * propagates unchanged.
+ * methods take primitives, strings, and addresses of consumer-allocated Arrow C stream structs, and
+ * return opaque handles or nothing; results and session tables leave only as Arrow streams. Every
+ * failure is a {@link ClientException}, except a JVM {@link VirtualMachineError}, which propagates
+ * unchanged.
  *
  * <p>Native counterpart: {@code src/include/c_api} plays the same role for native callers.
  *
@@ -40,8 +44,14 @@ import java.util.concurrent.atomic.AtomicReference;
  *
  * <p>Lifetime: a session from {@link #open} owns its database and closes it last; a session from
  * {@link #over} borrows it. Each handle owns one {@link Connection} and, after a successful run,
- * one {@link QueryResult} whose bytes are held in {@code CLIENT_RESULTS} until the handle closes.
- * Closing the session cancels and closes every handle.
+ * one {@link QueryResult} whose bytes are held in {@code CLIENT_RESULTS} until the handle closes,
+ * or, once exported, until the consumer released the stream and every batch, which may be after the
+ * handle, the session, and the database closed. Closing the session cancels and closes every
+ * handle.
+ *
+ * <p>Arrow export: the consumer allocates only the {@code ArrowArrayStream} base struct; every
+ * schema, array, buffer, and private block it receives is allocated by Ladybug4j and freed only by
+ * its release callback. No address is kept after the call returns.
  */
 public final class ClientSession implements AutoCloseable {
 
@@ -186,7 +196,7 @@ public final class ClientSession implements AutoCloseable {
       throw switch (state) {
         case CANCELLED -> cancelled(resultHandle);
         case CLOSED -> stale(resultHandle);
-        case PREPARED, RUNNING, SUCCEEDED, FAILED ->
+        case PREPARED, RUNNING, SUCCEEDED, FAILED, EXPORTED ->
             new ClientException(
                 ClientErrorCodes.INVALID_STATE,
                 "handle " + resultHandle + " is " + state + " and cannot run");
@@ -232,8 +242,9 @@ public final class ClientSession implements AutoCloseable {
   /**
    * Requests cancellation of {@code resultHandle} from any thread without waiting. A prepared
    * handle becomes cancelled and its run fails with the cancellation diagnostic; a running one
-   * stops, including an execution that has not yet started its operators; a succeeded, failed, or
-   * cancelled handle is left as is.
+   * stops, including an execution that has not yet started its operators; an exported one makes
+   * every later batch request of its stream fail with the cancellation diagnostic, while batches
+   * already handed out stay valid; a succeeded, failed, or cancelled handle is left as is.
    */
   public void cancel(long resultHandle) {
     Entry entry = resolve(resultHandle);
@@ -250,6 +261,10 @@ public final class ClientSession implements AutoCloseable {
           // Written before the connection closes, so the run maps the failure it causes.
           entry.cancelRequested = true;
           entry.connection.close();
+          return;
+        }
+        case EXPORTED -> {
+          entry.export.cancel();
           return;
         }
         case SUCCEEDED, FAILED, CANCELLED, CLOSED -> {
@@ -271,14 +286,97 @@ public final class ClientSession implements AutoCloseable {
   }
 
   /**
-   * Validates {@code resultHandle} and fails: Arrow export is a placeholder. The address is never
-   * read or written, and the handle is unchanged.
+   * Exports the result of the succeeded {@code resultHandle} into the consumer-allocated {@code
+   * ArrowArrayStream} at {@code arrowArrayStreamAddress} and moves the handle to the exported
+   * state; a handle is exported at most once. From then on the export owns the result: closing the
+   * handle or the session leaves the stream valid, and the result's bytes return to {@code
+   * CLIENT_RESULTS} when the stream and its last batch are released, on whichever thread.
    *
-   * @throws ClientException {@code LBJ-main-client-export}, or a handle error
+   * @throws ClientException {@link ClientErrorCodes#INVALID_ARGUMENT} for address zero; {@link
+   *     ClientErrorCodes#INVALID_STATE} for a handle that has not succeeded or was exported; {@code
+   *     LBJ-main-arrow-export-type} for a column without an export mapping; the managed memory
+   *     error if the export's own bytes are denied. On every failure the address is untouched and
+   *     the handle is unchanged
    */
   public void exportStream(long resultHandle, long arrowArrayStreamAddress) {
-    resolve(resultHandle);
-    throw unsupported(MainContracts.CLIENT_EXPORT, "Arrow C stream export is not implemented");
+    requireOpen();
+    requireAddress(arrowArrayStreamAddress);
+    Entry entry = resolve(resultHandle);
+    State state = entry.state.get();
+    if (state != State.SUCCEEDED) {
+      throw new ClientException(
+          ClientErrorCodes.INVALID_STATE,
+          "handle " + resultHandle + " is " + state + " and cannot be exported");
+    }
+    QueryResult result = entry.result;
+    ResultStreamReader reader;
+    try {
+      reader = ArrowExport.resultStream(result, database.memory());
+    } catch (Throwable failure) {
+      // A concurrent close may release the result while it is being published.
+      if (entry.state.get() == State.CLOSED && !(failure instanceof VirtualMachineError)) {
+        throw stale(resultHandle);
+      }
+      throw ClientErrors.map(failure);
+    }
+    ExportedResult export = reader.export();
+    entry.export = export;
+    if (!entry.state.compareAndSet(State.SUCCEEDED, State.EXPORTED)) {
+      State now = entry.state.get();
+      abandon(reader, false);
+      throw now == State.CLOSED
+          ? stale(resultHandle)
+          : new ClientException(
+              ClientErrorCodes.INVALID_STATE,
+              "handle " + resultHandle + " is " + now + " and cannot be exported");
+    }
+    try {
+      Data.exportArrayStream(
+          ArrowExport.allocator(), reader, ArrowArrayStream.wrap(arrowArrayStreamAddress));
+    } catch (Throwable failure) {
+      // A close that saw EXPORTED left the result to the export, which then closes it.
+      boolean rolledBack = entry.state.compareAndSet(State.EXPORTED, State.SUCCEEDED);
+      abandon(reader, !rolledBack);
+      throw ClientErrors.map(failure);
+    }
+    result.markLiveExport();
+    export.governor().holder().markLiveExport();
+    export.commit();
+  }
+
+  /** Exports {@code table} as an owned stream, as {@link #exportStream} exports a result. */
+  private void exportTable(ClientTable table, String name, long arrowArrayStreamAddress) {
+    MemoryManager memory = database.memory();
+    ResultStreamReader reader = TableExport.stream(table, name, memory);
+    try {
+      Data.exportArrayStream(
+          ArrowExport.allocator(), reader, ArrowArrayStream.wrap(arrowArrayStreamAddress));
+    } catch (Throwable failure) {
+      abandon(reader, false);
+      throw failure;
+    }
+    reader.export().governor().holder().markLiveExport();
+    reader.export().commit();
+  }
+
+  /** Closes an export the consumer never received; the result closes only if {@code ownsSource}. */
+  private static void abandon(ResultStreamReader reader, boolean ownsSource) {
+    try {
+      reader.close();
+    } catch (Exception | Error closeFailure) {
+      if (closeFailure instanceof VirtualMachineError error) {
+        throw error;
+      }
+      // The export below still closes everything it holds.
+    }
+    reader.export().abandon(ownsSource);
+  }
+
+  private static void requireAddress(long arrowArrayStreamAddress) {
+    if (arrowArrayStreamAddress == 0) {
+      throw new ClientException(
+          ClientErrorCodes.INVALID_ARGUMENT, "the Arrow stream address is zero");
+    }
   }
 
   /**
@@ -286,12 +384,19 @@ public final class ClientSession implements AutoCloseable {
    * NODE} or {@code REL}), {@code property}, {@code type}, {@code support} ({@code SUPPORTED} or
    * {@code UNSUPPORTED} values), {@code primary_key}, and {@code index_mode}, the current access
    * mode of an index on the property or null. Ordered by native catalog set order, then property
-   * order.
+   * order. Exported into the consumer-allocated stream at {@code arrowArrayStreamAddress}, as every
+   * session table is: {@code STRING} as {@code large_utf8}, {@code INT64} as {@code int64}, and
+   * {@code BOOL} as {@code bool}; the table's bytes are held in {@code CLIENT_RESULTS} until the
+   * stream and its batches are released.
+   *
+   * @throws ClientException {@link ClientErrorCodes#INVALID_ARGUMENT} for address zero, before
+   *     anything is allocated
    */
-  public ClientTable catalog() {
+  public void catalog(long arrowArrayStreamAddress) {
     requireOpen();
+    requireAddress(arrowArrayStreamAddress);
     try {
-      return ClientTables.catalog(database);
+      exportTable(ClientTables.catalog(database), "catalog", arrowArrayStreamAddress);
     } catch (Throwable failure) {
       throw ClientErrors.map(failure);
     }
@@ -305,9 +410,11 @@ public final class ClientSession implements AutoCloseable {
    * case-insensitively, ordered by kind, then name. Malformed text never fails.
    *
    * @throws ClientException {@link ClientErrorCodes#INVALID_ARGUMENT} for a cursor outside the text
+   *     or address zero
    */
-  public ClientTable completions(String text, int cursor) {
+  public void completions(String text, int cursor, long arrowArrayStreamAddress) {
     requireOpen();
+    requireAddress(arrowArrayStreamAddress);
     if (text == null) {
       throw new ClientException(ClientErrorCodes.INVALID_ARGUMENT, "text is null");
     }
@@ -326,7 +433,10 @@ public final class ClientSession implements AutoCloseable {
           text.substring(
               text.offsetByCodePoints(0, completions.replaceStart()),
               text.offsetByCodePoints(0, cursor));
-      return ClientTables.completions(database, completions, word);
+      exportTable(
+          ClientTables.completions(database, completions, word),
+          "completions",
+          arrowArrayStreamAddress);
     } catch (Throwable failure) {
       throw ClientErrors.map(failure);
     }
@@ -336,11 +446,12 @@ public final class ClientSession implements AutoCloseable {
    * Prepares {@code query} without executing it and returns its explanation as {@code line} rows:
    * mode {@code 0} is the physical plan, mode {@code 1} the code generation report.
    *
-   * @throws ClientException {@link ClientErrorCodes#INVALID_ARGUMENT} for any other mode, or a
-   *     preparation failure as for {@link #prepare}
+   * @throws ClientException {@link ClientErrorCodes#INVALID_ARGUMENT} for any other mode or address
+   *     zero, or a preparation failure as for {@link #prepare}
    */
-  public ClientTable explain(String query, int mode) {
+  public void explain(String query, int mode, long arrowArrayStreamAddress) {
     requireOpen();
+    requireAddress(arrowArrayStreamAddress);
     if (mode != 0 && mode != 1) {
       throw new ClientException(
           ClientErrorCodes.INVALID_ARGUMENT, "explain mode " + mode + " is not 0 or 1");
@@ -350,7 +461,10 @@ public final class ClientSession implements AutoCloseable {
     }
     try (Connection connection = database.connect()) {
       PreparedStatement statement = connection.prepare(query);
-      return ClientTables.lines(mode == 0 ? statement.explain() : statement.explainCodegen());
+      exportTable(
+          ClientTables.lines(mode == 0 ? statement.explain() : statement.explainCodegen()),
+          "explain",
+          arrowArrayStreamAddress);
     } catch (Throwable failure) {
       throw ClientErrors.map(failure);
     }
@@ -362,8 +476,11 @@ public final class ClientSession implements AutoCloseable {
    * with operator {@code -1} and a null name, then every metric of each of its operators.
    *
    * @throws ClientException {@link ClientErrorCodes#INVALID_STATE} if the handle has not succeeded
+   *     or was exported; {@link ClientErrorCodes#INVALID_ARGUMENT} for address zero
    */
-  public ClientTable profile(long resultHandle) {
+  public void profile(long resultHandle, long arrowArrayStreamAddress) {
+    requireOpen();
+    requireAddress(arrowArrayStreamAddress);
     Entry entry = resolve(resultHandle);
     State state = entry.state.get();
     if (state != State.SUCCEEDED) {
@@ -372,7 +489,10 @@ public final class ClientSession implements AutoCloseable {
           "handle " + resultHandle + " is " + state + " and has no profile");
     }
     try {
-      return ClientTables.profile(entry.statement.plan(), entry.result.profile());
+      exportTable(
+          ClientTables.profile(entry.statement.plan(), entry.result.profile()),
+          "profile",
+          arrowArrayStreamAddress);
     } catch (Throwable failure) {
       throw ClientErrors.map(failure);
     }
@@ -381,12 +501,19 @@ public final class ClientSession implements AutoCloseable {
   /**
    * The database memory status: {@code section} ({@code BUDGET}, {@code POOL}, or {@code HOLDER}),
    * {@code name}, {@code pool} (null for the budget), {@code metric}, and {@code value}. Never
-   * blocks reservations or releases.
+   * blocks reservations or releases. The status is read before the table's own export reserves
+   * anything, so it never lists itself.
+   *
+   * @throws ClientException {@link ClientErrorCodes#INVALID_ARGUMENT} for address zero
    */
-  public ClientTable memoryStatus() {
+  public void memoryStatus(long arrowArrayStreamAddress) {
     requireOpen();
+    requireAddress(arrowArrayStreamAddress);
     try {
-      return ClientTables.memoryStatus(database.memoryStatus());
+      exportTable(
+          ClientTables.memoryStatus(database.memoryStatus()),
+          "memory status",
+          arrowArrayStreamAddress);
     } catch (Throwable failure) {
       throw ClientErrors.map(failure);
     }
@@ -429,7 +556,8 @@ public final class ClientSession implements AutoCloseable {
 
   /**
    * Moves {@code entry} to closed, removes it, and closes its connection, which cancels a running
-   * execution. The thread that moves it out of a state that holds the result releases the result.
+   * execution. The thread that moves it out of a state that holds the result releases the result;
+   * an exported result belongs to its export, which releases it with the stream's last release.
    */
   private void closeEntry(Entry entry, long deadlineNanos) {
     // A close is a cancel for a run: one that claimed the handle but has not yet entered execute
@@ -451,7 +579,7 @@ public final class ClientSession implements AutoCloseable {
                   + "; it releases its result when it ends");
         }
       }
-      case PREPARED, FAILED, CANCELLED, CLOSED -> {}
+      case PREPARED, FAILED, CANCELLED, EXPORTED, CLOSED -> {}
     }
   }
 
@@ -546,6 +674,8 @@ public final class ClientSession implements AutoCloseable {
     SUCCEEDED,
     FAILED,
     CANCELLED,
+    /** Succeeded, and the result now belongs to its Arrow export. */
+    EXPORTED,
     CLOSED
   }
 
@@ -564,6 +694,9 @@ public final class ClientSession implements AutoCloseable {
 
     /** Written by the run before it publishes {@link State#SUCCEEDED}. */
     volatile QueryResult result;
+
+    /** Written by the export before it publishes {@link State#EXPORTED}. */
+    volatile ExportedResult export;
 
     Entry(long handle, Connection connection, PreparedStatement statement) {
       this.handle = handle;

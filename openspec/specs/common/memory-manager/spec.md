@@ -141,9 +141,10 @@ SHALL remain distinguishable as a memory limit denial for callers with a disclos
 
 ### Requirement: Memory status
 A database SHALL expose `memoryStatus()`, an immutable snapshot of the budget, the effective
-per-query limit, and for each pool its share, current bytes, high-water bytes, eviction count,
-evicted bytes, denial count, wait count, and total wait time, plus the current holders. Taking a
-snapshot MUST NOT block reservations or releases.
+per-query limit, the bytes copied by the Arrow exports handed out so far (interop bytes, and bytes
+over every copy reason), and for each pool its share, current bytes, high-water bytes, eviction
+count, evicted bytes, denial count, wait count, and total wait time, plus the current holders.
+Taking a snapshot MUST NOT block reservations or releases.
 
 #### Scenario: Status after a query
 - **WHEN** a query that allocated execution memory completes and its result is closed
@@ -153,8 +154,12 @@ snapshot MUST NOT block reservations or releases.
 - **WHEN** one reservation times out in `EXECUTION`
 - **THEN** the status shows one more `EXECUTION` denial and one more wait than before
 
+#### Scenario: Status reports export copies
+- **WHEN** a result with a `BOOL` column is exported and the stream is handed to the consumer
+- **THEN** the status's export interop copy bytes and export copied bytes each grow by the packed bitmap bytes
+
 ### Requirement: Leak report on database close
-`Database.close()` SHALL complete every cleanup step and then, if any holder still holds bytes in
+`Database.close()` SHALL complete every cleanup step and then, if any holder other than a live Arrow export still holds bytes in
 the budget, fail with a deterministic leak diagnostic listing each such holder, its pool, and its
 bytes. After close, the budget SHALL reject new reservations and SHALL still accept releases from
 holders that outlived the database.
@@ -174,6 +179,10 @@ holders that outlived the database.
 #### Scenario: Rebuilt indexes are not a leak
 - **WHEN** a database that rebuilt indexes closes after every result was closed
 - **THEN** close releases every rebuilt index before the budget closes, succeeds, and `DERIVED` reports zero current bytes
+
+#### Scenario: Live export is not a leak
+- **WHEN** a result whose Arrow export is not yet fully released is still held when `Database.close()` runs
+- **THEN** close succeeds without listing that result's holders, and the consumer's later release returns their bytes to zero
 
 ### Requirement: No manager call on steady-state batches
 Steady-state batch processing SHALL make no call into the database budget. Workers SHALL reach the

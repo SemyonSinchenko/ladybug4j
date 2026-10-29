@@ -15,6 +15,7 @@ org.antlr:ST4:4.3.4=runtimeClasspath,testRuntimeClasspath
 org.antlr:antlr-runtime:3.5.3=runtimeClasspath,testRuntimeClasspath
 org.antlr:antlr4-runtime:4.13.2=runtimeClasspath,testRuntimeClasspath
 org.antlr:antlr4:4.13.2=runtimeClasspath,testRuntimeClasspath
+org.apache.arrow:arrow-c-data:19.0.0=runtimeClasspath,testRuntimeClasspath
 org.apache.arrow:arrow-format:19.0.0=runtimeClasspath,testRuntimeClasspath
 org.apache.arrow:arrow-memory-core:19.0.0=runtimeClasspath,testRuntimeClasspath
 org.apache.arrow:arrow-memory-unsafe:19.0.0=runtimeClasspath,testRuntimeClasspath

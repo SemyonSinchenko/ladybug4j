@@ -148,8 +148,8 @@ public final class MainContracts {
           Set.of(StateOwnership.EXECUTION_GLOBAL),
           "primitive-in facade over an owned or borrowed database: opaque generation-safe"
               + " handles, prepare, run on the caller's thread, cancel from any thread, close"
-              + " ordering, catalog, completions, explain, profile, and memory-status tables;"
-              + " parameters and Arrow export are placeholders");
+              + " ordering, Arrow C stream export of results and of the catalog, completions,"
+              + " explain, profile, and memory-status tables; parameters are a placeholder");
 
   /** The single exception type of the client facade. */
   public static final SupportEntry CLIENT_EXCEPTION =
@@ -170,22 +170,27 @@ public final class MainContracts {
           "parser, binder, open, invalid, foreign, and stale handle, session closed, invalid state,"
               + " invalid argument, timeout, and internal codes");
 
-  /** The heap table returned by the client facade. */
-  public static final SupportEntry CLIENT_TABLE =
+  /** The Arrow C Data Interface export of client results and session tables. */
+  public static final SupportEntry ARROW_EXPORT =
       implemented(
           "main",
-          "ClientTable",
-          "LBJ-main-client-table",
-          Set.of(),
-          "immutable diagnostics-sized table of named STRING, INT64, and BOOL columns");
+          "ArrowExport",
+          "LBJ-main-arrow-export",
+          Set.of(StateOwnership.EXECUTION_GLOBAL),
+          CapabilityLevel.A0.publishedName()
+              + " ArrowArrayStream export into a consumer-allocated struct: INT64, INT32, DATE"
+              + " (date32), and INTERNAL_ID (struct<offset, table>) as views of the result's"
+              + " buffers, STRING as zero-copy large_utf8, BOOL bit-packed as one counted"
+              + " interop copy; bytes stay in CLIENT_RESULTS until the last release, from any"
+              + " thread and after the database closed");
 
   /** Query parameters through the client facade. */
   public static final SupportEntry CLIENT_PARAMETERS =
       placeholder("main", "ClientParameters", "LBJ-main-client-parameters");
 
-  /** Arrow C stream export of a client result. */
-  public static final SupportEntry CLIENT_EXPORT =
-      placeholder("main", "ClientExport", "LBJ-main-client-export");
+  /** Arrow export of a column whose logical type has no export mapping. */
+  public static final SupportEntry ARROW_EXPORT_TYPE =
+      placeholder("main", "ArrowExportType", "LBJ-main-arrow-export-type");
 
   private MainContracts() {}
 
@@ -207,14 +212,14 @@ public final class MainContracts {
         CLIENT_SESSION,
         CLIENT_EXCEPTION,
         CLIENT_ERROR_CODES,
-        CLIENT_TABLE);
+        ARROW_EXPORT);
   }
 
   /** Every {@code main} support entry: the contracts, then the client placeholders. */
   public static List<SupportEntry> all() {
     List<SupportEntry> entries = new ArrayList<>(contracts());
     entries.add(CLIENT_PARAMETERS);
-    entries.add(CLIENT_EXPORT);
+    entries.add(ARROW_EXPORT_TYPE);
     return List.copyOf(entries);
   }
 }

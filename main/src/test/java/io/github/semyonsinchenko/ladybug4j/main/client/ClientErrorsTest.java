@@ -46,8 +46,8 @@ class ClientErrorsTest {
   @Test
   void anUnsupportedFeatureKeepsItsDiagnostic() {
     ClientException client =
-        ClientErrors.map(new UnsupportedFeatureException(MainContracts.CLIENT_EXPORT));
-    assertEquals("LBJ-main-client-export", client.code());
+        ClientErrors.map(new UnsupportedFeatureException(MainContracts.ARROW_EXPORT_TYPE));
+    assertEquals("LBJ-main-arrow-export-type", client.code());
     assertEquals(-1, client.spanStart());
     assertEquals(-1, client.spanEnd());
   }

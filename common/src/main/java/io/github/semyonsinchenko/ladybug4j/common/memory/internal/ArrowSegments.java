@@ -3,6 +3,8 @@ package io.github.semyonsinchenko.ladybug4j.common.memory.internal;
 import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
 import org.apache.arrow.memory.ArrowBuf;
+import org.apache.arrow.memory.BufferAllocator;
+import org.apache.arrow.memory.ForeignAllocation;
 
 /**
  * The audited Arrow-address boundary, relocated from the stage-01 spike by stage 05 and reduced to
@@ -32,6 +34,42 @@ public final class ArrowSegments {
     }
     return MemorySegment.ofAddress(buffer.memoryAddress())
         .reinterpret(buffer.capacity(), arena, null);
+  }
+
+  /**
+   * Wraps {@code [offset, offset + length)} of {@code buffer} as a foreign allocation of {@code
+   * allocator}: Arrow accounts and reference-counts the view but never frees its bytes, which stay
+   * owned by whoever keeps {@code buffer} alive. The caller has checked the range. {@code
+   * onRelease} runs exactly once, when the last reference to the returned view drops, and never if
+   * this method throws.
+   */
+  public static ArrowBuf foreignView(
+      BufferAllocator allocator, ArrowBuf buffer, long offset, long length, Runnable onRelease) {
+    View view = new View(length, buffer.memoryAddress() + offset, onRelease);
+    ArrowBuf wrapped = allocator.wrapForeignAllocation(view);
+    view.published = true;
+    return wrapped;
+  }
+
+  /** A borrowed range whose release only signals its owner. */
+  private static final class View extends ForeignAllocation {
+
+    private final Runnable onRelease;
+
+    /** Set once the view is handed out; a wrap failure releases the allocation before it is set. */
+    private volatile boolean published;
+
+    View(long size, long address, Runnable onRelease) {
+      super(size, address);
+      this.onRelease = onRelease;
+    }
+
+    @Override
+    protected void release0() {
+      if (published) {
+        onRelease.run();
+      }
+    }
   }
 
   /**

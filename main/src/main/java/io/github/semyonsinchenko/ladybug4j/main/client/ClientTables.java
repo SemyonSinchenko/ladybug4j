@@ -200,8 +200,20 @@ final class ClientTables {
     List<String> pools = new ArrayList<>();
     List<String> metrics = new ArrayList<>();
     List<Long> values = new ArrayList<>();
-    String[] budgetMetrics = {"budget_bytes", "query_limit_bytes", "total_bytes"};
-    long[] budgetValues = {status.budgetBytes(), status.queryLimitBytes(), status.totalBytes()};
+    String[] budgetMetrics = {
+      "budget_bytes",
+      "query_limit_bytes",
+      "total_bytes",
+      "export_interop_copy_bytes",
+      "export_copied_bytes"
+    };
+    long[] budgetValues = {
+      status.budgetBytes(),
+      status.queryLimitBytes(),
+      status.totalBytes(),
+      status.exportInteropCopyBytes(),
+      status.exportCopiedBytes()
+    };
     for (int i = 0; i < budgetMetrics.length; i++) {
       sections.add("BUDGET");
       names.add("budget");

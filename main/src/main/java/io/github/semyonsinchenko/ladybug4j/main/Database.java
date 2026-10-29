@@ -257,8 +257,12 @@ public final class Database implements AutoCloseable {
     return memory.status();
   }
 
-  /** The database memory budget; query governors are its children. */
-  MemoryManager memory() {
+  /**
+   * The database memory budget; query governors are its children, and the client facade's Arrow
+   * exports reserve their own bytes from it. It outlives the database: after {@link #close()} it
+   * rejects reservations and still accepts releases.
+   */
+  public MemoryManager memory() {
     return memory;
   }
 

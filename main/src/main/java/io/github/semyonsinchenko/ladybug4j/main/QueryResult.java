@@ -6,6 +6,7 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryManager;
 import io.github.semyonsinchenko.ladybug4j.processor.CollectedTable;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalPlan;
 import io.github.semyonsinchenko.ladybug4j.processor.QueryProfile;
+import java.util.List;
 
 /**
  * The flat rows of one execution with typed column accessors, and its profile.
@@ -24,13 +25,24 @@ public final class QueryResult implements AutoCloseable {
   private final MemoryManager.Holder holder;
   private final QueryProfile profile;
   private final PhysicalPlan plan;
+  private final long executionId;
 
   QueryResult(
-      CollectedTable rows, MemoryManager.Holder holder, QueryProfile profile, PhysicalPlan plan) {
+      CollectedTable rows,
+      MemoryManager.Holder holder,
+      QueryProfile profile,
+      PhysicalPlan plan,
+      long executionId) {
     this.rows = rows;
     this.holder = holder;
     this.profile = profile;
     this.plan = plan;
+    this.executionId = executionId;
+  }
+
+  /** The ID of the execution that produced this result, as in its holder name. */
+  public long executionId() {
+    return executionId;
   }
 
   /** The number of rows. */
@@ -91,6 +103,26 @@ public final class QueryResult implements AutoCloseable {
   /** The profile rendered next to the physical plan's operators. */
   public String renderProfile() {
     return profile.render(plan);
+  }
+
+  /**
+   * Publishes the rows' buffers for an Arrow export: per worker table that has rows, every column's
+   * form and one publication retain per buffer. Each retain keeps its bytes alive and held under
+   * this result's {@code CLIENT_RESULTS} holder, also after {@link #close()}, until the caller
+   * closes it exactly once; the published segments are readable only until this result closes.
+   *
+   * @throws IllegalStateException if the result has closed
+   */
+  public List<CollectedTable.PublishedTable> publish() {
+    return rows.publish();
+  }
+
+  /**
+   * Marks this result's holder as held by a live Arrow export, which the consumer releases on its
+   * own schedule: {@link Database#close()} does not report it as a leak.
+   */
+  public void markLiveExport() {
+    holder.markLiveExport();
   }
 
   /** Releases the rows exactly once, then closes the result's holder; idempotent. */

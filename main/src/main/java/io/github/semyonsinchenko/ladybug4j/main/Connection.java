@@ -172,7 +172,8 @@ public final class Connection implements AutoCloseable {
       governor.close();
       MemoryManager.Holder holder =
           moveToClientResults(database.memory(), governor.holder(), executed.rows(), executionId);
-      return new QueryResult(executed.rows(), holder, executed.profile(), statement.plan());
+      return new QueryResult(
+          executed.rows(), holder, executed.profile(), statement.plan(), executionId);
     } finally {
       database.governorClosed();
     }

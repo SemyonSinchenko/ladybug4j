@@ -27,7 +27,8 @@ zero-copy.
 - **Only result buffers** are exported, never mapped pages or spill files.
 - **Types:**
   - INT64, INT32, DATE (`date32`) and BOOL map to Arrow primitives;
-  - STRING maps to `utf8`, zero-copy;
+  - STRING maps to `large_utf8`, zero-copy (result buffers use int64 offsets; native
+    `v0.21.1` exports `utf8`, so only the offset width differs — maintainer decision);
   - INTERNAL_ID maps to `struct<offset: int64, table: int64>`.
 - **Copies:** factorized results are flattened at this boundary only, and the copy is
   counted and reported. Dictionary strings are exported as dictionary arrays only
@@ -54,6 +55,7 @@ Arrow Flight; nested types (added by their type changes); an FFM-only exporter.
 
 ### Modified Capabilities
 - `main/client-session`: the Arrow-out methods.
+- `common/memory-manager`: a live export at `Database.close()` is not a leak.
 
 ## Impact
 

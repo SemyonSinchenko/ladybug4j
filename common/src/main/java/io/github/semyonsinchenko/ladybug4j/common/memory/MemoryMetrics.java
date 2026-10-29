@@ -10,7 +10,8 @@ import java.util.concurrent.atomic.LongAdder;
  *
  * <p>Copied bytes are attributable only through {@link #recordCopy(CopyReason, long)}: there is no
  * unattributed copy recording. {@code INTEROP} copies must stay zero across Arrow/FFM/Vector API
- * boundaries; any other value fails the zero-copy acceptance tests.
+ * boundaries, except the one counted packing of one-byte Booleans into Arrow bits when a result is
+ * exported; any other value fails the zero-copy acceptance tests.
  *
  * <p>Lifetime: one instance is shared for one execution and read after bounded joins ({@code
  * EXECUTION_GLOBAL}).

@@ -73,6 +73,20 @@ public final class BufferLease implements AutoCloseable {
   }
 
   /**
+   * The publication retain of this lease's allocation, taken from this lease's authority, as {@link
+   * MemoryOwner#retainForPublication()} describes. It keeps the bytes alive and accounted after
+   * this lease and the owner close, until the retain itself closes.
+   *
+   * @throws IllegalStateException if this lease or its owner has closed
+   */
+  public PublicationRetain retainForPublication() {
+    synchronized (owner) {
+      ensureOpen();
+      return owner.retainForPublication();
+    }
+  }
+
+  /**
    * Returns a bounded view over the entire allocation.
    *
    * @throws IllegalStateException if the lease has closed

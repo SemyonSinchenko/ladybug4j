@@ -12,7 +12,7 @@ import java.util.Set;
  * <p>These tables are diagnostics-sized, never data-sized, so a heap representation is acceptable
  * at the client boundary. Every array is copied on the way in and on the way out.
  */
-public record ClientTable(List<Column> columns) {
+record ClientTable(List<Column> columns) {
 
   /** The value type of a column. */
   public enum ColumnType {

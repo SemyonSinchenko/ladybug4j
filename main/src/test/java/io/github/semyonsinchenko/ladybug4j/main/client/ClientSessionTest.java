@@ -36,6 +36,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
+import java.util.function.LongConsumer;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -55,6 +56,9 @@ class ClientSessionTest {
   private static final String BULK_QUERY = "MATCH (b:bulk) RETURN b.id";
   private static final int BULK_ROWS = 131_080;
 
+  /** A non-zero address for calls that must fail before they touch it. */
+  private static final long BOGUS_ADDRESS = 0xDEADBEEFL;
+
   private static Database benchmark() {
     return Database.open(
         TestDatabases.benchmark(), TestDatabases.options(2, 1L << 30, Duration.ofSeconds(20)));
@@ -63,6 +67,11 @@ class ClientSessionTest {
   private static Database bulk() {
     return Database.open(
         TestDatabases.bulk(), TestDatabases.options(2, 1L << 30, Duration.ofSeconds(20)));
+  }
+
+  /** Exports a session table into a fresh consumer stream and imports it. */
+  private static ClientTable table(LongConsumer export) {
+    return ArrowStreams.table(export);
   }
 
   private static ClientException fails(String code, Executable call) {
@@ -126,10 +135,14 @@ class ClientSessionTest {
       // A session ID that no session was issued is not foreign but never issued.
       fails(ClientErrorCodes.INVALID_HANDLE, () -> session.cancel((1L << 62) | 1));
       for (Consumer<Long> call :
-          List.<Consumer<Long>>of(other::run, other::cancel, other::closeResult, other::profile)) {
+          List.<Consumer<Long>>of(
+              other::run,
+              other::cancel,
+              other::closeResult,
+              h -> other.profile(h, BOGUS_ADDRESS))) {
         fails(ClientErrorCodes.FOREIGN_HANDLE, () -> call.accept(handle));
       }
-      fails(ClientErrorCodes.FOREIGN_HANDLE, () -> other.exportStream(handle, 0));
+      fails(ClientErrorCodes.FOREIGN_HANDLE, () -> other.exportStream(handle, BOGUS_ADDRESS));
       // A value naming another issued session is foreign even if that session never issued it.
       long otherHandle = other.prepare(FILTER_QUERY, 0);
       long forged = (otherHandle & ~((1L << 40) - 1)) | 999_999;
@@ -140,10 +153,13 @@ class ClientSessionTest {
       session.closeResult(handle);
       for (Consumer<Long> call :
           List.<Consumer<Long>>of(
-              session::run, session::cancel, session::closeResult, session::profile)) {
+              session::run,
+              session::cancel,
+              session::closeResult,
+              h -> session.profile(h, BOGUS_ADDRESS))) {
         fails(ClientErrorCodes.STALE_HANDLE, () -> call.accept(handle));
       }
-      fails(ClientErrorCodes.STALE_HANDLE, () -> session.exportStream(handle, 0));
+      fails(ClientErrorCodes.STALE_HANDLE, () -> session.exportStream(handle, BOGUS_ADDRESS));
       long next = session.prepare(FILTER_QUERY, 0);
       assertNotEquals(handle, next, "handles are never reused");
       session.closeResult(next);
@@ -153,7 +169,7 @@ class ClientSessionTest {
 
   /** The output rows of the plan's last operator. */
   private static long profileOutputRows(ClientSession session, long handle) {
-    ClientTable profile = session.profile(handle);
+    ClientTable profile = table(a -> session.profile(handle, a));
     long maxOperator = -1;
     long rows = -1;
     for (int row = 0; row < profile.rowCount(); row++) {
@@ -254,7 +270,7 @@ class ClientSessionTest {
       }
       assertEquals(0, clientResultBytes(database));
       fails(ClientErrorCodes.INVALID_STATE, () -> session.run(handle));
-      fails(ClientErrorCodes.INVALID_STATE, () -> session.profile(handle));
+      fails(ClientErrorCodes.INVALID_STATE, () -> session.profile(handle, BOGUS_ADDRESS));
       session.cancel(handle);
       assertEquals(1, session.openHandleCount(), "a failed handle still needs closing");
       session.closeResult(handle);
@@ -283,7 +299,7 @@ class ClientSessionTest {
           assertEquals(QueryExecutionException.CANCELLED, failure.code(), failure.getMessage());
           assertTrue(System.nanoTime() - cancelStart < joinTimeout.toNanos());
           assertTrue(cancelNanos < TimeUnit.SECONDS.toNanos(1), "cancel never waits for the run");
-          fails(ClientErrorCodes.INVALID_STATE, () -> session.profile(handle));
+          fails(ClientErrorCodes.INVALID_STATE, () -> session.profile(handle, BOGUS_ADDRESS));
           cancelledDuringRun = running;
         }
         session.closeResult(handle);
@@ -304,7 +320,8 @@ class ClientSessionTest {
       fails(QueryExecutionException.CANCELLED, () -> session.run(handle));
       MemoryStatus status = database.memoryStatus();
       assertEquals(0, status.pool(MemoryPool.EXECUTION).highWaterBytes(), "no query was admitted");
-      assertEquals(0, status.pool(MemoryPool.CLIENT_RESULTS).highWaterBytes());
+      assertEquals(
+          0, status.pool(MemoryPool.CLIENT_RESULTS).currentBytes(), "the tables were released");
       session.closeResult(handle);
     }
   }
@@ -342,7 +359,7 @@ class ClientSessionTest {
           assertEquals(BULK_ROWS, profileOutputRows(session, handle));
         } else {
           assertEquals(QueryExecutionException.CANCELLED, failure.code(), failure.getMessage());
-          fails(ClientErrorCodes.INVALID_STATE, () -> session.profile(handle));
+          fails(ClientErrorCodes.INVALID_STATE, () -> session.profile(handle, BOGUS_ADDRESS));
           cancelled++;
         }
         session.closeResult(handle);
@@ -484,12 +501,12 @@ class ClientSessionTest {
               () -> session.run(handle),
               () -> session.cancel(handle),
               () -> session.closeResult(handle),
-              () -> session.exportStream(handle, 0),
-              session::catalog,
-              () -> session.completions("MATCH", 5),
-              () -> session.explain(FILTER_QUERY, 0),
-              () -> session.profile(handle),
-              session::memoryStatus,
+              () -> session.exportStream(handle, BOGUS_ADDRESS),
+              () -> session.catalog(BOGUS_ADDRESS),
+              () -> session.completions("MATCH", 5, BOGUS_ADDRESS),
+              () -> session.explain(FILTER_QUERY, 0, BOGUS_ADDRESS),
+              () -> session.profile(handle, BOGUS_ADDRESS),
+              () -> session.memoryStatus(BOGUS_ADDRESS),
               () -> session.run(0));
       for (Executable call : calls) {
         fails(ClientErrorCodes.SESSION_CLOSED, call);
@@ -660,7 +677,7 @@ class ClientSessionTest {
   void theCatalogTableListsThePrimaryKeyWithItsIndexMode() {
     try (Database database = benchmark();
         ClientSession session = ClientSession.over(database)) {
-      ClientTable catalog = session.catalog();
+      ClientTable catalog = table(session::catalog);
       List<String> names = new ArrayList<>();
       for (ClientTable.Column column : catalog.columns()) {
         names.add(column.name() + " " + column.type());
@@ -700,7 +717,7 @@ class ClientSessionTest {
       }
       assertEquals(1, primaryRows);
       assertEquals(Set.of("NODE", "REL"), kinds);
-      assertEquals(catalog, session.catalog(), "the catalog table is deterministic");
+      assertEquals(catalog, table(session::catalog), "the catalog table is deterministic");
     }
   }
 
@@ -710,17 +727,23 @@ class ClientSessionTest {
         ClientSession session = ClientSession.over(database);
         Connection connection = database.connect()) {
       // The first preparation compiles the stages; later ones report a stage-cache hit.
-      session.explain(FILTER_QUERY, 1);
+      table(a -> session.explain(FILTER_QUERY, 1, a));
       PreparedStatement statement = connection.prepare(FILTER_QUERY);
-      assertEquals(statement.explain(), joined(session.explain(FILTER_QUERY, 0), false));
       assertEquals(
-          withoutTimes(statement.explainCodegen()), joined(session.explain(FILTER_QUERY, 1), true));
+          statement.explain(), joined(table(a -> session.explain(FILTER_QUERY, 0, a)), false));
+      assertEquals(
+          withoutTimes(statement.explainCodegen()),
+          joined(table(a -> session.explain(FILTER_QUERY, 1, a)), true));
       MemoryStatus status = database.memoryStatus();
       assertEquals(0, status.pool(MemoryPool.EXECUTION).highWaterBytes(), "nothing executed");
-      assertEquals(0, status.pool(MemoryPool.CLIENT_RESULTS).highWaterBytes());
-      fails(ClientErrorCodes.INVALID_ARGUMENT, () -> session.explain(FILTER_QUERY, 2));
-      fails(ClientErrorCodes.INVALID_ARGUMENT, () -> session.explain(FILTER_QUERY, -1));
-      fails(ClientErrorCodes.PARSER, () -> session.explain("MATCH (", 0));
+      assertEquals(
+          0, status.pool(MemoryPool.CLIENT_RESULTS).currentBytes(), "the tables were released");
+      fails(
+          ClientErrorCodes.INVALID_ARGUMENT, () -> session.explain(FILTER_QUERY, 2, BOGUS_ADDRESS));
+      fails(
+          ClientErrorCodes.INVALID_ARGUMENT,
+          () -> session.explain(FILTER_QUERY, -1, BOGUS_ADDRESS));
+      fails(ClientErrorCodes.PARSER, () -> session.explain("MATCH (", 0, BOGUS_ADDRESS));
     }
   }
 
@@ -752,9 +775,9 @@ class ClientSessionTest {
         ClientSession session = ClientSession.over(database);
         Connection connection = database.connect()) {
       long handle = session.prepare(FILTER_QUERY, 0);
-      fails(ClientErrorCodes.INVALID_STATE, () -> session.profile(handle));
+      fails(ClientErrorCodes.INVALID_STATE, () -> session.profile(handle, BOGUS_ADDRESS));
       session.run(handle);
-      ClientTable profile = session.profile(handle);
+      ClientTable profile = table(a -> session.profile(handle, a));
       Set<Long> withRowMetric = new HashSet<>();
       for (int row = 0; row < profile.rowCount(); row++) {
         if (profile.column("metric").string(row).equals("output_rows")) {
@@ -782,10 +805,11 @@ class ClientSessionTest {
         ClientSession session = ClientSession.over(database)) {
       long handle = session.prepare(FILTER_QUERY, 0);
       session.run(handle);
-      ClientTable status = session.memoryStatus();
+      ClientTable status = table(session::memoryStatus);
       long held = clientResultBytes(database);
       int holders = 0;
       Set<String> sections = new HashSet<>();
+      List<String> budgetMetrics = new ArrayList<>();
       for (int row = 0; row < status.rowCount(); row++) {
         String section = status.column("section").string(row);
         sections.add(section);
@@ -798,8 +822,12 @@ class ClientSessionTest {
         }
         if (section.equals("BUDGET")) {
           assertNull(status.column("pool").string(row));
+          budgetMetrics.add(status.column("metric").string(row));
         }
       }
+      assertTrue(
+          budgetMetrics.containsAll(List.of("export_interop_copy_bytes", "export_copied_bytes")),
+          budgetMetrics.toString());
       assertEquals(1, holders);
       assertEquals(Set.of("BUDGET", "POOL", "HOLDER"), sections);
       session.closeResult(handle);
@@ -808,15 +836,35 @@ class ClientSessionTest {
   }
 
   @Test
-  void exportIsAPlaceholderThatLeavesTheHandleReadable() {
+  void sessionTablesRejectAZeroAddressAndReturnTheirBytesOnRelease() {
     try (Database database = benchmark();
         ClientSession session = ClientSession.over(database)) {
       long handle = session.prepare(FILTER_QUERY, 0);
+      fails(ClientErrorCodes.INVALID_ARGUMENT, () -> session.catalog(0));
+      fails(ClientErrorCodes.INVALID_ARGUMENT, () -> session.completions("MATCH", 5, 0));
+      fails(ClientErrorCodes.INVALID_ARGUMENT, () -> session.explain(FILTER_QUERY, 0, 0));
+      fails(ClientErrorCodes.INVALID_ARGUMENT, () -> session.memoryStatus(0));
+      fails(ClientErrorCodes.INVALID_ARGUMENT, () -> session.exportStream(handle, 0));
+      assertEquals(
+          0,
+          database.memoryStatus().pool(MemoryPool.CLIENT_RESULTS).highWaterBytes(),
+          "a zero address allocates nothing");
       session.run(handle);
-      fails("LBJ-main-client-export", () -> session.exportStream(handle, 0xDEADBEEFL));
-      fails(ClientErrorCodes.INVALID_HANDLE, () -> session.exportStream(0, 0xDEADBEEFL));
+      fails(ClientErrorCodes.INVALID_ARGUMENT, () -> session.profile(handle, 0));
+      long held = clientResultBytes(database);
+      table(session::catalog);
+      table(a -> session.profile(handle, a));
+      table(session::memoryStatus);
+      assertEquals(held, clientResultBytes(database), "released tables return their bytes");
+      assertEquals(
+          List.of("result " + resultHolders(database).getFirst().substring(7)),
+          resultHolders(database));
+      assertTrue(
+          database.memoryStatus().pool(MemoryPool.CLIENT_RESULTS).highWaterBytes() > held,
+          "the tables were held in CLIENT_RESULTS");
       assertEquals(11, profileOutputRows(session, handle));
       session.closeResult(handle);
+      assertEquals(0, clientResultBytes(database));
     }
   }
 
@@ -839,15 +887,20 @@ class ClientSessionTest {
     try (Database database = benchmark();
         ClientSession session = ClientSession.over(database)) {
       assertEquals(
-          List.of("KEYWORD RETURN@10"), candidates(session.completions("MATCH (n) RET", 13)));
-      assertEquals(List.of("LABEL Person@9"), candidates(session.completions("MATCH (n:Per", 12)));
+          List.of("KEYWORD RETURN@10"),
+          candidates(table(a -> session.completions("MATCH (n) RET", 13, a))));
       assertEquals(
           List.of("LABEL Person@9"),
-          candidates(session.completions("match (n:pER", 12)),
+          candidates(table(a -> session.completions("MATCH (n:Per", 12, a))));
+      assertEquals(
+          List.of("LABEL Person@9"),
+          candidates(table(a -> session.completions("match (n:pER", 12, a))),
           "the partial word matches case-insensitively");
       assertEquals(
-          List.of("REL_TYPE studyAt@13"), candidates(session.completions("MATCH (a)-[r:stu", 16)));
-      List<String> properties = candidates(session.completions("MATCH (p) WHERE p.first", 23));
+          List.of("REL_TYPE studyAt@13"),
+          candidates(table(a -> session.completions("MATCH (a)-[r:stu", 16, a))));
+      List<String> properties =
+          candidates(table(a -> session.completions("MATCH (p) WHERE p.first", 23, a)));
       assertEquals(List.of("PROPERTY firstName@18"), properties);
     }
   }
@@ -857,7 +910,7 @@ class ClientSessionTest {
     try (Database database = benchmark();
         ClientSession session = ClientSession.over(database)) {
       String text = "MATCH (n) RETURN ";
-      ClientTable table = session.completions(text, text.length());
+      ClientTable table = table(a -> session.completions(text, text.length(), a));
       List<String> kindOrder = List.of("KEYWORD", "LABEL", "REL_TYPE", "PROPERTY");
       Set<String> kinds = new HashSet<>();
       for (int row = 1; row < table.rowCount(); row++) {
@@ -883,12 +936,14 @@ class ClientSessionTest {
   void completionsRejectACursorOutsideTheText() {
     try (Database database = benchmark();
         ClientSession session = ClientSession.over(database)) {
-      fails(ClientErrorCodes.INVALID_ARGUMENT, () -> session.completions("MATCH", -1));
-      fails(ClientErrorCodes.INVALID_ARGUMENT, () -> session.completions("MATCH", 6));
+      fails(
+          ClientErrorCodes.INVALID_ARGUMENT, () -> session.completions("MATCH", -1, BOGUS_ADDRESS));
+      fails(
+          ClientErrorCodes.INVALID_ARGUMENT, () -> session.completions("MATCH", 6, BOGUS_ADDRESS));
       // Code points, not chars: one supplementary character is a single position.
-      fails(ClientErrorCodes.INVALID_ARGUMENT, () -> session.completions("😀", 2));
-      session.completions("😀", 1);
-      ClientTable malformed = session.completions("MATCH (n:)) WHERE", 17);
+      fails(ClientErrorCodes.INVALID_ARGUMENT, () -> session.completions("😀", 2, BOGUS_ADDRESS));
+      table(a -> session.completions("😀", 1, a));
+      ClientTable malformed = table(a -> session.completions("MATCH (n:)) WHERE", 17, a));
       assertEquals(
           List.of("candidate", "kind", "replace_start"),
           malformed.columns().stream().map(ClientTable.Column::name).toList());
