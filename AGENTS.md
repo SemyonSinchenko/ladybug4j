@@ -181,7 +181,7 @@ These rules are mandatory, including in prototype code.
 
 ### Unified memory manager and spilling
 
-These rules apply from change 31 (memory manager) and change 45 (spilling) onward. Before those changes, the per-query `MemoryGovernor` remains the authority.
+These rules apply from change 31 (memory manager) and change 48 (spilling) onward. Before those changes, the per-query `MemoryGovernor` remains the authority.
 
 - One database-level `MemoryManager` owns the budget. Per-query governors and worker credits draw from it. Do not create a second, independent budget or allocator.
 - Every data-sized allocation — page frames, operator state, exported client results, rebuilt indexes, projected CSR graphs, and algorithm state — is leased through it under a named pool.
@@ -261,7 +261,7 @@ A hot path is any loop that runs per row, value, edge, page, or steady-state bat
 - Cache keys include every semantic/configuration input required by OpenSpec. Caches are bounded and class loaders must be reclaimable or deliberately bounded.
 - Keep generated methods within explicit source/bytecode budgets; split oversized stages rather than producing giant methods.
 - A compilation failure may fall back only to a semantically complete scalar implementation and must remain visible in diagnostics/profiling.
-- New Vector API kernels or generated-stage coverage need a decision record (introduced by change 49). The record shows a measured win over a plain scalar loop under C2 for the relevant densities and selections. A kernel that loses its record is removed rather than kept "just in case". Kernels with several flavors choose per batch from exact batch facts, never per row.
+- New Vector API kernels or generated-stage coverage need a decision record (introduced by change 52). The record shows a measured win over a plain scalar loop under C2 for the relevant densities and selections. A kernel that loses its record is removed rather than kept "just in case". Kernels with several flavors choose per batch from exact batch facts, never per row.
 
 ## Unsupported features and prototype evolution
 

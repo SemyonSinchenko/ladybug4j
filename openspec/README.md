@@ -1,6 +1,6 @@
 # Ladybug4j OpenSpec roadmap
 
-Ladybug4j is a read-only Java library for databases written by Ladybug tag `v0.21.1` (storage version 47). It aims at feature parity with the native **read path**: types, codecs, Cypher read clauses, operators, functions, and graph algorithms. Its package boundaries, names, state ownership, logical planning, physical mapping, and storage concepts intentionally follow native Ladybug. The main Java divergence is at the execution tail: straight-line regions of an optimized physical pipeline may be lowered into query-specific compiled Java with explicit Vector API SIMD. That backend must justify itself per operation through recorded measurements (change 49 and later). A companion Python package embeds the JVM, provides a TUI, and receives results as zero-copy Arrow.
+Ladybug4j is a read-only Java library for databases written by Ladybug tag `v0.21.1` (storage version 47). It aims at feature parity with the native **read path**: types, codecs, Cypher read clauses, operators, functions, and graph algorithms. Its package boundaries, names, state ownership, logical planning, physical mapping, and storage concepts intentionally follow native Ladybug. The main Java divergence is at the execution tail: straight-line regions of an optimized physical pipeline may be lowered into query-specific compiled Java with explicit Vector API SIMD. That backend must justify itself per operation through recorded measurements (change 52 and later). A companion Python package embeds the JVM, provides a TUI, and receives results as zero-copy Arrow.
 
 Parity is claimed in versioned tranches through `support-matrix.json`, never as an unqualified statement. Features not yet implemented remain explicit placeholders that fail with a stable unsupported-feature diagnostic; they must never silently emulate different semantics.
 
@@ -68,7 +68,7 @@ The JVM concept vocabulary maps to the native-shaped runtime as follows; impleme
 
 A generated-block boundary, a physical-operator boundary, and a pipeline/task boundary are distinct. CSR expansion always ends a straight-line generated block, remains a visible physical operator, and cuts a pipeline only when its variable-cardinality/state contract requires a separate source or sink.
 
-Any WAL or shadow artifact causes normal database open to refuse without mutation. In-memory WAL replay for reading un-checkpointed data is not scheduled; change 68 records the decision.
+Any WAL or shadow artifact causes normal database open to refuse without mutation. In-memory WAL replay for reading un-checkpointed data is not scheduled; change 71 records the decision.
 
 ## Fixed decisions
 
@@ -81,7 +81,7 @@ Any WAL or shadow artifact causes normal database open to refuse without mutatio
 - ANTLR: 4.13.2
 - Initial platform: little-endian x86-64 Linux/POSIX
 - Python package: CPython 3.11+, JPype (in-process JVM), pyarrow, Textual; versions pinned in `python/` lockfiles
-- Valhalla (JEP 401) is not adopted; it is a JDK 28 preview feature and is evaluated only in change 83's spike
+- Valhalla (JEP 401) is not adopted; it is a JDK 28 preview feature and is evaluated only in change 86's spike
 - Native compatibility target and oracle: Ladybug tag `v0.21.1`, storage version 47
 - Original Ladybug4j code license: WTFPL version 2
 - Copied/adapted third-party material retains its upstream notices and license obligations
@@ -117,7 +117,7 @@ A placeholder consists of the correctly located public contract, semantic docume
 
 ## Change order
 
-Changes run strictly one at a time, in the order of this table. Numbers are stable identifiers; the table is the execution order. A change may rely only on the archived stage 01–21 baseline and on changes earlier in this table (its proposal names the direct dependencies). New changes — for example refactorings accepted from change 25's report, or a storage defect found by change 44 — receive the next free number and are inserted into this table by the maintainer. Analysis, inventory, decision, and smoke-measurement outputs are written into the change's own directory and archived with it; they never go to `docs/`.
+Changes run strictly one at a time, in the order of this table. Numbers are stable identifiers; the table is the execution order. A change may rely only on the archived stage 01–21 baseline and on changes earlier in this table (its proposal names the direct dependencies). New changes — for example refactorings accepted from change 25's report, or a storage defect found by change 47 — receive the next free number and are inserted into this table by the maintainer. Analysis, inventory, decision, and smoke-measurement outputs are written into the change's own directory and archived with it; they never go to `docs/`.
 
 | # | Change | Milestone |
 |---:|---|---|
@@ -133,56 +133,61 @@ Changes run strictly one at a time, in the order of this table. Numbers are stab
 | 33 | `33-account-derived-structures-and-client-results` | M1 contract and memory foundation |
 | 34 | `34-add-client-session` | M1 client session, Python, TUI |
 | 35 | `35-export-results-via-arrow-c-data` | M1 client session, Python, TUI |
-| 36 | `36-add-python-package-and-bridge` | M1 client session, Python, TUI |
-| 37 | `37-add-python-cli-and-config` | M1 client session, Python, TUI |
-| 38 | `38-add-tui-editor-and-results` | M1 client session, Python, TUI |
-| 39 | `39-add-tui-completion-explain-and-schema` | M1 client session, Python, TUI |
-| 40 | `40-add-hash-aggregate` | M1 blocking operators and dataset |
-| 41 | `41-add-distinct` | M1 blocking operators and dataset |
-| 42 | `42-add-order-by-and-top-k` | M1 blocking operators and dataset |
-| 43 | `43-add-existence-early-stop` | M1 blocking operators and dataset |
-| 44 | `44-add-ldbc-sf01-dataset-and-profiles` | M1 blocking operators and dataset |
-| 45 | `45-add-spill-manager-arrow-ipc` | M2 spilling |
-| 46 | `46-spill-aggregate-and-distinct` | M2 spilling |
-| 47 | `47-spill-order-by` | M2 spilling |
-| 48 | `48-spill-hash-join-build` | M2 spilling |
-| 49 | `49-justify-simd-kernels` | M2 evidence and full LDBC regression set |
-| 50 | `50-add-intersect` | M2 evidence and full LDBC regression set |
-| 51 | `51-add-factorized-accumulate` | M2 evidence and full LDBC regression set |
-| 52 | `52-add-in-memory-test-sources` | M2 test decoupling |
-| 53 | `53-migrate-semantic-oracle-tests` | M2 test decoupling |
-| 54 | `54-publish-encoding-facts` | M3 string fast paths and flavors |
-| 55 | `55-evaluate-dictionary-predicates` | M3 string fast paths and flavors |
-| 56 | `56-select-kernel-flavors-per-batch` | M3 string fast paths and flavors |
-| 57 | `57-add-boolean-and-arithmetic-expressions` | M3 expressions and types |
-| 58 | `58-add-timestamp-types` | M3 expressions and types |
-| 59 | `59-add-interval-and-temporal-functions` | M3 expressions and types |
-| 60 | `60-add-integer-widths-and-unsigned` | M3 expressions and types |
-| 61 | `61-add-float-double-and-alp` | M3 expressions and types |
-| 62 | `62-add-decimal-and-int128` | M3 expressions and types |
-| 63 | `63-add-with-clause` | M3 Cypher clauses |
-| 64 | `64-add-unwind` | M3 Cypher clauses |
-| 65 | `65-add-optional-match` | M3 Cypher clauses |
-| 66 | `66-add-union-and-cross-product` | M3 Cypher clauses |
-| 67 | `67-add-exists-and-count-subqueries` | M3 Cypher clauses |
-| 68 | `68-decide-wal-replay` | M3 decision |
-| 69 | `69-add-gds-frontier-framework` | M4 graph and nested types |
-| 70 | `70-add-variable-length-paths` | M4 graph and nested types |
-| 71 | `71-add-shortest-paths` | M4 graph and nested types |
-| 72 | `72-add-projected-graphs` | M4 graph and nested types |
-| 73 | `73-add-pagerank-and-wcc` | M4 graph and nested types |
-| 74 | `74-add-scc-kcore-louvain` | M4 graph and nested types |
-| 75 | `75-add-list-and-array-types` | M4 graph and nested types |
-| 76 | `76-add-struct-map-union-types` | M4 graph and nested types |
-| 77 | `77-fuse-filters-into-scans` | M5 completion |
-| 78 | `78-generate-hash-and-aggregate-stages` | M5 completion |
-| 79 | `79-add-table-functions` | M5 completion |
-| 80 | `80-add-blob-uuid-serial-and-graph-values` | M5 completion |
-| 81 | `81-add-remaining-string-functions` | M5 completion |
-| 82 | `82-add-graph-layout-and-tui-view` | M5 completion |
-| 83 | `83-spike-valhalla-value-objects` | M5 completion |
+| 35.1 | `35-1-mid-run-follow-ups` | M1 mid-run follow-ups |
+| 35.2 | `35-2-slim-dependencies-and-fat-jar` | M1 mid-run follow-ups |
+| 36 | `36-generalize-hash-table` | M1 mid-run follow-ups |
+| 37 | `37-stream-results-via-arrow-stream` | M1 mid-run follow-ups |
+| 38 | `38-honor-native-file-locks` | M1 mid-run follow-ups |
+| 39 | `39-add-python-package-and-bridge` | M1 client session, Python, TUI |
+| 40 | `40-add-python-cli-and-config` | M1 client session, Python, TUI |
+| 41 | `41-add-tui-editor-and-results` | M1 client session, Python, TUI |
+| 42 | `42-add-tui-completion-explain-and-schema` | M1 client session, Python, TUI |
+| 43 | `43-add-hash-aggregate` | M1 blocking operators and dataset |
+| 44 | `44-add-distinct` | M1 blocking operators and dataset |
+| 45 | `45-add-order-by-and-top-k` | M1 blocking operators and dataset |
+| 46 | `46-add-existence-early-stop` | M1 blocking operators and dataset |
+| 47 | `47-add-ldbc-sf01-dataset-and-profiles` | M1 blocking operators and dataset |
+| 48 | `48-add-spill-manager-arrow-ipc` | M2 spilling |
+| 49 | `49-spill-aggregate-and-distinct` | M2 spilling |
+| 50 | `50-spill-order-by` | M2 spilling |
+| 51 | `51-spill-hash-join-build` | M2 spilling |
+| 52 | `52-justify-simd-kernels` | M2 evidence and full LDBC regression set |
+| 53 | `53-add-intersect` | M2 evidence and full LDBC regression set |
+| 54 | `54-add-factorized-accumulate` | M2 evidence and full LDBC regression set |
+| 55 | `55-add-in-memory-test-sources` | M2 test decoupling |
+| 56 | `56-migrate-semantic-oracle-tests` | M2 test decoupling |
+| 57 | `57-publish-encoding-facts` | M3 string fast paths and flavors |
+| 58 | `58-evaluate-dictionary-predicates` | M3 string fast paths and flavors |
+| 59 | `59-select-kernel-flavors-per-batch` | M3 string fast paths and flavors |
+| 60 | `60-add-boolean-and-arithmetic-expressions` | M3 expressions and types |
+| 61 | `61-add-timestamp-types` | M3 expressions and types |
+| 62 | `62-add-interval-and-temporal-functions` | M3 expressions and types |
+| 63 | `63-add-integer-widths-and-unsigned` | M3 expressions and types |
+| 64 | `64-add-float-double-and-alp` | M3 expressions and types |
+| 65 | `65-add-decimal-and-int128` | M3 expressions and types |
+| 66 | `66-add-with-clause` | M3 Cypher clauses |
+| 67 | `67-add-unwind` | M3 Cypher clauses |
+| 68 | `68-add-optional-match` | M3 Cypher clauses |
+| 69 | `69-add-union-and-cross-product` | M3 Cypher clauses |
+| 70 | `70-add-exists-and-count-subqueries` | M3 Cypher clauses |
+| 71 | `71-decide-wal-replay` | M3 decision |
+| 72 | `72-add-gds-frontier-framework` | M4 graph and nested types |
+| 73 | `73-add-variable-length-paths` | M4 graph and nested types |
+| 74 | `74-add-shortest-paths` | M4 graph and nested types |
+| 75 | `75-add-projected-graphs` | M4 graph and nested types |
+| 76 | `76-add-pagerank-and-wcc` | M4 graph and nested types |
+| 77 | `77-add-scc-kcore-louvain` | M4 graph and nested types |
+| 78 | `78-add-list-and-array-types` | M4 graph and nested types |
+| 79 | `79-add-struct-map-union-types` | M4 graph and nested types |
+| 80 | `80-fuse-filters-into-scans` | M5 completion |
+| 81 | `81-generate-hash-and-aggregate-stages` | M5 completion |
+| 82 | `82-add-table-functions` | M5 completion |
+| 83 | `83-add-blob-uuid-serial-and-graph-values` | M5 completion |
+| 84 | `84-add-remaining-string-functions` | M5 completion |
+| 85 | `85-add-graph-layout-and-tui-view` | M5 completion |
+| 86 | `86-spike-valhalla-value-objects` | M5 completion |
 
-Parked (no change exists; reconsider only by maintainer decision): a JGraphT adapter over projected graphs (after changes 72–74 define CSR leasing), an Arrow Flight server, WAL replay implementation (depends on change 68's decision), writes, retargeting beyond `v0.21.1`, FTS and vector-index extensions, and concurrent reading of a database a native process is writing.
+Parked (no change exists; reconsider only by maintainer decision): a JGraphT adapter over projected graphs (after changes 75–77 define CSR leasing), an Arrow Flight server, WAL replay implementation (depends on change 71's decision), writes, retargeting beyond `v0.21.1`, FTS and vector-index extensions, and concurrent reading of a database a native process is writing.
 
 ## Cross-cutting invariants
 
@@ -196,7 +201,7 @@ Parked (no change exists; reconsider only by maintainer decision): a JGraphT ada
 - Code generation occurs after bind, logical optimization, physical planning, and pipeline cutting.
 - Generated classes contain no user text, raw addresses, storage state, or query-buffer ownership.
 - Correctness gates performance. Any mismatched result invalidates the corresponding benchmark sample.
-- Vector API kernels and generated-stage coverage exist only with a decision record (change 49 and later) that shows a measured win over plain Java; multi-flavor kernels select per batch from exact batch facts.
+- Vector API kernels and generated-stage coverage exist only with a decision record (change 52 and later) that shows a measured win over plain Java; multi-flavor kernels select per batch from exact batch facts.
 - Every engine-owned byte that scales with data (pages, operator state, exported results, rebuilt indexes, projected graphs, algorithm state) is leased from the database `MemoryManager`. Spilled state uses Arrow IPC only; there is no object serializer.
 - Cross-cutting facts (types and their support level, native format constants, padding, codecs, limits) live in the human-owned contract surface. Behavioral switches over contract enums and sealed types are exhaustive with no `default`.
 - Semantic behavior is pinned by self-contained unit tests; native-captured expectations are reserved for format, storage, and a small compatibility suite.
