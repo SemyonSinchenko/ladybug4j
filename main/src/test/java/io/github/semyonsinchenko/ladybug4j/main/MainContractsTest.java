@@ -13,9 +13,10 @@ class MainContractsTest {
     ContractCoverage.checkPackages(
         "main",
         getClass().getClassLoader(),
-        MainContracts.all(),
-        java.util.Set.of(MainContracts.class),
-        "io.github.semyonsinchenko.ladybug4j.main");
+        MainContracts.contracts(),
+        java.util.Set.of(MainContracts.class, TestDatabases.class),
+        "io.github.semyonsinchenko.ladybug4j.main",
+        "io.github.semyonsinchenko.ladybug4j.main.client");
   }
 
   @Test

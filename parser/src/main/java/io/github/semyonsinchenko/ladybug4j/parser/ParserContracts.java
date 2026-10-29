@@ -52,6 +52,15 @@ public final class ParserContracts {
           "LBJ-parser-source-span",
           Set.of(),
           "JVM-specific code-point spans on the original query text");
+  public static final SupportEntry COMPLETIONS =
+      partial(
+          AREA,
+          "Completions",
+          "LBJ-parser-completions",
+          Set.of(),
+          "keywords and node-label, relationship-type, or property identifier position that the"
+              + " Ladybug v0.21.1 grammar ATN accepts after the text before the cursor word;"
+              + " predicates taken as true");
   public static final SupportEntry STATEMENT =
       implemented(
           AREA,
@@ -153,6 +162,7 @@ public final class ParserContracts {
             PARSER_EXCEPTION,
             CONVERSION_EXCEPTION,
             SOURCE_SPAN,
+            COMPLETIONS,
             STATEMENT,
             STATEMENT_TYPE,
             UNSUPPORTED_SYNTAX,

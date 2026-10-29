@@ -1299,6 +1299,54 @@
     },
     {
       "area": "main",
+      "contract": "ClientErrorCodes",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-main-client-error-codes",
+      "ownership": [],
+      "supportedScope": "parser, binder, open, invalid, foreign, and stale handle, session closed, invalid state, invalid argument, timeout, and internal codes"
+    },
+    {
+      "area": "main",
+      "contract": "ClientException",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-main-client-exception",
+      "ownership": [],
+      "supportedScope": "stable code, message, and code-point span on the original query; no cause"
+    },
+    {
+      "area": "main",
+      "contract": "ClientExport",
+      "status": "PLACEHOLDER",
+      "diagnosticId": "LBJ-main-client-export",
+      "ownership": [],
+      "supportedScope": ""
+    },
+    {
+      "area": "main",
+      "contract": "ClientParameters",
+      "status": "PLACEHOLDER",
+      "diagnosticId": "LBJ-main-client-parameters",
+      "ownership": [],
+      "supportedScope": ""
+    },
+    {
+      "area": "main",
+      "contract": "ClientSession",
+      "status": "PARTIAL",
+      "diagnosticId": "LBJ-main-client-session",
+      "ownership": ["EXECUTION_GLOBAL"],
+      "supportedScope": "primitive-in facade over an owned or borrowed database: opaque generation-safe handles, prepare, run on the caller's thread, cancel from any thread, close ordering, catalog, completions, explain, profile, and memory-status tables; parameters and Arrow export are placeholders"
+    },
+    {
+      "area": "main",
+      "contract": "ClientTable",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-main-client-table",
+      "ownership": [],
+      "supportedScope": "immutable diagnostics-sized table of named STRING, INT64, and BOOL columns"
+    },
+    {
+      "area": "main",
       "contract": "Connection",
       "status": "PARTIAL",
       "diagnosticId": "LBJ-main-connection",
@@ -1624,6 +1672,14 @@
       "diagnosticId": "LBJ-parser-arrow-direction",
       "ownership": [],
       "supportedScope": "Ladybug v0.21.1 native enum codes"
+    },
+    {
+      "area": "parser",
+      "contract": "Completions",
+      "status": "PARTIAL",
+      "diagnosticId": "LBJ-parser-completions",
+      "ownership": [],
+      "supportedScope": "keywords and node-label, relationship-type, or property identifier position that the Ladybug v0.21.1 grammar ATN accepts after the text before the cursor word; predicates taken as true"
     },
     {
       "area": "parser",

@@ -48,7 +48,7 @@ public final class Connection implements AutoCloseable {
   private final Database database;
   private final AtomicBoolean executing = new AtomicBoolean();
   private final AtomicReference<ExecutionContext> running = new AtomicReference<>();
-  private boolean closed;
+  private volatile boolean closed;
 
   Connection(Database database) {
     this.database = database;
@@ -236,6 +236,11 @@ public final class Connection implements AutoCloseable {
       Throwable failure = null;
       CollectedTable rows = null;
       running.set(context);
+      // Pairs with close(): it writes closed and then reads running, while this writes running and
+      // then reads closed, so a close racing this start is observed by at least one side.
+      if (closed) {
+        context.cancel();
+      }
       try {
         database.executionStarted(context);
         rows = new QueryProcessor(database.scheduler()).execute(statement.plan(), context);
@@ -359,10 +364,14 @@ public final class Connection implements AutoCloseable {
     }
   }
 
-  /** Closes the session; the database stays open. Idempotent. */
+  /**
+   * Closes the session and cancels its running execution, including one that has entered {@link
+   * #execute} but not yet started its operators; it fails with the stable cancellation diagnostic.
+   * Never waits. The database stays open. Idempotent; callable from any thread.
+   */
   @Override
   public void close() {
-    interrupt();
     closed = true;
+    interrupt();
   }
 }

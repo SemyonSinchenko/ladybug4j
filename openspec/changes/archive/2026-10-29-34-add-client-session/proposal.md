@@ -13,25 +13,34 @@ data path and gives the boundary one place to validate inputs.
 
 - **`ClientSession`** in a `client` package of `main`. It is primitive-in and
   Arrow-out:
-  - `long execute(String query, long paramsArrowStreamAddress)`, returning a result
-    handle;
+  - `static ClientSession open(String databasePath)`, which owns its database, and
+    `static ClientSession over(Database database)`, which borrows one;
+  - `long prepare(String query, long paramsArrowStreamAddress)`, which returns a
+    result handle at once; a non-zero parameter address fails as unsupported until
+    the binder binds parameters and change 35 imports Arrow;
+  - `void run(long resultHandle)`, which executes the prepared query on the caller's
+    thread, bounded by the query timeout, so another thread already holds the handle
+    it can cancel;
   - `void exportStream(long resultHandle, long arrowArrayStreamAddress)`, a stub
     until change 35;
   - `void cancel(long resultHandle)` and `void closeResult(long resultHandle)`;
   - `catalog()`, `completions(String text, int cursor)`,
     `explain(String query, int mode)`, `profile(long resultHandle)` and
     `memoryStatus()`. In this change they return Java-side tables; change 35
-    switches them to Arrow export.
+    switches them to Arrow export. `explain` modes are the physical plan and the
+    code generation report, the two explanations that exist today.
 - **Handles:** opaque `long` values checked against a session table with a generation
   number. A stale, foreign or closed handle fails with a stable diagnostic and never
   causes undefined behavior.
 - **Errors:** only `ClientException` crosses, carrying a stable code, a message and a
   source span.
-- **Threading:** methods are thread-safe, `cancel` works from any thread, and every
-  blocking call has a finite timeout.
+- **Threading:** methods are thread-safe, `cancel` works from any thread, also
+  before `run` starts and while it runs, and every blocking call has a finite
+  timeout. `Connection.close()` is fixed so that it also cancels an execution that
+  has entered `execute` but not yet started its operators.
 - **Lifetime:** closing a session cancels and closes its results, except results
   already exported, which stay valid until released.
-- **Completions** use ANTLR expected tokens at the cursor plus catalog names.
+- **Completions** use the tokens the grammar's ATN accepts at the cursor, plus catalog names.
 - **Tests:** handle validation, error mapping, cross-thread cancellation, close
   ordering, and concurrent sessions.
 
@@ -50,3 +59,5 @@ None.
 ## Impact
 
 Adds the only foreign-facing entry point. `Database`/`Connection` remain the Java API.
+The parser gains a completion helper that walks the generated parser's ATN.
+`support-matrix.json` gains the client-session entries.

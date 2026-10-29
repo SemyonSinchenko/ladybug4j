@@ -7,12 +7,14 @@ import static io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry.pl
 import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat.CapabilityLevel;
 import io.github.semyonsinchenko.ladybug4j.common.support.StateOwnership;
 import io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 
 /**
  * The {@code main} contract catalog: exactly one support entry for every public contract type of
- * this module, including the launcher and the registry/matrix infrastructure.
+ * this module, including the launcher, the registry/matrix infrastructure, and the client facade,
+ * plus the client facade's placeholders.
  */
 public final class MainContracts {
 
@@ -137,10 +139,58 @@ public final class MainContracts {
               + "for the life of the storage handles only after a whole call succeeds; a "
               + "bounded lock wait, and no lease, pin, or buffer after collection");
 
+  /** The foreign-facing client facade. */
+  public static final SupportEntry CLIENT_SESSION =
+      partial(
+          "main",
+          "ClientSession",
+          "LBJ-main-client-session",
+          Set.of(StateOwnership.EXECUTION_GLOBAL),
+          "primitive-in facade over an owned or borrowed database: opaque generation-safe"
+              + " handles, prepare, run on the caller's thread, cancel from any thread, close"
+              + " ordering, catalog, completions, explain, profile, and memory-status tables;"
+              + " parameters and Arrow export are placeholders");
+
+  /** The single exception type of the client facade. */
+  public static final SupportEntry CLIENT_EXCEPTION =
+      implemented(
+          "main",
+          "ClientException",
+          "LBJ-main-client-exception",
+          Set.of(),
+          "stable code, message, and code-point span on the original query; no cause");
+
+  /** The stable codes of the client facade's own errors. */
+  public static final SupportEntry CLIENT_ERROR_CODES =
+      implemented(
+          "main",
+          "ClientErrorCodes",
+          "LBJ-main-client-error-codes",
+          Set.of(),
+          "parser, binder, open, invalid, foreign, and stale handle, session closed, invalid state,"
+              + " invalid argument, timeout, and internal codes");
+
+  /** The heap table returned by the client facade. */
+  public static final SupportEntry CLIENT_TABLE =
+      implemented(
+          "main",
+          "ClientTable",
+          "LBJ-main-client-table",
+          Set.of(),
+          "immutable diagnostics-sized table of named STRING, INT64, and BOOL columns");
+
+  /** Query parameters through the client facade. */
+  public static final SupportEntry CLIENT_PARAMETERS =
+      placeholder("main", "ClientParameters", "LBJ-main-client-parameters");
+
+  /** Arrow C stream export of a client result. */
+  public static final SupportEntry CLIENT_EXPORT =
+      placeholder("main", "ClientExport", "LBJ-main-client-export");
+
   private MainContracts() {}
 
-  /** Every {@code main} support entry in catalog order. */
-  public static List<SupportEntry> all() {
+  /** One entry per public contract type of the {@code main} packages, in catalog order. */
+  public static List<SupportEntry> contracts() {
     return List.of(
         DATABASE,
         DATABASE_OPTIONS,
@@ -153,6 +203,18 @@ public final class MainContracts {
         STARTUP_VALIDATOR,
         LADYBUG_SUPPORT_REGISTRY,
         SUPPORT_MATRIX,
-        PLANNER_STATISTICS_COLLECTOR);
+        PLANNER_STATISTICS_COLLECTOR,
+        CLIENT_SESSION,
+        CLIENT_EXCEPTION,
+        CLIENT_ERROR_CODES,
+        CLIENT_TABLE);
+  }
+
+  /** Every {@code main} support entry: the contracts, then the client placeholders. */
+  public static List<SupportEntry> all() {
+    List<SupportEntry> entries = new ArrayList<>(contracts());
+    entries.add(CLIENT_PARAMETERS);
+    entries.add(CLIENT_EXPORT);
+    return List.copyOf(entries);
   }
 }

@@ -1,0 +1,574 @@
+package io.github.semyonsinchenko.ladybug4j.main.client;
+
+import io.github.semyonsinchenko.ladybug4j.common.support.Placeholder;
+import io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry;
+import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
+import io.github.semyonsinchenko.ladybug4j.main.Connection;
+import io.github.semyonsinchenko.ladybug4j.main.Database;
+import io.github.semyonsinchenko.ladybug4j.main.MainContracts;
+import io.github.semyonsinchenko.ladybug4j.main.PreparedStatement;
+import io.github.semyonsinchenko.ladybug4j.main.QueryResult;
+import io.github.semyonsinchenko.ladybug4j.parser.Completions;
+import io.github.semyonsinchenko.ladybug4j.parser.Parser;
+import io.github.semyonsinchenko.ladybug4j.processor.QueryExecutionException;
+import java.nio.file.InvalidPathException;
+import java.nio.file.Path;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
+
+/**
+ * The single facade for foreign in-process callers such as the Python package and its TUI. Its
+ * methods take primitives and strings and return opaque handles, {@link ClientTable}s, or nothing;
+ * every failure is a {@link ClientException}, except a JVM {@link VirtualMachineError}, which
+ * propagates unchanged.
+ *
+ * <p>Native counterpart: {@code src/include/c_api} plays the same role for native callers.
+ *
+ * <p>Handles: a handle is an opaque non-zero {@code long}, {@code (sessionId << 40) | sequence},
+ * where the session ID is unique in the process and the sequence is never reused within the
+ * session, so a closed handle can never be confused with a later one. Every handle-taking call
+ * distinguishes a never-issued, a foreign, and a closed handle with its own code.
+ *
+ * <p>Threading: every method is thread-safe. {@link #run} executes on the calling thread, bounded
+ * by the database's query timeout; {@link #cancel} works from any thread, before or during the run,
+ * and never waits. Handle states change only by compare-and-set, so no lock is held across an
+ * execution. Every wait is bounded by the database's join timeout.
+ *
+ * <p>Lifetime: a session from {@link #open} owns its database and closes it last; a session from
+ * {@link #over} borrows it. Each handle owns one {@link Connection} and, after a successful run,
+ * one {@link QueryResult} whose bytes are held in {@code CLIENT_RESULTS} until the handle closes.
+ * Closing the session cancels and closes every handle.
+ */
+public final class ClientSession implements AutoCloseable {
+
+  private static final int SEQUENCE_BITS = 40;
+  private static final long SEQUENCE_MASK = (1L << SEQUENCE_BITS) - 1;
+  private static final long MAX_SESSION_ID = (1L << 23) - 1;
+
+  /**
+   * The only static state: a process-wide identity counter, so that a handle of one session never
+   * resolves in another. It carries no data and no ownership.
+   */
+  private static final AtomicLong SESSION_IDS = new AtomicLong();
+
+  private final long sessionId;
+  private final Database database;
+  private final boolean ownsDatabase;
+  private final AtomicLong sequences = new AtomicLong();
+  private final ConcurrentHashMap<Long, Entry> entries = new ConcurrentHashMap<>();
+  private final AtomicBoolean closing = new AtomicBoolean();
+  private volatile boolean closed;
+
+  private ClientSession(long sessionId, Database database, boolean ownsDatabase) {
+    this.sessionId = sessionId;
+    this.database = database;
+    this.ownsDatabase = ownsDatabase;
+  }
+
+  /**
+   * Opens the database at {@code databasePath} read-only with the default options; the session owns
+   * it.
+   *
+   * @throws ClientException {@link ClientErrorCodes#OPEN} for a pending WAL or shadow artifact or
+   *     an unsupported or malformed file; nothing stays open
+   */
+  public static ClientSession open(String databasePath) {
+    if (databasePath == null) {
+      throw new ClientException(ClientErrorCodes.INVALID_ARGUMENT, "database path is null");
+    }
+    Path path;
+    try {
+      path = Path.of(databasePath);
+    } catch (InvalidPathException invalid) {
+      throw new ClientException(ClientErrorCodes.INVALID_ARGUMENT, invalid.getMessage());
+    }
+    Database database;
+    try {
+      database = Database.open(path);
+    } catch (Throwable failure) {
+      throw ClientErrors.mapOpen(failure);
+    }
+    try {
+      return new ClientSession(nextSessionId(), database, true);
+    } catch (Throwable failure) {
+      try {
+        database.close();
+      } catch (RuntimeException closeFailure) {
+        failure.addSuppressed(closeFailure);
+      }
+      throw ClientErrors.map(failure);
+    }
+  }
+
+  /** A session over the open {@code database}, which it borrows and never closes. */
+  public static ClientSession over(Database database) {
+    if (database == null) {
+      throw new ClientException(ClientErrorCodes.INVALID_ARGUMENT, "database is null");
+    }
+    return new ClientSession(nextSessionId(), database, false);
+  }
+
+  private static long nextSessionId() {
+    long id = SESSION_IDS.incrementAndGet();
+    if (id > MAX_SESSION_ID) {
+      throw new ClientException(
+          ClientErrorCodes.INTERNAL, "client session identifiers are exhausted");
+    }
+    return id;
+  }
+
+  /**
+   * Parses, binds, plans, optimizes, maps, and lowers {@code query} on the calling thread and
+   * returns a handle in the prepared state; nothing runs until {@link #run}. A failed preparation
+   * creates no handle.
+   *
+   * @param paramsArrowStreamAddress zero for no parameters; any other value fails with {@code
+   *     LBJ-main-client-parameters} before parsing and is never dereferenced
+   */
+  public long prepare(String query, long paramsArrowStreamAddress) {
+    requireOpen();
+    if (paramsArrowStreamAddress != 0) {
+      throw unsupported(
+          MainContracts.CLIENT_PARAMETERS,
+          "query parameters need parameter binding and Arrow import");
+    }
+    if (query == null) {
+      throw new ClientException(ClientErrorCodes.INVALID_ARGUMENT, "query is null");
+    }
+    Connection connection = null;
+    try {
+      connection = database.connect();
+      PreparedStatement statement = connection.prepare(query);
+      long sequence = sequences.incrementAndGet();
+      if (sequence > SEQUENCE_MASK) {
+        throw new ClientException(
+            ClientErrorCodes.INTERNAL, "client handle sequence of session is exhausted");
+      }
+      Entry entry = new Entry((sessionId << SEQUENCE_BITS) | sequence, connection, statement);
+      entries.put(entry.handle, entry);
+      // Pairs with close(): it writes closed and then reads the table, while this writes the table
+      // and then reads closed, so at least one side closes the entry.
+      if (closed) {
+        closeEntry(entry, deadline());
+        throw sessionClosed();
+      }
+      return entry.handle;
+    } catch (Throwable failure) {
+      if (connection != null) {
+        connection.close();
+      }
+      // A close during the prepare may close an owned database under it; that failure is the close.
+      if (closed && !(failure instanceof VirtualMachineError)) {
+        throw sessionClosed();
+      }
+      throw ClientErrors.map(failure);
+    }
+  }
+
+  /**
+   * Executes the prepared query of {@code resultHandle} on the calling thread, bounded by the
+   * database's query timeout, and returns once its rows are held by the handle. A handle runs at
+   * most once.
+   *
+   * @throws ClientException {@link ClientErrorCodes#INVALID_STATE} for a handle that ran or is
+   *     running; the cancellation diagnostic {@link QueryExecutionException#CANCELLED} when the
+   *     handle was cancelled or closed before or during the run; the execution's stable diagnostic
+   *     when the run failed, leaving the handle failed and holding no result bytes
+   */
+  public void run(long resultHandle) {
+    Entry entry = resolve(resultHandle);
+    if (!entry.state.compareAndSet(State.PREPARED, State.RUNNING)) {
+      State state = entry.state.get();
+      throw switch (state) {
+        case CANCELLED -> cancelled(resultHandle);
+        case CLOSED -> stale(resultHandle);
+        case PREPARED, RUNNING, SUCCEEDED, FAILED ->
+            new ClientException(
+                ClientErrorCodes.INVALID_STATE,
+                "handle " + resultHandle + " is " + state + " and cannot run");
+      };
+    }
+    try {
+      runClaimed(entry);
+    } finally {
+      entry.finished.countDown();
+    }
+  }
+
+  /** {@link #run} after this thread moved the entry from prepared to running. */
+  private void runClaimed(Entry entry) {
+    QueryResult result;
+    try {
+      result = entry.connection.execute(entry.statement);
+    } catch (Throwable failure) {
+      // A cancel closes the connection, so any failure after a cancel request is the cancellation.
+      boolean cancelRequested = entry.cancelRequested;
+      entry.state.compareAndSet(State.RUNNING, cancelRequested ? State.CANCELLED : State.FAILED);
+      if (failure instanceof VirtualMachineError error) {
+        throw error;
+      }
+      throw cancelRequested ? cancelled(entry.handle) : ClientErrors.map(failure);
+    }
+    entry.result = result;
+    if (!entry.state.compareAndSet(State.RUNNING, State.SUCCEEDED)) {
+      // The handle closed during the run; the closer saw RUNNING, so the result is released here.
+      result.close();
+      throw cancelled(entry.handle);
+    }
+    // A cancel that saw RUNNING writes cancelRequested; this wrote SUCCEEDED and now reads it. So
+    // the
+    // run either sees that cancel and honors it, or had already succeeded before the cancel took
+    // effect. A cancel that saw SUCCEEDED writes nothing and leaves the result alone.
+    if (entry.cancelRequested && entry.state.compareAndSet(State.SUCCEEDED, State.CANCELLED)) {
+      result.close();
+      throw cancelled(entry.handle);
+    }
+  }
+
+  /**
+   * Requests cancellation of {@code resultHandle} from any thread without waiting. A prepared
+   * handle becomes cancelled and its run fails with the cancellation diagnostic; a running one
+   * stops, including an execution that has not yet started its operators; a succeeded, failed, or
+   * cancelled handle is left as is.
+   */
+  public void cancel(long resultHandle) {
+    Entry entry = resolve(resultHandle);
+    while (true) {
+      State state = entry.state.get();
+      switch (state) {
+        case PREPARED -> {
+          entry.cancelRequested = true;
+          if (entry.state.compareAndSet(State.PREPARED, State.CANCELLED)) {
+            return;
+          }
+        }
+        case RUNNING -> {
+          // Written before the connection closes, so the run maps the failure it causes.
+          entry.cancelRequested = true;
+          entry.connection.close();
+          return;
+        }
+        case SUCCEEDED, FAILED, CANCELLED, CLOSED -> {
+          return;
+        }
+      }
+    }
+  }
+
+  /**
+   * Closes {@code resultHandle}: cancels a running execution and waits for it to stop within the
+   * join timeout, releases the result bytes exactly once, and removes the handle.
+   *
+   * @throws ClientException {@link ClientErrorCodes#TIMEOUT} if the run did not stop in time; the
+   *     handle is still removed, and the run releases its result itself when it ends
+   */
+  public void closeResult(long resultHandle) {
+    closeEntry(resolve(resultHandle), deadline());
+  }
+
+  /**
+   * Validates {@code resultHandle} and fails: Arrow export is a placeholder. The address is never
+   * read or written, and the handle is unchanged.
+   *
+   * @throws ClientException {@code LBJ-main-client-export}, or a handle error
+   */
+  public void exportStream(long resultHandle, long arrowArrayStreamAddress) {
+    resolve(resultHandle);
+    throw unsupported(MainContracts.CLIENT_EXPORT, "Arrow C stream export is not implemented");
+  }
+
+  /**
+   * One row per property of every node and relationship table: {@code table}, {@code kind} ({@code
+   * NODE} or {@code REL}), {@code property}, {@code type}, {@code support} ({@code SUPPORTED} or
+   * {@code UNSUPPORTED} values), {@code primary_key}, and {@code index_mode}, the current access
+   * mode of an index on the property or null. Ordered by native catalog set order, then property
+   * order.
+   */
+  public ClientTable catalog() {
+    requireOpen();
+    try {
+      return ClientTables.catalog(database);
+    } catch (Throwable failure) {
+      throw ClientErrors.map(failure);
+    }
+  }
+
+  /**
+   * Candidates for the word that ends at code-point offset {@code cursor} of {@code text}: {@code
+   * candidate}, {@code kind} ({@code KEYWORD}, {@code LABEL}, {@code REL_TYPE}, or {@code
+   * PROPERTY}), and {@code replace_start}, the code-point offset where the word starts. Grammar
+   * keywords and, where the grammar accepts an identifier, catalog names that start with the word,
+   * case-insensitively, ordered by kind, then name. Malformed text never fails.
+   *
+   * @throws ClientException {@link ClientErrorCodes#INVALID_ARGUMENT} for a cursor outside the text
+   */
+  public ClientTable completions(String text, int cursor) {
+    requireOpen();
+    if (text == null) {
+      throw new ClientException(ClientErrorCodes.INVALID_ARGUMENT, "text is null");
+    }
+    if (cursor < 0 || cursor > text.codePointCount(0, text.length())) {
+      throw new ClientException(
+          ClientErrorCodes.INVALID_ARGUMENT,
+          "cursor "
+              + cursor
+              + " is outside the text of "
+              + text.codePointCount(0, text.length())
+              + " code points");
+    }
+    try {
+      Completions completions = Parser.completions(text, cursor);
+      String word =
+          text.substring(
+              text.offsetByCodePoints(0, completions.replaceStart()),
+              text.offsetByCodePoints(0, cursor));
+      return ClientTables.completions(database, completions, word);
+    } catch (Throwable failure) {
+      throw ClientErrors.map(failure);
+    }
+  }
+
+  /**
+   * Prepares {@code query} without executing it and returns its explanation as {@code line} rows:
+   * mode {@code 0} is the physical plan, mode {@code 1} the code generation report.
+   *
+   * @throws ClientException {@link ClientErrorCodes#INVALID_ARGUMENT} for any other mode, or a
+   *     preparation failure as for {@link #prepare}
+   */
+  public ClientTable explain(String query, int mode) {
+    requireOpen();
+    if (mode != 0 && mode != 1) {
+      throw new ClientException(
+          ClientErrorCodes.INVALID_ARGUMENT, "explain mode " + mode + " is not 0 or 1");
+    }
+    if (query == null) {
+      throw new ClientException(ClientErrorCodes.INVALID_ARGUMENT, "query is null");
+    }
+    try (Connection connection = database.connect()) {
+      PreparedStatement statement = connection.prepare(query);
+      return ClientTables.lines(mode == 0 ? statement.explain() : statement.explainCodegen());
+    } catch (Throwable failure) {
+      throw ClientErrors.map(failure);
+    }
+  }
+
+  /**
+   * The execution profile of a succeeded handle: {@code pipeline}, {@code operator}, {@code
+   * operator_name}, {@code metric}, and {@code value}. Per pipeline, its own metrics come first
+   * with operator {@code -1} and a null name, then every metric of each of its operators.
+   *
+   * @throws ClientException {@link ClientErrorCodes#INVALID_STATE} if the handle has not succeeded
+   */
+  public ClientTable profile(long resultHandle) {
+    Entry entry = resolve(resultHandle);
+    State state = entry.state.get();
+    if (state != State.SUCCEEDED) {
+      throw new ClientException(
+          ClientErrorCodes.INVALID_STATE,
+          "handle " + resultHandle + " is " + state + " and has no profile");
+    }
+    try {
+      return ClientTables.profile(entry.statement.plan(), entry.result.profile());
+    } catch (Throwable failure) {
+      throw ClientErrors.map(failure);
+    }
+  }
+
+  /**
+   * The database memory status: {@code section} ({@code BUDGET}, {@code POOL}, or {@code HOLDER}),
+   * {@code name}, {@code pool} (null for the budget), {@code metric}, and {@code value}. Never
+   * blocks reservations or releases.
+   */
+  public ClientTable memoryStatus() {
+    requireOpen();
+    try {
+      return ClientTables.memoryStatus(database.memoryStatus());
+    } catch (Throwable failure) {
+      throw ClientErrors.map(failure);
+    }
+  }
+
+  /**
+   * Closes the session; idempotent. Every later call fails with {@link
+   * ClientErrorCodes#SESSION_CLOSED}. Every handle is closed as by {@link #closeResult}, with one
+   * shared join-timeout deadline, and then an owned database is closed.
+   *
+   * @throws ClientException {@link ClientErrorCodes#TIMEOUT} if a run did not stop in time, or the
+   *     mapped failure of closing an owned database
+   */
+  @Override
+  public void close() {
+    if (!closing.compareAndSet(false, true)) {
+      return;
+    }
+    closed = true;
+    long deadline = deadline();
+    ClientException failure = null;
+    for (Entry entry : entries.values()) {
+      try {
+        closeEntry(entry, deadline);
+      } catch (ClientException entryFailure) {
+        failure = failure == null ? entryFailure : failure;
+      }
+    }
+    if (ownsDatabase) {
+      try {
+        database.close();
+      } catch (Throwable databaseFailure) {
+        failure = failure == null ? ClientErrors.map(databaseFailure) : failure;
+      }
+    }
+    if (failure != null) {
+      throw failure;
+    }
+  }
+
+  /**
+   * Moves {@code entry} to closed, removes it, and closes its connection, which cancels a running
+   * execution. The thread that moves it out of a state that holds the result releases the result.
+   */
+  private void closeEntry(Entry entry, long deadlineNanos) {
+    // A close is a cancel for a run: one that claimed the handle but has not yet entered execute
+    // fails on the closed connection, and that failure must map to the cancellation diagnostic.
+    entry.cancelRequested = true;
+    State previous = entry.state.getAndSet(State.CLOSED);
+    entries.remove(entry.handle, entry);
+    entry.connection.close();
+    switch (previous) {
+      case SUCCEEDED -> entry.result.close();
+      case RUNNING -> {
+        if (!awaitFinished(entry, deadlineNanos)) {
+          throw new ClientException(
+              ClientErrorCodes.TIMEOUT,
+              "the run of handle "
+                  + entry.handle
+                  + " did not stop within "
+                  + database.options().execution().joinTimeout()
+                  + "; it releases its result when it ends");
+        }
+      }
+      case PREPARED, FAILED, CANCELLED, CLOSED -> {}
+    }
+  }
+
+  private static boolean awaitFinished(Entry entry, long deadlineNanos) {
+    long remaining = deadlineNanos - System.nanoTime();
+    try {
+      return entry.finished.await(Math.max(0, remaining), TimeUnit.NANOSECONDS);
+    } catch (InterruptedException interrupted) {
+      Thread.currentThread().interrupt();
+      return false;
+    }
+  }
+
+  private long deadline() {
+    return System.nanoTime() + database.options().execution().joinTimeout().toNanos();
+  }
+
+  /** The number of handles in the table; for tests in this package. */
+  int openHandleCount() {
+    return entries.size();
+  }
+
+  /** The owned or borrowed database; for tests in this package. */
+  Database database() {
+    return database;
+  }
+
+  /** The entry of {@code handle}, or the client error classifying it. */
+  private Entry resolve(long handle) {
+    requireOpen();
+    if (handle <= 0) {
+      throw invalid(handle);
+    }
+    long owner = handle >>> SEQUENCE_BITS;
+    long sequence = handle & SEQUENCE_MASK;
+    if (owner != sessionId) {
+      if (owner == 0 || owner > SESSION_IDS.get()) {
+        throw invalid(handle);
+      }
+      throw new ClientException(
+          ClientErrorCodes.FOREIGN_HANDLE, "handle " + handle + " belongs to another session");
+    }
+    if (sequence == 0 || sequence > sequences.get()) {
+      throw invalid(handle);
+    }
+    Entry entry = entries.get(handle);
+    if (entry == null) {
+      throw stale(handle);
+    }
+    return entry;
+  }
+
+  private void requireOpen() {
+    if (closed) {
+      throw sessionClosed();
+    }
+  }
+
+  /** The client error of the placeholder {@code entry}. */
+  private static ClientException unsupported(SupportEntry entry, String detail) {
+    try {
+      throw Placeholder.fail(entry, detail);
+    } catch (UnsupportedFeatureException failure) {
+      return ClientErrors.map(failure);
+    }
+  }
+
+  private static ClientException sessionClosed() {
+    return new ClientException(ClientErrorCodes.SESSION_CLOSED, "the client session is closed");
+  }
+
+  private static ClientException invalid(long handle) {
+    return new ClientException(
+        ClientErrorCodes.INVALID_HANDLE, "handle " + handle + " was never issued");
+  }
+
+  private static ClientException stale(long handle) {
+    return new ClientException(
+        ClientErrorCodes.STALE_HANDLE, "handle " + handle + " was already closed");
+  }
+
+  private static ClientException cancelled(long handle) {
+    return new ClientException(
+        QueryExecutionException.CANCELLED,
+        QueryExecutionException.CANCELLED + ": the run of handle " + handle + " was cancelled");
+  }
+
+  /** The lifecycle of one handle; every transition is a compare-and-set or a final get-and-set. */
+  private enum State {
+    PREPARED,
+    RUNNING,
+    SUCCEEDED,
+    FAILED,
+    CANCELLED,
+    CLOSED
+  }
+
+  /** One handle: its connection, its prepared statement, its state, and its result once run. */
+  private static final class Entry {
+
+    final long handle;
+    final Connection connection;
+    final PreparedStatement statement;
+    final AtomicReference<State> state = new AtomicReference<>(State.PREPARED);
+
+    /** Counted down when a claimed run ends, whatever its outcome. */
+    final CountDownLatch finished = new CountDownLatch(1);
+
+    volatile boolean cancelRequested;
+
+    /** Written by the run before it publishes {@link State#SUCCEEDED}. */
+    volatile QueryResult result;
+
+    Entry(long handle, Connection connection, PreparedStatement statement) {
+      this.handle = handle;
+      this.connection = connection;
+      this.statement = statement;
+    }
+  }
+}

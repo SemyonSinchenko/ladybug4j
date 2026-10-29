@@ -99,6 +99,7 @@ class OwnershipMetadataTest {
           owns("LBJ-function-string-kernel-policy", IMMUTABLE_PLAN),
           owns("LBJ-graph-graph-entry", IMMUTABLE_PLAN),
           owns("LBJ-graph-path", BATCH_LOCAL),
+          owns("LBJ-main-client-session", EXECUTION_GLOBAL),
           owns("LBJ-main-connection", EXECUTION_GLOBAL),
           owns("LBJ-main-database", EXECUTION_GLOBAL, DURABLE),
           owns("LBJ-main-ddl-execution", DURABLE),

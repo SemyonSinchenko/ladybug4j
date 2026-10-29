@@ -1,0 +1,897 @@
+package io.github.semyonsinchenko.ladybug4j.main.client;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryManager;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryPool;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryStatus;
+import io.github.semyonsinchenko.ladybug4j.main.Connection;
+import io.github.semyonsinchenko.ladybug4j.main.Database;
+import io.github.semyonsinchenko.ladybug4j.main.PreparedStatement;
+import io.github.semyonsinchenko.ladybug4j.main.QueryResult;
+import io.github.semyonsinchenko.ladybug4j.main.TestDatabases;
+import io.github.semyonsinchenko.ladybug4j.processor.PhysicalOperator;
+import io.github.semyonsinchenko.ladybug4j.processor.Pipeline;
+import io.github.semyonsinchenko.ladybug4j.processor.QueryExecutionException;
+import io.github.semyonsinchenko.ladybug4j.storage.IndexDescriptor;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.SplittableRandom;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.function.Executable;
+import org.junit.jupiter.api.io.TempDir;
+
+/**
+ * The client session over committed fixture databases: handle validation, prepare, run, cancel from
+ * other threads, close ordering, concurrent sessions, and the session tables. Every test that runs
+ * a query checks that {@code CLIENT_RESULTS} drains to zero.
+ */
+class ClientSessionTest {
+
+  private static final long MIB = 1L << 20;
+  private static final String FILTER_QUERY =
+      "MATCH (p:Person) WHERE p.firstName = 'First001' RETURN p.ID, p.lastName";
+  private static final String BULK_QUERY = "MATCH (b:bulk) RETURN b.id";
+  private static final int BULK_ROWS = 131_080;
+
+  private static Database benchmark() {
+    return Database.open(
+        TestDatabases.benchmark(), TestDatabases.options(2, 1L << 30, Duration.ofSeconds(20)));
+  }
+
+  private static Database bulk() {
+    return Database.open(
+        TestDatabases.bulk(), TestDatabases.options(2, 1L << 30, Duration.ofSeconds(20)));
+  }
+
+  private static ClientException fails(String code, Executable call) {
+    ClientException failure = assertThrows(ClientException.class, call);
+    assertEquals(code, failure.code(), failure.getMessage());
+    return failure;
+  }
+
+  private static long clientResultBytes(Database database) {
+    return database.memoryStatus().pool(MemoryPool.CLIENT_RESULTS).currentBytes();
+  }
+
+  private static List<String> resultHolders(Database database) {
+    List<String> names = new ArrayList<>();
+    for (MemoryStatus.HolderStatus holder : database.memoryStatus().holders()) {
+      if (holder.pool() == MemoryPool.CLIENT_RESULTS) {
+        names.add(holder.name());
+      }
+    }
+    return names;
+  }
+
+  /** Waits until a query governor of {@code database} exists: an execution is admitted. */
+  private static boolean awaitQueryHolder(Database database, Future<?> run) {
+    while (!run.isDone()) {
+      for (MemoryStatus.HolderStatus holder : database.memoryStatus().holders()) {
+        if (holder.name().startsWith("query ")) {
+          return true;
+        }
+      }
+      Thread.onSpinWait();
+    }
+    return false;
+  }
+
+  /** The outcome of a run: null on success, else its client error. */
+  private static CompletableFuture<ClientException> runAsync(ClientSession session, long handle) {
+    return CompletableFuture.supplyAsync(
+        () -> {
+          try {
+            session.run(handle);
+            return null;
+          } catch (ClientException failure) {
+            return failure;
+          }
+        });
+  }
+
+  // Handles (task 3.1)
+
+  @Test
+  void neverIssuedForeignAndStaleHandlesHaveDistinctCodes() {
+    try (Database database = benchmark();
+        ClientSession session = ClientSession.over(database);
+        ClientSession other = ClientSession.over(database)) {
+      long handle = session.prepare(FILTER_QUERY, 0);
+      assertTrue(handle > 0);
+      for (long invalid : new long[] {0, -1, Long.MIN_VALUE, handle + 1, handle + (1L << 39)}) {
+        fails(ClientErrorCodes.INVALID_HANDLE, () -> session.run(invalid));
+      }
+      // A session ID that no session was issued is not foreign but never issued.
+      fails(ClientErrorCodes.INVALID_HANDLE, () -> session.cancel((1L << 62) | 1));
+      for (Consumer<Long> call :
+          List.<Consumer<Long>>of(other::run, other::cancel, other::closeResult, other::profile)) {
+        fails(ClientErrorCodes.FOREIGN_HANDLE, () -> call.accept(handle));
+      }
+      fails(ClientErrorCodes.FOREIGN_HANDLE, () -> other.exportStream(handle, 0));
+      // A value naming another issued session is foreign even if that session never issued it.
+      long otherHandle = other.prepare(FILTER_QUERY, 0);
+      long forged = (otherHandle & ~((1L << 40) - 1)) | 999_999;
+      fails(ClientErrorCodes.FOREIGN_HANDLE, () -> session.run(forged));
+      other.closeResult(otherHandle);
+      session.run(handle);
+      assertEquals(11, profileOutputRows(session, handle));
+      session.closeResult(handle);
+      for (Consumer<Long> call :
+          List.<Consumer<Long>>of(
+              session::run, session::cancel, session::closeResult, session::profile)) {
+        fails(ClientErrorCodes.STALE_HANDLE, () -> call.accept(handle));
+      }
+      fails(ClientErrorCodes.STALE_HANDLE, () -> session.exportStream(handle, 0));
+      long next = session.prepare(FILTER_QUERY, 0);
+      assertNotEquals(handle, next, "handles are never reused");
+      session.closeResult(next);
+      assertEquals(0, clientResultBytes(database));
+    }
+  }
+
+  /** The output rows of the plan's last operator. */
+  private static long profileOutputRows(ClientSession session, long handle) {
+    ClientTable profile = session.profile(handle);
+    long maxOperator = -1;
+    long rows = -1;
+    for (int row = 0; row < profile.rowCount(); row++) {
+      long operator = profile.column("operator").int64(row);
+      if (profile.column("metric").string(row).equals("output_rows") && operator > maxOperator) {
+        maxOperator = operator;
+        rows = profile.column("value").int64(row);
+      }
+    }
+    return rows;
+  }
+
+  // Prepare (task 3.2)
+
+  @Test
+  void aPreparedHandleHoldsNoResultBytesAndFailedPreparesCreateNoHandle() {
+    try (Database database = benchmark();
+        ClientSession session = ClientSession.over(database)) {
+      long first = session.prepare(FILTER_QUERY, 0);
+      assertEquals(0, clientResultBytes(database));
+      assertEquals(
+          0, database.memoryStatus().pool(MemoryPool.EXECUTION).highWaterBytes(), "nothing ran");
+
+      String query = "MATCH (p:Person) RETURN p.ID,";
+      ClientException syntax = fails(ClientErrorCodes.PARSER, () -> session.prepare(query, 0));
+      assertTrue(syntax.getMessage().startsWith("Parser exception: "), syntax.getMessage());
+      assertTrue(syntax.spanStart() >= 0 && syntax.spanEnd() >= syntax.spanStart());
+      assertTrue(syntax.spanEnd() <= query.codePointCount(0, query.length()));
+
+      ClientException parameters =
+          fails("LBJ-main-client-parameters", () -> session.prepare(FILTER_QUERY, 0xDEADBEEFL));
+      assertEquals(-1, parameters.spanStart());
+      // A parameter address fails before parsing: even malformed text reports the parameters.
+      fails("LBJ-main-client-parameters", () -> session.prepare("not cypher", 8));
+      fails(ClientErrorCodes.BINDER, () -> session.prepare("MATCH (x:Nope) RETURN x", 0));
+      fails(
+          "LBJ-processor-aggregate", () -> session.prepare("MATCH (p:Person) RETURN count(*)", 0));
+
+      assertEquals(1, session.openHandleCount(), "failed prepares leave no table entry");
+      long second = session.prepare(FILTER_QUERY, 0);
+      assertEquals(first + 1, second, "failed prepares consume no sequence number");
+      session.closeResult(first);
+      session.closeResult(second);
+      assertEquals(0, session.openHandleCount());
+    }
+  }
+
+  // Run (task 3.3)
+
+  @Test
+  @Timeout(60)
+  void aHandleRunsOnceAndHoldsItsResultUntilClosed() throws Exception {
+    try (Database database = bulk();
+        ClientSession session = ClientSession.over(database)) {
+      long handle = session.prepare(BULK_QUERY, 0);
+      session.run(handle);
+      List<String> holders = resultHolders(database);
+      assertEquals(1, holders.size(), holders.toString());
+      assertTrue(holders.getFirst().startsWith("result "));
+      long held = clientResultBytes(database);
+      assertTrue(held > 0);
+      fails(ClientErrorCodes.INVALID_STATE, () -> session.run(handle));
+      assertEquals(held, clientResultBytes(database), "the second run left the result as is");
+      assertEquals(BULK_ROWS, profileOutputRows(session, handle));
+
+      // A second thread running a handle that is running or ran is rejected; the first run wins.
+      long concurrent = session.prepare(BULK_QUERY, 0);
+      CompletableFuture<ClientException> firstRun = runAsync(session, concurrent);
+      CompletableFuture<ClientException> secondRun = runAsync(session, concurrent);
+      ClientException first = firstRun.get(30, TimeUnit.SECONDS);
+      ClientException second = secondRun.get(30, TimeUnit.SECONDS);
+      assertTrue(first == null ^ second == null, "exactly one run executes");
+      ClientException rejected = first == null ? second : first;
+      assertEquals(ClientErrorCodes.INVALID_STATE, rejected.code());
+      assertEquals(BULK_ROWS, profileOutputRows(session, concurrent));
+
+      session.closeResult(handle);
+      session.closeResult(concurrent);
+      assertEquals(0, clientResultBytes(database));
+      assertTrue(resultHolders(database).isEmpty());
+    }
+  }
+
+  @Test
+  @Timeout(60)
+  void anExecutionFailureLeavesAFailedHandleWithoutBytes() {
+    try (Database database =
+            Database.open(
+                TestDatabases.benchmark(),
+                TestDatabases.options(2, 256 * MIB, Duration.ofMillis(100)));
+        ClientSession session = ClientSession.over(database)) {
+      long handle = session.prepare(FILTER_QUERY, 0);
+      MemoryManager.Holder hog = TestDatabases.fillBudget(database, MIB);
+      try {
+        fails(QueryExecutionException.MEMORY_LIMIT, () -> session.run(handle));
+      } finally {
+        TestDatabases.release(database, hog);
+      }
+      assertEquals(0, clientResultBytes(database));
+      fails(ClientErrorCodes.INVALID_STATE, () -> session.run(handle));
+      fails(ClientErrorCodes.INVALID_STATE, () -> session.profile(handle));
+      session.cancel(handle);
+      assertEquals(1, session.openHandleCount(), "a failed handle still needs closing");
+      session.closeResult(handle);
+      assertEquals(0, session.openHandleCount());
+    }
+  }
+
+  // Cancel (task 3.4)
+
+  @Test
+  @Timeout(120)
+  void aCancelDuringARunStopsItWithinTheJoinTimeout() throws Exception {
+    try (Database database = bulk();
+        ClientSession session = ClientSession.over(database)) {
+      Duration joinTimeout = database.options().execution().joinTimeout();
+      boolean cancelledDuringRun = false;
+      for (int attempt = 0; attempt < 200 && !cancelledDuringRun; attempt++) {
+        long handle = session.prepare(BULK_QUERY, 0);
+        CompletableFuture<ClientException> outcome = runAsync(session, handle);
+        boolean running = awaitQueryHolder(database, outcome);
+        long cancelStart = System.nanoTime();
+        session.cancel(handle);
+        long cancelNanos = System.nanoTime() - cancelStart;
+        ClientException failure = outcome.get(joinTimeout.toSeconds() + 10, TimeUnit.SECONDS);
+        if (failure != null) {
+          assertEquals(QueryExecutionException.CANCELLED, failure.code(), failure.getMessage());
+          assertTrue(System.nanoTime() - cancelStart < joinTimeout.toNanos());
+          assertTrue(cancelNanos < TimeUnit.SECONDS.toNanos(1), "cancel never waits for the run");
+          fails(ClientErrorCodes.INVALID_STATE, () -> session.profile(handle));
+          cancelledDuringRun = running;
+        }
+        session.closeResult(handle);
+        assertEquals(0, clientResultBytes(database));
+      }
+      assertTrue(cancelledDuringRun, "no cancel landed during a run");
+    }
+  }
+
+  @Test
+  void aCancelBeforeRunFailsTheRunWithoutRunningOperators() {
+    try (Database database = benchmark();
+        ClientSession session = ClientSession.over(database)) {
+      long handle = session.prepare(FILTER_QUERY, 0);
+      session.cancel(handle);
+      session.cancel(handle);
+      fails(QueryExecutionException.CANCELLED, () -> session.run(handle));
+      fails(QueryExecutionException.CANCELLED, () -> session.run(handle));
+      MemoryStatus status = database.memoryStatus();
+      assertEquals(0, status.pool(MemoryPool.EXECUTION).highWaterBytes(), "no query was admitted");
+      assertEquals(0, status.pool(MemoryPool.CLIENT_RESULTS).highWaterBytes());
+      session.closeResult(handle);
+    }
+  }
+
+  @Test
+  @Timeout(120)
+  void aCancelRacingTheStartOfARunIsNeverLost() throws Exception {
+    SplittableRandom random = new SplittableRandom(0x34CA7CE1L);
+    int cancelled = 0;
+    try (Database database = bulk();
+        ClientSession session = ClientSession.over(database)) {
+      for (int iteration = 0; iteration < 150; iteration++) {
+        long handle = session.prepare(BULK_QUERY, 0);
+        CountDownLatch start = new CountDownLatch(1);
+        int spins = random.nextInt(50_000);
+        CompletableFuture<ClientException> outcome =
+            CompletableFuture.supplyAsync(
+                () -> {
+                  start.countDown();
+                  try {
+                    session.run(handle);
+                    return null;
+                  } catch (ClientException failure) {
+                    return failure;
+                  }
+                });
+        assertTrue(start.await(10, TimeUnit.SECONDS));
+        for (int spin = 0; spin < spins; spin++) {
+          Thread.onSpinWait();
+        }
+        session.cancel(handle);
+        ClientException failure = outcome.get(40, TimeUnit.SECONDS);
+        if (failure == null) {
+          // Completed before the cancel took effect: the result stays readable.
+          assertEquals(BULK_ROWS, profileOutputRows(session, handle));
+        } else {
+          assertEquals(QueryExecutionException.CANCELLED, failure.code(), failure.getMessage());
+          fails(ClientErrorCodes.INVALID_STATE, () -> session.profile(handle));
+          cancelled++;
+        }
+        session.closeResult(handle);
+        assertEquals(0, clientResultBytes(database));
+      }
+    }
+    assertTrue(cancelled > 0, "some cancels landed before the run ended");
+  }
+
+  @Test
+  @Timeout(120)
+  void aCloseRacingTheStartOfARunFailsItAsCancelled() throws Exception {
+    SplittableRandom random = new SplittableRandom(0x34C105E5L);
+    int cancelled = 0;
+    try (Database database = bulk();
+        ClientSession session = ClientSession.over(database)) {
+      for (int iteration = 0; iteration < 150; iteration++) {
+        long handle = session.prepare(BULK_QUERY, 0);
+        CountDownLatch start = new CountDownLatch(1);
+        int spins = random.nextInt(50_000);
+        CompletableFuture<ClientException> outcome =
+            CompletableFuture.supplyAsync(
+                () -> {
+                  start.countDown();
+                  try {
+                    session.run(handle);
+                    return null;
+                  } catch (ClientException failure) {
+                    return failure;
+                  }
+                });
+        assertTrue(start.await(10, TimeUnit.SECONDS));
+        for (int spin = 0; spin < spins; spin++) {
+          Thread.onSpinWait();
+        }
+        session.closeResult(handle);
+        ClientException failure = outcome.get(40, TimeUnit.SECONDS);
+        if (failure != null) {
+          // A close before the run resolved or claimed the handle makes it stale; any later close,
+          // including one before the claimed run entered execute, is a cancellation.
+          if (!failure.code().equals(ClientErrorCodes.STALE_HANDLE)) {
+            assertEquals(QueryExecutionException.CANCELLED, failure.code(), failure.getMessage());
+            cancelled++;
+          }
+        }
+        assertEquals(0, clientResultBytes(database));
+      }
+      assertTrue(resultHolders(database).isEmpty());
+    }
+    assertTrue(cancelled > 0, "some closes landed during a run");
+  }
+
+  @Test
+  void aCancelAfterSuccessKeepsTheResult() {
+    try (Database database = benchmark();
+        ClientSession session = ClientSession.over(database)) {
+      long handle = session.prepare(FILTER_QUERY, 0);
+      session.run(handle);
+      long held = clientResultBytes(database);
+      session.cancel(handle);
+      assertEquals(held, clientResultBytes(database));
+      assertEquals(11, profileOutputRows(session, handle));
+      session.closeResult(handle);
+      assertEquals(0, clientResultBytes(database));
+    }
+  }
+
+  // Close ordering (task 3.5)
+
+  @Test
+  @Timeout(120)
+  void aCloseWhileRunningCancelsTheRunAndReturnsAfterItStopped() throws Exception {
+    try (Database database = bulk();
+        ClientSession session = ClientSession.over(database)) {
+      boolean closedDuringRun = false;
+      for (int attempt = 0; attempt < 200 && !closedDuringRun; attempt++) {
+        long handle = session.prepare(BULK_QUERY, 0);
+        CompletableFuture<ClientException> outcome = runAsync(session, handle);
+        boolean running = awaitQueryHolder(database, outcome);
+        session.closeResult(handle);
+        assertEquals(0, clientResultBytes(database), "no result bytes remain after the close");
+        ClientException failure = outcome.get(40, TimeUnit.SECONDS);
+        if (failure != null) {
+          assertEquals(QueryExecutionException.CANCELLED, failure.code(), failure.getMessage());
+          closedDuringRun = running;
+        }
+        fails(ClientErrorCodes.STALE_HANDLE, () -> session.run(handle));
+      }
+      assertTrue(closedDuringRun, "no close landed during a run");
+      assertTrue(resultHolders(database).isEmpty());
+    }
+  }
+
+  @Test
+  @Timeout(120)
+  void aSessionCloseCancelsAndClosesEveryHandle() throws Exception {
+    try (Database database = bulk()) {
+      boolean cancelledRun = false;
+      for (int attempt = 0; attempt < 100 && !cancelledRun; attempt++) {
+        ClientSession session = ClientSession.over(database);
+        long prepared = session.prepare(BULK_QUERY, 0);
+        long succeeded = session.prepare(BULK_QUERY, 0);
+        session.run(succeeded);
+        assertTrue(clientResultBytes(database) > 0);
+        long running = session.prepare(BULK_QUERY, 0);
+        CompletableFuture<ClientException> outcome = runAsync(session, running);
+        boolean admitted = awaitQueryHolder(database, outcome);
+        session.close();
+        ClientException failure = outcome.get(40, TimeUnit.SECONDS);
+        if (failure != null) {
+          // A run that saw the closed session before it claimed the handle reports that instead.
+          assertTrue(
+              failure.code().equals(QueryExecutionException.CANCELLED)
+                  || failure.code().equals(ClientErrorCodes.SESSION_CLOSED),
+              failure.getMessage());
+          cancelledRun = admitted && failure.code().equals(QueryExecutionException.CANCELLED);
+        }
+        assertEquals(0, session.openHandleCount());
+        assertEquals(0, clientResultBytes(database), "the session's result holders are gone");
+        assertTrue(resultHolders(database).isEmpty());
+        for (long handle : new long[] {prepared, succeeded, running}) {
+          fails(ClientErrorCodes.SESSION_CLOSED, () -> session.run(handle));
+        }
+      }
+      assertTrue(cancelledRun, "no session close landed during a run");
+    }
+  }
+
+  @Test
+  void everyCallAfterCloseFailsWithSessionClosed() {
+    try (Database database = benchmark()) {
+      ClientSession session = ClientSession.over(database);
+      long handle = session.prepare(FILTER_QUERY, 0);
+      session.close();
+      session.close();
+      List<Executable> calls =
+          List.of(
+              () -> session.prepare(FILTER_QUERY, 0),
+              () -> session.run(handle),
+              () -> session.cancel(handle),
+              () -> session.closeResult(handle),
+              () -> session.exportStream(handle, 0),
+              session::catalog,
+              () -> session.completions("MATCH", 5),
+              () -> session.explain(FILTER_QUERY, 0),
+              () -> session.profile(handle),
+              session::memoryStatus,
+              () -> session.run(0));
+      for (Executable call : calls) {
+        fails(ClientErrorCodes.SESSION_CLOSED, call);
+      }
+    }
+  }
+
+  @Test
+  @Timeout(120)
+  void aPrepareRacingSessionCloseLeavesNoHandleBehind() throws Exception {
+    try (Database database = benchmark()) {
+      racePrepareAgainstClose(200, () -> ClientSession.over(database));
+      assertEquals(0, clientResultBytes(database));
+    }
+  }
+
+  @Test
+  @Timeout(120)
+  void aPrepareRacingTheCloseOfAnOwnedDatabaseFailsAsSessionClosed() throws Exception {
+    racePrepareAgainstClose(100, () -> ClientSession.open(TestDatabases.benchmark().toString()));
+  }
+
+  /**
+   * Races one prepare against the session close, {@code iterations} times over fresh sessions: the
+   * prepare fails with session-closed or returns a handle the close already closed.
+   */
+  private static void racePrepareAgainstClose(int iterations, Supplier<ClientSession> sessions)
+      throws Exception {
+    SplittableRandom random = new SplittableRandom(0x34C105EL);
+    int prepared = 0;
+    int rejected = 0;
+    for (int iteration = 0; iteration < iterations; iteration++) {
+      ClientSession session = sessions.get();
+      CountDownLatch start = new CountDownLatch(1);
+      int spins = random.nextInt(200_000);
+      CompletableFuture<Object> outcome =
+          CompletableFuture.supplyAsync(
+              () -> {
+                start.countDown();
+                try {
+                  return session.prepare(FILTER_QUERY, 0);
+                } catch (ClientException failure) {
+                  return failure;
+                }
+              });
+      assertTrue(start.await(10, TimeUnit.SECONDS));
+      for (int spin = 0; spin < spins; spin++) {
+        Thread.onSpinWait();
+      }
+      session.close();
+      Object result = outcome.get(30, TimeUnit.SECONDS);
+      if (result instanceof ClientException failure) {
+        assertEquals(ClientErrorCodes.SESSION_CLOSED, failure.code(), failure.getMessage());
+        rejected++;
+      } else {
+        long handle = (Long) result;
+        fails(ClientErrorCodes.SESSION_CLOSED, () -> session.run(handle));
+        prepared++;
+      }
+      assertEquals(0, session.openHandleCount(), "no handle outlives the closed session");
+      assertEquals(0, clientResultBytes(session.database()));
+    }
+    assertTrue(prepared > 0 && rejected > 0, prepared + " prepared, " + rejected + " rejected");
+  }
+
+  @Test
+  void anOwnedDatabaseClosesWithTheSession() {
+    ClientSession session = ClientSession.open(TestDatabases.benchmark().toString());
+    Database database = session.database();
+    long handle = session.prepare(FILTER_QUERY, 0);
+    session.run(handle);
+    assertTrue(clientResultBytes(database) > 0);
+    session.close();
+    assertThrows(IllegalStateException.class, database::connect);
+    assertEquals(0, clientResultBytes(database), "results closed before the database");
+  }
+
+  @Test
+  void aBorrowedDatabaseStaysOpen() {
+    try (Database database = benchmark()) {
+      ClientSession session = ClientSession.over(database);
+      session.run(session.prepare(FILTER_QUERY, 0));
+      session.close();
+      assertEquals(0, clientResultBytes(database));
+      try (Connection connection = database.connect();
+          QueryResult result = connection.query(FILTER_QUERY);
+          ClientSession next = ClientSession.over(database)) {
+        assertEquals(11, result.rowCount());
+        long handle = next.prepare(FILTER_QUERY, 0);
+        next.run(handle);
+        next.closeResult(handle);
+      }
+      assertEquals(0, clientResultBytes(database));
+    }
+  }
+
+  @Test
+  void openFailuresAreClientErrors(@TempDir Path directory) throws IOException {
+    Path copy = directory.resolve("benchmark-small-db");
+    Files.copy(TestDatabases.benchmark(), copy);
+    Files.write(copy.resolveSibling("benchmark-small-db.wal"), new byte[] {7});
+    fails(ClientErrorCodes.OPEN, () -> ClientSession.open(copy.toString()));
+    Path garbage = directory.resolve("garbage-db");
+    Files.write(garbage, new byte[64 * 1024]);
+    fails(ClientErrorCodes.OPEN, () -> ClientSession.open(garbage.toString()));
+    fails(ClientErrorCodes.OPEN, () -> ClientSession.open(directory.resolve("missing").toString()));
+    fails(ClientErrorCodes.INVALID_ARGUMENT, () -> ClientSession.open(null));
+    fails(ClientErrorCodes.INVALID_ARGUMENT, () -> ClientSession.over(null));
+  }
+
+  // Concurrent sessions (task 3.6)
+
+  @Test
+  @Timeout(180)
+  void concurrentSessionsNeverResolveEachOthersHandles() throws Exception {
+    int sessions = 4;
+    Database database = bulk();
+    ExecutorService threads = Executors.newFixedThreadPool(sessions);
+    try {
+      List<ClientSession> all = new ArrayList<>();
+      for (int i = 0; i < sessions; i++) {
+        all.add(ClientSession.over(database));
+      }
+      List<Future<Integer>> workers = new ArrayList<>();
+      for (int i = 0; i < sessions; i++) {
+        ClientSession own = all.get(i);
+        ClientSession neighbour = all.get((i + 1) % sessions);
+        SplittableRandom random = new SplittableRandom(0x34C0 + i);
+        workers.add(
+            threads.submit(
+                () -> {
+                  int cancels = 0;
+                  for (int round = 0; round < 12; round++) {
+                    long handle = own.prepare(BULK_QUERY, 0);
+                    fails(ClientErrorCodes.FOREIGN_HANDLE, () -> neighbour.run(handle));
+                    fails(ClientErrorCodes.FOREIGN_HANDLE, () -> neighbour.closeResult(handle));
+                    if (random.nextBoolean()) {
+                      own.cancel(handle);
+                      fails(QueryExecutionException.CANCELLED, () -> own.run(handle));
+                      cancels++;
+                    } else {
+                      own.run(handle);
+                      assertEquals(BULK_ROWS, profileOutputRows(own, handle));
+                    }
+                    own.closeResult(handle);
+                  }
+                  return cancels;
+                }));
+      }
+      for (Future<Integer> worker : workers) {
+        worker.get(150, TimeUnit.SECONDS);
+      }
+      for (ClientSession session : all) {
+        assertEquals(0, session.openHandleCount());
+        session.close();
+      }
+      assertTrue(resultHolders(database).isEmpty());
+    } finally {
+      threads.shutdownNow();
+      assertTrue(threads.awaitTermination(30, TimeUnit.SECONDS));
+      database.close();
+    }
+  }
+
+  // Tables (tasks 4.3 to 4.6)
+
+  @Test
+  void theCatalogTableListsThePrimaryKeyWithItsIndexMode() {
+    try (Database database = benchmark();
+        ClientSession session = ClientSession.over(database)) {
+      ClientTable catalog = session.catalog();
+      List<String> names = new ArrayList<>();
+      for (ClientTable.Column column : catalog.columns()) {
+        names.add(column.name() + " " + column.type());
+      }
+      assertEquals(
+          List.of(
+              "table STRING",
+              "kind STRING",
+              "property STRING",
+              "type STRING",
+              "support STRING",
+              "primary_key BOOL",
+              "index_mode STRING"),
+          names);
+      CatalogEntry person = database.catalog().catalog().tableByName("Person");
+      String primaryKey = ((CatalogEntry.NodeTablePayload) person.payload()).primaryKeyName();
+      IndexDescriptor index = null;
+      for (IndexDescriptor descriptor : database.indexDescriptors(person.oid().value())) {
+        if (descriptor.primary()) {
+          index = descriptor;
+        }
+      }
+      int primaryRows = 0;
+      Set<String> kinds = new HashSet<>();
+      for (int row = 0; row < catalog.rowCount(); row++) {
+        kinds.add(catalog.column("kind").string(row));
+        boolean isPrimary = catalog.column("primary_key").bool(row);
+        if (catalog.column("table").string(row).equals("Person") && isPrimary) {
+          primaryRows++;
+          assertEquals(primaryKey, catalog.column("property").string(row));
+          assertEquals("NODE", catalog.column("kind").string(row));
+          assertEquals(index.effectiveMode().name(), catalog.column("index_mode").string(row));
+        }
+        if (catalog.column("kind").string(row).equals("REL")) {
+          assertFalse(isPrimary);
+        }
+      }
+      assertEquals(1, primaryRows);
+      assertEquals(Set.of("NODE", "REL"), kinds);
+      assertEquals(catalog, session.catalog(), "the catalog table is deterministic");
+    }
+  }
+
+  @Test
+  void explainReturnsThePreparedExplanationWithoutExecuting() {
+    try (Database database = benchmark();
+        ClientSession session = ClientSession.over(database);
+        Connection connection = database.connect()) {
+      // The first preparation compiles the stages; later ones report a stage-cache hit.
+      session.explain(FILTER_QUERY, 1);
+      PreparedStatement statement = connection.prepare(FILTER_QUERY);
+      assertEquals(statement.explain(), joined(session.explain(FILTER_QUERY, 0), false));
+      assertEquals(
+          withoutTimes(statement.explainCodegen()), joined(session.explain(FILTER_QUERY, 1), true));
+      MemoryStatus status = database.memoryStatus();
+      assertEquals(0, status.pool(MemoryPool.EXECUTION).highWaterBytes(), "nothing executed");
+      assertEquals(0, status.pool(MemoryPool.CLIENT_RESULTS).highWaterBytes());
+      fails(ClientErrorCodes.INVALID_ARGUMENT, () -> session.explain(FILTER_QUERY, 2));
+      fails(ClientErrorCodes.INVALID_ARGUMENT, () -> session.explain(FILTER_QUERY, -1));
+      fails(ClientErrorCodes.PARSER, () -> session.explain("MATCH (", 0));
+    }
+  }
+
+  /** The {@code line} rows joined back; with {@code dropTimes}, without the timing lines. */
+  private static String joined(ClientTable table, boolean dropTimes) {
+    StringBuilder text = new StringBuilder();
+    ClientTable.Column lines = table.column("line");
+    for (int row = 0; row < table.rowCount(); row++) {
+      if (!(dropTimes && lines.string(row).trim().startsWith("time"))) {
+        text.append(lines.string(row)).append('\n');
+      }
+    }
+    return text.toString();
+  }
+
+  private static String withoutTimes(String text) {
+    StringBuilder kept = new StringBuilder();
+    for (String line : text.split("\n")) {
+      if (!line.trim().startsWith("time")) {
+        kept.append(line).append('\n');
+      }
+    }
+    return kept.toString();
+  }
+
+  @Test
+  void theProfileHasEveryPlanOperatorAfterSuccessOnly() {
+    try (Database database = benchmark();
+        ClientSession session = ClientSession.over(database);
+        Connection connection = database.connect()) {
+      long handle = session.prepare(FILTER_QUERY, 0);
+      fails(ClientErrorCodes.INVALID_STATE, () -> session.profile(handle));
+      session.run(handle);
+      ClientTable profile = session.profile(handle);
+      Set<Long> withRowMetric = new HashSet<>();
+      for (int row = 0; row < profile.rowCount(); row++) {
+        if (profile.column("metric").string(row).equals("output_rows")) {
+          withRowMetric.add(profile.column("operator").int64(row));
+          assertTrue(profile.column("operator_name").string(row) != null);
+        }
+        if (profile.column("operator").int64(row) == -1) {
+          assertNull(profile.column("operator_name").string(row));
+        }
+      }
+      Set<Long> operators = new HashSet<>();
+      for (Pipeline pipeline : connection.prepare(FILTER_QUERY).plan().pipelines()) {
+        for (PhysicalOperator operator : pipeline.operators()) {
+          operators.add((long) operator.id());
+        }
+      }
+      assertEquals(operators, withRowMetric);
+      session.closeResult(handle);
+    }
+  }
+
+  @Test
+  void theMemoryStatusListsAnOpenResultHolder() {
+    try (Database database = benchmark();
+        ClientSession session = ClientSession.over(database)) {
+      long handle = session.prepare(FILTER_QUERY, 0);
+      session.run(handle);
+      ClientTable status = session.memoryStatus();
+      long held = clientResultBytes(database);
+      int holders = 0;
+      Set<String> sections = new HashSet<>();
+      for (int row = 0; row < status.rowCount(); row++) {
+        String section = status.column("section").string(row);
+        sections.add(section);
+        if (section.equals("HOLDER")
+            && "CLIENT_RESULTS".equals(status.column("pool").string(row))) {
+          holders++;
+          assertTrue(status.column("name").string(row).startsWith("result "));
+          assertEquals("bytes", status.column("metric").string(row));
+          assertEquals(held, status.column("value").int64(row));
+        }
+        if (section.equals("BUDGET")) {
+          assertNull(status.column("pool").string(row));
+        }
+      }
+      assertEquals(1, holders);
+      assertEquals(Set.of("BUDGET", "POOL", "HOLDER"), sections);
+      session.closeResult(handle);
+      assertEquals(0, clientResultBytes(database));
+    }
+  }
+
+  @Test
+  void exportIsAPlaceholderThatLeavesTheHandleReadable() {
+    try (Database database = benchmark();
+        ClientSession session = ClientSession.over(database)) {
+      long handle = session.prepare(FILTER_QUERY, 0);
+      session.run(handle);
+      fails("LBJ-main-client-export", () -> session.exportStream(handle, 0xDEADBEEFL));
+      fails(ClientErrorCodes.INVALID_HANDLE, () -> session.exportStream(0, 0xDEADBEEFL));
+      assertEquals(11, profileOutputRows(session, handle));
+      session.closeResult(handle);
+    }
+  }
+
+  /** The rows of a completion table as {@code "KIND candidate@start"}. */
+  private static List<String> candidates(ClientTable table) {
+    List<String> rows = new ArrayList<>();
+    for (int row = 0; row < table.rowCount(); row++) {
+      rows.add(
+          table.column("kind").string(row)
+              + " "
+              + table.column("candidate").string(row)
+              + "@"
+              + table.column("replace_start").int64(row));
+    }
+    return rows;
+  }
+
+  @Test
+  void completionsOfferGrammarKeywordsAndCatalogNames() {
+    try (Database database = benchmark();
+        ClientSession session = ClientSession.over(database)) {
+      assertEquals(
+          List.of("KEYWORD RETURN@10"), candidates(session.completions("MATCH (n) RET", 13)));
+      assertEquals(List.of("LABEL Person@9"), candidates(session.completions("MATCH (n:Per", 12)));
+      assertEquals(
+          List.of("LABEL Person@9"),
+          candidates(session.completions("match (n:pER", 12)),
+          "the partial word matches case-insensitively");
+      assertEquals(
+          List.of("REL_TYPE studyAt@13"), candidates(session.completions("MATCH (a)-[r:stu", 16)));
+      List<String> properties = candidates(session.completions("MATCH (p) WHERE p.first", 23));
+      assertEquals(List.of("PROPERTY firstName@18"), properties);
+    }
+  }
+
+  @Test
+  void completionsAreOrderedByKindThenName() {
+    try (Database database = benchmark();
+        ClientSession session = ClientSession.over(database)) {
+      String text = "MATCH (n) RETURN ";
+      ClientTable table = session.completions(text, text.length());
+      List<String> kindOrder = List.of("KEYWORD", "LABEL", "REL_TYPE", "PROPERTY");
+      Set<String> kinds = new HashSet<>();
+      for (int row = 1; row < table.rowCount(); row++) {
+        String previousKind = table.column("kind").string(row - 1);
+        String kind = table.column("kind").string(row);
+        kinds.add(kind);
+        int order = Integer.compare(kindOrder.indexOf(previousKind), kindOrder.indexOf(kind));
+        assertTrue(order <= 0, previousKind + " after " + kind);
+        if (order == 0) {
+          assertTrue(
+              String.CASE_INSENSITIVE_ORDER.compare(
+                      table.column("candidate").string(row - 1),
+                      table.column("candidate").string(row))
+                  <= 0);
+        }
+        assertEquals(17, table.column("replace_start").int64(row));
+      }
+      assertEquals(Set.copyOf(kindOrder), kinds, "any identifier offers every catalog kind");
+    }
+  }
+
+  @Test
+  void completionsRejectACursorOutsideTheText() {
+    try (Database database = benchmark();
+        ClientSession session = ClientSession.over(database)) {
+      fails(ClientErrorCodes.INVALID_ARGUMENT, () -> session.completions("MATCH", -1));
+      fails(ClientErrorCodes.INVALID_ARGUMENT, () -> session.completions("MATCH", 6));
+      // Code points, not chars: one supplementary character is a single position.
+      fails(ClientErrorCodes.INVALID_ARGUMENT, () -> session.completions("😀", 2));
+      session.completions("😀", 1);
+      ClientTable malformed = session.completions("MATCH (n:)) WHERE", 17);
+      assertEquals(
+          List.of("candidate", "kind", "replace_start"),
+          malformed.columns().stream().map(ClientTable.Column::name).toList());
+    }
+  }
+}

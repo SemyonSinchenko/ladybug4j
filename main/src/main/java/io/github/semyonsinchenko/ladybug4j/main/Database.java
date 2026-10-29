@@ -20,6 +20,7 @@ import io.github.semyonsinchenko.ladybug4j.processor.TaskScheduler;
 import io.github.semyonsinchenko.ladybug4j.storage.BufferManager;
 import io.github.semyonsinchenko.ladybug4j.storage.CatalogReader;
 import io.github.semyonsinchenko.ladybug4j.storage.DatabaseHeader;
+import io.github.semyonsinchenko.ladybug4j.storage.IndexDescriptor;
 import io.github.semyonsinchenko.ladybug4j.storage.IndexStore;
 import io.github.semyonsinchenko.ladybug4j.storage.NodeTable;
 import io.github.semyonsinchenko.ladybug4j.storage.PageCacheStatus;
@@ -240,7 +241,11 @@ public final class Database implements AutoCloseable {
     return new Connection(this);
   }
 
-  DatabaseOptions options() {
+  /**
+   * The options this database was opened with: an immutable record. Public for in-process facades
+   * such as the client session.
+   */
+  public DatabaseOptions options() {
     return options;
   }
 
@@ -279,8 +284,21 @@ public final class Database implements AutoCloseable {
     return pageCache.status();
   }
 
-  CatalogSnapshot catalog() {
+  /**
+   * The decoded catalog snapshot: immutable metadata that stays valid after close. Public for
+   * in-process facades such as the client session.
+   */
+  public CatalogSnapshot catalog() {
     return catalog;
+  }
+
+  /**
+   * The descriptors of the indexes of table {@code tableId} at call time, in declaration order,
+   * with their current effective access modes; empty when the table has none. Immutable records;
+   * public for in-process facades such as the client session.
+   */
+  public List<IndexDescriptor> indexDescriptors(long tableId) {
+    return indexes.descriptors(tableId);
   }
 
   PlannerStatisticsCollector statistics() {

@@ -47,4 +47,20 @@ public final class Parser {
     parser.setErrorHandler(new ParserErrorStrategy());
     return new Transformer(positions, tokens).transform(parser.iC_Statements());
   }
+
+  /**
+   * What the grammar accepts for the word that ends at {@code cursor}: the keywords and identifier
+   * position after the text before that word. Never fails on malformed or incomplete text, which
+   * yields no keywords and no identifier position; nothing is transformed or executed.
+   *
+   * @param cursor a code-point offset in {@code text}, at most its code-point length
+   * @throws IllegalArgumentException if {@code cursor} is outside the text
+   */
+  public static Completions completions(String text, int cursor) {
+    Objects.requireNonNull(text, "text");
+    if (cursor < 0 || cursor > text.codePointCount(0, text.length())) {
+      throw new IllegalArgumentException("cursor " + cursor + " is outside the text");
+    }
+    return CompletionScanner.complete(text, cursor);
+  }
 }
