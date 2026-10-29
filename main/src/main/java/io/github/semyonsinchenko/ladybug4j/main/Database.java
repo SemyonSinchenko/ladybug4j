@@ -203,16 +203,20 @@ public final class Database implements AutoCloseable {
           storage,
           scheduler);
     } catch (RuntimeException | Error failure) {
+      RuntimeException cleanup = null;
       if (indexes != null) {
-        indexes.close();
+        cleanup = closeRecording(indexes, cleanup);
       }
       if (pageCache != null) {
-        pageCache.close();
+        cleanup = closeRecording(pageCache, cleanup);
       }
       if (file != null) {
-        file.close();
+        cleanup = closeRecording(file, cleanup);
       }
-      scope.close();
+      cleanup = closeRecording(scope, cleanup);
+      if (cleanup != null) {
+        failure.addSuppressed(cleanup);
+      }
       governor.close();
       List<MemoryStatus.HolderStatus> leaked = memory.close();
       if (!leaked.isEmpty()) {

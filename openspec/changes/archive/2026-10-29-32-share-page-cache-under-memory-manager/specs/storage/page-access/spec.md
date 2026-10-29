@@ -17,6 +17,17 @@ Page frames held by the page-access layer SHALL be bounded by the database budge
 - **WHEN** the page-access layer acquires or releases frames
 - **THEN** the `PAGE_CACHE` pool's current bytes and high-water mark reflect the frame bytes under the page-cache holder, and no query's `EXECUTION` holder includes them
 
+### Requirement: Page-access accounting
+The system SHALL count page-access activity per scan: pins, page hits, page misses (file reads issued), and bytes read. Evictions and resident and high-water frame counts SHALL be counted per page cache and reported by its status, because frames are shared by every scan. Repeated identical single scans over the same fixture, each with a newly opened page cache, MUST report identical per-scan counters.
+
+#### Scenario: Counters are stable on a cold start
+- **WHEN** the same scan runs twice, each time alone with a newly opened page cache
+- **THEN** both runs report identical page-access counters
+
+#### Scenario: Hits and misses are distinguished
+- **WHEN** a scan window touches one page twice
+- **THEN** the counters show one miss and one hit for that page
+
 ## ADDED Requirements
 
 ### Requirement: One shared page cache per database

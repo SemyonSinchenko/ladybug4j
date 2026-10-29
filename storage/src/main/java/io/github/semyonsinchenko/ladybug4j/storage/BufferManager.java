@@ -399,6 +399,9 @@ public final class BufferManager implements MemoryEvictor, AutoCloseable {
     } catch (RuntimeException | Error failure) {
       try {
         returnFrame(frame);
+      } catch (RuntimeException lockFailure) {
+        // The frame stays marked in use; the clock and eviction reclaim it as an orphan.
+        failure.addSuppressed(lockFailure);
       } finally {
         STATES.setVolatile(pageStates, pageIdx, PageState.EVICTED_WORD);
       }
@@ -507,9 +510,10 @@ public final class BufferManager implements MemoryEvictor, AutoCloseable {
       }
       int page = block.pageOfFrame[slot];
       long word = (long) STATES.getVolatile(pageStates, page);
-      if (PageState.state(word) != PageState.RESIDENT
-          || PageState.frame(word) != frame
-          || PageState.pinCount(word) != 0) {
+      if (!holdsFrame(word, frame)) {
+        return frame;
+      }
+      if (PageState.state(word) != PageState.RESIDENT || PageState.pinCount(word) != 0) {
         continue;
       }
       if (PageState.referenced(word)) {
@@ -554,7 +558,9 @@ public final class BufferManager implements MemoryEvictor, AutoCloseable {
       int frame = index * BLOCK_FRAMES + slot;
       int page = block.pageOfFrame[slot];
       long word = (long) STATES.getVolatile(pageStates, page);
-      if (PageState.state(word) == PageState.RESIDENT
+      if (!holdsFrame(word, frame)) {
+        freeFrame(block, slot);
+      } else if (PageState.state(word) == PageState.RESIDENT
           && PageState.frame(word) == frame
           && PageState.pinCount(word) == 0
           && STATES.compareAndSet(pageStates, page, word, PageState.EVICTED_WORD)) {
@@ -563,6 +569,14 @@ public final class BufferManager implements MemoryEvictor, AutoCloseable {
       }
     }
     return evicted;
+  }
+
+  /**
+   * Whether {@code word} still references {@code frame}. Under frameLock, a used frame whose page
+   * word does not reference it is an orphan: a failed load could not take the lock to return it.
+   */
+  private static boolean holdsFrame(long word, int frame) {
+    return PageState.state(word) != PageState.EVICTED && PageState.frame(word) == frame;
   }
 
   private void freeFrame(Block block, int slot) {

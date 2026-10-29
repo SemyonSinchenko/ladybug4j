@@ -208,7 +208,7 @@ allowlist entry for `PageFrames.java` is removed.
 - `BufferManager.status()` returns a `PageCacheStatus` record: block and frame counts, resident
   frames, pinned frames, outstanding pins (summed from the state words), high-water frames,
   loads, miss evictions, and budget evictions. It reads atomics and words, takes no lock, and is
-  diagnostic, O(frames).
+  diagnostic, O(file pages), because it scans every state word.
 - `ScanMetrics` keeps its per-scan pins, hits, misses (file reads), and bytes read. A miss counts
   the scan's own load; waiting for another reader's load counts as a hit. Per-scan resident and
   high-water frame counts move to `PageCacheStatus`, because frames are no longer per scan.

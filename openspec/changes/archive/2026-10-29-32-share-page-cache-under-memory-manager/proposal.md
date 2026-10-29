@@ -43,4 +43,5 @@ None.
 
 Support-matrix delta: no entry changes status. The `supportedScope` texts of `MemoryManager`
 and `MemoryEvictor` change from "no real evictable consumer" / "only test consumers exist yet"
-to naming the page cache as the `PAGE_CACHE` consumer.
+to naming the page cache as the `PAGE_CACHE` consumer. Two new `IMPLEMENTED` entries are added:
+`BufferManager` (the shared page cache) and `PageCacheStatus` (its snapshot).

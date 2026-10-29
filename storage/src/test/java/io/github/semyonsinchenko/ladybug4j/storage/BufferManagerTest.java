@@ -31,6 +31,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -407,6 +408,60 @@ class BufferManagerTest {
       assertFailsWith(FormatException.class, waiter, "short page read");
       assertEquals(0, cache.status().residentFrames());
       assertEquals(0, cache.status().outstandingPins());
+    } finally {
+      threads.shutdownNow();
+    }
+  }
+
+  @Test
+  void aFrameAFailedLoadCouldNotReturnIsReclaimed(@TempDir Path dir) throws Exception {
+    int pages = 20;
+    Path path = numberedPages(dir, pages);
+    MemoryManager memory = managerWithShare(4 * BufferManager.BLOCK_BYTES, Duration.ofMillis(200));
+    ExecutorService threads = Executors.newFixedThreadPool(1);
+    try (Arena arena = Arena.ofConfined();
+        PageFile file = PageFile.open(path)) {
+      BufferManager cache = TestPageCaches.open(file, memory);
+      try (RandomAccessFile truncate = new RandomAccessFile(path.toFile(), "rw")) {
+        truncate.setLength((long) (pages - 1) * NativeFormat.PAGE_SIZE);
+      }
+      CountDownLatch held = new CountDownLatch(1);
+      CountDownLatch release = new CountDownLatch(1);
+      AtomicReference<Future<?>> holder = new AtomicReference<>();
+      // The frame was acquired before the hook runs; the lock is held only for the frame's return.
+      cache.loadHook =
+          page -> {
+            holder.set(
+                threads.submit(
+                    () -> {
+                      cache.frameLock().lock();
+                      try {
+                        held.countDown();
+                        await(release);
+                      } finally {
+                        cache.frameLock().unlock();
+                      }
+                    }));
+            await(held);
+          };
+      FormatException failure =
+          assertThrows(
+              FormatException.class, () -> cache.pin(pages - 1, staging(arena), new ScanMetrics()));
+      assertTrue(failure.getMessage().contains("short page read"), failure.getMessage());
+      assertEquals(1, failure.getSuppressed().length, "the lock timeout is suppressed");
+      release.countDown();
+      holder.get().get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+      cache.loadHook = null;
+      assertEquals(0, cache.status().outstandingPins());
+      assertEquals(
+          BufferManager.BLOCK_BYTES,
+          cache.evict(MemoryPool.PAGE_CACHE, BufferManager.BLOCK_BYTES),
+          "eviction reclaims the orphaned frame and releases its block");
+      cache.close();
+      assertTrue(cache.isReleased());
+      assertTrue(file.drainLeakReports().isEmpty());
+      assertEquals(0, pageCacheBytes(memory));
+      assertTrue(memory.close().isEmpty());
     } finally {
       threads.shutdownNow();
     }
