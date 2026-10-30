@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.expression;
 
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.Int128;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionOverload;
 import io.github.semyonsinchenko.ladybug4j.function.KernelDescriptor;
@@ -31,9 +32,9 @@ public sealed interface ExpressionDescription {
   SourceRef source();
 
   /**
-   * A constant: a {@code Boolean} ({@code BOOL}), {@code Long} ({@code INT64}), {@code Integer} day
-   * count ({@code DATE}), {@link Utf8Constant} ({@code STRING}), or {@code null} of any of those
-   * types or of {@code ANY}.
+   * A constant: a {@code Boolean} ({@code BOOL}), {@code Long} ({@code INT64}), {@link Int128}
+   * ({@code INT128}), {@code Integer} day count ({@code DATE}), {@link Utf8Constant} ({@code
+   * STRING}), or {@code null} of any of those types or of {@code ANY}.
    */
   final class Literal implements ExpressionDescription {
     private final LogicalTypeId type;
@@ -48,6 +49,7 @@ public sealed interface ExpressionDescription {
           switch (type) {
             case BOOL -> value == null || value instanceof Boolean;
             case INT64 -> value == null || value instanceof Long;
+            case INT128 -> value == null || value instanceof Int128;
             case DATE -> value == null || value instanceof Integer;
             case STRING -> value == null || value instanceof Utf8Constant;
             case ANY -> value == null;
@@ -62,7 +64,6 @@ public sealed interface ExpressionDescription {
                 UINT32,
                 UINT16,
                 UINT8,
-                INT128,
                 DOUBLE,
                 FLOAT,
                 TIMESTAMP,

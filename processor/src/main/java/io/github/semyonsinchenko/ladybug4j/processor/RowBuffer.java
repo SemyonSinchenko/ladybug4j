@@ -272,6 +272,13 @@ final class RowBuffer implements AutoCloseable {
   private void appendFixed(Column column, VectorView view, int[] rowsOf, int count) {
     MemorySegment out = column.values.segment;
     switch (column.width) {
+      case 16 -> {
+        for (int i = 0; i < count; i++) {
+          long at = (rows + i) << 4;
+          out.set(NativeLayouts.LE_LONG, at, view.int128Low(rowsOf[i]));
+          out.set(NativeLayouts.LE_LONG, at + 8, view.int128High(rowsOf[i]));
+        }
+      }
       case 8 -> {
         for (int i = 0; i < count; i++) {
           out.set(NativeLayouts.LE_LONG, (rows + i) << 3, view.getLong(rowsOf[i]));
@@ -340,6 +347,11 @@ final class RowBuffer implements AutoCloseable {
           for (int i = 0; i < count; i++) {
             long row = start + i;
             switch (column.width) {
+              case 16 ->
+                  out.setInt128(
+                      i,
+                      in.get(NativeLayouts.LE_LONG, row << 4),
+                      in.get(NativeLayouts.LE_LONG, (row << 4) + 8));
               case 8 -> out.setLong(i, in.get(NativeLayouts.LE_LONG, row << 3));
               case 4 -> out.setInt(i, in.get(NativeLayouts.LE_INT, row << 2));
               case 2 -> out.setShort(i, in.get(NativeLayouts.LE_SHORT, row << 1));
@@ -516,6 +528,24 @@ final class RowBuffer implements AutoCloseable {
       case STRING, INTERNAL_ID ->
           throw new IllegalStateException("column " + column + " is " + c.kind);
     };
+  }
+
+  /** The low 64 bits of a 16-byte {@code INT128} value. */
+  long int128LowAt(long row, int column) {
+    return int128Values(column).get(NativeLayouts.LE_LONG, row << 4);
+  }
+
+  /** The high 64 bits, sign included, of a 16-byte {@code INT128} value. */
+  long int128HighAt(long row, int column) {
+    return int128Values(column).get(NativeLayouts.LE_LONG, (row << 4) + 8);
+  }
+
+  private MemorySegment int128Values(int column) {
+    Column c = columns[column];
+    if (c.kind != Kind.FIXED || c.width != 16) {
+      throw new IllegalStateException("column " + column + " has no 16-byte values");
+    }
+    return c.values.segment;
   }
 
   long tableIdAt(long row, int column) {

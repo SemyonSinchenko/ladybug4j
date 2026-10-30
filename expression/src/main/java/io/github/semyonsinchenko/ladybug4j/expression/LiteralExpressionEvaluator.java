@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.expression;
 
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.Int128;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
@@ -55,6 +56,7 @@ final class LiteralExpressionEvaluator implements ExpressionEvaluator {
       return VectorLayout.booleanLayout(true);
     }
     if (type != LogicalTypeId.INT64
+        && type != LogicalTypeId.INT128
         && type != LogicalTypeId.DATE
         && type != LogicalTypeId.STRING
         && type != LogicalTypeId.BOOL) {
@@ -73,6 +75,7 @@ final class LiteralExpressionEvaluator implements ExpressionEvaluator {
       }
       case Boolean b -> vector.setBoolean(0, b);
       case Long l -> vector.setLong(0, l);
+      case Int128 i -> vector.setInt128(0, i.low(), i.high());
       case Integer days -> vector.setInt(0, days);
       case Utf8Constant text -> vector.appendUtf8(0, text.bytes(), 0, text.length());
       default -> throw new AssertionError("unexpected literal value " + value.getClass());

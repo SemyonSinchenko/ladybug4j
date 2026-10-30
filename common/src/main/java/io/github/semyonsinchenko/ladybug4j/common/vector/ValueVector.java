@@ -789,6 +789,31 @@ public final class ValueVector implements AutoCloseable {
     this.value.set(NativeLayouts.LE_LONG, dataOffset(checkRowIndex(index)), value);
   }
 
+  /**
+   * Reads the low 64 bits of the 16-byte two's complement {@code INT128} value at {@code index}.
+   */
+  public long int128Low(int index) {
+    ensureOpen();
+    return value.get(NativeLayouts.LE_LONG, dataOffset(checkRowIndex(index)));
+  }
+
+  /** Reads the high 64 bits, sign included, of the {@code INT128} value at {@code index}. */
+  public long int128High(int index) {
+    ensureOpen();
+    return value.get(NativeLayouts.LE_LONG, dataOffset(checkRowIndex(index)) + 8);
+  }
+
+  /**
+   * Writes the {@code INT128} value {@code high·2^64 + unsigned(low)} at {@code index}: 16
+   * little-endian bytes, low word first, as native {@code int128_t} and Arrow {@code decimal128}.
+   */
+  public void setInt128(int index, long low, long high) {
+    ensureOpen();
+    long offset = dataOffset(checkRowIndex(index));
+    this.value.set(NativeLayouts.LE_LONG, offset, low);
+    this.value.set(NativeLayouts.LE_LONG, offset + 8, high);
+  }
+
   /** Reads the little-endian float value at {@code index}. */
   public float getFloat(int index) {
     ensureOpen();

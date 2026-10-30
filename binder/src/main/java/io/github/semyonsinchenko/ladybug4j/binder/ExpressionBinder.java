@@ -70,13 +70,17 @@ final class ExpressionBinder {
 
   /** Native {@code Binder::bindWhereExpression}. */
   BoundExpression bindWhere(ParsedExpression parsed) {
-    return implicitCast(bind(parsed), LogicalType.BOOL);
+    BoundExpression predicate = bind(parsed);
+    requireNotResultOnly(predicate, "WHERE predicate");
+    return implicitCast(predicate, LogicalType.BOOL);
   }
 
   private BoundExpression bindOperator(ParsedOperatorExpression parsed) {
     List<BoundExpression> children = new ArrayList<>();
     for (ParsedExpression child : parsed.children()) {
-      children.add(bind(child));
+      BoundExpression bound = bind(child);
+      requireNotResultOnly(bound, parsed.type() + " operand");
+      children.add(bound);
     }
     return switch (parsed.type()) {
       case AND -> bindAnd(children, parsed.span());
@@ -233,7 +237,9 @@ final class ExpressionBinder {
   private List<BoundExpression> bindChildren(ParsedFunctionExpression parsed) {
     List<BoundExpression> children = new ArrayList<>();
     for (ParsedExpression child : parsed.children()) {
-      children.add(bind(child));
+      BoundExpression bound = bind(child);
+      requireNotResultOnly(bound, upper(parsed.functionName()) + " argument");
+      children.add(bound);
     }
     return children;
   }
@@ -402,7 +408,12 @@ final class ExpressionBinder {
               LogicalType.STRING,
               parsed.span());
       case LiteralValue.DoubleValue ignored -> rejectLiteral("DOUBLE", parsed);
-      case LiteralValue.Int128Value ignored -> rejectLiteral("INT128", parsed);
+      // Native transformIntegerLiteral: an integer outside INT64 is an INT128 constant.
+      case LiteralValue.Int128Value value ->
+          literal(
+              BoundValue.Int128Value.of(value.value()),
+              LogicalType.of(LogicalTypeId.INT128),
+              parsed.span());
       case LiteralValue.Uint128Value ignored -> rejectLiteral("UINT128", parsed);
     };
   }
@@ -561,6 +572,19 @@ final class ExpressionBinder {
             ? node.internalId()
             : ((RelExpression) pattern).internalId();
     return id.at(pattern.span());
+  }
+
+  /**
+   * Rejects a value whose type has the {@code RESULT} support class wherever it would be an input:
+   * an operand, an argument, a {@code WHERE} predicate, or an ordering, grouping, or {@code
+   * DISTINCT} key. Such a value may only be returned.
+   */
+  static void requireNotResultOnly(BoundExpression expression, String use) {
+    LogicalTypeId type = expression.type().id();
+    if (type.support() == TypeSupport.RESULT) {
+      UnsupportedTypes.reject(
+          type + " is returned only: " + expression.render() + " used as " + use);
+    }
   }
 
   void requireBenchmarkType(BoundExpression expression, String operation) {

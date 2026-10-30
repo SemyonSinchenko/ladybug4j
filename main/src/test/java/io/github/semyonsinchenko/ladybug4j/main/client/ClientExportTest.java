@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryManager;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryPool;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryStatus;
@@ -25,6 +26,7 @@ import java.lang.foreign.SymbolLookup;
 import java.lang.foreign.ValueLayout;
 import java.lang.invoke.MethodHandle;
 import java.lang.management.ManagementFactory;
+import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -49,6 +51,7 @@ import org.apache.arrow.c.Data;
 import org.apache.arrow.memory.BufferAllocator;
 import org.apache.arrow.memory.RootAllocator;
 import org.apache.arrow.vector.BigIntVector;
+import org.apache.arrow.vector.DecimalVector;
 import org.apache.arrow.vector.LargeVarCharVector;
 import org.apache.arrow.vector.VectorSchemaRoot;
 import org.apache.arrow.vector.ipc.ArrowReader;
@@ -242,6 +245,51 @@ class ClientExportTest {
       session.closeResult(handle);
       session.closeResult(prepared);
       assertEquals(List.of(), clientHolders(database));
+      assertEquals(0, clientResultBytes(database));
+    }
+  }
+
+  @Test
+  void int128ValuesRoundTripExactlyThroughTheImporter() throws IOException {
+    String query =
+        "RETURN 170141183460469231731687303715884105727 AS big,"
+            + " -170141183460469231731687303715884105728 AS small, 9223372036854775808 AS mid";
+    try (Database database = open(TestDatabases.benchmark());
+        ClientSession session = ClientSession.over(database);
+        ArrowArrayStream stream = ArrowArrayStream.allocateNew(consumer)) {
+      List<BigInteger> expected = new ArrayList<>();
+      try (Connection connection = database.connect();
+          QueryResults.Rows rows = QueryResults.materialize(connection.query(query))) {
+        assertEquals(1, rows.rowCount());
+        for (int c = 0; c < 3; c++) {
+          assertEquals(LogicalTypeId.INT128, rows.columnType(c));
+          expected.add(rows.getBigInteger(0, c));
+        }
+      }
+      assertEquals(
+          List.of(
+              BigInteger.ONE.shiftLeft(127).subtract(BigInteger.ONE),
+              BigInteger.ONE.shiftLeft(127).negate(),
+              BigInteger.ONE.shiftLeft(63)),
+          expected);
+      long handle = run(session, query);
+      session.exportStream(handle, stream.memoryAddress());
+      List<BigInteger> imported = new ArrayList<>();
+      try (ArrowReader reader = Data.importArrayStream(consumer, stream)) {
+        VectorSchemaRoot root = reader.getVectorSchemaRoot();
+        while (reader.loadNextBatch()) {
+          for (int c = 0; c < 3; c++) {
+            DecimalVector column = (DecimalVector) root.getVector(c);
+            assertEquals(38, column.getPrecision());
+            assertEquals(0, column.getScale());
+            for (int i = 0; i < root.getRowCount(); i++) {
+              imported.add(column.getObject(i).toBigIntegerExact());
+            }
+          }
+        }
+      }
+      assertEquals(expected, imported);
+      session.closeResult(handle);
       assertEquals(0, clientResultBytes(database));
     }
   }

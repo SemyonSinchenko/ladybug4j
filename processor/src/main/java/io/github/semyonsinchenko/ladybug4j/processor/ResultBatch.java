@@ -6,6 +6,7 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.PublicationRetain;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import java.lang.foreign.MemorySegment;
+import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
@@ -28,6 +29,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * stream's hand-off.
  */
 public final class ResultBatch implements AutoCloseable {
+
+  private static final BigInteger LOW_WORD = BigInteger.ONE.shiftLeft(64).subtract(BigInteger.ONE);
 
   private final List<String> names;
   private final List<LogicalTypeId> types;
@@ -135,6 +138,27 @@ public final class ResultBatch implements AutoCloseable {
     return types.get(column) == LogicalTypeId.FLOAT
         ? Float.intBitsToFloat((int) bits)
         : Double.longBitsToDouble(bits);
+  }
+
+  /** The low 64 bits of the two's complement value of an {@code INT128} column. */
+  public long getInt128Low(int row, int column) {
+    return rows.int128LowAt(checkRow(row), column);
+  }
+
+  /** The high 64 bits, sign included, of the value of an {@code INT128} column. */
+  public long getInt128High(int row, int column) {
+    return rows.int128HighAt(checkRow(row), column);
+  }
+
+  /**
+   * The exact value of an {@code INT128} column. Allocates per call; for API and diagnostic
+   * callers, while value loops use {@link #getInt128Low} and {@link #getInt128High}.
+   */
+  public BigInteger getBigInteger(int row, int column) {
+    long local = checkRow(row);
+    long low = rows.int128LowAt(local, column);
+    long high = rows.int128HighAt(local, column);
+    return BigInteger.valueOf(high).shiftLeft(64).or(BigInteger.valueOf(low).and(LOW_WORD));
   }
 
   /** The value of a {@code BOOL} column. */

@@ -121,7 +121,7 @@ class VectorLayoutTest {
       VectorLayout layout = VectorLayout.forPhysicalType(type);
       switch (type) {
         case BOOL -> assertEquals(VectorLayout.booleanLayout(true), layout);
-        case INT64, INT32, INT16, INT8, UINT64, UINT32, UINT16, UINT8, DOUBLE, FLOAT ->
+        case INT64, INT32, INT16, INT8, UINT64, UINT32, UINT16, UINT8, INT128, DOUBLE, FLOAT ->
             assertEquals(VectorLayout.fixedWidth(type.width(), true), layout, type.name());
         case STRING -> assertEquals(VectorLayout.utf8(true), layout);
         case INTERNAL_ID -> assertEquals(VectorLayout.internalId(), layout);
@@ -130,5 +130,6 @@ class VectorLayoutTest {
     }
     assertEquals(8, VectorLayout.forPhysicalType(PhysicalTypeId.DOUBLE).byteWidth());
     assertEquals(2, VectorLayout.forPhysicalType(PhysicalTypeId.UINT16).byteWidth());
+    assertEquals(16, VectorLayout.forPhysicalType(PhysicalTypeId.INT128).byteWidth());
   }
 }

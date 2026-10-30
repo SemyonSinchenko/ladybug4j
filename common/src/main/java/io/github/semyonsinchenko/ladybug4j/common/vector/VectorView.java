@@ -188,6 +188,23 @@ public final class VectorView {
     data.set(NativeLayouts.LE_LONG, ((long) base + row) << 3, value);
   }
 
+  /** The low 64 bits of the 16-byte {@code INT128} value of view row {@code row}. */
+  public long int128Low(int row) {
+    return data.get(NativeLayouts.LE_LONG, ((long) base + row) << 4);
+  }
+
+  /** The high 64 bits, sign included, of the {@code INT128} value of view row {@code row}. */
+  public long int128High(int row) {
+    return data.get(NativeLayouts.LE_LONG, (((long) base + row) << 4) + 8);
+  }
+
+  /** Stores an {@code INT128} value as its low and high 64-bit words, low word first. */
+  public void setInt128(int row, long low, long high) {
+    long offset = ((long) base + row) << 4;
+    data.set(NativeLayouts.LE_LONG, offset, low);
+    data.set(NativeLayouts.LE_LONG, offset + 8, high);
+  }
+
   public float getFloat(int row) {
     return data.get(NativeLayouts.LE_FLOAT, ((long) base + row) << 2);
   }

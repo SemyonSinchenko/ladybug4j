@@ -4,6 +4,7 @@ import io.github.semyonsinchenko.ladybug4j.common.compat.InternalId;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.processor.QueryProfile;
 import io.github.semyonsinchenko.ladybug4j.processor.ResultBatch;
+import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -61,6 +62,7 @@ public final class QueryResults {
       case STRING -> batch.getString(row, column);
       case INTERNAL_ID -> batch.getInternalId(row, column);
       case DOUBLE, FLOAT -> batch.getDouble(row, column);
+      case INT128 -> batch.getBigInteger(row, column);
       default -> batch.getLong(row, column);
     };
   }
@@ -115,6 +117,10 @@ public final class QueryResults {
 
     public InternalId getInternalId(long row, int column) {
       return (InternalId) rows.get((int) row)[column];
+    }
+
+    public BigInteger getBigInteger(long row, int column) {
+      return (BigInteger) rows.get((int) row)[column];
     }
 
     /** Nothing to release: the result and its batches closed when it was drained. */

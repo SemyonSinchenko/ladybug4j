@@ -5,6 +5,7 @@ import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.AggregateFunct
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.LiteralExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.ScalarFunctionExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundValue;
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.Int128;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.support.Placeholder;
@@ -128,6 +129,7 @@ public final class ExpressionMapper {
           case BoundValue.NullValue ignored -> null;
           case BoundValue.BooleanValue b -> b.value();
           case BoundValue.Int64Value i -> i.value();
+          case BoundValue.Int128Value i -> new Int128(i.low(), i.high());
           case BoundValue.DateValue d -> d.days();
           case BoundValue.StringValue s -> s.value();
         };

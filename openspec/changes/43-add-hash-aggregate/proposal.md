@@ -1,6 +1,6 @@
 # Proposal
 
-Depends on: 36-generalize-hash-table.
+Depends on: 36-generalize-hash-table, 42-1-add-int128-result-type.
 
 ## Why
 
@@ -10,49 +10,69 @@ the physical operator is missing.
 
 ## What Changes
 
-- A hash aggregate with worker-local and global sink state:
-  - functions: COUNT, COUNT(*), COUNT(DISTINCT), SUM, MIN, MAX and AVG over the
-    supported types, with native null and empty-input semantics;
-  - grouping by fixed-width, internal-ID and byte-string keys, including grouped
-    COUNT(DISTINCT);
-  - the ungrouped global aggregate.
-- **State layout:** the shared hash-table core from change 36 (off-heap SoA key,
-  payload and state columns, leased from `EXECUTION`, partitioned by hash bits), so
-  change 49 can add spilling without a redesign.
-  - The operator registers as a spillable consumer; until change 49 its spill hook
-    reports "not yet spillable".
-- Factorized inputs are consumed without flattening repeated parent payloads where
-  the aggregate semantics allow.
-- **Result-state pooling decision (change 25 report C3).** The aggregate is the first
-  operator whose worker alternates result-state shapes. Decide, by measurement with the
-  change-27 harness, whether to:
-  - wire `processor.ResultSetPool` and `common.vector.DataChunkPool` for it, after
-    removing their per-batch monitors (report REF-06; `DataChunkPool.java:189–396`,
-    `ResultSetPool.java:167–289`). The `pipeline-runtime` requirement allows a pool
-    only without per-batch synchronization; or
-  - delete the pool classes (about 1.1K main and 1.9K test lines), with spec deltas to
-    the `common/vector-memory` "Reusable bounded buffer pools" requirement and the
-    affected `support-matrix.json` entries.
-
-  Record the choice and its numbers in this change's `design.md`.
+- Native-shaped aggregate operators:
+  - a hash aggregate for grouped aggregates;
+  - a simple aggregate for the ungrouped case;
+  - each a sink with worker-local and shared state, plus a scan source that emits the
+    results.
+- **Functions,** with native `v0.21.1` result types and null and empty-input semantics:
+  - COUNT, COUNT(*) and COUNT(DISTINCT);
+  - SUM over `INT64`, returning `INT128` (change 42.1);
+  - AVG over `INT64`, returning `DOUBLE`;
+  - MIN and MAX over `BOOL`, `INT64`, `DATE` and `STRING`;
+  - the DISTINCT form of each.
+- **Grouping:** by fixed-width, internal-ID and byte-string keys, including grouped
+  COUNT(DISTINCT). NULL forms one group.
+- **State layout,** built on the shared hash-table core from change 36. The core gains an
+  insert-or-find path and a bounded worker-local directory. Aggregate state is stored as
+  Arrow-layout columns next to the keys, partitioned by hash bits and leased from
+  `EXECUTION`.
+- **Merge per partition:** finalize only publishes per-partition runs. The scan merges one
+  partition at a time, then emits and releases it. Changes 48 and 49 can then add spilling
+  by making a run a spill file, without changing the operator's shape. Until then, every
+  memory reservation of the operator goes through one place that fails with the stable
+  memory-limit diagnostic. That is the point where change 48 inserts its spill request.
+- Factorized inputs are consumed with native multiplicity rules, without flattening repeated
+  parent payloads.
 - **Tests, unit first:** duplicates, nulls, empty input, grouping, multiple workers,
-  memory-limit errors, and allocation budgets. Add a small compatibility set for the
-  LDBC regression shapes.
+  directory resets, memory-limit errors, and allocation budgets. A small compatibility set
+  of aggregate queries is captured from native `v0.21.1` into the pipeline fixture.
 
 ## Non-goals
 
-DISTINCT projection (change 44); ORDER BY (change 45); spilling (change 49);
-aggregate codegen (change 81).
+- DISTINCT projection (change 44); ORDER BY (change 45); spilling, the spill manager, and
+  spillable-consumer registration (changes 48–49); aggregate codegen (change 81).
+- SUM and AVG over other numeric types, MIN and MAX over types that are not `QUERY`, and
+  COLLECT. Each of these arrives with its type changes (60–65, 78).
+- Dependent grouping keys. The native aggregate-key-dependency optimizer pass is still a
+  placeholder. Results are the same without it; only the hashed key width differs.
+- The change 25 C3/REF-06 decision to wire or delete `DataChunkPool` and `ResultSetPool`.
+  The aggregate has one result-state shape per worker and pipeline, so it cannot measure a
+  pool. The decision moves to the first change with a pool consumer, and the maintainer
+  assigns it.
 
 ## Capabilities
 
 ### New Capabilities
-- `processor/hash-aggregate`: aggregate semantics, state layout, and local/global
-  combine.
+- `processor/hash-aggregate`: aggregate semantics, state layout, the worker-local directory,
+  and the per-partition merge.
 
 ### Modified Capabilities
-- `processor/pipeline-runtime`: `Aggregate` moves from placeholder to implemented.
+- `processor/pipeline-runtime`: aggregates move from placeholder to implemented, with their
+  pipeline cut and the native oracle set.
+- `binder/query-binding`: SUM, AVG, MIN and MAX overloads bind, with nullable results.
 
 ## Impact
 
-`processor` and `function` (aggregate kernels).
+`processor` (operators, hash-table insert-or-find), `function` (aggregate descriptors and
+update kernels), `binder` (aggregate nullability), `main` (oracle and placeholder tests),
+`tools/generate-pipeline-fixtures.py` and `fixtures/native-v47/pipeline/` (native captures),
+and `python` tests that assert the aggregate placeholder.
+
+Support-matrix delta:
+- `Aggregate` changes from `PLACEHOLDER` to `IMPLEMENTED`, scoped to the functions and types
+  above.
+- The function-registry scope adds SUM, AVG, MIN and MAX with their DISTINCT forms.
+- New entries cover the aggregate kernels and the hash-table insert-or-find path.
+- `Distinct` stays `PLACEHOLDER`.
+- `build-manifest.json` is regenerated.

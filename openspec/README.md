@@ -142,6 +142,7 @@ Changes run strictly one at a time, in the order of this table. Numbers are stab
 | 40 | `40-add-python-cli-and-config` | M1 client session, Python, TUI |
 | 41 | `41-add-tui-editor-and-results` | M1 client session, Python, TUI |
 | 42 | `42-add-tui-completion-explain-and-schema` | M1 client session, Python, TUI |
+| 42.1 | `42-1-add-int128-result-type` | M1 blocking operators and dataset |
 | 43 | `43-add-hash-aggregate` | M1 blocking operators and dataset |
 | 44 | `44-add-distinct` | M1 blocking operators and dataset |
 | 45 | `45-add-order-by-and-top-k` | M1 blocking operators and dataset |

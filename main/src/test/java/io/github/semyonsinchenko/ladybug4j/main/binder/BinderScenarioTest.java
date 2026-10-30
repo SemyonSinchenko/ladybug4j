@@ -27,6 +27,7 @@ import io.github.semyonsinchenko.ladybug4j.binder.QueryGraph;
 import io.github.semyonsinchenko.ladybug4j.binder.StaleBindingException;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogSnapshot;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.function.Determinism;
@@ -120,6 +121,65 @@ class BinderScenarioTest {
           query.contains("WITH") ? withFailure : unionFailure;
       assertEquals(parserFailure.diagnosticId(), binderFailure.diagnosticId(), query);
       assertEquals(parserFailure.feature(), binderFailure.feature(), query);
+    }
+  }
+
+  @Test
+  void integerLiteralsBeyondInt64BindAsInt128Constants() {
+    LiteralExpression above =
+        (LiteralExpression)
+            projection(bind("RETURN 9223372036854775808")).projectionExpressions().get(0);
+    assertEquals(LogicalType.of(LogicalTypeId.INT128), above.type());
+    assertEquals(new BoundValue.Int128Value(Long.MIN_VALUE, 0), above.value());
+    assertEquals("_0_9223372036854775808", above.uniqueName());
+    LiteralExpression minimum =
+        (LiteralExpression)
+            projection(bind("RETURN -170141183460469231731687303715884105728"))
+                .projectionExpressions()
+                .get(0);
+    assertEquals(new BoundValue.Int128Value(0, Long.MIN_VALUE), minimum.value());
+    assertEquals("_0_-170141183460469231731687303715884105728", minimum.uniqueName());
+  }
+
+  @Test
+  void aReturnedInt128LiteralIsOneInt128Column() {
+    BoundRegularQuery query = bind("RETURN 170141183460469231731687303715884105727 AS big");
+    List<BoundStatementResult.Column> columns = query.statementResult().columns();
+    assertEquals(1, columns.size());
+    assertEquals("big", columns.get(0).name());
+    assertEquals(LogicalType.of(LogicalTypeId.INT128), columns.get(0).type());
+    assertEquals(
+        new BoundValue.Int128Value(-1L, Long.MAX_VALUE),
+        ((LiteralExpression) columns.get(0).expression()).value());
+  }
+
+  @Test
+  void int128IsNeverAnInput() {
+    for (String query :
+        new String[] {
+          "RETURN 9223372036854775808 = 1",
+          "MATCH (p:Person) WHERE p.ID < 9223372036854775808 RETURN p.ID",
+          "MATCH (p:Person) WHERE 9223372036854775808 RETURN p.ID",
+          "MATCH (p:Person) RETURN p.ID ORDER BY 9223372036854775808",
+          "RETURN DISTINCT 9223372036854775808 AS big",
+          "RETURN COUNT(9223372036854775808)",
+          "MATCH (p:Person) RETURN 9223372036854775808 AS big, COUNT(*)",
+          "MATCH (p:Person {ID: 9223372036854775808}) RETURN p.ID",
+        }) {
+      UnsupportedFeatureException failure =
+          assertThrows(UnsupportedFeatureException.class, () -> bind(query), query);
+      assertEquals("LBJ-binder-unsupported-types", failure.diagnosticId(), query);
+      assertTrue(failure.getMessage().contains("INT128 is returned only: "), failure.getMessage());
+    }
+  }
+
+  @Test
+  void otherWideAndFloatingLiteralsStayUnsupported() {
+    for (String query :
+        new String[] {"RETURN 1.5", "RETURN 170141183460469231731687303715884105728"}) {
+      UnsupportedFeatureException failure =
+          assertThrows(UnsupportedFeatureException.class, () -> bind(query), query);
+      assertEquals("LBJ-binder-unsupported-literals", failure.diagnosticId(), query);
     }
   }
 

@@ -181,8 +181,9 @@ public final class MainContracts {
           CapabilityLevel.A0.publishedName()
               + " ArrowArrayStream export into a consumer-allocated struct, streamed from the"
               + " running query with one array per result batch: INT64, INT32, INT16, INT8,"
-              + " UINT64, UINT32, UINT16, UINT8, DOUBLE, FLOAT, DATE (date32), and INTERNAL_ID"
-              + " (struct<offset, table>) as whole-batch views of the batch's own buffers,"
+              + " UINT64, UINT32, UINT16, UINT8, DOUBLE, FLOAT, DATE (date32), INTERNAL_ID"
+              + " (struct<offset, table>), and INT128 (decimal128(38, 0)) as whole-batch views of"
+              + " the batch's own buffers,"
               + " STRING as zero-copy large_utf8 with per-batch offsets and bytes, BOOL"
               + " bit-packed as one counted interop copy per batch; get_next has one consumer"
               + " and reports query failures through get_last_error; bytes stay in"

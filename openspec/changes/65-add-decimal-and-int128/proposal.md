@@ -22,6 +22,9 @@ Exact numerics complete the numeric tranche.
   and for any native-defined edge semantics (overflow, rounding, time zones).
 
 - Builds on the parameterized `LogicalType` from change 35.1.
+- Builds on change 42.1, which already made `INT128` a return-only (`RESULT`) type with a
+  16-byte execution layout and `decimal128(38, 0)` export. This change raises `INT128` to
+  `QUERY` and removes the `RESULT` class if no row still uses it.
 
 ## Non-goals
 

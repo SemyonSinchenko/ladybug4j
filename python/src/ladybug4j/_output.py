@@ -62,6 +62,9 @@ def _json_column(column: pa.ChunkedArray) -> list[object]:
         return column.to_pylist()
     if pa.types.is_floating(kind):
         return [_finite_or_text(value) for value in column.to_pylist()]
+    if pa.types.is_decimal(kind) and kind.scale == 0:
+        # INT128 results arrive as decimal128(38, 0); JSON writes them as exact integers.
+        return [None if value is None else int(value) for value in column.to_pylist()]
     return _text(column)
 
 

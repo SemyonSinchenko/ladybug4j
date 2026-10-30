@@ -1,6 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.processor;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -9,6 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
@@ -19,6 +21,7 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionForm;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
+import java.math.BigInteger;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -172,6 +175,59 @@ class ResultStreamTest {
         // Five blocks of 2,048 strings are the first to pass 8 MiB.
         assertEquals(List.of(10_240, 2_048), sizes);
         assertEquals(StringSource.value(10_240, length), drained.getString(10_240, 0));
+      }
+    }
+  }
+
+  @Test
+  @Timeout(60)
+  void int128ColumnsWithNullsReadBackExactlyAcrossBatches() {
+    Int128Source source = new Int128Source(0, 20, 2048);
+    ResultSetDescriptor descriptor = TestPlans.descriptor(1);
+    ResultCollector sink =
+        new ResultCollector(
+            1,
+            source,
+            true,
+            List.of("big"),
+            List.of(LogicalTypeId.INT128),
+            List.of(new DataPos(0, 0)),
+            new int[] {0},
+            descriptor);
+    PhysicalPlan plan = TestPlans.plan(descriptor, source, sink);
+    try (TaskScheduler scheduler = TaskScheduler.create(1);
+        MemoryScope scope = MemoryScope.create("int128", ScopeRole.QUERY)) {
+      ExecutionContext context = TestPlans.context(governor, scope, options(1));
+      try (ResultBatches.Drained drained = ResultBatches.execute(scheduler, plan, context)) {
+        assertTrue(drained.batches().size() > 1, "several result batches");
+        long row = 0;
+        for (ResultBatch batch : drained.batches()) {
+          assertEquals(LogicalTypeId.INT128, batch.columnType(0));
+          for (int i = 0; i < batch.rowCount(); i++, row++) {
+            if (Int128Source.isNull(row)) {
+              assertTrue(batch.isNull(i, 0), "null at " + row);
+              continue;
+            }
+            assertFalse(batch.isNull(i, 0), "valid at " + row);
+            assertEquals(Int128Source.low(row), batch.getInt128Low(i, 0), "low at " + row);
+            assertEquals(Int128Source.high(row), batch.getInt128High(i, 0), "high at " + row);
+          }
+        }
+        assertEquals(20L * 2048, row);
+        ResultBatch first = drained.batches().getFirst();
+        // Row 1: low -1, high Long.MIN_VALUE, which is -2^127 + 2^64 - 1.
+        assertEquals(
+            BigInteger.ONE
+                .shiftLeft(127)
+                .negate()
+                .add(BigInteger.ONE.shiftLeft(64))
+                .subtract(BigInteger.ONE),
+            first.getBigInteger(1, 0));
+        // Row 2: low 2, high Long.MAX_VALUE.
+        assertEquals(
+            BigInteger.valueOf(Long.MAX_VALUE).shiftLeft(64).add(BigInteger.TWO),
+            first.getBigInteger(2, 0));
+        assertThrows(IllegalStateException.class, () -> first.getLong(1, 0));
       }
     }
   }
@@ -746,6 +802,98 @@ class ResultStreamTest {
     @Override
     public String describe() {
       return "strings";
+    }
+  }
+
+  /** One {@code INT128} column: every fifth row null, the rest boundary-mixing words. */
+  static final class Int128Source implements PhysicalOperator {
+    final int id;
+    final int batches;
+    final int rows;
+
+    Int128Source(int id, int batches, int rows) {
+      this.id = id;
+      this.batches = batches;
+      this.rows = rows;
+    }
+
+    static boolean isNull(long row) {
+      return row % 5 == 0;
+    }
+
+    static long low(long row) {
+      return row % 2 == 1 ? -row : row;
+    }
+
+    static long high(long row) {
+      return row % 2 == 1 ? Long.MIN_VALUE + row - 1 : Long.MAX_VALUE - row + 2;
+    }
+
+    @Override
+    public int id() {
+      return id;
+    }
+
+    @Override
+    public PhysicalOperatorType type() {
+      return PhysicalOperatorType.TABLE_FUNCTION_CALL;
+    }
+
+    @Override
+    public List<PhysicalOperator> children() {
+      return List.of();
+    }
+
+    @Override
+    public boolean isSource() {
+      return true;
+    }
+
+    @Override
+    public OperatorSharedState createSharedState(ExecutionContext context) {
+      return new TestPlans.NumberSource.Counter();
+    }
+
+    @Override
+    public OperatorLocalState createLocalState(WorkerContext worker, OperatorLocalState child) {
+      AtomicInteger next =
+          ((TestPlans.NumberSource.Counter) worker.execution().sharedState(id)).next;
+      DataChunk chunk = worker.chunk(0);
+      ValueVector values =
+          ValueVector.allocate(
+              VectorLayout.forPhysicalType(PhysicalTypeId.INT128),
+              chunk.capacity(),
+              chunk.state(),
+              worker.governor(),
+              worker.scope());
+      chunk.setVector(0, values);
+      return new StreamingState(id, worker) {
+        @Override
+        boolean next() {
+          int batch = next.getAndIncrement();
+          if (batch >= batches) {
+            return false;
+          }
+          chunk.reset(rows);
+          values.setBaseAndCount(0, rows);
+          for (int i = 0; i < rows; i++) {
+            long row = (long) batch * rows + i;
+            if (isNull(row)) {
+              values.setNull(i);
+            } else {
+              values.setNonNull(i);
+              values.setInt128(i, low(row), high(row));
+            }
+          }
+          chunk.selectAll(rows);
+          return true;
+        }
+      };
+    }
+
+    @Override
+    public String describe() {
+      return "int128";
     }
   }
 }

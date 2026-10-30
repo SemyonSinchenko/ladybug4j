@@ -101,6 +101,14 @@ def test_query_to_arrow_has_the_column_names_types_and_rows(benchmark):
     assert [tuple(row.values()) for row in table.to_pylist()] == SMOKE_ROWS
 
 
+def test_an_int128_literal_imports_as_decimal128(benchmark):
+    result = ladybug4j.Connection(benchmark).execute("RETURN 170141183460469231731687303715884105727 AS big")
+    table = result.get_as_arrow()
+    assert table.schema.names == ["big"]
+    assert table.schema.types == [pa.decimal128(38, 0)]
+    assert [int(value) for value in table.column("big").to_pylist()] == [2**127 - 1]
+
+
 def test_an_int64_and_string_table_has_the_stream_buffers(benchmark, recorded):
     table = ladybug4j.Connection(benchmark).execute(PERSON_QUERY).get_as_arrow()
     [reader] = recorded

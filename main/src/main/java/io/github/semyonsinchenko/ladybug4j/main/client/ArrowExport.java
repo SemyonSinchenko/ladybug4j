@@ -84,6 +84,8 @@ public final class ArrowExport {
       case UINT32 -> new Mapping("I", new ArrowType.Int(32, false), Copy.ZERO_COPY);
       case UINT16 -> new Mapping("S", new ArrowType.Int(16, false), Copy.ZERO_COPY);
       case UINT8 -> new Mapping("C", new ArrowType.Int(8, false), Copy.ZERO_COPY);
+      // Native ArrowConverter exports INT128 as decimal128(38, 0): the same 16 bytes.
+      case INT128 -> new Mapping("d:38,0", new ArrowType.Decimal(38, 0, 128), Copy.ZERO_COPY);
       case DOUBLE ->
           new Mapping(
               "g", new ArrowType.FloatingPoint(FloatingPointPrecision.DOUBLE), Copy.ZERO_COPY);
@@ -99,7 +101,6 @@ public final class ArrowExport {
           REL,
           RECURSIVE_REL,
           SERIAL,
-          INT128,
           TIMESTAMP,
           TIMESTAMP_SEC,
           TIMESTAMP_MS,
@@ -301,6 +302,7 @@ public final class ArrowExport {
 
   private static ResultStreamReader.Layout fixedLayout(int width, LogicalTypeId type) {
     return switch (width) {
+      case 16 -> ResultStreamReader.Layout.FIXED_16;
       case 8 -> ResultStreamReader.Layout.FIXED_8;
       case 4 -> ResultStreamReader.Layout.FIXED_4;
       case 2 -> ResultStreamReader.Layout.FIXED_2;

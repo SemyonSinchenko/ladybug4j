@@ -369,6 +369,7 @@ final class QueryBinder {
       keyed.addAll(body.projectionExpressions());
     }
     for (BoundExpression expression : keyed) {
+      ExpressionBinder.requireNotResultOnly(expression, "ordering, grouping, or DISTINCT key");
       LogicalTypeId type = expression.type().id();
       if (type.support() != TypeSupport.QUERY) {
         UnsupportedTypes.reject(

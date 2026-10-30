@@ -29,7 +29,10 @@ public final class BooleanFolding {
       return switch (literal.value()) {
         case BoundValue.BooleanValue bool -> bool.value() ? Value.TRUE : Value.FALSE;
         case BoundValue.NullValue ignored -> Value.NULL;
-        case BoundValue.Int64Value _, BoundValue.DateValue _, BoundValue.StringValue _ ->
+        case BoundValue.Int64Value _,
+            BoundValue.Int128Value _,
+            BoundValue.DateValue _,
+            BoundValue.StringValue _ ->
             Value.UNKNOWN;
       };
     }

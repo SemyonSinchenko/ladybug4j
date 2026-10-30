@@ -141,7 +141,8 @@ public final class HashTable implements OperatorSharedState {
     List<VectorLayout> layouts = new ArrayList<>();
     for (PhysicalTypeId type : keyTypes) {
       VectorLayout layout = VectorLayout.forPhysicalType(type);
-      if (layout.form() == VectorLayout.Form.UNSUPPORTED) {
+      // INT128 has an execution layout but no key hash or equality kernel yet.
+      if (layout.form() == VectorLayout.Form.UNSUPPORTED || type == PhysicalTypeId.INT128) {
         throw QueryExecutionException.rejected(
             ProcessorContracts.HASH_TABLE.diagnosticId(),
             "no hash-table key of physical type " + type,

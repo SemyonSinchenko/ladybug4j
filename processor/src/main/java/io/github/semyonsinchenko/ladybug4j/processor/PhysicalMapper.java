@@ -1247,6 +1247,7 @@ public final class PhysicalMapper {
           when type == LogicalTypeId.STRING && code == ColumnPredicate.EQUALS ->
           Optional.of(ColumnPredicate.stringEquals(value.value().copyBytes()));
       case BoundValue.Int64Value _,
+          BoundValue.Int128Value _,
           BoundValue.DateValue _,
           BoundValue.StringValue _,
           BoundValue.NullValue _,

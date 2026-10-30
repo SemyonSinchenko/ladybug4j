@@ -34,7 +34,7 @@ public final class Types {
     UINT32(           28,  PhysicalTypeId.UINT32,        ArrowFormat.UINT32,                   TypeSupport.SCAN,     "07"),
     UINT16(           29,  PhysicalTypeId.UINT16,        ArrowFormat.UINT16,                   TypeSupport.SCAN,     "07"),
     UINT8(            30,  PhysicalTypeId.UINT8,         ArrowFormat.UINT8,                    TypeSupport.SCAN,     "07"),
-    INT128(           31,  PhysicalTypeId.INT128,        ArrowFormat.DECIMAL128_38_0,          TypeSupport.CATALOG,  "06"),
+    INT128(           31,  PhysicalTypeId.INT128,        ArrowFormat.DECIMAL128_38_0,          TypeSupport.RESULT,   "42.1"),
     DOUBLE(           32,  PhysicalTypeId.DOUBLE,        ArrowFormat.DOUBLE,                   TypeSupport.SCAN,     "07"),
     FLOAT(            33,  PhysicalTypeId.FLOAT,         ArrowFormat.FLOAT,                    TypeSupport.SCAN,     "07"),
     DATE(             34,  PhysicalTypeId.INT32,         ArrowFormat.DATE_DAY,                 TypeSupport.QUERY,    "19"),
@@ -234,6 +234,7 @@ public final class Types {
     //         status                       scope
     QUERY(     SupportStatus.IMPLEMENTED,   "bound, evaluated, and returned within the Q1 subset"),
     SCAN(      SupportStatus.PARTIAL,       "stored values decode into vectors; no expressions"),
+    RESULT(    SupportStatus.PARTIAL,       "produced by literals and functions and returned; stored values are not read; no operation takes it as input"),
     CATALOG(   SupportStatus.PARTIAL,       "declared in catalog metadata; values are not read"),
     NONE(      SupportStatus.PLACEHOLDER,   "vocabulary and diagnostics only");
 

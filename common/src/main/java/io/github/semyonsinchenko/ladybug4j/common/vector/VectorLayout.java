@@ -98,18 +98,18 @@ public final class VectorLayout {
 
   /**
    * The nullable execution layout of a physical type: bit-packed booleans, fixed widths from the
-   * contract table, UTF-8 strings, and internal IDs. Every other physical type gets an unsupported
-   * layout named after it.
+   * contract table (16-byte little-endian two's complement for {@code INT128}, low word first),
+   * UTF-8 strings, and internal IDs. Every other physical type gets an unsupported layout named
+   * after it.
    */
   public static VectorLayout forPhysicalType(PhysicalTypeId type) {
     return switch (type) {
       case BOOL -> booleanLayout(true);
-      case INT64, INT32, INT16, INT8, UINT64, UINT32, UINT16, UINT8, DOUBLE, FLOAT ->
+      case INT64, INT32, INT16, INT8, UINT64, UINT32, UINT16, UINT8, INT128, DOUBLE, FLOAT ->
           fixedWidth(type.width(), true);
       case STRING -> utf8(true);
       case INTERNAL_ID -> internalId();
       case ANY,
-          INT128,
           INTERVAL,
           ALP_EXCEPTION_FLOAT,
           ALP_EXCEPTION_DOUBLE,

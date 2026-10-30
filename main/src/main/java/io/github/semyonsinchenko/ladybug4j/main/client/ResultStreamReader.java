@@ -34,6 +34,8 @@ final class ResultStreamReader extends ArrowReader {
 
   /** How one column's buffers become Arrow buffers. */
   enum Layout {
+    /** {@code decimal128(38, 0)}: validity and 16-byte values. */
+    FIXED_16,
     /** {@code int64}, {@code uint64}, or {@code float64}: validity and 8-byte values. */
     FIXED_8,
     /** {@code int32}, {@code uint32}, {@code float32}, or {@code date32}: validity and 4 bytes. */
@@ -152,6 +154,7 @@ final class ResultStreamReader extends ArrowReader {
     nodes.add(new ArrowFieldNode(n, n - validCount(column.validity().segment(), n)));
     buffers.add(batch.view(column.validity().retain(), 0, bitmapBytes));
     switch (column.layout()) {
+      case FIXED_16 -> buffers.add(batch.view(column.values().retain(), 0, (long) n << 4));
       case FIXED_8 -> buffers.add(batch.view(column.values().retain(), 0, (long) n << 3));
       case FIXED_4 -> buffers.add(batch.view(column.values().retain(), 0, (long) n << 2));
       case FIXED_2 -> buffers.add(batch.view(column.values().retain(), 0, (long) n << 1));

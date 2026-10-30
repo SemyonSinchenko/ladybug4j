@@ -78,6 +78,8 @@ final class ConstantFolder {
           ScalarFunctions.compareStrings(
               operator, l.value(), ((BoundValue.StringValue) right).value());
       case BoundValue.NullValue ignored -> throw new IllegalStateException("null operand");
+      // The binder rejects INT128 operands before folding.
+      case BoundValue.Int128Value ignored -> throw new IllegalStateException("INT128 operand");
     };
   }
 

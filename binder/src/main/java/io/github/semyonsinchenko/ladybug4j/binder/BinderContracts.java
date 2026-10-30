@@ -170,7 +170,8 @@ public final class BinderContracts {
           "BoundValue",
           "LBJ-binder-bound-value",
           PLAN,
-          "NULL, BOOL, INT64, DATE day counts, and pooled UTF-8 STRING constants");
+          "NULL, BOOL, INT64, INT128 (two 64-bit words), DATE day counts, and pooled UTF-8 STRING"
+              + " constants");
 
   /** Callable rejection path for recursive-path binding. */
   public static final SupportEntry RECURSIVE_PATH =
@@ -180,7 +181,7 @@ public final class BinderContracts {
   public static final SupportEntry UNSUPPORTED_EXPRESSIONS =
       placeholder("binder", "UnsupportedExpressions", "LBJ-binder-unsupported-expressions");
 
-  /** DOUBLE, INT128, and UINT128 literals. */
+  /** DOUBLE and UINT128 literals. */
   public static final SupportEntry UNSUPPORTED_LITERALS =
       placeholder("binder", "UnsupportedLiterals", "LBJ-binder-unsupported-literals");
 

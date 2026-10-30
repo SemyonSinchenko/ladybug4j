@@ -14,13 +14,15 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
-/** A fixed width other than 1, 2, 4, or 8 bytes fails naming the width, never copies one byte. */
+/**
+ * A fixed width other than 1, 2, 4, 8, or 16 bytes fails naming the width, never copies one byte.
+ */
 class RowBufferWidthTest {
 
   @Test
   void anUnsupportedFixedWidthFailsNamingTheWidth() {
     MemoryGovernor governor = new MemoryGovernor(1L << 30, new MemoryMetrics());
-    VectorLayout layout = VectorLayout.fixedWidth(16, false);
+    VectorLayout layout = VectorLayout.fixedWidth(12, false);
     try (MemoryScope scope = MemoryScope.create("row-buffer-width", ScopeRole.QUERY)) {
       DataChunkState state = DataChunkState.create(4, governor, scope);
       ValueVector vector = ValueVector.allocate(layout, 4, state, governor, scope);
@@ -33,7 +35,7 @@ class RowBufferWidthTest {
                 IllegalStateException.class,
                 () ->
                     buffer.append(new VectorView[] {view}, new int[] {0}, new int[][] {{0, 1}}, 2));
-        assertEquals("unsupported fixed width 16", failure.getMessage());
+        assertEquals("unsupported fixed width 12", failure.getMessage());
       } finally {
         buffer.close();
         vector.close();

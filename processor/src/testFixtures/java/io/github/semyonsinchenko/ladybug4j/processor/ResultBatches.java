@@ -11,6 +11,7 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunkState;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
+import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
@@ -36,8 +37,8 @@ public final class ResultBatches {
    * {@code UINT32}, and {@code DATE} (days), {@code Short[]} for {@code INT16} and {@code UINT16},
    * {@code Byte[]} for {@code INT8} and {@code UINT8}, {@code Double[]} for {@code DOUBLE}, {@code
    * Float[]} for {@code FLOAT}, {@code Boolean[]} for {@code BOOL}, {@code String[]} for {@code
-   * STRING}, and {@code InternalId[]} for {@code INTERNAL_ID}; a {@code null} element is a null
-   * cell.
+   * STRING}, {@code InternalId[]} for {@code INTERNAL_ID}, and {@code BigInteger[]} for {@code
+   * INT128}; a {@code null} element is a null cell.
    */
   public static List<ResultBatch> of(
       List<String> names,
@@ -305,6 +306,8 @@ public final class ResultBatches {
       case Boolean booleanValue -> vector.setBoolean(index, booleanValue);
       case String text -> vector.appendUtf8(index, text.getBytes(StandardCharsets.UTF_8));
       case InternalId id -> vector.setId(index, id);
+      case BigInteger big ->
+          vector.setInt128(index, big.longValue(), big.shiftRight(64).longValue());
       default -> throw new IllegalArgumentException("no test value of " + value.getClass());
     }
   }

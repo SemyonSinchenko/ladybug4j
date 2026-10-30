@@ -12,6 +12,7 @@ import io.github.semyonsinchenko.ladybug4j.function.scalar.FunctionConversionExc
 import io.github.semyonsinchenko.ladybug4j.function.scalar.ScalarFunctions;
 import io.github.semyonsinchenko.ladybug4j.function.string.StringKernels;
 import java.lang.foreign.MemorySegment;
+import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -78,6 +79,7 @@ public final class RowReferenceEvaluator {
       case BoundValue.NullValue ignored -> null;
       case BoundValue.BooleanValue b -> b.value();
       case BoundValue.Int64Value i -> i.value();
+      case BoundValue.Int128Value i -> new BigInteger(i.render());
       case BoundValue.DateValue d -> new Date(d.days());
       case BoundValue.StringValue s -> new Str(s.value().copyBytes());
     };

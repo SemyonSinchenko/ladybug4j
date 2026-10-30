@@ -1,0 +1,137 @@
+# Spec Delta
+
+## Purpose
+
+Executes grouped and ungrouped Cypher aggregates with native `v0.21.1` semantics, over partitioned, Arrow-shaped hash-table state that later changes can spill without redesign.
+
+## ADDED Requirements
+
+### Requirement: Implemented aggregate functions
+Execution SHALL implement `COUNT_STAR` and `COUNT` (returning `INT64`), `SUM` over `INT64` (returning `INT128`), `AVG` over `INT64` (returning `DOUBLE`), and `MIN` and `MAX` over `BOOL`, `INT64`, `DATE`, and `STRING` (returning the input type), together with the `DISTINCT` form of `COUNT`, `SUM`, `AVG`, `MIN`, and `MAX`. Each SHALL be computable grouped and ungrouped.
+
+#### Scenario: Every function grouped and ungrouped
+- **WHEN** each implemented function is evaluated over hand-checked rows with duplicates, once grouped by a key and once without keys
+- **THEN** each group's value and the single ungrouped value equal the hand-checked results, with the native result type
+
+#### Scenario: DISTINCT forms
+- **WHEN** `COUNT`, `SUM`, `AVG`, `MIN`, and `MAX` with `DISTINCT` run over values with repeats
+- **THEN** each result equals the same function over the set of distinct values
+
+### Requirement: Null inputs are skipped
+Every aggregate except `COUNT_STAR` SHALL ignore null arguments. A `SUM`, `AVG`, `MIN`, or `MAX` that saw no non-null argument SHALL return null. A `COUNT` or `COUNT_STAR` SHALL never return null.
+
+#### Scenario: All-null group
+- **WHEN** a group whose every argument is null is aggregated
+- **THEN** its `COUNT(x)` is 0, its `COUNT(*)` is the row count, and its `SUM`, `AVG`, `MIN`, and `MAX` are null
+
+### Requirement: Empty input
+An ungrouped aggregate over empty input SHALL return exactly one row, in which `COUNT` and `COUNT_STAR` are 0 and every other aggregate is null. A grouped aggregate over empty input SHALL return no row.
+
+#### Scenario: Ungrouped empty input
+- **WHEN** `MATCH (p:Person) WHERE p.ID < 0 RETURN COUNT(*), COUNT(DISTINCT p.ID), SUM(p.ID), MIN(p.firstName)` executes
+- **THEN** it returns one row `0, 0, null, null`
+
+#### Scenario: Grouped empty input
+- **WHEN** the same filter is grouped by `p.gender`
+- **THEN** the result has no row
+
+### Requirement: Group key equality
+Group keys SHALL be compared with the native key equality of the shared hash table. All rows whose key columns are equal SHALL form one group, and a null key value SHALL equal another null key value, so null forms one group per key combination.
+
+#### Scenario: Null group
+- **WHEN** rows with keys `"a"`, null, `"a"`, null, and `"b"` are grouped with `COUNT(*)`
+- **THEN** the result is `a: 2`, `null: 2`, and `b: 1`
+
+#### Scenario: Multi-column internal-ID and string keys
+- **WHEN** rows are grouped by a node's internal ID and a string property
+- **THEN** each group holds exactly the rows whose ID table, ID offset, and string bytes are all equal
+
+### Requirement: Multiplicity and factorized inputs
+An aggregate SHALL weight each input tuple by its multiplicity: the result set's multiplicity times the selected counts of the unflat groups that are neither the key group nor the argument's group. `COUNT_STAR`, `COUNT`, `SUM`, and `AVG` SHALL count a tuple that many times. `MIN`, `MAX`, and every `DISTINCT` aggregate SHALL ignore multiplicity. Factorized input SHALL NOT be flattened to compute this.
+
+#### Scenario: Factorized count and sum
+- **WHEN** a flat key group is aggregated with `COUNT(*)`, `COUNT(x)`, and `SUM(x)` over an unflat neighbour group, while another unflat group of selected size 3 is in scope
+- **THEN** every result equals the result over the explicitly flattened tuples, and no copied or flattened rows are recorded for the aggregate
+
+#### Scenario: DISTINCT ignores multiplicity
+- **WHEN** `COUNT(DISTINCT x)` and `COUNT(x)` run over a batch with multiplicity 4
+- **THEN** the distinct count equals the number of distinct non-null values, and `COUNT(x)` is 4 times the valid rows
+
+### Requirement: SUM and AVG arithmetic
+`SUM` SHALL accumulate exactly in signed 128-bit arithmetic. A sum outside the `INT128` range SHALL fail with the stable aggregate-overflow diagnostic, whose message carries the native text `Overflow exception: INT128 is out of range: cannot add.`. `AVG` SHALL reproduce native finalization bit for bit: native `Int128_t::cast<long double>` of the sum and of the count, then their x87 80-bit `long double` quotient, then rounding to `DOUBLE`, each step rounded to nearest-even as native does.
+
+#### Scenario: Sum beyond INT64
+- **WHEN** `SUM` adds `2^62` eight times
+- **THEN** the `INT128` result is `2^65`
+
+#### Scenario: Sum overflow
+- **WHEN** a test drives a group's running sum past `2^127 − 1` through multiplicity
+- **THEN** execution fails with the aggregate-overflow diagnostic and the native message, and every worker's state is released
+
+#### Scenario: AVG of large values
+- **WHEN** `AVG` runs over `INT64` values whose sum exceeds the `INT64` range
+- **THEN** the result equals the native-captured value, including sums of at least `2^64`, where native converts the sum as `high · (2^64 − 1) + low`, and cases where rounding twice differs from rounding the exact quotient once
+
+### Requirement: MIN and MAX ordering
+`MIN` and `MAX` SHALL order `BOOL` with false before true, `INT64` and `DATE` numerically, and `STRING` by unsigned byte comparison, where a proper prefix is smaller.
+
+#### Scenario: String ordering
+- **WHEN** `MIN` and `MAX` run over `"b"`, `"ab"`, `"a"`, `"é"`, and `""`
+- **THEN** `MIN` is `""` and `MAX` is `"é"`
+
+### Requirement: Results independent of workers, partitions, and resets
+For the same input, an aggregate's result multiset SHALL be equal with one worker and with several workers, with one partition and with the default partition count, and with or without worker-directory resets.
+
+#### Scenario: Worker and partition sweep
+- **WHEN** a grouped aggregate with `COUNT(DISTINCT)` and `MIN` over strings runs with 1 and 4 workers and with 1 and 16 partitions
+- **THEN** all four results are equal as multisets
+
+#### Scenario: Forced directory resets
+- **WHEN** the worker-directory capacity is set so small that every worker resets its directory many times
+- **THEN** the result equals the run without resets, and the profile reports the resets
+
+### Requirement: Bounded worker pre-aggregation
+Each worker SHALL pre-aggregate through a local directory with a fixed maximum capacity. When the directory is full, the worker SHALL clear it and continue, keeping the entries already stored in its partitions. The directory's memory SHALL NOT grow with the number of distinct groups.
+
+#### Scenario: Many distinct groups
+- **WHEN** a worker aggregates ten times more distinct groups than its directory capacity
+- **THEN** its directory bytes stay at the fixed capacity, and only partition chunks grow
+
+### Requirement: Merge one partition at a time
+The aggregate's result source SHALL take one hash partition per morsel. It SHALL merge every worker's entries of that partition, emit the partition's groups, and release the partition's memory before taking another. Finalizing the sink SHALL NOT merge entries.
+
+#### Scenario: Partition released after emission
+- **WHEN** a grouped aggregate with 16 partitions is read to the end with one worker
+- **THEN** after each partition's groups are emitted, the governor's aggregate bytes fall by that partition's bytes, and the high-water stays below the total partition bytes plus one merged partition
+
+### Requirement: Arrow-shaped aggregate state
+Every stored key, hash, and aggregate-state column of a partition SHALL use the Arrow-compatible execution layout, so a partition can be written as Arrow record batches without conversion. Stored `MIN` and `MAX` string values SHALL live in byte storage owned by the same partition.
+
+#### Scenario: State columns read as Arrow
+- **WHEN** a built partition's key, hash, and state columns are wrapped as Arrow vectors without copying
+- **THEN** the vectors hold the partition's keys and partial aggregate states exactly
+
+### Requirement: Aggregate memory accounting and limit
+All aggregate state, directory, and string memory SHALL be leased from the `EXECUTION` pool through the query governor. Live Java objects SHALL NOT scale with input rows or groups. A reservation the governor denies SHALL fail the query with `LBJ-processor-memory-limit` and release all aggregate state.
+
+#### Scenario: Memory limit
+- **WHEN** a grouped aggregate runs under a governor limit smaller than its state
+- **THEN** it fails with `LBJ-processor-memory-limit`, and native bytes, owners, and leases return to their baselines
+
+#### Scenario: Heap independent of group count
+- **WHEN** the same aggregate shape runs with one thousand and with one hundred thousand groups
+- **THEN** live heap objects of the aggregate state differ only by the change in chunk count
+
+### Requirement: Steady-state aggregate allocation
+In steady state, the sink SHALL allocate no Java object per row and no heap array or native buffer per batch, except at chunk and string-store growth, which SHALL be geometric. The result source SHALL allocate no Java object per emitted group.
+
+#### Scenario: Sink and scan budget
+- **WHEN** many same-shape batches are aggregated with `INT64`, `STRING`, and internal-ID keys and then scanned
+- **THEN** per-thread allocated heap bytes per batch stay within the documented shell constant, and the governor records allocations only at chunk, directory, and string-store growth
+
+### Requirement: Aggregate profile
+The execution profile SHALL report, per aggregate operator: input rows, groups emitted, entries stored, directory resets, entries merged at the result source, distinct entries, and aggregate state bytes.
+
+#### Scenario: Counters match work
+- **WHEN** a grouped `COUNT(*)` over 1 000 rows in 10 groups runs with one worker and no resets
+- **THEN** the profile reports 1 000 input rows, 10 groups emitted, 10 entries stored, and 0 resets

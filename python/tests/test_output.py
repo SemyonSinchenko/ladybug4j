@@ -67,6 +67,46 @@ def test_json_writes_non_finite_floats_as_strings():
     ]
 
 
+def int128_column(values: list[int | None]) -> pa.Array:
+    """A decimal128(38, 0) column as the engine exports INT128: raw 16-byte two's complement.
+
+    pyarrow cannot build values beyond 38 digits from Python, but INT128 reaches 2**127 - 1."""
+    data = b"".join((value or 0).to_bytes(16, "little", signed=True) for value in values)
+    validity = sum(1 << row for row, value in enumerate(values) if value is not None)
+    return pa.Array.from_buffers(
+        pa.decimal128(38, 0),
+        len(values),
+        [pa.py_buffer(validity.to_bytes((len(values) + 7) // 8, "little")), pa.py_buffer(data)],
+    )
+
+
+INT128 = pa.table({"big": int128_column([2**127 - 1, -(2**127), None, 2**63])})
+
+
+def test_int128_prints_its_digits_without_a_decimal_point():
+    assert written(_output.write_table, INT128).decode("utf-8").splitlines() == [
+        "big",
+        "-" * 40,
+        "170141183460469231731687303715884105727",
+        "-170141183460469231731687303715884105728",
+        "",
+        "9223372036854775808",
+    ]
+    assert written(_output.write_csv, INT128).decode("utf-8").splitlines() == [
+        '"big"',
+        "170141183460469231731687303715884105727",
+        "-170141183460469231731687303715884105728",
+        "",
+        "9223372036854775808",
+    ]
+
+
+def test_json_writes_int128_as_exact_numbers():
+    lines = written(_output.write_json, INT128).decode("utf-8").splitlines()
+    assert lines[0] == '{"big": 170141183460469231731687303715884105727}'
+    assert [json.loads(line)["big"] for line in lines] == [2**127 - 1, -(2**127), None, 2**63]
+
+
 def test_types_without_a_json_form_are_cast_to_string():
     table = pa.table(
         {

@@ -247,7 +247,7 @@
         "ownership": [
           "IMMUTABLE_PLAN"
         ],
-        "supportedScope": "NULL, BOOL, INT64, DATE day counts, and pooled UTF-8 STRING constants"
+        "supportedScope": "NULL, BOOL, INT64, INT128 (two 64-bit words), DATE day counts, and pooled UTF-8 STRING constants"
       },
       {
         "area": "binder",
@@ -1648,7 +1648,7 @@
         "ownership": [
           "EXECUTION_GLOBAL"
         ],
-        "supportedScope": "A0 ArrowArrayStream export into a consumer-allocated struct, streamed from the running query with one array per result batch: INT64, INT32, INT16, INT8, UINT64, UINT32, UINT16, UINT8, DOUBLE, FLOAT, DATE (date32), and INTERNAL_ID (struct<offset, table>) as whole-batch views of the batch's own buffers, STRING as zero-copy large_utf8 with per-batch offsets and bytes, BOOL bit-packed as one counted interop copy per batch; get_next has one consumer and reports query failures through get_last_error; bytes stay in CLIENT_RESULTS until each array's release, from any thread and after the database closed; a process-wide count of live exports"
+        "supportedScope": "A0 ArrowArrayStream export into a consumer-allocated struct, streamed from the running query with one array per result batch: INT64, INT32, INT16, INT8, UINT64, UINT32, UINT16, UINT8, DOUBLE, FLOAT, DATE (date32), INTERNAL_ID (struct<offset, table>), and INT128 (decimal128(38, 0)) as whole-batch views of the batch's own buffers, STRING as zero-copy large_utf8 with per-batch offsets and bytes, BOOL bit-packed as one counted interop copy per batch; get_next has one consumer and reports query failures through get_last_error; bytes stay in CLIENT_RESULTS until each array's release, from any thread and after the database closed; a process-wide count of live exports"
       },
       {
         "area": "main",
@@ -4160,11 +4160,15 @@
         "width": 16,
         "alignment": 1,
         "arrowFormat": "DECIMAL128_38_0",
-        "arrowExport": null,
-        "support": "CATALOG",
+        "arrowExport": {
+          "level": "A0",
+          "format": "d:38,0",
+          "copy": "ZERO_COPY"
+        },
+        "support": "RESULT",
         "status": "PARTIAL",
-        "since": "06",
-        "scope": "declared in catalog metadata; values are not read"
+        "since": "42.1",
+        "scope": "produced by literals and functions and returned; stored values are not read; no operation takes it as input"
       },
       {
         "name": "DOUBLE",

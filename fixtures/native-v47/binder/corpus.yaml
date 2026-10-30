@@ -930,10 +930,39 @@
   intent: unsupported
   query: "MATCH (c:Comment) WHERE c.length > 1.5 RETURN c.ID"
   feature: LBJ-binder-unsupported-literals
-- id: unsupported-int128-literal
-  intent: unsupported
+- id: int128-literal-beyond-int64
+  intent: bound
   query: "RETURN 9223372036854775808"
-  feature: LBJ-binder-unsupported-literals
+- id: int128-literal-minimum
+  intent: bound
+  query: "RETURN -170141183460469231731687303715884105728"
+- id: int128-literal-maximum-alias
+  intent: bound
+  query: "RETURN 170141183460469231731687303715884105727 AS big"
+- id: unsupported-int128-compare
+  intent: unsupported
+  query: "RETURN 9223372036854775808 = 1"
+  feature: LBJ-binder-unsupported-types
+- id: unsupported-int128-where
+  intent: unsupported
+  query: "MATCH (p:Person) WHERE p.ID < 9223372036854775808 RETURN p.ID"
+  feature: LBJ-binder-unsupported-types
+- id: unsupported-int128-order-key
+  intent: unsupported
+  query: "MATCH (p:Person) RETURN p.ID ORDER BY 9223372036854775808"
+  feature: LBJ-binder-unsupported-types
+- id: unsupported-int128-distinct
+  intent: unsupported
+  query: "RETURN DISTINCT 9223372036854775808 AS big"
+  feature: LBJ-binder-unsupported-types
+- id: unsupported-int128-count
+  intent: unsupported
+  query: "RETURN COUNT(9223372036854775808)"
+  feature: LBJ-binder-unsupported-types
+- id: unsupported-int128-group-key
+  intent: unsupported
+  query: "MATCH (p:Person) RETURN 9223372036854775808 AS big, COUNT(*)"
+  feature: LBJ-binder-unsupported-types
 - id: unsupported-uint128-literal
   intent: unsupported
   query: "RETURN 170141183460469231731687303715884105728"

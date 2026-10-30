@@ -3,6 +3,7 @@ package io.github.semyonsinchenko.ladybug4j.main.client;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
@@ -23,6 +24,7 @@ import io.github.semyonsinchenko.ladybug4j.processor.ResultBatches;
 import io.github.semyonsinchenko.ladybug4j.processor.ResultHolder;
 import java.io.IOException;
 import java.lang.management.ManagementFactory;
+import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayDeque;
@@ -40,6 +42,7 @@ import org.apache.arrow.memory.RootAllocator;
 import org.apache.arrow.vector.BigIntVector;
 import org.apache.arrow.vector.BitVector;
 import org.apache.arrow.vector.DateDayVector;
+import org.apache.arrow.vector.DecimalVector;
 import org.apache.arrow.vector.FieldVector;
 import org.apache.arrow.vector.Float4Vector;
 import org.apache.arrow.vector.Float8Vector;
@@ -180,6 +183,7 @@ class ArrowExportTest {
                     case STRING -> batch.getString(row, c);
                     case INTERNAL_ID -> batch.getInternalId(row, c);
                     case DOUBLE, FLOAT -> batch.getDouble(row, c);
+                    case INT128 -> batch.getBigInteger(row, c);
                     default -> batch.getLong(row, c);
                   };
         }
@@ -312,6 +316,8 @@ class ArrowExportTest {
       case ArrowType.FloatingPoint floating ->
           floating.getPrecision() == FloatingPointPrecision.DOUBLE ? "g" : "f";
       case ArrowType.Date _ -> "tdD";
+      case ArrowType.Decimal decimal ->
+          "d:" + decimal.getPrecision() + "," + decimal.getScale() + "/" + decimal.getBitWidth();
       case ArrowType.Bool _ -> "b";
       case ArrowType.LargeUtf8 _ -> "U";
       case ArrowType.Struct _ -> "+s";
@@ -320,11 +326,55 @@ class ArrowExportTest {
   }
 
   @Test
+  void int128ExportsAsDecimal128WithoutACopy() throws IOException {
+    BigInteger min = BigInteger.ONE.shiftLeft(127).negate();
+    BigInteger max = BigInteger.ONE.shiftLeft(127).subtract(BigInteger.ONE);
+    BigInteger[] values = {min, max, null, BigInteger.ONE.shiftLeft(64).add(BigInteger.TWO)};
+    List<String> names = List.of("big");
+    List<LogicalTypeId> types = List.of(LogicalTypeId.INT128);
+    assertEquals("d:38,0", ArrowExport.mapping(LogicalTypeId.INT128).format());
+    assertEquals(ArrowExport.Copy.ZERO_COPY, ArrowExport.mapping(LogicalTypeId.INT128).copy());
+    List<ResultBatch> batches =
+        ResultBatches.of(names, types, List.of(List.<Object[]>of(values)), holder);
+    List<Object[]> expected = values(batches);
+    ResultBatch.Published published = batches.getFirst().publish();
+    long valuesAddress = published.columns().getFirst().values().segment().address();
+    for (PublicationRetain retain : published.retains()) {
+      retain.close();
+    }
+    try (BufferAllocator consumer = new RootAllocator();
+        ArrowArrayStream stream = ArrowArrayStream.allocateNew(consumer)) {
+      export(stream(names, types, batches), stream);
+      try (ArrowReader reader = Data.importArrayStream(consumer, stream)) {
+        Field field = reader.getVectorSchemaRoot().getSchema().getFields().getFirst();
+        assertEquals("d:38,0/128", format(field.getType()));
+        assertTrue(reader.loadNextBatch());
+        DecimalVector imported = (DecimalVector) reader.getVectorSchemaRoot().getVector(0);
+        assertEquals(valuesAddress, imported.getDataBuffer().memoryAddress());
+        assertEquals(values.length, imported.getValueCount());
+        for (int i = 0; i < values.length; i++) {
+          if (values[i] == null) {
+            assertTrue(imported.isNull(i));
+            assertNull(expected.get(i)[0]);
+          } else {
+            assertEquals(values[i], imported.getObject(i).toBigIntegerExact(), "row " + i);
+            assertEquals(values[i], expected.get(i)[0], "Java accessor row " + i);
+          }
+        }
+        assertFalse(reader.loadNextBatch());
+      }
+    }
+    assertEquals(0, memory.status().exportCopiedBytes());
+  }
+
+  @Test
   void everyTypeThatCanReachAResultColumnHasAMapping() {
     List<LogicalTypeId> exportable = new ArrayList<>();
     for (LogicalTypeId type : LogicalTypeId.values()) {
       boolean projectable =
-          type.support() == TypeSupport.SCAN || type.support() == TypeSupport.QUERY;
+          type.support() == TypeSupport.SCAN
+              || type.support() == TypeSupport.RESULT
+              || type.support() == TypeSupport.QUERY;
       boolean vectorLayout =
           type.physicalType() != null
               && VectorLayout.forPhysicalType(type.physicalType()).form()
@@ -336,7 +386,7 @@ class ArrowExportTest {
         exportable.add(type);
       }
     }
-    assertEquals(14, exportable.size(), exportable.toString());
+    assertEquals(15, exportable.size(), exportable.toString());
   }
 
   @Test
