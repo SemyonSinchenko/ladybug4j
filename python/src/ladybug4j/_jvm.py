@@ -221,6 +221,11 @@ def log_directory() -> Path | None:
         return _state.process_log_directory
 
 
+def log_hint() -> str:
+    """The suffix that points a package-coded internal error at the per-process logs."""
+    return f"(logs: {log_directory()})"
+
+
 def register_database(database: object) -> None:
     with _lock:
         _open_databases.add(database)
@@ -237,7 +242,11 @@ def shutdown() -> None:
         if _state.phase in ("not-started", "shut-down"):
             return
         if _state.phase == "failed":
+            # A failed engine validation leaves a running JVM, but no database or export.
+            if _bridge.jvm_started():
+                _bridge.shutdown()
             _state.phase = "shut-down"
+            logger.info("shut the JVM down after its failed start")
             return
         databases = [str(database) for database in _open_databases]
         live = _bridge.live_export_count()

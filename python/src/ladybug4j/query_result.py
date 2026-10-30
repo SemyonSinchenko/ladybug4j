@@ -8,7 +8,7 @@ import weakref
 
 import pyarrow as pa
 
-from . import _bridge, _interrupt
+from . import _bridge, _interrupt, _jvm
 from .errors import Ladybug4jError, error_for
 
 _CODE = re.compile(r"LBJ-[a-z0-9]+(?:-[a-z0-9]+)*")
@@ -25,7 +25,12 @@ class QueryResult:
     context manager whose exit closes it.
     """
 
-    def __init__(self, session: _bridge.Session, handle: int, reader: pa.RecordBatchReader) -> None:
+    def __init__(
+        self, connection: object, session: _bridge.Session, handle: int, reader: pa.RecordBatchReader
+    ) -> None:
+        # Keeps the connection, and with it the database's reference to this result, alive, so
+        # closing the database closes the result even when the caller dropped the connection.
+        self._connection = connection
         self._lock = threading.Lock()
         self._consumed = False
         self._schema = reader.schema
@@ -130,9 +135,16 @@ class _ResultState:
             batches.append(batch)
 
     def _read_next(self) -> pa.RecordBatch | None:
+        reader = self.reader
+        if reader is None:
+            raise error_for(
+                "LBJ-processor-execution-cancelled",
+                "the result was closed before it was read to its end; closing a result, its "
+                "connection, or its database cancels its query",
+            )
         failure = None
         try:
-            return self.reader.read_next_batch()
+            return reader.read_next_batch()
         except StopIteration:
             return None
         except (pa.ArrowException, OSError) as error:
@@ -167,7 +179,9 @@ def stream_error(text: str) -> Ladybug4jError:
     """The package error of a stream failure whose text carries a stable diagnostic."""
     match = _CODE.search(text)
     if match is None:
-        return Ladybug4jError("LBJ-python-arrow-import", f"reading the result stream failed: {text}")
+        return Ladybug4jError(
+            "LBJ-python-arrow-import", f"reading the result stream failed: {text} {_jvm.log_hint()}"
+        )
     message = text[match.end() :].lstrip(": ").strip() or text
     return error_for(match.group(0), message)
 

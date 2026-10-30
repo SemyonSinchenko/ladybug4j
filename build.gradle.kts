@@ -509,8 +509,9 @@ val pythonTest = tasks.register("pythonTest") {
             environment("JAVA_HOME", pythonJdk.get().path)
             environment("PYTHONPATH", pythonDir.dir("src").asFile.path)
             environment("PYTHONDONTWRITEBYTECODE", "1")
-            commandLine(venv.resolve("bin/python").path, "-m", "pytest", "-q", "-ra",
-                "--junitxml=${report.get().asFile.path}")
+            // Ends before the task timeout, which would not kill the child process.
+            commandLine("timeout", "--kill-after=10", "570", venv.resolve("bin/python").path, "-m", "pytest",
+                "-q", "-ra", "--junitxml=${report.get().asFile.path}")
             isIgnoreExitValue = true
         }
         val exit = outcome.result.get().exitValue
@@ -518,6 +519,9 @@ val pythonTest = tasks.register("pythonTest") {
         val errors = outcome.standardError.asText.get()
         if (errors.isNotBlank()) {
             logger.lifecycle(errors)
+        }
+        if (exit == 124 || exit == 137) {
+            throw GradleException("pytest did not finish within 570 s and was stopped; see the output above and ${report.get().asFile}")
         }
         if (exit != 0) {
             throw GradleException("pytest failed with exit code $exit; see the output above and ${report.get().asFile}")

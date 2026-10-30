@@ -37,7 +37,7 @@
 ## 6. Integration gates
 
 - [x] 6.1 Run `git diff --check`, `timeout 600s ./gradlew checkFormat --no-daemon`, and `timeout 600s ./gradlew check --no-daemon`, and confirm that `pythonTest` ran (not skipped) inside `check`. Rerun known flaky tests alone before attributing failures to the change.
-- [ ] 6.2 Validate with `openspec validate 39-add-python-package-and-bridge --strict`, and confirm with `git status --porcelain` that nothing belonging to the change is untracked, except the gitignored vendored jar and log directories.
+- [x] 6.2 Validate with `openspec validate 39-add-python-package-and-bridge --strict`, and confirm with `git status --porcelain` that nothing belonging to the change is untracked, except the gitignored vendored jar and log directories.
 
 ## Workflow follow-up
 

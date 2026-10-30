@@ -161,10 +161,34 @@ def test_a_second_read_fails_and_the_first_table_is_unaffected(benchmark):
     assert table.num_rows == 11
 
 
-def test_reading_after_the_database_closed_is_cancelled(jvm):
+@pytest.mark.parametrize("keep_connection", [True, False], ids=["held-connection", "dropped-connection"])
+def test_reading_after_the_database_closed_is_cancelled(jvm, keep_connection):
     database = ladybug4j.Database(BULK_DB)
-    result = ladybug4j.Connection(database).execute(BULK_QUERY)
+    connection = ladybug4j.Connection(database)
+    result = connection.execute(BULK_QUERY)
+    if not keep_connection:
+        # The result keeps its connection reachable from the database.
+        del connection
+        gc.collect()
     database.close()
+    with pytest.raises(ladybug4j.QueryCancelledError) as raised:
+        result.get_as_arrow()
+    assert raised.value.code == "LBJ-processor-execution-cancelled"
+
+
+@pytest.mark.parametrize("read", ["get_as_arrow", "get_as_df", "get_as_pl"])
+def test_reading_a_closed_result_is_cancelled(bulk, read):
+    result = ladybug4j.Connection(bulk).execute(BULK_QUERY)
+    result.close()
+    with pytest.raises(ladybug4j.QueryCancelledError) as raised:
+        getattr(result, read)()
+    assert raised.value.code == "LBJ-processor-execution-cancelled"
+
+
+def test_reading_a_result_of_a_closed_connection_is_cancelled(bulk):
+    connection = ladybug4j.Connection(bulk)
+    result = connection.execute(BULK_QUERY)
+    connection.close()
     with pytest.raises(ladybug4j.QueryCancelledError) as raised:
         result.get_as_arrow()
     assert raised.value.code == "LBJ-processor-execution-cancelled"

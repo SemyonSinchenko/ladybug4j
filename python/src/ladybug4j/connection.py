@@ -9,7 +9,7 @@ from collections.abc import Mapping
 
 import pyarrow as pa
 
-from . import _bridge, _interrupt
+from . import _bridge, _interrupt, _jvm
 from .database import Database
 from .errors import Ladybug4jError, UnsupportedFeatureError
 from .query_result import QueryResult
@@ -74,7 +74,7 @@ class Connection:
         except BaseException:
             _close_handle(session, handle)
             raise
-        result = QueryResult(session, handle, reader)
+        result = QueryResult(self, session, handle, reader)
         with self._lock:
             closed = self._closed
             if not closed:
@@ -116,7 +116,10 @@ def _export(session: _bridge.Session, handle: int) -> pa.RecordBatchReader:
     except Exception as failure:
         if stream.release:
             _RELEASE(stream.release)(address)
-        message = f"pyarrow could not import the result stream: {type(failure).__name__}: {failure}"
+        message = (
+            f"pyarrow could not import the result stream: {type(failure).__name__}: {failure} "
+            f"{_jvm.log_hint()}"
+        )
     raise Ladybug4jError("LBJ-python-arrow-import", message)
 
 

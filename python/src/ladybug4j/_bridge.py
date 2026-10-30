@@ -140,7 +140,7 @@ def _translate(error) -> Ladybug4jError:
     return Ladybug4jError(
         "LBJ-python-java-error",
         f"unexpected Java failure {java_type}; its stack trace is in python.log "
-        f"(logs: {_jvm.log_directory()})",
+        f"{_jvm.log_hint()}",
     )
 
 
@@ -182,6 +182,7 @@ def export_stream(session: Session, handle: int, stream_address: int) -> None:
     call(lambda: session._java.exportStream(handle, stream_address))
 
 
+# Not part of the public API yet (changes 41-42); tests read CLIENT_RESULTS through it.
 def memory_status(session: Session, stream_address: int) -> None:
     call(lambda: session._java.memoryStatus(stream_address))
 

@@ -12,6 +12,8 @@ import pytest
 import ladybug4j
 from _blocking import BlockedDatabase
 from conftest import BULK_DB
+from ladybug4j import _jvm
+from ladybug4j.query_result import stream_error
 
 PAGE_SIZE = 4096
 
@@ -46,3 +48,16 @@ def test_a_database_change_mid_stream_is_a_database_error(jvm, tmp_path):
         assert first.column(0).to_pylist() == first_values
     finally:
         opened.close()
+
+
+def test_a_stream_failure_without_a_code_names_the_log_directory(jvm):
+    error = stream_error("IOError: something broke")
+    assert error.code == "LBJ-python-arrow-import"
+    assert "something broke" in error.message
+    assert f"(logs: {_jvm.log_directory()})" in error.message
+
+
+def test_a_stream_failure_with_a_code_keeps_it():
+    error = stream_error("IOError: LBJ-storage-database-changed: the file changed")
+    assert isinstance(error, ladybug4j.DatabaseError)
+    assert error.message == "the file changed"

@@ -9,7 +9,7 @@ import pytest
 
 import ladybug4j
 from conftest import BENCHMARK_DB, SMOKE_QUERY, SMOKE_ROWS
-from ladybug4j import _bridge, connection as connection_module
+from ladybug4j import _bridge, _jvm, connection as connection_module
 
 
 @pytest.fixture
@@ -68,6 +68,7 @@ def test_a_failing_import_releases_the_filled_stream(connection, monkeypatch):
         connection.execute(SMOKE_QUERY)
     assert raised.value.code == "LBJ-python-arrow-import"
     assert "planted import failure" in raised.value.message
+    assert f"(logs: {_jvm.log_directory()})" in raised.value.message
     assert len(structs) == 1 and len(released) == 1
     assert structs[0].release is None
     assert _bridge.live_export_count() == baseline

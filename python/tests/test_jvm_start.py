@@ -201,11 +201,21 @@ def test_a_failed_engine_validation_fails_the_start_and_every_open(tmp_path):
                 codes.append(None)
             except ladybug4j.Ladybug4jError as error:
                 codes.append([error.code, error.message])
-        print(json.dumps({"codes": codes}))
+        import jpype
+        running_before = jpype.isJVMStarted()
+        ladybug4j.shutdown()
+        try:
+            ladybug4j.Database(sys.argv[2])
+            codes.append(None)
+        except ladybug4j.Ladybug4jError as error:
+            codes.append([error.code, error.message])
+        print(json.dumps({"codes": codes, "running": [running_before, jpype.isJVMStarted()]}))
         """,
         str(tmp_path),
         str(BENCHMARK_DB),
     )
-    codes = _child.report(outcome)["codes"]
-    assert [code for code, _ in codes] == ["LBJ-client-startup", "LBJ-client-startup"]
+    report = _child.report(outcome)
+    codes = report["codes"]
+    assert [code for code, _ in codes] == ["LBJ-client-startup", "LBJ-client-startup", "LBJ-python-jvm-shut-down"]
+    assert report["running"] == [True, False]
     assert "--add-opens=java.base/java.nio=ALL-UNNAMED" in codes[0][1]
