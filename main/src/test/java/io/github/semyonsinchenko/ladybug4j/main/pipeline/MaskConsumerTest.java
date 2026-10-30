@@ -411,7 +411,7 @@ class MaskConsumerTest {
 
   /** Per extra batch of the masked scan, between a sparse and a dense mask of one plan shape. */
   private static void assertScanBudget(int operators) {
-    ExecutionOptions options = ExecutionOptions.withThreads(1).withJoinChunkShift(17);
+    ExecutionOptions options = budgetOptions();
     PhysicalPlan few = fixture.mapFragment(bulkSemiJoin(4096, true));
     PhysicalPlan many = fixture.mapFragment(bulkSemiJoin(122_880, true));
     PipelineFixture.Measured small = fixture.measure(few, 3, options);
@@ -419,7 +419,7 @@ class MaskConsumerTest {
     long batches =
         large.run().profile().get(QueryProfile.Metric.BATCHES, target(many))
             - small.run().profile().get(QueryProfile.Metric.BATCHES, target(few));
-    assertBudget(small, large, batches, operators);
+    assertBudget(small, large, few, many, batches, operators);
   }
 
   /**
@@ -427,7 +427,7 @@ class MaskConsumerTest {
    * rows) and {@code bulk}/{@code bulkrel} (131,080 bound rows) with the same small mask.
    */
   private static void assertExtendBudget(int operators) {
-    ExecutionOptions options = ExecutionOptions.withThreads(1).withJoinChunkShift(17);
+    ExecutionOptions options = budgetOptions();
     PhysicalPlan few = fixture.mapFragment(extendJoin("person", "knows", 5, true));
     PhysicalPlan many = fixture.mapFragment(extendJoin("bulk", "bulkrel", 5, true));
     PipelineFixture.Measured small = fixture.measure(few, 3, options);
@@ -437,16 +437,50 @@ class MaskConsumerTest {
     long bound =
         large.run().profile().get(QueryProfile.Metric.FLATTENED_ROWS, flattenMany)
             - small.run().profile().get(QueryProfile.Metric.FLATTENED_ROWS, flattenFew);
-    assertBudget(small, large, bound, operators);
+    assertBudget(small, large, few, many, bound, operators);
   }
 
+  /** One worker and one hash-table partition, whose chunks double from 256 rows up to 2^17. */
+  private static ExecutionOptions budgetOptions() {
+    return ExecutionOptions.withThreads(1).withJoinChunkShift(17).withJoinPartitionBits(0);
+  }
+
+  /**
+   * The chunks one worker opens for {@code rows} entries of one partition under {@link
+   * #budgetOptions()}: 256 rows, doubling up to 2^17.
+   */
+  private static long chunks(long rows) {
+    long chunks = 0;
+    long capacity = 256;
+    for (long held = 0; held < rows; held += capacity, capacity = Math.min(capacity * 2, 1 << 17)) {
+      chunks++;
+    }
+    return chunks;
+  }
+
+  private static long buildRows(PhysicalPlan plan, PipelineFixture.Measured measured) {
+    int build = PipelineExecutionTest.first(plan, PhysicalOperatorType.HASH_JOIN_BUILD).id();
+    return measured.run().profile().get(QueryProfile.Metric.BUILD_ROWS, build);
+  }
+
+  /**
+   * Native allocations grow only where the larger build opens more hash-table chunks, four owners
+   * each (the entry region and the node-ID key's validity, table-ID, and offset buffers); heap
+   * bytes per extra batch stay within the shell budget.
+   */
   private static void assertBudget(
-      PipelineFixture.Measured small, PipelineFixture.Measured large, long batches, int operators) {
+      PipelineFixture.Measured small,
+      PipelineFixture.Measured large,
+      PhysicalPlan few,
+      PhysicalPlan many,
+      long batches,
+      int operators) {
     assertTrue(batches >= 50, "batches " + batches);
+    long newChunks = chunks(buildRows(many, large)) - chunks(buildRows(few, small));
     assertEquals(
-        small.ownersAllocated(),
+        small.ownersAllocated() + 4 * newChunks,
         large.ownersAllocated(),
-        "native allocations must not grow with the batch count");
+        "native allocations only at hash-table chunk boundaries");
     long perBatch = Math.max(0, (large.workerBytes() - small.workerBytes()) / batches);
     long budget = operators * OperatorLocalState.BATCH_SHELL_BUDGET_BYTES;
     assertTrue(perBatch <= budget, perBatch + " heap bytes per batch, budget " + budget);

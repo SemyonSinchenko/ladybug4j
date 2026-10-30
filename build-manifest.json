@@ -1425,6 +1425,22 @@
       },
       {
         "area": "function",
+        "contract": "KeyEquality",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-function-key-equality",
+        "ownership": [],
+        "supportedScope": "v0.21.1 Equals on valid key values: integers and Booleans by value, FLOAT and DOUBLE by IEEE ==, strings by bytes, internal IDs by table ID and offset"
+      },
+      {
+        "area": "function",
+        "contract": "KeyHash",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-function-key-hash",
+        "ownership": [],
+        "supportedScope": "v0.21.1 Hash and CombineHash per overload: murmurhash64 of Booleans and of integers sign- or zero-extended to 64 bits, of FLOAT and DOUBLE raw bits with both zeros hashing as 0, internal IDs as mm(offset) ^ mm(tableId), the native string hash, and NULL_HASH; used by the vector hash kernels, the hash table, and the hash join"
+      },
+      {
+        "area": "function",
         "contract": "FunctionKind",
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-function-kind",
@@ -1593,7 +1609,7 @@
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-function-vector-hash-functions",
         "ownership": [],
-        "supportedScope": "v0.21.1 computeHash and left-to-right combineHash over selected BOOL, INT64, DATE, STRING, and INTERNAL_ID keys; null keys hash to NULL_HASH; a Vector API path for null-free INTERNAL_ID keys over ALL or dense bitmask selections, enabled by default only on the measured machine"
+        "supportedScope": "v0.21.1 computeHash and left-to-right combineHash over selected BOOL, INT8-INT64, UINT8-UINT64, FLOAT, DOUBLE, STRING, and INTERNAL_ID keys through KeyHash; null keys hash to NULL_HASH; a Vector API path for null-free INTERNAL_ID keys over ALL or dense bitmask selections, enabled by default only on the measured machine"
       },
       {
         "area": "function",
@@ -1601,7 +1617,7 @@
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-function-vector-key-equality",
         "ownership": [],
-        "supportedScope": "v0.21.1 equality of BOOL, INT64, DATE, STRING, and INTERNAL_ID keys at position pairs with an explicit nulls-equal choice"
+        "supportedScope": "v0.21.1 equality of BOOL, INT8-INT64, UINT8-UINT64, FLOAT, DOUBLE, STRING, and INTERNAL_ID keys at position pairs through KeyEquality, with an explicit nulls-equal choice"
       },
       {
         "area": "graph",
@@ -2744,7 +2760,7 @@
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-processor-execution-options",
         "ownership": [],
-        "supportedScope": "worker count with finite query and join timeouts; defaults of available processors, ten minutes, and thirty seconds; hash-join table settings and the vector internal-ID hash switch, on by default only on the measured machine"
+        "supportedScope": "worker count with finite query and join timeouts; defaults of available processors, ten minutes, and thirty seconds; hash-table chunk shift in [8, 46] and partition bits in [0, 8] (default 16 partitions), direct-join settings, and the vector internal-ID hash switch, on by default only on the measured machine"
       },
       {
         "area": "processor",
@@ -2814,7 +2830,18 @@
           "IMMUTABLE_PLAN",
           "WORKER_LOCAL"
         ],
-        "supportedScope": "inner equi-joins on node internal-ID keys: per-worker off-heap build chunks combined without copies, a direct-address or tag-filtered chained table finalized once, first-match unflat and one-match-per-batch flat probes, list payload groups restored unflat; joins on other keys and LEFT, MARK, and COUNT joins are not mapped"
+        "supportedScope": "inner equi-joins on node internal-ID keys over the shared hash table: a hash-partitioned build merged per partition without copies, 64-bit entry references, a direct-address or per-partition tag-filtered chained table chosen once from exact build facts, first-match unflat and one-match-per-batch flat probes, list payload groups restored unflat; joins on other keys and LEFT, MARK, and COUNT joins are not mapped"
+      },
+      {
+        "area": "processor",
+        "contract": "HashTable",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-processor-hash-table",
+        "ownership": [
+          "EXECUTION_GLOBAL",
+          "WORKER_LOCAL"
+        ],
+        "supportedScope": "keys of one or more BOOL, INT8-INT64, UINT8-UINT64, FLOAT, DOUBLE, STRING, or INTERNAL_ID columns hashed and compared natively, nulls skipped or equal; per-worker partitions chosen by hash bits merged per partition without copies; Arrow-layout key, payload, and list columns, 64-bit entry references, zeroed per-entry state, partitions released independently; another key type fails at construction"
       },
       {
         "area": "processor",

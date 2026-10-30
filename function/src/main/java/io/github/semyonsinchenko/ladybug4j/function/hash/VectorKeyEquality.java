@@ -6,14 +6,13 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.Validity;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
-import io.github.semyonsinchenko.ladybug4j.function.string.StringKernels;
 import java.lang.foreign.MemorySegment;
+import java.lang.foreign.ValueLayout;
 
 /**
- * Native key equality of Ladybug {@code v0.21.1} for the benchmark key types, over position pairs:
- * {@code BOOL}, {@code INT64}, {@code DATE} ({@code INT32}), {@code STRING} (byte equality), and
- * {@code INTERNAL_ID} (table ID and offset). Whether two nulls are equal is the caller's explicit
- * choice; a null never equals a value.
+ * Native key equality of Ladybug {@code v0.21.1} over position pairs, for every physical type
+ * execution can hold, through the one scalar definition in {@link KeyEquality}. Whether two nulls
+ * are equal is the caller's explicit choice; a null never equals a value.
  *
  * <p>Pair {@code i} compares row {@code leftPositions[i]} of {@code left} with row {@code
  * rightPositions[i]} of {@code right}; positions are little-endian int32 entries of caller-owned
@@ -67,11 +66,23 @@ public final class VectorKeyEquality {
       case BOOL ->
           equalBools(
               leftView, leftPositions, rightView, rightPositions, pairs, nullsEqual, boolOut);
-      case INT64 ->
+      // Integer equality is bit equality, so each width serves its signed and unsigned type.
+      case INT64, UINT64 ->
           equalInt64(
               leftView, leftPositions, rightView, rightPositions, pairs, nullsEqual, boolOut);
-      case INT32 ->
+      case INT32, UINT32 ->
           equalInt32(
+              leftView, leftPositions, rightView, rightPositions, pairs, nullsEqual, boolOut);
+      case INT16, UINT16 ->
+          equalInt16(
+              leftView, leftPositions, rightView, rightPositions, pairs, nullsEqual, boolOut);
+      case INT8, UINT8 ->
+          equalInt8(leftView, leftPositions, rightView, rightPositions, pairs, nullsEqual, boolOut);
+      case DOUBLE ->
+          equalDoubles(
+              leftView, leftPositions, rightView, rightPositions, pairs, nullsEqual, boolOut);
+      case FLOAT ->
+          equalFloats(
               leftView, leftPositions, rightView, rightPositions, pairs, nullsEqual, boolOut);
       case STRING ->
           equalStrings(
@@ -79,15 +90,7 @@ public final class VectorKeyEquality {
       case INTERNAL_ID ->
           equalIds(leftView, leftPositions, rightView, rightPositions, pairs, nullsEqual, boolOut);
       case ANY,
-          INT16,
-          INT8,
-          UINT64,
-          UINT32,
-          UINT16,
-          UINT8,
           INT128,
-          DOUBLE,
-          FLOAT,
           INTERVAL,
           ALP_EXCEPTION_FLOAT,
           ALP_EXCEPTION_DOUBLE,
@@ -157,8 +160,9 @@ public final class VectorKeyEquality {
       out.setBoolean(
           i,
           outcome < 0
-              ? Validity.isValid(leftData, (long) leftBase + l)
-                  == Validity.isValid(rightData, (long) rightBase + r)
+              ? KeyEquality.ofBool(
+                  Validity.isValid(leftData, (long) leftBase + l),
+                  Validity.isValid(rightData, (long) rightBase + r))
               : outcome == 1);
     }
   }
@@ -190,8 +194,9 @@ public final class VectorKeyEquality {
       out.setBoolean(
           i,
           outcome < 0
-              ? leftData.get(NativeLayouts.LE_LONG, ((long) leftBase + l) << 3)
-                  == rightData.get(NativeLayouts.LE_LONG, ((long) rightBase + r) << 3)
+              ? KeyEquality.ofInteger(
+                  leftData.get(NativeLayouts.LE_LONG, ((long) leftBase + l) << 3),
+                  rightData.get(NativeLayouts.LE_LONG, ((long) rightBase + r) << 3))
               : outcome == 1);
     }
   }
@@ -223,8 +228,145 @@ public final class VectorKeyEquality {
       out.setBoolean(
           i,
           outcome < 0
-              ? leftData.get(NativeLayouts.LE_INT, ((long) leftBase + l) << 2)
-                  == rightData.get(NativeLayouts.LE_INT, ((long) rightBase + r) << 2)
+              ? KeyEquality.ofInteger(
+                  leftData.get(NativeLayouts.LE_INT, ((long) leftBase + l) << 2),
+                  rightData.get(NativeLayouts.LE_INT, ((long) rightBase + r) << 2))
+              : outcome == 1);
+    }
+  }
+
+  private static void equalInt16(
+      VectorView left,
+      MemorySegment leftPositions,
+      VectorView right,
+      MemorySegment rightPositions,
+      int pairs,
+      boolean nullsEqual,
+      VectorView out) {
+    boolean leftNullable = left.mayHaveNulls();
+    boolean rightNullable = right.mayHaveNulls();
+    MemorySegment leftValidity = left.validity();
+    MemorySegment rightValidity = right.validity();
+    MemorySegment leftData = left.data();
+    MemorySegment rightData = right.data();
+    int leftBase = left.base();
+    int rightBase = right.base();
+    for (int i = 0; i < pairs; i++) {
+      int l = leftPositions.get(NativeLayouts.LE_INT, (long) i << 2);
+      int r = rightPositions.get(NativeLayouts.LE_INT, (long) i << 2);
+      int outcome =
+          nullOutcome(
+              isNull(leftNullable, leftValidity, leftBase, l),
+              isNull(rightNullable, rightValidity, rightBase, r),
+              nullsEqual);
+      out.setBoolean(
+          i,
+          outcome < 0
+              ? KeyEquality.ofInteger(
+                  leftData.get(NativeLayouts.LE_SHORT, ((long) leftBase + l) << 1),
+                  rightData.get(NativeLayouts.LE_SHORT, ((long) rightBase + r) << 1))
+              : outcome == 1);
+    }
+  }
+
+  private static void equalInt8(
+      VectorView left,
+      MemorySegment leftPositions,
+      VectorView right,
+      MemorySegment rightPositions,
+      int pairs,
+      boolean nullsEqual,
+      VectorView out) {
+    boolean leftNullable = left.mayHaveNulls();
+    boolean rightNullable = right.mayHaveNulls();
+    MemorySegment leftValidity = left.validity();
+    MemorySegment rightValidity = right.validity();
+    MemorySegment leftData = left.data();
+    MemorySegment rightData = right.data();
+    int leftBase = left.base();
+    int rightBase = right.base();
+    for (int i = 0; i < pairs; i++) {
+      int l = leftPositions.get(NativeLayouts.LE_INT, (long) i << 2);
+      int r = rightPositions.get(NativeLayouts.LE_INT, (long) i << 2);
+      int outcome =
+          nullOutcome(
+              isNull(leftNullable, leftValidity, leftBase, l),
+              isNull(rightNullable, rightValidity, rightBase, r),
+              nullsEqual);
+      out.setBoolean(
+          i,
+          outcome < 0
+              ? KeyEquality.ofInteger(
+                  leftData.get(ValueLayout.JAVA_BYTE, (long) leftBase + l),
+                  rightData.get(ValueLayout.JAVA_BYTE, (long) rightBase + r))
+              : outcome == 1);
+    }
+  }
+
+  private static void equalDoubles(
+      VectorView left,
+      MemorySegment leftPositions,
+      VectorView right,
+      MemorySegment rightPositions,
+      int pairs,
+      boolean nullsEqual,
+      VectorView out) {
+    boolean leftNullable = left.mayHaveNulls();
+    boolean rightNullable = right.mayHaveNulls();
+    MemorySegment leftValidity = left.validity();
+    MemorySegment rightValidity = right.validity();
+    MemorySegment leftData = left.data();
+    MemorySegment rightData = right.data();
+    int leftBase = left.base();
+    int rightBase = right.base();
+    for (int i = 0; i < pairs; i++) {
+      int l = leftPositions.get(NativeLayouts.LE_INT, (long) i << 2);
+      int r = rightPositions.get(NativeLayouts.LE_INT, (long) i << 2);
+      int outcome =
+          nullOutcome(
+              isNull(leftNullable, leftValidity, leftBase, l),
+              isNull(rightNullable, rightValidity, rightBase, r),
+              nullsEqual);
+      out.setBoolean(
+          i,
+          outcome < 0
+              ? KeyEquality.ofDouble(
+                  leftData.get(NativeLayouts.LE_DOUBLE, ((long) leftBase + l) << 3),
+                  rightData.get(NativeLayouts.LE_DOUBLE, ((long) rightBase + r) << 3))
+              : outcome == 1);
+    }
+  }
+
+  private static void equalFloats(
+      VectorView left,
+      MemorySegment leftPositions,
+      VectorView right,
+      MemorySegment rightPositions,
+      int pairs,
+      boolean nullsEqual,
+      VectorView out) {
+    boolean leftNullable = left.mayHaveNulls();
+    boolean rightNullable = right.mayHaveNulls();
+    MemorySegment leftValidity = left.validity();
+    MemorySegment rightValidity = right.validity();
+    MemorySegment leftData = left.data();
+    MemorySegment rightData = right.data();
+    int leftBase = left.base();
+    int rightBase = right.base();
+    for (int i = 0; i < pairs; i++) {
+      int l = leftPositions.get(NativeLayouts.LE_INT, (long) i << 2);
+      int r = rightPositions.get(NativeLayouts.LE_INT, (long) i << 2);
+      int outcome =
+          nullOutcome(
+              isNull(leftNullable, leftValidity, leftBase, l),
+              isNull(rightNullable, rightValidity, rightBase, r),
+              nullsEqual);
+      out.setBoolean(
+          i,
+          outcome < 0
+              ? KeyEquality.ofFloat(
+                  leftData.get(NativeLayouts.LE_FLOAT, ((long) leftBase + l) << 2),
+                  rightData.get(NativeLayouts.LE_FLOAT, ((long) rightBase + r) << 2))
               : outcome == 1);
     }
   }
@@ -259,17 +401,15 @@ public final class VectorKeyEquality {
       }
       long leftStart = left.utf8Start(l);
       long rightStart = right.utf8Start(r);
-      // The segment range checks of StringKernels.equals reject corrupt offsets.
       out.setBoolean(
           i,
-          StringKernels.equals(
+          KeyEquality.ofString(
               leftData,
               leftStart,
               length(leftStart, left.utf8End(l)),
               rightData,
               rightStart,
-              length(rightStart, right.utf8End(r)),
-              null));
+              length(rightStart, right.utf8End(r))));
     }
   }
 
@@ -311,10 +451,11 @@ public final class VectorKeyEquality {
       out.setBoolean(
           i,
           outcome < 0
-              ? leftTables.get(NativeLayouts.LE_LONG, leftByte)
-                      == rightTables.get(NativeLayouts.LE_LONG, rightByte)
-                  && leftOffsets.get(NativeLayouts.LE_LONG, leftByte)
-                      == rightOffsets.get(NativeLayouts.LE_LONG, rightByte)
+              ? KeyEquality.ofInternalId(
+                  leftTables.get(NativeLayouts.LE_LONG, leftByte),
+                  leftOffsets.get(NativeLayouts.LE_LONG, leftByte),
+                  rightTables.get(NativeLayouts.LE_LONG, rightByte),
+                  rightOffsets.get(NativeLayouts.LE_LONG, rightByte))
               : outcome == 1);
     }
   }

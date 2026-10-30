@@ -284,8 +284,9 @@ public final class FunctionContracts {
           "VectorHashFunctions",
           "LBJ-function-vector-hash-functions",
           Set.of(),
-          "v0.21.1 computeHash and left-to-right combineHash over selected BOOL, INT64, DATE, "
-              + "STRING, and INTERNAL_ID keys; null keys hash to NULL_HASH; a Vector API path for "
+          "v0.21.1 computeHash and left-to-right combineHash over selected BOOL, INT8-INT64, "
+              + "UINT8-UINT64, FLOAT, DOUBLE, STRING, and INTERNAL_ID keys through KeyHash; null "
+              + "keys hash to NULL_HASH; a Vector API path for "
               + "null-free INTERNAL_ID keys over ALL or dense bitmask selections, enabled by "
               + "default only on the measured machine");
 
@@ -296,8 +297,32 @@ public final class FunctionContracts {
           "VectorKeyEquality",
           "LBJ-function-vector-key-equality",
           Set.of(),
-          "v0.21.1 equality of BOOL, INT64, DATE, STRING, and INTERNAL_ID keys at position pairs "
-              + "with an explicit nulls-equal choice");
+          "v0.21.1 equality of BOOL, INT8-INT64, UINT8-UINT64, FLOAT, DOUBLE, STRING, and "
+              + "INTERNAL_ID keys at position pairs through KeyEquality, with an explicit "
+              + "nulls-equal choice");
+
+  /** The one scalar native key hash. */
+  public static final SupportEntry KEY_HASH =
+      implemented(
+          "function",
+          "KeyHash",
+          "LBJ-function-key-hash",
+          Set.of(),
+          "v0.21.1 Hash and CombineHash per overload: murmurhash64 of Booleans and of integers"
+              + " sign- or zero-extended to 64 bits, of FLOAT and DOUBLE raw bits with both zeros"
+              + " hashing as 0, internal IDs as mm(offset) ^ mm(tableId), the native string hash,"
+              + " and NULL_HASH; used by the vector hash kernels, the hash table, and the hash"
+              + " join");
+
+  /** The one scalar native key equality. */
+  public static final SupportEntry KEY_EQUALITY =
+      implemented(
+          "function",
+          "KeyEquality",
+          "LBJ-function-key-equality",
+          Set.of(),
+          "v0.21.1 Equals on valid key values: integers and Booleans by value, FLOAT and DOUBLE "
+              + "by IEEE ==, strings by bytes, internal IDs by table ID and offset");
 
   /** Native COUNT and COUNT_STAR batch inputs. */
   public static final SupportEntry COUNT_INPUTS =
@@ -360,6 +385,8 @@ public final class FunctionContracts {
         KERNEL_DESCRIPTORS,
         VECTOR_HASH_FUNCTIONS,
         VECTOR_KEY_EQUALITY,
+        KEY_HASH,
+        KEY_EQUALITY,
         COUNT_INPUTS,
         TABLE_FUNCTIONS,
         UNSUPPORTED_BUILTIN,

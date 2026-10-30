@@ -1,0 +1,150 @@
+# hash-table Specification
+
+## Purpose
+
+One off-heap, hash-partitioned hash table that the hash join, and later aggregation, DISTINCT, and the spill changes, build on. It covers key types, hashing, key equality, entry layout, partitioning, memory accounting, and cleanup.
+
+## Requirements
+
+### Requirement: Supported key types
+The hash table SHALL accept one or more key columns of every physical type that execution can hold: `BOOL`, `INT8`, `INT16`, `INT32`, `INT64`, `UINT8`, `UINT16`, `UINT32`, `UINT64`, `FLOAT`, `DOUBLE`, `STRING`, and `INTERNAL_ID`. A key of any other type SHALL be rejected when the table is constructed, before any memory is allocated.
+
+#### Scenario: Multi-column mixed-type key
+- **WHEN** a table keyed on an `INT64`, a `STRING`, and an `INTERNAL_ID` column receives entries and is probed
+- **THEN** a probe matches exactly the entries whose three key values are all equal to the probe's
+
+#### Scenario: Every execution key type
+- **WHEN** a single-column table is built and probed for each supported key type, with duplicate, distinct, and boundary values
+- **THEN** each probe returns exactly the entries with an equal key
+
+#### Scenario: Unsupported key type
+- **WHEN** a table is constructed with a key whose physical type execution cannot hold
+- **THEN** construction fails with a stable diagnostic naming the type, and the governor records no allocation
+
+### Requirement: One native key hash
+Every key hash SHALL follow native `v0.21.1` `Hash` and `CombineHash`: integers and Booleans as `murmurhash64` of the value widened to 64 bits (signed types sign-extended, unsigned zero-extended), internal IDs as `murmurhash64(offset) ^ murmurhash64(tableId)`, strings by the native string hash, nulls as the native null hash, and several keys combined left to right. There SHALL be one definition, used by the table, the join, and the vector hash kernels.
+
+#### Scenario: Pinned native hash values
+- **WHEN** the hash of each supported key type is computed for the values in the native hash records, and, for types the records lack, for hand-checked values derived from the pinned `hash_functions.h`
+- **THEN** every hash equals the recorded or derived value
+
+#### Scenario: Scalar and vector paths agree
+- **WHEN** the same keys are hashed one value at a time and through the vector hash kernels, over every selection form, with and without nulls
+- **THEN** every selected position receives the same hash from both paths
+
+#### Scenario: Signed zero
+- **WHEN** a `DOUBLE` or `FLOAT` key of `-0.0` and one of `0.0` are hashed
+- **THEN** both hashes equal `murmurhash64(0)`
+
+### Requirement: Native key equality
+Two keys SHALL be equal when every key column is equal under native `Equals` for its type: integers and Booleans by value, floating-point values by IEEE `==` (so `-0.0` equals `0.0` and NaN equals nothing), strings by their bytes, and internal IDs by both table ID and offset. The caller SHALL choose per table whether a null key is skipped and matches nothing, or whether a null equals a null.
+
+#### Scenario: Floating-point keys
+- **WHEN** a `DOUBLE`-keyed table holds `0.0` and `NaN` and is probed with `-0.0` and with `NaN`
+- **THEN** `-0.0` matches the `0.0` entry and `NaN` matches no entry
+
+#### Scenario: Nulls skipped
+- **WHEN** a table built with nulls skipped receives an entry with a null key column
+- **THEN** the entry is not stored and a probe with a null key matches nothing
+
+#### Scenario: Null equals null
+- **WHEN** a table built with null-equals-null receives two entries whose only key is null and is probed with a null key
+- **THEN** the probe matches both entries and no entry with a non-null key
+
+#### Scenario: Key equality agrees with comparison
+- **WHEN** seeded random pairs of every supported key type are compared by the key-equality kernel and by the scalar `=` comparison on valid values
+- **THEN** both return the same result for every pair
+
+### Requirement: Duplicates and collisions
+A lookup SHALL return every stored entry whose keys equal the probe's keys, each exactly once, and SHALL return no entry with different keys, whatever the hash values. A lookup with no equal entry SHALL report no match explicitly.
+
+#### Scenario: Forced constant hash
+- **WHEN** a table's entries are all appended with one forced hash value, with distinct and duplicate keys
+- **THEN** each probe returns exactly its equal entries, and a probe with an absent key reports no match
+
+#### Scenario: Duplicate keys
+- **WHEN** three entries with one key and different payloads are stored
+- **THEN** a probe with that key returns all three payloads
+
+### Requirement: Arrow-compatible entry layout
+Every stored key and payload column SHALL use the Arrow-compatible execution layout: fixed-width values, bit-packed Booleans, internal IDs as table-ID and offset arrays, strings as `int64` offsets plus bytes, each with an Arrow-polarity validity bitmap. Entry hashes and state slots SHALL be fixed-width little-endian arrays. No column SHALL need conversion to be written as Arrow.
+
+#### Scenario: Partition columns read as Arrow
+- **WHEN** the key, payload, and hash buffers of a built partition are wrapped as Arrow vectors without copying
+- **THEN** the Arrow vectors hold exactly the appended values and nulls
+
+### Requirement: Hash partitioning
+Every entry SHALL be placed in the partition chosen by fixed bits of its key hash, so equal keys always share a partition in every worker. The partition bits SHALL be disjoint from the bits that select a directory slot and from the tag-filter bits. A partition that receives no entry SHALL allocate no memory.
+
+#### Scenario: Equal keys share a partition
+- **WHEN** several workers append entries with the same key
+- **THEN** every such entry lies in the same partition
+
+#### Scenario: Skewed partitions
+- **WHEN** a forced hash sends every entry to one partition and leaves the others empty
+- **THEN** lookups return the same entries as with an even spread, and the empty partitions hold zero bytes
+
+#### Scenario: Partition count does not change results
+- **WHEN** the same entries are built with one partition and with the default partition count
+- **THEN** every probe returns the same entries
+
+### Requirement: Per-worker build and per-partition merge
+Each worker SHALL append into its own partitions without synchronization. Finalize SHALL merge, once, each partition of every worker into that table partition without copying entries, and the finalized table SHALL be immutable and readable by any thread.
+
+#### Scenario: Multiple workers
+- **WHEN** four workers append disjoint and overlapping keys and the table is finalized
+- **THEN** every appended entry is visible to every reader, and lookups equal those of a single-worker build of the same entries
+
+#### Scenario: Merge copies nothing
+- **WHEN** a multi-worker build is finalized
+- **THEN** no copied bytes are recorded for the merge
+
+### Requirement: Partitions are released independently
+A partition's memory SHALL be releasable on its own, before the table closes, while the other partitions stay readable. A released partition's bytes SHALL return to the governor at release.
+
+#### Scenario: Release one partition
+- **WHEN** one partition of a finalized table is released
+- **THEN** the governor's bytes fall by that partition's bytes, and lookups that land in other partitions still return their entries
+
+### Requirement: Row references beyond 2^31 rows
+Entry references SHALL be 64-bit, so the table's row count is not limited to `2^31` rows. A build whose partition would exceed its row-reference space SHALL fail before its directory is allocated, with the stable row-limit diagnostic naming the limit and the row count, and SHALL release all build state.
+
+#### Scenario: References past the 32-bit range
+- **WHEN** a test geometry places entries at chunk indexes whose row references exceed `2^31`
+- **THEN** each reference resolves to its own entry, and lookups return those entries
+
+#### Scenario: Reference space exceeded
+- **WHEN** a test geometry with a small row-reference space receives more entries than the space holds
+- **THEN** finalize fails with the row-limit diagnostic, and native bytes, owners, and leases return to their baselines
+
+### Requirement: Per-entry state slots
+A table SHALL offer a fixed number of bytes of per-entry state, declared at construction and zero when the entry is appended. State SHALL be read and written through an entry reference, SHALL survive the merge, and SHALL be released with its partition. A table with zero state bytes SHALL allocate no state.
+
+#### Scenario: State survives merge
+- **WHEN** entries with eight bytes of state are written by two workers and the table is finalized
+- **THEN** each entry's state reads back the bytes written to it, and unwritten state reads zero
+
+### Requirement: Hash-table memory accounting
+All entry, directory, and state memory SHALL be leased from the `EXECUTION` pool through the query governor. Live Java objects of a table SHALL depend on key and payload column count, partition count, worker count, and chunk count, never on entry count. A build that exceeds the memory limit SHALL fail with the stable memory-limit diagnostic and leave no partial table.
+
+#### Scenario: Memory limit
+- **WHEN** the governor limit is smaller than a table's build state
+- **THEN** the build fails with `LBJ-processor-memory-limit`, and native bytes, owners, and leases return to their baselines
+
+#### Scenario: Heap independent of entry count
+- **WHEN** the same table shape is built with one thousand and with one hundred thousand entries
+- **THEN** the table's live heap objects differ only by the change in chunk count
+
+### Requirement: Steady-state hash-table allocation
+In steady state, appending a batch and probing a batch SHALL allocate no Java object per entry or probe row, and no native buffer or heap array per batch. Chunk growth SHALL be geometric.
+
+#### Scenario: Append and probe budget
+- **WHEN** many same-shape batches are appended and then probed, for fixed-width, string, and internal-ID keys
+- **THEN** per-thread allocated heap bytes per batch stay within the documented shell constant, and the governor records allocations only at chunk boundaries
+
+### Requirement: Hash-table cleanup on every path
+Every worker partition, merged partition, directory, and state region SHALL be released exactly once after success, failure, cancellation, or timeout. Readers SHALL borrow the finalized table and SHALL NOT retain it after the execution.
+
+#### Scenario: Failure during append
+- **WHEN** one of several workers fails while appending
+- **THEN** every worker's partitions are released, no leak is reported, and native bytes return to the baseline

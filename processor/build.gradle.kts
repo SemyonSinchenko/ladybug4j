@@ -15,6 +15,9 @@ dependencies {
     implementation(project(":expression"))
     testImplementation(testFixtures(project(":common")))
     testImplementation(testFixtures(project(":function")))
+    // The hash-table layout test wraps table buffers as Arrow vectors without copying.
+    testImplementation(libs.arrow.memory.core)
+    testImplementation(libs.arrow.vector)
     testFixturesImplementation(project(":common"))
     testFixturesImplementation(project(":binder"))
     testFixturesImplementation(project(":function"))

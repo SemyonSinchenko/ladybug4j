@@ -2,6 +2,7 @@ package io.github.semyonsinchenko.ladybug4j.function.hash;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
@@ -14,10 +15,13 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunkState;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
+import io.github.semyonsinchenko.ladybug4j.function.ScalarImplementation;
+import io.github.semyonsinchenko.ladybug4j.function.scalar.ScalarFunctions;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
 import java.nio.ByteOrder;
 import java.util.List;
+import java.util.SplittableRandom;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -163,7 +167,7 @@ class VectorKeyEqualityTest {
                   view));
       for (PhysicalTypeId keyType :
           new PhysicalTypeId[] {
-            PhysicalTypeId.DOUBLE, PhysicalTypeId.UINT64, PhysicalTypeId.INT32
+            PhysicalTypeId.INT128, PhysicalTypeId.FLOAT, PhysicalTypeId.INT32
           }) {
         assertThrows(
             IllegalArgumentException.class,
@@ -207,6 +211,118 @@ class VectorKeyEqualityTest {
     } finally {
       keys.close();
     }
+  }
+
+  /**
+   * REF-02: for seeded random pairs of every key type, the key-equality kernel on valid pairs
+   * agrees with the scalar {@code =} of {@link ScalarFunctions}; integers compare widened, which
+   * preserves equality for either signedness.
+   */
+  @Test
+  void keyEqualityAgreesWithTheScalarEqualsOnEveryType() {
+    SplittableRandom random = new SplittableRandom(202);
+    int rows = CAPACITY;
+    int pairs = CAPACITY;
+    for (PhysicalTypeId type : KeyHashTest.KEY_TYPES) {
+      ValueVector left = KeyHashTest.randomKeys(type, rows, true, random, state, governor, scope);
+      ValueVector right = KeyHashTest.randomKeys(type, rows, true, random, state, governor, scope);
+      int[] leftRows = new int[pairs];
+      int[] rightRows = new int[pairs];
+      for (int i = 0; i < pairs; i++) {
+        leftRows[i] = random.nextInt(rows);
+        rightRows[i] = random.nextInt(rows);
+      }
+      try (ValueVector out = output()) {
+        VectorView view = out.openWriteView(0, pairs);
+        VectorKeyEquality.equalsAt(
+            type, left, positions(leftRows), right, positions(rightRows), pairs, false, view);
+        VectorView l = left.view();
+        VectorView r = right.view();
+        int compared = 0;
+        int equal = 0;
+        for (int i = 0; i < pairs; i++) {
+          int a = leftRows[i];
+          int b = rightRows[i];
+          if (!l.isValid(a) || !r.isValid(b)) {
+            assertEquals(false, view.getBoolean(i), type + " null pair " + i);
+            continue;
+          }
+          boolean scalar = scalarEquals(type, l, a, r, b);
+          assertEquals(scalar, view.getBoolean(i), type + " pair " + i);
+          compared++;
+          equal += scalar ? 1 : 0;
+        }
+        assertTrue(compared > pairs / 3, type + " compared " + compared);
+        assertTrue(equal > 0, type + " has equal pairs");
+      } finally {
+        left.close();
+        right.close();
+      }
+    }
+  }
+
+  @Test
+  void floatingPointKeysFollowIeeeEquality() {
+    for (PhysicalTypeId type : new PhysicalTypeId[] {PhysicalTypeId.DOUBLE, PhysicalTypeId.FLOAT}) {
+      ValueVector keys =
+          ValueVector.allocate(
+              VectorLayout.forPhysicalType(type), CAPACITY, state, governor, scope);
+      keys.setBaseAndCount(0, 3);
+      VectorView write = keys.openWriteView(0, 3);
+      double[] values = {0.0, -0.0, Double.NaN};
+      for (int row = 0; row < 3; row++) {
+        write.setValid(row);
+        if (type == PhysicalTypeId.DOUBLE) {
+          write.setDouble(row, values[row]);
+        } else {
+          write.setFloat(row, (float) values[row]);
+        }
+      }
+      try (ValueVector out = output()) {
+        VectorView view = out.openWriteView(0, 3);
+        VectorKeyEquality.equalsAt(
+            type, keys, positions(1, 2, 0), keys, positions(0, 2, 0), 3, true, view);
+        assertResults(view, true, false, true);
+      } finally {
+        keys.close();
+      }
+    }
+  }
+
+  private static boolean scalarEquals(
+      PhysicalTypeId type, VectorView l, int a, VectorView r, int b) {
+    ScalarImplementation eq = ScalarImplementation.EQUALS;
+    return switch (type) {
+      case BOOL -> ScalarFunctions.compareBool(eq, l.getBoolean(a), r.getBoolean(b));
+      case INT8 -> ScalarFunctions.compareInt64(eq, l.getByte(a), r.getByte(b));
+      case INT16 -> ScalarFunctions.compareInt64(eq, l.getShort(a), r.getShort(b));
+      case INT32 -> ScalarFunctions.compareDate(eq, l.getInt(a), r.getInt(b));
+      case INT64, UINT64 -> ScalarFunctions.compareInt64(eq, l.getLong(a), r.getLong(b));
+      case UINT8 ->
+          ScalarFunctions.compareInt64(
+              eq, Byte.toUnsignedLong(l.getByte(a)), Byte.toUnsignedLong(r.getByte(b)));
+      case UINT16 ->
+          ScalarFunctions.compareInt64(
+              eq, Short.toUnsignedLong(l.getShort(a)), Short.toUnsignedLong(r.getShort(b)));
+      case UINT32 ->
+          ScalarFunctions.compareInt64(
+              eq, Integer.toUnsignedLong(l.getInt(a)), Integer.toUnsignedLong(r.getInt(b)));
+      case FLOAT -> ScalarFunctions.compareFloat(eq, l.getFloat(a), r.getFloat(b));
+      case DOUBLE -> ScalarFunctions.compareDouble(eq, l.getDouble(a), r.getDouble(b));
+      case STRING ->
+          ScalarFunctions.compareBytes(
+                  l.data(),
+                  l.utf8Start(a),
+                  (int) (l.utf8End(a) - l.utf8Start(a)),
+                  r.data(),
+                  r.utf8Start(b),
+                  (int) (r.utf8End(b) - r.utf8Start(b)))
+              == 0;
+      case INTERNAL_ID ->
+          ScalarFunctions.compareInternalId(
+              eq, l.tableIdAt(a), l.offsetAt(a), r.tableIdAt(b), r.offsetAt(b));
+      default -> throw new AssertionError(type);
+    };
   }
 
   private ValueVector output() {

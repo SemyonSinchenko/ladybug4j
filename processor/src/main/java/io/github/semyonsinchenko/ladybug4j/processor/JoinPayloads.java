@@ -15,7 +15,8 @@ import java.lang.foreign.ValueLayout;
  * {@code positions[i]}, for ascending positions, and the vector is reset to a window of {@code
  * window} rows, so rows outside the written positions read as valid empty values that no selection
  * reaches. {@link #writeFlat} serves a flat output group, whose selection exposes one position.
- * Values are read straight from the build chunks' off-heap columns; nothing is allocated per row.
+ * Build rows are hash-table entry handles; values are read straight from the table chunks' off-heap
+ * columns, and nothing is allocated per row.
  */
 final class JoinPayloads {
 
@@ -23,11 +24,11 @@ final class JoinPayloads {
 
   /** Writes the payload column and returns the bytes copied. */
   static long write(
-      JoinHashTable table,
+      HashTable table,
       RowBuffer.Kind kind,
       int width,
       int column,
-      int[] rows,
+      long[] rows,
       int[] positions,
       int count,
       ValueVector out,
@@ -51,17 +52,17 @@ final class JoinPayloads {
    * first, because the UTF-8 append protocol keeps every offset of the window monotonic.
    */
   static long writeFlat(
-      JoinHashTable table,
+      HashTable table,
       RowBuffer.Kind kind,
       int width,
       int column,
-      int row,
+      long row,
       int position,
       ValueVector out,
       int window,
       MemoryMetrics metrics) {
-    RowBuffer chunk = table.payloadChunk(row);
-    long local = row & table.chunkMask;
+    RowBuffer chunk = table.payloads(row);
+    long local = table.localRow(row);
     boolean nullable = out.layout().nullable();
     boolean isNull = nullable && !Validity.isValid(chunk.validity(column), local);
     long copied;
@@ -112,7 +113,7 @@ final class JoinPayloads {
           default -> throw new IllegalStateException("unsupported fixed width " + width);
         }
       }
-      case BOOLEAN -> view.setBoolean(position, values.get(ValueLayout.JAVA_BYTE, local) != 0);
+      case BOOLEAN -> view.setBoolean(position, chunk.booleanAt(local, column));
       case INTERNAL_ID ->
           view.setId(
               position,
@@ -123,11 +124,11 @@ final class JoinPayloads {
   }
 
   private static long writeFixed(
-      JoinHashTable table,
+      HashTable table,
       RowBuffer.Kind kind,
       int width,
       int column,
-      int[] rows,
+      long[] rows,
       int[] positions,
       int count,
       ValueVector out,
@@ -138,44 +139,44 @@ final class JoinPayloads {
       writeNulls(table, column, rows, positions, count, view);
     }
     // One dispatch per batch: each kind and width has its own counted loop.
-    int mask = table.chunkMask;
+    long mask = table.chunkMask;
     switch (kind) {
       case FIXED -> {
         switch (width) {
           case 8 -> {
             for (int i = 0; i < count; i++) {
-              int row = rows[i];
+              long row = rows[i];
               long local = row & mask;
               view.setLong(
                   positions[i],
-                  table.payloadChunk(row).values(column).get(NativeLayouts.LE_LONG, local << 3));
+                  table.payloads(row).values(column).get(NativeLayouts.LE_LONG, local << 3));
             }
           }
           case 4 -> {
             for (int i = 0; i < count; i++) {
-              int row = rows[i];
+              long row = rows[i];
               long local = row & mask;
               view.setInt(
                   positions[i],
-                  table.payloadChunk(row).values(column).get(NativeLayouts.LE_INT, local << 2));
+                  table.payloads(row).values(column).get(NativeLayouts.LE_INT, local << 2));
             }
           }
           case 2 -> {
             for (int i = 0; i < count; i++) {
-              int row = rows[i];
+              long row = rows[i];
               long local = row & mask;
               view.setShort(
                   positions[i],
-                  table.payloadChunk(row).values(column).get(NativeLayouts.LE_SHORT, local << 1));
+                  table.payloads(row).values(column).get(NativeLayouts.LE_SHORT, local << 1));
             }
           }
           case 1 -> {
             for (int i = 0; i < count; i++) {
-              int row = rows[i];
+              long row = rows[i];
               long local = row & mask;
               view.setByte(
                   positions[i],
-                  table.payloadChunk(row).values(column).get(ValueLayout.JAVA_BYTE, local));
+                  table.payloads(row).values(column).get(ValueLayout.JAVA_BYTE, local));
             }
           }
           default -> throw new IllegalStateException("unsupported fixed width " + width);
@@ -183,18 +184,16 @@ final class JoinPayloads {
       }
       case BOOLEAN -> {
         for (int i = 0; i < count; i++) {
-          int row = rows[i];
+          long row = rows[i];
           long local = row & mask;
-          view.setBoolean(
-              positions[i],
-              table.payloadChunk(row).values(column).get(ValueLayout.JAVA_BYTE, local) != 0);
+          view.setBoolean(positions[i], table.payloads(row).booleanAt(local, column));
         }
       }
       case INTERNAL_ID -> {
         for (int i = 0; i < count; i++) {
-          int row = rows[i];
-          RowBuffer chunk = table.payloadChunk(row);
-          long at = (long) (row & mask) << 3;
+          long row = rows[i];
+          RowBuffer chunk = table.payloads(row);
+          long at = (row & mask) << 3;
           view.setId(
               positions[i],
               chunk.values(column).get(NativeLayouts.LE_LONG, at),
@@ -211,11 +210,11 @@ final class JoinPayloads {
    * unreachable behind the validity bit.
    */
   private static void writeNulls(
-      JoinHashTable table, int column, int[] rows, int[] positions, int count, VectorView view) {
-    int mask = table.chunkMask;
+      HashTable table, int column, long[] rows, int[] positions, int count, VectorView view) {
+    long mask = table.chunkMask;
     for (int i = 0; i < count; i++) {
-      int row = rows[i];
-      if (!Validity.isValid(table.payloadChunk(row).validity(column), row & mask)) {
+      long row = rows[i];
+      if (!Validity.isValid(table.payloads(row).validity(column), row & mask)) {
         view.setNull(positions[i]);
       }
     }
@@ -226,17 +225,17 @@ final class JoinPayloads {
    * positions carry their build value, every other row an empty value.
    */
   private static long writeStrings(
-      JoinHashTable table,
+      HashTable table,
       int column,
-      int[] rows,
+      long[] rows,
       int[] positions,
       int count,
       ValueVector out,
       int window) {
-    int mask = table.chunkMask;
+    long mask = table.chunkMask;
     long total = 0;
     for (int i = 0; i < count; i++) {
-      RowBuffer chunk = table.payloadChunk(rows[i]);
+      RowBuffer chunk = table.payloads(rows[i]);
       long local = rows[i] & mask;
       MemorySegment ends = chunk.offsets(column);
       total +=
@@ -252,8 +251,8 @@ final class JoinPayloads {
     int next = 0;
     for (int row = 0; row < window; row++) {
       if (next < count && positions[next] == row) {
-        int buildRow = rows[next];
-        RowBuffer chunk = table.payloadChunk(buildRow);
+        long buildRow = rows[next];
+        RowBuffer chunk = table.payloads(buildRow);
         long local = buildRow & mask;
         MemorySegment ends = chunk.offsets(column);
         long start = ends.get(NativeLayouts.LE_LONG, local << 3);

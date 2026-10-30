@@ -257,6 +257,8 @@ native counterpart to claim.
 | `LBJ-function-kernel-descriptors` | `function.KernelDescriptors` | JVM code-generation metadata | fixed descriptor table of every implemented kernel |
 | `LBJ-function-vector-hash-functions` | `function.hash.VectorHashFunctions` | `src/function/vector_hash_functions.cpp`, `src/include/function/hash/hash_functions.h` | native key hashing and combining |
 | `LBJ-function-vector-key-equality` | `function.hash.VectorKeyEquality` | key equality of `src/processor/operator/aggregate/aggregate_hash_table.cpp` and `src/processor/result/base_hash_table.cpp` | native key equality at position pairs |
+| `LBJ-function-key-hash` | `function.hash.KeyHash` | `Hash` and `CombineHash` in `src/include/function/hash/hash_functions.h` | the one scalar key hash, one method per native overload |
+| `LBJ-function-key-equality` | `function.hash.KeyEquality` | `Equals` in `src/include/function/comparison/comparison_functions.h` | the one scalar key equality on valid values |
 | `LBJ-function-count-inputs` | `function.aggregate.CountInputs` | `src/function/aggregate/count.cpp`, `count_star.cpp` | COUNT and COUNT_STAR batch inputs; state stays with the sink |
 | `LBJ-function-table-functions` | `function.TableFunctions` | `src/include/function/table/table_function.h` | deferred: table function placeholder |
 | `LBJ-function-unsupported-builtin` | `function.UnsupportedBuiltin` | `src/function/function_collection.cpp` entries Ladybug4j does not implement | deferred: natively known built-in placeholder |
@@ -416,7 +418,8 @@ native counterpart to claim.
 | `LBJ-processor-factorized-table-scan` | `processor.FactorizedTableScan` | `src/processor/operator/table_scan/ftable_scan_function.cpp` | accumulated-table scan source |
 | `LBJ-processor-filter` | `processor.Filter` | `src/processor/operator/filter.cpp` | in-place predicate filter |
 | `LBJ-processor-flatten` | `processor.Flatten` | `src/processor/operator/flatten.cpp` | one position at a time, selection restored |
-| `LBJ-processor-hash-join` | `processor.HashJoin` | `src/processor/operator/hash_join` | inner join on node internal IDs: `HashJoinBuild` sink, `HashJoinProbe`, `JoinHashTable` (direct or chained); other keys and join types deferred |
+| `LBJ-processor-hash-join` | `processor.HashJoin` | `src/processor/operator/hash_join` | inner join on node internal IDs: `HashJoinBuild` sink, `HashJoinProbe` over the shared `HashTable` (direct or chained); other keys and join types deferred |
+| `LBJ-processor-hash-table` | `processor.HashTable` | `JoinHashTable` in `src/processor/operator/hash_join/join_hash_table.cpp`, `BaseHashTable` in `src/processor/result/base_hash_table.cpp` | one off-heap table partitioned by hash bits and merged per partition, Arrow-layout columns, 64-bit references; native keeps one unpartitioned table per operator |
 | `LBJ-processor-intersect` | `processor.Intersect` | `src/processor/operator/intersect` | deferred |
 | `LBJ-processor-limit` | `processor.Limit` | `src/processor/operator/limit.cpp` | shared-counter limit |
 | `LBJ-processor-multiplicity-reducer` | `processor.MultiplicityReducer` | `src/processor/operator/multiplicity_reducer.cpp` | re-emits multiplicity times |

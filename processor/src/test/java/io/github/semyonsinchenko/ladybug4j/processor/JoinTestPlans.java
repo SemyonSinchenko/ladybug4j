@@ -523,7 +523,7 @@ final class JoinTestPlans {
             List.of(),
             buildDescriptor,
             false,
-            JoinHashTable.MAX_ROWS);
+            HashTable.NO_ROW_LIMIT);
     buildChain.add(sink);
     Flatten first = new Flatten(probe.id + 1, probe, 0, new int[] {0, 1});
     Flatten second = new Flatten(probe.id + 2, first, 1, new int[] {0, 1});
@@ -587,7 +587,7 @@ final class JoinTestPlans {
             List.of(),
             buildDescriptor,
             false,
-            JoinHashTable.MAX_ROWS);
+            HashTable.NO_ROW_LIMIT);
     Flatten flatten = new Flatten(3, probe, 0, new int[] {0});
     HashJoinProbe join =
         new HashJoinProbe(
@@ -634,19 +634,37 @@ final class JoinTestPlans {
    * restored as an unflat output chunk 1.
    */
   static PhysicalPlan listPayload(IdSource build, IdSource probe) {
+    return listPayload(build, probe, false);
+  }
+
+  /**
+   * {@link #listPayload(IdSource, IdSource)}, with the build key flattened first when {@code
+   * flatKey}: the build pipeline is then source 0, flatten 1, sink 2, and the probe source takes ID
+   * 3; each build tuple stores the chunk-1 list group once.
+   */
+  static PhysicalPlan listPayload(IdSource build, IdSource probe, boolean flatKey) {
     ResultSetDescriptor descriptor =
         new ResultSetDescriptor(
             List.of(
-                chunk(false, LogicalTypeId.INTERNAL_ID), chunk(false, LogicalTypeId.INTERNAL_ID)));
+                chunk(flatKey, LogicalTypeId.INTERNAL_ID),
+                chunk(false, LogicalTypeId.INTERNAL_ID)));
+    List<PhysicalOperator> buildChain = new ArrayList<>(List.of(build));
+    if (flatKey) {
+      buildChain.add(new Flatten(1, build, 0, new int[] {0}));
+    }
+    int sinkId = buildChain.size();
+    if (probe.id != sinkId + 1) {
+      throw new IllegalArgumentException("the probe source must take ID " + (sinkId + 1));
+    }
     ResultSetDescriptor probeDescriptor =
         new ResultSetDescriptor(
             List.of(
                 chunk(true, LogicalTypeId.INTERNAL_ID), chunk(false, LogicalTypeId.INTERNAL_ID)));
     HashJoinBuild sink =
         new HashJoinBuild(
-            1,
-            4,
-            build,
+            sinkId,
+            sinkId + 3,
+            buildChain.getLast(),
             List.of("k"),
             List.of(new DataPos(0, 0)),
             List.of(),
@@ -656,11 +674,12 @@ final class JoinTestPlans {
             List.of(List.of(ID)),
             descriptor,
             false,
-            JoinHashTable.MAX_ROWS);
-    Flatten flatten = new Flatten(3, probe, 0, new int[] {0});
+            HashTable.NO_ROW_LIMIT);
+    buildChain.add(sink);
+    Flatten flatten = new Flatten(sinkId + 2, probe, 0, new int[] {0});
     HashJoinProbe join =
         new HashJoinProbe(
-            4,
+            sinkId + 3,
             flatten,
             sink,
             List.of("k"),
@@ -674,7 +693,7 @@ final class JoinTestPlans {
             new int[] {0, 1});
     ResultCollector collector =
         new ResultCollector(
-            5,
+            sinkId + 4,
             join,
             true,
             List.of("k", "x"),
@@ -683,10 +702,7 @@ final class JoinTestPlans {
             new int[] {0, 1},
             probeDescriptor);
     return twoPipelines(
-        List.of(build, sink),
-        descriptor,
-        List.of(probe, flatten, join, collector),
-        probeDescriptor);
+        buildChain, descriptor, List.of(probe, flatten, join, collector), probeDescriptor);
   }
 
   /** One execution's rendered rows (sorted) and profile. */

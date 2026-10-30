@@ -138,7 +138,7 @@ class HashJoinTest {
         IdSource.of(2, form, false, probe),
         flat,
         payloads,
-        JoinHashTable.MAX_ROWS,
+        HashTable.NO_ROW_LIMIT,
         JoinTestPlans.collector());
   }
 
@@ -305,7 +305,7 @@ class HashJoinTest {
         IdSource.of(3, SelectionForm.ALL, false, probe),
         flat,
         true,
-        JoinHashTable.MAX_ROWS,
+        HashTable.NO_ROW_LIMIT,
         JoinTestPlans.collector());
   }
 
@@ -469,7 +469,7 @@ class HashJoinTest {
             new IdSource(2, probeBatches(), null, SelectionForm.ALL, false, 0),
             false,
             true,
-            JoinHashTable.MAX_ROWS,
+            HashTable.NO_ROW_LIMIT,
             JoinTestPlans.collector());
     JoinTestPlans.Outcome outcome = run(plan, options(4, true));
     assertEquals(List.of(), outcome.rows());
@@ -603,7 +603,7 @@ class HashJoinTest {
             IdSource.of(2, SelectionForm.ALL, false, probeBatches()),
             false,
             true,
-            JoinHashTable.MAX_ROWS,
+            HashTable.NO_ROW_LIMIT,
             (child, id, types, outputs, descriptor) ->
                 JoinTestPlans.collector()
                     .create(
@@ -676,7 +676,7 @@ class HashJoinTest {
         IdSource.of(3, SelectionForm.ALL, false, probeBatches()),
         false,
         true,
-        JoinHashTable.MAX_ROWS,
+        HashTable.NO_ROW_LIMIT,
         JoinTestPlans.collector());
   }
 
@@ -766,7 +766,7 @@ class HashJoinTest {
         new IdSource(2, new long[][][] {probe}, null, SelectionForm.BITMASK, false, probeBatches),
         flat,
         true,
-        JoinHashTable.MAX_ROWS,
+        HashTable.NO_ROW_LIMIT,
         JoinTestPlans.counting());
   }
 
@@ -845,23 +845,95 @@ class HashJoinTest {
         new IdSource(2, probeBatches(), null, SelectionForm.ALL, false, 0),
         true,
         payloads,
-        JoinHashTable.MAX_ROWS,
+        HashTable.NO_ROW_LIMIT,
         JoinTestPlans.counting());
   }
 
   @Test
   @Timeout(300)
   void theBuildSinkStaysWithinTheShellBudgetPerBatch() {
-    // 2^19-row chunks hold all 204 * 2048 rows of the long run: no batch crosses a chunk.
-    ExecutionOptions options = options(1, true).withJoinChunkShift(19);
+    // One partition of chunks of 256 rows doubling up to 2^18: the governor allocates only when
+    // the build opens a chunk, so the long run's extra allocations are its extra chunks' owners.
+    ExecutionOptions options = options(1, true).withJoinChunkShift(19).withJoinPartitionBits(0);
     long budget = 3 * OperatorLocalState.BATCH_SHELL_BUDGET_BYTES;
+    long newChunks = chunks(204 * 2048L, 19) - chunks(4 * 2048L, 19);
+    assertEquals(5, newChunks, "8 192 rows fill 6 chunks, 417 792 rows 11");
     long[] keys = perBatch(buildBudgetPlan(false, 4), buildBudgetPlan(false, 204), options, 1);
     assertTrue(keys[0] <= budget, "keys only: " + keys[0] + " bytes per batch, budget " + budget);
-    assertEquals(0, keys[1], "no native allocation within one chunk");
+    // Per chunk: the entry region and the key's validity, table-ID, and offset buffers.
+    assertEquals(4 * newChunks, keys[1], "native allocations only at chunk boundaries");
     long[] payloads = perBatch(buildBudgetPlan(true, 4), buildBudgetPlan(true, 204), options, 1);
     assertTrue(
         payloads[0] <= budget, "payloads: " + payloads[0] + " bytes per batch, budget " + budget);
-    // Only the string payload bytes grow inside the chunk, geometrically: about 16 KiB to 4 MiB.
-    assertTrue(payloads[1] <= 10, "string payload growths: " + payloads[1]);
+    // Per chunk, five more: the INT64 payload's validity and values, the string payload's
+    // validity, offsets, and bytes. Labels fit the string bytes a chunk starts with.
+    assertEquals(9 * newChunks, payloads[1], "native allocations only at chunk boundaries");
+  }
+
+  /**
+   * A build with a list payload group, under a flat and an unflat key: heap bytes per build tuple
+   * stay within the shell budget, and the governor allocates only when the build opens an entry
+   * chunk or the list store doubles (design D6: list stores grow geometrically).
+   */
+  @Test
+  void aListGroupBuildAllocatesOnlyAtChunkAndListStoreGrowth() {
+    ExecutionOptions options = options(1, true).withJoinChunkShift(19).withJoinPartitionBits(0);
+    long budget = 3 * OperatorLocalState.BATCH_SHELL_BUDGET_BYTES;
+    for (boolean flat : new boolean[] {true, false}) {
+      // A flat key appends one tuple per build row, an unflat key one batch of 64 tuples.
+      int few = 4;
+      int many = flat ? 40 : 404;
+      long[] measured =
+          perBatch(listBudgetPlan(flat, few), listBudgetPlan(flat, many), options, flat ? 2 : 1);
+      String label = flat ? "flat key" : "unflat key";
+      assertTrue(measured[0] <= budget, label + ": " + measured[0] + " bytes, budget " + budget);
+      long fewEntries = 64L * few;
+      long manyEntries = 64L * many;
+      long fewListRows = 3L * (flat ? fewEntries : few);
+      long manyListRows = 3L * (flat ? manyEntries : many);
+      // Per entry chunk: its region and the key's three buffers. Per list-store growth: the
+      // list column's validity, table-ID, and offset buffers.
+      long expected =
+          4 * (chunks(manyEntries, 19) - chunks(fewEntries, 19))
+              + 3 * (growths(manyListRows) - growths(fewListRows));
+      assertEquals(expected, measured[1], label + ": native allocations only at growth points");
+    }
+  }
+
+  /**
+   * The allocations of a hash-table row buffer that reaches {@code rows} rows in small appends: its
+   * first capacity of 256 rows, then one per doubling.
+   */
+  private static long growths(long rows) {
+    long allocations = 1;
+    for (long capacity = 256; capacity < rows; capacity *= 2) {
+      allocations++;
+    }
+    return allocations;
+  }
+
+  /** Batches of 64 build keys of table 7, each with a three-row list group of table 9. */
+  private PhysicalPlan listBudgetPlan(boolean flat, int buildBatches) {
+    long[][][] keys = {dense(7, 0, 64)};
+    long[][][] lists = {dense(9, 0, 3)};
+    long[][][] probe = {{JoinTestPlans.id(7, 1), JoinTestPlans.id(7, 70)}};
+    return JoinTestPlans.listPayload(
+        new IdSource(0, keys, lists, SelectionForm.ALL, false, buildBatches),
+        IdSource.of(flat ? 3 : 2, SelectionForm.ALL, false, probe),
+        flat);
+  }
+
+  /**
+   * The chunks one worker opens for {@code rows} entries of one partition: 256 rows, doubling up to
+   * {@code min(2^shift, 2^20)} rows.
+   */
+  private static long chunks(long rows, int shift) {
+    long max = 1L << Math.min(shift, 20);
+    long chunks = 0;
+    long capacity = 256;
+    for (long held = 0; held < rows; held += capacity, capacity = Math.min(capacity * 2, max)) {
+      chunks++;
+    }
+    return chunks;
   }
 }

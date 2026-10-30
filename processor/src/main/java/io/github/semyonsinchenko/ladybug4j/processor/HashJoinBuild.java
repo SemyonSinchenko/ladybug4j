@@ -8,20 +8,23 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
+import io.github.semyonsinchenko.ladybug4j.function.hash.KeyHash;
 import io.github.semyonsinchenko.ladybug4j.function.hash.VectorHashFunctions;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 /**
  * The hash-join build sink: native {@code HashJoinBuild} ({@code
  * src/processor/operator/hash_join/hash_join_build.cpp}). Each worker appends its batches into its
- * own {@link JoinHashTable.Partition}: one build tuple per selected position of the unflat key
- * group (one when every key is flat), {@code multiplicity} times, skipping null keys (design D10).
- * Unflat key columns are hashed per batch through {@link VectorHashFunctions} into a reused scratch
- * vector; a flat key, one value per batch, is hashed once and combined into every tuple (D1). Flat
- * payloads are stored per tuple; each list payload group, an unflat non-key build group, is stored
- * once per batch and referenced by its tuples. {@code combine} hands the partition to the table;
- * the table's {@code finalize} builds the probe structure once.
+ * own {@link HashTable.WorkerPartitions}: one build tuple per selected position of the unflat key
+ * group (one when every key is flat), {@code multiplicity} times; the table skips null keys ({@link
+ * HashTable.NullKeys#SKIP}). Unflat key columns are hashed per batch through {@link
+ * VectorHashFunctions} into a reused scratch vector; a flat key, one value per batch, is hashed
+ * once through {@link KeyHash} and combined into every tuple. Flat payloads are stored per tuple;
+ * each list payload group, an unflat non-key build group, is stored once per batch in every
+ * receiving partition and referenced by its tuples. {@code combine} hands the partitions to the
+ * table; the table's {@code finalize} builds the probe structure once.
  *
  * <p>Lifetime: immutable prototype ({@code IMMUTABLE_PLAN}); the join table is the execution's
  * shared state of this operator, partitions are worker-local until combined.
@@ -49,7 +52,7 @@ final class HashJoinBuild implements PhysicalOperator {
    * @param payloads the flat payload columns: in a flat group or in the unflat key group
    * @param lists the payload columns of each unflat non-key group, one list per group
    * @param uniqueKeys whether the probe emits first matches only and so needs unique build keys
-   * @param rowLimit the most build rows; {@link JoinHashTable#MAX_ROWS} outside tests
+   * @param rowLimit the most build rows; {@link HashTable#NO_ROW_LIMIT} outside tests
    */
   HashJoinBuild(
       int id,
@@ -126,8 +129,16 @@ final class HashJoinBuild implements PhysicalOperator {
 
   @Override
   public OperatorSharedState createSharedState(ExecutionContext context) {
-    return new JoinHashTable(
-        id, context, keys.size(), payloadLayouts, listLayouts, uniqueKeys, rowLimit);
+    return new HashTable(
+        id,
+        context,
+        Collections.nCopies(keys.size(), PhysicalTypeId.INTERNAL_ID),
+        payloadLayouts,
+        listLayouts,
+        0,
+        HashTable.NullKeys.SKIP,
+        uniqueKeys,
+        rowLimit);
   }
 
   @Override
@@ -171,7 +182,7 @@ final class HashJoinBuild implements PhysicalOperator {
     private final WorkerContext worker;
     private final OperatorLocalState input;
     private final OperatorProfile profile;
-    private final JoinHashTable table;
+    private final HashTable table;
     private final DataChunk[] keyChunks;
     private final DataChunk[] payloadChunks;
     private final DataChunk[] listChunks;
@@ -183,18 +194,17 @@ final class HashJoinBuild implements PhysicalOperator {
     private final int[] payloadFlat;
     private final int[] tuples;
     private final int[][] listPositions;
-    private final long[] listStarts;
     private final int[] listCounts;
     private final SelectionCursor cursor = new SelectionCursor();
     private final DataChunk hashScratch;
     private final ValueVector hashes;
-    private JoinHashTable.Partition partition;
+    private HashTable.WorkerPartitions partitions;
 
     LocalState(WorkerContext worker, OperatorLocalState input) {
       this.worker = worker;
       this.input = input;
       this.profile = worker.profile();
-      this.table = (JoinHashTable) worker.execution().sharedState(id);
+      this.table = (HashTable) worker.execution().sharedState(id);
       this.keyChunks = new DataChunk[keys.size()];
       DataChunk unflat = null;
       for (int k = 0; k < keyChunks.length; k++) {
@@ -228,7 +238,6 @@ final class HashJoinBuild implements PhysicalOperator {
       this.keyFlat = new int[keys.size()];
       this.payloadFlat = new int[payloads.size()];
       this.tuples = new int[unflatKeyChunk == null ? 1 : unflatKeyChunk.capacity()];
-      this.listStarts = new long[lists.size()];
       this.listCounts = new int[lists.size()];
       DataChunk scratch = DataChunk.create(tuples.length, worker.governor(), worker.scope());
       try {
@@ -247,8 +256,8 @@ final class HashJoinBuild implements PhysicalOperator {
         }
         hashVector.setBaseAndCount(0, tuples.length);
         this.hashes = hashVector;
-        this.partition =
-            table.openPartition(
+        this.partitions =
+            table.openPartitions(
                 worker.governor(), worker.workerIndex(), pipelineId(), tuples.length);
       } catch (RuntimeException | Error failure) {
         RuntimeException cleanup = Cleanup.close(scratch, null);
@@ -303,9 +312,7 @@ final class HashJoinBuild implements PhysicalOperator {
         count = 0;
         cursor.reset(unflatKeyChunk.state().selection());
         for (int position = cursor.next(); position >= 0; position = cursor.next()) {
-          if (!nullKeyAt(position)) {
-            tuples[count++] = position;
-          }
+          tuples[count++] = position;
         }
       }
       if (count == 0) {
@@ -321,40 +328,38 @@ final class HashJoinBuild implements PhysicalOperator {
           return;
         }
         listCounts[g] = selected;
+        for (int column = 0; column < listViews[g].length; column++) {
+          listViews[g][column] =
+              listChunks[g].vector(lists.get(g).get(column).vectorPosition()).view();
+        }
       }
       for (int c = 0; c < payloadViews.length; c++) {
         payloadViews[c] = payloadChunks[c].vector(payloads.get(c).vectorPosition()).view();
         payloadFlat[c] = payloadChunks[c] == unflatKeyChunk ? -1 : flatPosition(payloadChunks[c]);
       }
-      for (int g = 0; g < listChunks.length; g++) {
-        for (int column = 0; column < listViews[g].length; column++) {
-          listViews[g][column] =
-              listChunks[g].vector(lists.get(g).get(column).vectorPosition()).view();
-        }
-        listStarts[g] = partition.appendList(g, listViews[g], listPositions[g], listCounts[g]);
-      }
       VectorView hashView = hashes.view();
       hashKeys(hashView, count);
       long multiplicity = worker.resultSet().multiplicity();
-      for (long copy = 0; copy < multiplicity; copy++) {
-        partition.append(
-            keyViews,
-            keyFlat,
-            hashView,
-            payloadViews,
-            payloadFlat,
-            tuples,
-            count,
-            listStarts,
-            listCounts);
-      }
-      profile.add(QueryProfile.Metric.BUILD_ROWS, id, count * multiplicity);
+      int stored =
+          partitions.append(
+              keyViews,
+              keyFlat,
+              hashView,
+              payloadViews,
+              payloadFlat,
+              tuples,
+              count,
+              listViews,
+              listPositions,
+              listCounts,
+              multiplicity);
+      profile.add(QueryProfile.Metric.BUILD_ROWS, id, stored * multiplicity);
     }
 
     /**
      * Writes the combined hash of tuple {@code t}'s keys at {@code hashView} row {@code tuples[t]},
      * keys combined left to right. An unflat key hashes its whole selection, null rows included;
-     * those rows hold no tuple and are never read.
+     * the table never stores those rows.
      */
     private void hashKeys(VectorView hashView, int count) {
       for (int k = 0; k < keyViews.length; k++) {
@@ -374,7 +379,7 @@ final class HashJoinBuild implements PhysicalOperator {
           continue;
         }
         long keyHash =
-            JoinHashTable.idHash(
+            KeyHash.ofInternalId(
                 keyViews[k].tableIdAt(keyFlat[k]), keyViews[k].offsetAt(keyFlat[k]));
         if (k == 0) {
           for (int t = 0; t < count; t++) {
@@ -383,19 +388,10 @@ final class HashJoinBuild implements PhysicalOperator {
         } else {
           for (int t = 0; t < count; t++) {
             int tuple = tuples[t];
-            hashView.setLong(tuple, JoinHashTable.combine(hashView.getLong(tuple), keyHash));
+            hashView.setLong(tuple, KeyHash.combine(hashView.getLong(tuple), keyHash));
           }
         }
       }
-    }
-
-    private boolean nullKeyAt(int position) {
-      for (int k = 0; k < keyViews.length; k++) {
-        if (keyFlat[k] < 0 && keyViews[k].mayHaveNulls() && !keyViews[k].isValid(position)) {
-          return true;
-        }
-      }
-      return false;
     }
 
     private static int flatPosition(DataChunk chunk) {
@@ -405,16 +401,16 @@ final class HashJoinBuild implements PhysicalOperator {
 
     @Override
     public void combine() {
-      table.publish(worker.workerIndex(), partition);
-      partition = null;
+      table.publish(worker.workerIndex(), partitions);
+      partitions = null;
     }
 
     @Override
     public void close() {
       RuntimeException failure = null;
-      if (partition != null) {
-        JoinHashTable.Partition open = partition;
-        partition = null;
+      if (partitions != null) {
+        HashTable.WorkerPartitions open = partitions;
+        partitions = null;
         failure = Cleanup.close(open, null);
       }
       failure = Cleanup.close(hashScratch, failure);

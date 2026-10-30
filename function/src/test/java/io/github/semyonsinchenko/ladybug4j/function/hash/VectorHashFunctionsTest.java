@@ -184,12 +184,13 @@ class VectorHashFunctionsTest {
                   keys,
                   SelectionVector.all(0, 2),
                   nullableHashes.openWriteView(0, 2)));
-      // A same-width non-benchmark type is rejected, not hashed as raw INT64 bits.
+      // A type of another width or form, or one without a native key kernel, is rejected.
       for (PhysicalTypeId keyType :
           new PhysicalTypeId[] {
-            PhysicalTypeId.DOUBLE,
-            PhysicalTypeId.UINT64,
+            PhysicalTypeId.INT128,
+            PhysicalTypeId.INTERVAL,
             PhysicalTypeId.INT32,
+            PhysicalTypeId.FLOAT,
             PhysicalTypeId.STRING
           }) {
         assertThrows(

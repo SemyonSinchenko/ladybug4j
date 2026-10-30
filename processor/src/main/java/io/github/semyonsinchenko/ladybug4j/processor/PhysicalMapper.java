@@ -678,7 +678,7 @@ public final class PhysicalMapper {
                 listLayouts,
                 buildLayout.descriptor(),
                 shape.unflatKey(),
-                JoinHashTable.MAX_ROWS));
+                HashTable.NO_ROW_LIMIT));
     sinkLayouts.put(buildSink, buildLayout);
     boolean singleState = flatGroupChunk >= 0 && output.group(flatGroupChunk).singleState();
     if (nextId() != buildId + 1) {

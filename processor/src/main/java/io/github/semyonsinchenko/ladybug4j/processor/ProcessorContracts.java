@@ -197,8 +197,9 @@ public final class ProcessorContracts {
           "LBJ-processor-execution-options",
           Set.of(),
           "worker count with finite query and join timeouts; defaults of available processors, ten"
-              + " minutes, and thirty seconds; hash-join table settings and the vector internal-ID"
-              + " hash switch, on by default only on the measured machine");
+              + " minutes, and thirty seconds; hash-table chunk shift in [8, 46] and partition bits"
+              + " in [0, 8] (default 16 partitions), direct-join settings, and the vector"
+              + " internal-ID hash switch, on by default only on the measured machine");
 
   /** ExecutionContext. */
   public static final SupportEntry EXECUTION_CONTEXT =
@@ -449,7 +450,7 @@ public final class ProcessorContracts {
   public static final SupportEntry FACTORIZED_ACCUMULATE =
       placeholder("processor", "FactorizedAccumulate", "LBJ-processor-accumulate-factorized");
 
-  /** HashJoin: the ID-keyed inner hash join behind the build sink and the probe operator. */
+  /** HashJoin: the inner hash join behind the build sink and the probe operator. */
   public static final SupportEntry HASH_JOIN =
       partial(
           "processor",
@@ -459,11 +460,26 @@ public final class ProcessorContracts {
               StateOwnership.IMMUTABLE_PLAN,
               StateOwnership.EXECUTION_GLOBAL,
               StateOwnership.WORKER_LOCAL),
-          "inner equi-joins on node internal-ID keys: per-worker off-heap build chunks combined"
-              + " without copies, a direct-address or tag-filtered chained table finalized once,"
-              + " first-match unflat and one-match-per-batch flat probes, list payload groups"
-              + " restored unflat; joins on other keys and LEFT, MARK, and COUNT joins are not"
-              + " mapped");
+          "inner equi-joins on node internal-ID keys over the shared hash table: a"
+              + " hash-partitioned build merged per partition without copies, 64-bit entry"
+              + " references, a direct-address or per-partition tag-filtered chained table"
+              + " chosen once from exact build facts, first-match unflat and one-match-per-batch"
+              + " flat probes, list payload groups restored unflat; joins on other keys and LEFT,"
+              + " MARK, and COUNT joins are not mapped");
+
+  /** HashTable: the one off-heap, hash-partitioned hash table of the processor. */
+  public static final SupportEntry HASH_TABLE =
+      implemented(
+          "processor",
+          "HashTable",
+          "LBJ-processor-hash-table",
+          Set.of(StateOwnership.EXECUTION_GLOBAL, StateOwnership.WORKER_LOCAL),
+          "keys of one or more BOOL, INT8-INT64, UINT8-UINT64, FLOAT, DOUBLE, STRING, or"
+              + " INTERNAL_ID columns hashed and compared natively, nulls skipped or equal;"
+              + " per-worker partitions chosen by hash bits merged per partition without copies;"
+              + " Arrow-layout key, payload, and list columns, 64-bit entry references, zeroed"
+              + " per-entry state, partitions released independently; another key type fails"
+              + " at construction");
 
   /** SemiMasker: the node-key semi masker of sideways information passing. */
   public static final SupportEntry SEMI_MASKER =
@@ -563,6 +579,7 @@ public final class ProcessorContracts {
         SECONDARY_INDEX_SCAN,
         FACTORIZED_ACCUMULATE,
         HASH_JOIN,
+        HASH_TABLE,
         SEMI_MASKER,
         INTERSECT,
         CROSS_PRODUCT,

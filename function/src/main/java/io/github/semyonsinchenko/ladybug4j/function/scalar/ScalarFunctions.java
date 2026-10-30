@@ -43,6 +43,30 @@ public final class ScalarFunctions {
   }
 
   /**
+   * Comparison of two {@code DOUBLE} values as native {@code comparison_functions.h} defines it:
+   * {@code ==} and {@code >} are IEEE, so {@code -0.0 = 0.0} and NaN equals nothing; {@code <>},
+   * {@code <}, and {@code <=} negate them, so a NaN operand makes {@code <>}, {@code <}, and {@code
+   * <=} true and the other three false.
+   */
+  public static boolean compareDouble(ScalarImplementation operator, double left, double right) {
+    return switch (operator) {
+      case EQUALS -> left == right;
+      case NOT_EQUALS -> !(left == right);
+      case GREATER_THAN -> left > right;
+      case GREATER_THAN_EQUALS -> left > right || left == right;
+      case LESS_THAN -> !(left > right || left == right);
+      case LESS_THAN_EQUALS -> !(left > right);
+      case UNIMPLEMENTED, AND, IS_NOT_NULL, CONTAINS, TO_DATE, AGGREGATE ->
+          throw new IllegalArgumentException(operator + " is not a comparison");
+    };
+  }
+
+  /** {@link #compareDouble} for {@code FLOAT}; widening to double changes no comparison. */
+  public static boolean compareFloat(ScalarImplementation operator, float left, float right) {
+    return compareDouble(operator, left, right);
+  }
+
+  /**
    * Comparison of two internal IDs, ordered by table ID, then offset (native {@code internalID_t}).
    */
   public static boolean compareInternalId(

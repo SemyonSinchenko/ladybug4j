@@ -9,8 +9,8 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import io.github.semyonsinchenko.ladybug4j.function.string.StringKernelPolicy;
-import io.github.semyonsinchenko.ladybug4j.function.string.StringKernels;
 import java.lang.foreign.MemorySegment;
+import java.lang.foreign.ValueLayout;
 import jdk.incubator.vector.LongVector;
 import jdk.incubator.vector.VectorMask;
 import jdk.incubator.vector.VectorOperators;
@@ -18,11 +18,10 @@ import jdk.incubator.vector.VectorSpecies;
 
 /**
  * Native {@code VectorHashFunction::computeHash} and {@code combineHash} of Ladybug {@code v0.21.1}
- * for the benchmark key types: {@code BOOL}, {@code INT64}, {@code DATE} (its physical {@code
- * INT32}), {@code STRING}, and {@code INTERNAL_ID}. Integers are sign-extended to 64 bits and mixed
- * with {@code murmurhash64}; an internal ID hashes as {@code mm(offset) ^ mm(tableId)}; a string
- * hashes as {@link StringKernels#hash}; a null key hashes to {@link NativeFormat#HASH_NULL}.
- * Several keys combine left to right as {@code combine(previous, keyHash)}.
+ * for every physical type execution can hold: {@code BOOL}, {@code INT8}-{@code INT64}, {@code
+ * UINT8}-{@code UINT64}, {@code FLOAT}, {@code DOUBLE}, {@code STRING}, and {@code INTERNAL_ID}.
+ * Each row hashes through the one scalar definition in {@link KeyHash}; a null key hashes to {@link
+ * KeyHash#NULL}. Several keys combine left to right as {@code combine(previous, keyHash)}.
  *
  * <p>The key and the hash vector share one row domain: the hash of selected position {@code p} is
  * written at row {@code p} of the caller-owned non-nullable {@code fixedWidth(8)} hash view.
@@ -138,6 +137,14 @@ public final class VectorHashFunctions {
       case BOOL -> hashBool(keys, selection, hashes, combine);
       case INT64 -> hashInt64(keys, selection, hashes, combine);
       case INT32 -> hashInt32(keys, selection, hashes, combine);
+      case INT16 -> hashInt16(keys, selection, hashes, combine);
+      case INT8 -> hashInt8(keys, selection, hashes, combine);
+      case UINT64 -> hashUInt64(keys, selection, hashes, combine);
+      case UINT32 -> hashUInt32(keys, selection, hashes, combine);
+      case UINT16 -> hashUInt16(keys, selection, hashes, combine);
+      case UINT8 -> hashUInt8(keys, selection, hashes, combine);
+      case DOUBLE -> hashDouble(keys, selection, hashes, combine);
+      case FLOAT -> hashFloat(keys, selection, hashes, combine);
       case STRING -> hashString(keys, selection, hashes, combine);
       case INTERNAL_ID -> {
         if (!(vectorIds && !combine && hashIdsVector(keys, selection, hashes))) {
@@ -145,15 +152,7 @@ public final class VectorHashFunctions {
         }
       }
       case ANY,
-          INT16,
-          INT8,
-          UINT64,
-          UINT32,
-          UINT16,
-          UINT8,
           INT128,
-          DOUBLE,
-          FLOAT,
           INTERVAL,
           ALP_EXCEPTION_FLOAT,
           ALP_EXCEPTION_DOUBLE,
@@ -175,20 +174,14 @@ public final class VectorHashFunctions {
     boolean matches =
         switch (keyType) {
           case BOOL -> layout.form() == VectorLayout.Form.BOOLEAN;
-          case INT64 -> layout.form() == VectorLayout.Form.FIXED_WIDTH && layout.byteWidth() == 8;
-          case INT32 -> layout.form() == VectorLayout.Form.FIXED_WIDTH && layout.byteWidth() == 4;
+          case INT64, UINT64, DOUBLE -> fixedWidth(layout, 8);
+          case INT32, UINT32, FLOAT -> fixedWidth(layout, 4);
+          case INT16, UINT16 -> fixedWidth(layout, 2);
+          case INT8, UINT8 -> fixedWidth(layout, 1);
           case STRING -> layout.form() == VectorLayout.Form.UTF8;
           case INTERNAL_ID -> layout.form() == VectorLayout.Form.INTERNAL_ID;
           case ANY,
-              INT16,
-              INT8,
-              UINT64,
-              UINT32,
-              UINT16,
-              UINT8,
               INT128,
-              DOUBLE,
-              FLOAT,
               INTERVAL,
               ALP_EXCEPTION_FLOAT,
               ALP_EXCEPTION_DOUBLE,
@@ -206,10 +199,13 @@ public final class VectorHashFunctions {
     }
   }
 
+  private static boolean fixedWidth(VectorLayout layout, int byteWidth) {
+    return layout.form() == VectorLayout.Form.FIXED_WIDTH && layout.byteWidth() == byteWidth;
+  }
+
   /** Stores {@code keyHash}, or combines it into the stored hash, at row {@code row}. */
   private static void store(VectorView hashes, int row, long keyHash, boolean combine) {
-    hashes.setLong(
-        row, combine ? StringKernels.combineHashScalar(hashes.getLong(row), keyHash) : keyHash);
+    hashes.setLong(row, combine ? KeyHash.combine(hashes.getLong(row), keyHash) : keyHash);
   }
 
   private static boolean isNull(boolean nullable, MemorySegment validity, int base, int row) {
@@ -255,9 +251,9 @@ public final class VectorHashFunctions {
   private static long boolHash(
       boolean nullable, MemorySegment validity, MemorySegment data, int base, int row) {
     if (isNull(nullable, validity, base, row)) {
-      return NativeFormat.HASH_NULL;
+      return KeyHash.NULL;
     }
-    return StringKernels.murmurHash64(Validity.isValid(data, (long) base + row) ? 1 : 0);
+    return KeyHash.ofBool(Validity.isValid(data, (long) base + row));
   }
 
   private static void hashInt64(
@@ -299,9 +295,9 @@ public final class VectorHashFunctions {
   private static long int64Hash(
       boolean nullable, MemorySegment validity, MemorySegment data, int base, int row) {
     if (isNull(nullable, validity, base, row)) {
-      return NativeFormat.HASH_NULL;
+      return KeyHash.NULL;
     }
-    return StringKernels.murmurHash64(data.get(NativeLayouts.LE_LONG, ((long) base + row) << 3));
+    return KeyHash.ofSigned(data.get(NativeLayouts.LE_LONG, ((long) base + row) << 3));
   }
 
   private static void hashInt32(
@@ -343,10 +339,365 @@ public final class VectorHashFunctions {
   private static long int32Hash(
       boolean nullable, MemorySegment validity, MemorySegment data, int base, int row) {
     if (isNull(nullable, validity, base, row)) {
-      return NativeFormat.HASH_NULL;
+      return KeyHash.NULL;
     }
     // The int-to-long conversion is the native sign extension to uint64_t.
-    return StringKernels.murmurHash64(data.get(NativeLayouts.LE_INT, ((long) base + row) << 2));
+    return KeyHash.ofSigned(data.get(NativeLayouts.LE_INT, ((long) base + row) << 2));
+  }
+
+  private static void hashInt16(
+      VectorView keys, SelectionVector selection, VectorView hashes, boolean combine) {
+    boolean nullable = keys.mayHaveNulls();
+    MemorySegment validity = keys.validity();
+    MemorySegment data = keys.data();
+    int base = keys.base();
+    switch (selection.form()) {
+      case ALL -> {
+        int end = selection.start() + selection.count();
+        for (int row = selection.start(); row < end; row++) {
+          store(hashes, row, int16Hash(nullable, validity, data, base, row), combine);
+        }
+      }
+      case INDEXED -> {
+        MemorySegment positions = selection.positionsSegment();
+        int count = (int) selection.selectedCount();
+        for (int i = 0; i < count; i++) {
+          int row = positions.get(NativeLayouts.LE_INT, (long) i << 2);
+          store(hashes, row, int16Hash(nullable, validity, data, base, row), combine);
+        }
+      }
+      case BITMASK -> {
+        MemorySegment words = selection.bitmaskWords();
+        int wordCount = (int) ((selection.domainCount() + 63L) >>> 6);
+        for (int w = 0; w < wordCount; w++) {
+          long word = words.get(NativeLayouts.LE_LONG, (long) w << 3);
+          while (word != 0) {
+            int row = (w << 6) + Long.numberOfTrailingZeros(word);
+            word &= word - 1;
+            store(hashes, row, int16Hash(nullable, validity, data, base, row), combine);
+          }
+        }
+      }
+    }
+  }
+
+  private static long int16Hash(
+      boolean nullable, MemorySegment validity, MemorySegment data, int base, int row) {
+    if (isNull(nullable, validity, base, row)) {
+      return KeyHash.NULL;
+    }
+    return KeyHash.ofSigned(data.get(NativeLayouts.LE_SHORT, ((long) base + row) << 1));
+  }
+
+  private static void hashInt8(
+      VectorView keys, SelectionVector selection, VectorView hashes, boolean combine) {
+    boolean nullable = keys.mayHaveNulls();
+    MemorySegment validity = keys.validity();
+    MemorySegment data = keys.data();
+    int base = keys.base();
+    switch (selection.form()) {
+      case ALL -> {
+        int end = selection.start() + selection.count();
+        for (int row = selection.start(); row < end; row++) {
+          store(hashes, row, int8Hash(nullable, validity, data, base, row), combine);
+        }
+      }
+      case INDEXED -> {
+        MemorySegment positions = selection.positionsSegment();
+        int count = (int) selection.selectedCount();
+        for (int i = 0; i < count; i++) {
+          int row = positions.get(NativeLayouts.LE_INT, (long) i << 2);
+          store(hashes, row, int8Hash(nullable, validity, data, base, row), combine);
+        }
+      }
+      case BITMASK -> {
+        MemorySegment words = selection.bitmaskWords();
+        int wordCount = (int) ((selection.domainCount() + 63L) >>> 6);
+        for (int w = 0; w < wordCount; w++) {
+          long word = words.get(NativeLayouts.LE_LONG, (long) w << 3);
+          while (word != 0) {
+            int row = (w << 6) + Long.numberOfTrailingZeros(word);
+            word &= word - 1;
+            store(hashes, row, int8Hash(nullable, validity, data, base, row), combine);
+          }
+        }
+      }
+    }
+  }
+
+  private static long int8Hash(
+      boolean nullable, MemorySegment validity, MemorySegment data, int base, int row) {
+    if (isNull(nullable, validity, base, row)) {
+      return KeyHash.NULL;
+    }
+    return KeyHash.ofSigned(data.get(ValueLayout.JAVA_BYTE, (long) base + row));
+  }
+
+  private static void hashUInt64(
+      VectorView keys, SelectionVector selection, VectorView hashes, boolean combine) {
+    boolean nullable = keys.mayHaveNulls();
+    MemorySegment validity = keys.validity();
+    MemorySegment data = keys.data();
+    int base = keys.base();
+    switch (selection.form()) {
+      case ALL -> {
+        int end = selection.start() + selection.count();
+        for (int row = selection.start(); row < end; row++) {
+          store(hashes, row, uInt64Hash(nullable, validity, data, base, row), combine);
+        }
+      }
+      case INDEXED -> {
+        MemorySegment positions = selection.positionsSegment();
+        int count = (int) selection.selectedCount();
+        for (int i = 0; i < count; i++) {
+          int row = positions.get(NativeLayouts.LE_INT, (long) i << 2);
+          store(hashes, row, uInt64Hash(nullable, validity, data, base, row), combine);
+        }
+      }
+      case BITMASK -> {
+        MemorySegment words = selection.bitmaskWords();
+        int wordCount = (int) ((selection.domainCount() + 63L) >>> 6);
+        for (int w = 0; w < wordCount; w++) {
+          long word = words.get(NativeLayouts.LE_LONG, (long) w << 3);
+          while (word != 0) {
+            int row = (w << 6) + Long.numberOfTrailingZeros(word);
+            word &= word - 1;
+            store(hashes, row, uInt64Hash(nullable, validity, data, base, row), combine);
+          }
+        }
+      }
+    }
+  }
+
+  private static long uInt64Hash(
+      boolean nullable, MemorySegment validity, MemorySegment data, int base, int row) {
+    if (isNull(nullable, validity, base, row)) {
+      return KeyHash.NULL;
+    }
+    return KeyHash.ofUnsigned(data.get(NativeLayouts.LE_LONG, ((long) base + row) << 3));
+  }
+
+  private static void hashUInt32(
+      VectorView keys, SelectionVector selection, VectorView hashes, boolean combine) {
+    boolean nullable = keys.mayHaveNulls();
+    MemorySegment validity = keys.validity();
+    MemorySegment data = keys.data();
+    int base = keys.base();
+    switch (selection.form()) {
+      case ALL -> {
+        int end = selection.start() + selection.count();
+        for (int row = selection.start(); row < end; row++) {
+          store(hashes, row, uInt32Hash(nullable, validity, data, base, row), combine);
+        }
+      }
+      case INDEXED -> {
+        MemorySegment positions = selection.positionsSegment();
+        int count = (int) selection.selectedCount();
+        for (int i = 0; i < count; i++) {
+          int row = positions.get(NativeLayouts.LE_INT, (long) i << 2);
+          store(hashes, row, uInt32Hash(nullable, validity, data, base, row), combine);
+        }
+      }
+      case BITMASK -> {
+        MemorySegment words = selection.bitmaskWords();
+        int wordCount = (int) ((selection.domainCount() + 63L) >>> 6);
+        for (int w = 0; w < wordCount; w++) {
+          long word = words.get(NativeLayouts.LE_LONG, (long) w << 3);
+          while (word != 0) {
+            int row = (w << 6) + Long.numberOfTrailingZeros(word);
+            word &= word - 1;
+            store(hashes, row, uInt32Hash(nullable, validity, data, base, row), combine);
+          }
+        }
+      }
+    }
+  }
+
+  private static long uInt32Hash(
+      boolean nullable, MemorySegment validity, MemorySegment data, int base, int row) {
+    if (isNull(nullable, validity, base, row)) {
+      return KeyHash.NULL;
+    }
+    return KeyHash.ofUnsigned(
+        Integer.toUnsignedLong(data.get(NativeLayouts.LE_INT, ((long) base + row) << 2)));
+  }
+
+  private static void hashUInt16(
+      VectorView keys, SelectionVector selection, VectorView hashes, boolean combine) {
+    boolean nullable = keys.mayHaveNulls();
+    MemorySegment validity = keys.validity();
+    MemorySegment data = keys.data();
+    int base = keys.base();
+    switch (selection.form()) {
+      case ALL -> {
+        int end = selection.start() + selection.count();
+        for (int row = selection.start(); row < end; row++) {
+          store(hashes, row, uInt16Hash(nullable, validity, data, base, row), combine);
+        }
+      }
+      case INDEXED -> {
+        MemorySegment positions = selection.positionsSegment();
+        int count = (int) selection.selectedCount();
+        for (int i = 0; i < count; i++) {
+          int row = positions.get(NativeLayouts.LE_INT, (long) i << 2);
+          store(hashes, row, uInt16Hash(nullable, validity, data, base, row), combine);
+        }
+      }
+      case BITMASK -> {
+        MemorySegment words = selection.bitmaskWords();
+        int wordCount = (int) ((selection.domainCount() + 63L) >>> 6);
+        for (int w = 0; w < wordCount; w++) {
+          long word = words.get(NativeLayouts.LE_LONG, (long) w << 3);
+          while (word != 0) {
+            int row = (w << 6) + Long.numberOfTrailingZeros(word);
+            word &= word - 1;
+            store(hashes, row, uInt16Hash(nullable, validity, data, base, row), combine);
+          }
+        }
+      }
+    }
+  }
+
+  private static long uInt16Hash(
+      boolean nullable, MemorySegment validity, MemorySegment data, int base, int row) {
+    if (isNull(nullable, validity, base, row)) {
+      return KeyHash.NULL;
+    }
+    return KeyHash.ofUnsigned(
+        Short.toUnsignedLong(data.get(NativeLayouts.LE_SHORT, ((long) base + row) << 1)));
+  }
+
+  private static void hashUInt8(
+      VectorView keys, SelectionVector selection, VectorView hashes, boolean combine) {
+    boolean nullable = keys.mayHaveNulls();
+    MemorySegment validity = keys.validity();
+    MemorySegment data = keys.data();
+    int base = keys.base();
+    switch (selection.form()) {
+      case ALL -> {
+        int end = selection.start() + selection.count();
+        for (int row = selection.start(); row < end; row++) {
+          store(hashes, row, uInt8Hash(nullable, validity, data, base, row), combine);
+        }
+      }
+      case INDEXED -> {
+        MemorySegment positions = selection.positionsSegment();
+        int count = (int) selection.selectedCount();
+        for (int i = 0; i < count; i++) {
+          int row = positions.get(NativeLayouts.LE_INT, (long) i << 2);
+          store(hashes, row, uInt8Hash(nullable, validity, data, base, row), combine);
+        }
+      }
+      case BITMASK -> {
+        MemorySegment words = selection.bitmaskWords();
+        int wordCount = (int) ((selection.domainCount() + 63L) >>> 6);
+        for (int w = 0; w < wordCount; w++) {
+          long word = words.get(NativeLayouts.LE_LONG, (long) w << 3);
+          while (word != 0) {
+            int row = (w << 6) + Long.numberOfTrailingZeros(word);
+            word &= word - 1;
+            store(hashes, row, uInt8Hash(nullable, validity, data, base, row), combine);
+          }
+        }
+      }
+    }
+  }
+
+  private static long uInt8Hash(
+      boolean nullable, MemorySegment validity, MemorySegment data, int base, int row) {
+    if (isNull(nullable, validity, base, row)) {
+      return KeyHash.NULL;
+    }
+    return KeyHash.ofUnsigned(
+        Byte.toUnsignedLong(data.get(ValueLayout.JAVA_BYTE, (long) base + row)));
+  }
+
+  private static void hashDouble(
+      VectorView keys, SelectionVector selection, VectorView hashes, boolean combine) {
+    boolean nullable = keys.mayHaveNulls();
+    MemorySegment validity = keys.validity();
+    MemorySegment data = keys.data();
+    int base = keys.base();
+    switch (selection.form()) {
+      case ALL -> {
+        int end = selection.start() + selection.count();
+        for (int row = selection.start(); row < end; row++) {
+          store(hashes, row, doubleHash(nullable, validity, data, base, row), combine);
+        }
+      }
+      case INDEXED -> {
+        MemorySegment positions = selection.positionsSegment();
+        int count = (int) selection.selectedCount();
+        for (int i = 0; i < count; i++) {
+          int row = positions.get(NativeLayouts.LE_INT, (long) i << 2);
+          store(hashes, row, doubleHash(nullable, validity, data, base, row), combine);
+        }
+      }
+      case BITMASK -> {
+        MemorySegment words = selection.bitmaskWords();
+        int wordCount = (int) ((selection.domainCount() + 63L) >>> 6);
+        for (int w = 0; w < wordCount; w++) {
+          long word = words.get(NativeLayouts.LE_LONG, (long) w << 3);
+          while (word != 0) {
+            int row = (w << 6) + Long.numberOfTrailingZeros(word);
+            word &= word - 1;
+            store(hashes, row, doubleHash(nullable, validity, data, base, row), combine);
+          }
+        }
+      }
+    }
+  }
+
+  private static long doubleHash(
+      boolean nullable, MemorySegment validity, MemorySegment data, int base, int row) {
+    if (isNull(nullable, validity, base, row)) {
+      return KeyHash.NULL;
+    }
+    return KeyHash.ofDouble(data.get(NativeLayouts.LE_DOUBLE, ((long) base + row) << 3));
+  }
+
+  private static void hashFloat(
+      VectorView keys, SelectionVector selection, VectorView hashes, boolean combine) {
+    boolean nullable = keys.mayHaveNulls();
+    MemorySegment validity = keys.validity();
+    MemorySegment data = keys.data();
+    int base = keys.base();
+    switch (selection.form()) {
+      case ALL -> {
+        int end = selection.start() + selection.count();
+        for (int row = selection.start(); row < end; row++) {
+          store(hashes, row, floatHash(nullable, validity, data, base, row), combine);
+        }
+      }
+      case INDEXED -> {
+        MemorySegment positions = selection.positionsSegment();
+        int count = (int) selection.selectedCount();
+        for (int i = 0; i < count; i++) {
+          int row = positions.get(NativeLayouts.LE_INT, (long) i << 2);
+          store(hashes, row, floatHash(nullable, validity, data, base, row), combine);
+        }
+      }
+      case BITMASK -> {
+        MemorySegment words = selection.bitmaskWords();
+        int wordCount = (int) ((selection.domainCount() + 63L) >>> 6);
+        for (int w = 0; w < wordCount; w++) {
+          long word = words.get(NativeLayouts.LE_LONG, (long) w << 3);
+          while (word != 0) {
+            int row = (w << 6) + Long.numberOfTrailingZeros(word);
+            word &= word - 1;
+            store(hashes, row, floatHash(nullable, validity, data, base, row), combine);
+          }
+        }
+      }
+    }
+  }
+
+  private static long floatHash(
+      boolean nullable, MemorySegment validity, MemorySegment data, int base, int row) {
+    if (isNull(nullable, validity, base, row)) {
+      return KeyHash.NULL;
+    }
+    return KeyHash.ofFloat(data.get(NativeLayouts.LE_FLOAT, ((long) base + row) << 2));
   }
 
   private static void hashString(
@@ -388,7 +739,7 @@ public final class VectorHashFunctions {
   private static long stringHash(
       boolean nullable, MemorySegment validity, int base, VectorView keys, int row) {
     if (isNull(nullable, validity, base, row)) {
-      return NativeFormat.HASH_NULL;
+      return KeyHash.NULL;
     }
     long start = keys.utf8Start(row);
     long end = keys.utf8End(row);
@@ -396,7 +747,7 @@ public final class VectorHashFunctions {
       throw new IllegalStateException(
           "UTF-8 offsets [" + start + ", " + end + ") of row " + row + " are not ordered");
     }
-    return StringKernels.hash(keys.data(), start, (int) (end - start), null);
+    return KeyHash.ofString(keys.data(), start, (int) (end - start));
   }
 
   private static void hashInternalId(
@@ -444,11 +795,12 @@ public final class VectorHashFunctions {
       int base,
       int row) {
     if (isNull(nullable, validity, base, row)) {
-      return NativeFormat.HASH_NULL;
+      return KeyHash.NULL;
     }
     long byteOffset = ((long) base + row) << 3;
-    return StringKernels.murmurHash64(offsets.get(NativeLayouts.LE_LONG, byteOffset))
-        ^ StringKernels.murmurHash64(tableIds.get(NativeLayouts.LE_LONG, byteOffset));
+    return KeyHash.ofInternalId(
+        tableIds.get(NativeLayouts.LE_LONG, byteOffset),
+        offsets.get(NativeLayouts.LE_LONG, byteOffset));
   }
 
   /**
@@ -491,7 +843,7 @@ public final class VectorHashFunctions {
     int first = words == null ? from : firstSelected(words);
     long table = tableIds.get(NativeLayouts.LE_LONG, keyBase + ((long) first << 3));
     if (sameTable(tableIds, keyBase, words, from, to, table)) {
-      long tableHash = StringKernels.murmurHash64(table);
+      long tableHash = KeyHash.murmur64(table);
       if (words == null) {
         hashAllSingleTable(offsets, out, keyBase, outBase, from, to, tableHash);
       } else {
@@ -559,7 +911,7 @@ public final class VectorHashFunctions {
       out.set(
           NativeLayouts.LE_LONG,
           outBase + at,
-          StringKernels.murmurHash64(offsets.get(NativeLayouts.LE_LONG, keyBase + at)) ^ tableHash);
+          KeyHash.murmur64(offsets.get(NativeLayouts.LE_LONG, keyBase + at)) ^ tableHash);
     }
   }
 
@@ -587,8 +939,9 @@ public final class VectorHashFunctions {
       out.set(
           NativeLayouts.LE_LONG,
           outBase + at,
-          StringKernels.murmurHash64(offsets.get(NativeLayouts.LE_LONG, keyBase + at))
-              ^ StringKernels.murmurHash64(tableIds.get(NativeLayouts.LE_LONG, keyBase + at)));
+          KeyHash.ofInternalId(
+              tableIds.get(NativeLayouts.LE_LONG, keyBase + at),
+              offsets.get(NativeLayouts.LE_LONG, keyBase + at)));
     }
   }
 
@@ -654,7 +1007,7 @@ public final class VectorHashFunctions {
     }
   }
 
-  /** {@link StringKernels#murmurHash64} lane-wise. */
+  /** {@link KeyHash#murmur64} lane-wise. */
   private static LongVector murmur(LongVector value) {
     LongVector v = value.lanewise(VectorOperators.XOR, value.lanewise(VectorOperators.LSHR, 32));
     v = v.mul(NativeFormat.MURMUR64_MULTIPLIER);

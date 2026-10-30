@@ -14,6 +14,8 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
+import io.github.semyonsinchenko.ladybug4j.function.hash.KeyEquality;
+import io.github.semyonsinchenko.ladybug4j.function.hash.KeyHash;
 import io.github.semyonsinchenko.ladybug4j.function.hash.VectorHashFunctions;
 import io.github.semyonsinchenko.ladybug4j.function.hash.VectorKeyEquality;
 import java.lang.foreign.MemorySegment;
@@ -24,8 +26,8 @@ import java.util.List;
  * The hash-join probe: native {@code HashJoinProbe} ({@code
  * src/processor/operator/hash_join/hash_join_probe.cpp}) for inner joins on node internal IDs. Its
  * children are the probe input and the {@link HashJoinBuild} sink, whose pipeline is finalized
- * before this operator's pipeline starts; every worker borrows the one finalized {@link
- * JoinHashTable}.
+ * before this operator's pipeline starts; every worker borrows the one finalized {@link HashTable}
+ * and walks it by {@code long} entry handles, {@link HashTable#NO_ENTRY} meaning no match.
  *
  * <p>Two output shapes, fixed at mapping time (design D11):
  *
@@ -125,7 +127,7 @@ final class HashJoinProbe implements PhysicalOperator {
 
   @Override
   public OperatorLocalState createLocalState(WorkerContext worker, OperatorLocalState input) {
-    JoinHashTable table = (JoinHashTable) worker.execution().sharedState(build.id());
+    HashTable table = (HashTable) worker.execution().sharedState(build.id());
     if (!table.isFinalized()) {
       throw new IllegalStateException(
           "hash join probe " + id + " started before build " + build.id() + " was finalized");
@@ -173,7 +175,7 @@ final class HashJoinProbe implements PhysicalOperator {
   private abstract class ProbeState extends StreamingState {
 
     final OperatorLocalState input;
-    final JoinHashTable table;
+    final HashTable table;
     final DataChunk[] chunks;
     final MemoryMetrics metrics;
     final ValueVector[] payloadVectors;
@@ -181,7 +183,7 @@ final class HashJoinProbe implements PhysicalOperator {
     final RowBuffer.Kind[] payloadKinds;
     final int[] payloadWidths;
 
-    ProbeState(WorkerContext worker, OperatorLocalState input, JoinHashTable table) {
+    ProbeState(WorkerContext worker, OperatorLocalState input, HashTable table) {
       super(id, worker);
       this.input = input;
       this.table = table;
@@ -219,7 +221,7 @@ final class HashJoinProbe implements PhysicalOperator {
       return vector;
     }
 
-    final long writePayload(int column, int[] rows, int[] positions, int count, int window) {
+    final long writePayload(int column, long[] rows, int[] positions, int count, int window) {
       return JoinPayloads.write(
           table,
           payloadKinds[column],
@@ -233,7 +235,7 @@ final class HashJoinProbe implements PhysicalOperator {
           metrics);
     }
 
-    final long writeFlatPayload(int column, int row, int position, int window) {
+    final long writeFlatPayload(int column, long row, int position, int window) {
       return JoinPayloads.writeFlat(
           table,
           payloadKinds[column],
@@ -253,13 +255,13 @@ final class HashJoinProbe implements PhysicalOperator {
     private final DataChunk keyChunk;
     private final ValueVector keyVector;
     private final SelectionEdits.Saved saved;
-    private final int[] matchRow;
+    private final long[] matchRow;
     private final int[] activePositions;
-    private final int[] activeRows;
+    private final long[] activeRows;
     private final int[] candidatePositions;
-    private final int[] candidateRows;
+    private final long[] candidateRows;
     private final int[] matchedPositions;
-    private final int[] matchedRows;
+    private final long[] matchedRows;
     private final DataChunk scratch;
     private final ValueVector hashes;
     private final ValueVector buildKeys;
@@ -270,20 +272,20 @@ final class HashJoinProbe implements PhysicalOperator {
     private final MemorySegment buildPositions;
     private boolean holding;
 
-    UnflatKeyState(WorkerContext worker, OperatorLocalState input, JoinHashTable table) {
+    UnflatKeyState(WorkerContext worker, OperatorLocalState input, HashTable table) {
       super(worker, input, table);
       DataPos key = keys.getFirst();
       this.keyChunk = worker.chunk(key.chunkPosition());
       this.keyVector = keyChunk.vector(key.vectorPosition());
       int capacity = keyChunk.capacity();
       this.saved = new SelectionEdits.Saved(capacity);
-      this.matchRow = new int[capacity];
+      this.matchRow = new long[capacity];
       this.activePositions = new int[capacity];
-      this.activeRows = new int[capacity];
+      this.activeRows = new long[capacity];
       this.candidatePositions = new int[capacity];
-      this.candidateRows = new int[capacity];
+      this.candidateRows = new long[capacity];
       this.matchedPositions = new int[capacity];
-      this.matchedRows = new int[capacity];
+      this.matchedRows = new long[capacity];
       DataChunk scratchChunk = null;
       MemoryOwner owner = null;
       BufferLease lease = null;
@@ -363,7 +365,7 @@ final class HashJoinProbe implements PhysicalOperator {
       VectorView keyView = keyVector.view();
       boolean nullable = keyView.mayHaveNulls();
       int probed = 0;
-      switch (table.variant) {
+      switch (table.variant()) {
         case EMPTY -> {
           for (int i = 0; i < selected; i++) {
             int position = saved.position(i);
@@ -377,13 +379,13 @@ final class HashJoinProbe implements PhysicalOperator {
         case DIRECT -> {
           for (int i = 0; i < selected; i++) {
             int position = saved.position(i);
-            matchRow[position] = -1;
+            matchRow[position] = HashTable.NO_ENTRY;
             if (nullable && !keyView.isValid(position)) {
               continue;
             }
             probed++;
             matchRow[position] =
-                table.directRow(keyView.tableIdAt(position), keyView.offsetAt(position));
+                table.directEntry(keyView.tableIdAt(position), keyView.offsetAt(position));
           }
         }
         case CHAINED -> probed = probeChained(selected, keyView, nullable);
@@ -392,7 +394,7 @@ final class HashJoinProbe implements PhysicalOperator {
       int matched = 0;
       for (int i = 0; i < selected; i++) {
         int position = saved.position(i);
-        int row = matchRow[position];
+        long row = matchRow[position];
         if (row >= 0) {
           matchedPositions[matched] = position;
           matchedRows[matched] = row;
@@ -421,12 +423,12 @@ final class HashJoinProbe implements PhysicalOperator {
       int active = 0;
       for (int i = 0; i < selected; i++) {
         int position = saved.position(i);
-        matchRow[position] = -1;
+        matchRow[position] = HashTable.NO_ENTRY;
         if (nullable && !keyView.isValid(position)) {
           continue;
         }
         probed++;
-        int row = table.head(hashView.getLong(position));
+        long row = table.first(hashView.getLong(position));
         if (row >= 0) {
           activePositions[active] = position;
           activeRows[active] = row;
@@ -444,7 +446,7 @@ final class HashJoinProbe implements PhysicalOperator {
         int remaining = 0;
         for (int j = 0; j < active; j++) {
           int position = activePositions[j];
-          int row = activeRows[j];
+          long row = activeRows[j];
           if (table.hash(row) == hashView.getLong(position)) {
             candidatePositions[candidates] = position;
             candidateRows[candidates] = row;
@@ -472,7 +474,7 @@ final class HashJoinProbe implements PhysicalOperator {
               equalView);
           for (int j = 0; j < candidates; j++) {
             int position = candidatePositions[j];
-            int row = candidateRows[j];
+            long row = candidateRows[j];
             if (equalView.getBoolean(j)) {
               matchRow[position] = row;
               continue;
@@ -540,16 +542,16 @@ final class HashJoinProbe implements PhysicalOperator {
     private final ValueVector[] keyVectors;
     private final long[] keyTables;
     private final long[] keyOffsets;
-    private final int[] matches;
+    private final long[] matches;
     private final DataChunk flatGroup;
     private final DataChunk[] listChunks;
     private final ValueVector[][] listVectors;
     private int matchCount;
     private int matchIndex;
-    private int cursor = -1;
+    private long cursor = HashTable.NO_ENTRY;
     private long probeHash;
 
-    FlatKeyState(WorkerContext worker, OperatorLocalState input, JoinHashTable table) {
+    FlatKeyState(WorkerContext worker, OperatorLocalState input, HashTable table) {
       super(worker, input, table);
       this.keyChunks = new DataChunk[keys.size()];
       this.keyVectors = new ValueVector[keys.size()];
@@ -559,7 +561,7 @@ final class HashJoinProbe implements PhysicalOperator {
       }
       this.keyTables = new long[keys.size()];
       this.keyOffsets = new long[keys.size()];
-      this.matches = new int[keyChunks[0].capacity()];
+      this.matches = new long[keyChunks[0].capacity()];
       this.flatGroup = flatGroupChunk >= 0 ? worker.chunk(flatGroupChunk) : null;
       List<List<VectorLayout>> layouts = build.listLayouts();
       this.listChunks = new DataChunk[listOutputs.size()];
@@ -596,22 +598,21 @@ final class HashJoinProbe implements PhysicalOperator {
         profile.add(QueryProfile.Metric.PROBE_ROWS, operatorId, 1);
         matchCount = 0;
         matchIndex = 0;
-        switch (table.variant) {
+        switch (table.variant()) {
           case EMPTY -> {}
           case DIRECT -> {
-            int row = table.directRow(keyTables[0], keyOffsets[0]);
+            long row = table.directEntry(keyTables[0], keyOffsets[0]);
             if (row >= 0) {
               matches[matchCount++] = row;
             }
           }
           case CHAINED -> {
-            probeHash = JoinHashTable.idHash(keyTables[0], keyOffsets[0]);
+            probeHash = KeyHash.ofInternalId(keyTables[0], keyOffsets[0]);
             for (int k = 1; k < keyTables.length; k++) {
               probeHash =
-                  JoinHashTable.combine(
-                      probeHash, JoinHashTable.idHash(keyTables[k], keyOffsets[k]));
+                  KeyHash.combine(probeHash, KeyHash.ofInternalId(keyTables[k], keyOffsets[k]));
             }
-            cursor = table.head(probeHash);
+            cursor = table.first(probeHash);
           }
         }
       }
@@ -635,7 +636,7 @@ final class HashJoinProbe implements PhysicalOperator {
     private void collect() {
       matchCount = 0;
       matchIndex = 0;
-      int row = cursor;
+      long row = cursor;
       while (row >= 0 && matchCount < matches.length) {
         if (table.hash(row) == probeHash && keysEqual(row)) {
           matches[matchCount++] = row;
@@ -645,16 +646,17 @@ final class HashJoinProbe implements PhysicalOperator {
       cursor = row;
     }
 
-    private boolean keysEqual(int row) {
+    private boolean keysEqual(long row) {
       for (int k = 0; k < keyTables.length; k++) {
-        if (table.keyTableId(k, row) != keyTables[k] || table.keyOffset(k, row) != keyOffsets[k]) {
+        if (!KeyEquality.ofInternalId(
+            table.keyTableId(k, row), table.keyOffset(k, row), keyTables[k], keyOffsets[k])) {
           return false;
         }
       }
       return true;
     }
 
-    private void emit(int row) {
+    private void emit(long row) {
       if (flatGroup != null && !flatGroupSingleState) {
         flatGroup.reset(1);
       }

@@ -29,10 +29,11 @@ import java.util.Map;
  * appended byte is counted as a {@link CopyReason#RESULT} copy and every growth as {@link
  * CopyReason#GROW}.
  *
- * <p>The hash-join build stores its payload columns and list payload groups in row buffers too
- * (design D10). Its payload chunks start at their fixed row capacity, so their fixed-width, ID, and
+ * <p>The hash table stores its key, payload, and list columns in row buffers made by {@link
+ * #forHashTable}: Booleans are bit-packed as in Arrow, and string bytes start proportional to the
+ * row capacity. Its chunks start at their fixed row capacity, so their fixed-width, ID, and
  * string-offset columns never grow; string bytes and list stores grow geometrically like any row
- * buffer.
+ * buffer. The result collector keeps one byte per Boolean.
  *
  * <p>Lifetime: written by one worker, then handed to the sink's shared state at combine and read by
  * any thread after the task joined. Owners are registered in the worker's {@code SINK} scope; the
@@ -43,6 +44,9 @@ final class RowBuffer implements AutoCloseable {
 
   private static final long INITIAL_ROWS = Limits.DEFAULT_VECTOR_CAPACITY;
   private static final long INITIAL_STRING_BYTES = 16 * 1024;
+
+  /** The first string-byte allocation of a hash-table buffer, per row of its first allocation. */
+  static final long HASH_TABLE_STRING_BYTES_PER_ROW = 8;
 
   enum Kind {
     FIXED,
@@ -79,22 +83,45 @@ final class RowBuffer implements AutoCloseable {
   private final MemoryMetrics metrics;
   private final Column[] columns;
   private final long initialRows;
+  private final long initialStringBytes;
+  private final boolean packedBooleans;
   private long rows;
   private long capacity;
   private long copiedBytes;
   private boolean closed;
 
   RowBuffer(List<VectorLayout> layouts, MemoryGovernor governor, MemoryScope scope) {
-    this(layouts, governor, scope, INITIAL_ROWS);
+    this(layouts, governor, scope, INITIAL_ROWS, INITIAL_STRING_BYTES, false);
   }
 
-  /** A buffer whose first allocation holds {@code initialRows} rows. */
-  RowBuffer(
+  /**
+   * A hash-table buffer: bit-packed Booleans, a first allocation of {@code initialRows} rows, and
+   * string bytes starting at {@link #HASH_TABLE_STRING_BYTES_PER_ROW} per row.
+   */
+  static RowBuffer forHashTable(
       List<VectorLayout> layouts, MemoryGovernor governor, MemoryScope scope, long initialRows) {
+    return new RowBuffer(
+        layouts,
+        governor,
+        scope,
+        initialRows,
+        MemorySizes.checkedMultiply(initialRows, HASH_TABLE_STRING_BYTES_PER_ROW),
+        true);
+  }
+
+  private RowBuffer(
+      List<VectorLayout> layouts,
+      MemoryGovernor governor,
+      MemoryScope scope,
+      long initialRows,
+      long initialStringBytes,
+      boolean packedBooleans) {
     if (initialRows < 1) {
       throw new IllegalArgumentException("initialRows must be positive: " + initialRows);
     }
     this.initialRows = initialRows;
+    this.initialStringBytes = initialStringBytes;
+    this.packedBooleans = packedBooleans;
     this.governor = governor;
     this.scope = scope;
     this.metrics = governor.metrics();
@@ -157,10 +184,20 @@ final class RowBuffer implements AutoCloseable {
         case FIXED -> appendFixed(column, view, rowsOf, count);
         case BOOLEAN -> {
           MemorySegment out = column.values.segment;
-          for (int i = 0; i < count; i++) {
-            out.set(ValueLayout.JAVA_BYTE, rows + i, view.getBoolean(rowsOf[i]) ? (byte) 1 : 0);
+          if (packedBooleans) {
+            // Fresh buffers are zeroed and rows are appended once, so only true bits are set.
+            for (int i = 0; i < count; i++) {
+              if (view.getBoolean(rowsOf[i])) {
+                Validity.setValid(out, rows + i);
+              }
+            }
+            copiedBytes += (count + 7) / 8;
+          } else {
+            for (int i = 0; i < count; i++) {
+              out.set(ValueLayout.JAVA_BYTE, rows + i, view.getBoolean(rowsOf[i]) ? (byte) 1 : 0);
+            }
+            copiedBytes += count;
           }
-          copiedBytes += count;
         }
         case INTERNAL_ID -> {
           MemorySegment tables = column.values.segment;
@@ -270,11 +307,10 @@ final class RowBuffer implements AutoCloseable {
           copied += (long) column.width * count;
         }
         case BOOLEAN -> {
-          MemorySegment in = column.values.segment;
           for (int i = 0; i < count; i++) {
-            out.setBoolean(i, in.get(ValueLayout.JAVA_BYTE, start + i) != 0);
+            out.setBoolean(i, booleanAt(start + i, c));
           }
-          copied += count;
+          copied += packedBooleans ? (count + 7) / 8 : count;
         }
         case INTERNAL_ID -> {
           MemorySegment tables = column.values.segment;
@@ -338,8 +374,9 @@ final class RowBuffer implements AutoCloseable {
   }
 
   /**
-   * The values segment of a column: fixed-width values, one byte per Boolean, or the table IDs of
-   * an internal-ID column. Valid until the next append that grows the buffer.
+   * The values segment of a column: fixed-width values, one byte or, in a hash-table buffer, one
+   * bit per Boolean, or the table IDs of an internal-ID column. Valid until the next append that
+   * grows the buffer.
    */
   MemorySegment values(int column) {
     return columns[column].values.segment;
@@ -410,6 +447,12 @@ final class RowBuffer implements AutoCloseable {
     return buffer.segment == null ? 0 : buffer.segment.byteSize();
   }
 
+  /** The Boolean value of a Boolean column's row, one byte or one bit per row. */
+  boolean booleanAt(long row, int column) {
+    MemorySegment in = columns[column].values.segment;
+    return packedBooleans ? Validity.isValid(in, row) : in.get(ValueLayout.JAVA_BYTE, row) != 0;
+  }
+
   boolean isNull(long row, int column) {
     return !Validity.isValid(columns[column].validity.segment, row);
   }
@@ -418,7 +461,7 @@ final class RowBuffer implements AutoCloseable {
     Column c = columns[column];
     MemorySegment in = c.values.segment;
     return switch (c.kind) {
-      case BOOLEAN -> in.get(ValueLayout.JAVA_BYTE, row);
+      case BOOLEAN -> booleanAt(row, column) ? 1 : 0;
       case FIXED ->
           switch (c.width) {
             case 8 -> in.get(NativeLayouts.LE_LONG, row << 3);
@@ -464,11 +507,16 @@ final class RowBuffer implements AutoCloseable {
     for (Column column : columns) {
       grow(column.validity, validityBytes, (capacity + 63) / 64 * 8);
       switch (column.kind) {
-        case FIXED, BOOLEAN ->
+        case FIXED ->
             grow(
                 column.values,
                 MemorySizes.checkedMultiply(next, column.width),
                 capacity * column.width);
+        case BOOLEAN ->
+            grow(
+                column.values,
+                packedBooleans ? validityBytes : next,
+                packedBooleans ? (capacity + 63) / 64 * 8 : capacity);
         case INTERNAL_ID -> {
           grow(column.values, eightByteValues, capacity * 8);
           grow(column.offsets, eightByteValues, capacity * 8);
@@ -476,7 +524,7 @@ final class RowBuffer implements AutoCloseable {
         case STRING -> {
           grow(column.offsets, stringOffsets, capacity == 0 ? 0 : (capacity + 1) * 8);
           if (column.bytes.segment == null) {
-            grow(column.bytes, INITIAL_STRING_BYTES, 0);
+            grow(column.bytes, Math.max(initialStringBytes, 64), 0);
           }
         }
       }

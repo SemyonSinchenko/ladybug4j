@@ -6,19 +6,23 @@ import java.time.Duration;
 
 /**
  * Execution limits: the worker count of every task, the finite timeouts every wait uses, and the
- * hash-join table constants.
+ * hash-table and hash-join constants.
  *
  * <p>Native counterpart: the {@code threads} and {@code timeout} client settings. Every {@code
  * Future.get}, termination wait, and queue poll uses {@code queryTimeout} or {@code joinTimeout};
  * there is no unbounded wait. The join constants are not user settings: tests and measurements set
- * them to force a table variant or a chunk size.
+ * them to force a table variant, a chunk size, or a partition count.
  *
  * @param maxThreads the number of workers per task, and the native {@code maxNumThreads} morsel
  *     planning input
  * @param queryTimeout the deadline of one execution, measured from its start
  * @param joinTimeout how long a worker may take to stop after cancellation before the execution
  *     fails with {@link ExecutionTimeoutException}
- * @param joinChunkShift a hash-join build chunk holds {@code 2^joinChunkShift} rows
+ * @param joinChunkShift a hash-table entry reference is {@code chunkIndex << joinChunkShift |
+ *     localRow}, so a partition holds at most {@code 2^(48 - joinChunkShift)} chunks; a chunk holds
+ *     at most {@code min(2^joinChunkShift, 2^20)} rows
+ * @param joinPartitionBits a hash table has {@code 2^joinPartitionBits} partitions, chosen by hash
+ *     bits 52 and up
  * @param directJoinDensity the direct-address join table is chosen when its offset range is at most
  *     this many times the build row count
  * @param directJoinEnabled whether a hash join may choose the direct-address table at all
@@ -30,6 +34,7 @@ public record ExecutionOptions(
     Duration queryTimeout,
     Duration joinTimeout,
     int joinChunkShift,
+    int joinPartitionBits,
     int directJoinDensity,
     boolean directJoinEnabled,
     boolean vectorIdHash) {
@@ -43,10 +48,22 @@ public record ExecutionOptions(
       Duration.ofMillis(Limits.WORKER_STOP_TIMEOUT_MILLIS);
 
   /**
-   * 16384 rows per build chunk: an 8-byte chunk column is 128 KiB, below every G1 humongous
-   * threshold, and a chunk amortizes its governor calls over many rows.
+   * 16384 rows per full hash-table chunk: a chunk amortizes its governor calls over many rows, and
+   * a partition may hold {@code 2^34} chunks.
    */
   public static final int DEFAULT_JOIN_CHUNK_SHIFT = 14;
+
+  /** The smallest chunk shift: the first chunk of a partition holds 256 rows. */
+  public static final int MIN_JOIN_CHUNK_SHIFT = 8;
+
+  /** The largest chunk shift: a partition then holds at most four chunks. */
+  public static final int MAX_JOIN_CHUNK_SHIFT = 46;
+
+  /** Sixteen partitions per hash table (design D3). */
+  public static final int DEFAULT_JOIN_PARTITION_BITS = 4;
+
+  /** At most 256 partitions: the partition field is hash bits 52-59. */
+  public static final int MAX_JOIN_PARTITION_BITS = 8;
 
   /** The direct-address table may cover at most four offsets per build row (design D2). */
   public static final int DEFAULT_DIRECT_JOIN_DENSITY = 4;
@@ -61,8 +78,18 @@ public record ExecutionOptions(
     if (joinTimeout == null || joinTimeout.isNegative() || joinTimeout.isZero()) {
       throw new IllegalArgumentException("joinTimeout must be positive: " + joinTimeout);
     }
-    if (joinChunkShift < 1 || joinChunkShift > 20) {
-      throw new IllegalArgumentException("joinChunkShift outside [1, 20]: " + joinChunkShift);
+    if (joinChunkShift < MIN_JOIN_CHUNK_SHIFT || joinChunkShift > MAX_JOIN_CHUNK_SHIFT) {
+      throw new IllegalArgumentException(
+          "joinChunkShift outside ["
+              + MIN_JOIN_CHUNK_SHIFT
+              + ", "
+              + MAX_JOIN_CHUNK_SHIFT
+              + "]: "
+              + joinChunkShift);
+    }
+    if (joinPartitionBits < 0 || joinPartitionBits > MAX_JOIN_PARTITION_BITS) {
+      throw new IllegalArgumentException(
+          "joinPartitionBits outside [0, " + MAX_JOIN_PARTITION_BITS + "]: " + joinPartitionBits);
     }
     if (directJoinDensity < 1) {
       throw new IllegalArgumentException(
@@ -77,6 +104,7 @@ public record ExecutionOptions(
         queryTimeout,
         joinTimeout,
         DEFAULT_JOIN_CHUNK_SHIFT,
+        DEFAULT_JOIN_PARTITION_BITS,
         DEFAULT_DIRECT_JOIN_DENSITY,
         true,
         VectorHashFunctions.VECTOR_ID_HASH_DEFAULT);
@@ -99,18 +127,33 @@ public record ExecutionOptions(
         queryTimeout,
         joinTimeout,
         joinChunkShift,
+        joinPartitionBits,
         directJoinDensity,
         enabled,
         vectorIdHash);
   }
 
-  /** These options with {@code 2^shift}-row hash-join build chunks. */
+  /** These options with hash-table entry references of {@code chunkIndex << shift | localRow}. */
   public ExecutionOptions withJoinChunkShift(int shift) {
     return new ExecutionOptions(
         maxThreads,
         queryTimeout,
         joinTimeout,
         shift,
+        joinPartitionBits,
+        directJoinDensity,
+        directJoinEnabled,
+        vectorIdHash);
+  }
+
+  /** These options with {@code 2^bits} hash-table partitions. */
+  public ExecutionOptions withJoinPartitionBits(int bits) {
+    return new ExecutionOptions(
+        maxThreads,
+        queryTimeout,
+        joinTimeout,
+        joinChunkShift,
+        bits,
         directJoinDensity,
         directJoinEnabled,
         vectorIdHash);
@@ -123,6 +166,7 @@ public record ExecutionOptions(
         queryTimeout,
         joinTimeout,
         joinChunkShift,
+        joinPartitionBits,
         directJoinDensity,
         directJoinEnabled,
         enabled);

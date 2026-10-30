@@ -98,6 +98,40 @@ class ScalarFunctionsTest {
         () -> ScalarFunctions.compareInt64(ScalarImplementation.CONTAINS, 1, 2));
   }
 
+  /**
+   * Native {@code ==} and {@code >} are IEEE; {@code <>}, {@code <}, and {@code <=} negate them, so
+   * a NaN operand is unequal to and less than everything, and less than or equal to nothing.
+   */
+  @Test
+  void floatingPointComparesAsTheNativeOperatorsOverIeee() {
+    double nan = Double.NaN;
+    // Rows: (left, right), then the expected result per operator in OPERATORS order.
+    Object[][] rows = {
+      {1.0, 2.0, false, true, true, true, false, false},
+      {2.0, 2.0, true, false, false, true, false, true},
+      {-0.0, 0.0, true, false, false, true, false, true},
+      {nan, nan, false, true, true, true, false, false},
+      {nan, 1.0, false, true, true, true, false, false},
+      {1.0, nan, false, true, true, true, false, false}
+    };
+    for (Object[] row : rows) {
+      double left = (double) row[0];
+      double right = (double) row[1];
+      for (int op = 0; op < OPERATORS.length; op++) {
+        boolean wanted = (boolean) row[2 + op];
+        String label = left + " " + OPERATORS[op] + " " + right;
+        assertEquals(wanted, ScalarFunctions.compareDouble(OPERATORS[op], left, right), label);
+        assertEquals(
+            wanted,
+            ScalarFunctions.compareFloat(OPERATORS[op], (float) left, (float) right),
+            label);
+      }
+    }
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> ScalarFunctions.compareDouble(ScalarImplementation.AND, 1, 2));
+  }
+
   @Test
   void stringsCompareAsUnsignedBytesThenLength() {
     try (Utf8ConstantPool pool = new Utf8ConstantPool()) {

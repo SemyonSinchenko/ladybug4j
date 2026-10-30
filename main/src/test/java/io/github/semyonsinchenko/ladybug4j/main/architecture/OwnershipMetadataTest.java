@@ -141,6 +141,7 @@ class OwnershipMetadataTest {
           owns("LBJ-processor-filter", IMMUTABLE_PLAN),
           owns("LBJ-processor-flatten", IMMUTABLE_PLAN),
           owns("LBJ-processor-hash-join", IMMUTABLE_PLAN, EXECUTION_GLOBAL, WORKER_LOCAL),
+          owns("LBJ-processor-hash-table", EXECUTION_GLOBAL, WORKER_LOCAL),
           owns("LBJ-processor-limit", IMMUTABLE_PLAN),
           owns("LBJ-processor-multiplicity-reducer", IMMUTABLE_PLAN),
           owns("LBJ-processor-node-label-filter", IMMUTABLE_PLAN),
