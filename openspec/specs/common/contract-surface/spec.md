@@ -85,15 +85,15 @@ Each logical type row SHALL state the Arrow C Data Interface format that native 
 - **AND** `DECIMAL`, `LIST`, `ARRAY`, `MAP`, `STRUCT`, `UNION`, `NODE`, `REL`, `RECURSIVE_REL`, and `INTERNAL_ID` state a nested or parameterized format rather than a fixed string
 
 ### Requirement: Type support classes
-Ladybug4j type support SHALL be one of four classes, each with a fixed `SupportStatus`: `QUERY` (bound, evaluated, and returned within the Q1 subset; `IMPLEMENTED`), `SCAN` (stored values decode into vectors; `PARTIAL`), `CATALOG` (only declared in catalog metadata; `PARTIAL`), and `NONE` (vocabulary only; `PLACEHOLDER`). No other level vocabulary SHALL exist.
+Ladybug4j type support SHALL be one of five classes, each with a fixed `SupportStatus`: `QUERY` (bound, evaluated, and returned within the Q1 subset; `IMPLEMENTED`), `SCAN` (stored values decode into vectors; `PARTIAL`), `RESULT` (values produced by literals and functions are returned, but stored values are not read and no operation takes the type as input; `PARTIAL`), `CATALOG` (only declared in catalog metadata; `PARTIAL`), and `NONE` (vocabulary only; `PLACEHOLDER`). No other level vocabulary SHALL exist.
 
 #### Scenario: Status follows the class
 - **WHEN** the support class of any row is read
-- **THEN** its status is `IMPLEMENTED` for `QUERY`, `PARTIAL` for `SCAN` and `CATALOG`, and `PLACEHOLDER` for `NONE`
+- **THEN** its status is `IMPLEMENTED` for `QUERY`, `PARTIAL` for `SCAN`, `RESULT`, and `CATALOG`, and `PLACEHOLDER` for `NONE`
 
 #### Scenario: Support today is unchanged
 - **WHEN** the table is read after this change
-- **THEN** exactly `INTERNAL_ID`, `BOOL`, `INT64`, `STRING`, and `DATE` are `QUERY`; exactly the other types the column decoder pairs before this change are `SCAN`; types the catalog declares but no decoder reads are `CATALOG`; and every other row is `NONE`
+- **THEN** exactly `INTERNAL_ID`, `BOOL`, `INT64`, `STRING`, and `DATE` are `QUERY`; exactly the other types the column decoder pairs before this change are `SCAN`; exactly `INT128` is `RESULT`, with provenance `42.1`; types the catalog declares but no decoder reads are `CATALOG`; and every other row is `NONE`
 
 ### Requirement: Support provenance
 Each logical type row SHALL name the change that introduced its current support class, as the number of a change directory under `openspec/changes/archive/` or, while that change is in progress, under `openspec/changes/`.

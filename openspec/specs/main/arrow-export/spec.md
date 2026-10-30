@@ -18,7 +18,7 @@ Exporting SHALL fill an `ArrowArrayStream` base struct that the consumer allocat
 - **THEN** the call fails with the invalid-argument client error and nothing is allocated
 
 ### Requirement: Logical type mapping
-Each exported column SHALL use one fixed Arrow type per logical type: `INT64` as `int64`, `INT32` as `int32`, `INT16` as `int16`, `INT8` as `int8`, `UINT64` as `uint64`, `UINT32` as `uint32`, `UINT16` as `uint16`, `UINT8` as `uint8`, `DOUBLE` as `float64`, `FLOAT` as `float32`, `DATE` as `date32` (days), `BOOL` as `bool`, `STRING` as `large_utf8`, and `INTERNAL_ID` as a non-nullable-children `struct<offset: int64, table: int64>`. Column names SHALL be the result's column names, in result order. A column of any other logical type SHALL fail with a stable unsupported-feature diagnostic at prepare, before anything is executed or handed out.
+Each exported column SHALL use one fixed Arrow type per logical type: `INT64` as `int64`, `INT32` as `int32`, `INT16` as `int16`, `INT8` as `int8`, `UINT64` as `uint64`, `UINT32` as `uint32`, `UINT16` as `uint16`, `UINT8` as `uint8`, `INT128` as `decimal128(38, 0)`, `DOUBLE` as `float64`, `FLOAT` as `float32`, `DATE` as `date32` (days), `BOOL` as `bool`, `STRING` as `large_utf8`, and `INTERNAL_ID` as a non-nullable-children `struct<offset: int64, table: int64>`. Column names SHALL be the result's column names, in result order. A column of any other logical type SHALL fail with a stable unsupported-feature diagnostic at prepare, before anything is executed or handed out.
 
 #### Scenario: Schema of a mixed result
 - **WHEN** a result with columns of types `INT64`, `INT32`, `DATE`, `BOOL`, `STRING`, and `INTERNAL_ID` is exported
@@ -31,6 +31,10 @@ Each exported column SHALL use one fixed Arrow type per logical type: `INT64` as
 #### Scenario: Strings diverge from native only in offset width
 - **WHEN** a `STRING` column is exported and imported by an Arrow consumer
 - **THEN** its type is `large_utf8`, not native `v0.21.1`'s `utf8`, and every value equals the value native would return for the same row
+
+#### Scenario: INT128 as decimal128 without a copy
+- **WHEN** a result with an `INT128` column holding `-2^127`, `2^127 − 1`, and a null is exported and imported with pyarrow
+- **THEN** the column's format string is `d:38,0`, the imported values equal the exact integers with the null in place, and the export records no copied bytes for the column
 
 #### Scenario: Unsupported column type
 - **WHEN** a query whose result contains a column whose logical type has no export mapping is prepared

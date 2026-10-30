@@ -125,11 +125,11 @@ The binder SHALL type expressions with `INTERNAL_ID`, `INT64`, `STRING`, `DATE`,
 - **THEN** binding fails with the stable unsupported-feature diagnostic before planning
 
 #### Scenario: Other parsed literal types unsupported
-- **WHEN** a query uses a `DOUBLE`, `INT128`, or `UINT128` literal in an expression
+- **WHEN** a query uses a `DOUBLE` or `UINT128` literal in an expression
 - **THEN** binding fails with the stable unsupported-feature diagnostic unless native rules would reject it first
 
 ### Requirement: Immutable typed constants
-String literals SHALL bind to validated immutable UTF-8 constants interned by one binding-scoped constant pool; integer literals to `INT64` constants; `DATE` constants to their day count; boolean and null literals to typed constants. Literal unique names SHALL follow the native `_<id>_<value>` form.
+String literals SHALL bind to validated immutable UTF-8 constants interned by one binding-scoped constant pool; integer literals to `INT64` constants, or to `INT128` constants when the value is outside the `INT64` range, as native `transformIntegerLiteral` does; `DATE` constants to their day count; boolean and null literals to typed constants. Literal unique names SHALL follow the native `_<id>_<value>` form.
 
 #### Scenario: Unicode string constant
 - **WHEN** a `WHERE` compares a property with a multibyte string literal
@@ -138,6 +138,10 @@ String literals SHALL bind to validated immutable UTF-8 constants interned by on
 #### Scenario: Shared constant
 - **WHEN** the same string literal occurs twice in one statement
 - **THEN** both bound constants reference the same immutable pooled constant
+
+#### Scenario: Integer literal beyond INT64
+- **WHEN** `RETURN 9223372036854775808` and `RETURN -170141183460469231731687303715884105728` are bound
+- **THEN** each item is an `INT128` constant holding the exact value, named by the native rule
 
 ### Requirement: Function registry descriptors
 The function registry SHALL expose scalar, aggregate, and table descriptor families by upper-cased native name. Each resolved overload SHALL declare parameter and return types, null rule, determinism, side effects, error behavior, a scalar implementation identity, vector capability, and a codegen ABI version. Table functions SHALL be explicit placeholders until a change implements them; a placeholder table function fails with the stable unsupported-feature diagnostic.
@@ -398,3 +402,14 @@ A property whose catalog type is `DECIMAL`, `LIST`, `ARRAY`, `STRUCT`, `MAP`, or
 #### Scenario: Nested property use
 - **WHEN** a query projects a property declared as `INT64[]`
 - **THEN** binding fails with `LBJ-binder-unsupported-types` before planning
+
+### Requirement: Result-only types are never inputs
+A value whose logical type has the `RESULT` support class SHALL be allowed only as a returned projection item. Using it as an argument of a function, operator, or aggregate, in a `WHERE`, or as an ordering, grouping, or `DISTINCT` key SHALL fail at binding with the stable unsupported-types diagnostic naming the type and the expression.
+
+#### Scenario: Returned INT128 literal
+- **WHEN** `RETURN 170141183460469231731687303715884105727 AS big` is bound
+- **THEN** binding succeeds with one `INT128` result column named `big`
+
+#### Scenario: INT128 as an input
+- **WHEN** a query compares an `INT128` literal with `1`, orders by it, returns it with `DISTINCT`, or passes it to `COUNT`
+- **THEN** binding fails with the stable unsupported-types diagnostic naming `INT128`
