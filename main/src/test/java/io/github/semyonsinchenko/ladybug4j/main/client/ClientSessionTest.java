@@ -13,6 +13,7 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryPool;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryStatus;
 import io.github.semyonsinchenko.ladybug4j.main.Connection;
 import io.github.semyonsinchenko.ladybug4j.main.Database;
+import io.github.semyonsinchenko.ladybug4j.main.DatabaseOptions;
 import io.github.semyonsinchenko.ladybug4j.main.PreparedStatement;
 import io.github.semyonsinchenko.ladybug4j.main.QueryResults;
 import io.github.semyonsinchenko.ladybug4j.main.TestDatabases;
@@ -564,7 +565,14 @@ class ClientSessionTest {
   @Test
   @Timeout(120)
   void aPrepareRacingTheCloseOfAnOwnedDatabaseFailsAsSessionClosed() throws Exception {
-    racePrepareAgainstClose(100, () -> ClientSession.open(TestDatabases.benchmark().toString()));
+    racePrepareAgainstClose(
+        100,
+        () ->
+            ClientSession.open(
+                TestDatabases.benchmark().toString(),
+                DatabaseOptions.defaultMemoryBudgetBytes(),
+                0,
+                "EAGER"));
   }
 
   /**
@@ -612,7 +620,12 @@ class ClientSessionTest {
 
   @Test
   void anOwnedDatabaseClosesWithTheSession() {
-    ClientSession session = ClientSession.open(TestDatabases.benchmark().toString());
+    ClientSession session =
+        ClientSession.open(
+            TestDatabases.benchmark().toString(),
+            DatabaseOptions.defaultMemoryBudgetBytes(),
+            0,
+            "EAGER");
     Database database = session.database();
     long handle = session.prepare(FILTER_QUERY, 0);
     session.run(handle);
@@ -646,12 +659,29 @@ class ClientSessionTest {
     Path copy = directory.resolve("benchmark-small-db");
     Files.copy(TestDatabases.benchmark(), copy);
     Files.write(copy.resolveSibling("benchmark-small-db.wal"), new byte[] {7});
-    fails(ClientErrorCodes.OPEN, () -> ClientSession.open(copy.toString()));
+    fails(
+        ClientErrorCodes.OPEN,
+        () ->
+            ClientSession.open(
+                copy.toString(), DatabaseOptions.defaultMemoryBudgetBytes(), 0, "EAGER"));
     Path garbage = directory.resolve("garbage-db");
     Files.write(garbage, new byte[64 * 1024]);
-    fails(ClientErrorCodes.OPEN, () -> ClientSession.open(garbage.toString()));
-    fails(ClientErrorCodes.OPEN, () -> ClientSession.open(directory.resolve("missing").toString()));
-    fails(ClientErrorCodes.INVALID_ARGUMENT, () -> ClientSession.open(null));
+    fails(
+        ClientErrorCodes.OPEN,
+        () ->
+            ClientSession.open(
+                garbage.toString(), DatabaseOptions.defaultMemoryBudgetBytes(), 0, "EAGER"));
+    fails(
+        ClientErrorCodes.OPEN,
+        () ->
+            ClientSession.open(
+                directory.resolve("missing").toString(),
+                DatabaseOptions.defaultMemoryBudgetBytes(),
+                0,
+                "EAGER"));
+    fails(
+        ClientErrorCodes.INVALID_ARGUMENT,
+        () -> ClientSession.open(null, DatabaseOptions.defaultMemoryBudgetBytes(), 0, "EAGER"));
     fails(ClientErrorCodes.INVALID_ARGUMENT, () -> ClientSession.over(null));
   }
 

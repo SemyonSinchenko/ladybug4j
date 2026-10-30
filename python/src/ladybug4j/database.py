@@ -10,8 +10,19 @@ from . import _bridge, _jvm
 from .errors import Ladybug4jError
 
 
+CODEGEN_MODES = ("interpreted", "eager", "tiered", "verify")
+
+
 class Database:
-    """A Ladybug database file opened read-only with the default engine options.
+    """A Ladybug database file opened read-only.
+
+    ``threads`` is the worker count of its queries, a positive int; by default the engine's,
+    the number of available processors. ``codegen`` is when expression stages are compiled:
+    ``"interpreted"`` never, ``"eager"`` (the default) when a query is prepared, ``"tiered"``
+    after a few scalar executions, and ``"verify"`` eagerly with every compiled batch checked
+    against the scalar evaluators. Invalid values raise ``LBJ-python-invalid-argument`` before
+    anything starts or opens. The database's memory budget is the data budget of the process
+    memory limit (see :func:`ladybug4j.start`); every database of the process gets all of it.
 
     Opening starts the process's JVM with the default configuration if :func:`ladybug4j.start`
     was not called first. Closing closes the database's connections and results; tables
@@ -19,12 +30,28 @@ class Database:
     manager whose exit closes it.
     """
 
-    def __init__(self, path: str | os.PathLike[str]) -> None:
+    def __init__(
+        self, path: str | os.PathLike[str], *, threads: int | None = None, codegen: str | None = None
+    ) -> None:
+        if threads is not None and (isinstance(threads, bool) or not isinstance(threads, int) or threads < 1):
+            raise Ladybug4jError(
+                "LBJ-python-invalid-argument", f"threads must be None or a positive int, got {threads!r}"
+            )
+        if codegen is not None and codegen not in CODEGEN_MODES:
+            raise Ladybug4jError(
+                "LBJ-python-invalid-argument",
+                f"codegen {codegen!r} is not one of {', '.join(CODEGEN_MODES)}",
+            )
         self._path = os.fspath(path)
         self._lock = threading.Lock()
         self._connections: weakref.WeakSet[object] = weakref.WeakSet()
         _jvm.ensure_started()
-        self._session = _bridge.open_session(os.path.abspath(self._path))
+        self._session = _bridge.open_session(
+            os.path.abspath(self._path),
+            _jvm.data_budget(),
+            0 if threads is None else threads,
+            (codegen or "eager").upper(),
+        )
         _jvm.register_database(self)
         # Closes the Java session if the database is dropped without close.
         self._finalizer = weakref.finalize(self, _close_session, self._session)

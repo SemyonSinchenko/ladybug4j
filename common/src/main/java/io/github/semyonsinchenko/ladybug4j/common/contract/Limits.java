@@ -37,6 +37,13 @@ public final class Limits {
    */
   public static final int DEFAULT_BUFFER_POOL_PERCENT_OF_PHYSICAL = 80;
 
+  /**
+   * Smallest database memory budget a client may open a database with, in bytes (64 MiB). The jar
+   * publishes it in the {@code main/client-limits} resource, so embedders can check it before a JVM
+   * starts.
+   */
+  public static final long MIN_MEMORY_BUDGET_BYTES = 64L << 20;
+
   // Default memory pool shares, in percent of the database budget; they sum to 100.
 
   /** Share of the {@code PAGE_CACHE} pool. */

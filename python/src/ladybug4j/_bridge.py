@@ -158,8 +158,10 @@ def _client_exception():
     return jpype.JClass("io.github.semyonsinchenko.ladybug4j.main.client.ClientException")
 
 
-def open_session(path: str) -> Session:
-    return Session(call(lambda: _client_session().open(path)))
+def open_session(path: str, memory_budget: int, threads: int, codegen: str) -> Session:
+    """Opens ``path`` with the data budget in bytes, a worker count (0 for the engine
+    default), and a Java codegen mode name such as ``EAGER``."""
+    return Session(call(lambda: _client_session().open(path, memory_budget, threads, codegen)))
 
 
 def prepare(session: Session, query: str) -> int:
@@ -185,6 +187,12 @@ def export_stream(session: Session, handle: int, stream_address: int) -> None:
 # Not part of the public API yet (changes 41-42); tests read CLIENT_RESULTS through it.
 def memory_status(session: Session, stream_address: int) -> None:
     call(lambda: session._java.memoryStatus(stream_address))
+
+
+# Not part of the public API yet (changes 41-42); tests read worker counts and code
+# generation counters through it.
+def profile(session: Session, handle: int, stream_address: int) -> None:
+    call(lambda: session._java.profile(handle, stream_address))
 
 
 def close(session: Session) -> None:

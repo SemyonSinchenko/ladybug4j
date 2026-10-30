@@ -15,7 +15,7 @@ import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import _bridge, _java_home
+from . import _bridge, _java_home, _memory
 from .errors import JvmError, Ladybug4jError
 
 LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR", "OFF")
@@ -37,6 +37,19 @@ MANAGED_OPTION_PREFIXES = (
     "--sun-misc-unsafe-memory-access",
 )
 
+# Options that size the heap or direct memory, or the physical memory the JVM sizes from; the
+# package derives them from the process memory limit.
+MEMORY_OPTION_PREFIXES = (
+    "-Xmx",
+    "-Xms",
+    "-XX:MaxHeapSize",
+    "-XX:InitialHeapSize",
+    "-XX:MaxDirectMemorySize",
+    "-XX:MaxRAM",
+    "-XX:InitialRAMPercentage",
+    "-XX:MinRAMPercentage",
+)
+
 _PYTHON_LEVELS = {
     "DEBUG": logging.DEBUG,
     "INFO": logging.INFO,
@@ -50,19 +63,26 @@ logger = logging.getLogger("ladybug4j")
 
 @dataclass(frozen=True)
 class StartConfiguration:
-    """What a start asks for: the parent log directory, the log level, and extra JVM options."""
+    """What a start asks for: the parent log directory, the log level, the process memory
+    limit in bytes, and extra JVM options."""
 
     log_directory: Path
     log_level: str = "INFO"
     jvm_options: tuple[str, ...] = field(default=())
+    max_memory: int = 0
 
     @staticmethod
     def of(
         log_directory: str | os.PathLike[str] | None,
         log_level: str,
         jvm_options: tuple[str, ...] | list[str],
+        max_memory: int | str | None = None,
     ) -> StartConfiguration:
-        """A validated configuration; raises ``LBJ-python-invalid-argument`` before any start."""
+        """A validated configuration; raises ``LBJ-python-invalid-argument`` before any start.
+
+        ``max_memory`` is the process memory limit in bytes, or a size text such as ``"4GiB"``;
+        ``None`` resolves to the default percentage of the container-aware physical memory.
+        """
         if log_level not in LEVELS:
             raise Ladybug4jError(
                 "LBJ-python-invalid-argument",
@@ -70,26 +90,63 @@ class StartConfiguration:
             )
         options = tuple(jvm_options)
         for option in options:
-            if not isinstance(option, str):
-                raise Ladybug4jError(
-                    "LBJ-python-invalid-argument", f"JVM option {option!r} is not a string"
-                )
-            for prefix in MANAGED_OPTION_PREFIXES:
-                if option.startswith(prefix):
-                    raise Ladybug4jError(
-                        "LBJ-python-invalid-argument",
-                        f"JVM option {option!r} is managed by the package or sets the class "
-                        f"path; options starting with {', '.join(MANAGED_OPTION_PREFIXES)} "
-                        f"are not accepted",
-                    )
+            check_jvm_option(option)
+        limit = _resolve_max_memory(max_memory)
         directory = Path(log_directory if log_directory is not None else DEFAULT_LOG_DIRECTORY)
-        return StartConfiguration(directory.absolute(), log_level, options)
+        return StartConfiguration(directory.absolute(), log_level, options, limit)
+
+    def split(self) -> _memory.Split:
+        return _memory.split(self.max_memory)
 
     def describe(self) -> str:
+        parts = self.split()
         return (
             f"log directory {self.log_directory}, log level {self.log_level}, "
-            f"JVM options {list(self.jvm_options)}"
+            f"process memory limit {self.max_memory} bytes (heap {parts.heap}, "
+            f"data budget {parts.data_budget}), JVM options {list(self.jvm_options)}"
         )
+
+
+def check_jvm_option(option: object) -> None:
+    """Raises ``LBJ-python-invalid-argument`` for an extra JVM option the package manages."""
+    if not isinstance(option, str):
+        raise Ladybug4jError("LBJ-python-invalid-argument", f"JVM option {option!r} is not a string")
+    for prefix in MEMORY_OPTION_PREFIXES:
+        if option.startswith(prefix):
+            raise Ladybug4jError(
+                "LBJ-python-invalid-argument",
+                f"JVM option {option!r} sizes memory, which the package derives from the process "
+                f"memory limit; set max_memory (--max-memory) instead",
+            )
+    for prefix in MANAGED_OPTION_PREFIXES:
+        if option.startswith(prefix):
+            raise Ladybug4jError(
+                "LBJ-python-invalid-argument",
+                f"JVM option {option!r} is managed by the package or sets the class "
+                f"path; options starting with {', '.join(MANAGED_OPTION_PREFIXES)} "
+                f"are not accepted",
+            )
+
+
+def _resolve_max_memory(max_memory: int | str | None) -> int:
+    """The checked process memory limit in bytes; reads the jar's minimum budget, not a JVM."""
+    if isinstance(max_memory, str):
+        limit = _memory.parse_size(max_memory, "max_memory (--max-memory)")
+    elif max_memory is None or (isinstance(max_memory, int) and not isinstance(max_memory, bool)):
+        limit = max_memory
+    else:
+        raise Ladybug4jError(
+            "LBJ-python-invalid-argument",
+            f"max_memory must be None, an int number of bytes, or a size text, got {max_memory!r}",
+        )
+    physical = _memory.physical_memory()
+    if limit is None:
+        limit = _memory.default_limit(physical)
+    if limit < 0:
+        raise Ladybug4jError("LBJ-python-invalid-argument", f"max_memory {limit} is negative")
+    minimum = _memory.published_limits(_java_home.vendored_jar()).min_memory_budget_bytes
+    _memory.check_limit(limit, physical, minimum)
+    return limit
 
 
 @dataclass
@@ -98,6 +155,7 @@ class _State:
     configuration: StartConfiguration | None = None
     process_log_directory: Path | None = None
     version: str | None = None
+    data_budget: int | None = None
     failure: Ladybug4jError | None = None
 
 
@@ -151,6 +209,8 @@ def _require_startable() -> None:
 def _start_locked(configuration: StartConfiguration) -> str:
     runtime = _java_home.check()
     options = required_jvm_options(runtime.jar)
+    parts = configuration.split()
+    options += [f"-Xmx{parts.heap}", f"-XX:MaxDirectMemorySize={parts.data_budget}"]
     directory = _create_process_log_directory(configuration.log_directory)
     _configure_python_log(directory, configuration.log_level)
     options += [
@@ -176,6 +236,7 @@ def _start_locked(configuration: StartConfiguration) -> str:
     _state.configuration = configuration
     _state.process_log_directory = directory
     _state.version = version
+    _state.data_budget = parts.data_budget
     logger.info("started the JVM, ladybug4j %s, with options %s", version, options)
     return version
 
@@ -213,6 +274,12 @@ def _configure_python_log(directory: Path, level: str) -> None:
     logger.setLevel(_PYTHON_LEVELS[level])
     # Java stack traces go to the file only, never to a handler of the root logger.
     logger.propagate = False
+
+
+def data_budget() -> int | None:
+    """The data budget of the running JVM's process memory limit in bytes, or ``None``."""
+    with _lock:
+        return _state.data_budget
 
 
 def log_directory() -> Path | None:

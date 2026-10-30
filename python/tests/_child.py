@@ -120,6 +120,47 @@ def run(
     return start(script, *args, cwd=cwd, env=env).finish(timeout)
 
 
+@dataclass(frozen=True)
+class CommandOutcome:
+    returncode: int
+    stdout: bytes
+    stderr: str
+
+
+def run_command(
+    *args: str,
+    input: bytes | None = None,
+    timeout: float = DEFAULT_TIMEOUT,
+    cwd: Path | None = None,
+    close_stdout: bool = False,
+) -> CommandOutcome:
+    """Runs ``python -m ladybug4j args`` with ``input`` on standard input and binary standard
+    output; ``close_stdout`` closes the output pipe at once, as ``| head`` would early."""
+    environment = dict(os.environ)
+    environment["PYTHONUNBUFFERED"] = "1"
+    with allow_child(sys.executable):
+        process = subprocess.Popen(
+            [sys.executable, "-m", "ladybug4j", *args],
+            cwd=cwd,
+            env=environment,
+            stdin=subprocess.DEVNULL if input is None else subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+    if close_stdout:
+        process.stdout.close()
+    try:
+        stdout, stderr = process.communicate(input, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        stdout, stderr = process.communicate()
+        raise AssertionError(
+            f"ladybug4j {list(args)} did not end within {timeout} s and was killed; "
+            f"stdout {stdout!r}, stderr {stderr!r}"
+        ) from None
+    return CommandOutcome(process.returncode, stdout or b"", stderr.decode("utf-8", "replace"))
+
+
 def report(outcome: Outcome) -> dict:
     """The one JSON line a child printed, after checking it exited cleanly and quietly."""
     assert outcome.stderr == "", outcome

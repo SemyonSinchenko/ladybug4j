@@ -33,7 +33,11 @@ def jpype_values(value, path="value") -> list[str]:
 
 def test_every_public_call_returns_python_or_arrow_values(jvm):
     configuration = _jvm._state.configuration
-    returned = {"start": ladybug4j.start(configuration.log_directory, configuration.log_level, configuration.jvm_options)}
+    returned = {
+        "start": ladybug4j.start(
+            configuration.log_directory, configuration.log_level, configuration.jvm_options, configuration.max_memory
+        )
+    }
     with ladybug4j.Database(BENCHMARK_DB) as database:
         returned["database"] = database
         returned["database.path"] = database.path

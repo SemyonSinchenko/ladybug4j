@@ -13,8 +13,10 @@ import _child
 import pytest
 
 import ladybug4j
-from conftest import BENCHMARK_DB
-from ladybug4j import _java_home, _jvm
+from conftest import BENCHMARK_DB, SESSION_MAX_MEMORY, memory_budget
+from ladybug4j import _java_home, _jvm, _memory
+
+MIB = 1 << 20
 
 
 def input_arguments() -> list[str]:
@@ -40,15 +42,121 @@ def test_the_jvm_has_every_required_option_and_the_vendored_jar(jvm):
     assert [Path(entry).name for entry in class_path[1:]] == ["org.jpype.jar"]
 
 
+def test_the_jvm_is_sized_from_the_process_memory_limit(jvm):
+    arguments = input_arguments()
+    parts = _memory.split(SESSION_MAX_MEMORY)
+    assert (parts.heap, parts.data_budget) == (512 * MIB, 1408 * MIB)
+    heap = arguments.index(f"-Xmx{parts.heap}")
+    direct = arguments.index(f"-XX:MaxDirectMemorySize={parts.data_budget}")
+    required = [arguments.index(option) for option in _jvm.required_jvm_options(_java_home.vendored_jar())]
+    assert max(required) < heap < direct < arguments.index("-Xrs")
+    assert _jvm.data_budget() == parts.data_budget
+    with ladybug4j.Database(BENCHMARK_DB) as database:
+        assert memory_budget(database) == parts.data_budget
+
+
+SPLIT_SCRIPT = """
+    import json, sys, jpype
+    import ladybug4j
+    from conftest import memory_budget
+    ladybug4j.start(log_directory=sys.argv[1], max_memory="4GiB", jvm_options=["-XX:+UseSerialGC", "-Dx=1"])
+    bean = jpype.JClass("java.lang.management.ManagementFactory").getRuntimeMXBean()
+    with ladybug4j.Database(sys.argv[2]) as database:
+        budget = memory_budget(database)
+    print(json.dumps({"arguments": [str(a) for a in bean.getInputArguments()], "budget": budget}))
+    """
+
+
+def test_a_start_with_four_gib_splits_it(tmp_path):
+    report = _child.report(
+        _child.run(SPLIT_SCRIPT, str(tmp_path), str(BENCHMARK_DB), env=child_environment())
+    )
+    arguments = report["arguments"]
+    assert report["budget"] == 3_087_007_744
+    heap = arguments.index("-Xmx1073741824")
+    direct = arguments.index("-XX:MaxDirectMemorySize=3087007744")
+    assert heap < direct < arguments.index("-XX:+UseSerialGC") < arguments.index("-Dx=1")
+    assert len([a for a in arguments if a.startswith("-Xmx")]) == 1
+
+
+def child_environment() -> dict[str, str]:
+    """The environment with the tests directory importable, for children that use conftest."""
+    import os
+
+    tests = str(Path(__file__).resolve().parent)
+    path = os.environ.get("PYTHONPATH", "")
+    return {**os.environ, "PYTHONPATH": tests + (os.pathsep + path if path else "")}
+
+
+@pytest.mark.parametrize(
+    "option",
+    [
+        "-Xmx2g",
+        "-Xms1g",
+        "-XX:MaxHeapSize=1g",
+        "-XX:InitialHeapSize=1g",
+        "-XX:MaxDirectMemorySize=1g",
+        "-XX:MaxRAM=4g",
+        "-XX:MaxRAMPercentage=50",
+        "-XX:MaxRAMFraction=2",
+        "-XX:InitialRAMPercentage=5",
+        "-XX:MinRAMPercentage=5",
+    ],
+)
+def test_a_memory_sizing_option_is_rejected(option):
+    with pytest.raises(ladybug4j.Ladybug4jError) as raised:
+        ladybug4j.start(jvm_options=[option])
+    assert raised.value.code == "LBJ-python-invalid-argument"
+    assert option in raised.value.message
+    assert "max_memory (--max-memory)" in raised.value.message
+
+
+@pytest.mark.parametrize("max_memory", [448 * MIB - 1, "447MiB", 0])
+def test_a_limit_too_small_is_rejected_before_the_start(max_memory):
+    configuration = _jvm._state.configuration
+    with pytest.raises(ladybug4j.Ladybug4jError) as raised:
+        ladybug4j.start(max_memory=max_memory)
+    assert raised.value.code == "LBJ-python-invalid-argument"
+    assert "smallest accepted limit is 469762048 bytes" in raised.value.message
+    assert _jvm._state.configuration == configuration
+
+
+def test_a_limit_above_physical_memory_is_rejected_before_the_start():
+    configuration = _jvm._state.configuration
+    physical = _memory.physical_memory()
+    with pytest.raises(ladybug4j.Ladybug4jError) as raised:
+        ladybug4j.start(max_memory=physical + 1)
+    assert raised.value.code == "LBJ-python-invalid-argument"
+    assert f"requests {physical + 1} bytes" in raised.value.message
+    assert f"{physical} bytes of physical memory" in raised.value.message
+    assert _jvm._state.configuration == configuration
+
+
+@pytest.mark.parametrize("max_memory", [1.5, True, -1, "4.5G", b"4G"])
+def test_a_malformed_limit_is_rejected(max_memory):
+    with pytest.raises(ladybug4j.Ladybug4jError) as raised:
+        ladybug4j.start(max_memory=max_memory)
+    assert raised.value.code == "LBJ-python-invalid-argument"
+
+
 def test_a_second_start_with_the_same_configuration_does_nothing(jvm):
     configuration = _jvm._state.configuration
-    version = ladybug4j.start(configuration.log_directory, configuration.log_level, configuration.jvm_options)
+    version = ladybug4j.start(
+        configuration.log_directory, configuration.log_level, configuration.jvm_options, configuration.max_memory
+    )
     assert version == "0.1.0"
     assert _jvm.log_directory() == jvm
 
 
 @pytest.mark.parametrize(
-    "change", [{"log_level": "DEBUG"}, {"jvm_options": ["-Xss2m"]}, {"log_directory": "elsewhere"}]
+    "change",
+    [
+        {"log_level": "DEBUG"},
+        {"jvm_options": ["-Xss2m"]},
+        {"log_directory": "elsewhere"},
+        {"max_memory": SESSION_MAX_MEMORY + (1 << 30)},
+        {"max_memory": None},
+    ],
 )
 def test_a_start_with_another_configuration_fails(jvm, change):
     configuration = _jvm._state.configuration
@@ -56,6 +164,7 @@ def test_a_start_with_another_configuration_fails(jvm, change):
         "log_directory": configuration.log_directory,
         "log_level": configuration.log_level,
         "jvm_options": configuration.jvm_options,
+        "max_memory": configuration.max_memory,
         **change,
     }
     with pytest.raises(ladybug4j.JvmError) as raised:
@@ -106,7 +215,7 @@ def test_an_option_the_jvm_rejects_fails_the_start_naming_the_startup_log(tmp_pa
         import json, sys
         import ladybug4j
         try:
-            ladybug4j.start(log_directory=sys.argv[1], jvm_options=["-Xmx-1"])
+            ladybug4j.start(log_directory=sys.argv[1], jvm_options=["-XX:+Ladybug4jNoSuchOption"])
             print(json.dumps({"code": None}))
         except ladybug4j.Ladybug4jError as error:
             print(json.dumps({"code": error.code, "message": error.message}))
@@ -118,7 +227,7 @@ def test_an_option_the_jvm_rejects_fails_the_start_naming_the_startup_log(tmp_pa
     [directory] = tmp_path.iterdir()
     startup_log = directory / "jvm-startup.log"
     assert str(startup_log) in report["message"]
-    assert "Invalid maximum heap size: -Xmx-1" in startup_log.read_text()
+    assert "Unrecognized VM option 'Ladybug4jNoSuchOption'" in startup_log.read_text()
 
 
 def test_two_processes_write_into_their_own_directories(tmp_path):
@@ -169,14 +278,16 @@ def test_an_open_without_start_logs_into_the_default_directory(tmp_path):
         """
         import json, sys
         import ladybug4j
+        from ladybug4j import _jvm, _memory
         with ladybug4j.Database(sys.argv[1]):
             pass
-        print(json.dumps({}))
+        default = _memory.default_limit(_memory.physical_memory())
+        print(json.dumps({"default": _jvm._state.configuration.max_memory == default}))
         """,
         str(BENCHMARK_DB),
         cwd=tmp_path,
     )
-    assert _child.report(outcome) == {}
+    assert _child.report(outcome) == {"default": True}
     [directory] = (tmp_path / ".lb4j-logs").iterdir()
     log = (directory / "ladybug4j.log").read_text()
     # Arrow's allocator logs at INFO when the first export loads it; nothing below INFO.

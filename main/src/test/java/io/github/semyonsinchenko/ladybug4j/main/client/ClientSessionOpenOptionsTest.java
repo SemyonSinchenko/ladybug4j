@@ -1,0 +1,155 @@
+package io.github.semyonsinchenko.ladybug4j.main.client;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import io.github.semyonsinchenko.ladybug4j.codegen.CodegenOptions;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
+import io.github.semyonsinchenko.ladybug4j.main.Connection;
+import io.github.semyonsinchenko.ladybug4j.main.Database;
+import io.github.semyonsinchenko.ladybug4j.main.PreparedStatement;
+import io.github.semyonsinchenko.ladybug4j.main.QueryResults;
+import io.github.semyonsinchenko.ladybug4j.main.TestDatabases;
+import io.github.semyonsinchenko.ladybug4j.processor.Pipeline;
+import io.github.semyonsinchenko.ladybug4j.processor.QueryProfile;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
+import org.junit.jupiter.api.io.TempDir;
+
+/** {@link ClientSession#open} with a memory budget, a worker count, and a code generation mode. */
+class ClientSessionOpenOptionsTest {
+
+  private static final long MIB = 1L << 20;
+
+  /** A filter with compilable regions on the benchmark fixture. */
+  private static final String FILTERS =
+      "MATCH (c:Comment) WHERE c.content CONTAINS \"a\" AND c.length > 100 RETURN c.ID, c.length";
+
+  private static String benchmark() {
+    return TestDatabases.benchmark().toString();
+  }
+
+  private static ClientException fails(Executable call) {
+    ClientException failure = assertThrows(ClientException.class, call);
+    assertEquals(ClientErrorCodes.INVALID_ARGUMENT, failure.code(), failure.getMessage());
+    return failure;
+  }
+
+  @Test
+  void optionsAreApplied() {
+    try (ClientSession session = ClientSession.open(benchmark(), 256 * MIB, 2, "INTERPRETED")) {
+      Database database = session.database();
+      assertEquals(268_435_456L, database.memoryStatus().budgetBytes());
+      assertEquals(2, database.options().execution().maxThreads());
+      try (Connection connection = database.connect()) {
+        PreparedStatement statement = connection.prepare(FILTERS);
+        assertFalse(statement.codegenStatus().isEmpty());
+        for (String status : statement.codegenStatus().values()) {
+          assertEquals("NOT_COMPILED", status);
+        }
+        try (QueryResults.Rows rows = QueryResults.materialize(connection.execute(statement))) {
+          assertTrue(rows.rowCount() > 0);
+          QueryProfile profile = rows.profile();
+          assertEquals(0, profile.total(QueryProfile.Metric.GENERATED_BATCHES));
+          for (Pipeline pipeline : statement.plan().pipelines()) {
+            int workers = profile.pipelineWorkers(pipeline.id());
+            assertTrue(workers <= 2, "pipeline " + pipeline.id() + " ran " + workers + " workers");
+          }
+        }
+      }
+    }
+  }
+
+  @Test
+  void zeroWorkersIsTheEngineDefault() {
+    try (ClientSession session = ClientSession.open(benchmark(), 256 * MIB, 0, "EAGER")) {
+      assertEquals(
+          Runtime.getRuntime().availableProcessors(),
+          session.database().options().execution().maxThreads());
+    }
+  }
+
+  @Test
+  void verifyModeCompilesEagerlyAndVerifies() {
+    try (ClientSession session = ClientSession.open(benchmark(), 256 * MIB, 1, "VERIFY")) {
+      CodegenOptions codegen = session.database().options().codegen();
+      assertEquals(CodegenOptions.Mode.EAGER, codegen.mode());
+      assertTrue(codegen.verify());
+      try (Connection connection = session.database().connect()) {
+        PreparedStatement statement = connection.prepare(FILTERS);
+        assertTrue(statement.codegenStatus().containsValue("GENERATED"));
+        // CodegenModesTest shows that verification catches a mismatch; this run must pass it.
+        try (QueryResults.Rows rows = QueryResults.materialize(connection.execute(statement))) {
+          assertTrue(rows.rowCount() > 0);
+        }
+      }
+    }
+  }
+
+  @Test
+  void eagerAndTieredKeepVerificationOff() {
+    for (String mode : List.of("EAGER", "TIERED")) {
+      try (ClientSession session = ClientSession.open(benchmark(), 256 * MIB, 1, mode)) {
+        CodegenOptions codegen = session.database().options().codegen();
+        assertEquals(CodegenOptions.Mode.valueOf(mode), codegen.mode());
+        assertFalse(codegen.verify());
+      }
+    }
+  }
+
+  @Test
+  void theMinimumBudgetIsAccepted() {
+    try (ClientSession session =
+        ClientSession.open(benchmark(), Limits.MIN_MEMORY_BUDGET_BYTES, 1, "EAGER")) {
+      assertEquals(Limits.MIN_MEMORY_BUDGET_BYTES, session.database().memoryStatus().budgetBytes());
+    }
+  }
+
+  @Test
+  void aBudgetBelowTheMinimumFails() {
+    ClientException failure =
+        fails(
+            () -> ClientSession.open(benchmark(), Limits.MIN_MEMORY_BUDGET_BYTES - 1, 1, "EAGER"));
+    assertTrue(failure.getMessage().contains("67108864"), failure.getMessage());
+  }
+
+  @Test
+  void aNegativeWorkerCountFails() {
+    ClientException failure = fails(() -> ClientSession.open(benchmark(), 256 * MIB, -1, "EAGER"));
+    assertTrue(failure.getMessage().contains("-1"), failure.getMessage());
+  }
+
+  @Test
+  void unknownAndLowerCaseModesFail() {
+    for (String mode : new String[] {"eager", "FAST", "", null}) {
+      ClientException failure = fails(() -> ClientSession.open(benchmark(), 256 * MIB, 1, mode));
+      assertTrue(
+          failure.getMessage().contains("INTERPRETED, EAGER, TIERED, VERIFY"),
+          failure.getMessage());
+    }
+  }
+
+  @Test
+  void badArgumentsOpenNoDatabaseFile(@TempDir Path directory) throws IOException {
+    // A pending WAL makes every open of this copy fail with OPEN; an argument error comes first.
+    Path copy = directory.resolve("benchmark-small-db");
+    Files.copy(TestDatabases.benchmark(), copy);
+    Files.write(copy.resolveSibling("benchmark-small-db.wal"), new byte[] {7});
+    String path = copy.toString();
+    ClientException open =
+        assertThrows(ClientException.class, () -> ClientSession.open(path, 256 * MIB, 1, "EAGER"));
+    assertEquals(ClientErrorCodes.OPEN, open.code());
+    fails(() -> ClientSession.open(path, Limits.MIN_MEMORY_BUDGET_BYTES - 1, 1, "EAGER"));
+    fails(() -> ClientSession.open(path, 256 * MIB, -1, "EAGER"));
+    fails(() -> ClientSession.open(path, 256 * MIB, 1, "FAST"));
+    Path missing = directory.resolve("missing");
+    fails(() -> ClientSession.open(missing.toString(), 256 * MIB, 1, "fast"));
+    assertFalse(Files.exists(missing));
+  }
+}

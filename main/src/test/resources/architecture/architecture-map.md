@@ -459,6 +459,7 @@ native counterpart to claim.
 | `LBJ-processor-task` | `processor.Task` | `src/include/processor/processor_task.h` | one pipeline execution with bounded workers |
 | `LBJ-processor-task-scheduler` | `processor.TaskScheduler` | `src/include/common/task_system/task_scheduler.h` | fixed worker pool |
 | `LBJ-processor-worker-context` | `processor.WorkerContext` | per-thread state of `src/processor/processor_task.cpp` | worker scope, result set, profile |
+| `LBJ-python-cli` | `ladybug4j.cli` console command under `python/` | `tools/shell` | one-number memory sizing, worker count, codegen mode, `-c`/`-f` output formats, minimal REPL |
 | `LBJ-python-embedding` | Python package `ladybug4j` under `python/` | `tools/python_api` | JPype in-process JVM, Arrow C stream import; parameters unsupported |
 | `LBJ-storage-catalog-reader` | `storage.CatalogReader` | Catalog::deserialize in src/catalog/catalog.cpp | catalog section decode with tag dispatch, frame decoders, and pre-publication validation |
 | `LBJ-storage-checkpoint-application` | `storage.CheckpointApplication` | `src/include/storage/checkpointer.h` | deferred: checkpoint application placeholder |

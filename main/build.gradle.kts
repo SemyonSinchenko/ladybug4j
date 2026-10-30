@@ -204,6 +204,9 @@ tasks.register("checkRuntimeDependencies") {
 // The one published source of the required JVM options; see RequiredJvmOptions.
 val jvmOptionsResource = "io/github/semyonsinchenko/ladybug4j/main/jvm-options"
 val jvmOptionsFile = layout.projectDirectory.file("src/main/resources/$jvmOptionsResource")
+// The published client limits (change 40, design D4), read by launchers before a JVM starts.
+val clientLimitsResource = "io/github/semyonsinchenko/ladybug4j/main/client-limits"
+val clientLimitsFile = layout.projectDirectory.file("src/main/resources/$clientLimitsResource")
 
 // The manifest attributes of the options a manifest can carry, from the options text.
 fun manifestOptions(text: String = jvmOptionsFile.asFile.readText()): Map<String, String> {
@@ -311,9 +314,10 @@ val fatJar = tasks.register<Jar>("fatJar") {
 // JVM launch, and fails unless the manifest names exactly the resource's manifest options.
 val checkJvmOptions = tasks.register("checkJvmOptions") {
     group = "verification"
-    description = "Checks the fat jar's jvm-options resource against its manifest."
+    description = "Checks the fat jar's jvm-options resource against its manifest, and its client-limits resource."
     inputs.files(fatJar).withPropertyName("fatJar")
     inputs.file(jvmOptionsFile)
+    inputs.file(clientLimitsFile)
     doLast {
         val jar = fatJar.get().archiveFile.get().asFile
         ZipFile(jar).use { zip ->
@@ -334,6 +338,11 @@ val checkJvmOptions = tasks.register("checkJvmOptions") {
             val listed = packed.lines().filter { it.isNotBlank() }
             if (listed.size != 3 || listed.none { it.startsWith("--add-modules=") }) {
                 throw GradleException("$jvmOptionsResource must list the vector module, native access, and java.nio")
+            }
+            val limits = zip.getEntry(clientLimitsResource)
+                ?: throw GradleException("${jar.name} has no $clientLimitsResource resource")
+            if (zip.getInputStream(limits).readBytes().toString(Charsets.UTF_8) != clientLimitsFile.asFile.readText()) {
+                throw GradleException("${jar.name} packs a $clientLimitsResource that differs from the source")
             }
         }
     }

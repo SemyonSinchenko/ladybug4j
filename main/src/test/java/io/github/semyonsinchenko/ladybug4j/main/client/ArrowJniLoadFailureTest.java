@@ -3,6 +3,7 @@ package io.github.semyonsinchenko.ladybug4j.main.client;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.semyonsinchenko.ladybug4j.main.DatabaseOptions;
 import io.github.semyonsinchenko.ladybug4j.main.TestDatabases;
 import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
@@ -25,7 +26,8 @@ class ArrowJniLoadFailureTest {
   public static final class Child {
 
     public static void main(String[] args) {
-      try (ClientSession session = ClientSession.open(args[0]);
+      try (ClientSession session =
+              ClientSession.open(args[0], DatabaseOptions.defaultMemoryBudgetBytes(), 0, "EAGER");
           Arena arena = Arena.ofConfined()) {
         long handle = session.prepare("MATCH (b:bulk) WHERE b.id < 3 RETURN b.id", 0);
         session.run(handle);

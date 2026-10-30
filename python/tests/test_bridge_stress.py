@@ -140,11 +140,19 @@ def test_start_twice_with_other_flags_always_fails_and_never_changes_the_jvm(jvm
     rng = random.Random(3905)
     configuration = _jvm._state.configuration
     for _ in range(ITERATIONS):
-        change = rng.choice([{"log_level": "DEBUG"}, {"jvm_options": ["-Xss4m"]}, {"log_directory": "other"}])
+        change = rng.choice(
+            [
+                {"log_level": "DEBUG"},
+                {"jvm_options": ["-Xss4m"]},
+                {"log_directory": "other"},
+                {"max_memory": configuration.max_memory + (1 << 30)},
+            ]
+        )
         arguments = {
             "log_directory": configuration.log_directory,
             "log_level": configuration.log_level,
             "jvm_options": configuration.jvm_options,
+            "max_memory": configuration.max_memory,
         }
         if rng.random() < 0.5:
             assert ladybug4j.start(**arguments) == "0.1.0"

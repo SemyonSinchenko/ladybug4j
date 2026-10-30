@@ -215,11 +215,25 @@ public final class MainContracts {
           Set.of(StateOwnership.EXECUTION_GLOBAL),
           "CPython 3.11 or newer on little-endian x86-64 Linux with a JDK 25 named by JAVA_HOME;"
               + " one in-process JVM per process started from the vendored jar with the published"
-              + " JVM options and per-process log directory; Database, Connection, execute, and"
+              + " JVM options and per-process log directory; one process memory limit, by default"
+              + " 80% of the container-aware physical memory, split into the JVM heap, a fixed JVM"
+              + " overhead, and the data budget of every database, checked before the JVM starts;"
+              + " Database with worker count and codegen mode options, Connection, execute, and"
               + " QueryResult with get_as_arrow, get_as_df, and get_as_pl over "
               + CapabilityLevel.A0.publishedName()
               + " zero-copy import of the exported result stream into pyarrow; Java calls without"
               + " the GIL and KeyboardInterrupt as cancellation; query parameters unsupported");
+
+  /** The {@code ladybug4j} console command of the Python package; listed like the embedding. */
+  public static final SupportEntry PYTHON_CLI =
+      partial(
+          "python",
+          "Cli",
+          "LBJ-python-cli",
+          Set.of(StateOwnership.EXECUTION_GLOBAL),
+          "ladybug4j console command: one-number memory sizing, worker count, codegen mode,"
+              + " single-query -c/-f with table/csv/json/arrow output, minimal REPL; spill options"
+              + " validated without effect");
 
   private MainContracts() {}
 
@@ -245,14 +259,15 @@ public final class MainContracts {
   }
 
   /**
-   * Every {@code main} support entry: the contracts, then the client placeholders and the Python
-   * embedding.
+   * Every {@code main} support entry: the contracts, then the client placeholders, the Python
+   * embedding, and its console command.
    */
   public static List<SupportEntry> all() {
     List<SupportEntry> entries = new ArrayList<>(contracts());
     entries.add(CLIENT_PARAMETERS);
     entries.add(ARROW_EXPORT_TYPE);
     entries.add(PYTHON_EMBEDDING);
+    entries.add(PYTHON_CLI);
     return List.copyOf(entries);
   }
 }

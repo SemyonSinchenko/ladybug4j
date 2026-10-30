@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryPool;
 import io.github.semyonsinchenko.ladybug4j.main.Database;
+import io.github.semyonsinchenko.ladybug4j.main.DatabaseOptions;
 import io.github.semyonsinchenko.ladybug4j.main.TestDatabases;
 import io.github.semyonsinchenko.ladybug4j.processor.QueryExecutionException;
 import io.github.semyonsinchenko.ladybug4j.storage.PageLoadHooks;
@@ -362,7 +363,8 @@ class ArrowBridgeStressTest {
 
     public static void main(String[] args) throws Exception {
       BufferAllocator allocator = new RootAllocator();
-      ClientSession session = ClientSession.open(args[0]);
+      ClientSession session =
+          ClientSession.open(args[0], DatabaseOptions.defaultMemoryBudgetBytes(), 0, "EAGER");
       long handle = session.prepare(BULK_QUERY, 0);
       session.run(handle);
       ArrowArrayStream stream = ArrowArrayStream.allocateNew(allocator);

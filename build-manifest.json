@@ -3214,13 +3214,23 @@
       },
       {
         "area": "python",
+        "contract": "Cli",
+        "status": "PARTIAL",
+        "diagnosticId": "LBJ-python-cli",
+        "ownership": [
+          "EXECUTION_GLOBAL"
+        ],
+        "supportedScope": "ladybug4j console command: one-number memory sizing, worker count, codegen mode, single-query -c/-f with table/csv/json/arrow output, minimal REPL; spill options validated without effect"
+      },
+      {
+        "area": "python",
         "contract": "Embedding",
         "status": "PARTIAL",
         "diagnosticId": "LBJ-python-embedding",
         "ownership": [
           "EXECUTION_GLOBAL"
         ],
-        "supportedScope": "CPython 3.11 or newer on little-endian x86-64 Linux with a JDK 25 named by JAVA_HOME; one in-process JVM per process started from the vendored jar with the published JVM options and per-process log directory; Database, Connection, execute, and QueryResult with get_as_arrow, get_as_df, and get_as_pl over A0 zero-copy import of the exported result stream into pyarrow; Java calls without the GIL and KeyboardInterrupt as cancellation; query parameters unsupported"
+        "supportedScope": "CPython 3.11 or newer on little-endian x86-64 Linux with a JDK 25 named by JAVA_HOME; one in-process JVM per process started from the vendored jar with the published JVM options and per-process log directory; one process memory limit, by default 80% of the container-aware physical memory, split into the JVM heap, a fixed JVM overhead, and the data budget of every database, checked before the JVM starts; Database with worker count and codegen mode options, Connection, execute, and QueryResult with get_as_arrow, get_as_df, and get_as_pl over A0 zero-copy import of the exported result stream into pyarrow; Java calls without the GIL and KeyboardInterrupt as cancellation; query parameters unsupported"
       },
       {
         "area": "storage",

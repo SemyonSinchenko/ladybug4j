@@ -12,6 +12,7 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryPool;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryStatus;
 import io.github.semyonsinchenko.ladybug4j.main.Connection;
 import io.github.semyonsinchenko.ladybug4j.main.Database;
+import io.github.semyonsinchenko.ladybug4j.main.DatabaseOptions;
 import io.github.semyonsinchenko.ladybug4j.main.QueryResults;
 import io.github.semyonsinchenko.ladybug4j.main.TestDatabases;
 import io.github.semyonsinchenko.ladybug4j.processor.QueryExecutionException;
@@ -404,7 +405,12 @@ class ClientExportTest {
 
   @Test
   void anOwnedDatabaseClosesWithoutALeakWhileAStreamIsLive() throws IOException {
-    ClientSession session = ClientSession.open(TestDatabases.bulk().toString());
+    ClientSession session =
+        ClientSession.open(
+            TestDatabases.bulk().toString(),
+            DatabaseOptions.defaultMemoryBudgetBytes(),
+            0,
+            "EAGER");
     Database database = session.database();
     try (ArrowArrayStream stream = ArrowArrayStream.allocateNew(consumer)) {
       long handle = run(session, BULK_QUERY);

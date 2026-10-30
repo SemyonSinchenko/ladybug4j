@@ -1,0 +1,2 @@
+min-memory-budget-bytes=67108864
+default-memory-percent-of-physical=80

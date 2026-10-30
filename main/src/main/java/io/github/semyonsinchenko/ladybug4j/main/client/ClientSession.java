@@ -1,16 +1,20 @@
 package io.github.semyonsinchenko.ladybug4j.main.client;
 
+import io.github.semyonsinchenko.ladybug4j.codegen.CodegenOptions;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryManager;
 import io.github.semyonsinchenko.ladybug4j.common.support.Placeholder;
 import io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
 import io.github.semyonsinchenko.ladybug4j.main.Connection;
 import io.github.semyonsinchenko.ladybug4j.main.Database;
+import io.github.semyonsinchenko.ladybug4j.main.DatabaseOptions;
 import io.github.semyonsinchenko.ladybug4j.main.MainContracts;
 import io.github.semyonsinchenko.ladybug4j.main.PreparedStatement;
 import io.github.semyonsinchenko.ladybug4j.main.QueryResult;
 import io.github.semyonsinchenko.ladybug4j.parser.Completions;
 import io.github.semyonsinchenko.ladybug4j.parser.Parser;
+import io.github.semyonsinchenko.ladybug4j.processor.ExecutionOptions;
 import io.github.semyonsinchenko.ladybug4j.processor.QueryExecutionException;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
@@ -82,13 +86,23 @@ public final class ClientSession implements AutoCloseable {
   }
 
   /**
-   * Opens the database at {@code databasePath} read-only with the default options; the session owns
-   * it.
+   * Opens the database at {@code databasePath} read-only with the given engine options and the
+   * defaults for every other option; the session owns it. Every argument is checked before any
+   * database file is opened.
    *
-   * @throws ClientException {@link ClientErrorCodes#OPEN} for a pending WAL or shadow artifact or
-   *     an unsupported or malformed file; nothing stays open
+   * @param memoryBudgetBytes the database memory budget; at least {@link
+   *     Limits#MIN_MEMORY_BUDGET_BYTES}
+   * @param maxThreads the worker count; {@code 0} for the engine default, the available processors
+   * @param codegenMode exactly one of {@code INTERPRETED}, {@code EAGER}, {@code TIERED}, and
+   *     {@code VERIFY}, which is eager compilation with every batch verified against the scalar
+   *     evaluators; case-sensitive
+   * @throws ClientException {@link ClientErrorCodes#INVALID_ARGUMENT} for a null or invalid path, a
+   *     budget below the minimum, a negative worker count, or another mode name; {@link
+   *     ClientErrorCodes#OPEN} for a pending WAL or shadow artifact or an unsupported or malformed
+   *     file. Nothing stays open
    */
-  public static ClientSession open(String databasePath) {
+  public static ClientSession open(
+      String databasePath, long memoryBudgetBytes, int maxThreads, String codegenMode) {
     if (databasePath == null) {
       throw new ClientException(ClientErrorCodes.INVALID_ARGUMENT, "database path is null");
     }
@@ -98,9 +112,10 @@ public final class ClientSession implements AutoCloseable {
     } catch (InvalidPathException invalid) {
       throw new ClientException(ClientErrorCodes.INVALID_ARGUMENT, invalid.getMessage());
     }
+    DatabaseOptions options = openOptions(memoryBudgetBytes, maxThreads, codegenMode);
     Database database;
     try {
-      database = Database.open(path);
+      database = Database.open(path, options);
     } catch (Throwable failure) {
       throw ClientErrors.mapOpen(failure);
     }
@@ -113,6 +128,60 @@ public final class ClientSession implements AutoCloseable {
         failure.addSuppressed(closeFailure);
       }
       throw ClientErrors.map(failure);
+    }
+  }
+
+  /** The default database options with the checked engine options of {@link #open}. */
+  private static DatabaseOptions openOptions(
+      long memoryBudgetBytes, int maxThreads, String codegenMode) {
+    if (memoryBudgetBytes < Limits.MIN_MEMORY_BUDGET_BYTES) {
+      throw new ClientException(
+          ClientErrorCodes.INVALID_ARGUMENT,
+          "memory budget "
+              + memoryBudgetBytes
+              + " bytes is below the minimum of "
+              + Limits.MIN_MEMORY_BUDGET_BYTES
+              + " bytes");
+    }
+    if (maxThreads < 0) {
+      throw new ClientException(
+          ClientErrorCodes.INVALID_ARGUMENT,
+          "worker count " + maxThreads + " is negative; 0 selects the default");
+    }
+    CodegenOptions codegen =
+        switch (OpenMode.named(codegenMode)) {
+          case INTERPRETED -> CodegenOptions.defaults().withMode(CodegenOptions.Mode.INTERPRETED);
+          case EAGER -> CodegenOptions.defaults().withMode(CodegenOptions.Mode.EAGER);
+          case TIERED -> CodegenOptions.defaults().withMode(CodegenOptions.Mode.TIERED);
+          case VERIFY ->
+              CodegenOptions.defaults().withMode(CodegenOptions.Mode.EAGER).withVerify(true);
+        };
+    ExecutionOptions execution =
+        maxThreads == 0 ? ExecutionOptions.defaults() : ExecutionOptions.withThreads(maxThreads);
+    return DatabaseOptions.defaults()
+        .withMemoryBudgetBytes(memoryBudgetBytes)
+        .withExecution(execution)
+        .withCodegen(codegen);
+  }
+
+  /** The code generation modes a client opens with; names are exact and case-sensitive. */
+  private enum OpenMode {
+    INTERPRETED,
+    EAGER,
+    TIERED,
+    VERIFY;
+
+    static OpenMode named(String name) {
+      for (OpenMode mode : values()) {
+        if (mode.name().equals(name)) {
+          return mode;
+        }
+      }
+      throw new ClientException(
+          ClientErrorCodes.INVALID_ARGUMENT,
+          "codegen mode "
+              + (name == null ? "null" : "'" + name + "'")
+              + " is not one of INTERPRETED, EAGER, TIERED, VERIFY");
     }
   }
 
