@@ -6,7 +6,9 @@ import os
 import threading
 import weakref
 
-from . import _bridge, _jvm
+import pyarrow as pa
+
+from . import _bridge, _jvm, _stream
 from .errors import Ladybug4jError
 
 
@@ -22,7 +24,8 @@ class Database:
     after a few scalar executions, and ``"verify"`` eagerly with every compiled batch checked
     against the scalar evaluators. Invalid values raise ``LBJ-python-invalid-argument`` before
     anything starts or opens. The database's memory budget is the data budget of the process
-    memory limit (see :func:`ladybug4j.start`); every database of the process gets all of it.
+    memory limit (see :func:`ladybug4j.start`); every database of the process gets all of it,
+    and ``memory_status`` shows how much of it is in use.
 
     Opening starts the process's JVM with the default configuration if :func:`ladybug4j.start`
     was not called first. Closing closes the database's connections and results; tables
@@ -71,6 +74,18 @@ class Database:
             session = self._require_open()
             self._connections.add(connection)
             return session
+
+    def memory_status(self) -> pa.Table:
+        """The database's memory use as a table with the columns ``section``, ``name``,
+        ``pool``, ``metric``, and ``value``.
+
+        ``BUDGET`` rows describe the whole budget (``budget_bytes``, ``total_bytes``), ``POOL``
+        rows each memory pool, such as ``CLIENT_RESULTS`` for results not yet released, and
+        ``HOLDER`` rows what holds memory in a pool. The table stays valid after the database
+        is closed. Raises ``LBJ-python-database-closed`` on a closed database.
+        """
+        session = self._require_open()
+        return _stream.import_filled(lambda address: _bridge.memory_status(session, address)).read_all()
 
     def close(self) -> None:
         """Closes every connection and result of the database, then the database."""

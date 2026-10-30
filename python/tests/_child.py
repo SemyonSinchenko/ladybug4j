@@ -168,3 +168,78 @@ def report(outcome: Outcome) -> dict:
     lines = [line for line in outcome.stdout.splitlines() if line.startswith("{")]
     assert len(lines) == 1, outcome
     return json.loads(lines[0])
+
+
+@dataclass(frozen=True)
+class TerminalOutcome:
+    returncode: int
+    screen: str
+
+
+def run_in_terminal(
+    command: list[str],
+    steps: list[tuple[str, bytes]],
+    timeout: float = DEFAULT_TIMEOUT,
+    size: tuple[int, int] = (120, 40),
+    env: dict[str, str] | None = None,
+) -> TerminalOutcome:
+    """Runs ``command`` on a pseudo-terminal of ``size`` (columns, rows). For each step
+    ``(text, keys)`` it waits until ``text`` appeared in the output since the previous step and
+    then types ``keys``; then it waits for the exit. The child is killed after ``timeout``."""
+    import fcntl
+    import re
+    import struct
+    import termios
+
+    controller, terminal = os.openpty()
+    fcntl.ioctl(terminal, termios.TIOCSWINSZ, struct.pack("HHHH", size[1], size[0], 0, 0))
+    environment = dict(os.environ if env is None else env)
+    environment.update({"TERM": "xterm-256color", "PYTHONUNBUFFERED": "1"})
+    with allow_child(command[0]):
+        process = subprocess.Popen(
+            command, stdin=terminal, stdout=terminal, stderr=terminal, env=environment, start_new_session=True
+        )
+    os.close(terminal)
+    output = bytearray()
+    lock = threading.Lock()
+
+    def read() -> None:
+        while True:
+            try:
+                chunk = os.read(controller, 65536)
+            except OSError:  # EIO once the child closed the terminal.
+                return
+            if not chunk:
+                return
+            with lock:
+                output.extend(chunk)
+
+    reader = threading.Thread(target=read, daemon=True)
+    reader.start()
+
+    def plain() -> str:
+        with lock:
+            text = output.decode("utf-8", "replace")
+        # Drops escape sequences, so the screen's words can be searched.
+        return re.sub(r"\x1b\[[0-9;?<>=]*[ -/]*[@-~]|\x1b[()][0-9A-Za-z]|\x1b[=>78]|\x1b\][^\x07]*\x07", "", text)
+
+    deadline = time.monotonic() + timeout
+    seen_up_to = 0
+    try:
+        for text, keys in steps:
+            while text not in plain()[seen_up_to:]:
+                if time.monotonic() > deadline or process.poll() is not None:
+                    raise AssertionError(f"{text!r} never appeared on the terminal; it shows {plain()[-4000:]!r}")
+                time.sleep(0.05)
+            seen_up_to = len(plain())
+            os.write(controller, keys)
+        process.wait(timeout=max(deadline - time.monotonic(), 1))
+    except subprocess.TimeoutExpired:
+        raise AssertionError(f"the command did not exit in time; the terminal shows {plain()[-4000:]!r}") from None
+    finally:
+        if process.poll() is None:
+            process.kill()
+            process.wait()
+        reader.join(DEFAULT_TIMEOUT)
+        os.close(controller)
+    return TerminalOutcome(process.returncode, plain())

@@ -72,17 +72,34 @@ def mapping(tmp_path: Path) -> dict[str, tuple[list[str], Callable]]:
             lambda c: start(c, jvm_options=("-XX:+UseZGC", "-Dx=1")),
         ),
         "--output": (["--output", "csv"], lambda c: dataclasses.replace(c, output="csv")),
+        "--max-rows": (["--max-rows", "500"], lambda c: dataclasses.replace(c, max_rows=500)),
     }
+
+
+# Options that apply only to the terminal interface, and those it rejects.
+TUI_ONLY = {"--max-rows"}
+
+
+def parse_tui(*options: str) -> cli.CliConfig:
+    return cli.parse_args([str(BENCHMARK_DB), "--tui", *options], io.StringIO())
 
 
 def test_every_option_maps_to_exactly_its_setting(tmp_path):
     baseline = parse()
     assert (baseline.threads, baseline.codegen, baseline.output) == (None, None, "table")
+    assert (baseline.tui, baseline.max_rows) == (False, 10_000)
     assert baseline.start.max_memory == _memory.default_limit(_memory.physical_memory())
+    tui_baseline = parse_tui()
+    assert tui_baseline == dataclasses.replace(baseline, query=None, tui=True)
     cases = mapping(tmp_path)
     assert set(cases) == {option.flag for option in cli.OPTIONS}, "every table row needs a mapping case"
     for flag, (options, expected) in cases.items():
-        assert parse(*options) == expected(baseline), flag
+        if flag in TUI_ONLY:
+            assert parse_tui(*options) == expected(tui_baseline), flag
+        else:
+            assert parse(*options) == expected(baseline), flag
+        if flag not in cli.NOT_FOR_TUI and flag not in TUI_ONLY:
+            assert parse_tui(*options) == expected(tui_baseline), flag
 
 
 def test_the_options_are_the_specified_set():
@@ -96,6 +113,7 @@ def test_the_options_are_the_specified_set():
         "--log-level",
         "--jvm-arg",
         "--output",
+        "--max-rows",
     ]
 
 
@@ -198,3 +216,74 @@ def test_help_lists_every_option_with_its_people_text_and_default(capsys):
 def test_a_missing_database_path_is_a_usage_error(capsys):
     status, _, err = run(capsys)
     assert status == 2 and "DB_PATH" in err
+
+
+@pytest.mark.parametrize("mode", [("-c", "RETURN 1"), ("-f", "query.cypher")])
+def test_tui_with_a_query_is_a_usage_error(capsys, mode):
+    status, out, err = run(capsys, str(BENCHMARK_DB), "--tui", *mode)
+    assert status == 2 and out == ""
+    assert err.startswith("usage: ladybug4j") and "not allowed with argument" in err
+
+
+def test_tui_with_an_output_format_names_output(capsys):
+    line = invalid(capsys, "--output", "table", query=("--tui",))
+    assert "--output" in line and "--tui" in line
+
+
+def test_max_rows_without_tui(capsys):
+    assert "--max-rows applies only to --tui" in invalid(capsys, "--max-rows", "500")
+    assert "--max-rows applies only to --tui" in invalid(capsys, "--max-rows", "500", query=())
+
+
+@pytest.mark.parametrize("text", ["0", "-1", "two", "1.5", ""])
+def test_invalid_max_rows(capsys, text):
+    assert "--max-rows" in invalid(capsys, "--max-rows", text, query=("--tui",))
+
+
+def test_without_textual_tui_names_the_extra(capsys, monkeypatch):
+    import importlib.util
+
+    real_find_spec = importlib.util.find_spec
+    monkeypatch.setattr(importlib.util, "find_spec", lambda name, *args: None if name == "textual" else real_find_spec(name, *args))
+    status, out, err = run(capsys, str(BENCHMARK_DB), "--tui")
+    assert status == 2 and out == ""
+    lines = err.splitlines()
+    assert len(lines) == 1 and lines[0].startswith("LBJ-python-optional-dependency: ")
+    assert "ladybug4j[tui]" in lines[0]
+
+
+def test_tui_command_help_comes_from_the_same_table(capsys):
+    status = cli.tui_main(["--help"])
+    out, err = capsys.readouterr()
+    assert status == 0 and err == ""
+    assert out.startswith("usage: ladybug4j-tui")
+    text = " ".join(out.split())
+    for option in cli.OPTIONS:
+        entry = f"{option.flag} {option.metavar} {option.help_text}"
+        if option.flag in cli.NOT_FOR_TUI:
+            assert option.flag not in text
+        else:
+            assert entry in text, entry
+        assert option.target not in text, option.target
+    for flag in ("-c QUERY", "-f FILE", "--tui "):
+        assert flag not in text
+
+
+@pytest.mark.parametrize("arguments", [["-c", "RETURN 1"], ["-f", "query.cypher"], ["--tui"], ["--output", "csv"]])
+def test_tui_command_rejects_query_options(capsys, arguments):
+    status = cli.tui_main([str(BENCHMARK_DB), *arguments])
+    out, err = capsys.readouterr()
+    assert status == 2 and out == ""
+    assert err.startswith("usage: ladybug4j-tui") and "unrecognized arguments" in err
+
+
+def test_tui_command_equals_the_tui_mode():
+    options = ["--max-rows", "500", "--threads", "2", "--log-level", "DEBUG"]
+    assert cli.parse_args([str(BENCHMARK_DB), *options], io.StringIO(), tui_command=True) == parse_tui(*options)
+
+
+def test_help_lists_tui_and_max_rows(capsys):
+    status, out, _ = run(capsys, "--help")
+    text = " ".join(out.split())
+    assert status == 0 and "--tui" in text and "--max-rows N most rows the terminal interface shows of each result (default: 10000)" in text
+    assert "TUI result row cap" not in text

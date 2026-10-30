@@ -174,6 +174,7 @@ class OwnershipMetadataTest {
           owns("LBJ-processor-worker-context", WORKER_LOCAL),
           owns("LBJ-python-cli", EXECUTION_GLOBAL),
           owns("LBJ-python-embedding", EXECUTION_GLOBAL),
+          owns("LBJ-python-tui", EXECUTION_GLOBAL),
           owns("LBJ-storage-checkpoint-application", DURABLE),
           owns("LBJ-storage-codec", IMMUTABLE_PLAN),
           owns("LBJ-storage-csr-group", DURABLE),

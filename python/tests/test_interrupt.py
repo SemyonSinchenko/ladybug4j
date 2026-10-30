@@ -125,8 +125,8 @@ INTERRUPT_IN_READ = """
         def close(self):
             self.reader.close()
 
-    real_import = connection_module._import_stream
-    connection_module._import_stream = lambda address: SlowSecondBatch(real_import(address))
+    real_export = connection_module._export
+    connection_module._export = lambda session, handle: SlowSecondBatch(real_export(session, handle))
     database = ladybug4j.Database(sys.argv[3])
     baseline = _bridge.live_export_count()
     result = ladybug4j.Connection(database).execute("MATCH (b:bulk) RETURN b.id")
@@ -144,8 +144,10 @@ INTERRUPT_IN_READ = """
     """
 
 
-def test_ctrl_c_during_a_batch_read_releases_the_stream(tmp_path):
-    child = _child.start(INTERRUPT_IN_READ, TESTS, str(tmp_path), str(BULK_DB))
+@pytest.mark.parametrize("read", ["get_as_arrow", "read_next_batch"])
+def test_ctrl_c_during_a_batch_read_releases_the_stream(tmp_path, read):
+    script = INTERRUPT_IN_READ.replace("result.get_as_arrow()", "result.read_next_batch(); result.read_next_batch()")
+    child = _child.start(script if read == "read_next_batch" else INTERRUPT_IN_READ, TESTS, str(tmp_path), str(BULK_DB))
     child.wait_for_line("READY")
     time.sleep(0.5)
     child.interrupt()

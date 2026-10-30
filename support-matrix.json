@@ -2735,7 +2735,7 @@
       "status": "PARTIAL",
       "diagnosticId": "LBJ-python-cli",
       "ownership": ["EXECUTION_GLOBAL"],
-      "supportedScope": "ladybug4j console command: one-number memory sizing, worker count, codegen mode, single-query -c/-f with table/csv/json/arrow output, minimal REPL; spill options validated without effect"
+      "supportedScope": "ladybug4j console command: one-number memory sizing, worker count, codegen mode, single-query -c/-f with table/csv/json/arrow output, minimal REPL, --tui with --max-rows, and the ladybug4j-tui console script with the same options; spill options validated without effect"
     },
     {
       "area": "python",
@@ -2743,7 +2743,15 @@
       "status": "PARTIAL",
       "diagnosticId": "LBJ-python-embedding",
       "ownership": ["EXECUTION_GLOBAL"],
-      "supportedScope": "CPython 3.11 or newer on little-endian x86-64 Linux with a JDK 25 named by JAVA_HOME; one in-process JVM per process started from the vendored jar with the published JVM options and per-process log directory; one process memory limit, by default 80% of the container-aware physical memory, split into the JVM heap, a fixed JVM overhead, and the data budget of every database, checked before the JVM starts; Database with worker count and codegen mode options, Connection, execute, and QueryResult with get_as_arrow, get_as_df, and get_as_pl over A0 zero-copy import of the exported result stream into pyarrow; Java calls without the GIL and KeyboardInterrupt as cancellation; query parameters unsupported"
+      "supportedScope": "CPython 3.11 or newer on little-endian x86-64 Linux with a JDK 25 named by JAVA_HOME; one in-process JVM per process started from the vendored jar with the published JVM options and per-process log directory; one process memory limit, by default 80% of the container-aware physical memory, split into the JVM heap, a fixed JVM overhead, and the data budget of every database, checked before the JVM starts; Database with worker count and codegen mode options and memory_status as a pyarrow table, Connection with execute and interrupt (non-blocking cancel of its running queries from any thread), and QueryResult with get_as_arrow, get_as_df, get_as_pl, and batch-by-batch read_next_batch over A0 zero-copy import of the exported result stream into pyarrow, closable from any thread during a read; Java calls without the GIL and KeyboardInterrupt as cancellation; pandas, polars, and Textual (tui) as optional extras; query parameters unsupported"
+    },
+    {
+      "area": "python",
+      "contract": "Tui",
+      "status": "PARTIAL",
+      "diagnosticId": "LBJ-python-tui",
+      "ownership": ["EXECUTION_GLOBAL"],
+      "supportedScope": "Textual TUI with a Pygments-highlighted multi-statement Cypher editor and persisted history, an Arrow batch results grid capped at a row limit, worker-thread execution with cancel, and a status bar with timing, rows, and memory"
     },
     {
       "area": "storage",

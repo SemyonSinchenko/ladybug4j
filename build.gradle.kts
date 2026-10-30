@@ -540,6 +540,9 @@ tasks.register("pythonWheel") {
     description = "Builds the ladybug4j wheel, with the jar of this tree vendored, into build/python/dist."
     dependsOn(vendorPythonJar)
     onlyIf("a CPython 3.11 or newer interpreter is available") { pythonAvailable(it) }
+    inputs.files(vendorPythonJar).withPropertyName("vendoredJar")
+    inputs.dir(pythonDir.dir("src")).withPropertyName("sources")
+    inputs.files(pythonDir.file("pyproject.toml"), pythonDir.file("hatch_build.py")).withPropertyName("buildFiles")
     val dist = pythonBuildDir.map { it.dir("dist") }
     outputs.dir(dist)
     doLast {

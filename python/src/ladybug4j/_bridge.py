@@ -184,7 +184,6 @@ def export_stream(session: Session, handle: int, stream_address: int) -> None:
     call(lambda: session._java.exportStream(handle, stream_address))
 
 
-# Not part of the public API yet (changes 41-42); tests read CLIENT_RESULTS through it.
 def memory_status(session: Session, stream_address: int) -> None:
     call(lambda: session._java.memoryStatus(stream_address))
 

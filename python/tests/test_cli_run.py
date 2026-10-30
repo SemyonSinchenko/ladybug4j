@@ -6,6 +6,8 @@ Each run starts its own JVM, so every case is a ``python -m ladybug4j`` child pr
 from __future__ import annotations
 
 import json
+import os
+import sys
 import time
 from pathlib import Path
 
@@ -196,8 +198,37 @@ def test_the_repl_rejects_arrow_output(tmp_path):
     assert not (tmp_path / "logs").exists()
 
 
-def test_the_console_script_runs_cli_main():
+def test_the_console_scripts_run_cli_main_and_tui_main():
     import tomllib
 
     pyproject = tomllib.loads((Path(TESTS).parent / "pyproject.toml").read_text(encoding="utf-8"))
-    assert pyproject["project"]["scripts"] == {"ladybug4j": "ladybug4j.cli:main"}
+    assert pyproject["project"]["scripts"] == {
+        "ladybug4j": "ladybug4j.cli:main",
+        "ladybug4j-tui": "ladybug4j.cli:tui_main",
+    }
+
+
+def test_tui_on_a_database_that_cannot_be_opened(tmp_path):
+    outcome = _child.run_command(str(tmp_path / "missing"), "--log-dir", str(tmp_path / "logs"), "--tui")
+    assert single_error_line(outcome, 1).startswith("LBJ-client-open: ")
+
+
+def test_tui_starts_on_a_terminal_and_quits(tmp_path):
+    outcome = _child.run_in_terminal(
+        [sys.executable, "-m", "ladybug4j", str(BENCHMARK_DB), "--tui", "--log-dir", str(tmp_path / "logs")],
+        # The status bar shows the memory summary once the interface is up; Ctrl+Q quits.
+        [("memory ", b"\x11")],
+        env={**os.environ, "XDG_STATE_HOME": str(tmp_path / "state")},
+    )
+    assert outcome.returncode == 0, outcome.screen[-2000:]
+    assert "Quit" in outcome.screen and "idle" in outcome.screen
+
+
+def test_max_rows_reaches_the_tui(tmp_path):
+    outcome = _child.run_in_terminal(
+        [sys.executable, "-m", "ladybug4j", str(BENCHMARK_DB), "--tui", "--max-rows", "5", "--log-dir", str(tmp_path / "logs")],
+        # Types a 250-row query, runs it with Ctrl+R, and quits with Ctrl+Q once it is cut.
+        [("memory ", b"MATCH (p:Person) RETURN p.ID\x12"), ("first 5 rows", b"\x11")],
+        env={**os.environ, "XDG_STATE_HOME": str(tmp_path / "state")},
+    )
+    assert outcome.returncode == 0, outcome.screen[-2000:]

@@ -2,43 +2,23 @@
 
 from __future__ import annotations
 
-import ctypes
 import threading
 import weakref
 from collections.abc import Mapping
 
 import pyarrow as pa
 
-from . import _bridge, _interrupt, _jvm
+from . import _bridge, _interrupt, _stream
 from .database import Database
-from .errors import Ladybug4jError, UnsupportedFeatureError
+from .errors import Ladybug4jError, QueryCancelledError, UnsupportedFeatureError, error_for
 from .query_result import QueryResult
-
-
-class ArrowArrayStream(ctypes.Structure):
-    """The Arrow C stream base struct, which the consumer allocates and Java fills."""
-
-    _fields_ = [
-        ("get_schema", ctypes.c_void_p),
-        ("get_next", ctypes.c_void_p),
-        ("get_last_error", ctypes.c_void_p),
-        ("release", ctypes.c_void_p),
-        ("private_data", ctypes.c_void_p),
-    ]
-
-
-_RELEASE = ctypes.CFUNCTYPE(None, ctypes.c_void_p)
-
-
-def _import_stream(address: int) -> pa.RecordBatchReader:
-    """Moves the filled stream struct at ``address`` into pyarrow, which nulls its ``release``."""
-    return pa.RecordBatchReader._import_from_c(address)
 
 
 class Connection:
     """Executes queries on one :class:`Database`; usable from several threads.
 
-    Closing closes the connection's unread results. ``close`` is idempotent, and the
+    ``interrupt`` cancels the connection's running queries from any thread. Closing closes the
+    connection's unread results. ``close`` is idempotent, and the
     connection is a context manager whose exit closes it.
     """
 
@@ -49,6 +29,10 @@ class Connection:
             )
         self._lock = threading.Lock()
         self._results: weakref.WeakSet[QueryResult] = weakref.WeakSet()
+        # Handles between prepare and the end of execute, which interrupt() cancels, and those of
+        # them interrupt() reached.
+        self._executing: set[int] = set()
+        self._interrupted: set[int] = set()
         self._closed = False
         self._session = database._add_connection(self)
 
@@ -68,21 +52,65 @@ class Connection:
             raise Ladybug4jError("LBJ-python-invalid-argument", f"query must be a str, got {type(query).__name__}")
         session = self._require_open()
         handle = _bridge.prepare(session, query)
-        try:
-            _interrupt.call(lambda: _bridge.run(session, handle), lambda: _bridge.cancel(session, handle))
-            reader = _export(session, handle)
-        except BaseException:
-            _close_handle(session, handle)
-            raise
-        result = QueryResult(self, session, handle, reader)
         with self._lock:
-            closed = self._closed
-            if not closed:
-                self._results.add(result)
+            self._executing.add(handle)
+        try:
+            failure = None
+            try:
+                _interrupt.call(lambda: _bridge.run(session, handle), lambda: _bridge.cancel(session, handle))
+                reader = _export(session, handle)
+            except BaseException as error:
+                _close_handle(session, handle)
+                # An interrupt between run and export fails the export with an invalid-state error.
+                if isinstance(error, QueryCancelledError) or not isinstance(error, Ladybug4jError):
+                    raise
+                with self._lock:
+                    if handle not in self._interrupted:
+                        raise
+                failure = error_for(
+                    "LBJ-processor-execution-cancelled", "the query was interrupted through its connection"
+                )
+            if failure is not None:
+                raise failure
+            result = QueryResult(self, session, handle, reader)
+            with self._lock:
+                closed = self._closed
+                if not closed:
+                    self._results.add(result)
+                if handle in self._interrupted:
+                    # Java ignores a cancel once production ended; the result still honors it.
+                    result._state.interrupted = True
+        finally:
+            with self._lock:
+                self._executing.discard(handle)
+                self._interrupted.discard(handle)
         if closed:
             result.close()
             self._require_open()
         return result
+
+    def interrupt(self) -> None:
+        """Cancels every query of the connection that is still running or whose result was
+        not read to its end; returns at once, from any thread.
+
+        The interrupted ``execute`` or result read raises ``QueryCancelledError``. Nothing is
+        closed: batches already read stay valid, and the connection runs later queries as
+        usual. With nothing running, and on a closed connection, it does nothing.
+        """
+        with self._lock:
+            if self._closed:
+                return
+            executing = list(self._executing)
+            self._interrupted.update(executing)
+            results = list(self._results)
+        # ClientSession.cancel never blocks, so this calls Java directly, also from an event loop.
+        for handle in executing:
+            try:
+                _bridge.cancel(self._session, handle)
+            except Ladybug4jError:
+                pass  # The handle may close concurrently.
+        for result in results:
+            result._state.cancel_unless_done()
 
     def _require_open(self) -> _bridge.Session:
         if self._closed:
@@ -108,19 +136,7 @@ class Connection:
 
 def _export(session: _bridge.Session, handle: int) -> pa.RecordBatchReader:
     """Java fills a stream struct allocated here, and pyarrow imports it in the same call."""
-    stream = ArrowArrayStream()
-    address = ctypes.addressof(stream)
-    _bridge.export_stream(session, handle, address)
-    try:
-        return _import_stream(address)
-    except Exception as failure:
-        if stream.release:
-            _RELEASE(stream.release)(address)
-        message = (
-            f"pyarrow could not import the result stream: {type(failure).__name__}: {failure} "
-            f"{_jvm.log_hint()}"
-        )
-    raise Ladybug4jError("LBJ-python-arrow-import", message)
+    return _stream.import_filled(lambda address: _bridge.export_stream(session, handle, address))
 
 
 def _close_handle(session: _bridge.Session, handle: int) -> None:
@@ -128,3 +144,4 @@ def _close_handle(session: _bridge.Session, handle: int) -> None:
         _bridge.close_result(session, handle)
     except Ladybug4jError:
         pass  # The session may have closed the handle already.
+

@@ -1,4 +1,5 @@
-# Test and build tools of the ladybug4j package; compiled into requirements-dev.lock.
+# Test and build tools of the ladybug4j package; compiled into requirements-dev.lock together
+# with the pandas, polars, and tui extras of pyproject.toml (--extra pandas --extra polars --extra tui).
 pytest==9.2.0
 pytest-timeout==2.4.0
 hatchling==1.33.0

@@ -18,7 +18,7 @@ TIMEOUT := timeout --foreground
 .DEFAULT_GOAL := help
 .PHONY: help check-jdk build test integration-test check format check-format \
 	compatibility-fixtures differential-test dist fat-jar inspect inspect-usage support-matrix build-manifest \
-	python-test python-wheel jmh-smoke profile-query cli-py install clean-cli-py
+	python-test python-wheel jmh-smoke profile-query cli-py python-tui install clean-cli-py
 
 help:
 	@echo "Build and test"
@@ -40,8 +40,9 @@ help:
 	@echo "  python-test             pytest suite of the python/ package"
 	@echo "  python-wheel            build/python/dist/ladybug4j-<version>-py3-none-any.whl"
 	@echo "  cli-py                  one-file executable build/cli-py/dist/ladybug4j-cli"
+	@echo "  python-tui              one-file terminal interface build/cli-py/dist/ladybug4j-tui"
 	@echo "  install                 install ladybug4j-cli into PREFIX/bin (default ~/.local/bin)"
-	@echo "  clean-cli-py            remove the executable's build directory"
+	@echo "  clean-cli-py            remove the executables' build directory"
 	@echo "Performance (local smoke only; full runs are maintainer-run)"
 	@echo "  jmh-smoke [INCLUDE=<regex>] [JFR=true]"
 	@echo "  profile-query DB=<file> QUERY=<text|@file> [CODEGEN=interpreted|eager|tiered] [WARMUPS=<n>]"
@@ -108,21 +109,29 @@ profile-query: check-jdk
 	$(TIMEOUT) 1800s $(GRADLE) :benchmark:profileQuery -Pdb='$(DB)' -Pquery='$(QUERY)' \
 		$(if $(CODEGEN),-Pcodegen=$(CODEGEN)) $(if $(WARMUPS),-Pwarmups=$(WARMUPS))
 
-# One-file CLI executable: the ladybug4j wheel (with its vendored fat jar), its pinned Python
-# dependencies, a CPython interpreter, and a jlink-trimmed JDK 25 runtime, packed by PyInstaller.
-# Native code in the executable links against the build machine's glibc, so build it on (or
-# for) the machine that runs it.
+# One-file executables ladybug4j-cli and ladybug4j-tui: the ladybug4j wheel (with its vendored
+# fat jar), its pinned Python dependencies including the tui extra, a CPython interpreter, and a
+# jlink-trimmed JDK 25 runtime, packed by PyInstaller. Both share one venv and one runtime from
+# cli-py-prepare. Native code in the executables links against the build machine's glibc, so
+# build them on (or for) the machine that runs them.
 
 CLI_BUILD := build/cli-py
 CLI_VENV := $(CLI_BUILD)/venv
 CLI_JRE := $(CLI_BUILD)/jre
 CLI_EXECUTABLE := $(CLI_BUILD)/dist/ladybug4j-cli
+TUI_EXECUTABLE := $(CLI_BUILD)/dist/ladybug4j-tui
+
+# Textual imports its widgets lazily and Pygments its lexers by name, so PyInstaller's analysis
+# misses them without these flags; both executables carry them, so `ladybug4j-cli --tui` works.
+PYINSTALLER_TUI_FLAGS := --collect-submodules textual --collect-data textual --hidden-import pygments.lexers.graph
 
 # Modules jdeps cannot see: the engine's incubator Vector API, sun.misc.Unsafe users (Arrow),
 # management beans for allocation accounting, and JFR events.
 CLI_EXTRA_MODULES := jdk.incubator.vector,jdk.unsupported,jdk.management,jdk.jfr,jdk.zipfs
 
 cli-py: $(CLI_EXECUTABLE)
+
+python-tui: $(TUI_EXECUTABLE)
 
 install: $(CLI_EXECUTABLE)
 	install -D -m 755 $(CLI_EXECUTABLE) $(PREFIX)/bin/ladybug4j-cli
@@ -132,8 +141,8 @@ clean-cli-py:
 	rm -rf $(CLI_BUILD)
 
 # Always delegates to Gradle and PyInstaller; both skip work that is up to date.
-.PHONY: $(CLI_EXECUTABLE)
-$(CLI_EXECUTABLE): check-jdk
+.PHONY: cli-py-prepare $(CLI_EXECUTABLE) $(TUI_EXECUTABLE)
+cli-py-prepare: check-jdk
 	@test -x "$(JDK_HOME)/bin/jlink" || { echo "JDK_HOME=$(JDK_HOME) has no jlink"; exit 2; }
 	$(TIMEOUT) 900s $(GRADLE) pythonWheel -Ppython=$(PYTHON)
 	test -x $(CLI_VENV)/bin/python || { rm -rf $(CLI_VENV) && $(TIMEOUT) 120s $(PYTHON) -m venv $(CLI_VENV); }
@@ -147,11 +156,23 @@ $(CLI_EXECUTABLE): check-jdk
 			$$($(CLI_VENV)/bin/python -c 'import jpype, pathlib; print(pathlib.Path(jpype.__file__).parent.parent / "org.jpype.jar")')) \
 		&& $(TIMEOUT) 300s "$(JDK_HOME)/bin/jlink" --add-modules "$$modules,$(CLI_EXTRA_MODULES)" \
 			--strip-debug --no-header-files --no-man-pages --output $(CLI_JRE)
+
+$(CLI_EXECUTABLE): cli-py-prepare
 	$(TIMEOUT) 900s $(CLI_VENV)/bin/pyinstaller --noconfirm --clean --log-level WARN --onefile \
 		--name ladybug4j-cli \
 		--distpath $(CLI_BUILD)/dist --workpath $(CLI_BUILD)/work --specpath $(CLI_BUILD) \
-		--collect-data ladybug4j \
+		--collect-data ladybug4j $(PYINSTALLER_TUI_FLAGS) \
 		--add-data "$(abspath $(CLI_JRE)):jre" \
 		--runtime-hook $(abspath python/pyinstaller/runtime_hook.py) \
 		$(abspath python/pyinstaller/ladybug4j_cli.py)
 	@ls -lh $(CLI_EXECUTABLE)
+
+$(TUI_EXECUTABLE): cli-py-prepare
+	$(TIMEOUT) 900s $(CLI_VENV)/bin/pyinstaller --noconfirm --clean --log-level WARN --onefile \
+		--name ladybug4j-tui \
+		--distpath $(CLI_BUILD)/dist --workpath $(CLI_BUILD)/work --specpath $(CLI_BUILD) \
+		--collect-data ladybug4j $(PYINSTALLER_TUI_FLAGS) \
+		--add-data "$(abspath $(CLI_JRE)):jre" \
+		--runtime-hook $(abspath python/pyinstaller/runtime_hook.py) \
+		$(abspath python/pyinstaller/ladybug4j_tui.py)
+	@ls -lh $(TUI_EXECUTABLE)

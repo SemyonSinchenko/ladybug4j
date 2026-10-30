@@ -218,11 +218,15 @@ public final class MainContracts {
               + " JVM options and per-process log directory; one process memory limit, by default"
               + " 80% of the container-aware physical memory, split into the JVM heap, a fixed JVM"
               + " overhead, and the data budget of every database, checked before the JVM starts;"
-              + " Database with worker count and codegen mode options, Connection, execute, and"
-              + " QueryResult with get_as_arrow, get_as_df, and get_as_pl over "
+              + " Database with worker count and codegen mode options and memory_status as a"
+              + " pyarrow table, Connection with execute and interrupt (non-blocking cancel of its"
+              + " running queries from any thread), and QueryResult with get_as_arrow, get_as_df,"
+              + " get_as_pl, and batch-by-batch read_next_batch over "
               + CapabilityLevel.A0.publishedName()
-              + " zero-copy import of the exported result stream into pyarrow; Java calls without"
-              + " the GIL and KeyboardInterrupt as cancellation; query parameters unsupported");
+              + " zero-copy import of the exported result stream into pyarrow, closable from any"
+              + " thread during a read; Java calls without the GIL and KeyboardInterrupt as"
+              + " cancellation; pandas, polars, and Textual (tui) as optional extras; query"
+              + " parameters unsupported");
 
   /** The {@code ladybug4j} console command of the Python package; listed like the embedding. */
   public static final SupportEntry PYTHON_CLI =
@@ -232,8 +236,20 @@ public final class MainContracts {
           "LBJ-python-cli",
           Set.of(StateOwnership.EXECUTION_GLOBAL),
           "ladybug4j console command: one-number memory sizing, worker count, codegen mode,"
-              + " single-query -c/-f with table/csv/json/arrow output, minimal REPL; spill options"
-              + " validated without effect");
+              + " single-query -c/-f with table/csv/json/arrow output, minimal REPL, --tui with"
+              + " --max-rows, and the ladybug4j-tui console script with the same options; spill"
+              + " options validated without effect");
+
+  /** The Textual terminal interface of the Python package, built on its public API only. */
+  public static final SupportEntry PYTHON_TUI =
+      partial(
+          "python",
+          "Tui",
+          "LBJ-python-tui",
+          Set.of(StateOwnership.EXECUTION_GLOBAL),
+          "Textual TUI with a Pygments-highlighted multi-statement Cypher editor and persisted"
+              + " history, an Arrow batch results grid capped at a row limit, worker-thread"
+              + " execution with cancel, and a status bar with timing, rows, and memory");
 
   private MainContracts() {}
 
@@ -260,7 +276,7 @@ public final class MainContracts {
 
   /**
    * Every {@code main} support entry: the contracts, then the client placeholders, the Python
-   * embedding, and its console command.
+   * embedding, its console command, and its terminal interface.
    */
   public static List<SupportEntry> all() {
     List<SupportEntry> entries = new ArrayList<>(contracts());
@@ -268,6 +284,7 @@ public final class MainContracts {
     entries.add(ARROW_EXPORT_TYPE);
     entries.add(PYTHON_EMBEDDING);
     entries.add(PYTHON_CLI);
+    entries.add(PYTHON_TUI);
     return List.copyOf(entries);
   }
 }

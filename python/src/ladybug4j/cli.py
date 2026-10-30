@@ -1,9 +1,11 @@
-"""The ``ladybug4j`` console command: ``ladybug4j DB_PATH [options] [-c QUERY | -f FILE]``.
+"""The ``ladybug4j`` console command: ``ladybug4j DB_PATH [options] [-c QUERY | -f FILE | --tui]``,
+and ``ladybug4j-tui DB_PATH [options]``, which is ``ladybug4j DB_PATH --tui [options]``.
 
 Every option is one row of :data:`OPTIONS`, which names the engine or JVM setting it maps to;
 ``--help`` is generated from that table and shows only the text written for people. Every option value is checked before the JVM
 starts. The command is a thin layer over the public API: it starts the JVM, opens one
-database, and either runs one query and writes its rows, or reads queries in a minimal REPL.
+database, and either runs one query and writes its rows, reads queries in a minimal REPL, or
+runs the terminal interface of :mod:`ladybug4j.tui`, imported only for ``--tui``.
 
 Exit statuses: 0 success, 1 a package error while reading the query, opening the database,
 or running it, 2 a usage or option error, 130 interrupted, 141 standard output closed early.
@@ -12,6 +14,7 @@ or running it, 2 a usage or option error, 130 interrupted, 141 standard output c
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import logging
 import os
 import re
@@ -50,6 +53,12 @@ def _size(flag: str) -> Callable[[str], int]:
 def _threads(text: str) -> int:
     if not re.fullmatch(r"[0-9]+", text) or int(text) < 1:
         raise _invalid(f"--threads {text!r} is not a positive integer worker count")
+    return int(text)
+
+
+def _max_rows(text: str) -> int:
+    if not re.fullmatch(r"[0-9]+", text) or int(text) < 1:
+        raise _invalid(f"--max-rows {text!r} is not a positive integer row count")
     return int(text)
 
 
@@ -181,12 +190,30 @@ OPTIONS: tuple[CliOption, ...] = (
         "how rows reach standard output",
         _one_of("--output", _output.FORMATS),
     ),
+    CliOption(
+        "--max-rows",
+        "N",
+        "most rows the terminal interface shows of each result",
+        "10000",
+        "TUI result row cap (QueryResult.close after N rows cancels the rest)",
+        _max_rows,
+    ),
 )
+
+DEFAULT_MAX_ROWS = 10_000
+# Options the terminal interface has no use for; ladybug4j-tui does not offer them.
+NOT_FOR_TUI = ("--output",)
 
 EXAMPLES = """examples:
   ladybug4j my.lbdb -c 'MATCH (p:Person) RETURN p.name LIMIT 5'
   ladybug4j my.lbdb -f query.cypher --output csv > result.csv
   ladybug4j my.lbdb                      interactive: end each query with ';', leave with :quit
+  ladybug4j my.lbdb --tui                terminal interface with a query editor and a results grid
+"""
+
+TUI_EXAMPLES = """examples:
+  ladybug4j-tui my.lbdb
+  ladybug4j-tui my.lbdb --max-rows 500 --threads 4
 """
 
 
@@ -203,20 +230,38 @@ class CliConfig:
     max_spill: int | None
     query: str | None
     file: str | None
+    tui: bool
+    max_rows: int
 
 
-def build_parser() -> argparse.ArgumentParser:
+def _options(tui_command: bool) -> tuple[CliOption, ...]:
+    return tuple(option for option in OPTIONS if not (tui_command and option.flag in NOT_FOR_TUI))
+
+
+def build_parser(tui_command: bool = False) -> argparse.ArgumentParser:
+    """The parser of ``ladybug4j``, or of ``ladybug4j-tui``, which has no ``-c``, ``-f``,
+    ``--tui``, or ``--output``."""
     parser = argparse.ArgumentParser(
-        prog="ladybug4j",
-        description="Query a Ladybug database (read-only).",
-        epilog=EXAMPLES,
+        prog="ladybug4j-tui" if tui_command else "ladybug4j",
+        description=(
+            "Explore a Ladybug database (read-only) in a terminal interface."
+            if tui_command
+            else "Query a Ladybug database (read-only)."
+        ),
+        epilog=TUI_EXAMPLES if tui_command else EXAMPLES,
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument("database", metavar="DB_PATH", help="database file")
-    queries = parser.add_mutually_exclusive_group()
-    queries.add_argument("-c", dest="query", metavar="QUERY", help="run QUERY and exit")
-    queries.add_argument("-f", dest="file", metavar="FILE", help="run the query in FILE and exit (- reads standard input)")
-    for option in OPTIONS:
+    if not tui_command:
+        modes = parser.add_mutually_exclusive_group()
+        modes.add_argument("-c", dest="query", metavar="QUERY", help="run QUERY and exit")
+        modes.add_argument(
+            "-f", dest="file", metavar="FILE", help="run the query in FILE and exit (- reads standard input)"
+        )
+        modes.add_argument(
+            "--tui", action="store_true", help="open a terminal interface with a query editor and a results grid"
+        )
+    for option in _options(tui_command):
         parser.add_argument(
             option.flag,
             dest=option.dest,
@@ -252,20 +297,27 @@ def _join_option_values(argv: Sequence[str]) -> list[str]:
     return joined
 
 
-def parse_args(argv: Sequence[str], stdout: TextIO) -> CliConfig:
-    """The validated configuration of ``argv``. Usage errors exit through argparse with status
-    2; invalid values raise ``LBJ-python-invalid-argument``. Starts no JVM."""
-    namespace = build_parser().parse_args(_join_option_values(argv))
+def parse_args(argv: Sequence[str], stdout: TextIO, tui_command: bool = False) -> CliConfig:
+    """The validated configuration of ``argv`` for ``ladybug4j``, or for ``ladybug4j-tui`` with
+    ``tui_command``. Usage errors exit through argparse with status 2; invalid values raise
+    ``LBJ-python-invalid-argument``. Starts no JVM."""
+    namespace = build_parser(tui_command).parse_args(_join_option_values(argv))
     values = {}
     for option in OPTIONS:
-        raw = getattr(namespace, option.dest)
+        raw = getattr(namespace, option.dest, None)
         values[option.dest] = option.parse(raw) if option.repeatable or raw is not None else None
+    query, file = getattr(namespace, "query", None), getattr(namespace, "file", None)
+    tui = tui_command or namespace.tui
+    if tui and values["output"] is not None:
+        raise _invalid("--output does not apply to --tui; the terminal interface shows rows in its own grid")
+    if not tui and values["max_rows"] is not None:
+        raise _invalid("--max-rows applies only to --tui")
     start = _jvm.StartConfiguration.of(
         values["log_dir"], values["log_level"] or "INFO", values["jvm_arg"], values["max_memory"]
     )
     output = values["output"] or "table"
     if output == "arrow":
-        if namespace.query is None and namespace.file is None:
+        if query is None and file is None:
             raise _invalid("--output arrow needs -c or -f; the REPL writes text formats only")
         if stdout.isatty():
             raise _invalid(
@@ -280,8 +332,10 @@ def parse_args(argv: Sequence[str], stdout: TextIO) -> CliConfig:
         output=output,
         spill_dir=values["spill_dir"],
         max_spill=values["max_spill"],
-        query=namespace.query,
-        file=namespace.file,
+        query=query,
+        file=file,
+        tui=tui,
+        max_rows=values["max_rows"] or DEFAULT_MAX_ROWS,
     )
 
 
@@ -354,10 +408,22 @@ def _silence_stdout() -> None:
     os.close(devnull)
 
 
-def main(argv: Sequence[str] | None = None) -> int:
-    """Runs the command on ``argv`` (default: ``sys.argv[1:]``) and returns its exit status."""
+def _require_textual() -> None:
+    if importlib.util.find_spec("textual") is None:
+        raise Ladybug4jError(
+            "LBJ-python-optional-dependency",
+            "the terminal interface needs Textual, which is not installed; install it with the "
+            "extra: pip install 'ladybug4j[tui]'",
+        )
+
+
+def main(argv: Sequence[str] | None = None, tui_command: bool = False) -> int:
+    """Runs the command on ``argv`` (default: ``sys.argv[1:]``) and returns its exit status;
+    ``tui_command`` runs it as ``ladybug4j-tui``."""
     try:
-        config = parse_args(sys.argv[1:] if argv is None else argv, sys.stdout)
+        config = parse_args(sys.argv[1:] if argv is None else argv, sys.stdout, tui_command)
+        if config.tui:
+            _require_textual()
     except SystemExit as exit_request:  # argparse: --help, or a usage error.
         return exit_request.code if isinstance(exit_request.code, int) else EXIT_USAGE
     except Ladybug4jError as error:
@@ -374,6 +440,11 @@ def main(argv: Sequence[str] | None = None) -> int:
                 config.max_spill,
             )
         with Database(config.database, threads=config.threads, codegen=config.codegen) as database:
+            if config.tui:
+                from . import tui
+
+                tui.run(database, config.max_rows)
+                return EXIT_OK
             with Connection(database) as connection:
                 if query is None:
                     return _repl(connection, config.output)
@@ -387,3 +458,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     except BrokenPipeError:
         _silence_stdout()
         return EXIT_BROKEN_PIPE
+
+
+def tui_main(argv: Sequence[str] | None = None) -> int:
+    """The ``ladybug4j-tui`` command: ``ladybug4j DB_PATH --tui`` with the same options."""
+    return main(argv, tui_command=True)

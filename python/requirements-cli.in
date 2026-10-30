@@ -1,3 +1,4 @@
-# The one-file CLI executable builder (`make cli-py`); compiled into requirements-cli.lock.
+# The one-file executable builder (`make cli-py`, `make python-tui`); compiled into
+# requirements-cli.lock together with the tui extra of pyproject.toml (--extra tui).
 pyinstaller==6.22.3
 pyinstaller-hooks-contrib==2026.9

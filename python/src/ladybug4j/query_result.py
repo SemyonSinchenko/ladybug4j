@@ -12,17 +12,20 @@ from . import _bridge, _interrupt, _jvm
 from .errors import Ladybug4jError, error_for
 
 _CODE = re.compile(r"LBJ-[a-z0-9]+(?:-[a-z0-9]+)*")
+_WHOLE = "WHOLE"
+_BATCHES = "BATCHES"
 
 
 class QueryResult:
     """The exported Arrow stream of one executed query, read at most once.
 
     The result holds the query's stream from ``execute`` until it is read to its end or
-    closed. ``get_as_arrow``, ``get_as_df``, and ``get_as_pl`` each read the whole stream,
-    and a second read raises ``LBJ-python-result-consumed``. Closing an unread or partly read
-    result cancels its query. Tables read from it stay valid after the result, its
-    connection, and its database are closed. ``close`` is idempotent, and the result is a
-    context manager whose exit closes it.
+    closed. Read it either whole, with ``get_as_arrow``, ``get_as_df``, or ``get_as_pl``, or
+    batch by batch with ``read_next_batch``; a second whole read, or mixing the two ways,
+    raises ``LBJ-python-result-consumed``. Closing an unread or partly read result cancels its
+    query; ``close`` may be called from any thread, also while another thread reads. Tables
+    and batches read from it stay valid after the result, its connection, and its database are
+    closed. ``close`` is idempotent, and the result is a context manager whose exit closes it.
     """
 
     def __init__(
@@ -32,7 +35,7 @@ class QueryResult:
         # closing the database closes the result even when the caller dropped the connection.
         self._connection = connection
         self._lock = threading.Lock()
-        self._consumed = False
+        self._mode: str | None = None
         self._schema = reader.schema
         self._state = _ResultState(session, handle, reader)
         # Releases the stream and the handle if the result is dropped without close; it never
@@ -62,7 +65,7 @@ class QueryResult:
                 "LBJ-python-invalid-argument",
                 f"chunk_size must be None, -1, 0, or a positive int, got {chunk_size!r}",
             )
-        self._consume()
+        self._consume(_WHOLE)
         try:
             batches = self._state.read_all()
         finally:
@@ -94,15 +97,38 @@ class QueryResult:
             raise _missing("polars") from None
         return polars.from_arrow(self.get_as_arrow())
 
-    def _consume(self) -> None:
+    def read_next_batch(self) -> pa.RecordBatch | None:
+        """The next batch of the result as a ``pyarrow.RecordBatch``, without copying, or
+        ``None`` once the result was read to its end.
+
+        At the end the result closes itself, and every further call returns ``None``. A call
+        after the result was closed before its end raises ``LBJ-processor-execution-cancelled``,
+        and one after a whole read raises ``LBJ-python-result-consumed``. A failed or
+        interrupted read closes the result.
+        """
+        self._consume(_BATCHES)
+        state = self._state
+        if state.ended:
+            return None
+        try:
+            batch = _interrupt.call(state.read_next, state._cancel)
+        except BaseException:
+            self.close()
+            raise
+        if batch is None:
+            state.ended = True
+            self.close()
+        return batch
+
+    def _consume(self, mode: str) -> None:
         with self._lock:
-            if self._consumed:
+            if self._mode is not None and not (self._mode == mode == _BATCHES):
                 raise Ladybug4jError(
                     "LBJ-python-result-consumed",
                     "the result was already read; a result is a forward-only stream that is "
-                    "read at most once",
+                    "read at most once, either whole or batch by batch",
                 )
-            self._consumed = True
+            self._mode = mode
 
     def close(self) -> None:
         """Cancels the query unless it was read to its end, and releases the stream."""
@@ -116,27 +142,54 @@ class QueryResult:
 
 
 class _ResultState:
-    """What a result releases; separate from it so its finalizer holds no reference to it."""
+    """What a result releases; separate from it so its finalizer holds no reference to it.
+
+    ``read_lock`` is held around every read of the reader, so ``close`` on another thread
+    never closes the reader under a read. ``close`` cancels first, which ends a waiting read,
+    then waits for the read lock; if that wait times out, it leaves ``close_pending`` and the
+    reading thread closes the reader when its read returns. The reader is closed only while
+    the read lock is held, so it is closed exactly once.
+    """
 
     def __init__(self, session: _bridge.Session, handle: int, reader: pa.RecordBatchReader) -> None:
         self.session = session
         self.handle = handle
         self.reader = reader
         self.ended = False
+        self.closed = False
+        # Set by Connection.interrupt(); Java ignores a cancel once production ended.
+        self.interrupted = False
+        self.close_pending = False
         self.lock = threading.Lock()
+        self.read_lock = threading.Lock()
 
     def read_all(self) -> list[pa.RecordBatch]:
         batches = []
         while True:
-            batch = _interrupt.call(self._read_next, self._cancel)
+            batch = _interrupt.call(self.read_next, self._cancel)
             if batch is None:
                 self.ended = True
                 return batches
             batches.append(batch)
 
+    def read_next(self) -> pa.RecordBatch | None:
+        with self.read_lock:
+            try:
+                return self._read_next()
+            finally:
+                with self.lock:
+                    pending = self.close_pending
+                if pending:
+                    self._close_reader()
+
     def _read_next(self) -> pa.RecordBatch | None:
+        if self.interrupted:
+            raise error_for(
+                "LBJ-processor-execution-cancelled",
+                "the query was interrupted through its connection before its result was read to its end",
+            )
         reader = self.reader
-        if reader is None:
+        if reader is None or self.closed:
             raise error_for(
                 "LBJ-processor-execution-cancelled",
                 "the result was closed before it was read to its end; closing a result, its "
@@ -154,20 +207,50 @@ class _ResultState:
     def _cancel(self) -> None:
         _bridge.cancel(self.session, self.handle)
 
-    def close(self) -> None:
+    def cancel_unless_done(self) -> None:
+        """Cancels the query unless its stream ended or the result was closed; never waits."""
+        if self.ended or self.closed:
+            return
+        self.interrupted = True
+        try:
+            self._cancel()
+        except Ladybug4jError:
+            pass  # The handle may close concurrently.
+
+    def _close_reader(self) -> None:
+        """Closes the reader once; the caller holds ``read_lock``."""
         with self.lock:
             reader = self.reader
-            if reader is None:
-                return
             self.reader = None
+        if reader is not None:
+            # Releases the stream; arrays already handed out stay valid until released.
+            reader.close()
+
+    def close(self) -> None:
+        with self.lock:
+            if self.closed:
+                return
+            self.closed = True
         try:
             if not self.ended:
                 try:
                     self._cancel()
                 except Ladybug4jError:
                     pass  # The session or the handle may be closed already.
-            # Releases the stream; arrays already handed out stay valid until released.
-            reader.close()
+            if self.read_lock.acquire(timeout=_interrupt.CANCEL_WAIT_SECONDS):
+                try:
+                    self._close_reader()
+                finally:
+                    self.read_lock.release()
+            else:
+                with self.lock:
+                    self.close_pending = True
+                # The read may have returned between the timeout and the flag.
+                if self.read_lock.acquire(blocking=False):
+                    try:
+                        self._close_reader()
+                    finally:
+                        self.read_lock.release()
         finally:
             try:
                 _bridge.close_result(self.session, self.handle)

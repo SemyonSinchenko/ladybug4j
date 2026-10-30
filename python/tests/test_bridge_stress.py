@@ -189,3 +189,129 @@ def test_interpreter_exit_with_live_arrays_is_clean(tmp_path):
         assert outcome.stdout.strip() == str(2 * 131_080)
         assert not list(logs.rglob("hs_err_pid*.log"))
     assert time.monotonic() - began < 60
+
+
+class WaitingReader:
+    """Stands in for a result's reader whose next batch is not produced yet.
+
+    A read waits until the query is cancelled and then a seeded delay passes, like a producer
+    that notices the cancel late; it counts how often the reader is closed.
+    """
+
+    def __init__(self, reader, rng: random.Random) -> None:
+        self.reader = reader
+        self.schema = reader.schema
+        self.cancelled = threading.Event()
+        self.late = rng.uniform(0, 0.05)
+        self.reading = threading.Event()
+        self.closes = 0
+
+    def read_next_batch(self):
+        self.reading.set()
+        assert self.cancelled.wait(10)
+        time.sleep(self.late)
+        return self.reader.read_next_batch()
+
+    def close(self) -> None:
+        self.closes += 1
+        self.reader.close()
+
+
+def test_close_from_another_thread_during_a_batch_read(bulk, monkeypatch):
+    from ladybug4j import _interrupt
+
+    rng = random.Random(3906)
+    baseline = baselines(bulk)
+    connection = ladybug4j.Connection(bulk)
+    outcomes = set()
+    for _ in range(ITERATIONS):
+        # A short close wait makes some closes leave the reader to the reading thread.
+        monkeypatch.setattr(_interrupt, "CANCEL_WAIT_SECONDS", rng.choice([0.001, 0.02, 5.0]))
+        result = connection.execute(BULK_QUERY)
+        state = result._state
+        waiting = WaitingReader(state.reader, rng)
+        state.reader = waiting
+        real_cancel = state._cancel
+
+        def cancel(real_cancel=real_cancel, waiting=waiting):
+            real_cancel()
+            waiting.cancelled.set()
+
+        state._cancel = cancel
+        read_outcome: list = []
+
+        def read(result=result, read_outcome=read_outcome):
+            try:
+                read_outcome.append(result.read_next_batch())
+            except ladybug4j.QueryCancelledError as error:
+                read_outcome.append(error.code)
+
+        reader_thread = threading.Thread(target=read)
+        reader_thread.start()
+        if rng.random() < 0.8:
+            assert waiting.reading.wait(10)
+        closer = threading.Thread(target=result.close)
+        closer.start()
+        closer.join(30)
+        reader_thread.join(30)
+        assert not closer.is_alive() and not reader_thread.is_alive()
+        [outcome] = read_outcome
+        assert outcome == "LBJ-processor-execution-cancelled" or outcome is not None, outcome
+        outcomes.add("batch" if not isinstance(outcome, str) else "cancelled")
+        assert waiting.closes == 1
+        assert state.reader is None
+        if state.close_pending:
+            outcomes.add("handed off")
+        del result, state, waiting, read_outcome, outcome, cancel, read, reader_thread, closer
+        assert baselines(bulk) == baseline
+    assert {"cancelled", "handed off"} <= outcomes, outcomes
+
+
+def test_interrupt_racing_the_start_of_execute(bulk):
+    rng = random.Random(3907)
+    baseline = baselines(bulk)
+    connection = ladybug4j.Connection(bulk)
+    outcomes = set()
+    for _ in range(ITERATIONS):
+        interrupter = threading.Timer(rng.uniform(0, 0.005), connection.interrupt)
+        interrupter.start()
+        try:
+            rows = connection.execute(BULK_QUERY).get_as_arrow().num_rows
+            assert rows == 131_080
+            outcomes.add("completed")
+        except ladybug4j.QueryCancelledError as error:
+            assert error.code == "LBJ-processor-execution-cancelled"
+            outcomes.add("cancelled")
+        interrupter.join(10)
+        assert baselines(bulk) == baseline
+    # The seeded delays reach both sides of the race; later queries still run.
+    assert outcomes == {"cancelled", "completed"}
+    assert connection.execute(BULK_QUERY).get_as_arrow().num_rows == 131_080
+
+
+def test_batches_released_from_foreign_threads_after_interrupt(bulk):
+    rng = random.Random(3908)
+    baseline = baselines(bulk)
+    connection = ladybug4j.Connection(bulk)
+    for _ in range(ITERATIONS):
+        result = connection.execute(BULK_QUERY)
+        batches = [result.read_next_batch() for _ in range(rng.randint(1, 3))]
+        connection.interrupt()
+        with pytest.raises(ladybug4j.QueryCancelledError):
+            while result.read_next_batch() is not None:
+                pass
+        del result
+        handoff = [batches[index::2] for index in range(2)]
+        del batches
+        go = threading.Barrier(2)
+
+        def drop(index: int) -> None:
+            go.wait(10)
+            handoff[index].clear()
+
+        threads = [threading.Thread(target=drop, args=(index,)) for index in range(2)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(10)
+        assert baselines(bulk) == baseline

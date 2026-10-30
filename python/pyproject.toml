@@ -16,10 +16,12 @@ dependencies = [
 
 [project.scripts]
 ladybug4j = "ladybug4j.cli:main"
+ladybug4j-tui = "ladybug4j.cli:tui_main"
 
 [project.optional-dependencies]
 pandas = ["pandas==3.1.0"]
 polars = ["polars==2.1.0"]
+tui = ["textual==8.2.8"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/ladybug4j"]

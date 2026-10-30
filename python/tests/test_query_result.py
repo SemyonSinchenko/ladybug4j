@@ -45,13 +45,13 @@ def buffer_addresses(batch) -> list[int]:
 @pytest.fixture
 def recorded(monkeypatch):
     readers: list[RecordingReader] = []
-    real_import = connection_module._import_stream
+    real_export = connection_module._export
 
-    def recording_import(address):
-        readers.append(RecordingReader(real_import(address)))
+    def recording_export(session, handle):
+        readers.append(RecordingReader(real_export(session, handle)))
         return readers[-1]
 
-    monkeypatch.setattr(connection_module, "_import_stream", recording_import)
+    monkeypatch.setattr(connection_module, "_export", recording_export)
     return readers
 
 
@@ -219,3 +219,73 @@ def test_a_missing_optional_dependency_names_its_extra(benchmark, monkeypatch, p
     assert package in raised.value.message and f"ladybug4j[{package}]" in raised.value.message
     monkeypatch.undo()
     assert result.get_as_arrow().num_rows == 11
+
+
+def read_to_end(result: ladybug4j.QueryResult) -> list[pa.RecordBatch]:
+    batches = []
+    while (batch := result.read_next_batch()) is not None:
+        batches.append(batch)
+    return batches
+
+
+def test_batches_in_order_equal_the_whole_read_and_are_the_stream_buffers(jvm, recorded):
+    # One worker makes the row order of two runs equal.
+    with ladybug4j.Database(BULK_DB, threads=1) as database:
+        connection = ladybug4j.Connection(database)
+        result = connection.execute(BULK_QUERY)
+        batches = read_to_end(result)
+        reader = recorded[0]
+        assert len(batches) > 1
+        assert [buffer_addresses(batch) for batch in batches] == reader.batches
+        assert result._state.closed
+        whole = connection.execute(BULK_QUERY).get_as_arrow()
+    assert pa.Table.from_batches(batches).column(0).to_pylist() == whole.column(0).to_pylist()
+
+
+def test_the_end_is_sticky(benchmark):
+    result = ladybug4j.Connection(benchmark).execute(SMOKE_QUERY)
+    assert sum(batch.num_rows for batch in read_to_end(result)) == 11
+    assert result.read_next_batch() is None
+    assert result.read_next_batch() is None
+
+
+def test_a_batch_read_after_close_is_cancelled(bulk):
+    result = ladybug4j.Connection(bulk).execute(BULK_QUERY)
+    assert result.read_next_batch().num_rows > 0
+    result.close()
+    with pytest.raises(ladybug4j.QueryCancelledError) as raised:
+        result.read_next_batch()
+    assert raised.value.code == "LBJ-processor-execution-cancelled"
+
+
+def test_a_whole_read_after_a_batch_read_is_consumed(bulk):
+    result = ladybug4j.Connection(bulk).execute(BULK_QUERY)
+    batch = result.read_next_batch()
+    values = batch.column(0).to_pylist()
+    with pytest.raises(ladybug4j.Ladybug4jError) as raised:
+        result.get_as_arrow()
+    assert raised.value.code == "LBJ-python-result-consumed"
+    assert batch.column(0).to_pylist() == values
+    assert result.read_next_batch() is not None
+    result.close()
+
+
+def test_a_batch_read_after_a_whole_read_is_consumed(benchmark):
+    result = ladybug4j.Connection(benchmark).execute(SMOKE_QUERY)
+    table = result.get_as_arrow()
+    with pytest.raises(ladybug4j.Ladybug4jError) as raised:
+        result.read_next_batch()
+    assert raised.value.code == "LBJ-python-result-consumed"
+    assert table.num_rows == 11
+
+
+def test_batches_outlive_the_database(jvm):
+    database = ladybug4j.Database(BULK_DB)
+    result = ladybug4j.Connection(database).execute(BULK_QUERY)
+    first = result.read_next_batch()
+    snapshot = first.column(0).to_pylist()
+    database.close()
+    gc.collect()
+    assert first.column(0).to_pylist() == snapshot
+    with pytest.raises(ladybug4j.QueryCancelledError):
+        result.read_next_batch()

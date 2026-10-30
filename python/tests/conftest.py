@@ -45,20 +45,8 @@ def jvm(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
 
 def client_results(database) -> tuple[int, list[str]]:
-    """CLIENT_RESULTS current bytes and holder names of ``database``, from its memory-status table.
-
-    The table is exported into a stream struct the test allocates and imports itself.
-    """
-    import ctypes
-
-    import pyarrow as pa
-
-    from ladybug4j import _bridge
-    from ladybug4j.connection import ArrowArrayStream
-
-    stream = ArrowArrayStream()
-    _bridge.memory_status(database._session, ctypes.addressof(stream))
-    rows = pa.RecordBatchReader._import_from_c(ctypes.addressof(stream)).read_all().to_pylist()
+    """CLIENT_RESULTS current bytes and holder names of ``database``, from its memory-status table."""
+    rows = database.memory_status().to_pylist()
     current = [
         row["value"]
         for row in rows
@@ -70,22 +58,14 @@ def client_results(database) -> tuple[int, list[str]]:
 
 
 def _import_table(fill) -> list[dict]:
-    import ctypes
+    from ladybug4j import _stream
 
-    import pyarrow as pa
-
-    from ladybug4j.connection import ArrowArrayStream
-
-    stream = ArrowArrayStream()
-    fill(ctypes.addressof(stream))
-    return pa.RecordBatchReader._import_from_c(ctypes.addressof(stream)).read_all().to_pylist()
+    return _stream.import_filled(fill).read_all().to_pylist()
 
 
 def memory_budget(database) -> int:
     """The memory budget of ``database``, from its memory-status table."""
-    from ladybug4j import _bridge
-
-    rows = _import_table(lambda address: _bridge.memory_status(database._session, address))
+    rows = database.memory_status().to_pylist()
     [budget] = [row["value"] for row in rows if row["section"] == "BUDGET" and row["metric"] == "budget_bytes"]
     return budget
 
