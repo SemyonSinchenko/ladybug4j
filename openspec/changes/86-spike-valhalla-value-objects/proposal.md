@@ -20,7 +20,7 @@ before they stabilize, without adopting a preview feature in the main build.
     measured limit.
   - Remaining small heap structs in per-batch shells.
   - Vector API behavior in cold queries (C1/interpreter) under a Valhalla build.
-- A findings record in this change directory: change size, measured effect, and an
+- A findings record in this change's `design.md`: change size, measured effect, and an
   adopt-when-LTS recommendation per candidate.
 
 ## Non-goals

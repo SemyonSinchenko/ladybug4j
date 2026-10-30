@@ -21,9 +21,9 @@ measured crossover data.
   - (e) the generated stage.
 - The JMH grid varies only facts the engine can observe at run time: selection
   density, null fraction, ASCII flag, string length distribution, and batch size.
-- The output is one decision record per kernel, in this change's directory: either a
-  single flavor (scalar, SWAR or vector), or multi-flavor with a measured crossover
-  table.
+- The output is one decision record per kernel, in `docs/not-for-humans/kernel-decisions.md`
+  (an approved exception; see its `INDEX.md`): either a single flavor (scalar, SWAR or
+  vector), or multi-flavor with a measured crossover table.
 - Kernels that never win are deleted in this change, together with their generated
   templates, and replaced by the winning flavor.
 - Scalar-vs-flavor differential tests stay for every kept flavor.

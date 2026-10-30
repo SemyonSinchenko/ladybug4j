@@ -34,7 +34,7 @@ the physical operator is missing.
     the `common/vector-memory` "Reusable bounded buffer pools" requirement and the
     affected `support-matrix.json` entries.
 
-  Record the choice and its numbers in this change directory.
+  Record the choice and its numbers in this change's `design.md`.
 - **Tests, unit first:** duplicates, nulls, empty input, grouping, multiple workers,
   memory-limit errors, and allocation budgets. Add a small compatibility set for the
   LDBC regression shapes.

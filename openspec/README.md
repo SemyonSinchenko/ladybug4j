@@ -8,7 +8,7 @@ History: stages 01–21 (archived) built the baseline under an earlier plan whos
 
 ## Document authority
 
-OpenSpec is the single source of rules. The main specs under `openspec/specs/` (requirements with BDD scenarios) are the normative constraints of the project; this roadmap fixes target, order, and cross-cutting invariants; active change proposals under `openspec/changes/` define the next work. Human documentation under `docs/` is explanatory and never normative. Archived changes are the record of accepted behavior; their design documents explain history and do not direct current work. The documents under `specifications/jvm/` describe the architectural concept; where their module names, delivery order, or scope differ, this roadmap supersedes them. `specifications/LADYBUG_WAL_SPECIFICATION.md` and `specifications/LADYBUG_KNOWN_OPTIMIZATIONS.md` were derived from a newer Ladybug commit and are research inputs only. Native behavior—including enum values, metadata, codecs, indexes, optimizer behavior, and file layouts—must be validated against tag `v0.21.1` and golden fixtures.
+OpenSpec is the single source of rules. The main specs under `openspec/specs/` (requirements with BDD scenarios) are the normative constraints of the project; this roadmap fixes target, order, and cross-cutting invariants; active change proposals under `openspec/changes/` define the next work. Human documentation under `docs/` is explanatory and never normative. `docs/not-for-humans/` holds the few maintainer-approved documents that cannot be requirements with scenarios; its `INDEX.md` lists each one. Archived changes are the record of accepted behavior; their design documents explain history and do not direct current work. Native behavior—including enum values, metadata, codecs, indexes, optimizer behavior, and file layouts—must be validated against tag `v0.21.1` and golden fixtures.
 
 ## Source and module shape
 
@@ -201,7 +201,7 @@ Parked (no change exists; reconsider only by maintainer decision): a JGraphT ada
 - Code generation occurs after bind, logical optimization, physical planning, and pipeline cutting.
 - Generated classes contain no user text, raw addresses, storage state, or query-buffer ownership.
 - Correctness gates performance. Any mismatched result invalidates the corresponding benchmark sample.
-- Vector API kernels and generated-stage coverage exist only with a decision record (change 52 and later) that shows a measured win over plain Java; multi-flavor kernels select per batch from exact batch facts.
+- Vector API kernels and generated-stage coverage exist only with a decision record in `docs/not-for-humans/kernel-decisions.md` (change 52 and later) that shows a measured win over plain Java; multi-flavor kernels select per batch from exact batch facts.
 - Every engine-owned byte that scales with data (pages, operator state, exported results, rebuilt indexes, projected graphs, algorithm state) is leased from the database `MemoryManager`. Spilled state uses Arrow IPC only; there is no object serializer.
 - Cross-cutting facts (types and their support level, native format constants, padding, codecs, limits) live in the human-owned contract surface. Behavioral switches over contract enums and sealed types are exhaustive with no `default`.
 - Semantic behavior is pinned by self-contained unit tests; native-captured expectations are reserved for format, storage, and a small compatibility suite.

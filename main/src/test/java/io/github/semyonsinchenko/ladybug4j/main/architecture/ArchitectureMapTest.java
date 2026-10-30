@@ -12,14 +12,14 @@ import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 
 /**
- * Coverage check of the architecture map test data (main/src/test/resources/architecture): every
- * Gradle project is classified, every support-registry diagnostic identifier has exactly one map
- * row, and the JVM-specific areas are documented.
+ * Coverage check of the architecture map (docs/not-for-humans/architecture-map.md): every Gradle
+ * project is classified, every support-registry diagnostic identifier has exactly one map row, and
+ * the JVM-specific areas are documented.
  */
 class ArchitectureMapTest {
 
   private static String map() throws IOException {
-    return Files.readString(Path.of("src/test/resources/architecture/architecture-map.md"));
+    return Files.readString(Path.of("../docs/not-for-humans/architecture-map.md"));
   }
 
   private static int count(String haystack, String needle) {

@@ -1,7 +1,7 @@
 """The ``ladybug4j`` console command: ``ladybug4j DB_PATH [options] [-c QUERY | -f FILE]``.
 
 Every option is one row of :data:`OPTIONS`, which names the engine or JVM setting it maps to;
-``--help`` is generated from that table. Every option value is checked before the JVM
+``--help`` is generated from that table and shows only the text written for people. Every option value is checked before the JVM
 starts. The command is a thin layer over the public API: it starts the JVM, opens one
 database, and either runs one query and writes its rows, or reads queries in a minimal REPL.
 
@@ -91,13 +91,14 @@ def _jvm_arguments(values: list[str]) -> tuple[str, ...]:
 
 @dataclass(frozen=True)
 class CliOption:
-    """One option: its flag, the setting it maps to, its default, and its parser."""
+    """One option: its flag, its help text for people, its default for people (``None`` when
+    there is nothing useful to say), the engine or JVM setting it maps to, and its parser."""
 
     flag: str
     metavar: str
     help: str
+    default: str | None
     target: str
-    default: str
     parse: Callable
     repeatable: bool = False
 
@@ -105,76 +106,88 @@ class CliOption:
     def dest(self) -> str:
         return self.flag.removeprefix("--").replace("-", "_")
 
+    @property
+    def help_text(self) -> str:
+        return self.help if self.default is None else f"{self.help} (default: {self.default})"
+
 
 OPTIONS: tuple[CliOption, ...] = (
     CliOption(
         "--max-memory",
         "SIZE",
-        "process memory limit, such as 4GiB",
+        "memory limit for the whole process, such as 4GiB",
+        "80% of available memory",
         "JVM -Xmx (a quarter, 256 MiB to 8 GiB), 128 MiB JVM overhead, and the rest as the "
         "database memory budget and -XX:MaxDirectMemorySize",
-        "80% of the container-aware physical memory",
         _size("--max-memory"),
     ),
-    CliOption("--threads", "N", "worker count", "database worker count", "available processors", _threads),
+    CliOption(
+        "--threads", "N", "number of worker threads", "one per CPU", "database worker count", _threads
+    ),
     CliOption(
         "--codegen",
         "MODE",
-        f"code generation mode: {', '.join(CODEGEN_MODES)}",
-        "database codegen mode (verify is eager compilation with scalar verification)",
+        f"query execution mode: {', '.join(CODEGEN_MODES)}",
         "eager",
+        "database codegen mode (verify is eager compilation with scalar verification)",
         _one_of("--codegen", CODEGEN_MODES),
     ),
     CliOption(
         "--spill-dir",
         "DIR",
-        "spill directory; validated, but has no effect until spilling exists",
+        "directory for temporary query data; not used yet",
+        None,
         "spill directory (no effect yet)",
-        "none",
         _spill_directory,
     ),
     CliOption(
         "--max-spill",
         "SIZE",
-        "spill disk quota; validated, but has no effect until spilling exists",
+        "disk limit for temporary query data; not used yet",
+        None,
         "spill disk quota (no effect yet)",
-        "none",
         _size("--max-spill"),
     ),
     CliOption(
         "--log-dir",
         "DIR",
-        "parent of the per-process log directory",
-        "start configuration log directory",
+        "directory for log files",
         _jvm.DEFAULT_LOG_DIRECTORY,
+        "start configuration log directory",
         Path,
     ),
     CliOption(
         "--log-level",
         "LEVEL",
-        f"log level: {', '.join(_jvm.LEVELS)}",
-        "start configuration log level",
+        f"log detail: {', '.join(_jvm.LEVELS)}",
         "INFO",
+        "start configuration log level",
         _one_of("--log-level", _jvm.LEVELS),
     ),
     CliOption(
         "--jvm-arg",
         "ARG",
-        "extra JVM option, repeatable; class path and memory sizing are managed",
+        "extra Java option; can be repeated",
+        None,
         "one extra JVM option, after the package's own",
-        "none",
         _jvm_arguments,
         repeatable=True,
     ),
     CliOption(
         "--output",
         "FORMAT",
-        f"output format of -c/-f: {', '.join(_output.FORMATS)}",
-        "how rows reach standard output",
+        f"result format: {', '.join(_output.FORMATS)}",
         "table",
+        "how rows reach standard output",
         _one_of("--output", _output.FORMATS),
     ),
 )
+
+EXAMPLES = """examples:
+  ladybug4j my.lbdb -c 'MATCH (p:Person) RETURN p.name LIMIT 5'
+  ladybug4j my.lbdb -f query.cypher --output csv > result.csv
+  ladybug4j my.lbdb                      interactive: end each query with ';', leave with :quit
+"""
 
 
 @dataclass(frozen=True)
@@ -195,21 +208,21 @@ class CliConfig:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="ladybug4j",
-        description="Query a Ladybug database read-only. Without -c or -f, read queries ending "
-        "with ';' from standard input until end of input or :quit.",
+        description="Query a Ladybug database (read-only).",
+        epilog=EXAMPLES,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    parser.add_argument("database", metavar="DB_PATH", help="the database file")
+    parser.add_argument("database", metavar="DB_PATH", help="database file")
     queries = parser.add_mutually_exclusive_group()
     queries.add_argument("-c", dest="query", metavar="QUERY", help="run QUERY and exit")
-    queries.add_argument("-f", dest="file", metavar="FILE", help="run the whole text of FILE (- for stdin) as one query")
+    queries.add_argument("-f", dest="file", metavar="FILE", help="run the query in FILE and exit (- reads standard input)")
     for option in OPTIONS:
-        # argparse applies %-formatting to help texts.
-        text = f"{option.help} → {option.target} (default: {option.default})".replace("%", "%%")
         parser.add_argument(
             option.flag,
             dest=option.dest,
             metavar=option.metavar,
-            help=text,
+            # argparse applies %-formatting to help texts.
+            help=option.help_text.replace("%", "%%"),
             action="append" if option.repeatable else "store",
             default=[] if option.repeatable else None,
         )

@@ -84,8 +84,7 @@ def die(message: str) -> None:
     sys.exit(1)
 
 # ---------------------------------------------------------------------------
-# Embedded reference decoder (mirrors openspec/changes/archive/
-# 2026-10-19-06-read-catalog-and-metadata/reference-decoder.py and the embedded
+# Embedded reference decoder (mirrors tools/catalog-reference-decoder.py and the embedded
 # decoder in tools/generate-catalog-fixtures.py; the three agree, and the
 # metadata layout was re-verified against tag v0.21.1 sources:
 # ColumnChunkData::serialize writes LogicalType + ColumnChunkMetadata +

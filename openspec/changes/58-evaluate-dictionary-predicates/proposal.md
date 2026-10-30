@@ -15,7 +15,7 @@ For string-heavy filters this is likely a larger win than SIMD.
 - Results are cached per dictionary for the lifetime of the dictionary lease.
 - Applies when the dictionary is smaller than the batch row count times a measured
   factor; otherwise the per-row path runs. The threshold comes from a JMH
-  measurement recorded in this change.
+  measurement recorded in this change's `design.md`.
 - Differential tests against the per-row path cover nulls, empty strings, non-ASCII
   text and every predicate.
 

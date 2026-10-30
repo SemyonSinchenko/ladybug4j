@@ -9,7 +9,7 @@ expected oracle query outputs read-only (CSV output mode), derives deterministic
 by mutating recorded byte offsets, and records everything in csr-scan-manifest.json.
 
 On-disk layout facts this generator relies on are recorded in
-openspec/changes/09-read-csr-relationships/native-wire-facts.md and were verified against tag
+fixtures/native-v47/provenance/csr-relationships-wire-facts.md and were verified against tag
 v0.21.1: a checkpointed CSR relationship direction serializes a `ColumnChunk` offset header, a
 `ColumnChunk` length header, then a `ChunkedNodeGroup` body whose column 0 is the neighbor internal
 ID, column 1 is the relationship `_ID`, and later columns are catalog relationship properties. Both

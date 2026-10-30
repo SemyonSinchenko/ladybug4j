@@ -12,7 +12,7 @@ Usage:
     python3 tools/node-scan-reference-decoder.py --db <path>  # verify one database's tables
 
 Wire facts (verified against `git show v0.21.1:` sources and the fixture corpus; see
-openspec/changes/07-read-node-columns/native-wire-facts.md):
+fixtures/native-v47/provenance/node-columns-wire-facts.md):
 - Integer bit-packing stores 32-value chunks; values are packed LSB-first over little-endian
   32-bit fields (8-bit fields for 1-byte physical types). A chunk's region is
   bitWidth*32/8 bytes, and pages restart the bit stream at a value boundary.

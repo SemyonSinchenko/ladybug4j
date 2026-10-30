@@ -1,0 +1,3 @@
+# The one-file CLI executable builder (`make cli-py`); compiled into requirements-cli.lock.
+pyinstaller==6.22.3
+pyinstaller-hooks-contrib==2026.9

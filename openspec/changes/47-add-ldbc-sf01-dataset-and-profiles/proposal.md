@@ -20,8 +20,8 @@ long strings, many node groups, and large CSR regions.
   (all except q30) on SF0.1 against native results captured by the same script. Tie
   sets are accepted per change 45.
 - `profileQuery` (change 27) smoke profiles of those queries in interpreted and eager
-  codegen modes, recorded as a dated smoke result in this change directory (never
-  under `docs/`).
+  codegen modes, as a local smoke run whose results stay in `.agents-memory/` (never
+  committed).
 - Any storage failure at this scale is reported as its own follow-up change with a
   minimal fixture. It is not patched inside this change.
 

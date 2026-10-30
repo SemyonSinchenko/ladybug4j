@@ -22,11 +22,11 @@ The package SHALL install a console command `ladybug4j` with the form `ladybug4j
 - **THEN** the command exits with status 2 and a usage message, and no JVM starts
 
 ### Requirement: One option table
-Every option SHALL be defined in one table in code that names its engine or JVM target, and `--help` SHALL be generated from that table. The options SHALL be `--max-memory`, `--threads`, `--codegen`, `--spill-dir`, `--max-spill`, `--log-dir`, `--log-level`, `--jvm-arg`, and `--output`.
+Every option SHALL be defined in one table in code that names its engine or JVM target and its help text for people, and `--help` SHALL be generated from that table. `--help` is written for people: it SHALL show what each option does, its accepted values, and its default where one applies, and SHALL NOT show engine or JVM targets. The options SHALL be `--max-memory`, `--threads`, `--codegen`, `--spill-dir`, `--max-spill`, `--log-dir`, `--log-level`, `--jvm-arg`, and `--output`.
 
-#### Scenario: Help lists every option with its target
+#### Scenario: Help is written for people
 - **WHEN** `ladybug4j --help` is run
-- **THEN** it exits with status 0 without starting a JVM, and lists every option of the table with its engine or JVM target and its default
+- **THEN** it exits with status 0 without starting a JVM, lists every option of the table with its help text and its default where one applies, and shows no engine or JVM target
 
 #### Scenario: Mapping table test
 - **WHEN** each option of the table is given a valid value

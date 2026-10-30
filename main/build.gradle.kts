@@ -116,6 +116,7 @@ tasks.named<Test>("test") {
     inputs.dir(rootProject.layout.projectDirectory.dir("fixtures/native-v47/planner"))
     // SupportMatrixTest compares the generator output with the committed matrix byte for byte.
     inputs.file(rootProject.layout.projectDirectory.file("support-matrix.json"))
+    inputs.file(rootProject.layout.projectDirectory.file("docs/not-for-humans/architecture-map.md"))
 }
 
 // runtime-dependencies.json at the repository root is the reviewed list of every external

@@ -36,3 +36,9 @@ python/src/ladybug4j/jars/*.jar
 
 # test dbs
 *.lbdb
+
+# Agent scratch: notes, findings, local measurements; never authoritative (see AGENTS.md)
+.agents-memory/
+
+# CLI
+bin/

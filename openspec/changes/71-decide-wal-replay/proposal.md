@@ -11,7 +11,7 @@ mutating files. This is a large investment, and it needs an explicit decision.
 
 ## What Changes
 
-- A decision record in this change directory:
+- A decision record in this change's `design.md`:
   - a measured inventory of WAL record kinds produced by typical native workloads at
     `v0.21.1`, using the existing W0 inspector on generated databases;
   - the replay semantics required for each kind;

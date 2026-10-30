@@ -14,13 +14,14 @@ import java.lang.foreign.ValueLayout;
  * bit-packing, and boolean bit-packing. Everything else fails deterministically with the segment's
  * source location before any page is read.
  *
- * <p>Wire facts verified against the pinned source and fixtures (see this change's {@code
- * native-wire-facts.md}): integer bit-packing stores 32-value chunks whose values are packed
- * LSB-first over little-endian 32-bit fields (8-bit fields for 1-byte physical types); the frame of
- * reference (offset, bit width, and sign handling) is derived from the segment statistics exactly
- * like native {@code IntegerBitpacking::getPackingInfo}; boolean bit-packing stores one bit per
- * value LSB-first inside little-endian 64-bit words ({@code NullMask} order); constant segments
- * carry their single value in the statistics minimum and occupy zero pages.
+ * <p>Wire facts verified against the pinned source and fixtures (see {@code
+ * fixtures/native-v47/provenance/node-columns-wire-facts.md}): integer bit-packing stores 32-value
+ * chunks whose values are packed LSB-first over little-endian 32-bit fields (8-bit fields for
+ * 1-byte physical types); the frame of reference (offset, bit width, and sign handling) is derived
+ * from the segment statistics exactly like native {@code IntegerBitpacking::getPackingInfo};
+ * boolean bit-packing stores one bit per value LSB-first inside little-endian 64-bit words ({@code
+ * NullMask} order); constant segments carry their single value in the statistics minimum and occupy
+ * zero pages.
  */
 public final class Codecs {
 

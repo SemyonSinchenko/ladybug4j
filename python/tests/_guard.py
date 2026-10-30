@@ -71,7 +71,14 @@ def _command(event: str, args: tuple) -> str:
 def _hook(event: str, args: tuple) -> None:
     if event in PROCESS_EVENTS:
         allowed = getattr(_allowed, "executable", None)
-        if event == "subprocess.Popen" and allowed is not None and os.fsdecode(args[0]) == allowed:
+        # subprocess raises subprocess.Popen and then, on interpreters whose subprocess starts
+        # children through posix_spawn (such as Fedora's Python 3.14), os.posix_spawn for the
+        # same executable.
+        if (
+            event in ("subprocess.Popen", "os.posix_spawn")
+            and allowed is not None
+            and os.fsdecode(args[0]) == allowed
+        ):
             return
         violation = f"a test started a process outside tests/_child.py: {event} {_command(event, args)}"
     elif event == "ctypes.dlopen" and args[0] is not None and "lbug" in os.fsdecode(args[0]):

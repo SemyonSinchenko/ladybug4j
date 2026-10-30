@@ -11,7 +11,7 @@ named by the page-zero header, captures native `CALL show_tables()` /
 everything in fixtures/native-v47/catalog/catalog-manifest.json.
 
 The catalog/metadata decoder below is embedded from
-openspec/changes/06-read-catalog-and-metadata/reference-decoder.py (verified
+tools/catalog-reference-decoder.py (verified
 against oracle v0.21.1) and mirrors it. Both decoders read a null chunk exactly
 as NullChunkData::serialize writes it: ONLY its ColumnChunkMetadata
 (src/storage/table/column_chunk_data.cpp:808 at tag v0.21.1), not a full
@@ -66,8 +66,7 @@ def die(message: str) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Embedded reference decoder (openspec/changes/06-read-catalog-and-metadata/
-# reference-decoder.py); the two decoders agree. All positions are absolute
+# Embedded reference decoder (tools/catalog-reference-decoder.py); the two decoders agree. All positions are absolute
 # indexes into the given buffer.
 # ---------------------------------------------------------------------------
 

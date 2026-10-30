@@ -384,7 +384,11 @@ val checkNoDynamicVersions = tasks.register("checkNoDynamicVersions") {
 // are not fixture verifiers, and the suite's own conftest guard keeps it hermetic.
 val pythonDir = layout.projectDirectory.dir("python")
 val pythonJarDir = pythonDir.dir("src/ladybug4j/jars")
-val pythonLockfiles = listOf(pythonDir.file("requirements.lock"), pythonDir.file("requirements-dev.lock"))
+val pythonLockfiles = listOf(
+    pythonDir.file("requirements.lock"),
+    pythonDir.file("requirements-dev.lock"),
+    pythonDir.file("requirements-cli.lock"),
+)
 val pythonBuildDir = layout.buildDirectory.dir("python")
 
 val vendorPythonJar = tasks.register<Sync>("vendorPythonJar") {
@@ -467,7 +471,9 @@ fun pythonEnvironment(): File {
         .joinToString("") { "%02x".format(it) }.take(16)
     val venv = pythonBuildDir.get().dir("venv-$digest").asFile
     val installed = venv.resolve(".installed")
-    if (!installed.isFile) {
+    // A venv's bin/python links to the interpreter that created it; a venv made on another
+    // machine (such as a dev container sharing build/) has a dangling link here.
+    if (!installed.isFile || !venv.resolve("bin/python").canExecute()) {
         venv.deleteRecursively()
         providers.exec {
             commandLine("timeout", "120", pythonInterpreter.first!!, "-m", "venv", venv.path)

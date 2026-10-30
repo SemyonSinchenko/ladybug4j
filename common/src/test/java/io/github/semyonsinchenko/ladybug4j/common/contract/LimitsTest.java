@@ -6,8 +6,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.Test;
 
 /**
- * Pins the engine limits to the values their former definition sites held (change 29's {@code
- * native-facts.md}) and to native where a native fact exists.
+ * Pins the engine limits to the values their former definition sites held ({@code
+ * fixtures/native-v47/provenance/contract-format-and-limits-native-facts.md}) and to native where a
+ * native fact exists.
  */
 class LimitsTest {
 

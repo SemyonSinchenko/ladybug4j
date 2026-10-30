@@ -181,13 +181,18 @@ def test_both_c_and_f_is_a_usage_error(capsys):
     assert err.startswith("usage: ladybug4j") and "not allowed with argument" in err
 
 
-def test_help_lists_every_option_with_its_target_and_default(capsys):
+def test_help_lists_every_option_with_its_people_text_and_default(capsys):
     status, out, err = run(capsys, "--help")
     assert status == 0 and err == ""
     text = " ".join(out.split())
     for option in cli.OPTIONS:
-        entry = f"{option.flag} {option.metavar} {option.help} → {option.target} (default: {option.default})"
+        entry = f"{option.flag} {option.metavar} {option.help_text}"
         assert entry in text, entry
+        assert option.target not in text, option.target
+    assert "-XX:" not in text and "→" not in text
+    spill = [option for option in cli.OPTIONS if option.flag in ("--spill-dir", "--max-spill")]
+    assert len(spill) == 2 and all("not used yet" in option.help for option in spill)
+    assert "examples:" in text
 
 
 def test_a_missing_database_path_is_a_usage_error(capsys):

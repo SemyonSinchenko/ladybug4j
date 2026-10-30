@@ -11,8 +11,13 @@ Do not trust any prose, including this guide, for what exists today. `support-ma
 ## OpenSpec is the source of truth
 
 - OpenSpec is the single source of rules. The main specs (`openspec/specs/**/spec.md`) hold the binding constraints as requirements with BDD scenarios. `openspec/README.md` fixes the target, change order, and cross-cutting invariants. This guide covers the working process.
-- `docs/` is for human-written documentation only. Agents do not write to `docs/`, and nothing in `docs/` is normative.
-- Agent-produced reports, inventories, decision records, and smoke measurements go into the directory of the change that produced them, and are archived with it.
+- The committed OpenSpec tree describes the whole state of the project. Everything an agent needs must be derivable from a fresh `git clone`: OpenSpec, code, tests, committed fixtures with their manifests, and `support-matrix.json`. When facts are missing, spend the extra time and tokens to collect them from these sources; never rely on files that a clean clone does not have.
+- `docs/` is narrow documentation for humans, and nothing in it is normative. Agents write to `docs/` only when the user explicitly asks for a specific document.
+- `docs/not-for-humans/` holds the maintainer-approved exceptions: committed documents that a test or a roadmap invariant needs but that cannot be expressed as requirements with scenarios. `docs/not-for-humans/INDEX.md` lists every file with its purpose, its consumer, and why it cannot be a requirement. A new file there needs the maintainer's explicit approval and its index entry in the same change. Keep the set small enough to audit; it is never a place for notes, findings, or measurements.
+- `README.md` files are for humans. Agents do not put notes, findings, status, or measurements into them, and change them only when the user asks.
+- Agent scratch goes into `.agents-memory/` at the repository root, and nowhere else. It is git-ignored. It holds notes, findings, inventories, audit tables, helper scripts, and local measurements (for example JMH runs on the maintainer's laptop) that should survive between sessions or stages. Never create notes, reports, or analysis files anywhere else in the tree: not in change directories, not in test resources, not as `*.md` next to code.
+- `.agents-memory/` is never authoritative. It may be missing, stale, or wrong. It is a hint for where to look, not evidence: re-verify any fact from it against the committed sources before acting on it, and never let it override OpenSpec. Nothing committed may reference it, and no build or test may read it.
+- A fact that must survive and bind future work becomes committed state: a requirement with a scenario in a spec delta, a test, or a fixture manifest entry. A change directory contains only its OpenSpec artifacts (`proposal.md`, `design.md`, `tasks.md`, `specs/`). A decision a change takes, with the numbers behind it, goes into that change's `design.md`; the binding outcome goes into a spec delta. Native format facts verified at the tag go into `fixtures/native-v47/provenance/` next to the fixtures they support. Older archived changes may mention evidence files that now live only in `.agents-memory/` or nowhere; that is expected.
 - A constraint that a scenario can check belongs in a spec, not in prose, comments, or `docs/`.
 - **Stop on contradiction.** Sometimes, while planning or implementing, you find that two sources disagree. The sources are: a user request, a change proposal, design, or tasks, a main-spec requirement, this guide, existing code or tests, and pinned native behavior or fixtures. When that happens:
   - stop immediately, before writing code or artifacts that depend on the conflict;
@@ -20,6 +25,19 @@ Do not trust any prose, including this guide, for what exists today. `support-ma
   - never choose the convenient interpretation silently, and never edit a main spec to remove the conflict on your own initiative.
 - **Change constraints through spec deltas.** A constraint changes through a change's spec delta (`ADDED`/`MODIFIED`/`REMOVED` requirements), synced into the main specs when the change is archived. Main specs are edited outside a change only when the maintainer directs it.
 
+## Two audiences: write for people or for agents, never both
+
+**Every piece of text has exactly one audience. Decide which before you write it.** Agents can read the source; people cannot be expected to. Never make people read text written for agents.
+
+**Written for people:** `--help` and usage text, prompts, error messages and log lines a user sees, TUI text, `make help`, public Python API docstrings, `README.md` files, and `docs/` except `docs/not-for-humans/`.
+- Say what it does and what the user can do, in plain words. Keep it short; prefer an example over an explanation.
+- Leave out internals: JVM flags such as `-Xmx` or `-XX:…`, class and module names, change or stage numbers, spec wording, implementation status narration ("validated, but…"), and how a value is split or mapped inside the engine.
+- State defaults and limits in user terms ("80% of available memory", "not used yet").
+- When an internal detail matters, keep it where agents read it: a field in the code table, a comment, Javadoc, or a spec. For example, each `ladybug4j` CLI option names its engine or JVM target in `OPTIONS`, and `--help` never prints it.
+
+**Written for agents:** OpenSpec (proposals, designs, tasks, specs), this guide, any `SKILL.md`, `docs/not-for-humans/`, `.agents-memory/`, code comments and internal Javadoc, test names and messages, fixture manifests, and `support-matrix.json` text. Here, precise and complete beats short.
+
+If a spec dictates people-facing text that reads as written for agents, follow the spec and point the conflict out to the maintainer; do not reword it silently.
 
 Optimize for:
 
@@ -49,11 +67,9 @@ Read these before implementing a change:
 2. The main specs under `openspec/specs/` for every capability the change touches.
 3. The relevant `openspec/changes/<nn>-<slug>/` proposal, design, and tasks, and the archived changes it depends on.
 4. Ladybug tag `v0.21.1` source and generated golden fixtures for native behavior.
-5. `specifications/jvm/` for architectural rationale and detailed concepts.
+5. `fixtures/native-v47/` manifests and `fixtures/native-v47/provenance/` for native format facts already verified at the tag.
 
-`specifications/LADYBUG_WAL_SPECIFICATION.md` and `specifications/LADYBUG_KNOWN_OPTIMIZATIONS.md` describe a newer Ladybug commit. They are research references, not implementation truth for `v0.21.1`.
-
-If prose, pinned source, and fixtures disagree, stop and investigate. Do not guess a layout or silently choose the convenient interpretation. Record the resolution in the relevant specification or fixture manifest.
+If prose, pinned source, and fixtures disagree, stop and investigate. Do not guess a layout or silently choose the convenient interpretation. Record the resolution in a spec delta or a fixture manifest.
 
 Work on exactly one change at a time, in the order table of `openspec/README.md`. Do not start the next change until the current one is archived. A change may use only the archived stage 01–21 baseline and changes earlier in the order table. Do not solve a dependency by quietly implementing a large part of a later change. If a dependency is missing, stop and propose a new change to the maintainer, who assigns it the next free number and its place in the order table.
 
@@ -261,7 +277,7 @@ A hot path is any loop that runs per row, value, edge, page, or steady-state bat
 - Cache keys include every semantic/configuration input required by OpenSpec. Caches are bounded and class loaders must be reclaimable or deliberately bounded.
 - Keep generated methods within explicit source/bytecode budgets; split oversized stages rather than producing giant methods.
 - A compilation failure may fall back only to a semantically complete scalar implementation and must remain visible in diagnostics/profiling.
-- New Vector API kernels or generated-stage coverage need a decision record (introduced by change 52). The record shows a measured win over a plain scalar loop under C2 for the relevant densities and selections. A kernel that loses its record is removed rather than kept "just in case". Kernels with several flavors choose per batch from exact batch facts, never per row.
+- New Vector API kernels or generated-stage coverage need a decision record in `docs/not-for-humans/kernel-decisions.md` (introduced by change 52). The record shows a measured win over a plain scalar loop under C2 for the relevant densities and selections. A kernel that loses its record is removed rather than kept "just in case". Kernels with several flavors choose per batch from exact batch facts, never per row.
 
 ## Unsupported features and prototype evolution
 
@@ -312,7 +328,7 @@ Run the smallest useful checks first:
 3. relevant architecture, golden-fixture, differential, leak, or generated-vs-scalar tests;
 4. broader tests only when justified.
 
-Once the wrapper exists, use the checked-in `./gradlew`; do not depend on an arbitrary system Gradle. Follow the standard commands in the root `README.md` rather than inventing competing scripts. Before reporting a change complete, both of these bounded repository-wide gates must pass:
+Use the checked-in `./gradlew`; do not depend on an arbitrary system Gradle. The root `Makefile` is the entry point for humans: every Gradle command a person is expected to run has a `make` target there. When a change adds such a command, add its target in the same change. Do not invent competing scripts. Before reporting a change complete, both of these bounded repository-wide gates must pass:
 
 ```bash
 timeout 600s ./gradlew checkFormat --no-daemon

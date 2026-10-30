@@ -3,8 +3,8 @@ package io.github.semyonsinchenko.ladybug4j.common.contract;
 /**
  * The cross-cutting format facts of Ladybug {@code v0.21.1}, storage version 47, and Ladybug4j's
  * codec and index support, written as constants and tables. Human-owned: edits need a maintainer
- * update of {@code contract.sha256}. Native facts and their tag citations are recorded in change
- * 29's {@code native-facts.md}. Structure-specific offsets, record codes, and tags stay next to
+ * update of {@code contract.sha256}. Native facts and their tag citations are recorded in {@code
+ * fixtures/native-v47/provenance/contract-format-and-limits-native-facts.md}. Structure-specific offsets, record codes, and tags stay next to
  * their decoders.
  *
  * <p>Rules without a value, enforced by the decoders and their tests:

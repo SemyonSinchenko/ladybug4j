@@ -20,7 +20,7 @@ Every top-level native layer of Ladybug `v0.21.1` SHALL have a corresponding Gra
 - **AND** injected violations such as storage-format code depending on Arrow, parser depending on processor or codegen, or generated-code packages depending on storage internals fail the build
 
 ### Requirement: Architecture map
-The repository SHALL contain an architecture map, committed as test data at `main/src/test/resources/architecture/architecture-map.md` and checked by an architecture test, that links every Java module and public contract to corresponding Ladybug `v0.21.1` implementation and `src/include` paths and documents every intentional Java difference. It is data verified against the support registry, not human documentation. The map SHALL include the `expression_evaluator` to `expression` mapping, the handling of native `c_api`, `extension`, `antlr4`, and `include`, and the JVM/project-specific `codegen`, `tools`, `benchmark`, and `spike` areas.
+The repository SHALL contain an architecture map, committed at `docs/not-for-humans/architecture-map.md` and checked by an architecture test, that links every Java module and public contract to corresponding Ladybug `v0.21.1` implementation and `src/include` paths and documents every intentional Java difference. It is data verified against the support registry, not human documentation. The map SHALL include the `expression_evaluator` to `expression` mapping, the handling of native `c_api`, `extension`, `antlr4`, and `include`, and the JVM/project-specific `codegen`, `tools`, `benchmark`, and `spike` areas.
 
 #### Scenario: Map covers every module and public contract
 - **WHEN** the architecture map is checked against Gradle projects and the support registry

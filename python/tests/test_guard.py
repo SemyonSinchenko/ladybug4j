@@ -19,6 +19,16 @@ def test_a_direct_process_start_is_refused_naming_the_command():
     assert len(violations) == 1 and "true" in violations[0]
 
 
+def test_posix_spawn_is_allowed_only_for_the_sanctioned_executable():
+    with _guard.allow_child(sys.executable):
+        pid = os.posix_spawn(sys.executable, [sys.executable, "-c", "pass"], os.environ)
+    assert os.waitpid(pid, 0)[1] == 0
+    with pytest.raises(_guard.ForbiddenProcessError, match="os.posix_spawn"):
+        with _guard.allow_child(sys.executable):
+            os.posix_spawn("/bin/true", ["true"], os.environ)
+    assert len(_guard.take_violations()) == 1
+
+
 def test_a_swallowed_violation_still_fails_the_test(tmp_path):
     planted = tmp_path / "test_planted.py"
     planted.write_text(

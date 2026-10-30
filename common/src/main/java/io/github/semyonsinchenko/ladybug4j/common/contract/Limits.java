@@ -2,8 +2,8 @@ package io.github.semyonsinchenko.ladybug4j.common.contract;
 
 /**
  * The engine-wide default limits of Ladybug4j. Human-owned: edits need a maintainer update of
- * {@code contract.sha256}. Values and their former definition sites are recorded in change 29's
- * {@code native-facts.md}. Durations are milliseconds; options records build their {@code Duration}
+ * {@code contract.sha256}. Values and their former definition sites are recorded in {@code
+ * fixtures/native-v47/provenance/contract-format-and-limits-native-facts.md}. Durations are milliseconds; options records build their {@code Duration}
  * defaults from them. Per-decoder input bounds (catalog, WAL, and index strings) stay next to their
  * decoders, because each protects one structure from hostile input.
  */

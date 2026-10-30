@@ -6,14 +6,15 @@ context: |
   companion Python package (JPype, in-process) and TUI receiving zero-copy Arrow results.
   The main specs under openspec/specs are the binding constraints; openspec/README.md fixes
   target, change order, and invariants; AGENTS.md covers the working process. docs/ is
-  human-only and never normative. The LDBC 30-query workload is a regression and profiling
+  human-only and never normative; .agents-memory/ is git-ignored agent scratch and never
+  authoritative. The LDBC 30-query workload is a regression and profiling
   set, not an acceptance target.
   Changes run strictly one at a time in the order table of openspec/README.md (numbered
   from 25; stages 01-21 are the archived baseline; former stages 22-24 were withdrawn).
   Semantic behavior is pinned by self-contained unit tests; native-captured expectations
   are reserved for format, storage, and a small compatibility suite; no test run by
   `check` invokes a native binary. Vector API kernels and generated stages require a
-  measured decision record. Data-sized memory is leased from the database MemoryManager
+  measured decision record in docs/not-for-humans/kernel-decisions.md. Data-sized memory is leased from the database MemoryManager
   (from change 31); spilling uses Arrow IPC only, never an object serializer.
 
 rules:
@@ -23,6 +24,6 @@ rules:
     - State the support-matrix delta (which entries change status) under Impact.
     - If the request contradicts a main-spec requirement, stop and escalate to the maintainer with the conflicting texts and a recommendation instead of writing the proposal.
   design:
-    - Write analysis, inventories, decision records, and measurements into the change directory, never into docs/.
+    - A change directory holds only its OpenSpec artifacts. A decision the change takes, with its numbers, goes into design.md. Scratch analysis, inventories, and local measurements go into the git-ignored .agents-memory/, never into the change directory, test resources, README files, or docs/. A fact that must bind later work becomes a requirement, a test, or a fixture manifest entry. docs/not-for-humans/ takes a new file only with the maintainer's explicit approval and an INDEX.md entry.
   specs:
     - Change constraints only through ADDED/MODIFIED/REMOVED requirement deltas with at least one scenario each.

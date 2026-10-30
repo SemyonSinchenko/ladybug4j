@@ -1,0 +1,157 @@
+# The entry point for humans. Gradle stays the build; every Gradle command a person is expected
+# to run has a target here. `make help` lists them.
+#
+# JDK_HOME must be a full JDK 25. PYTHON must be CPython 3.11+. Variables in capitals are
+# overridable on the command line, e.g. `make profile-query DB=x.lbdb QUERY='MATCH ...'`.
+
+JDK_HOME ?= $(JAVA_HOME)
+PYTHON ?= python3
+PREFIX ?= $(HOME)/.local
+
+# Every recipe, including Gradle and the launcher, runs on JDK_HOME.
+export JAVA_HOME := $(JDK_HOME)
+GRADLE := ./gradlew --no-daemon
+# --foreground keeps commands in the terminal's foreground process group. Plain timeout moves
+# them into a background group, where Gradle hangs after a build run from an interactive shell.
+TIMEOUT := timeout --foreground
+
+.DEFAULT_GOAL := help
+.PHONY: help check-jdk build test integration-test check format check-format \
+	compatibility-fixtures differential-test dist fat-jar inspect inspect-usage support-matrix build-manifest \
+	python-test python-wheel jmh-smoke profile-query cli-py install clean-cli-py
+
+help:
+	@echo "Build and test"
+	@echo "  build                   compile, test, and run every check (gradle build)"
+	@echo "  test                    unit tests"
+	@echo "  integration-test        generated-stage and vector smoke tests"
+	@echo "  check                   the full gate: formatting, then every check"
+	@echo "  format                  format Java sources"
+	@echo "  check-format            verify Java formatting"
+	@echo "  compatibility-fixtures  verify committed native fixtures"
+	@echo "  differential-test       native oracle differential run (needs the native oracle)"
+	@echo "Artifacts"
+	@echo "  dist                    launcher distribution in build/install/ladybug4j"
+	@echo "  fat-jar                 main/build/libs/ladybug4j-<version>-all.jar"
+	@echo "  inspect DB=<file>       offline format and catalog report of a database file"
+	@echo "  support-matrix          regenerate support-matrix.json"
+	@echo "  build-manifest          regenerate build-manifest.json"
+	@echo "Python"
+	@echo "  python-test             pytest suite of the python/ package"
+	@echo "  python-wheel            build/python/dist/ladybug4j-<version>-py3-none-any.whl"
+	@echo "  cli-py                  one-file executable build/cli-py/dist/ladybug4j-cli"
+	@echo "  install                 install ladybug4j-cli into PREFIX/bin (default ~/.local/bin)"
+	@echo "  clean-cli-py            remove the executable's build directory"
+	@echo "Performance (local smoke only; full runs are maintainer-run)"
+	@echo "  jmh-smoke [INCLUDE=<regex>] [JFR=true]"
+	@echo "  profile-query DB=<file> QUERY=<text|@file> [CODEGEN=interpreted|eager|tiered] [WARMUPS=<n>]"
+
+check-jdk:
+	@test -n "$(JDK_HOME)" || { echo "set JDK_HOME (or JAVA_HOME) to a JDK 25"; exit 2; }
+	@grep -q '^JAVA_VERSION="25[."]' "$(JDK_HOME)/release" || { echo "JDK_HOME=$(JDK_HOME) is not a JDK 25"; exit 2; }
+
+build: check-jdk
+	$(TIMEOUT) 1800s $(GRADLE) build
+
+test: check-jdk
+	$(TIMEOUT) 1200s $(GRADLE) test
+
+integration-test: check-jdk
+	$(TIMEOUT) 1200s $(GRADLE) integrationTest
+
+check: check-jdk
+	$(TIMEOUT) 600s $(GRADLE) checkFormat
+	$(TIMEOUT) 1800s $(GRADLE) check
+
+format: check-jdk
+	$(TIMEOUT) 600s $(GRADLE) format
+
+check-format: check-jdk
+	$(TIMEOUT) 600s $(GRADLE) checkFormat
+
+compatibility-fixtures: check-jdk
+	$(TIMEOUT) 1200s $(GRADLE) :benchmark:compatibilityFixtures
+
+differential-test: check-jdk
+	$(TIMEOUT) 1800s $(GRADLE) :benchmark:differentialTest
+
+dist: check-jdk
+	$(TIMEOUT) 900s $(GRADLE) installShellDist
+	@echo "launcher: build/install/ladybug4j/bin/ladybug4j"
+
+fat-jar: check-jdk
+	$(TIMEOUT) 900s $(GRADLE) :main:fatJar
+
+inspect: inspect-usage dist
+	$(TIMEOUT) 300s build/install/ladybug4j/bin/ladybug4j inspect "$(DB)"
+
+inspect-usage:
+	@test -n "$(DB)" || { echo "usage: make inspect DB=<database file>"; exit 2; }
+
+support-matrix: check-jdk
+	$(TIMEOUT) 900s $(GRADLE) :main:writeSupportMatrix
+
+build-manifest: check-jdk
+	$(TIMEOUT) 900s $(GRADLE) generateBuildManifest
+
+python-test: check-jdk
+	$(TIMEOUT) 1200s $(GRADLE) pythonTest -Ppython=$(PYTHON)
+
+python-wheel: check-jdk
+	$(TIMEOUT) 900s $(GRADLE) pythonWheel -Ppython=$(PYTHON)
+
+jmh-smoke: check-jdk
+	$(TIMEOUT) 3600s $(GRADLE) jmh -Ppreset=smoke $(if $(INCLUDE),-Pinclude='$(INCLUDE)') $(if $(JFR),-Pjfr=$(JFR))
+
+profile-query: check-jdk
+	@test -n "$(DB)" -a -n "$(QUERY)" || { echo "usage: make profile-query DB=<file> QUERY=<text|@file>"; exit 2; }
+	$(TIMEOUT) 1800s $(GRADLE) :benchmark:profileQuery -Pdb='$(DB)' -Pquery='$(QUERY)' \
+		$(if $(CODEGEN),-Pcodegen=$(CODEGEN)) $(if $(WARMUPS),-Pwarmups=$(WARMUPS))
+
+# One-file CLI executable: the ladybug4j wheel (with its vendored fat jar), its pinned Python
+# dependencies, a CPython interpreter, and a jlink-trimmed JDK 25 runtime, packed by PyInstaller.
+# Native code in the executable links against the build machine's glibc, so build it on (or
+# for) the machine that runs it.
+
+CLI_BUILD := build/cli-py
+CLI_VENV := $(CLI_BUILD)/venv
+CLI_JRE := $(CLI_BUILD)/jre
+CLI_EXECUTABLE := $(CLI_BUILD)/dist/ladybug4j-cli
+
+# Modules jdeps cannot see: the engine's incubator Vector API, sun.misc.Unsafe users (Arrow),
+# management beans for allocation accounting, and JFR events.
+CLI_EXTRA_MODULES := jdk.incubator.vector,jdk.unsupported,jdk.management,jdk.jfr,jdk.zipfs
+
+cli-py: $(CLI_EXECUTABLE)
+
+install: $(CLI_EXECUTABLE)
+	install -D -m 755 $(CLI_EXECUTABLE) $(PREFIX)/bin/ladybug4j-cli
+	@echo "installed $(PREFIX)/bin/ladybug4j-cli"
+
+clean-cli-py:
+	rm -rf $(CLI_BUILD)
+
+# Always delegates to Gradle and PyInstaller; both skip work that is up to date.
+.PHONY: $(CLI_EXECUTABLE)
+$(CLI_EXECUTABLE): check-jdk
+	@test -x "$(JDK_HOME)/bin/jlink" || { echo "JDK_HOME=$(JDK_HOME) has no jlink"; exit 2; }
+	$(TIMEOUT) 900s $(GRADLE) pythonWheel -Ppython=$(PYTHON)
+	test -x $(CLI_VENV)/bin/python || { rm -rf $(CLI_VENV) && $(TIMEOUT) 120s $(PYTHON) -m venv $(CLI_VENV); }
+	$(TIMEOUT) 600s $(CLI_VENV)/bin/python -m pip install --disable-pip-version-check \
+		--require-hashes -r python/requirements-cli.lock
+	$(TIMEOUT) 120s $(CLI_VENV)/bin/python -m pip install --disable-pip-version-check \
+		--no-deps --force-reinstall build/python/dist/ladybug4j-*-py3-none-any.whl
+	rm -rf $(CLI_JRE)
+	modules=$$($(TIMEOUT) 300s "$(JDK_HOME)/bin/jdeps" --multi-release 25 --ignore-missing-deps \
+			--print-module-deps python/src/ladybug4j/jars/ladybug4j-*-all.jar \
+			$$($(CLI_VENV)/bin/python -c 'import jpype, pathlib; print(pathlib.Path(jpype.__file__).parent.parent / "org.jpype.jar")')) \
+		&& $(TIMEOUT) 300s "$(JDK_HOME)/bin/jlink" --add-modules "$$modules,$(CLI_EXTRA_MODULES)" \
+			--strip-debug --no-header-files --no-man-pages --output $(CLI_JRE)
+	$(TIMEOUT) 900s $(CLI_VENV)/bin/pyinstaller --noconfirm --clean --log-level WARN --onefile \
+		--name ladybug4j-cli \
+		--distpath $(CLI_BUILD)/dist --workpath $(CLI_BUILD)/work --specpath $(CLI_BUILD) \
+		--collect-data ladybug4j \
+		--add-data "$(abspath $(CLI_JRE)):jre" \
+		--runtime-hook $(abspath python/pyinstaller/runtime_hook.py) \
+		$(abspath python/pyinstaller/ladybug4j_cli.py)
+	@ls -lh $(CLI_EXECUTABLE)

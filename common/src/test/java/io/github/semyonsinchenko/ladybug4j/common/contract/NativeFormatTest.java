@@ -23,8 +23,9 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 
 /**
- * Pins the native format table against Ladybug {@code v0.21.1} (citations in change 29's {@code
- * native-facts.md}) and the codec support assignment against the archived changes.
+ * Pins the native format table against Ladybug {@code v0.21.1} (citations in {@code
+ * fixtures/native-v47/provenance/contract-format-and-limits-native-facts.md}) and the codec support
+ * assignment against the archived changes.
  */
 class NativeFormatTest {
 
