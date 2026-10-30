@@ -231,12 +231,21 @@ such as error text, null ordering, and overflow.
 
 ### Requirement: No native process or foreign library from check tests
 No code compiled into a Gradle subproject's main or test output SHALL start an
-operating-system process or load a native library outside the running JDK. A build
-check run by `check` SHALL scan the compiled classes and fail on any such call site.
+operating-system process or load a native library outside the running JDK, with one
+exception: a single sanctioned test helper MAY start a child of the running JDK's own
+`java` executable, with the published required JVM options and the test class path,
+under a bounded wait that kills a child that does not end in time. It SHALL serve only
+scenarios that need a fresh JVM, and SHALL never start a native oracle such as
+`lbug_cli`. A build check run by `check` SHALL scan the compiled classes and fail on any
+other such call site.
 
 #### Scenario: Process start is rejected
-- **WHEN** a main or test class contains a call that starts a process (`ProcessBuilder` start, `Runtime.exec`)
+- **WHEN** a main or test class other than the sanctioned child-JVM helper contains a call that starts a process (`ProcessBuilder` start, `Runtime.exec`)
 - **THEN** `check` fails and names the class, method, and forbidden call
+
+#### Scenario: Sanctioned child JVM is allowed
+- **WHEN** a test needs a fresh JVM, such as one that exits with live exports or one that never loaded a JNI library, and starts it through the sanctioned helper
+- **THEN** the scan reports no hit for the helper, the child runs the running JDK's `java`, and a child that does not end within its timeout is killed and fails the test
 
 #### Scenario: Foreign library load is rejected
 - **WHEN** a main or test class contains a call that loads a native library by name or path (`System.load`, `System.loadLibrary`, the `Runtime` equivalents, `SymbolLookup.libraryLookup`)
@@ -244,7 +253,7 @@ check run by `check` SHALL scan the compiled classes and fail on any such call s
 
 #### Scenario: Clean tree passes
 - **WHEN** `check` runs on the committed tree
-- **THEN** the scan covers every subproject's main and test classes, reports how many classes it scanned, and finds no forbidden call site
+- **THEN** the scan covers every subproject's main and test classes, reports how many classes it scanned, and finds no forbidden call site outside the sanctioned helper
 
 ### Requirement: Offline fixture verifiers in check
 Every fixture or manifest verifier that `check` depends on SHALL run without starting

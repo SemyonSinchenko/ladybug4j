@@ -253,22 +253,22 @@ When the budget asks the index store to evict, the store SHALL release only rebu
 - **THEN** the eviction call returns zero without waiting, and the reservation proceeds to its retry and bounded wait
 
 ### Requirement: Client results hold the CLIENT_RESULTS pool
-When a query succeeds, the bytes its result retains SHALL move from the query's `EXECUTION` holder to a new `CLIENT_RESULTS` holder named `result <executionId>`. The move SHALL leave the budget total unchanged, MUST NOT wait or evict, and SHALL complete before the result is returned. The bytes SHALL stay under that holder, never evicted, until the result closes.
+Each execution SHALL create a `CLIENT_RESULTS` holder named `result <executionId>` before its root pipeline starts, limited by the per-query limit. The root collector's result batches SHALL be reserved under that holder from the moment a batch is started, never evicted. The holder SHALL close when the stream has ended or closed and every batch taken from it was released; untaken batches SHALL be released when the stream fails or closes.
 
 #### Scenario: Result survives query cleanup in its own pool
-- **WHEN** a query returns a result and its query scope and governor have closed
-- **THEN** the result's rows are readable, `EXECUTION` current bytes have returned to their value before the query, the query holder is gone, and `CLIENT_RESULTS` holds the result's bytes under `result <executionId>`
+- **WHEN** a query's production ends and its query scope and governor have closed while the consumer still holds taken batches
+- **THEN** the taken batches are readable, `EXECUTION` current bytes have returned to their value before the query, the query holder is gone, and `CLIENT_RESULTS` holds the batches' bytes under `result <executionId>`
 
 #### Scenario: Move does not change the total
-- **WHEN** a query result's bytes move from `EXECUTION` to `CLIENT_RESULTS`
-- **THEN** the budget's reserved total immediately after the move equals the total immediately before it, and no wait, denial, or eviction is counted
+- **WHEN** a streaming query's root collector starts, fills, and publishes result batches
+- **THEN** each batch's bytes are reserved once under `result <executionId>` and never under the query's `EXECUTION` holder
 
 #### Scenario: Failed query has no client result bytes
-- **WHEN** a query fails or is cancelled after its collector buffered rows
-- **THEN** no `result` holder is created for it and `CLIENT_RESULTS` current bytes are unchanged
+- **WHEN** a query fails or is cancelled after its collector started result batches and before the consumer took any
+- **THEN** its `result` holder closes and `CLIENT_RESULTS` current bytes return to their value before the query
 
 #### Scenario: Close returns the result's bytes
-- **WHEN** the result is closed
+- **WHEN** the stream is closed and every batch taken from it is closed
 - **THEN** `CLIENT_RESULTS` current bytes drop by the result's bytes and its holder no longer appears in the memory status
 
 ### Requirement: Memory status lists open results
