@@ -137,7 +137,7 @@ Changes run strictly one at a time, in the order of this table. Numbers are stab
 | 35.2 | `35-2-slim-dependencies-and-fat-jar` | M1 mid-run follow-ups |
 | 36 | `36-generalize-hash-table` | M1 mid-run follow-ups |
 | 37 | `37-stream-results-via-arrow-stream` | M1 mid-run follow-ups |
-| 38 | `38-honor-native-file-locks` | M1 mid-run follow-ups |
+| 38 | `38-detect-concurrent-checkpoints` | M1 mid-run follow-ups |
 | 39 | `39-add-python-package-and-bridge` | M1 client session, Python, TUI |
 | 40 | `40-add-python-cli-and-config` | M1 client session, Python, TUI |
 | 41 | `41-add-tui-editor-and-results` | M1 client session, Python, TUI |

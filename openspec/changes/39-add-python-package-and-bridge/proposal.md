@@ -1,6 +1,6 @@
 # Proposal
 
-Depends on: 35-2-slim-dependencies-and-fat-jar, 37-stream-results-via-arrow-stream, 38-honor-native-file-locks.
+Depends on: 35-2-slim-dependencies-and-fat-jar, 37-stream-results-via-arrow-stream, 38-detect-concurrent-checkpoints.
 
 ## Why
 
