@@ -22,7 +22,8 @@ def default_state_directory() -> Path:
 
 
 class History:
-    """The latest statements, oldest first, with a browsing position.
+    """The latest statements, oldest first, with a browsing position and the unsaved buffer
+    (the draft) that browsing started from.
 
     Read and write failures are logged and ignored: the history then lives in memory only.
     """
@@ -32,6 +33,7 @@ class History:
         self._entries: list[str] = []
         self._file_lines = 0
         self._position = 0
+        self._draft = ""
         try:
             with open(self._path, encoding="utf-8") as file:
                 for line in file:
@@ -60,20 +62,25 @@ class History:
             del self._entries[:-KEPT_ENTRIES]
             self._write(statement)
         self._position = len(self._entries)
+        self._draft = ""
 
-    def previous(self) -> str | None:
-        """The entry before the browsing position, or ``None`` at the oldest."""
+    def previous(self, draft: str = "") -> str | None:
+        """The entry before the browsing position, or ``None`` at the oldest; the first step
+        back from the latest keeps ``draft``, the buffer it replaces."""
         if self._position == 0:
             return None
+        if self._position == len(self._entries):
+            self._draft = draft
         self._position -= 1
         return self._entries[self._position]
 
     def next(self) -> str | None:
-        """The entry after the browsing position; ``""`` past the latest, ``None`` when not browsing."""
+        """The entry after the browsing position; the kept draft past the latest, ``None``
+        when not browsing."""
         if self._position >= len(self._entries):
             return None
         self._position += 1
-        return self._entries[self._position] if self._position < len(self._entries) else ""
+        return self._entries[self._position] if self._position < len(self._entries) else self._draft
 
     def _write(self, statement: str) -> None:
         try:

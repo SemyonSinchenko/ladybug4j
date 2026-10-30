@@ -87,6 +87,46 @@ class Database:
         session = self._require_open()
         return _stream.import_filled(lambda address: _bridge.memory_status(session, address)).read_all()
 
+    def catalog(self) -> pa.Table:
+        """The database's schema as a table with one row per property of every node and
+        relationship table.
+
+        The columns are ``table``, ``kind`` (``NODE`` or ``REL``), ``property``, ``type``,
+        ``support`` (``SUPPORTED`` or ``UNSUPPORTED``, whether queries can read the property's
+        values), ``primary_key``, and ``index_mode``: how an index on the property is used
+        (``NATIVE``, ``REBUILT``, or ``SCAN``), or null without one. The table stays valid
+        after the database is closed. Raises ``LBJ-python-database-closed`` on a closed
+        database.
+        """
+        session = self._require_open()
+        return _stream.import_filled(lambda address: _bridge.catalog(session, address)).read_all()
+
+    def completions(self, text: str, cursor: int) -> pa.Table:
+        """Completion candidates for the word that ends at ``cursor`` in the query ``text``.
+
+        ``cursor`` is a ``str`` index into ``text``, from ``0`` to ``len(text)``. The table has
+        the columns ``candidate``, ``kind`` (``KEYWORD``, ``LABEL``, ``REL_TYPE``, or
+        ``PROPERTY``), and ``replace_start``, where the word starts, so
+        ``text[replace_start:cursor]`` is the part a candidate replaces. Incomplete or
+        malformed text never raises; it may give no candidates. Example::
+
+            database.completions("MATCH (n:Per", 12)  # Person, LABEL, 9
+
+        A ``text`` that is not a ``str`` or a ``cursor`` outside the text raises
+        ``LBJ-python-invalid-argument``; a closed database raises
+        ``LBJ-python-database-closed``.
+        """
+        if not isinstance(text, str):
+            raise Ladybug4jError("LBJ-python-invalid-argument", f"text must be a str, got {type(text).__name__}")
+        if isinstance(cursor, bool) or not isinstance(cursor, int) or not 0 <= cursor <= len(text):
+            raise Ladybug4jError(
+                "LBJ-python-invalid-argument",
+                f"cursor must be an int from 0 to {len(text)}, the length of the text, got {cursor!r}",
+            )
+        session = self._require_open()
+        # A str index counts code points, as the Java cursor does.
+        return _stream.import_filled(lambda address: _bridge.completions(session, text, cursor, address)).read_all()
+
     def close(self) -> None:
         """Closes every connection and result of the database, then the database."""
         with self._lock:

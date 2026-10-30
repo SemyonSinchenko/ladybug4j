@@ -10,7 +10,7 @@ import pytest
 
 import ladybug4j
 from _blocking import BlockedDatabase
-from _pilot import grid, run_app, run_statement, state, status, wait_until
+from _pilot import grid, run_app, run_statement, side_workers_idle, state, status, wait_until
 from conftest import BENCHMARK_DB, BULK_DB, client_results
 from ladybug4j import _bridge, connection as connection_module
 from ladybug4j.tui.app import TuiApp
@@ -59,6 +59,7 @@ def test_the_row_cap_keeps_the_streams_first_rows_and_closes_the_result(jvm, tmp
         assert shown_values(app) == stream[:10_000]
         assert all(result._state.closed for result in app._connection._results)
         await run_statement(app, pilot, "MATCH (b:bulk) WHERE b.id < 0 RETURN b.id")
+        await side_workers_idle(app, pilot)
         assert client_results(database)[1] == []
 
     run_app(app, scenario)
@@ -83,11 +84,13 @@ def test_repeated_queries_do_not_accumulate(jvm, tmp_path):
 
     async def scenario(app, pilot):
         await run_statement(app, pilot, BULK_QUERY)
+        await side_workers_idle(app, pilot)
         gc.collect()
         one_query_bytes, holders = client_results(database)
         assert len(grid(app)._batches) > 1 and one_query_bytes > 0 and len(holders) == 1
         for _ in range(9):
             await run_statement(app, pilot, BULK_QUERY)
+        await side_workers_idle(app, pilot)
         gc.collect()
         current, holders = client_results(database)
         assert len(holders) <= 1

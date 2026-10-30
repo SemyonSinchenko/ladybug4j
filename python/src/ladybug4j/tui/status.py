@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-import pyarrow as pa
 from textual.widgets import Static
 
 IDLE = "idle"
@@ -37,13 +36,13 @@ def format_elapsed(seconds: float) -> str:
     return f"{minutes} min {rest:02d} s"
 
 
-def memory_summary(table: pa.Table) -> str:
-    """``memory <reserved> / <budget> · results <current>`` from a ``Database.memory_status()``
-    table: the ``BUDGET`` rows ``total_bytes`` and ``budget_bytes``, and the ``CLIENT_RESULTS``
+def memory_summary(rows: list[dict]) -> str:
+    """``memory <reserved> / <budget> · results <current>`` from ``Database.memory_status()``
+    rows: the ``BUDGET`` rows ``total_bytes`` and ``budget_bytes``, and the ``CLIENT_RESULTS``
     pool's ``current_bytes``."""
     reserved = budget = results = None
-    sections, names, metrics, values = (table.column(name).to_pylist() for name in ("section", "name", "metric", "value"))
-    for section, name, metric, value in zip(sections, names, metrics, values):
+    for row in rows:
+        section, name, metric, value = row["section"], row["name"], row["metric"], row["value"]
         if section == "BUDGET" and metric == "total_bytes":
             reserved = value
         elif section == "BUDGET" and metric == "budget_bytes":
@@ -53,6 +52,66 @@ def memory_summary(table: pa.Table) -> str:
     if reserved is None or budget is None or results is None:
         return "memory unknown"
     return f"memory {format_bytes(reserved)} / {format_bytes(budget)} · results {format_bytes(results)}"
+
+
+@dataclass(frozen=True)
+class Shown:
+    """The result the grid shows: rows, batches, and the bytes of their buffers."""
+
+    rows: int = 0
+    batches: int = 0
+    bytes: int = 0
+
+
+def memory_lines(rows: list[dict], shown: Shown) -> list[str]:
+    """The Memory tab: the budget, each pool, and each holder of a shown or unreleased result."""
+    budget: dict[str, int] = {}
+    pools: dict[str, dict[str, int]] = {}
+    holders: list[tuple[str, int]] = []
+    for row in rows:
+        section, metric, value = row["section"], row["metric"], row["value"]
+        if section == "BUDGET":
+            budget[metric] = value
+        elif section == "POOL":
+            pools.setdefault(row["name"], {})[metric] = value
+        elif section == "HOLDER" and row["pool"] == "CLIENT_RESULTS":
+            holders.append((row["name"], value))
+
+    def size(values: dict[str, int], metric: str) -> str:
+        return format_bytes(values[metric]) if metric in values else "?"
+
+    result = [
+        f"budget {size(budget, 'budget_bytes')} · query limit {size(budget, 'query_limit_bytes')} · "
+        f"reserved {size(budget, 'total_bytes')}",
+        "",
+    ]
+    table = [["pool", "current", "high water", "share", ""]]
+    for name, metrics in pools.items():
+        counts = [
+            f"{metrics[metric]:,} {label}"
+            for metric, label in (("wait_count", "waits"), ("denial_count", "denials"))
+            if metrics.get(metric)
+        ]
+        table.append(
+            [name, size(metrics, "current_bytes"), size(metrics, "high_water_bytes"), size(metrics, "share_bytes"), ", ".join(counts)]
+        )
+    widths = [max(len(line[column]) for line in table) for column in range(len(table[0]))]
+    for line in table:
+        cells = [cell.ljust(width) if column in (0, 4) else cell.rjust(width) for column, (cell, width) in enumerate(zip(line, widths))]
+        result.append("  ".join(cells).rstrip())
+    result.append("")
+    result.append(
+        f"shown result: {shown.rows:,} row" + ("" if shown.rows == 1 else "s")
+        + f" in {shown.batches:,} batch" + ("" if shown.batches == 1 else "es")
+        + f", {format_bytes(shown.bytes)}"
+    )
+    if holders:
+        result.append("CLIENT_RESULTS holders:")
+        width = max(len(name) for name, _ in holders)
+        result.extend(f"  {name.ljust(width)}  {format_bytes(value)}" for name, value in holders)
+    else:
+        result.append("CLIENT_RESULTS holders: none")
+    return result
 
 
 @dataclass(frozen=True)

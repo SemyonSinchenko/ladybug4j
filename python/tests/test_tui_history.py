@@ -23,6 +23,20 @@ def test_append_and_browse(tmp_path):
     assert history.next() is None
 
 
+def test_the_draft_comes_back_past_the_latest_entry(tmp_path):
+    history = History(tmp_path)
+    history.append("RETURN 1")
+    history.append("RETURN 2")
+    assert history.previous("MATCH (n)") == "RETURN 2"
+    # Only the first step back keeps the buffer it replaces.
+    assert history.previous("RETURN 2") == "RETURN 1"
+    assert history.next() == "RETURN 2"
+    assert history.next() == "MATCH (n)"
+    assert history.next() is None
+    history.append("RETURN 3")
+    assert history.previous("") == "RETURN 3" and history.next() == ""
+
+
 def test_an_equal_latest_entry_is_not_repeated(tmp_path):
     history = History(tmp_path)
     for statement in ["RETURN 1", "RETURN 1", "RETURN 2", "RETURN 1"]:

@@ -28,6 +28,7 @@ from ladybug4j import errors
         ("LBJ-client-internal", errors.Ladybug4jError),
         ("LBJ-python-java-error", errors.Ladybug4jError),
         ("LBJ-python-result-consumed", errors.Ladybug4jError),
+        ("LBJ-python-profile-unavailable", errors.Ladybug4jError),
         ("LBJ-never-heard-of-it", errors.Ladybug4jError),
     ],
 )

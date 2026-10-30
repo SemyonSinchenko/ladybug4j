@@ -42,8 +42,15 @@ def test_every_public_call_returns_python_or_arrow_values(jvm):
         returned["database"] = database
         returned["database.path"] = database.path
         returned["database.repr"] = repr(database)
+        returned["catalog"] = database.catalog()
+        returned["completions"] = database.completions("MATCH (n:Per", 12)
         with ladybug4j.Connection(database) as connection:
             returned["connection"] = connection
+            returned["explain"] = connection.explain(SMOKE_QUERY)
+            returned["explain(codegen)"] = connection.explain(SMOKE_QUERY, codegen=True)
+            with connection.execute(SMOKE_QUERY, profile=True) as result:
+                returned["profiled"] = result.get_as_arrow()
+                returned["get_profile"] = result.get_profile()
             with connection.execute(SMOKE_QUERY) as result:
                 returned["result"] = result
                 returned["get_column_names"] = result.get_column_names()

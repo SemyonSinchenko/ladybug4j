@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import pyarrow as pa
 import pytest
 
 from ladybug4j.tui.status import (
@@ -13,8 +12,10 @@ from ladybug4j.tui.status import (
     FAILED,
     IDLE,
     RUNNING,
+    Shown,
     Status,
     format_bytes,
+    memory_lines,
     memory_summary,
     status_text,
 )
@@ -22,21 +23,12 @@ from ladybug4j.tui.status import (
 MIB = 1 << 20
 
 
-def memory_table(rows: list[tuple[str, str, str | None, str, int]]) -> pa.Table:
-    columns = list(zip(*rows)) if rows else [[], [], [], [], []]
-    return pa.table(
-        {
-            "section": pa.array(columns[0], pa.string()),
-            "name": pa.array(columns[1], pa.string()),
-            "pool": pa.array(columns[2], pa.string()),
-            "metric": pa.array(columns[3], pa.string()),
-            "value": pa.array(columns[4], pa.int64()),
-        }
-    )
+def memory_rows(rows: list[tuple[str, str, str | None, str, int]]) -> list[dict]:
+    return [dict(zip(("section", "name", "pool", "metric", "value"), row)) for row in rows]
 
 
 def test_the_memory_summary_reads_the_budget_and_client_results_rows():
-    table = memory_table(
+    rows = memory_rows(
         [
             ("BUDGET", "database", None, "budget_bytes", 1408 * MIB),
             ("BUDGET", "database", None, "total_bytes", 12 * MIB + MIB // 2),
@@ -46,11 +38,49 @@ def test_the_memory_summary_reads_the_budget_and_client_results_rows():
             ("HOLDER", "result-1", "CLIENT_RESULTS", "current_bytes", 3 * MIB),
         ]
     )
-    assert memory_summary(table) == "memory 12.5 MiB / 1.4 GiB · results 3.0 MiB"
+    assert memory_summary(rows) == "memory 12.5 MiB / 1.4 GiB · results 3.0 MiB"
 
 
 def test_a_table_without_the_rows_reads_as_unknown():
-    assert memory_summary(memory_table([])) == "memory unknown"
+    assert memory_summary([]) == "memory unknown"
+
+
+def test_the_memory_tab_lists_the_budget_pools_and_result_holders():
+    rows = memory_rows(
+        [
+            ("BUDGET", "budget", None, "budget_bytes", 1408 * MIB),
+            ("BUDGET", "budget", None, "query_limit_bytes", 512 * MIB),
+            ("BUDGET", "budget", None, "total_bytes", 12 * MIB),
+            ("POOL", "PAGE_CACHE", "PAGE_CACHE", "share_bytes", 700 * MIB),
+            ("POOL", "PAGE_CACHE", "PAGE_CACHE", "current_bytes", 9 * MIB),
+            ("POOL", "PAGE_CACHE", "PAGE_CACHE", "high_water_bytes", 10 * MIB),
+            ("POOL", "PAGE_CACHE", "PAGE_CACHE", "wait_count", 0),
+            ("POOL", "CLIENT_RESULTS", "CLIENT_RESULTS", "share_bytes", 140 * MIB),
+            ("POOL", "CLIENT_RESULTS", "CLIENT_RESULTS", "current_bytes", 3 * MIB),
+            ("POOL", "CLIENT_RESULTS", "CLIENT_RESULTS", "high_water_bytes", 7 * MIB),
+            ("POOL", "CLIENT_RESULTS", "CLIENT_RESULTS", "wait_count", 2),
+            ("POOL", "CLIENT_RESULTS", "CLIENT_RESULTS", "denial_count", 1),
+            ("HOLDER", "page cache", "PAGE_CACHE", "bytes", 9 * MIB),
+            ("HOLDER", "result 1", "CLIENT_RESULTS", "bytes", 3 * MIB),
+        ]
+    )
+    assert memory_lines(rows, Shown(2048, 1, 3 * MIB)) == [
+        "budget 1.4 GiB · query limit 512.0 MiB · reserved 12.0 MiB",
+        "",
+        "pool            current  high water      share",
+        "PAGE_CACHE      9.0 MiB    10.0 MiB  700.0 MiB",
+        "CLIENT_RESULTS  3.0 MiB     7.0 MiB  140.0 MiB  2 waits, 1 denials",
+        "",
+        "shown result: 2,048 rows in 1 batch, 3.0 MiB",
+        "CLIENT_RESULTS holders:",
+        "  result 1  3.0 MiB",
+    ]
+
+
+def test_the_memory_tab_says_when_no_result_is_held():
+    lines = memory_lines(memory_rows([("BUDGET", "budget", None, "budget_bytes", MIB)]), Shown())
+    assert lines[0] == "budget 1.0 MiB · query limit ? · reserved ?"
+    assert lines[-2:] == ["shown result: 0 rows in 0 batches, 0 B", "CLIENT_RESULTS holders: none"]
 
 
 @pytest.mark.parametrize(

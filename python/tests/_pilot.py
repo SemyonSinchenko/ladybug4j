@@ -32,6 +32,15 @@ async def wait_until(pilot, condition, timeout: float = WAIT_SECONDS, message: s
         await pilot.pause(0.02)
 
 
+async def side_workers_idle(app: TuiApp, pilot) -> None:
+    """Waits until no memory, catalog, completion, or explain read runs, so none holds a table."""
+    await wait_until(
+        pilot,
+        lambda: all(worker.is_finished for worker in app.workers if worker.group != "query"),
+        message="for the side workers",
+    )
+
+
 def editor(app: TuiApp) -> CypherEditor:
     return app.query_one(CypherEditor)
 

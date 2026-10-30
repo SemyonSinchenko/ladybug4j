@@ -54,6 +54,21 @@ def _segments(text: str) -> list[tuple[int, int, bool]]:
     return segments
 
 
+def statement_span(text: str, offset: int) -> tuple[int, int] | None:
+    """The raw ``(start, end)`` of the statement containing ``offset``: from after the previous
+    ``;`` to the next one or the text's end; ``None`` for an offset outside the text.
+
+    Unlike :func:`statement_at`, a cursor right after a ``;`` belongs to the next statement,
+    which is the one being typed.
+    """
+    if not 0 <= offset <= len(text):
+        return None
+    for start, end, _ in _segments(text):
+        if start <= offset <= end:
+            return start, end
+    return None
+
+
 def statement_at(text: str, offset: int) -> str | None:
     """The statement containing ``offset``, without its ``;`` and surrounding whitespace, or
     ``None`` when it holds only whitespace and comments.

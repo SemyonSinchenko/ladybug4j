@@ -36,11 +36,15 @@ class Connection:
         self._closed = False
         self._session = database._add_connection(self)
 
-    def execute(self, query: str, parameters: Mapping[str, object] | None = None) -> QueryResult:
+    def execute(
+        self, query: str, parameters: Mapping[str, object] | None = None, *, profile: bool = False
+    ) -> QueryResult:
         """Prepares and runs ``query`` and returns its forward-only result stream.
 
         Query parameters are not supported yet: a non-empty ``parameters`` mapping raises
-        ``LBJ-main-client-parameters``; ``None`` and an empty mapping run the query.
+        ``LBJ-main-client-parameters``; ``None`` and an empty mapping run the query. With
+        ``profile=True`` the result keeps the query's execution profile once it is read to its
+        end; see :meth:`QueryResult.get_profile`.
         """
         if parameters:
             raise UnsupportedFeatureError(
@@ -72,7 +76,7 @@ class Connection:
                 )
             if failure is not None:
                 raise failure
-            result = QueryResult(self, session, handle, reader)
+            result = QueryResult(self, session, handle, reader, want_profile=bool(profile))
             with self._lock:
                 closed = self._closed
                 if not closed:
@@ -88,6 +92,23 @@ class Connection:
             result.close()
             self._require_open()
         return result
+
+    def explain(self, query: str, codegen: bool = False) -> str:
+        """The plan of ``query`` as text, without running it.
+
+        By default this is the physical plan; with ``codegen=True`` it is the code generation
+        report, which says which parts of the plan are compiled. A query that cannot be
+        prepared raises the same error :meth:`execute` raises for it, and a closed connection
+        raises ``LBJ-python-connection-closed``.
+        """
+        if not isinstance(query, str):
+            raise Ladybug4jError("LBJ-python-invalid-argument", f"query must be a str, got {type(query).__name__}")
+        session = self._require_open()
+        # Preparing is not cancellable through a handle, so this calls Java directly, as execute's prepare does.
+        table = _stream.import_filled(
+            lambda address: _bridge.explain(session, query, 1 if codegen else 0, address)
+        ).read_all()
+        return "\n".join(table.column("line").to_pylist())
 
     def interrupt(self) -> None:
         """Cancels every query of the connection that is still running or whose result was

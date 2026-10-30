@@ -188,8 +188,19 @@ def memory_status(session: Session, stream_address: int) -> None:
     call(lambda: session._java.memoryStatus(stream_address))
 
 
-# Not part of the public API yet (changes 41-42); tests read worker counts and code
-# generation counters through it.
+def catalog(session: Session, stream_address: int) -> None:
+    call(lambda: session._java.catalog(stream_address))
+
+
+def completions(session: Session, text: str, cursor: int, stream_address: int) -> None:
+    call(lambda: session._java.completions(text, cursor, stream_address))
+
+
+def explain(session: Session, query: str, mode: int, stream_address: int) -> None:
+    """Mode ``0`` is the physical plan, ``1`` the code generation report."""
+    call(lambda: session._java.explain(query, mode, stream_address))
+
+
 def profile(session: Session, handle: int, stream_address: int) -> None:
     call(lambda: session._java.profile(handle, stream_address))
 

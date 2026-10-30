@@ -62,6 +62,8 @@ _EXACT: dict[str, type[Ladybug4jError]] = {
     "LBJ-python-cancel-timeout": QueryCancelledError,
     "LBJ-client-open": DatabaseError,
     "LBJ-storage-database-changed": DatabaseError,
+    # A plain package error; listed so the table names it explicitly.
+    "LBJ-python-profile-unavailable": Ladybug4jError,
     # The placeholder diagnostics of support-matrix.json (status PLACEHOLDER). A test checks
     # this list against the committed matrix.
     "LBJ-binder-recursive-path": UnsupportedFeatureError,

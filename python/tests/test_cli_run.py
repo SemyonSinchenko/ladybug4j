@@ -221,7 +221,8 @@ def test_tui_starts_on_a_terminal_and_quits(tmp_path):
         env={**os.environ, "XDG_STATE_HOME": str(tmp_path / "state")},
     )
     assert outcome.returncode == 0, outcome.screen[-2000:]
-    assert "Quit" in outcome.screen and "idle" in outcome.screen
+    # The help line starts with the run key and ends with the key map key.
+    assert "Run" in outcome.screen and "Keybindings" in outcome.screen and "idle" in outcome.screen
 
 
 def test_max_rows_reaches_the_tui(tmp_path):

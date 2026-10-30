@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import builtins
 import gc
+import inspect
 
 import pyarrow as pa
 import pytest
@@ -65,6 +66,31 @@ def benchmark(jvm):
 def bulk(jvm):
     with ladybug4j.Database(BULK_DB) as database:
         yield database
+
+
+@pytest.mark.parametrize(
+    ("method", "signature"),
+    [
+        (ladybug4j.Database.__init__, "(self, path, *, threads=None, codegen=None)"),
+        (ladybug4j.Database.memory_status, "(self)"),
+        (ladybug4j.Database.catalog, "(self)"),
+        (ladybug4j.Database.completions, "(self, text, cursor)"),
+        (ladybug4j.Connection.execute, "(self, query, parameters=None, *, profile=False)"),
+        (ladybug4j.Connection.explain, "(self, query, codegen=False)"),
+        (ladybug4j.Connection.interrupt, "(self)"),
+        (ladybug4j.QueryResult.get_column_names, "(self)"),
+        (ladybug4j.QueryResult.get_as_arrow, "(self, chunk_size=None)"),
+        (ladybug4j.QueryResult.get_as_df, "(self)"),
+        (ladybug4j.QueryResult.get_as_pl, "(self)"),
+        (ladybug4j.QueryResult.read_next_batch, "(self)"),
+        (ladybug4j.QueryResult.get_profile, "(self)"),
+        (ladybug4j.QueryResult.close, "(self)"),
+    ],
+    ids=lambda value: getattr(value, "__qualname__", None),
+)
+def test_the_upstream_shaped_methods(method, signature):
+    parameters = inspect.signature(method).parameters.values()
+    assert str(inspect.Signature([parameter.replace(annotation=inspect.Parameter.empty) for parameter in parameters])) == signature
 
 
 def test_query_to_arrow_has_the_column_names_types_and_rows(benchmark):

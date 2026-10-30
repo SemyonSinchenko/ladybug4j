@@ -218,10 +218,12 @@ public final class MainContracts {
               + " JVM options and per-process log directory; one process memory limit, by default"
               + " 80% of the container-aware physical memory, split into the JVM heap, a fixed JVM"
               + " overhead, and the data budget of every database, checked before the JVM starts;"
-              + " Database with worker count and codegen mode options and memory_status as a"
-              + " pyarrow table, Connection with execute and interrupt (non-blocking cancel of its"
-              + " running queries from any thread), and QueryResult with get_as_arrow, get_as_df,"
-              + " get_as_pl, and batch-by-batch read_next_batch over "
+              + " Database with worker count and codegen mode options, and memory_status,"
+              + " catalog, and completions(text, cursor) as pyarrow tables, Connection with"
+              + " execute (with an opt-in profile=True), explain(query, codegen) as text, and"
+              + " interrupt (non-blocking cancel of its running queries from any thread), and"
+              + " QueryResult with get_as_arrow, get_as_df, get_as_pl, get_profile of a profiled"
+              + " result read to its end, and batch-by-batch read_next_batch over "
               + CapabilityLevel.A0.publishedName()
               + " zero-copy import of the exported result stream into pyarrow, closable from any"
               + " thread during a read; Java calls without the GIL and KeyboardInterrupt as"
@@ -247,9 +249,13 @@ public final class MainContracts {
           "Tui",
           "LBJ-python-tui",
           Set.of(StateOwnership.EXECUTION_GLOBAL),
-          "Textual TUI with a Pygments-highlighted multi-statement Cypher editor and persisted"
-              + " history, an Arrow batch results grid capped at a row limit, worker-thread"
-              + " execution with cancel, and a status bar with timing, rows, and memory");
+          "Textual TUI with a Pygments-highlighted multi-statement Cypher editor, persisted"
+              + " history, emacs-style keys, and debounced completion from Database.completions;"
+              + " a schema browser from Database.catalog; Results, Explain (plan and codegen"
+              + " report), Profile, and Memory tabs, with closing the shown result; an Arrow"
+              + " batch results grid capped at a row limit, worker-thread execution with cancel,"
+              + " a status bar with timing, rows, and memory, a context help line, and a key"
+              + " map");
 
   private MainContracts() {}
 

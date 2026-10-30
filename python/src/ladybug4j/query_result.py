@@ -4,15 +4,17 @@ from __future__ import annotations
 
 import re
 import threading
+import time
 import weakref
 
 import pyarrow as pa
 
-from . import _bridge, _interrupt, _jvm
+from . import _bridge, _interrupt, _jvm, _stream
 from .errors import Ladybug4jError, error_for
 
 _CODE = re.compile(r"LBJ-[a-z0-9]+(?:-[a-z0-9]+)*")
 _WHOLE = "WHOLE"
+PROFILE_RETRY_SECONDS = 0.01
 _BATCHES = "BATCHES"
 
 
@@ -29,7 +31,12 @@ class QueryResult:
     """
 
     def __init__(
-        self, connection: object, session: _bridge.Session, handle: int, reader: pa.RecordBatchReader
+        self,
+        connection: object,
+        session: _bridge.Session,
+        handle: int,
+        reader: pa.RecordBatchReader,
+        want_profile: bool = False,
     ) -> None:
         # Keeps the connection, and with it the database's reference to this result, alive, so
         # closing the database closes the result even when the caller dropped the connection.
@@ -37,7 +44,7 @@ class QueryResult:
         self._lock = threading.Lock()
         self._mode: str | None = None
         self._schema = reader.schema
-        self._state = _ResultState(session, handle, reader)
+        self._state = _ResultState(session, handle, reader, want_profile)
         # Releases the stream and the handle if the result is dropped without close; it never
         # waits on the JVM, because closing an exported handle only removes it.
         self._finalizer = weakref.finalize(self, self._state.close)
@@ -116,9 +123,35 @@ class QueryResult:
             self.close()
             raise
         if batch is None:
-            state.ended = True
+            state.end()
             self.close()
         return batch
+
+    def get_profile(self) -> pa.Table:
+        """The query's execution profile, for a result of ``execute(query, profile=True)`` that
+        was read to its end; also after the result closed.
+
+        The table has the columns ``pipeline``, ``operator``, ``operator_name``, ``metric``,
+        and ``value``. Each pipeline has its own rows, with operator ``-1``: ``wall_nanos``,
+        ``cpu_nanos``, ``workers``, and ``memory_high_water_bytes``; then each of its operators
+        has one row per metric, such as ``time_nanos`` and ``output_rows``. Raises
+        ``LBJ-python-profile-unavailable`` when the profile was not requested, the result was
+        not read to its end, or the engine did not provide it.
+        """
+        state = self._state
+        if not state.want_profile:
+            raise Ladybug4jError(
+                "LBJ-python-profile-unavailable",
+                "the profile was not requested; execute the query with profile=True",
+            )
+        if state.profile is not None:
+            return state.profile
+        if state.profile_failure is not None:
+            raise Ladybug4jError("LBJ-python-profile-unavailable", state.profile_failure)
+        raise Ladybug4jError(
+            "LBJ-python-profile-unavailable",
+            "the result was not read to its end, so the query has no profile",
+        )
 
     def _consume(self, mode: str) -> None:
         with self._lock:
@@ -151,11 +184,16 @@ class _ResultState:
     the read lock is held, so it is closed exactly once.
     """
 
-    def __init__(self, session: _bridge.Session, handle: int, reader: pa.RecordBatchReader) -> None:
+    def __init__(
+        self, session: _bridge.Session, handle: int, reader: pa.RecordBatchReader, want_profile: bool = False
+    ) -> None:
         self.session = session
         self.handle = handle
         self.reader = reader
         self.ended = False
+        self.want_profile = want_profile
+        self.profile: pa.Table | None = None
+        self.profile_failure: str | None = None
         self.closed = False
         # Set by Connection.interrupt(); Java ignores a cancel once production ended.
         self.interrupted = False
@@ -168,9 +206,35 @@ class _ResultState:
         while True:
             batch = _interrupt.call(self.read_next, self._cancel)
             if batch is None:
-                self.ended = True
+                self.end()
                 return batches
             batches.append(batch)
+
+    def end(self) -> None:
+        """Marks the stream as read to its end and, if wanted, captures the profile before the
+        result closes its handle, which drops the profile in Java."""
+        self.ended = True
+        if self.want_profile:
+            self.capture_profile()
+
+    def capture_profile(self) -> None:
+        """Imports the profile on the reading thread, never in the finalizer.
+
+        Java keeps the profile when production ends, which may follow the end of the stream
+        slightly, so ``LBJ-client-invalid-state`` is retried within a bound.
+        """
+        deadline = time.monotonic() + _interrupt.CANCEL_WAIT_SECONDS
+        while True:
+            try:
+                self.profile = _stream.import_filled(
+                    lambda address: _bridge.profile(self.session, self.handle, address)
+                ).read_all()
+                return
+            except Ladybug4jError as error:
+                if error.code != "LBJ-client-invalid-state" or time.monotonic() > deadline:
+                    self.profile_failure = f"the engine did not provide the profile: {error}"
+                    return
+            time.sleep(PROFILE_RETRY_SECONDS)
 
     def read_next(self) -> pa.RecordBatch | None:
         with self.read_lock:

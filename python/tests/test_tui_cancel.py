@@ -9,7 +9,7 @@ import pytest
 
 import ladybug4j
 from _blocking import BlockedDatabase
-from _pilot import editor, grid, run_app, run_statement, state, status, wait_until
+from _pilot import editor, grid, run_app, run_statement, side_workers_idle, state, status, wait_until
 from conftest import BENCHMARK_DB, BULK_DB, client_results
 from ladybug4j.tui.app import TuiApp
 from ladybug4j.tui.status import CANCELLED, CANCELLING, CUT, DONE, RUNNING
@@ -51,6 +51,7 @@ def test_cancel_a_running_query(blocked, tmp_path, key):
         assert status(app).startswith("cancelled after ") and " s" in status(app)
         assert app.return_code is None, "the key did not quit the TUI"
         assert grid(app).row_count == 0
+        await side_workers_idle(app, pilot)
         assert query_holders(blocked.database) == []
         blocked.release()
         await run_statement(app, pilot, BULK_QUERY)

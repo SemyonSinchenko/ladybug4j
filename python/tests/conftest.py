@@ -57,12 +57,6 @@ def client_results(database) -> tuple[int, list[str]]:
     return current[0], sorted(set(holders))
 
 
-def _import_table(fill) -> list[dict]:
-    from ladybug4j import _stream
-
-    return _stream.import_filled(fill).read_all().to_pylist()
-
-
 def memory_budget(database) -> int:
     """The memory budget of ``database``, from its memory-status table."""
     rows = database.memory_status().to_pylist()
@@ -72,24 +66,9 @@ def memory_budget(database) -> int:
 
 def profile(database, query: str) -> list[dict]:
     """Runs ``query`` on ``database`` to its end and returns the rows of its profile table."""
-    import time
-
     import ladybug4j
-    from ladybug4j import _bridge
 
-    session = database._session
-    handle = _bridge.prepare(session, query)
-    try:
-        _bridge.run(session, handle)
-        _import_table(lambda address: _bridge.export_stream(session, handle, address))
-        # The profile is kept when production ends, which may follow the last batch slightly.
-        deadline = time.monotonic() + 10
-        while True:
-            try:
-                return _import_table(lambda address: _bridge.profile(session, handle, address))
-            except ladybug4j.Ladybug4jError as error:
-                if error.code != "LBJ-client-invalid-state" or time.monotonic() > deadline:
-                    raise
-                time.sleep(0.01)
-    finally:
-        _bridge.close_result(session, handle)
+    with ladybug4j.Connection(database) as connection:
+        result = connection.execute(query, profile=True)
+        result.get_as_arrow()
+        return result.get_profile().to_pylist()

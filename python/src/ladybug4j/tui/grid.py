@@ -19,6 +19,9 @@ from textual.geometry import Size
 from textual.scroll_view import ScrollView
 from textual.strip import Strip
 
+from . import keys
+from .status import Shown
+
 MAX_COLUMN_WIDTH = 40
 WIDTH_SAMPLE_ROWS = 200
 SEPARATOR = " │ "
@@ -61,6 +64,7 @@ class ResultGrid(ScrollView, can_focus=True):
     """Column names on a pinned header line and the rows of the read batches below it; or a
     message, such as an error, instead of a result."""
 
+    BINDINGS = keys.bindings(keys.RESULTS)
     DEFAULT_CSS = """
     ResultGrid {
         height: 1fr;
@@ -82,6 +86,10 @@ class ResultGrid(ScrollView, can_focus=True):
     @property
     def row_count(self) -> int:
         return self._starts[-1]
+
+    def shown(self) -> Shown:
+        """The shown rows and batches and the bytes of their buffers."""
+        return Shown(self.row_count, len(self._batches), sum(batch.get_total_buffer_size() for batch in self._batches))
 
     def clear(self) -> None:
         """Drops the result or message and every batch."""

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from ladybug4j.tui.statements import statement_at
+from ladybug4j.tui.statements import statement_at, statement_span
 
 
 def at(marked: str) -> str | None:
@@ -56,3 +56,33 @@ def test_whitespace_and_comment_only_statements_are_nothing_to_run(marked):
 def test_non_ascii_text_keeps_code_point_offsets():
     assert at("RETURN 'ü;ß' AS s;\nRETURN '日本|' AS t;") == "RETURN '日本' AS t"
     assert at("RETURN 'ü;ß' A|S s;\nRETURN '日本' AS t;") == "RETURN 'ü;ß' AS s"
+
+
+def span(marked: str) -> str | None:
+    """The raw text of ``statement_span`` of ``marked`` with ``|`` marking the cursor."""
+    offset = marked.index("|")
+    text = marked.replace("|", "", 1)
+    found = statement_span(text, offset)
+    return None if found is None else text[found[0] : found[1]]
+
+
+@pytest.mark.parametrize(
+    ("marked", "expected"),
+    [
+        ("RETURN 1;\nMATCH (n) RET|", "\nMATCH (n) RET"),
+        ("RETURN 1;|", ""),
+        ("RET|URN 1;\nRETURN 2;", "RETURN 1"),
+        ("MATCH (n)\nWHERE n.x = 1\nRET|", "MATCH (n)\nWHERE n.x = 1\nRET"),
+        ("RETURN 'a;b' AS s; RETURN /* ; */ x|", " RETURN /* ; */ x"),
+        ("RETURN 1 // a; b\n|", "RETURN 1 // a; b\n"),
+        ("RETURN 'ü;日' AS s;\nRETURN n.fir|", "\nRETURN n.fir"),
+    ],
+)
+def test_the_raw_span_of_the_statement_being_typed(marked, expected):
+    assert span(marked) == expected
+
+
+def test_an_offset_outside_the_text_has_no_span():
+    assert statement_span("RETURN 1", 9) is None
+    assert statement_span("RETURN 1", -1) is None
+    assert statement_span("", 0) == (0, 0)

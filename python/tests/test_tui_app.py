@@ -5,12 +5,15 @@ from __future__ import annotations
 import logging
 
 import pytest
+from textual.widgets import Footer, TabbedContent
 
 import ladybug4j
 from _blocking import BlockedDatabase
 from _pilot import editor, grid, grid_lines, run_app, run_statement, state, status, wait_until
 from conftest import BENCHMARK_DB, BULK_DB, SMOKE_QUERY, SMOKE_ROWS
 from ladybug4j.tui.app import TuiApp
+from ladybug4j.tui.help import HelpLine
+from ladybug4j.tui.schema import SchemaTree
 from ladybug4j.tui.status import CUT, DONE, FAILED, IDLE, RUNNING
 
 
@@ -26,8 +29,11 @@ def test_the_start_screen(app):
         assert grid(app).row_count == 0 and grid_lines(app, 2) == ["", ""]
         assert state(app) == IDLE
         assert status(app).startswith("idle · memory ") and " / " in status(app) and "results " in status(app)
-        shown = {key: active.binding.description for key, active in app.active_bindings.items() if active.binding.show}
-        assert shown == {"ctrl+r": "Run", "escape": "Cancel", "ctrl+p": "Previous", "ctrl+n": "Next", "ctrl+q": "Quit"}
+        assert app.query_one(TabbedContent).active == "tab-results"
+        assert not app.query_one(SchemaTree).display
+        assert len(app.query(Footer)) == 0
+        line = app.query_one(HelpLine).text
+        assert line.startswith("Run: ctrl+r | Cancel: esc | Complete: ctrl+space | ") and line.endswith(" | Keybindings: f1")
 
     run_app(app, scenario)
 
