@@ -117,11 +117,19 @@ class SupportMatrixTest {
   void committedMatrixClaimsA0ForExactlyTheExportedTypes() throws IOException {
     String json = Files.readString(Path.of("../support-matrix.json"), StandardCharsets.UTF_8);
     String types = section(json, "types", "codecs");
-    assertEquals(6, countOccurrences(types, "\"level\": \"A0\""));
+    assertEquals(14, countOccurrences(types, "\"level\": \"A0\""));
     for (String exported :
         List.of(
             "\"name\": \"INT64\"",
             "\"name\": \"INT32\"",
+            "\"name\": \"INT16\"",
+            "\"name\": \"INT8\"",
+            "\"name\": \"UINT64\"",
+            "\"name\": \"UINT32\"",
+            "\"name\": \"UINT16\"",
+            "\"name\": \"UINT8\"",
+            "\"name\": \"DOUBLE\"",
+            "\"name\": \"FLOAT\"",
             "\"name\": \"DATE\"",
             "\"name\": \"BOOL\"",
             "\"name\": \"STRING\"",

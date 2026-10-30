@@ -1,41 +1,41 @@
 package io.github.semyonsinchenko.ladybug4j.main;
 
-import io.github.semyonsinchenko.ladybug4j.common.compat.InternalId;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
-import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryManager;
-import io.github.semyonsinchenko.ladybug4j.processor.CollectedTable;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalPlan;
 import io.github.semyonsinchenko.ladybug4j.processor.QueryProfile;
-import java.util.List;
+import io.github.semyonsinchenko.ladybug4j.processor.ResultBatch;
+import io.github.semyonsinchenko.ladybug4j.processor.ResultHolder;
+import io.github.semyonsinchenko.ladybug4j.processor.ResultStream;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * The flat rows of one execution with typed column accessors, and its profile.
+ * The forward-only stream of one execution's result batches, and its profile.
  *
- * <p>Native counterpart: {@code src/include/main/query_result.h}. The result owns independently
- * retained leases in its own result scope, so it stays readable after the query scope was cleaned
- * up, until {@link #close()}. Its bytes are held in the {@code CLIENT_RESULTS} pool under its own
- * holder {@code result <executionId>}, listed in the database's memory status while the result is
- * open. Cleaners are never the normal release path.
+ * <p>Native counterpart: {@code src/include/main/query_result.h}. {@link #next()} takes the next
+ * {@link ResultBatch} while the root pipeline still produces; the consumer's pace bounds the
+ * result's memory. Production's resources, such as the snapshot, the query scope, and the
+ * connection's execution slot, end with production, not with this result. Every batch taken owns
+ * independently retained buffers and stays readable after this result, its query, and its database
+ * closed, until the batch is closed. The batches' bytes are held in the {@code CLIENT_RESULTS} pool
+ * under the result's holder {@code result <executionId>}, listed in the database's memory status
+ * until this result and every batch taken from it closed. Cleaners are never the normal release
+ * path.
  *
- * <p>Lifetime: owned by the caller until closed ({@code EXECUTION_GLOBAL}); single-threaded reads.
+ * <p>Lifetime: owned by the caller until closed ({@code EXECUTION_GLOBAL}). One consumer at a time
+ * calls {@link #next()}; {@link #cancel()} and {@link #close()} may come from any thread.
  */
 public final class QueryResult implements AutoCloseable {
 
-  private final CollectedTable rows;
-  private final MemoryManager.Holder holder;
-  private final QueryProfile profile;
+  private final ResultStream stream;
+  private final ResultHolder holder;
   private final PhysicalPlan plan;
   private final long executionId;
+  private final AtomicBoolean consuming = new AtomicBoolean();
+  private final AtomicBoolean closed = new AtomicBoolean();
 
-  QueryResult(
-      CollectedTable rows,
-      MemoryManager.Holder holder,
-      QueryProfile profile,
-      PhysicalPlan plan,
-      long executionId) {
-    this.rows = rows;
+  QueryResult(ResultStream stream, ResultHolder holder, PhysicalPlan plan, long executionId) {
+    this.stream = stream;
     this.holder = holder;
-    this.profile = profile;
     this.plan = plan;
     this.executionId = executionId;
   }
@@ -45,76 +45,100 @@ public final class QueryResult implements AutoCloseable {
     return executionId;
   }
 
-  /** The number of rows. */
-  public long rowCount() {
-    return rows.rowCount();
-  }
-
   /** The number of columns. */
   public int columnCount() {
-    return rows.columnCount();
+    return stream.columnCount();
   }
 
   /** The name of column {@code column}. */
   public String columnName(int column) {
-    return plan.columnNames().get(column);
+    return stream.columnName(column);
   }
 
   /** The logical type of column {@code column}. */
   public LogicalTypeId columnType(int column) {
-    return rows.columnType(column);
-  }
-
-  /** Whether the value is null. */
-  public boolean isNull(long row, int column) {
-    return rows.isNull(row, column);
-  }
-
-  /** An integer, {@code DATE} day count, or {@code TIMESTAMP} microsecond value. */
-  public long getLong(long row, int column) {
-    return rows.getLong(row, column);
-  }
-
-  /** A {@code DOUBLE} value. */
-  public double getDouble(long row, int column) {
-    return rows.getDouble(row, column);
-  }
-
-  /** A {@code BOOL} value. */
-  public boolean getBoolean(long row, int column) {
-    return rows.getBoolean(row, column);
-  }
-
-  /** A {@code STRING} value. */
-  public String getString(long row, int column) {
-    return rows.getString(row, column);
-  }
-
-  /** An {@code INTERNAL_ID} value. */
-  public InternalId getInternalId(long row, int column) {
-    return rows.getInternalId(row, column);
-  }
-
-  /** The execution profile. */
-  public QueryProfile profile() {
-    return profile;
-  }
-
-  /** The profile rendered next to the physical plan's operators. */
-  public String renderProfile() {
-    return profile.render(plan);
+    return stream.columnType(column);
   }
 
   /**
-   * Publishes the rows' buffers for an Arrow export: per worker table that has rows, every column's
-   * form and one publication retain per buffer. Each retain keeps its bytes alive and held under
-   * this result's {@code CLIENT_RESULTS} holder, also after {@link #close()}, until the caller
-   * closes it exactly once; the published segments are readable only until this result closes.
+   * The next result batch in hand-off order, or {@code null} once every batch was taken; the caller
+   * owns it until it closes it. Waits at most until the query deadline while production runs.
    *
-   * @throws IllegalStateException if the result has closed
+   * @throws io.github.semyonsinchenko.ladybug4j.processor.QueryExecutionException the execution's
+   *     first failure, also on every later call; {@code LBJ-processor-execution-timeout} once the
+   *     query deadline passed while production runs
+   * @throws IllegalStateException for a call concurrent with another {@code next()}, or after
+   *     {@link #close()}
    */
-  public List<CollectedTable.PublishedTable> publish() {
-    return rows.publish();
+  public ResultBatch next() {
+    if (closed.get()) {
+      throw new IllegalStateException("query result is closed");
+    }
+    if (!consuming.compareAndSet(false, true)) {
+      throw new IllegalStateException("query result has one consumer; next() is already running");
+    }
+    try {
+      return stream.next();
+    } finally {
+      consuming.set(false);
+    }
+  }
+
+  /**
+   * The execution profile.
+   *
+   * @throws IllegalStateException until production ended
+   */
+  public QueryProfile profile() {
+    return stream.profile();
+  }
+
+  /**
+   * The profile rendered next to the physical plan's operators.
+   *
+   * @throws IllegalStateException until production ended
+   */
+  public String renderProfile() {
+    return stream.profile().render(plan);
+  }
+
+  /** Whether production ended, by any outcome, and released its resources. */
+  public boolean productionEnded() {
+    return stream.productionEnded();
+  }
+
+  /** Whether production ended after publishing every batch. */
+  public boolean productionSucceeded() {
+    return stream.productionSucceeded();
+  }
+
+  /**
+   * Runs {@code callback} once production ended, on the thread that ended it, or at once if it
+   * already did. The callback must not wait or throw.
+   */
+  public void whenProductionEnded(Runnable callback) {
+    stream.whenProductionEnded(callback);
+  }
+
+  /**
+   * Waits up to {@code timeoutNanos} for production to end; returns whether it did. Never cancels.
+   */
+  public boolean awaitProductionEnded(long timeoutNanos) {
+    return stream.awaitProductionEnded(timeoutNanos);
+  }
+
+  /** Cancels production if it runs, without waiting; batches already taken stay valid. */
+  public void cancel() {
+    stream.cancel();
+  }
+
+  /**
+   * The holder of this result's memory, for an in-process consumer such as an Arrow export: it
+   * reserves the export's own buffers and holds one token per consumer. Callers take a token before
+   * relying on it outliving this result.
+   */
+  public ResultHolder holder() {
+    return holder;
   }
 
   /**
@@ -122,21 +146,40 @@ public final class QueryResult implements AutoCloseable {
    * own schedule: {@link Database#close()} does not report it as a leak.
    */
   public void markLiveExport() {
-    holder.markLiveExport();
+    holder.governor().holder().markLiveExport();
   }
 
-  /** Releases the rows exactly once, then closes the result's holder; idempotent. */
-  @Override
-  public void close() {
-    try {
-      rows.close();
-    } finally {
-      holder.close();
+  /**
+   * Lets go without waiting: cancels production if it runs, releases every untaken batch now or
+   * when production ends, and releases this result's holder token. Idempotent; callable from an
+   * Arrow release callback.
+   */
+  public void detach() {
+    if (closed.compareAndSet(false, true)) {
+      try {
+        stream.detach();
+      } finally {
+        holder.release();
+      }
     }
   }
 
-  /** The rows; for tests in this package. */
-  CollectedTable rows() {
-    return rows;
+  /**
+   * Cancels production if it runs, releases every untaken batch, waits up to the join timeout for
+   * production to end, and releases this result's holder token; idempotent. Batches already taken
+   * stay valid until closed.
+   *
+   * @throws io.github.semyonsinchenko.ladybug4j.processor.ExecutionTimeoutException if production
+   *     did not end within the join timeout; it then releases its state itself
+   */
+  @Override
+  public void close() {
+    if (closed.compareAndSet(false, true)) {
+      try {
+        stream.close();
+      } finally {
+        holder.release();
+      }
+    }
   }
 }

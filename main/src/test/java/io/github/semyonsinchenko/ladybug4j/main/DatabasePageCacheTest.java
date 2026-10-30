@@ -48,7 +48,7 @@ class DatabasePageCacheTest {
   }
 
   /** Every row rendered as text, in result order. */
-  private static List<String> rows(QueryResult result) {
+  private static List<String> rows(QueryResults.Rows result) {
     List<String> rows = new ArrayList<>();
     for (long row = 0; row < result.rowCount(); row++) {
       StringBuilder line = new StringBuilder();
@@ -72,7 +72,7 @@ class DatabasePageCacheTest {
   }
 
   private static List<String> run(Connection connection, String query) {
-    try (QueryResult result = connection.query(query)) {
+    try (QueryResults.Rows result = QueryResults.materialize(connection.query(query))) {
       return rows(result);
     }
   }
@@ -174,7 +174,8 @@ class DatabasePageCacheTest {
                 long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(40);
                 try {
                   while (System.nanoTime() < deadline) {
-                    try (QueryResult ignored = connection.execute(statement)) {
+                    try (QueryResults.Rows ignored =
+                        QueryResults.materialize(connection.execute(statement))) {
                       // Completed before the interrupt landed; try again.
                     } catch (QueryExecutionException failure) {
                       return failure;
@@ -194,7 +195,7 @@ class DatabasePageCacheTest {
       assertEquals(0, database.pageCacheStatus().outstandingPins());
       database.pageCache().evict(MemoryPool.PAGE_CACHE, Long.MAX_VALUE);
       assertEquals(0, database.pageCacheStatus().residentFrames(), "every page stays evictable");
-      try (QueryResult result = connection.execute(statement)) {
+      try (QueryResults.Rows result = QueryResults.materialize(connection.execute(statement))) {
         assertEquals(131_080, result.rowCount());
       }
       assertEquals(0, database.pageCacheStatus().outstandingPins());
@@ -270,9 +271,9 @@ class DatabasePageCacheTest {
     List<Database> databases = new ArrayList<>();
     try {
       for (Fixture fixture : fixtures) {
-        // A 6 MiB budget leaves a PAGE_CACHE share of 2.4 MiB, and concurrent executions press
-        // on the rest.
-        databases.add(Database.open(fixture.path(), options(1, 6 * MIB)));
+        // A 4.5 MiB budget leaves a PAGE_CACHE share of 1.8 MiB; the three executions' floors and
+        // their streamed result batches press on the rest.
+        databases.add(Database.open(fixture.path(), options(1, 9 * MIB / 2)));
       }
       List<Future<?>> work = new ArrayList<>();
       for (int f = 0; f < fixtures.size(); f++) {

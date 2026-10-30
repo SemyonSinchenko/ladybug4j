@@ -39,7 +39,7 @@ class PipelineRuntimeTest {
 
   /** Runs every pipeline like {@link QueryProcessor}, for plans rooted at a test sink. */
   private static void runAll(PhysicalPlan plan, ExecutionContext context, TaskScheduler scheduler) {
-    context.start(plan);
+    context.start(plan, null);
     try {
       for (Pipeline pipeline : plan.pipelines()) {
         new Task(plan, pipeline, context).run(scheduler);
@@ -66,11 +66,9 @@ class PipelineRuntimeTest {
   private List<List<Object>> collect(PhysicalPlan plan, ExecutionOptions options) {
     try (TaskScheduler scheduler = TaskScheduler.create(options.maxThreads())) {
       MemoryScope scope = MemoryScope.create("test-query", ScopeRole.QUERY);
-      CollectedTable table;
+      ResultBatches.Drained table;
       try {
-        table =
-            new QueryProcessor(scheduler)
-                .execute(plan, TestPlans.context(governor, scope, options));
+        table = ResultBatches.execute(scheduler, plan, TestPlans.context(governor, scope, options));
       } finally {
         scope.close();
       }
@@ -225,9 +223,10 @@ class PipelineRuntimeTest {
           assertThrows(
               QueryExecutionException.class,
               () ->
-                  new QueryProcessor(scheduler)
-                      .execute(
-                          plan, TestPlans.context(local, scope, ExecutionOptions.withThreads(4))));
+                  ResultBatches.execute(
+                      scheduler,
+                      plan,
+                      TestPlans.context(local, scope, ExecutionOptions.withThreads(4))));
       scope.close();
       assertEquals(QueryExecutionException.FAILED, failure.diagnosticId());
       assertEquals(1, failure.operatorId());
@@ -257,7 +256,7 @@ class PipelineRuntimeTest {
           CompletableFuture.supplyAsync(
               () -> {
                 try {
-                  new QueryProcessor(scheduler).execute(plan, context).close();
+                  ResultBatches.execute(scheduler, plan, context).close();
                   return null;
                 } catch (RuntimeException failure) {
                   return failure;
@@ -294,8 +293,7 @@ class PipelineRuntimeTest {
           assertThrows(
               ExecutionTimeoutException.class,
               () ->
-                  new QueryProcessor(scheduler)
-                      .execute(plan, TestPlans.context(local, scope, options)));
+                  ResultBatches.execute(scheduler, plan, TestPlans.context(local, scope, options)));
       assertTrue(
           System.nanoTime() - start < TimeUnit.MILLISECONDS.toNanos(1_500), "not waited for");
       assertEquals(ExecutionTimeoutException.TIMED_OUT, timeout.diagnosticId());
@@ -327,9 +325,7 @@ class PipelineRuntimeTest {
       MemoryScope scope = MemoryScope.create("abandoned-query", ScopeRole.QUERY);
       assertThrows(
           ExecutionTimeoutException.class,
-          () ->
-              new QueryProcessor(scheduler)
-                  .execute(plan, TestPlans.context(local, scope, options)));
+          () -> ResultBatches.execute(scheduler, plan, TestPlans.context(local, scope, options)));
       assertTrue(blocking.released.await(10, TimeUnit.SECONDS));
       assertFalse(blocking.interrupted.get(), "the abandoned worker was interrupted");
       long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
@@ -360,7 +356,7 @@ class PipelineRuntimeTest {
         CompletableFuture.supplyAsync(
             () -> {
               try {
-                new QueryProcessor(scheduler).execute(plan, context).close();
+                ResultBatches.execute(scheduler, plan, context).close();
                 return null;
               } catch (Throwable t) {
                 return t;

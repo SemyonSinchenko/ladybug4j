@@ -155,7 +155,7 @@ These rules are mandatory, including in prototype code.
 - A batch/chunk closes its leases exactly once.
 - Generated stages borrow input/output buffers. They do not close, retain indefinitely, or own them.
 - A task must retain every buffer before publishing work to another thread.
-- A client result owns independently retained leases and remains valid after query-scope cleanup until `QueryResult.close()`.
+- A client result is a stream whose production lives until it ends or is closed; every batch taken from it owns independently retained leases and remains valid after query-scope, stream, and database cleanup until the batch is closed or its Arrow array is released.
 - Cleaner support may log leaked client results, but cleaners/finalizers are never the normal release path.
 
 ### Arrow, FFM, and mapped storage

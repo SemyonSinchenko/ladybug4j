@@ -5,25 +5,25 @@ import io.github.semyonsinchenko.ladybug4j.binder.BoundStatement;
 import io.github.semyonsinchenko.ladybug4j.codegen.StatementStages;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
-import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryManager;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryPool;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
+import io.github.semyonsinchenko.ladybug4j.main.client.ArrowExport;
 import io.github.semyonsinchenko.ladybug4j.optimizer.Optimizer;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics;
 import io.github.semyonsinchenko.ladybug4j.parser.Parser;
 import io.github.semyonsinchenko.ladybug4j.parser.Statement;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalPlan;
 import io.github.semyonsinchenko.ladybug4j.planner.Planner;
-import io.github.semyonsinchenko.ladybug4j.processor.CollectedTable;
 import io.github.semyonsinchenko.ladybug4j.processor.ExecutionContext;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalMapper;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalPlan;
 import io.github.semyonsinchenko.ladybug4j.processor.QueryExecutionException;
 import io.github.semyonsinchenko.ladybug4j.processor.QueryProcessor;
-import io.github.semyonsinchenko.ladybug4j.processor.QueryProfile;
+import io.github.semyonsinchenko.ladybug4j.processor.ResultHolder;
+import io.github.semyonsinchenko.ladybug4j.processor.ResultStream;
 import io.github.semyonsinchenko.ladybug4j.processor.StageBindings;
 import io.github.semyonsinchenko.ladybug4j.transaction.ReadOnlyTransaction;
 import java.util.List;
@@ -42,7 +42,8 @@ import java.util.concurrent.atomic.AtomicReference;
  * running execution, which then fails with the stable cancellation diagnostic.
  *
  * <p>Lifetime: one session ({@code EXECUTION_GLOBAL}); it borrows its database. Executions run one
- * at a time per connection; a concurrent second execution is rejected.
+ * at a time per connection, from {@link #execute} until their production ended; a concurrent second
+ * execution is rejected.
  */
 public final class Connection implements AutoCloseable {
 
@@ -59,8 +60,9 @@ public final class Connection implements AutoCloseable {
    * Prepares {@code query}: a single read-only statement.
    *
    * @throws io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException with the
-   *     stable diagnostic of a deferred operator (for example {@code LBJ-processor-hash-join}) or
-   *     of any earlier unsupported stage
+   *     stable diagnostic of a deferred operator (for example {@code LBJ-processor-hash-join}), of
+   *     any earlier unsupported stage, or {@code LBJ-main-arrow-export-type} for a result column
+   *     whose logical type has no Arrow export mapping
    * @throws QueryExecutionException with {@link QueryExecutionException#CANCELLED} when the calling
    *     thread is interrupted while preparation reads pages; the interrupt status stays set
    */
@@ -88,6 +90,7 @@ public final class Connection implements AutoCloseable {
               .plan();
       phases.begin(PreparePhaseEvent.Phase.MAP);
       PhysicalPlan physical = PhysicalMapper.map(plan, database.storage());
+      ArrowExport.requireExportable(physical.columnNames(), physical.columnTypes());
       phases.begin(PreparePhaseEvent.Phase.CODEGEN);
       StatementStages stages = database.codegen().prepare(physical);
       phases.end(false);
@@ -111,6 +114,7 @@ public final class Connection implements AutoCloseable {
   /** A statement over an already mapped plan, with this database's code generation state. */
   PreparedStatement prepare(String query, PhysicalPlan physical) {
     requireOpen();
+    ArrowExport.requireExportable(physical.columnNames(), physical.columnTypes());
     return new PreparedStatement(
         database.nextStatementId(), query, physical, database.codegen().prepare(physical));
   }
@@ -121,24 +125,28 @@ public final class Connection implements AutoCloseable {
   }
 
   /**
-   * Executes {@code statement} in a fresh read-only transaction and query scope, both closed before
-   * returning; the result owns its rows until closed. A connection runs one execution at a time.
-   * The statement's region bindings are read once, after the connection claimed the execution and
-   * before the snapshot is acquired; in tiered mode that is where a statement reaching its
-   * threshold compiles. A rejected concurrent call does not count as an execution.
+   * Executes {@code statement} in a fresh read-only transaction and query scope and returns its
+   * forward-only result once the first batch is ready, the stream ended, or the execution failed,
+   * bounded by the query timeout. Pipelines the root depends on run on the calling thread; the root
+   * pipeline streams its batches while the caller reads them. A connection runs one execution at a
+   * time, and its slot stays claimed until production ended, which may be before the result was
+   * read to its end. The statement's region bindings are read once, after the connection claimed
+   * the execution and before the snapshot is acquired; in tiered mode that is where a statement
+   * reaching its threshold compiles. A rejected concurrent call does not count as an execution.
    *
    * <p>Before anything runs, the query's governor is created as an {@code EXECUTION} child of the
    * database budget named {@code query <executionId>}, and reserves its minimum of one worker
-   * credit chunk per worker, waiting up to the memory wait timeout. The governor closes after the
-   * query scope; a successful result's bytes then move, without waiting, to the {@code
-   * CLIENT_RESULTS} holder {@code result <executionId>} and stay there until the result closes. A
-   * failed or cancelled execution creates no result holder.
+   * credit chunk per worker, waiting up to the memory wait timeout. The result's batches are
+   * reserved from the start under the {@code CLIENT_RESULTS} holder {@code result <executionId>},
+   * never under the query's governor. Production's end closes the query scope, the transaction, and
+   * the governor; the result holder closes once the result and every batch taken from it closed. A
+   * failed or cancelled execution leaves no result holder.
    *
    * @throws io.github.semyonsinchenko.ladybug4j.processor.QueryExecutionException for a failure or
-   *     cancellation, with no partial result; a leak reported by the query scope's closure is
-   *     attached to it as suppressed rather than replacing it. A query that cannot obtain its
-   *     minimum memory fails with {@link QueryExecutionException#MEMORY_LIMIT} before any operator
-   *     runs
+   *     cancellation before the first batch, with no result; a leak reported by the query scope's
+   *     closure is attached to it as suppressed rather than replacing it. A query that cannot
+   *     obtain its minimum memory fails with {@link QueryExecutionException#MEMORY_LIMIT} before
+   *     any operator runs
    * @throws IllegalStateException if this connection is already executing a statement
    */
   public QueryResult execute(PreparedStatement statement) {
@@ -147,97 +155,109 @@ public final class Connection implements AutoCloseable {
     if (!executing.compareAndSet(false, true)) {
       throw new IllegalStateException("connection is already executing a statement");
     }
+    StreamingExecution execution;
+    ResultHolder results;
+    long executionId;
     try {
-      return executeExclusive(statement);
-    } finally {
-      executing.set(false);
-    }
-  }
-
-  /**
-   * {@link #execute} once this connection has claimed its single execution slot. After a success
-   * the governor closes, the result's bytes move from the query holder to {@code result
-   * <executionId>} in {@code CLIENT_RESULTS}, and only then is the governor counted closed, so
-   * {@link Database#close()} never closes the budget between the two.
-   */
-  private QueryResult executeExclusive(PreparedStatement statement) {
-    QueryEvent event = new QueryEvent();
-    event.begin();
-    StageBindings bindings = statement.stages().bindingsForExecution();
-    long executionId = database.nextExecutionId();
-    database.governorOpened();
-    MemoryGovernor governor;
-    try {
-      governor = admitQuery(executionId);
-    } catch (RuntimeException | Error admissionFailure) {
-      database.governorClosed();
-      throw admissionFailure;
-    }
-    Executed executed;
-    try {
-      executed = executeAdmitted(statement, event, bindings, executionId, governor);
+      QueryEvent event = new QueryEvent();
+      event.begin();
+      StageBindings bindings = statement.stages().bindingsForExecution();
+      executionId = database.nextExecutionId();
+      database.governorOpened();
+      MemoryGovernor governor;
+      try {
+        governor = admitQuery(executionId);
+      } catch (RuntimeException | Error admissionFailure) {
+        database.governorClosed();
+        throw admissionFailure;
+      }
+      try {
+        results = openResults(executionId);
+      } catch (RuntimeException | Error openFailure) {
+        governor.close();
+        database.governorClosed();
+        throw openFailure;
+      }
+      try {
+        execution = open(statement, event, bindings, executionId, governor);
+      } catch (RuntimeException | Error openFailure) {
+        governor.close();
+        database.governorClosed();
+        try {
+          results.release();
+        } catch (RuntimeException releaseFailure) {
+          openFailure.addSuppressed(releaseFailure);
+        }
+        throw openFailure;
+      }
     } catch (RuntimeException | Error failure) {
-      governor.close();
-      database.governorClosed();
+      executing.set(false);
       throw failure;
     }
-    try {
-      governor.close();
-      MemoryManager.Holder holder =
-          moveToClientResults(database.memory(), governor.holder(), executed.rows(), executionId);
-      return new QueryResult(
-          executed.rows(), holder, executed.profile(), statement.plan(), executionId);
-    } finally {
-      database.governorClosed();
+    ExecutionContext context = execution.context();
+    running.set(context);
+    // Pairs with close(): it writes closed and then reads running, while this writes running and
+    // then reads closed, so a close racing this start is observed by at least one side.
+    if (closed) {
+      context.cancel();
     }
-  }
-
-  /** The successful rows of one execution and its profile. */
-  private record Executed(CollectedTable rows, QueryProfile profile) {}
-
-  /**
-   * Moves the closed query holder's bytes to {@code CLIENT_RESULTS} as {@code result
-   * <executionId>}. No other thread can release them meanwhile: the workers are joined, the query
-   * scope closed without a leak, and the rows are not yet returned. So the holder's bytes are
-   * exactly the rows' retained bytes; a mismatch closes the rows and fails deterministically
-   * instead of misattributing bytes.
-   *
-   * @throws IllegalStateException if the holder's bytes differ from the rows' retained bytes
-   */
-  static MemoryManager.Holder moveToClientResults(
-      MemoryManager memory, MemoryManager.Holder holder, CollectedTable rows, long executionId) {
     try {
-      long held = holder.bytes();
-      long retained = rows.retainedBytes();
-      if (held != retained) {
-        throw new IllegalStateException(
-            "query "
-                + executionId
-                + " holder holds "
-                + held
-                + " bytes but its result retains "
-                + retained
-                + "; the result is closed rather than misattributed");
-      }
-      memory.moveToPool(holder, MemoryPool.CLIENT_RESULTS, "result " + executionId);
-      return holder;
+      database.executionStarted(context);
+    } catch (RuntimeException closedDatabase) {
+      RuntimeException failure = execution.productionEnded(closedDatabase);
+      releaseQuietly(results, failure);
+      throw failure;
+    }
+    ResultStream stream =
+        new QueryProcessor(database.scheduler())
+            .start(statement.plan(), context, results, execution);
+    QueryResult result = new QueryResult(stream, results, statement.plan(), executionId);
+    try {
+      stream.awaitFirst();
     } catch (RuntimeException | Error failure) {
       try {
-        rows.close();
-      } catch (RuntimeException | Error closeFailure) {
-        failure.addSuppressed(closeFailure);
+        result.close();
+      } catch (RuntimeException closeFailure) {
+        if (closeFailure != failure) {
+          failure.addSuppressed(closeFailure);
+        }
       }
       throw failure;
     }
+    return result;
   }
 
-  private Executed executeAdmitted(
+  /**
+   * The result's {@code CLIENT_RESULTS} holder {@code result <executionId>}, limited by the
+   * per-query limit, with no floor.
+   */
+  private ResultHolder openResults(long executionId) {
+    MemoryGovernor resultGovernor;
+    try {
+      resultGovernor =
+          MemoryGovernor.child(
+              database.memory(),
+              MemoryPool.CLIENT_RESULTS,
+              "result " + executionId,
+              database.memory().queryLimitBytes(),
+              0,
+              new MemoryMetrics());
+    } catch (RuntimeException admissionFailure) {
+      throw QueryExecutionException.failed(
+          admissionFailure, QueryExecutionException.NO_OPERATOR, -1);
+    }
+    return ResultHolder.create(resultGovernor, "query-result-" + executionId);
+  }
+
+  /** Opens the transaction and the query scope; on failure nothing stays open but the governor. */
+  private StreamingExecution open(
       PreparedStatement statement,
       QueryEvent event,
       StageBindings bindings,
       long executionId,
       MemoryGovernor governor) {
-    try (ReadOnlyTransaction transaction = ReadOnlyTransaction.open(database.file())) {
+    ReadOnlyTransaction transaction = ReadOnlyTransaction.open(database.file());
+    try {
       MemoryScope queryScope = MemoryScope.create("query", ScopeRole.QUERY);
       ExecutionContext context =
           ExecutionContext.create(
@@ -247,34 +267,30 @@ public final class Connection implements AutoCloseable {
               database.options().execution(),
               bindings,
               executionId);
-      Throwable failure = null;
-      CollectedTable rows = null;
-      running.set(context);
-      // Pairs with close(): it writes closed and then reads running, while this writes running and
-      // then reads closed, so a close racing this start is observed by at least one side.
-      if (closed) {
-        context.cancel();
-      }
+      return new StreamingExecution(
+          database, this, statement, event, transaction, queryScope, governor, context);
+    } catch (RuntimeException | Error failure) {
       try {
-        database.executionStarted(context);
-        rows = new QueryProcessor(database.scheduler()).execute(statement.plan(), context);
-      } catch (RuntimeException | Error executionFailure) {
-        failure = executionFailure;
-      } finally {
-        database.executionFinished(context);
-        running.set(null);
+        transaction.close();
+      } catch (RuntimeException closeFailure) {
+        failure.addSuppressed(closeFailure);
       }
-      failure = closeQueryScope(queryScope, failure, rows);
-      commitQueryEvent(
-          event, statement, context, governor.metrics(), failure == null ? rows : null);
-      if (failure instanceof RuntimeException runtime) {
-        throw runtime;
-      }
-      if (failure instanceof Error error) {
-        throw error;
-      }
-      return new Executed(rows, context.profile());
+      throw failure;
     }
+  }
+
+  private static void releaseQuietly(ResultHolder results, RuntimeException failure) {
+    try {
+      results.release();
+    } catch (RuntimeException releaseFailure) {
+      failure.addSuppressed(releaseFailure);
+    }
+  }
+
+  /** Production of {@code context} ended: the slot is free for the next execution. */
+  void executionEnded(ExecutionContext context) {
+    running.compareAndSet(context, null);
+    executing.set(false);
   }
 
   /**
@@ -302,66 +318,6 @@ public final class Connection implements AutoCloseable {
       throw QueryExecutionException.failed(
           admissionFailure, QueryExecutionException.NO_OPERATOR, -1);
     }
-  }
-
-  /** Commits the execution's query event; {@code rows} is null for a failed execution. */
-  private static void commitQueryEvent(
-      QueryEvent event,
-      PreparedStatement statement,
-      ExecutionContext context,
-      MemoryMetrics metrics,
-      CollectedTable rows) {
-    event.end();
-    if (!event.shouldCommit()) {
-      return;
-    }
-    QueryProfile profile = context.profile();
-    int pipelines = statement.plan().pipelines().size();
-    int workers = 0;
-    for (int pipeline = 0; profile != null && pipeline < pipelines; pipeline++) {
-      workers = Math.max(workers, profile.pipelineWorkers(pipeline));
-    }
-    MemoryMetrics.Snapshot memory = metrics.snapshot();
-    event.executionId = context.executionId();
-    event.statementId = statement.statementId();
-    event.workers = workers;
-    event.pipelines = pipelines;
-    event.rows = rows == null ? 0 : rows.rowCount();
-    event.memoryHighWaterBytes = memory.highWaterBytes();
-    event.copiedDecodeBytes = memory.decodedCopyBytes();
-    event.copiedCompactBytes = memory.compactedBytes();
-    event.copiedInteropBytes = memory.interopCopyBytes();
-    event.copiedSpillBytes = memory.spillCopyBytes();
-    event.copiedGrowBytes = memory.growCopyBytes();
-    event.copiedResultBytes = memory.resultCopyBytes();
-    event.failed = rows == null;
-    event.commit();
-  }
-
-  /**
-   * Closes the query scope after an execution and returns what {@link #execute} must throw, or
-   * null. A scope failure, such as the leak report of a worker abandoned after a join timeout,
-   * never replaces the execution's failure: it is attached as suppressed. After a success it
-   * becomes the failure, and the rows are closed so no result escapes.
-   */
-  static Throwable closeQueryScope(MemoryScope queryScope, Throwable failure, CollectedTable rows) {
-    try {
-      queryScope.close();
-    } catch (RuntimeException | Error closeFailure) {
-      if (failure != null) {
-        failure.addSuppressed(closeFailure);
-        return failure;
-      }
-      if (rows != null) {
-        try {
-          rows.close();
-        } catch (RuntimeException | Error rowsFailure) {
-          closeFailure.addSuppressed(rowsFailure);
-        }
-      }
-      return closeFailure;
-    }
-    return failure;
   }
 
   /** Cancels the running execution, if any; callable from any thread. */

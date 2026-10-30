@@ -186,8 +186,8 @@ public final class ProcessorContracts {
           "QueryProcessor",
           "LBJ-processor-query-processor",
           Set.of(StateOwnership.EXECUTION_GLOBAL),
-          "serial dependency-ordered pipeline execution, result transfer at success, shared-state"
-              + " cleanup on every path");
+          "serial dependency-ordered pipelines below the root on the caller, then a streamed root"
+              + " pipeline; shared-state cleanup on every path by the thread that ends production");
 
   /** ExecutionOptions. */
   public static final SupportEntry EXECUTION_OPTIONS =
@@ -271,14 +271,37 @@ public final class ProcessorContracts {
               + " and string-path rows, region code generation status and compile time,"
               + " cancellation checks; per-pipeline wall and CPU time and memory high-water");
 
-  /** CollectedTable. */
-  public static final SupportEntry COLLECTED_TABLE =
+  /** ResultBatch. */
+  public static final SupportEntry RESULT_BATCH =
       implemented(
           "processor",
-          "CollectedTable",
-          "LBJ-processor-collected-table",
+          "ResultBatch",
+          "LBJ-processor-result-batch",
           Set.of(StateOwnership.EXECUTION_GLOBAL),
-          "flat result rows in a RESULT scope with typed column accessors; readable until closed");
+          "at most 16,384 flat result rows owning their own buffers, string offsets from zero, with"
+              + " typed column accessors; readable after its stream and database closed, until"
+              + " closed");
+
+  /** ResultHolder. */
+  public static final SupportEntry RESULT_HOLDER =
+      implemented(
+          "processor",
+          "ResultHolder",
+          "LBJ-processor-result-holder",
+          Set.of(StateOwnership.EXECUTION_GLOBAL),
+          "a result's governor and RESULT scope, closed by the last of its production, batch, and"
+              + " consumer tokens");
+
+  /** ResultStream. */
+  public static final SupportEntry RESULT_STREAM =
+      implemented(
+          "processor",
+          "ResultStream",
+          "LBJ-processor-result-stream",
+          Set.of(StateOwnership.EXECUTION_GLOBAL),
+          "forward-only single-consumer stream of result batches through a bounded hand-off with"
+              + " parked workers, waits bounded by the query deadline during production,"
+              + " first-error end, and cancelling close bounded by the join timeout");
 
   /** QueryExecutionException. */
   public static final SupportEntry QUERY_EXECUTION_EXCEPTION =
@@ -559,7 +582,9 @@ public final class ProcessorContracts {
         SINK,
         OPERATOR_PROFILE,
         QUERY_PROFILE,
-        COLLECTED_TABLE,
+        RESULT_BATCH,
+        RESULT_HOLDER,
+        RESULT_STREAM,
         QUERY_EXECUTION_EXCEPTION,
         EXECUTION_TIMEOUT_EXCEPTION,
         SCAN_NODE_TABLE,

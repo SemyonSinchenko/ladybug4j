@@ -89,7 +89,8 @@ class JfrEventsTest {
       events =
           record(
               () -> {
-                try (QueryResult result = connection.query(SCAN_EXTEND)) {
+                try (QueryResults.Rows result =
+                    QueryResults.materialize(connection.query(SCAN_EXTEND))) {
                   rows[0] = result.rowCount();
                 }
               });
@@ -193,7 +194,8 @@ class JfrEventsTest {
       events =
           record(
               () -> {
-                try (QueryResult result = connection.execute(statement)) {
+                try (QueryResults.Rows result =
+                    QueryResults.materialize(connection.execute(statement))) {
                   profile[0] = result.profile();
                 }
               });

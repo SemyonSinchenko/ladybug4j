@@ -3,6 +3,7 @@ package io.github.semyonsinchenko.ladybug4j.main.client;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -11,7 +12,7 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryPool;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryStatus;
 import io.github.semyonsinchenko.ladybug4j.main.Connection;
 import io.github.semyonsinchenko.ladybug4j.main.Database;
-import io.github.semyonsinchenko.ladybug4j.main.QueryResult;
+import io.github.semyonsinchenko.ladybug4j.main.QueryResults;
 import io.github.semyonsinchenko.ladybug4j.main.TestDatabases;
 import io.github.semyonsinchenko.ladybug4j.processor.QueryExecutionException;
 import java.io.IOException;
@@ -121,7 +122,7 @@ class ClientExportTest {
   /** The sum of {@code b.id} over the bulk table, from a direct execution. */
   private static long bulkSum(Database database) {
     try (Connection connection = database.connect();
-        QueryResult result = connection.query(BULK_QUERY)) {
+        QueryResults.Rows result = QueryResults.materialize(connection.query(BULK_QUERY))) {
       long sum = 0;
       for (long row = 0; row < result.rowCount(); row++) {
         sum += result.getLong(row, 0);
@@ -147,6 +148,17 @@ class ClientExportTest {
       }
       return new long[] {rows, sum};
     }
+  }
+
+  /** The metric values of a handle's profile, in table order. */
+  private static List<Long> profileValues(ClientSession session, long handle) {
+    ClientTable profile = ArrowStreams.table(a -> session.profile(handle, a));
+    List<Long> values = new ArrayList<>();
+    for (int row = 0; row < profile.rowCount(); row++) {
+      values.add(profile.column("value").int64(row));
+    }
+    assertFalse(values.isEmpty());
+    return values;
   }
 
   /** Every array of {@code stream}, unimported; the caller releases and closes them. */
@@ -180,7 +192,7 @@ class ClientExportTest {
       List<Long> expectedIds = new ArrayList<>();
       List<String> expectedNames = new ArrayList<>();
       try (Connection connection = database.connect();
-          QueryResult expected = connection.query(FILTER_QUERY)) {
+          QueryResults.Rows expected = QueryResults.materialize(connection.query(FILTER_QUERY))) {
         for (long row = 0; row < expected.rowCount(); row++) {
           expectedIds.add(expected.getLong(row, 0));
           expectedNames.add(expected.getString(row, 1));
@@ -194,11 +206,11 @@ class ClientExportTest {
       assertEquals(0, second.snapshot().release, "the address is untouched");
       long handle = run(session, FILTER_QUERY);
       long resultBytes = clientResultBytes(database);
+      List<Long> profileBefore;
       session.exportStream(handle, stream.memoryAddress());
       fails(
           ClientErrorCodes.INVALID_STATE,
           () -> session.exportStream(handle, second.memoryAddress()));
-      fails(ClientErrorCodes.INVALID_STATE, () -> session.profile(handle, second.memoryAddress()));
       fails(ClientErrorCodes.INVALID_STATE, () -> session.run(handle));
       assertEquals(0, second.snapshot().release, "the address is untouched");
       assertTrue(clientHolders(database).stream().anyMatch(name -> name.startsWith("result ")));
@@ -223,7 +235,9 @@ class ClientExportTest {
         assertEquals(expectedNames, lastNames);
         // Cancelling after the last batch only fails later requests.
         session.cancel(handle);
+        profileBefore = profileValues(session, handle);
       }
+      assertEquals(profileBefore, profileValues(session, handle), "the profile survives release");
       session.closeResult(handle);
       session.closeResult(prepared);
       assertEquals(List.of(), clientHolders(database));
@@ -315,7 +329,8 @@ class ClientExportTest {
       long expectedRows;
       long expectedSum = 0;
       try (Connection connection = database.connect();
-          QueryResult expected = connection.query(FACTORIZED_QUERY)) {
+          QueryResults.Rows expected =
+              QueryResults.materialize(connection.query(FACTORIZED_QUERY))) {
         expectedRows = expected.rowCount();
         for (long row = 0; row < expectedRows; row++) {
           expectedSum += expected.getLong(row, 0);
@@ -328,12 +343,18 @@ class ClientExportTest {
             "the collected pipeline carries an unflat chunk");
       }
       long handle;
+      MemoryStatus before;
+      long[] read;
       Path dump = Files.createTempFile("ladybug4j-export", ".jfr");
       try {
         try (Recording recording = new Recording()) {
           recording.enable("ladybug4j.Query");
           recording.start();
           handle = run(session, FACTORIZED_QUERY);
+          before = database.memoryStatus();
+          session.exportStream(handle, stream.memoryAddress());
+          // The query event commits when production ends, once the stream was read.
+          read = readAll(stream);
           recording.stop();
           recording.dump(dump);
         }
@@ -350,9 +371,6 @@ class ClientExportTest {
       } finally {
         Files.deleteIfExists(dump);
       }
-      MemoryStatus before = database.memoryStatus();
-      session.exportStream(handle, stream.memoryAddress());
-      long[] read = readAll(stream);
       assertEquals(expectedRows, read[0]);
       assertEquals(expectedSum, read[1]);
       MemoryStatus after = database.memoryStatus();
@@ -370,13 +388,12 @@ class ClientExportTest {
         ArrowArrayStream stream = ArrowArrayStream.allocateNew(consumer)) {
       long sum = bulkSum(database);
       long handle = run(session, BULK_QUERY);
-      long held = clientResultBytes(database);
       session.exportStream(handle, stream.memoryAddress());
       session.closeResult(handle);
       fails(ClientErrorCodes.STALE_HANDLE, () -> session.run(handle));
       fails(ClientErrorCodes.STALE_HANDLE, () -> session.cancel(handle));
       fails(ClientErrorCodes.STALE_HANDLE, () -> session.exportStream(handle, 1));
-      assertEquals(held, clientResultBytes(database), "the stream keeps the result's bytes");
+      assertTrue(clientResultBytes(database) > 0, "the stream keeps the result's batches");
       long[] read = readAll(stream);
       assertEquals(BULK_ROWS, read[0]);
       assertEquals(sum, read[1]);
@@ -387,21 +404,32 @@ class ClientExportTest {
 
   @Test
   void anOwnedDatabaseClosesWithoutALeakWhileAStreamIsLive() throws IOException {
-    long sum;
-    try (Database database = open(TestDatabases.bulk())) {
-      sum = bulkSum(database);
-    }
     ClientSession session = ClientSession.open(TestDatabases.bulk().toString());
     Database database = session.database();
     try (ArrowArrayStream stream = ArrowArrayStream.allocateNew(consumer)) {
       long handle = run(session, BULK_QUERY);
       session.exportStream(handle, stream.memoryAddress());
-      session.close();
-      assertTrue(database.memory().isClosed());
-      assertNotEquals(0, clientResultBytes(database));
-      long[] read = readAll(stream);
-      assertEquals(BULK_ROWS, read[0]);
-      assertEquals(sum, read[1]);
+      try (ArrowReader reader = Data.importArrayStream(consumer, stream)) {
+        assertTrue(reader.loadNextBatch());
+        VectorSchemaRoot root = reader.getVectorSchemaRoot();
+        int rows = root.getRowCount();
+        long before = ClientSession.liveExportCount();
+        // The session's close cancels the unfinished stream and closes the owned database.
+        session.close();
+        assertTrue(database.memory().isClosed());
+        assertNotEquals(0, clientResultBytes(database), "the imported batch keeps its bytes");
+        assertEquals(before, ClientSession.liveExportCount(), "the export is still live");
+        BigIntVector ids = (BigIntVector) root.getVector(0);
+        long sum = 0;
+        for (int i = 0; i < rows; i++) {
+          sum += ids.get(i);
+        }
+        assertTrue(sum >= 0, "the imported batch stays readable");
+        IOException cancelled = assertThrows(IOException.class, reader::loadNextBatch);
+        assertTrue(
+            String.valueOf(cancelled.getMessage()).contains(QueryExecutionException.CANCELLED),
+            String.valueOf(cancelled.getMessage()));
+      }
     }
     assertEquals(0, clientResultBytes(database), "the late release returned the bytes");
     assertEquals(List.of(), clientHolders(database));
@@ -500,54 +528,41 @@ class ClientExportTest {
   @Test
   @Timeout(120)
   void everyReleaseOrderReturnsTheBytesOnce() throws IOException {
+    SplittableRandom random = new SplittableRandom(0x5E1EA5EL);
     try (Database database = open(TestDatabases.bulk());
         ClientSession session = ClientSession.over(database)) {
-      int[][] orders = null;
-      for (int iteration = 0; orders == null || iteration < orders.length; iteration++) {
+      for (int iteration = 0; iteration < 24; iteration++) {
         long handle = run(session, BULK_QUERY);
-        long held = clientResultBytes(database);
         try (ArrowArrayStream stream = ArrowArrayStream.allocateNew(consumer)) {
           session.exportStream(handle, stream.memoryAddress());
           List<ArrowArray> arrays = arrays(stream);
-          if (orders == null) {
-            assertTrue(arrays.size() >= 3, "at least three batches: " + arrays.size());
-            orders = permutations(arrays.size() + 1);
+          assertTrue(arrays.size() >= 3, "at least three batches: " + arrays.size());
+          List<Integer> order = new ArrayList<>();
+          for (int i = 0; i <= arrays.size(); i++) {
+            order.add(i);
           }
-          int[] order = orders[iteration];
-          for (int step = 0; step < order.length; step++) {
-            assertEquals(held, clientResultBytes(database), "bytes held until the last release");
-            if (order[step] == arrays.size()) {
+          for (int i = order.size() - 1; i > 0; i--) {
+            int j = random.nextInt(i + 1);
+            order.set(i, order.set(j, order.get(i)));
+          }
+          long held = clientResultBytes(database);
+          for (int step = 0; step < order.size(); step++) {
+            assertEquals(1, clientHolders(database).size(), "the holder lives until the last");
+            int next = order.get(step);
+            if (next == arrays.size()) {
               stream.release();
               assertEquals(0, stream.snapshot().release, "a released stream is marked released");
             } else {
-              release(arrays.get(order[step]));
+              release(arrays.get(next));
             }
+            long now = clientResultBytes(database);
+            assertTrue(now <= held, "a release never adds bytes");
+            held = now;
           }
         }
-        assertEquals(0, clientResultBytes(database), "order " + iteration);
+        assertEquals(0, clientResultBytes(database), "iteration " + iteration);
+        assertEquals(List.of(), clientHolders(database));
         session.closeResult(handle);
-      }
-      assertEquals(List.of(), clientHolders(database));
-    }
-  }
-
-  private static int[][] permutations(int n) {
-    List<int[]> out = new ArrayList<>();
-    permute(new int[n], new boolean[n], 0, out);
-    return out.toArray(int[][]::new);
-  }
-
-  private static void permute(int[] prefix, boolean[] used, int depth, List<int[]> out) {
-    if (depth == prefix.length) {
-      out.add(prefix.clone());
-      return;
-    }
-    for (int i = 0; i < prefix.length; i++) {
-      if (!used[i]) {
-        used[i] = true;
-        prefix[depth] = i;
-        permute(prefix, used, depth + 1, out);
-        used[i] = false;
       }
     }
   }
@@ -664,6 +679,134 @@ class ClientExportTest {
           threadsBefore, mx.getThreadCount(), "the native thread did not stay attached to the JVM");
       session.closeResult(handle);
       assertEquals(0, database.memory().releaseFailures());
+    }
+  }
+
+  // Live exports, stream errors, and the handle's execution
+
+  @Test
+  void theLiveExportCountFollowsTheStreamAndItsArrays() throws IOException {
+    try (Database database = open(TestDatabases.bulk());
+        ClientSession session = ClientSession.over(database);
+        ArrowArrayStream stream = ArrowArrayStream.allocateNew(consumer)) {
+      long before = ClientSession.liveExportCount();
+      long handle = run(session, BULK_QUERY);
+      session.exportStream(handle, stream.memoryAddress());
+      assertEquals(before + 1, ClientSession.liveExportCount(), "the stream");
+      ArrowArray one = ArrowArray.allocateNew(consumer);
+      ArrowArray two = ArrowArray.allocateNew(consumer);
+      stream.getNext(one);
+      stream.getNext(two);
+      assertEquals(before + 3, ClientSession.liveExportCount(), "the stream and two arrays");
+      stream.release();
+      assertEquals(before + 2, ClientSession.liveExportCount(), "the arrays outlive the stream");
+      release(one);
+      assertEquals(before + 1, ClientSession.liveExportCount());
+      release(two);
+      assertEquals(before, ClientSession.liveExportCount(), "back to the earlier value");
+      session.closeResult(handle);
+    }
+  }
+
+  @Test
+  @Timeout(60)
+  void aCancelEndsABlockedBatchRequestWithTheCancellationDiagnostic() throws Exception {
+    try (Database database = open(TestDatabases.bulk());
+        ClientSession session = ClientSession.over(database);
+        ArrowArrayStream stream = ArrowArrayStream.allocateNew(consumer)) {
+      long handle = run(session, BULK_QUERY);
+      session.exportStream(handle, stream.memoryAddress());
+      // Worker page loads block from now on, so the next batches are never produced.
+      CountDownLatch unblock = new CountDownLatch(1);
+      TestDatabases.pageCache(database).evict(MemoryPool.PAGE_CACHE, Long.MAX_VALUE);
+      io.github.semyonsinchenko.ladybug4j.storage.PageLoadHooks.install(
+          TestDatabases.pageCache(database),
+          page -> {
+            if (Thread.currentThread().getName().startsWith("ladybug4j-worker-")) {
+              try {
+                unblock.await(30, TimeUnit.SECONDS);
+              } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+              }
+            }
+          });
+      try {
+        List<ArrowArray> taken = new ArrayList<>();
+        CompletableFuture<IOException> waiting =
+            CompletableFuture.supplyAsync(
+                () -> {
+                  while (true) {
+                    ArrowArray array = ArrowArray.allocateNew(consumer);
+                    try {
+                      stream.getNext(array);
+                    } catch (IOException failure) {
+                      array.close();
+                      return failure;
+                    }
+                    if (array.snapshot().release == 0) {
+                      array.close();
+                      return null;
+                    }
+                    taken.add(array);
+                  }
+                });
+        // Let the request drain the queued batches and block on the stalled workers.
+        Thread.sleep(200);
+        long cancelledAt = System.nanoTime();
+        session.cancel(handle);
+        IOException failure = waiting.get(20, TimeUnit.SECONDS);
+        assertTrue(
+            System.nanoTime() - cancelledAt
+                < database.options().execution().joinTimeout().toNanos());
+        assertNotNull(failure, "the request ended with an error, not the end of the stream");
+        assertTrue(
+            failure.getMessage().contains("message=" + QueryExecutionException.CANCELLED),
+            failure.getMessage());
+        for (ArrowArray array : taken) {
+          release(array);
+        }
+      } finally {
+        unblock.countDown();
+        io.github.semyonsinchenko.ladybug4j.storage.PageLoadHooks.clear(
+            TestDatabases.pageCache(database));
+      }
+      stream.release();
+      session.closeResult(handle);
+    }
+  }
+
+  @Test
+  void aBatchRequestAfterTheDatabaseClosedFailsWithTheCancellationDiagnostic() throws IOException {
+    Database database = open(TestDatabases.bulk());
+    ClientSession session = ClientSession.over(database);
+    try (ArrowArrayStream stream = ArrowArrayStream.allocateNew(consumer)) {
+      long handle = run(session, BULK_QUERY);
+      session.exportStream(handle, stream.memoryAddress());
+      database.close();
+      try (ArrowReader reader = Data.importArrayStream(consumer, stream)) {
+        IOException failure = assertThrows(IOException.class, reader::loadNextBatch);
+        assertTrue(
+            failure.getMessage().contains("message=" + QueryExecutionException.CANCELLED),
+            failure.getMessage());
+      }
+    } finally {
+      session.close();
+    }
+    assertEquals(0, clientResultBytes(database));
+  }
+
+  @Test
+  void anExportedHandleDropsItsConnectionAndPlanAtTheStreamEnd() throws IOException {
+    try (Database database = open(TestDatabases.bulk());
+        ClientSession session = ClientSession.over(database);
+        ArrowArrayStream stream = ArrowArrayStream.allocateNew(consumer)) {
+      long handle = run(session, BULK_QUERY);
+      session.exportStream(handle, stream.memoryAddress());
+      assertTrue(session.holdsExecution(handle), "production still runs");
+      assertEquals(BULK_ROWS, readAll(stream)[0]);
+      assertFalse(session.holdsExecution(handle), "the stream ended");
+      assertEquals(1, session.openHandleCount(), "the handle stays open until closed");
+      session.closeResult(handle);
     }
   }
 }

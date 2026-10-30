@@ -4,7 +4,8 @@ import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryManager;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemorySizes;
-import io.github.semyonsinchenko.ladybug4j.processor.CollectedTable.PublishedBuffer;
+import io.github.semyonsinchenko.ladybug4j.processor.ResultBatch.PublishedBuffer;
+import io.github.semyonsinchenko.ladybug4j.processor.ResultHolder;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
 import java.nio.charset.StandardCharsets;
@@ -16,7 +17,7 @@ import java.util.List;
  * reach the consumer through the same stream path as query results: {@code INT64} values, {@code
  * BOOL} bits, and {@code STRING} {@code int64} offsets plus UTF-8 bytes, each with a validity
  * bitmap whose bits past the rows are zero. The table is diagnostics-sized, so it is written in one
- * pass from the heap and these copies are not counted as result copies.
+ * pass from the heap into one batch, and these copies are not counted as result copies.
  */
 final class TableExport {
 
@@ -45,15 +46,32 @@ final class TableExport {
     }
     var schema = ArrowExport.schema(names, types);
     ArrowExport.ensureLoaded();
-    ExportedResult export = ArrowExport.open(memory, null, "export " + name);
+    ResultHolder holder = ArrowExport.openHolder(memory, "export " + name);
+    FixedSource source = new FixedSource();
+    ExportedResult export = new ExportedResult(memory, source, holder, ArrowExport.allocator());
     try {
-      List<ResultStreamReader.Table> tables =
-          table.rowCount() == 0 ? List.of() : List.of(write(table, export));
-      return new ResultStreamReader(ArrowExport.allocator(), schema, tables, export);
+      source.table = table.rowCount() == 0 ? null : write(table, export);
+      return new ResultStreamReader(ArrowExport.allocator(), schema, export);
     } catch (RuntimeException | Error failure) {
       export.abandon(false);
       throw ArrowExport.managed(failure);
     }
+  }
+
+  /** The one batch of a session table, whose buffers the export owns until it closes. */
+  private static final class FixedSource implements BatchSource {
+
+    private ResultStreamReader.Table table;
+
+    @Override
+    public ResultStreamReader.Table next(ExportedResult.Batch into) {
+      ResultStreamReader.Table next = table;
+      table = null;
+      return next;
+    }
+
+    @Override
+    public void release() {}
   }
 
   private static ResultStreamReader.Table write(ClientTable table, ExportedResult export) {
@@ -72,7 +90,7 @@ final class TableExport {
                 segment.set(NativeLayouts.LE_LONG, (long) row * Long.BYTES, values[row]);
               }
               yield new ResultStreamReader.Column(
-                  ResultStreamReader.Layout.FIXED_8, validity, buffer, null, null, null);
+                  ResultStreamReader.Layout.FIXED_8, validity, buffer, null, null, null, 0);
             }
             case BOOL -> {
               ArrowExport.setValid(validity.segment(), rows);
@@ -87,7 +105,7 @@ final class TableExport {
                 }
               }
               yield new ResultStreamReader.Column(
-                  ResultStreamReader.Layout.BITS, validity, bits, null, null, null);
+                  ResultStreamReader.Layout.BITS, validity, bits, null, null, null, 0);
             }
             case STRING -> strings((String[]) column.values(), validity, export);
           });
@@ -125,6 +143,6 @@ final class TableExport {
       offsetSegment.set(NativeLayouts.LE_LONG, ((long) row + 1) * Long.BYTES, cursor);
     }
     return new ResultStreamReader.Column(
-        ResultStreamReader.Layout.LARGE_UTF8, validity, bytes, offsets, null, null);
+        ResultStreamReader.Layout.LARGE_UTF8, validity, bytes, offsets, null, null, total);
   }
 }

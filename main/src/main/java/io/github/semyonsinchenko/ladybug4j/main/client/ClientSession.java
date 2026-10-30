@@ -43,11 +43,12 @@ import org.apache.arrow.c.Data;
  * execution. Every wait is bounded by the database's join timeout.
  *
  * <p>Lifetime: a session from {@link #open} owns its database and closes it last; a session from
- * {@link #over} borrows it. Each handle owns one {@link Connection} and, after a successful run,
- * one {@link QueryResult} whose bytes are held in {@code CLIENT_RESULTS} until the handle closes,
- * or, once exported, until the consumer released the stream and every batch, which may be after the
- * handle, the session, and the database closed. Closing the session cancels and closes every
- * handle.
+ * {@link #over} borrows it. Each handle owns one {@link Connection} and its prepared plan until its
+ * production ended, and, after a run, one forward-only {@link QueryResult} stream whose untaken
+ * batches are held in {@code CLIENT_RESULTS} until the handle closes, or, once exported, until the
+ * consumer released the stream and every array, which may be after the handle, the session, and the
+ * database closed. Closing the session cancels every unfinished stream, exported ones included, and
+ * closes every handle.
  *
  * <p>Arrow export: the consumer allocates only the {@code ArrowArrayStream} base struct; every
  * schema, array, buffer, and private block it receives is allocated by Ladybug4j and freed only by
@@ -163,7 +164,7 @@ public final class ClientSession implements AutoCloseable {
       // Pairs with close(): it writes closed and then reads the table, while this writes the table
       // and then reads closed, so at least one side closes the entry.
       if (closed) {
-        closeEntry(entry, deadline());
+        closeEntry(entry, deadline(), false);
         throw sessionClosed();
       }
       return entry.handle;
@@ -180,9 +181,10 @@ public final class ClientSession implements AutoCloseable {
   }
 
   /**
-   * Executes the prepared query of {@code resultHandle} on the calling thread, bounded by the
-   * database's query timeout, and returns once its rows are held by the handle. A handle runs at
-   * most once.
+   * Executes the prepared query of {@code resultHandle}: every pipeline its root depends on runs on
+   * the calling thread, and the call returns once the first result batch is ready, the stream
+   * ended, or the execution failed, bounded by the database's query timeout. The handle is then
+   * streaming. A handle runs at most once.
    *
    * @throws ClientException {@link ClientErrorCodes#INVALID_STATE} for a handle that ran or is
    *     running; the cancellation diagnostic {@link QueryExecutionException#CANCELLED} when the
@@ -196,7 +198,7 @@ public final class ClientSession implements AutoCloseable {
       throw switch (state) {
         case CANCELLED -> cancelled(resultHandle);
         case CLOSED -> stale(resultHandle);
-        case PREPARED, RUNNING, SUCCEEDED, FAILED, EXPORTED ->
+        case PREPARED, RUNNING, STREAMING, FAILED, EXPORTED ->
             new ClientException(
                 ClientErrorCodes.INVALID_STATE,
                 "handle " + resultHandle + " is " + state + " and cannot run");
@@ -218,33 +220,43 @@ public final class ClientSession implements AutoCloseable {
       // A cancel closes the connection, so any failure after a cancel request is the cancellation.
       boolean cancelRequested = entry.cancelRequested;
       entry.state.compareAndSet(State.RUNNING, cancelRequested ? State.CANCELLED : State.FAILED);
+      entry.dropExecution();
       if (failure instanceof VirtualMachineError error) {
         throw error;
       }
       throw cancelRequested ? cancelled(entry.handle) : ClientErrors.map(failure);
     }
     entry.result = result;
-    if (!entry.state.compareAndSet(State.RUNNING, State.SUCCEEDED)) {
+    if (!entry.state.compareAndSet(State.RUNNING, State.STREAMING)) {
       // The handle closed during the run; the closer saw RUNNING, so the result is released here.
-      result.close();
+      closeQuietly(result);
       throw cancelled(entry.handle);
     }
-    // A cancel that saw RUNNING writes cancelRequested; this wrote SUCCEEDED and now reads it. So
-    // the
-    // run either sees that cancel and honors it, or had already succeeded before the cancel took
-    // effect. A cancel that saw SUCCEEDED writes nothing and leaves the result alone.
-    if (entry.cancelRequested && entry.state.compareAndSet(State.SUCCEEDED, State.CANCELLED)) {
-      result.close();
+    // A cancel that saw RUNNING writes cancelRequested; this wrote STREAMING and now reads it. So
+    // the run either sees that cancel and honors it, or had already started streaming before the
+    // cancel took effect. A cancel that saw STREAMING cancels the stream itself.
+    if (entry.cancelRequested && entry.state.compareAndSet(State.STREAMING, State.CANCELLED)) {
+      closeQuietly(result);
       throw cancelled(entry.handle);
+    }
+    result.whenProductionEnded(() -> entry.productionEnded(result));
+  }
+
+  private static void closeQuietly(QueryResult result) {
+    try {
+      result.close();
+    } catch (RuntimeException closeFailure) {
+      // The result releases its state itself when its production ends.
     }
   }
 
   /**
    * Requests cancellation of {@code resultHandle} from any thread without waiting. A prepared
    * handle becomes cancelled and its run fails with the cancellation diagnostic; a running one
-   * stops, including an execution that has not yet started its operators; an exported one makes
-   * every later batch request of its stream fail with the cancellation diagnostic, while batches
-   * already handed out stay valid; a succeeded, failed, or cancelled handle is left as is.
+   * stops, including an execution that has not yet started its operators; a streaming one whose
+   * stream has not ended becomes cancelled; an exported one makes every later batch request of its
+   * stream fail with the cancellation diagnostic, while batches already handed out stay valid. A
+   * handle whose stream ended, and a failed or cancelled one, is left as is.
    */
   public void cancel(long resultHandle) {
     Entry entry = resolve(resultHandle);
@@ -258,16 +270,31 @@ public final class ClientSession implements AutoCloseable {
           }
         }
         case RUNNING -> {
-          // Written before the connection closes, so the run maps the failure it causes.
+          // Written before the connection closes, so the run maps the failure it causes. The run
+          // writes STREAMING and then reads the request; this wrote the request and reads the
+          // state again, so a run that missed the request is cancelled as a stream here.
           entry.cancelRequested = true;
-          entry.connection.close();
-          return;
+          Connection connection = entry.connection;
+          if (connection != null) {
+            connection.close();
+          }
+          if (entry.state.get() == State.RUNNING) {
+            return;
+          }
+        }
+        case STREAMING -> {
+          QueryResult result = entry.result;
+          result.cancel();
+          if (result.productionSucceeded()
+              || entry.state.compareAndSet(State.STREAMING, State.CANCELLED)) {
+            return;
+          }
         }
         case EXPORTED -> {
-          entry.export.cancel();
+          entry.result.cancel();
           return;
         }
-        case SUCCEEDED, FAILED, CANCELLED, CLOSED -> {
+        case FAILED, CANCELLED, CLOSED -> {
           return;
         }
       }
@@ -275,35 +302,37 @@ public final class ClientSession implements AutoCloseable {
   }
 
   /**
-   * Closes {@code resultHandle}: cancels a running execution and waits for it to stop within the
-   * join timeout, releases the result bytes exactly once, and removes the handle.
+   * Closes {@code resultHandle}: cancels a running or streaming execution and waits for it to stop
+   * within the join timeout, releases its untaken batches exactly once, and removes the handle. An
+   * exported handle is only removed: its stream keeps yielding batches until it ends or is
+   * released.
    *
    * @throws ClientException {@link ClientErrorCodes#TIMEOUT} if the run did not stop in time; the
    *     handle is still removed, and the run releases its result itself when it ends
    */
   public void closeResult(long resultHandle) {
-    closeEntry(resolve(resultHandle), deadline());
+    closeEntry(resolve(resultHandle), deadline(), false);
   }
 
   /**
-   * Exports the result of the succeeded {@code resultHandle} into the consumer-allocated {@code
-   * ArrowArrayStream} at {@code arrowArrayStreamAddress} and moves the handle to the exported
-   * state; a handle is exported at most once. From then on the export owns the result: closing the
-   * handle or the session leaves the stream valid, and the result's bytes return to {@code
-   * CLIENT_RESULTS} when the stream and its last batch are released, on whichever thread.
+   * Exports the result stream of the streaming {@code resultHandle} into the consumer-allocated
+   * {@code ArrowArrayStream} at {@code arrowArrayStreamAddress} and moves the handle to the
+   * exported state; a handle is exported at most once. Each {@code get_next} takes the next batch
+   * from the running query. From then on the export owns the result: closing the handle leaves the
+   * stream running, closing the session cancels it, and the result's bytes return to {@code
+   * CLIENT_RESULTS} when the stream and its last array are released, on whichever thread.
    *
    * @throws ClientException {@link ClientErrorCodes#INVALID_ARGUMENT} for address zero; {@link
-   *     ClientErrorCodes#INVALID_STATE} for a handle that has not succeeded or was exported; {@code
-   *     LBJ-main-arrow-export-type} for a column without an export mapping; the managed memory
-   *     error if the export's own bytes are denied. On every failure the address is untouched and
-   *     the handle is unchanged
+   *     ClientErrorCodes#INVALID_STATE} for a handle that is not streaming or was exported; {@code
+   *     LBJ-main-arrow-jni-load} if the Arrow C Data JNI library cannot be loaded. On every failure
+   *     the address is untouched and the handle is unchanged
    */
   public void exportStream(long resultHandle, long arrowArrayStreamAddress) {
     requireOpen();
     requireAddress(arrowArrayStreamAddress);
     Entry entry = resolve(resultHandle);
     State state = entry.state.get();
-    if (state != State.SUCCEEDED) {
+    if (state != State.STREAMING) {
       throw new ClientException(
           ClientErrorCodes.INVALID_STATE,
           "handle " + resultHandle + " is " + state + " and cannot be exported");
@@ -320,8 +349,7 @@ public final class ClientSession implements AutoCloseable {
       throw ClientErrors.map(failure);
     }
     ExportedResult export = reader.export();
-    entry.export = export;
-    if (!entry.state.compareAndSet(State.SUCCEEDED, State.EXPORTED)) {
+    if (!entry.state.compareAndSet(State.STREAMING, State.EXPORTED)) {
       State now = entry.state.get();
       abandon(reader, false);
       throw now == State.CLOSED
@@ -335,12 +363,11 @@ public final class ClientSession implements AutoCloseable {
           ArrowExport.allocator(), reader, ArrowArrayStream.wrap(arrowArrayStreamAddress));
     } catch (Throwable failure) {
       // A close that saw EXPORTED left the result to the export, which then closes it.
-      boolean rolledBack = entry.state.compareAndSet(State.EXPORTED, State.SUCCEEDED);
+      boolean rolledBack = entry.state.compareAndSet(State.EXPORTED, State.STREAMING);
       abandon(reader, !rolledBack);
       throw ClientErrors.map(failure);
     }
     result.markLiveExport();
-    export.governor().holder().markLiveExport();
     export.commit();
   }
 
@@ -355,21 +382,34 @@ public final class ClientSession implements AutoCloseable {
       abandon(reader, false);
       throw failure;
     }
-    reader.export().governor().holder().markLiveExport();
+    reader.export().holder().governor().holder().markLiveExport();
     reader.export().commit();
   }
 
-  /** Closes an export the consumer never received; the result closes only if {@code ownsSource}. */
-  private static void abandon(ResultStreamReader reader, boolean ownsSource) {
+  /**
+   * Closes an export the consumer never received; the result is released only if {@code
+   * releaseSource}.
+   */
+  private static void abandon(ResultStreamReader reader, boolean releaseSource) {
+    reader.export().abandon(releaseSource);
     try {
       reader.close();
     } catch (Exception | Error closeFailure) {
       if (closeFailure instanceof VirtualMachineError error) {
         throw error;
       }
-      // The export below still closes everything it holds.
+      // The export above already closed everything it holds.
     }
-    reader.export().abandon(ownsSource);
+  }
+
+  /**
+   * The live exported streams and arrays of the whole process: every stream from its export until
+   * its release, and every array from its {@code get_next} until its release, of every session and
+   * database, including closed ones. A launcher refuses to shut the JVM down while it is non-zero.
+   * Needs no session, never blocks, and never fails.
+   */
+  public static long liveExportCount() {
+    return ArrowExport.liveExportCount();
   }
 
   private static void requireAddress(long arrowArrayStreamAddress) {
@@ -471,28 +511,28 @@ public final class ClientSession implements AutoCloseable {
   }
 
   /**
-   * The execution profile of a succeeded handle: {@code pipeline}, {@code operator}, {@code
-   * operator_name}, {@code metric}, and {@code value}. Per pipeline, its own metrics come first
-   * with operator {@code -1} and a null name, then every metric of each of its operators.
+   * The execution profile of a handle whose stream ended: {@code pipeline}, {@code operator},
+   * {@code operator_name}, {@code metric}, and {@code value}. Per pipeline, its own metrics come
+   * first with operator {@code -1} and a null name, then every metric of each of its operators. It
+   * stays available after the handle was exported and its stream released.
    *
-   * @throws ClientException {@link ClientErrorCodes#INVALID_STATE} if the handle has not succeeded
-   *     or was exported; {@link ClientErrorCodes#INVALID_ARGUMENT} for address zero
+   * @throws ClientException {@link ClientErrorCodes#INVALID_STATE} if the handle's stream has not
+   *     ended, or it failed or was cancelled; {@link ClientErrorCodes#INVALID_ARGUMENT} for address
+   *     zero
    */
   public void profile(long resultHandle, long arrowArrayStreamAddress) {
     requireOpen();
     requireAddress(arrowArrayStreamAddress);
     Entry entry = resolve(resultHandle);
+    ClientTable profile = entry.profile;
     State state = entry.state.get();
-    if (state != State.SUCCEEDED) {
+    if (profile == null || state == State.FAILED || state == State.CANCELLED) {
       throw new ClientException(
           ClientErrorCodes.INVALID_STATE,
-          "handle " + resultHandle + " is " + state + " and has no profile");
+          "handle " + resultHandle + " is " + state + " and has no profile yet");
     }
     try {
-      exportTable(
-          ClientTables.profile(entry.statement.plan(), entry.result.profile()),
-          "profile",
-          arrowArrayStreamAddress);
+      exportTable(profile, "profile", arrowArrayStreamAddress);
     } catch (Throwable failure) {
       throw ClientErrors.map(failure);
     }
@@ -521,8 +561,10 @@ public final class ClientSession implements AutoCloseable {
 
   /**
    * Closes the session; idempotent. Every later call fails with {@link
-   * ClientErrorCodes#SESSION_CLOSED}. Every handle is closed as by {@link #closeResult}, with one
-   * shared join-timeout deadline, and then an owned database is closed.
+   * ClientErrorCodes#SESSION_CLOSED}. Every handle is closed as by {@link #closeResult}, and every
+   * exported stream that has not ended is cancelled and awaited too, with one shared join-timeout
+   * deadline; arrays already handed out stay valid until released. Then an owned database is
+   * closed.
    *
    * @throws ClientException {@link ClientErrorCodes#TIMEOUT} if a run did not stop in time, or the
    *     mapped failure of closing an owned database
@@ -537,7 +579,7 @@ public final class ClientSession implements AutoCloseable {
     ClientException failure = null;
     for (Entry entry : entries.values()) {
       try {
-        closeEntry(entry, deadline);
+        closeEntry(entry, deadline, true);
       } catch (ClientException entryFailure) {
         failure = failure == null ? entryFailure : failure;
       }
@@ -556,31 +598,60 @@ public final class ClientSession implements AutoCloseable {
 
   /**
    * Moves {@code entry} to closed, removes it, and closes its connection, which cancels a running
-   * execution. The thread that moves it out of a state that holds the result releases the result;
-   * an exported result belongs to its export, which releases it with the stream's last release.
+   * execution. The thread that moves it out of a state that holds the result closes the result,
+   * which cancels a stream that has not ended and releases its untaken batches; an exported result
+   * belongs to its export, which releases it with the stream's release, and is cancelled and
+   * awaited only when {@code cancelExported}.
    */
-  private void closeEntry(Entry entry, long deadlineNanos) {
+  private void closeEntry(Entry entry, long deadlineNanos, boolean cancelExported) {
     // A close is a cancel for a run: one that claimed the handle but has not yet entered execute
     // fails on the closed connection, and that failure must map to the cancellation diagnostic.
     entry.cancelRequested = true;
     State previous = entry.state.getAndSet(State.CLOSED);
     entries.remove(entry.handle, entry);
-    entry.connection.close();
+    // Closing the connection cancels its execution; an exported stream keeps running, and its
+    // production's end drops the connection.
+    Connection connection = entry.connection;
+    if (connection != null && previous != State.EXPORTED) {
+      connection.close();
+    }
     switch (previous) {
-      case SUCCEEDED -> entry.result.close();
-      case RUNNING -> {
-        if (!awaitFinished(entry, deadlineNanos)) {
-          throw new ClientException(
-              ClientErrorCodes.TIMEOUT,
-              "the run of handle "
-                  + entry.handle
-                  + " did not stop within "
-                  + database.options().execution().joinTimeout()
-                  + "; it releases its result when it ends");
+      case STREAMING, CANCELLED -> {
+        QueryResult result = entry.result;
+        if (result != null) {
+          try {
+            result.close();
+          } catch (QueryExecutionException timeout) {
+            throw stopTimeout(entry);
+          }
         }
       }
-      case PREPARED, FAILED, CANCELLED, EXPORTED, CLOSED -> {}
+      case RUNNING -> {
+        if (!awaitFinished(entry, deadlineNanos)) {
+          throw stopTimeout(entry);
+        }
+      }
+      case EXPORTED -> {
+        if (cancelExported) {
+          QueryResult result = entry.result;
+          result.cancel();
+          if (!result.awaitProductionEnded(Math.max(0, deadlineNanos - System.nanoTime()))) {
+            throw stopTimeout(entry);
+          }
+        }
+      }
+      case PREPARED, FAILED, CLOSED -> {}
     }
+  }
+
+  private ClientException stopTimeout(Entry entry) {
+    return new ClientException(
+        ClientErrorCodes.TIMEOUT,
+        "the run of handle "
+            + entry.handle
+            + " did not stop within "
+            + database.options().execution().joinTimeout()
+            + "; it releases its result when it ends");
   }
 
   private static boolean awaitFinished(Entry entry, long deadlineNanos) {
@@ -600,6 +671,12 @@ public final class ClientSession implements AutoCloseable {
   /** The number of handles in the table; for tests in this package. */
   int openHandleCount() {
     return entries.size();
+  }
+
+  /** Whether {@code handle} still holds its connection or its plan; for tests in this package. */
+  boolean holdsExecution(long handle) {
+    Entry entry = entries.get(handle);
+    return entry != null && (entry.connection != null || entry.statement != null);
   }
 
   /** The owned or borrowed database; for tests in this package. */
@@ -671,37 +748,70 @@ public final class ClientSession implements AutoCloseable {
   private enum State {
     PREPARED,
     RUNNING,
-    SUCCEEDED,
+    /**
+     * Running produced its first batch, ended, or both; the result's stream belongs to the handle.
+     */
+    STREAMING,
     FAILED,
     CANCELLED,
-    /** Succeeded, and the result now belongs to its Arrow export. */
+    /** Streaming, and the result now belongs to its Arrow export. */
     EXPORTED,
     CLOSED
   }
 
-  /** One handle: its connection, its prepared statement, its state, and its result once run. */
+  /**
+   * One handle: its state, its connection and prepared statement until its production ended, its
+   * result once run, and its profile table once its stream ended.
+   */
   private static final class Entry {
 
     final long handle;
-    final Connection connection;
-    final PreparedStatement statement;
     final AtomicReference<State> state = new AtomicReference<>(State.PREPARED);
 
     /** Counted down when a claimed run ends, whatever its outcome. */
     final CountDownLatch finished = new CountDownLatch(1);
 
+    volatile Connection connection;
+    volatile PreparedStatement statement;
     volatile boolean cancelRequested;
 
-    /** Written by the run before it publishes {@link State#SUCCEEDED}. */
+    /** Written by the run before it publishes {@link State#STREAMING}. */
     volatile QueryResult result;
 
-    /** Written by the export before it publishes {@link State#EXPORTED}. */
-    volatile ExportedResult export;
+    /** The rendered profile of a stream that ended after publishing every batch. */
+    volatile ClientTable profile;
 
     Entry(long handle, Connection connection, PreparedStatement statement) {
       this.handle = handle;
       this.connection = connection;
       this.statement = statement;
+    }
+
+    /**
+     * Production of {@code ended} ended: keeps its profile after a success and drops the connection
+     * and the plan. Runs on the thread that ended production; never throws.
+     */
+    void productionEnded(QueryResult ended) {
+      try {
+        PreparedStatement prepared = statement;
+        if (ended.productionSucceeded() && prepared != null) {
+          profile = ClientTables.profile(prepared.plan(), ended.profile());
+        }
+      } catch (RuntimeException renderFailure) {
+        // The handle then reports no profile; the stream is unaffected.
+      } finally {
+        dropExecution();
+      }
+    }
+
+    /** Closes the connection and drops the plan; the handle keeps its state. */
+    void dropExecution() {
+      Connection open = connection;
+      connection = null;
+      statement = null;
+      if (open != null) {
+        open.close();
+      }
     }
   }
 }

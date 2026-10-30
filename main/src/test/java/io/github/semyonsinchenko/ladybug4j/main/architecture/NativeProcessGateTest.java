@@ -32,7 +32,9 @@ import org.junit.jupiter.api.io.TempDir;
  * or load a native library by name or path. The class directories come from {@code
  * main/build.gradle.kts} through {@code ladybug4j.scanClassDirs}. Direct {@code invoke*}
  * instructions and method references (bootstrap method-handle arguments) are both checked. {@code
- * Linker.nativeLinker().defaultLookup()} is allowed: it loads nothing beyond the JDK.
+ * Linker.nativeLinker().defaultLookup()} is allowed: it loads nothing beyond the JDK. The one
+ * sanctioned process start is {@code ForkedJvm.run} in the client tests, which forks the running
+ * JDK's own {@code java} under a bounded wait; every other call site still fails.
  */
 class NativeProcessGateTest {
 
@@ -45,6 +47,10 @@ class NativeProcessGateTest {
           "java/lang/Runtime", Set.of("exec", "load", "loadLibrary"),
           "java/lang/System", Set.of("load", "loadLibrary"),
           "java/lang/foreign/SymbolLookup", Set.of("libraryLookup"));
+
+  /** The only call sites allowed to start a process, as {@code class.method}: child JVMs only. */
+  private static final Set<String> SANCTIONED =
+      Set.of("io/github/semyonsinchenko/ladybug4j/main/client/ForkedJvm.run");
 
   record Hit(String className, String method, String call) {
     @Override
@@ -206,7 +212,13 @@ class NativeProcessGateTest {
     String name = reference.name().stringValue();
     Set<String> forbidden = FORBIDDEN.get(owner);
     if (forbidden != null && forbidden.contains(name)) {
-      hits.add(new Hit(className, methodName, owner + "." + name));
+      boolean childJvm =
+          owner.equals("java/lang/ProcessBuilder")
+              && name.equals("start")
+              && SANCTIONED.contains(className + "." + methodName);
+      if (!childJvm) {
+        hits.add(new Hit(className, methodName, owner + "." + name));
+      }
     }
   }
 }

@@ -14,13 +14,14 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryStatus;
 import io.github.semyonsinchenko.ladybug4j.main.Connection;
 import io.github.semyonsinchenko.ladybug4j.main.Database;
 import io.github.semyonsinchenko.ladybug4j.main.PreparedStatement;
-import io.github.semyonsinchenko.ladybug4j.main.QueryResult;
+import io.github.semyonsinchenko.ladybug4j.main.QueryResults;
 import io.github.semyonsinchenko.ladybug4j.main.TestDatabases;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalOperator;
 import io.github.semyonsinchenko.ladybug4j.processor.Pipeline;
 import io.github.semyonsinchenko.ladybug4j.processor.QueryExecutionException;
 import io.github.semyonsinchenko.ladybug4j.storage.IndexDescriptor;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -38,6 +39,11 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import java.util.function.LongConsumer;
 import java.util.function.Supplier;
+import org.apache.arrow.c.ArrowArrayStream;
+import org.apache.arrow.c.Data;
+import org.apache.arrow.memory.BufferAllocator;
+import org.apache.arrow.memory.RootAllocator;
+import org.apache.arrow.vector.ipc.ArrowReader;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.function.Executable;
@@ -167,8 +173,35 @@ class ClientSessionTest {
     }
   }
 
-  /** The output rows of the plan's last operator. */
+  /**
+   * Reads a streaming handle's result to its end through an export and releases it, so its profile
+   * is complete; a handle that is not streaming is left as it is. Returns the rows read, or -1 when
+   * the handle was not streaming.
+   */
+  private static long readToEnd(ClientSession session, long handle) {
+    try (BufferAllocator allocator = new RootAllocator();
+        ArrowArrayStream stream = ArrowArrayStream.allocateNew(allocator)) {
+      try {
+        session.exportStream(handle, stream.memoryAddress());
+      } catch (ClientException notStreaming) {
+        assertEquals(ClientErrorCodes.INVALID_STATE, notStreaming.code());
+        return -1;
+      }
+      long rows = 0;
+      try (ArrowReader reader = Data.importArrayStream(allocator, stream)) {
+        while (reader.loadNextBatch()) {
+          rows += reader.getVectorSchemaRoot().getRowCount();
+        }
+      } catch (IOException failure) {
+        throw new UncheckedIOException(failure);
+      }
+      return rows;
+    }
+  }
+
+  /** The output rows of the plan's last operator, once the handle's stream was read to its end. */
   private static long profileOutputRows(ClientSession session, long handle) {
+    readToEnd(session, handle);
     ClientTable profile = table(a -> session.profile(handle, a));
     long maxOperator = -1;
     long rows = -1;
@@ -229,10 +262,10 @@ class ClientSessionTest {
       List<String> holders = resultHolders(database);
       assertEquals(1, holders.size(), holders.toString());
       assertTrue(holders.getFirst().startsWith("result "));
-      long held = clientResultBytes(database);
-      assertTrue(held > 0);
+      assertTrue(clientResultBytes(database) > 0);
       fails(ClientErrorCodes.INVALID_STATE, () -> session.run(handle));
-      assertEquals(held, clientResultBytes(database), "the second run left the result as is");
+      assertEquals(holders, resultHolders(database), "the second run left the result as is");
+      assertEquals(BULK_ROWS, readToEnd(session, handle), "the first run's stream is complete");
       assertEquals(BULK_ROWS, profileOutputRows(session, handle));
 
       // A second thread running a handle that is running or ran is rejected; the first run wins.
@@ -355,8 +388,13 @@ class ClientSessionTest {
         session.cancel(handle);
         ClientException failure = outcome.get(40, TimeUnit.SECONDS);
         if (failure == null) {
-          // Completed before the cancel took effect: the result stays readable.
-          assertEquals(BULK_ROWS, profileOutputRows(session, handle));
+          // The run returned before the cancel took effect: its stream either completed, or the
+          // cancel stopped it afterwards and the handle is cancelled.
+          long rows = readToEnd(session, handle);
+          if (rows != -1) {
+            assertEquals(BULK_ROWS, rows);
+            assertEquals(BULK_ROWS, profileOutputRows(session, handle));
+          }
         } else {
           assertEquals(QueryExecutionException.CANCELLED, failure.code(), failure.getMessage());
           fails(ClientErrorCodes.INVALID_STATE, () -> session.profile(handle, BOGUS_ADDRESS));
@@ -413,15 +451,14 @@ class ClientSessionTest {
   }
 
   @Test
-  void aCancelAfterSuccessKeepsTheResult() {
+  void aCancelAfterTheStreamEndedDoesNothing() {
     try (Database database = benchmark();
         ClientSession session = ClientSession.over(database)) {
       long handle = session.prepare(FILTER_QUERY, 0);
       session.run(handle);
-      long held = clientResultBytes(database);
+      assertEquals(11, readToEnd(session, handle));
       session.cancel(handle);
-      assertEquals(held, clientResultBytes(database));
-      assertEquals(11, profileOutputRows(session, handle));
+      assertEquals(11, profileOutputRows(session, handle), "the profile stays readable");
       session.closeResult(handle);
       assertEquals(0, clientResultBytes(database));
     }
@@ -592,7 +629,7 @@ class ClientSessionTest {
       session.close();
       assertEquals(0, clientResultBytes(database));
       try (Connection connection = database.connect();
-          QueryResult result = connection.query(FILTER_QUERY);
+          QueryResults.Rows result = QueryResults.materialize(connection.query(FILTER_QUERY));
           ClientSession next = ClientSession.over(database)) {
         assertEquals(11, result.rowCount());
         long handle = next.prepare(FILTER_QUERY, 0);
@@ -777,6 +814,7 @@ class ClientSessionTest {
       long handle = session.prepare(FILTER_QUERY, 0);
       fails(ClientErrorCodes.INVALID_STATE, () -> session.profile(handle, BOGUS_ADDRESS));
       session.run(handle);
+      readToEnd(session, handle);
       ClientTable profile = table(a -> session.profile(handle, a));
       Set<Long> withRowMetric = new HashSet<>();
       for (int row = 0; row < profile.rowCount(); row++) {
@@ -947,6 +985,19 @@ class ClientSessionTest {
       assertEquals(
           List.of("candidate", "kind", "replace_start"),
           malformed.columns().stream().map(ClientTable.Column::name).toList());
+    }
+  }
+
+  @Test
+  void aQueryProjectingAnUnmappedTypeFailsAtPrepareWithoutAHandle() {
+    try (Database database = bulk();
+        ClientSession session = ClientSession.over(database)) {
+      ClientException failure =
+          fails(
+              "LBJ-main-arrow-export-type",
+              () -> session.prepare("MATCH (a:person)-[k:knows]->(b:person) RETURN k.ts", 0));
+      assertTrue(failure.getMessage().contains("TIMESTAMP"), failure.getMessage());
+      assertEquals(0, session.openHandleCount(), "no handle was created");
     }
   }
 }

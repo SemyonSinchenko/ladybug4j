@@ -1,12 +1,12 @@
 package io.github.semyonsinchenko.ladybug4j.main.client;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
-import io.github.semyonsinchenko.ladybug4j.processor.CollectedTable.PublishedBuffer;
-import io.github.semyonsinchenko.ladybug4j.processor.QueryExecutionException;
+import io.github.semyonsinchenko.ladybug4j.processor.ResultBatch.PublishedBuffer;
 import java.io.IOException;
 import java.lang.foreign.MemorySegment;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.apache.arrow.memory.ArrowBuf;
 import org.apache.arrow.memory.BufferAllocator;
 import org.apache.arrow.vector.compression.NoCompressionCodec;
@@ -16,42 +16,46 @@ import org.apache.arrow.vector.ipc.message.ArrowRecordBatch;
 import org.apache.arrow.vector.types.pojo.Schema;
 
 /**
- * The Arrow reader behind an exported stream: it walks the export's tables in order and cuts each
- * into batches of at most {@link #EXPORT_BATCH_ROWS} rows, never spanning two tables. Every buffer
- * of a batch is a view of an export-held buffer, loaded through the reader's one reused root and
- * loader; producing a batch allocates no native memory and a constant number of objects per column.
+ * The Arrow reader behind an exported stream: each batch request takes the next batch from its
+ * {@link BatchSource} and exports exactly that batch as one Arrow array. Every buffer of an array
+ * is a whole-batch view, starting at offset 0, of a buffer its export holds: a result batch's own
+ * buffer, or one the export allocated. Arrays are loaded through the reader's one reused root and
+ * loader; producing one allocates no native memory beyond its packed Boolean bitmaps and a constant
+ * number of objects per column.
  *
- * <p>A batch starts at a multiple of 64 rows of its table, so its validity and bit buffers start at
- * a byte boundary and its values at a word boundary, as Arrow Java needs: it exports every buffer
- * with offset 0. String offsets stay absolute, so a string batch's bytes view starts at the table's
- * first byte and its first offset is generally not zero, which the Arrow format allows.
+ * <p>A failure of the source becomes an {@link IOException} whose text starts with the failure's
+ * stable diagnostic; Arrow Java's stream exporter reports it as {@code get_next} error {@code EIO}
+ * with that text from {@code get_last_error}.
  *
- * <p>Threading: batches are produced on the consumer's calling thread, one at a time.
+ * <p>Threading: one batch request at a time. A request that starts while another one waits or loads
+ * fails at once with the client invalid-state text and leaves the other one alone.
  */
 final class ResultStreamReader extends ArrowReader {
 
-  /** The maximum rows of a batch; a multiple of 64. */
-  static final int EXPORT_BATCH_ROWS = 65_536;
-
   /** How one column's buffers become Arrow buffers. */
   enum Layout {
-    /** {@code int64}: validity and 8-byte values. */
+    /** {@code int64}, {@code uint64}, or {@code float64}: validity and 8-byte values. */
     FIXED_8,
-    /** {@code int32} or {@code date32}: validity and 4-byte values. */
+    /** {@code int32}, {@code uint32}, {@code float32}, or {@code date32}: validity and 4 bytes. */
     FIXED_4,
+    /** {@code int16} or {@code uint16}: validity and 2-byte values. */
+    FIXED_2,
+    /** {@code int8} or {@code uint8}: validity and 1-byte values. */
+    FIXED_1,
     /** {@code bool}: validity and packed value bits. */
     BITS,
-    /** {@code large_utf8}: validity, absolute {@code int64} offsets, and bytes. */
+    /** {@code large_utf8}: validity, {@code int64} offsets from zero, and bytes. */
     LARGE_UTF8,
     /** {@code struct<offset: int64, table: int64>}: validity; children with all-valid bitmaps. */
     ID_STRUCT
   }
 
   /**
-   * One column of an exported table. {@code values} holds the fixed-width values, the packed bits,
+   * One column of an exported batch. {@code values} holds the fixed-width values, the packed bits,
    * the string bytes, or the node offsets of an internal ID; {@code offsets} the string offsets;
    * {@code tableIds} and {@code childValidity} the table IDs and the all-valid child bitmap of an
-   * internal ID. Buffers a layout does not use are {@code null}.
+   * internal ID. Buffers a layout does not use are {@code null}. {@code bytes} is the length of a
+   * string column's bytes.
    */
   record Column(
       Layout layout,
@@ -59,27 +63,24 @@ final class ResultStreamReader extends ArrowReader {
       PublishedBuffer values,
       PublishedBuffer offsets,
       PublishedBuffer tableIds,
-      PublishedBuffer childValidity) {}
+      PublishedBuffer childValidity,
+      long bytes) {}
 
-  /** One exported table with at least one row; its columns follow the schema's fields. */
+  /** One exported batch; its columns follow the schema's fields. */
   record Table(long rows, List<Column> columns) {}
 
   private final Schema schema;
-  private final List<Table> tables;
   private final ExportedResult export;
+  private final AtomicBoolean consuming = new AtomicBoolean();
 
   /** Reused per batch: the record batch keeps the lists only until it is closed after the load. */
   private final List<ArrowFieldNode> nodes = new ArrayList<>();
 
   private final List<ArrowBuf> buffers = new ArrayList<>();
-  private int table;
-  private long start;
 
-  ResultStreamReader(
-      BufferAllocator allocator, Schema schema, List<Table> tables, ExportedResult export) {
+  ResultStreamReader(BufferAllocator allocator, Schema schema, ExportedResult export) {
     super(allocator);
     this.schema = schema;
-    this.tables = List.copyOf(tables);
     this.export = export;
   }
 
@@ -90,23 +91,43 @@ final class ResultStreamReader extends ArrowReader {
 
   @Override
   public boolean loadNextBatch() throws IOException {
-    if (export.cancelled()) {
-      throw new CancelledException();
+    if (!consuming.compareAndSet(false, true)) {
+      throw new StreamException(
+          ClientErrorCodes.INVALID_STATE + ": another batch request of this stream is in progress");
     }
-    // Initializes the root and the loader on the first call.
-    getVectorSchemaRoot();
-    if (table == tables.size()) {
-      return false;
-    }
-    Table current = tables.get(table);
-    int rows = (int) Math.min(EXPORT_BATCH_ROWS, current.rows() - start);
-    ArrowRecordBatch batch;
     try {
-      for (Column column : current.columns()) {
-        addColumn(column, start, rows);
+      // Initializes the root and the loader on the first call.
+      getVectorSchemaRoot();
+      ExportedResult.Batch batch = export.begin();
+      try {
+        Table table;
+        try {
+          table = export.source().next(batch);
+        } catch (RuntimeException failure) {
+          throw new StreamException(failure);
+        }
+        if (table == null) {
+          return false;
+        }
+        load(table, batch);
+        return true;
+      } finally {
+        batch.built();
+      }
+    } finally {
+      consuming.set(false);
+    }
+  }
+
+  private void load(Table table, ExportedResult.Batch batch) {
+    int rows = (int) table.rows();
+    ArrowRecordBatch recordBatch;
+    try {
+      for (Column column : table.columns()) {
+        addColumn(column, rows, batch);
       }
       // The record batch takes over the views' first references and drops them when closed.
-      batch =
+      recordBatch =
           new ArrowRecordBatch(
               rows, nodes, buffers, NoCompressionCodec.DEFAULT_BODY_COMPRESSION, null, true, false);
     } catch (RuntimeException | Error failure) {
@@ -118,68 +139,71 @@ final class ResultStreamReader extends ArrowReader {
       throw failure;
     }
     try {
-      loadRecordBatch(batch);
+      loadRecordBatch(recordBatch);
     } finally {
       nodes.clear();
       buffers.clear();
     }
-    start += rows;
-    if (start == current.rows()) {
-      table++;
-      start = 0;
-    }
-    return true;
   }
 
-  /** Appends the field nodes and buffer views of rows {@code [s, s + n)} of {@code column}. */
-  private void addColumn(Column column, long s, int n) {
-    long bitmapStart = s >>> 3;
+  /** Appends the field nodes and whole-batch buffer views of {@code column}. */
+  private void addColumn(Column column, int n, ExportedResult.Batch batch) {
     long bitmapBytes = (n + 7L) >>> 3;
-    nodes.add(new ArrowFieldNode(n, n - validCount(column.validity().segment(), s, n)));
-    buffers.add(export.view(column.validity().retain(), bitmapStart, bitmapBytes));
+    nodes.add(new ArrowFieldNode(n, n - validCount(column.validity().segment(), n)));
+    buffers.add(batch.view(column.validity().retain(), 0, bitmapBytes));
     switch (column.layout()) {
-      case FIXED_8 -> buffers.add(export.view(column.values().retain(), s << 3, (long) n << 3));
-      case FIXED_4 -> buffers.add(export.view(column.values().retain(), s << 2, (long) n << 2));
-      case BITS -> buffers.add(export.view(column.values().retain(), bitmapStart, bitmapBytes));
+      case FIXED_8 -> buffers.add(batch.view(column.values().retain(), 0, (long) n << 3));
+      case FIXED_4 -> buffers.add(batch.view(column.values().retain(), 0, (long) n << 2));
+      case FIXED_2 -> buffers.add(batch.view(column.values().retain(), 0, (long) n << 1));
+      case FIXED_1 -> buffers.add(batch.view(column.values().retain(), 0, n));
+      case BITS -> buffers.add(batch.view(column.values().retain(), 0, bitmapBytes));
       case LARGE_UTF8 -> {
-        long end = column.offsets().segment().get(NativeLayouts.LE_LONG, (s + n) << 3);
-        buffers.add(export.view(column.offsets().retain(), s << 3, (n + 1L) << 3));
-        buffers.add(export.view(column.values().retain(), 0, end));
+        buffers.add(batch.view(column.offsets().retain(), 0, (n + 1L) << 3));
+        buffers.add(batch.view(column.values().retain(), 0, column.bytes()));
       }
       case ID_STRUCT -> {
         nodes.add(new ArrowFieldNode(n, 0));
-        buffers.add(export.view(column.childValidity().retain(), bitmapStart, bitmapBytes));
-        buffers.add(export.view(column.values().retain(), s << 3, (long) n << 3));
+        buffers.add(batch.view(column.childValidity().retain(), 0, bitmapBytes));
+        buffers.add(batch.view(column.values().retain(), 0, (long) n << 3));
         nodes.add(new ArrowFieldNode(n, 0));
-        buffers.add(export.view(column.childValidity().retain(), bitmapStart, bitmapBytes));
-        buffers.add(export.view(column.tableIds().retain(), s << 3, (long) n << 3));
+        buffers.add(batch.view(column.childValidity().retain(), 0, bitmapBytes));
+        buffers.add(batch.view(column.tableIds().retain(), 0, (long) n << 3));
       }
     }
   }
 
   /**
-   * The set bits of {@code validity} in {@code [s, s + n)}, word at a time; {@code s} is a multiple
-   * of 64, and bits past a table's rows are zero, so the last partial word needs no mask.
+   * The set bits of {@code validity} in {@code [0, n)}, word at a time; bits past a batch's rows
+   * are zero, so the last partial word needs no mask.
    */
-  static long validCount(MemorySegment validity, long s, int n) {
-    long first = s >>> 6;
+  static long validCount(MemorySegment validity, int n) {
     long words = (n + 63L) >>> 6;
     long valid = 0;
     for (long w = 0; w < words; w++) {
-      valid += Long.bitCount(validity.get(NativeLayouts.LE_LONG, (first + w) << 3));
+      valid += Long.bitCount(validity.get(NativeLayouts.LE_LONG, w << 3));
     }
     return valid;
   }
 
   /**
-   * The failure of a batch request after a cancel. Arrow Java's stream exporter reports it as
-   * {@code get_next} error {@code EIO} with {@code toString()} as the {@code get_last_error} text,
-   * so that text is the message alone and starts with the stable diagnostic.
+   * The failure of a batch request. Arrow Java's stream exporter reports it as {@code get_next}
+   * error {@code EIO} with {@code toString()} as the {@code get_last_error} text, so that text is
+   * the message alone and starts with the stable diagnostic.
    */
-  private static final class CancelledException extends IOException {
+  static final class StreamException extends IOException {
 
-    CancelledException() {
-      super(QueryExecutionException.CANCELLED + ": the exported result was cancelled");
+    StreamException(String message) {
+      super(message);
+    }
+
+    StreamException(RuntimeException failure) {
+      super(text(failure), failure);
+    }
+
+    private static String text(RuntimeException failure) {
+      ClientException client = ClientErrors.map(failure);
+      String message = client.getMessage() == null ? "" : client.getMessage();
+      return message.startsWith(client.code()) ? message : client.code() + ": " + message;
     }
 
     @Override

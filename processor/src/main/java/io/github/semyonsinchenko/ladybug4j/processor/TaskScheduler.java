@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Future;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.ThreadPoolExecutor;
@@ -17,8 +18,9 @@ import java.util.concurrent.atomic.AtomicInteger;
  * The fixed pool of worker threads that run every task's worker jobs: native {@code TaskScheduler}
  * ({@code src/common/task_system/task_scheduler.cpp}). It has exactly {@code threads} platform
  * daemon threads named {@code ladybug4j-worker-N}, started at creation, so per-worker pools and
- * memory credits stay bounded. The coordinating caller thread waits and finalizes but never runs
- * worker jobs, as in native.
+ * memory credits stay bounded. A dependency pipeline's coordinating caller thread waits and
+ * finalizes but never runs worker jobs, as in native; the streamed root pipeline is finalized by
+ * whichever thread ends its production.
  *
  * <p>Lifetime: owned by the database ({@code EXECUTION_GLOBAL}); {@link #close(Duration)} stops the
  * threads with a bounded join.
@@ -75,8 +77,21 @@ public final class TaskScheduler implements AutoCloseable {
     return total;
   }
 
+  /** The worker threads; for tests in this package. */
+  List<Thread> workerThreads() {
+    return List.copyOf(workers);
+  }
+
   <T> Future<T> submit(Callable<T> job) {
     return executor.submit(job);
+  }
+
+  /**
+   * Queues {@code job}; a job still queued when the scheduler closes is cancelled, which runs its
+   * {@link FutureTask#done()} on the closing thread.
+   */
+  void execute(FutureTask<?> job) {
+    executor.execute(job);
   }
 
   /**

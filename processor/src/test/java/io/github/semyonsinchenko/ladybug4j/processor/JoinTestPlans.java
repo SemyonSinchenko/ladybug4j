@@ -715,9 +715,9 @@ final class JoinTestPlans {
     ExecutionContext context = TestPlans.context(governor, scope, options);
     List<String> rows = new ArrayList<>();
     try (TaskScheduler scheduler = TaskScheduler.create(options.maxThreads())) {
-      CollectedTable table;
+      ResultBatches.Drained table;
       try {
-        table = new QueryProcessor(scheduler).execute(plan, context);
+        table = ResultBatches.execute(scheduler, plan, context);
       } finally {
         scope.close();
       }
@@ -742,7 +742,7 @@ final class JoinTestPlans {
     return new Outcome(rows, context.profile());
   }
 
-  static String render(CollectedTable table, long row, int column) {
+  static String render(ResultBatches.Drained table, long row, int column) {
     if (table.isNull(row, column)) {
       return "null";
     }

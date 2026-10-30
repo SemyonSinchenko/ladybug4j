@@ -50,7 +50,7 @@ class CodegenModesTest {
   record Outcome(List<String> rows, QueryProfile profile) {}
 
   static Outcome run(Connection connection, PreparedStatement statement) {
-    try (QueryResult result = connection.execute(statement)) {
+    try (QueryResults.Rows result = QueryResults.materialize(connection.execute(statement))) {
       List<String> rows = new ArrayList<>();
       for (long row = 0; row < result.rowCount(); row++) {
         StringBuilder rendered = new StringBuilder();

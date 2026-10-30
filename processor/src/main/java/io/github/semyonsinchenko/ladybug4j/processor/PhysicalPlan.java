@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.processor;
 
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -75,6 +76,11 @@ public final class PhysicalPlan {
   /** The semi maskers whose masks operator {@code id} reads, in ID order; empty for most. */
   int[] maskersOf(int id) {
     return maskersByTarget[id];
+  }
+
+  /** The result column types, in output order: the root collector's types. */
+  public List<LogicalTypeId> columnTypes() {
+    return ((ResultCollector) root).types();
   }
 
   /** The result column names, in output order. */

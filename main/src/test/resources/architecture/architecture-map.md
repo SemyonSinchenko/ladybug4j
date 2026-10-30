@@ -403,7 +403,6 @@ native counterpart to claim.
 | `LBJ-planner-unsupported-plans` | `planner.UnsupportedPlans` | `src/planner/plan` clause planners | deferred: optional match, recursive paths, subqueries, UNWIND, UNION, table functions, DDL, writes, non-inner joins, optional accumulate, path masks, recursive and GDS mask targets, forced SIP, secondary index scans |
 | `LBJ-processor-accumulate-factorized` | `processor.FactorizedAccumulate` | `src/processor/map/map_accumulate.cpp` (unflat-column `FactorizedTable`) | deferred: accumulate with unflat payloads |
 | `LBJ-processor-aggregate` | `processor.Aggregate` | `src/processor/operator/aggregate` | deferred to stage 22 |
-| `LBJ-processor-collected-table` | `processor.CollectedTable` | `src/include/processor/result/factorized_table.h` | flat result rows in a RESULT scope |
 | `LBJ-processor-count-rel-table` | `processor.CountRelTable` | `src/processor/operator/scan/count_rel_table.cpp` | deferred to stage 22 |
 | `LBJ-processor-cross-product` | `processor.CrossProduct` | `src/processor/operator/cross_product.cpp` | deferred |
 | `LBJ-processor-distinct` | `processor.Distinct` | `src/processor/map/map_distinct.cpp` | deferred to stage 22 |
@@ -441,10 +440,13 @@ native counterpart to claim.
 | `LBJ-processor-projection` | `processor.Projection` | `src/processor/operator/projection.cpp` | scalar projection |
 | `LBJ-processor-query-processor` | `processor.QueryProcessor` | `src/processor/processor.cpp` | dependency-ordered pipeline execution |
 | `LBJ-processor-query-profile` | `processor.QueryProfile` | `src/include/common/profiler.h`, `src/common/metric.cpp` | execution profile |
+| `LBJ-processor-result-batch` | `processor.ResultBatch` | `src/include/processor/result/factorized_table.h` | one batch of flat result rows owning its buffers |
 | `LBJ-processor-result-collector` | `processor.ResultCollector` | `src/processor/operator/result_collector.cpp` | materializing sink |
+| `LBJ-processor-result-holder` | `processor.ResultHolder` | `src/include/main/query_result.h` | a result's CLIENT_RESULTS governor, RESULT scope, and tokens |
 | `LBJ-processor-result-set` | `processor.ResultSet` | `src/include/processor/result/result_set.h` | groups chunks, multiplicities, factorization domains |
 | `LBJ-processor-result-set-descriptor` | `processor.ResultSetDescriptor` | `src/include/processor/result/result_set_descriptor.h` | one chunk per factorization group |
 | `LBJ-processor-result-set-pool` | `processor.ResultSetPool` | result-set reuse surface of `src/include/processor/result/result_set.h` | bounded result slots on the common chunk-pool slot protocol; no second owning hierarchy |
+| `LBJ-processor-result-stream` | `processor.ResultStream` | `src/include/main/query_result.h` | the forward-only stream of a running query's result batches |
 | `LBJ-processor-scan-node-table` | `processor.ScanNodeTable` | `src/processor/operator/scan/scan_node_table.cpp` | node-group morsel scan with semi-mask skips |
 | `LBJ-processor-scan-rel-table` | `processor.ScanRelTable` | `src/processor/operator/scan/scan_rel_table.cpp` | CSR extend with semi-mask neighbor filter |
 | `LBJ-processor-secondary-index-scan` | `processor.SecondaryIndexScan` | `src/processor/operator/index_lookup.cpp` | deferred |

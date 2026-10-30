@@ -2,7 +2,6 @@ package io.github.semyonsinchenko.ladybug4j.processor;
 
 import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
-import io.github.semyonsinchenko.ladybug4j.common.memory.BufferLease;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemorySizes;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
@@ -13,9 +12,7 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.concurrent.atomic.AtomicReferenceArray;
 
 /**
@@ -26,17 +23,31 @@ import java.util.concurrent.atomic.AtomicReferenceArray;
  * multiplicity} times, into flat rows. This is the only flattening sink of the stage; every
  * expanded row is counted as a flattened row and every byte as a {@code RESULT} copy.
  *
- * <p>{@code combine} hands the worker's table to the shared state by worker index; {@code finalize}
- * fixes the table order (worker order: with one worker, morsel order then batch order). At success
- * the root collector's buffers move to a {@code RESULT} scope inside a {@link CollectedTable}; an
- * accumulate's table stays in the query scope for its dependent scan.
+ * <p>The root collector streams: each worker fills a {@link ResultBatch} reserved by the
+ * execution's {@link ResultHolder} and publishes it to the stream's hand-off when it reaches {@link
+ * #RESULT_BATCH_ROWS} rows, when a string column passes {@link #RESULT_BATCH_STRING_BYTES} bytes,
+ * and when the worker's morsels run out. The checks run at block boundaries of the expansion, so a
+ * string column can pass the byte bound by at most one block. A new batch starts at the previous
+ * batch's capacity, so only a worker's first batch grows its fixed-width columns. When the hand-off
+ * is full, the worker keeps the full batch and the expansion's position and parks; it resumes
+ * there.
  *
- * <p>Lifetime: immutable prototype ({@code IMMUTABLE_PLAN}); worker tables live in per-worker
- * {@code SINK} scopes under the query scope.
+ * <p>An accumulate's {@code combine} hands the worker's table to the shared state by worker index;
+ * {@code finalize} fixes the table order (worker order: with one worker, morsel order then batch
+ * order), and the tables stay in the query scope for the dependent scan.
+ *
+ * <p>Lifetime: immutable prototype ({@code IMMUTABLE_PLAN}); accumulate tables live in per-worker
+ * {@code SINK} scopes under the query scope, result batches in the result's {@code RESULT} scope.
  */
 public final class ResultCollector implements PhysicalOperator {
 
   private static final int BLOCK = Limits.DEFAULT_VECTOR_CAPACITY;
+
+  /** The maximum rows of a result batch. */
+  static final int RESULT_BATCH_ROWS = 16_384;
+
+  /** The string bytes of one column after which a result batch is published. */
+  static final long RESULT_BATCH_STRING_BYTES = 8L << 20;
 
   private final int id;
   private final PhysicalOperator child;
@@ -118,12 +129,12 @@ public final class ResultCollector implements PhysicalOperator {
 
   @Override
   public OperatorSharedState createSharedState(ExecutionContext context) {
-    return new Shared(context.options().maxThreads());
+    return root ? new RootShared(context) : new Shared(context.options().maxThreads());
   }
 
   @Override
   public OperatorLocalState createLocalState(WorkerContext worker, OperatorLocalState input) {
-    return new LocalState(worker, input);
+    return root ? new RootSink(worker, input) : new LocalState(worker, input);
   }
 
   @Override
@@ -147,12 +158,23 @@ public final class ResultCollector implements PhysicalOperator {
     return this == other;
   }
 
-  /** The worker tables of one execution, by worker index, and their finalized order. */
+  /** The root collector's shared state: the execution's result holder and the stream's hand-off. */
+  final class RootShared implements OperatorSharedState {
+
+    private final ResultHolder results;
+    private final ResultHandOff<?> handOff;
+
+    RootShared(ExecutionContext context) {
+      this.results = context.results();
+      this.handOff = context.handOff();
+    }
+  }
+
+  /** An accumulate's worker tables of one execution, by worker index, and their finalized order. */
   final class Shared implements OperatorSharedState {
 
     private final AtomicReferenceArray<RowBuffer> tables;
     private List<RowBuffer> finalized = List.of();
-    private boolean transferred;
     private boolean closed;
 
     Shared(int workers) {
@@ -183,48 +205,12 @@ public final class ResultCollector implements PhysicalOperator {
       return finalized;
     }
 
-    /**
-     * Moves every finalized table's buffers into a new {@code RESULT} scope and returns them as a
-     * client result; all-or-nothing.
-     */
-    CollectedTable transferResult() {
-      MemoryScope resultScope = MemoryScope.create("query-result-" + id, ScopeRole.RESULT);
-      List<BufferLease> retains = new ArrayList<>();
-      try {
-        for (RowBuffer table : finalized) {
-          List<BufferLease> moved = table.scope().transferToResult(resultScope);
-          retains.addAll(moved);
-          Map<Long, BufferLease> byAllocation = new HashMap<>();
-          for (BufferLease retain : moved) {
-            byAllocation.put(retain.allocationId(), retain);
-          }
-          table.adoptResultRetains(byAllocation);
-          table.scope().close();
-        }
-      } catch (RuntimeException | Error failure) {
-        RuntimeException cleanup = null;
-        for (BufferLease retain : retains) {
-          cleanup = Cleanup.close(retain, cleanup);
-        }
-        cleanup = Cleanup.close(resultScope, cleanup);
-        if (cleanup != null) {
-          failure.addSuppressed(cleanup);
-        }
-        throw failure;
-      }
-      transferred = true;
-      return new CollectedTable(names, types, finalized, resultScope, retains);
-    }
-
     @Override
     public void close() {
       if (closed) {
         return;
       }
       closed = true;
-      if (transferred) {
-        return;
-      }
       RuntimeException failure = null;
       for (int i = 0; i < tables.length(); i++) {
         RowBuffer table = tables.get(i);
@@ -239,12 +225,16 @@ public final class ResultCollector implements PhysicalOperator {
     }
   }
 
-  private final class LocalState implements Sink {
+  /**
+   * The resumable expansion of one input batch into flat rows: the selected positions of every
+   * expanded group, the cross-product odometer, the copy of the multiplicity being appended, and
+   * the rows left in that copy. It appends at most a given number of rows at a time, so the root
+   * collector can cut a result batch, and park, at any block boundary.
+   */
+  private final class Expansion {
 
     private final WorkerContext worker;
-    private final OperatorLocalState input;
     private final OperatorProfile profile;
-    private final Shared shared;
     private final DataChunk[] payloadChunks;
     private final int[] chunkOf;
     private final DataChunk[] expanded;
@@ -255,14 +245,13 @@ public final class ResultCollector implements PhysicalOperator {
     private final VectorView[] views;
     private final SelectionCursor cursor = new SelectionCursor();
     private final int[] payloadVector;
-    private final MemoryScope sinkScope;
-    private RowBuffer table;
+    private long tuples;
+    private long copiesLeft;
+    private long remaining;
 
-    LocalState(WorkerContext worker, OperatorLocalState input) {
+    Expansion(WorkerContext worker) {
       this.worker = worker;
-      this.input = input;
       this.profile = worker.profile();
-      this.shared = (Shared) worker.execution().sharedState(id);
       this.expanded = new DataChunk[expandedChunks.length];
       this.selected = new int[expandedChunks.length][];
       this.selectedCounts = new int[expandedChunks.length];
@@ -286,6 +275,108 @@ public final class ResultCollector implements PhysicalOperator {
         }
       }
       this.views = new VectorView[payloads.size()];
+    }
+
+    private static int indexOf(int[] values, int value) {
+      for (int i = 0; i < values.length; i++) {
+        if (values[i] == value) {
+          return i;
+        }
+      }
+      return -1;
+    }
+
+    /** Whether rows of the current input batch are still to be appended. */
+    boolean pending() {
+      return remaining > 0;
+    }
+
+    /**
+     * Starts expanding the worker's current batch: its tuples, {@code multiplicity} times. Counts
+     * the batch's output and flattened rows.
+     */
+    void start() {
+      long count = 1;
+      for (int i = 0; i < expanded.length; i++) {
+        DataChunkState state = expanded[i].state();
+        if (state.domainState() == DataChunkState.DomainState.FLAT) {
+          selected[i][0] = state.selection().lastPosition();
+          selectedCounts[i] = 1;
+        } else {
+          cursor.reset(state.selection());
+          int positions = 0;
+          for (int position = cursor.next(); position >= 0; position = cursor.next()) {
+            selected[i][positions++] = position;
+          }
+          selectedCounts[i] = positions;
+        }
+        count = MemorySizes.checkedMultiply(count, selectedCounts[i]);
+      }
+      long multiplicity = worker.resultSet().multiplicity();
+      if (count == 0 || multiplicity == 0) {
+        tuples = 0;
+        copiesLeft = 0;
+        remaining = 0;
+        return;
+      }
+      for (int c = 0; c < views.length; c++) {
+        views[c] = payloadChunks[c].vector(payloadVector[c]).view();
+      }
+      tuples = count;
+      copiesLeft = multiplicity - 1;
+      remaining = count;
+      java.util.Arrays.fill(odometer, 0);
+      long rows = MemorySizes.checkedMultiply(count, multiplicity);
+      profile.add(QueryProfile.Metric.OUTPUT_ROWS, id, rows);
+      profile.add(QueryProfile.Metric.FLATTENED_ROWS, id, rows);
+    }
+
+    /**
+     * Appends at most {@code limit} rows, one block, of the cross product of the selected
+     * positions, last group fastest, into {@code table}.
+     */
+    void appendBlock(RowBuffer table, int limit) {
+      int block = (int) Math.min(Math.min(BLOCK, remaining), limit);
+      for (int row = 0; row < block; row++) {
+        for (int i = 0; i < expanded.length; i++) {
+          blockPositions[i][row] = selected[i][odometer[i]];
+        }
+        for (int i = expanded.length - 1; i >= 0; i--) {
+          if (++odometer[i] < selectedCounts[i]) {
+            break;
+          }
+          odometer[i] = 0;
+        }
+      }
+      long before = table.copiedBytes();
+      table.append(views, chunkOf, blockPositions, block);
+      profile.add(QueryProfile.Metric.BYTES_COPIED, id, table.copiedBytes() - before);
+      remaining -= block;
+      if (remaining == 0 && copiesLeft > 0) {
+        copiesLeft--;
+        remaining = tuples;
+        java.util.Arrays.fill(odometer, 0);
+      }
+    }
+  }
+
+  /** An accumulate's worker: appends every batch into one worker table in its sink scope. */
+  private final class LocalState implements Sink {
+
+    private final WorkerContext worker;
+    private final OperatorLocalState input;
+    private final OperatorProfile profile;
+    private final Shared shared;
+    private final Expansion expansion;
+    private final MemoryScope sinkScope;
+    private RowBuffer table;
+
+    LocalState(WorkerContext worker, OperatorLocalState input) {
+      this.worker = worker;
+      this.input = input;
+      this.profile = worker.profile();
+      this.shared = (Shared) worker.execution().sharedState(id);
+      this.expansion = new Expansion(worker);
       this.sinkScope =
           worker
               .execution()
@@ -305,22 +396,16 @@ public final class ResultCollector implements PhysicalOperator {
       this.table = buffer;
     }
 
-    private static int indexOf(int[] values, int value) {
-      for (int i = 0; i < values.length; i++) {
-        if (values[i] == value) {
-          return i;
-        }
-      }
-      return -1;
-    }
-
     @Override
     public void execute() {
       long start = System.nanoTime();
       try {
         while (input.getNextTuple()) {
           worker.checkCancelled(id);
-          append();
+          expansion.start();
+          while (expansion.pending()) {
+            expansion.appendBlock(table, BLOCK);
+          }
           profile.add(QueryProfile.Metric.BATCHES, id, 1);
         }
       } catch (QueryExecutionException failure) {
@@ -329,62 +414,6 @@ public final class ResultCollector implements PhysicalOperator {
         throw QueryExecutionException.failed(failure, id, worker.pipeline().id());
       } finally {
         profile.add(QueryProfile.Metric.TIME_NANOS, id, System.nanoTime() - start);
-      }
-    }
-
-    private void append() {
-      long tuples = 1;
-      for (int i = 0; i < expanded.length; i++) {
-        DataChunkState state = expanded[i].state();
-        if (state.domainState() == DataChunkState.DomainState.FLAT) {
-          selected[i][0] = state.selection().lastPosition();
-          selectedCounts[i] = 1;
-        } else {
-          cursor.reset(state.selection());
-          int count = 0;
-          for (int position = cursor.next(); position >= 0; position = cursor.next()) {
-            selected[i][count++] = position;
-          }
-          selectedCounts[i] = count;
-        }
-        tuples = MemorySizes.checkedMultiply(tuples, selectedCounts[i]);
-      }
-      if (tuples == 0) {
-        return;
-      }
-      for (int c = 0; c < views.length; c++) {
-        views[c] = payloadChunks[c].vector(payloadVector[c]).view();
-      }
-      long multiplicity = worker.resultSet().multiplicity();
-      long before = table.copiedBytes();
-      for (long copy = 0; copy < multiplicity; copy++) {
-        appendExpanded(tuples);
-      }
-      long rows = MemorySizes.checkedMultiply(tuples, multiplicity);
-      profile.add(QueryProfile.Metric.OUTPUT_ROWS, id, rows);
-      profile.add(QueryProfile.Metric.FLATTENED_ROWS, id, rows);
-      profile.add(QueryProfile.Metric.BYTES_COPIED, id, table.copiedBytes() - before);
-    }
-
-    /** Appends the cross product of the selected positions in blocks, last group fastest. */
-    private void appendExpanded(long tuples) {
-      java.util.Arrays.fill(odometer, 0);
-      long remaining = tuples;
-      while (remaining > 0) {
-        int block = (int) Math.min(BLOCK, remaining);
-        for (int row = 0; row < block; row++) {
-          for (int i = 0; i < expanded.length; i++) {
-            blockPositions[i][row] = selected[i][odometer[i]];
-          }
-          for (int i = expanded.length - 1; i >= 0; i--) {
-            if (++odometer[i] < selectedCounts[i]) {
-              break;
-            }
-            odometer[i] = 0;
-          }
-        }
-        table.append(views, chunkOf, blockPositions, block);
-        remaining -= block;
       }
     }
 
@@ -403,6 +432,154 @@ public final class ResultCollector implements PhysicalOperator {
         if (failure != null) {
           throw failure;
         }
+      }
+    }
+  }
+
+  /**
+   * A root worker: fills result batches and publishes them to the stream's hand-off. {@link #run()}
+   * returns {@code false} when the hand-off is full; the worker then keeps the full batch and its
+   * position in the current input batch, and the next {@link #run()} publishes the held batch first
+   * and continues where it stopped.
+   */
+  final class RootSink implements OperatorLocalState {
+
+    private final WorkerContext worker;
+    private final OperatorLocalState input;
+    private final OperatorProfile profile;
+    private final ResultHolder results;
+    private final ResultHandOff<?> handOff;
+    private final Expansion expansion;
+    private ResultBatch batch;
+    private ResultBatch held;
+    private long nextRows = RowBuffer.INITIAL_ROWS;
+    private long nextStringBytes = RowBuffer.INITIAL_STRING_BYTES;
+    private boolean exhausted;
+
+    RootSink(WorkerContext worker, OperatorLocalState input) {
+      this.worker = worker;
+      this.input = input;
+      this.profile = worker.profile();
+      RootShared shared = (RootShared) worker.execution().sharedState(id);
+      this.results = shared.results;
+      this.handOff = shared.handOff;
+      this.expansion = new Expansion(worker);
+    }
+
+    /**
+     * Pulls the pipeline and publishes result batches until it is exhausted and its last batch is
+     * published ({@code true}), or until a full batch does not fit the hand-off ({@code false}).
+     */
+    boolean run() {
+      long start = System.nanoTime();
+      try {
+        if (held != null) {
+          if (!handOff.offer(held)) {
+            return false;
+          }
+          held = null;
+        }
+        if (exhausted) {
+          return true;
+        }
+        if (batch == null) {
+          batch =
+              ResultBatch.start(
+                  names,
+                  types,
+                  layouts,
+                  results,
+                  worker.governor().metrics(),
+                  nextRows,
+                  nextStringBytes);
+        }
+        while (true) {
+          while (expansion.pending()) {
+            RowBuffer rows = batch.rows();
+            expansion.appendBlock(rows, RESULT_BATCH_ROWS - (int) rows.rows());
+            if (rows.rows() == RESULT_BATCH_ROWS
+                || rows.maxStringBytes() >= RESULT_BATCH_STRING_BYTES) {
+              if (!publish(true)) {
+                return false;
+              }
+            }
+          }
+          if (!input.getNextTuple()) {
+            break;
+          }
+          worker.checkCancelled(id);
+          if (worker.execution().remainingNanos() <= 0) {
+            throw new ExecutionTimeoutException(
+                "the query deadline",
+                worker.execution().options().queryTimeout(),
+                worker.pipeline().id());
+          }
+          profile.add(QueryProfile.Metric.BATCHES, id, 1);
+          expansion.start();
+        }
+        exhausted = true;
+        if (batch.rowCount() == 0) {
+          RuntimeException failure = Cleanup.close(batch, null);
+          batch = null;
+          if (failure != null) {
+            throw failure;
+          }
+          return true;
+        }
+        return publish(false);
+      } catch (QueryExecutionException failure) {
+        throw failure;
+      } catch (RuntimeException failure) {
+        throw QueryExecutionException.failed(failure, id, worker.pipeline().id());
+      } finally {
+        profile.add(QueryProfile.Metric.TIME_NANOS, id, System.nanoTime() - start);
+      }
+    }
+
+    /**
+     * Hands the current batch to the hand-off, or holds it when the hand-off is full, and starts
+     * the next batch at the current one's capacity when {@code more} rows follow. Returns whether
+     * the batch was handed off.
+     */
+    private boolean publish(boolean more) {
+      RowBuffer rows = batch.rows();
+      nextRows = Math.max(RowBuffer.INITIAL_ROWS, rows.capacity());
+      nextStringBytes = Math.max(RowBuffer.INITIAL_STRING_BYTES, rows.stringCapacity());
+      held = batch;
+      batch = null;
+      if (!handOff.offer(held)) {
+        return false;
+      }
+      held = null;
+      if (more) {
+        batch =
+            ResultBatch.start(
+                names,
+                types,
+                layouts,
+                results,
+                worker.governor().metrics(),
+                nextRows,
+                nextStringBytes);
+      }
+      return true;
+    }
+
+    /** The root collector streams; it is run, never pulled. */
+    @Override
+    public boolean getNextTuple() {
+      throw new IllegalStateException("the root result collector is run, not pulled");
+    }
+
+    /** Closes the batch being filled and a held one; neither was delivered. */
+    @Override
+    public void close() {
+      RuntimeException failure = Cleanup.close(batch, null);
+      batch = null;
+      failure = Cleanup.close(held, failure);
+      held = null;
+      if (failure != null) {
+        throw failure;
       }
     }
   }

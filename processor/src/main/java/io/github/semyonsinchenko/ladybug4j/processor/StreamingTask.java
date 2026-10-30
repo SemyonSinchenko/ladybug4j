@@ -1,0 +1,478 @@
+package io.github.semyonsinchenko.ladybug4j.processor;
+
+import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
+import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
+import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
+import java.lang.management.ManagementFactory;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.RejectedExecutionException;
+
+/**
+ * The execution of the root pipeline of a streamed result. Unlike {@link Task} it has no waiting
+ * coordinator: the caller creates the root operators' shared states and submits the workers, each
+ * worker publishes result batches through the {@link ResultHandOff}, and the coordination duties
+ * move to whichever thread observes the event.
+ *
+ * <ul>
+ *   <li>A worker whose batch does not fit parks: its job returns and its operator states, result
+ *       set, current morsel, and held batch stay in its {@link Worker}. The consumer that takes a
+ *       batch resubmits one parked worker, whose next job first publishes the held batch.
+ *       Resubmission through the scheduler's queue orders the two jobs.
+ *   <li>The thread that sees no worker running, and none parked or the stream failed, ends
+ *       production exactly once: it closes parked workers' states, merges the profile, finalizes
+ *       the root pipeline after a success, closes every shared state of the plan in reverse
+ *       operator-ID order, runs the {@link QueryProcessor.ProductionEnd} callback, and marks the
+ *       hand-off done. A cancellation that finds no worker running ends production on the
+ *       cancelling thread.
+ * </ul>
+ *
+ * <p>Each run segment of a worker, from submission to park or finish, emits one JFR task-worker
+ * event and adds its CPU time to the worker; the pipeline's profile is complete once production
+ * ended.
+ *
+ * <p>Lifetime: the root pipeline of one execution; worker jobs are {@code WORKER_LOCAL}.
+ */
+final class StreamingTask {
+
+  private static final com.sun.management.ThreadMXBean THREADS =
+      (com.sun.management.ThreadMXBean) ManagementFactory.getThreadMXBean();
+
+  private final PhysicalPlan plan;
+  private final Pipeline pipeline;
+  private final ExecutionContext context;
+  private final TaskScheduler scheduler;
+  private final ResultHandOff<Worker> handOff;
+  private final ResultHolder results;
+  private final QueryProcessor.ProductionEnd listener;
+  private final List<Runnable> endedCallbacks = new ArrayList<>();
+  private final List<Worker> workers = new ArrayList<>();
+  private boolean callbacksRan;
+  private volatile boolean ended;
+  private volatile boolean succeeded;
+  private final PipelineTaskEvent event = new PipelineTaskEvent();
+  private long wallStart;
+
+  StreamingTask(
+      PhysicalPlan plan,
+      ExecutionContext context,
+      TaskScheduler scheduler,
+      ResultHolder results,
+      QueryProcessor.ProductionEnd listener) {
+    this.plan = plan;
+    this.pipeline = plan.pipelines().getLast();
+    this.context = context;
+    this.scheduler = scheduler;
+    this.results = results;
+    this.listener = listener;
+    this.handOff = new ResultHandOff<>(pipeline.workerCount(context.options().maxThreads()));
+    context.streamInto(handOff);
+  }
+
+  ResultHandOff<Worker> handOff() {
+    return handOff;
+  }
+
+  Pipeline pipeline() {
+    return pipeline;
+  }
+
+  ExecutionContext context() {
+    return context;
+  }
+
+  PhysicalPlan plan() {
+    return plan;
+  }
+
+  /**
+   * Ends production before the root pipeline started, after a dependency pipeline failed or the
+   * execution was cancelled.
+   */
+  void failBeforeStart(RuntimeException failure) {
+    QueryExecutionException wrapped =
+        failure instanceof QueryExecutionException execution
+            ? execution
+            : QueryExecutionException.failed(
+                failure, QueryExecutionException.NO_OPERATOR, pipeline.id());
+    context.recordFailure(wrapped);
+    if (handOff.fail(context.firstError())) {
+      endProduction();
+    }
+  }
+
+  /**
+   * Creates the root operators' shared states in operator-ID order and submits the workers. Any
+   * failure is recorded and ends production; it never throws.
+   */
+  void start() {
+    event.begin();
+    wallStart = System.nanoTime();
+    context.governor().metrics().startHighWaterWindow();
+    int count = pipeline.workerCount(context.options().maxThreads());
+    handOff.workersStarting(count);
+    context.installCancelHook(this::cancelled);
+    List<PhysicalOperator> byId = new ArrayList<>(pipeline.operators());
+    byId.sort(Comparator.comparingInt(PhysicalOperator::id));
+    try {
+      for (PhysicalOperator operator : byId) {
+        OperatorSharedState state;
+        try {
+          state = operator.createSharedState(context);
+        } catch (RuntimeException | Error failure) {
+          throw QueryExecutionException.failed(failure, operator.id(), pipeline.id());
+        }
+        context.installSharedState(operator.id(), state);
+      }
+    } catch (QueryExecutionException failure) {
+      context.recordFailure(failure);
+      for (int i = 0; i < count; i++) {
+        if (handOff.workerFinished()) {
+          endProduction();
+        }
+      }
+      return;
+    }
+    for (int index = 0; index < count; index++) {
+      workers.add(new Worker(index));
+    }
+    for (int index = 0; index < count; index++) {
+      Worker worker = workers.get(index);
+      try {
+        scheduler.execute(new Segment(worker));
+      } catch (RejectedExecutionException rejected) {
+        // The scheduler is closing: this worker and every later one never start.
+        context.recordFailure(
+            QueryExecutionException.failed(
+                rejected, QueryExecutionException.NO_OPERATOR, pipeline.id()));
+        for (int rest = index; rest < count; rest++) {
+          if (handOff.workerFinished()) {
+            endProduction();
+          }
+        }
+        return;
+      }
+    }
+    if (context.isCancelled()) {
+      cancelled();
+    }
+  }
+
+  /** The execution's cancellation hook: fails the stream and ends production if no worker runs. */
+  private void cancelled() {
+    QueryExecutionException failure = context.firstError();
+    if (failure == null) {
+      failure =
+          QueryExecutionException.cancelled(QueryExecutionException.NO_OPERATOR, pipeline.id());
+    }
+    if (handOff.fail(failure)) {
+      endProduction();
+    }
+  }
+
+  /** Resubmits {@code worker}, taken from the parked ones by a consumer. */
+  void resume(Worker worker) {
+    try {
+      scheduler.execute(new Segment(worker));
+    } catch (RejectedExecutionException rejected) {
+      context.recordFailure(
+          QueryExecutionException.cancelled(QueryExecutionException.NO_OPERATOR, pipeline.id()));
+      worker.closeState();
+      if (handOff.resumeFailed()) {
+        endProduction();
+      }
+    }
+  }
+
+  /**
+   * Runs {@code callback} once production ended, after its profile is complete and before the
+   * hand-off reports production done, or at once if it already ended.
+   */
+  void whenProductionEnded(Runnable callback) {
+    synchronized (endedCallbacks) {
+      if (!callbacksRan) {
+        endedCallbacks.add(callback);
+        return;
+      }
+    }
+    callback.run();
+  }
+
+  /** Whether production ended, so its profile is complete. */
+  boolean ended() {
+    return ended;
+  }
+
+  /** Whether production ended after publishing every batch. */
+  boolean succeeded() {
+    return succeeded;
+  }
+
+  /** Ends production; runs once, on the thread that claimed it from the hand-off. */
+  private void endProduction() {
+    RuntimeException failure = context.firstError();
+    for (Worker parked : handOff.drainParked()) {
+      failure = attach(failure, parked.closeState());
+    }
+    long cpu = 0;
+    for (Worker worker : workers) {
+      if (worker.profile != null) {
+        context.profile().merge(worker.profile);
+      }
+      cpu += worker.cpuNanos;
+    }
+    if (!workers.isEmpty()) {
+      context
+          .profile()
+          .recordPipeline(
+              pipeline.id(),
+              System.nanoTime() - wallStart,
+              cpu,
+              workers.size(),
+              context.governor().metrics().windowHighWaterBytes());
+      event.end();
+      if (event.shouldCommit()) {
+        event.executionId = context.executionId();
+        event.pipelineId = pipeline.id();
+        event.workers = workers.size();
+        event.cpuNanos = cpu;
+        event.commit();
+      }
+    }
+    if (failure == null && !workers.isEmpty()) {
+      for (PhysicalOperator operator : pipeline.operators()) {
+        try {
+          context.sharedState(operator.id()).finalizeState();
+        } catch (RuntimeException | Error finalizeFailure) {
+          failure = QueryExecutionException.failed(finalizeFailure, operator.id(), pipeline.id());
+          break;
+        }
+      }
+    }
+    OperatorSharedState[] states = context.sharedStates();
+    for (int id = states.length - 1; id >= 0; id--) {
+      if (states[id] != null) {
+        failure = Cleanup.close(states[id], failure);
+      }
+    }
+    try {
+      failure = listener.productionEnded(failure);
+    } catch (RuntimeException | Error listenerFailure) {
+      failure = Cleanup.attach(failure, listenerFailure);
+    }
+    failure = handOff.decide(failure);
+    succeeded = failure == null;
+    ended = true;
+    List<Runnable> callbacks;
+    synchronized (endedCallbacks) {
+      callbacksRan = true;
+      callbacks = List.copyOf(endedCallbacks);
+      endedCallbacks.clear();
+    }
+    for (Runnable callback : callbacks) {
+      try {
+        callback.run();
+      } catch (RuntimeException callbackFailure) {
+        // Callbacks must not throw; a failing one never stops production's end.
+      }
+    }
+    try {
+      ResultHandOff.closeAll(handOff.endProduction(failure));
+    } catch (RuntimeException discardFailure) {
+      // A failed or closed stream's discarded batches; their bytes are released on every path.
+    } finally {
+      try {
+        results.release();
+      } finally {
+        handOff.markProductionDone();
+      }
+    }
+  }
+
+  private static RuntimeException attach(RuntimeException primary, RuntimeException next) {
+    return next == null ? primary : Cleanup.attach(primary, next);
+  }
+
+  /** One run segment of a worker: from its submission until it parks or finishes. */
+  private final class Segment extends FutureTask<Void> {
+
+    private final Worker worker;
+
+    Segment(Worker worker) {
+      super(worker::runSegment, null);
+      this.worker = worker;
+    }
+
+    /** A segment cancelled before it ran was dropped by a closing scheduler: the worker stops. */
+    @Override
+    protected void done() {
+      if (isCancelled()) {
+        context.recordFailure(
+            QueryExecutionException.cancelled(QueryExecutionException.NO_OPERATOR, pipeline.id()));
+        worker.closeState();
+        if (handOff.workerFinished()) {
+          endProduction();
+        }
+      }
+    }
+  }
+
+  /**
+   * One root worker and every piece of state it keeps between run segments. Only the thread that
+   * runs its current segment, or the thread ending production after it parked or stopped, touches
+   * it; the hand-off's lock and the scheduler's queue order those threads.
+   */
+  final class Worker {
+
+    private final int index;
+    private OperatorProfile profile;
+    private MemoryScope scope;
+    private ResultSet resultSet;
+    private final List<OperatorLocalState> instances = new ArrayList<>();
+    private ResultCollector.RootSink sink;
+    private long cpuNanos;
+    private boolean closed;
+
+    Worker(int index) {
+      this.index = index;
+    }
+
+    /** Runs until the worker parks or stops; never throws. */
+    void runSegment() {
+      while (true) {
+        long cpuStart = THREADS.getCurrentThreadCpuTime();
+        TaskWorkerEvent segmentEvent = new TaskWorkerEvent();
+        long allocatedStart =
+            segmentEvent.isEnabled() ? THREADS.getCurrentThreadAllocatedBytes() : 0;
+        segmentEvent.begin();
+        boolean parkRequested = false;
+        int creating = QueryExecutionException.NO_OPERATOR;
+        try {
+          if (sink == null) {
+            creating = create();
+          }
+          creating = pipeline.sink().id();
+          parkRequested = !sink.run();
+        } catch (QueryExecutionException failure) {
+          context.recordFailure(failure);
+        } catch (RuntimeException | Error failure) {
+          context.recordFailure(QueryExecutionException.failed(failure, creating, pipeline.id()));
+        }
+        endSegment(segmentEvent, cpuStart, allocatedStart);
+        if (parkRequested) {
+          switch (handOff.park(this)) {
+            case PARKED -> {
+              return;
+            }
+            case RETRY -> {
+              continue;
+            }
+            case STOP -> {}
+          }
+        }
+        RuntimeException cleanup = closeState();
+        if (cleanup != null) {
+          context.recordFailure(
+              QueryExecutionException.failed(
+                  cleanup, QueryExecutionException.NO_OPERATOR, pipeline.id()));
+        }
+        if (handOff.workerFinished()) {
+          endProduction();
+        }
+        return;
+      }
+    }
+
+    /** Builds the worker's scope, result set, and operator instances; returns the last ID built. */
+    private int create() {
+      profile = new OperatorProfile(plan.operatorCount());
+      scope =
+          context
+              .queryScope()
+              .createChild("pipeline-" + pipeline.id() + "-worker-" + index, ScopeRole.WORKER);
+      resultSet = ResultSet.create();
+      List<DataChunk> chunks = new ArrayList<>();
+      for (ResultSetDescriptor.ChunkDescriptor descriptor : pipeline.descriptor().chunks()) {
+        if (descriptor.operatorOwned()) {
+          continue;
+        }
+        DataChunk chunk =
+            DataChunk.create(Limits.DEFAULT_VECTOR_CAPACITY, context.governor(), scope);
+        resultSet.addChunk(chunk);
+        chunks.add(chunk);
+        if (descriptor.singleState()) {
+          chunk.setFlatSingleValue(0);
+          chunk.setCount(1);
+        }
+      }
+      WorkerContext worker =
+          new WorkerContext(context, pipeline, index, scope, resultSet, chunks, profile);
+      OperatorLocalState instance = null;
+      StageBindings bindings = context.stageBindings();
+      int boundUntil = -1;
+      int creating = QueryExecutionException.NO_OPERATOR;
+      List<PhysicalOperator> operators = pipeline.operators();
+      for (int i = 0; i < operators.size(); i++) {
+        PhysicalOperator operator = operators.get(i);
+        creating = operator.id();
+        if (i <= boundUntil) {
+          continue;
+        }
+        RegionStage stage = bindings.stageAt(operator.id());
+        try {
+          if (stage != null) {
+            boundUntil =
+                i + Task.regionStartingAt(pipeline, operator.id()).operatorIds().size() - 1;
+            instance = stage.createLocalState(worker, instance);
+          } else {
+            instance = operator.createLocalState(worker, instance);
+          }
+        } catch (QueryExecutionException failure) {
+          throw failure;
+        } catch (RuntimeException | Error failure) {
+          throw QueryExecutionException.failed(failure, creating, pipeline.id());
+        }
+        instances.add(instance);
+      }
+      sink = (ResultCollector.RootSink) instance;
+      return creating;
+    }
+
+    private void endSegment(TaskWorkerEvent segmentEvent, long cpuStart, long allocatedStart) {
+      cpuNanos += THREADS.getCurrentThreadCpuTime() - cpuStart;
+      segmentEvent.end();
+      if (segmentEvent.shouldCommit()) {
+        segmentEvent.executionId = context.executionId();
+        segmentEvent.pipelineId = pipeline.id();
+        segmentEvent.workerIndex = index;
+        segmentEvent.morsels =
+            profile == null
+                ? 0
+                : profile.get(QueryProfile.Metric.MORSELS, pipeline.operators().getFirst().id());
+        segmentEvent.allocatedBytes = THREADS.getCurrentThreadAllocatedBytes() - allocatedStart;
+        segmentEvent.commit();
+      }
+    }
+
+    /**
+     * Closes the instances (sink to source), including the sink's current and held batches, the
+     * result set, and the scope, exactly once; returns the first failure instead of throwing.
+     */
+    RuntimeException closeState() {
+      if (closed) {
+        return null;
+      }
+      closed = true;
+      RuntimeException cleanup = null;
+      for (int i = instances.size() - 1; i >= 0; i--) {
+        cleanup = Cleanup.close(instances.get(i), cleanup);
+      }
+      cleanup = Cleanup.close(resultSet, cleanup);
+      cleanup = Cleanup.close(scope, cleanup);
+      return cleanup;
+    }
+  }
+}

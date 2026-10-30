@@ -513,8 +513,7 @@ class HashJoinTest {
     try (TaskScheduler scheduler = TaskScheduler.create(2)) {
       QueryExecutionException failure =
           assertThrows(
-              QueryExecutionException.class,
-              () -> new QueryProcessor(scheduler).execute(plan, context));
+              QueryExecutionException.class, () -> ResultBatches.execute(scheduler, plan, context));
       assertEquals(QueryExecutionException.JOIN_ROW_LIMIT, failure.diagnosticId());
       JoinTestPlans.assertScopesReleased(scope);
     } finally {
@@ -566,8 +565,7 @@ class HashJoinTest {
     try (TaskScheduler scheduler = TaskScheduler.create(options.maxThreads())) {
       failure =
           assertThrows(
-              QueryExecutionException.class,
-              () -> new QueryProcessor(scheduler).execute(plan, context));
+              QueryExecutionException.class, () -> ResultBatches.execute(scheduler, plan, context));
       assertNoLeakReport(failure);
       JoinTestPlans.assertScopesReleased(scope);
     } finally {
@@ -698,7 +696,7 @@ class HashJoinTest {
           CompletableFuture.supplyAsync(
               () -> {
                 try {
-                  new QueryProcessor(scheduler).execute(plan, context).close();
+                  ResultBatches.execute(scheduler, plan, context).close();
                   return null;
                 } catch (RuntimeException failure) {
                   return failure;
@@ -740,6 +738,10 @@ class HashJoinTest {
       PhysicalPlan plan, ExecutionOptions options, TaskScheduler scheduler) {
     try (MemoryScope scope = MemoryScope.create("budget", ScopeRole.QUERY)) {
       ExecutionContext context = TestPlans.context(governor, scope, options);
+      if (plan.root() instanceof ResultCollector collector && collector.isRoot()) {
+        ResultBatches.execute(scheduler, plan, context).close();
+        return context.profile();
+      }
       context.start(plan);
       try {
         for (Pipeline pipeline : plan.pipelines()) {

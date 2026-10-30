@@ -1,4 +1,6 @@
 import java.time.Duration
+import java.util.zip.ZipFile
+import java.util.jar.Manifest
 
 plugins {
     id("ladybug4j.jvm")
@@ -197,6 +199,23 @@ tasks.register("checkRuntimeDependencies") {
 // Design D4 of change 35-2: the self-contained distributable jar. Every input keeps its paths;
 // nothing is minimized, shaded, or relocated. Shared metadata is merged by mergeJarMetadata and
 // every other duplicate path fails the build.
+// The one published source of the required JVM options; see RequiredJvmOptions.
+val jvmOptionsResource = "io/github/semyonsinchenko/ladybug4j/main/jvm-options"
+val jvmOptionsFile = layout.projectDirectory.file("src/main/resources/$jvmOptionsResource")
+
+// The manifest attributes of the options a manifest can carry, from the options text.
+fun manifestOptions(text: String = jvmOptionsFile.asFile.readText()): Map<String, String> {
+    val options = text.lines().map { it.trim() }.filter { it.isNotEmpty() }
+    fun value(prefix: String): String =
+        options.firstOrNull { it.startsWith(prefix) }?.removePrefix(prefix)
+            ?: throw GradleException("$jvmOptionsResource lists no option starting with $prefix")
+    // --add-opens=<module>/<package>=<target>: the manifest names <module>/<package>.
+    return mapOf(
+        "Add-Opens" to value("--add-opens=").substringBefore("="),
+        "Enable-Native-Access" to value("--enable-native-access="),
+    )
+}
+
 val fatJarExcludes = listOf(
     "module-info.class",
     "META-INF/versions/*/module-info.class",
@@ -271,18 +290,53 @@ val fatJar = tasks.register<Jar>("fatJar") {
     duplicatesStrategy = DuplicatesStrategy.FAIL
     isPreserveFileTimestamps = false
     isReproducibleFileOrder = true
+    inputs.file(jvmOptionsFile)
     manifest {
         attributes(
             "Main-Class" to "io.github.semyonsinchenko.ladybug4j.main.Launcher",
             // Jackson is a multi-release jar; its versioned classes stay under META-INF/versions.
             "Multi-Release" to "true",
-            // The two required JVM options a manifest can carry; --add-modules cannot be.
-            "Add-Opens" to "java.base/java.nio",
-            "Enable-Native-Access" to "ALL-UNNAMED",
+            // The two required JVM options a manifest can carry, from the published options
+            // resource; --add-modules cannot be.
+            "Add-Opens" to manifestOptions().getValue("Add-Opens"),
+            "Enable-Native-Access" to manifestOptions().getValue("Enable-Native-Access"),
             "Implementation-Version" to project.version.toString(),
         )
     }
 }
+
+// Reads the published required-options resource and the manifest from the built jar, without a
+// JVM launch, and fails unless the manifest names exactly the resource's manifest options.
+val checkJvmOptions = tasks.register("checkJvmOptions") {
+    group = "verification"
+    description = "Checks the fat jar's jvm-options resource against its manifest."
+    inputs.files(fatJar).withPropertyName("fatJar")
+    inputs.file(jvmOptionsFile)
+    doLast {
+        val jar = fatJar.get().archiveFile.get().asFile
+        ZipFile(jar).use { zip ->
+            val entry = zip.getEntry(jvmOptionsResource)
+                ?: throw GradleException("${jar.name} has no $jvmOptionsResource resource")
+            val packed = zip.getInputStream(entry).readBytes().toString(Charsets.UTF_8)
+            if (packed != jvmOptionsFile.asFile.readText()) {
+                throw GradleException("${jar.name} packs a $jvmOptionsResource that differs from the source")
+            }
+            val manifest = Manifest(zip.getInputStream(zip.getEntry("META-INF/MANIFEST.MF")))
+            val expected = manifestOptions(packed)
+            for ((name, value) in expected) {
+                val actual = manifest.mainAttributes.getValue(name)
+                if (actual != value) {
+                    throw GradleException("${jar.name} manifest $name is '$actual', the options resource says '$value'")
+                }
+            }
+            val listed = packed.lines().filter { it.isNotBlank() }
+            if (listed.size != 3 || listed.none { it.startsWith("--add-modules=") }) {
+                throw GradleException("$jvmOptionsResource must list the vector module, native access, and java.nio")
+            }
+        }
+    }
+}
+tasks.named("check") { dependsOn(checkJvmOptions) }
 
 val checkFatJarSize = tasks.register("checkFatJarSize") {
     group = "verification"
@@ -379,9 +433,9 @@ val fatJarSmoke = tasks.register("fatJarSmoke") {
         val missingModule = "3 (-jar without --add-modules)"
         val missingModuleRun = step(missingModule) { classpath(jar) }
         if (missingModuleRun.result.get().exitValue == 0 ||
-            !missingModuleRun.standardError.asText.get().contains("--add-modules jdk.incubator.vector")
+            !missingModuleRun.standardError.asText.get().contains("--add-modules=jdk.incubator.vector")
         ) {
-            throw failure(missingModule, missingModuleRun, "expected a non-zero exit naming --add-modules jdk.incubator.vector")
+            throw failure(missingModule, missingModuleRun, "expected a non-zero exit naming --add-modules=jdk.incubator.vector")
         }
 
         // Manifest attributes apply only to -jar launches, so a class-path launch passes every option.

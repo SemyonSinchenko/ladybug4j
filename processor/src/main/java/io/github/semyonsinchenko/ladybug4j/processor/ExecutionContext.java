@@ -17,8 +17,10 @@ import java.util.concurrent.atomic.AtomicReference;
  *
  * <p>Lifetime: one execution ({@code EXECUTION_GLOBAL}). The transaction, governor, and query scope
  * are borrowed; the caller opens and closes them. Shared states are created by the coordinating
- * thread before a pipeline's workers start and closed by {@link QueryProcessor} after the last
- * pipeline, so workers see them through the scheduler's happens-before edges.
+ * thread before a pipeline's workers start and closed by the thread that ends production, so
+ * workers see them through the scheduler's happens-before edges. Once the root pipeline streams,
+ * every cancellation and recorded failure also runs its hook, so a stream whose workers are all
+ * parked still ends.
  */
 public final class ExecutionContext {
 
@@ -30,6 +32,9 @@ public final class ExecutionContext {
   private final long executionId;
   private final AtomicReference<QueryExecutionException> firstError = new AtomicReference<>();
   private volatile boolean cancelled;
+  private volatile Runnable cancelHook;
+  private volatile ResultHolder results;
+  private ResultHandOff<?> handOff;
   private OperatorSharedState[] sharedStates;
   private PhysicalPlan plan;
   private QueryProfile profile;
@@ -52,7 +57,7 @@ public final class ExecutionContext {
   }
 
   /**
-   * Creates the context of one execution. Nothing is allocated until {@link QueryProcessor#execute}
+   * Creates the context of one execution. Nothing is allocated until {@link QueryProcessor#start}
    * runs.
    */
   public static ExecutionContext create(
@@ -65,7 +70,7 @@ public final class ExecutionContext {
 
   /**
    * Creates the context of one execution whose bound regions run on {@code stageBindings} instead
-   * of their operators. Nothing is allocated until {@link QueryProcessor#execute} runs.
+   * of their operators. Nothing is allocated until {@link QueryProcessor#start} runs.
    */
   public static ExecutionContext create(
       Transaction transaction,
@@ -78,7 +83,7 @@ public final class ExecutionContext {
 
   /**
    * Creates the context of one execution with the database-assigned {@code executionId} that its
-   * JFR events carry; 0 means unassigned. Nothing is allocated until {@link QueryProcessor#execute}
+   * JFR events carry; 0 means unassigned. Nothing is allocated until {@link QueryProcessor#start}
    * runs.
    */
   public static ExecutionContext create(
@@ -131,12 +136,58 @@ public final class ExecutionContext {
   }
 
   /**
-   * Requests cancellation; idempotent and callable from any thread. Ends the governor's memory
-   * waits as well, so a worker waiting for the database budget stops within one poll interval.
+   * Requests cancellation; idempotent and callable from any thread. Ends the memory waits of the
+   * query governor and of the result holder's governor as well, so a worker waiting for the
+   * database budget stops within one poll interval.
    */
   public void cancel() {
     cancelled = true;
+    cancelWaits();
+    runCancelHook();
+  }
+
+  /** Ends the memory waits of the query governor and of the result holder's governor. */
+  private void cancelWaits() {
     governor.cancelWaits();
+    ResultHolder holder = results;
+    if (holder != null) {
+      holder.governor().cancelWaits();
+    }
+  }
+
+  /**
+   * Installs the streamed root pipeline's hook, which every later cancellation and failure runs on
+   * its own thread after raising the flag.
+   */
+  void installCancelHook(Runnable hook) {
+    cancelHook = hook;
+  }
+
+  private void runCancelHook() {
+    Runnable hook = cancelHook;
+    if (hook != null) {
+      hook.run();
+    }
+  }
+
+  /** The streamed root pipeline's hand-off; set before the root pipeline's shared states. */
+  ResultHandOff<?> handOff() {
+    if (handOff == null) {
+      throw new IllegalStateException("the execution has no result stream");
+    }
+    return handOff;
+  }
+
+  void streamInto(ResultHandOff<?> handOff) {
+    this.handOff = handOff;
+  }
+
+  /** The holder that reserves this execution's result batches; set when the execution starts. */
+  ResultHolder results() {
+    if (results == null) {
+      throw new IllegalStateException("the execution has no result holder");
+    }
+    return results;
   }
 
   /** Whether cancellation was requested or a worker failed. */
@@ -144,17 +195,23 @@ public final class ExecutionContext {
     return cancelled;
   }
 
-  /** The profile; complete once {@link QueryProcessor#execute} returned or failed. */
+  /** The profile; complete once production ended. */
   public QueryProfile profile() {
     return profile;
   }
 
+  /** Starts an execution whose root is not streamed, such as a test plan rooted at a test sink. */
   void start(PhysicalPlan plan) {
+    start(plan, null);
+  }
+
+  void start(PhysicalPlan plan, ResultHolder results) {
     if (started) {
       throw new IllegalStateException("an execution context runs one execution");
     }
     started = true;
     this.plan = plan;
+    this.results = results;
     sharedStates = new OperatorSharedState[plan.operatorCount()];
     profile = new QueryProfile(plan.operatorCount(), plan.pipelines().size());
     for (var region : stageBindings.reports().entrySet()) {
@@ -196,7 +253,8 @@ public final class ExecutionContext {
   void recordFailure(QueryExecutionException failure) {
     firstError.compareAndSet(null, failure);
     cancelled = true;
-    governor.cancelWaits();
+    cancelWaits();
+    runCancelHook();
   }
 
   QueryExecutionException firstError() {

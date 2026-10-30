@@ -1,32 +1,34 @@
 package io.github.semyonsinchenko.ladybug4j.main.client;
 
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.InternalId;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.TypeSupport;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryManager;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryPool;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryStatus;
 import io.github.semyonsinchenko.ladybug4j.common.memory.PublicationRetain;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
-import io.github.semyonsinchenko.ladybug4j.processor.CollectedTable;
-import io.github.semyonsinchenko.ladybug4j.processor.CollectedTables;
-import io.github.semyonsinchenko.ladybug4j.processor.QueryExecutionException;
+import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
+import io.github.semyonsinchenko.ladybug4j.processor.ResultBatch;
+import io.github.semyonsinchenko.ladybug4j.processor.ResultBatches;
+import io.github.semyonsinchenko.ladybug4j.processor.ResultHolder;
 import java.io.IOException;
 import java.lang.management.ManagementFactory;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.HashSet;
+import java.util.Deque;
 import java.util.List;
-import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.apache.arrow.c.ArrowArrayStream;
 import org.apache.arrow.c.ArrowSchema;
@@ -39,11 +41,20 @@ import org.apache.arrow.vector.BigIntVector;
 import org.apache.arrow.vector.BitVector;
 import org.apache.arrow.vector.DateDayVector;
 import org.apache.arrow.vector.FieldVector;
+import org.apache.arrow.vector.Float4Vector;
+import org.apache.arrow.vector.Float8Vector;
 import org.apache.arrow.vector.IntVector;
 import org.apache.arrow.vector.LargeVarCharVector;
+import org.apache.arrow.vector.SmallIntVector;
+import org.apache.arrow.vector.TinyIntVector;
+import org.apache.arrow.vector.UInt1Vector;
+import org.apache.arrow.vector.UInt2Vector;
+import org.apache.arrow.vector.UInt4Vector;
+import org.apache.arrow.vector.UInt8Vector;
 import org.apache.arrow.vector.VectorSchemaRoot;
 import org.apache.arrow.vector.complex.StructVector;
 import org.apache.arrow.vector.ipc.ArrowReader;
+import org.apache.arrow.vector.types.FloatingPointPrecision;
 import org.apache.arrow.vector.types.pojo.ArrowType;
 import org.apache.arrow.vector.types.pojo.Field;
 import org.junit.jupiter.api.AfterEach;
@@ -51,9 +62,10 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 /**
- * The result export core over in-memory collected tables: the type mapping, the token lifetime of
- * {@link ExportedResult}, the batches of {@link ResultStreamReader} round-tripped through Arrow
- * Java's C Data importer, the one counted Boolean copy, and the per-batch allocation budget.
+ * The result export core over in-memory result batches: the type mapping and its coverage, the
+ * token lifetime of {@link ExportedResult}, one Arrow array per result batch round-tripped through
+ * Arrow Java's C Data importer, per-batch buffers, the Boolean copy counted per batch, and the
+ * per-batch allocation budget.
  */
 class ArrowExportTest {
 
@@ -69,26 +81,29 @@ class ArrowExportTest {
           LogicalTypeId.INTERNAL_ID);
 
   private MemoryManager memory;
-  private MemoryGovernor rowsGovernor;
+  private ResultHolder holder;
   private long exportAllocatorBaseline;
 
   @BeforeEach
   void openBudget() {
     memory = new MemoryManager(1L << 30, 1L << 30, Duration.ofSeconds(5));
-    rowsGovernor =
-        MemoryGovernor.child(
-            memory,
-            MemoryPool.CLIENT_RESULTS,
-            "result test",
-            1L << 30,
-            0,
-            new io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics());
+    holder = holder(memory, 1L << 30);
     exportAllocatorBaseline = ArrowExport.allocator().getAllocatedMemory();
+  }
+
+  private static ResultHolder holder(MemoryManager memory, long limit) {
+    return ResultHolder.create(
+        MemoryGovernor.child(
+            memory, MemoryPool.CLIENT_RESULTS, "result test", limit, 0, new MemoryMetrics()),
+        "result test");
   }
 
   @AfterEach
   void everythingReturned() {
-    rowsGovernor.close();
+    if (!holder.isClosed()) {
+      holder.release();
+    }
+    assertTrue(holder.isClosed(), "the export released its holder token");
     assertEquals(0, memory.releaseFailures(), "no release failed");
     assertEquals(
         exportAllocatorBaseline,
@@ -97,7 +112,7 @@ class ArrowExportTest {
     assertEquals(List.of(), memory.close(), "every holder returned its bytes");
   }
 
-  /** A mixed row {@code i} of a worker table; every seventh row has nulls. */
+  /** A mixed batch {@code seed} of {@code rows} rows; every seventh row has nulls. */
   private static List<Object[]> mixed(int rows, int seed) {
     Long[] longs = new Long[rows];
     Integer[] ints = new Integer[rows];
@@ -117,18 +132,31 @@ class ArrowExportTest {
     return List.of(longs, ints, dates, flags, texts, ids);
   }
 
-  private CollectedTable collected(List<List<Object[]>> workers) {
-    return CollectedTables.of(MIXED_NAMES, MIXED_TYPES, workers, rowsGovernor);
+  /** The batches of {@code batches}, in order, under the test holder. */
+  private List<ResultBatch> batches(List<List<Object[]>> batches) {
+    return ResultBatches.of(MIXED_NAMES, MIXED_TYPES, batches, holder);
   }
 
-  private ResultStreamReader stream(CollectedTable rows) {
-    List<String> names = new ArrayList<>();
-    List<LogicalTypeId> types = new ArrayList<>();
-    for (int c = 0; c < rows.columnCount(); c++) {
-      names.add(rows.columnName(c));
-      types.add(rows.columnType(c));
-    }
-    return ArrowExport.resultStream(names, types, rows::publish, "export test", rows, memory);
+  /** The stream over {@code batches}; releasing it closes the batches it never handed out. */
+  private ResultStreamReader stream(List<ResultBatch> batches) {
+    return stream(MIXED_NAMES, MIXED_TYPES, batches);
+  }
+
+  private ResultStreamReader stream(
+      List<String> names, List<LogicalTypeId> types, List<ResultBatch> batches) {
+    Deque<ResultBatch> left = new ArrayDeque<>(batches);
+    return ArrowExport.resultStream(
+        names,
+        types,
+        left::pollFirst,
+        () -> {
+          for (ResultBatch batch : left) {
+            batch.close();
+          }
+          left.clear();
+        },
+        holder,
+        memory);
   }
 
   /** Exports {@code reader} into a fresh consumer stream and commits it. */
@@ -137,15 +165,39 @@ class ArrowExportTest {
     reader.export().commit();
   }
 
-  // Mapping (task 3.2)
+  /** Every row of {@code batches} as Java values, read before they are handed to the export. */
+  private static List<Object[]> values(List<ResultBatch> batches) {
+    List<Object[]> rows = new ArrayList<>();
+    for (ResultBatch batch : batches) {
+      for (int row = 0; row < batch.rowCount(); row++) {
+        Object[] values = new Object[batch.columnCount()];
+        for (int c = 0; c < values.length; c++) {
+          values[c] =
+              batch.isNull(row, c)
+                  ? null
+                  : switch (batch.columnType(c)) {
+                    case BOOL -> batch.getBoolean(row, c);
+                    case STRING -> batch.getString(row, c);
+                    case INTERNAL_ID -> batch.getInternalId(row, c);
+                    case DOUBLE, FLOAT -> batch.getDouble(row, c);
+                    default -> batch.getLong(row, c);
+                  };
+        }
+        rows.add(values);
+      }
+    }
+    return rows;
+  }
+
+  // Mapping
 
   @Test
   void theMixedSchemaHasTheSpecifiedFormats() throws IOException {
-    CollectedTable rows = collected(List.of(mixed(3, 1)));
+    List<ResultBatch> batches = batches(List.of(mixed(3, 1)));
     try (BufferAllocator consumer = new RootAllocator();
         ArrowArrayStream stream = ArrowArrayStream.allocateNew(consumer);
         ArrowSchema schema = ArrowSchema.allocateNew(consumer)) {
-      export(stream(rows), stream);
+      export(stream(batches), stream);
       stream.getSchema(schema);
       List<String> formats = new ArrayList<>();
       List<String> names = new ArrayList<>();
@@ -174,15 +226,117 @@ class ArrowExportTest {
     }
   }
 
+  private static final List<LogicalTypeId> NUMERIC_TYPES =
+      List.of(
+          LogicalTypeId.INT16,
+          LogicalTypeId.INT8,
+          LogicalTypeId.UINT64,
+          LogicalTypeId.UINT32,
+          LogicalTypeId.UINT16,
+          LogicalTypeId.UINT8,
+          LogicalTypeId.DOUBLE,
+          LogicalTypeId.FLOAT);
+  private static final List<String> NUMERIC_NAMES =
+      List.of("i16", "i8", "u64", "u32", "u16", "u8", "f64", "f32");
+
+  @Test
+  void narrowUnsignedAndFloatingColumnsRoundTripWithTheirFormats() throws IOException {
+    int rows = 300;
+    Short[] i16 = new Short[rows];
+    Byte[] i8 = new Byte[rows];
+    Long[] u64 = new Long[rows];
+    Integer[] u32 = new Integer[rows];
+    Short[] u16 = new Short[rows];
+    Byte[] u8 = new Byte[rows];
+    Double[] f64 = new Double[rows];
+    Float[] f32 = new Float[rows];
+    for (int i = 0; i < rows; i++) {
+      boolean isNull = i % 11 == 4;
+      i16[i] = isNull ? null : (short) (i - 150);
+      i8[i] = isNull ? null : (byte) (i - 128);
+      u64[i] = isNull ? null : -1L - i;
+      u32[i] = isNull ? null : -1 - i;
+      u16[i] = isNull ? null : (short) (0xFFFF - i);
+      u8[i] = isNull ? null : (byte) (0xFF - i);
+      f64[i] = isNull ? null : i * 0.5 - 7;
+      f32[i] = isNull ? null : i * 0.25f;
+    }
+    List<ResultBatch> batches =
+        ResultBatches.of(
+            NUMERIC_NAMES,
+            NUMERIC_TYPES,
+            List.of(List.of(i16, i8, u64, u32, u16, u8, f64, f32)),
+            holder);
+    try (BufferAllocator consumer = new RootAllocator();
+        ArrowArrayStream stream = ArrowArrayStream.allocateNew(consumer)) {
+      export(stream(NUMERIC_NAMES, NUMERIC_TYPES, batches), stream);
+      try (ArrowReader reader = Data.importArrayStream(consumer, stream)) {
+        List<String> formats = new ArrayList<>();
+        for (Field field : reader.getVectorSchemaRoot().getSchema().getFields()) {
+          formats.add(format(field.getType()));
+        }
+        assertEquals(List.of("s", "c", "L", "I", "S", "C", "g", "f"), formats);
+        assertTrue(reader.loadNextBatch());
+        VectorSchemaRoot root = reader.getVectorSchemaRoot();
+        assertEquals(rows, root.getRowCount());
+        for (int i = 0; i < rows; i++) {
+          if (i16[i] == null) {
+            for (FieldVector vector : root.getFieldVectors()) {
+              assertTrue(vector.isNull(i));
+            }
+            continue;
+          }
+          assertEquals(i16[i], ((SmallIntVector) root.getVector(0)).get(i));
+          assertEquals(i8[i], ((TinyIntVector) root.getVector(1)).get(i));
+          assertEquals(u64[i], ((UInt8Vector) root.getVector(2)).get(i));
+          assertEquals(u32[i], ((UInt4Vector) root.getVector(3)).get(i));
+          assertEquals((char) (short) u16[i], ((UInt2Vector) root.getVector(4)).get(i));
+          assertEquals(u8[i], ((UInt1Vector) root.getVector(5)).get(i));
+          assertEquals(f64[i], ((Float8Vector) root.getVector(6)).get(i));
+          assertEquals(f32[i], ((Float4Vector) root.getVector(7)).get(i));
+        }
+        assertFalse(reader.loadNextBatch());
+      }
+    }
+  }
+
   private static String format(ArrowType type) {
     return switch (type) {
-      case ArrowType.Int integer -> integer.getBitWidth() == 64 ? "l" : "i";
+      case ArrowType.Int integer ->
+          switch (integer.getBitWidth()) {
+            case 64 -> integer.getIsSigned() ? "l" : "L";
+            case 32 -> integer.getIsSigned() ? "i" : "I";
+            case 16 -> integer.getIsSigned() ? "s" : "S";
+            default -> integer.getIsSigned() ? "c" : "C";
+          };
+      case ArrowType.FloatingPoint floating ->
+          floating.getPrecision() == FloatingPointPrecision.DOUBLE ? "g" : "f";
       case ArrowType.Date _ -> "tdD";
       case ArrowType.Bool _ -> "b";
       case ArrowType.LargeUtf8 _ -> "U";
       case ArrowType.Struct _ -> "+s";
       default -> type.toString();
     };
+  }
+
+  @Test
+  void everyTypeThatCanReachAResultColumnHasAMapping() {
+    List<LogicalTypeId> exportable = new ArrayList<>();
+    for (LogicalTypeId type : LogicalTypeId.values()) {
+      boolean projectable =
+          type.support() == TypeSupport.SCAN || type.support() == TypeSupport.QUERY;
+      boolean vectorLayout =
+          type.physicalType() != null
+              && VectorLayout.forPhysicalType(type.physicalType()).form()
+                  != VectorLayout.Form.UNSUPPORTED;
+      if (projectable && vectorLayout) {
+        assertNotNull(ArrowExport.mapping(type), type + " reaches result columns");
+      }
+      if (ArrowExport.mapping(type) != null) {
+        exportable.add(type);
+      }
+    }
+    assertEquals(14, exportable.size(), exportable.toString());
   }
 
   @Test
@@ -198,52 +352,75 @@ class ArrowExportTest {
                   ArrowExport.resultStream(
                       List.of("ok", "bad"),
                       List.of(LogicalTypeId.INT64, type),
-                      () -> fail("published before the type check"),
-                      "export test",
-                      null,
+                      () -> fail("a batch was taken before the type check"),
+                      () -> {},
+                      holder,
                       memory));
       assertEquals("LBJ-main-arrow-export-type", failure.diagnosticId());
       assertTrue(failure.getMessage().contains(type.name()), failure.getMessage());
+      assertTrue(failure.getMessage().contains("'bad'"), failure.getMessage());
     }
     assertEquals(List.of("result test"), holderNames());
   }
 
   private List<String> holderNames() {
     List<String> names = new ArrayList<>();
-    for (MemoryStatus.HolderStatus holder : memory.status().holders()) {
-      names.add(holder.name());
+    for (MemoryStatus.HolderStatus status : memory.status().holders()) {
+      names.add(status.name());
     }
     return names;
   }
 
-  // Lifetime (task 3.3)
+  // Lifetime
+
+  /** A source that counts its releases and yields nothing. */
+  private static final class CountingSource implements BatchSource {
+    final AtomicInteger releases = new AtomicInteger();
+
+    @Override
+    public ResultStreamReader.Table next(ExportedResult.Batch into) {
+      return null;
+    }
+
+    @Override
+    public void release() {
+      releases.incrementAndGet();
+    }
+  }
 
   @Test
-  void theSourceClosesOnceForEveryReleaseOrder() {
+  void theSourceIsReleasedOnceAndTheHolderClosesOnlyAfterTheLastRelease() {
     int[][] orders = permutations(4);
     for (int[] order : orders) {
-      AtomicInteger closes = new AtomicInteger();
-      ExportedResult export = ArrowExport.open(memory, closes::incrementAndGet, "export order");
-      PublicationRetain retain = export.allocate(64).retain();
+      ResultHolder local = holder(memory, 1L << 20);
+      local.acquire();
+      CountingSource source = new CountingSource();
+      ExportedResult export = new ExportedResult(memory, source, local, ArrowExport.allocator());
+      ExportedResult.Batch batch = export.begin();
+      PublicationRetain retain = batch.allocate(64).retain();
       ArrowBuf[] views = {
-        export.view(retain, 0, 8), export.view(retain, 8, 8), export.view(retain, 16, 48)
+        batch.view(retain, 0, 8), batch.view(retain, 8, 8), batch.view(retain, 16, 48)
       };
+      batch.built();
       // Arrow keeps references of its own; the last one decides.
       ArrowBuf extra = views[2].getReferenceManager().retain(views[2], ArrowExport.allocator());
       extra.close();
       export.commit();
+      local.release();
       for (int step = 0; step < order.length; step++) {
-        assertEquals(0, closes.get(), "closed before the last release");
+        assertFalse(local.isClosed(), "closed before the last release");
         assertFalse(export.isClosed());
         if (order[step] == 3) {
           export.streamReleased();
           export.streamReleased();
+          assertEquals(1, source.releases.get(), "the stream's release lets go of the source");
         } else {
           views[order[step]].close();
         }
       }
-      assertEquals(1, closes.get(), "closed exactly once after the last release");
+      assertEquals(1, source.releases.get(), "released exactly once");
       assertTrue(export.isClosed());
+      assertTrue(local.isClosed(), "the holder closed with the last release");
     }
   }
 
@@ -269,102 +446,108 @@ class ArrowExportTest {
   }
 
   @Test
-  void aCloseFailureInACallbackIsCountedAndNeverThrown() {
+  void aReleaseFailureInACallbackIsCountedAndNeverThrown() {
+    holder.acquire();
     ExportedResult export =
-        ArrowExport.open(
+        new ExportedResult(
             memory,
-            () -> {
-              throw new IllegalStateException("injected close failure");
+            new BatchSource() {
+              @Override
+              public ResultStreamReader.Table next(ExportedResult.Batch into) {
+                return null;
+              }
+
+              @Override
+              public void release() {
+                throw new IllegalStateException("injected release failure");
+              }
             },
-            "export failing");
-    PublicationRetain retain = export.allocate(8).retain();
-    ArrowBuf view = export.view(retain, 0, 8);
+            holder,
+            ArrowExport.allocator());
+    ExportedResult.Batch batch = export.begin();
+    ArrowBuf view = batch.view(batch.allocate(8).retain(), 0, 8);
+    batch.built();
     export.commit();
     export.streamReleased();
     view.close();
     assertTrue(export.isClosed());
     assertEquals(1, memory.releaseFailures());
+    holder.release();
     // The failure is the test's own; reset the expectation of the after-each check.
-    memory = recount(memory);
-  }
-
-  /** A fresh budget for the after-each check, once {@code closed} has returned every byte. */
-  private MemoryManager recount(MemoryManager closed) {
-    assertEquals(List.of("result test"), holderNames());
-    rowsGovernor.close();
-    assertEquals(List.of(), closed.close());
-    MemoryManager fresh = new MemoryManager(1L << 30, 1L << 30, Duration.ofSeconds(5));
-    rowsGovernor =
-        MemoryGovernor.child(
-            fresh,
-            MemoryPool.CLIENT_RESULTS,
-            "result test",
-            1L << 30,
-            0,
-            new io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics());
-    return fresh;
+    assertEquals(List.of(), memory.close());
+    memory = new MemoryManager(1L << 30, 1L << 30, Duration.ofSeconds(5));
+    holder = holder(memory, 1L << 30);
   }
 
   @Test
-  void anAbandonedExportLeavesTheSourceOpen() {
-    AtomicInteger closes = new AtomicInteger();
-    ExportedResult export = ArrowExport.open(memory, closes::incrementAndGet, "export abandoned");
+  void anAbandonedExportLeavesTheSourceWithItsCaller() {
+    holder.acquire();
+    CountingSource source = new CountingSource();
+    ExportedResult export = new ExportedResult(memory, source, holder, ArrowExport.allocator());
     export.allocate(8);
     export.abandon(false);
     assertTrue(export.isClosed());
-    assertEquals(0, closes.get());
+    assertEquals(0, source.releases.get());
     assertEquals(List.of("result test"), holderNames());
+    assertEquals(0, holder.governor().outstandingBytes());
   }
 
-  // Batches (task 3.4)
+  // Batches
 
   @Test
-  void everyMappedTypeRoundTripsAcrossWorkerTablesAndBatches() throws IOException {
-    int big = ResultStreamReader.EXPORT_BATCH_ROWS + 100;
-    CollectedTable rows = collected(List.of(mixed(70, 1), mixed(0, 2), mixed(big, 3), mixed(5, 4)));
-    long expectedRows = 70 + big + 5;
-    List<Integer> batchSizes = new ArrayList<>();
-    List<Long> firstStringOffsets = new ArrayList<>();
-    try (BufferAllocator consumer = new RootAllocator();
-        ArrowArrayStream stream = ArrowArrayStream.allocateNew(consumer)) {
-      export(stream(rows), stream);
-      try (ArrowReader reader = Data.importArrayStream(consumer, stream)) {
-        VectorSchemaRoot root = reader.getVectorSchemaRoot();
-        long row = 0;
-        while (reader.loadNextBatch()) {
-          batchSizes.add(root.getRowCount());
-          firstStringOffsets.add(
-              ((LargeVarCharVector) root.getVector("text")).getOffsetBuffer().getLong(0));
-          for (int i = 0; i < root.getRowCount(); i++, row++) {
-            assertRow(rows, row, root, i);
-          }
-        }
-        assertEquals(expectedRows, row);
+  void everyResultBatchIsOneArrayWithItsOwnStringBuffers() throws IOException {
+    List<ResultBatch> batches =
+        batches(List.of(mixed(70, 1), mixed(16_384, 3), mixed(100, 2), mixed(5, 4)));
+    List<Object[]> expected = values(batches);
+    long totalStringBytes = 0;
+    for (Object[] row : expected) {
+      if (row[4] != null) {
+        totalStringBytes += ((String) row[4]).getBytes(StandardCharsets.UTF_8).length;
       }
     }
-    assertEquals(List.of(70, ResultStreamReader.EXPORT_BATCH_ROWS, 100, 5), batchSizes);
-    assertEquals(0L, firstStringOffsets.get(1));
-    assertTrue(firstStringOffsets.get(2) > 0, "a batch not at row 0 keeps absolute offsets");
+    List<Integer> batchSizes = new ArrayList<>();
+    long dataLengths = 0;
+    try (BufferAllocator consumer = new RootAllocator();
+        ArrowArrayStream stream = ArrowArrayStream.allocateNew(consumer)) {
+      export(stream(batches), stream);
+      try (ArrowReader reader = Data.importArrayStream(consumer, stream)) {
+        VectorSchemaRoot root = reader.getVectorSchemaRoot();
+        int row = 0;
+        while (reader.loadNextBatch()) {
+          batchSizes.add(root.getRowCount());
+          LargeVarCharVector text = (LargeVarCharVector) root.getVector("text");
+          assertEquals(0L, text.getOffsetBuffer().getLong(0), "offsets start at zero");
+          long last = text.getOffsetBuffer().getLong(8L * root.getRowCount());
+          assertEquals(last, text.getDataBuffer().capacity(), "only this batch's bytes");
+          dataLengths += text.getDataBuffer().capacity();
+          for (int i = 0; i < root.getRowCount(); i++, row++) {
+            assertRow(expected.get(row), row, root, i);
+          }
+        }
+        assertEquals(expected.size(), row);
+      }
+    }
+    assertEquals(List.of(70, 16_384, 100, 5), batchSizes);
+    assertEquals(totalStringBytes, dataLengths, "the batches' bytes sum to the column's bytes");
   }
 
-  private static void assertRow(CollectedTable rows, long row, VectorSchemaRoot root, int i) {
+  private static void assertRow(Object[] expected, int row, VectorSchemaRoot root, int i) {
     for (int c = 0; c < MIXED_TYPES.size(); c++) {
       FieldVector vector = root.getVector(c);
       String where = "row " + row + " column " + MIXED_NAMES.get(c);
-      assertEquals(rows.isNull(row, c), vector.isNull(i), where);
-      if (rows.isNull(row, c)) {
+      assertEquals(expected[c] == null, vector.isNull(i), where);
+      if (expected[c] == null) {
         continue;
       }
       switch (vector) {
-        case BigIntVector longs -> assertEquals(rows.getLong(row, c), longs.get(i), where);
-        case IntVector ints -> assertEquals(rows.getLong(row, c), ints.get(i), where);
-        case DateDayVector dates -> assertEquals(rows.getLong(row, c), dates.get(i), where);
-        case BitVector bits -> assertEquals(rows.getBoolean(row, c), bits.get(i) == 1, where);
+        case BigIntVector longs -> assertEquals(expected[c], longs.get(i), where);
+        case IntVector ints -> assertEquals(expected[c], (long) ints.get(i), where);
+        case DateDayVector dates -> assertEquals(expected[c], (long) dates.get(i), where);
+        case BitVector bits -> assertEquals(expected[c], bits.get(i) == 1, where);
         case LargeVarCharVector strings ->
-            assertEquals(
-                rows.getString(row, c), new String(strings.get(i), StandardCharsets.UTF_8), where);
+            assertEquals(expected[c], new String(strings.get(i), StandardCharsets.UTF_8), where);
         case StructVector struct -> {
-          InternalId id = rows.getInternalId(row, c);
+          InternalId id = (InternalId) expected[c];
           assertEquals(id.offset(), ((BigIntVector) struct.getChild("offset")).get(i), where);
           assertEquals(id.tableId(), ((BigIntVector) struct.getChild("table")).get(i), where);
         }
@@ -375,10 +558,9 @@ class ArrowExportTest {
 
   @Test
   void anEmptyResultYieldsTheSchemaAndThenTheEnd() throws IOException {
-    CollectedTable rows = collected(List.of(mixed(0, 1)));
     try (BufferAllocator consumer = new RootAllocator();
         ArrowArrayStream stream = ArrowArrayStream.allocateNew(consumer)) {
-      export(stream(rows), stream);
+      export(stream(List.of()), stream);
       try (ArrowReader reader = Data.importArrayStream(consumer, stream)) {
         assertEquals(MIXED_NAMES.size(), reader.getVectorSchemaRoot().getFieldVectors().size());
         assertFalse(reader.loadNextBatch());
@@ -391,19 +573,18 @@ class ArrowExportTest {
     Object[][] columns = mixed(100, 1).toArray(Object[][]::new);
     columns[4] = new String[100];
     columns[0] = new Long[100];
-    CollectedTable rows = collected(List.of(List.of(columns)));
+    List<ResultBatch> batches = batches(List.of(List.of(columns)));
+    List<Object[]> expected = values(batches);
     try (BufferAllocator consumer = new RootAllocator();
         ArrowArrayStream stream = ArrowArrayStream.allocateNew(consumer)) {
-      export(stream(rows), stream);
+      export(stream(batches), stream);
       try (ArrowReader reader = Data.importArrayStream(consumer, stream)) {
         assertTrue(reader.loadNextBatch());
         VectorSchemaRoot root = reader.getVectorSchemaRoot();
         assertEquals(100, root.getVector("text").getNullCount());
         assertEquals(100, root.getVector("i64").getNullCount());
         for (int i = 0; i < 100; i++) {
-          assertTrue(root.getVector("text").isNull(i));
-          assertTrue(root.getVector("i64").isNull(i));
-          assertRow(rows, i, root, i);
+          assertRow(expected.get(i), i, root, i);
         }
         assertFalse(reader.loadNextBatch());
       }
@@ -412,10 +593,10 @@ class ArrowExportTest {
 
   @Test
   void theValidityTailOfA70RowColumnIsZero() throws IOException {
-    CollectedTable rows = collected(List.of(mixed(70, 1)));
+    List<ResultBatch> batches = batches(List.of(mixed(70, 1)));
     try (BufferAllocator consumer = new RootAllocator();
         ArrowArrayStream stream = ArrowArrayStream.allocateNew(consumer)) {
-      export(stream(rows), stream);
+      export(stream(batches), stream);
       try (ArrowReader reader = Data.importArrayStream(consumer, stream)) {
         assertTrue(reader.loadNextBatch());
         VectorSchemaRoot root = reader.getVectorSchemaRoot();
@@ -454,87 +635,173 @@ class ArrowExportTest {
     }
   }
 
-  // Copies (task 3.5)
+  // Stream errors and the single consumer
 
   @Test
-  void theBooleanCopyIsCountedOnceAndEverythingElseIsAView() throws IOException {
-    CollectedTable rows =
-        collected(List.of(mixed(70, 1), mixed(ResultStreamReader.EXPORT_BATCH_ROWS + 3, 2)));
-    long packed = (70 + 7) / 8 + (ResultStreamReader.EXPORT_BATCH_ROWS + 3 + 7) / 8;
-    ResultStreamReader reader = stream(rows);
-    ExportedResult export = reader.export();
-    assertEquals(packed, export.metrics().snapshot().interopCopyBytes());
-    Set<Long> resultAllocations = new HashSet<>();
-    for (CollectedTable.PublishedTable table : rows.publish()) {
-      for (PublicationRetain retain : table.retains()) {
-        resultAllocations.add(retain.allocationId());
-        retain.close();
+  @org.junit.jupiter.api.Timeout(60)
+  void aConcurrentBatchRequestFailsAtOnceAndLeavesTheWaitingOneAlone() throws Exception {
+    List<ResultBatch> batches = batches(List.of(mixed(70, 1)));
+    java.util.concurrent.CountDownLatch entered = new java.util.concurrent.CountDownLatch(1);
+    java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
+    Deque<ResultBatch> left = new ArrayDeque<>(batches);
+    ResultStreamReader reader =
+        ArrowExport.resultStream(
+            MIXED_NAMES,
+            MIXED_TYPES,
+            () -> {
+              entered.countDown();
+              try {
+                assertTrue(release.await(30, java.util.concurrent.TimeUnit.SECONDS));
+              } catch (InterruptedException interrupted) {
+                throw new IllegalStateException(interrupted);
+              }
+              return left.pollFirst();
+            },
+            () -> {},
+            holder,
+            memory);
+    try (BufferAllocator consumer = new RootAllocator();
+        ArrowArrayStream stream = ArrowArrayStream.allocateNew(consumer);
+        org.apache.arrow.c.ArrowArray first = org.apache.arrow.c.ArrowArray.allocateNew(consumer);
+        org.apache.arrow.c.ArrowArray second =
+            org.apache.arrow.c.ArrowArray.allocateNew(consumer)) {
+      export(reader, stream);
+      java.util.concurrent.CompletableFuture<Void> waiting =
+          java.util.concurrent.CompletableFuture.runAsync(
+              () -> {
+                try {
+                  stream.getNext(first);
+                } catch (IOException failure) {
+                  throw new java.io.UncheckedIOException(failure);
+                }
+              });
+      assertTrue(entered.await(30, java.util.concurrent.TimeUnit.SECONDS));
+      IOException concurrent = assertThrows(IOException.class, () -> stream.getNext(second));
+      assertTrue(
+          concurrent.getMessage().contains("message=" + ClientErrorCodes.INVALID_STATE),
+          concurrent.getMessage());
+      assertEquals(0, second.snapshot().release, "the failed request handed out no array");
+      release.countDown();
+      waiting.get(30, java.util.concurrent.TimeUnit.SECONDS);
+      assertTrue(first.snapshot().release != 0, "the waiting request got its batch");
+      first.release();
+      stream.release();
+    }
+  }
+
+  @Test
+  void aFailureAfterTheFirstBatchFailsEveryLaterRequestWithItsDiagnostic() throws IOException {
+    List<ResultBatch> batches = batches(List.of(mixed(70, 1)));
+    List<Object[]> expected = values(batches);
+    Deque<ResultBatch> left = new ArrayDeque<>(batches);
+    io.github.semyonsinchenko.ladybug4j.processor.QueryExecutionException evaluation =
+        io.github.semyonsinchenko.ladybug4j.processor.QueryExecutionException.failed(
+            new ArithmeticException("division by zero"), 3, 0);
+    ResultStreamReader reader =
+        ArrowExport.resultStream(
+            MIXED_NAMES,
+            MIXED_TYPES,
+            () -> {
+              ResultBatch next = left.pollFirst();
+              if (next == null) {
+                throw evaluation;
+              }
+              return next;
+            },
+            () -> {},
+            holder,
+            memory);
+    try (BufferAllocator consumer = new RootAllocator();
+        ArrowArrayStream stream = ArrowArrayStream.allocateNew(consumer)) {
+      export(reader, stream);
+      try (ArrowReader imported = Data.importArrayStream(consumer, stream)) {
+        assertTrue(imported.loadNextBatch());
+        VectorSchemaRoot root = imported.getVectorSchemaRoot();
+        for (int i = 0; i < 2; i++) {
+          IOException failure = assertThrows(IOException.class, imported::loadNextBatch);
+          assertTrue(
+              failure
+                  .getMessage()
+                  .contains("message=" + evaluation.diagnosticId() + ": operator 3"),
+              failure.getMessage());
+        }
+        assertRow(expected.get(0), 0, root, 0);
       }
     }
-    Set<Long> exportAllocations = new HashSet<>();
-    for (PublicationRetain retain : export.retains()) {
-      exportAllocations.add(retain.allocationId());
-    }
-    exportAllocations.removeAll(resultAllocations);
-    assertEquals(
-        2 * 2, exportAllocations.size(), "per worker table one packed bitmap and one ID bitmap");
+  }
+
+  // Copies
+
+  @Test
+  void theBooleanCopyIsCountedPerBatchAsItIsHandedOut() throws IOException {
+    List<ResultBatch> batches = batches(List.of(mixed(70, 1), mixed(16_384, 2), mixed(3, 3)));
+    long[] packed = {(70 + 7) / 8, 16_384 / 8, 1};
+    ResultStreamReader reader = stream(batches);
+    assertEquals(0, holder.governor().metrics().snapshot().interopCopyBytes());
     assertEquals(0, memory.status().exportInteropCopyBytes(), "reported once handed out");
     try (BufferAllocator consumer = new RootAllocator();
         ArrowArrayStream stream = ArrowArrayStream.allocateNew(consumer)) {
       export(reader, stream);
       try (ArrowReader imported = Data.importArrayStream(consumer, stream)) {
-        while (imported.loadNextBatch()) {
-          assertEquals(packed, export.metrics().snapshot().interopCopyBytes());
-          assertEquals(packed, memory.status().exportInteropCopyBytes());
+        long expected = 0;
+        for (long bytes : packed) {
+          assertTrue(imported.loadNextBatch());
+          expected += bytes;
+          assertEquals(expected, holder.governor().metrics().snapshot().interopCopyBytes());
+          assertEquals(expected, memory.status().exportInteropCopyBytes());
         }
+        assertFalse(imported.loadNextBatch());
       }
     }
-    assertEquals(packed, export.metrics().snapshot().interopCopyBytes());
+    long total = packed[0] + packed[1] + packed[2];
     MemoryStatus status = memory.status();
-    assertEquals(packed, status.exportInteropCopyBytes());
-    assertEquals(packed, status.exportCopiedBytes(), "the Boolean packing is the only copy");
+    assertEquals(total, status.exportInteropCopyBytes());
+    assertEquals(total, status.exportCopiedBytes(), "the Boolean packing is the only copy");
   }
 
   @Test
   void anAbandonedExportReportsNoCopies() {
-    CollectedTable rows = collected(List.of(mixed(70, 1)));
-    stream(rows).export().abandon(false);
+    List<ResultBatch> batches = batches(List.of(mixed(70, 1)));
+    stream(batches).export().abandon(false);
     assertEquals(0, memory.status().exportCopiedBytes());
-    rows.close();
+    for (ResultBatch batch : batches) {
+      batch.close();
+    }
   }
 
   @Test
-  void everyExportedBufferLiesInsideAResultOrExportBuffer() throws IOException {
-    CollectedTable rows =
-        collected(List.of(mixed(70, 1), mixed(ResultStreamReader.EXPORT_BATCH_ROWS + 3, 2)));
-    ResultStreamReader reader = stream(rows);
-    // The result's and the export's own allocations: never a page-cache frame or a mapped file.
-    List<PublicationRetain> resultRetains = new ArrayList<>();
-    for (CollectedTable.PublishedTable table : rows.publish()) {
-      resultRetains.addAll(table.retains());
-    }
-    List<PublicationRetain> published = new ArrayList<>(resultRetains);
-    published.addAll(reader.export().retains());
+  void everyExportedBufferLiesInsideABatchBufferOrAnExportBitmap() throws IOException {
+    List<ResultBatch> batches = batches(List.of(mixed(70, 1), mixed(16_384, 2)));
+    // The batches' own allocations: never a page-cache frame or a mapped file.
     List<long[]> owned = new ArrayList<>();
-    for (PublicationRetain retain : published) {
-      long start = retain.addressForDiagnostics();
-      owned.add(new long[] {start, start + retain.buffer().capacity()});
+    for (ResultBatch batch : batches) {
+      ResultBatch.Published published = batch.publish();
+      for (PublicationRetain retain : published.retains()) {
+        long start = retain.addressForDiagnostics();
+        owned.add(new long[] {start, start + retain.buffer().capacity()});
+        retain.close();
+      }
     }
     int checked = 0;
     try (BufferAllocator consumer = new RootAllocator();
         ArrowArrayStream stream = ArrowArrayStream.allocateNew(consumer)) {
-      export(reader, stream);
+      export(stream(batches), stream);
       try (ArrowReader imported = Data.importArrayStream(consumer, stream)) {
         VectorSchemaRoot root = imported.getVectorSchemaRoot();
         while (imported.loadNextBatch()) {
-          List<FieldVector> vectors = new ArrayList<>(root.getFieldVectors());
-          for (int v = 0; v < vectors.size(); v++) {
-            FieldVector vector = vectors.get(v);
-            vectors.addAll(vector.getChildrenFromFields());
-            for (ArrowBuf buffer : vector.getFieldBuffers()) {
-              if (buffer.capacity() > 0) {
-                assertInside(owned, buffer, vector.getName());
-                checked++;
+          for (FieldVector vector : root.getFieldVectors()) {
+            List<FieldVector> all = new ArrayList<>(List.of(vector));
+            all.addAll(vector.getChildrenFromFields());
+            for (FieldVector part : all) {
+              List<ArrowBuf> buffers = part.getFieldBuffers();
+              for (int b = 0; b < buffers.size(); b++) {
+                ArrowBuf buffer = buffers.get(b);
+                boolean exportBitmap =
+                    part instanceof BitVector && b == 1 || part != vector && b == 0;
+                if (buffer.capacity() > 0 && !exportBitmap) {
+                  assertInside(owned, buffer, part.getName());
+                  checked++;
+                }
               }
             }
           }
@@ -542,9 +809,6 @@ class ArrowExportTest {
       }
     }
     assertTrue(checked > 0);
-    for (PublicationRetain retain : resultRetains) {
-      retain.close();
-    }
   }
 
   private static void assertInside(List<long[]> owned, ArrowBuf buffer, String vector) {
@@ -555,141 +819,157 @@ class ArrowExportTest {
         return;
       }
     }
-    fail("a buffer of " + vector + " lies outside every result and export buffer");
+    fail("a buffer of " + vector + " lies outside every result batch buffer");
   }
 
   @Test
-  void int64StringAndIdExportsAreZeroCopy() throws IOException {
+  void int64StringAndIdExportsAreWholeBatchViews() throws IOException {
     List<String> names = List.of("i64", "text", "id");
     List<LogicalTypeId> types =
         List.of(LogicalTypeId.INT64, LogicalTypeId.STRING, LogicalTypeId.INTERNAL_ID);
-    List<Object[]> all = mixed(ResultStreamReader.EXPORT_BATCH_ROWS + 9, 1);
-    CollectedTable rows =
-        CollectedTables.of(
-            names, types, List.of(List.of(all.get(0), all.get(4), all.get(5))), rowsGovernor);
-    List<CollectedTable.PublishedTable> published = rows.publish();
-    CollectedTable.PublishedColumn longs = published.getFirst().columns().get(0);
-    CollectedTable.PublishedColumn strings = published.getFirst().columns().get(1);
-    CollectedTable.PublishedColumn ids = published.getFirst().columns().get(2);
+    List<List<Object[]>> values = new ArrayList<>();
+    for (int b = 0; b < 2; b++) {
+      List<Object[]> all = mixed(b == 0 ? 16_384 : 9, b);
+      values.add(List.of(all.get(0), all.get(4), all.get(5)));
+    }
+    List<ResultBatch> batches = ResultBatches.of(names, types, values, holder);
+    List<long[]> addresses = new ArrayList<>();
+    for (ResultBatch batch : batches) {
+      ResultBatch.Published published = batch.publish();
+      ResultBatch.PublishedColumn longs = published.columns().get(0);
+      ResultBatch.PublishedColumn strings = published.columns().get(1);
+      ResultBatch.PublishedColumn ids = published.columns().get(2);
+      addresses.add(
+          new long[] {
+            longs.values().segment().address(),
+            longs.validity().segment().address(),
+            strings.offsets().segment().address(),
+            strings.bytes().segment().address(),
+            ids.offsets().segment().address(),
+            ids.values().segment().address()
+          });
+      for (PublicationRetain retain : published.retains()) {
+        retain.close();
+      }
+    }
+    try (BufferAllocator consumer = new RootAllocator();
+        ArrowArrayStream stream = ArrowArrayStream.allocateNew(consumer)) {
+      export(stream(names, types, batches), stream);
+      try (ArrowReader imported = Data.importArrayStream(consumer, stream)) {
+        VectorSchemaRoot root = imported.getVectorSchemaRoot();
+        int batch = 0;
+        while (imported.loadNextBatch()) {
+          long[] expected = addresses.get(batch++);
+          BigIntVector values64 = (BigIntVector) root.getVector("i64");
+          assertEquals(expected[0], values64.getDataBuffer().memoryAddress());
+          assertEquals(expected[1], values64.getValidityBuffer().memoryAddress());
+          LargeVarCharVector text = (LargeVarCharVector) root.getVector("text");
+          assertEquals(expected[2], text.getOffsetBuffer().memoryAddress());
+          assertEquals(expected[3], text.getDataBuffer().memoryAddress());
+          StructVector id = (StructVector) root.getVector("id");
+          assertEquals(
+              expected[4], ((BigIntVector) id.getChild("offset")).getDataBuffer().memoryAddress());
+          assertEquals(
+              expected[5], ((BigIntVector) id.getChild("table")).getDataBuffer().memoryAddress());
+        }
+        assertEquals(2, batch);
+      }
+    }
+    assertEquals(0, memory.status().exportCopiedBytes());
+  }
+
+  @Test
+  void aDeniedBitmapFailsTheBatchRequestWithTheManagedMemoryError() throws IOException {
+    List<ResultBatch> batches = batches(List.of(mixed(10_000, 1)));
+    long held = holder.governor().outstandingBytes();
+    // The export's own bytes come from a holder too small for the packed Boolean bitmap.
+    MemoryManager tight = new MemoryManager(1L << 30, 64, Duration.ofSeconds(1));
+    ResultHolder small = holder(tight, 64);
+    Deque<ResultBatch> left = new ArrayDeque<>(batches);
     ResultStreamReader reader =
-        ArrowExport.resultStream(names, types, rows::publish, "export zero copy", rows, memory);
-    assertEquals(0, reader.export().metrics().snapshot().interopCopyBytes());
+        ArrowExport.resultStream(MIXED_NAMES, MIXED_TYPES, left::pollFirst, () -> {}, small, tight);
     try (BufferAllocator consumer = new RootAllocator();
         ArrowArrayStream stream = ArrowArrayStream.allocateNew(consumer)) {
       export(reader, stream);
       try (ArrowReader imported = Data.importArrayStream(consumer, stream)) {
-        VectorSchemaRoot root = imported.getVectorSchemaRoot();
-        long start = 0;
-        while (imported.loadNextBatch()) {
-          BigIntVector values = (BigIntVector) root.getVector("i64");
-          assertEquals(
-              longs.values().segment().address() + 8 * start,
-              values.getDataBuffer().memoryAddress());
-          assertEquals(
-              longs.validity().segment().address() + start / 8,
-              values.getValidityBuffer().memoryAddress());
-          LargeVarCharVector text = (LargeVarCharVector) root.getVector("text");
-          assertEquals(
-              strings.offsets().segment().address() + 8 * start,
-              text.getOffsetBuffer().memoryAddress());
-          assertEquals(strings.bytes().segment().address(), text.getDataBuffer().memoryAddress());
-          StructVector id = (StructVector) root.getVector("id");
-          assertEquals(
-              ids.offsets().segment().address() + 8 * start,
-              ((BigIntVector) id.getChild("offset")).getDataBuffer().memoryAddress());
-          assertEquals(
-              ids.values().segment().address() + 8 * start,
-              ((BigIntVector) id.getChild("table")).getDataBuffer().memoryAddress());
-          start += root.getRowCount();
-        }
-        assertEquals(ResultStreamReader.EXPORT_BATCH_ROWS + 9, start);
+        IOException failure = assertThrows(IOException.class, imported::loadNextBatch);
+        // Arrow Java's importer wraps the get_last_error text, which starts with the diagnostic.
+        assertTrue(
+            failure.getMessage().contains("message=LBJ-processor-memory-limit"),
+            failure.getMessage());
       }
     }
-    assertEquals(0, memory.status().exportCopiedBytes());
-    for (CollectedTable.PublishedTable table : published) {
-      for (PublicationRetain retain : table.retains()) {
-        retain.close();
-      }
-    }
-  }
-
-  @Test
-  void aDeniedReservationFailsWithTheManagedMemoryErrorAndKeepsTheResult() {
-    MemoryManager tight = new MemoryManager(1L << 30, 64, Duration.ofSeconds(1));
-    CollectedTable rows = collected(List.of(mixed(10_000, 1)));
-    long held = rowsGovernor.outstandingBytes();
-    AtomicInteger closes = new AtomicInteger();
-    QueryExecutionException failure =
-        assertThrows(
-            QueryExecutionException.class,
-            () ->
-                ArrowExport.resultStream(
-                    MIXED_NAMES,
-                    MIXED_TYPES,
-                    rows::publish,
-                    "export denied",
-                    closes::incrementAndGet,
-                    tight));
-    assertEquals(QueryExecutionException.MEMORY_LIMIT, failure.diagnosticId());
-    assertEquals(0, closes.get(), "the result stays with its caller");
-    assertEquals(held, rowsGovernor.outstandingBytes(), "every publication retain was closed");
+    assertTrue(held > 0);
+    assertEquals(0, holder.governor().outstandingBytes(), "the failed batch's retains closed");
+    small.release();
+    assertTrue(small.isClosed());
     assertEquals(List.of(), tight.close());
-    assertEquals(10_000, rows.rowCount());
-    rows.close();
   }
 
-  // Allocation (task 3.6)
+  // Allocation
 
   /**
-   * The heap bytes one steady-state batch may allocate per column: the views and their Arrow
-   * allocation managers and reference managers, the field node, and the column's share of the
-   * record batch and of Arrow's load bookkeeping. Measured at 6,560 bytes per batch of the six
-   * mixed columns, about 1.1 KiB per column, for both batch sizes on JDK 25.
+   * The heap bytes one steady-state batch may allocate per column: the publication records, the
+   * views and their Arrow allocation managers and reference managers, the field node, and the
+   * column's share of the record batch and of Arrow's load bookkeeping.
    */
   private static final long BATCH_BYTES_PER_COLUMN = 2 * 1024;
 
   /** The difference allowed between batch sizes: JIT and TLAB noise, independent of rows. */
   private static final long BATCH_BYTES_TOLERANCE = 512;
 
+  private static final List<String> FIXED_NAMES = List.of("i64", "i32", "date", "text", "id");
+  private static final List<LogicalTypeId> FIXED_TYPES =
+      List.of(
+          LogicalTypeId.INT64,
+          LogicalTypeId.INT32,
+          LogicalTypeId.DATE,
+          LogicalTypeId.STRING,
+          LogicalTypeId.INTERNAL_ID);
+
   @Test
-  void aBatchAllocatesAConstantPerColumnIndependentOfItsRows() throws IOException {
+  void aBatchAllocatesAConstantPerColumnIndependentOfItsRowsAndNoNativeMemory() throws IOException {
     long small = heapBytesPerBatch(1_024, 64);
-    long large = heapBytesPerBatch(ResultStreamReader.EXPORT_BATCH_ROWS, 12);
-    String measured = "1,024 rows: " + small + " B/batch, 65,536 rows: " + large + " B/batch";
+    long large = heapBytesPerBatch(16_384, 16);
+    String measured = "1,024 rows: " + small + " B/batch, 16,384 rows: " + large + " B/batch";
     assertTrue(Math.abs(small - large) <= BATCH_BYTES_TOLERANCE, measured);
-    assertTrue(small <= BATCH_BYTES_PER_COLUMN * MIXED_TYPES.size(), measured);
-    assertTrue(large <= BATCH_BYTES_PER_COLUMN * MIXED_TYPES.size(), measured);
+    assertTrue(small <= BATCH_BYTES_PER_COLUMN * FIXED_TYPES.size(), measured);
+    assertTrue(large <= BATCH_BYTES_PER_COLUMN * FIXED_TYPES.size(), measured);
   }
 
-  /** The median heap bytes of {@code batches} batches of {@code rows}, after a warm-up. */
-  private long heapBytesPerBatch(int rows, int batches) throws IOException {
-    List<List<Object[]>> workers = new ArrayList<>();
-    for (int b = 0; b < batches; b++) {
-      workers.add(mixed(rows, b));
+  /** The median heap bytes of {@code count} batches of {@code rows}, after a warm-up. */
+  private long heapBytesPerBatch(int rows, int count) throws IOException {
+    List<List<Object[]>> values = new ArrayList<>();
+    for (int b = 0; b < count; b++) {
+      List<Object[]> all = mixed(rows, b);
+      values.add(List.of(all.get(0), all.get(1), all.get(2), all.get(4), all.get(5)));
     }
-    CollectedTable collected = collected(workers);
-    ResultStreamReader reader = stream(collected);
-    ExportedResult export = reader.export();
+    List<ResultBatch> batches = ResultBatches.of(FIXED_NAMES, FIXED_TYPES, values, holder);
+    ResultStreamReader reader = stream(FIXED_NAMES, FIXED_TYPES, batches);
     com.sun.management.ThreadMXBean threads =
         (com.sun.management.ThreadMXBean) ManagementFactory.getThreadMXBean();
     long thread = Thread.currentThread().threadId();
-    long[] perBatch = new long[batches];
-    long exportBytes = export.governor().outstandingBytes();
-    long resultBytes = rowsGovernor.outstandingBytes();
+    long[] perBatch = new long[count];
+    MemoryMetrics metrics = holder.governor().metrics();
+    long owners = 0;
     try {
-      for (int b = 0; b < batches; b++) {
+      for (int b = 0; b < count; b++) {
         long before = threads.getThreadAllocatedBytes(thread);
         assertTrue(reader.loadNextBatch());
         perBatch[b] = threads.getThreadAllocatedBytes(thread) - before;
-        assertEquals(exportBytes, export.governor().outstandingBytes(), "no export allocation");
-        assertEquals(resultBytes, rowsGovernor.outstandingBytes(), "no result allocation");
+        if (b == 0) {
+          // The first batch allocates the export's shared internal-ID child bitmap.
+          owners = metrics.snapshot().ownersAllocated();
+        } else {
+          assertEquals(owners, metrics.snapshot().ownersAllocated(), "no native allocation");
+        }
       }
       assertFalse(reader.loadNextBatch());
     } finally {
+      reader.export().abandon(true);
       reader.close();
-      export.commit();
     }
-    long[] steady = java.util.Arrays.copyOfRange(perBatch, batches / 2, batches);
+    long[] steady = java.util.Arrays.copyOfRange(perBatch, count / 2, count);
     java.util.Arrays.sort(steady);
     return steady[steady.length / 2];
   }
@@ -700,11 +980,8 @@ class ArrowExportTest {
       var bits = arena.allocate(24);
       bits.set(java.lang.foreign.ValueLayout.JAVA_LONG_UNALIGNED, 0, -1L);
       bits.set(java.lang.foreign.ValueLayout.JAVA_LONG_UNALIGNED, 8, 0b1011L);
-      assertEquals(64, ResultStreamReader.validCount(bits, 0, 64));
-      assertEquals(67, ResultStreamReader.validCount(bits, 0, 70));
-      assertEquals(3, ResultStreamReader.validCount(bits, 64, 6));
+      assertEquals(64, ResultStreamReader.validCount(bits, 64));
+      assertEquals(67, ResultStreamReader.validCount(bits, 70));
     }
-    assertArrayEquals(new int[] {0, 1}, permutations(2)[0]);
-    assertNull(ArrowExport.mapping(LogicalTypeId.DOUBLE));
   }
 }

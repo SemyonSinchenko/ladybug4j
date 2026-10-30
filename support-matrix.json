@@ -1319,7 +1319,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-main-arrow-export",
       "ownership": ["EXECUTION_GLOBAL"],
-      "supportedScope": "A0 ArrowArrayStream export into a consumer-allocated struct: INT64, INT32, DATE (date32), and INTERNAL_ID (struct<offset, table>) as views of the result's buffers, STRING as zero-copy large_utf8, BOOL bit-packed as one counted interop copy; bytes stay in CLIENT_RESULTS until the last release, from any thread and after the database closed"
+      "supportedScope": "A0 ArrowArrayStream export into a consumer-allocated struct, streamed from the running query with one array per result batch: INT64, INT32, INT16, INT8, UINT64, UINT32, UINT16, UINT8, DOUBLE, FLOAT, DATE (date32), and INTERNAL_ID (struct<offset, table>) as whole-batch views of the batch's own buffers, STRING as zero-copy large_utf8 with per-batch offsets and bytes, BOOL bit-packed as one counted interop copy per batch; get_next has one consumer and reports query failures through get_last_error; bytes stay in CLIENT_RESULTS until each array's release, from any thread and after the database closed; a process-wide count of live exports"
     },
     {
       "area": "main",
@@ -2299,14 +2299,6 @@
     },
     {
       "area": "processor",
-      "contract": "CollectedTable",
-      "status": "IMPLEMENTED",
-      "diagnosticId": "LBJ-processor-collected-table",
-      "ownership": ["EXECUTION_GLOBAL"],
-      "supportedScope": "flat result rows in a RESULT scope with typed column accessors; readable until closed"
-    },
-    {
-      "area": "processor",
       "contract": "CountRelTable",
       "status": "PLACEHOLDER",
       "diagnosticId": "LBJ-processor-count-rel-table",
@@ -2575,7 +2567,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-processor-query-processor",
       "ownership": ["EXECUTION_GLOBAL"],
-      "supportedScope": "serial dependency-ordered pipeline execution, result transfer at success, shared-state cleanup on every path"
+      "supportedScope": "serial dependency-ordered pipelines below the root on the caller, then a streamed root pipeline; shared-state cleanup on every path by the thread that ends production"
     },
     {
       "area": "processor",
@@ -2595,11 +2587,27 @@
     },
     {
       "area": "processor",
+      "contract": "ResultBatch",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-processor-result-batch",
+      "ownership": ["EXECUTION_GLOBAL"],
+      "supportedScope": "at most 16,384 flat result rows owning their own buffers, string offsets from zero, with typed column accessors; readable after its stream and database closed, until closed"
+    },
+    {
+      "area": "processor",
       "contract": "ResultCollector",
       "status": "PARTIAL",
       "diagnosticId": "LBJ-processor-result-collector",
       "ownership": ["IMMUTABLE_PLAN"],
       "supportedScope": "worker-local flat tables of fixed-width, Boolean, string, and internal-ID columns expanding factorized tuples times multiplicity, combined by worker index and finalized once; other column types are not collected"
+    },
+    {
+      "area": "processor",
+      "contract": "ResultHolder",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-processor-result-holder",
+      "ownership": ["EXECUTION_GLOBAL"],
+      "supportedScope": "a result's governor and RESULT scope, closed by the last of its production, batch, and consumer tokens"
     },
     {
       "area": "processor",
@@ -2624,6 +2632,14 @@
       "diagnosticId": "LBJ-processor-result-set-pool",
       "ownership": ["EXECUTION_GLOBAL"],
       "supportedScope": "bounded result-slot reuse on the common chunk-pool slot protocol: shell-paired generations, alternating result-state shapes, published-slot discard, and leak diagnostics at close"
+    },
+    {
+      "area": "processor",
+      "contract": "ResultStream",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-processor-result-stream",
+      "ownership": ["EXECUTION_GLOBAL"],
+      "supportedScope": "forward-only single-consumer stream of result batches through a bounded hand-off with parked workers, waits bounded by the query deadline during production, first-error end, and cancelling close bounded by the join timeout"
     },
     {
       "area": "processor",
@@ -3370,7 +3386,7 @@
       "width": 2,
       "alignment": 1,
       "arrowFormat": "INT16",
-      "arrowExport": null,
+      "arrowExport": { "level": "A0", "format": "s", "copy": "ZERO_COPY" },
       "support": "SCAN",
       "status": "PARTIAL",
       "since": "07",
@@ -3383,7 +3399,7 @@
       "width": 1,
       "alignment": 1,
       "arrowFormat": "INT8",
-      "arrowExport": null,
+      "arrowExport": { "level": "A0", "format": "c", "copy": "ZERO_COPY" },
       "support": "SCAN",
       "status": "PARTIAL",
       "since": "07",
@@ -3396,7 +3412,7 @@
       "width": 8,
       "alignment": 1,
       "arrowFormat": "UINT64",
-      "arrowExport": null,
+      "arrowExport": { "level": "A0", "format": "L", "copy": "ZERO_COPY" },
       "support": "SCAN",
       "status": "PARTIAL",
       "since": "07",
@@ -3409,7 +3425,7 @@
       "width": 4,
       "alignment": 1,
       "arrowFormat": "UINT32",
-      "arrowExport": null,
+      "arrowExport": { "level": "A0", "format": "I", "copy": "ZERO_COPY" },
       "support": "SCAN",
       "status": "PARTIAL",
       "since": "07",
@@ -3422,7 +3438,7 @@
       "width": 2,
       "alignment": 1,
       "arrowFormat": "UINT16",
-      "arrowExport": null,
+      "arrowExport": { "level": "A0", "format": "S", "copy": "ZERO_COPY" },
       "support": "SCAN",
       "status": "PARTIAL",
       "since": "07",
@@ -3435,7 +3451,7 @@
       "width": 1,
       "alignment": 1,
       "arrowFormat": "UINT8",
-      "arrowExport": null,
+      "arrowExport": { "level": "A0", "format": "C", "copy": "ZERO_COPY" },
       "support": "SCAN",
       "status": "PARTIAL",
       "since": "07",
@@ -3461,7 +3477,7 @@
       "width": 8,
       "alignment": 1,
       "arrowFormat": "DOUBLE",
-      "arrowExport": null,
+      "arrowExport": { "level": "A0", "format": "g", "copy": "ZERO_COPY" },
       "support": "SCAN",
       "status": "PARTIAL",
       "since": "07",
@@ -3474,7 +3490,7 @@
       "width": 4,
       "alignment": 1,
       "arrowFormat": "FLOAT",
-      "arrowExport": null,
+      "arrowExport": { "level": "A0", "format": "f", "copy": "ZERO_COPY" },
       "support": "SCAN",
       "status": "PARTIAL",
       "since": "07",

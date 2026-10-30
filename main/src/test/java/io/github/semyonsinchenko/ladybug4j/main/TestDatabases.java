@@ -42,4 +42,10 @@ public final class TestDatabases {
     database.memory().release(hog, hog.bytes());
     hog.close();
   }
+
+  /** The page cache of {@code database}, for tests outside this package that hook its loads. */
+  public static io.github.semyonsinchenko.ladybug4j.storage.BufferManager pageCache(
+      Database database) {
+    return database.pageCache();
+  }
 }

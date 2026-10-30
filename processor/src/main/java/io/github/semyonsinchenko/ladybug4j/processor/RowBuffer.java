@@ -18,7 +18,6 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
 import java.util.List;
-import java.util.Map;
 
 /**
  * One worker's materialized flat rows: native {@code FactorizedTable} with only flat columns, as
@@ -36,14 +35,15 @@ import java.util.Map;
  * buffer. The result collector keeps one byte per Boolean.
  *
  * <p>Lifetime: written by one worker, then handed to the sink's shared state at combine and read by
- * any thread after the task joined. Owners are registered in the worker's {@code SINK} scope; the
- * buffer holds one lease per owner. {@link #adoptResultRetains} swaps those leases for result
- * retains after a result transfer; {@link #close()} closes the leases and owners exactly once.
+ * any thread after the task joined, or, for a result batch, after the stream's hand-off published
+ * it. Owners are registered in the worker's {@code SINK} scope, or in the result's {@code RESULT}
+ * scope for a result batch; the buffer holds one lease per owner, and {@link #close()} closes the
+ * leases and owners exactly once.
  */
 final class RowBuffer implements AutoCloseable {
 
-  private static final long INITIAL_ROWS = Limits.DEFAULT_VECTOR_CAPACITY;
-  private static final long INITIAL_STRING_BYTES = 16 * 1024;
+  static final long INITIAL_ROWS = Limits.DEFAULT_VECTOR_CAPACITY;
+  static final long INITIAL_STRING_BYTES = 16 * 1024;
 
   /** The first string-byte allocation of a hash-table buffer, per row of its first allocation. */
   static final long HASH_TABLE_STRING_BYTES_PER_ROW = 8;
@@ -91,7 +91,23 @@ final class RowBuffer implements AutoCloseable {
   private boolean closed;
 
   RowBuffer(List<VectorLayout> layouts, MemoryGovernor governor, MemoryScope scope) {
-    this(layouts, governor, scope, INITIAL_ROWS, INITIAL_STRING_BYTES, false);
+    this(layouts, governor, scope, governor.metrics(), INITIAL_ROWS, INITIAL_STRING_BYTES, false);
+  }
+
+  /**
+   * A result-batch buffer: one byte per Boolean, a first allocation of {@code initialRows} rows,
+   * and string bytes starting at {@code initialStringBytes}, so a batch sized from its predecessor
+   * never grows its fixed-width columns. Its copies are counted in {@code copies}, the query's
+   * metrics, while {@code governor} reserves its bytes.
+   */
+  static RowBuffer forResultBatch(
+      List<VectorLayout> layouts,
+      MemoryGovernor governor,
+      MemoryScope scope,
+      MemoryMetrics copies,
+      long initialRows,
+      long initialStringBytes) {
+    return new RowBuffer(layouts, governor, scope, copies, initialRows, initialStringBytes, false);
   }
 
   /**
@@ -104,6 +120,7 @@ final class RowBuffer implements AutoCloseable {
         layouts,
         governor,
         scope,
+        governor.metrics(),
         initialRows,
         MemorySizes.checkedMultiply(initialRows, HASH_TABLE_STRING_BYTES_PER_ROW),
         true);
@@ -113,6 +130,7 @@ final class RowBuffer implements AutoCloseable {
       List<VectorLayout> layouts,
       MemoryGovernor governor,
       MemoryScope scope,
+      MemoryMetrics copies,
       long initialRows,
       long initialStringBytes,
       boolean packedBooleans) {
@@ -124,7 +142,7 @@ final class RowBuffer implements AutoCloseable {
     this.packedBooleans = packedBooleans;
     this.governor = governor;
     this.scope = scope;
-    this.metrics = governor.metrics();
+    this.metrics = copies;
     this.columns = new Column[layouts.size()];
     for (int c = 0; c < columns.length; c++) {
       VectorLayout layout = layouts.get(c);
@@ -153,6 +171,31 @@ final class RowBuffer implements AutoCloseable {
 
   long rows() {
     return rows;
+  }
+
+  /** The rows the column buffers can hold without growing. */
+  long capacity() {
+    return capacity;
+  }
+
+  /** The largest string-byte buffer of any string column, or 0 when none is allocated. */
+  long stringCapacity() {
+    long largest = 0;
+    for (Column column : columns) {
+      if (column.kind == Kind.STRING && column.bytes.segment != null) {
+        largest = Math.max(largest, column.bytes.segment.byteSize());
+      }
+    }
+    return largest;
+  }
+
+  /** The bytes used by the fullest string column, or 0 when there is none. */
+  long maxStringBytes() {
+    long largest = 0;
+    for (Column column : columns) {
+      largest = Math.max(largest, column.bytesUsed);
+    }
+    return largest;
   }
 
   int columnCount() {
@@ -577,32 +620,6 @@ final class RowBuffer implements AutoCloseable {
     buffer.lease = null;
     buffer.owner = null;
     buffer.segment = null;
-  }
-
-  /**
-   * After the sink scope's owners moved to a result scope, replaces each writing lease with the
-   * result retain of the same allocation, so closing the sink scope can neither leak nor invalidate
-   * the rows.
-   */
-  void adoptResultRetains(Map<Long, BufferLease> retains) {
-    for (Column column : columns) {
-      for (Buffer buffer :
-          new Buffer[] {column.values, column.offsets, column.bytes, column.validity}) {
-        if (buffer.owner == null) {
-          continue;
-        }
-        BufferLease retain = retains.get(buffer.owner.allocationId());
-        if (retain == null) {
-          throw new IllegalStateException(
-              "allocation " + buffer.owner.allocationId() + " was not transferred to the result");
-        }
-        buffer.lease.close();
-        buffer.lease = retain;
-        buffer.segment = retain.segment();
-        // The result scope owns the allocation now; the retain is the reader's authority.
-        buffer.owner = null;
-      }
-    }
   }
 
   @Override

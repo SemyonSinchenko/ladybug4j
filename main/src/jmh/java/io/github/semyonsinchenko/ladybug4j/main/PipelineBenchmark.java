@@ -1,6 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.main;
 
 import io.github.semyonsinchenko.ladybug4j.processor.ExecutionOptions;
+import io.github.semyonsinchenko.ladybug4j.processor.ResultBatch;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -55,9 +56,14 @@ public class PipelineBenchmark {
 
   @Benchmark
   public long scanExtendResult() {
+    long rows = 0;
     try (QueryResult result = connection.execute(statement)) {
-      return result.rowCount();
+      for (ResultBatch batch = result.next(); batch != null; batch = result.next()) {
+        rows += batch.rowCount();
+        batch.close();
+      }
     }
+    return rows;
   }
 
   private static Path fixture() {

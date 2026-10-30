@@ -1,121 +1,118 @@
 package io.github.semyonsinchenko.ladybug4j.main.client;
 
 import io.github.semyonsinchenko.ladybug4j.common.memory.BufferLease;
-import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
+import io.github.semyonsinchenko.ladybug4j.common.memory.CopyReason;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryManager;
-import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryOwner;
-import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.PublicationRetain;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ScratchBuffers;
-import io.github.semyonsinchenko.ladybug4j.processor.CollectedTable.PublishedBuffer;
+import io.github.semyonsinchenko.ladybug4j.processor.ResultBatch.PublishedBuffer;
+import io.github.semyonsinchenko.ladybug4j.processor.ResultHolder;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import org.apache.arrow.memory.ArrowBuf;
 import org.apache.arrow.memory.BufferAllocator;
 
 /**
- * The lifetime of one Arrow stream export: its source (a query result, or none for a session
- * table), the publication retains its views cover, and the export's own buffers, governor, and
- * scope.
+ * The lifetime of one Arrow stream export: its batch source (a query's live result, or a fixed
+ * session table), the {@link ResultHolder} whose bytes its batches use, and the buffers it owns.
  *
- * <p>A count of live tokens decides when everything closes: one for the stream, one per live view,
- * and one held by the exporting thread until {@link #commit} or {@link #abandon}. The thread that
- * drops the last token closes, in order, the leases of the export's own buffers, the publication
- * retains, the export's scope and governor, and then the source, unless the export was abandoned
- * before it took ownership of the source. That thread may be an Arrow release callback on any
- * thread, so the close never waits on a lock held across execution or I/O, never calls back into
- * the consumer, and never throws: a failure is counted as a release failure of the database's
- * memory budget and logged once.
+ * <p>Tokens decide when things close. The export holds one token of the holder until it closes. It
+ * closes when its own count drops to zero: one token for the stream, one per live {@link Batch},
+ * and one held by the exporting thread until {@link #commit} or {@link #abandon}. A batch is one
+ * exported Arrow array: it holds the publication retains of its result batch and the buffers the
+ * export allocated for it, such as a packed Boolean bitmap, and one token per live view; its last
+ * view's release closes them, so a released array returns its bytes at once, whatever the stream
+ * does. Releasing the stream lets go of the source: a running query is cancelled without waiting,
+ * and its untaken batches are released.
  *
- * <p>Threading: {@link #view} runs on the thread producing batches; token releases and {@link
- * #cancel} come from any thread.
+ * <p>The thread that drops a last token may be an Arrow release callback on any thread, so closing
+ * never waits on a lock held across execution or I/O, never calls back into the consumer, and never
+ * throws: a failure is counted as a release failure of the database's memory budget and logged
+ * once.
+ *
+ * <p>Threading: {@link #begin} and {@link Batch#view} run on the thread producing batches; token
+ * releases come from any thread.
  */
 final class ExportedResult {
 
   private static final System.Logger LOGGER = System.getLogger(ExportedResult.class.getName());
 
   private final MemoryManager memory;
-  private final AutoCloseable source;
-  private final MemoryGovernor governor;
-  private final MemoryScope scope;
+  private final BatchSource source;
+  private final ResultHolder holder;
   private final BufferAllocator allocator;
-  private final List<PublicationRetain> retains = new ArrayList<>();
-  private final List<BufferLease> leases = new ArrayList<>();
   private final AtomicLong tokens = new AtomicLong(2);
   private final AtomicBoolean streamReleased = new AtomicBoolean();
+  private final AtomicBoolean sourceReleased = new AtomicBoolean();
   private final AtomicBoolean failureLogged = new AtomicBoolean();
   private final Runnable releaseToken = this::releaseToken;
+  private final List<MemoryOwner> owners = new ArrayList<>();
+  private final List<BufferLease> leases = new ArrayList<>();
+  private final List<PublicationRetain> retains = new ArrayList<>();
+  private PublishedBuffer childValidity;
+  private long childValidityBits;
 
-  /** Written before the exporting thread drops its token, so the closing thread observes it. */
+  /** Written before the exporting thread drops its token, so the releasing thread observes it. */
   private volatile boolean ownsSource;
 
-  private volatile boolean cancelled;
+  private volatile boolean committed;
   private volatile boolean closed;
 
   /**
-   * An export of {@code source}, or of nothing to close when it is {@code null}, whose own bytes
-   * are reserved by {@code governor} into owners of {@code scope}; the export owns the governor and
-   * the scope from now on.
+   * An export of {@code source} whose bytes {@code holder} reserves; the export holds one holder
+   * token, which the caller took for it, until it closes.
    */
   ExportedResult(
-      MemoryManager memory,
-      AutoCloseable source,
-      MemoryGovernor governor,
-      MemoryScope scope,
-      BufferAllocator allocator) {
+      MemoryManager memory, BatchSource source, ResultHolder holder, BufferAllocator allocator) {
     this.memory = memory;
     this.source = source;
-    this.governor = governor;
-    this.scope = scope;
+    this.holder = holder;
     this.allocator = allocator;
   }
 
-  /** Adds publication retains that the export closes at its last release; before export only. */
-  void addRetains(List<PublicationRetain> published) {
-    retains.addAll(published);
+  /** The holder whose governor reserves the export's bytes. */
+  ResultHolder holder() {
+    return holder;
   }
 
   /**
-   * A zeroed buffer of {@code bytes} owned by the export, readable through the returned segment and
-   * exportable through the returned retain until the export closes; before export only.
+   * A zeroed buffer of {@code bytes} that the export owns until it closes, readable through the
+   * returned segment and exportable through the returned retain; for session tables and the shared
+   * internal-ID child bitmap.
    *
    * @throws io.github.semyonsinchenko.ladybug4j.common.memory.MemoryLimitExceededException if the
-   *     export's governor denies the bytes
+   *     holder's governor denies the bytes
    */
   PublishedBuffer allocate(long bytes) {
-    MemoryOwner owner = ScratchBuffers.allocate(bytes, governor, scope);
-    BufferLease lease;
-    try {
-      lease = owner.lease();
-    } catch (RuntimeException | Error failure) {
-      owner.close();
-      throw failure;
-    }
+    MemoryOwner owner = ScratchBuffers.allocate(bytes, holder.governor(), holder.scope());
+    owners.add(owner);
+    BufferLease lease = owner.lease();
     leases.add(lease);
     PublicationRetain retain = owner.retainForPublication();
     retains.add(retain);
     return new PublishedBuffer(retain, lease.segment());
   }
 
-  /** The governor of the export's own bytes. */
-  MemoryGovernor governor() {
-    return governor;
+  /**
+   * An all-valid bitmap of at least {@code bits} bits that every internal-ID child of every batch
+   * views: allocated by the first call, at the first batch's size rounded up to a power of two, and
+   * replaced by a larger one only for a larger batch.
+   */
+  PublishedBuffer childValidity(long bits) {
+    if (childValidity == null || childValidityBits < bits) {
+      long size = Math.max(64, Long.highestOneBit(Math.max(1, bits - 1)) << 1);
+      childValidity = allocate(ArrowExport.bitmapBytes(size));
+      ArrowExport.setValid(childValidity.segment(), size);
+      childValidityBits = size;
+    }
+    return childValidity;
   }
 
-  /** The scope of the export's own owners. */
-  MemoryScope scope() {
-    return scope;
-  }
-
-  /** The metrics of the export's own allocations and copies. */
-  MemoryMetrics metrics() {
-    return governor.metrics();
-  }
-
-  /** The retains the export holds; for tests in this package. */
+  /** The retains the export itself holds; for tests in this package. */
   List<PublicationRetain> retains() {
     return List.copyOf(retains);
   }
@@ -125,54 +122,64 @@ final class ExportedResult {
     return closed;
   }
 
-  /**
-   * A view of {@code [offset, offset + length)} of {@code retain}'s buffer that holds one token
-   * until its last Arrow reference drops.
-   */
-  ArrowBuf view(PublicationRetain retain, long offset, long length) {
+  /** The source of the export's batches. */
+  BatchSource source() {
+    return source;
+  }
+
+  /** Starts the next exported array; it holds one export token until its last view is released. */
+  Batch begin() {
     tokens.incrementAndGet();
-    try {
-      return retain.exportView(allocator, offset, length, releaseToken);
-    } catch (RuntimeException | Error failure) {
-      // exportView never runs onRelease when it throws.
-      releaseToken();
-      throw failure;
-    }
+    ArrowExport.liveExportStarted();
+    return new Batch();
   }
 
-  /** Makes the next batch request fail with the cancellation diagnostic; never waits. */
-  void cancel() {
-    cancelled = true;
-  }
-
-  boolean cancelled() {
-    return cancelled;
-  }
-
-  /** Releases the stream's token; idempotent, called when the stream's reader closes. */
+  /**
+   * Releases the stream's token and, once the export owns it, lets go of the source; idempotent.
+   */
   void streamReleased() {
     if (streamReleased.compareAndSet(false, true)) {
+      if (ownsSource) {
+        releaseSource();
+      }
+      if (committed) {
+        ArrowExport.liveExportEnded();
+      }
       releaseToken();
     }
   }
 
+  private void releaseSource() {
+    if (sourceReleased.compareAndSet(false, true)) {
+      try {
+        source.release();
+      } catch (RuntimeException | Error failure) {
+        recordFailure(failure);
+      }
+    }
+  }
+
   /**
-   * The export succeeded: its copies are reported in the database memory status, it owns the source
-   * from now on, and the exporting thread lets go. An abandoned export reports no copies.
+   * The consumer received the stream: it is counted as a live export, the export owns the source
+   * from now on, and the exporting thread lets go.
    */
   void commit() {
-    memory.recordExportCopies(metrics().snapshot());
     ownsSource = true;
+    committed = true;
+    ArrowExport.liveExportStarted();
     releaseToken();
   }
 
   /**
    * The export failed before the consumer received the stream: everything the export allocated
-   * closes, and the source closes too only when {@code closeSource}, because it otherwise stays
-   * with its caller.
+   * closes, and the source is released too only when {@code releaseSource}, because it otherwise
+   * stays with its caller. No copy is reported.
    */
-  void abandon(boolean closeSource) {
-    ownsSource = closeSource;
+  void abandon(boolean releaseSource) {
+    if (releaseSource) {
+      ownsSource = true;
+      releaseSource();
+    }
     streamReleased();
     releaseToken();
   }
@@ -189,11 +196,7 @@ final class ExportedResult {
   private void closeAll() {
     closed = true;
     for (BufferLease lease : leases) {
-      try {
-        lease.close();
-      } catch (RuntimeException | Error failure) {
-        recordFailure(failure);
-      }
+      closeRecording(lease);
     }
     for (PublicationRetain retain : retains) {
       try {
@@ -202,22 +205,21 @@ final class ExportedResult {
         recordFailure(failure);
       }
     }
+    for (MemoryOwner owner : owners) {
+      closeRecording(owner);
+    }
     try {
-      scope.close();
+      holder.release();
     } catch (RuntimeException | Error failure) {
       recordFailure(failure);
     }
+  }
+
+  private void closeRecording(AutoCloseable closeable) {
     try {
-      governor.close();
-    } catch (RuntimeException | Error failure) {
+      closeable.close();
+    } catch (Exception | Error failure) {
       recordFailure(failure);
-    }
-    if (ownsSource && source != null) {
-      try {
-        source.close();
-      } catch (Exception | Error failure) {
-        recordFailure(failure);
-      }
     }
   }
 
@@ -228,6 +230,101 @@ final class ExportedResult {
     memory.recordReleaseFailure();
     if (failureLogged.compareAndSet(false, true)) {
       LOGGER.log(System.Logger.Level.WARNING, "releasing an Arrow export failed", failure);
+    }
+  }
+
+  /**
+   * One exported array: the publication retains of its result batch, the buffers allocated for it,
+   * and one token per live view plus one held while it is built. Its last token closes them and
+   * releases its export token.
+   */
+  final class Batch {
+
+    private final AtomicInteger viewTokens = new AtomicInteger(1);
+    private final List<PublicationRetain> batchRetains = new ArrayList<>();
+    private final List<MemoryOwner> batchOwners = new ArrayList<>(2);
+    private final List<BufferLease> batchLeases = new ArrayList<>(2);
+    private final Runnable releaseView = this::releaseView;
+
+    /** The export's shared all-valid internal-ID child bitmap of at least {@code bits} bits. */
+    PublishedBuffer childValidity(long bits) {
+      return ExportedResult.this.childValidity(bits);
+    }
+
+    /** Takes over {@code published}, closing each retain when this array's last view drops. */
+    void addRetains(List<PublicationRetain> published) {
+      batchRetains.addAll(published);
+    }
+
+    /**
+     * A zeroed buffer of {@code bytes} for this array only, such as a packed Boolean bitmap.
+     *
+     * @throws io.github.semyonsinchenko.ladybug4j.common.memory.MemoryLimitExceededException if the
+     *     holder's governor denies the bytes
+     */
+    PublishedBuffer allocate(long bytes) {
+      MemoryOwner owner = ScratchBuffers.allocate(bytes, holder.governor(), holder.scope());
+      batchOwners.add(owner);
+      BufferLease lease = owner.lease();
+      batchLeases.add(lease);
+      PublicationRetain retain = owner.retainForPublication();
+      batchRetains.add(retain);
+      return new PublishedBuffer(retain, lease.segment());
+    }
+
+    /**
+     * Records {@code bytes} of query-result data copied for this array as an interop copy, in the
+     * holder's metrics and the database memory status, as the array is handed out.
+     */
+    void recordInteropCopy(long bytes) {
+      holder.governor().metrics().recordCopy(CopyReason.INTEROP, bytes);
+      memory.recordExportCopies(bytes, bytes);
+    }
+
+    /**
+     * A view of {@code [offset, offset + length)} of {@code retain}'s buffer that holds one token
+     * of this array until its last Arrow reference drops.
+     */
+    ArrowBuf view(PublicationRetain retain, long offset, long length) {
+      viewTokens.incrementAndGet();
+      try {
+        return retain.exportView(allocator, offset, length, releaseView);
+      } catch (RuntimeException | Error failure) {
+        // exportView never runs onRelease when it throws.
+        releaseView();
+        throw failure;
+      }
+    }
+
+    /** The array was built, or its build failed: its views alone keep it alive from now on. */
+    void built() {
+      releaseView();
+    }
+
+    private void releaseView() {
+      int left = viewTokens.decrementAndGet();
+      if (left > 0) {
+        return;
+      }
+      if (left < 0) {
+        recordFailure(new IllegalStateException("view token released more often than taken"));
+        return;
+      }
+      for (BufferLease lease : batchLeases) {
+        closeRecording(lease);
+      }
+      for (PublicationRetain retain : batchRetains) {
+        try {
+          retain.close();
+        } catch (RuntimeException | Error failure) {
+          recordFailure(failure);
+        }
+      }
+      for (MemoryOwner owner : batchOwners) {
+        closeRecording(owner);
+      }
+      ArrowExport.liveExportEnded();
+      releaseToken();
     }
   }
 }

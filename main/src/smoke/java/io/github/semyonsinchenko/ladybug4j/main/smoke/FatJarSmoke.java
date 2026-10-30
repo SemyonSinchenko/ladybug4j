@@ -98,11 +98,6 @@ public final class FatJarSmoke {
         ClientSession session = ClientSession.over(database)) {
       long handle = session.prepare(FILTER_QUERY, 0);
       session.run(handle);
-      try (ArrowArrayStream profile = ArrowArrayStream.allocateNew(consumer)) {
-        session.profile(handle, profile.memoryAddress());
-        long generatedBatches = generatedBatches(consumer, profile);
-        check(generatedBatches > 0, "the profile reports no generated batches");
-      }
       List<Row> rows = new ArrayList<>();
       try (ArrowArrayStream stream = ArrowArrayStream.allocateNew(consumer)) {
         session.exportStream(handle, stream.memoryAddress());
@@ -121,6 +116,12 @@ public final class FatJarSmoke {
             }
           }
         }
+      }
+      // The profile is complete once the stream was read to its end.
+      try (ArrowArrayStream profile = ArrowArrayStream.allocateNew(consumer)) {
+        session.profile(handle, profile.memoryAddress());
+        long generatedBatches = generatedBatches(consumer, profile);
+        check(generatedBatches > 0, "the profile reports no generated batches");
       }
       session.closeResult(handle);
       rows.sort(Comparator.comparingLong(Row::id));

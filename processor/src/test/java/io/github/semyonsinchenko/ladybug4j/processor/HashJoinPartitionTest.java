@@ -147,8 +147,7 @@ class HashJoinPartitionTest {
     try (TaskScheduler scheduler = TaskScheduler.create(2)) {
       QueryExecutionException failure =
           assertThrows(
-              QueryExecutionException.class,
-              () -> new QueryProcessor(scheduler).execute(plan, context));
+              QueryExecutionException.class, () -> ResultBatches.execute(scheduler, plan, context));
       assertEquals(QueryExecutionException.JOIN_ROW_LIMIT, failure.diagnosticId());
       assertTrue(failure.getMessage().contains("4000 rows"), failure.getMessage());
       JoinTestPlans.assertScopesReleased(scope);

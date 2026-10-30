@@ -65,9 +65,10 @@ class ReadOnlyApiTest {
   void aFilterQueryReturnsTypedRows() {
     try (Database database = Database.open(benchmarkDatabase());
         Connection connection = database.connect();
-        QueryResult result =
-            connection.query(
-                "MATCH (p:Person) WHERE p.firstName = 'First001' RETURN p.ID, p.lastName")) {
+        QueryResults.Rows result =
+            QueryResults.materialize(
+                connection.query(
+                    "MATCH (p:Person) WHERE p.firstName = 'First001' RETURN p.ID, p.lastName"))) {
       assertEquals(2, result.columnCount());
       assertEquals("p.ID", result.columnName(0));
       assertEquals(LogicalTypeId.INT64, result.columnType(0));
@@ -92,17 +93,17 @@ class ReadOnlyApiTest {
           connection.prepare(
               "MATCH (a:Person)-[s:studyAt]->(o:Organisation) RETURN a.ID, s.classYear");
       long first;
-      try (QueryResult result = connection.execute(statement)) {
+      try (QueryResults.Rows result = QueryResults.materialize(connection.execute(statement))) {
         first = checksum(result);
       }
-      try (QueryResult result = connection.execute(statement)) {
+      try (QueryResults.Rows result = QueryResults.materialize(connection.execute(statement))) {
         assertEquals(first, checksum(result));
       }
       assertTrue(statement.explain().contains("SCAN_REL_TABLE"));
     }
   }
 
-  private static long checksum(QueryResult result) {
+  private static long checksum(QueryResults.Rows result) {
     long sum = 0;
     for (long row = 0; row < result.rowCount(); row++) {
       sum += result.getLong(row, 0) * 31 + result.getLong(row, 1);
@@ -122,7 +123,7 @@ class ReadOnlyApiTest {
     try (Database database = Database.open(benchmarkDatabase());
         Connection connection = database.connect()) {
       PreparedStatement statement = connection.prepare(join);
-      try (QueryResult result = connection.execute(statement)) {
+      try (QueryResults.Rows result = QueryResults.materialize(connection.execute(statement))) {
         assertEquals(6, result.rowCount());
         for (long row = 0; row < result.rowCount(); row++) {
           assertEquals("Place_7", result.getString(row, 1));
@@ -154,7 +155,8 @@ class ReadOnlyApiTest {
                 long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(40);
                 try {
                   while (System.nanoTime() < deadline) {
-                    try (QueryResult ignored = connection.execute(statement)) {
+                    try (QueryResults.Rows ignored =
+                        QueryResults.materialize(connection.execute(statement))) {
                       // Completed before the interrupt landed; try again.
                     } catch (QueryExecutionException failure) {
                       return failure;
@@ -171,7 +173,7 @@ class ReadOnlyApiTest {
       }
       QueryExecutionException failure = cancelled.get(50, TimeUnit.SECONDS);
       assertEquals(QueryExecutionException.CANCELLED, failure.diagnosticId());
-      try (QueryResult result = connection.execute(statement)) {
+      try (QueryResults.Rows result = QueryResults.materialize(connection.execute(statement))) {
         assertEquals(131_080, result.rowCount(), "the connection stays usable after a cancel");
       }
     }
@@ -193,7 +195,8 @@ class ReadOnlyApiTest {
   void closeJoinsTheWorkersWithinTheJoinTimeout() {
     Database database = Database.open(benchmarkDatabase(), options(3));
     try (Connection connection = database.connect();
-        QueryResult result = connection.query("MATCH (t:Tag) RETURN t.name")) {
+        QueryResults.Rows result =
+            QueryResults.materialize(connection.query("MATCH (t:Tag) RETURN t.name"))) {
       assertEquals(120, result.rowCount());
     }
     long start = System.nanoTime();
@@ -210,14 +213,14 @@ class ReadOnlyApiTest {
     MemoryOwner leaked = ScratchBuffers.allocate(64, governor, scope);
     BufferLease lease = leaked.lease();
     IllegalStateException execution = new IllegalStateException("execution failed");
-    Throwable thrown = Connection.closeQueryScope(scope, execution, null);
+    Throwable thrown = StreamingExecution.closeQueryScope(scope, execution);
     assertSame(execution, thrown, "the execution failure stays primary");
     assertEquals(1, thrown.getSuppressed().length);
     assertInstanceOf(MemoryLeakException.class, thrown.getSuppressed()[0]);
     lease.close();
 
     MemoryScope clean = MemoryScope.create("query", ScopeRole.QUERY);
-    assertNull(Connection.closeQueryScope(clean, null, null));
+    assertNull(StreamingExecution.closeQueryScope(clean, null));
   }
 
   @Test
@@ -232,7 +235,8 @@ class ReadOnlyApiTest {
           () -> {
             long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
             while (!stop.get() && System.nanoTime() < deadline) {
-              try (QueryResult result = connection.execute(statement)) {
+              try (QueryResults.Rows result =
+                  QueryResults.materialize(connection.execute(statement))) {
                 assertEquals(131_080, result.rowCount());
               } catch (IllegalStateException busy) {
                 assertTrue(busy.getMessage().contains("already executing"), busy.getMessage());
@@ -246,7 +250,7 @@ class ReadOnlyApiTest {
       first.get(30, TimeUnit.SECONDS);
       second.get(30, TimeUnit.SECONDS);
       assertTrue(rejected.get() > 0, "a concurrent second execution is rejected");
-      try (QueryResult result = connection.execute(statement)) {
+      try (QueryResults.Rows result = QueryResults.materialize(connection.execute(statement))) {
         assertEquals(131_080, result.rowCount(), "the connection stays usable");
       }
     }
@@ -265,7 +269,8 @@ class ReadOnlyApiTest {
               long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
               while (System.nanoTime() < deadline) {
                 running.countDown();
-                try (QueryResult ignored = connection.execute(statement)) {
+                try (QueryResults.Rows ignored =
+                    QueryResults.materialize(connection.execute(statement))) {
                   // Completed before the close landed; run again.
                 } catch (RuntimeException failure) {
                   return failure;
@@ -342,7 +347,7 @@ class ReadOnlyApiTest {
             "MATCH (p:Person) WHERE p.firstName = 'First001' RETURN p.ID, p.lastName",
             "MATCH (a:Person)-[s:studyAt]->(o:Organisation) RETURN a.ID, s.classYear"
           }) {
-        try (QueryResult result = connection.query(query)) {
+        try (QueryResults.Rows result = QueryResults.materialize(connection.query(query))) {
           assertTrue(result.rowCount() > 0, query);
         }
       }
@@ -400,5 +405,23 @@ class ReadOnlyApiTest {
     return DatabaseOptions.defaults()
         .withExecution(
             new ExecutionOptions(threads, Duration.ofMinutes(2), Duration.ofSeconds(30)));
+  }
+
+  @Test
+  void aResultColumnWithoutAnExportMappingFailsAtPrepare() {
+    try (Database database = Database.open(bulkDatabase());
+        Connection connection = database.connect()) {
+      UnsupportedFeatureException failure =
+          assertThrows(
+              UnsupportedFeatureException.class,
+              () -> connection.prepare("MATCH (a:person)-[k:knows]->(b:person) RETURN k.ts"));
+      assertEquals("LBJ-main-arrow-export-type", failure.diagnosticId());
+      assertTrue(failure.getMessage().contains("'k.ts'"), failure.getMessage());
+      assertTrue(failure.getMessage().contains("TIMESTAMP"), failure.getMessage());
+      assertTrue(
+          database.memoryStatus().holders().stream()
+              .noneMatch(holder -> holder.name().startsWith("query ")),
+          "nothing was executed");
+    }
   }
 }

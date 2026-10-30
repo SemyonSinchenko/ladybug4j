@@ -178,11 +178,21 @@ public final class MainContracts {
           "LBJ-main-arrow-export",
           Set.of(StateOwnership.EXECUTION_GLOBAL),
           CapabilityLevel.A0.publishedName()
-              + " ArrowArrayStream export into a consumer-allocated struct: INT64, INT32, DATE"
-              + " (date32), and INTERNAL_ID (struct<offset, table>) as views of the result's"
-              + " buffers, STRING as zero-copy large_utf8, BOOL bit-packed as one counted"
-              + " interop copy; bytes stay in CLIENT_RESULTS until the last release, from any"
-              + " thread and after the database closed");
+              + " ArrowArrayStream export into a consumer-allocated struct, streamed from the"
+              + " running query with one array per result batch: INT64, INT32, INT16, INT8,"
+              + " UINT64, UINT32, UINT16, UINT8, DOUBLE, FLOAT, DATE (date32), and INTERNAL_ID"
+              + " (struct<offset, table>) as whole-batch views of the batch's own buffers,"
+              + " STRING as zero-copy large_utf8 with per-batch offsets and bytes, BOOL"
+              + " bit-packed as one counted interop copy per batch; get_next has one consumer"
+              + " and reports query failures through get_last_error; bytes stay in"
+              + " CLIENT_RESULTS until each array's release, from any thread and after the"
+              + " database closed; a process-wide count of live exports");
+
+  /**
+   * The stable diagnostic of an Arrow C Data JNI library that could not be extracted or loaded, for
+   * example because {@code java.io.tmpdir} is missing or not writable.
+   */
+  public static final String ARROW_JNI_LOAD = "LBJ-main-arrow-jni-load";
 
   /** Query parameters through the client facade. */
   public static final SupportEntry CLIENT_PARAMETERS =

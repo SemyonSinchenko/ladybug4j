@@ -106,8 +106,15 @@ None.
   semantics.
 - `processor/pipeline-runtime`: the root sink streams batches with backpressure
   instead of collecting a full table.
+- `common/memory-manager`: a result's `CLIENT_RESULTS` holder receives each result
+  batch as it is produced, instead of receiving the whole result once on success.
+- `project/baseline`: the no-process rule for check tests allows one sanctioned helper
+  that forks the running JDK's own `java` under a bounded wait. The bridge's exit with
+  live arrays and the JNI extraction failure need a fresh JVM, and the rule's purpose,
+  keeping native oracles out of `check`, is unchanged. Accepted by the maintainer.
 
 ## Impact
 
-`processor` and `main`, plus the AGENTS.md memory section. Support-matrix delta: the
+`processor`, `main`, and `common` (memory accounting), plus the AGENTS.md memory
+section. Support-matrix delta: the
 A0 export scope text and the newly mapped export types.

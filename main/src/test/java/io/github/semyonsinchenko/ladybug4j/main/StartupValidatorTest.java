@@ -40,7 +40,7 @@ class StartupValidatorTest {
       boolean nioOpened = (mask & 4) != 0;
       List<String> expected = new ArrayList<>();
       if (!vectorModule) {
-        expected.add("--add-modules jdk.incubator.vector");
+        expected.add("--add-modules=jdk.incubator.vector");
       }
       if (!nativeAccess) {
         expected.add("--enable-native-access=ALL-UNNAMED");
@@ -73,6 +73,32 @@ class StartupValidatorTest {
   @Test
   void allMissingListsTheRequiredOptionsInOrder() {
     assertEquals(RequiredJvmOptions.all(), StartupValidator.missingJvmOptions(false, false, false));
+  }
+
+  @Test
+  void theOptionsResourceTheLauncherAndTheValidatorAgree() throws Exception {
+    List<String> listed = new ArrayList<>();
+    try (var in =
+        StartupValidatorTest.class
+            .getClassLoader()
+            .getResourceAsStream(RequiredJvmOptions.RESOURCE)) {
+      for (String line :
+          new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8).split("\n")) {
+        if (!line.isBlank()) {
+          listed.add(line);
+        }
+      }
+    }
+    assertEquals(
+        List.of(
+            "--add-modules=jdk.incubator.vector",
+            "--enable-native-access=ALL-UNNAMED",
+            "--add-opens=java.base/java.nio=ALL-UNNAMED"),
+        listed,
+        "one command-line argument per line");
+    assertEquals(listed, RequiredJvmOptions.all());
+    assertEquals(listed, StartupValidator.missingJvmOptions(false, false, false));
+    assertEquals(String.join("\n", listed) + "\n", Launcher.jvmOptions());
   }
 
   @Test

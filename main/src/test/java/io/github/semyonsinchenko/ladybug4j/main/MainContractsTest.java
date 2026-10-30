@@ -14,7 +14,7 @@ class MainContractsTest {
         "main",
         getClass().getClassLoader(),
         MainContracts.contracts(),
-        java.util.Set.of(MainContracts.class, TestDatabases.class),
+        java.util.Set.of(MainContracts.class, TestDatabases.class, QueryResults.class),
         "io.github.semyonsinchenko.ladybug4j.main",
         "io.github.semyonsinchenko.ladybug4j.main.client");
   }

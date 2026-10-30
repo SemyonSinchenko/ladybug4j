@@ -214,7 +214,8 @@ public final class Task {
     }
   }
 
-  private ExpressionStageRegion regionStartingAt(int operatorId) {
+  /** The region of {@code pipeline} whose first operator is {@code operatorId}. */
+  static ExpressionStageRegion regionStartingAt(Pipeline pipeline, int operatorId) {
     for (ExpressionStageRegion region : pipeline.expressionStages()) {
       if (region.operatorIds().getFirst() == operatorId) {
         return region;
@@ -268,7 +269,7 @@ public final class Task {
         }
         RegionStage stage = bindings.stageAt(operator.id());
         if (stage != null) {
-          boundUntil = i + regionStartingAt(operator.id()).operatorIds().size() - 1;
+          boundUntil = i + regionStartingAt(pipeline, operator.id()).operatorIds().size() - 1;
           instance = stage.createLocalState(worker, instance);
         } else {
           instance = operator.createLocalState(worker, instance);

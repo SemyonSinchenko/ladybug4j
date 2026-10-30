@@ -61,8 +61,9 @@ import java.util.concurrent.locks.LockSupport;
  * evictor. Rebuilt indexes reserve from its {@code DERIVED} pool under the {@code rebuilt indexes}
  * holder, and the index store is that pool's evictor; planner statistics state reserves under its
  * own {@code planner statistics} {@code DERIVED} holder. Each query's governor is an {@code
- * EXECUTION} child created by its connection; a successful query's result bytes move to a {@code
- * result <executionId>} holder in {@code CLIENT_RESULTS} until the result closes.
+ * EXECUTION} child created by its connection; a query's result batches are reserved from the start
+ * under its {@code result <executionId>} holder in {@code CLIENT_RESULTS}, which closes once the
+ * result and every batch taken from it closed.
  */
 public final class Database implements AutoCloseable {
 
@@ -366,8 +367,8 @@ public final class Database implements AutoCloseable {
   }
 
   /**
-   * Waits up to {@code timeout} for the query governors of cancelled executions to close; their
-   * connections close them right after the workers stopped.
+   * Waits up to {@code timeout} for the query governors of cancelled executions to close; each
+   * closes when its production ended.
    */
   private void awaitGovernorsClosed(Duration timeout) {
     long deadline = System.nanoTime() + timeout.toNanos();
@@ -377,11 +378,13 @@ public final class Database implements AutoCloseable {
   }
 
   /**
-   * Cancels running executions, stops the workers with a bounded join, then releases the index
-   * store, the page cache, the file, and the scope, each even if an earlier one failed, and finally
-   * closes the memory budget; idempotent. Queued worker jobs never start, and their executions fail
-   * with the cancellation diagnostic. After close the budget rejects new reservations and still
-   * accepts releases of results that outlived the database.
+   * Cancels running executions, including streams whose workers are parked, waits up to the join
+   * timeout for their production to end without waiting for their consumers, stops the workers with
+   * a bounded join, then releases the index store, the page cache, the file, and the scope, each
+   * even if an earlier one failed, and finally closes the memory budget; idempotent. A cancelled
+   * stream's next batch request fails with the cancellation diagnostic, and batches already taken
+   * stay readable. After close the budget rejects new reservations and still accepts releases of
+   * results that outlived the database.
    *
    * @throws IllegalStateException if a worker did not stop within the join timeout
    * @throws MemoryBudgetLeakException if holders, such as unclosed query results, still hold budget
@@ -396,6 +399,10 @@ public final class Database implements AutoCloseable {
     for (ExecutionContext context : running) {
       context.cancel();
     }
+    // Production of every cancelled execution ends before the scheduler stops, so a streamed
+    // query's queued worker jobs still run, observe the cancellation, and release their state.
+    // Consumers of streamed results are never waited for.
+    awaitGovernorsClosed(options.execution().joinTimeout());
     boolean stopped = scheduler.close(options.execution().joinTimeout());
     RuntimeException failure = null;
     failure = closeRecording(indexes, failure);

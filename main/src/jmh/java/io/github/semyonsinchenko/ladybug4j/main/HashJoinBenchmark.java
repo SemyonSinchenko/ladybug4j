@@ -14,6 +14,7 @@ import io.github.semyonsinchenko.ladybug4j.planner.SipInfo;
 import io.github.semyonsinchenko.ladybug4j.processor.ExecutionOptions;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalMapper;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalPlan;
+import io.github.semyonsinchenko.ladybug4j.processor.ResultBatch;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
@@ -92,9 +93,14 @@ public class HashJoinBenchmark {
 
   @Benchmark
   public long query9() {
+    long rows = 0;
     try (QueryResult result = connection.execute(statement)) {
-      return result.rowCount();
+      for (ResultBatch batch = result.next(); batch != null; batch = result.next()) {
+        rows += batch.rowCount();
+        batch.close();
+      }
     }
+    return rows;
   }
 
   /** {@code operator} without semi maskers and with every join's SIP fields cleared. */

@@ -25,13 +25,12 @@ import io.github.semyonsinchenko.ladybug4j.optimizer.Optimizer;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalPlan;
-import io.github.semyonsinchenko.ladybug4j.processor.CollectedTable;
 import io.github.semyonsinchenko.ladybug4j.processor.ExecutionContext;
 import io.github.semyonsinchenko.ladybug4j.processor.ExecutionOptions;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalMapper;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalPlan;
-import io.github.semyonsinchenko.ladybug4j.processor.QueryProcessor;
 import io.github.semyonsinchenko.ladybug4j.processor.QueryProfile;
+import io.github.semyonsinchenko.ladybug4j.processor.ResultBatches;
 import io.github.semyonsinchenko.ladybug4j.processor.StageBindings;
 import io.github.semyonsinchenko.ladybug4j.processor.StorageView;
 import io.github.semyonsinchenko.ladybug4j.processor.TaskScheduler;
@@ -222,9 +221,11 @@ public final class PipelineFixture implements AutoCloseable {
       MemoryScope queryScope = MemoryScope.create("query", ScopeRole.QUERY);
       ExecutionContext context =
           ExecutionContext.create(transaction, executionGovernor, queryScope, options, bindings);
-      CollectedTable table;
+      ResultBatches.Drained table;
       try {
-        table = new QueryProcessor(scheduler).execute(plan, context);
+        // The result batches are limited like the execution, so a test's small governor bounds
+        // the whole query.
+        table = ResultBatches.execute(scheduler, plan, context, executionGovernor.limitBytes());
       } finally {
         queryScope.close();
       }
@@ -345,7 +346,7 @@ public final class PipelineFixture implements AutoCloseable {
     }
   }
 
-  public static List<List<Object>> rows(CollectedTable table) {
+  public static List<List<Object>> rows(ResultBatches.Drained table) {
     List<List<Object>> rows = new ArrayList<>();
     for (long row = 0; row < table.rowCount(); row++) {
       List<Object> values = new ArrayList<>();
@@ -357,7 +358,7 @@ public final class PipelineFixture implements AutoCloseable {
     return rows;
   }
 
-  public static Object value(CollectedTable table, long row, int column) {
+  public static Object value(ResultBatches.Drained table, long row, int column) {
     if (table.isNull(row, column)) {
       return null;
     }
@@ -365,7 +366,7 @@ public final class PipelineFixture implements AutoCloseable {
       case INTERNAL_ID -> table.getInternalId(row, column);
       case STRING -> table.getString(row, column);
       case BOOL -> table.getBoolean(row, column);
-      case DOUBLE -> table.getDouble(row, column);
+      case DOUBLE, FLOAT -> table.getDouble(row, column);
       default -> table.getLong(row, column);
     };
   }

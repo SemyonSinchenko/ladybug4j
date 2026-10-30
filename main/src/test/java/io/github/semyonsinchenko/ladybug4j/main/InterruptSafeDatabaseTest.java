@@ -59,7 +59,7 @@ class InterruptSafeDatabaseTest {
 
   private static List<String> rows(QueryResult queryResult) {
     List<String> rows = new ArrayList<>();
-    try (QueryResult result = queryResult) {
+    try (QueryResults.Rows result = QueryResults.materialize(queryResult)) {
       for (long row = 0; row < result.rowCount(); row++) {
         rows.add(result.getLong(row, 0) + "|" + result.getLong(row, 1));
       }
@@ -121,7 +121,7 @@ class InterruptSafeDatabaseTest {
 
   @Test
   @Timeout(60)
-  void aTimedOutQueryWithWorkersMidReadLeavesTheDatabaseUsable() throws IOException {
+  void aTimedOutQueryWithWorkersMidReadLeavesTheDatabaseUsable() throws Exception {
     Path path = copyFixture();
     List<String> expected = freshRows(path);
     assertFalse(expected.isEmpty());
@@ -134,7 +134,14 @@ class InterruptSafeDatabaseTest {
           assertThrows(ExecutionTimeoutException.class, () -> rows(connection));
       assertEquals(ExecutionTimeoutException.TIMED_OUT, timeout.diagnosticId());
       PageLoadHooks.clear(database.pageCache());
-      // The abandoned workers stop at their next cancellation check; none is interrupted.
+      // The abandoned workers stop at their next cancellation check; none is interrupted. Their
+      // production then ends on its own and frees the connection's execution slot.
+      long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
+      while (database.memoryStatus().holders().stream()
+          .anyMatch(holder -> holder.name().startsWith("query "))) {
+        assertTrue(System.nanoTime() < deadline, "the abandoned production never ended");
+        Thread.sleep(5);
+      }
       assertEquals(expected, rows(connection));
       assertFalse(loads.workerInterrupted.get(), "a timed-out worker was interrupted");
       assertEquals(0, database.pageCacheStatus().outstandingPins());

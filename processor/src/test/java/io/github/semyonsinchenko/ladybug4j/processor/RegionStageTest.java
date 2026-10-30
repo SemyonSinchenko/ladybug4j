@@ -156,7 +156,7 @@ class RegionStageTest {
     try (TaskScheduler scheduler = TaskScheduler.create(threads)) {
       MemoryScope scope = MemoryScope.create("region-stage", ScopeRole.QUERY);
       context = ExecutionContext.create(TestPlans.noStorage(), governor, scope, options, bindings);
-      try (CollectedTable table = new QueryProcessor(scheduler).execute(plan, context)) {
+      try (ResultBatches.Drained table = ResultBatches.execute(scheduler, plan, context)) {
         for (long row = 0; row < table.rowCount(); row++) {
           rows.add(List.of(table.getLong(row, 0), table.getBoolean(row, 1)));
         }

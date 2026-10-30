@@ -13,6 +13,7 @@ import io.github.semyonsinchenko.ladybug4j.main.QueryResult;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalOperator;
 import io.github.semyonsinchenko.ladybug4j.processor.Pipeline;
 import io.github.semyonsinchenko.ladybug4j.processor.QueryProfile;
+import io.github.semyonsinchenko.ladybug4j.processor.ResultBatch;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -86,7 +87,11 @@ class QueryProfilerTest {
         Connection connection = database.connect()) {
       PreparedStatement statement = connection.prepare(SCAN_EXTEND);
       try (QueryResult result = connection.execute(statement)) {
-        rows = result.rowCount();
+        rows = 0;
+        for (ResultBatch batch = result.next(); batch != null; batch = result.next()) {
+          rows += batch.rowCount();
+          batch.close();
+        }
         QueryProfile profile = result.profile();
         for (Pipeline pipeline : statement.plan().pipelines()) {
           for (PhysicalOperator operator : pipeline.operators()) {

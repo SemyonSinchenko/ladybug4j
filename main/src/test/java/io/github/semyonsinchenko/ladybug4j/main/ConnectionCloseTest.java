@@ -48,7 +48,8 @@ class ConnectionCloseTest {
       CompletableFuture<RuntimeException> outcome =
           CompletableFuture.supplyAsync(
               () -> {
-                try (QueryResult ignored = connection.execute(statement)) {
+                try (QueryResults.Rows ignored =
+                    QueryResults.materialize(connection.execute(statement))) {
                   return null;
                 } catch (RuntimeException failure) {
                   return failure;
@@ -86,7 +87,8 @@ class ConnectionCloseTest {
             CompletableFuture.supplyAsync(
                 () -> {
                   start.countDown();
-                  try (QueryResult result = connection.execute(statement)) {
+                  try (QueryResults.Rows result =
+                      QueryResults.materialize(connection.execute(statement))) {
                     assertEquals(131_080, result.rowCount());
                     return null;
                   } catch (RuntimeException failure) {
@@ -113,6 +115,52 @@ class ConnectionCloseTest {
       assertFalse(
           database.memoryStatus().holders().stream().anyMatch(h -> h.name().startsWith("result ")),
           "no result holder outlives its execution");
+    }
+  }
+
+  private static boolean holds(Database database, String prefix) {
+    return database.memoryStatus().holders().stream()
+        .anyMatch(holder -> holder.name().startsWith(prefix));
+  }
+
+  @Test
+  @Timeout(60)
+  void theConnectionIsReusableOnceProductionEndedWithBatchesStillUntaken() throws Exception {
+    try (Database database = Database.open(ReadOnlyApiTest.bulkDatabase(), options(2, 256 * MIB));
+        Connection connection = database.connect()) {
+      // Ten rows: one batch, which the hand-off holds untaken after production ended.
+      QueryResult first = connection.query("MATCH (b:bulk) WHERE b.id < 10 RETURN b.id");
+      assertTrue(first.awaitProductionEnded(TimeUnit.SECONDS.toNanos(20)));
+      assertFalse(holds(database, "query "), "production released its EXECUTION holder");
+      assertTrue(holds(database, "result " + first.executionId()), "the untaken batch is held");
+      try (QueryResults.Rows second =
+          QueryResults.materialize(connection.query("MATCH (b:bulk) WHERE b.id < 5 RETURN b.id"))) {
+        assertEquals(5, second.rowCount(), "the same connection executes again");
+      }
+      try (QueryResults.Rows rows = QueryResults.materialize(first)) {
+        assertEquals(10, rows.rowCount(), "the first result's batch is still delivered");
+      }
+      assertFalse(holds(database, "result "));
+    }
+  }
+
+  @Test
+  @Timeout(60)
+  void aFailureBeforeTheFirstBatchFailsExecuteWithNoResultHolder() {
+    DatabaseOptions limited = options(1, 256 * MIB).withQueryMemoryLimitBytes(64 * 1024);
+    try (Database database = Database.open(ReadOnlyApiTest.bulkDatabase(), limited);
+        Connection connection = database.connect()) {
+      PreparedStatement statement = connection.prepare(BULK_QUERY);
+      QueryExecutionException failure =
+          assertThrows(QueryExecutionException.class, () -> connection.execute(statement));
+      assertEquals(QueryExecutionException.MEMORY_LIMIT, failure.diagnosticId());
+      assertFalse(holds(database, "result "), "no result holder");
+      assertFalse(holds(database, "query "), "production ended before execute failed");
+      assertEquals(0, database.memoryStatus().pool(MemoryPool.CLIENT_RESULTS).currentBytes());
+      // The slot was released with production: the connection runs the next statement.
+      try (QueryResults.Rows rows = QueryResults.materialize(connection.query("RETURN 1"))) {
+        assertEquals(1, rows.rowCount());
+      }
     }
   }
 }

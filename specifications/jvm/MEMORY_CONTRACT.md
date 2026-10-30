@@ -135,7 +135,7 @@ DatabaseOwner / root Arrow allocator
 │   ├── worker scratch scopes                 one worker/execution
 │   ├── reusable input/output batch leases    recycled during execution
 │   └── sink owners                           until sink finalize/result handoff
-└── ClientResultOwner                         until QueryResult.close()
+└── ClientResultOwner                         until its stream and every taken batch close
 ```
 
 Do not allocate each batch in a new confined Arena if batches cross worker threads. Use a shared owner or transfer-safe leases. Confined arenas are appropriate only for thread-local scratch that never escapes.

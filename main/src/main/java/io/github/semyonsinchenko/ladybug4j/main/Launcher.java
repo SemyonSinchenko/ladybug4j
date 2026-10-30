@@ -8,7 +8,9 @@ import io.github.semyonsinchenko.ladybug4j.tools.WalInspect;
  * else and exits non-zero with a diagnostic when they are absent. Version and support-matrix output
  * is generated from the support registry, so compatibility claims never depend on hand-maintained
  * prose. The {@code inspect <file> [--json]} subcommand runs the read-only F0 format inspector and
- * the {@code wal inspect <artifact> [--json]} subcommand runs the read-only W0 WAL inspector.
+ * the {@code wal inspect <artifact> [--json]} subcommand runs the read-only W0 WAL inspector. The
+ * {@code --jvm-options} flag prints the required JVM options, one per line, without validating
+ * them.
  */
 public final class Launcher {
 
@@ -17,6 +19,11 @@ public final class Launcher {
   private Launcher() {}
 
   public static void main(String[] args) {
+    // Printed before validation: a launcher asks for the options before it can pass them.
+    if (hasFlag(args, "--jvm-options")) {
+      System.out.print(jvmOptions());
+      return;
+    }
     try {
       StartupValidator.validate();
     } catch (StartupValidator.StartupFailure failure) {
@@ -53,6 +60,15 @@ public final class Launcher {
     }
     System.out.println("ladybug4j " + VERSION);
     System.out.print(SupportMatrix.toJson(LadybugSupportRegistry.build()));
+  }
+
+  /** The required JVM options, one argument per line, as the {@code --jvm-options} flag prints. */
+  static String jvmOptions() {
+    StringBuilder text = new StringBuilder();
+    for (String option : RequiredJvmOptions.all()) {
+      text.append(option).append('\n');
+    }
+    return text.toString();
   }
 
   private static boolean hasFlag(String[] args, String flag) {

@@ -299,13 +299,13 @@ public final class MemoryManager {
   }
 
   /**
-   * Adds the copies of one Arrow export that was handed to its consumer: its interop bytes and its
-   * copied bytes over every reason, as {@code copies} records them. Lock-free, callable from any
-   * thread.
+   * Adds the copies of one exported batch as it is handed to its consumer: {@code interopBytes}
+   * interop copies within {@code copiedBytes} copied over every reason. Lock-free, callable from
+   * any thread.
    */
-  public void recordExportCopies(MemoryMetrics.Snapshot copies) {
-    exportInteropCopyBytes.addAndGet(copies.interopCopyBytes());
-    exportCopiedBytes.addAndGet(copies.totalCopiedBytes());
+  public void recordExportCopies(long interopBytes, long copiedBytes) {
+    exportInteropCopyBytes.addAndGet(interopBytes);
+    exportCopiedBytes.addAndGet(copiedBytes);
   }
 
   /** The number of {@link #recordReleaseFailure() recorded} release failures. */
