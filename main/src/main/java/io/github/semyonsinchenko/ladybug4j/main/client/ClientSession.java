@@ -61,8 +61,9 @@ public final class ClientSession implements AutoCloseable {
   private static final long MAX_SESSION_ID = (1L << 23) - 1;
 
   /**
-   * The only static state: a process-wide identity counter, so that a handle of one session never
-   * resolves in another. It carries no data and no ownership.
+   * The only static state besides the embedded logging configuration: a process-wide identity
+   * counter, so that a handle of one session never resolves in another. It carries no data and no
+   * ownership.
    */
   private static final AtomicLong SESSION_IDS = new AtomicLong();
 
@@ -410,6 +411,27 @@ public final class ClientSession implements AutoCloseable {
    */
   public static long liveExportCount() {
     return ArrowExport.liveExportCount();
+  }
+
+  /**
+   * Prepares an embedding JVM, such as the one the Python package starts, before its first session:
+   * runs the engine's startup validation, sends every {@code java.util.logging} record of the
+   * engine and of bundled libraries at {@code level} or above to {@code ladybug4j.log} in {@code
+   * logDirectory}, and redirects {@link System#out} and {@link System#err} to {@code
+   * java-stdout.log} and {@code java-stderr.log} there. The directory is created if missing.
+   *
+   * <p>The configuration holds for the life of the process: a repeated call with equal arguments
+   * does nothing, and any other repeated call fails, leaving the first configuration in effect.
+   *
+   * @param level one of {@code DEBUG}, {@code INFO}, {@code WARNING}, {@code ERROR}, {@code OFF}
+   * @return the build version
+   * @throws ClientException {@link ClientErrorCodes#STARTUP} naming every missing requirement when
+   *     validation fails; {@link ClientErrorCodes#INVALID_ARGUMENT} for another level or a
+   *     directory that cannot be created or written; {@link ClientErrorCodes#INVALID_STATE} when
+   *     initialized with other arguments before. Logging is unchanged on every failure
+   */
+  public static String initializeEmbedded(String logDirectory, String level) {
+    return EmbeddedInitialization.initialize(logDirectory, level);
   }
 
   private static void requireAddress(long arrowArrayStreamAddress) {

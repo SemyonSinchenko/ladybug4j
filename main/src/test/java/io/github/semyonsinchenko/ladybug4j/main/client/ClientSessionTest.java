@@ -1054,4 +1054,46 @@ class ClientSessionTest {
       assertEquals(0, session.openHandleCount(), "no handle was created");
     }
   }
+
+  @Test
+  void anInternalFailureIsLoggedWithItsStackTraceButNotReturnedWithIt() {
+    java.util.logging.Logger logger =
+        java.util.logging.Logger.getLogger(ClientErrors.class.getName());
+    List<java.util.logging.LogRecord> records = new ArrayList<>();
+    java.util.logging.Handler capture =
+        new java.util.logging.Handler() {
+          @Override
+          public void publish(java.util.logging.LogRecord record) {
+            synchronized (records) {
+              records.add(record);
+            }
+          }
+
+          @Override
+          public void flush() {}
+
+          @Override
+          public void close() {}
+        };
+    logger.addHandler(capture);
+    try (Database database = benchmark();
+        ClientSession session = ClientSession.over(database)) {
+      // A borrowed database closed under the session fails the prepare unexpectedly.
+      database.close();
+      ClientException failure =
+          fails(ClientErrorCodes.INTERNAL, () -> session.prepare("MATCH (n) RETURN n", 0));
+      assertTrue(failure.getMessage().contains("java.lang.IllegalStateException"));
+      assertFalse(failure.getMessage().contains("\tat "), failure.getMessage());
+      synchronized (records) {
+        assertEquals(1, records.size());
+        java.util.logging.LogRecord record = records.getFirst();
+        assertEquals(java.util.logging.Level.SEVERE, record.getLevel());
+        assertTrue(record.getThrown() instanceof IllegalStateException, record.toString());
+        assertTrue(record.getThrown().getStackTrace().length > 0);
+        assertTrue(record.getMessage().contains(failure.getMessage()), record.getMessage());
+      }
+    } finally {
+      logger.removeHandler(capture);
+    }
+  }
 }

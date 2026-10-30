@@ -13,6 +13,7 @@
     "jmh": "1.37",
     "junit-jupiter": "5.14.4",
     "junit-platform-launcher": "1.14.4",
+    "slf4j": "2.0.17",
     "spotless": "8.9.0",
     "python-harness": "stdlib-only"
   },
@@ -1663,7 +1664,7 @@
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-main-client-error-codes",
         "ownership": [],
-        "supportedScope": "parser, binder, open, invalid, foreign, and stale handle, session closed, invalid state, invalid argument, timeout, and internal codes"
+        "supportedScope": "parser, binder, open, invalid, foreign, and stale handle, session closed, invalid state, invalid argument, timeout, startup, and internal codes"
       },
       {
         "area": "main",
@@ -1689,7 +1690,7 @@
         "ownership": [
           "EXECUTION_GLOBAL"
         ],
-        "supportedScope": "primitive-in facade over an owned or borrowed database: opaque generation-safe handles, prepare, run on the caller's thread, cancel from any thread, close ordering, Arrow C stream export of results and of the catalog, completions, explain, profile, and memory-status tables; parameters are a placeholder"
+        "supportedScope": "primitive-in facade over an owned or borrowed database: opaque generation-safe handles, prepare, run on the caller's thread, cancel from any thread, close ordering, Arrow C stream export of results and of the catalog, completions, explain, profile, and memory-status tables, and one embedded initialization of startup validation and file logging; parameters are a placeholder"
       },
       {
         "area": "main",
@@ -3212,6 +3213,16 @@
         "supportedScope": "worker scope, reused per-task result set, and profile counters with per-batch cancellation checks"
       },
       {
+        "area": "python",
+        "contract": "Embedding",
+        "status": "PARTIAL",
+        "diagnosticId": "LBJ-python-embedding",
+        "ownership": [
+          "EXECUTION_GLOBAL"
+        ],
+        "supportedScope": "CPython 3.11 or newer on little-endian x86-64 Linux with a JDK 25 named by JAVA_HOME; one in-process JVM per process started from the vendored jar with the published JVM options and per-process log directory; Database, Connection, execute, and QueryResult with get_as_arrow, get_as_df, and get_as_pl over A0 zero-copy import of the exported result stream into pyarrow; Java calls without the GIL and KeyboardInterrupt as cancellation; query parameters unsupported"
+      },
+      {
         "area": "storage",
         "contract": "BufferManager",
         "status": "IMPLEMENTED",
@@ -4499,7 +4510,7 @@
   },
   "runtime-dependencies": {
     "source": "runtime-dependencies.json",
-    "fat-jar-budget-bytes": 8716288,
+    "fat-jar-budget-bytes": 8781824,
     "artifacts": [
       {
         "module": "com.fasterxml.jackson.core:jackson-annotations",
@@ -4595,8 +4606,24 @@
         "version": "2.0.17",
         "license": "MIT",
         "license-source": "jar",
-        "reason": "Logging API that Arrow calls; no binding is bundled."
+        "reason": "Logging API that Arrow calls; slf4j-jdk14 is its provider."
+      },
+      {
+        "module": "org.slf4j:slf4j-jdk14",
+        "version": "2.0.17",
+        "license": "MIT",
+        "license-source": "jar",
+        "reason": "Routes Arrow's SLF4J calls into java.util.logging, where the engine logs."
       }
     ]
+  },
+  "python-package": {
+    "source": "python/pyproject.toml",
+    "lockfiles": {
+      "python/requirements.lock": "8ba95fb425e9cd0cbae2f690ae7515e80b4127ca9df6beda20c5ddc06ac49248",
+      "python/requirements-dev.lock": "a01f9c9327b982382620ea1828738669ce116425eeee5f85d08c610e8691fdb4"
+    },
+    "jpype1": "1.7.1",
+    "pyarrow": "26.0.0"
   }
 }

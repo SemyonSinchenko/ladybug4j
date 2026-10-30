@@ -1,6 +1,6 @@
 {
   "schema": "ladybug4j.runtime-dependencies/1",
-  "fat-jar-budget-bytes": 8716288,
+  "fat-jar-budget-bytes": 8781824,
   "artifacts": [
     {
       "module": "com.fasterxml.jackson.core:jackson-annotations",
@@ -96,7 +96,14 @@
       "version": "2.0.17",
       "license": "MIT",
       "license-source": "jar",
-      "reason": "Logging API that Arrow calls; no binding is bundled."
+      "reason": "Logging API that Arrow calls; slf4j-jdk14 is its provider."
+    },
+    {
+      "module": "org.slf4j:slf4j-jdk14",
+      "version": "2.0.17",
+      "license": "MIT",
+      "license-source": "jar",
+      "reason": "Routes Arrow's SLF4J calls into java.util.logging, where the engine logs."
     }
   ]
 }

@@ -41,6 +41,7 @@ content is combined into `META-INF/NOTICE`.
 | `org.codehaus.janino:commons-compiler` | BSD-3-Clause | `META-INF/licenses/janino-BSD-3-Clause.txt` |
 | `org.codehaus.janino:janino` | BSD-3-Clause | `META-INF/licenses/janino-BSD-3-Clause.txt` |
 | `org.slf4j:slf4j-api` | MIT | `META-INF/licenses/MIT.txt` |
+| `org.slf4j:slf4j-jdk14` | MIT | `META-INF/licenses/MIT.txt` |
 
 Provenance manifests with per-file checksums and every local modification:
 

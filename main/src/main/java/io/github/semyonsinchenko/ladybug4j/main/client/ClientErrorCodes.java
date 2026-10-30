@@ -37,6 +37,13 @@ public final class ClientErrorCodes {
   /** A bounded wait, such as for a cancelled run to stop, ran out. */
   public static final String TIMEOUT = "LBJ-client-timeout";
 
+  /**
+   * The engine's startup validation failed in an embedding JVM: a missing required JVM option, an
+   * unsupported Java version, or an unsupported platform; the message names every missing
+   * requirement.
+   */
+  public static final String STARTUP = "LBJ-client-startup";
+
   /** An unexpected failure; the message names the original exception type. */
   public static final String INTERNAL = "LBJ-client-internal";
 

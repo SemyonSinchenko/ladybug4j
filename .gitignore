@@ -30,3 +30,6 @@ __pycache__/
 .agent-shell
 .claude
 .claude-container
+# Python package: the vendored jar is built by ./gradlew vendorPythonJar
+python/src/ladybug4j/jars/*.jar
+.lb4j-logs/

@@ -163,6 +163,22 @@ def runtime_dependencies() -> dict:
     }
 
 
+def python_package() -> dict:
+    """The Python package's hash-locked lockfiles and its pinned runtime versions."""
+    locks = ["python/requirements.lock", "python/requirements-dev.lock"]
+    pins = {}
+    for line in (REPO / locks[0]).read_text().splitlines():
+        match = re.match(r"^([A-Za-z0-9._-]+)==(\S+)", line)
+        if match:
+            pins[match.group(1).lower()] = match.group(2)
+    return {
+        "source": "python/pyproject.toml",
+        "lockfiles": {lock: sha256(REPO / lock) for lock in locks},
+        "jpype1": pins["jpype1"],
+        "pyarrow": pins["pyarrow"],
+    }
+
+
 def build_manifest() -> dict:
     return {
         "schema": "ladybug4j.build-manifest/1",
@@ -181,6 +197,7 @@ def build_manifest() -> dict:
         "index-fixtures": index_fixtures(),
         "support-matrix": support_matrix(),
         "runtime-dependencies": runtime_dependencies(),
+        "python-package": python_package(),
     }
 
 

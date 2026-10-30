@@ -1,0 +1,197 @@
+"""QueryResult: the upstream-shaped API, forward-only reads, and zero-copy import."""
+
+from __future__ import annotations
+
+import builtins
+import gc
+
+import pyarrow as pa
+import pytest
+
+import ladybug4j
+from conftest import BENCHMARK_DB, BULK_DB, SMOKE_QUERY, SMOKE_ROWS, client_results
+from ladybug4j import connection as connection_module
+
+BULK_QUERY = "MATCH (b:bulk) RETURN b.id"
+BULK_ROWS = 131_080
+PERSON_QUERY = "MATCH (p:Person) RETURN p.ID, p.lastName"
+
+
+class RecordingReader:
+    """Stands in for the imported reader and records the buffer addresses of every batch."""
+
+    def __init__(self, reader: pa.RecordBatchReader) -> None:
+        self.reader = reader
+        self.schema = reader.schema
+        self.batches: list[list[int]] = []
+        self.rows: list[int] = []
+        self.values: list = []
+
+    def read_next_batch(self) -> pa.RecordBatch:
+        batch = self.reader.read_next_batch()
+        self.batches.append(buffer_addresses(batch))
+        self.rows.append(batch.num_rows)
+        self.values.extend(batch.column(0).to_pylist())
+        return batch
+
+    def close(self) -> None:
+        self.reader.close()
+
+
+def buffer_addresses(batch) -> list[int]:
+    return [buffer.address for column in batch.columns for buffer in column.buffers() if buffer is not None]
+
+
+@pytest.fixture
+def recorded(monkeypatch):
+    readers: list[RecordingReader] = []
+    real_import = connection_module._import_stream
+
+    def recording_import(address):
+        readers.append(RecordingReader(real_import(address)))
+        return readers[-1]
+
+    monkeypatch.setattr(connection_module, "_import_stream", recording_import)
+    return readers
+
+
+@pytest.fixture
+def benchmark(jvm):
+    with ladybug4j.Database(BENCHMARK_DB) as database:
+        yield database
+
+
+@pytest.fixture
+def bulk(jvm):
+    with ladybug4j.Database(BULK_DB) as database:
+        yield database
+
+
+def test_query_to_arrow_has_the_column_names_types_and_rows(benchmark):
+    result = ladybug4j.Connection(benchmark).execute(SMOKE_QUERY)
+    assert result.get_column_names() == ["p.ID", "p.lastName"]
+    table = result.get_as_arrow()
+    assert table.schema.types == [pa.int64(), pa.large_utf8()]
+    assert [tuple(row.values()) for row in table.to_pylist()] == SMOKE_ROWS
+
+
+def test_an_int64_and_string_table_has_the_stream_buffers(benchmark, recorded):
+    table = ladybug4j.Connection(benchmark).execute(PERSON_QUERY).get_as_arrow()
+    [reader] = recorded
+    assert table.num_rows == 250
+    assert [buffer_addresses(chunk) for chunk in table.to_batches()] == reader.batches
+
+
+def test_chunk_size_slices_batches_without_merging_them(bulk, recorded):
+    table = ladybug4j.Connection(bulk).execute(BULK_QUERY).get_as_arrow(1000)
+    [reader] = recorded
+    # Batch sizes follow the engine's morsels; the test needs several batches over 1,000 rows.
+    assert len(reader.rows) > 1 and max(reader.rows) > 1000
+    expected = [min(1000, rows - offset) for rows in reader.rows for offset in range(0, rows, 1000)]
+    assert [chunk.num_rows for chunk in table.to_batches()] == expected
+    assert table.column(0).to_pylist() == reader.values
+    assert sorted(reader.values) == list(range(BULK_ROWS))
+
+
+def test_unchunked_bulk_read_has_one_chunk_per_batch(bulk, recorded):
+    table = ladybug4j.Connection(bulk).execute(BULK_QUERY).get_as_arrow()
+    [reader] = recorded
+    assert [chunk.num_rows for chunk in table.to_batches()] == reader.rows
+    assert [buffer_addresses(chunk) for chunk in table.to_batches()] == reader.batches
+
+
+@pytest.mark.parametrize("chunk_size", [0, -1])
+def test_chunk_size_zero_or_minus_one_combines(bulk, chunk_size):
+    table = ladybug4j.Connection(bulk).execute(BULK_QUERY).get_as_arrow(chunk_size)
+    assert table.column(0).num_chunks == 1 and table.num_rows == BULK_ROWS
+
+
+@pytest.mark.parametrize("chunk_size", [-2, 1.5, True, "10"])
+def test_an_invalid_chunk_size_is_rejected(benchmark, chunk_size):
+    result = ladybug4j.Connection(benchmark).execute(SMOKE_QUERY)
+    with pytest.raises(ladybug4j.Ladybug4jError) as raised:
+        result.get_as_arrow(chunk_size)
+    assert raised.value.code == "LBJ-python-invalid-argument"
+    assert result.get_as_arrow().num_rows == 11
+
+
+def test_context_managers_close_in_order_and_the_table_outlives_them(jvm):
+    with ladybug4j.Database(BULK_DB) as database:
+        _, before = client_results(database)
+        with ladybug4j.Connection(database) as connection, connection.execute(BULK_QUERY) as result:
+            table = result.get_as_arrow()
+            unread = connection.execute(BULK_QUERY)
+        assert client_results(database)[1] != before, "the table still holds its result bytes"
+        snapshot = table.column(0).to_pylist()
+    assert table.column(0).to_pylist() == snapshot
+    assert sorted(snapshot) == list(range(BULK_ROWS))
+    del unread
+    with ladybug4j.Database(BULK_DB) as database:
+        assert client_results(database)[1] == []
+
+
+def test_a_table_releases_its_bytes_only_when_released(bulk):
+    baseline = client_results(bulk)
+    table = ladybug4j.Connection(bulk).execute(BULK_QUERY).get_as_arrow()
+    held = client_results(bulk)
+    assert held[0] > baseline[0]
+    del table
+    gc.collect()
+    assert client_results(bulk) == baseline
+
+
+def test_closing_an_unread_result_cancels_it_and_frees_its_bytes(bulk):
+    baseline = client_results(bulk)
+    result = ladybug4j.Connection(bulk).execute(BULK_QUERY)
+    result.close()
+    result.close()
+    gc.collect()
+    assert client_results(bulk) == baseline
+
+
+def test_a_second_read_fails_and_the_first_table_is_unaffected(benchmark):
+    result = ladybug4j.Connection(benchmark).execute(SMOKE_QUERY)
+    table = result.get_as_arrow()
+    with pytest.raises(ladybug4j.Ladybug4jError) as raised:
+        result.get_as_arrow()
+    assert raised.value.code == "LBJ-python-result-consumed"
+    for read in (result.get_as_df, result.get_as_pl):
+        with pytest.raises(ladybug4j.Ladybug4jError):
+            read()
+    assert table.num_rows == 11
+
+
+def test_reading_after_the_database_closed_is_cancelled(jvm):
+    database = ladybug4j.Database(BULK_DB)
+    result = ladybug4j.Connection(database).execute(BULK_QUERY)
+    database.close()
+    with pytest.raises(ladybug4j.QueryCancelledError) as raised:
+        result.get_as_arrow()
+    assert raised.value.code == "LBJ-processor-execution-cancelled"
+
+
+def test_pandas_and_polars_results(benchmark):
+    connection = ladybug4j.Connection(benchmark)
+    frame = connection.execute(SMOKE_QUERY).get_as_df()
+    assert list(frame.columns) == ["p.ID", "p.lastName"] and len(frame) == 11
+    polars_frame = connection.execute(SMOKE_QUERY).get_as_pl()
+    assert polars_frame.columns == ["p.ID", "p.lastName"] and polars_frame.height == 11
+
+
+@pytest.mark.parametrize(("package", "method"), [("pandas", "get_as_df"), ("polars", "get_as_pl")])
+def test_a_missing_optional_dependency_names_its_extra(benchmark, monkeypatch, package, method):
+    real_import = builtins.__import__
+
+    def blocking_import(name, *args, **kwargs):
+        if name == package or name.startswith(package + "."):
+            raise ImportError(f"No module named {name!r}")
+        return real_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", blocking_import)
+    result = ladybug4j.Connection(benchmark).execute(SMOKE_QUERY)
+    with pytest.raises(ladybug4j.Ladybug4jError) as raised:
+        getattr(result, method)()
+    assert raised.value.code == "LBJ-python-optional-dependency"
+    assert package in raised.value.message and f"ladybug4j[{package}]" in raised.value.message
+    monkeypatch.undo()
+    assert result.get_as_arrow().num_rows == 11

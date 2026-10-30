@@ -1335,7 +1335,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-main-client-error-codes",
       "ownership": [],
-      "supportedScope": "parser, binder, open, invalid, foreign, and stale handle, session closed, invalid state, invalid argument, timeout, and internal codes"
+      "supportedScope": "parser, binder, open, invalid, foreign, and stale handle, session closed, invalid state, invalid argument, timeout, startup, and internal codes"
     },
     {
       "area": "main",
@@ -1359,7 +1359,7 @@
       "status": "PARTIAL",
       "diagnosticId": "LBJ-main-client-session",
       "ownership": ["EXECUTION_GLOBAL"],
-      "supportedScope": "primitive-in facade over an owned or borrowed database: opaque generation-safe handles, prepare, run on the caller's thread, cancel from any thread, close ordering, Arrow C stream export of results and of the catalog, completions, explain, profile, and memory-status tables; parameters are a placeholder"
+      "supportedScope": "primitive-in facade over an owned or borrowed database: opaque generation-safe handles, prepare, run on the caller's thread, cancel from any thread, close ordering, Arrow C stream export of results and of the catalog, completions, explain, profile, and memory-status tables, and one embedded initialization of startup validation and file logging; parameters are a placeholder"
     },
     {
       "area": "main",
@@ -2728,6 +2728,14 @@
       "diagnosticId": "LBJ-processor-worker-context",
       "ownership": ["WORKER_LOCAL"],
       "supportedScope": "worker scope, reused per-task result set, and profile counters with per-batch cancellation checks"
+    },
+    {
+      "area": "python",
+      "contract": "Embedding",
+      "status": "PARTIAL",
+      "diagnosticId": "LBJ-python-embedding",
+      "ownership": ["EXECUTION_GLOBAL"],
+      "supportedScope": "CPython 3.11 or newer on little-endian x86-64 Linux with a JDK 25 named by JAVA_HOME; one in-process JVM per process started from the vendored jar with the published JVM options and per-process log directory; Database, Connection, execute, and QueryResult with get_as_arrow, get_as_df, and get_as_pl over A0 zero-copy import of the exported result stream into pyarrow; Java calls without the GIL and KeyboardInterrupt as cancellation; query parameters unsupported"
     },
     {
       "area": "storage",

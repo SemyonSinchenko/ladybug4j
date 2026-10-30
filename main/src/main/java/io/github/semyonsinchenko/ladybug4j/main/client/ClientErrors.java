@@ -13,12 +13,15 @@ import io.github.semyonsinchenko.ladybug4j.storage.PendingWalArtifacts.PendingAr
 /** Maps every failure of a session method to the one {@link ClientException} that may cross. */
 final class ClientErrors {
 
+  private static final System.Logger LOGGER = System.getLogger(ClientErrors.class.getName());
+
   private ClientErrors() {}
 
   /**
    * The client error for {@code failure}. Parser and binder failures keep their native text and
    * span; unsupported features and execution failures keep their stable diagnostic as the code;
-   * anything else is internal, with the original type and message in the message.
+   * anything else is internal, with the original type and message in the message, and is logged at
+   * error level with its stack trace, which the client error never carries.
    *
    * @throws VirtualMachineError unchanged, when {@code failure} is one
    */
@@ -64,7 +67,9 @@ final class ClientErrors {
   }
 
   private static ClientException internal(Throwable failure) {
-    return new ClientException(ClientErrorCodes.INTERNAL, messageWithCause(failure));
+    String message = messageWithCause(failure);
+    LOGGER.log(System.Logger.Level.ERROR, ClientErrorCodes.INTERNAL + ": " + message, failure);
+    return new ClientException(ClientErrorCodes.INTERNAL, message);
   }
 
   /** The type and message of {@code failure}, followed by those of its cause, if any. */

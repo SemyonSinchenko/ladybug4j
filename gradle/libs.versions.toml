@@ -13,6 +13,7 @@ google-java-format = "1.37.0"
 guava = "33.6.0-jre"
 commonmark = "0.29.0"
 jmh = "1.37"
+slf4j = "2.0.17"
 
 [libraries]
 arrow-memory-core = { module = "org.apache.arrow:arrow-memory-core", version.ref = "arrow" }
@@ -28,6 +29,7 @@ google-java-format = { module = "com.google.googlejavaformat:google-java-format"
 guava = { module = "com.google.guava:guava", version.ref = "guava" }
 commonmark = { module = "org.commonmark:commonmark", version.ref = "commonmark" }
 commonmark-ext-gfm-tables = { module = "org.commonmark:commonmark-ext-gfm-tables", version.ref = "commonmark" }
+slf4j-jdk14 = { module = "org.slf4j:slf4j-jdk14", version.ref = "slf4j" }
 jmh-core = { module = "org.openjdk.jmh:jmh-core", version.ref = "jmh" }
 jmh-generator-annprocess = { module = "org.openjdk.jmh:jmh-generator-annprocess", version.ref = "jmh" }
 

@@ -62,6 +62,11 @@ public final class Launcher {
     System.out.print(SupportMatrix.toJson(LadybugSupportRegistry.build()));
   }
 
+  /** The build version, as {@code --version} and the default output print it. */
+  public static String version() {
+    return VERSION;
+  }
+
   /** The required JVM options, one argument per line, as the {@code --jvm-options} flag prints. */
   static String jvmOptions() {
     StringBuilder text = new StringBuilder();

@@ -108,6 +108,7 @@ native counterpart to claim.
 | `parser` | `src/parser`; generated grammar uses build-generated `antlr4` | `src/include/parser` |
 | `planner` | `src/planner` | `src/include/planner` |
 | `processor` | `src/processor` | `src/include/processor` |
+| `python` | native repository-root `tools/python_api` | — (no native public-header layer) |
 | `storage` | `src/storage` | `src/include/storage` |
 | `tools` | native repository-root `tools` | — (no native public-header layer) |
 | `transaction` | `src/transaction` | `src/include/transaction` |
@@ -458,6 +459,7 @@ native counterpart to claim.
 | `LBJ-processor-task` | `processor.Task` | `src/include/processor/processor_task.h` | one pipeline execution with bounded workers |
 | `LBJ-processor-task-scheduler` | `processor.TaskScheduler` | `src/include/common/task_system/task_scheduler.h` | fixed worker pool |
 | `LBJ-processor-worker-context` | `processor.WorkerContext` | per-thread state of `src/processor/processor_task.cpp` | worker scope, result set, profile |
+| `LBJ-python-embedding` | Python package `ladybug4j` under `python/` | `tools/python_api` | JPype in-process JVM, Arrow C stream import; parameters unsupported |
 | `LBJ-storage-catalog-reader` | `storage.CatalogReader` | Catalog::deserialize in src/catalog/catalog.cpp | catalog section decode with tag dispatch, frame decoders, and pre-publication validation |
 | `LBJ-storage-checkpoint-application` | `storage.CheckpointApplication` | `src/include/storage/checkpointer.h` | deferred: checkpoint application placeholder |
 | `LBJ-storage-database-header` | `storage.DatabaseHeader` | `src/include/storage/database_header.h`, `src/storage/database_header.cpp` | strict version-47 page-zero header codec; provenance in `fixtures/native-v47/format-ledger.json` |

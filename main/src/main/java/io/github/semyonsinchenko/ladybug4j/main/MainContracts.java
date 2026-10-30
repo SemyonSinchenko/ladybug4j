@@ -149,7 +149,8 @@ public final class MainContracts {
           "primitive-in facade over an owned or borrowed database: opaque generation-safe"
               + " handles, prepare, run on the caller's thread, cancel from any thread, close"
               + " ordering, Arrow C stream export of results and of the catalog, completions,"
-              + " explain, profile, and memory-status tables; parameters are a placeholder");
+              + " explain, profile, and memory-status tables, and one embedded initialization of"
+              + " startup validation and file logging; parameters are a placeholder");
 
   /** The single exception type of the client facade. */
   public static final SupportEntry CLIENT_EXCEPTION =
@@ -168,7 +169,7 @@ public final class MainContracts {
           "LBJ-main-client-error-codes",
           Set.of(),
           "parser, binder, open, invalid, foreign, and stale handle, session closed, invalid state,"
-              + " invalid argument, timeout, and internal codes");
+              + " invalid argument, timeout, startup, and internal codes");
 
   /** The Arrow C Data Interface export of client results and session tables. */
   public static final SupportEntry ARROW_EXPORT =
@@ -202,6 +203,24 @@ public final class MainContracts {
   public static final SupportEntry ARROW_EXPORT_TYPE =
       placeholder("main", "ArrowExportType", "LBJ-main-arrow-export-type");
 
+  /**
+   * The companion Python package {@code ladybug4j} embedding this jar's JVM. It is not a Java type,
+   * so it is listed with the placeholders rather than the contract types.
+   */
+  public static final SupportEntry PYTHON_EMBEDDING =
+      partial(
+          "python",
+          "Embedding",
+          "LBJ-python-embedding",
+          Set.of(StateOwnership.EXECUTION_GLOBAL),
+          "CPython 3.11 or newer on little-endian x86-64 Linux with a JDK 25 named by JAVA_HOME;"
+              + " one in-process JVM per process started from the vendored jar with the published"
+              + " JVM options and per-process log directory; Database, Connection, execute, and"
+              + " QueryResult with get_as_arrow, get_as_df, and get_as_pl over "
+              + CapabilityLevel.A0.publishedName()
+              + " zero-copy import of the exported result stream into pyarrow; Java calls without"
+              + " the GIL and KeyboardInterrupt as cancellation; query parameters unsupported");
+
   private MainContracts() {}
 
   /** One entry per public contract type of the {@code main} packages, in catalog order. */
@@ -225,11 +244,15 @@ public final class MainContracts {
         ARROW_EXPORT);
   }
 
-  /** Every {@code main} support entry: the contracts, then the client placeholders. */
+  /**
+   * Every {@code main} support entry: the contracts, then the client placeholders and the Python
+   * embedding.
+   */
   public static List<SupportEntry> all() {
     List<SupportEntry> entries = new ArrayList<>(contracts());
     entries.add(CLIENT_PARAMETERS);
     entries.add(ARROW_EXPORT_TYPE);
+    entries.add(PYTHON_EMBEDDING);
     return List.copyOf(entries);
   }
 }

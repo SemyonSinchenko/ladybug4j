@@ -25,6 +25,8 @@ dependencies {
     implementation(project(":codegen"))
     implementation(project(":tools"))
     implementation(libs.arrow.c.data)
+    // Routes Arrow's SLF4J calls into java.util.logging, where the engine logs too.
+    runtimeOnly(libs.slf4j.jdk14)
     testImplementation(testFixtures(project(":common")))
     testImplementation(testFixtures(project(":function")))
     testImplementation(testFixtures(project(":processor")))

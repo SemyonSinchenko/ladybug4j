@@ -26,4 +26,5 @@ org.junit.platform:junit-platform-launcher:1.14.4=testRuntimeClasspath
 org.junit:junit-bom:5.14.4=testCompileClasspath,testRuntimeClasspath
 org.opentest4j:opentest4j:1.3.0=testCompileClasspath,testRuntimeClasspath
 org.slf4j:slf4j-api:2.0.17=runtimeClasspath,testRuntimeClasspath
+org.slf4j:slf4j-jdk14:2.0.17=runtimeClasspath,testRuntimeClasspath
 empty=annotationProcessor,compileClasspath,testAnnotationProcessor

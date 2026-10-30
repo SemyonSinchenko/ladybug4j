@@ -172,6 +172,7 @@ class OwnershipMetadataTest {
           owns("LBJ-processor-task", WORKER_LOCAL),
           owns("LBJ-processor-task-scheduler", EXECUTION_GLOBAL),
           owns("LBJ-processor-worker-context", WORKER_LOCAL),
+          owns("LBJ-python-embedding", EXECUTION_GLOBAL),
           owns("LBJ-storage-checkpoint-application", DURABLE),
           owns("LBJ-storage-codec", IMMUTABLE_PLAN),
           owns("LBJ-storage-csr-group", DURABLE),

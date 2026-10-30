@@ -24,7 +24,7 @@ exact, versioned capability claims. "Compatible" without a level is never claime
 - **Not yet supported:** aggregates, DISTINCT, ORDER BY, intersect, multi-part
   queries, most types, and WAL replay. These fail with stable diagnostics.
 - **Coverage:** 6 of the 30 LDBC regression queries run end to end.
-- **Python:** the Python package and TUI are planned (changes 34–39).
+- **Python:** the `python/` package `ladybug4j` embeds the JVM through JPype and returns query results as zero-copy Arrow; the TUI is planned.
 
 ## Requirements
 
@@ -64,6 +64,9 @@ requirements installation is intentionally empty. After this, builds run offline
 | Launcher distribution | `./gradlew installShellDist` (zip: `./gradlew assemble`) |
 | Self-contained jar | `./gradlew :main:fatJar` → `main/build/libs/ladybug4j-<version>-all.jar`; run with `java --add-modules jdk.incubator.vector -jar <jar>` |
 | Build manifest | `./gradlew generateBuildManifest` |
+| Vendor the jar into the Python package | `./gradlew vendorPythonJar` → `python/src/ladybug4j/jars/` |
+| Python package tests | `./gradlew pythonTest [-Ppython=<CPython 3.11+>]`; part of `check`, skipped with a message when no CPython 3.11+ is found |
+| Python package wheel | `./gradlew pythonWheel` → `build/python/dist/ladybug4j-<version>-py3-none-any.whl` |
 | JMH microbenchmarks | `./gradlew jmh -Ppreset=smoke [-Pinclude=<regex>] [-Pjfr=true]`; results in `build/perf/<timestamp>-jmh/` (`-Ppreset=full` is maintainer-run) |
 | Single-query profile | `./gradlew :benchmark:profileQuery -Pdb=<path> -Pquery=<text\|@file> [-Pcodegen=interpreted\|eager\|tiered] [-Pwarmups=<n>]`; results in `build/perf/<timestamp>-profile/` |
 | Full benchmark | maintainer-only (AWS); `./gradlew benchmark` explains and refuses |

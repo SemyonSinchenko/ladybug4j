@@ -31,9 +31,20 @@ final class ForkedJvm {
   static Outcome run(
       Class<?> mainClass, List<String> systemProperties, List<String> args, long timeoutSeconds)
       throws IOException, InterruptedException {
+    return run(mainClass, requiredOptions(), systemProperties, args, timeoutSeconds);
+  }
+
+  /** As {@link #run(Class, List, List, long)}, with {@code jvmOptions} instead of the required. */
+  static Outcome run(
+      Class<?> mainClass,
+      List<String> jvmOptions,
+      List<String> systemProperties,
+      List<String> args,
+      long timeoutSeconds)
+      throws IOException, InterruptedException {
     List<String> command = new ArrayList<>();
     command.add(ProcessHandle.current().info().command().orElseThrow());
-    command.addAll(requiredOptions());
+    command.addAll(jvmOptions);
     command.addAll(systemProperties);
     command.add("-cp");
     command.add(System.getProperty("java.class.path"));
@@ -56,7 +67,7 @@ final class ForkedJvm {
   }
 
   /** The published required JVM options, as a launcher reads them. */
-  private static List<String> requiredOptions() throws IOException {
+  static List<String> requiredOptions() throws IOException {
     List<String> options = new ArrayList<>();
     try (InputStream in = ForkedJvm.class.getClassLoader().getResourceAsStream(OPTIONS)) {
       for (String line : new String(in.readAllBytes(), StandardCharsets.UTF_8).split("\n")) {

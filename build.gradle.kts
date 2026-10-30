@@ -378,6 +378,172 @@ val checkNoDynamicVersions = tasks.register("checkNoDynamicVersions") {
     }
 }
 
+// The companion Python package under python/ (change 39, design D2). python/ is not a Gradle
+// subproject: these tasks vendor the fat jar into it, build its wheel, and run its pytest suite in
+// a virtual environment installed from the hash-checked lockfiles. They are not Exec tasks: they
+// are not fixture verifiers, and the suite's own conftest guard keeps it hermetic.
+val pythonDir = layout.projectDirectory.dir("python")
+val pythonJarDir = pythonDir.dir("src/ladybug4j/jars")
+val pythonLockfiles = listOf(pythonDir.file("requirements.lock"), pythonDir.file("requirements-dev.lock"))
+val pythonBuildDir = layout.buildDirectory.dir("python")
+
+val vendorPythonJar = tasks.register<Sync>("vendorPythonJar") {
+    group = "build"
+    description = "Copies the fat jar into python/src/ladybug4j/jars, replacing any other jar there."
+    from(project(":main").tasks.named("fatJar"))
+    into(pythonJarDir)
+    preserve { include(".gitkeep") }
+    // Up-to-date checks ignore files the task did not write, so a stray jar would survive.
+    doNotTrackState("a jar placed in the directory by hand must always be removed")
+}
+
+val checkPythonLockfiles = tasks.register("checkPythonLockfiles") {
+    group = "verification"
+    description = "Fails when a Python lockfile entry lacks an exact == version or a --hash."
+    inputs.files(pythonLockfiles)
+    doLast {
+        val offenders = mutableListOf<String>()
+        for (lockfile in pythonLockfiles.map { it.asFile }) {
+            if (!lockfile.isFile) {
+                offenders += "${lockfile.path} is missing"
+                continue
+            }
+            // A logical entry spans its backslash-continued hash lines.
+            val entries = lockfile.readText().replace("\\\n", " ").lines()
+                .map { it.substringBefore("#").trim() }
+                .filter { it.isNotEmpty() }
+            for (entry in entries) {
+                val name = entry.substringBefore(" ")
+                if (!Regex("""^[A-Za-z0-9._-]+(\[[A-Za-z0-9,._-]+\])?==[A-Za-z0-9.+!_-]+$""").matches(name)) {
+                    offenders += "${lockfile.path}: $name does not pin an exact == version"
+                }
+                if (!entry.contains("--hash=sha256:")) {
+                    offenders += "${lockfile.path}: $name has no --hash=sha256 distribution hash"
+                }
+            }
+        }
+        if (offenders.isNotEmpty()) {
+            throw GradleException("Python lockfile violations:\n  " + offenders.joinToString("\n  "))
+        }
+    }
+}
+
+// The interpreter is -Ppython=<path>, else python3 on PATH; null with the reason when it is absent
+// or older than CPython 3.11. Probed once per build, at execution time.
+val pythonInterpreter: Pair<String?, String> by lazy {
+    val requested = (findProperty("python") as String?) ?: "python3"
+    val probe = try {
+        providers.exec {
+            commandLine("timeout", "30", requested, "-c",
+                "import sys, platform; print(platform.python_implementation(), *sys.version_info[:2])")
+            isIgnoreExitValue = true
+        }.let { it.result.get().exitValue to it.standardOutput.asText.get().trim() }
+    } catch (failure: Exception) {
+        -1 to ""
+    }
+    val parts = probe.second.split(" ")
+    val how = "install CPython 3.11 or newer, or pass -Ppython=<path to a CPython 3.11+ interpreter>"
+    when {
+        probe.first != 0 || parts.size != 3 ->
+            null to "no Python interpreter `$requested` could be run; $how"
+        parts[0] != "CPython" || parts[1].toInt() != 3 || parts[2].toInt() < 11 ->
+            null to "`$requested` is ${parts[0]} ${parts[1]}.${parts[2]}, not CPython 3.11 or newer; $how"
+        else -> requested to "${parts[0]} ${parts[1]}.${parts[2]}"
+    }
+}
+
+fun pythonAvailable(task: Task): Boolean {
+    val (interpreter, reason) = pythonInterpreter
+    if (interpreter == null) {
+        task.logger.warn("${task.path} SKIPPED: $reason")
+    }
+    return interpreter != null
+}
+
+// A virtual environment per dev-lockfile content, so a lock update never reuses stale packages.
+fun pythonEnvironment(): File {
+    val lock = pythonLockfiles[1].asFile
+    val digest = java.security.MessageDigest.getInstance("SHA-256").digest(lock.readBytes())
+        .joinToString("") { "%02x".format(it) }.take(16)
+    val venv = pythonBuildDir.get().dir("venv-$digest").asFile
+    val installed = venv.resolve(".installed")
+    if (!installed.isFile) {
+        venv.deleteRecursively()
+        providers.exec {
+            commandLine("timeout", "120", pythonInterpreter.first!!, "-m", "venv", venv.path)
+        }.result.get().assertNormalExitValue()
+        providers.exec {
+            commandLine("timeout", "600", venv.resolve("bin/python").path, "-m", "pip", "install",
+                "--disable-pip-version-check", "--require-hashes", "--no-deps", "-r", lock.path)
+        }.result.get().assertNormalExitValue()
+        installed.writeText(lock.readText())
+    }
+    return venv
+}
+
+val pythonJdk = provider {
+    project(":main").extensions.getByType<JavaToolchainService>()
+        .launcherFor { languageVersion = JavaLanguageVersion.of(25) }.get().metadata.installationPath.asFile
+}
+
+val pythonTest = tasks.register("pythonTest") {
+    group = "verification"
+    description = "Runs the Python package's pytest suite against the JDK 25 toolchain (skipped without CPython 3.11+)."
+    timeout = java.time.Duration.ofMinutes(10)
+    dependsOn(vendorPythonJar, checkPythonLockfiles)
+    onlyIf("a CPython 3.11 or newer interpreter is available") { pythonAvailable(it) }
+    inputs.files(vendorPythonJar).withPropertyName("vendoredJar")
+    inputs.files(pythonLockfiles).withPropertyName("lockfiles")
+    inputs.dir(pythonDir.dir("src")).withPropertyName("sources")
+    inputs.dir(pythonDir.dir("tests")).withPropertyName("tests")
+    inputs.file(pythonDir.file("pyproject.toml"))
+    inputs.dir(layout.projectDirectory.dir("fixtures/native-v47/optimizer")).withPropertyName("optimizerFixtures")
+    inputs.dir(layout.projectDirectory.dir("fixtures/native-v47/csr-scan")).withPropertyName("csrFixtures")
+    val report = pythonBuildDir.map { it.file("pytest-report.xml") }
+    outputs.file(report)
+    outputs.cacheIf { false }
+    doLast {
+        val venv = pythonEnvironment()
+        val outcome = providers.exec {
+            workingDir = pythonDir.asFile
+            environment("JAVA_HOME", pythonJdk.get().path)
+            environment("PYTHONPATH", pythonDir.dir("src").asFile.path)
+            environment("PYTHONDONTWRITEBYTECODE", "1")
+            commandLine(venv.resolve("bin/python").path, "-m", "pytest", "-q", "-ra",
+                "--junitxml=${report.get().asFile.path}")
+            isIgnoreExitValue = true
+        }
+        val exit = outcome.result.get().exitValue
+        logger.lifecycle(outcome.standardOutput.asText.get())
+        val errors = outcome.standardError.asText.get()
+        if (errors.isNotBlank()) {
+            logger.lifecycle(errors)
+        }
+        if (exit != 0) {
+            throw GradleException("pytest failed with exit code $exit; see the output above and ${report.get().asFile}")
+        }
+    }
+}
+
+tasks.register("pythonWheel") {
+    group = "build"
+    description = "Builds the ladybug4j wheel, with the jar of this tree vendored, into build/python/dist."
+    dependsOn(vendorPythonJar)
+    onlyIf("a CPython 3.11 or newer interpreter is available") { pythonAvailable(it) }
+    val dist = pythonBuildDir.map { it.dir("dist") }
+    outputs.dir(dist)
+    doLast {
+        val venv = pythonEnvironment()
+        dist.get().asFile.deleteRecursively()
+        providers.exec {
+            commandLine("timeout", "300", venv.resolve("bin/python").path, "-m", "pip", "wheel",
+                "--disable-pip-version-check", "--no-deps", "--no-build-isolation",
+                "-w", dist.get().asFile.path, pythonDir.asFile.path)
+        }.result.get().assertNormalExitValue()
+        logger.lifecycle("wrote ${dist.get().asFile.listFiles()?.joinToString { it.name }}")
+    }
+}
+
 // Native oracle runs are opt-in: they must never be reachable from check, build, test, or
 // integrationTest, only named explicitly.
 val nativeOracleTasks = setOf(
@@ -464,5 +630,7 @@ tasks.named("check") {
         checkDependencyEdges,
         ":main:checkRuntimeDependencies",
         ":benchmark:compatibilityFixtures",
+        checkPythonLockfiles,
+        pythonTest,
     )
 }

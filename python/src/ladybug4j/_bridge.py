@@ -1,0 +1,194 @@
+"""The only module that imports JPype; it calls nothing in Java but ``ClientSession``.
+
+``jpype`` is imported inside functions, so importing the package and running the pre-start
+checks has no JPype side effects. Every Java failure is translated here: a client exception
+becomes the package error of its code, and any other Java throwable becomes
+``LBJ-python-java-error`` with its stack trace in ``python.log``. The translated error is
+raised outside the ``except`` block, so no Java exception is attached as cause or context.
+"""
+
+from __future__ import annotations
+
+import atexit
+import functools
+import logging
+import os
+import sys
+from pathlib import Path
+
+from .errors import JvmError, Ladybug4jError, error_for
+
+logger = logging.getLogger("ladybug4j")
+
+
+class Session:
+    """An open Java ``ClientSession``; opaque to every module but this one."""
+
+    __slots__ = ("_java", "__weakref__")
+
+    def __init__(self, java: object) -> None:
+        self._java = java
+
+
+def jvm_started() -> bool:
+    import jpype
+
+    return bool(jpype.isJVMStarted())
+
+
+def start(libjvm: Path, jar: Path, options: list[str], log_directory: Path, level: str) -> str:
+    """Starts the JVM with ``options`` and initializes embedded logging; returns the version.
+
+    During the start, file descriptors 1 and 2 of the process point to ``jvm-startup.log``,
+    so the JVM's own output, such as its incubator-module warning, never reaches the
+    terminal. Other threads that write to the terminal in that window lose their output
+    into the log too.
+    """
+    import jpype
+    import jpype.config
+
+    # JPype's exit hook destroys the JVM; keeping it alive instead crashes the interpreter's
+    # finalization once pyarrow is loaded (design D5).
+    jpype.config.destroy_jvm = True
+    startup_log = log_directory / "jvm-startup.log"
+    failure = None
+    with open(startup_log, "ab") as log:
+        sys.stdout.flush()
+        sys.stderr.flush()
+        saved_out = os.dup(1)
+        saved_err = os.dup(2)
+        try:
+            os.dup2(log.fileno(), 1)
+            os.dup2(log.fileno(), 2)
+            jpype.startJVM(
+                *options,
+                jvmpath=str(libjvm),
+                classpath=[str(jar)],
+                convertStrings=False,
+                interrupt=False,
+            )
+        except Exception as error:  # JPype raises OSError, RuntimeError, or SystemError here.
+            failure = JvmError(
+                "LBJ-python-jvm-start-failed",
+                f"the JVM did not start ({type(error).__name__}: {error}); its own output is "
+                f"in {startup_log}",
+            )
+        finally:
+            os.dup2(saved_out, 1)
+            os.dup2(saved_err, 2)
+            os.close(saved_out)
+            os.close(saved_err)
+    if failure is not None:
+        raise failure
+    # Registered after JPype's own hook, so it runs first.
+    atexit.register(_redirect_exit_output, log_directory / "jvm-exit.log")
+    version = call(lambda: _client_session().initializeEmbedded(str(log_directory), level))
+    return str(version)
+
+
+def _redirect_exit_output(exit_log: Path) -> None:
+    """Points fd 2 at ``exit_log`` for the rest of the exit.
+
+    Arrays that outlive the destroyed JVM make Arrow Java's JNI library warn on fd 2 when
+    pyarrow releases them during finalization.
+    """
+    try:
+        sys.stderr.flush()
+        log = os.open(exit_log, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o644)
+        os.dup2(log, 2)
+        os.close(log)
+    except OSError:
+        pass  # The terminal then shows the warnings; the exit itself is unaffected.
+
+
+def shutdown() -> None:
+    import jpype
+
+    jpype.shutdownJVM()
+
+
+def call(java_call):
+    """Runs ``java_call`` and translates any Java failure into a package error."""
+    import jpype
+
+    translated = None
+    try:
+        return java_call()
+    except jpype.JException as error:
+        translated = _translate(error)
+        del error
+    raise translated
+
+
+def _translate(error) -> Ladybug4jError:
+    if isinstance(error, _client_exception()):
+        start, end = int(error.spanStart()), int(error.spanEnd())
+        message = error.getMessage()
+        return error_for(
+            str(error.code()),
+            "" if message is None else str(message),
+            None if start < 0 else (start, end),
+        )
+    java_type = str(error.getClass().getName())
+    try:
+        trace = error.stacktrace()
+    except Exception:  # A broken JVM may fail to render the trace too.
+        trace = f"{java_type}: (no stack trace available)"
+    logger.error("unexpected Java failure %s\n%s", java_type, trace)
+    from . import _jvm
+
+    return Ladybug4jError(
+        "LBJ-python-java-error",
+        f"unexpected Java failure {java_type}; its stack trace is in python.log "
+        f"(logs: {_jvm.log_directory()})",
+    )
+
+
+@functools.cache
+def _client_session():
+    import jpype
+
+    return jpype.JClass("io.github.semyonsinchenko.ladybug4j.main.client.ClientSession")
+
+
+@functools.cache
+def _client_exception():
+    import jpype
+
+    return jpype.JClass("io.github.semyonsinchenko.ladybug4j.main.client.ClientException")
+
+
+def open_session(path: str) -> Session:
+    return Session(call(lambda: _client_session().open(path)))
+
+
+def prepare(session: Session, query: str) -> int:
+    return int(call(lambda: session._java.prepare(query, 0)))
+
+
+def run(session: Session, handle: int) -> None:
+    call(lambda: session._java.run(handle))
+
+
+def cancel(session: Session, handle: int) -> None:
+    call(lambda: session._java.cancel(handle))
+
+
+def close_result(session: Session, handle: int) -> None:
+    call(lambda: session._java.closeResult(handle))
+
+
+def export_stream(session: Session, handle: int, stream_address: int) -> None:
+    call(lambda: session._java.exportStream(handle, stream_address))
+
+
+def memory_status(session: Session, stream_address: int) -> None:
+    call(lambda: session._java.memoryStatus(stream_address))
+
+
+def close(session: Session) -> None:
+    call(lambda: session._java.close())
+
+
+def live_export_count() -> int:
+    return int(call(lambda: _client_session().liveExportCount()))
