@@ -33,3 +33,6 @@ __pycache__/
 # Python package: the vendored jar is built by ./gradlew vendorPythonJar
 python/src/ladybug4j/jars/*.jar
 .lb4j-logs/
+
+# test dbs
+*.lbdb
