@@ -1,9 +1,11 @@
 package io.github.semyonsinchenko.ladybug4j.processor;
 
 import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
+import io.github.semyonsinchenko.ladybug4j.storage.CheckpointFingerprint.DatabaseChangedException;
 import java.lang.management.ManagementFactory;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -24,10 +26,10 @@ import java.util.concurrent.RejectedExecutionException;
  *       Resubmission through the scheduler's queue orders the two jobs.
  *   <li>The thread that sees no worker running, and none parked or the stream failed, ends
  *       production exactly once: it closes parked workers' states, merges the profile, finalizes
- *       the root pipeline after a success, closes every shared state of the plan in reverse
- *       operator-ID order, runs the {@link QueryProcessor.ProductionEnd} callback, and marks the
- *       hand-off done. A cancellation that finds no worker running ends production on the
- *       cancelling thread.
+ *       the root pipeline and validates the database file's checkpoint fingerprint after a success,
+ *       closes every shared state of the plan in reverse operator-ID order, runs the {@link
+ *       QueryProcessor.ProductionEnd} callback, and marks the hand-off done. A cancellation that
+ *       finds no worker running ends production on the cancelling thread.
  * </ul>
  *
  * <p>Each run segment of a worker, from submission to park or finish, emits one JFR task-worker
@@ -252,6 +254,9 @@ final class StreamingTask {
         }
       }
     }
+    if (failure == null) {
+      failure = validateEndOfStream();
+    }
     OperatorSharedState[] states = context.sharedStates();
     for (int id = states.length - 1; id >= 0; id--) {
       if (states[id] != null) {
@@ -289,6 +294,28 @@ final class StreamingTask {
       } finally {
         handOff.markProductionDone();
       }
+    }
+  }
+
+  /**
+   * Validates the database file's checkpoint fingerprint before a successful end-of-stream is
+   * published, so a stream whose last reads followed a change, a zero-row one included, fails
+   * instead of ending. Every worker's finish was observed through the hand-off's lock, so every
+   * read of the pipeline happened before this validation. Returns the failure, or {@code null}.
+   */
+  private RuntimeException validateEndOfStream() {
+    int root = pipeline.sink().id();
+    context.profile().add(QueryProfile.Metric.FINGERPRINT_VALIDATIONS, root, 1);
+    try {
+      context.snapshot().requireUnchanged(new byte[NativeFormat.PAGE_SIZE]);
+      return null;
+    } catch (DatabaseChangedException changed) {
+      if (changed.firstDetection()) {
+        context.profile().add(QueryProfile.Metric.FINGERPRINT_MISMATCHES, root, 1);
+      }
+      return QueryExecutionException.failed(changed, root, pipeline.id());
+    } catch (RuntimeException validationFailure) {
+      return QueryExecutionException.failed(validationFailure, root, pipeline.id());
     }
   }
 

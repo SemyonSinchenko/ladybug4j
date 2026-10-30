@@ -619,6 +619,14 @@ class ResultStreamTest {
       long pipelineBatches = 640 - 64;
       long perBatch = (many[0] - few[0]) / pipelineBatches;
       assertTrue(perBatch <= budget, perBatch + " heap bytes per pipeline batch, budget " + budget);
+      // Each published result batch also validates the checkpoint fingerprint once.
+      long resultBatches = many[2] - few[2];
+      long perResultBatch = (many[0] - few[0]) / resultBatches;
+      long resultBudget =
+          pipelineBatches / resultBatches * budget + ResultValidationTest.VALIDATION_BYTES;
+      assertTrue(
+          perResultBatch <= resultBudget,
+          perResultBatch + " heap bytes per published result batch, budget " + resultBudget);
       // One INT64 column: a validity bitmap and a value buffer per result batch after the first,
       // which grows from the initial capacity.
       assertEquals(

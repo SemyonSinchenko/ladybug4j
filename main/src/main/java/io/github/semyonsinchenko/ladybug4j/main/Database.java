@@ -6,6 +6,7 @@ import io.github.semyonsinchenko.ladybug4j.catalog.CatalogSnapshot;
 import io.github.semyonsinchenko.ladybug4j.codegen.CodegenBackend;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatReader;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryBudgetLeakException;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryManager;
@@ -47,9 +48,17 @@ import java.util.concurrent.locks.LockSupport;
  * <p>Native counterpart: {@code src/include/main/database.h}. Opening runs the storage pending
  * artifact gate first ({@link PageFile#open} calls {@code PendingWalArtifacts.requireClean}), so a
  * database with a pending WAL or shadow file is refused before format, catalog, or query
- * initialization, and nothing is modified. The header and platform are validated, then the catalog,
- * storage metadata, tables, and index store are opened, and the scheduler starts. Nothing is ever
- * opened for writing.
+ * initialization, and nothing is modified. The page file then records the checkpoint fingerprint
+ * baseline. The header and platform are validated, then the catalog, storage metadata, tables, and
+ * index store are opened, the fingerprint is validated once more, so a file rewritten while open
+ * read it is refused with {@code LBJ-storage-database-changed}, and the scheduler starts. Nothing
+ * is ever opened for writing, and the data file is never locked.
+ *
+ * <p>Checkpoint detection: every query's snapshot acquisition, every published result batch and
+ * end-of-stream, and every lazily built index or statistics collection validates the fingerprint.
+ * The first mismatch marks the database stale; every later query fails with {@code
+ * LBJ-storage-database-changed}, and only a reopen reads the changed file. Closing a stale database
+ * releases everything as usual.
  *
  * <p>Lifetime: shared by its connections ({@code EXECUTION_GLOBAL}) over the durable native files
  * ({@code DURABLE}); {@link #close()} joins the workers within the join timeout and releases the
@@ -125,6 +134,9 @@ public final class Database implements AutoCloseable {
    * @throws
    *     io.github.semyonsinchenko.ladybug4j.storage.PendingWalArtifacts.PendingArtifactException if
    *     a pending WAL or shadow artifact exists
+   * @throws
+   *     io.github.semyonsinchenko.ladybug4j.storage.CheckpointFingerprint.DatabaseChangedException
+   *     if the file changes while it is opened
    * @throws io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException for an
    *     unsupported or malformed file
    */
@@ -143,6 +155,15 @@ public final class Database implements AutoCloseable {
    * failure everything opened is released and the budget is closed.
    */
   static Database open(Path path, DatabaseOptions options, MemoryManager memory) {
+    return open(path, options, memory, () -> {});
+  }
+
+  /**
+   * Opens {@code path} over {@code memory}; {@code afterOpenReads} runs after the open-time reads
+   * and before the closing fingerprint validation, for tests that change the file at that point.
+   */
+  static Database open(
+      Path path, DatabaseOptions options, MemoryManager memory, Runnable afterOpenReads) {
     MemoryGovernor indexGovernor = derivedGovernor(memory, "rebuilt indexes");
     MemoryGovernor statisticsGovernor = derivedGovernor(memory, "planner statistics");
     MemoryScope scope = MemoryScope.create("database", ScopeRole.QUERY);
@@ -191,6 +212,8 @@ public final class Database implements AutoCloseable {
               statisticsGovernor,
               scope);
       StorageView storage = new StorageView(catalog, nodeTables, relGroups, indexes);
+      afterOpenReads.run();
+      file.requireUnchanged(new byte[NativeFormat.PAGE_SIZE]);
       TaskScheduler scheduler = TaskScheduler.create(options.execution().maxThreads());
       return new Database(
           options,

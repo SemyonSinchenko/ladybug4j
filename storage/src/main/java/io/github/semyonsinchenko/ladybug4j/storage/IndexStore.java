@@ -56,6 +56,7 @@ public final class IndexStore implements MemoryEvictor, AutoCloseable {
   private final MemoryGovernor governor;
   private final MemoryScope scope;
   private final IndexCapabilities capabilities;
+  private final Runnable afterLoadReads;
   // Assigned once at the end of open() with immutable maps; never mutated afterwards.
   private volatile Map<Long, Map<String, IndexSlot>> byTable = Map.of();
   private volatile List<IndexSlot> slots = List.of();
@@ -65,18 +66,22 @@ public final class IndexStore implements MemoryEvictor, AutoCloseable {
       ReadSnapshot snapshot,
       MemoryGovernor governor,
       MemoryScope scope,
-      IndexCapabilities capabilities) {
+      IndexCapabilities capabilities,
+      Runnable afterLoadReads) {
     this.snapshot = snapshot;
     this.file = snapshot.file();
     this.governor = governor;
     this.scope = scope;
     this.capabilities = capabilities;
+    this.afterLoadReads = afterLoadReads;
   }
 
   /**
    * Opens the store with the shipped capability gates inside {@code snapshot}; every table must
    * read the snapshot's file. Lazy index loads read the same file without repeating the
-   * pending-artifact check.
+   * pending-artifact check; each refuses a stale database before its first read and validates the
+   * checkpoint fingerprint after its last read, so an index built from a changed file is never
+   * published.
    */
   public static IndexStore open(
       ReadSnapshot snapshot,
@@ -109,6 +114,24 @@ public final class IndexStore implements MemoryEvictor, AutoCloseable {
       MemoryScope scope,
       IndexCapabilities capabilities,
       Duration loadWait) {
+    return open(
+        snapshot, catalog, metadata, tables, governor, scope, capabilities, loadWait, () -> {});
+  }
+
+  /**
+   * Opens the store; {@code afterLoadReads} runs after each lazy load's or rebuild's last read and
+   * before its fingerprint validation, for tests that change the file at that point.
+   */
+  static IndexStore open(
+      ReadSnapshot snapshot,
+      Catalog catalog,
+      StorageMetadata metadata,
+      Map<Long, NodeTable> tables,
+      MemoryGovernor governor,
+      MemoryScope scope,
+      IndexCapabilities capabilities,
+      Duration loadWait,
+      Runnable afterLoadReads) {
     if (loadWait == null || loadWait.isNegative() || loadWait.isZero()) {
       throw new IllegalArgumentException("load wait must be a positive duration");
     }
@@ -124,7 +147,7 @@ public final class IndexStore implements MemoryEvictor, AutoCloseable {
     for (NodeTable table : tables.values()) {
       snapshot.requireFile(table.file(), "index store over " + table.tableName());
     }
-    IndexStore store = new IndexStore(snapshot, governor, scope, capabilities);
+    IndexStore store = new IndexStore(snapshot, governor, scope, capabilities, afterLoadReads);
     List<IndexDescriptor> descriptors = IndexMetadataReader.read(catalog, metadata, capabilities);
     Map<Long, LinkedHashMap<String, IndexSlot>> slotsByTable = new LinkedHashMap<>();
     List<IndexSlot> allSlots = new ArrayList<>();
@@ -492,5 +515,10 @@ public final class IndexStore implements MemoryEvictor, AutoCloseable {
 
   PageFile file() {
     return file;
+  }
+
+  /** The test seam run after a lazy load's last read; does nothing in production. */
+  Runnable afterLoadReads() {
+    return afterLoadReads;
   }
 }

@@ -1,6 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.storage;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat.IndexType;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
 import java.time.Duration;
@@ -11,7 +12,9 @@ import java.util.concurrent.locks.ReentrantLock;
  * One lazy index slot: owns the loaded native/rebuilt index and its rebuild memory, and publishes
  * the effective access mode only after a successful load. A failed native load stays failed; it is
  * never silently converted into a rebuild while the capability gate is open. A cancelled load or
- * rebuild publishes nothing and may be retried by a later caller.
+ * rebuild publishes nothing and may be retried by a later caller, and so does one that finds the
+ * database file changed: a load refuses a stale database before its first read and validates the
+ * checkpoint fingerprint after its last read, before it publishes.
  *
  * <p>A rebuilt index is evictable: {@link #tryEvict()} releases it while no reader pins it and
  * returns the slot to its before-first-use state, so the next use rebuilds it. A rebuild denied by
@@ -132,6 +135,7 @@ final class IndexSlot implements AutoCloseable {
 
   private OwnedIndex load() {
     try {
+      store.file().requireNotStale();
       OwnedIndex loaded;
       IndexDescriptor next;
       if (descriptor.plannedMode() == IndexAccessMode.NATIVE) {
@@ -161,6 +165,13 @@ final class IndexSlot implements AutoCloseable {
         throw new FormatException(
             "index store closed while index " + descriptor.info().name() + " was loading");
       }
+      try {
+        store.afterLoadReads().run();
+        store.snapshot().requireUnchanged(new byte[NativeFormat.PAGE_SIZE]);
+      } catch (RuntimeException | Error changed) {
+        loaded.release();
+        throw changed;
+      }
       descriptor = next;
       evicted = false;
       index = loaded;
@@ -186,8 +197,8 @@ final class IndexSlot implements AutoCloseable {
       markFailed(corruption);
       throw corruption;
     } catch (RuntimeException | Error transientFailure) {
-      // Pending artifacts, lock timeouts, and resource exhaustion say nothing about the index
-      // bytes: nothing was published, and a later caller may retry the load.
+      // Pending artifacts, a changed database file, lock timeouts, and resource exhaustion say
+      // nothing about the index bytes: nothing was published, and a later caller may retry.
       attempted = false;
       throw transientFailure;
     }

@@ -2819,6 +2819,14 @@
     },
     {
       "area": "storage",
+      "contract": "CheckpointFingerprint",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-storage-database-changed",
+      "ownership": [],
+      "supportedScope": "every returned result is a consistent view of the checkpointed state of the main file that open recorded (path identity, size, modification time, and header page); native writers may open, commit, and checkpoint at any time and are never blocked: no lock is taken and the checkpoint sidecar lock files are never read; the first mismatch fails the running query and every later snapshot until the database is reopened. Open waits until the file's last write is at least a racy window old (100 ms, 2 s for whole-second modification times), at most one window; a modification time further than the window in the future (clock skew) is accepted, so a write landing exactly on the skewed timestamp with an unchanged header and size stays a residual risk. Optimistic native transaction writes to the main file, and the header a native read-write session rewrites when it checkpoints on close even without changes, mark the database stale too (spurious refusal, never a mixed result). Same-process native liblbug writers and network filesystems whose attribute caching hides changes are unsupported"
+    },
+    {
+      "area": "storage",
       "contract": "DatabaseHeader",
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-storage-database-header",

@@ -7,9 +7,10 @@ import io.github.semyonsinchenko.ladybug4j.storage.PageFile;
  * and threaded through every scan and lookup of an execution.
  *
  * <p>Native counterpart: a {@code READ_ONLY} {@code Transaction} of {@code
- * src/include/transaction/transaction.h}. Opening runs the storage pending-artifact gate ({@link
- * PageFile#acquireReadSnapshot()}), so a database with a pending WAL or shadow file is refused with
- * {@code LBJ-storage-pending-artifacts} before any task starts; nothing is modified, replayed, or
+ * src/include/transaction/transaction.h}. Opening runs the storage snapshot gate ({@link
+ * PageFile#acquireReadSnapshot()}): a stale database, or one whose file changed since open, is
+ * refused with {@code LBJ-storage-database-changed}, and one with a pending WAL or shadow file with
+ * {@code LBJ-storage-pending-artifacts}, before any task starts; nothing is modified, replayed, or
  * repaired. Commit and rollback keep the write-behavior placeholder.
  *
  * <p>Lifetime: one execution ({@code EXECUTION_GLOBAL}); {@link #close()} releases the snapshot
@@ -27,6 +28,9 @@ public final class ReadOnlyTransaction implements Transaction {
   /**
    * Opens a read-only transaction over {@code file}.
    *
+   * @throws
+   *     io.github.semyonsinchenko.ladybug4j.storage.CheckpointFingerprint.DatabaseChangedException
+   *     if the database is stale or its file changed since open
    * @throws
    *     io.github.semyonsinchenko.ladybug4j.storage.PendingWalArtifacts.PendingArtifactException if
    *     a pending WAL or shadow artifact exists next to the database file

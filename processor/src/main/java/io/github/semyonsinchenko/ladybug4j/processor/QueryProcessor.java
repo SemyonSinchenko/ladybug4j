@@ -51,6 +51,9 @@ public final class QueryProcessor {
   public ResultStream start(
       PhysicalPlan plan, ExecutionContext context, ResultHolder results, ProductionEnd onEnd) {
     context.start(plan, results);
+    // The snapshot acquisition that opened the execution's transaction validated the checkpoint
+    // fingerprint once.
+    context.profile().add(QueryProfile.Metric.FINGERPRINT_VALIDATIONS, plan.root().id(), 1);
     results.acquire();
     StreamingTask task = new StreamingTask(plan, context, scheduler, results, onEnd);
     ResultCollector root = (ResultCollector) plan.root();

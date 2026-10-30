@@ -297,6 +297,9 @@ class InterruptSafeDatabaseTest {
         assertEquals(expected, rows(connection));
       }
       assertEquals(descriptors, openDescriptors(path));
+      // Fingerprint validations at open, snapshots, publications, and end-of-stream read the
+      // header page through the one descriptor that never changed above.
+      assertTrue(database.file().fingerprintHeaderReads() > 4, "validations read the header");
     }
     assertEquals(List.of(), openDescriptors(path), "closed exactly once at database close");
   }

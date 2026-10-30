@@ -46,6 +46,32 @@ public final class StorageContracts {
               + "per-call file-system checks; not an MVCC snapshot");
 
   /**
+   * Checkpoint detection: the open-time fingerprint of the main file, validated at snapshot
+   * acquisition, before root result batches and end-of-stream are published, and before lazily
+   * built indexes and statistics are published; a mismatch marks the database stale for good.
+   */
+  public static final SupportEntry CHECKPOINT_DETECTION =
+      implemented(
+          "storage",
+          "CheckpointFingerprint",
+          CheckpointFingerprint.DatabaseChangedException.DIAGNOSTIC,
+          Set.of(),
+          "every returned result is a consistent view of the checkpointed state of the main file"
+              + " that open recorded (path identity, size, modification time, and header page);"
+              + " native writers may open, commit, and checkpoint at any time and are never"
+              + " blocked: no lock is taken and the checkpoint sidecar lock files are never read;"
+              + " the first mismatch fails the running query and every later snapshot until the"
+              + " database is reopened. Open waits until the file's last write is at least a racy"
+              + " window old (100 ms, 2 s for whole-second modification times), at most one window;"
+              + " a modification time further than the window in the future (clock skew) is"
+              + " accepted, so a write landing exactly on the skewed timestamp with an unchanged"
+              + " header and size stays a residual risk. Optimistic native transaction writes to"
+              + " the main file, and the header a native read-write session rewrites when it"
+              + " checkpoints on close even without changes, mark the database stale too"
+              + " (spurious refusal, never a mixed result). Same-process native liblbug writers"
+              + " and network filesystems whose attribute caching hides changes are unsupported");
+
+  /**
    * Durable table contract: read-only node-table storage is implemented by {@link NodeTable}, and
    * read-only directional relationship storage by {@link RelGroup}/{@link RelTable}.
    */
@@ -656,6 +682,7 @@ public final class StorageContracts {
     return List.of(
         PENDING_ARTIFACTS,
         READ_SNAPSHOT,
+        CHECKPOINT_DETECTION,
         STORAGE_TABLE,
         NODE_TABLE,
         NODE_GROUP,

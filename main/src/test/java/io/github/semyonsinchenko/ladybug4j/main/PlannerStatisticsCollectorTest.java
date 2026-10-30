@@ -13,6 +13,7 @@ import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogSet;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatReader;
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
@@ -27,10 +28,19 @@ import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.NodeTable
 import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.RelGroupStatistics;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.StatisticsSource;
 import io.github.semyonsinchenko.ladybug4j.planner.IndexAccessMode;
+import io.github.semyonsinchenko.ladybug4j.storage.CheckpointFingerprint.DatabaseChangedException;
 import io.github.semyonsinchenko.ladybug4j.storage.DatabaseHeader;
 import io.github.semyonsinchenko.ladybug4j.storage.PageFile;
 import io.github.semyonsinchenko.ladybug4j.storage.PageRange;
 import io.github.semyonsinchenko.ladybug4j.storage.StorageMetadata;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.FileTime;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -45,6 +55,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.io.TempDir;
 
 /**
  * Statistics of the optimizer fixture database through {@link PlannerStatisticsCollector}: counts
@@ -421,6 +432,111 @@ class PlannerStatisticsCollectorTest {
                 header.databaseId(),
                 header.storageVersion(),
                 header.headerFormatVersion())));
+  }
+
+  @Test
+  void aCollectionOverlappingARewriteCachesNothingAndLeavesTheDatabaseStale(@TempDir Path dir)
+      throws IOException {
+    Path copy = quietCopy(dir);
+    try (OptimizerFixtureDatabase changing =
+        OptimizerFixtureDatabase.openAt(copy, governor, scope)) {
+      long baseline = governor.outstandingBytes();
+      PlannerStatisticsCollector collector = rewritingCollector(changing, () -> rewritePage(copy));
+      BoundStatement knows =
+          changing.bind("MATCH (a:Person)-[:knows]->(b:Person) RETURN a.firstName");
+      DatabaseChangedException changed =
+          assertThrows(DatabaseChangedException.class, () -> collector.collect(knows));
+      assertTrue(changed.firstDetection());
+      assertEquals(2, collector.directionPasses(), "the degrees were read before the validation");
+      assertEquals(0, collector.cachedTables(), "no table's statistics were cached");
+      assertEquals(baseline, governor.outstandingBytes());
+      assertEquals(1, changing.file.outstandingLeases());
+      assertEquals(0, changing.pageCache.status().outstandingPins());
+      assertEquals(List.of(), changing.file.drainLeakReports());
+      assertTrue(changing.file.isStale());
+    }
+  }
+
+  @Test
+  void aCollectionOnAStaleDatabaseFailsBeforeReading(@TempDir Path dir) throws IOException {
+    Path copy = quietCopy(dir);
+    try (OptimizerFixtureDatabase changing =
+        OptimizerFixtureDatabase.openAt(copy, governor, scope)) {
+      rewritePage(copy);
+      assertThrows(
+          DatabaseChangedException.class,
+          () -> changing.file.requireUnchanged(new byte[NativeFormat.PAGE_SIZE]));
+      PlannerStatisticsCollector collector = rewritingCollector(changing, () -> {});
+      long loads = changing.pageCache.status().loads();
+      BoundStatement knows =
+          changing.bind("MATCH (a:Person)-[:knows]->(b:Person) RETURN a.firstName");
+      DatabaseChangedException stale =
+          assertThrows(DatabaseChangedException.class, () -> collector.collect(knows));
+      assertFalse(stale.firstDetection());
+      assertEquals(0, collector.nodePasses());
+      assertEquals(0, collector.directionPasses());
+      assertEquals(0, collector.cachedTables());
+      assertEquals(loads, changing.pageCache.status().loads(), "no statistics page was read");
+    }
+  }
+
+  @Test
+  void cachedStatisticsNeedNoReadOnAStaleDatabase(@TempDir Path dir) throws IOException {
+    Path copy = quietCopy(dir);
+    try (OptimizerFixtureDatabase changing =
+        OptimizerFixtureDatabase.openAt(copy, governor, scope)) {
+      PlannerStatisticsCollector collector = rewritingCollector(changing, () -> {});
+      BoundStatement knows =
+          changing.bind("MATCH (a:Person)-[:knows]->(b:Person) RETURN a.firstName");
+      PlannerStatistics collected = collector.collect(knows);
+      rewritePage(copy);
+      assertThrows(
+          DatabaseChangedException.class,
+          () -> changing.file.requireUnchanged(new byte[NativeFormat.PAGE_SIZE]));
+      long loads = changing.pageCache.status().loads();
+      assertEquals(
+          collected, collector.collect(knows), "validated when collected, before the change");
+      assertEquals(loads, changing.pageCache.status().loads(), "no statistics page was read");
+      BoundStatement uncached = changing.bind("MATCH (o:Organisation) RETURN o.name");
+      assertThrows(DatabaseChangedException.class, () -> collector.collect(uncached));
+    }
+  }
+
+  /** A copy of the optimizer fixture whose modification time lies an hour back. */
+  private static Path quietCopy(Path dir) throws IOException {
+    Path copy = dir.resolve("optimizer-db");
+    Files.copy(OptimizerFixtureDatabase.databaseFile(), copy);
+    Files.setLastModifiedTime(
+        copy, FileTime.fromMillis(System.currentTimeMillis() - TimeUnit.HOURS.toMillis(1) - 7));
+    return copy;
+  }
+
+  /** Rewrites one non-header page in place with its own bytes: the modification time moves. */
+  private static void rewritePage(Path path) {
+    try (FileChannel channel =
+        FileChannel.open(path, StandardOpenOption.READ, StandardOpenOption.WRITE)) {
+      ByteBuffer page = ByteBuffer.allocate(NativeFormat.PAGE_SIZE);
+      channel.read(page, NativeFormat.PAGE_SIZE);
+      page.flip();
+      channel.write(page, NativeFormat.PAGE_SIZE);
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
+  }
+
+  private PlannerStatisticsCollector rewritingCollector(
+      OptimizerFixtureDatabase opened, Runnable afterCollectionReads) {
+    return new PlannerStatisticsCollector(
+        opened.file,
+        opened.snapshot.catalog(),
+        opened.metadata,
+        opened.nodeTables,
+        opened.relGroups,
+        opened.collector.snapshotId(),
+        governor,
+        scope,
+        PlannerStatisticsCollector.DEFAULT_LOCK_WAIT,
+        afterCollectionReads);
   }
 
   private PlannerStatisticsCollector collector(

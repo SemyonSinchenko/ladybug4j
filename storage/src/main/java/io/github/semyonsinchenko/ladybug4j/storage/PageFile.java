@@ -3,11 +3,14 @@ package io.github.semyonsinchenko.ladybug4j.storage;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
 import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import io.github.semyonsinchenko.ladybug4j.common.support.PlatformSupport;
+import io.github.semyonsinchenko.ladybug4j.storage.CheckpointFingerprint.DatabaseChangedException;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.EnumSet;
 import java.util.List;
 
 /**
@@ -25,6 +28,12 @@ import java.util.List;
  * {@code pread} calls need no shared position. A single lease belongs to one owner; its page reads
  * are safe from several threads while it is open, as the page cache's misses are.
  *
+ * <p>Checkpoint detection: open records a {@link CheckpointFingerprint} of the path and the bytes
+ * of the header page, read through the descriptor. {@link #requireUnchanged} compares the current
+ * fingerprint with that baseline; the first mismatch marks the file stale for good, and every later
+ * check and snapshot acquisition fails with {@code LBJ-storage-database-changed}. Nothing is ever
+ * locked, written, or created.
+ *
  * <p>Lifetime: the source owns the descriptor ({@code DURABLE} file, {@code EXECUTION_GLOBAL}
  * handle). Parse leases live inside one parse ({@code BATCH_LOCAL}); the whole-file lease of the
  * database's {@link BufferManager} lives as long as that cache ({@code EXECUTION_GLOBAL}). Every
@@ -36,30 +45,50 @@ public final class PageFile implements AutoCloseable {
   private final NativeFile file;
   private final long fileSizeBytes;
   private final long filePageCount;
+  private final CheckpointFingerprint baseline;
+  private final byte[] baselineHeader;
   private final List<String> leakReports = new ArrayList<>();
+  private volatile DatabaseChangedException stale;
   private boolean closed;
   private int outstandingLeases;
   private long snapshotChecks;
+  private long headerReads;
 
-  private PageFile(Path path, NativeFile file, long fileSizeBytes) {
+  private PageFile(
+      Path path,
+      NativeFile file,
+      long fileSizeBytes,
+      CheckpointFingerprint baseline,
+      byte[] baselineHeader) {
     this.path = path;
     this.file = file;
     this.fileSizeBytes = fileSizeBytes;
     this.filePageCount = fileSizeBytes / NativeFormat.PAGE_SIZE;
+    this.baseline = baseline;
+    this.baselineHeader = baselineHeader;
   }
 
   /**
-   * Opens {@code path} read-only after the platform gate and the pending-artifact guard. The file
-   * must be a non-empty multiple of the pinned page size, exactly like a native checkpointed
-   * database file.
+   * Opens {@code path} read-only after the platform gate and the pending-artifact guard, and
+   * records the checkpoint fingerprint baseline: the path's attributes, taken once the file's last
+   * write is at least the racy window old (open waits for that, at most one window), then the
+   * header page read through the new descriptor. The file must be a non-empty multiple of the
+   * pinned page size, exactly like a native checkpointed database file.
    *
    * @throws PendingWalArtifacts.PendingArtifactException when a WAL or shadow sibling exists; the
    *     descriptor is never opened
+   * @throws DatabaseChangedException when the file changes while open waits for the racy window
    * @throws FormatException when the file cannot be read or is not page-structured
    */
   public static PageFile open(Path path) {
+    return open(path, () -> {});
+  }
+
+  /** Opens {@code path}; {@code racyWait} runs once before a racy-window wait, for tests. */
+  static PageFile open(Path path, Runnable racyWait) {
     PlatformSupport.requireSupported();
     PendingWalArtifacts.requireClean(path);
+    CheckpointFingerprint baseline = CheckpointFingerprint.awaitStable(path, racyWait);
     NativeFile file;
     try {
       file = NativeFile.open(path);
@@ -68,21 +97,38 @@ public final class PageFile implements AutoCloseable {
     } catch (IOException e) {
       throw new FormatException("database file cannot be opened read-only", e);
     }
-    long size = file.sizeBytes();
-    if (size <= 0 || size % NativeFormat.PAGE_SIZE != 0) {
+    try {
+      long size = file.sizeBytes();
+      if (size <= 0 || size % NativeFormat.PAGE_SIZE != 0) {
+        throw new FormatException(
+            "file is not a page-structured database file: size "
+                + size
+                + " is not a non-empty multiple of "
+                + NativeFormat.PAGE_SIZE);
+      }
+      if (size != baseline.sizeBytes()) {
+        throw new DatabaseChangedException(
+            path, EnumSet.of(DatabaseChangedException.Component.SIZE));
+      }
+      byte[] header = new byte[NativeFormat.PAGE_SIZE];
+      long read;
+      try {
+        read = file.read(header, 0, NativeFormat.PAGE_SIZE, 0);
+      } catch (IOException e) {
+        throw new FormatException("header page read failed", e);
+      }
+      if (read != NativeFormat.PAGE_SIZE) {
+        throw new FormatException("short header page read: " + read + " bytes");
+      }
+      return new PageFile(path, file, size, baseline, header);
+    } catch (RuntimeException | Error failure) {
       try {
         file.close();
       } catch (IOException e) {
-        System.err.println(
-            "ladybug4j: page source open failed and descriptor close failed: " + e.getMessage());
+        failure.addSuppressed(e);
       }
-      throw new FormatException(
-          "file is not a page-structured database file: size "
-              + size
-              + " is not a non-empty multiple of "
-              + NativeFormat.PAGE_SIZE);
+      throw failure;
     }
-    return new PageFile(path, file, size);
   }
 
   /** The path this source was opened from, for open-boundary guards such as pending artifacts. */
@@ -101,11 +147,14 @@ public final class PageFile implements AutoCloseable {
   }
 
   /**
-   * Acquires a read snapshot: repeats the pending-artifact existence check exactly once and returns
-   * the token that every storage read entry point requires. Reads inside the snapshot perform no
-   * further file-system checks, so an artifact that appears later is detected no later than the
-   * next acquisition.
+   * Acquires a read snapshot: rejects a stale database, validates the checkpoint fingerprint,
+   * repeats the pending-artifact existence check, each exactly once, and returns the token that
+   * every storage read entry point requires. Reads inside the snapshot perform no further
+   * file-system checks; a change of the file is detected at the next validation point, and an
+   * artifact that appears later no later than the next acquisition.
    *
+   * @throws DatabaseChangedException when the database is stale or its file changed since open; the
+   *     database is stale afterwards
    * @throws PendingWalArtifacts.PendingArtifactException with the same diagnostic as {@link #open}
    */
   public ReadSnapshot acquireReadSnapshot() {
@@ -114,6 +163,7 @@ public final class PageFile implements AutoCloseable {
         throw new FormatException("page source is closed; no new read snapshots");
       }
     }
+    requireUnchanged(new byte[NativeFormat.PAGE_SIZE]);
     PendingWalArtifacts.requireClean(path);
     synchronized (this) {
       snapshotChecks++;
@@ -124,6 +174,111 @@ public final class PageFile implements AutoCloseable {
   /** The number of pending-artifact checks run by {@link #acquireReadSnapshot()}. */
   public synchronized long snapshotChecks() {
     return snapshotChecks;
+  }
+
+  /**
+   * Fails with the first detected change when the database is stale; one volatile read otherwise.
+   *
+   * @throws DatabaseChangedException when an earlier validation found the file changed
+   */
+  public void requireNotStale() {
+    DatabaseChangedException first = stale;
+    if (first != null) {
+      throw first.repeated();
+    }
+  }
+
+  /** Whether a validation found the file changed since open; never cleared. */
+  public boolean isStale() {
+    return stale != null;
+  }
+
+  /**
+   * Validates the checkpoint fingerprint: the path's identity, size, and modification time, and the
+   * header page read through this source's descriptor into {@code headerScratch}, against the
+   * open-time baseline. Allocates no native memory and, while the file is unchanged, only the
+   * attribute read's few objects. The first mismatch marks the file stale.
+   *
+   * @param headerScratch caller-owned scratch of at least one page, reused across calls
+   * @throws DatabaseChangedException naming every changed component, or the first change when the
+   *     database is already stale
+   * @throws FormatException when the source is closed or the attributes cannot be read
+   */
+  public void requireUnchanged(byte[] headerScratch) {
+    requireNotStale();
+    if (headerScratch.length < NativeFormat.PAGE_SIZE) {
+      throw new IllegalArgumentException("header scratch holds less than one page");
+    }
+    CheckpointFingerprint current;
+    try {
+      current = CheckpointFingerprint.read(path);
+    } catch (NoSuchFileException e) {
+      current = null;
+    } catch (IOException e) {
+      throw new FormatException("database file attributes cannot be read", e);
+    }
+    boolean headerMatches = headerMatches(headerScratch);
+    if (current != null && headerMatches && baseline.equals(current)) {
+      return;
+    }
+    EnumSet<DatabaseChangedException.Component> changed =
+        current == null
+            ? EnumSet.of(DatabaseChangedException.Component.IDENTITY)
+            : baseline.differences(current);
+    if (!headerMatches) {
+      changed.add(DatabaseChangedException.Component.HEADER);
+    }
+    throw markStale(new DatabaseChangedException(path, changed));
+  }
+
+  /** Keeps the first change; a later mismatch reports that one again. */
+  private synchronized DatabaseChangedException markStale(DatabaseChangedException detected) {
+    if (stale == null) {
+      stale = detected;
+      return detected;
+    }
+    return stale.repeated();
+  }
+
+  /**
+   * Reads the header page through the descriptor and compares it with the baseline. The read holds
+   * a lease count, so a concurrent close defers the descriptor close past it.
+   */
+  private boolean headerMatches(byte[] scratch) {
+    synchronized (this) {
+      if (closed) {
+        throw new FormatException("page source is closed; the fingerprint cannot be validated");
+      }
+      outstandingLeases++;
+      headerReads++;
+    }
+    try {
+      long read = file.read(scratch, 0, NativeFormat.PAGE_SIZE, 0);
+      return read == NativeFormat.PAGE_SIZE
+          && Arrays.equals(
+              scratch, 0, NativeFormat.PAGE_SIZE, baselineHeader, 0, NativeFormat.PAGE_SIZE);
+    } catch (IOException e) {
+      throw new FormatException("header page read failed during fingerprint validation", e);
+    } finally {
+      releaseLease();
+    }
+  }
+
+  /**
+   * The number of header-page reads made by fingerprint validations, all through one descriptor.
+   */
+  public synchronized long fingerprintHeaderReads() {
+    return headerReads;
+  }
+
+  /** The open-time attribute baseline. */
+  CheckpointFingerprint baseline() {
+    return baseline;
+  }
+
+  /** A copy of the open-time header page. */
+  byte[] baselineHeader() {
+    return baselineHeader.clone();
   }
 
   /** Leases a validated bounded range of pages. */

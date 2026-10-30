@@ -95,7 +95,14 @@ public final class QueryProfile {
     /** Node rows a semi mask removed inside scanned ranges. */
     MASK_ROWS_FILTERED,
     /** Neighbors a semi mask removed from an extension. */
-    MASK_EDGES_FILTERED
+    MASK_EDGES_FILTERED,
+    /**
+     * Checkpoint fingerprint validations of the execution: at snapshot acquisition, before each
+     * published result batch, and before end-of-stream; under the root collector.
+     */
+    FINGERPRINT_VALIDATIONS,
+    /** Validations that found the database file changed since open; under the root collector. */
+    FINGERPRINT_MISMATCHES
   }
 
   private static final int METRICS = Metric.values().length;

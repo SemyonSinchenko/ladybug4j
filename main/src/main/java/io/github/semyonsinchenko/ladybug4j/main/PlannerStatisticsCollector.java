@@ -14,6 +14,7 @@ import io.github.semyonsinchenko.ladybug4j.catalog.Catalog;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics;
@@ -63,9 +64,10 @@ import java.util.concurrent.locks.ReentrantLock;
  * <p>Ownership: the collector borrows the open file, catalog, metadata, tables, governor, and scope
  * of its owner, which must outlive it. Collection holds no lease, pin, or buffer after it returns;
  * a failed or cancelled collection publishes nothing, because the statistics of one call reach the
- * cache only after every table of the call was collected. Collection is serialized by a lock that a
- * caller waits for at most {@link #DEFAULT_LOCK_WAIT}; the returned snapshots are immutable and
- * shareable.
+ * cache only after every table of the call was collected and the checkpoint fingerprint of the file
+ * was validated after the last read; a collection on a stale database fails before it reads.
+ * Collection is serialized by a lock that a caller waits for at most {@link #DEFAULT_LOCK_WAIT};
+ * the returned snapshots are immutable and shareable.
  */
 public final class PlannerStatisticsCollector {
 
@@ -85,6 +87,7 @@ public final class PlannerStatisticsCollector {
   private final Map<Long, RelGroupStatistics> relCache = new HashMap<>();
   private final ReentrantLock lock = new ReentrantLock();
   private final Duration lockWait;
+  private final Runnable afterCollectionReads;
   private int nodePasses;
   private int directionPasses;
 
@@ -123,6 +126,34 @@ public final class PlannerStatisticsCollector {
       MemoryGovernor governor,
       MemoryScope scope,
       Duration lockWait) {
+    this(
+        file,
+        catalog,
+        metadata,
+        nodeTables,
+        relGroups,
+        snapshotId,
+        governor,
+        scope,
+        lockWait,
+        () -> {});
+  }
+
+  /**
+   * A collector whose {@code afterCollectionReads} runs after the last table of a collecting call
+   * and before its fingerprint validation, for tests that change the file at that point.
+   */
+  PlannerStatisticsCollector(
+      PageFile file,
+      Catalog catalog,
+      StorageMetadata metadata,
+      Map<Long, NodeTable> nodeTables,
+      Map<Long, RelGroup> relGroups,
+      long snapshotId,
+      MemoryGovernor governor,
+      MemoryScope scope,
+      Duration lockWait,
+      Runnable afterCollectionReads) {
     this.file = Objects.requireNonNull(file, "file");
     this.catalog = Objects.requireNonNull(catalog, "catalog");
     for (StorageMetadata.NodeTableStorage storage : metadata.nodeTables()) {
@@ -134,6 +165,7 @@ public final class PlannerStatisticsCollector {
     this.governor = Objects.requireNonNull(governor, "governor");
     this.scope = Objects.requireNonNull(scope, "scope");
     this.lockWait = Objects.requireNonNull(lockWait, "lockWait");
+    this.afterCollectionReads = Objects.requireNonNull(afterCollectionReads);
   }
 
   /**
@@ -179,6 +211,10 @@ public final class PlannerStatisticsCollector {
    * @throws IllegalStateException when a concurrent collection holds the lock past the lock wait
    * @throws FormatException for malformed statistics or CSR headers, or a catalog property without
    *     a stored column; nothing is published
+   * @throws
+   *     io.github.semyonsinchenko.ladybug4j.storage.CheckpointFingerprint.DatabaseChangedException
+   *     when a table not collected yet must be read from a stale database, or the file changed
+   *     during the collection; nothing is published
    */
   public PlannerStatistics collect(BoundStatement statement) {
     TreeSet<Long> nodeIds = new TreeSet<>();
@@ -220,6 +256,8 @@ public final class PlannerStatisticsCollector {
       for (long id : nodeIds) {
         NodeTableStatistics stats = nodeCache.get(id);
         if (stats == null && nodeTables.containsKey(id)) {
+          // Only an uncached table reads the file; cached statistics were validated when collected.
+          file.requireNotStale();
           stats = node(id);
           newNodes.put(id, stats);
         }
@@ -232,12 +270,17 @@ public final class PlannerStatisticsCollector {
       for (long id : groupIds) {
         RelGroupStatistics stats = relCache.get(id);
         if (stats == null && relGroups.containsKey(id)) {
+          file.requireNotStale();
           stats = relGroup(id);
           newGroups.put(id, stats);
         }
         if (stats != null) {
           groups.put(id, stats);
         }
+      }
+      if (!newNodes.isEmpty() || !newGroups.isEmpty()) {
+        afterCollectionReads.run();
+        file.requireUnchanged(new byte[NativeFormat.PAGE_SIZE]);
       }
       PlannerStatistics statistics = new PlannerStatistics(snapshotId, nodes, groups);
       nodeCache.putAll(newNodes);

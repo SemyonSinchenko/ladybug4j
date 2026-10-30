@@ -19,6 +19,7 @@ import io.github.semyonsinchenko.ladybug4j.main.TestDatabases;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalOperator;
 import io.github.semyonsinchenko.ladybug4j.processor.Pipeline;
 import io.github.semyonsinchenko.ladybug4j.processor.QueryExecutionException;
+import io.github.semyonsinchenko.ladybug4j.storage.CheckpointFingerprint.DatabaseChangedException;
 import io.github.semyonsinchenko.ladybug4j.storage.IndexDescriptor;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -652,6 +653,59 @@ class ClientSessionTest {
     fails(ClientErrorCodes.OPEN, () -> ClientSession.open(directory.resolve("missing").toString()));
     fails(ClientErrorCodes.INVALID_ARGUMENT, () -> ClientSession.open(null));
     fails(ClientErrorCodes.INVALID_ARGUMENT, () -> ClientSession.over(null));
+  }
+
+  @Test
+  @Timeout(60)
+  void aStaleDatabaseSurfacesTheChangeAndClosesCleanly(@TempDir Path directory) throws IOException {
+    Path copy = directory.resolve("benchmark-small-db");
+    Files.copy(TestDatabases.benchmark(), copy);
+    Files.setLastModifiedTime(
+        copy,
+        java.nio.file.attribute.FileTime.fromMillis(
+            System.currentTimeMillis() - TimeUnit.HOURS.toMillis(1) - 7));
+    Database database =
+        Database.open(copy, TestDatabases.options(2, 1L << 30, Duration.ofSeconds(20)));
+    try (ClientSession session = ClientSession.over(database)) {
+      long first = session.prepare(FILTER_QUERY, 0);
+      session.run(first);
+      session.closeResult(first);
+      // Rewrite one non-header page in place with its own bytes, as a checkpoint would.
+      try (java.nio.channels.FileChannel channel =
+          java.nio.channels.FileChannel.open(
+              copy,
+              java.nio.file.StandardOpenOption.READ,
+              java.nio.file.StandardOpenOption.WRITE)) {
+        java.nio.ByteBuffer page = java.nio.ByteBuffer.allocate(4096);
+        channel.read(page, 4096);
+        page.flip();
+        channel.write(page, 4096);
+      }
+      // The statement's statistics are cached, so the change surfaces at snapshot acquisition.
+      long handle = session.prepare(FILTER_QUERY, 0);
+      ClientException changed =
+          fails(DatabaseChangedException.DIAGNOSTIC, () -> session.run(handle));
+      assertTrue(changed.getMessage().contains("modified time"), changed.getMessage());
+      session.closeResult(handle);
+      fails(
+          DatabaseChangedException.DIAGNOSTIC,
+          () -> session.run(session.prepare("MATCH (t:Tag) RETURN t.name", 0)));
+      assertEquals(0, clientResultBytes(database));
+    }
+    database.close();
+    assertEquals(List.of(), database.memoryStatus().holders());
+    assertEquals(0, database.memory().totalBytes());
+    assertEquals(0, database.pageCacheStatus().outstandingPins());
+    Path target = copy.toRealPath();
+    try (java.util.stream.Stream<Path> fds = Files.list(Path.of("/proc/self/fd"))) {
+      for (Path fd : fds.toList()) {
+        try {
+          assertNotEquals(target, Files.readSymbolicLink(fd), "the data file handle was closed");
+        } catch (IOException vanished) {
+          // A descriptor closed while listing.
+        }
+      }
+    }
   }
 
   // Concurrent sessions (task 3.6)

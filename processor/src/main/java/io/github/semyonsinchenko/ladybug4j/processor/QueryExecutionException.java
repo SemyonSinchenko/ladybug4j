@@ -1,6 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.processor;
 
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryLimitExceededException;
+import io.github.semyonsinchenko.ladybug4j.storage.CheckpointFingerprint.DatabaseChangedException;
 import java.util.concurrent.CancellationException;
 
 /**
@@ -55,16 +56,23 @@ public class QueryExecutionException extends RuntimeException {
   /**
    * Wraps a worker failure: the cancellation diagnostic when a cancelled wait, such as a memory
    * wait ended by {@code MemoryGovernor.cancelWaits()}, is in its cause chain; {@link
-   * #MEMORY_LIMIT} when the governor or the database budget denied an allocation; {@link #FAILED}
-   * otherwise. A region stage reports the failure of the covered operator whose step failed,
-   * exactly as that operator would.
+   * #MEMORY_LIMIT} when the governor or the database budget denied an allocation; {@code
+   * LBJ-storage-database-changed} when a checkpoint fingerprint validation found the database file
+   * changed or stale; {@link #FAILED} otherwise. A region stage reports the failure of the covered
+   * operator whose step failed, exactly as that operator would.
    */
   public static QueryExecutionException failed(Throwable cause, int operatorId, int pipelineId) {
     if (causedBy(cause, CancellationException.class)) {
       return cancelled(operatorId, pipelineId);
     }
-    String diagnosticId =
-        causedBy(cause, MemoryLimitExceededException.class) ? MEMORY_LIMIT : FAILED;
+    String diagnosticId;
+    if (causedBy(cause, DatabaseChangedException.class)) {
+      diagnosticId = DatabaseChangedException.DIAGNOSTIC;
+    } else if (causedBy(cause, MemoryLimitExceededException.class)) {
+      diagnosticId = MEMORY_LIMIT;
+    } else {
+      diagnosticId = FAILED;
+    }
     return new QueryExecutionException(
         diagnosticId,
         diagnosticId

@@ -97,6 +97,17 @@ public final class OptimizerFixtureDatabase implements AutoCloseable {
     if (!sha256(path).equals(dbFile.get("sha256"))) {
       throw new AssertionError("optimizer fixture hash differs from the manifest");
     }
+    return openAt(path, governor, scope);
+  }
+
+  /** The committed optimizer fixture database file, for tests that open a copy of it. */
+  public static Path databaseFile() {
+    return root().resolve((String) object(manifest(), "dbFile").get("path"));
+  }
+
+  /** Opens the database file at {@code path}, such as a temp copy of the fixture, read-only. */
+  public static OptimizerFixtureDatabase openAt(
+      Path path, MemoryGovernor governor, MemoryScope scope) {
     PageFile file = PageFile.open(path);
     BufferManager cache = null;
     try {

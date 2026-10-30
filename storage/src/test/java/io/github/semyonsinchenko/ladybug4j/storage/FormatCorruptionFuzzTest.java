@@ -42,7 +42,7 @@ class FormatCorruptionFuzzTest {
         mutated[random.nextInt(zone)] = (byte) random.nextInt(256);
       }
       Path candidate = tempDir.resolve("fuzz-" + iteration + ".bin");
-      java.nio.file.Files.write(candidate, mutated);
+      writeQuiescent(candidate, mutated);
       try {
         FormatInspector.Report report = FormatInspector.inspect(candidate);
         successes++;
@@ -112,7 +112,7 @@ class FormatCorruptionFuzzTest {
       int size = random.nextInt(database.length);
       byte[] truncated = java.util.Arrays.copyOf(database, size);
       Path candidate = tempDir.resolve("trunc-" + iteration + ".bin");
-      java.nio.file.Files.write(candidate, truncated);
+      writeQuiescent(candidate, truncated);
       try {
         assertThrows(
             FormatException.class,
@@ -122,5 +122,16 @@ class FormatCorruptionFuzzTest {
         java.nio.file.Files.deleteIfExists(candidate);
       }
     }
+  }
+
+  /**
+   * Writes a candidate whose modification time lies an hour back, as for a database written long
+   * before it is inspected, so open does not wait for the checkpoint fingerprint's racy window.
+   */
+  private static void writeQuiescent(Path candidate, byte[] bytes) throws java.io.IOException {
+    java.nio.file.Files.write(candidate, bytes);
+    java.nio.file.Files.setLastModifiedTime(
+        candidate,
+        java.nio.file.attribute.FileTime.fromMillis(System.currentTimeMillis() - 3_600_123));
   }
 }

@@ -1,6 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.processor;
 
 import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
+import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemorySizes;
@@ -11,6 +12,8 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionCursor;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
+import io.github.semyonsinchenko.ladybug4j.storage.CheckpointFingerprint.DatabaseChangedException;
+import io.github.semyonsinchenko.ladybug4j.storage.ReadSnapshot;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReferenceArray;
@@ -30,7 +33,10 @@ import java.util.concurrent.atomic.AtomicReferenceArray;
  * string column can pass the byte bound by at most one block. A new batch starts at the previous
  * batch's capacity, so only a worker's first batch grows its fixed-width columns. When the hand-off
  * is full, the worker keeps the full batch and the expansion's position and parks; it resumes
- * there.
+ * there. Before a batch is handed off, the worker validates the database file's checkpoint
+ * fingerprint, after every read that contributed to the batch; a batch validated once is never
+ * validated again when it is re-offered after a park, and a batch whose validation fails is never
+ * published.
  *
  * <p>An accumulate's {@code combine} hands the worker's table to the shared state by worker index;
  * {@code finalize} fixes the table order (worker order: with one worker, morsel order then batch
@@ -222,6 +228,24 @@ public final class ResultCollector implements PhysicalOperator {
       if (failure != null) {
         throw failure;
       }
+    }
+  }
+
+  /**
+   * Validates the checkpoint fingerprint of {@code snapshot}'s file into the reused {@code
+   * headerScratch} and counts the validation, and a mismatch that this validation detected, under
+   * {@code collectorId}.
+   */
+  static void validateFingerprint(
+      ReadSnapshot snapshot, byte[] headerScratch, OperatorProfile profile, int collectorId) {
+    profile.add(QueryProfile.Metric.FINGERPRINT_VALIDATIONS, collectorId, 1);
+    try {
+      snapshot.requireUnchanged(headerScratch);
+    } catch (DatabaseChangedException changed) {
+      if (changed.firstDetection()) {
+        profile.add(QueryProfile.Metric.FINGERPRINT_MISMATCHES, collectorId, 1);
+      }
+      throw changed;
     }
   }
 
@@ -450,6 +474,8 @@ public final class ResultCollector implements PhysicalOperator {
     private final ResultHolder results;
     private final ResultHandOff<?> handOff;
     private final Expansion expansion;
+    private final ReadSnapshot snapshot;
+    private final byte[] headerScratch = new byte[NativeFormat.PAGE_SIZE];
     private ResultBatch batch;
     private ResultBatch held;
     private long nextRows = RowBuffer.INITIAL_ROWS;
@@ -464,6 +490,7 @@ public final class ResultCollector implements PhysicalOperator {
       this.results = shared.results;
       this.handOff = shared.handOff;
       this.expansion = new Expansion(worker);
+      this.snapshot = worker.execution().snapshot();
     }
 
     /**
@@ -537,11 +564,13 @@ public final class ResultCollector implements PhysicalOperator {
     }
 
     /**
-     * Hands the current batch to the hand-off, or holds it when the hand-off is full, and starts
-     * the next batch at the current one's capacity when {@code more} rows follow. Returns whether
-     * the batch was handed off.
+     * Validates the database file's fingerprint, then hands the current batch to the hand-off, or
+     * holds it when the hand-off is full, and starts the next batch at the current one's capacity
+     * when {@code more} rows follow. Returns whether the batch was handed off. A failed validation
+     * leaves the batch in place, so the worker's close releases it.
      */
     private boolean publish(boolean more) {
+      validateFingerprint(snapshot, headerScratch, profile, id);
       RowBuffer rows = batch.rows();
       nextRows = Math.max(RowBuffer.INITIAL_ROWS, rows.capacity());
       nextStringBytes = Math.max(RowBuffer.INITIAL_STRING_BYTES, rows.stringCapacity());

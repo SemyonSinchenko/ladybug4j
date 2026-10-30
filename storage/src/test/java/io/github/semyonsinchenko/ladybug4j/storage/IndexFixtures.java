@@ -147,6 +147,17 @@ final class IndexFixtures {
       MemoryScope scope,
       IndexCapabilities capabilities,
       Duration loadWait) {
+    return openAt(path, governor, scope, capabilities, loadWait, () -> {});
+  }
+
+  /** {@link #openAt} whose lazy loads run {@code afterLoadReads} after their last read. */
+  static Opened openAt(
+      Path path,
+      MemoryGovernor governor,
+      MemoryScope scope,
+      IndexCapabilities capabilities,
+      Duration loadWait,
+      Runnable afterLoadReads) {
     PageFile file = PageFile.open(path);
     BufferManager cache = null;
     try {
@@ -182,7 +193,8 @@ final class IndexFixtures {
               governor,
               scope,
               capabilities,
-              loadWait);
+              loadWait,
+              afterLoadReads);
       return new Opened(path, file, cache, catalog, metadata, tables, store);
     } catch (RuntimeException failure) {
       if (cache != null) {
