@@ -1,6 +1,6 @@
 # Proposal
 
-Depends on: 56-migrate-semantic-oracle-tests.
+Depends on: 52-justify-simd-kernels.
 
 ## Why
 

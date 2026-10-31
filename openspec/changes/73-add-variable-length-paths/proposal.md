@@ -1,6 +1,6 @@
 # Proposal
 
-Depends on: 72-add-gds-frontier-framework.
+Depends on: 95-add-recursive-extend-runtime, 93-add-nested-value-vectors.
 
 ## Why
 
@@ -9,12 +9,15 @@ Variable-length relationship patterns (`-[:R*1..3]->`) are a core Cypher read fe
 ## What Changes
 
 - Bind, plan and execute variable-length patterns with native semantics: bounds,
-  direction, relationship-uniqueness (trail) semantics, path multiplicity, and
-  `RECURSIVE_REL` values as results where the type change has landed (otherwise the
-  stable diagnostic).
-- The native recursive-extend operator shape on the change 72 framework.
-- **Tests:** bounds, cycles, direction, multiplicity, empty results, plus a
-  compatibility subset.
+  direction, relationship-uniqueness (trail) semantics, path multiplicity.
+- The native recursive-extend operator shape on the minimal recursive runtime of
+  change 95.
+- `RECURSIVE_REL` (path) values as results, with the native struct-of-lists shape on
+  the nested vectors of change 93.
+- Unlabeled and multi-label patterns over several relationship tables (for example
+  `(:City)-[*1..2]->(:Country)` across `CityIn` and `StateIn`).
+- **Tests:** bounds, cycles, direction, multiplicity, empty results, multiple
+  relationship tables, plus a compatibility subset.
 
 ## Non-goals
 

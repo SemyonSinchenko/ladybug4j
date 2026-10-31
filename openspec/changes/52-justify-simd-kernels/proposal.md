@@ -1,6 +1,6 @@
 # Proposal
 
-Depends on: 51-spill-hash-join-build.
+Depends on: 56-migrate-semantic-oracle-tests.
 
 ## Why
 

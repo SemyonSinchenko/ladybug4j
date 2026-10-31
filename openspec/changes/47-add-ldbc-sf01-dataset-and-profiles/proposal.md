@@ -1,6 +1,6 @@
 # Proposal
 
-Depends on: 46-add-existence-early-stop, 27-add-jmh-jfr-harness.
+Depends on: 71-decide-wal-replay, 88-retarget-native-v0-22-1, 27-add-jmh-jfr-harness.
 
 ## Why
 
@@ -11,16 +11,23 @@ long strings, many node groups, and large CSR regions.
 
 ## What Changes
 
-- A reproducible script builds LDBC SF0.1 (and optionally SF1) with the pinned native
-  `v0.21.1` release binary.
+- A reproducible script builds LDBC SNB SF0.1 (and optionally SF1) from the LDBC Council
+  source with the pinned native `v0.22.1` release binary.
   - It checkpoints, verifies there are no WAL or shadow files, and records hashes in a
     manifest.
   - Databases are not committed; the manifest and script are.
+- Optional pinned downloads of datasets published by the Ladybug project on Hugging Face
+  (for example `ladybugdb/lsqb-sf1`) for the maintainer's own measurements:
+  - each is pinned by dataset revision and file SHA-256 in the manifest;
+  - rebuilding from the published Parquet sources with the pinned binary is preferred
+    over a prebuilt database file;
+  - a prebuilt file is accepted only if its header storage version matches the target
+    and no WAL or shadow file is present; otherwise the script refuses;
+  - downloads are never committed and never used by `check`.
 - A compatibility check runs the LDBC regression queries that are supported by now
   (all except q30) on SF0.1 against native results captured by the same script. Tie
   sets are accepted per change 45.
-- `profileQuery` (change 27) smoke profiles of those queries in interpreted and eager
-  codegen modes, as a local smoke run whose results stay in `.agents-memory/` (never
+- `profileQuery` (change 27) smoke profiles of those queries, as a local smoke run whose results stay in `.agents-memory/` (never
   committed).
 - Any storage failure at this scale is reported as its own follow-up change with a
   minimal fixture. It is not patched inside this change.

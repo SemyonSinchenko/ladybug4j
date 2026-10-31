@@ -11,7 +11,7 @@ Nested types appear throughout real schemas and results. STRUCT, MAP and UNION n
 - For STRUCT, MAP and UNION:
   - native decode (child columns, offsets, validity), with offsets validated as
     monotonic and in-range;
-  - nested `ValueVector` support without a second hierarchy;
+  - on the nested `ValueVector` forms of change 93 (no second hierarchy);
   - binding and functions;
   - Arrow export mapping;
   - key encoding where native allows comparison.

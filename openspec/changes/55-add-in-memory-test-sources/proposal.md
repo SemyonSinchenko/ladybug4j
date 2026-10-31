@@ -1,6 +1,6 @@
 # Proposal
 
-Depends on: 54-add-factorized-accumulate.
+Depends on: 89-default-to-interpreted-execution.
 
 ## Why
 

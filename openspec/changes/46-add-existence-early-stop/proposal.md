@@ -1,6 +1,6 @@
 # Proposal
 
-Depends on: 45-add-order-by-and-top-k.
+Depends on: 87-stabilize-cancellation-and-allocation-tests.
 
 ## Why
 

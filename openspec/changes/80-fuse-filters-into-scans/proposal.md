@@ -1,6 +1,6 @@
 # Proposal
 
-Depends on: 79-add-struct-map-union-types.
+Depends on: 59-select-kernel-flavors-per-batch.
 
 ## Why
 

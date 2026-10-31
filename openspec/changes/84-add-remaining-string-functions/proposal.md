@@ -1,6 +1,6 @@
 # Proposal
 
-Depends on: 83-add-blob-uuid-serial-and-graph-values.
+Depends on: 74-add-shortest-paths.
 
 ## Why
 
@@ -8,12 +8,13 @@ Native string and regex functions beyond the baseline (`CONTAINS`, `STARTS WITH`
 
 ## What Changes
 
-- The native `v0.21.1` string function set: case, trim, pad, substring, split,
+- The native `v0.22.1` string function set: case, trim, pad, substring, split,
   concat, regex match/extract/replace, and the others. Byte-oriented implementations
   with native UTF-8 semantics.
 - Regex: the native engine's dialect must match. Differences are documented
   and fail deterministically instead of silently diverging.
-- SIMD or generated flavors only with decision records.
+- Scalar kernels only (change 89). SIMD or generated flavors come only from the
+  optimization phase with decision records.
 
 ## Non-goals
 

@@ -1,6 +1,6 @@
 # Proposal
 
-Depends on: 70-add-exists-and-count-subqueries.
+Depends on: 88-retarget-native-v0-22-1.
 
 ## Why
 
@@ -13,7 +13,7 @@ mutating files. This is a large investment, and it needs an explicit decision.
 
 - A decision record in this change's `design.md`:
   - a measured inventory of WAL record kinds produced by typical native workloads at
-    `v0.21.1`, using the existing W0 inspector on generated databases;
+    `v0.22.1`, using the existing W0 inspector on generated databases;
   - the replay semantics required for each kind;
   - an estimate.
 - Options:

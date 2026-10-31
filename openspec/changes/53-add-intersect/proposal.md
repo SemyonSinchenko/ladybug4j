@@ -1,6 +1,6 @@
 # Proposal
 
-Depends on: 52-justify-simd-kernels.
+Depends on: 70-add-exists-and-count-subqueries.
 
 ## Why
 

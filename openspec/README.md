@@ -6,6 +6,17 @@ Parity is claimed in versioned tranches through `support-matrix.json`, never as 
 
 History: stages 01–21 (archived) built the baseline under an earlier plan whose acceptance target was the 30-query LDBC workload from `prrao87/graph-benchmark-ldbc`. That workload remains a useful regression and profiling set (`benchmark/harness/workload/`), but it is no longer the acceptance target or a go/no-go gate. The former stages 22–24 (benchmark operators, Java shell with seeded fuzzing, go/no-go benchmark) were withdrawn on 2026-10-28; their content is redistributed over the changes below, and their text remains in git history only.
 
+The order was replanned on 2026-10-31, after change 45. Breadth now comes before tuning, in this order:
+1. hygiene and a retarget to Ladybug `v0.22.1` (storage version 49);
+2. full type support;
+3. spilling;
+4. node and relationship values;
+5. the common Cypher operators;
+6. the function library;
+7. optimization: kernel flavors, SIMD and generated stages.
+
+Generated-stage coverage is frozen from change 89 until the optimization phase. The general graph-algorithm layer is deferred. Changes 87–96 were added by this replan.
+
 ## Document authority
 
 OpenSpec is the single source of rules. The main specs under `openspec/specs/` (requirements with BDD scenarios) are the normative constraints of the project; this roadmap fixes target, order, and cross-cutting invariants; active change proposals under `openspec/changes/` define the next work. Human documentation under `docs/` is explanatory and never normative. `docs/not-for-humans/` holds the few maintainer-approved documents that cannot be requirements with scenarios; its `INDEX.md` lists each one. Archived changes are the record of accepted behavior; their design documents explain history and do not direct current work. Native behavior—including enum values, metadata, codecs, indexes, optimizer behavior, and file layouts—must be validated against tag `v0.21.1` and golden fixtures.
@@ -81,8 +92,8 @@ Any WAL or shadow artifact causes normal database open to refuse without mutatio
 - ANTLR: 4.13.2
 - Initial platform: little-endian x86-64 Linux/POSIX
 - Python package: CPython 3.11+, JPype (in-process JVM), pyarrow, Textual; versions pinned in `python/` lockfiles
-- Valhalla (JEP 401) is not adopted; it is a JDK 28 preview feature and is evaluated only in change 86's spike
-- Native compatibility target and oracle: Ladybug tag `v0.21.1`, storage version 47
+- Valhalla (JEP 401) is not adopted; it is a JDK 28 preview feature, and its spike (change 86) is deferred
+- Native compatibility target and oracle: Ladybug tag `v0.21.1`, storage version 47, until change 88 retargets to `v0.22.1`, storage version 49
 - Original Ladybug4j code license: WTFPL version 2
 - Copied/adapted third-party material retains its upstream notices and license obligations
 
@@ -146,49 +157,57 @@ Changes run strictly one at a time, in the order of this table. Numbers are stab
 | 43 | `43-add-hash-aggregate` | M1 blocking operators and dataset |
 | 44 | `44-add-distinct` | M1 blocking operators and dataset |
 | 45 | `45-add-order-by-and-top-k` | M1 blocking operators and dataset |
-| 46 | `46-add-existence-early-stop` | M1 blocking operators and dataset |
-| 47 | `47-add-ldbc-sf01-dataset-and-profiles` | M1 blocking operators and dataset |
-| 48 | `48-add-spill-manager-arrow-ipc` | M2 spilling |
-| 49 | `49-spill-aggregate-and-distinct` | M2 spilling |
-| 50 | `50-spill-order-by` | M2 spilling |
-| 51 | `51-spill-hash-join-build` | M2 spilling |
-| 52 | `52-justify-simd-kernels` | M2 evidence and full LDBC regression set |
-| 53 | `53-add-intersect` | M2 evidence and full LDBC regression set |
-| 54 | `54-add-factorized-accumulate` | M2 evidence and full LDBC regression set |
-| 55 | `55-add-in-memory-test-sources` | M2 test decoupling |
-| 56 | `56-migrate-semantic-oracle-tests` | M2 test decoupling |
-| 57 | `57-publish-encoding-facts` | M3 string fast paths and flavors |
-| 58 | `58-evaluate-dictionary-predicates` | M3 string fast paths and flavors |
-| 59 | `59-select-kernel-flavors-per-batch` | M3 string fast paths and flavors |
-| 60 | `60-add-boolean-and-arithmetic-expressions` | M3 expressions and types |
-| 61 | `61-add-timestamp-types` | M3 expressions and types |
-| 62 | `62-add-interval-and-temporal-functions` | M3 expressions and types |
-| 63 | `63-add-integer-widths-and-unsigned` | M3 expressions and types |
-| 64 | `64-add-float-double-and-alp` | M3 expressions and types |
-| 65 | `65-add-decimal-and-int128` | M3 expressions and types |
-| 66 | `66-add-with-clause` | M3 Cypher clauses |
-| 67 | `67-add-unwind` | M3 Cypher clauses |
-| 68 | `68-add-optional-match` | M3 Cypher clauses |
-| 69 | `69-add-union-and-cross-product` | M3 Cypher clauses |
-| 70 | `70-add-exists-and-count-subqueries` | M3 Cypher clauses |
-| 71 | `71-decide-wal-replay` | M3 decision |
-| 72 | `72-add-gds-frontier-framework` | M4 graph and nested types |
-| 73 | `73-add-variable-length-paths` | M4 graph and nested types |
-| 74 | `74-add-shortest-paths` | M4 graph and nested types |
-| 75 | `75-add-projected-graphs` | M4 graph and nested types |
-| 76 | `76-add-pagerank-and-wcc` | M4 graph and nested types |
-| 77 | `77-add-scc-kcore-louvain` | M4 graph and nested types |
-| 78 | `78-add-list-and-array-types` | M4 graph and nested types |
-| 79 | `79-add-struct-map-union-types` | M4 graph and nested types |
-| 80 | `80-fuse-filters-into-scans` | M5 completion |
-| 81 | `81-generate-hash-and-aggregate-stages` | M5 completion |
-| 82 | `82-add-table-functions` | M5 completion |
-| 83 | `83-add-blob-uuid-serial-and-graph-values` | M5 completion |
-| 84 | `84-add-remaining-string-functions` | M5 completion |
-| 85 | `85-add-graph-layout-and-tui-view` | M5 completion |
-| 86 | `86-spike-valhalla-value-objects` | M5 completion |
+| 87 | `87-stabilize-cancellation-and-allocation-tests` | M2 hygiene and retarget |
+| 46 | `46-add-existence-early-stop` | M2 hygiene and retarget |
+| 88 | `88-retarget-native-v0-22-1` | M2 hygiene and retarget |
+| 71 | `71-decide-wal-replay` | M2 hygiene and retarget |
+| 47 | `47-add-ldbc-sf01-dataset-and-profiles` | M2 hygiene and retarget |
+| 89 | `89-default-to-interpreted-execution` | M2 hygiene and retarget |
+| 55 | `55-add-in-memory-test-sources` | M2 hygiene and retarget |
+| 90 | `90-add-java-benchmark-runner` | M2 hygiene and retarget |
+| 91 | `91-consolidate-per-type-value-operations` | M3 types |
+| 60 | `60-add-boolean-and-arithmetic-expressions` | M3 types |
+| 92 | `92-add-query-parameters` | M3 types |
+| 63 | `63-add-integer-widths-and-unsigned` | M3 types |
+| 64 | `64-add-float-double-and-alp` | M3 types |
+| 65 | `65-add-decimal-and-int128` | M3 types |
+| 61 | `61-add-timestamp-types` | M3 types |
+| 62 | `62-add-interval-type` | M3 types |
+| 93 | `93-add-nested-value-vectors` | M3 types |
+| 78 | `78-add-list-and-array-types` | M3 types |
+| 79 | `79-add-struct-map-union-types` | M3 types |
+| 83 | `83-add-blob-uuid-and-json-types` | M3 types |
+| 48 | `48-add-spill-manager-arrow-ipc` | M4 spilling |
+| 49 | `49-spill-aggregate-and-distinct` | M4 spilling |
+| 50 | `50-spill-order-by` | M4 spilling |
+| 51 | `51-spill-hash-join-build` | M4 spilling |
+| 94 | `94-add-node-and-rel-values` | M5 node and relationship values |
+| 66 | `66-add-with-clause` | M6 common operators |
+| 67 | `67-add-unwind` | M6 common operators |
+| 68 | `68-add-optional-match` | M6 common operators |
+| 69 | `69-add-union-and-cross-product` | M6 common operators |
+| 70 | `70-add-exists-and-count-subqueries` | M6 common operators |
+| 53 | `53-add-intersect` | M6 common operators |
+| 54 | `54-add-factorized-accumulate` | M6 common operators |
+| 95 | `95-add-recursive-extend-runtime` | M6 common operators |
+| 73 | `73-add-variable-length-paths` | M6 common operators |
+| 74 | `74-add-shortest-paths` | M6 common operators |
+| 84 | `84-add-remaining-string-functions` | M7 functions |
+| 96 | `96-add-temporal-functions` | M7 functions |
+| 82 | `82-add-table-functions` | M7 functions |
+| 56 | `56-migrate-semantic-oracle-tests` | M7 functions |
+| 52 | `52-justify-simd-kernels` | M8 optimization |
+| 57 | `57-publish-encoding-facts` | M8 optimization |
+| 58 | `58-evaluate-dictionary-predicates` | M8 optimization |
+| 59 | `59-select-kernel-flavors-per-batch` | M8 optimization |
+| 80 | `80-fuse-filters-into-scans` | M8 optimization |
+| 81 | `81-generate-hash-and-aggregate-stages` | M8 optimization |
 
-Parked (no change exists; reconsider only by maintainer decision): a JGraphT adapter over projected graphs (after changes 75–77 define CSR leasing), an Arrow Flight server, WAL replay implementation (depends on change 71's decision), writes, retargeting beyond `v0.21.1`, FTS and vector-index extensions, and concurrent reading of a database a native process is writing.
+Milestone gate: when change 84 is archived, all nine queries of the maintainer's `graph-benchmark` workload run through the change 90 runner. They need parameters (92), WITH (66), variable-length paths (73) and `lower()` (84).
+
+Deferred drafts (they keep their proposals but are not in the order table; only the maintainer reschedules them): `72-add-gds-frontier-framework` (the general algorithm framework; change 95 covers what paths need), `75-add-projected-graphs`, `76-add-pagerank-and-wcc`, `77-add-scc-kcore-louvain`, `85-add-graph-layout-and-tui-view`, `86-spike-valhalla-value-objects`.
+
+Parked (no change exists; reconsider only by maintainer decision): a JGraphT adapter over projected graphs (after the deferred changes 75–77 define CSR leasing), an Arrow Flight server, WAL replay implementation (depends on change 71's decision), writes, retargeting beyond `v0.22.1` (change 88), FTS and vector-index extensions, and concurrent reading of a database a native process is writing.
 
 ## Cross-cutting invariants
 

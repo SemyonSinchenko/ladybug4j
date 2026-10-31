@@ -2,6 +2,11 @@
 
 Depends on: 74-add-shortest-paths.
 
+Status: deferred. Not in the order table since the 2026-10-31 replan; the graph-algorithm
+layer, the graph layout view and the Valhalla spike wait for a maintainer decision. The
+`Depends on` line above reflects the pre-replan order and is re-set when the change is
+scheduled again.
+
 ## Why
 
 Upstream's algorithm extension runs on projected graphs (`CALL project_graph(...)`). Projections are the unit of algorithm input and must live under the memory manager.

@@ -1,6 +1,6 @@
 # Proposal
 
-Depends on: 55-add-in-memory-test-sources.
+Depends on: 82-add-table-functions.
 
 ## Why
 

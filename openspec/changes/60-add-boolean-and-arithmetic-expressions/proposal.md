@@ -1,6 +1,6 @@
 # Proposal
 
-Depends on: 59-select-kernel-flavors-per-batch.
+Depends on: 91-consolidate-per-type-value-operations.
 
 ## Why
 
@@ -13,13 +13,14 @@ Depends on: 59-select-kernel-flavors-per-batch.
   - `+ - * / %` with native overflow and division-by-zero behavior and error order,
     over the supported numeric types;
   - simple and searched `CASE`.
-- Generated coverage only where a change 55-style decision record shows a win.
-  Otherwise these remain scalar islands.
+- Scalar kernels only (change 89). A generated region that meets these expressions
+  falls back visibly.
+- `IS NULL`, which today is rejected while `IS NOT NULL` is supported.
 - Binder support levels in the contract table are updated.
 
 ## Non-goals
 
-New numeric types (changes 63–65).
+New numeric types (changes 63–65); generated coverage (change 52 and later).
 
 ## Capabilities
 
@@ -27,8 +28,9 @@ New numeric types (changes 63–65).
 None.
 
 ### Modified Capabilities
-- `expression/scalar-engine`, `binder/query-binding`, `codegen/query-specific-simd`.
+- `expression/scalar-engine`, `binder/query-binding`.
 
 ## Impact
 
-`function`, `expression`, `binder`, `codegen`.
+`function`, `expression`, `binder`. Support-matrix: OR, NOT, IS NULL, arithmetic and
+CASE move from PLACEHOLDER to IMPLEMENTED.

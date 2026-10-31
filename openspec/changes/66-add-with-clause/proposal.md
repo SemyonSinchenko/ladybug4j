@@ -1,6 +1,6 @@
 # Proposal
 
-Depends on: 65-add-decimal-and-int128, 35-1-mid-run-follow-ups.
+Depends on: 94-add-node-and-rel-values, 35-1-mid-run-follow-ups.
 
 ## Why
 

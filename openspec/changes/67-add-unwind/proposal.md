@@ -10,7 +10,7 @@ Depends on: 66-add-with-clause.
 
 - `UNWIND` of literal and parameter lists over the supported element types, with the
   native unwind operator.
-- `UNWIND` over list columns arrives with change 78.
+- `UNWIND` over list columns (change 78 lands first) and over list parameters (change 92).
 - **Tests:** empty lists, null lists, nested `WITH`.
 
 ## Non-goals

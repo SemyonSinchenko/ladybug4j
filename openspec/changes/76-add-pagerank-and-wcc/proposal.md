@@ -2,6 +2,11 @@
 
 Depends on: 75-add-projected-graphs.
 
+Status: deferred. Not in the order table since the 2026-10-31 replan; the graph-algorithm
+layer, the graph layout view and the Valhalla spike wait for a maintainer decision. The
+`Depends on` line above reflects the pre-replan order and is re-set when the change is
+scheduled again.
+
 ## Why
 
 PageRank and weakly connected components are the most-used algorithms of the upstream algorithm extension.

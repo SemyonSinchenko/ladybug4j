@@ -2,6 +2,11 @@
 
 Depends on: 85-add-graph-layout-and-tui-view.
 
+Status: deferred. Not in the order table since the 2026-10-31 replan; the graph-algorithm
+layer, the graph layout view and the Valhalla spike wait for a maintainer decision. The
+`Depends on` line above reflects the pre-replan order and is re-set when the change is
+scheduled again.
+
 ## Why
 
 Valhalla value classes (JEP 401) are not part of JDK 25. They were integrated into

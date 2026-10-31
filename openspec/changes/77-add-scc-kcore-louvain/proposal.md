@@ -2,6 +2,11 @@
 
 Depends on: 76-add-pagerank-and-wcc.
 
+Status: deferred. Not in the order table since the 2026-10-31 replan; the graph-algorithm
+layer, the graph layout view and the Valhalla spike wait for a maintainer decision. The
+`Depends on` line above reflects the pre-replan order and is re-set when the change is
+scheduled again.
+
 ## Why
 
 Strongly connected components, k-core, and Louvain complete the upstream algorithm set commonly used.

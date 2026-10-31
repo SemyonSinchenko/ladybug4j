@@ -2,6 +2,11 @@
 
 Depends on: 71-decide-wal-replay.
 
+Status: deferred. Not in the order table since the 2026-10-31 replan; the graph-algorithm
+layer, the graph layout view and the Valhalla spike wait for a maintainer decision. The
+`Depends on` line above reflects the pre-replan order and is re-set when the change is
+scheduled again.
+
 ## Why
 
 Native variable-length paths, shortest paths, and the graph algorithms all run on one

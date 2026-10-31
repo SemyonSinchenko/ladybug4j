@@ -1,6 +1,6 @@
 # Proposal
 
-Depends on: 47-add-ldbc-sf01-dataset-and-profiles.
+Depends on: 83-add-blob-uuid-and-json-types.
 
 ## Why
 
@@ -9,8 +9,8 @@ Execution buffers are Arrow-owned and in the Arrow physical layout, and operator
 state is off-heap SoA by contract. Arrow IPC is therefore a ready-made spill format:
 no object serializer, and one reader/writer pair for every operator.
 
-Upstream `v0.21.1` spills only bulk-load node groups, so operator spilling is a
-disclosed Ladybug4j addition.
+Upstream spills only bulk-load node groups (verified at `v0.21.1`; recheck at `v0.22.1`),
+so operator spilling is a disclosed Ladybug4j addition.
 
 ## What Changes
 

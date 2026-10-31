@@ -1,6 +1,6 @@
 # Proposal
 
-Depends on: 77-add-scc-kcore-louvain.
+Depends on: 93-add-nested-value-vectors.
 
 ## Why
 
@@ -11,11 +11,11 @@ Nested types appear throughout real schemas and results. LIST and ARRAY need off
 - For LIST and ARRAY:
   - native decode (child columns, offsets, validity), with offsets validated as
     monotonic and in-range;
-  - nested `ValueVector` support without a second hierarchy;
+  - on the nested `ValueVector` forms of change 93 (no second hierarchy);
   - binding and functions;
   - Arrow export mapping;
   - key encoding where native allows comparison.
-- List functions, list comprehension where native supports it, and `UNWIND` over list columns (extends change 67).
+- List functions, list comprehension where native supports it. `UNWIND` arrives with change 67.
 - Update the contract `Types` table support levels (maintainer-approved), and extend
   every exhaustive switch.
 - **Tests:** empty, null and nested-null values; deep nesting; sliced vectors;
