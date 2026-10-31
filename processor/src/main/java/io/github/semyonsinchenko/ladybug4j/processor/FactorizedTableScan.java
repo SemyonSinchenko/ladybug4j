@@ -112,6 +112,9 @@ public final class FactorizedTableScan implements PhysicalOperator {
       @Override
       boolean next() {
         worker.checkCancelled(operatorId);
+        if (completedEarly()) {
+          return false;
+        }
         int range = ranges.next();
         if (range < 0) {
           worker.morsels().sourceExhausted();

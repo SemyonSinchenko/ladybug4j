@@ -24,7 +24,11 @@ import java.util.OptionalLong;
  * it. Its optional cap ({@code skip + limit} of a pushed-down limit) ends a worker's pull after the
  * batch at which its directory holds at least that many entries since its last reset, as native
  * {@code HashAggregate::executeInternal} checks its worker-local table: every such entry is a
- * distinct key, and the limit operator above still selects the rows.
+ * distinct key, and the limit operator above still selects the rows. That worker also completes the
+ * pipeline early at the sink's index ({@link WorkerContext#completeAt}), so every other worker
+ * stops pulling its input at its next batch or morsel and then combines as usual: the stopping
+ * worker's entries alone are {@code cap} distinct groups that survive the merge. Native stops only
+ * the worker that reaches its cap.
  *
  * <p>Lifetime: immutable prototype ({@code IMMUTABLE_PLAN}); the tables are the execution's shared
  * state of this operator, partitions are worker-local until combined.
@@ -320,6 +324,9 @@ final class HashAggregate implements PhysicalOperator {
           profile.add(QueryProfile.Metric.BATCHES, id, 1);
           if (partitions.entriesSinceReset() >= cap) {
             profile.add(QueryProfile.Metric.AGGREGATE_LIMIT_STOPS, id, 1);
+            if (worker.completeAt(worker.pipeline().operators().size() - 1)) {
+              profile.add(QueryProfile.Metric.EARLY_COMPLETIONS, id, 1);
+            }
             break;
           }
         }

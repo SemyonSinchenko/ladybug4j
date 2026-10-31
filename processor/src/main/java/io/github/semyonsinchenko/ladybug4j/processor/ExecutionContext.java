@@ -9,7 +9,8 @@ import java.util.concurrent.atomic.AtomicReference;
 /**
  * The state of one execution of a physical plan: the read-only transaction whose snapshot every
  * scan uses, the query memory governor and scope, the shared operator states indexed by operator
- * ID, the first error, the cancellation flag, and the profile.
+ * ID, the first error, the cancellation flag, one early-completion cell per pipeline, and the
+ * profile.
  *
  * <p>Native counterpart: {@code ExecutionContext} of {@code src/include/processor} together with
  * the client context's interrupt flag. {@link #cancel()} may be called from any thread, for example
@@ -39,6 +40,7 @@ public final class ExecutionContext {
   private volatile ResultHolder results;
   private ResultHandOff<?> handOff;
   private OperatorSharedState[] sharedStates;
+  private PipelineCompletion[] completions;
   private PhysicalPlan plan;
   private QueryProfile profile;
   private long deadlineNanos;
@@ -232,12 +234,24 @@ public final class ExecutionContext {
     this.plan = plan;
     this.results = results;
     sharedStates = new OperatorSharedState[plan.operatorCount()];
+    completions = new PipelineCompletion[plan.pipelines().size()];
+    for (int i = 0; i < completions.length; i++) {
+      completions[i] = new PipelineCompletion();
+    }
     profile = new QueryProfile(plan.operatorCount(), plan.pipelines().size());
     for (var region : stageBindings.reports().entrySet()) {
       profile.recordRegion(
           region.getKey(), region.getValue().status(), region.getValue().compileNanos());
     }
     deadlineNanos = System.nanoTime() + options.queryTimeout().toNanos();
+  }
+
+  /**
+   * The early-completion cell of pipeline {@code pipelineId}; created when the execution starts, so
+   * workers see it through the scheduler's happens-before edges.
+   */
+  PipelineCompletion completion(int pipelineId) {
+    return completions[pipelineId];
   }
 
   /** The semi maskers targeting operator {@code operatorId}, in plan order. */

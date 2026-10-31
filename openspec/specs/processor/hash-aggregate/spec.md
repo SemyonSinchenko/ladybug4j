@@ -160,7 +160,7 @@ A distinct SHALL execute as a hash aggregate with the distinct keys and no aggre
 - **THEN** all results are equal as multisets, and each holds every distinct combination once
 
 ### Requirement: Distinct limit cap
-A distinct whose plan records a skip and a limit SHALL be capped at `skip + limit` groups. A limit of 0 SHALL record no cap, as in native `mapDistinct`. A worker SHALL stop pulling its input after the batch at which its directory holds at least the cap of distinct entries since its last reset. The stopped worker SHALL combine its partitions and close its pipeline state, and the other workers SHALL continue.
+A distinct whose plan records a skip and a limit SHALL be capped at `skip + limit` groups. A limit of 0 SHALL record no cap, as in native `mapDistinct`. A worker SHALL stop pulling its input after the batch at which its directory holds at least the cap of distinct entries since its last reset. That stop SHALL complete the pipeline early: the other workers SHALL stop pulling their input at their next batch or morsel. Every worker SHALL combine its partitions and close its pipeline state.
 
 #### Scenario: Capped result is a valid limit
 - **WHEN** `RETURN DISTINCT p.firstName SKIP 2 LIMIT 3` runs over more than five distinct names, with 1 and with 4 workers
@@ -169,6 +169,10 @@ A distinct whose plan records a skip and a limit SHALL be capped at `skip + limi
 #### Scenario: Early stop reads less input
 - **WHEN** a capped distinct with cap 1 runs with one worker over an input of many morsels
 - **THEN** the worker stops after its first batch, the distinct's input rows are fewer than the input's rows, and the worker reports one early stop
+
+#### Scenario: Cap stops every worker
+- **WHEN** a capped distinct with cap 1 runs with 4 workers over an input of many morsels
+- **THEN** the source claims fewer morsels than the input has, at least one worker reports an early stop at the cap, the distinct reports one early completion of its pipeline, and the result holds 1 row
 
 #### Scenario: Fewer distinct values than the cap
 - **WHEN** a capped distinct runs over an input with fewer distinct values than its cap

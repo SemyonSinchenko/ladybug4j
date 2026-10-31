@@ -9,8 +9,8 @@ import java.util.List;
 
 /**
  * The state of one worker of one task: its {@code WORKER} memory scope, its result set (one chunk
- * per factorization group of the pipeline's descriptor, reused for every batch of the task), and
- * its profile counters, and its morsel boundary hook.
+ * per factorization group of the pipeline's descriptor, reused for every batch of the task), its
+ * profile counters, its morsel boundary hook, and its pipeline's early-completion cell.
  *
  * <p>Native counterpart: the per-thread {@code ResultSet} and operator copy of {@code
  * ProcessorTask::run} ({@code src/processor/processor_task.cpp}).
@@ -28,6 +28,7 @@ public final class WorkerContext {
   private final List<DataChunk> chunks;
   private final OperatorProfile profile;
   private final MorselTracker morsels;
+  private final PipelineCompletion completion;
 
   WorkerContext(
       ExecutionContext execution,
@@ -45,6 +46,7 @@ public final class WorkerContext {
     this.chunks = new ArrayList<>(chunks);
     this.profile = profile;
     this.morsels = MorselTracker.forWorker(execution, pipeline, workerIndex, profile);
+    this.completion = execution.completion(pipeline.id());
   }
 
   /**
@@ -57,6 +59,24 @@ public final class WorkerContext {
     if (execution.isCancelled()) {
       throw QueryExecutionException.cancelled(operatorId, pipeline.id());
     }
+  }
+
+  /**
+   * Whether the operator at pipeline index {@code pipelineIndex} must stop pulling its input
+   * because an operator at that index or above completed the pipeline early: one volatile read,
+   * once per {@code getNextTuple} and once per morsel.
+   */
+  boolean completedAt(int pipelineIndex) {
+    return pipelineIndex <= completion.completedThrough();
+  }
+
+  /**
+   * Completes this worker's pipeline early at pipeline index {@code pipelineIndex}: every worker
+   * stops pulling input at and below it at its next batch or morsel. Returns whether this call
+   * raised the completed index, at most once per execution and index.
+   */
+  boolean completeAt(int pipelineIndex) {
+    return completion.completeThrough(pipelineIndex);
   }
 
   /** The execution this worker belongs to. */

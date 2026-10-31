@@ -46,6 +46,16 @@ public final class Pipeline {
     return operators;
   }
 
+  /** The index of operator {@code operatorId} in {@link #operators()}: 0 for the source. */
+  int indexOf(int operatorId) {
+    for (int i = 0; i < operators.size(); i++) {
+      if (operators.get(i).id() == operatorId) {
+        return i;
+      }
+    }
+    throw new IllegalStateException("operator " + operatorId + " is not in pipeline " + id);
+  }
+
   /** The pipeline's source. */
   public PhysicalOperator source() {
     return operators.getFirst();

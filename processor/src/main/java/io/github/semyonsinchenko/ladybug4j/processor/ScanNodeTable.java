@@ -177,6 +177,10 @@ public final class ScanNodeTable implements PhysicalOperator {
           return true;
         }
         worker.checkCancelled(operatorId);
+        if (completedEarly()) {
+          current = null;
+          return false;
+        }
         int morsel = morsels.next();
         if (morsel < 0) {
           current = null;

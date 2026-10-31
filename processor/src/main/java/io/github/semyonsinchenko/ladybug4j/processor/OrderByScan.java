@@ -208,6 +208,9 @@ final class OrderByScan implements PhysicalOperator {
         return false;
       }
       if (runs == null) {
+        if (completedEarly()) {
+          return false;
+        }
         open();
       }
       closePending();

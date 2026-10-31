@@ -7,9 +7,14 @@ import java.util.concurrent.atomic.AtomicLong;
 /**
  * The limit: native {@code Limit} ({@code src/processor/operator/limit.cpp}). Workers share one
  * counter with one {@code getAndAdd} of the batch's tuple count per batch; the overshooting batch
- * keeps only its first positions, and a worker whose batch starts at or past the limit stops. Only
- * that worker stops, as in native; the shared counter still makes the total exactly the limit, or
- * the input count if smaller.
+ * keeps only its first positions, and a worker whose batch starts at or past the limit stops. The
+ * shared counter makes the total exactly the limit, or the input count if smaller.
+ *
+ * <p>The batch that reaches the limit, or starts past it, completes the pipeline early at this
+ * operator's index ({@link WorkerContext#completeAt}): every worker stops pulling input at and
+ * below the limit at its next batch or morsel, while operators above it drain the batch in
+ * progress. Native stops only the worker that sees the limit; this execution-only divergence
+ * changes which input is read, never the result count.
  *
  * <p>Lifetime: immutable prototype ({@code IMMUTABLE_PLAN}); the counter is per execution.
  */
@@ -65,6 +70,9 @@ public final class Limit implements PhysicalOperator {
         }
         long available = SelectionEdits.tupleCount(chunks, scope, resultSet.multiplicity());
         long before = counter.getAndAdd(available);
+        if (before + available >= limit && worker.completeAt(pipelineIndex)) {
+          profile.add(QueryProfile.Metric.EARLY_COMPLETIONS, operatorId, 1);
+        }
         if (before + available > limit) {
           long keep = limit - before;
           if (keep <= 0) {

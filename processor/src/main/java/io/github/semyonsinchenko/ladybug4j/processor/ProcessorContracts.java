@@ -168,7 +168,9 @@ public final class ProcessorContracts {
           "LBJ-processor-task",
           Set.of(StateOwnership.WORKER_LOCAL),
           "one pipeline execution: shared states, bounded workers, first-error cancellation,"
-              + " bounded joins, finalize once after every combine");
+              + " bounded joins, finalize once after every combine; early completion by a limit"
+              + " or a distinct cap is not a failure: workers end normally, combine, and the"
+              + " pipeline finalizes once");
 
   /** TaskScheduler. */
   public static final SupportEntry TASK_SCHEDULER =
@@ -270,7 +272,8 @@ public final class ProcessorContracts {
           "per-operator times, rows, morsels, expansions, flattened rows, storage bytes, copies,"
               + " index mode, scalar/SIMD rows, generated-region vector, scalar-selected, island,"
               + " and string-path rows, region code generation status and compile time,"
-              + " cancellation checks; per-pipeline wall and CPU time and memory high-water");
+              + " cancellation checks, early completions and early-completion stops;"
+              + " per-pipeline wall and CPU time and memory high-water");
 
   /** ResultBatch. */
   public static final SupportEntry RESULT_BATCH =
@@ -444,7 +447,9 @@ public final class ProcessorContracts {
           "LBJ-processor-limit",
           Set.of(StateOwnership.IMMUTABLE_PLAN),
           "shared atomic counter with an exact total across workers and in-place truncation of the"
-              + " overshooting batch");
+              + " overshooting batch; a satisfied limit completes its pipeline's input for every"
+              + " worker at the next batch or morsel, while operators above it drain (native"
+              + " stops only the worker that sees the limit: an execution-only divergence)");
 
   /** MultiplicityReducer. */
   public static final SupportEntry MULTIPLICITY_REDUCER =
@@ -570,10 +575,10 @@ public final class ProcessorContracts {
               + " distinct keys and no aggregates; keys of the QUERY types, single or multi-column,"
               + " with null equal to null; multiplicity ignored over factorized input; a"
               + " pushed-down SKIP/LIMIT caps each worker at skip + limit distinct entries since"
-              + " its directory's last reset, after which that worker stops pulling its input and"
-              + " the limit above selects the rows; limit 0 records no cap; no global early stop"
-              + " across workers; memory denial fails with LBJ-processor-memory-limit; no"
-              + " spilling");
+              + " its directory's last reset, after which that worker completes the pipeline and"
+              + " every worker stops pulling its input at its next batch or morsel, and the limit"
+              + " above selects the rows; limit 0 records no cap; memory denial fails with"
+              + " LBJ-processor-memory-limit; no spilling");
 
   /**
    * Order-by: native OrderBy, OrderByMerge, and OrderByScan, or TopK and TopKScan, as one sink and

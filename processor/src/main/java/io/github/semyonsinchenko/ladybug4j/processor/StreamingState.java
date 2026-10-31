@@ -2,24 +2,31 @@ package io.github.semyonsinchenko.ladybug4j.processor;
 
 /**
  * The common {@code getNextTuple} wrapper of every non-sink operator instance: one cancellation
- * check, the inclusive wall time, and the batch count, as native {@code
+ * check, one early-completion check, the inclusive wall time, and the batch count, as native {@code
  * PhysicalOperator::getNextTuple} wraps {@code getNextTuplesInternal}. Everything is per batch.
+ * Cancellation keeps priority over early completion; a completed operator returns {@code false}
+ * without pulling its input, like natural exhaustion.
  */
 abstract class StreamingState implements OperatorLocalState {
 
   final int operatorId;
   final WorkerContext worker;
   final OperatorProfile profile;
+  final int pipelineIndex;
 
   StreamingState(int operatorId, WorkerContext worker) {
     this.operatorId = operatorId;
     this.worker = worker;
     this.profile = worker.profile();
+    this.pipelineIndex = worker.pipeline().indexOf(operatorId);
   }
 
   @Override
   public final boolean getNextTuple() {
     worker.checkCancelled(operatorId);
+    if (completedEarly()) {
+      return false;
+    }
     long start = System.nanoTime();
     boolean produced;
     try {
@@ -35,6 +42,18 @@ abstract class StreamingState implements OperatorLocalState {
       profile.add(QueryProfile.Metric.BATCHES, operatorId, 1);
     }
     return produced;
+  }
+
+  /**
+   * Whether the pipeline completed early at or above this operator; counts the worker's stop. Also
+   * called by sources before each morsel claim inside {@link #next()}.
+   */
+  final boolean completedEarly() {
+    if (worker.completedAt(pipelineIndex)) {
+      profile.add(QueryProfile.Metric.EARLY_COMPLETION_STOPS, operatorId, 1);
+      return true;
+    }
+    return false;
   }
 
   /** Native {@code getNextTuplesInternal}: the next non-empty batch, or {@code false}. */

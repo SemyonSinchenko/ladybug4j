@@ -195,6 +195,9 @@ final class HashAggregateScan implements PhysicalOperator {
     boolean next() {
       while (true) {
         if (partition < 0) {
+          if (completedEarly()) {
+            return false;
+          }
           int p = partitions.next();
           if (p < 0) {
             worker.morsels().sourceExhausted();

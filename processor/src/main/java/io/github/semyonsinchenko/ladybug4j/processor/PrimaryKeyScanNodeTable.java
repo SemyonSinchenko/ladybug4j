@@ -175,6 +175,9 @@ public final class PrimaryKeyScanNodeTable implements PhysicalOperator {
     }
 
     private boolean lookupAndEmit() {
+      if (completedEarly()) {
+        return false;
+      }
       if (!morsel.claim()) {
         worker.morsels().sourceExhausted();
         return false;

@@ -132,7 +132,18 @@ public final class QueryProfile {
      */
     FINGERPRINT_VALIDATIONS,
     /** Validations that found the database file changed since open; under the root collector. */
-    FINGERPRINT_MISMATCHES
+    FINGERPRINT_MISMATCHES,
+    /**
+     * Early completions of the operator's pipeline: a limit that passed its last row, or a capped
+     * distinct sink that reached its cap. At most one per operator and execution, under the
+     * completing operator; separate from cancellation.
+     */
+    EARLY_COMPLETIONS,
+    /**
+     * Worker stops caused by observing an early completion of the pipeline, under the operator that
+     * observed it before pulling its input or claiming a morsel; at most one per worker.
+     */
+    EARLY_COMPLETION_STOPS
   }
 
   private static final int METRICS = Metric.values().length;

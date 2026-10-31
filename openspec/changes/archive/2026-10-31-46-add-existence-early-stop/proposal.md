@@ -33,7 +33,15 @@ None.
 
 ### Modified Capabilities
 - `processor/pipeline-runtime`: global early completion.
+- `processor/hash-aggregate`: a distinct that reaches its cap completes its pipeline for every
+  worker, replacing "the other workers continue".
 
 ## Impact
 
 `processor` scheduler and sinks.
+
+Support-matrix delta, all entries stay `IMPLEMENTED` with a new scope text:
+- `Limit`: a satisfied limit completes its pipeline's input for every worker.
+- `Distinct`: "no global early stop across workers" becomes a global stop at the cap.
+- `Task`: early completion is not a failure, and finalize still runs.
+- `QueryProfile`: early-completion counters.

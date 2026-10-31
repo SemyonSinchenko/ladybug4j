@@ -12,9 +12,12 @@ import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryLimitExceededException;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
+import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
 import io.github.semyonsinchenko.ladybug4j.main.binder.BinderFixtures;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperatorType;
+import io.github.semyonsinchenko.ladybug4j.processor.ExecutionContext;
 import io.github.semyonsinchenko.ladybug4j.processor.ExecutionOptions;
 import io.github.semyonsinchenko.ladybug4j.processor.OperatorLocalState;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalOperator;
@@ -22,7 +25,12 @@ import io.github.semyonsinchenko.ladybug4j.processor.PhysicalOperatorType;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalPlan;
 import io.github.semyonsinchenko.ladybug4j.processor.QueryExecutionException;
 import io.github.semyonsinchenko.ladybug4j.processor.QueryProfile;
+import io.github.semyonsinchenko.ladybug4j.processor.ResultBatch;
+import io.github.semyonsinchenko.ladybug4j.processor.ResultBatches;
+import io.github.semyonsinchenko.ladybug4j.processor.ResultStream;
+import io.github.semyonsinchenko.ladybug4j.processor.TaskScheduler;
 import io.github.semyonsinchenko.ladybug4j.storage.NodeTable;
+import io.github.semyonsinchenko.ladybug4j.transaction.ReadOnlyTransaction;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -415,6 +423,10 @@ class PipelineExecutionTest {
           QueryProfile profile = run.profile();
           long stops = profile.get(QueryProfile.Metric.AGGREGATE_LIMIT_STOPS, sink);
           assertTrue(stops >= 1 && stops <= threads, label + ": " + stops + " stops");
+          assertEquals(
+              1,
+              profile.get(QueryProfile.Metric.EARLY_COMPLETIONS, sink),
+              label + ": the cap completes the pipeline once");
           assertTrue(profile.get(QueryProfile.Metric.AGGREGATE_INPUT_ROWS, sink) < 250, label);
           assertEquals(0, governor.outstandingBytes(), label + ": governor bytes");
           MemoryMetrics.Snapshot balances = governor.metrics().snapshot();
@@ -423,6 +435,167 @@ class PipelineExecutionTest {
           assertEquals(1, fixture.file.outstandingLeases(), "only the page cache's lease is left");
           assertEquals(0, fixture.pageCache.status().outstandingPins(), label + ": page pins");
         }
+      }
+    }
+  }
+
+  /**
+   * Change 46 task 4.1: an existence check {@code COUNT(*) > 0} maps to {@code LIMIT 1} below the
+   * simple aggregate and returns the same Boolean with any worker count. A match completes the
+   * pipeline early once; no match reads the whole input, counts no completion, and still returns
+   * one row {@code false}. Either way the aggregate finalizes once into exactly one row.
+   */
+  @Test
+  void anExistenceCheckReturnsTheSameBooleanWithAndWithoutAMatch() {
+    try (PipelineFixture fixture = PipelineFixture.benchmark()) {
+      for (boolean matches : new boolean[] {true, false}) {
+        String name = matches ? "First000" : "NoSuchName";
+        String query = "MATCH (p:Person) WHERE p.firstName = '" + name + "' RETURN COUNT(*) > 0";
+        PhysicalPlan plan = fixture.map(query);
+        PhysicalOperator aggregate = first(plan, PhysicalOperatorType.AGGREGATE);
+        PhysicalOperator limit = first(plan, PhysicalOperatorType.LIMIT);
+        assertEquals(limit, aggregate.children().getFirst(), plan.explain());
+        assertTrue(plan.explain().contains("LIMIT limit=1"), plan.explain());
+        for (int threads : new int[] {1, 4}) {
+          for (int round = 0; round < 5; round++) {
+            String label = query + " with " + threads + " workers, round " + round;
+            MemoryGovernor governor = new MemoryGovernor(1L << 30, new MemoryMetrics());
+            PipelineFixture.Run run =
+                fixture.execute(plan, ExecutionOptions.withThreads(threads), governor);
+            assertEquals(List.of(List.of(matches)), run.rows(), label);
+            QueryProfile profile = run.profile();
+            assertEquals(
+                matches ? 1 : 0,
+                profile.get(QueryProfile.Metric.EARLY_COMPLETIONS, limit.id()),
+                label);
+            if (!matches) {
+              assertEquals(0, profile.total(QueryProfile.Metric.EARLY_COMPLETIONS), label);
+              assertEquals(0, profile.total(QueryProfile.Metric.EARLY_COMPLETION_STOPS), label);
+            }
+            assertEquals(0, governor.outstandingBytes(), label + ": governor bytes");
+            assertEquals(0, fixture.pageCache.status().outstandingPins(), label + ": page pins");
+          }
+        }
+      }
+    }
+  }
+
+  /**
+   * Change 46 task 4.3: a filter below a limit, as an existence check and as a plain {@code LIMIT},
+   * runs on generated stages with the scalar rows and early-completion counts.
+   */
+  @Test
+  void generatedFiltersBelowALimitCompleteLikeTheScalarPath() {
+    try (PipelineFixture fixture = PipelineFixture.open(nodeScanDatabase("scan-multi-group-db"))) {
+      for (String query :
+          List.of(
+              "MATCH (n:big) WHERE n.v > 1000 RETURN COUNT(*) > 0",
+              "MATCH (n:big) WHERE n.v < 0 RETURN COUNT(*) > 0",
+              "MATCH (n:big) WHERE n.v > 1000 RETURN n.id LIMIT 3")) {
+        PhysicalPlan plan = fixture.map(query);
+        int limit = first(plan, PhysicalOperatorType.LIMIT).id();
+        // Which rows a multi-worker LIMIT returns varies; an existence check's Boolean does not.
+        int[] workerCounts = query.contains("COUNT") ? new int[] {1, 4} : new int[] {1};
+        for (int threads : workerCounts) {
+          PipelineFixture.Run run = fixture.executeInAllModes(plan, threads);
+          boolean matches = !query.contains("< 0");
+          assertEquals(
+              matches ? 1 : 0,
+              run.profile().get(QueryProfile.Metric.EARLY_COMPLETIONS, limit),
+              query + " with " + threads + " workers");
+          if (query.contains("COUNT")) {
+            assertEquals(List.of(List.of(matches)), run.rows(), query);
+          } else {
+            assertEquals(3, run.rows().size(), query);
+          }
+        }
+        assertTrue(
+            fixture.codegenStatus.get(plan.explain()).containsValue("GENERATED"),
+            query + ": " + fixture.codegenStatus.get(plan.explain()));
+      }
+    }
+  }
+
+  /**
+   * Change 46 task 4.2: {@code LIMIT 1} over a multi-group scan with 4 workers completes its
+   * pipeline while other workers hold open storage ranges. Every governor byte, owner, lease, and
+   * page pin returns to its baseline, the query scope closes without a leak report, and the scan
+   * claims fewer morsels than the table has.
+   */
+  @Test
+  void aCompletedLimitReleasesEveryWorkersResources() {
+    try (PipelineFixture fixture = PipelineFixture.open(nodeScanDatabase("scan-multi-group-db"))) {
+      PhysicalPlan plan = fixture.map("MATCH (n:big) WHERE n.v >= 0 RETURN n.id LIMIT 1");
+      PhysicalPlan unlimited = fixture.map("MATCH (n:big) WHERE n.v >= 0 RETURN n.id");
+      int scan = first(plan, PhysicalOperatorType.SCAN_NODE_TABLE).id();
+      int limit = first(plan, PhysicalOperatorType.LIMIT).id();
+      long allMorsels =
+          fixture
+              .execute(unlimited, 4)
+              .profile()
+              .get(
+                  QueryProfile.Metric.MORSELS,
+                  first(unlimited, PhysicalOperatorType.SCAN_NODE_TABLE).id());
+      assertTrue(allMorsels > 4, "a multi-morsel scan: " + allMorsels);
+      for (int round = 0; round < 5; round++) {
+        MemoryGovernor governor = new MemoryGovernor(1L << 30, new MemoryMetrics());
+        PipelineFixture.Run run = fixture.execute(plan, ExecutionOptions.withThreads(4), governor);
+        assertEquals(1, run.rows().size());
+        QueryProfile profile = run.profile();
+        assertEquals(1, profile.get(QueryProfile.Metric.EARLY_COMPLETIONS, limit));
+        long stops = profile.total(QueryProfile.Metric.EARLY_COMPLETION_STOPS);
+        assertTrue(stops >= 1 && stops <= 4, stops + " stops");
+        assertTrue(
+            profile.get(QueryProfile.Metric.MORSELS, scan) < allMorsels,
+            profile.get(QueryProfile.Metric.MORSELS, scan) + " of " + allMorsels + " morsels");
+        assertEquals(0, governor.outstandingBytes(), "governor bytes");
+        MemoryMetrics.Snapshot balances = governor.metrics().snapshot();
+        assertEquals(0, balances.ownersOutstanding(), "owners");
+        assertEquals(0, balances.leasesOutstanding(), "leases");
+        assertEquals(1, fixture.file.outstandingLeases(), "only the page cache's lease is left");
+        assertEquals(0, fixture.pageCache.status().outstandingPins(), "page pins");
+      }
+    }
+  }
+
+  /**
+   * Change 46 task 4.2: a streamed root pipeline with {@code LIMIT 10} and 4 workers delivers
+   * exactly 10 rows through its {@link ResultStream} and then ends normally.
+   */
+  @Test
+  void aStreamedLimitEndsItsStreamNormally() {
+    try (PipelineFixture fixture = PipelineFixture.open(nodeScanDatabase("scan-multi-group-db"));
+        TaskScheduler scheduler = TaskScheduler.create(4)) {
+      PhysicalPlan plan = fixture.map("MATCH (n:big) RETURN n.id LIMIT 10");
+      int limit = first(plan, PhysicalOperatorType.LIMIT).id();
+      for (int round = 0; round < 5; round++) {
+        MemoryGovernor governor = new MemoryGovernor(1L << 30, new MemoryMetrics());
+        try (ReadOnlyTransaction transaction = ReadOnlyTransaction.open(fixture.file)) {
+          MemoryScope queryScope = MemoryScope.create("query", ScopeRole.QUERY);
+          ExecutionContext context =
+              ExecutionContext.create(
+                  transaction, governor, queryScope, ExecutionOptions.withThreads(4));
+          long rows = 0;
+          try (ResultBatches.Stream stream = ResultBatches.start(scheduler, plan, context)) {
+            while (true) {
+              try (ResultBatch batch = stream.stream().next()) {
+                if (batch == null) {
+                  break;
+                }
+                rows += batch.rowCount();
+              }
+            }
+            assertTrue(stream.stream().productionEnded());
+            assertTrue(stream.stream().productionSucceeded(), "the stream ended normally");
+            assertEquals(
+                1, stream.stream().profile().get(QueryProfile.Metric.EARLY_COMPLETIONS, limit));
+          } finally {
+            queryScope.close();
+          }
+          assertEquals(10, rows);
+        }
+        assertEquals(0, governor.outstandingBytes(), "governor bytes");
+        assertEquals(0, fixture.pageCache.status().outstandingPins(), "page pins");
       }
     }
   }

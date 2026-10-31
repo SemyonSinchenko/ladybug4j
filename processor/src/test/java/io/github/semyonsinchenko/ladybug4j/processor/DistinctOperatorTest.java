@@ -237,6 +237,26 @@ class DistinctOperatorTest {
   }
 
   @Test
+  void aCapStopsEveryWorker() {
+    Source source = strings(4_000, 10, 1000);
+    for (int round = 0; round < 3; round++) {
+      PhysicalPlan plan =
+          AggregateTestPlans.plan(
+              source, null, List.of(at(0, 0)), List.of(), skipLimit(0, 1), OptionalLong.of(1));
+      Outcome outcome = run(plan, 4);
+      QueryProfile profile = outcome.profile();
+      long stops = profile.get(QueryProfile.Metric.AGGREGATE_LIMIT_STOPS, SINK);
+      assertTrue(stops >= 1 && stops <= 4, "cap stops: " + stops);
+      assertEquals(1, profile.get(QueryProfile.Metric.EARLY_COMPLETIONS, SINK));
+      long batches = profile.get(QueryProfile.Metric.BATCHES, 0);
+      assertTrue(batches < 4_000, "the source produced " + batches + " of 4000 batches");
+      assertTrue(
+          profile.get(QueryProfile.Metric.AGGREGATE_INPUT_ROWS, SINK) < 40_000, "less input read");
+      assertEquals(1, outcome.rows().size(), outcome.rows().toString());
+    }
+  }
+
+  @Test
   void fewerDistinctValuesThanTheCapStopNoWorker() {
     Source source = strings(20, 50, 7);
     for (int threads : new int[] {1, 4}) {
@@ -492,6 +512,7 @@ class DistinctOperatorTest {
 
   private static PhysicalOperator stopThenCancel(
       int id, PhysicalOperator child, CountDownLatch stopped) {
+    CountDownLatch pulling = new CountDownLatch(1);
     return new PassThrough(
         id,
         child,
@@ -504,10 +525,14 @@ class DistinctOperatorTest {
               public void passed(WorkerContext worker) {
                 if (worker.chunk(0).rowCount() > 1) {
                   stopper = true;
+                  // The cap completes the pipeline for every worker, so the stopper reaches it
+                  // only once another worker holds a batch and keeps pulling.
+                  await(pulling, "no other worker pulled input");
                   return;
                 }
                 if (!stopper && !waited) {
                   waited = true;
+                  pulling.countDown();
                   try {
                     assertTrue(stopped.await(30, TimeUnit.SECONDS), "no worker stopped at the cap");
                   } catch (InterruptedException interrupted) {
@@ -525,6 +550,15 @@ class DistinctOperatorTest {
                 }
               }
             });
+  }
+
+  private static void await(CountDownLatch latch, String message) {
+    try {
+      assertTrue(latch.await(30, TimeUnit.SECONDS), message);
+    } catch (InterruptedException interrupted) {
+      Thread.currentThread().interrupt();
+      throw new IllegalStateException(interrupted);
+    }
   }
 
   /** A worker's hooks of a {@link PassThrough}: after each batch it passes, and at close. */

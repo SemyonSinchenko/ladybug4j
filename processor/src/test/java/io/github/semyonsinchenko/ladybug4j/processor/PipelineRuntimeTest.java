@@ -993,6 +993,241 @@ class PipelineRuntimeTest {
   }
 
   // ---------------------------------------------------------------------------------------------
+  // Early completion: a satisfied limit completes its pipeline for every worker.
+
+  private static final int MANY_MORSELS = 2_000;
+
+  /** Source, a filter keeping only the value 0 (row 0 of morsel 0), a limit, a counting sink. */
+  private static PhysicalPlan limitOverRareFilter(long limit, long pauseNanos) {
+    TestPlans.NumberSource source =
+        new TestPlans.NumberSource(0, MANY_MORSELS, 64, SelectionForm.ALL, 0, 1, pauseNanos, null);
+    Filter filter =
+        new Filter(
+            1,
+            source,
+            call("EQUALS", ref(LogicalTypeId.INT64, 0, 0), literal(LogicalTypeId.INT64, 0L)),
+            new int[] {0});
+    Limit cut = new Limit(2, filter, limit, new int[] {0}, 0);
+    TestPlans.CountingSink sink = new TestPlans.CountingSink(3, cut, new int[] {0}, true, null);
+    return TestPlans.plan(TestPlans.descriptor(1), source, filter, cut, sink);
+  }
+
+  private static long completionStops(PhysicalPlan plan, QueryProfile profile) {
+    return profile.pipelineTotal(plan, 0, QueryProfile.Metric.EARLY_COMPLETION_STOPS);
+  }
+
+  @ParameterizedTest
+  @ValueSource(ints = {1, 4})
+  @Timeout(60)
+  void aSatisfiedLimitStopsTheOtherWorkersEarly(int threads) {
+    for (int round = 0; round < 3; round++) {
+      MemoryGovernor local = new MemoryGovernor(1L << 30, new MemoryMetrics());
+      PhysicalPlan plan = limitOverRareFilter(1, TimeUnit.MICROSECONDS.toNanos(100));
+      ExecutionContext context;
+      ExecutionOptions options = ExecutionOptions.withThreads(threads);
+      try (TaskScheduler scheduler = TaskScheduler.create(threads);
+          MemoryScope scope = MemoryScope.create("test-query", ScopeRole.QUERY)) {
+        context = TestPlans.context(local, scope, options);
+        runAll(plan, context, scheduler);
+      }
+      assertBalanced(local);
+      TestPlans.CountingSink.Shared shared =
+          (TestPlans.CountingSink.Shared) context.sharedStates()[3];
+      assertEquals(1, shared.tuples.get());
+      assertEquals(List.of(0L), shared.values);
+      assertEquals(1, shared.finalizes.get(), "completion is a successful end");
+      assertEquals(null, context.firstError(), "no error, no cancellation");
+      assertFalse(context.isCancelled());
+      QueryProfile profile = context.profile();
+      long morsels = profile.get(QueryProfile.Metric.MORSELS, 0);
+      assertTrue(morsels < MANY_MORSELS, threads + " workers claimed " + morsels + " morsels");
+      // Counters match the stop.
+      assertEquals(1, profile.get(QueryProfile.Metric.EARLY_COMPLETIONS, 2));
+      assertEquals(1, profile.total(QueryProfile.Metric.EARLY_COMPLETIONS));
+      long stops = completionStops(plan, profile);
+      assertTrue(stops >= 1 && stops <= threads, "stops " + stops + " for " + threads);
+    }
+  }
+
+  @ParameterizedTest
+  @ValueSource(ints = {1, 4})
+  void aLimitLargerThanItsInputCountsNoCompletion(int threads) {
+    PhysicalPlan plan = limitOverRareFilter(10, 0);
+    ExecutionContext context = run(plan, threads);
+    TestPlans.CountingSink.Shared shared =
+        (TestPlans.CountingSink.Shared) context.sharedStates()[3];
+    assertEquals(1, shared.tuples.get());
+    QueryProfile profile = context.profile();
+    assertEquals(MANY_MORSELS, profile.get(QueryProfile.Metric.MORSELS, 0));
+    assertEquals(0, profile.total(QueryProfile.Metric.EARLY_COMPLETIONS));
+    assertEquals(0, profile.total(QueryProfile.Metric.EARLY_COMPLETION_STOPS));
+
+    // No completion without a limit.
+    TestPlans.NumberSource source = TestPlans.NumberSource.of(0, 40, 64, SelectionForm.ALL);
+    TestPlans.CountingSink sink = new TestPlans.CountingSink(1, source, new int[] {0}, false, null);
+    QueryProfile unlimited =
+        run(TestPlans.plan(TestPlans.descriptor(1), source, sink), threads).profile();
+    assertEquals(0, unlimited.total(QueryProfile.Metric.EARLY_COMPLETIONS));
+    assertEquals(0, unlimited.total(QueryProfile.Metric.EARLY_COMPLETION_STOPS));
+  }
+
+  /**
+   * Source (50 batches of 100) → limit 150 → flatten → upper limit → counting sink. The flatten
+   * turns the limit's truncated last batch into 50 one-row batches, all above the lower limit.
+   */
+  private static PhysicalPlan limitThenFlatten(long upperLimit) {
+    TestPlans.NumberSource source =
+        new TestPlans.NumberSource(
+            0, 50, 100, SelectionForm.ALL, 0, 1, TimeUnit.MICROSECONDS.toNanos(50), null);
+    Limit lower = new Limit(1, source, 150, new int[] {0}, 0);
+    Flatten flatten = new Flatten(2, lower, 0, new int[] {0});
+    Limit upper = new Limit(3, flatten, upperLimit, new int[] {0}, 0);
+    TestPlans.CountingSink sink = new TestPlans.CountingSink(4, upper, new int[] {0}, true, null);
+    return TestPlans.plan(TestPlans.descriptor(1), source, lower, flatten, upper, sink);
+  }
+
+  @ParameterizedTest
+  @ValueSource(ints = {1, 4})
+  void operatorsAboveACompletedLimitDrainItsLastBatch(int threads) {
+    PhysicalPlan plan = limitThenFlatten(10_000);
+    ExecutionContext context = run(plan, threads);
+    TestPlans.CountingSink.Shared shared =
+        (TestPlans.CountingSink.Shared) context.sharedStates()[4];
+    assertEquals(150, shared.tuples.get(), "every row of the truncated batch reached the sink");
+    assertEquals(150, shared.values.stream().distinct().count());
+    QueryProfile profile = context.profile();
+    assertEquals(150, profile.get(QueryProfile.Metric.FLATTENED_ROWS, 2));
+    // Lower limit leaves the upper one running.
+    assertEquals(1, profile.get(QueryProfile.Metric.EARLY_COMPLETIONS, 1));
+    assertEquals(0, profile.get(QueryProfile.Metric.EARLY_COMPLETIONS, 3));
+    assertEquals(0, profile.get(QueryProfile.Metric.EARLY_COMPLETION_STOPS, 2));
+    assertEquals(0, profile.get(QueryProfile.Metric.EARLY_COMPLETION_STOPS, 3));
+    assertTrue(profile.get(QueryProfile.Metric.MORSELS, 0) < 50, "the source stopped early");
+    if (threads == 1) {
+      List<Long> expected = new ArrayList<>();
+      for (long value = 0; value < 150; value++) {
+        expected.add(value);
+      }
+      assertEquals(expected, shared.values);
+    }
+  }
+
+  @ParameterizedTest
+  @ValueSource(ints = {1, 4})
+  void aSatisfiedUpperLimitStopsTheOperatorsBelowIt(int threads) {
+    PhysicalPlan plan = limitThenFlatten(20);
+    ExecutionContext context = run(plan, threads);
+    TestPlans.CountingSink.Shared shared =
+        (TestPlans.CountingSink.Shared) context.sharedStates()[4];
+    assertEquals(20, shared.tuples.get());
+    QueryProfile profile = context.profile();
+    assertEquals(1, profile.get(QueryProfile.Metric.EARLY_COMPLETIONS, 3));
+    assertTrue(profile.get(QueryProfile.Metric.FLATTENED_ROWS, 2) < 150, "the flatten stopped");
+    long stops = completionStops(plan, profile);
+    assertTrue(stops >= 1 && stops <= threads, "stops " + stops + " for " + threads);
+  }
+
+  @Test
+  void aSingleWorkerLimitIsDeterministicAndAPrefixOfTheUnlimitedPlan() {
+    List<List<Object>> unlimited = collect(limitedPlan(-1), ExecutionOptions.withThreads(1));
+    List<List<Object>> first = collect(limitedPlan(777), ExecutionOptions.withThreads(1));
+    List<List<Object>> second = collect(limitedPlan(777), ExecutionOptions.withThreads(1));
+    assertEquals(777, first.size());
+    assertEquals(first, second, "identical rows in identical order");
+    assertEquals(unlimited.subList(0, 777), first, "the first rows of the unlimited plan");
+  }
+
+  /** Source (50 batches of 100) → optional limit → result collector; no limit when negative. */
+  private static PhysicalPlan limitedPlan(long limit) {
+    TestPlans.NumberSource source = TestPlans.NumberSource.of(0, 50, 100, SelectionForm.ALL);
+    ResultSetDescriptor descriptor = TestPlans.descriptor(1);
+    if (limit < 0) {
+      ResultCollector sink =
+          collector(1, source, List.of(new DataPos(0, 0)), new int[] {0}, descriptor);
+      return TestPlans.plan(descriptor, source, sink);
+    }
+    Limit cut = new Limit(1, source, limit, new int[] {0}, 0);
+    ResultCollector sink = collector(2, cut, List.of(new DataPos(0, 0)), new int[] {0}, descriptor);
+    return TestPlans.plan(descriptor, source, cut, sink);
+  }
+
+  @ParameterizedTest
+  @ValueSource(ints = {1, 4})
+  @Timeout(60)
+  void aCancellationAfterCompletionIsTheExecutionsError(int threads) {
+    MemoryGovernor local = new MemoryGovernor(1L << 30, new MemoryMetrics());
+    TestPlans.NumberSource source = TestPlans.NumberSource.of(0, 400, 64, SelectionForm.ALL);
+    Limit cut = new Limit(1, source, 100, new int[] {0}, 0);
+    CancelAfterCompletion cancelling = new CancelAfterCompletion(2, cut, 1);
+    TestPlans.CountingSink sink =
+        new TestPlans.CountingSink(3, cancelling, new int[] {0}, false, null);
+    PhysicalPlan plan = TestPlans.plan(TestPlans.descriptor(1), source, cut, cancelling, sink);
+    ExecutionOptions options = ExecutionOptions.withThreads(threads);
+    try (TaskScheduler scheduler = TaskScheduler.create(threads);
+        MemoryScope scope = MemoryScope.create("test-query", ScopeRole.QUERY)) {
+      ExecutionContext context = TestPlans.context(local, scope, options);
+      QueryExecutionException failure =
+          assertThrows(QueryExecutionException.class, () -> runAll(plan, context, scheduler));
+      assertEquals(QueryExecutionException.CANCELLED, failure.diagnosticId());
+      assertEquals("LBJ-processor-execution-cancelled", failure.diagnosticId());
+      assertEquals(1, context.profile().get(QueryProfile.Metric.EARLY_COMPLETIONS, 1));
+    }
+    assertBalanced(local);
+  }
+
+  /**
+   * Passes batches through; the first time it sees its pipeline completed at {@code completedAt},
+   * it cancels the execution before handing on the batch in progress.
+   */
+  private static final class CancelAfterCompletion implements PhysicalOperator {
+    private final int id;
+    private final PhysicalOperator child;
+    private final int completedAt;
+
+    CancelAfterCompletion(int id, PhysicalOperator child, int completedAt) {
+      this.id = id;
+      this.child = child;
+      this.completedAt = completedAt;
+    }
+
+    @Override
+    public int id() {
+      return id;
+    }
+
+    @Override
+    public PhysicalOperatorType type() {
+      return PhysicalOperatorType.FILTER;
+    }
+
+    @Override
+    public List<PhysicalOperator> children() {
+      return List.of(child);
+    }
+
+    @Override
+    public OperatorLocalState createLocalState(WorkerContext worker, OperatorLocalState input) {
+      return new StreamingState(id, worker) {
+        @Override
+        boolean next() {
+          if (!input.getNextTuple()) {
+            return false;
+          }
+          if (worker.completedAt(completedAt)) {
+            worker.execution().cancel();
+          }
+          return true;
+        }
+      };
+    }
+
+    @Override
+    public String describe() {
+      return "cancels after completion";
+    }
+  }
+
+  // ---------------------------------------------------------------------------------------------
   // Steady-state allocation: per-batch heap bytes differenced between 50 and 450 batches.
 
   private long perBatchBytes(java.util.function.IntFunction<PhysicalPlan> plans) {
@@ -1112,5 +1347,24 @@ class PipelineRuntimeTest {
                   new TestPlans.CountingSink(3, limit, new int[] {0}, false, null));
             });
     assertTrue(limits <= 4 * budget, form + " skip/limit: " + limits + " bytes per batch");
+    // Steady-state limit allocation: the limit is reached only in the last batch, so every
+    // earlier batch reads the completion cell, and the last one completes the pipeline.
+    long completing =
+        perBatchBytes(
+            batches -> {
+              TestPlans.NumberSource source = TestPlans.NumberSource.of(0, batches, 512, form);
+              long selected = batches * source.selectedPerBatch();
+              Skip skip = new Skip(1, source, 100, new int[] {0}, 0);
+              Limit limit = new Limit(2, skip, selected - 101, new int[] {0}, 0);
+              return TestPlans.plan(
+                  TestPlans.descriptor(1),
+                  source,
+                  skip,
+                  limit,
+                  new TestPlans.CountingSink(3, limit, new int[] {0}, false, null));
+            });
+    assertTrue(
+        completing <= 4 * budget,
+        form + " completing skip/limit: " + completing + " bytes per batch");
   }
 }

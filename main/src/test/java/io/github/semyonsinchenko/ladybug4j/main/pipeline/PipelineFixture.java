@@ -251,9 +251,10 @@ public final class PipelineFixture implements AutoCloseable {
   /**
    * Executes {@code plan} on the scalar evaluators, with the vector internal-ID hash switched, with
    * eagerly generated stages, and in verification mode, and asserts that the generated runs return
-   * the scalar rows and the same per-operator output and selected row counts. Every region must be
-   * generated, evaluate no expression, or report a fallback for an ineligible node or shape; a
-   * compilation failure fails the test. Returns the scalar run.
+   * the scalar rows and the same per-operator output and selected row counts and early completions,
+   * and with one worker the same early-completion stops. Every region must be generated, evaluate
+   * no expression, or report a fallback for an ineligible node or shape; a compilation failure
+   * fails the test. Returns the scalar run.
    */
   public Run executeInAllModes(PhysicalPlan plan, int threads) {
     return executeInAllModes(plan, ExecutionOptions.withThreads(threads));
@@ -267,6 +268,19 @@ public final class PipelineFixture implements AutoCloseable {
     if (!sortedRows(scalar).equals(sortedRows(hashed))) {
       throw new AssertionError("the vector ID hash changed the result\n" + plan.explain());
     }
+    // Which worker observes an early completion, and so the stop count, varies with several
+    // workers; whether a limit completes does not.
+    List<QueryProfile.Metric> comparedMetrics =
+        options.maxThreads() == 1
+            ? List.of(
+                QueryProfile.Metric.OUTPUT_ROWS,
+                QueryProfile.Metric.SELECTED_ROWS,
+                QueryProfile.Metric.EARLY_COMPLETIONS,
+                QueryProfile.Metric.EARLY_COMPLETION_STOPS)
+            : List.of(
+                QueryProfile.Metric.OUTPUT_ROWS,
+                QueryProfile.Metric.SELECTED_ROWS,
+                QueryProfile.Metric.EARLY_COMPLETIONS);
     for (CodegenBackend backend : List.of(eager, verifying)) {
       StatementStages stages = backend.prepare(plan);
       Map<Integer, String> status = stages.regionStatus();
@@ -293,8 +307,7 @@ public final class PipelineFixture implements AutoCloseable {
             "generated rows differ from scalar\n" + plan.explain() + stages.explain());
       }
       for (int operator = 0; operator < plan.operatorCount(); operator++) {
-        for (QueryProfile.Metric metric :
-            List.of(QueryProfile.Metric.OUTPUT_ROWS, QueryProfile.Metric.SELECTED_ROWS)) {
+        for (QueryProfile.Metric metric : comparedMetrics) {
           long expected = scalar.profile().get(metric, operator);
           long actual = generated.profile().get(metric, operator);
           if (expected != actual) {
