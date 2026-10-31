@@ -6,10 +6,12 @@ import java.util.List;
 
 /**
  * The morsel boundary hook of one worker: sources call {@link #morselClaimed} for every morsel they
- * claim and {@link #sourceExhausted} once at the end. Each boundary closes the previous morsel and
- * commits one {@link MorselEvent} and one {@link OperatorMorselEvent} per pipeline operator, built
- * from the deltas of the worker's {@link OperatorProfile} and the morsel's {@link ScanMetrics}
- * against this tracker's scratch.
+ * claim and {@link #sourceExhausted} once at the end, and the task calls {@link #workerFinished}
+ * when the worker's run ends normally, which closes a morsel left open by a worker that stopped
+ * before its source was exhausted (a distinct cap or a limit). Each boundary closes the previous
+ * morsel and commits one {@link MorselEvent} and one {@link OperatorMorselEvent} per pipeline
+ * operator, built from the deltas of the worker's {@link OperatorProfile} and the morsel's {@link
+ * ScanMetrics} against this tracker's scratch.
  *
  * <p>The gate is decided once, when the worker starts: with no recording enabling the morsel
  * events, both calls return after one branch, with no field write, allocation, or shared access. A
@@ -107,6 +109,17 @@ final class MorselTracker {
   /** Closes the last morsel of the source, if any. */
   void sourceExhausted() {
     if (!enabled) {
+      return;
+    }
+    commitOpen();
+  }
+
+  /**
+   * Closes the open morsel of a worker whose run ended normally, if any: after {@link
+   * #sourceExhausted} it does nothing.
+   */
+  void workerFinished() {
+    if (!enabled || open == null) {
       return;
     }
     commitOpen();

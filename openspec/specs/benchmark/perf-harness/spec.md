@@ -93,6 +93,10 @@ Execution SHALL emit one JFR event per pipeline task, one per worker run of that
 - **WHEN** a scan–extend–result plan executes with several workers while a recording is active
 - **THEN** the number of morsel events equals the profile's morsel count for the source, and the per-operator output rows summed over morsel events equal the profile's output rows of each operator
 
+#### Scenario: Morsel events of an early stop
+- **WHEN** a plan whose workers stop before their source is exhausted, a distinct capped by a limit or a streaming pipeline below a `LIMIT`, executes with one and with several workers while a recording is active
+- **THEN** each worker's last claimed morsel has its morsel event and its per-operator events, and the morsel events still match the profile as in "Morsel events match the profile"
+
 #### Scenario: Event granularity
 - **WHEN** a plan executes while a recording is active
 - **THEN** no Ladybug4j event is emitted per row or per batch, and the event count is bounded by queries, phases, regions, pipelines, workers, and morsels times operators

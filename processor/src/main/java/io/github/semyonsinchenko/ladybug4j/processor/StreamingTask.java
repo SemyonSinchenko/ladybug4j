@@ -360,6 +360,7 @@ final class StreamingTask {
     private ResultSet resultSet;
     private final List<OperatorLocalState> instances = new ArrayList<>();
     private ResultCollector.RootSink sink;
+    private WorkerContext workerContext;
     private long cpuNanos;
     private boolean closed;
 
@@ -383,6 +384,9 @@ final class StreamingTask {
           }
           creating = pipeline.sink().id();
           parkRequested = !sink.run();
+          if (!parkRequested) {
+            workerContext.morsels().workerFinished();
+          }
         } catch (QueryExecutionException failure) {
           context.recordFailure(failure);
         } catch (RuntimeException | Error failure) {
@@ -465,6 +469,7 @@ final class StreamingTask {
         instances.add(instance);
       }
       sink = (ResultCollector.RootSink) instance;
+      workerContext = worker;
       return creating;
     }
 

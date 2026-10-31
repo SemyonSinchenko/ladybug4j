@@ -1371,6 +1371,14 @@ public final class HashTable implements OperatorSharedState {
       return resets;
     }
 
+    /**
+     * The entries {@link #findOrAppend} inserted since the directory's last reset: distinct keys,
+     * since equal keys share one entry until a reset.
+     */
+    long entriesSinceReset() {
+      return inserted;
+    }
+
     /** The entries {@link #findOrAppend} appended so far. */
     long appendedEntries() {
       return appended;

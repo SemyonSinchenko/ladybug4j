@@ -390,6 +390,43 @@ class PipelineExecutionTest {
     }
   }
 
+  /**
+   * Change 44 "Early stop releases its resources": a distinct capped at one group stops each worker
+   * after its first batch, over a node scan and over a CSR extend, with the scan morsel unfinished.
+   * The stopped workers end through the ordinary sink path: every page pin, lease, owner, and
+   * governor byte returns, and the query scope closes without a leak report.
+   */
+  @Test
+  void anEarlyStoppedDistinctReleasesItsInputsResources() {
+    try (PipelineFixture fixture = PipelineFixture.benchmark()) {
+      for (String query :
+          List.of(
+              "MATCH (p:Person) RETURN DISTINCT p.gender LIMIT 1",
+              "MATCH (a:Person)-[:knows]->(b:Person) RETURN DISTINCT a.gender, b.gender LIMIT 1")) {
+        PhysicalPlan plan = fixture.map(query);
+        int sink = first(plan, PhysicalOperatorType.AGGREGATE).id();
+        assertTrue(plan.explain().contains("distinctLimit=1"), plan.explain());
+        for (int threads : new int[] {1, 4}) {
+          String label = query + " with " + threads + " workers";
+          MemoryGovernor governor = new MemoryGovernor(1L << 30, new MemoryMetrics());
+          PipelineFixture.Run run =
+              fixture.execute(plan, ExecutionOptions.withThreads(threads), governor);
+          assertEquals(1, run.rows().size(), label);
+          QueryProfile profile = run.profile();
+          long stops = profile.get(QueryProfile.Metric.AGGREGATE_LIMIT_STOPS, sink);
+          assertTrue(stops >= 1 && stops <= threads, label + ": " + stops + " stops");
+          assertTrue(profile.get(QueryProfile.Metric.AGGREGATE_INPUT_ROWS, sink) < 250, label);
+          assertEquals(0, governor.outstandingBytes(), label + ": governor bytes");
+          MemoryMetrics.Snapshot balances = governor.metrics().snapshot();
+          assertEquals(0, balances.ownersOutstanding(), label + ": owners");
+          assertEquals(0, balances.leasesOutstanding(), label + ": leases");
+          assertEquals(1, fixture.file.outstandingLeases(), "only the page cache's lease is left");
+          assertEquals(0, fixture.pageCache.status().outstandingPins(), label + ": page pins");
+        }
+      }
+    }
+  }
+
   @Test
   void aResultStaysReadableAfterItsQueryScopeClosedUntilItIsClosed() {
     try (PipelineFixture fixture = PipelineFixture.open(csrDatabase())) {

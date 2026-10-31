@@ -1,22 +1,15 @@
 package io.github.semyonsinchenko.ladybug4j.processor;
 
-import io.github.semyonsinchenko.ladybug4j.common.support.Placeholder;
-import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
-
 /**
- * The located physical contract of a distinct: native distinct through {@code HashAggregate}
- * ({@code src/processor/map/map_distinct.cpp}). Implemented by stage 22. Until then the mapper
- * rejects a plan containing it with this contract's stable diagnostic, before a snapshot is
- * acquired, a buffer is allocated, or a task is scheduled.
+ * The located physical contract of a distinct ({@link ProcessorContracts#DISTINCT}): native {@code
+ * mapDistinct} through {@code createDistinctHashAggregate} ({@code
+ * src/processor/map/map_distinct.cpp}). The mapper builds the package-private {@link HashAggregate}
+ * over the distinct keys with no aggregates, capped by a pushed-down limit, and its {@link
+ * HashAggregateScan}.
  *
- * <p>Lifetime: no instances; mapping-time diagnostic only.
+ * <p>Lifetime: no instances.
  */
 public final class Distinct {
 
   private Distinct() {}
-
-  /** The stable unsupported-feature failure, with {@code detail} naming the plan operator. */
-  public static UnsupportedFeatureException reject(String detail) {
-    return Placeholder.fail(ProcessorContracts.DISTINCT, detail);
-  }
 }

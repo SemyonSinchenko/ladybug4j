@@ -100,7 +100,6 @@ _EXACT: dict[str, type[Ladybug4jError]] = {
     "LBJ-processor-accumulate-factorized": UnsupportedFeatureError,
     "LBJ-processor-count-rel-table": UnsupportedFeatureError,
     "LBJ-processor-cross-product": UnsupportedFeatureError,
-    "LBJ-processor-distinct": UnsupportedFeatureError,
     "LBJ-processor-intersect": UnsupportedFeatureError,
     "LBJ-processor-order-by": UnsupportedFeatureError,
     "LBJ-processor-secondary-index-scan": UnsupportedFeatureError,

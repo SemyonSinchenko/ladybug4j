@@ -112,6 +112,8 @@ public final class QueryProfile {
     AGGREGATE_MERGED,
     /** Groups an aggregate result source emitted. */
     AGGREGATE_GROUPS,
+    /** Workers of a capped distinct sink that stopped pulling their input at the cap. */
+    AGGREGATE_LIMIT_STOPS,
     /**
      * Checkpoint fingerprint validations of the execution: at snapshot acquisition, before each
      * published result batch, and before end-of-stream; under the root collector.

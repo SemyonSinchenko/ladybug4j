@@ -27,6 +27,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.OptionalLong;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.apache.arrow.memory.ArrowBuf;
 import org.apache.arrow.memory.BufferAllocator;
@@ -42,7 +43,7 @@ import org.junit.jupiter.api.Timeout;
  * Steady-state aggregate allocation and the Arrow shape of its state (change 43 task 5.3): the sink
  * and the result scan stay within the documented shell budget per batch, and a built partition's
  * key, hash, and state columns, {@code Utf8View} string state included, wrap as Arrow vectors
- * without a copy.
+ * without a copy. The capped distinct sink (change 44 task 4.3) stays within the same budget.
  */
 @Timeout(600)
 class AggregateAllocationTest {
@@ -113,12 +114,14 @@ class AggregateAllocationTest {
   /** One sink shape: the same batch repeated, so the long run adds no group and no value. */
   private void assertSinkBudget(
       String shape, List<ChunkSpec> chunks, Batch batch, List<DataPos> keys, List<Agg> aggregates) {
-    long[] measured =
-        perBatch(
-            counted(repeated(chunks, batch, 4), keys, aggregates),
-            counted(repeated(chunks, batch, 204), keys, aggregates),
-            1,
-            200);
+    assertSinkBudget(
+        shape,
+        counted(repeated(chunks, batch, 4), keys, aggregates),
+        counted(repeated(chunks, batch, 204), keys, aggregates));
+  }
+
+  private void assertSinkBudget(String shape, PhysicalPlan few, PhysicalPlan many) {
+    long[] measured = perBatch(few, many, 1, 200);
     long budget = 2 * OperatorLocalState.BATCH_SHELL_BUDGET_BYTES;
     assertTrue(
         measured[0] <= budget, shape + ": " + measured[0] + " bytes per batch, budget " + budget);
@@ -183,6 +186,46 @@ class AggregateAllocationTest {
             Agg.countStar(),
             Agg.of(AggregateKind.SUM, 0, 0, INT64),
             Agg.of(AggregateKind.MIN, 0, 1, STRING)));
+  }
+
+  /** A distinct capped above its distinct keys: the cap is checked after every batch. */
+  private void assertDistinctBudget(String shape, List<ChunkSpec> chunks, Batch batch) {
+    OptionalLong cap = OptionalLong.of(1000);
+    assertSinkBudget(
+        shape,
+        AggregateTestPlans.plan(
+            repeated(chunks, batch, 4),
+            null,
+            List.of(KEY),
+            List.of(),
+            JoinTestPlans.counting(),
+            cap),
+        AggregateTestPlans.plan(
+            repeated(chunks, batch, 204),
+            null,
+            List.of(KEY),
+            List.of(),
+            JoinTestPlans.counting(),
+            cap));
+  }
+
+  /**
+   * The distinct's shapes: one flat key tuple per batch, as {@code FlattenAll} gives, and unflat.
+   */
+  @Test
+  void theCappedDistinctSinkStaysWithinTheShellBudgetPerBatch() {
+    assertDistinctBudget(
+        "flat STRING distinct key",
+        List.of(ChunkSpec.flat(STRING)),
+        Batch.of(rows(i -> row("key-" + (i % 100) + "-with-a-long-tail"))).flatAt(5));
+    assertDistinctBudget(
+        "flat internal-ID distinct key",
+        List.of(ChunkSpec.flat(LogicalTypeId.INTERNAL_ID)),
+        Batch.of(rows(i -> row(new long[] {i % 2, i % 50}))).flatAt(7));
+    assertDistinctBudget(
+        "unflat STRING distinct key",
+        List.of(ChunkSpec.unflat(STRING)),
+        Batch.of(rows(i -> row("key-" + (i % 100)))));
   }
 
   /** The scan's heap bytes per extra emitted batch: nothing per group. */

@@ -20,6 +20,8 @@ import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.AfterAll;
@@ -36,8 +38,12 @@ import org.junit.jupiter.api.TestFactory;
  * the released {@code liblbug} v0.21.1 returned on the same database, rendered as the native value
  * printer renders it, {@code INT128} sums exactly and {@code DOUBLE} averages with six decimals.
  * The {@code agg-} queries (change 43) cover the runnable LDBC aggregate shapes and grouped,
- * ungrouped, {@code DISTINCT}, factorized, and empty-input aggregates. A query still needing an
- * intersect fails at prepare with that operator's diagnostic.
+ * ungrouped, {@code DISTINCT}, factorized, and empty-input aggregates. The {@code distinct-}
+ * queries (change 44) cover the LDBC distinct shapes and single-key, multi-key, null-key,
+ * factorized, over-aggregate, empty-input, and capped distincts; a capped entry names its uncapped
+ * entry and is compared by row count, pairwise-distinct rows, and inclusion in the uncapped entry's
+ * rows, since native's choice of rows under a limit without {@code ORDER BY} is not a contract. A
+ * query still needing an intersect fails at prepare with that operator's diagnostic.
  */
 class NativeOracleTest {
 
@@ -63,16 +69,62 @@ class NativeOracleTest {
         ((Map<String, Object>) manifest.get("oracle")).get("results");
   }
 
+  /** Every oracle entry by name, in manifest order. */
+  static Map<String, Map<String, Object>> byName() {
+    Map<String, Map<String, Object>> entries = new LinkedHashMap<>();
+    for (Map<String, Object> result : results()) {
+      entries.put((String) result.get("name"), result);
+    }
+    return entries;
+  }
+
+  @SuppressWarnings("unchecked")
+  private static List<List<Object>> rows(Map<String, Object> entry) {
+    return (List<List<Object>>) entry.get("rows");
+  }
+
+  /**
+   * Asserts {@code actual} against oracle {@code entry}: multiset equality, or, for a capped
+   * distinct, the captured row count, pairwise-distinct rows, and each row in the uncapped entry.
+   */
+  static void assertOracleResult(
+      Map<String, Object> entry,
+      Map<String, Map<String, Object>> entries,
+      List<List<Object>> actual,
+      String label) {
+    String uncapped = (String) entry.get("uncapped");
+    if (uncapped == null) {
+      assertEquals(canonical(rows(entry)), canonical(actual), label);
+      return;
+    }
+    assertTrue(entries.containsKey(uncapped), label + ": no uncapped entry " + uncapped);
+    assertEquals(rows(entry).size(), actual.size(), label + ": row count");
+    assertEquals(actual.size(), new HashSet<>(actual).size(), label + ": pairwise distinct");
+    HashSet<List<Object>> all = new HashSet<>(rows(entries.get(uncapped)));
+    for (List<Object> row : actual) {
+      assertTrue(all.contains(row), label + ": " + row + " is not a row of " + uncapped);
+    }
+  }
+
+  /**
+   * Executes the plan of oracle {@code entry} in every mode, or, for a capped distinct, once: the
+   * rows a limit keeps from an unordered distinct may differ between modes and runs.
+   */
+  private static PipelineFixture.Run execute(
+      Map<String, Object> entry, PhysicalPlan plan, int threads) {
+    return entry.containsKey("uncapped")
+        ? fixture.execute(plan, threads)
+        : fixture.executeInAllModes(plan, threads);
+  }
+
   @TestFactory
   List<DynamicTest> everyOracleQueryMatchesTheNativeResult() {
     List<DynamicTest> tests = new ArrayList<>();
-    List<Map<String, Object>> results = results();
-    assertFalse(results.isEmpty());
-    for (Map<String, Object> result : results) {
+    Map<String, Map<String, Object>> entries = byName();
+    assertFalse(entries.isEmpty());
+    for (Map<String, Object> result : entries.values()) {
       String name = (String) result.get("name");
       String query = (String) result.get("query");
-      @SuppressWarnings("unchecked")
-      List<List<Object>> expected = (List<List<Object>>) result.get("rows");
       tests.add(
           DynamicTest.dynamicTest(
               name,
@@ -81,16 +133,36 @@ class NativeOracleTest {
                 if (name.startsWith("hj-")) {
                   assertJoinShape(name, plan);
                 }
+                if (name.startsWith("distinct-")) {
+                  assertDistinctShape(name, plan);
+                }
                 for (int threads : new int[] {1, 4}) {
-                  PipelineFixture.Run run = fixture.executeInAllModes(plan, threads);
-                  assertEquals(
-                      canonical(expected),
-                      canonical(render(run)),
+                  assertOracleResult(
+                      result,
+                      entries,
+                      render(execute(result, plan, threads)),
                       name + " with " + threads + " workers");
                 }
               }));
     }
     return tests;
+  }
+
+  /**
+   * A {@code distinct-} query maps a hash aggregate without aggregates, and a capped one shows its
+   * cap, so a planner change cannot silently remove the distinct.
+   */
+  private static void assertDistinctShape(String name, PhysicalPlan plan) {
+    boolean distinct = false;
+    for (int id = 0; id < plan.operatorCount(); id++) {
+      PhysicalOperator operator = plan.operator(id);
+      distinct |=
+          operator.type() == PhysicalOperatorType.AGGREGATE
+              && operator.describe().contains(" aggregates=[]");
+    }
+    assertTrue(distinct, name + " maps no distinct\n" + plan.explain());
+    boolean capped = byName().get(name).containsKey("uncapped");
+    assertEquals(capped, plan.explain().contains("distinctLimit="), name + "\n" + plan.explain());
   }
 
   /**
@@ -166,6 +238,62 @@ class NativeOracleTest {
             "agg-empty-ungrouped",
             "agg-empty-grouped"),
         names);
+  }
+
+  @Test
+  void everyDistinctOracleQueryIsCovered() {
+    List<String> names = new ArrayList<>();
+    Map<String, String> uncapped = new LinkedHashMap<>();
+    for (Map<String, Object> result : results()) {
+      String name = (String) result.get("name");
+      if (name.startsWith("distinct-")) {
+        names.add(name);
+      }
+      if (result.containsKey("uncapped")) {
+        uncapped.put(name, (String) result.get("uncapped"));
+      }
+    }
+    assertEquals(
+        List.of(
+            "distinct-ldbc-q05",
+            "distinct-ldbc-q05-uncapped",
+            "distinct-ldbc-q07",
+            "distinct-ldbc-q08",
+            "distinct-ldbc-q10",
+            "distinct-single-string",
+            "distinct-multi-key",
+            "distinct-nullable",
+            "distinct-factorized-knows",
+            "distinct-over-aggregate",
+            "distinct-empty",
+            "distinct-capped",
+            "distinct-capped-uncapped"),
+        names);
+    assertEquals(
+        Map.of(
+            "distinct-ldbc-q05", "distinct-ldbc-q05-uncapped",
+            "distinct-capped", "distinct-capped-uncapped"),
+        uncapped);
+  }
+
+  /**
+   * Change 44 "LDBC distinct shapes run": the LDBC regression queries 5, 7, 8, and 10, as the
+   * workload states them, return their captured native results with 1 and 4 workers.
+   */
+  @Test
+  void ldbcDistinctShapesRun() {
+    Map<String, Map<String, Object>> entries = byName();
+    for (int query : new int[] {5, 7, 8, 10}) {
+      String name = String.format("distinct-ldbc-q%02d", query);
+      PhysicalPlan plan = fixture.map(PipelineFixture.benchmarkQuery(query));
+      for (int threads : new int[] {1, 4}) {
+        assertOracleResult(
+            entries.get(name),
+            entries,
+            render(execute(entries.get(name), plan, threads)),
+            "q" + query + " with " + threads + " workers");
+      }
+    }
   }
 
   /**

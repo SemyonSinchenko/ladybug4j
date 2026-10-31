@@ -43,6 +43,17 @@ class JfrEventsTest {
   private static final String SCAN_EXTEND =
       "MATCH (a:Person)-[:knows]->(b:Person) RETURN a.ID, b.ID";
 
+  /**
+   * A distinct capped at one group (change 44): each worker stops after its first batch, inside an
+   * unfinished morsel, whose events must still be committed.
+   */
+  private static final String CAPPED_DISTINCT =
+      "MATCH (a:Person)-[:knows]->(b:Person) RETURN DISTINCT a.gender LIMIT 1";
+
+  /** A root pipeline that stops below a limit inside an unfinished morsel. */
+  private static final String STREAMING_LIMIT =
+      "MATCH (a:Person)-[:knows]->(b:Person) RETURN a.ID LIMIT 1";
+
   /** A scan over every node table: one morsel per table, so workers cross morsel boundaries. */
   private static final String ALL_NODES = "MATCH (n) RETURN n.ID";
 
@@ -175,12 +186,16 @@ class JfrEventsTest {
   void morselEventsMatchTheProfileWithOneWorker() throws Exception {
     assertMorselEventsMatchProfile(SCAN_EXTEND, 1);
     assertMorselEventsMatchProfile(ALL_NODES, 1);
+    assertMorselEventsMatchProfile(CAPPED_DISTINCT, 1);
+    assertMorselEventsMatchProfile(STREAMING_LIMIT, 1);
   }
 
   @Test
   void morselEventsMatchTheProfileWithFourWorkers() throws Exception {
     assertMorselEventsMatchProfile(SCAN_EXTEND, 4);
     assertMorselEventsMatchProfile(ALL_NODES, 4);
+    assertMorselEventsMatchProfile(CAPPED_DISTINCT, 4);
+    assertMorselEventsMatchProfile(STREAMING_LIMIT, 4);
   }
 
   private void assertMorselEventsMatchProfile(String query, int threads) throws Exception {

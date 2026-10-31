@@ -280,6 +280,7 @@ public final class Task {
       Sink sink = (Sink) instance;
       sink.execute();
       sink.combine();
+      worker.morsels().workerFinished();
     } catch (QueryExecutionException failure) {
       context.recordFailure(failure);
     } catch (RuntimeException | Error failure) {

@@ -553,9 +553,27 @@ public final class ProcessorContracts {
               + " with LBJ-processor-aggregate-overflow and memory denial with"
               + " LBJ-processor-memory-limit; no spilling");
 
-  /** Deferred physical contract Distinct. */
+  /**
+   * Distinct: native HashAggregate without aggregates and its HashAggregateScan, with the
+   * pushed-down limit cap (change 44).
+   */
   public static final SupportEntry DISTINCT =
-      placeholder("processor", "Distinct", "LBJ-processor-distinct");
+      implemented(
+          "processor",
+          "Distinct",
+          "LBJ-processor-distinct",
+          Set.of(
+              StateOwnership.IMMUTABLE_PLAN,
+              StateOwnership.EXECUTION_GLOBAL,
+              StateOwnership.WORKER_LOCAL),
+          "RETURN DISTINCT as a hash aggregate (HashAggregate, HashAggregateScan) with the"
+              + " distinct keys and no aggregates; keys of the QUERY types, single or multi-column,"
+              + " with null equal to null; multiplicity ignored over factorized input; a"
+              + " pushed-down SKIP/LIMIT caps each worker at skip + limit distinct entries since"
+              + " its directory's last reset, after which that worker stops pulling its input and"
+              + " the limit above selects the rows; limit 0 records no cap; no global early stop"
+              + " across workers; memory denial fails with LBJ-processor-memory-limit; no"
+              + " spilling");
 
   /** Deferred physical contract OrderBy. */
   public static final SupportEntry ORDER_BY =

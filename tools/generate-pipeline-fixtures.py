@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Generate/check the physical pipeline runtime fixtures (stage 19 tasks 1.1 and 1.3, stage 20
-tasks 1.1 and 1.4, change 43 tasks 1.1 and 1.2).
+tasks 1.1 and 1.4, change 43 tasks 1.1 and 1.2, change 44 task 1.1).
 
 Stdlib-only. Three kinds of facts:
 
@@ -12,9 +12,10 @@ Stdlib-only. Three kinds of facts:
   masks (hash, slot directory, null-key discard, flat and unflat probe output, the flatten
   rule, build-to-probe and probe-to-build dependencies, mask producers and consumers), and the
   aggregates (result types, operator mapping, multiplicity chunks, null results, null key hash,
-  INT128 overflow, and AVG's long double conversion), each located with `git show v0.21.1:<path>` in the ladybug/ checkout.
+  INT128 overflow, and AVG's long double conversion), and the distinct (a hash aggregate without
+  aggregates, the limit cap, and its worker-local early stop), each located with `git show v0.21.1:<path>` in the ladybug/ checkout.
 * `oracle`: canonical sorted result rows of a fixed list of benchmark-shaped queries (without
-  and with ID-keyed hash joins and semi maskers, and aggregates), run by the
+  and with ID-keyed hash joins and semi maskers, aggregates, and distincts), run by the
   released `liblbug` v0.21.1 through its C API on a read-only scratch copy of the optimizer
   fixture database `benchmark-small-db`.
 * `aggregateEdgeValues`: SUM, AVG, and COUNT of fixed INT64 literal lists and the INT128
@@ -303,6 +304,20 @@ NATIVE_FACTS = [
      "result = REAL_T(input.high) * REAL_T(function::NumericLimits<uint64_t>::maximum()) +"),
     ("avg-finalize-long-double", "src/include/function/aggregate/avg.h",
      "avg = ResultType::template cast<long double>(sum) /"),
+    ("distinct-hash-aggregate-no-aggregates", "src/processor/map/map_aggregate.cpp",
+     "return createHashAggregate(keys, payloads, expression_vector{} /* aggregates */, inSchema,"),
+    ("distinct-limit-default-uncapped", "src/processor/map/map_distinct.cpp",
+     "uint64_t limitNum = UINT64_MAX;"),
+    ("distinct-limit-skip-overflow-uncapped", "src/processor/map/map_distinct.cpp",
+     "if (distinct->getSkipNum() >= UINT64_MAX - limitNum) {"),
+    ("distinct-limit-plus-skip", "src/processor/map/map_distinct.cpp",
+     "limitNum += distinct->getSkipNum();"),
+    ("distinct-limit-zero-uncapped", "src/processor/map/map_distinct.cpp",
+     "if (limitNum == 0) {"),
+    ("distinct-limit-worker-local-stop", "src/processor/operator/aggregate/hash_aggregate.cpp",
+     "if (localState.aggregateHashTable->getNumEntries() >="),
+    ("distinct-limit-print", "src/processor/operator/aggregate/hash_aggregate.cpp",
+     "result += \", Distinct Limit: \" + std::to_string(limitNum);"),
 ]
 
 
@@ -424,7 +439,47 @@ QUERIES = [
     ("agg-empty-grouped",
      "MATCH (p:Person) WHERE p.ID < 0 "
      "RETURN p.gender, COUNT(*), COUNT(DISTINCT p.ID), SUM(p.ID), MIN(p.firstName);"),
+    # Distinct (change 44): the LDBC shapes, single and multi-key, null keys (only
+    # Person.birthday holds nulls in the fixture data), factorized input, over an aggregate,
+    # empty input, and capped queries. A capped entry is compared by row count, distinct rows,
+    # and inclusion in its uncapped entry (CAPPED), never by exact rows.
+    ("distinct-ldbc-q05",
+     "MATCH (f:Forum)-[:hasMember]->(p:Person) "
+     "WHERE f.title CONTAINS \"John Brown\" AND p.lastName CONTAINS \"Choi\" "
+     "RETURN DISTINCT p.firstName, p.lastName LIMIT 10;"),
+    ("distinct-ldbc-q05-uncapped",
+     "MATCH (f:Forum)-[:hasMember]->(p:Person) "
+     "WHERE f.title CONTAINS \"John Brown\" AND p.lastName CONTAINS \"Choi\" "
+     "RETURN DISTINCT p.firstName, p.lastName;"),
+    ("distinct-ldbc-q07",
+     "MATCH (p:Person {ID: 1786706544494})<-[:commentHasCreator]-(c:Comment)"
+     "-[:replyOfPost]->(post:Post)-[:postHasTag]->(t:Tag), "
+     "(c)-[:commentIsLocatedIn]->(place:Place) "
+     "WHERE t.name = \"Jamaica\" RETURN DISTINCT place.name;"),
+    ("distinct-ldbc-q08",
+     "MATCH (p:Person)<-[:hasModerator]-(f:Forum) "
+     "WHERE p.birthday > DATE(\"1990-01-01\") AND f.title CONTAINS \"Emilio Fernandez\" "
+     "RETURN DISTINCT p.ID;"),
+    ("distinct-ldbc-q10",
+     "MATCH (c:Comment)-[:replyOfPost]->(post:Post)-[:postHasTag]->(t:Tag), "
+     "(c)-[:commentHasCreator]->(p:Person) "
+     "WHERE t.name = \"Cate_Blanchett\" RETURN DISTINCT p.ID;"),
+    ("distinct-single-string", "MATCH (p:Person) RETURN DISTINCT p.gender;"),
+    ("distinct-multi-key", "MATCH (p:Person) RETURN DISTINCT p.gender, p.birthday;"),
+    ("distinct-nullable", "MATCH (p:Person) RETURN DISTINCT p.birthday;"),
+    ("distinct-factorized-knows",
+     "MATCH (a:Person)-[:knows]->(b:Person) RETURN DISTINCT a.gender, b.gender;"),
+    ("distinct-over-aggregate", "MATCH (p:Person) RETURN DISTINCT p.gender, COUNT(*);"),
+    ("distinct-empty", "MATCH (p:Person) WHERE p.ID < 0 RETURN DISTINCT p.gender;"),
+    ("distinct-capped", "MATCH (p:Person) RETURN DISTINCT p.firstName SKIP 2 LIMIT 3;"),
+    ("distinct-capped-uncapped", "MATCH (p:Person) RETURN DISTINCT p.firstName;"),
 ]
+
+# Each capped distinct entry names the entry of the same query without SKIP and LIMIT.
+CAPPED = {
+    "distinct-ldbc-q05": "distinct-ldbc-q05-uncapped",
+    "distinct-capped": "distinct-capped-uncapped",
+}
 
 # Aggregate edge values (change 43), captured on an in-memory database with UNWIND literal lists,
 # which native supports although Ladybug4j does not yet. Each list is INT64 unless noted: SUM is
@@ -603,8 +658,13 @@ def run_oracle(library: Path) -> list[dict]:
     answer = json.loads(result.stdout)
     if answer["version"] != ORACLE_ASSET["reportedVersion"]:
         raise SystemExit(f"wrong oracle version {answer['version']!r}")
-    return [{"name": name, "query": query, "rows": canonical(rows)}
-            for (name, query), rows in zip(QUERIES, answer["answers"])]
+    results = []
+    for (name, query), rows in zip(QUERIES, answer["answers"]):
+        entry = {"name": name, "query": query, "rows": canonical(rows)}
+        if name in CAPPED:
+            entry["uncapped"] = CAPPED[name]
+        results.append(entry)
+    return results
 
 
 def database_identity() -> dict:
@@ -646,9 +706,14 @@ def coverage(document: dict) -> list[str]:
     problems = []
     if [(entry["name"], entry["query"]) for entry in document["oracle"]["results"]] != QUERIES:
         problems.append("oracle results differ from the generator's query list")
+    names = {entry["name"] for entry in document["oracle"]["results"]}
     for entry in document["oracle"]["results"]:
         if entry["rows"] != canonical(entry["rows"]):
             problems.append(f"{entry['name']}: rows are not in canonical order")
+        if entry.get("uncapped") != CAPPED.get(entry["name"]):
+            problems.append(f"{entry['name']}: uncapped entry differs from the generator's")
+        if "uncapped" in entry and entry["uncapped"] not in names:
+            problems.append(f"{entry['name']}: uncapped entry {entry['uncapped']} is missing")
     edges = document["aggregateEdgeValues"]
     if [(entry["name"], entry["inputs"]) for entry in edges["values"]] != [
             (name, [str(v) for v in values]) for name, values in EDGE_VALUES]:

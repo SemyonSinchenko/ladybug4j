@@ -413,7 +413,7 @@ native counterpart to claim.
 | `LBJ-processor-aggregate` | `processor.Aggregate` | `src/processor/operator/aggregate`, `src/processor/map/map_aggregate.cpp` | hash and simple aggregate sinks with finalize folded into shared state, and their result scans; the scan merges one partition's runs per morsel |
 | `LBJ-processor-count-rel-table` | `processor.CountRelTable` | `src/processor/operator/scan/count_rel_table.cpp` | deferred to stage 22 |
 | `LBJ-processor-cross-product` | `processor.CrossProduct` | `src/processor/operator/cross_product.cpp` | deferred |
-| `LBJ-processor-distinct` | `processor.Distinct` | `src/processor/map/map_distinct.cpp` | deferred to stage 22 |
+| `LBJ-processor-distinct` | `processor.Distinct` | `src/processor/map/map_distinct.cpp`, `createDistinctHashAggregate` in `src/processor/map/map_aggregate.cpp` | a hash-aggregate sink over the distinct keys without aggregates and its result scan; a pushed-down limit caps each worker's directory entries and stops its pull early |
 | `LBJ-processor-dummy-scan` | `processor.DummyScan` | `src/processor/map/map_dummy_scan.cpp` | one-row source |
 | `LBJ-processor-empty-result` | `processor.EmptyResult` | `src/processor/operator/empty_result.cpp` | empty source |
 | `LBJ-processor-execution-context` | `processor.ExecutionContext` | `src/include/processor/execution_context.h` | one execution's snapshot, memory, shared states, first error, cancellation |

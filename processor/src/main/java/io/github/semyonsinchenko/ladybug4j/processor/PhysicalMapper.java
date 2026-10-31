@@ -46,6 +46,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.Set;
 import java.util.TreeSet;
 
@@ -132,8 +133,7 @@ public final class PhysicalMapper {
           throw Intersect.reject("INTERSECT on " + intersect.intersectNodeId().render());
       case LogicalOperator.CrossProduct ignored -> throw CrossProduct.reject("CROSS_PRODUCT");
       case LogicalOperator.Aggregate aggregate -> requireAggregate(aggregate);
-      case LogicalOperator.Distinct distinct ->
-          throw Distinct.reject("DISTINCT " + distinct.printExpressions());
+      case LogicalOperator.Distinct distinct -> requireDistinct(distinct);
       case LogicalOperator.OrderBy orderBy ->
           throw OrderBy.reject(
               (orderBy.topK() ? "TOP_K " : "ORDER_BY ") + orderBy.printExpressions());
@@ -206,11 +206,44 @@ public final class PhysicalMapper {
       }
     }
     for (BoundExpression key : aggregate.keys()) {
-      if (key.type().id().support() != TypeSupport.QUERY) {
-        throw new PlannerInvariantException(
-            "AGGREGATE key " + key.render() + " of type " + key.type().id());
-      }
+      requireQueryKey("AGGREGATE", key);
     }
+  }
+
+  /**
+   * Checks what binding and the limit pushdown already guarantee for a distinct: keys a hash table
+   * can hold, and a cap that does not overflow.
+   */
+  private static void requireDistinct(LogicalOperator.Distinct distinct) {
+    for (BoundExpression key : distinct.keys()) {
+      requireQueryKey("DISTINCT", key);
+    }
+    distinctLimit(distinct);
+  }
+
+  private static void requireQueryKey(String operator, BoundExpression key) {
+    if (key.type().id().support() != TypeSupport.QUERY) {
+      throw new PlannerInvariantException(
+          operator + " key " + key.render() + " of type " + key.type().id());
+    }
+  }
+
+  /**
+   * Native {@code mapDistinct}'s cap: {@code limit + skip} groups, and none without a limit or when
+   * the sum is 0. The limit pushdown records no skip and limit whose sum overflows.
+   */
+  private static OptionalLong distinctLimit(LogicalOperator.Distinct distinct) {
+    if (distinct.limit().isEmpty()) {
+      return OptionalLong.empty();
+    }
+    long cap;
+    try {
+      cap = Math.addExact(distinct.limit().getAsLong(), distinct.skip().orElse(0));
+    } catch (ArithmeticException overflow) {
+      throw new PlannerInvariantException(
+          "DISTINCT " + distinct.printExpressions() + ": skip + limit overflows");
+    }
+    return cap == 0 ? OptionalLong.empty() : OptionalLong.of(cap);
   }
 
   private static void rejectSemiMasker(LogicalOperator.SemiMasker masker) {
@@ -527,10 +560,10 @@ public final class PhysicalMapper {
       }
       case LogicalOperator.Accumulate accumulate -> accumulate(accumulate, layout);
       case LogicalOperator.Aggregate aggregate -> aggregate(aggregate, layout);
+      case LogicalOperator.Distinct distinct -> distinct(distinct, layout);
       case LogicalOperator.HashJoin join -> hashJoin(join, layout);
       case LogicalOperator.SemiMasker masker -> semiMasker(masker, layout);
-      case LogicalOperator.Distinct _,
-          LogicalOperator.OrderBy _,
+      case LogicalOperator.OrderBy _,
           LogicalOperator.Intersect _,
           LogicalOperator.CrossProduct _,
           LogicalOperator.CountRelTable _ ->
@@ -857,23 +890,17 @@ public final class PhysicalMapper {
 
   /**
    * Native {@code mapAggregate}: a hash-aggregate sink with keys, a simple-aggregate sink without,
-   * ending a pipeline over the child's own layout, then the matching result scan, which takes the
-   * next ID and starts the current pipeline. Each aggregate's multiplicity chunks are the input's
-   * unflat groups in scope that are neither a key group nor the argument's group, as native {@code
-   * getAggregateInputInfos} computes them; its state columns follow the previous aggregate's.
+   * each followed by its result scan (see {@link #aggregateSink}). Each aggregate's multiplicity
+   * chunks are the input's unflat groups in scope that are neither a key group nor the argument's
+   * group, as native {@code getAggregateInputInfos} computes them; its state columns follow the
+   * previous aggregate's.
    */
   private PhysicalOperator aggregate(LogicalOperator.Aggregate aggregate, PipelineLayout layout) {
     Schema input = aggregate.child().schema();
     PipelineLayout childLayout = new PipelineLayout(input);
     PhysicalOperator childTop = build(aggregate.child(), childLayout);
-    List<String> keyNames = new ArrayList<>();
-    List<DataPos> keyPositions = new ArrayList<>();
-    List<LogicalTypeId> keyTypes = new ArrayList<>();
     Set<Integer> keyGroups = new TreeSet<>();
     for (BoundExpression key : aggregate.keys()) {
-      keyNames.add(key.render());
-      keyPositions.add(childLayout.position(key));
-      keyTypes.add(key.type().id());
       keyGroups.add(input.groupPos(key));
     }
     List<Integer> unflatGroups = new ArrayList<>();
@@ -911,9 +938,63 @@ public final class PhysicalMapper {
               multiplicity.stream().mapToInt(Integer::intValue).toArray(),
               function.type().id()));
     }
+    return aggregateSink(
+        aggregate.keys(),
+        aggregate.aggregates(),
+        specs,
+        OptionalLong.empty(),
+        childTop,
+        input,
+        childLayout,
+        layout);
+  }
+
+  /**
+   * Native {@code mapDistinct} through {@code createDistinctHashAggregate}: a hash-aggregate sink
+   * over the distinct keys without aggregates, capped by the pushed-down limit, and its result
+   * scan.
+   */
+  private PhysicalOperator distinct(LogicalOperator.Distinct distinct, PipelineLayout layout) {
+    Schema input = distinct.child().schema();
+    PipelineLayout childLayout = new PipelineLayout(input);
+    PhysicalOperator childTop = build(distinct.child(), childLayout);
+    return aggregateSink(
+        distinct.keys(),
+        List.of(),
+        List.of(),
+        distinctLimit(distinct),
+        childTop,
+        input,
+        childLayout,
+        layout);
+  }
+
+  /**
+   * The aggregate sink ending a pipeline over the child's own layout, a hash aggregate with keys
+   * and a simple aggregate without, then the matching result scan, which takes the next ID and
+   * starts the current pipeline. The scan writes the keys, then the results, into the first slots
+   * of one output chunk.
+   */
+  private PhysicalOperator aggregateSink(
+      List<BoundExpression> keys,
+      List<AggregateFunctionExpression> results,
+      List<AggregateSpec> specs,
+      OptionalLong distinctLimit,
+      PhysicalOperator childTop,
+      Schema input,
+      PipelineLayout childLayout,
+      PipelineLayout layout) {
+    List<String> keyNames = new ArrayList<>();
+    List<DataPos> keyPositions = new ArrayList<>();
+    List<LogicalTypeId> keyTypes = new ArrayList<>();
+    for (BoundExpression key : keys) {
+      keyNames.add(key.render());
+      keyPositions.add(childLayout.position(key));
+      keyTypes.add(key.type().id());
+    }
     int[] inputScope = PipelineLayout.groupsInScope(input);
-    List<BoundExpression> outputs = new ArrayList<>(aggregate.keys());
-    outputs.addAll(aggregate.aggregates());
+    List<BoundExpression> outputs = new ArrayList<>(keys);
+    outputs.addAll(results);
     int chunk = layout.position(outputs.getFirst()).chunkPosition();
     VectorLayout[] bySlot = new VectorLayout[outputs.size()];
     int[] slots = new int[outputs.size()];
@@ -942,12 +1023,12 @@ public final class PhysicalMapper {
       }
     }
     List<VectorLayout> layouts = List.of(bySlot).subList(0, used);
-    int keyCount = aggregate.keys().size();
+    int keyCount = keys.size();
     int[] keySlots = Arrays.copyOfRange(slots, 0, keyCount);
     int[] aggregateSlots = Arrays.copyOfRange(slots, keyCount, slots.length);
     int[] outputScope = {chunk};
     int sinkId = nextId();
-    if (aggregate.keys().isEmpty()) {
+    if (keys.isEmpty()) {
       SimpleAggregate sink =
           register(
               new SimpleAggregate(sinkId, childTop, specs, childLayout.descriptor(), inputScope));
@@ -965,7 +1046,8 @@ public final class PhysicalMapper {
                 keyTypes,
                 specs,
                 childLayout.descriptor(),
-                inputScope));
+                inputScope,
+                distinctLimit));
     sinkLayouts.put(sink, childLayout);
     return register(
         new HashAggregateScan(

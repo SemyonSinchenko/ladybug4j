@@ -97,11 +97,6 @@ class ProposalPlaceholderAuditTest {
         "LBJ-processor-cross-product",
         () -> io.github.semyonsinchenko.ladybug4j.processor.CrossProduct.reject("audit")),
     new Row(
-        "distinct (stage 22)",
-        "processor",
-        "LBJ-processor-distinct",
-        () -> io.github.semyonsinchenko.ladybug4j.processor.Distinct.reject("audit")),
-    new Row(
         "order-by and top-k (stage 22)",
         "processor",
         "LBJ-processor-order-by",

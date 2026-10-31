@@ -16,6 +16,7 @@ import java.lang.foreign.MemorySegment;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.OptionalLong;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
@@ -314,6 +315,31 @@ final class AggregateTestPlans {
       List<DataPos> keys,
       List<Agg> aggregates,
       JoinTestPlans.TopFactory top) {
+    return plan(source, middle, keys, aggregates, top, OptionalLong.empty());
+  }
+
+  /**
+   * The distinct plan: a hash aggregate over {@code keys} without aggregates, capped at {@code cap}
+   * entries per worker when one is given.
+   */
+  static PhysicalPlan distinct(Source source, List<DataPos> keys, OptionalLong cap) {
+    if (keys.isEmpty()) {
+      throw new IllegalArgumentException("a distinct needs a key");
+    }
+    return plan(source, null, keys, List.of(), null, cap);
+  }
+
+  /**
+   * {@link #plan(Source, java.util.function.UnaryOperator, List, List, JoinTestPlans.TopFactory)}
+   * with a distinct's cap.
+   */
+  static PhysicalPlan plan(
+      Source source,
+      java.util.function.UnaryOperator<PhysicalOperator> middle,
+      List<DataPos> keys,
+      List<Agg> aggregates,
+      JoinTestPlans.TopFactory top,
+      OptionalLong cap) {
     PhysicalOperator input = middle == null ? source : middle.apply(source);
     int sinkId = input.id() + 1;
     ResultSetDescriptor descriptor = source.descriptor();
@@ -359,7 +385,8 @@ final class AggregateTestPlans {
       scan = new SimpleAggregateScan(sinkId + 1, simple, 0, aggregateSlots, layouts, new int[] {0});
     } else {
       HashAggregate hash =
-          new HashAggregate(sinkId, input, keyNames, keys, keyTypes, specs, descriptor, inputScope);
+          new HashAggregate(
+              sinkId, input, keyNames, keys, keyTypes, specs, descriptor, inputScope, cap);
       sink = hash;
       scan =
           new HashAggregateScan(

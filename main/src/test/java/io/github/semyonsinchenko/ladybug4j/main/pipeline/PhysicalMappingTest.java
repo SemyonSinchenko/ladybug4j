@@ -30,6 +30,7 @@ import io.github.semyonsinchenko.ladybug4j.processor.PhysicalOperator;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalOperatorType;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalPlan;
 import io.github.semyonsinchenko.ladybug4j.processor.Pipeline;
+import io.github.semyonsinchenko.ladybug4j.processor.QueryProfile;
 import io.github.semyonsinchenko.ladybug4j.processor.ResultCollector;
 import io.github.semyonsinchenko.ladybug4j.processor.ResultSetDescriptor;
 import java.io.IOException;
@@ -107,7 +108,7 @@ class PhysicalMappingTest {
           Map.entry("INTERSECT", "LBJ-processor-intersect"),
           Map.entry("CROSS_PRODUCT", "LBJ-processor-cross-product"),
           Map.entry("AGGREGATE", "implemented"),
-          Map.entry("DISTINCT", "LBJ-processor-distinct"),
+          Map.entry("DISTINCT", "implemented"),
           Map.entry("ORDER_BY", "LBJ-processor-order-by"),
           Map.entry("ORDER_BY(TOP_K)", "LBJ-processor-order-by"),
           Map.entry("COUNT_REL_TABLE", "LBJ-processor-count-rel-table"));
@@ -332,19 +333,11 @@ class PhysicalMappingTest {
     assertTrue(masker.getMessage().contains("SEMI_MASKER on"), masker.getMessage());
     assertRejectedWithoutSideEffects(
         subtree(30, LogicalOperatorType.INTERSECT), "LBJ-processor-intersect");
-    assertRejectedWithoutSideEffects(
-        subtree(5, LogicalOperatorType.DISTINCT), "LBJ-processor-distinct");
-    // Change 43 "Aggregate plan rejected": an aggregate below an order-by or a distinct fails with
-    // that operator's diagnostic, never an aggregate one.
+    // "Aggregate plan rejected": an aggregate below an order-by fails with the order-by's
+    // diagnostic, never an aggregate or distinct one.
     LogicalOperator orderBy = subtree(11, LogicalOperatorType.ORDER_BY);
     assertNotNull(find(orderBy, operator -> operator.type() == LogicalOperatorType.AGGREGATE));
     assertRejectedWithoutSideEffects(orderBy, "LBJ-processor-order-by");
-    LogicalOperator distinct =
-        find(
-            fixture.optimize("MATCH (p:Person) RETURN DISTINCT p.gender, COUNT(*)").root(),
-            operator -> operator.type() == LogicalOperatorType.DISTINCT);
-    assertNotNull(find(distinct, operator -> operator.type() == LogicalOperatorType.AGGREGATE));
-    assertRejectedWithoutSideEffects(distinct, "LBJ-processor-distinct");
     assertRejectedWithoutSideEffects(
         subtree(30, LogicalOperatorType.ACCUMULATE), "LBJ-processor-accumulate-factorized");
     LogicalOperator scan = subtree(1, LogicalOperatorType.SCAN_NODE_TABLE);
@@ -412,6 +405,79 @@ class PhysicalMappingTest {
       String explain = plan.explain();
       assertTrue(explain.contains("AGGREGATE " + query[1]), explain);
       assertTrue(explain.contains("AGGREGATE_SCAN " + query[2]), explain);
+    }
+  }
+
+  /** Change 44 "Distinct pipelines": a hash aggregate without aggregates, then its scan. */
+  @Test
+  void aDistinctEndsAChildPipelineInAHashAggregateWithoutAggregates() {
+    String query = "MATCH (p:Person) RETURN DISTINCT p.gender";
+    PhysicalPlan plan = fixture.map(query);
+    Pipeline child = pipelineEndingAt(plan, PhysicalOperatorType.AGGREGATE);
+    assertEquals(PhysicalOperatorType.SCAN_NODE_TABLE, child.source().type());
+    String sink = child.sink().describe();
+    assertTrue(sink.startsWith("HashAggregate keys=[p.gender] at "), sink);
+    assertTrue(sink.endsWith(" aggregates=[]"), sink);
+    Pipeline root = plan.pipelines().getLast();
+    assertEquals(PhysicalOperatorType.AGGREGATE_SCAN, root.source().type());
+    assertTrue(root.source().describe().startsWith("HashAggregateScan "));
+    assertEquals(List.of(child), root.dependencies());
+    assertEquals(child.sink().id() + 1, root.source().id(), "the scan takes the next ID");
+    assertEquals(2, plan.pipelines().size(), plan.explain());
+  }
+
+  /** The hash-aggregate sink of a mapped query. */
+  private static PhysicalOperator aggregateSink(PhysicalPlan plan) {
+    return pipelineEndingAt(plan, PhysicalOperatorType.AGGREGATE).sink();
+  }
+
+  /**
+   * Change 44 "Capped distinct explanation", "Limit 0 records no cap", a limit without a skip, and
+   * an aggregate, which never has a cap.
+   */
+  @Test
+  void aDistinctShowsNativesCapAndTheLimitAboveKeepsSkipAndLimit() {
+    PhysicalPlan capped = fixture.map("MATCH (p:Person) RETURN DISTINCT p.lastName SKIP 1 LIMIT 2");
+    assertTrue(
+        aggregateSink(capped).describe().endsWith(" aggregates=[] distinctLimit=3"),
+        aggregateSink(capped).describe());
+    Pipeline root = capped.pipelines().getLast();
+    List<PhysicalOperatorType> types = new ArrayList<>();
+    for (PhysicalOperator operator : root.operators()) {
+      types.add(operator.type());
+    }
+    assertEquals(
+        List.of(
+            PhysicalOperatorType.AGGREGATE_SCAN,
+            PhysicalOperatorType.MULTIPLICITY_REDUCER,
+            PhysicalOperatorType.SKIP,
+            PhysicalOperatorType.LIMIT,
+            PhysicalOperatorType.RESULT_COLLECTOR),
+        types,
+        capped.explain());
+    String explain = capped.explain();
+    assertTrue(explain.contains("distinctLimit=3"), explain);
+    assertTrue(
+        fixture
+            .map("MATCH (p:Person) RETURN DISTINCT p.lastName LIMIT 2")
+            .explain()
+            .contains("distinctLimit=2"));
+    for (String uncapped :
+        List.of(
+            "MATCH (p:Person) RETURN DISTINCT p.lastName LIMIT 0",
+            "MATCH (p:Person) RETURN DISTINCT p.lastName SKIP 2",
+            "MATCH (p:Person) RETURN p.gender, COUNT(*) LIMIT 2")) {
+      PhysicalPlan plan = fixture.map(uncapped);
+      assertFalse(plan.explain().contains("distinctLimit"), uncapped + "\n" + plan.explain());
+    }
+    // Limit 0 records no cap: the sink reads the whole input and no worker stops.
+    PhysicalPlan zero = fixture.map("MATCH (p:Person) RETURN DISTINCT p.lastName LIMIT 0");
+    int sink = aggregateSink(zero).id();
+    for (int threads : new int[] {1, 4}) {
+      PipelineFixture.Run run = fixture.execute(zero, threads);
+      assertEquals(0, run.rows().size());
+      assertEquals(250, run.profile().get(QueryProfile.Metric.AGGREGATE_INPUT_ROWS, sink));
+      assertEquals(0, run.profile().get(QueryProfile.Metric.AGGREGATE_LIMIT_STOPS, sink));
     }
   }
 

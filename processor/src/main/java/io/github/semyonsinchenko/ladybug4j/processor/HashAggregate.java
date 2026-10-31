@@ -8,6 +8,7 @@ import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
 import io.github.semyonsinchenko.ladybug4j.function.aggregate.AggregateKind;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.OptionalLong;
 
 /**
  * The grouped-aggregate sink: native {@code HashAggregate} with {@code HashAggregateFinalize}
@@ -18,6 +19,12 @@ import java.util.List;
  * argument) tuples in that aggregate's own table. {@code combine} publishes the partitions;
  * finalize publishes each partition's runs without merging them ({@link HashTable#finalizeRuns}).
  * The {@link HashAggregateScan} merges them one partition at a time.
+ *
+ * <p>A distinct is this sink with no aggregates, as native {@code createDistinctHashAggregate} maps
+ * it. Its optional cap ({@code skip + limit} of a pushed-down limit) ends a worker's pull after the
+ * batch at which its directory holds at least that many entries since its last reset, as native
+ * {@code HashAggregate::executeInternal} checks its worker-local table: every such entry is a
+ * distinct key, and the limit operator above still selects the rows.
  *
  * <p>Lifetime: immutable prototype ({@code IMMUTABLE_PLAN}); the tables are the execution's shared
  * state of this operator, partitions are worker-local until combined.
@@ -32,6 +39,7 @@ final class HashAggregate implements PhysicalOperator {
   private final AggregateSpec[] aggregates;
   private final ResultSetDescriptor descriptor;
   private final int[] inputScope;
+  private final OptionalLong distinctLimit;
   private final int stateBytes;
   private final boolean stringState;
   private final int hash;
@@ -40,6 +48,7 @@ final class HashAggregate implements PhysicalOperator {
    * @param keys the group keys' data positions; at most one lies in an unflat group
    * @param aggregates the aggregates, with state offsets assigned in order
    * @param inputScope the chunk positions of the input's groups in scope
+   * @param distinctLimit the positive cap of a distinct, empty for no cap and for every aggregate
    */
   HashAggregate(
       int id,
@@ -49,9 +58,14 @@ final class HashAggregate implements PhysicalOperator {
       List<LogicalTypeId> keyTypes,
       List<AggregateSpec> aggregates,
       ResultSetDescriptor descriptor,
-      int[] inputScope) {
+      int[] inputScope,
+      OptionalLong distinctLimit) {
     if (keys.isEmpty()) {
       throw new IllegalArgumentException("a hash aggregate needs a key");
+    }
+    if (distinctLimit.isPresent() && (!aggregates.isEmpty() || distinctLimit.getAsLong() <= 0)) {
+      throw new IllegalArgumentException(
+          "a cap needs a distinct and a positive value: " + distinctLimit);
     }
     this.id = id;
     this.child = child;
@@ -61,6 +75,7 @@ final class HashAggregate implements PhysicalOperator {
     this.aggregates = aggregates.toArray(AggregateSpec[]::new);
     this.descriptor = descriptor;
     this.inputScope = inputScope.clone();
+    this.distinctLimit = distinctLimit;
     int bytes = 0;
     boolean strings = false;
     for (AggregateSpec aggregate : aggregates) {
@@ -108,6 +123,10 @@ final class HashAggregate implements PhysicalOperator {
 
   AggregateSpec[] aggregates() {
     return aggregates.clone();
+  }
+
+  OptionalLong distinctLimit() {
+    return distinctLimit;
   }
 
   private static PhysicalTypeId[] physical(List<LogicalTypeId> types) {
@@ -222,12 +241,16 @@ final class HashAggregate implements PhysicalOperator {
     for (AggregateSpec aggregate : aggregates) {
       names.add(aggregate.describe());
     }
-    return "HashAggregate keys="
-        + keyNames
-        + " at "
-        + PhysicalPlan.positions(keys)
-        + " aggregates="
-        + names;
+    String description =
+        "HashAggregate keys="
+            + keyNames
+            + " at "
+            + PhysicalPlan.positions(keys)
+            + " aggregates="
+            + names;
+    return distinctLimit.isPresent()
+        ? description + " distinctLimit=" + distinctLimit.getAsLong()
+        : description;
   }
 
   @Override
@@ -251,6 +274,7 @@ final class HashAggregate implements PhysicalOperator {
     private final Tables tables;
     private final AggregateWorker aggregate;
     private final long[] handles;
+    private final long cap;
     private HashTable.WorkerPartitions partitions;
 
     LocalState(WorkerContext worker, OperatorLocalState input) {
@@ -283,6 +307,7 @@ final class HashAggregate implements PhysicalOperator {
         throw failure;
       }
       this.aggregate = created;
+      this.cap = distinctLimit.orElse(Long.MAX_VALUE);
     }
 
     @Override
@@ -293,6 +318,10 @@ final class HashAggregate implements PhysicalOperator {
           worker.checkCancelled(id);
           consume();
           profile.add(QueryProfile.Metric.BATCHES, id, 1);
+          if (partitions.entriesSinceReset() >= cap) {
+            profile.add(QueryProfile.Metric.AGGREGATE_LIMIT_STOPS, id, 1);
+            break;
+          }
         }
       } catch (QueryExecutionException failure) {
         throw failure;
