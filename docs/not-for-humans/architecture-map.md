@@ -434,7 +434,7 @@ native counterpart to claim.
 | `LBJ-processor-operator-local-state` | `processor.OperatorLocalState` | `LocalState` in `src/include/processor/operator/physical_operator.h` | worker-local operator state |
 | `LBJ-processor-operator-profile` | `processor.OperatorProfile` | per-copy metrics of `src/include/common/profiler.h` | worker-local counters |
 | `LBJ-processor-operator-shared-state` | `processor.OperatorSharedState` | `SharedState` in `src/include/processor/operator/physical_operator.h` | execution-shared operator state |
-| `LBJ-processor-order-by` | `processor.OrderBy` | `src/processor/operator/order_by` | deferred to stage 22 |
+| `LBJ-processor-order-by` | `processor.OrderBy` | `src/processor/operator/order_by` | full sort (`ORDER_BY`, `ORDER_BY_SCAN`) and top-k (`TOP_K`, `TOP_K_SCAN`): `OrderBySink` worker runs of byte-comparable key records, radix sorted, merged by the single-threaded `OrderByScan`; native `ORDER_BY_MERGE` folded into the scan |
 | `LBJ-processor-physical-mapper` | `processor.PhysicalMapper` | `src/include/processor/plan_mapper.h`, `src/processor/map` | logical-to-physical mapping |
 | `LBJ-processor-physical-operator` | `processor.PhysicalOperator` | `src/include/processor/operator/physical_operator.h` | physical operator root |
 | `LBJ-processor-physical-operator-kind` | `processor.PhysicalOperatorKind` | named kinds across `src/include/processor/operator` | CSR expansion, index lookup, hash, aggregate, sort, storage access stay visible operators |

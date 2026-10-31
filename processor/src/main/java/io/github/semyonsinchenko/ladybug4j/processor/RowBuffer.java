@@ -386,6 +386,209 @@ final class RowBuffer implements AutoCloseable {
     return copied;
   }
 
+  /**
+   * Copies rows {@code rows[from..from + count)} of every column, in that order and repeats
+   * allowed, into {@code vectors[c]} rows {@code [outRow, outRow + count)}; returns the bytes
+   * copied. Successive calls for one batch append at ascending {@code outRow}, as the UTF-8 append
+   * protocol requires.
+   */
+  long copyRows(long[] rows, int from, int count, ValueVector[] vectors, int outRow) {
+    long copied = 0;
+    for (int c = 0; c < columns.length; c++) {
+      Column column = columns[c];
+      ValueVector vector = vectors[c];
+      if (column.kind == Kind.STRING) {
+        copied += gatherStrings(column, rows, from, count, vector, outRow);
+        continue;
+      }
+      VectorView out = vector.openWriteView(outRow, outRow + count);
+      MemorySegment in = column.values.segment;
+      switch (column.kind) {
+        case FIXED -> {
+          switch (column.width) {
+            case 16 -> {
+              for (int i = 0; i < count; i++) {
+                long at = rows[from + i] << 4;
+                out.setInt128(
+                    i, in.get(NativeLayouts.LE_LONG, at), in.get(NativeLayouts.LE_LONG, at + 8));
+              }
+            }
+            case 8 -> {
+              for (int i = 0; i < count; i++) {
+                out.setLong(i, in.get(NativeLayouts.LE_LONG, rows[from + i] << 3));
+              }
+            }
+            case 4 -> {
+              for (int i = 0; i < count; i++) {
+                out.setInt(i, in.get(NativeLayouts.LE_INT, rows[from + i] << 2));
+              }
+            }
+            case 2 -> {
+              for (int i = 0; i < count; i++) {
+                out.setShort(i, in.get(NativeLayouts.LE_SHORT, rows[from + i] << 1));
+              }
+            }
+            case 1 -> {
+              for (int i = 0; i < count; i++) {
+                out.setByte(i, in.get(ValueLayout.JAVA_BYTE, rows[from + i]));
+              }
+            }
+            default -> throw new IllegalStateException("unsupported fixed width " + column.width);
+          }
+          copied += (long) column.width * count;
+        }
+        case BOOLEAN -> {
+          for (int i = 0; i < count; i++) {
+            out.setBoolean(i, booleanAt(rows[from + i], c));
+          }
+          copied += count;
+        }
+        case INTERNAL_ID -> {
+          MemorySegment offsets = column.offsets.segment;
+          for (int i = 0; i < count; i++) {
+            long at = rows[from + i] << 3;
+            out.setId(i, in.get(NativeLayouts.LE_LONG, at), offsets.get(NativeLayouts.LE_LONG, at));
+          }
+          copied += 16L * count;
+        }
+        case STRING -> throw new AssertionError("handled above");
+      }
+      if (out.layout().nullable()) {
+        MemorySegment validity = column.validity.segment;
+        out.fillAllValid();
+        for (int i = 0; i < count; i++) {
+          if (!Validity.isValid(validity, rows[from + i])) {
+            out.setNull(i);
+          }
+        }
+      }
+    }
+    copiedBytes += copied;
+    metrics.recordCopy(CopyReason.RESULT, copied);
+    return copied;
+  }
+
+  private long gatherStrings(
+      Column column, long[] rows, int from, int count, ValueVector vector, int outRow) {
+    MemorySegment offsets = column.offsets.segment;
+    long total = 0;
+    for (int i = 0; i < count; i++) {
+      long at = rows[from + i] << 3;
+      total += offsets.get(NativeLayouts.LE_LONG, at + 8) - offsets.get(NativeLayouts.LE_LONG, at);
+    }
+    long cursor = vector.reserveUtf8(outRow, total);
+    VectorView out = vector.openWriteView(outRow, outRow + count);
+    MemorySegment data = out.data();
+    MemorySegment endOffsets = out.offsets();
+    long base = out.base();
+    MemorySegment bytes = column.bytes.segment;
+    MemorySegment validity = column.validity.segment;
+    boolean nullable = out.layout().nullable();
+    if (nullable) {
+      out.fillAllValid();
+    }
+    for (int i = 0; i < count; i++) {
+      long at = rows[from + i] << 3;
+      long start = offsets.get(NativeLayouts.LE_LONG, at);
+      long length = offsets.get(NativeLayouts.LE_LONG, at + 8) - start;
+      MemorySegment.copy(bytes, start, data, cursor, length);
+      cursor += length;
+      endOffsets.set(NativeLayouts.LE_INT, (base + i + 1) << 2, (int) cursor);
+      if (nullable && !Validity.isValid(validity, rows[from + i])) {
+        out.setNull(i);
+      }
+    }
+    vector.commitUtf8(outRow, count);
+    return total + 4L * count;
+  }
+
+  /**
+   * Appends rows {@code rows[0..count)} of {@code source}, a buffer of the same column kinds and
+   * widths, in that order: the compaction of sort state, recorded as an explicit compaction.
+   */
+  void appendRows(RowBuffer source, long[] rows, int count) {
+    if (source.columns.length != columns.length) {
+      throw new IllegalArgumentException("row buffers differ in column count");
+    }
+    ensureRows(count);
+    long copied = 0;
+    for (int c = 0; c < columns.length; c++) {
+      Column column = columns[c];
+      Column in = source.columns[c];
+      if (in.kind != column.kind || in.width != column.width) {
+        throw new IllegalArgumentException("row buffers differ in column " + c);
+      }
+      MemorySegment validityIn = in.validity.segment;
+      MemorySegment validityOut = column.validity.segment;
+      for (int i = 0; i < count; i++) {
+        if (Validity.isValid(validityIn, rows[i])) {
+          Validity.setValid(validityOut, this.rows + i);
+        }
+      }
+      switch (column.kind) {
+        case FIXED -> {
+          long width = column.width;
+          for (int i = 0; i < count; i++) {
+            MemorySegment.copy(
+                in.values.segment,
+                rows[i] * width,
+                column.values.segment,
+                (this.rows + i) * width,
+                width);
+          }
+          copied += width * count;
+        }
+        case BOOLEAN -> {
+          for (int i = 0; i < count; i++) {
+            boolean value = source.booleanAt(rows[i], c);
+            if (packedBooleans) {
+              if (value) {
+                Validity.setValid(column.values.segment, this.rows + i);
+              }
+            } else {
+              column.values.segment.set(ValueLayout.JAVA_BYTE, this.rows + i, value ? (byte) 1 : 0);
+            }
+          }
+          copied += count;
+        }
+        case INTERNAL_ID -> {
+          for (int i = 0; i < count; i++) {
+            long from = rows[i] << 3;
+            long to = (this.rows + i) << 3;
+            column.values.segment.set(
+                NativeLayouts.LE_LONG, to, in.values.segment.get(NativeLayouts.LE_LONG, from));
+            column.offsets.segment.set(
+                NativeLayouts.LE_LONG, to, in.offsets.segment.get(NativeLayouts.LE_LONG, from));
+          }
+          copied += 16L * count;
+        }
+        case STRING -> {
+          MemorySegment ends = in.offsets.segment;
+          long total = 0;
+          for (int i = 0; i < count; i++) {
+            long at = rows[i] << 3;
+            total += ends.get(NativeLayouts.LE_LONG, at + 8) - ends.get(NativeLayouts.LE_LONG, at);
+          }
+          ensureBytes(column, MemorySizes.checkedAdd(column.bytesUsed, total));
+          long cursor = column.bytesUsed;
+          for (int i = 0; i < count; i++) {
+            long at = rows[i] << 3;
+            long start = ends.get(NativeLayouts.LE_LONG, at);
+            long length = ends.get(NativeLayouts.LE_LONG, at + 8) - start;
+            MemorySegment.copy(in.bytes.segment, start, column.bytes.segment, cursor, length);
+            cursor += length;
+            column.offsets.segment.set(NativeLayouts.LE_LONG, (this.rows + i + 1) << 3, cursor);
+          }
+          column.bytesUsed = cursor;
+          copied += total + 8L * count;
+        }
+      }
+    }
+    this.rows += count;
+    copiedBytes += copied;
+    metrics.recordCompaction(count, copied);
+  }
+
   private long copyStrings(Column column, long start, int count, ValueVector vector) {
     MemorySegment offsets = column.offsets.segment;
     long first = offsets.get(NativeLayouts.LE_LONG, start << 3);
@@ -618,10 +821,14 @@ final class RowBuffer implements AutoCloseable {
   }
 
   /**
-   * Replaces {@code buffer} with a zeroed one of {@code bytes}, carrying {@code used} bytes over.
+   * Replaces {@code buffer} with a zeroed one of at least {@code bytes}, carrying {@code used}
+   * bytes over. The request is rounded to the allocator's power-of-two size, which the governor
+   * reserves anyway: above the allocator's chunk size a request that is not a power of two, such as
+   * the {@code (rows + 1) * 8} bytes of string offsets, would otherwise be refused.
    */
   private void grow(Buffer buffer, long bytes, long used) {
-    MemoryOwner owner = ScratchBuffers.allocate(bytes, governor, scope);
+    MemoryOwner owner =
+        ScratchBuffers.allocate(MemorySizes.roundedAllocationBytes(bytes), governor, scope);
     BufferLease lease;
     try {
       lease = owner.lease();

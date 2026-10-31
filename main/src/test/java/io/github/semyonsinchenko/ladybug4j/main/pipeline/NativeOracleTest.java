@@ -42,8 +42,10 @@ import org.junit.jupiter.api.TestFactory;
  * queries (change 44) cover the LDBC distinct shapes and single-key, multi-key, null-key,
  * factorized, over-aggregate, empty-input, and capped distincts; a capped entry names its uncapped
  * entry and is compared by row count, pairwise-distinct rows, and inclusion in the uncapped entry's
- * rows, since native's choice of rows under a limit without {@code ORDER BY} is not a contract. A
- * query still needing an intersect fails at prepare with that operator's diagnostic.
+ * rows, since native's choice of rows under a limit without {@code ORDER BY} is not a contract. The
+ * {@code order-} queries (change 45) keep native row order and are compared under the order-by tie
+ * contract ({@link #assertOrderedResult}). A query still needing an intersect fails at prepare with
+ * that operator's diagnostic.
  */
 class NativeOracleTest {
 
@@ -92,6 +94,10 @@ class NativeOracleTest {
       Map<String, Map<String, Object>> entries,
       List<List<Object>> actual,
       String label) {
+    if (entry.containsKey("ordered")) {
+      assertOrderedResult(entry, entries, actual, label);
+      return;
+    }
     String uncapped = (String) entry.get("uncapped");
     if (uncapped == null) {
       assertEquals(canonical(rows(entry)), canonical(actual), label);
@@ -298,8 +304,8 @@ class NativeOracleTest {
 
   /**
    * Change 43 "LDBC aggregate shapes run": every LDBC regression query with an aggregate maps
-   * without an aggregate diagnostic. Queries still needing an operator of a later change fail with
-   * that operator's diagnostic: ORDER BY (q11, q17, q19, LIMIT over a sort) or intersect (q30).
+   * without an aggregate diagnostic. A query still needing an operator of a later change fails with
+   * that operator's diagnostic: intersect (q30).
    */
   @Test
   void ldbcAggregateShapesMapWithoutAnAggregateDiagnostic() {
@@ -341,6 +347,253 @@ class NativeOracleTest {
   }
 
   /** Rows rendered as the native value printer renders them; NULL stays null. */
+  /** The declared keys of an ordered entry: result column and direction. */
+  @SuppressWarnings("unchecked")
+  private static List<int[]> orderedKeys(Map<String, Object> entry) {
+    List<int[]> keys = new ArrayList<>();
+    for (Map<String, Object> key : (List<Map<String, Object>>) entry.get("ordered")) {
+      keys.add(
+          new int[] {
+            ((Number) key.get("column")).intValue(),
+            Boolean.TRUE.equals(key.get("descending")) ? 1 : 0
+          });
+    }
+    return keys;
+  }
+
+  /**
+   * Native value order of two rendered values of one column: a null is greater than every value,
+   * integers numerically, Booleans false first, and other text as UTF-8 bytes (ISO dates order as
+   * text).
+   */
+  private static int compareRendered(Object a, Object b) {
+    if (a == null || b == null) {
+      return a == null ? (b == null ? 0 : 1) : -1;
+    }
+    String left = a.toString();
+    String right = b.toString();
+    if (left.matches("-?\\d+") && right.matches("-?\\d+")) {
+      return new BigDecimal(left).compareTo(new BigDecimal(right));
+    }
+    return java.util.Arrays.compareUnsigned(
+        left.getBytes(java.nio.charset.StandardCharsets.UTF_8),
+        right.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+  }
+
+  private static List<Object> keyTuple(List<Object> row, List<int[]> keys) {
+    List<Object> tuple = new ArrayList<>();
+    for (int[] key : keys) {
+      tuple.add(row.get(key[0]));
+    }
+    return tuple;
+  }
+
+  /**
+   * The order-by tie contract against an ordered entry (change 45 design D10), with the keys the
+   * entry declares:
+   *
+   * <ol>
+   *   <li>{@code actual} is ordered by the keys, nulls last ascending and first descending;
+   *   <li>its sequence of key tuples equals native's;
+   *   <li>every tied run not at a window edge holds the same rows as native's;
+   *   <li>a tied run at a window edge of an entry with a {@code full} entry holds a subset of that
+   *       key's rows in the full entry.
+   * </ol>
+   */
+  static void assertOrderedResult(
+      Map<String, Object> entry,
+      Map<String, Map<String, Object>> entries,
+      List<List<Object>> actual,
+      String label) {
+    List<int[]> keys = orderedKeys(entry);
+    for (int i = 1; i < actual.size(); i++) {
+      for (int[] key : keys) {
+        int order = compareRendered(actual.get(i - 1).get(key[0]), actual.get(i).get(key[0]));
+        if (order != 0) {
+          assertTrue(
+              key[1] == 1 ? order > 0 : order < 0,
+              label
+                  + ": rows "
+                  + actual.get(i - 1)
+                  + " and "
+                  + actual.get(i)
+                  + " are out of order");
+          break;
+        }
+      }
+    }
+    List<List<Object>> expected = rows(entry);
+    List<List<Object>> expectedKeys = new ArrayList<>();
+    List<List<Object>> actualKeys = new ArrayList<>();
+    for (List<Object> row : expected) {
+      expectedKeys.add(keyTuple(row, keys));
+    }
+    for (List<Object> row : actual) {
+      actualKeys.add(keyTuple(row, keys));
+    }
+    assertEquals(expectedKeys, actualKeys, label + ": key tuples");
+    String full = (String) entry.get("full");
+    int start = 0;
+    while (start < actual.size()) {
+      List<Object> key = actualKeys.get(start);
+      int stop = start;
+      while (stop < actual.size() && actualKeys.get(stop).equals(key)) {
+        stop++;
+      }
+      boolean edge = start == 0 || stop == actual.size();
+      if (full != null && edge) {
+        assertTrue(entries.containsKey(full), label + ": no full entry " + full);
+        List<List<Object>> candidates = new ArrayList<>();
+        for (List<Object> row : rows(entries.get(full))) {
+          if (keyTuple(row, keys).equals(key)) {
+            candidates.add(row);
+          }
+        }
+        for (List<Object> row : actual.subList(start, stop)) {
+          assertTrue(
+              candidates.remove(row), label + ": " + row + " is not a row of its run in " + full);
+        }
+      } else {
+        assertEquals(
+            canonical(expected.subList(start, stop)),
+            canonical(actual.subList(start, stop)),
+            label + ": tied run of " + key);
+      }
+      start = stop;
+    }
+  }
+
+  @Test
+  void everyOrderOracleQueryIsCovered() {
+    List<String> names = new ArrayList<>();
+    Map<String, String> full = new LinkedHashMap<>();
+    for (Map<String, Object> result : results()) {
+      String name = (String) result.get("name");
+      if (name.startsWith("order-")) {
+        names.add(name);
+        assertTrue(result.containsKey("ordered"), name + " declares its keys");
+      }
+      if (result.containsKey("full")) {
+        full.put(name, (String) result.get("full"));
+      }
+    }
+    assertEquals(
+        List.of(
+            "order-ldbc-q11",
+            "order-ldbc-q11-full",
+            "order-ldbc-q17",
+            "order-ldbc-q19",
+            "order-int64-desc",
+            "order-string-ties",
+            "order-nullable-asc",
+            "order-nullable-desc",
+            "order-mixed-directions",
+            "order-bool-expression",
+            "order-long-strings",
+            "order-long-strings-full",
+            "order-factorized-knows",
+            "order-factorized-window",
+            "order-factorized-window-full",
+            "order-skip-limit",
+            "order-skip-limit-full",
+            "order-skip-only",
+            "order-limit-zero",
+            "order-over-aggregate",
+            "order-over-distinct",
+            "order-empty"),
+        names);
+    assertEquals(
+        Map.of(
+            "order-ldbc-q11", "order-ldbc-q11-full",
+            "order-long-strings", "order-long-strings-full",
+            "order-factorized-window", "order-factorized-window-full",
+            "order-skip-limit", "order-skip-limit-full"),
+        full);
+  }
+
+  /**
+   * Change 45 "LDBC ordered shapes run": the LDBC regression queries 11, 17, and 19, as the
+   * workload states them, return their captured native results under the tie contract with 1 and 4
+   * workers.
+   */
+  @Test
+  void ldbcOrderedShapesRun() {
+    Map<String, Map<String, Object>> entries = byName();
+    for (int query : new int[] {11, 17, 19}) {
+      String name = String.format("order-ldbc-q%02d", query);
+      PhysicalPlan plan = fixture.map(PipelineFixture.benchmarkQuery(query));
+      assertTrue(plan.explain().contains("TOP_K Order By: "), plan.explain());
+      for (int threads : new int[] {1, 4}) {
+        assertOrderedResult(
+            entries.get(name),
+            entries,
+            render(fixture.executeInAllModes(plan, threads)),
+            "q" + query + " with " + threads + " workers");
+      }
+    }
+  }
+
+  /**
+   * Change 45 "Ordered plans execute": a full sort, a top-k, and a top-k over a grouped aggregate
+   * return their captured results under the tie contract.
+   */
+  @Test
+  void orderedPlansExecute() {
+    Map<String, Map<String, Object>> entries = byName();
+    Map<String, PhysicalOperatorType> sinks =
+        Map.of(
+            "order-int64-desc", PhysicalOperatorType.ORDER_BY,
+            "order-long-strings", PhysicalOperatorType.TOP_K,
+            "order-over-aggregate", PhysicalOperatorType.TOP_K);
+    for (Map.Entry<String, PhysicalOperatorType> sink : sinks.entrySet()) {
+      Map<String, Object> entry = entries.get(sink.getKey());
+      PhysicalPlan plan = fixture.map((String) entry.get("query"));
+      List<PhysicalOperatorType> types = new ArrayList<>();
+      for (int id = 0; id < plan.operatorCount(); id++) {
+        types.add(plan.operator(id).type());
+      }
+      assertTrue(types.contains(sink.getValue()), sink.getKey() + "\n" + plan.explain());
+      if (sink.getKey().equals("order-over-aggregate")) {
+        assertTrue(types.contains(PhysicalOperatorType.AGGREGATE_SCAN), plan.explain());
+      }
+      for (int threads : new int[] {1, 4}) {
+        assertOrderedResult(
+            entry, entries, render(fixture.execute(plan, threads)), sink.getKey() + " " + threads);
+      }
+    }
+  }
+
+  /** Change 45 "Nulls last ascending" and "Nulls first descending" over Person.birthday. */
+  @Test
+  void nullsLastAscendingAndFirstDescending() {
+    Map<String, Map<String, Object>> entries = byName();
+    for (String name : List.of("order-nullable-asc", "order-nullable-desc")) {
+      PhysicalPlan plan = fixture.map((String) entries.get(name).get("query"));
+      for (int threads : new int[] {1, 4}) {
+        List<List<Object>> rows = render(fixture.execute(plan, threads));
+        int firstNull = -1;
+        int lastNull = -1;
+        for (int i = 0; i < rows.size(); i++) {
+          if (rows.get(i).get(1) == null) {
+            firstNull = firstNull < 0 ? i : firstNull;
+            lastNull = i;
+          }
+        }
+        assertTrue(firstNull >= 0, name + ": the fixture has people without a birthday");
+        if (name.endsWith("asc")) {
+          assertEquals(rows.size() - 1, lastNull, name + ": nulls last");
+        } else {
+          assertEquals(0, firstNull, name + ": nulls first");
+        }
+        assertEquals(lastNull - firstNull + 1, countNulls(rows), name + ": nulls are adjacent");
+      }
+    }
+  }
+
+  private static long countNulls(List<List<Object>> rows) {
+    return rows.stream().filter(row -> row.get(1) == null).count();
+  }
+
   static List<List<Object>> render(PipelineFixture.Run run) {
     List<List<Object>> rendered = new ArrayList<>();
     for (List<Object> row : run.rows()) {

@@ -763,7 +763,11 @@ final class LogicalPlanInterpreter {
     return result;
   }
 
-  /** Order by the keys with nulls last; equal keys keep their input order (stable sort). */
+  /**
+   * Order by the keys with native null placement: a null is greater than every value, so it is last
+   * for an ascending key and first for a descending one. Equal keys keep their input order (stable
+   * sort).
+   */
   static Comparator<Map<String, Object>> order(
       List<BoundExpression> keys, List<Boolean> ascending) {
     return (left, right) -> {
@@ -772,7 +776,7 @@ final class LogicalPlanInterpreter {
         Object b = right.get(keys.get(i).uniqueName());
         int order = compare(a, b);
         if (order != 0) {
-          return ascending.get(i) || a == null || b == null ? order : -order;
+          return ascending.get(i) ? order : -order;
         }
       }
       return 0;

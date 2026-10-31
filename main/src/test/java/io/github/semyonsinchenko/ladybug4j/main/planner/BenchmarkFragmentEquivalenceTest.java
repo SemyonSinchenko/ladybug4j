@@ -53,7 +53,6 @@ public class BenchmarkFragmentEquivalenceTest {
           LogicalOperatorType.CROSS_PRODUCT,
           LogicalOperatorType.AGGREGATE,
           LogicalOperatorType.DISTINCT,
-          LogicalOperatorType.ORDER_BY,
           LogicalOperatorType.COUNT_REL_TABLE);
 
   private static PipelineFixture fixture;

@@ -1,0 +1,568 @@
+package io.github.semyonsinchenko.ladybug4j.processor;
+
+import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
+import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
+import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
+import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionCursor;
+import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
+import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
+import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
+import java.lang.foreign.MemorySegment;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicReferenceArray;
+
+/**
+ * The order-by sink: native {@code OrderBy} with {@code OrderByMerge} folded into its {@link
+ * OrderByScan}, or native {@code TopK} when it has a bound ({@code
+ * src/processor/operator/order_by}; change 45 design D1, D2, D5). Each worker appends its input
+ * rows to its own {@link SortRun}: the payloads of every expression in scope, with an unflat
+ * payload group stored as one factorized range per row, the batch multiplicity as the row's weight,
+ * and the keys encoded by {@link OrderKeys}. {@code combine} sorts the run and publishes it by
+ * worker index; finalize only records the profile. The published runs stay owned by the shared
+ * state, which the result scan borrows them from and releases each through.
+ *
+ * <p>A top-k bound {@code k = skip + limit} keeps each worker's state bounded: once a batch takes
+ * the run above {@code max(10 240, 2k)} rows, as native {@code TopKBuffer::reduce} does, the worker
+ * sorts it, keeps its first {@code k} rows in a fresh run, and filters later rows against the
+ * {@code k}-th row's key: a row that orders at or after it cannot belong in the result under the
+ * tie contract. Unlike native, a null key is an ordinary key byte here, so the filter never drops a
+ * null row that belongs in the window. {@code combine} reduces the run to {@code k} rows. With
+ * {@code k = 0} a worker stores nothing and stops pulling after its first batch, through the
+ * ordinary end of its run.
+ *
+ * <p>Lifetime: immutable prototype ({@code IMMUTABLE_PLAN}); the published runs are the execution's
+ * shared state ({@code EXECUTION_GLOBAL}); a run is worker-local until combined ({@code
+ * WORKER_LOCAL}).
+ */
+final class OrderBySink implements PhysicalOperator {
+
+  /** Native {@code TopKBuffer}'s minimum reduction threshold: five vectors of rows. */
+  static final long MIN_REDUCE_ROWS = 5L * Limits.DEFAULT_VECTOR_CAPACITY;
+
+  /**
+   * How the sink reads its input and stores it: the flat-part payload columns (one per output slot
+   * of the flat output group), each unflat payload group's columns, and the chunk whose selected
+   * positions are rows, or -1 when every batch is one row.
+   */
+  record Columns(
+      List<DataPos> payloads,
+      List<VectorLayout> payloadLayouts,
+      List<List<DataPos>> lists,
+      List<List<VectorLayout>> listLayouts,
+      int rowChunk) {
+    Columns {
+      payloads = List.copyOf(payloads);
+      payloadLayouts = List.copyOf(payloadLayouts);
+      lists = lists.stream().map(List::copyOf).toList();
+      listLayouts = listLayouts.stream().map(List::copyOf).toList();
+      if (rowChunk >= 0 && !lists.isEmpty()) {
+        throw new IllegalArgumentException("a row chunk excludes unflat payload groups");
+      }
+    }
+  }
+
+  private final int id;
+  private final PhysicalOperatorType type;
+  private final PhysicalOperator child;
+  private final String keyText;
+  private final String payloadText;
+  private final OrderKeys keys;
+  private final List<DataPos> keyPositions;
+  private final Columns columns;
+  private final int[] inputScope;
+  private final long skip;
+  private final long limit;
+  private final long bound;
+  private final int hash;
+
+  /**
+   * @param type {@code TOP_K} for a bounded sink, {@code ORDER_BY} for a full sort
+   * @param keyText native {@code ExpressionUtil::toString} of the keys
+   * @param payloadText the same of the payloads
+   * @param skip the top-k skip, 0 for a full sort
+   * @param limit the top-k limit, -1 for a full sort
+   */
+  OrderBySink(
+      int id,
+      PhysicalOperatorType type,
+      PhysicalOperator child,
+      String keyText,
+      String payloadText,
+      OrderKeys keys,
+      List<DataPos> keyPositions,
+      Columns columns,
+      int[] inputScope,
+      long skip,
+      long limit) {
+    if (type == PhysicalOperatorType.TOP_K ? limit < 0 || skip < 0 : limit != -1 || skip != 0) {
+      throw new IllegalArgumentException(type + " with skip " + skip + " and limit " + limit);
+    }
+    if (type != PhysicalOperatorType.TOP_K && type != PhysicalOperatorType.ORDER_BY) {
+      throw new IllegalArgumentException("an order-by sink is ORDER_BY or TOP_K: " + type);
+    }
+    this.id = id;
+    this.type = type;
+    this.child = child;
+    this.keyText = keyText;
+    this.payloadText = payloadText;
+    this.keys = keys;
+    this.keyPositions = List.copyOf(keyPositions);
+    this.columns = columns;
+    this.inputScope = inputScope.clone();
+    this.skip = skip;
+    this.limit = limit;
+    this.bound = type == PhysicalOperatorType.TOP_K ? Math.addExact(skip, limit) : -1;
+    this.hash = 31 * id + type.stableCode();
+  }
+
+  @Override
+  public int id() {
+    return id;
+  }
+
+  @Override
+  public PhysicalOperatorType type() {
+    return type;
+  }
+
+  @Override
+  public List<PhysicalOperator> children() {
+    return List.of(child);
+  }
+
+  @Override
+  public boolean isSink() {
+    return true;
+  }
+
+  OrderKeys keys() {
+    return keys;
+  }
+
+  Columns columns() {
+    return columns;
+  }
+
+  String keyText() {
+    return keyText;
+  }
+
+  /** Native {@code TopKBuffer::reduce}'s threshold for {@code k}: {@code max(10 240, 2k)}. */
+  static long reduceThreshold(long k) {
+    return Math.max(MIN_REDUCE_ROWS, k > Long.MAX_VALUE / 2 ? Long.MAX_VALUE : 2 * k);
+  }
+
+  @Override
+  public OperatorSharedState createSharedState(ExecutionContext context) {
+    return new Runs(id, context);
+  }
+
+  /** The sorted runs the workers published, by worker index. */
+  static final class Runs implements OperatorSharedState {
+
+    private final int operatorId;
+    private final ExecutionContext context;
+    private final AtomicReferenceArray<SortRun> runs;
+    private boolean finalized;
+
+    Runs(int operatorId, ExecutionContext context) {
+      this.operatorId = operatorId;
+      this.context = context;
+      this.runs = new AtomicReferenceArray<>(context.options().maxThreads());
+    }
+
+    void publish(int workerIndex, SortRun run) {
+      if (finalized || !runs.compareAndSet(workerIndex, null, run)) {
+        throw new IllegalStateException(
+            "worker " + workerIndex + " published twice into order-by " + operatorId);
+      }
+    }
+
+    @Override
+    public void finalizeState() {
+      if (finalized) {
+        throw new IllegalStateException("order-by " + operatorId + " finalized twice");
+      }
+      finalized = true;
+      long published = 0;
+      for (int w = 0; w < runs.length(); w++) {
+        if (runs.get(w) != null) {
+          published++;
+        }
+      }
+      context.profile().add(QueryProfile.Metric.ORDER_BY_RUNS, operatorId, published);
+    }
+
+    /**
+     * The worker indexes of the non-empty published runs, in worker order; empty runs are closed.
+     * The runs stay owned by this state, which closes any the scan did not {@link #release}.
+     */
+    int[] nonEmpty() {
+      int count = 0;
+      for (int w = 0; w < runs.length(); w++) {
+        SortRun run = runs.get(w);
+        if (run != null && run.rows() > 0) {
+          count++;
+        } else {
+          release(w);
+        }
+      }
+      int[] indexes = new int[count];
+      int next = 0;
+      for (int w = 0; w < runs.length(); w++) {
+        if (runs.get(w) != null) {
+          indexes[next++] = w;
+        }
+      }
+      return indexes;
+    }
+
+    /** The run worker {@code workerIndex} published. */
+    SortRun run(int workerIndex) {
+      return runs.get(workerIndex);
+    }
+
+    /** Closes worker {@code workerIndex}'s run, once, whoever releases it first. */
+    void release(int workerIndex) {
+      SortRun run = runs.getAndSet(workerIndex, null);
+      if (run != null) {
+        run.close();
+      }
+    }
+
+    @Override
+    public void close() {
+      RuntimeException failure = null;
+      for (int w = 0; w < runs.length(); w++) {
+        failure = Cleanup.close(runs.getAndSet(w, null), failure);
+      }
+      if (failure != null) {
+        throw failure;
+      }
+    }
+  }
+
+  @Override
+  public OperatorLocalState createLocalState(WorkerContext worker, OperatorLocalState input) {
+    return new LocalState(worker, input);
+  }
+
+  @Override
+  public String describe() {
+    String description = "Order By: " + keyText + ", Expressions: " + payloadText;
+    return type == PhysicalOperatorType.TOP_K
+        ? description + ", Skip: " + skip + ", Limit: " + limit
+        : description;
+  }
+
+  @Override
+  public int hashCode() {
+    return hash;
+  }
+
+  @Override
+  public boolean equals(Object other) {
+    return this == other;
+  }
+
+  private final class LocalState implements Sink {
+
+    private final WorkerContext worker;
+    private final OperatorLocalState input;
+    private final OperatorProfile profile;
+    private final Runs runs;
+    private final Runnable cancellation;
+    private final SelectionCursor cursor = new SelectionCursor();
+
+    private final DataChunk[] scopeChunks;
+    private final DataChunk rowChunk;
+    private final DataChunk[] flatChunks;
+    private final int[] flatChunkPositions;
+    private final int[][] positions;
+
+    private final DataChunk[] keyChunks;
+    private final int[] keySlots;
+    private final int[] keyChunkPositions;
+    private final VectorView[] keyViews;
+
+    private final DataChunk[] payloadChunks;
+    private final int[] payloadSlots;
+    private final int[] payloadChunkOf;
+    private final VectorView[] payloadViews;
+
+    private final DataChunk[] listChunks;
+    private final int[][] listSlots;
+    private final VectorView[][] listViews;
+    private final int[][] listChunkOf;
+    private final int[][][] listPositions;
+    private final int[] listCounts;
+
+    private final long threshold;
+    private final long[] compactScratch;
+    private SortRun run;
+    private int runCount;
+    private long boundary = -1;
+    private long peakBytes;
+
+    LocalState(WorkerContext worker, OperatorLocalState input) {
+      this.worker = worker;
+      this.input = input;
+      this.profile = worker.profile();
+      this.runs = (Runs) worker.execution().sharedState(id);
+      this.cancellation = () -> worker.checkCancelled(id);
+      int chunkCount = worker.chunks().size();
+      this.scopeChunks = new DataChunk[inputScope.length];
+      for (int i = 0; i < inputScope.length; i++) {
+        scopeChunks[i] = worker.chunk(inputScope[i]);
+      }
+      this.rowChunk = columns.rowChunk() >= 0 ? worker.chunk(columns.rowChunk()) : null;
+      int capacity = rowChunk == null ? 1 : rowChunk.capacity();
+      this.positions = new int[chunkCount][];
+      int flat = 0;
+      for (DataPos payload : columns.payloads()) {
+        int chunk = payload.chunkPosition();
+        if (chunk != columns.rowChunk() && positions[chunk] == null) {
+          positions[chunk] = new int[1];
+          flat++;
+        }
+      }
+      if (rowChunk != null) {
+        positions[columns.rowChunk()] = new int[capacity];
+      }
+      this.flatChunks = new DataChunk[flat];
+      this.flatChunkPositions = new int[flat];
+      int f = 0;
+      for (int chunk = 0; chunk < chunkCount; chunk++) {
+        if (positions[chunk] != null && chunk != columns.rowChunk()) {
+          flatChunks[f] = worker.chunk(chunk);
+          flatChunkPositions[f++] = chunk;
+        }
+      }
+      this.keyChunks = new DataChunk[keyPositions.size()];
+      this.keySlots = new int[keyPositions.size()];
+      this.keyChunkPositions = new int[keyPositions.size()];
+      for (int k = 0; k < keyChunks.length; k++) {
+        keyChunkPositions[k] = keyPositions.get(k).chunkPosition();
+        keyChunks[k] = worker.chunk(keyChunkPositions[k]);
+        keySlots[k] = keyPositions.get(k).vectorPosition();
+        if (positions[keyChunkPositions[k]] == null) {
+          throw new IllegalStateException("order-by " + id + ": key " + k + " is not a payload");
+        }
+      }
+      this.keyViews = new VectorView[keyChunks.length];
+      List<DataPos> payloads = columns.payloads();
+      this.payloadChunks = new DataChunk[payloads.size()];
+      this.payloadSlots = new int[payloads.size()];
+      this.payloadChunkOf = new int[payloads.size()];
+      for (int c = 0; c < payloadChunks.length; c++) {
+        payloadChunkOf[c] = payloads.get(c).chunkPosition();
+        payloadChunks[c] = worker.chunk(payloadChunkOf[c]);
+        payloadSlots[c] = payloads.get(c).vectorPosition();
+      }
+      this.payloadViews = new VectorView[payloads.size()];
+      List<List<DataPos>> lists = columns.lists();
+      this.listChunks = new DataChunk[lists.size()];
+      this.listSlots = new int[lists.size()][];
+      this.listViews = new VectorView[lists.size()][];
+      this.listChunkOf = new int[lists.size()][];
+      this.listPositions = new int[lists.size()][][];
+      this.listCounts = new int[lists.size()];
+      for (int g = 0; g < listChunks.length; g++) {
+        List<DataPos> group = lists.get(g);
+        listChunks[g] = worker.chunk(group.getFirst().chunkPosition());
+        listSlots[g] = new int[group.size()];
+        for (int c = 0; c < group.size(); c++) {
+          listSlots[g][c] = group.get(c).vectorPosition();
+        }
+        listViews[g] = new VectorView[group.size()];
+        listChunkOf[g] = new int[group.size()];
+        listPositions[g] = new int[][] {new int[listChunks[g].capacity()]};
+      }
+      this.threshold = bound >= 0 ? reduceThreshold(bound) : Long.MAX_VALUE;
+      this.compactScratch = new long[bound >= 0 ? Limits.DEFAULT_VECTOR_CAPACITY : 0];
+    }
+
+    @Override
+    public void execute() {
+      long start = System.nanoTime();
+      try {
+        while (input.getNextTuple()) {
+          worker.checkCancelled(id);
+          profile.add(QueryProfile.Metric.BATCHES, id, 1);
+          if (bound == 0) {
+            break;
+          }
+          consume();
+          if (run != null) {
+            if (run.rows() > threshold) {
+              reduce();
+            }
+            peakBytes = Math.max(peakBytes, run.allocatedBytes());
+          }
+        }
+      } catch (QueryExecutionException failure) {
+        throw failure;
+      } catch (RuntimeException failure) {
+        throw QueryExecutionException.failed(failure, id, worker.pipeline().id());
+      } finally {
+        profile.add(QueryProfile.Metric.TIME_NANOS, id, System.nanoTime() - start);
+      }
+    }
+
+    private void consume() {
+      for (DataChunk chunk : scopeChunks) {
+        if (chunk.state().selection().selectedCount() == 0) {
+          return;
+        }
+      }
+      long weight = worker.resultSet().multiplicity();
+      int count;
+      if (rowChunk == null) {
+        count = 1;
+      } else {
+        int[] rows = positions[columns.rowChunk()];
+        count = 0;
+        cursor.reset(rowChunk.state().selection());
+        for (int position = cursor.next(); position >= 0; position = cursor.next()) {
+          rows[count++] = position;
+        }
+      }
+      for (int f = 0; f < flatChunks.length; f++) {
+        positions[flatChunkPositions[f]][0] = flatChunks[f].state().selection().lastPosition();
+      }
+      long tuples = (long) count;
+      for (int g = 0; g < listChunks.length; g++) {
+        int[] tuplePositions = listPositions[g][0];
+        int selected = 0;
+        cursor.reset(listChunks[g].state().selection());
+        for (int position = cursor.next(); position >= 0; position = cursor.next()) {
+          tuplePositions[selected++] = position;
+        }
+        listCounts[g] = selected;
+        tuples = saturatingMultiply(tuples, selected);
+      }
+      profile.add(QueryProfile.Metric.ORDER_BY_INPUT_ROWS, id, saturatingMultiply(tuples, weight));
+      if (run == null) {
+        run = openRun();
+      }
+      long first = run.rows();
+      MemorySegment records = run.reserve(count);
+      for (int k = 0; k < keyViews.length; k++) {
+        keyViews[k] = keyChunks[k].vector(keySlots[k]).view();
+        keys.encode(k, keyViews[k], positions[keyChunkPositions[k]], count, records, first);
+      }
+      if (boundary >= 0) {
+        count = filter(records, first, count);
+        if (count == 0) {
+          return;
+        }
+      }
+      for (int c = 0; c < payloadViews.length; c++) {
+        payloadViews[c] = payloadChunks[c].vector(payloadSlots[c]).view();
+      }
+      run.payloads.append(payloadViews, payloadChunkOf, positions, count);
+      for (int g = 0; g < listChunks.length; g++) {
+        VectorView[] views = listViews[g];
+        for (int c = 0; c < views.length; c++) {
+          views[c] = listChunks[g].vector(listSlots[g][c]).view();
+        }
+        run.lists[g].append(views, listChunkOf[g], listPositions[g], listCounts[g]);
+      }
+      run.commit(count, weight);
+      profile.add(QueryProfile.Metric.ORDER_BY_ROWS_STORED, id, count);
+    }
+
+    private static long saturatingMultiply(long a, long b) {
+      long product = a * b;
+      return Math.multiplyHigh(a, b) != 0 || product < 0 ? Long.MAX_VALUE : product;
+    }
+
+    /**
+     * Keeps the encoded records of {@code [first, first + count)} that order before the boundary,
+     * compacting them and their row positions in place; returns how many were kept.
+     */
+    private int filter(MemorySegment records, long first, int count) {
+      int kept = 0;
+      int[] rows = rowChunk == null ? null : positions[columns.rowChunk()];
+      long stride = keys.recordBytes();
+      for (int i = 0; i < count; i++) {
+        long record = first + i;
+        if (keys.compareUnstored(
+                records, record, keyViews, positions, keyChunkPositions, i, boundary, run.payloads)
+            >= 0) {
+          continue;
+        }
+        if (kept != i) {
+          MemorySegment.copy(
+              records, record * stride, records, (first + kept) * stride, keys.keyBytes());
+          rows[kept] = rows[i];
+        }
+        kept++;
+      }
+      profile.add(QueryProfile.Metric.TOP_K_BOUNDARY_REJECTED, id, count - kept);
+      return kept;
+    }
+
+    private SortRun openRun() {
+      return new SortRun(
+          keys, columns.payloadLayouts(), columns.listLayouts(), worker.governor(), freshScope());
+    }
+
+    /** Sorts the run and keeps its first {@code bound} rows in a fresh run; sets the boundary. */
+    private void reduce() {
+      run.sort(cancellation);
+      SortRun fresh = run.compact(bound, freshScope(), compactScratch);
+      SortRun old = run;
+      run = fresh;
+      old.close();
+      boundary = run.rows() == bound ? bound - 1 : -1;
+      profile.add(QueryProfile.Metric.TOP_K_REDUCTIONS, id, 1);
+    }
+
+    private MemoryScope freshScope() {
+      return worker
+          .execution()
+          .queryScope()
+          .createChild(
+              "order-by-" + id + "-worker-" + worker.workerIndex() + "-run-" + runCount++,
+              ScopeRole.SINK);
+    }
+
+    @Override
+    public void combine() {
+      try {
+        if (run != null) {
+          run.sort(cancellation);
+          if (bound >= 0 && run.rows() > bound) {
+            SortRun fresh = run.compact(bound, freshScope(), compactScratch);
+            SortRun old = run;
+            run = fresh;
+            old.close();
+            profile.add(QueryProfile.Metric.TOP_K_REDUCTIONS, id, 1);
+          }
+          run.releaseScratch();
+          peakBytes = Math.max(peakBytes, run.allocatedBytes());
+          SortRun published = run;
+          run = null;
+          runs.publish(worker.workerIndex(), published);
+        }
+        profile.add(QueryProfile.Metric.ORDER_BY_STATE_BYTES, id, peakBytes);
+      } catch (QueryExecutionException failure) {
+        throw failure;
+      } catch (RuntimeException failure) {
+        throw QueryExecutionException.failed(failure, id, worker.pipeline().id());
+      }
+    }
+
+    @Override
+    public void close() {
+      SortRun open = run;
+      run = null;
+      RuntimeException failure = Cleanup.close(open, null);
+      if (failure != null) {
+        throw failure;
+      }
+    }
+  }
+}

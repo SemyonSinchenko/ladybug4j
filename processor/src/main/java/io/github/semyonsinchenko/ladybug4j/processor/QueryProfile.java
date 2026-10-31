@@ -114,6 +114,18 @@ public final class QueryProfile {
     AGGREGATE_GROUPS,
     /** Workers of a capped distinct sink that stopped pulling their input at the cap. */
     AGGREGATE_LIMIT_STOPS,
+    /** Result rows an order-by sink was offered, factorization and multiplicity expanded. */
+    ORDER_BY_INPUT_ROWS,
+    /** Sort rows an order-by sink stored, including rows a later top-k reduction dropped. */
+    ORDER_BY_ROWS_STORED,
+    /** Sorted runs an order-by sink published. */
+    ORDER_BY_RUNS,
+    /** Peak native bytes of an order-by sink's runs, summed over workers. */
+    ORDER_BY_STATE_BYTES,
+    /** Reductions a top-k sink ran: sorts that kept the first skip + limit rows. */
+    TOP_K_REDUCTIONS,
+    /** Sort rows a top-k sink's boundary filter rejected before storing them. */
+    TOP_K_BOUNDARY_REJECTED,
     /**
      * Checkpoint fingerprint validations of the execution: at snapshot acquisition, before each
      * published result batch, and before end-of-stream; under the root collector.

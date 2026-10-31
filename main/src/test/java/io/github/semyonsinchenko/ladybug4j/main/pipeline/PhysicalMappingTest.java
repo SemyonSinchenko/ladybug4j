@@ -109,8 +109,8 @@ class PhysicalMappingTest {
           Map.entry("CROSS_PRODUCT", "LBJ-processor-cross-product"),
           Map.entry("AGGREGATE", "implemented"),
           Map.entry("DISTINCT", "implemented"),
-          Map.entry("ORDER_BY", "LBJ-processor-order-by"),
-          Map.entry("ORDER_BY(TOP_K)", "LBJ-processor-order-by"),
+          Map.entry("ORDER_BY", "implemented"),
+          Map.entry("ORDER_BY(TOP_K)", "implemented"),
           Map.entry("COUNT_REL_TABLE", "LBJ-processor-count-rel-table"));
 
   private static PipelineFixture fixture;
@@ -333,11 +333,19 @@ class PhysicalMappingTest {
     assertTrue(masker.getMessage().contains("SEMI_MASKER on"), masker.getMessage());
     assertRejectedWithoutSideEffects(
         subtree(30, LogicalOperatorType.INTERSECT), "LBJ-processor-intersect");
-    // "Aggregate plan rejected": an aggregate below an order-by fails with the order-by's
-    // diagnostic, never an aggregate or distinct one.
-    LogicalOperator orderBy = subtree(11, LogicalOperatorType.ORDER_BY);
-    assertNotNull(find(orderBy, operator -> operator.type() == LogicalOperatorType.AGGREGATE));
-    assertRejectedWithoutSideEffects(orderBy, "LBJ-processor-order-by");
+    // "Aggregate plan rejected": an ordered aggregate above an intersect fails with the intersect's
+    // diagnostic, never an aggregate, distinct, or order-by one.
+    LogicalOperator orderedAggregate =
+        fixture
+            .optimize(
+                "MATCH (a:Person)-[:knows]->(b:Person)-[:knows]->(c:Person), (a)-[:knows]->(c)"
+                    + " RETURN a.ID, COUNT(*) AS n ORDER BY n DESC LIMIT 3")
+            .root();
+    assertNotNull(
+        find(orderedAggregate, operator -> operator.type() == LogicalOperatorType.ORDER_BY));
+    assertNotNull(
+        find(orderedAggregate, operator -> operator.type() == LogicalOperatorType.AGGREGATE));
+    assertRejectedWithoutSideEffects(orderedAggregate, "LBJ-processor-intersect");
     assertRejectedWithoutSideEffects(
         subtree(30, LogicalOperatorType.ACCUMULATE), "LBJ-processor-accumulate-factorized");
     LogicalOperator scan = subtree(1, LogicalOperatorType.SCAN_NODE_TABLE);
@@ -424,6 +432,80 @@ class PhysicalMappingTest {
     assertEquals(List.of(child), root.dependencies());
     assertEquals(child.sink().id() + 1, root.source().id(), "the scan takes the next ID");
     assertEquals(2, plan.pipelines().size(), plan.explain());
+  }
+
+  private static List<PhysicalOperatorType> types(Pipeline pipeline) {
+    List<PhysicalOperatorType> types = new ArrayList<>();
+    for (PhysicalOperator operator : pipeline.operators()) {
+      types.add(operator.type());
+    }
+    return types;
+  }
+
+  /** Change 45 "Full-sort pipelines" and native {@code OrderByPrintInfo}. */
+  @Test
+  void aFullSortEndsAChildPipelineAndItsScanStartsTheOneWorkerRoot() {
+    PhysicalPlan plan =
+        fixture.map("MATCH (p:Person) RETURN p.ID, p.firstName ORDER BY p.firstName");
+    Pipeline child = pipelineEndingAt(plan, PhysicalOperatorType.ORDER_BY);
+    assertEquals(PhysicalOperatorType.SCAN_NODE_TABLE, child.source().type());
+    assertEquals("Order By: p.firstName, Expressions: p.ID,p.firstName", child.sink().describe());
+    Pipeline root = plan.pipelines().getLast();
+    assertEquals(PhysicalOperatorType.ORDER_BY_SCAN, root.source().type());
+    assertEquals(List.of(child), root.dependencies());
+    assertEquals(child.sink().id() + 1, root.source().id(), "the scan takes the next ID");
+    assertEquals(
+        1,
+        root.source()
+            .maxParallelism(
+                io.github.semyonsinchenko.ladybug4j.processor.ExecutionOptions.withThreads(4)),
+        plan.explain());
+    assertEquals(2, plan.pipelines().size(), plan.explain());
+  }
+
+  /** Change 45 "Top-k explanation": native {@code TopKPrintInfo} above the aggregate scan. */
+  @Test
+  void aTopKShowsKeySkipAndLimitAboveTheAggregateScan() {
+    PhysicalPlan plan =
+        fixture.map("MATCH (p:Person) RETURN p.gender, COUNT(*) AS c ORDER BY c DESC LIMIT 1");
+    Pipeline topK = pipelineEndingAt(plan, PhysicalOperatorType.TOP_K);
+    assertEquals(PhysicalOperatorType.AGGREGATE_SCAN, topK.source().type(), plan.explain());
+    assertEquals("Order By: c, Expressions: p.gender,c, Skip: 0, Limit: 1", topK.sink().describe());
+    Pipeline root = plan.pipelines().getLast();
+    assertEquals(PhysicalOperatorType.TOP_K_SCAN, root.source().type());
+    assertEquals(List.of(topK), root.dependencies());
+    assertFalse(types(root).contains(PhysicalOperatorType.LIMIT), plan.explain());
+    assertEquals(3, plan.pipelines().size(), plan.explain());
+  }
+
+  /** Change 45 "Skip without limit": the full sort, and the skip operator above its scan. */
+  @Test
+  void aSkipWithoutALimitKeepsItsSkipOperatorAboveTheFullSort() {
+    PhysicalPlan plan = fixture.map("MATCH (p:Person) RETURN p.ID ORDER BY p.ID SKIP 3");
+    pipelineEndingAt(plan, PhysicalOperatorType.ORDER_BY);
+    Pipeline root = plan.pipelines().getLast();
+    assertEquals(PhysicalOperatorType.ORDER_BY_SCAN, root.source().type());
+    assertTrue(types(root).contains(PhysicalOperatorType.SKIP), plan.explain());
+    assertTrue(plan.explain().contains("SKIP skip=3"), plan.explain());
+    assertFalse(root.source().describe().contains("Skip:"), root.source().describe());
+  }
+
+  /** Change 45 "Overflowing window": a full sort whose scan applies the window. */
+  @Test
+  void anOverflowingWindowRunsAsAFullSortWithTheWindowAtItsScan() {
+    long half = 1L << 62;
+    PhysicalPlan plan =
+        fixture.map("MATCH (p:Person) RETURN p.ID ORDER BY p.ID SKIP " + half + " LIMIT " + half);
+    Pipeline child = pipelineEndingAt(plan, PhysicalOperatorType.ORDER_BY);
+    assertFalse(child.sink().describe().contains("Skip:"), child.sink().describe());
+    Pipeline root = plan.pipelines().getLast();
+    assertEquals(PhysicalOperatorType.ORDER_BY_SCAN, root.source().type());
+    assertTrue(
+        root.source().describe().endsWith(", Skip: " + half + ", Limit: " + half),
+        root.source().describe());
+    for (int threads : new int[] {1, 4}) {
+      assertEquals(List.of(), fixture.execute(plan, threads).rows());
+    }
   }
 
   /** The hash-aggregate sink of a mapped query. */

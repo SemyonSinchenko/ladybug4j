@@ -101,7 +101,6 @@ _EXACT: dict[str, type[Ladybug4jError]] = {
     "LBJ-processor-count-rel-table": UnsupportedFeatureError,
     "LBJ-processor-cross-product": UnsupportedFeatureError,
     "LBJ-processor-intersect": UnsupportedFeatureError,
-    "LBJ-processor-order-by": UnsupportedFeatureError,
     "LBJ-processor-secondary-index-scan": UnsupportedFeatureError,
     "LBJ-storage-checkpoint-application": UnsupportedFeatureError,
     "LBJ-storage-csr-placeholders": UnsupportedFeatureError,

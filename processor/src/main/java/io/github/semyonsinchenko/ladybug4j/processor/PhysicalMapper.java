@@ -134,9 +134,7 @@ public final class PhysicalMapper {
       case LogicalOperator.CrossProduct ignored -> throw CrossProduct.reject("CROSS_PRODUCT");
       case LogicalOperator.Aggregate aggregate -> requireAggregate(aggregate);
       case LogicalOperator.Distinct distinct -> requireDistinct(distinct);
-      case LogicalOperator.OrderBy orderBy ->
-          throw OrderBy.reject(
-              (orderBy.topK() ? "TOP_K " : "ORDER_BY ") + orderBy.printExpressions());
+      case LogicalOperator.OrderBy orderBy -> requireOrderBy(orderBy);
       case LogicalOperator.CountRelTable count ->
           throw CountRelTable.reject("COUNT_REL_TABLE " + count.rel().render());
       case LogicalOperator.ScanNodeTable scan -> rejectScan(scan);
@@ -219,6 +217,36 @@ public final class PhysicalMapper {
       requireQueryKey("DISTINCT", key);
     }
     distinctLimit(distinct);
+  }
+
+  /**
+   * Checks what binding and planning already guarantee for an order-by (change 45 design D1): keys
+   * of the order-key types, payloads with a row-buffer layout, and flat keys when the input has
+   * several groups.
+   */
+  private static void requireOrderBy(LogicalOperator.OrderBy orderBy) {
+    Schema input = orderBy.child().schema();
+    for (BoundExpression key : orderBy.keys()) {
+      if (OrderKeys.KeyKind.of(key.type().id()) == null) {
+        throw new PlannerInvariantException(
+            "ORDER_BY key " + key.render() + " of type " + key.type().id());
+      }
+      int group = input.groupPos(key);
+      if (group < 0) {
+        throw new PlannerInvariantException(
+            "ORDER_BY key " + key.render() + " is not in scope of its input");
+      }
+      if (input.groups().size() > 1 && !input.group(group).flat()) {
+        throw new PlannerInvariantException(
+            "ORDER_BY key " + key.render() + " is unflat over an input of several groups");
+      }
+    }
+    for (BoundExpression payload : input.expressionsInScope()) {
+      if (!VectorLayouts.of(payload.type().id()).isSupported()) {
+        throw new PlannerInvariantException(
+            "ORDER_BY payload " + payload.render() + " of type " + payload.type().id());
+      }
+    }
   }
 
   private static void requireQueryKey(String operator, BoundExpression key) {
@@ -563,8 +591,8 @@ public final class PhysicalMapper {
       case LogicalOperator.Distinct distinct -> distinct(distinct, layout);
       case LogicalOperator.HashJoin join -> hashJoin(join, layout);
       case LogicalOperator.SemiMasker masker -> semiMasker(masker, layout);
-      case LogicalOperator.OrderBy _,
-          LogicalOperator.Intersect _,
+      case LogicalOperator.OrderBy orderBy -> orderBy(orderBy, layout);
+      case LogicalOperator.Intersect _,
           LogicalOperator.CrossProduct _,
           LogicalOperator.CountRelTable _ ->
           throw new PlannerInvariantException(
@@ -1052,6 +1080,171 @@ public final class PhysicalMapper {
     return register(
         new HashAggregateScan(
             sinkId + 1, sink, chunk, keySlots, aggregateSlots, layouts, outputScope));
+  }
+
+  /**
+   * Native {@code mapOrderBy} (change 45 design D1): an order-by sink ending a pipeline over the
+   * child's own layout, a top-k when a limit is present and {@code skip + limit} does not overflow,
+   * else a full sort, then its result scan, which takes the next ID and starts the current
+   * pipeline. The payloads are every expression in the child's scope. Without unflat payload groups
+   * they are one stored row per selected tuple; otherwise the flat-part payloads are one row per
+   * batch and each unflat group a factorized range. Each output group's payloads must fill its
+   * first slots in the parent layout; their stored columns follow those slots.
+   */
+  private PhysicalOperator orderBy(LogicalOperator.OrderBy orderBy, PipelineLayout layout) {
+    Schema input = orderBy.child().schema();
+    PipelineLayout childLayout = new PipelineLayout(input);
+    PhysicalOperator childTop = build(orderBy.child(), childLayout);
+    List<BoundExpression> payloads = input.expressionsInScope();
+    List<BoundExpression> flatPart = new ArrayList<>();
+    Map<Integer, List<BoundExpression>> unflat = new java.util.TreeMap<>();
+    for (BoundExpression payload : payloads) {
+      int group = input.groupPos(payload);
+      if (input.group(group).flat()) {
+        flatPart.add(payload);
+      } else {
+        unflat.computeIfAbsent(group, ignored -> new ArrayList<>()).add(payload);
+      }
+    }
+    boolean factorized = !unflat.isEmpty() && (!flatPart.isEmpty() || unflat.size() > 1);
+    int rowChunk = -1;
+    List<List<BoundExpression>> lists = new ArrayList<>();
+    if (factorized) {
+      lists.addAll(unflat.values());
+    } else {
+      flatPart = payloads;
+      if (!unflat.isEmpty()) {
+        rowChunk = childLayout.position(payloads.getFirst()).chunkPosition();
+      }
+    }
+    flatPart = bySlot("ORDER_BY", flatPart, layout);
+    int flatChunk = layout.position(flatPart.getFirst()).chunkPosition();
+    if (orderBy.schema().group(orderBy.schema().groupPos(flatPart.getFirst())).singleState()
+        != factorized) {
+      throw new PlannerInvariantException(
+          "ORDER_BY output group of " + flatPart.getFirst().render() + " has the wrong state");
+    }
+    List<DataPos> payloadPositions = new ArrayList<>();
+    List<VectorLayout> payloadLayouts = new ArrayList<>();
+    for (BoundExpression payload : flatPart) {
+      payloadPositions.add(childLayout.position(payload));
+      payloadLayouts.add(VectorLayouts.of(payload.type().id()));
+    }
+    List<List<DataPos>> listPositions = new ArrayList<>();
+    List<List<VectorLayout>> listLayouts = new ArrayList<>();
+    int[] listChunks = new int[lists.size()];
+    for (int g = 0; g < lists.size(); g++) {
+      List<BoundExpression> group = bySlot("ORDER_BY", lists.get(g), layout);
+      listChunks[g] = layout.position(group.getFirst()).chunkPosition();
+      List<DataPos> positions = new ArrayList<>();
+      List<VectorLayout> layouts = new ArrayList<>();
+      for (BoundExpression payload : group) {
+        positions.add(childLayout.position(payload));
+        layouts.add(VectorLayouts.of(payload.type().id()));
+      }
+      listPositions.add(positions);
+      listLayouts.add(layouts);
+    }
+    List<OrderKeys.KeyKind> kinds = new ArrayList<>();
+    List<Boolean> descending = new ArrayList<>();
+    List<DataPos> keyPositions = new ArrayList<>();
+    int[] keyColumns = new int[orderBy.keys().size()];
+    for (int k = 0; k < keyColumns.length; k++) {
+      BoundExpression key = orderBy.keys().get(k);
+      kinds.add(OrderKeys.KeyKind.of(key.type().id()));
+      descending.add(!orderBy.ascending().get(k));
+      keyPositions.add(childLayout.position(key));
+      keyColumns[k] = -1;
+      for (int c = 0; c < flatPart.size(); c++) {
+        if (flatPart.get(c).uniqueName().equals(key.uniqueName())) {
+          keyColumns[k] = c;
+        }
+      }
+      if (keyColumns[k] < 0) {
+        throw new PlannerInvariantException(
+            "ORDER_BY key " + key.render() + " is not a payload of the flat part");
+      }
+    }
+    OrderKeys keys = new OrderKeys(kinds, descending, keyColumns);
+    long skip = orderBy.skip().orElse(0);
+    long limit = -1;
+    boolean topK = false;
+    if (orderBy.limit().isPresent()) {
+      limit = orderBy.limit().getAsLong();
+      try {
+        Math.addExact(skip, limit);
+        topK = true;
+      } catch (ArithmeticException overflow) {
+        topK = false;
+      }
+    }
+    TreeSet<Integer> outputScope = new TreeSet<>();
+    outputScope.add(flatChunk);
+    for (int chunk : listChunks) {
+      outputScope.add(chunk);
+    }
+    List<String> keyNames = new ArrayList<>();
+    for (BoundExpression key : orderBy.keys()) {
+      keyNames.add(key.render());
+    }
+    List<String> payloadNames = new ArrayList<>();
+    for (BoundExpression payload : payloads) {
+      payloadNames.add(payload.render());
+    }
+    int sinkId = nextId();
+    OrderBySink sink =
+        register(
+            new OrderBySink(
+                sinkId,
+                topK ? PhysicalOperatorType.TOP_K : PhysicalOperatorType.ORDER_BY,
+                childTop,
+                String.join(",", keyNames),
+                String.join(",", payloadNames),
+                keys,
+                keyPositions,
+                new OrderBySink.Columns(
+                    payloadPositions, payloadLayouts, listPositions, listLayouts, rowChunk),
+                PipelineLayout.groupsInScope(input),
+                topK ? skip : 0,
+                topK ? limit : -1));
+    sinkLayouts.put(sink, childLayout);
+    return register(
+        new OrderByScan(
+            sinkId + 1,
+            topK ? PhysicalOperatorType.TOP_K_SCAN : PhysicalOperatorType.ORDER_BY_SCAN,
+            sink,
+            flatChunk,
+            listChunks,
+            skip,
+            limit < 0 ? Long.MAX_VALUE : limit,
+            outputScope.stream().mapToInt(Integer::intValue).toArray()));
+  }
+
+  /**
+   * {@code expressions} ordered by their slot in {@code layout}, after checking that they share one
+   * chunk and fill its slots {@code [0, n)}.
+   */
+  private static List<BoundExpression> bySlot(
+      String operator, List<BoundExpression> expressions, PipelineLayout layout) {
+    BoundExpression[] bySlot = new BoundExpression[expressions.size()];
+    int chunk = layout.position(expressions.getFirst()).chunkPosition();
+    for (BoundExpression expression : expressions) {
+      DataPos position = layout.position(expression);
+      if (position.chunkPosition() != chunk
+          || position.vectorPosition() >= bySlot.length
+          || bySlot[position.vectorPosition()] != null) {
+        throw new PlannerInvariantException(
+            operator
+                + " output "
+                + expression.render()
+                + " is not in the first "
+                + bySlot.length
+                + " slots of chunk "
+                + chunk);
+      }
+      bySlot[position.vectorPosition()] = expression;
+    }
+    return List.of(bySlot);
   }
 
   private ResultCollector collector(

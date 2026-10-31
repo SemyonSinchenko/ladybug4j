@@ -51,6 +51,20 @@ def logged_problems(log_directory) -> list[str]:
     return lines
 
 
+def test_an_ordered_result_keeps_its_order_across_batches_and_workers(jvm):
+    with ladybug4j.Database(BULK_DB, threads=4) as database, ladybug4j.Connection(database) as connection:
+        baseline = baselines(database)
+        result = connection.execute("MATCH (b:bulk) RETURN b.id ORDER BY b.id DESC")
+        batches = read_batches(result)
+        ids = [value for batch in batches for value in batch.column(0).to_pylist()]
+        assert len(batches) > 1
+        assert len(ids) == 131_080
+        assert ids == sorted(ids, reverse=True)
+        del batches
+        result.close()
+        assert baselines(database) == baseline
+
+
 def test_arrays_and_stream_released_in_random_order(bulk):
     rng = random.Random(3901)
     baseline = baselines(bulk)

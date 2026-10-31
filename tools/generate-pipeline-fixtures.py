@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Generate/check the physical pipeline runtime fixtures (stage 19 tasks 1.1 and 1.3, stage 20
-tasks 1.1 and 1.4, change 43 tasks 1.1 and 1.2, change 44 task 1.1).
+tasks 1.1 and 1.4, change 43 tasks 1.1 and 1.2, change 44 task 1.1, change 45 task 1.1).
 
 Stdlib-only. Three kinds of facts:
 
@@ -13,9 +13,12 @@ Stdlib-only. Three kinds of facts:
   rule, build-to-probe and probe-to-build dependencies, mask producers and consumers), and the
   aggregates (result types, operator mapping, multiplicity chunks, null results, null key hash,
   INT128 overflow, and AVG's long double conversion), and the distinct (a hash aggregate without
-  aggregates, the limit cap, and its worker-local early stop), each located with `git show v0.21.1:<path>` in the ladybug/ checkout.
+  aggregates, the limit cap, and its worker-local early stop), and the order-by (the top-k and
+  full-sort operator pairs, key encoding, the top-k reduction threshold, and the single-threaded
+  scans), each located with `git show v0.21.1:<path>` in the ladybug/ checkout.
 * `oracle`: canonical sorted result rows of a fixed list of benchmark-shaped queries (without
-  and with ID-keyed hash joins and semi maskers, aggregates, and distincts), run by the
+  and with ID-keyed hash joins and semi maskers, aggregates, and distincts), and native-ordered
+  rows of ordered queries (`ordered` entries, change 45), run by the
   released `liblbug` v0.21.1 through its C API on a read-only scratch copy of the optimizer
   fixture database `benchmark-small-db`.
 * `aggregateEdgeValues`: SUM, AVG, and COUNT of fixed INT64 literal lists and the INT128
@@ -318,6 +321,29 @@ NATIVE_FACTS = [
      "if (localState.aggregateHashTable->getNumEntries() >="),
     ("distinct-limit-print", "src/processor/operator/aggregate/hash_aggregate.cpp",
      "result += \", Distinct Limit: \" + std::to_string(limitNum);"),
+    # Order-by (change 45): operator pairs, key encoding, top-k reduction, and the scans.
+    ("order-by-key-in-payload", "src/processor/map/map_order_by.cpp",
+     "keyInPayloadPos.push_back(payloadToColIdx.at(expression));"),
+    ("order-by-limit-maps-top-k", "src/processor/map/map_order_by.cpp",
+     "std::make_unique<TopKScan>(outPos, topKSharedState, getOperatorID(), printInfo->copy());"),
+    ("order-by-full-sort-merge", "src/processor/map/map_order_by.cpp",
+     "auto orderByMerge = make_unique<OrderByMerge>(orderBySharedState, std::move(dispatcher),"),
+    ("order-by-desc-inverts-key", "src/processor/operator/order_by/order_by_key_encoder.cpp",
+     "*(tuplePtr + byte) = ~*(tuplePtr + byte);"),
+    ("order-by-null-fills-ff", "src/processor/operator/order_by/order_by_key_encoder.cpp",
+     "*(tuplePtr + j) = UINT8_MAX;", 1),
+    ("order-by-long-string-flag", "src/processor/operator/order_by/order_by_key_encoder.cpp",
+     "resultPtr[12] = UINT8_MAX;"),
+    ("top-k-reduce-threshold", "src/processor/operator/order_by/top_k.cpp",
+     "OrderByConstants::MIN_LIMIT_RATIO_TO_REDUCE * (limit + skip));"),
+    ("top-k-print-skip-limit", "src/processor/operator/order_by/top_k.cpp",
+     "result += \", Skip: \";"),
+    ("order-by-print", "src/processor/operator/order_by/order_by.cpp",
+     "result += \", Expressions: \";"),
+    ("order-by-scan-not-parallel", "src/include/processor/operator/order_by/order_by_scan.h",
+     "bool isParallel() const override { return false; }"),
+    ("top-k-scan-not-parallel", "src/include/processor/operator/order_by/top_k_scanner.h",
+     "bool isParallel() const override { return false; }"),
 ]
 
 
@@ -473,7 +499,89 @@ QUERIES = [
     ("distinct-empty", "MATCH (p:Person) WHERE p.ID < 0 RETURN DISTINCT p.gender;"),
     ("distinct-capped", "MATCH (p:Person) RETURN DISTINCT p.firstName SKIP 2 LIMIT 3;"),
     ("distinct-capped-uncapped", "MATCH (p:Person) RETURN DISTINCT p.firstName;"),
+    # Order-by (change 45): the LDBC ordered shapes (q17 and q19 are empty on this fixture), full
+    # sorts and top-k over every key type, nulls (only Person.birthday holds nulls), mixed
+    # directions, long strings with equal 12-byte prefixes, factorized input, windows, over an
+    # aggregate and a distinct, and empty input. Rows keep native order (ORDERED); an entry whose
+    # window can cut a tie names the same query without SKIP and LIMIT (FULL).
+    ("order-ldbc-q11",
+     "MATCH (p:Person)-[:workAt]->(o:Organisation) WHERE o.type <> \"university\" "
+     "RETURN COUNT(DISTINCT p.ID) AS num_e, o.name ORDER BY num_e DESC LIMIT 1;"),
+    ("order-ldbc-q11-full",
+     "MATCH (p:Person)-[:workAt]->(o:Organisation) WHERE o.type <> \"university\" "
+     "RETURN COUNT(DISTINCT p.ID) AS num_e, o.name ORDER BY num_e DESC;"),
+    ("order-ldbc-q17",
+     "MATCH (p:Person)-[:studyAt]->(o:Organisation), (p)-[:hasInterest]->(t:Tag) "
+     "WHERE o.name = \"Indian_Institute_of_Science\" "
+     "RETURN t.name, COUNT(*) AS tag_count ORDER BY tag_count DESC LIMIT 1;"),
+    ("order-ldbc-q19",
+     "MATCH (c:Comment)-[:commentHasTag]->(t:Tag), (c)-[:commentIsLocatedIn]->(l:Place) "
+     "WHERE t.name CONTAINS \"Copernicus\" "
+     "RETURN l.name, COUNT(c.ID) AS comment_count ORDER BY comment_count DESC LIMIT 1;"),
+    ("order-int64-desc", "MATCH (p:Person) RETURN p.ID ORDER BY p.ID DESC;"),
+    ("order-string-ties", "MATCH (p:Person) RETURN p.firstName, p.ID ORDER BY p.firstName;"),
+    ("order-nullable-asc", "MATCH (p:Person) RETURN p.ID, p.birthday ORDER BY p.birthday;"),
+    ("order-nullable-desc", "MATCH (p:Person) RETURN p.ID, p.birthday ORDER BY p.birthday DESC;"),
+    ("order-mixed-directions",
+     "MATCH (p:Person) RETURN p.gender, p.birthday, p.ID ORDER BY p.gender, p.birthday DESC;"),
+    ("order-bool-expression",
+     "MATCH (p:Person) RETURN p.ID < 1000100 AS young, p.ID ORDER BY young, p.ID DESC;"),
+    ("order-long-strings", "MATCH (t:Tag) RETURN t.url ORDER BY t.url LIMIT 15;"),
+    ("order-long-strings-full", "MATCH (t:Tag) RETURN t.url ORDER BY t.url;"),
+    ("order-factorized-knows",
+     "MATCH (a:Person)-[:knows]->(b:Person) RETURN a.ID, b.ID ORDER BY a.ID;"),
+    ("order-factorized-window",
+     "MATCH (a:Person)-[:knows]->(b:Person) WHERE a.ID < 1000003 "
+     "RETURN a.ID, b.ID ORDER BY a.ID SKIP 1 LIMIT 3;"),
+    ("order-factorized-window-full",
+     "MATCH (a:Person)-[:knows]->(b:Person) WHERE a.ID < 1000003 "
+     "RETURN a.ID, b.ID ORDER BY a.ID;"),
+    ("order-skip-limit",
+     "MATCH (p:Person) RETURN p.lastName, p.ID ORDER BY p.lastName SKIP 5 LIMIT 7;"),
+    ("order-skip-limit-full", "MATCH (p:Person) RETURN p.lastName, p.ID ORDER BY p.lastName;"),
+    ("order-skip-only", "MATCH (p:Person) RETURN p.ID ORDER BY p.ID SKIP 245;"),
+    ("order-limit-zero", "MATCH (p:Person) RETURN p.ID ORDER BY p.ID LIMIT 0;"),
+    ("order-over-aggregate",
+     "MATCH (p:Person) RETURN p.firstName, COUNT(*) AS c ORDER BY c DESC, p.firstName LIMIT 4;"),
+    ("order-over-distinct",
+     "MATCH (p:Person) RETURN DISTINCT p.lastName ORDER BY p.lastName DESC LIMIT 5;"),
+    ("order-empty", "MATCH (p:Person) WHERE p.ID < 0 RETURN p.ID ORDER BY p.ID;"),
 ]
+
+# Each ordered entry's keys: the result column and whether it is descending. Its rows keep native
+# order and are checked to be ordered by these keys, nulls last ascending and first descending.
+ORDERED = {
+    "order-ldbc-q11": [(0, True)],
+    "order-ldbc-q11-full": [(0, True)],
+    "order-ldbc-q17": [(1, True)],
+    "order-ldbc-q19": [(1, True)],
+    "order-int64-desc": [(0, True)],
+    "order-string-ties": [(0, False)],
+    "order-nullable-asc": [(1, False)],
+    "order-nullable-desc": [(1, True)],
+    "order-mixed-directions": [(0, False), (1, True)],
+    "order-bool-expression": [(0, False), (1, True)],
+    "order-long-strings": [(0, False)],
+    "order-long-strings-full": [(0, False)],
+    "order-factorized-knows": [(0, False)],
+    "order-factorized-window": [(0, False)],
+    "order-factorized-window-full": [(0, False)],
+    "order-skip-limit": [(0, False)],
+    "order-skip-limit-full": [(0, False)],
+    "order-skip-only": [(0, False)],
+    "order-limit-zero": [(0, False)],
+    "order-over-aggregate": [(1, True), (0, False)],
+    "order-over-distinct": [(0, True)],
+    "order-empty": [(0, False)],
+}
+
+# Each windowed ordered entry whose window can cut a tie names its query without SKIP and LIMIT.
+FULL = {
+    "order-ldbc-q11": "order-ldbc-q11-full",
+    "order-long-strings": "order-long-strings-full",
+    "order-factorized-window": "order-factorized-window-full",
+    "order-skip-limit": "order-skip-limit-full",
+}
 
 # Each capped distinct entry names the entry of the same query without SKIP and LIMIT.
 CAPPED = {
@@ -643,6 +751,40 @@ def canonical(rows: list[list]) -> list[list]:
     return sorted(rows, key=lambda row: [(value is not None, value or "") for value in row])
 
 
+def key_value(rows: list[list], column: int):
+    """A sort key for the rendered values of `column`: integers numerically when every non-null
+    value is one, Booleans false first, otherwise the text (code-point order is UTF-8 byte order,
+    and ISO dates order as text)."""
+    values = [row[column] for row in rows if row[column] is not None]
+    if values and all(value in ("True", "False") for value in values):
+        return lambda value: value == "True"
+    try:
+        for value in values:
+            int(value)
+        return int
+    except ValueError:
+        return str
+
+
+def ordered_problems(name: str, rows: list[list], keys: list[tuple[int, bool]]) -> list[str]:
+    """Whether `rows` are ordered by `keys`: nulls last ascending and first descending."""
+    converters = [key_value(rows, column) for column, _ in keys]
+    for previous, row in zip(rows, rows[1:]):
+        for (column, descending), convert in zip(keys, converters):
+            a, b = previous[column], row[column]
+            if a == b:
+                continue
+            if a is None or b is None:
+                # A null is greater than every value: last ascending, first descending.
+                in_order = (b is None) != descending
+            else:
+                in_order = (convert(a) < convert(b)) != descending
+            if not in_order:
+                return [f"{name}: rows {previous} and {row} are out of order"]
+            break
+    return []
+
+
 def run_oracle(library: Path) -> list[dict]:
     """Runs the queries on a scratch copy of the database, so the committed file is never opened."""
     with tempfile.TemporaryDirectory(prefix="pipeline-oracle-") as scratch:
@@ -660,7 +802,14 @@ def run_oracle(library: Path) -> list[dict]:
         raise SystemExit(f"wrong oracle version {answer['version']!r}")
     results = []
     for (name, query), rows in zip(QUERIES, answer["answers"]):
-        entry = {"name": name, "query": query, "rows": canonical(rows)}
+        if name in ORDERED:
+            entry = {"name": name, "query": query, "rows": rows,
+                     "ordered": [{"column": column, "descending": descending}
+                                 for column, descending in ORDERED[name]]}
+            if name in FULL:
+                entry["full"] = FULL[name]
+        else:
+            entry = {"name": name, "query": query, "rows": canonical(rows)}
         if name in CAPPED:
             entry["uncapped"] = CAPPED[name]
         results.append(entry)
@@ -687,7 +836,8 @@ def manifest(facts: list[dict], results: list[dict], edges: dict) -> dict:
             **ORACLE_ASSET,
             "entryPoint": "lbug_connection_query on a read-only scratch copy of the database",
             "source": "released binary used as-is; no compilation performed",
-            "rowOrder": "canonical: rows sorted lexicographically by rendered value, NULL first",
+            "rowOrder": "canonical: rows sorted lexicographically by rendered value, NULL first; "
+                        "an entry with `ordered` keeps native row order",
             "results": results,
         },
         "aggregateEdgeValues": {
@@ -708,8 +858,20 @@ def coverage(document: dict) -> list[str]:
         problems.append("oracle results differ from the generator's query list")
     names = {entry["name"] for entry in document["oracle"]["results"]}
     for entry in document["oracle"]["results"]:
-        if entry["rows"] != canonical(entry["rows"]):
-            problems.append(f"{entry['name']}: rows are not in canonical order")
+        keys = ORDERED.get(entry["name"])
+        if keys is None:
+            if "ordered" in entry or "full" in entry:
+                problems.append(f"{entry['name']}: unexpected ordered fields")
+            if entry["rows"] != canonical(entry["rows"]):
+                problems.append(f"{entry['name']}: rows are not in canonical order")
+        else:
+            if entry.get("ordered") != [{"column": c, "descending": d} for c, d in keys]:
+                problems.append(f"{entry['name']}: ordered keys differ from the generator's")
+            problems.extend(ordered_problems(entry["name"], entry["rows"], keys))
+            if entry.get("full") != FULL.get(entry["name"]):
+                problems.append(f"{entry['name']}: full entry differs from the generator's")
+            if "full" in entry and entry["full"] not in names:
+                problems.append(f"{entry['name']}: full entry {entry['full']} is missing")
         if entry.get("uncapped") != CAPPED.get(entry["name"]):
             problems.append(f"{entry['name']}: uncapped entry differs from the generator's")
         if "uncapped" in entry and entry["uncapped"] not in names:

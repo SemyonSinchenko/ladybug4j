@@ -575,9 +575,31 @@ public final class ProcessorContracts {
               + " across workers; memory denial fails with LBJ-processor-memory-limit; no"
               + " spilling");
 
-  /** Deferred physical contract OrderBy. */
+  /**
+   * Order-by: native OrderBy, OrderByMerge, and OrderByScan, or TopK and TopKScan, as one sink and
+   * one result scan (change 45).
+   */
   public static final SupportEntry ORDER_BY =
-      placeholder("processor", "OrderBy", "LBJ-processor-order-by");
+      implemented(
+          "processor",
+          "OrderBy",
+          "LBJ-processor-order-by",
+          Set.of(
+              StateOwnership.IMMUTABLE_PLAN,
+              StateOwnership.EXECUTION_GLOBAL,
+              StateOwnership.WORKER_LOCAL),
+          "ORDER BY without a limit as a full sort (ORDER_BY, ORDER_BY_SCAN) and with one as a"
+              + " top-k (TOP_K, TOP_K_SCAN); keys of BOOL, INT64, DATE, and STRING, ascending or"
+              + " descending, in byte-comparable records with native null placement (last"
+              + " ascending, first descending) and full comparison of strings longer than 12 bytes;"
+              + " ties in any order, deterministic with one worker; SKIP and LIMIT count result"
+              + " rows after factorization and multiplicity, at the top-k or, when skip + limit"
+              + " overflows, at the full sort's scan; unflat payload groups stay factorized and"
+              + " multiplicity is a row weight; per-worker sorted runs in Arrow-layout columns"
+              + " leased from EXECUTION, LSD radix sorted, merged by a single-threaded scan; top-k"
+              + " state bounded by max(10240, 2 x (skip + limit)) rows per worker with a boundary"
+              + " filter; LIMIT 0 stores nothing; memory denial fails with"
+              + " LBJ-processor-memory-limit; no spilling");
 
   /** Deferred physical contract CountRelTable. */
   public static final SupportEntry COUNT_REL_TABLE =

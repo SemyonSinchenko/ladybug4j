@@ -89,7 +89,10 @@ def test_a_result_with_no_rows_shows_its_header_and_zero_rows(app):
     ("statement", "prefix"),
     [
         ("MATCH (p:Person RETURN p", "LBJ-client-parser: "),
-        ("MATCH (p:Person) RETURN p.ID ORDER BY p.ID", "LBJ-processor-order-by: "),
+        (
+            "MATCH (a:Person)-[:knows]->(b:Person)-[:knows]->(c:Person), (a)-[:knows]->(c) RETURN a.ID, b.ID, c.ID",
+            "LBJ-processor-intersect: ",
+        ),
     ],
     ids=["syntax-error", "unsupported-feature"],
 )

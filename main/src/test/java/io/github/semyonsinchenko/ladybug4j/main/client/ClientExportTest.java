@@ -185,6 +185,42 @@ class ClientExportTest {
     array.close();
   }
 
+  /**
+   * Change 45 "Order kept across batches and workers": an ordered result of many batches, produced
+   * with four workers, keeps its order over the concatenated batches of the Arrow C stream.
+   */
+  @Test
+  @Timeout(120)
+  void anOrderedResultKeepsItsOrderAcrossBatchesOfTheStream() throws IOException {
+    try (Database database =
+            Database.open(
+                TestDatabases.bulk(), TestDatabases.options(4, 1L << 30, Duration.ofSeconds(20)));
+        ClientSession session = ClientSession.over(database);
+        ArrowArrayStream stream = ArrowArrayStream.allocateNew(consumer)) {
+      long handle = run(session, "MATCH (b:bulk) RETURN b.id ORDER BY b.id DESC");
+      session.exportStream(handle, stream.memoryAddress());
+      long rows = 0;
+      int batches = 0;
+      long previous = Long.MAX_VALUE;
+      try (ArrowReader reader = Data.importArrayStream(consumer, stream)) {
+        while (reader.loadNextBatch()) {
+          BigIntVector ids = (BigIntVector) reader.getVectorSchemaRoot().getVector(0);
+          for (int i = 0; i < ids.getValueCount(); i++) {
+            long id = ids.get(i);
+            assertTrue(id <= previous, "row " + (rows + i) + ": " + id + " after " + previous);
+            previous = id;
+          }
+          rows += ids.getValueCount();
+          batches++;
+        }
+      }
+      assertEquals(BULK_ROWS, rows);
+      assertTrue(batches > 1, "the result spans " + batches + " batches");
+      session.closeResult(handle);
+      assertEquals(0, clientResultBytes(database));
+    }
+  }
+
   // Exporting (task 4.1)
 
   @Test

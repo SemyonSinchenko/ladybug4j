@@ -148,6 +148,7 @@ class OwnershipMetadataTest {
           owns("LBJ-processor-flatten", IMMUTABLE_PLAN),
           owns("LBJ-processor-aggregate", IMMUTABLE_PLAN, EXECUTION_GLOBAL, WORKER_LOCAL),
           owns("LBJ-processor-distinct", IMMUTABLE_PLAN, EXECUTION_GLOBAL, WORKER_LOCAL),
+          owns("LBJ-processor-order-by", IMMUTABLE_PLAN, EXECUTION_GLOBAL, WORKER_LOCAL),
           owns("LBJ-processor-hash-join", IMMUTABLE_PLAN, EXECUTION_GLOBAL, WORKER_LOCAL),
           owns("LBJ-processor-hash-table", EXECUTION_GLOBAL, WORKER_LOCAL),
           owns("LBJ-processor-limit", IMMUTABLE_PLAN),
