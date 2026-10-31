@@ -471,6 +471,7 @@ final class TestPlans {
     final int failWorker;
     final boolean stall;
     final boolean stallUntilCancelled;
+    final boolean failAfterCancellation;
     final long baseMillis;
     final long stepMillis;
     final CountDownLatch stalling;
@@ -483,6 +484,7 @@ final class TestPlans {
         int failWorker,
         boolean stall,
         boolean stallUntilCancelled,
+        boolean failAfterCancellation,
         long baseMillis,
         long stepMillis,
         int stallingWorkers) {
@@ -493,35 +495,45 @@ final class TestPlans {
       this.failWorker = failWorker;
       this.stall = stall;
       this.stallUntilCancelled = stallUntilCancelled;
+      this.failAfterCancellation = failAfterCancellation;
       this.baseMillis = baseMillis;
       this.stepMillis = stepMillis;
       this.stalling = new CountDownLatch(stallingWorkers);
     }
 
     static ScriptedOperator failingSharedState(int id, PhysicalOperator child) {
-      return new ScriptedOperator(id, child, true, false, -1, false, false, 0, 0, 0);
+      return new ScriptedOperator(id, child, true, false, -1, false, false, false, 0, 0, 0);
     }
 
     static ScriptedOperator failingFinalize(int id, PhysicalOperator child) {
-      return new ScriptedOperator(id, child, false, true, -1, false, false, 0, 0, 0);
+      return new ScriptedOperator(id, child, false, true, -1, false, false, false, 0, 0, 0);
     }
 
     /** Fails worker {@code failWorker}; every other worker stops staggered after cancellation. */
     static ScriptedOperator staggeredAfterFailure(
         int id, PhysicalOperator child, int failWorker, long stepMillis, int workers) {
       return new ScriptedOperator(
-          id, child, false, false, failWorker, true, true, 0, stepMillis, workers - 1);
+          id, child, false, false, failWorker, true, true, false, 0, stepMillis, workers - 1);
     }
 
     /** Every worker stops {@code millis} after cancellation. */
     static ScriptedOperator stoppingAfterCancellation(
         int id, PhysicalOperator child, long millis, int workers) {
-      return new ScriptedOperator(id, child, false, false, -1, true, true, millis, 0, workers);
+      return new ScriptedOperator(
+          id, child, false, false, -1, true, true, false, millis, 0, workers);
+    }
+
+    /**
+     * Every worker waits for cancellation and then raises an unrelated failure, as a storage read
+     * that fails because the database is closing would.
+     */
+    static ScriptedOperator failingAfterCancellation(int id, PhysicalOperator child, int workers) {
+      return new ScriptedOperator(id, child, false, false, -1, true, true, true, 0, 0, workers);
     }
 
     /** Every worker that runs stalls for {@code millis}, cancelled or not. */
     static ScriptedOperator stalling(int id, PhysicalOperator child, long millis) {
-      return new ScriptedOperator(id, child, false, false, -1, true, false, millis, 0, 1);
+      return new ScriptedOperator(id, child, false, false, -1, true, false, false, millis, 0, 1);
     }
 
     @Override
@@ -579,6 +591,10 @@ final class TestPlans {
                 sleepIgnoringInterrupts(5);
               }
               sleepIgnoringInterrupts(baseMillis + worker.workerIndex() * stepMillis);
+              if (failAfterCancellation) {
+                throw new IllegalStateException(
+                    "injected failure after cancellation on worker " + worker.workerIndex());
+              }
               return false;
             }
           }

@@ -12,6 +12,7 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryLimitExceededExce
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
+import io.github.semyonsinchenko.ladybug4j.common.testing.AllocationBudget;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionForm;
 import io.github.semyonsinchenko.ladybug4j.processor.JoinTestPlans.IdSource;
 import java.time.Duration;
@@ -773,35 +774,49 @@ class HashJoinTest {
   }
 
   /**
-   * The heap bytes per extra batch of operator {@code operator} between a short and a long run of
-   * the same shape, and the extra native owners of the long run.
+   * Asserts that operator {@code operator} allocates at most {@code budget} heap bytes on the
+   * worker thread per extra batch between a short and a long run of the same shape, in steady
+   * state, and returns the extra native owners of the long run, which do not depend on the JIT.
    */
-  private long[] perBatch(
-      PhysicalPlan few, PhysicalPlan many, ExecutionOptions options, int operator) {
+  private long perBatch(
+      PhysicalPlan few,
+      PhysicalPlan many,
+      ExecutionOptions options,
+      int operator,
+      String what,
+      long budget) {
     try (TaskScheduler scheduler = TaskScheduler.create(1)) {
-      for (int i = 0; i < 5; i++) {
-        runAll(few, options, scheduler);
-        runAll(many, options, scheduler);
-      }
-      long owners = governor.metrics().snapshot().ownersAllocated();
-      long before = scheduler.workerAllocatedBytes();
-      long fewBatches = runAll(few, options, scheduler).get(QueryProfile.Metric.BATCHES, operator);
-      long small = scheduler.workerAllocatedBytes() - before;
-      long fewOwners = governor.metrics().snapshot().ownersAllocated() - owners;
-      owners = governor.metrics().snapshot().ownersAllocated();
-      before = scheduler.workerAllocatedBytes();
-      QueryProfile profile = runAll(many, options, scheduler);
-      long manyBatches = profile.get(QueryProfile.Metric.BATCHES, operator);
-      long large = scheduler.workerAllocatedBytes() - before;
-      long manyOwners = governor.metrics().snapshot().ownersAllocated() - owners;
-      long batches = manyBatches - fewBatches;
-      assertTrue(batches >= 200, "batches " + batches);
-      return new long[] {Math.max(0, (large - small) / batches), manyOwners - fewOwners};
+      long[] extraOwners = new long[1];
+      AllocationBudget.assertSteadyState(
+          what,
+          budget,
+          5,
+          () -> {
+            long owners = governor.metrics().snapshot().ownersAllocated();
+            long before = scheduler.workerAllocatedBytes();
+            long fewBatches =
+                runAll(few, options, scheduler).get(QueryProfile.Metric.BATCHES, operator);
+            long small = scheduler.workerAllocatedBytes() - before;
+            long fewOwners = governor.metrics().snapshot().ownersAllocated() - owners;
+            owners = governor.metrics().snapshot().ownersAllocated();
+            before = scheduler.workerAllocatedBytes();
+            QueryProfile profile = runAll(many, options, scheduler);
+            long manyBatches = profile.get(QueryProfile.Metric.BATCHES, operator);
+            long large = scheduler.workerAllocatedBytes() - before;
+            long manyOwners = governor.metrics().snapshot().ownersAllocated() - owners;
+            long batches = manyBatches - fewBatches;
+            assertTrue(batches >= 200, "batches " + batches);
+            extraOwners[0] = manyOwners - fewOwners;
+            return Math.max(0, (large - small) / batches);
+          });
+      return extraOwners[0];
     }
   }
 
-  /** The probe's heap bytes per extra output batch; checks the variant and no native allocation. */
-  private long bytesPerBatch(boolean flat, boolean direct) {
+  /**
+   * Asserts the probe's heap bytes per extra output batch, the variant, and no native allocation.
+   */
+  private void assertProbeBudget(boolean flat, boolean direct, String what) {
     // A flat key emits one batch per match, so output batches are counted, not input batches.
     int join = flat ? 4 : 3;
     ExecutionOptions options = options(1, direct);
@@ -810,24 +825,17 @@ class HashJoinTest {
           direct ? "DIRECT" : "CHAINED",
           runAll(budgetPlan(flat, 1), options, scheduler).joinVariant(1));
     }
-    long[] measured = perBatch(budgetPlan(flat, 4), budgetPlan(flat, 404), options, join);
-    assertEquals(0, measured[1], "no native allocation per probe batch");
-    return measured[0];
+    long budget = 3 * OperatorLocalState.BATCH_SHELL_BUDGET_BYTES;
+    long owners = perBatch(budgetPlan(flat, 4), budgetPlan(flat, 404), options, join, what, budget);
+    assertEquals(0, owners, what + ": no native allocation per probe batch");
   }
 
   @Test
   void eachProbeShapeStaysWithinTheShellBudgetPerBatch() {
-    long budget = 3 * OperatorLocalState.BATCH_SHELL_BUDGET_BYTES;
-    long direct = bytesPerBatch(false, true);
-    long chained = bytesPerBatch(false, false);
-    long flatChained = bytesPerBatch(true, false);
-    long flatDirect = bytesPerBatch(true, true);
-    assertTrue(direct <= budget, "direct: " + direct + " bytes per batch, budget " + budget);
-    assertTrue(chained <= budget, "chained: " + chained + " bytes per batch, budget " + budget);
-    assertTrue(
-        flatChained <= budget, "flat key, chained: " + flatChained + " bytes, budget " + budget);
-    assertTrue(
-        flatDirect <= budget, "flat key, direct: " + flatDirect + " bytes, budget " + budget);
+    assertProbeBudget(false, true, "direct");
+    assertProbeBudget(false, false, "chained");
+    assertProbeBudget(true, false, "flat key, chained");
+    assertProbeBudget(true, true, "flat key, direct");
   }
 
   /**
@@ -860,16 +868,22 @@ class HashJoinTest {
     long budget = 3 * OperatorLocalState.BATCH_SHELL_BUDGET_BYTES;
     long newChunks = chunks(204 * 2048L, 19) - chunks(4 * 2048L, 19);
     assertEquals(5, newChunks, "8 192 rows fill 6 chunks, 417 792 rows 11");
-    long[] keys = perBatch(buildBudgetPlan(false, 4), buildBudgetPlan(false, 204), options, 1);
-    assertTrue(keys[0] <= budget, "keys only: " + keys[0] + " bytes per batch, budget " + budget);
+    long keys =
+        perBatch(
+            buildBudgetPlan(false, 4),
+            buildBudgetPlan(false, 204),
+            options,
+            1,
+            "keys only",
+            budget);
     // Per chunk: the entry region and the key's validity, table-ID, and offset buffers.
-    assertEquals(4 * newChunks, keys[1], "native allocations only at chunk boundaries");
-    long[] payloads = perBatch(buildBudgetPlan(true, 4), buildBudgetPlan(true, 204), options, 1);
-    assertTrue(
-        payloads[0] <= budget, "payloads: " + payloads[0] + " bytes per batch, budget " + budget);
+    assertEquals(4 * newChunks, keys, "native allocations only at chunk boundaries");
+    long payloads =
+        perBatch(
+            buildBudgetPlan(true, 4), buildBudgetPlan(true, 204), options, 1, "payloads", budget);
     // Per chunk, five more: the INT64 payload's validity and values, the string payload's
     // validity, offsets, and bytes. Labels fit the string bytes a chunk starts with.
-    assertEquals(9 * newChunks, payloads[1], "native allocations only at chunk boundaries");
+    assertEquals(9 * newChunks, payloads, "native allocations only at chunk boundaries");
   }
 
   /**
@@ -885,10 +899,15 @@ class HashJoinTest {
       // A flat key appends one tuple per build row, an unflat key one batch of 64 tuples.
       int few = 4;
       int many = flat ? 40 : 404;
-      long[] measured =
-          perBatch(listBudgetPlan(flat, few), listBudgetPlan(flat, many), options, flat ? 2 : 1);
       String label = flat ? "flat key" : "unflat key";
-      assertTrue(measured[0] <= budget, label + ": " + measured[0] + " bytes, budget " + budget);
+      long owners =
+          perBatch(
+              listBudgetPlan(flat, few),
+              listBudgetPlan(flat, many),
+              options,
+              flat ? 2 : 1,
+              label,
+              budget);
       long fewEntries = 64L * few;
       long manyEntries = 64L * many;
       long fewListRows = 3L * (flat ? fewEntries : few);
@@ -898,7 +917,7 @@ class HashJoinTest {
       long expected =
           4 * (chunks(manyEntries, 19) - chunks(fewEntries, 19))
               + 3 * (growths(manyListRows) - growths(fewListRows));
-      assertEquals(expected, measured[1], label + ": native allocations only at growth points");
+      assertEquals(expected, owners, label + ": native allocations only at growth points");
     }
   }
 

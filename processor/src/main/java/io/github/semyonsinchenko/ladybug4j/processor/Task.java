@@ -60,6 +60,7 @@ public final class Task {
   private record WorkerOutcome(OperatorProfile profile, long cpuNanos) {}
 
   void run(TaskScheduler scheduler) {
+    context.pipelineStarting(pipeline.id());
     PipelineTaskEvent event = new PipelineTaskEvent();
     event.begin();
     context.governor().metrics().startHighWaterWindow();
@@ -82,8 +83,10 @@ public final class Task {
       try {
         futures.add(scheduler.submit(() -> runWorker(index)));
       } catch (RejectedExecutionException rejected) {
-        // The scheduler is closing: the jobs already submitted are cancelled and awaited below.
-        fail(rejected, QueryExecutionException.NO_OPERATOR);
+        // The scheduler is closing, which cancels the execution; the jobs already submitted are
+        // cancelled and awaited below.
+        context.recordFailure(
+            QueryExecutionException.cancelled(QueryExecutionException.NO_OPERATOR, pipeline.id()));
         break;
       }
     }

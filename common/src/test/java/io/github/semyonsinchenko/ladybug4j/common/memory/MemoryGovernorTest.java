@@ -439,6 +439,74 @@ class MemoryGovernorTest {
 
   @Test
   @Timeout(30)
+  void aWaitingReservationTakesFloorBytesASiblingWorkerReleases() throws Exception {
+    MemoryManager manager = budget(10_000, Duration.ofSeconds(10));
+    MemoryGovernor query = child(manager, "query 1", 10_000, 2_000);
+    MemoryGovernor other = child(manager, "query 2", 10_000, 0);
+    other.reserve(8_000);
+    query.reserve(1_500);
+    ExecutorService executor = Executors.newSingleThreadExecutor();
+    try {
+      // Takes the last 500 floor bytes and waits for 500 more, which the full budget cannot give.
+      Future<?> waiting = executor.submit(() -> query.reserve(1_000));
+      Thread.sleep(100);
+      assertTrue(!waiting.isDone(), "the reservation waits");
+      // A sibling worker of the same query releases into the floor, not into the budget.
+      query.abandonReservation(1_500);
+      assertEquals(10_000, manager.totalBytes());
+      waiting.get(5, TimeUnit.SECONDS);
+      assertEquals(1_000, query.outstandingBytes());
+      assertEquals(10_000, manager.totalBytes(), "the floor covered it; the budget never grew");
+    } finally {
+      executor.shutdownNow();
+      assertTrue(executor.awaitTermination(10, TimeUnit.SECONDS));
+    }
+    query.abandonReservation(1_000);
+    query.close();
+    assertEquals(8_000, manager.totalBytes(), "close returns the whole floor");
+    other.abandonReservation(8_000);
+    assertEquals(0, manager.totalBytes());
+  }
+
+  @Test
+  @Timeout(30)
+  void aWaitingReservationThatTheFloorCoversOnlyPartlyGivesTheFloorBackOnDenial() throws Exception {
+    MemoryManager manager = budget(10_000, Duration.ofSeconds(1));
+    MemoryGovernor query = child(manager, "query 1", 10_000, 2_000);
+    MemoryGovernor other = child(manager, "query 2", 10_000, 0);
+    other.reserve(8_000);
+    query.reserve(1_500);
+    ExecutorService executor = Executors.newSingleThreadExecutor();
+    try {
+      // Takes the last 500 floor bytes and waits for 1_000 more; the release below refills only
+      // 800 of them, so the wait times out.
+      Future<?> waiting = executor.submit(() -> query.reserve(1_500));
+      Thread.sleep(100);
+      query.abandonReservation(800);
+      java.util.concurrent.ExecutionException failure =
+          assertThrows(
+              java.util.concurrent.ExecutionException.class,
+              () -> waiting.get(10, TimeUnit.SECONDS));
+      assertTrue(failure.getCause() instanceof MemoryBudgetExceededException, failure.toString());
+    } finally {
+      executor.shutdownNow();
+      assertTrue(executor.awaitTermination(10, TimeUnit.SECONDS));
+    }
+    assertEquals(700, query.outstandingBytes(), "the denied reservation left nothing behind");
+    assertEquals(10_000, manager.totalBytes());
+    long start = System.nanoTime();
+    query.reserve(1_300);
+    assertTrue(
+        System.nanoTime() - start < TimeUnit.MILLISECONDS.toNanos(50),
+        "every floor byte the wait took came back");
+    query.abandonReservation(2_000);
+    query.close();
+    other.abandonReservation(8_000);
+    assertEquals(0, manager.totalBytes());
+  }
+
+  @Test
+  @Timeout(30)
   void creditRefillDeniedByTheBudgetWaitsForTheExactRequest() throws Exception {
     MemoryManager manager = budget(64L << 20, Duration.ofSeconds(10));
     MemoryGovernor other = child(manager, "query 1", 1L << 30, 0);

@@ -30,6 +30,7 @@ public final class TaskScheduler implements AutoCloseable {
   private final int threads;
   private final ThreadPoolExecutor executor;
   private final List<Thread> workers = new CopyOnWriteArrayList<>();
+  private volatile Runnable beforeSubmit;
 
   private TaskScheduler(int threads) {
     this.threads = threads;
@@ -82,7 +83,21 @@ public final class TaskScheduler implements AutoCloseable {
     return List.copyOf(workers);
   }
 
+  /** The number of jobs queued and not yet started; for tests in this package. */
+  int queuedJobs() {
+    return executor.getQueue().size();
+  }
+
+  /**
+   * Runs {@code hook} on the submitting thread before each job is submitted or queued; a test seam
+   * for this package, which uses it to close the scheduler between two submissions.
+   */
+  void beforeEachSubmit(Runnable hook) {
+    beforeSubmit = hook;
+  }
+
   <T> Future<T> submit(Callable<T> job) {
+    runBeforeSubmit();
     return executor.submit(job);
   }
 
@@ -91,7 +106,15 @@ public final class TaskScheduler implements AutoCloseable {
    * {@link FutureTask#done()} on the closing thread.
    */
   void execute(FutureTask<?> job) {
+    runBeforeSubmit();
     executor.execute(job);
+  }
+
+  private void runBeforeSubmit() {
+    Runnable hook = beforeSubmit;
+    if (hook != null) {
+      hook.run();
+    }
   }
 
   /**

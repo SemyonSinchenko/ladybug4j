@@ -20,6 +20,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.BooleanSupplier;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -98,9 +99,20 @@ class InterruptSafeDatabaseTest {
     final AtomicBoolean workerInterrupted = new AtomicBoolean();
     final CountDownLatch workerLoading = new CountDownLatch(1);
     final long sleepMillis;
+    final BooleanSupplier release;
 
+    /** Every worker page load stalls {@code sleepMillis}, ignoring interrupts. */
     SlowWorkerLoads(long sleepMillis) {
+      this(sleepMillis, () -> true);
+    }
+
+    /**
+     * Every worker page load stalls at least {@code sleepMillis} and until {@code release} holds,
+     * at most 10 seconds, ignoring interrupts.
+     */
+    SlowWorkerLoads(long sleepMillis, BooleanSupplier release) {
       this.sleepMillis = sleepMillis;
+      this.release = release;
     }
 
     void onLoad(int pageIdx) {
@@ -108,8 +120,10 @@ class InterruptSafeDatabaseTest {
         return;
       }
       workerLoading.countDown();
-      long until = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(sleepMillis);
-      while (System.nanoTime() < until) {
+      long start = System.nanoTime();
+      long until = start + TimeUnit.MILLISECONDS.toNanos(sleepMillis);
+      long limit = start + TimeUnit.SECONDS.toNanos(10);
+      while (System.nanoTime() < limit && (System.nanoTime() < until || !release.getAsBoolean())) {
         try {
           Thread.sleep(5);
         } catch (InterruptedException interrupted) {
@@ -221,7 +235,9 @@ class InterruptSafeDatabaseTest {
         Database.open(path, options(2, Duration.ofMinutes(1), Duration.ofSeconds(20)));
     List<String> descriptors = openDescriptors(path);
     assertEquals(1, descriptors.size(), "one descriptor while open: " + descriptors);
-    SlowWorkerLoads loads = new SlowWorkerLoads(300);
+    // Workers stay in their page loads until close has started, so the query is still reading
+    // when close cancels it, however the threads are scheduled.
+    SlowWorkerLoads loads = new SlowWorkerLoads(300, database::closeStarted);
     PageLoadHooks.install(database.pageCache(), loads::onLoad);
     Connection connection = database.connect();
     CompletableFuture<Throwable> outcome =

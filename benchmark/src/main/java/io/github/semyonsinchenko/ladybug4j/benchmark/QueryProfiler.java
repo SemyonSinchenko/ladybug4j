@@ -4,6 +4,7 @@ import io.github.semyonsinchenko.ladybug4j.codegen.CodegenOptions;
 import io.github.semyonsinchenko.ladybug4j.main.Connection;
 import io.github.semyonsinchenko.ladybug4j.main.Database;
 import io.github.semyonsinchenko.ladybug4j.main.DatabaseOptions;
+import io.github.semyonsinchenko.ladybug4j.main.QueryResult;
 import java.io.IOException;
 import java.lang.management.ManagementFactory;
 import java.nio.file.Files;
@@ -128,13 +129,13 @@ public final class QueryProfiler {
     try (Database database = Database.open(arguments.database(), options);
         Connection connection = database.connect()) {
       for (int i = 0; i < arguments.warmups(); i++) {
-        connection.query(arguments.query()).close();
+        readToEnd(connection.query(arguments.query()));
       }
       try (Recording recording = new Recording(settings)) {
         recording.setName("ladybug4j-profileQuery");
         long allocatedStart = allocatedBytesOfAllThreads();
         recording.start();
-        connection.query(arguments.query()).close();
+        readToEnd(connection.query(arguments.query()));
         recording.stop();
         allocatedBytes = allocatedBytesOfAllThreads() - allocatedStart;
         recording.dump(dump);
@@ -183,6 +184,18 @@ public final class QueryProfiler {
    * Heap bytes every live JVM thread allocated so far. Over all threads, so JFR's own threads are
    * included; the summary labels the delta accordingly.
    */
+  /**
+   * Reads every batch, so the profiled query runs to its end; closing a stream before its end would
+   * cancel the execution instead.
+   */
+  private static void readToEnd(QueryResult result) {
+    try (result) {
+      for (var batch = result.next(); batch != null; batch = result.next()) {
+        batch.close();
+      }
+    }
+  }
+
   private static long allocatedBytesOfAllThreads() {
     var threads = (com.sun.management.ThreadMXBean) ManagementFactory.getThreadMXBean();
     long total = 0;

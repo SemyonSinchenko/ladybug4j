@@ -47,7 +47,10 @@ public final class NodeGroup {
     if (rowInGroup < 0 || rowInGroup >= numRows()) {
       return false;
     }
-    for (ChunkedNodeGroup chunked : chunkedGroups) {
+    // Indexed: an iterator here would allocate on every lookup wherever escape analysis does not
+    // remove it, such as before C2 compiles the lookup path.
+    for (int i = 0; i < chunkedGroups.size(); i++) {
+      ChunkedNodeGroup chunked = chunkedGroups.get(i);
       long end = chunked.startRowIdx() + chunked.numRows();
       if (rowInGroup >= chunked.startRowIdx() && rowInGroup < end) {
         return chunked.isVisible(rowInGroup - chunked.startRowIdx());

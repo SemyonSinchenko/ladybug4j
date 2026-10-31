@@ -71,25 +71,38 @@ final class IndexSlot implements AutoCloseable {
     }
   }
 
-  /** Loads an index for a lookup, rejecting placeholder declarations first. */
-  OwnedIndex lookupIndex() {
-    requireLookupSupported();
-    return get();
-  }
-
   /**
-   * The loaded index after a lookup lost the pin on a reference that eviction released. Taking the
-   * load lock orders this read after the eviction's slot reset, so the stale reference is never
-   * returned again; the slot rebuilds on this call.
+   * The index for a lookup, pinned for {@code context}'s window when it is rebuilt; loads or
+   * rebuilds it on first use and after an eviction, rejecting placeholder declarations first;
+   * {@code null} for a disclosed SCAN fallback.
+   *
+   * <p>A published index is pinned without the load lock, and that pin can lose to an eviction. The
+   * lookup then pins under the load lock, which every eviction needs, so a load or rebuild followed
+   * by its pin can never lose: concurrent eviction alone never fails a lookup.
    */
-  OwnedIndex lookupIndexAfterLostPin() {
+  OwnedIndex lookupIndex(IndexReadContext context) {
     requireLookupSupported();
+    OwnedIndex published = index;
+    if (published != null && !failed && !closed && !storeClosed() && pin(published, context)) {
+      return published;
+    }
     lockForLoad();
     try {
-      return getLocked();
+      OwnedIndex loaded = getLocked();
+      if (loaded != null && !pin(loaded, context)) {
+        // Unreachable through eviction, which needs the load lock held here.
+        throw new IllegalStateException(
+            "index " + descriptor.info().name() + " was released while its load lock was held");
+      }
+      return loaded;
     } finally {
       loadLock.unlock();
     }
+  }
+
+  private static boolean pin(OwnedIndex index, IndexReadContext context) {
+    RebuiltIndexResidency residency = index.residency();
+    return residency == null || context.pin(residency);
   }
 
   /**

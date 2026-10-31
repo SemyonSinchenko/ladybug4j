@@ -103,6 +103,35 @@ class IndexReadWindowTest {
   }
 
   @Test
+  void aLookupThatRebuildsAnIndexHoldsItsPinBeforeAnyEvictionCanRun() {
+    try (MemoryScope scope = MemoryScope.create("window-rebuild-pin", ScopeRole.QUERY)) {
+      MemoryGovernor governor = new MemoryGovernor(256L << 20, new MemoryMetrics());
+      try (IndexFixtures.Opened opened =
+              IndexFixtures.open("index-db", governor, scope, IndexCapabilities.CLOSED);
+          IndexReadContext context = opened.store().newReadContext(governor);
+          ValueVector key = IndexStoreSmokeTest.longVector(governor, scope, 42)) {
+        NodeTable person = opened.table("Person");
+        IndexSlot slot = opened.store().slot(person.tableId(), "_PK");
+        for (int round = 0; round < 3; round++) {
+          // The first round builds the index, the others rebuild it after an eviction; either
+          // way the lookup returns it already pinned, so an eviction attempted before the read
+          // releases nothing.
+          OwnedIndex index = slot.lookupIndex(context);
+          assertEquals(1, index.residency().pins(), "round " + round);
+          assertEquals(0, slot.tryEvict(), "round " + round);
+          assertEquals(
+              41,
+              index.lookupPrimary(key, 0, StorageIndex.Visibility.all(), context),
+              "round " + round);
+          context.endWindow();
+          assertTrue(slot.tryEvict() > 0, "round " + round);
+        }
+        assertEquals(3, slot.metrics().evictions());
+      }
+    }
+  }
+
+  @Test
   void contextScratchIsChargedToTheCallersGovernor() {
     try (MemoryScope scope = MemoryScope.create("window-governor", ScopeRole.QUERY)) {
       MemoryGovernor storeGovernor = new MemoryGovernor(256L << 20, new MemoryMetrics());

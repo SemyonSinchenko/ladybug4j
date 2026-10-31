@@ -32,6 +32,9 @@ public final class ExecutionContext {
   private final long executionId;
   private final AtomicReference<QueryExecutionException> firstError = new AtomicReference<>();
   private volatile boolean cancelled;
+  private volatile int runningPipeline = QueryExecutionException.NO_PIPELINE;
+  // The error cancel() recorded; a cancellation reported where a worker observed it refines it.
+  private volatile QueryExecutionException cancelRequest;
   private volatile Runnable cancelHook;
   private volatile ResultHolder results;
   private ResultHandOff<?> handOff;
@@ -139,11 +142,27 @@ public final class ExecutionContext {
    * Requests cancellation; idempotent and callable from any thread. Ends the memory waits of the
    * query governor and of the result holder's governor as well, so a worker waiting for the
    * database budget stops within one poll interval.
+   *
+   * <p>The cancellation becomes the execution's error unless an earlier one was recorded, before
+   * the flag rises: a failure a worker raises after observing the flag, or that cleanup raises,
+   * never replaces it. It names the pipeline running when it was requested; the cancellation an
+   * operator reports when it observes the flag may replace it with that operator and pipeline.
    */
   public void cancel() {
+    QueryExecutionException request =
+        QueryExecutionException.cancelled(QueryExecutionException.NO_OPERATOR, runningPipeline);
+    // Published before the compare-and-set, so a refinement never misses it; unused if the CAS
+    // fails.
+    cancelRequest = request;
+    firstError.compareAndSet(null, request);
     cancelled = true;
     cancelWaits();
     runCancelHook();
+  }
+
+  /** Pipeline {@code pipelineId} starts; a later cancellation names it. */
+  void pipelineStarting(int pipelineId) {
+    runningPipeline = pipelineId;
   }
 
   /** Ends the memory waits of the query governor and of the result holder's governor. */
@@ -247,11 +266,19 @@ public final class ExecutionContext {
   }
 
   /**
-   * Keeps {@code failure} if it is the first one and raises the cancellation flag, so siblings stop
-   * at their next batch or morsel or memory wait poll.
+   * Keeps {@code failure} if it is the first one, or if it is a cancellation that refines the one
+   * {@link #cancel()} recorded, and raises the cancellation flag, so siblings stop at their next
+   * batch or morsel or memory wait poll.
    */
   void recordFailure(QueryExecutionException failure) {
-    firstError.compareAndSet(null, failure);
+    if (!firstError.compareAndSet(null, failure)
+        && QueryExecutionException.CANCELLED.equals(failure.diagnosticId())) {
+      // Only a cancellation refines the requested one; any other failure after it loses.
+      QueryExecutionException request = cancelRequest;
+      if (request != null) {
+        firstError.compareAndSet(request, failure);
+      }
+    }
     cancelled = true;
     cancelWaits();
     runCancelHook();

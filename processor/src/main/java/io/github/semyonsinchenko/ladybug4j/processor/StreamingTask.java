@@ -111,6 +111,7 @@ final class StreamingTask {
    * failure is recorded and ends production; it never throws.
    */
   void start() {
+    context.pipelineStarting(pipeline.id());
     event.begin();
     wallStart = System.nanoTime();
     context.governor().metrics().startHighWaterWindow();
@@ -146,10 +147,10 @@ final class StreamingTask {
       try {
         scheduler.execute(new Segment(worker));
       } catch (RejectedExecutionException rejected) {
-        // The scheduler is closing: this worker and every later one never start.
+        // The scheduler is closing, which cancels the execution: this worker and every later one
+        // never start.
         context.recordFailure(
-            QueryExecutionException.failed(
-                rejected, QueryExecutionException.NO_OPERATOR, pipeline.id()));
+            QueryExecutionException.cancelled(QueryExecutionException.NO_OPERATOR, pipeline.id()));
         for (int rest = index; rest < count; rest++) {
           if (handOff.workerFinished()) {
             endProduction();

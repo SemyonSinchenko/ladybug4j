@@ -274,7 +274,7 @@ class IndexPlaceholderTest {
                 IndexAccessMode.SCAN, "composite", "composite indexes are placeholders", 0));
     IndexSlot slot = new IndexSlot(null, placeholder, null, IndexStore.DEFAULT_LOAD_WAIT);
     UnsupportedFeatureException failure =
-        assertThrows(UnsupportedFeatureException.class, slot::lookupIndex);
+        assertThrows(UnsupportedFeatureException.class, () -> slot.lookupIndex(null));
     assertEquals("LBJ-storage-index", failure.diagnosticId());
     assertTrue(failure.getMessage().contains("composite indexes are placeholders"));
   }

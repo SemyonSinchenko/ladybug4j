@@ -6,10 +6,14 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.lang.foreign.ValueLayout;
+import java.lang.management.LockInfo;
+import java.lang.management.ManagementFactory;
+import java.lang.management.ThreadInfo;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Callable;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 import org.apache.arrow.memory.RootAllocator;
 import org.junit.jupiter.api.Timeout;
@@ -56,25 +60,49 @@ class QueryCancellationHarnessTest {
   @ParameterizedTest
   @EnumSource(SegmentLifetimeMode.class)
   @Timeout(300)
-  void cancellationRacingAnInFlightTransferRollsBackAndReturnsToBaseline(SegmentLifetimeMode mode) {
-    int rounds = 30;
-    int rolledBackRounds = 0;
-    for (int round = 0; round < rounds; round++) {
-      try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
-        long baseline = allocator.getAllocatedMemory();
-        MemoryMetrics metrics = new MemoryMetrics();
-        QueryCancellationHarness harness =
-            new QueryCancellationHarness(allocator, metrics, "query-" + round, 2, INPUT_ROWS, mode);
-        Throwable injected = new IllegalStateException("sibling failed");
-        // Several query buffers widen the transfer loop; the kill targets the last one, so the
-        // window between the first retain and the killed lease spans the whole loop.
-        List<MemoryOwner> intermediates = new ArrayList<>();
-        for (int i = 0; i < 8; i++) {
-          intermediates.add(harness.addQueryBuffer(64));
-        }
-        harness.addWorker();
-        harness.addWorker();
+  void cancellationKillingABufferDuringAnInFlightTransferRollsBackEveryRound(
+      SegmentLifetimeMode mode) {
+    for (int round = 0; round < 10; round++) {
+      assertTrue(transferRace(mode, round, true), "round " + round + " must roll back");
+    }
+  }
 
+  @ParameterizedTest
+  @EnumSource(SegmentLifetimeMode.class)
+  @Timeout(300)
+  void cancellationRacingATransferAtAnyPointReturnsToBaseline(SegmentLifetimeMode mode) {
+    // Unforced interleavings: the kill may land before, during, or after the transfer, and every
+    // one must keep the invariants. The forced test above covers the rollback itself.
+    for (int round = 0; round < 30; round++) {
+      transferRace(mode, round, false);
+    }
+  }
+
+  /**
+   * One query whose result transfer runs while a sibling's failure cancels it, and whose last
+   * intermediate buffer is closed meanwhile. With {@code forced}, the test holds the result scope's
+   * monitor until the transfer thread blocks on it at its first retain, which is after the owner
+   * snapshot, so the closed buffer is always one the transfer still has to retain. Returns whether
+   * the transfer rolled back.
+   */
+  private static boolean transferRace(SegmentLifetimeMode mode, int round, boolean forced) {
+    try (RootAllocator allocator = new RootAllocator(Long.MAX_VALUE)) {
+      long baseline = allocator.getAllocatedMemory();
+      MemoryMetrics metrics = new MemoryMetrics();
+      QueryCancellationHarness harness =
+          new QueryCancellationHarness(allocator, metrics, "query-" + round, 2, INPUT_ROWS, mode);
+      Throwable injected = new IllegalStateException("sibling failed");
+      // Several query buffers widen the transfer loop; the kill targets the last one, so the
+      // window between the first retain and the killed lease spans the whole loop.
+      List<MemoryOwner> intermediates = new ArrayList<>();
+      for (int i = 0; i < 8; i++) {
+        intermediates.add(harness.addQueryBuffer(64));
+      }
+      harness.addWorker();
+      harness.addWorker();
+      AtomicReference<Thread> transferThread = new AtomicReference<>();
+      MemoryScope resultScope = harness.resultScope();
+      synchronized (forced ? resultScope : new Object()) {
         harness.submit(
             () -> {
               harness.recordFailure(injected);
@@ -86,8 +114,8 @@ class QueryCancellationHarnessTest {
                 // The transfer proceeds while the query is already failing, so cancellation can
                 // race it mid-flight.
                 spinUntil(harness::failed, 10);
-                List<BufferLease> retains =
-                    harness.queryScope().transferToResult(harness.resultScope());
+                transferThread.set(Thread.currentThread());
+                List<BufferLease> retains = harness.queryScope().transferToResult(resultScope);
                 harness.publishResult(retains);
               } catch (Throwable failure) {
                 // The rollback path: the sibling failure already holds the first-failure slot.
@@ -95,26 +123,39 @@ class QueryCancellationHarnessTest {
               }
               return null;
             });
-
-        // One retain registered means the transfer is in flight between its two owners; closing
-        // the untransferred buffer now makes the second retain fail and forces the rollback. If
-        // the window is missed, the kill lands before or after the transfer instead - every
-        // interleaving must keep the invariants.
-        spinUntil(() -> harness.resultRegisteredLeases() >= 1, 1);
-        intermediates.get(intermediates.size() - 1).close();
-        assertTrue(harness.cancelJoinAndCleanup(injected), "siblings must join within the timeout");
-        assertFailedQueryIsClean(harness, allocator, metrics, baseline, injected);
-        boolean rolledBack = !harness.secondaryFailures().isEmpty();
-        if (rolledBack) {
-          assertEquals(1, harness.secondaryFailures().size());
+        if (forced) {
           assertTrue(
-              harness.secondaryFailures().get(0) instanceof IllegalStateException,
-              "the rollback must stem from the killed buffer's owner");
+              spinUntil(() -> blockedOn(transferThread.get(), resultScope), 10),
+              "the transfer must reach its first retain");
+        } else {
+          // One retain registered means the transfer is in flight between its two owners.
+          spinUntil(() -> harness.resultRegisteredLeases() >= 1, 1);
         }
-        rolledBackRounds += rolledBack ? 1 : 0;
+        intermediates.get(intermediates.size() - 1).close();
       }
+      assertTrue(harness.cancelJoinAndCleanup(injected), "siblings must join within the timeout");
+      assertFailedQueryIsClean(harness, allocator, metrics, baseline, injected);
+      boolean rolledBack = !harness.secondaryFailures().isEmpty();
+      if (rolledBack) {
+        assertEquals(1, harness.secondaryFailures().size());
+        assertTrue(
+            harness.secondaryFailures().get(0) instanceof IllegalStateException,
+            "the rollback must stem from the killed buffer's owner");
+      }
+      return rolledBack;
     }
-    assertTrue(rolledBackRounds >= 1, "the in-flight transfer rollback path must be exercised");
+  }
+
+  /** Whether {@code thread} is blocked entering {@code monitor}. */
+  private static boolean blockedOn(Thread thread, Object monitor) {
+    if (thread == null || thread.getState() != Thread.State.BLOCKED) {
+      return false;
+    }
+    ThreadInfo info = ManagementFactory.getThreadMXBean().getThreadInfo(thread.threadId());
+    LockInfo lock = info == null ? null : info.getLockInfo();
+    return lock != null
+        && lock.getIdentityHashCode() == System.identityHashCode(monitor)
+        && lock.getClassName().equals(monitor.getClass().getName());
   }
 
   private static void assertFailedQueryIsClean(

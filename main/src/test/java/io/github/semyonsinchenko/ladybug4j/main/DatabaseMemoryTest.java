@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryBudgetExceededException;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryBudgetLeakException;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
@@ -363,7 +364,10 @@ class DatabaseMemoryTest {
     Path path = ReadOnlyApiTest.bulkDatabase();
     long derived;
     long peak;
-    // Calibrate: one query's peak EXECUTION demand under a generous budget.
+    // Calibrate: one query's peak demand under a generous budget. Its EXECUTION demand stays
+    // within its minimum (one credit chunk per worker); its result batches in flight vary with how
+    // fast the consumer drains them, up to the hand-off's capacity plus one batch per worker and
+    // the one the consumer holds.
     try (Database database =
             Database.open(path, options(2, 1L << 30, DatabaseOptions.DEFAULT_MEMORY_WAIT_TIMEOUT));
         Connection connection = database.connect();
@@ -373,8 +377,14 @@ class DatabaseMemoryTest {
           database.memoryStatus().pool(MemoryPool.EXECUTION).highWaterBytes()
               + database.memoryStatus().pool(MemoryPool.CLIENT_RESULTS).highWaterBytes();
     }
-    // Four concurrent queries demand about four peaks; the budget fits about two.
-    long budget = derived + 2 * peak + peak / 2;
+    // Four concurrent queries demand four peaks. The budget fits one query's minimum and almost a
+    // second one, never two: a running query always has a whole minimum less one byte of headroom
+    // for its result batches and page frames, so it completes, while the other connections
+    // contend for admission and either wait for it to end or are denied. A budget that admitted
+    // two minimums would let a third admission take the headroom running queries need.
+    long floor = 2 * Limits.WORKER_CREDIT_CHUNK_BYTES;
+    long budget = derived + 2 * floor - 1;
+    assertTrue(peak < budget - derived, "one query's peak " + peak + " fits the budget");
     int connections = 4;
     try (Database database = Database.open(path, options(2, budget, Duration.ofMillis(500)))) {
       ExecutorService executor = Executors.newFixedThreadPool(connections + 1);
@@ -426,7 +436,7 @@ class DatabaseMemoryTest {
         sampler.get(10, TimeUnit.SECONDS);
         assertEquals(0, violations.get(), "the total exceeded the budget");
         assertEquals(connections * 3, completed.get() + denied.get());
-        assertTrue(completed.get() > 0);
+        assertTrue(completed.get() > 0, "the admitted query always completes");
         MemoryStatus status = database.memoryStatus();
         assertEquals(0, status.pool(MemoryPool.EXECUTION).currentBytes());
         assertEquals(0, status.pool(MemoryPool.CLIENT_RESULTS).currentBytes());

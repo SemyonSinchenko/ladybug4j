@@ -18,7 +18,7 @@ TIMEOUT := timeout --foreground
 .DEFAULT_GOAL := help
 .PHONY: help check-jdk build test integration-test check format check-format \
 	compatibility-fixtures differential-test dist fat-jar inspect inspect-usage support-matrix build-manifest \
-	python-test python-wheel jmh-smoke profile-query cli-py python-tui install clean-cli-py
+	python-test python-wheel jmh-smoke profile-query repeat-test cli-py python-tui install clean-cli-py
 
 help:
 	@echo "Build and test"
@@ -30,6 +30,8 @@ help:
 	@echo "  check-format            verify Java formatting"
 	@echo "  compatibility-fixtures  verify committed native fixtures"
 	@echo "  differential-test       native oracle differential run (needs the native oracle)"
+	@echo "  repeat-test MODULE=<module> CLASS=<test class> [METHOD=<name>] [COUNT=50] [PARALLEL=<n>] [JVM_ARGS=<args>]"
+	@echo "                          run one test class COUNT times, PARALLEL at once, each in a fresh JVM"
 	@echo "Artifacts"
 	@echo "  dist                    launcher distribution in build/install/ladybug4j"
 	@echo "  fat-jar                 main/build/libs/ladybug4j-<version>-all.jar"
@@ -108,6 +110,12 @@ profile-query: check-jdk
 	@test -n "$(DB)" -a -n "$(QUERY)" || { echo "usage: make profile-query DB=<file> QUERY=<text|@file>"; exit 2; }
 	$(TIMEOUT) 1800s $(GRADLE) :benchmark:profileQuery -Pdb='$(DB)' -Pquery='$(QUERY)' \
 		$(if $(CODEGEN),-Pcodegen=$(CODEGEN)) $(if $(WARMUPS),-Pwarmups=$(WARMUPS))
+
+repeat-test: check-jdk
+	@test -n "$(MODULE)" -a -n "$(CLASS)" || { echo "usage: make repeat-test MODULE=<module> CLASS=<test class> [METHOD=<name>] [COUNT=50] [PARALLEL=<n>] [JVM_ARGS=<args>]"; exit 2; }
+	$(TIMEOUT) 7200s $(GRADLE) :$(MODULE):repeatTest -PrepeatClass='$(CLASS)' \
+		$(if $(METHOD),-PrepeatMethod='$(METHOD)') $(if $(COUNT),-PrepeatCount=$(COUNT)) \
+		$(if $(PARALLEL),-PrepeatParallel=$(PARALLEL)) $(if $(JVM_ARGS),-PrepeatJvmArgs='$(JVM_ARGS)')
 
 # One-file executables ladybug4j-cli and ladybug4j-tui: the ladybug4j wheel (with its vendored
 # fat jar), its pinned Python dependencies including the tui extra, a CPython interpreter, and a

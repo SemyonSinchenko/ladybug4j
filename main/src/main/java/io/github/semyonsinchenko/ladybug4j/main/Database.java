@@ -413,6 +413,11 @@ public final class Database implements AutoCloseable {
    * @throws MemoryBudgetLeakException if holders, such as unclosed query results, still hold budget
    *     bytes; attached as suppressed when an earlier step failed
    */
+  /** Whether {@link #close()} has started; for tests in this package. */
+  boolean closeStarted() {
+    return closed;
+  }
+
   @Override
   public void close() {
     if (closed) {

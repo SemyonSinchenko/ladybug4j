@@ -45,12 +45,6 @@ public final class IndexStore implements MemoryEvictor, AutoCloseable {
   /** How long a caller waits for another worker's first load or rebuild of the same index. */
   static final Duration DEFAULT_LOAD_WAIT = Duration.ofMillis(Limits.INDEX_LOAD_WAIT_MILLIS);
 
-  /**
-   * How often a store lookup reloads an index whose pin it lost to an eviction. A third eviction
-   * during one lookup means the budget is thrashing, and the lookup fails.
-   */
-  static final int LOST_PIN_RETRIES = 2;
-
   private final ReadSnapshot snapshot;
   private final PageFile file;
   private final MemoryGovernor governor;
@@ -426,28 +420,9 @@ public final class IndexStore implements MemoryEvictor, AutoCloseable {
     return slot;
   }
 
-  /**
-   * The served index of {@code slot}, pinned for {@code context}'s window when it is rebuilt. A pin
-   * lost to an eviction reloads the slot, which rebuilds it, at most {@link #LOST_PIN_RETRIES}
-   * times.
-   */
+  /** The served index of {@code slot}, pinned for {@code context}'s window when it is rebuilt. */
   private static StorageIndex pinnedIndex(IndexSlot slot, IndexReadContext context) {
-    OwnedIndex index = requireIndex(slot, slot.lookupIndex());
-    for (int retry = 0; ; retry++) {
-      RebuiltIndexResidency residency = index.residency();
-      if (residency == null || context.pin(residency)) {
-        return index;
-      }
-      if (retry == LOST_PIN_RETRIES) {
-        throw new IllegalStateException(
-            "index "
-                + slot.descriptor().info().name()
-                + " was evicted "
-                + (LOST_PIN_RETRIES + 1)
-                + " times during one lookup; the DERIVED budget is thrashing");
-      }
-      index = requireIndex(slot, slot.lookupIndexAfterLostPin());
-    }
+    return requireIndex(slot, slot.lookupIndex(context));
   }
 
   private static OwnedIndex requireIndex(IndexSlot slot, OwnedIndex index) {

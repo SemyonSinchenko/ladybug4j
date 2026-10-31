@@ -155,10 +155,25 @@ public final class MemoryManager {
    * @throws IllegalStateException if the budget has closed
    */
   public void reserve(Holder holder, long bytes) {
+    reserve(holder, bytes, LocalBytes.NONE);
+  }
+
+  /**
+   * {@link #reserve(Holder, long)} for a holder whose owner may free bytes of its own while this
+   * reservation waits: every wait poll first takes what {@code local} can supply, so the wait ends
+   * as soon as those bytes plus the free budget cover the request. On failure every byte taken from
+   * {@code local} is given back to it.
+   *
+   * @return the bytes reserved from the budget; the rest of {@code bytes} came from {@code local}
+   * @throws MemoryBudgetExceededException if the reservation does not fit; no state changed
+   * @throws CancellationException if the holder's waits were cancelled while it waited
+   * @throws IllegalStateException if the budget has closed
+   */
+  public long reserve(Holder holder, long bytes, LocalBytes local) {
     checkRequest(holder, bytes);
     requireOpen();
     if (bytes == 0 || tryAdmit(holder, bytes)) {
-      return;
+      return bytes;
     }
     PoolState pool = pools[holder.pool.ordinal()];
     if (holder.pool.evictable()) {
@@ -167,9 +182,34 @@ public final class MemoryManager {
     }
     evict(bytes);
     if (tryAdmit(holder, bytes)) {
-      return;
+      return bytes;
     }
-    waitAndAdmit(holder, bytes, pool);
+    return waitAndAdmit(holder, bytes, pool, local);
+  }
+
+  /**
+   * Bytes a holder's owner already holds and can hand to one of its own waiting reservations, such
+   * as a query's unused minimum that a sibling worker refilled.
+   */
+  public interface LocalBytes {
+
+    /** Supplies nothing. */
+    LocalBytes NONE =
+        new LocalBytes() {
+          @Override
+          public long take(long bytes) {
+            return 0;
+          }
+
+          @Override
+          public void giveBack(long bytes) {}
+        };
+
+    /** Takes at most {@code bytes}; returns the amount taken. Non-blocking. */
+    long take(long bytes);
+
+    /** Returns {@code bytes} earlier taken by {@link #take} when the reservation fails. */
+    void giveBack(long bytes);
   }
 
   /**
@@ -374,10 +414,13 @@ public final class MemoryManager {
     }
   }
 
-  private void waitAndAdmit(Holder holder, long bytes, PoolState pool) {
+  /** Waits for {@code bytes}; returns the bytes reserved from the budget, the rest is local. */
+  private long waitAndAdmit(Holder holder, long bytes, PoolState pool, LocalBytes local) {
     pool.waits.incrementAndGet();
     long start = System.nanoTime();
     long deadline = start + waitTimeoutNanos;
+    long needed = bytes;
+    boolean admitted = false;
     try {
       while (true) {
         if (holder.cancelled || Thread.currentThread().isInterrupted()) {
@@ -391,13 +434,22 @@ public final class MemoryManager {
         }
         LockSupport.parkNanos(Math.min(remaining, POLL_NANOS));
         requireOpen();
-        evict(bytes);
-        if (tryAdmit(holder, bytes)) {
-          return;
+        needed -= local.take(needed);
+        if (needed == 0) {
+          admitted = true;
+          return 0;
+        }
+        evict(needed);
+        if (tryAdmit(holder, needed)) {
+          admitted = true;
+          return needed;
         }
       }
     } finally {
       pool.waitNanos.addAndGet(System.nanoTime() - start);
+      if (!admitted && needed < bytes) {
+        local.giveBack(bytes - needed);
+      }
     }
   }
 

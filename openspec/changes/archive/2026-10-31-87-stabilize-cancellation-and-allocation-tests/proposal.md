@@ -46,8 +46,13 @@ New cancellation features; early stop (change 46).
 None.
 
 ### Modified Capabilities
-- `processor/pipeline-runtime`: the classification of cancellation versus failure.
-- `project/baseline`: the repeat runner.
+- `processor/pipeline-runtime`: the classification of cancellation versus failure,
+  including a scheduler that rejects a worker because it is closing.
+- `project/baseline`: the repeat runner and steady-state allocation measurement.
+- `common/memory-manager`: a reservation waiting for budget also takes memory that its
+  own query returns to its minimum during the wait.
+- `storage/indexes`: a lookup that rebuilds an evicted index cannot lose it to a
+  concurrent eviction before pinning it.
 
 ## Impact
 

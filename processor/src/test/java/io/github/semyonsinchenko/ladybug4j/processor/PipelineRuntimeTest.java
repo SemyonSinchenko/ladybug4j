@@ -21,6 +21,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -516,29 +517,228 @@ class PipelineRuntimeTest {
     TestPlans.CountingSink sink =
         new TestPlans.CountingSink(2, scripted, new int[] {0}, false, null);
     PhysicalPlan plan = TestPlans.plan(TestPlans.descriptor(1), source, scripted, sink);
-    // Two worker jobs on one thread: the second stays queued until the scheduler closes.
+    // Two worker jobs on one thread: the first stalls, so the second stays queued.
     TaskScheduler scheduler = TaskScheduler.create(1);
     MemoryScope scope = MemoryScope.create("closed-scheduler-query", ScopeRole.QUERY);
     CompletableFuture<Throwable> outcome =
-        CompletableFuture.supplyAsync(
-            () -> {
-              try {
-                runAll(
-                    plan,
-                    TestPlans.context(local, scope, ExecutionOptions.withThreads(2)),
-                    scheduler);
-                return null;
-              } catch (RuntimeException failure) {
-                return failure;
-              }
-            });
+        runAsync(plan, TestPlans.context(local, scope, ExecutionOptions.withThreads(2)), scheduler);
     assertTrue(scripted.stalling.await(10, TimeUnit.SECONDS));
+    awaitQueued(scheduler, 1);
     assertTrue(scheduler.close(Duration.ofSeconds(10)));
     QueryExecutionException cancelled =
         assertInstanceOf(QueryExecutionException.class, outcome.get(20, TimeUnit.SECONDS));
     assertEquals(QueryExecutionException.CANCELLED, cancelled.diagnosticId());
     scope.close();
     assertBalanced(local);
+  }
+
+  @Test
+  @Timeout(60)
+  void aSchedulerClosedBetweenTwoWorkerSubmissionsCancelsTheExecution() throws Exception {
+    MemoryGovernor local = new MemoryGovernor(1L << 30, new MemoryMetrics());
+    TestPlans.NumberSource source = TestPlans.NumberSource.of(0, 8, 64, SelectionForm.ALL);
+    TestPlans.ScriptedOperator scripted = TestPlans.ScriptedOperator.stalling(1, source, 300);
+    TestPlans.CountingSink sink =
+        new TestPlans.CountingSink(2, scripted, new int[] {0}, false, null);
+    PhysicalPlan plan = TestPlans.plan(TestPlans.descriptor(1), source, scripted, sink);
+    TaskScheduler scheduler = TaskScheduler.create(1);
+    AtomicInteger submissions = new AtomicInteger();
+    // The second submission finds the scheduler closing, so the executor rejects it.
+    scheduler.beforeEachSubmit(
+        () -> {
+          if (submissions.incrementAndGet() == 2) {
+            scheduler.close(Duration.ZERO);
+          }
+        });
+    MemoryScope scope = MemoryScope.create("rejected-worker-query", ScopeRole.QUERY);
+    CompletableFuture<Throwable> outcome =
+        runAsync(plan, TestPlans.context(local, scope, ExecutionOptions.withThreads(2)), scheduler);
+    QueryExecutionException cancelled =
+        assertInstanceOf(QueryExecutionException.class, outcome.get(20, TimeUnit.SECONDS));
+    assertEquals(QueryExecutionException.CANCELLED, cancelled.diagnosticId());
+    assertEquals(2, submissions.get());
+    assertTrue(scheduler.close(Duration.ofSeconds(10)));
+    scope.close();
+    assertBalanced(local);
+  }
+
+  @Test
+  @Timeout(60)
+  void aStreamedRootRejectedAtStartFailsWithCancellation() {
+    MemoryGovernor local = new MemoryGovernor(1L << 30, new MemoryMetrics());
+    TestPlans.NumberSource source = TestPlans.NumberSource.of(0, 8, 64, SelectionForm.ALL);
+    ResultSetDescriptor descriptor = TestPlans.descriptor(1);
+    ResultCollector sink =
+        collector(1, source, List.of(new DataPos(0, 0)), new int[] {0}, descriptor);
+    PhysicalPlan plan = TestPlans.plan(descriptor, source, sink);
+    TaskScheduler scheduler = TaskScheduler.create(2);
+    assertTrue(scheduler.close(Duration.ofSeconds(10)));
+    MemoryScope scope = MemoryScope.create("rejected-stream", ScopeRole.QUERY);
+    ExecutionContext context = TestPlans.context(local, scope, ExecutionOptions.withThreads(2));
+    QueryExecutionException cancelled =
+        assertThrows(
+            QueryExecutionException.class,
+            () -> ResultBatches.execute(scheduler, plan, context).close());
+    assertEquals(QueryExecutionException.CANCELLED, cancelled.diagnosticId());
+    scope.close();
+    assertBalanced(local);
+  }
+
+  @ParameterizedTest
+  @ValueSource(ints = {1, 4})
+  @Timeout(60)
+  void aWorkerFailureAfterAnExternalCancelReportsCancellation(int threads) throws Exception {
+    MemoryGovernor local = new MemoryGovernor(1L << 30, new MemoryMetrics());
+    TestPlans.NumberSource source = TestPlans.NumberSource.of(0, 8, 64, SelectionForm.ALL);
+    TestPlans.ScriptedOperator scripted =
+        TestPlans.ScriptedOperator.failingAfterCancellation(1, source, threads);
+    TestPlans.CountingSink sink =
+        new TestPlans.CountingSink(2, scripted, new int[] {0}, false, null);
+    PhysicalPlan plan = TestPlans.plan(TestPlans.descriptor(1), source, scripted, sink);
+    try (TaskScheduler scheduler = TaskScheduler.create(threads)) {
+      MemoryScope scope = MemoryScope.create("cancelled-query", ScopeRole.QUERY);
+      ExecutionContext context =
+          TestPlans.context(local, scope, ExecutionOptions.withThreads(threads));
+      CompletableFuture<Throwable> outcome = runAsync(plan, context, scheduler);
+      assertTrue(scripted.stalling.await(10, TimeUnit.SECONDS));
+      context.cancel();
+      QueryExecutionException cancelled =
+          assertInstanceOf(QueryExecutionException.class, outcome.get(20, TimeUnit.SECONDS));
+      assertEquals(QueryExecutionException.CANCELLED, cancelled.diagnosticId());
+      scope.close();
+    }
+    assertBalanced(local);
+  }
+
+  @ParameterizedTest
+  @ValueSource(ints = {1, 4})
+  @Timeout(60)
+  void aStreamedWorkerFailureAfterAnExternalCancelReportsCancellation(int threads)
+      throws Exception {
+    MemoryGovernor local = new MemoryGovernor(1L << 30, new MemoryMetrics());
+    TestPlans.NumberSource source = TestPlans.NumberSource.of(0, 8, 64, SelectionForm.ALL);
+    TestPlans.ScriptedOperator scripted =
+        TestPlans.ScriptedOperator.failingAfterCancellation(1, source, threads);
+    ResultSetDescriptor descriptor = TestPlans.descriptor(1);
+    ResultCollector sink =
+        collector(2, scripted, List.of(new DataPos(0, 0)), new int[] {0}, descriptor);
+    PhysicalPlan plan = TestPlans.plan(descriptor, source, scripted, sink);
+    try (TaskScheduler scheduler = TaskScheduler.create(threads)) {
+      MemoryScope scope = MemoryScope.create("cancelled-stream", ScopeRole.QUERY);
+      ExecutionContext context =
+          TestPlans.context(local, scope, ExecutionOptions.withThreads(threads));
+      ResultBatches.Stream stream = ResultBatches.start(scheduler, plan, context);
+      assertTrue(scripted.stalling.await(10, TimeUnit.SECONDS));
+      stream.stream().cancel();
+      QueryExecutionException cancelled =
+          assertThrows(QueryExecutionException.class, () -> ResultBatches.drain(stream));
+      assertEquals(QueryExecutionException.CANCELLED, cancelled.diagnosticId());
+      scope.close();
+    }
+    assertBalanced(local);
+  }
+
+  @Test
+  @Timeout(60)
+  void aFailureBeforeTheCancelIsKept() throws Exception {
+    MemoryGovernor local = new MemoryGovernor(1L << 30, new MemoryMetrics());
+    TestPlans.NumberSource source = TestPlans.NumberSource.of(0, 8, 64, SelectionForm.ALL);
+    // Worker 0 fails; worker 1 stops 300 ms after the failure raised the flag, which leaves time
+    // to cancel while the execution still runs.
+    TestPlans.ScriptedOperator scripted =
+        TestPlans.ScriptedOperator.staggeredAfterFailure(1, source, 0, 300, 2);
+    TestPlans.CountingSink sink =
+        new TestPlans.CountingSink(2, scripted, new int[] {0}, false, null);
+    PhysicalPlan plan = TestPlans.plan(TestPlans.descriptor(1), source, scripted, sink);
+    try (TaskScheduler scheduler = TaskScheduler.create(2)) {
+      MemoryScope scope = MemoryScope.create("failed-then-cancelled", ScopeRole.QUERY);
+      ExecutionContext context = TestPlans.context(local, scope, ExecutionOptions.withThreads(2));
+      CompletableFuture<Throwable> outcome = runAsync(plan, context, scheduler);
+      long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+      while (context.firstError() == null && System.nanoTime() < deadline) {
+        Thread.onSpinWait();
+      }
+      context.cancel();
+      QueryExecutionException failure =
+          assertInstanceOf(QueryExecutionException.class, outcome.get(20, TimeUnit.SECONDS));
+      assertEquals(QueryExecutionException.FAILED, failure.diagnosticId());
+      assertEquals(1, failure.operatorId());
+      assertTrue(failure.getCause().getMessage().contains("injected failure on worker 0"));
+      scope.close();
+    }
+    assertBalanced(local);
+  }
+
+  @Test
+  @Timeout(60)
+  void aCancelledExecutionWhoseWorkersStopQuietlyNeverFinalizesOrStartsTheNextPipeline()
+      throws Exception {
+    MemoryGovernor local = new MemoryGovernor(1L << 30, new MemoryMetrics());
+    // Pipeline 0's workers return end of input once they observe the cancellation, recording no
+    // error of their own; pipeline 1 depends on it.
+    TestPlans.NumberSource source = TestPlans.NumberSource.of(0, 8, 64, SelectionForm.ALL);
+    TestPlans.ScriptedOperator scripted =
+        TestPlans.ScriptedOperator.stoppingAfterCancellation(1, source, 0, 2);
+    TestPlans.CountingSink sink =
+        new TestPlans.CountingSink(2, scripted, new int[] {0}, false, null);
+    TestPlans.NumberSource next = TestPlans.NumberSource.of(3, 8, 64, SelectionForm.ALL);
+    TestPlans.CountingSink nextSink =
+        new TestPlans.CountingSink(4, next, new int[] {0}, false, null);
+    ResultSetDescriptor descriptor = TestPlans.descriptor(1);
+    Pipeline first =
+        new Pipeline(0, List.of(source, scripted, sink), List.of(), descriptor, List.of());
+    Pipeline second =
+        new Pipeline(1, List.of(next, nextSink), List.of(first), descriptor, List.of());
+    PhysicalPlan plan =
+        new PhysicalPlan(
+            nextSink,
+            List.of(first, second),
+            TestPlans.byId(List.of(source, scripted, sink, next, nextSink)),
+            List.of("v"));
+    try (TaskScheduler scheduler = TaskScheduler.create(2)) {
+      MemoryScope scope = MemoryScope.create("quietly-cancelled", ScopeRole.QUERY);
+      ExecutionContext context = TestPlans.context(local, scope, ExecutionOptions.withThreads(2));
+      CompletableFuture<Throwable> outcome = runAsync(plan, context, scheduler);
+      assertTrue(scripted.stalling.await(10, TimeUnit.SECONDS));
+      context.cancel();
+      QueryExecutionException cancelled =
+          assertInstanceOf(QueryExecutionException.class, outcome.get(20, TimeUnit.SECONDS));
+      assertEquals(QueryExecutionException.CANCELLED, cancelled.diagnosticId());
+      TestPlans.CountingSink.Shared shared =
+          (TestPlans.CountingSink.Shared) context.sharedStates()[2];
+      assertEquals(0, shared.finalizes.get(), "a cancelled pipeline is never finalized");
+      assertEquals(null, context.sharedStates()[4], "the dependent pipeline never started");
+      scope.close();
+    }
+    assertBalanced(local);
+  }
+
+  /** Runs {@code plan} on a separate thread; completes with its failure, or null on success. */
+  private static CompletableFuture<Throwable> runAsync(
+      PhysicalPlan plan, ExecutionContext context, TaskScheduler scheduler) {
+    CompletableFuture<Throwable> outcome = new CompletableFuture<>();
+    Thread coordinator =
+        new Thread(
+            () -> {
+              try {
+                runAll(plan, context, scheduler);
+                outcome.complete(null);
+              } catch (RuntimeException failure) {
+                outcome.complete(failure);
+              }
+            },
+            "test-coordinator");
+    coordinator.setDaemon(true);
+    coordinator.start();
+    return outcome;
+  }
+
+  private static void awaitQueued(TaskScheduler scheduler, int jobs) {
+    long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+    while (scheduler.queuedJobs() < jobs) {
+      assertTrue(System.nanoTime() < deadline, "the scheduler never queued " + jobs + " jobs");
+      Thread.onSpinWait();
+    }
   }
 
   // ---------------------------------------------------------------------------------------------

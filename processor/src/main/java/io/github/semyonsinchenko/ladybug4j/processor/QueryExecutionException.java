@@ -48,6 +48,9 @@ public class QueryExecutionException extends RuntimeException {
   /** The operator ID of a failure raised outside an operator. */
   public static final int NO_OPERATOR = -1;
 
+  /** The pipeline ID of a failure raised outside any pipeline, such as an external cancellation. */
+  public static final int NO_PIPELINE = -1;
+
   private final String diagnosticId;
   private final int operatorId;
   private final int pipelineId;
@@ -130,7 +133,9 @@ public class QueryExecutionException extends RuntimeException {
   static QueryExecutionException cancelled(int operatorId, int pipelineId) {
     return new QueryExecutionException(
         CANCELLED,
-        CANCELLED + ": the execution was cancelled (pipeline " + pipelineId + ")",
+        pipelineId == NO_PIPELINE
+            ? CANCELLED + ": the execution was cancelled"
+            : CANCELLED + ": the execution was cancelled (pipeline " + pipelineId + ")",
         operatorId,
         pipelineId,
         null);
@@ -157,7 +162,7 @@ public class QueryExecutionException extends RuntimeException {
     return operatorId;
   }
 
-  /** The failing pipeline's ID, or -1 before any pipeline started. */
+  /** The failing pipeline's ID, or {@link #NO_PIPELINE} outside any pipeline. */
   public int pipelineId() {
     return pipelineId;
   }

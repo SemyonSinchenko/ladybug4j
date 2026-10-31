@@ -47,6 +47,19 @@ public final class MemoryGovernor {
   /** Bytes reserved from the budget beyond the floor. */
   private final AtomicLong aboveFloor = new AtomicLong();
 
+  private final MemoryManager.LocalBytes floorBytesWhileWaiting =
+      new MemoryManager.LocalBytes() {
+        @Override
+        public long take(long bytes) {
+          return takeFloor(bytes);
+        }
+
+        @Override
+        public void giveBack(long bytes) {
+          returnFloor(bytes);
+        }
+      };
+
   private final SegmentLifetimeMode segmentLifetimeMode;
 
   /**
@@ -339,13 +352,15 @@ public final class MemoryGovernor {
     if (rest == 0) {
       return;
     }
+    long fromBudget;
     try {
-      holder.manager().reserve(holder, rest);
+      // While it waits, floor bytes that sibling workers release reach this reservation too.
+      fromBudget = holder.manager().reserve(holder, rest, floorBytesWhileWaiting);
     } catch (RuntimeException | Error failure) {
       returnFloor(fromFloor);
       throw failure;
     }
-    aboveFloor.addAndGet(rest);
+    aboveFloor.addAndGet(fromBudget);
   }
 
   private boolean tryReserveFromBudget(long bytes) {

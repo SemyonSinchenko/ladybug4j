@@ -1,6 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.common.testing;
 
 import java.lang.management.ManagementFactory;
+import java.util.function.LongSupplier;
 
 /**
  * Steady-state heap allocation measurement for hot-path budget tests. Measures the bytes the
@@ -16,6 +17,13 @@ import java.lang.management.ManagementFactory;
  * separate assertion (for example a {@code MemoryMetrics} resize or pool-allocation count), not by
  * this budget.
  *
+ * <p>A budget assertion keeps measuring rounds, up to {@link #MAX_ROUNDS} or {@link #MAX_NANOS},
+ * until one round meets the budget: allocation that only lasts until the JIT has compiled the body,
+ * which under machine load can outlast any fixed warmup, is not steady state. A body that allocates
+ * on every call never meets the budget and still fails, and the failure lists every round so a
+ * falling warmup ramp is told apart from flat allocation. Budgets are never raised to absorb
+ * warmup.
+ *
  * <p>Per-thread counters exclude other threads' allocation, so concurrently running tests do not
  * disturb a measurement. Native allocation and arena creation are not heap bytes: tests assert them
  * through {@code MemoryMetrics} deltas instead.
@@ -29,6 +37,12 @@ public final class AllocationBudget {
   public static final int DEFAULT_ITERATIONS = 2_000;
 
   private static final int ROUNDS = 5;
+
+  /** The most rounds a budget assertion measures before it fails. */
+  static final int MAX_ROUNDS = 50;
+
+  /** The longest a budget assertion keeps measuring rounds before it fails. */
+  static final long MAX_NANOS = 10_000_000_000L;
 
   private static final com.sun.management.ThreadMXBean THREADS = threadBean();
 
@@ -67,21 +81,73 @@ public final class AllocationBudget {
 
   /**
    * Asserts that {@code body} allocates at most {@code maxBytesPerIteration} heap bytes per call in
-   * steady state and returns the measured value.
+   * steady state and returns the measured value: after the default warmup, rounds of the default
+   * iterations on the current thread run until one meets the budget.
    *
-   * @throws AssertionError naming {@code what}, the bound, and the measurement on violation
+   * @throws AssertionError naming {@code what}, the bound, and every round on violation
    */
   public static long assertAtMost(String what, long maxBytesPerIteration, Runnable body) {
-    long measured = bytesPerIteration(body);
-    if (measured > maxBytesPerIteration) {
+    for (int i = 0; i < DEFAULT_WARMUP; i++) {
+      body.run();
+    }
+    long overhead = measurementOverhead();
+    return assertSteadyState(
+        what,
+        maxBytesPerIteration,
+        0,
+        () -> {
+          long before = THREADS.getCurrentThreadAllocatedBytes();
+          for (int i = 0; i < DEFAULT_ITERATIONS; i++) {
+            body.run();
+          }
+          long allocated = THREADS.getCurrentThreadAllocatedBytes() - before - overhead;
+          return Math.max(0, (allocated + DEFAULT_ITERATIONS - 1) / DEFAULT_ITERATIONS);
+        });
+  }
+
+  /**
+   * Asserts that {@code round}, which runs one measured round and returns its allocated heap bytes
+   * per unit (call, batch, morsel), stays within {@code maxBytesPerUnit} in steady state, and
+   * returns the smallest round. Runs {@code warmupRounds} unmeasured rounds first, then measures
+   * rounds until one meets the budget, at most {@link #MAX_ROUNDS} rounds or {@link #MAX_NANOS}.
+   * The round chooses its own counter, for example the scheduler's worker threads, and may
+   * difference two runs of different sizes.
+   *
+   * @throws AssertionError naming {@code what}, the bound, and every round on violation
+   */
+  public static long assertSteadyState(
+      String what, long maxBytesPerUnit, int warmupRounds, LongSupplier round) {
+    for (int i = 0; i < warmupRounds; i++) {
+      round.getAsLong();
+    }
+    long[] measured = new long[MAX_ROUNDS];
+    int rounds = 0;
+    long best = Long.MAX_VALUE;
+    long deadline = System.nanoTime() + MAX_NANOS;
+    while (rounds < MAX_ROUNDS) {
+      long perUnit = round.getAsLong();
+      measured[rounds++] = perUnit;
+      best = Math.min(best, perUnit);
+      if (best <= maxBytesPerUnit || System.nanoTime() - deadline > 0) {
+        break;
+      }
+    }
+    if (best > maxBytesPerUnit) {
+      StringBuilder series = new StringBuilder();
+      for (int i = 0; i < rounds; i++) {
+        series.append(i == 0 ? "" : ", ").append(measured[i]);
+      }
       throw new AssertionError(
           what
               + " allocated "
-              + measured
+              + best
               + " heap bytes per iteration; budget is "
-              + maxBytesPerIteration);
+              + maxBytesPerUnit
+              + "; rounds: ["
+              + series
+              + "]");
     }
-    return measured;
+    return best;
   }
 
   /**

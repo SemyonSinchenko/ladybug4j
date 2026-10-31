@@ -39,17 +39,31 @@ val jmhTestKitJars: Configuration by configurations.creating {
     isCanBeConsumed = false
 }
 
+// The JUnit jars a TestKit project runs its repeated tests with, resolved offline like the JMH jars.
+val repeatTestKitJars: Configuration by configurations.creating {
+    isCanBeConsumed = false
+}
+
 dependencies {
+    // RepeatLauncher runs on each module's test runtime classpath, which always carries the launcher.
+    compileOnly(libs.junit.platform.launcher)
     testImplementation(gradleTestKit())
     testImplementation(libs.junit.jupiter)
     testRuntimeOnly(libs.junit.platform.launcher)
     jmhTestKitJars(libs.jmh.core)
     jmhTestKitJars(libs.jmh.generator.annprocess)
+    repeatTestKitJars(libs.junit.jupiter)
+    repeatTestKitJars(libs.junit.platform.launcher)
 }
 
 val jmhTestKitRepo = tasks.register<Sync>("jmhTestKitRepo") {
     from(jmhTestKitJars)
     into(layout.buildDirectory.dir("jmh-testkit-repo"))
+}
+
+val repeatTestKitRepo = tasks.register<Sync>("repeatTestKitRepo") {
+    from(repeatTestKitJars)
+    into(layout.buildDirectory.dir("repeat-testkit-repo"))
 }
 
 tasks.test {
@@ -59,4 +73,9 @@ tasks.test {
     inputs.files(jmhTestKitJars).withPropertyName("jmhTestKitJars")
     systemProperty("ladybug4j.jmhTestKitRepo", jmhTestKitRepo.get().destinationDir.absolutePath)
     systemProperty("ladybug4j.jmhVersion", libs.versions.jmh.get())
+    dependsOn(repeatTestKitRepo)
+    inputs.files(repeatTestKitJars).withPropertyName("repeatTestKitJars")
+    systemProperty("ladybug4j.repeatTestKitRepo", repeatTestKitRepo.get().destinationDir.absolutePath)
+    systemProperty("ladybug4j.junitJupiterVersion", libs.versions.junit.jupiter.get())
+    systemProperty("ladybug4j.junitLauncherVersion", libs.versions.junit.platform.launcher.get())
 }

@@ -16,8 +16,9 @@ plugins {
 dependencies {
     implementation(project(":main"))
     implementation(project(":codegen"))
+    // The profiler reads each result batch to the end.
+    implementation(project(":processor"))
     testImplementation(project(":common"))
-    testImplementation(project(":processor"))
 }
 
 tasks.named<Test>("test") {
