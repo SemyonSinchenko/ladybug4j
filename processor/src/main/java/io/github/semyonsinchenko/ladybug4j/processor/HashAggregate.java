@@ -1,0 +1,352 @@
+package io.github.semyonsinchenko.ladybug4j.processor;
+
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
+import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
+import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
+import io.github.semyonsinchenko.ladybug4j.function.aggregate.AggregateKind;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * The grouped-aggregate sink: native {@code HashAggregate} with {@code HashAggregateFinalize}
+ * folded into its shared state ({@code src/processor/operator/aggregate/hash_aggregate.cpp}). Each
+ * worker finds or appends every tuple's group in its own partitions of the aggregate table through
+ * a bounded directory ({@link HashTable.WorkerPartitions#findOrAppend}), updates the group's state
+ * columns in place ({@link AggregateWorker}), and stores each {@code DISTINCT} aggregate's (group,
+ * argument) tuples in that aggregate's own table. {@code combine} publishes the partitions;
+ * finalize publishes each partition's runs without merging them ({@link HashTable#finalizeRuns}).
+ * The {@link HashAggregateScan} merges them one partition at a time.
+ *
+ * <p>Lifetime: immutable prototype ({@code IMMUTABLE_PLAN}); the tables are the execution's shared
+ * state of this operator, partitions are worker-local until combined.
+ */
+final class HashAggregate implements PhysicalOperator {
+
+  private final int id;
+  private final PhysicalOperator child;
+  private final List<String> keyNames;
+  private final List<DataPos> keys;
+  private final List<LogicalTypeId> keyTypes;
+  private final AggregateSpec[] aggregates;
+  private final ResultSetDescriptor descriptor;
+  private final int[] inputScope;
+  private final int stateBytes;
+  private final boolean stringState;
+  private final int hash;
+
+  /**
+   * @param keys the group keys' data positions; at most one lies in an unflat group
+   * @param aggregates the aggregates, with state offsets assigned in order
+   * @param inputScope the chunk positions of the input's groups in scope
+   */
+  HashAggregate(
+      int id,
+      PhysicalOperator child,
+      List<String> keyNames,
+      List<DataPos> keys,
+      List<LogicalTypeId> keyTypes,
+      List<AggregateSpec> aggregates,
+      ResultSetDescriptor descriptor,
+      int[] inputScope) {
+    if (keys.isEmpty()) {
+      throw new IllegalArgumentException("a hash aggregate needs a key");
+    }
+    this.id = id;
+    this.child = child;
+    this.keyNames = List.copyOf(keyNames);
+    this.keys = List.copyOf(keys);
+    this.keyTypes = List.copyOf(keyTypes);
+    this.aggregates = aggregates.toArray(AggregateSpec[]::new);
+    this.descriptor = descriptor;
+    this.inputScope = inputScope.clone();
+    int bytes = 0;
+    boolean strings = false;
+    for (AggregateSpec aggregate : aggregates) {
+      bytes += aggregate.function().stateBytes();
+      strings |= stringState(aggregate);
+    }
+    this.stateBytes = bytes;
+    this.stringState = strings;
+    this.hash = 31 * id + PhysicalOperatorType.AGGREGATE.stableCode();
+  }
+
+  /** Whether {@code aggregate} keeps out-of-line string state. */
+  static boolean stringState(AggregateSpec aggregate) {
+    return (aggregate.kind() == AggregateKind.MIN || aggregate.kind() == AggregateKind.MAX)
+        && aggregate.argumentType() == LogicalTypeId.STRING;
+  }
+
+  @Override
+  public int id() {
+    return id;
+  }
+
+  @Override
+  public PhysicalOperatorType type() {
+    return PhysicalOperatorType.AGGREGATE;
+  }
+
+  @Override
+  public List<PhysicalOperator> children() {
+    return List.of(child);
+  }
+
+  @Override
+  public boolean isSink() {
+    return true;
+  }
+
+  List<LogicalTypeId> keyTypes() {
+    return keyTypes;
+  }
+
+  List<String> keyNames() {
+    return keyNames;
+  }
+
+  AggregateSpec[] aggregates() {
+    return aggregates.clone();
+  }
+
+  private static PhysicalTypeId[] physical(List<LogicalTypeId> types) {
+    PhysicalTypeId[] out = new PhysicalTypeId[types.size()];
+    for (int i = 0; i < out.length; i++) {
+      out[i] = types.get(i).physicalType();
+    }
+    return out;
+  }
+
+  @Override
+  public OperatorSharedState createSharedState(ExecutionContext context) {
+    List<PhysicalTypeId> keyPhysical = List.of(physical(keyTypes));
+    HashTable[] distinct = new HashTable[aggregates.length];
+    HashTable main = null;
+    try {
+      main =
+          new HashTable(
+              id,
+              context,
+              keyPhysical,
+              List.of(),
+              List.of(),
+              stateBytes,
+              stringState,
+              HashTable.NullKeys.EQUAL,
+              false,
+              HashTable.NO_ROW_LIMIT);
+      for (int a = 0; a < aggregates.length; a++) {
+        if (!aggregates[a].distinct()) {
+          continue;
+        }
+        List<PhysicalTypeId> distinctKeys = new ArrayList<>(keyPhysical);
+        distinctKeys.add(aggregates[a].argumentType().physicalType());
+        distinct[a] =
+            new HashTable(
+                id,
+                context,
+                distinctKeys,
+                List.of(VectorLayout.fixedWidth(8, false)),
+                List.of(),
+                0,
+                false,
+                HashTable.NullKeys.EQUAL,
+                false,
+                HashTable.NO_ROW_LIMIT);
+      }
+    } catch (RuntimeException | Error failure) {
+      RuntimeException cleanup = Cleanup.close(main, null);
+      for (HashTable table : distinct) {
+        cleanup = Cleanup.close(table, cleanup);
+      }
+      if (cleanup != null) {
+        failure.addSuppressed(cleanup);
+      }
+      throw failure;
+    }
+    return new Tables(id, context, main, distinct);
+  }
+
+  /**
+   * The aggregate's tables: the main table of groups and their state, and one table per {@code
+   * DISTINCT} aggregate ({@code null} for the others).
+   */
+  static final class Tables implements OperatorSharedState {
+
+    private final int operatorId;
+    private final ExecutionContext context;
+    final HashTable main;
+    final HashTable[] distinct;
+
+    Tables(int operatorId, ExecutionContext context, HashTable main, HashTable[] distinct) {
+      this.operatorId = operatorId;
+      this.context = context;
+      this.main = main;
+      this.distinct = distinct;
+    }
+
+    @Override
+    public void finalizeState() {
+      main.finalizeRuns();
+      long bytes = main.bytes();
+      for (HashTable table : distinct) {
+        if (table != null) {
+          table.finalizeRuns();
+          bytes += table.bytes();
+        }
+      }
+      context.profile().add(QueryProfile.Metric.AGGREGATE_STATE_BYTES, operatorId, bytes);
+    }
+
+    @Override
+    public void close() {
+      RuntimeException failure = Cleanup.close(main, null);
+      for (HashTable table : distinct) {
+        failure = Cleanup.close(table, failure);
+      }
+      if (failure != null) {
+        throw failure;
+      }
+    }
+  }
+
+  @Override
+  public OperatorLocalState createLocalState(WorkerContext worker, OperatorLocalState input) {
+    return new LocalState(worker, input);
+  }
+
+  @Override
+  public String describe() {
+    List<String> names = new ArrayList<>();
+    for (AggregateSpec aggregate : aggregates) {
+      names.add(aggregate.describe());
+    }
+    return "HashAggregate keys="
+        + keyNames
+        + " at "
+        + PhysicalPlan.positions(keys)
+        + " aggregates="
+        + names;
+  }
+
+  @Override
+  public int hashCode() {
+    return hash;
+  }
+
+  @Override
+  public boolean equals(Object other) {
+    return this == other;
+  }
+
+  private final class LocalState implements Sink {
+
+    private static final VectorView[] NO_PAYLOADS = new VectorView[0];
+    private static final int[] NO_FLAT = new int[0];
+
+    private final WorkerContext worker;
+    private final OperatorLocalState input;
+    private final OperatorProfile profile;
+    private final Tables tables;
+    private final AggregateWorker aggregate;
+    private final long[] handles;
+    private HashTable.WorkerPartitions partitions;
+
+    LocalState(WorkerContext worker, OperatorLocalState input) {
+      this.worker = worker;
+      this.input = input;
+      this.profile = worker.profile();
+      this.tables = (Tables) worker.execution().sharedState(id);
+      AggregateWorker created =
+          new AggregateWorker(
+              id,
+              worker,
+              descriptor,
+              keys,
+              physical(keyTypes),
+              aggregates,
+              inputScope,
+              tables.distinct);
+      try {
+        this.handles = new long[created.tuples.length];
+        this.partitions =
+            tables.main.openPartitions(
+                worker.governor(), worker.workerIndex(), worker.pipeline().id(), handles.length);
+        partitions.openDirectory(worker.execution().options().aggregateDirectorySlots());
+      } catch (RuntimeException | Error failure) {
+        RuntimeException cleanup = Cleanup.close(partitions, null);
+        cleanup = Cleanup.close(created, cleanup);
+        if (cleanup != null) {
+          failure.addSuppressed(cleanup);
+        }
+        throw failure;
+      }
+      this.aggregate = created;
+    }
+
+    @Override
+    public void execute() {
+      long start = System.nanoTime();
+      try {
+        while (input.getNextTuple()) {
+          worker.checkCancelled(id);
+          consume();
+          profile.add(QueryProfile.Metric.BATCHES, id, 1);
+        }
+      } catch (QueryExecutionException failure) {
+        throw failure;
+      } catch (RuntimeException failure) {
+        throw QueryExecutionException.failed(failure, id, worker.pipeline().id());
+      } finally {
+        profile.add(QueryProfile.Metric.TIME_NANOS, id, System.nanoTime() - start);
+      }
+    }
+
+    private void consume() {
+      int count = aggregate.prepare();
+      if (count == 0) {
+        return;
+      }
+      profile.add(QueryProfile.Metric.AGGREGATE_INPUT_ROWS, id, aggregate.tupleCount());
+      partitions.findOrAppend(
+          aggregate.keyViews,
+          aggregate.keyFlat,
+          aggregate.groupHashes(),
+          NO_PAYLOADS,
+          NO_FLAT,
+          aggregate.tuples,
+          count,
+          handles);
+      for (int t = 0; t < count; t++) {
+        partitions.locate(handles[t], aggregate.entries, t);
+      }
+      aggregate.update(count);
+      aggregate.insertDistinct(count);
+    }
+
+    @Override
+    public void combine() {
+      partitions.closeDirectory();
+      profile.add(QueryProfile.Metric.AGGREGATE_ENTRIES, id, partitions.appendedEntries());
+      profile.add(QueryProfile.Metric.AGGREGATE_RESETS, id, partitions.resets());
+      tables.main.publish(worker.workerIndex(), partitions);
+      partitions = null;
+      aggregate.publishDistinct();
+    }
+
+    @Override
+    public void close() {
+      RuntimeException failure = null;
+      if (partitions != null) {
+        HashTable.WorkerPartitions open = partitions;
+        partitions = null;
+        failure = Cleanup.close(open, null);
+      }
+      failure = Cleanup.close(aggregate, failure);
+      if (failure != null) {
+        throw failure;
+      }
+    }
+  }
+}

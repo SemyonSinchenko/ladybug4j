@@ -52,8 +52,8 @@ import org.junit.jupiter.api.Test;
  * count, probe-key flatness, build uniqueness, and SIP direction, and the semi-masker key and
  * target types, deterministic IDs and explanations, the root result collector, descriptors equal to
  * the logical schema groups, deferred operators failing at mapping without side effects, the
- * unavailable access-mode diagnostic, distinct boundary kinds, and the accumulate dependency
- * pipeline.
+ * unavailable access-mode diagnostic, distinct boundary kinds, the accumulate dependency pipeline,
+ * and the aggregate pipeline cut (change 43).
  */
 class PhysicalMappingTest {
 
@@ -106,7 +106,7 @@ class PhysicalMappingTest {
           Map.entry("SEMI_MASKER(NODE, EXTEND_NBR_NODE, tables=1)", "implemented"),
           Map.entry("INTERSECT", "LBJ-processor-intersect"),
           Map.entry("CROSS_PRODUCT", "LBJ-processor-cross-product"),
-          Map.entry("AGGREGATE", "LBJ-processor-aggregate"),
+          Map.entry("AGGREGATE", "implemented"),
           Map.entry("DISTINCT", "LBJ-processor-distinct"),
           Map.entry("ORDER_BY", "LBJ-processor-order-by"),
           Map.entry("ORDER_BY(TOP_K)", "LBJ-processor-order-by"),
@@ -333,11 +333,18 @@ class PhysicalMappingTest {
     assertRejectedWithoutSideEffects(
         subtree(30, LogicalOperatorType.INTERSECT), "LBJ-processor-intersect");
     assertRejectedWithoutSideEffects(
-        subtree(11, LogicalOperatorType.AGGREGATE), "LBJ-processor-aggregate");
-    assertRejectedWithoutSideEffects(
         subtree(5, LogicalOperatorType.DISTINCT), "LBJ-processor-distinct");
-    assertRejectedWithoutSideEffects(
-        subtree(11, LogicalOperatorType.ORDER_BY), "LBJ-processor-order-by");
+    // Change 43 "Aggregate plan rejected": an aggregate below an order-by or a distinct fails with
+    // that operator's diagnostic, never an aggregate one.
+    LogicalOperator orderBy = subtree(11, LogicalOperatorType.ORDER_BY);
+    assertNotNull(find(orderBy, operator -> operator.type() == LogicalOperatorType.AGGREGATE));
+    assertRejectedWithoutSideEffects(orderBy, "LBJ-processor-order-by");
+    LogicalOperator distinct =
+        find(
+            fixture.optimize("MATCH (p:Person) RETURN DISTINCT p.gender, COUNT(*)").root(),
+            operator -> operator.type() == LogicalOperatorType.DISTINCT);
+    assertNotNull(find(distinct, operator -> operator.type() == LogicalOperatorType.AGGREGATE));
+    assertRejectedWithoutSideEffects(distinct, "LBJ-processor-distinct");
     assertRejectedWithoutSideEffects(
         subtree(30, LogicalOperatorType.ACCUMULATE), "LBJ-processor-accumulate-factorized");
     LogicalOperator scan = subtree(1, LogicalOperatorType.SCAN_NODE_TABLE);
@@ -371,7 +378,40 @@ class PhysicalMappingTest {
     if (countRel != null) {
       assertRejectedWithoutSideEffects(countRel, "LBJ-processor-count-rel-table");
     } else {
-      assertRejectedWithoutSideEffects(count.root(), "LBJ-processor-aggregate");
+      assertNotNull(fixture.mapFragment(count.root()));
+    }
+  }
+
+  /** The pipeline whose sink is {@code sink}. */
+  private static Pipeline pipelineEndingAt(PhysicalPlan plan, PhysicalOperatorType sink) {
+    for (Pipeline pipeline : plan.pipelines()) {
+      if (pipeline.sink().type() == sink) {
+        return pipeline;
+      }
+    }
+    throw new AssertionError("no pipeline ends at " + sink + "\n" + plan.explain());
+  }
+
+  /** Change 43 "Grouped aggregate pipelines" and "Ungrouped aggregate pipelines". */
+  @Test
+  void anAggregateEndsAChildPipelineAndItsScanStartsTheDependentOne() {
+    for (String[] query :
+        new String[][] {
+          {"MATCH (p:Person) RETURN p.gender, COUNT(*)", "HashAggregate", "HashAggregateScan"},
+          {"MATCH (p:Person) RETURN COUNT(*)", "SimpleAggregate", "SimpleAggregateScan"}
+        }) {
+      PhysicalPlan plan = fixture.map(query[0]);
+      Pipeline child = pipelineEndingAt(plan, PhysicalOperatorType.AGGREGATE);
+      assertEquals(PhysicalOperatorType.SCAN_NODE_TABLE, child.source().type(), query[0]);
+      assertTrue(child.sink().describe().startsWith(query[1] + " "), child.sink().describe());
+      Pipeline root = plan.pipelines().getLast();
+      assertEquals(PhysicalOperatorType.AGGREGATE_SCAN, root.source().type(), query[0]);
+      assertTrue(root.source().describe().startsWith(query[2] + " "), root.source().describe());
+      assertEquals(List.of(child), root.dependencies(), query[0]);
+      assertEquals(child.sink().id() + 1, root.source().id(), "the scan takes the next ID");
+      String explain = plan.explain();
+      assertTrue(explain.contains("AGGREGATE " + query[1]), explain);
+      assertTrue(explain.contains("AGGREGATE_SCAN " + query[2]), explain);
     }
   }
 

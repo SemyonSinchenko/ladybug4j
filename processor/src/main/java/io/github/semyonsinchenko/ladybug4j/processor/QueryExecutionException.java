@@ -1,6 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.processor;
 
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryLimitExceededException;
+import io.github.semyonsinchenko.ladybug4j.function.aggregate.AggregateOverflowException;
 import io.github.semyonsinchenko.ladybug4j.storage.CheckpointFingerprint.DatabaseChangedException;
 import java.util.concurrent.CancellationException;
 
@@ -38,6 +39,12 @@ public class QueryExecutionException extends RuntimeException {
    */
   public static final String JOIN_DUPLICATE_KEY = "LBJ-processor-hash-join-duplicate-key";
 
+  /**
+   * The stable diagnostic of an aggregate result outside its range: a sum outside {@code INT128},
+   * with native's message, or a count outside the signed 64-bit range.
+   */
+  public static final String AGGREGATE_OVERFLOW = "LBJ-processor-aggregate-overflow";
+
   /** The operator ID of a failure raised outside an operator. */
   public static final int NO_OPERATOR = -1;
 
@@ -58,12 +65,28 @@ public class QueryExecutionException extends RuntimeException {
    * wait ended by {@code MemoryGovernor.cancelWaits()}, is in its cause chain; {@link
    * #MEMORY_LIMIT} when the governor or the database budget denied an allocation; {@code
    * LBJ-storage-database-changed} when a checkpoint fingerprint validation found the database file
-   * changed or stale; {@link #FAILED} otherwise. A region stage reports the failure of the covered
-   * operator whose step failed, exactly as that operator would.
+   * changed or stale; {@link #AGGREGATE_OVERFLOW}, with the overflow's own message, when an
+   * aggregate result left its range; {@link #FAILED} otherwise. A region stage reports the failure
+   * of the covered operator whose step failed, exactly as that operator would.
    */
   public static QueryExecutionException failed(Throwable cause, int operatorId, int pipelineId) {
     if (causedBy(cause, CancellationException.class)) {
       return cancelled(operatorId, pipelineId);
+    }
+    AggregateOverflowException overflow = cause(cause, AggregateOverflowException.class);
+    if (overflow != null) {
+      return new QueryExecutionException(
+          AGGREGATE_OVERFLOW,
+          AGGREGATE_OVERFLOW
+              + ": operator "
+              + operatorId
+              + " of pipeline "
+              + pipelineId
+              + ": "
+              + overflow.getMessage(),
+          operatorId,
+          pipelineId,
+          cause);
     }
     String diagnosticId;
     if (causedBy(cause, DatabaseChangedException.class)) {
@@ -88,15 +111,20 @@ public class QueryExecutionException extends RuntimeException {
   }
 
   private static boolean causedBy(Throwable failure, Class<? extends Throwable> type) {
+    return cause(failure, type) != null;
+  }
+
+  /** The first {@code type} in {@code failure}'s cause chain, or {@code null}. */
+  private static <T extends Throwable> T cause(Throwable failure, Class<T> type) {
     // Bounded: a cyclic cause chain is cut after a fixed depth.
     Throwable cause = failure;
     for (int depth = 0; cause != null && depth < 32; depth++) {
       if (type.isInstance(cause)) {
-        return true;
+        return type.cast(cause);
       }
       cause = cause.getCause();
     }
-    return false;
+    return null;
   }
 
   static QueryExecutionException cancelled(int operatorId, int pipelineId) {

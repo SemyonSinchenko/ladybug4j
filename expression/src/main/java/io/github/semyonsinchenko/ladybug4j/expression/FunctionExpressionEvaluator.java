@@ -107,7 +107,7 @@ final class FunctionExpressionEvaluator implements ExpressionEvaluator {
       case IS_NOT_NULL -> new NullKernels();
       case CONTAINS -> new StringContainsKernel();
       case TO_DATE -> new DateCastKernel();
-      case AGGREGATE, UNIMPLEMENTED ->
+      case COUNT, SUM, AVG, MIN, MAX, UNIMPLEMENTED ->
           throw new IllegalArgumentException(
               descriptor.implementation() + " has no scalar evaluation kernel");
     };

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Generate/check the physical pipeline runtime fixtures (stage 19 tasks 1.1 and 1.3, stage 20
-tasks 1.1 and 1.4).
+tasks 1.1 and 1.4, change 43 tasks 1.1 and 1.2).
 
-Stdlib-only. Two kinds of facts:
+Stdlib-only. Three kinds of facts:
 
 * `nativeFacts`: the v0.21.1 source lines the pipeline runtime mirrors (mapping and
   descriptors, the children[0] init/finalize recursion, cutting at sinks, single-threaded tasks,
@@ -10,18 +10,22 @@ Stdlib-only. Two kinds of facts:
   source-mode extend, flatten, limit/skip counters, the multiplicity reducer, the result
   collector merge, the primary-key scan, and the profiler) and the ID-keyed hash join and semi
   masks (hash, slot directory, null-key discard, flat and unflat probe output, the flatten
-  rule, build-to-probe and probe-to-build dependencies, mask producers and consumers), each
-  located with `git show v0.21.1:<path>` in the ladybug/ checkout.
+  rule, build-to-probe and probe-to-build dependencies, mask producers and consumers), and the
+  aggregates (result types, operator mapping, multiplicity chunks, null results, null key hash,
+  INT128 overflow, and AVG's long double conversion), each located with `git show v0.21.1:<path>` in the ladybug/ checkout.
 * `oracle`: canonical sorted result rows of a fixed list of benchmark-shaped queries (without
-  and with ID-keyed hash joins and semi maskers), run by the
+  and with ID-keyed hash joins and semi maskers, and aggregates), run by the
   released `liblbug` v0.21.1 through its C API on a read-only scratch copy of the optimizer
   fixture database `benchmark-small-db`.
+* `aggregateEdgeValues`: SUM, AVG, and COUNT of fixed INT64 literal lists and the INT128
+  overflow message, run by the same library on an in-memory database.
 
 Usage:
     python3 tools/generate-pipeline-fixtures.py                  # re-cite facts, rerun the oracle, rewrite the manifest
     python3 tools/generate-pipeline-fixtures.py --check          # re-cite every line at the tag and rerun the oracle
     python3 tools/generate-pipeline-fixtures.py --check-offline  # manifest staleness and coverage only
     python3 tools/generate-pipeline-fixtures.py --worker <lib> <db>  # internal: JSON on stdin/stdout
+    python3 tools/generate-pipeline-fixtures.py --edge-worker <lib>  # internal: JSON on stdin/stdout
 """
 
 from __future__ import annotations
@@ -29,6 +33,7 @@ from __future__ import annotations
 import hashlib
 import json
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -271,6 +276,33 @@ NATIVE_FACTS = [
      "nbrSingleEnabledMask->isMasked(nbrVector->getValue<nodeID_t>(pos).offset);"),
     ("extend-neighbour-mask-skip-empty", "src/processor/operator/scan/scan_rel_table.cpp",
      "if (filteredSize == 0) {", 2),
+    # Aggregates (change 43): result types, operator mapping, multiplicity, nulls, arithmetic.
+    ("sum-signed-returns-int128", "src/function/aggregate_function.cpp",
+     "UnsignedIntegerTypes<T> ? LogicalTypeID::UINT128 : LogicalTypeID::INT128;"),
+    ("avg-returns-double", "src/function/aggregate_function.cpp",
+     "resultType = LogicalTypeID::DOUBLE;"),
+    ("min-max-comparable-types", "src/function/aggregate/min_max.cpp",
+     "for (auto& type : LogicalTypeUtils::getAllValidComparableLogicalTypes()) {"),
+    ("min-max-returns-input-type", "src/function/aggregate/min_max.cpp",
+     "func = std::make_unique<AggregateFunction>(name, inputTypes, type,"),
+    ("map-grouped-hash-aggregate", "src/processor/map/map_aggregate.cpp",
+     "return createHashAggregate(agg.getKeys(), agg.getDependentKeys(), aggregates, inSchema,"),
+    ("map-ungrouped-simple-aggregate", "src/processor/map/map_aggregate.cpp",
+     "auto aggregate = make_unique<SimpleAggregate>(sharedState, std::move(aggFunctions),"),
+    ("aggregate-multiplicity-chunks", "src/processor/map/map_aggregate.cpp",
+     "if (groupPos != aggregateVectorPos.dataChunkPos) {"),
+    ("aggregate-result-null-when-unseen", "src/processor/map/map_aggregate.cpp",
+     "auto isNull = aggregateState->constCast<AggregateStateWithNull>().isNull;"),
+    ("null-key-hash", "src/include/function/hash/hash_functions.h",
+     "constexpr const uint64_t NULL_HASH = UINT64_MAX;"),
+    ("int128-add-overflow", "src/common/types/int128_t.cpp",
+     "throw common::OverflowException(\"INT128 is out of range: cannot add.\");"),
+    ("int128-to-long-double-negative", "src/common/types/int128_t.cpp",
+     "result = -REAL_T(function::NumericLimits<uint64_t>::maximum() - input.low) - 1;"),
+    ("int128-to-long-double-default", "src/common/types/int128_t.cpp",
+     "result = REAL_T(input.high) * REAL_T(function::NumericLimits<uint64_t>::maximum()) +"),
+    ("avg-finalize-long-double", "src/include/function/aggregate/avg.h",
+     "avg = ResultType::template cast<long double>(sum) /"),
 ]
 
 
@@ -354,7 +386,82 @@ QUERIES = [
     ("hj-empty-build",
      "MATCH (p:Person)-[:personIsLocatedIn]->(pl:Place) WHERE pl.name = 'NoSuchPlace' "
      "RETURN p.ID, pl.name;"),
+    # Aggregates (change 43): the runnable LDBC shapes, grouped, ungrouped, DISTINCT, factorized,
+    # and empty input. AVG renders as native `std::to_string(double)` does (six decimals).
+    ("agg-ldbc-q12",
+     "MATCH (c:Comment)-[:commentHasCreator]->(p:Person)-[:personIsLocatedIn]->(l:Place) "
+     "WHERE c.content IS NOT NULL AND l.name = \"Berlin\" "
+     "RETURN COUNT(DISTINCT c.ID) AS num_comments;"),
+    ("agg-ldbc-q16",
+     "MATCH (p:Person)-[:personIsLocatedIn]->(l:Place), (p)<-[:postHasCreator]-(post:Post) "
+     "WHERE l.name = \"Mumbai\" AND post.content CONTAINS \"Copernicus\" "
+     "RETURN COUNT(post.ID) AS num_posts;"),
+    ("agg-ldbc-q20",
+     "MATCH (c:Comment) WHERE c.content CONTAINS \"World War II\" AND c.length > 1000 "
+     "RETURN COUNT(c.ID) AS long_comment_count;"),
+    ("agg-ldbc-q21",
+     "MATCH (p:Post)<-[:likePost]-(p2:Person) "
+     "WHERE p2.firstName = \"Bill\" AND p2.lastName = \"Moore\" AND p.ID = 1649268446863 "
+     "RETURN COUNT(p.ID) > 0 AS liked;"),
+    ("agg-grouped-count-star", "MATCH (p:Person) RETURN p.gender, COUNT(*);"),
+    ("agg-every-function-ungrouped",
+     "MATCH (p:Person) RETURN COUNT(*), COUNT(p.ID), SUM(p.ID), AVG(p.ID), MIN(p.ID), MAX(p.ID), "
+     "MIN(p.birthday), MAX(p.birthday), MIN(p.firstName), MAX(p.firstName);"),
+    ("agg-bool-and-distinct-ungrouped",
+     "MATCH (p:Person) RETURN MIN(p.ID > 1000020), MAX(p.ID > 1000020), MIN(DISTINCT p.gender), "
+     "MAX(DISTINCT p.gender), COUNT(DISTINCT p.gender), SUM(DISTINCT p.ID), AVG(DISTINCT p.ID);"),
+    ("agg-every-function-grouped",
+     "MATCH (p:Person) RETURN p.gender, COUNT(*), COUNT(p.ID), SUM(p.ID), AVG(p.ID), "
+     "MIN(p.birthday), MAX(p.birthday), MIN(p.firstName), MAX(p.firstName);"),
+    ("agg-grouped-distinct-knows",
+     "MATCH (a:Person)-[:knows]->(b:Person) "
+     "RETURN a.gender, COUNT(DISTINCT b.ID), SUM(DISTINCT b.ID), COUNT(*);"),
+    ("agg-factorized-knows",
+     "MATCH (p:Person)-[:knows]->(f:Person) RETURN p.ID, COUNT(*), COUNT(f.ID);"),
+    ("agg-empty-ungrouped",
+     "MATCH (p:Person) WHERE p.ID < 0 "
+     "RETURN COUNT(*), COUNT(DISTINCT p.ID), SUM(p.ID), MIN(p.firstName);"),
+    ("agg-empty-grouped",
+     "MATCH (p:Person) WHERE p.ID < 0 "
+     "RETURN p.gender, COUNT(*), COUNT(DISTINCT p.ID), SUM(p.ID), MIN(p.firstName);"),
 ]
+
+# Aggregate edge values (change 43), captured on an in-memory database with UNWIND literal lists,
+# which native supports although Ladybug4j does not yet. Each list is INT64 unless noted: SUM is
+# recorded as native prints INT128, AVG as the IEEE-754 bits of the native DOUBLE. The AVG lists
+# cover sums in the INT64 range, sums of at least 2^64 and below -2^64 (where native converts
+# the sum as `high * (2^64 - 1) + low`), and sums where rounding the x87 quotient twice differs
+# from rounding the exact quotient once. The overflow entry sums an INT128 list, because an INT64
+# list cannot reach 2^127, to pin native's overflow message.
+
+INT64_MAX = (1 << 63) - 1
+INT64_MIN = -(1 << 63)
+EDGE_VALUES = [
+    ("avg-small", [1, 2, 4]),
+    ("sum-int64-max-thrice", [INT64_MAX, INT64_MAX, INT64_MAX]),
+    ("sum-int64-min-thrice", [INT64_MIN, INT64_MIN, INT64_MIN]),
+    ("sum-int64-extremes", [INT64_MAX, INT64_MIN]),
+    ("sum-two-pow-62-four-times", [1 << 62] * 4),
+    ("sum-two-pow-62-eight-times", [1 << 62] * 8),
+    ("avg-high-positive",
+     [7871123068344015561, 6297814711562625950, 5683354281254408091]),
+    ("avg-high-negative",
+     [-7239560342166898241, -6669646316899014997, -6217649574973154925]),
+    ("avg-high-negative-quirk",
+     [-7145740049690030612, -7946700866685443565, -8109592542278147244, -7234060288966555391,
+      -8611720505142173274]),
+    ("avg-double-rounding-positive",
+     [6250570501195518914, 7009940666989708334, 4995843088433769327, 4855959879502095522]),
+    ("avg-double-rounding-negative",
+     [-5962774821839198722, -4726402774406465094, -5822072561534859440, -6420769553524072246,
+      -5070071515480840659]),
+]
+EDGE_OVERFLOW = ("sum-int128-overflow",
+                 "UNWIND [170141183460469231731687303715884105727, 1] AS x RETURN SUM(x);")
+
+
+def edge_query(values: list[int]) -> str:
+    return "UNWIND [" + ", ".join(str(v) for v in values) + "] AS x RETURN SUM(x), AVG(x), COUNT(x);"
 
 
 def worker(library_path: str, db_path: str) -> None:
@@ -405,6 +512,77 @@ def worker(library_path: str, db_path: str) -> None:
     print(json.dumps({"version": version(lib), "answers": answers}))
 
 
+def edge_worker(library_path: str) -> None:
+    """Run each edge query of the JSON request on an in-memory database; print values as JSON."""
+    import ctypes
+
+    from lbug_capi import FlatTuple, QueryResult, Value, close, load, open_in_memory, string_result, version
+
+    queries = json.loads(sys.stdin.read())
+    lib = load(library_path)
+    lib.lbug_value_get_double.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_double)]
+    database, connection = open_in_memory(lib)
+    answers = []
+    for query in queries:
+        result = QueryResult()
+        lib.lbug_connection_query(ctypes.byref(connection), query.encode(), ctypes.byref(result))
+        if not lib.lbug_query_result_is_success(ctypes.byref(result)):
+            answers.append({"error": string_result(
+                lib, lib.lbug_query_result_get_error_message(ctypes.byref(result)))})
+            lib.lbug_query_result_destroy(ctypes.byref(result))
+            continue
+        columns = lib.lbug_query_result_get_num_columns(ctypes.byref(result))
+        row = FlatTuple()
+        if not lib.lbug_query_result_has_next(ctypes.byref(result)):
+            raise SystemExit(f"edge query returned no row: {query}")
+        lib.lbug_query_result_get_next(ctypes.byref(result), ctypes.byref(row))
+        values = []
+        for index in range(columns):
+            value = Value()
+            lib.lbug_flat_tuple_get_value(ctypes.byref(row), ctypes.c_uint64(index),
+                                          ctypes.byref(value))
+            text = string_result(lib, lib.lbug_value_to_string(ctypes.byref(value)))
+            number = ctypes.c_double()
+            bits = None
+            if lib.lbug_value_get_double(ctypes.byref(value), ctypes.byref(number)) == 0:
+                bits = struct.unpack("<Q", struct.pack("<d", number.value))[0]
+            values.append({"text": text, "doubleBits": None if bits is None else f"{bits:016x}"})
+            lib.lbug_value_destroy(ctypes.byref(value))
+        lib.lbug_flat_tuple_destroy(ctypes.byref(row))
+        lib.lbug_query_result_destroy(ctypes.byref(result))
+        answers.append({"values": values})
+    close(lib, database, connection)
+    print(json.dumps({"version": version(lib), "answers": answers}))
+
+
+def run_edges(library: Path) -> dict:
+    """The aggregate edge values: every list's SUM, AVG bits, and COUNT, and the overflow text."""
+    queries = [edge_query(values) for _, values in EDGE_VALUES] + [EDGE_OVERFLOW[1]]
+    with tempfile.TemporaryDirectory(prefix="pipeline-edges-") as scratch:
+        result = subprocess.run(
+            [sys.executable, "-I", str(Path(__file__).resolve()), "--edge-worker", str(library)],
+            input=json.dumps(queries), text=True, capture_output=True, cwd=scratch, timeout=120)
+    if result.returncode:
+        raise SystemExit(f"edge worker failed ({result.returncode}): {result.stderr[-800:]}")
+    answer = json.loads(result.stdout)
+    if answer["version"] != ORACLE_ASSET["reportedVersion"]:
+        raise SystemExit(f"wrong oracle version {answer['version']!r}")
+    *values, overflow = answer["answers"]
+    entries = []
+    for (name, inputs), row in zip(EDGE_VALUES, values):
+        if "values" not in row:
+            raise SystemExit(f"edge query {name} failed: {row['error']}")
+        total, average, count = row["values"]
+        entries.append({"name": name, "inputs": [str(v) for v in inputs], "sum": total["text"],
+                        "avgText": average["text"], "avgBits": average["doubleBits"],
+                        "count": count["text"]})
+    if "error" not in overflow:
+        raise SystemExit(f"{EDGE_OVERFLOW[0]} did not fail: {overflow}")
+    return {"values": entries,
+            "overflow": {"name": EDGE_OVERFLOW[0], "query": EDGE_OVERFLOW[1],
+                         "error": overflow["error"]}}
+
+
 def canonical(rows: list[list]) -> list[list]:
     """Rows sorted with NULL (None) before any value, so the order is total and stable."""
     return sorted(rows, key=lambda row: [(value is not None, value or "") for value in row])
@@ -437,7 +615,7 @@ def database_identity() -> dict:
     }
 
 
-def manifest(facts: list[dict], results: list[dict]) -> dict:
+def manifest(facts: list[dict], results: list[dict], edges: dict) -> dict:
     return {
         "schema": SCHEMA,
         "generator": "python3 tools/generate-pipeline-fixtures.py",
@@ -452,6 +630,14 @@ def manifest(facts: list[dict], results: list[dict]) -> dict:
             "rowOrder": "canonical: rows sorted lexicographically by rendered value, NULL first",
             "results": results,
         },
+        "aggregateEdgeValues": {
+            **ORACLE_ASSET,
+            "entryPoint": "lbug_connection_query on an in-memory database",
+            "source": "released binary used as-is; no compilation performed",
+            "rendering": "sum and count as native prints them; avgBits is the IEEE-754 binary64 "
+                         "bit pattern of the native AVG, as 16 hex digits",
+            **edges,
+        },
         "nativeFacts": facts,
     }
 
@@ -463,6 +649,12 @@ def coverage(document: dict) -> list[str]:
     for entry in document["oracle"]["results"]:
         if entry["rows"] != canonical(entry["rows"]):
             problems.append(f"{entry['name']}: rows are not in canonical order")
+    edges = document["aggregateEdgeValues"]
+    if [(entry["name"], entry["inputs"]) for entry in edges["values"]] != [
+            (name, [str(v) for v in values]) for name, values in EDGE_VALUES]:
+        problems.append("aggregate edge values differ from the generator's edge list")
+    if (edges["overflow"]["name"], edges["overflow"]["query"]) != EDGE_OVERFLOW:
+        problems.append("aggregate overflow entry differs from the generator's")
     if [fact["fact"] for fact in document["nativeFacts"]] != [fact[0] for fact in NATIVE_FACTS]:
         problems.append("nativeFacts do not match the generator's cited facts")
     return problems
@@ -470,8 +662,10 @@ def coverage(document: dict) -> list[str]:
 
 def generate() -> None:
     facts = native_facts()
-    results = run_oracle(oracle_library())
-    document = manifest(facts, results)
+    library = oracle_library()
+    results = run_oracle(library)
+    edges = run_edges(library)
+    document = manifest(facts, results, edges)
     problems = coverage(document)
     if problems:
         raise SystemExit("; ".join(problems))
@@ -486,24 +680,30 @@ def check(offline: bool) -> None:
     cited = [(fact["fact"], fact["path"], fact["text"]) for fact in recorded["nativeFacts"]]
     if cited != [tuple(fact[:3]) for fact in NATIVE_FACTS]:
         problems.append("manifest nativeFacts do not match the generator's cited facts")
-    if recorded != manifest(recorded["nativeFacts"], recorded["oracle"]["results"]):
+    recorded_edges = {key: recorded["aggregateEdgeValues"][key] for key in ("values", "overflow")}
+    if recorded != manifest(recorded["nativeFacts"], recorded["oracle"]["results"], recorded_edges):
         problems.append("manifest is stale or was hand-edited, or the database file changed")
     if not offline and not problems:
         if native_facts() != recorded["nativeFacts"]:
             problems.append("cited native lines moved or changed at the tag")
         if run_oracle(oracle_library()) != recorded["oracle"]["results"]:
             problems.append("the oracle no longer reproduces the recorded results")
+        if run_edges(oracle_library()) != recorded_edges:
+            problems.append("the oracle no longer reproduces the aggregate edge values")
     for problem in problems:
         print(f"FAIL {problem}")
     if problems:
         raise SystemExit(1)
     mode = "offline" if offline else "cited lines and oracle results reproduced"
-    print(f"pipeline fixtures OK ({len(cited)} facts, {len(recorded['oracle']['results'])} queries, {mode})")
+    print(f"pipeline fixtures OK ({len(cited)} facts, {len(recorded['oracle']['results'])} queries, "
+          f"{len(recorded_edges['values'])} aggregate edge values, {mode})")
 
 
 if __name__ == "__main__":
     if sys.argv[1:2] == ["--worker"]:
         worker(sys.argv[2], sys.argv[3])
+    elif sys.argv[1:2] == ["--edge-worker"]:
+        edge_worker(sys.argv[2])
     elif sys.argv[1:] == ["--check"]:
         check(offline=False)
     elif sys.argv[1:] == ["--check-offline"]:

@@ -856,7 +856,7 @@ class HashJoinTest {
   void theBuildSinkStaysWithinTheShellBudgetPerBatch() {
     // One partition of chunks of 256 rows doubling up to 2^18: the governor allocates only when
     // the build opens a chunk, so the long run's extra allocations are its extra chunks' owners.
-    ExecutionOptions options = options(1, true).withJoinChunkShift(19).withJoinPartitionBits(0);
+    ExecutionOptions options = options(1, true).withJoinChunkShift(19).withHashPartitionBits(0);
     long budget = 3 * OperatorLocalState.BATCH_SHELL_BUDGET_BYTES;
     long newChunks = chunks(204 * 2048L, 19) - chunks(4 * 2048L, 19);
     assertEquals(5, newChunks, "8 192 rows fill 6 chunks, 417 792 rows 11");
@@ -879,7 +879,7 @@ class HashJoinTest {
    */
   @Test
   void aListGroupBuildAllocatesOnlyAtChunkAndListStoreGrowth() {
-    ExecutionOptions options = options(1, true).withJoinChunkShift(19).withJoinPartitionBits(0);
+    ExecutionOptions options = options(1, true).withJoinChunkShift(19).withHashPartitionBits(0);
     long budget = 3 * OperatorLocalState.BATCH_SHELL_BUDGET_BYTES;
     for (boolean flat : new boolean[] {true, false}) {
       // A flat key appends one tuple per build row, an unflat key one batch of 64 tuples.

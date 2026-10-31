@@ -52,6 +52,19 @@ final class HashTableFixture implements AutoCloseable {
       int stateBytes,
       long rowLimit,
       boolean uniqueKeys) {
+    this(governor, options, types, nullKeys, stateBytes, false, rowLimit, uniqueKeys);
+  }
+
+  /** A fixture whose table keeps string state when {@code stringState} is set. */
+  HashTableFixture(
+      MemoryGovernor governor,
+      ExecutionOptions options,
+      List<PhysicalTypeId> types,
+      HashTable.NullKeys nullKeys,
+      int stateBytes,
+      boolean stringState,
+      long rowLimit,
+      boolean uniqueKeys) {
     this.governor = governor;
     this.baseline = governor.outstandingBytes();
     this.types = List.copyOf(types);
@@ -74,6 +87,7 @@ final class HashTableFixture implements AutoCloseable {
             List.of(ID_PAYLOAD),
             List.of(),
             stateBytes,
+            stringState,
             nullKeys,
             uniqueKeys,
             rowLimit);
@@ -150,6 +164,37 @@ final class HashTableFixture implements AutoCloseable {
           new int[0],
           1);
     }
+  }
+
+  /**
+   * {@link HashTable.WorkerPartitions#findOrAppend} of {@code rows} in batches of the vector
+   * capacity, numbering each row from {@code firstId} in the payload; returns each row's worker
+   * handle.
+   */
+  long[] findOrAppend(HashTable.WorkerPartitions partitions, Object[][] rows, long firstId) {
+    long[] handles = new long[rows.length];
+    long[] out = new long[TestPlans.capacity()];
+    int[] tuples = new int[TestPlans.capacity()];
+    for (int start = 0; start < rows.length; start += TestPlans.capacity()) {
+      int count = Math.min(TestPlans.capacity(), rows.length - start);
+      VectorView[] keys = load(rows, start, count);
+      VectorView idView = ids.openWriteView(0, count);
+      for (int i = 0; i < count; i++) {
+        idView.setLong(i, firstId + start + i);
+        tuples[i] = i;
+      }
+      partitions.findOrAppend(
+          keys,
+          flat(keys.length),
+          hashes.view(),
+          new VectorView[] {ids.view()},
+          new int[] {-1},
+          tuples,
+          count,
+          out);
+      System.arraycopy(out, 0, handles, start, count);
+    }
+    return handles;
   }
 
   /** Writes rows {@code [start, start + count)} into the key vectors and hashes them. */

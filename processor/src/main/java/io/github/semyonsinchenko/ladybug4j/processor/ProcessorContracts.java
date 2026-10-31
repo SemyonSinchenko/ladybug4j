@@ -198,8 +198,9 @@ public final class ProcessorContracts {
           Set.of(),
           "worker count with finite query and join timeouts; defaults of available processors, ten"
               + " minutes, and thirty seconds; hash-table chunk shift in [8, 46] and partition bits"
-              + " in [0, 8] (default 16 partitions), direct-join settings, and the vector"
-              + " internal-ID hash switch, on by default only on the measured machine");
+              + " in [0, 8] (default 16 partitions), direct-join settings, the vector internal-ID"
+              + " hash switch, on by default only on the measured machine, and the aggregate"
+              + " worker directory of 2^4-2^22 slots (default 2^16)");
 
   /** ExecutionContext. */
   public static final SupportEntry EXECUTION_CONTEXT =
@@ -501,8 +502,10 @@ public final class ProcessorContracts {
               + " INTERNAL_ID columns hashed and compared natively, nulls skipped or equal;"
               + " per-worker partitions chosen by hash bits merged per partition without copies;"
               + " Arrow-layout key, payload, and list columns, 64-bit entry references, zeroed"
-              + " per-entry state, partitions released independently; another key type fails"
-              + " at construction");
+              + " per-entry state as one column array per chunk, partitions released"
+              + " independently; insert-or-find through a fixed worker directory whose resets"
+              + " seal runs, published per partition without merging; another key type fails at"
+              + " construction");
 
   /** SemiMasker: the node-key semi masker of sideways information passing. */
   public static final SupportEntry SEMI_MASKER =
@@ -526,9 +529,29 @@ public final class ProcessorContracts {
   public static final SupportEntry CROSS_PRODUCT =
       placeholder("processor", "CrossProduct", "LBJ-processor-cross-product");
 
-  /** Deferred physical contract Aggregate. */
+  /**
+   * Aggregate: native HashAggregate and SimpleAggregate with their finalize and scan operators
+   * (change 43).
+   */
   public static final SupportEntry AGGREGATE =
-      placeholder("processor", "Aggregate", "LBJ-processor-aggregate");
+      implemented(
+          "processor",
+          "Aggregate",
+          "LBJ-processor-aggregate",
+          Set.of(
+              StateOwnership.IMMUTABLE_PLAN,
+              StateOwnership.EXECUTION_GLOBAL,
+              StateOwnership.WORKER_LOCAL),
+          "grouped (HashAggregate, HashAggregateScan) and ungrouped (SimpleAggregate,"
+              + " SimpleAggregateScan) COUNT, COUNT(*), SUM and AVG over INT64, MIN and MAX over"
+              + " BOOL, INT64, DATE, and STRING, and the DISTINCT form of each, with native result"
+              + " types, null and empty-input semantics, and multiplicity over factorized input;"
+              + " group keys of the QUERY types with null as one group; per-worker bounded"
+              + " pre-aggregation directories whose resets seal runs; finalize publishes"
+              + " per-partition runs and the result scan merges, emits, and releases one partition"
+              + " per morsel; Arrow-layout state columns leased from EXECUTION; SUM overflow fails"
+              + " with LBJ-processor-aggregate-overflow and memory denial with"
+              + " LBJ-processor-memory-limit; no spilling");
 
   /** Deferred physical contract Distinct. */
   public static final SupportEntry DISTINCT =

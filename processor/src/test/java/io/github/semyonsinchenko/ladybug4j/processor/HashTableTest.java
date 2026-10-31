@@ -34,7 +34,7 @@ class HashTableTest {
 
   static ExecutionOptions options(int partitionBits, int chunkShift, boolean direct) {
     return ExecutionOptions.withThreads(4)
-        .withJoinPartitionBits(partitionBits)
+        .withHashPartitionBits(partitionBits)
         .withJoinChunkShift(chunkShift)
         .withDirectJoin(direct);
   }
@@ -98,6 +98,7 @@ class HashTableTest {
                         List.of(),
                         List.of(),
                         0,
+                        false,
                         HashTable.NullKeys.SKIP,
                         false,
                         HashTable.NO_ROW_LIMIT));
@@ -427,6 +428,7 @@ class HashTableTest {
               List.of(),
               List.of(List.of(HashTableFixture.ID_PAYLOAD)),
               0,
+              false,
               HashTable.NullKeys.SKIP,
               false,
               HashTable.NO_ROW_LIMIT);
@@ -629,11 +631,14 @@ class HashTableTest {
       for (long key = 0; key < 400; key++) {
         for (long entry : fixture.entries(key)) {
           long number = fixture.table.payloads(entry).getFixed(fixture.table.localRow(entry), 0);
+          // One 8-byte state column: the entry is row localRow of the chunk's state area.
           long state =
               fixture
                   .table
                   .stateRegion(entry)
-                  .get(NativeLayouts.LE_LONG, fixture.table.stateOffset(entry));
+                  .get(
+                      NativeLayouts.LE_LONG,
+                      fixture.table.stateBase(entry) + (fixture.table.localRow(entry) << 3));
           assertEquals(number % 2 == 0 ? ~number : 0, state, "entry " + number);
           checked++;
         }

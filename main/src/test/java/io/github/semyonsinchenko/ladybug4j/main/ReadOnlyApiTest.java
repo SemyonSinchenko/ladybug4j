@@ -112,7 +112,7 @@ class ReadOnlyApiTest {
   }
 
   @Test
-  void aHashJoinQueryExecutesAndAggregateAndIntersectQueriesFailAtPrepare() throws IOException {
+  void hashJoinAndAggregateQueriesExecuteAndAnIntersectQueryFailsAtPrepare() throws IOException {
     String join =
         "MATCH (p:Person)-[:personIsLocatedIn]->(pl:Place) WHERE pl.name = 'Place_7' "
             + "RETURN p.ID, pl.name";
@@ -129,9 +129,11 @@ class ReadOnlyApiTest {
           assertEquals("Place_7", result.getString(row, 1));
         }
       }
-      UnsupportedFeatureException failure =
-          assertThrows(UnsupportedFeatureException.class, () -> connection.prepare(aggregate));
-      assertEquals("LBJ-processor-aggregate", failure.diagnosticId());
+      try (QueryResults.Rows result =
+          QueryResults.materialize(connection.execute(connection.prepare(aggregate)))) {
+        assertEquals(1, result.rowCount(), "an ungrouped aggregate returns one row");
+        assertEquals(0, result.getLong(0, 0), "no comment matches q12 in the small database");
+      }
       // A triangle closes with a worst-case-optimal intersect, deferred to a later stage.
       String triangle =
           "MATCH (a:Person)-[:knows]->(b:Person)-[:knows]->(c:Person), (a)-[:knows]->(c) "

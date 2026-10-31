@@ -149,9 +149,11 @@ public final class FunctionContracts {
           "FunctionRegistry",
           "LBJ-function-registry",
           Set.of(StateOwnership.IMMUTABLE_PLAN),
-          "v0.21.1 comparisons over INTERNAL_ID, BOOL, INT64, STRING, and DATE, three-valued AND, "
-              + "IS_NOT_NULL, CONTAINS, TO_DATE/DATE, COUNT, COUNT(DISTINCT), and COUNT_STAR; "
-              + "other native overloads registered unimplemented; native function name list");
+          "v0.21.1 comparisons over INTERNAL_ID, BOOL, INT64, STRING, and DATE, three-valued AND,"
+              + " IS_NOT_NULL, CONTAINS, TO_DATE/DATE, COUNT, COUNT(DISTINCT), COUNT_STAR, SUM and"
+              + " AVG over INT64, and MIN and MAX over BOOL, INT64, DATE, and STRING, each"
+              + " aggregate with its DISTINCT form and native result type; other native overloads"
+              + " registered unimplemented; native function name list");
 
   /** Native implicit-cast cost and type-combination rules. */
   public static final SupportEntry CAST_RULES =
@@ -206,7 +208,7 @@ public final class FunctionContracts {
           "ErrorBehavior",
           "LBJ-function-error-behavior",
           Set.of(),
-          "explicit stable codes 10-20");
+          "explicit stable codes 10-30");
 
   /** Per-value implementation identities. */
   public static final SupportEntry SCALAR_IMPLEMENTATION =
@@ -215,7 +217,7 @@ public final class FunctionContracts {
           "ScalarImplementation",
           "LBJ-function-scalar-implementation",
           Set.of(),
-          "explicit stable codes 0-60 for the benchmark implementations");
+          "explicit stable codes 0-64 for the benchmark implementations and the aggregates");
 
   /** Vector execution capabilities. */
   public static final SupportEntry VECTOR_CAPABILITY =
@@ -275,7 +277,8 @@ public final class FunctionContracts {
           Set.of(StateOwnership.IMMUTABLE_PLAN),
           "one descriptor per implemented overload's physical types: the six comparisons over "
               + "BOOL, INT64, DATE, STRING, and INTERNAL_ID, AND, IS_NOT_NULL, CONTAINS, TO_DATE, "
-              + "COUNT, and COUNT_STAR");
+              + "COUNT, COUNT_STAR, SUM and AVG over INT64, and MIN and MAX over BOOL, INT64, "
+              + "INT32, and STRING");
 
   /** Native vector key hashing. */
   public static final SupportEntry VECTOR_HASH_FUNCTIONS =
@@ -334,6 +337,69 @@ public final class FunctionContracts {
           "v0.21.1 COUNT(*) and COUNT(x) over selected rows times a caller multiplicity, with "
               + "checked overflow; aggregate state stays with the caller");
 
+  /** The implemented aggregate functions. */
+  public static final SupportEntry AGGREGATE_KIND =
+      implemented(
+          "function",
+          "AggregateKind",
+          "LBJ-function-aggregate-kind",
+          Set.of(),
+          "COUNT_STAR, COUNT, SUM, AVG, MIN, and MAX resolved from an implemented overload");
+
+  /** The aggregate state columns and their update, combine, and finalize kernels. */
+  public static final SupportEntry AGGREGATE_FUNCTION =
+      implemented(
+          "function",
+          "AggregateFunction",
+          "LBJ-function-aggregate-function",
+          Set.of(StateOwnership.IMMUTABLE_PLAN),
+          "v0.21.1 COUNT, COUNT_STAR, SUM and AVG over INT64, and MIN and MAX over BOOL, INT64,"
+              + " INT32, and STRING as Arrow-layout state columns (int64 counts, int128 sums,"
+              + " validity bitmaps, Utf8View string views); per-entry, all-rows, and combine"
+              + " kernels dispatched once per call, nulls skipped, multiplicity weighed for COUNT,"
+              + " SUM, and AVG, checked 128-bit sums with native overflow text, unsigned-byte"
+              + " string order, and AVG finalized through the x87 emulation");
+
+  /** Where each entry's aggregate state lives for one batch. */
+  public static final SupportEntry AGGREGATE_ENTRIES =
+      implemented(
+          "function",
+          "AggregateEntries",
+          "LBJ-function-aggregate-entries",
+          Set.of(StateOwnership.WORKER_LOCAL),
+          "per-batch region, state-area offset, capacity, row, and string store of each entry,"
+              + " borrowed from the caller and never owned");
+
+  /** Out-of-line string state storage. */
+  public static final SupportEntry BYTE_STORE =
+      implemented(
+          "function",
+          "ByteStore",
+          "LBJ-function-byte-store",
+          Set.of(StateOwnership.WORKER_LOCAL),
+          "append-only Utf8View data buffers addressed by buffer index and offset, with replaced"
+              + " bytes counted as garbage");
+
+  /** Native AVG finalization arithmetic. */
+  public static final SupportEntry X87 =
+      implemented(
+          "function",
+          "X87",
+          "LBJ-function-x87",
+          Set.of(StateOwnership.WORKER_LOCAL),
+          "x87 80-bit long double load, multiply, add, and divide rounded to 64 bits"
+              + " nearest-even, native CastInt128ToFloating, and the final rounding to double, on"
+              + " primitives");
+
+  /** An aggregate result outside its range. */
+  public static final SupportEntry AGGREGATE_OVERFLOW_EXCEPTION =
+      implemented(
+          "function",
+          "AggregateOverflowException",
+          "LBJ-function-aggregate-overflow-exception",
+          Set.of(),
+          "native INT128 add overflow text and checked count overflow");
+
   /** Table functions placeholder. */
   public static final SupportEntry TABLE_FUNCTIONS =
       placeholder("function", "TableFunctions", "LBJ-function-table-functions");
@@ -388,6 +454,12 @@ public final class FunctionContracts {
         KEY_HASH,
         KEY_EQUALITY,
         COUNT_INPUTS,
+        AGGREGATE_KIND,
+        AGGREGATE_FUNCTION,
+        AGGREGATE_ENTRIES,
+        BYTE_STORE,
+        X87,
+        AGGREGATE_OVERFLOW_EXCEPTION,
         TABLE_FUNCTIONS,
         UNSUPPORTED_BUILTIN,
         EXTENSION_FUNCTIONS,

@@ -301,7 +301,11 @@ final class CodegenTemplates {
             GREATER_THAN_EQUALS,
             CONTAINS,
             TO_DATE,
-            AGGREGATE ->
+            COUNT,
+            SUM,
+            AVG,
+            MIN,
+            MAX ->
             comparisonWord(node, inputs);
       }
       storeWord(node);
@@ -331,7 +335,7 @@ final class CodegenTemplates {
               case LESS_THAN_EQUALS -> "~(" + l + ") | (" + r + ")";
               case GREATER_THAN -> "(" + l + ") & ~(" + r + ")";
               case GREATER_THAN_EQUALS -> "(" + l + ") | ~(" + r + ")";
-              case UNIMPLEMENTED, AND, IS_NOT_NULL, CONTAINS, TO_DATE, AGGREGATE ->
+              case UNIMPLEMENTED, AND, IS_NOT_NULL, CONTAINS, TO_DATE, COUNT, SUM, AVG, MIN, MAX ->
                   throw new IllegalStateException("not a comparison: " + op);
             };
         body.append("      final long v").append(n).append(" = ").append(formula).append(";\n");
@@ -408,7 +412,11 @@ final class CodegenTemplates {
               IS_NOT_NULL,
               CONTAINS,
               TO_DATE,
-              AGGREGATE -> {
+              COUNT,
+              SUM,
+              AVG,
+              MIN,
+              MAX -> {
             String strict =
                 op == ScalarImplementation.LESS_THAN || op == ScalarImplementation.LESS_THAN_EQUALS
                     ? "VectorOps.UNSIGNED_LT"
@@ -426,7 +434,11 @@ final class CodegenTemplates {
                       IS_NOT_NULL,
                       CONTAINS,
                       TO_DATE,
-                      AGGREGATE ->
+                      COUNT,
+                      SUM,
+                      AVG,
+                      MIN,
+                      MAX ->
                       "VectorOps.UNSIGNED_GE";
                 };
             yield tl
@@ -459,7 +471,11 @@ final class CodegenTemplates {
                 IS_NOT_NULL,
                 CONTAINS,
                 TO_DATE,
-                AGGREGATE ->
+                COUNT,
+                SUM,
+                AVG,
+                MIN,
+                MAX ->
                 "VectorOperators.GE";
           };
       if (left.domain() == StageIR.FLAT) {
@@ -622,7 +638,11 @@ final class CodegenTemplates {
             AND,
             IS_NOT_NULL,
             TO_DATE,
-            AGGREGATE ->
+            COUNT,
+            SUM,
+            AVG,
+            MIN,
+            MAX ->
             "StringOps.compareBytes(" + arguments + " " + orderTest(op) + " 0";
       };
     }
@@ -699,7 +719,11 @@ final class CodegenTemplates {
             GREATER_THAN,
             GREATER_THAN_EQUALS,
             CONTAINS,
-            AGGREGATE -> {
+            COUNT,
+            SUM,
+            AVG,
+            MIN,
+            MAX -> {
           truth = flatComparison(op, inputs.get(0), inputs.get(1));
           validity = valid.toString();
         }
@@ -778,7 +802,11 @@ final class CodegenTemplates {
               AND,
               IS_NOT_NULL,
               TO_DATE,
-              AGGREGATE ->
+              COUNT,
+              SUM,
+              AVG,
+              MIN,
+              MAX ->
               "StringOps.compareBytes(" + arguments + " " + orderTest(op) + " 0";
         };
       }
@@ -1262,7 +1290,7 @@ final class CodegenTemplates {
       case LESS_THAN_EQUALS -> "<=";
       case GREATER_THAN -> ">";
       case GREATER_THAN_EQUALS -> ">=";
-      case UNIMPLEMENTED, AND, IS_NOT_NULL, CONTAINS, TO_DATE, AGGREGATE ->
+      case UNIMPLEMENTED, AND, IS_NOT_NULL, CONTAINS, TO_DATE, COUNT, SUM, AVG, MIN, MAX ->
           throw new IllegalStateException("not a comparison: " + op);
     };
   }
@@ -1278,7 +1306,19 @@ final class CodegenTemplates {
       case LESS_THAN_EQUALS -> ScalarImplementation.GREATER_THAN_EQUALS;
       case GREATER_THAN -> ScalarImplementation.LESS_THAN;
       case GREATER_THAN_EQUALS -> ScalarImplementation.LESS_THAN_EQUALS;
-      case UNIMPLEMENTED, EQUALS, NOT_EQUALS, AND, IS_NOT_NULL, CONTAINS, TO_DATE, AGGREGATE -> op;
+      case UNIMPLEMENTED,
+          EQUALS,
+          NOT_EQUALS,
+          AND,
+          IS_NOT_NULL,
+          CONTAINS,
+          TO_DATE,
+          COUNT,
+          SUM,
+          AVG,
+          MIN,
+          MAX ->
+          op;
     };
   }
 }

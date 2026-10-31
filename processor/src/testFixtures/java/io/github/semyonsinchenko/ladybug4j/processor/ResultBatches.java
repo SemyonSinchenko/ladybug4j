@@ -188,6 +188,11 @@ public final class ResultBatches {
       return batches.get(batch).getDouble((int) (row - starts[batch]), column);
     }
 
+    public BigInteger getBigInteger(long row, int column) {
+      int batch = batch(row);
+      return batches.get(batch).getBigInteger((int) (row - starts[batch]), column);
+    }
+
     public boolean getBoolean(long row, int column) {
       int batch = batch(row);
       return batches.get(batch).getBoolean((int) (row - starts[batch]), column);

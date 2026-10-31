@@ -72,7 +72,7 @@ public final class Pipeline {
   }
 
   /** The number of workers a task of this pipeline starts. */
-  int workerCount(int maxThreads) {
-    return Math.max(1, Math.min(maxThreads, source().maxParallelism()));
+  int workerCount(ExecutionOptions options) {
+    return Math.max(1, Math.min(options.maxThreads(), source().maxParallelism(options)));
   }
 }

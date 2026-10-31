@@ -56,7 +56,7 @@ public final class ScalarFunctions {
       case GREATER_THAN_EQUALS -> left > right || left == right;
       case LESS_THAN -> !(left > right || left == right);
       case LESS_THAN_EQUALS -> !(left > right);
-      case UNIMPLEMENTED, AND, IS_NOT_NULL, CONTAINS, TO_DATE, AGGREGATE ->
+      case UNIMPLEMENTED, AND, IS_NOT_NULL, CONTAINS, TO_DATE, COUNT, SUM, AVG, MIN, MAX ->
           throw new IllegalArgumentException(operator + " is not a comparison");
     };
   }
@@ -155,7 +155,7 @@ public final class ScalarFunctions {
       case LESS_THAN_EQUALS -> order <= 0;
       case GREATER_THAN -> order > 0;
       case GREATER_THAN_EQUALS -> order >= 0;
-      case UNIMPLEMENTED, AND, IS_NOT_NULL, CONTAINS, TO_DATE, AGGREGATE ->
+      case UNIMPLEMENTED, AND, IS_NOT_NULL, CONTAINS, TO_DATE, COUNT, SUM, AVG, MIN, MAX ->
           throw new IllegalArgumentException(operator + " is not a comparison");
     };
   }

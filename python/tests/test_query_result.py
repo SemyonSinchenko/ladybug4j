@@ -109,6 +109,16 @@ def test_an_int128_literal_imports_as_decimal128(benchmark):
     assert [int(value) for value in table.column("big").to_pylist()] == [2**127 - 1]
 
 
+def test_count_and_sum_import_as_int64_and_decimal128(benchmark):
+    result = ladybug4j.Connection(benchmark).execute(
+        "MATCH (p:Person) RETURN COUNT(*) AS persons, SUM(p.ID) AS ids"
+    )
+    table = result.get_as_arrow()
+    assert table.schema.names == ["persons", "ids"]
+    assert table.schema.types == [pa.int64(), pa.decimal128(38, 0)]
+    assert table.to_pylist() == [{"persons": 250, "ids": 250031125}]
+
+
 def test_an_int64_and_string_table_has_the_stream_buffers(benchmark, recorded):
     table = ladybug4j.Connection(benchmark).execute(PERSON_QUERY).get_as_arrow()
     [reader] = recorded

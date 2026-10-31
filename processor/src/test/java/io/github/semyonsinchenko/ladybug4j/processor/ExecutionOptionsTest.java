@@ -24,13 +24,29 @@ class ExecutionOptionsTest {
   @Test
   void thePartitionBitsAcceptZeroThroughEight() {
     ExecutionOptions options = ExecutionOptions.withThreads(1);
-    assertEquals(4, options.joinPartitionBits());
-    assertEquals(0, options.withJoinPartitionBits(0).joinPartitionBits());
-    assertEquals(8, options.withJoinPartitionBits(8).joinPartitionBits());
+    assertEquals(4, options.hashPartitionBits());
+    assertEquals(0, options.withHashPartitionBits(0).hashPartitionBits());
+    assertEquals(8, options.withHashPartitionBits(8).hashPartitionBits());
     for (int bits : new int[] {-1, 9}) {
       IllegalArgumentException failure =
-          assertThrows(IllegalArgumentException.class, () -> options.withJoinPartitionBits(bits));
-      assertEquals("joinPartitionBits outside [0, 8]: " + bits, failure.getMessage());
+          assertThrows(IllegalArgumentException.class, () -> options.withHashPartitionBits(bits));
+      assertEquals("hashPartitionBits outside [0, 8]: " + bits, failure.getMessage());
+    }
+  }
+
+  @Test
+  void theAggregateDirectoryAcceptsPowersOfTwoFromSixteenThroughTwoToTheTwentySecond() {
+    ExecutionOptions options = ExecutionOptions.withThreads(1);
+    assertEquals(1 << 16, options.aggregateDirectorySlots());
+    assertEquals(16, options.withAggregateDirectorySlots(16).aggregateDirectorySlots());
+    assertEquals(1 << 22, options.withAggregateDirectorySlots(1 << 22).aggregateDirectorySlots());
+    for (int slots : new int[] {8, 15, 17, 1 << 23, (1 << 22) + 1}) {
+      IllegalArgumentException failure =
+          assertThrows(
+              IllegalArgumentException.class, () -> options.withAggregateDirectorySlots(slots));
+      assertEquals(
+          "aggregateDirectorySlots is not a power of two in [16, 4194304]: " + slots,
+          failure.getMessage());
     }
   }
 
@@ -39,13 +55,16 @@ class ExecutionOptionsTest {
     ExecutionOptions options =
         ExecutionOptions.withThreads(3)
             .withJoinChunkShift(9)
-            .withJoinPartitionBits(2)
+            .withHashPartitionBits(2)
             .withDirectJoin(false)
-            .withVectorIdHash(true);
+            .withVectorIdHash(true)
+            .withAggregateDirectorySlots(32);
     assertEquals(3, options.maxThreads());
     assertEquals(9, options.joinChunkShift());
-    assertEquals(2, options.joinPartitionBits());
+    assertEquals(2, options.hashPartitionBits());
     assertEquals(false, options.directJoinEnabled());
     assertEquals(true, options.vectorIdHash());
+    assertEquals(32, options.aggregateDirectorySlots());
+    assertEquals(2, options.withAggregateDirectorySlots(64).hashPartitionBits());
   }
 }

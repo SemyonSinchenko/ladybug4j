@@ -2911,6 +2911,184 @@
       }
     },
     {
+      "id": "sum-int64",
+      "intent": "bound",
+      "query": "MATCH (p:Person) RETURN SUM(p.ID)",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "SUM(p.ID)",
+            "typeId": 31
+          }
+        ],
+        "rows": [
+          [
+            null
+          ]
+        ]
+      }
+    },
+    {
+      "id": "aggregate-result-types",
+      "intent": "bound",
+      "query": "MATCH (p:Person) RETURN SUM(p.ID), AVG(p.ID), MIN(p.birthday), MAX(p.firstName), COUNT(p.ID)",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "SUM(p.ID)",
+            "typeId": 31
+          },
+          {
+            "name": "AVG(p.ID)",
+            "typeId": 32
+          },
+          {
+            "name": "MIN(p.birthday)",
+            "typeId": 34
+          },
+          {
+            "name": "MAX(p.firstName)",
+            "typeId": 50
+          },
+          {
+            "name": "COUNT(p.ID)",
+            "typeId": 23
+          }
+        ],
+        "rows": [
+          [
+            null,
+            null,
+            null,
+            null,
+            "0"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "aggregate-distinct-forms",
+      "intent": "bound",
+      "query": "MATCH (p:Person) RETURN SUM(DISTINCT p.ID), AVG(DISTINCT p.ID), MIN(DISTINCT p.gender), MAX(DISTINCT p.birthday)",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "SUM(DISTINCT p.ID)",
+            "typeId": 31
+          },
+          {
+            "name": "AVG(DISTINCT p.ID)",
+            "typeId": 32
+          },
+          {
+            "name": "MIN(DISTINCT p.gender)",
+            "typeId": 50
+          },
+          {
+            "name": "MAX(DISTINCT p.birthday)",
+            "typeId": 34
+          }
+        ],
+        "rows": [
+          [
+            null,
+            null,
+            null,
+            null
+          ]
+        ]
+      }
+    },
+    {
+      "id": "min-max-bool",
+      "intent": "bound",
+      "query": "MATCH (p:Person) RETURN MIN(p.ID > 1), MAX(p.ID > 1)",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "MIN(GREATER_THAN(p.ID,1))",
+            "typeId": 22
+          },
+          {
+            "name": "MAX(GREATER_THAN(p.ID,1))",
+            "typeId": 22
+          }
+        ],
+        "rows": [
+          [
+            null,
+            null
+          ]
+        ]
+      }
+    },
+    {
+      "id": "sum-mismatch-string",
+      "intent": "binder-error",
+      "query": "MATCH (p:Person) RETURN SUM(p.firstName)",
+      "span": {
+        "text": "SUM(p.firstName)",
+        "startOffset": 24
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Function SUM did not receive correct arguments:\nActual:   (STRING)\nExpected: DISTINCT (INT128) -> INT128\n          (INT128) -> INT128\n          DISTINCT (INT64) -> INT128\n          (INT64) -> INT128\n          DISTINCT (INT32) -> INT128\n          (INT32) -> INT128\n          DISTINCT (INT16) -> INT128\n          (INT16) -> INT128\n          DISTINCT (INT8) -> INT128\n          (INT8) -> INT128\n          DISTINCT (SERIAL) -> INT128\n          (SERIAL) -> INT128\n          DISTINCT (UINT128) -> UINT128\n          (UINT128) -> UINT128\n          DISTINCT (UINT64) -> UINT128\n          (UINT64) -> UINT128\n          DISTINCT (UINT32) -> UINT128\n          (UINT32) -> UINT128\n          DISTINCT (UINT16) -> UINT128\n          (UINT16) -> UINT128\n          DISTINCT (UINT8) -> UINT128\n          (UINT8) -> UINT128\n          DISTINCT (DOUBLE) -> DOUBLE\n          (DOUBLE) -> DOUBLE\n          DISTINCT (FLOAT) -> DOUBLE\n          (FLOAT) -> DOUBLE\n\n",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "min-mismatch-node",
+      "intent": "binder-error",
+      "query": "MATCH (p:Person) RETURN MIN(p)",
+      "span": {
+        "text": "MIN(p)",
+        "startOffset": 24
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Function MIN did not receive correct arguments:\nActual:   (NODE)\nExpected: DISTINCT (BOOL) -> BOOL\n          (BOOL) -> BOOL\n          DISTINCT (INT64) -> INT64\n          (INT64) -> INT64\n          DISTINCT (INT32) -> INT32\n          (INT32) -> INT32\n          DISTINCT (INT16) -> INT16\n          (INT16) -> INT16\n          DISTINCT (INT8) -> INT8\n          (INT8) -> INT8\n          DISTINCT (UINT64) -> UINT64\n          (UINT64) -> UINT64\n          DISTINCT (UINT32) -> UINT32\n          (UINT32) -> UINT32\n          DISTINCT (UINT16) -> UINT16\n          (UINT16) -> UINT16\n          DISTINCT (UINT8) -> UINT8\n          (UINT8) -> UINT8\n          DISTINCT (INT128) -> INT128\n          (INT128) -> INT128\n          DISTINCT (UINT128) -> UINT128\n          (UINT128) -> UINT128\n          DISTINCT (DOUBLE) -> DOUBLE\n          (DOUBLE) -> DOUBLE\n          DISTINCT (FLOAT) -> FLOAT\n          (FLOAT) -> FLOAT\n          DISTINCT (DATE) -> DATE\n          (DATE) -> DATE\n          DISTINCT (TIMESTAMP) -> TIMESTAMP\n          (TIMESTAMP) -> TIMESTAMP\n          DISTINCT (TIMESTAMP_NS) -> TIMESTAMP_NS\n          (TIMESTAMP_NS) -> TIMESTAMP_NS\n          DISTINCT (TIMESTAMP_MS) -> TIMESTAMP_MS\n          (TIMESTAMP_MS) -> TIMESTAMP_MS\n          DISTINCT (TIMESTAMP_SEC) -> TIMESTAMP_SEC\n          (TIMESTAMP_SEC) -> TIMESTAMP_SEC\n          DISTINCT (TIMESTAMP_TZ) -> TIMESTAMP_TZ\n          (TIMESTAMP_TZ) -> TIMESTAMP_TZ\n          DISTINCT (INTERVAL) -> INTERVAL\n          (INTERVAL) -> INTERVAL\n          DISTINCT (BLOB) -> BLOB\n          (BLOB) -> BLOB\n          DISTINCT (UUID) -> UUID\n          (UUID) -> UUID\n          DISTINCT (STRING) -> STRING\n          (STRING) -> STRING\n          DISTINCT (SERIAL) -> SERIAL\n          (SERIAL) -> SERIAL\n\n",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "min-timestamp-unsupported",
+      "intent": "unsupported",
+      "query": "MATCH (p:Person) RETURN MIN(p.creationDate)",
+      "feature": "LBJ-binder-unsupported-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "MIN(p.creationDate)",
+            "typeId": 35
+          }
+        ],
+        "rows": [
+          [
+            null
+          ]
+        ]
+      }
+    },
+    {
       "id": "group-implicit-key",
       "intent": "bound",
       "query": "MATCH (p:Person) RETURN p.firstName, COUNT(*)",
@@ -5228,9 +5406,9 @@
       }
     },
     {
-      "id": "unsupported-builtin-sum",
+      "id": "unsupported-builtin-collect",
       "intent": "unsupported",
-      "query": "MATCH (p:Person) RETURN SUM(p.ID)",
+      "query": "MATCH (p:Person) RETURN COLLECT(p.ID)",
       "feature": "LBJ-function-unsupported-builtin",
       "oracle": {
         "outcome": "bound",
@@ -5238,8 +5416,8 @@
         "message": null,
         "columns": [
           {
-            "name": "SUM(p.ID)",
-            "typeId": 31
+            "name": "COLLECT(p.ID)",
+            "typeId": 52
           }
         ],
         "rows": [

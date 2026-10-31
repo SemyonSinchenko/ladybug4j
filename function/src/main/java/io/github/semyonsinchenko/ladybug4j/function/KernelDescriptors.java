@@ -10,8 +10,9 @@ import java.util.Optional;
  * The fixed table of every implemented kernel's {@link KernelDescriptor}, built once at class
  * initialization: the six comparisons over {@code BOOL}, {@code INT64}, {@code DATE} ({@code
  * INT32}), {@code STRING}, and {@code INTERNAL_ID}; {@code AND}; {@code IS_NOT_NULL}; {@code
- * CONTAINS}; string-to-date conversion; and the {@code COUNT} and {@code COUNT_STAR} aggregate
- * inputs.
+ * CONTAINS}; string-to-date conversion; and the aggregate inputs of {@code COUNT} and {@code
+ * COUNT_STAR}, {@code SUM} and {@code AVG} over {@code INT64}, and {@code MIN} and {@code MAX} over
+ * {@code BOOL}, {@code INT64}, {@code DATE} ({@code INT32}), and {@code STRING}.
  *
  * <p>Lifetime: immutable registry metadata ({@code IMMUTABLE_PLAN}); safe to share.
  */
@@ -28,9 +29,7 @@ public final class KernelDescriptors {
 
   /**
    * The descriptor of {@code implementation} over {@code inputTypes}: the exact match, else a
-   * descriptor of the same arity whose inputs are all {@link PhysicalTypeId#ANY}. For {@code
-   * AGGREGATE} the result describes a count input; use {@link #forOverload} to resolve an aggregate
-   * overload.
+   * descriptor of the same arity whose inputs are all {@link PhysicalTypeId#ANY}.
    */
   public static Optional<KernelDescriptor> lookup(
       ScalarImplementation implementation, List<PhysicalTypeId> inputTypes) {
@@ -53,20 +52,12 @@ public final class KernelDescriptors {
   /**
    * The descriptor of an overload's physical parameter types. {@code COUNT} over a node or rel
    * counts its internal ID, as native {@code CountFunction::paramRewriteFunc} rewrites it.
-   *
-   * <p>The {@code AGGREGATE} descriptors are the {@code COUNT} and {@code COUNT_STAR} inputs only,
-   * so any other aggregate overload has no descriptor rather than borrowing a count's.
    */
   public static Optional<KernelDescriptor> forOverload(FunctionOverload overload) {
-    if (overload.scalarImplementation() == ScalarImplementation.AGGREGATE
-        && !overload.name().equals("COUNT")
-        && !overload.name().equals("COUNT_STAR")) {
-      return Optional.empty();
-    }
     List<PhysicalTypeId> types = new ArrayList<>();
     for (LogicalTypeId parameter : overload.parameterTypes()) {
       boolean countedById =
-          overload.scalarImplementation() == ScalarImplementation.AGGREGATE
+          overload.scalarImplementation() == ScalarImplementation.COUNT
               && (parameter == LogicalTypeId.NODE || parameter == LogicalTypeId.REL);
       types.add(countedById ? PhysicalTypeId.INTERNAL_ID : parameter.physicalType());
     }
@@ -156,27 +147,47 @@ public final class KernelDescriptors {
             "src/common/types/date_t.cpp"));
     for (PhysicalTypeId type : comparedTypes) {
       table.add(
-          descriptor(
-              ScalarImplementation.AGGREGATE,
-              List.of(type),
-              PhysicalTypeId.INT64,
-              NullRule.IGNORE_NULLS,
-              ErrorBehavior.NEVER,
-              VectorCapability.SCALAR_ONLY,
-              1,
-              "src/function/aggregate/count.cpp"));
+          aggregate(ScalarImplementation.COUNT, List.of(type), PhysicalTypeId.INT64, "count"));
     }
+    table.add(aggregate(ScalarImplementation.COUNT, List.of(), PhysicalTypeId.INT64, "count_star"));
     table.add(
-        descriptor(
-            ScalarImplementation.AGGREGATE,
-            List.of(),
-            PhysicalTypeId.INT64,
-            NullRule.IGNORE_NULLS,
-            ErrorBehavior.NEVER,
-            VectorCapability.SCALAR_ONLY,
-            1,
-            "src/function/aggregate/count_star.cpp"));
+        aggregate(
+            ScalarImplementation.SUM, List.of(PhysicalTypeId.INT64), PhysicalTypeId.INT128, "sum"));
+    table.add(
+        aggregate(
+            ScalarImplementation.AVG, List.of(PhysicalTypeId.INT64), PhysicalTypeId.DOUBLE, "avg"));
+    for (ScalarImplementation minOrMax :
+        List.of(ScalarImplementation.MIN, ScalarImplementation.MAX)) {
+      for (PhysicalTypeId type :
+          List.of(
+              PhysicalTypeId.BOOL,
+              PhysicalTypeId.INT64,
+              PhysicalTypeId.INT32,
+              PhysicalTypeId.STRING)) {
+        table.add(aggregate(minOrMax, List.of(type), type, "min_max"));
+      }
+    }
     return List.copyOf(table);
+  }
+
+  /**
+   * The update kernels of {@code function.aggregate} for one aggregate and argument type; {@code
+   * SUM} can overflow.
+   */
+  private static KernelDescriptor aggregate(
+      ScalarImplementation implementation,
+      List<PhysicalTypeId> inputTypes,
+      PhysicalTypeId outputType,
+      String nativeFile) {
+    return descriptor(
+        implementation,
+        inputTypes,
+        outputType,
+        NullRule.IGNORE_NULLS,
+        implementation == ScalarImplementation.SUM ? ErrorBehavior.OVERFLOW : ErrorBehavior.NEVER,
+        VectorCapability.SCALAR_ONLY,
+        1,
+        "src/function/aggregate/" + nativeFile + ".cpp");
   }
 
   private static KernelDescriptor descriptor(

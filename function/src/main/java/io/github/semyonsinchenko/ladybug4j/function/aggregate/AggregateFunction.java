@@ -1,0 +1,754 @@
+package io.github.semyonsinchenko.ladybug4j.function.aggregate;
+
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionVector;
+import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
+import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
+import java.lang.foreign.MemorySegment;
+import java.lang.foreign.ValueLayout;
+
+/**
+ * One aggregate of an aggregate operator: its kind, its argument's physical type, and where its
+ * state columns sit in an entry's state. Native counterparts: {@code CountFunction}, {@code
+ * CountStarFunction}, {@code SumFunction}, {@code AvgFunction}, and {@code MinMaxFunction} of
+ * {@code src/include/function/aggregate}.
+ *
+ * <p>State columns, in the Arrow execution layout, one little-endian array per column within a
+ * state area (see {@link AggregateEntries}):
+ *
+ * <ul>
+ *   <li>{@code COUNT_STAR}, {@code COUNT}: {@code int64} count;
+ *   <li>{@code SUM}: {@code int128} sum, then a validity bitmap ("seen");
+ *   <li>{@code AVG}: {@code int128} sum, then the {@code int64} count; null while the count is 0;
+ *   <li>{@code MIN}, {@code MAX}: the value in the argument's layout (a bit-packed Boolean, {@code
+ *       int64}, {@code int32} days, or a 16-byte Arrow {@code Utf8View} view whose out-of-line
+ *       bytes live in the entry's {@link ByteStore}), then a validity bitmap.
+ * </ul>
+ *
+ * <p>A bitmap column takes one byte per entry so that every column's width is a whole number of
+ * bytes; its bits use the first eighth. Nulls are skipped. {@code COUNT_STAR}, {@code COUNT},
+ * {@code SUM}, and {@code AVG} add a value {@code multiplicity} times; {@code MIN} and {@code MAX}
+ * ignore multiplicity. {@code SUM} adds {@code value * multiplicity} as one checked 128-bit
+ * multiply-add, which equals native's repeated adds whenever those succeed.
+ *
+ * <p>Every kernel dispatches once per call on the kind and argument type and then loops over
+ * primitives; nothing is allocated per value.
+ *
+ * <p>Lifetime: immutable plan configuration ({@code IMMUTABLE_PLAN}); safe to share.
+ */
+public final class AggregateFunction {
+
+  private final AggregateKind kind;
+  private final PhysicalTypeId argument;
+  private final int first;
+  private final int second;
+  private final int valueWidth;
+  private final Value minMax;
+
+  /**
+   * @param argument the argument's physical type, or {@code null} for {@code COUNT_STAR}
+   * @param offset the state bytes of an entry before this aggregate's first column
+   * @throws IllegalArgumentException for an argument type the kind does not implement
+   */
+  public AggregateFunction(AggregateKind kind, PhysicalTypeId argument, int offset) {
+    this.kind = kind;
+    this.argument = argument;
+    this.valueWidth = valueWidth(kind, argument);
+    this.minMax =
+        kind == AggregateKind.MIN || kind == AggregateKind.MAX ? Value.of(kind, argument) : null;
+    this.first = offset;
+    this.second = offset + valueWidth;
+  }
+
+  /** The state bytes one entry of {@code kind} over {@code argument} takes. */
+  public static int stateBytes(AggregateKind kind, PhysicalTypeId argument) {
+    int value = valueWidth(kind, argument);
+    return switch (kind) {
+      case COUNT_STAR, COUNT -> value;
+      case SUM -> value + 1;
+      case AVG -> value + Long.BYTES;
+      case MIN, MAX -> value + 1;
+    };
+  }
+
+  private static int valueWidth(AggregateKind kind, PhysicalTypeId argument) {
+    return switch (kind) {
+      case COUNT_STAR -> {
+        if (argument != null) {
+          throw new IllegalArgumentException("COUNT_STAR takes no argument: " + argument);
+        }
+        yield Long.BYTES;
+      }
+      case COUNT -> {
+        if (argument == null) {
+          throw new IllegalArgumentException("COUNT needs an argument");
+        }
+        yield Long.BYTES;
+      }
+      case SUM, AVG -> {
+        if (argument != PhysicalTypeId.INT64) {
+          throw new IllegalArgumentException(kind + " over " + argument + " is not implemented");
+        }
+        yield 16;
+      }
+      case MIN, MAX -> {
+        if (argument == null) {
+          throw new IllegalArgumentException(kind + " needs an argument");
+        }
+        yield switch (Value.of(kind, argument)) {
+          case BOOL -> 1;
+          case INT64 -> Long.BYTES;
+          case INT32 -> Integer.BYTES;
+          case STRING -> 16;
+        };
+      }
+    };
+  }
+
+  /** The value layouts {@code MIN} and {@code MAX} hold. */
+  private enum Value {
+    BOOL,
+    INT64,
+    INT32,
+    STRING;
+
+    static Value of(AggregateKind kind, PhysicalTypeId argument) {
+      return switch (argument) {
+        case BOOL -> BOOL;
+        case INT64 -> INT64;
+        case INT32 -> INT32;
+        case STRING -> STRING;
+        case ANY,
+            INT8,
+            INT16,
+            UINT8,
+            UINT16,
+            UINT32,
+            UINT64,
+            INT128,
+            DOUBLE,
+            FLOAT,
+            INTERVAL,
+            INTERNAL_ID,
+            ALP_EXCEPTION_FLOAT,
+            ALP_EXCEPTION_DOUBLE,
+            UINT128,
+            JSON,
+            LIST,
+            ARRAY,
+            STRUCT,
+            POINTER ->
+            throw new IllegalArgumentException(kind + " over " + argument + " is not implemented");
+      };
+    }
+  }
+
+  public AggregateKind kind() {
+    return kind;
+  }
+
+  /** The argument's physical type, or {@code null} for {@code COUNT_STAR}. */
+  public PhysicalTypeId argument() {
+    return argument;
+  }
+
+  /** The state bytes of one entry. */
+  public int stateBytes() {
+    return stateBytes(kind, argument);
+  }
+
+  /**
+   * The byte offset, within an entry's state area of {@code capacity} rows, at which this
+   * aggregate's state column {@code column} (0 or 1) starts.
+   */
+  public long columnStart(long capacity, int column) {
+    return capacity * (column == 0 ? first : second);
+  }
+
+  /** The width in bytes of one entry of state column {@code column}; a bitmap column takes 1. */
+  public int columnWidth(int column) {
+    if (column == 0) {
+      return valueWidth;
+    }
+    return switch (kind) {
+      case COUNT_STAR, COUNT -> throw new IllegalArgumentException(kind + " has one state column");
+      case SUM, MIN, MAX -> 1;
+      case AVG -> Long.BYTES;
+    };
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // Updates.
+
+  /**
+   * Adds argument row {@code positions[i]} to entry {@code i}, for {@code i < count}; {@code
+   * argument} is {@code null} for {@code COUNT_STAR}. Native {@code updatePos}.
+   *
+   * @throws AggregateOverflowException when a count or a sum leaves its range
+   */
+  public void updateEach(
+      AggregateEntries entries,
+      int count,
+      VectorView argument,
+      int[] positions,
+      long multiplicity) {
+    requireMultiplicity(multiplicity);
+    switch (kind) {
+      case COUNT_STAR -> {
+        for (int i = 0; i < count; i++) {
+          addCount(entries, i, first, multiplicity);
+        }
+      }
+      case COUNT -> {
+        boolean nullable = argument.mayHaveNulls();
+        for (int i = 0; i < count; i++) {
+          if (!nullable || argument.isValid(positions[i])) {
+            addCount(entries, i, first, multiplicity);
+          }
+        }
+      }
+      case SUM, AVG -> {
+        boolean nullable = argument.mayHaveNulls();
+        for (int i = 0; i < count; i++) {
+          int position = positions[i];
+          if (nullable && !argument.isValid(position)) {
+            continue;
+          }
+          long value = argument.getLong(position);
+          addSum(entries, i, value * multiplicity, Math.multiplyHigh(value, multiplicity));
+          if (kind == AggregateKind.SUM) {
+            setBit(entries, i, second);
+          } else {
+            addCount(entries, i, second, multiplicity);
+          }
+        }
+      }
+      case MIN, MAX -> {
+        boolean nullable = argument.mayHaveNulls();
+        for (int i = 0; i < count; i++) {
+          int position = positions[i];
+          if (!nullable || argument.isValid(position)) {
+            offer(entries, i, argument, position);
+          }
+        }
+      }
+    }
+  }
+
+  /**
+   * Adds every selected argument row, {@code positions[0..count)} of {@code selection}, to entry
+   * {@code index}; {@code argument} is {@code null} for {@code COUNT_STAR}. Native {@code
+   * updateAll}.
+   *
+   * @throws AggregateOverflowException when a count or a sum leaves its range
+   */
+  public void updateAll(
+      AggregateEntries entries,
+      int index,
+      ValueVector argument,
+      SelectionVector selection,
+      int[] positions,
+      int count,
+      long multiplicity) {
+    requireMultiplicity(multiplicity);
+    switch (kind) {
+      case COUNT_STAR -> addCount(entries, index, first, countInput(selection, null, multiplicity));
+      case COUNT -> addCount(entries, index, first, countInput(selection, argument, multiplicity));
+      case SUM, AVG -> {
+        VectorView view = argument.view();
+        boolean nullable = view.mayHaveNulls();
+        long low = 0;
+        long high = 0;
+        long valid = 0;
+        // At most 2^31 int64 values: the batch sum stays far inside the 128-bit range.
+        for (int i = 0; i < count; i++) {
+          int position = positions[i];
+          if (nullable && !view.isValid(position)) {
+            continue;
+          }
+          long value = view.getLong(position);
+          long next = low + value;
+          high += (value >> 63) + (Long.compareUnsigned(next, low) < 0 ? 1 : 0);
+          low = next;
+          valid++;
+        }
+        if (valid == 0) {
+          return;
+        }
+        long productLow = low * multiplicity;
+        long productHigh = multiplyHigh128(high, low, multiplicity);
+        addSum(entries, index, productLow, productHigh);
+        if (kind == AggregateKind.SUM) {
+          setBit(entries, index, second);
+        } else {
+          addCount(entries, index, second, timesValid(valid, multiplicity));
+        }
+      }
+      case MIN, MAX -> {
+        VectorView view = argument.view();
+        boolean nullable = view.mayHaveNulls();
+        for (int i = 0; i < count; i++) {
+          int position = positions[i];
+          if (!nullable || view.isValid(position)) {
+            offer(entries, index, view, position);
+          }
+        }
+      }
+    }
+  }
+
+  private static long countInput(
+      SelectionVector selection, ValueVector argument, long multiplicity) {
+    try {
+      return argument == null
+          ? CountInputs.countStar(selection, multiplicity)
+          : CountInputs.countValid(argument, selection, multiplicity);
+    } catch (ArithmeticException overflow) {
+      throw new AggregateOverflowException(overflow.getMessage());
+    }
+  }
+
+  private static long timesValid(long valid, long multiplicity) {
+    long product = valid * multiplicity;
+    if (Math.multiplyHigh(valid, multiplicity) != 0 || product < 0) {
+      throw new AggregateOverflowException(
+          "count overflow: " + valid + " rows times multiplicity " + multiplicity);
+    }
+    return product;
+  }
+
+  /**
+   * The high word of the signed 128-bit {@code (high, low) * multiplicity}.
+   *
+   * @throws AggregateOverflowException when the product leaves the 128-bit range
+   */
+  private static long multiplyHigh128(long high, long low, long multiplicity) {
+    long carry = Math.unsignedMultiplyHigh(low, multiplicity);
+    long upper = high * multiplicity;
+    if (Math.multiplyHigh(high, multiplicity) != (upper >> 63)) {
+      throw new AggregateOverflowException(AggregateOverflowException.INT128_ADD);
+    }
+    long result = upper + carry;
+    if (result < upper) {
+      throw new AggregateOverflowException(AggregateOverflowException.INT128_ADD);
+    }
+    return result;
+  }
+
+  private static void requireMultiplicity(long multiplicity) {
+    if (multiplicity < 0) {
+      throw new IllegalArgumentException("negative multiplicity " + multiplicity);
+    }
+  }
+
+  /**
+   * Adds one non-null argument value with multiplicity 1, as a {@code DISTINCT} aggregate does for
+   * each distinct value: a {@code BOOL} as 0 or 1, an {@code INT32} or {@code INT64} sign-extended;
+   * {@code COUNT} ignores the value, so any argument type counts.
+   *
+   * @throws AggregateOverflowException when a count or a sum leaves its range
+   */
+  public void addValue(AggregateEntries entries, int index, long value) {
+    switch (kind) {
+      case COUNT_STAR -> throw new IllegalStateException("COUNT_STAR has no distinct form");
+      case COUNT -> addCount(entries, index, first, 1);
+      case SUM -> {
+        addSum(entries, index, value, value >> 63);
+        setBit(entries, index, second);
+      }
+      case AVG -> {
+        addSum(entries, index, value, value >> 63);
+        addCount(entries, index, second, 1);
+      }
+      case MIN, MAX -> {
+        boolean seen = bit(entries, index, second);
+        switch (minMax) {
+          case BOOL -> {
+            boolean candidate = value != 0;
+            if (!seen || better(Boolean.compare(candidate, bit(entries, index, first)))) {
+              assignBit(entries, index, first, candidate);
+            }
+          }
+          case INT64 -> {
+            if (!seen || better(Long.compare(value, readLong(entries, index, first)))) {
+              writeLong(entries, index, first, value);
+            }
+          }
+          case INT32 -> {
+            if (!seen || better(Integer.compare((int) value, readInt(entries, index, first)))) {
+              writeInt(entries, index, first, (int) value);
+            }
+          }
+          case STRING -> throw new IllegalStateException("a STRING value is added with addString");
+        }
+        setBit(entries, index, second);
+      }
+    }
+  }
+
+  /**
+   * Adds one non-null {@code STRING} argument of {@code length} bytes of {@code data} at {@code
+   * start} with multiplicity 1; see {@link #addValue}.
+   */
+  public void addString(
+      AggregateEntries entries, int index, MemorySegment data, long start, int length) {
+    switch (kind) {
+      case COUNT -> addCount(entries, index, first, 1);
+      case MIN, MAX -> {
+        if (!bit(entries, index, second)
+            || better(compareToStored(data, start, length, entries, index))) {
+          storeString(entries, index, data, start, length);
+        }
+        setBit(entries, index, second);
+      }
+      case COUNT_STAR, SUM, AVG ->
+          throw new IllegalStateException(kind + " takes no STRING argument");
+    }
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // Combine.
+
+  /**
+   * Merges entry {@code from}'s state of {@code source} into entry {@code to}'s state of {@code
+   * target}, in place. Native {@code combine}. A string value that wins is copied into the target
+   * entry's store.
+   *
+   * @throws AggregateOverflowException when a count or a sum leaves its range
+   */
+  public void combine(AggregateEntries target, int to, AggregateEntries source, int from) {
+    switch (kind) {
+      case COUNT_STAR, COUNT -> addCount(target, to, first, readLong(source, from, first));
+      case SUM -> {
+        if (!bit(source, from, second)) {
+          return;
+        }
+        addSum(target, to, readInt128(source, from, first, 0), readInt128(source, from, first, 8));
+        setBit(target, to, second);
+      }
+      case AVG -> {
+        long count = readLong(source, from, second);
+        if (count == 0) {
+          return;
+        }
+        addSum(target, to, readInt128(source, from, first, 0), readInt128(source, from, first, 8));
+        addCount(target, to, second, count);
+      }
+      case MIN, MAX -> {
+        if (bit(source, from, second)) {
+          offerStored(target, to, source, from);
+        }
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // Results.
+
+  /** Whether entry {@code index}'s result is null. */
+  public boolean isNull(AggregateEntries entries, int index) {
+    return switch (kind) {
+      case COUNT_STAR, COUNT -> false;
+      case AVG -> readLong(entries, index, second) == 0;
+      case SUM, MIN, MAX -> !bit(entries, index, second);
+    };
+  }
+
+  /**
+   * Writes entry {@code index}'s finalized result to {@code out} row {@code row}, or marks it null;
+   * {@code AVG} finalizes through {@code x87}. A {@code STRING} result is written by the caller
+   * through {@link #stringLength} and {@link #copyString}.
+   */
+  public void write(AggregateEntries entries, int index, VectorView out, int row, X87 x87) {
+    if (isNull(entries, index)) {
+      out.setNull(row);
+      return;
+    }
+    out.setValid(row);
+    switch (kind) {
+      case COUNT_STAR, COUNT -> out.setLong(row, readLong(entries, index, first));
+      case SUM ->
+          out.setInt128(
+              row, readInt128(entries, index, first, 0), readInt128(entries, index, first, 8));
+      case AVG ->
+          out.setDouble(
+              row,
+              x87.average(
+                  readInt128(entries, index, first, 0),
+                  readInt128(entries, index, first, 8),
+                  readLong(entries, index, second)));
+      case MIN, MAX -> {
+        switch (minMax) {
+          case BOOL -> out.setBoolean(row, bit(entries, index, first));
+          case INT64 -> out.setLong(row, readLong(entries, index, first));
+          case INT32 -> out.setInt(row, readInt(entries, index, first));
+          case STRING ->
+              throw new IllegalStateException("a STRING result is copied with copyString");
+        }
+      }
+    }
+  }
+
+  /** The byte length of entry {@code index}'s non-null {@code STRING} result. */
+  public int stringLength(AggregateEntries entries, int index) {
+    return entries.regions[index].get(NativeLayouts.LE_INT, viewAt(entries, index));
+  }
+
+  /** Copies entry {@code index}'s non-null {@code STRING} result to {@code out} at {@code at}. */
+  public void copyString(AggregateEntries entries, int index, MemorySegment out, long at) {
+    MemorySegment region = entries.regions[index];
+    long view = viewAt(entries, index);
+    int length = region.get(NativeLayouts.LE_INT, view);
+    if (length <= INLINE) {
+      MemorySegment.copy(region, view + 4, out, at, length);
+    } else {
+      MemorySegment buffer =
+          entries.stores[index].buffer(region.get(NativeLayouts.LE_INT, view + 8));
+      MemorySegment.copy(
+          buffer,
+          Integer.toUnsignedLong(region.get(NativeLayouts.LE_INT, view + 12)),
+          out,
+          at,
+          length);
+    }
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // MIN and MAX.
+
+  /** The largest string an Arrow {@code Utf8View} view holds inline. */
+  private static final int INLINE = 12;
+
+  private void offer(AggregateEntries entries, int index, VectorView argument, int position) {
+    boolean seen = bit(entries, index, second);
+    switch (minMax) {
+      case BOOL -> {
+        boolean value = argument.getBoolean(position);
+        if (!seen || better(Boolean.compare(value, bit(entries, index, first)))) {
+          assignBit(entries, index, first, value);
+        }
+      }
+      case INT64 -> {
+        long value = argument.getLong(position);
+        if (!seen || better(Long.compare(value, readLong(entries, index, first)))) {
+          writeLong(entries, index, first, value);
+        }
+      }
+      case INT32 -> {
+        int value = argument.getInt(position);
+        if (!seen || better(Integer.compare(value, readInt(entries, index, first)))) {
+          writeInt(entries, index, first, value);
+        }
+      }
+      case STRING -> {
+        long start = argument.utf8Start(position);
+        int length = (int) (argument.utf8End(position) - start);
+        MemorySegment data = argument.data();
+        if (!seen || better(compareToStored(data, start, length, entries, index))) {
+          storeString(entries, index, data, start, length);
+        }
+      }
+    }
+    setBit(entries, index, second);
+  }
+
+  /** {@link #offer} of another entry's stored value. */
+  private void offerStored(AggregateEntries target, int to, AggregateEntries source, int from) {
+    boolean seen = bit(target, to, second);
+    switch (minMax) {
+      case BOOL -> {
+        boolean value = bit(source, from, first);
+        if (!seen || better(Boolean.compare(value, bit(target, to, first)))) {
+          assignBit(target, to, first, value);
+        }
+      }
+      case INT64 -> {
+        long value = readLong(source, from, first);
+        if (!seen || better(Long.compare(value, readLong(target, to, first)))) {
+          writeLong(target, to, first, value);
+        }
+      }
+      case INT32 -> {
+        int value = readInt(source, from, first);
+        if (!seen || better(Integer.compare(value, readInt(target, to, first)))) {
+          writeInt(target, to, first, value);
+        }
+      }
+      case STRING -> {
+        MemorySegment region = source.regions[from];
+        long view = viewAt(source, from);
+        int length = region.get(NativeLayouts.LE_INT, view);
+        MemorySegment data;
+        long start;
+        if (length <= INLINE) {
+          data = region;
+          start = view + 4;
+        } else {
+          data = source.stores[from].buffer(region.get(NativeLayouts.LE_INT, view + 8));
+          start = Integer.toUnsignedLong(region.get(NativeLayouts.LE_INT, view + 12));
+        }
+        if (!seen || better(compareToStored(data, start, length, target, to))) {
+          storeString(target, to, data, start, length);
+        }
+      }
+    }
+    setBit(target, to, second);
+  }
+
+  /** Whether a candidate comparing {@code compared} to the stored value replaces it. */
+  private boolean better(int compared) {
+    return kind == AggregateKind.MIN ? compared < 0 : compared > 0;
+  }
+
+  /**
+   * Native {@code string_t} order of the candidate against entry {@code index}'s stored string:
+   * unsigned bytes over the shared prefix, then the shorter first.
+   */
+  private int compareToStored(
+      MemorySegment data, long start, int length, AggregateEntries entries, int index) {
+    MemorySegment region = entries.regions[index];
+    long view = viewAt(entries, index);
+    int storedLength = region.get(NativeLayouts.LE_INT, view);
+    MemorySegment stored;
+    long storedStart;
+    if (storedLength <= INLINE) {
+      stored = region;
+      storedStart = view + 4;
+    } else {
+      stored = entries.stores[index].buffer(region.get(NativeLayouts.LE_INT, view + 8));
+      storedStart = Integer.toUnsignedLong(region.get(NativeLayouts.LE_INT, view + 12));
+    }
+    long mismatch =
+        MemorySegment.mismatch(
+            data, start, start + length, stored, storedStart, storedStart + storedLength);
+    if (mismatch < 0) {
+      return 0;
+    }
+    if (mismatch == length || mismatch == storedLength) {
+      return Integer.compare(length, storedLength);
+    }
+    return Integer.compare(
+        Byte.toUnsignedInt(data.get(ValueLayout.JAVA_BYTE, start + mismatch)),
+        Byte.toUnsignedInt(stored.get(ValueLayout.JAVA_BYTE, storedStart + mismatch)));
+  }
+
+  /**
+   * Rewrites entry {@code index}'s view to hold {@code length} bytes of {@code data} at {@code
+   * start}: inline up to 12 bytes, otherwise appended to the entry's store. Replaced out-of-line
+   * bytes become garbage.
+   */
+  private void storeString(
+      AggregateEntries entries, int index, MemorySegment data, long start, int length) {
+    MemorySegment region = entries.regions[index];
+    long view = viewAt(entries, index);
+    int previous = region.get(NativeLayouts.LE_INT, view);
+    if (previous > INLINE) {
+      entries.stores[index].addGarbage(previous);
+    }
+    region.set(NativeLayouts.LE_INT, view, length);
+    if (length <= INLINE) {
+      region.asSlice(view + 4, INLINE).fill((byte) 0);
+      MemorySegment.copy(data, start, region, view + 4, length);
+      return;
+    }
+    long location = entries.stores[index].append(data, start, length);
+    MemorySegment.copy(data, start, region, view + 4, 4);
+    region.set(NativeLayouts.LE_INT, view + 8, (int) (location >>> 32));
+    region.set(NativeLayouts.LE_INT, view + 12, (int) location);
+  }
+
+  private long viewAt(AggregateEntries entries, int index) {
+    return entries.bases[index] + entries.capacities[index] * first + (entries.rows[index] << 4);
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // State access: the column start plus the entry's row times the column width.
+
+  private static long column(AggregateEntries entries, int index, int prefix) {
+    return entries.bases[index] + entries.capacities[index] * prefix;
+  }
+
+  private static long readLong(AggregateEntries entries, int index, int prefix) {
+    return entries.regions[index].get(
+        NativeLayouts.LE_LONG, column(entries, index, prefix) + (entries.rows[index] << 3));
+  }
+
+  private static void writeLong(AggregateEntries entries, int index, int prefix, long value) {
+    entries.regions[index].set(
+        NativeLayouts.LE_LONG, column(entries, index, prefix) + (entries.rows[index] << 3), value);
+  }
+
+  /** Word {@code word} (0 low, 8 high) of the entry's value in an {@code int128} column. */
+  private static long readInt128(AggregateEntries entries, int index, int prefix, int word) {
+    return entries.regions[index].get(
+        NativeLayouts.LE_LONG, column(entries, index, prefix) + (entries.rows[index] << 4) + word);
+  }
+
+  private static int readInt(AggregateEntries entries, int index, int prefix) {
+    return entries.regions[index].get(
+        NativeLayouts.LE_INT, column(entries, index, prefix) + (entries.rows[index] << 2));
+  }
+
+  private static void writeInt(AggregateEntries entries, int index, int prefix, int value) {
+    entries.regions[index].set(
+        NativeLayouts.LE_INT, column(entries, index, prefix) + (entries.rows[index] << 2), value);
+  }
+
+  private static boolean bit(AggregateEntries entries, int index, int prefix) {
+    long row = entries.rows[index];
+    byte bits =
+        entries.regions[index].get(
+            ValueLayout.JAVA_BYTE, column(entries, index, prefix) + (row >>> 3));
+    return ((bits >>> (row & 7)) & 1) != 0;
+  }
+
+  private static void setBit(AggregateEntries entries, int index, int prefix) {
+    assignBit(entries, index, prefix, true);
+  }
+
+  private static void assignBit(AggregateEntries entries, int index, int prefix, boolean value) {
+    long row = entries.rows[index];
+    long at = column(entries, index, prefix) + (row >>> 3);
+    MemorySegment region = entries.regions[index];
+    int mask = 1 << (row & 7);
+    int bits = region.get(ValueLayout.JAVA_BYTE, at);
+    region.set(ValueLayout.JAVA_BYTE, at, (byte) (value ? bits | mask : bits & ~mask));
+  }
+
+  /**
+   * Adds {@code amount}, at least 0, to the entry's {@code int64} count.
+   *
+   * @throws AggregateOverflowException when the count leaves the signed 64-bit range
+   */
+  private static void addCount(AggregateEntries entries, int index, int prefix, long amount) {
+    long count = readLong(entries, index, prefix);
+    long next = count + amount;
+    if (next < count) {
+      throw new AggregateOverflowException(
+          "count overflow: " + count + " plus " + amount + " exceeds the signed 64-bit range");
+    }
+    writeLong(entries, index, prefix, next);
+  }
+
+  /**
+   * Adds the signed 128-bit {@code (high, low)} to the entry's {@code int128} sum in the first
+   * column.
+   *
+   * @throws AggregateOverflowException with native's message when the sum leaves the range
+   */
+  private void addSum(AggregateEntries entries, int index, long low, long high) {
+    MemorySegment region = entries.regions[index];
+    long at = column(entries, index, first) + (entries.rows[index] << 4);
+    long sumLow = region.get(NativeLayouts.LE_LONG, at);
+    long sumHigh = region.get(NativeLayouts.LE_LONG, at + 8);
+    long nextLow = sumLow + low;
+    long nextHigh = sumHigh + high + (Long.compareUnsigned(nextLow, sumLow) < 0 ? 1 : 0);
+    // A signed 128-bit overflow: both operands share a sign the result does not have.
+    if (((sumHigh ^ nextHigh) & (high ^ nextHigh)) < 0) {
+      throw new AggregateOverflowException(AggregateOverflowException.INT128_ADD);
+    }
+    region.set(NativeLayouts.LE_LONG, at, nextLow);
+    region.set(NativeLayouts.LE_LONG, at + 8, nextHigh);
+  }
+}

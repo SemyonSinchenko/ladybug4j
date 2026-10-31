@@ -60,7 +60,8 @@ final class ConstantFolder {
         }
         yield new BoundValue.NullValue();
       }
-      case AGGREGATE -> throw new IllegalStateException("aggregates are never constant");
+      case COUNT, SUM, AVG, MIN, MAX ->
+          throw new IllegalStateException("aggregates are never constant");
     };
   }
 

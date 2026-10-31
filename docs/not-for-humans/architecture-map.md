@@ -261,6 +261,12 @@ native counterpart to claim.
 | `LBJ-function-key-hash` | `function.hash.KeyHash` | `Hash` and `CombineHash` in `src/include/function/hash/hash_functions.h` | the one scalar key hash, one method per native overload |
 | `LBJ-function-key-equality` | `function.hash.KeyEquality` | `Equals` in `src/include/function/comparison/comparison_functions.h` | the one scalar key equality on valid values |
 | `LBJ-function-count-inputs` | `function.aggregate.CountInputs` | `src/function/aggregate/count.cpp`, `count_star.cpp` | COUNT and COUNT_STAR batch inputs; state stays with the sink |
+| `LBJ-function-aggregate-kind` | `function.aggregate.AggregateKind` | `src/include/function/aggregate_function.h` | the implemented aggregate functions |
+| `LBJ-function-aggregate-function` | `function.aggregate.AggregateFunction` | `src/include/function/aggregate/count.h`, `count_star.h`, `sum.h`, `avg.h`, `min_max.h` | Arrow-layout state columns and the update, combine, and finalize kernels; native keeps one state struct per entry |
+| `LBJ-function-aggregate-entries` | `function.aggregate.AggregateEntries` | JVM batch addressing of `AggregateState` pointers | where each entry's state lives for one batch |
+| `LBJ-function-byte-store` | `function.aggregate.ByteStore` | `src/include/common/in_mem_overflow_buffer.h` | out-of-line MIN/MAX string state as Utf8View data buffers |
+| `LBJ-function-x87` | `function.aggregate.X87` | `AvgState::finalize` in `src/include/function/aggregate/avg.h`, `CastInt128ToFloating` in `src/common/types/int128_t.cpp` | x87 long double emulation of native AVG finalization |
+| `LBJ-function-aggregate-overflow-exception` | `function.aggregate.AggregateOverflowException` | `Int128_t::Add` in `src/common/types/int128_t.cpp` | aggregate results outside their range |
 | `LBJ-function-table-functions` | `function.TableFunctions` | `src/include/function/table/table_function.h` | deferred: table function placeholder |
 | `LBJ-function-unsupported-builtin` | `function.UnsupportedBuiltin` | `src/function/function_collection.cpp` entries Ladybug4j does not implement | deferred: natively known built-in placeholder |
 | `LBJ-function-vector-capability` | `function.VectorCapability` | JVM code-generation metadata | vector execution form |
@@ -404,7 +410,7 @@ native counterpart to claim.
 | `LBJ-planner-subgraph-plan-retention` | `planner.SubgraphPlanRetention` | `src/include/planner/subplans_table.h` | retention boundary |
 | `LBJ-planner-unsupported-plans` | `planner.UnsupportedPlans` | `src/planner/plan` clause planners | deferred: optional match, recursive paths, subqueries, UNWIND, UNION, table functions, DDL, writes, non-inner joins, optional accumulate, path masks, recursive and GDS mask targets, forced SIP, secondary index scans |
 | `LBJ-processor-accumulate-factorized` | `processor.FactorizedAccumulate` | `src/processor/map/map_accumulate.cpp` (unflat-column `FactorizedTable`) | deferred: accumulate with unflat payloads |
-| `LBJ-processor-aggregate` | `processor.Aggregate` | `src/processor/operator/aggregate` | deferred to stage 22 |
+| `LBJ-processor-aggregate` | `processor.Aggregate` | `src/processor/operator/aggregate`, `src/processor/map/map_aggregate.cpp` | hash and simple aggregate sinks with finalize folded into shared state, and their result scans; the scan merges one partition's runs per morsel |
 | `LBJ-processor-count-rel-table` | `processor.CountRelTable` | `src/processor/operator/scan/count_rel_table.cpp` | deferred to stage 22 |
 | `LBJ-processor-cross-product` | `processor.CrossProduct` | `src/processor/operator/cross_product.cpp` | deferred |
 | `LBJ-processor-distinct` | `processor.Distinct` | `src/processor/map/map_distinct.cpp` | deferred to stage 22 |
@@ -420,7 +426,7 @@ native counterpart to claim.
 | `LBJ-processor-filter` | `processor.Filter` | `src/processor/operator/filter.cpp` | in-place predicate filter |
 | `LBJ-processor-flatten` | `processor.Flatten` | `src/processor/operator/flatten.cpp` | one position at a time, selection restored |
 | `LBJ-processor-hash-join` | `processor.HashJoin` | `src/processor/operator/hash_join` | inner join on node internal IDs: `HashJoinBuild` sink, `HashJoinProbe` over the shared `HashTable` (direct or chained); other keys and join types deferred |
-| `LBJ-processor-hash-table` | `processor.HashTable` | `JoinHashTable` in `src/processor/operator/hash_join/join_hash_table.cpp`, `BaseHashTable` in `src/processor/result/base_hash_table.cpp` | one off-heap table partitioned by hash bits and merged per partition, Arrow-layout columns, 64-bit references; native keeps one unpartitioned table per operator |
+| `LBJ-processor-hash-table` | `processor.HashTable` | `JoinHashTable` in `src/processor/operator/hash_join/join_hash_table.cpp`, `AggregateHashTable` in `src/processor/operator/aggregate/aggregate_hash_table.cpp`, `BaseHashTable` in `src/processor/result/base_hash_table.cpp` | one off-heap table partitioned by hash bits and merged per partition, Arrow-layout columns, 64-bit references, insert-or-find through a bounded worker directory whose resets seal runs; native keeps one unpartitioned table per operator |
 | `LBJ-processor-intersect` | `processor.Intersect` | `src/processor/operator/intersect` | deferred |
 | `LBJ-processor-limit` | `processor.Limit` | `src/processor/operator/limit.cpp` | shared-counter limit |
 | `LBJ-processor-multiplicity-reducer` | `processor.MultiplicityReducer` | `src/processor/operator/multiplicity_reducer.cpp` | re-emits multiplicity times |

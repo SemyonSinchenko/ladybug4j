@@ -2,6 +2,7 @@ package io.github.semyonsinchenko.ladybug4j.main.pipeline;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -14,6 +15,8 @@ import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperatorType;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalOperator;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalOperatorType;
 import io.github.semyonsinchenko.ladybug4j.processor.PhysicalPlan;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -31,8 +34,10 @@ import org.junit.jupiter.api.TestFactory;
  * and semi-masker queries, maps without a deferred operator (each {@code hj-} query to at least one
  * hash join and one semi masker), and its result multiset with 1 and 4 workers equals the result
  * the released {@code liblbug} v0.21.1 returned on the same database, rendered as the native value
- * printer renders it. Queries still needing an aggregate or an intersect fail at prepare with that
- * operator's diagnostic.
+ * printer renders it, {@code INT128} sums exactly and {@code DOUBLE} averages with six decimals.
+ * The {@code agg-} queries (change 43) cover the runnable LDBC aggregate shapes and grouped,
+ * ungrouped, {@code DISTINCT}, factorized, and empty-input aggregates. A query still needing an
+ * intersect fails at prepare with that operator's diagnostic.
  */
 class NativeOracleTest {
 
@@ -138,12 +143,57 @@ class NativeOracleTest {
   }
 
   @Test
-  void queriesStillNeedingAnAggregateOrAnIntersectFailAtPrepareWithTheirDiagnostic() {
-    UnsupportedFeatureException aggregate =
-        assertThrows(
-            UnsupportedFeatureException.class,
-            () -> fixture.map(PipelineFixture.benchmarkQuery(12)));
-    assertEquals("LBJ-processor-aggregate", aggregate.diagnosticId());
+  void everyAggregateOracleQueryIsCovered() {
+    List<String> names = new ArrayList<>();
+    for (Map<String, Object> result : results()) {
+      String name = (String) result.get("name");
+      if (name.startsWith("agg-")) {
+        names.add(name);
+      }
+    }
+    assertEquals(
+        List.of(
+            "agg-ldbc-q12",
+            "agg-ldbc-q16",
+            "agg-ldbc-q20",
+            "agg-ldbc-q21",
+            "agg-grouped-count-star",
+            "agg-every-function-ungrouped",
+            "agg-bool-and-distinct-ungrouped",
+            "agg-every-function-grouped",
+            "agg-grouped-distinct-knows",
+            "agg-factorized-knows",
+            "agg-empty-ungrouped",
+            "agg-empty-grouped"),
+        names);
+  }
+
+  /**
+   * Change 43 "LDBC aggregate shapes run": every LDBC regression query with an aggregate maps
+   * without an aggregate diagnostic. Queries still needing an operator of a later change fail with
+   * that operator's diagnostic: ORDER BY (q11, q17, q19, LIMIT over a sort) or intersect (q30).
+   */
+  @Test
+  void ldbcAggregateShapesMapWithoutAnAggregateDiagnostic() {
+    for (int query : new int[] {12, 13, 14, 15, 16, 18, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29}) {
+      try {
+        PhysicalPlan plan = fixture.map(PipelineFixture.benchmarkQuery(query));
+        boolean aggregate = false;
+        for (int id = 0; id < plan.operatorCount(); id++) {
+          aggregate |= plan.operator(id).type() == PhysicalOperatorType.AGGREGATE;
+        }
+        assertTrue(aggregate, "q" + query + " maps an aggregate\n" + plan.explain());
+      } catch (UnsupportedFeatureException unsupported) {
+        assertNotEquals("LBJ-processor-aggregate", unsupported.diagnosticId(), "q" + query);
+        assertEquals("LBJ-processor-intersect", unsupported.diagnosticId(), "q" + query);
+      }
+    }
+  }
+
+  @Test
+  void anAggregateQueryExecutesAndTheIntersectQueryStillFailsAtPrepare() {
+    PhysicalPlan q12 = fixture.map(PipelineFixture.benchmarkQuery(12));
+    assertEquals(List.of(List.of("0")), render(fixture.executeInAllModes(q12, 4)));
     LogicalOperator intersectJoin =
         PhysicalMappingTest.find(
             fixture.optimize(PipelineFixture.benchmarkQuery(30)).root(),
@@ -155,6 +205,11 @@ class NativeOracleTest {
     UnsupportedFeatureException intersect =
         assertThrows(UnsupportedFeatureException.class, () -> fixture.mapFragment(intersectJoin));
     assertEquals("LBJ-processor-intersect", intersect.diagnosticId());
+    UnsupportedFeatureException q30 =
+        assertThrows(
+            UnsupportedFeatureException.class,
+            () -> fixture.map(PipelineFixture.benchmarkQuery(30)));
+    assertEquals("LBJ-processor-intersect", q30.diagnosticId());
   }
 
   /** Rows rendered as the native value printer renders them; NULL stays null. */
@@ -178,8 +233,19 @@ class NativeOracleTest {
       case DATE -> LocalDate.ofEpochDay((Long) value).toString();
       case BOOL -> ((Boolean) value) ? "True" : "False";
       case INTERNAL_ID -> ((InternalId) value).tableId() + ":" + ((InternalId) value).offset();
+      case DOUBLE -> renderDouble((Double) value);
       default -> value.toString();
     };
+  }
+
+  /**
+   * Native {@code std::to_string(double)}: {@code %f}, six decimals of the exact binary value
+   * rounded half to even, as glibc prints it.
+   */
+  static String renderDouble(double value) {
+    String digits = new BigDecimal(value).setScale(6, RoundingMode.HALF_EVEN).toPlainString();
+    boolean negativeZero = Double.doubleToRawLongBits(value) < 0 && !digits.startsWith("-");
+    return negativeZero ? "-" + digits : digits;
   }
 
   /** Rows sorted with NULL first and values compared as rendered text: the manifest's order. */

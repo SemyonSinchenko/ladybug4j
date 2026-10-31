@@ -4114,8 +4114,1075 @@
         "name": "hj-empty-build",
         "query": "MATCH (p:Person)-[:personIsLocatedIn]->(pl:Place) WHERE pl.name = 'NoSuchPlace' RETURN p.ID, pl.name;",
         "rows": []
+      },
+      {
+        "name": "agg-ldbc-q12",
+        "query": "MATCH (c:Comment)-[:commentHasCreator]->(p:Person)-[:personIsLocatedIn]->(l:Place) WHERE c.content IS NOT NULL AND l.name = \"Berlin\" RETURN COUNT(DISTINCT c.ID) AS num_comments;",
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      },
+      {
+        "name": "agg-ldbc-q16",
+        "query": "MATCH (p:Person)-[:personIsLocatedIn]->(l:Place), (p)<-[:postHasCreator]-(post:Post) WHERE l.name = \"Mumbai\" AND post.content CONTAINS \"Copernicus\" RETURN COUNT(post.ID) AS num_posts;",
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      },
+      {
+        "name": "agg-ldbc-q20",
+        "query": "MATCH (c:Comment) WHERE c.content CONTAINS \"World War II\" AND c.length > 1000 RETURN COUNT(c.ID) AS long_comment_count;",
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      },
+      {
+        "name": "agg-ldbc-q21",
+        "query": "MATCH (p:Post)<-[:likePost]-(p2:Person) WHERE p2.firstName = \"Bill\" AND p2.lastName = \"Moore\" AND p.ID = 1649268446863 RETURN COUNT(p.ID) > 0 AS liked;",
+        "rows": [
+          [
+            "False"
+          ]
+        ]
+      },
+      {
+        "name": "agg-grouped-count-star",
+        "query": "MATCH (p:Person) RETURN p.gender, COUNT(*);",
+        "rows": [
+          [
+            "female",
+            "136"
+          ],
+          [
+            "male",
+            "114"
+          ]
+        ]
+      },
+      {
+        "name": "agg-every-function-ungrouped",
+        "query": "MATCH (p:Person) RETURN COUNT(*), COUNT(p.ID), SUM(p.ID), AVG(p.ID), MIN(p.ID), MAX(p.ID), MIN(p.birthday), MAX(p.birthday), MIN(p.firstName), MAX(p.firstName);",
+        "rows": [
+          [
+            "250",
+            "250",
+            "250031125",
+            "1000124.500000",
+            "1000000",
+            "1000249",
+            "1960-01-17",
+            "2003-10-08",
+            "First000",
+            "First146"
+          ]
+        ]
+      },
+      {
+        "name": "agg-bool-and-distinct-ungrouped",
+        "query": "MATCH (p:Person) RETURN MIN(p.ID > 1000020), MAX(p.ID > 1000020), MIN(DISTINCT p.gender), MAX(DISTINCT p.gender), COUNT(DISTINCT p.gender), SUM(DISTINCT p.ID), AVG(DISTINCT p.ID);",
+        "rows": [
+          [
+            "False",
+            "True",
+            "female",
+            "male",
+            "2",
+            "250031125",
+            "1000124.500000"
+          ]
+        ]
+      },
+      {
+        "name": "agg-every-function-grouped",
+        "query": "MATCH (p:Person) RETURN p.gender, COUNT(*), COUNT(p.ID), SUM(p.ID), AVG(p.ID), MIN(p.birthday), MAX(p.birthday), MIN(p.firstName), MAX(p.firstName);",
+        "rows": [
+          [
+            "female",
+            "136",
+            "136",
+            "136017391",
+            "1000127.875000",
+            "1960-01-17",
+            "2003-10-02",
+            "First000",
+            "First146"
+          ],
+          [
+            "male",
+            "114",
+            "114",
+            "114013734",
+            "1000120.473684",
+            "1960-04-26",
+            "2003-10-08",
+            "First000",
+            "First145"
+          ]
+        ]
+      },
+      {
+        "name": "agg-grouped-distinct-knows",
+        "query": "MATCH (a:Person)-[:knows]->(b:Person) RETURN a.gender, COUNT(DISTINCT b.ID), SUM(DISTINCT b.ID), COUNT(*);",
+        "rows": [
+          [
+            "female",
+            "140",
+            "140013632",
+            "250"
+          ],
+          [
+            "male",
+            "195",
+            "195022822",
+            "373"
+          ]
+        ]
+      },
+      {
+        "name": "agg-factorized-knows",
+        "query": "MATCH (p:Person)-[:knows]->(f:Person) RETURN p.ID, COUNT(*), COUNT(f.ID);",
+        "rows": [
+          [
+            "1000000",
+            "7",
+            "7"
+          ],
+          [
+            "1000002",
+            "2",
+            "2"
+          ],
+          [
+            "1000003",
+            "1",
+            "1"
+          ],
+          [
+            "1000004",
+            "1",
+            "1"
+          ],
+          [
+            "1000005",
+            "4",
+            "4"
+          ],
+          [
+            "1000007",
+            "148",
+            "148"
+          ],
+          [
+            "1000009",
+            "6",
+            "6"
+          ],
+          [
+            "1000014",
+            "2",
+            "2"
+          ],
+          [
+            "1000015",
+            "6",
+            "6"
+          ],
+          [
+            "1000016",
+            "3",
+            "3"
+          ],
+          [
+            "1000019",
+            "4",
+            "4"
+          ],
+          [
+            "1000021",
+            "1",
+            "1"
+          ],
+          [
+            "1000023",
+            "6",
+            "6"
+          ],
+          [
+            "1000024",
+            "1",
+            "1"
+          ],
+          [
+            "1000025",
+            "1",
+            "1"
+          ],
+          [
+            "1000027",
+            "5",
+            "5"
+          ],
+          [
+            "1000028",
+            "1",
+            "1"
+          ],
+          [
+            "1000029",
+            "1",
+            "1"
+          ],
+          [
+            "1000033",
+            "4",
+            "4"
+          ],
+          [
+            "1000034",
+            "1",
+            "1"
+          ],
+          [
+            "1000035",
+            "4",
+            "4"
+          ],
+          [
+            "1000036",
+            "3",
+            "3"
+          ],
+          [
+            "1000037",
+            "2",
+            "2"
+          ],
+          [
+            "1000038",
+            "2",
+            "2"
+          ],
+          [
+            "1000039",
+            "2",
+            "2"
+          ],
+          [
+            "1000041",
+            "1",
+            "1"
+          ],
+          [
+            "1000042",
+            "1",
+            "1"
+          ],
+          [
+            "1000043",
+            "1",
+            "1"
+          ],
+          [
+            "1000045",
+            "6",
+            "6"
+          ],
+          [
+            "1000050",
+            "3",
+            "3"
+          ],
+          [
+            "1000053",
+            "4",
+            "4"
+          ],
+          [
+            "1000055",
+            "1",
+            "1"
+          ],
+          [
+            "1000057",
+            "6",
+            "6"
+          ],
+          [
+            "1000058",
+            "1",
+            "1"
+          ],
+          [
+            "1000060",
+            "5",
+            "5"
+          ],
+          [
+            "1000062",
+            "4",
+            "4"
+          ],
+          [
+            "1000065",
+            "2",
+            "2"
+          ],
+          [
+            "1000066",
+            "3",
+            "3"
+          ],
+          [
+            "1000067",
+            "1",
+            "1"
+          ],
+          [
+            "1000069",
+            "1",
+            "1"
+          ],
+          [
+            "1000070",
+            "6",
+            "6"
+          ],
+          [
+            "1000071",
+            "1",
+            "1"
+          ],
+          [
+            "1000073",
+            "4",
+            "4"
+          ],
+          [
+            "1000075",
+            "7",
+            "7"
+          ],
+          [
+            "1000076",
+            "3",
+            "3"
+          ],
+          [
+            "1000077",
+            "4",
+            "4"
+          ],
+          [
+            "1000078",
+            "5",
+            "5"
+          ],
+          [
+            "1000080",
+            "4",
+            "4"
+          ],
+          [
+            "1000082",
+            "3",
+            "3"
+          ],
+          [
+            "1000084",
+            "3",
+            "3"
+          ],
+          [
+            "1000085",
+            "1",
+            "1"
+          ],
+          [
+            "1000089",
+            "1",
+            "1"
+          ],
+          [
+            "1000090",
+            "2",
+            "2"
+          ],
+          [
+            "1000091",
+            "7",
+            "7"
+          ],
+          [
+            "1000092",
+            "4",
+            "4"
+          ],
+          [
+            "1000093",
+            "5",
+            "5"
+          ],
+          [
+            "1000096",
+            "6",
+            "6"
+          ],
+          [
+            "1000098",
+            "1",
+            "1"
+          ],
+          [
+            "1000099",
+            "2",
+            "2"
+          ],
+          [
+            "1000100",
+            "1",
+            "1"
+          ],
+          [
+            "1000103",
+            "1",
+            "1"
+          ],
+          [
+            "1000105",
+            "6",
+            "6"
+          ],
+          [
+            "1000106",
+            "2",
+            "2"
+          ],
+          [
+            "1000109",
+            "7",
+            "7"
+          ],
+          [
+            "1000110",
+            "1",
+            "1"
+          ],
+          [
+            "1000111",
+            "5",
+            "5"
+          ],
+          [
+            "1000112",
+            "4",
+            "4"
+          ],
+          [
+            "1000113",
+            "3",
+            "3"
+          ],
+          [
+            "1000114",
+            "1",
+            "1"
+          ],
+          [
+            "1000115",
+            "2",
+            "2"
+          ],
+          [
+            "1000117",
+            "4",
+            "4"
+          ],
+          [
+            "1000118",
+            "2",
+            "2"
+          ],
+          [
+            "1000120",
+            "4",
+            "4"
+          ],
+          [
+            "1000123",
+            "2",
+            "2"
+          ],
+          [
+            "1000125",
+            "1",
+            "1"
+          ],
+          [
+            "1000126",
+            "1",
+            "1"
+          ],
+          [
+            "1000127",
+            "1",
+            "1"
+          ],
+          [
+            "1000128",
+            "2",
+            "2"
+          ],
+          [
+            "1000129",
+            "3",
+            "3"
+          ],
+          [
+            "1000132",
+            "3",
+            "3"
+          ],
+          [
+            "1000133",
+            "5",
+            "5"
+          ],
+          [
+            "1000135",
+            "3",
+            "3"
+          ],
+          [
+            "1000138",
+            "4",
+            "4"
+          ],
+          [
+            "1000139",
+            "2",
+            "2"
+          ],
+          [
+            "1000140",
+            "3",
+            "3"
+          ],
+          [
+            "1000141",
+            "1",
+            "1"
+          ],
+          [
+            "1000142",
+            "7",
+            "7"
+          ],
+          [
+            "1000144",
+            "3",
+            "3"
+          ],
+          [
+            "1000145",
+            "4",
+            "4"
+          ],
+          [
+            "1000146",
+            "1",
+            "1"
+          ],
+          [
+            "1000148",
+            "5",
+            "5"
+          ],
+          [
+            "1000150",
+            "1",
+            "1"
+          ],
+          [
+            "1000152",
+            "2",
+            "2"
+          ],
+          [
+            "1000157",
+            "2",
+            "2"
+          ],
+          [
+            "1000159",
+            "2",
+            "2"
+          ],
+          [
+            "1000160",
+            "2",
+            "2"
+          ],
+          [
+            "1000161",
+            "4",
+            "4"
+          ],
+          [
+            "1000162",
+            "3",
+            "3"
+          ],
+          [
+            "1000163",
+            "3",
+            "3"
+          ],
+          [
+            "1000164",
+            "2",
+            "2"
+          ],
+          [
+            "1000165",
+            "5",
+            "5"
+          ],
+          [
+            "1000169",
+            "6",
+            "6"
+          ],
+          [
+            "1000170",
+            "2",
+            "2"
+          ],
+          [
+            "1000171",
+            "7",
+            "7"
+          ],
+          [
+            "1000173",
+            "3",
+            "3"
+          ],
+          [
+            "1000175",
+            "4",
+            "4"
+          ],
+          [
+            "1000177",
+            "7",
+            "7"
+          ],
+          [
+            "1000179",
+            "3",
+            "3"
+          ],
+          [
+            "1000181",
+            "1",
+            "1"
+          ],
+          [
+            "1000183",
+            "6",
+            "6"
+          ],
+          [
+            "1000184",
+            "4",
+            "4"
+          ],
+          [
+            "1000185",
+            "4",
+            "4"
+          ],
+          [
+            "1000186",
+            "2",
+            "2"
+          ],
+          [
+            "1000188",
+            "2",
+            "2"
+          ],
+          [
+            "1000191",
+            "5",
+            "5"
+          ],
+          [
+            "1000192",
+            "3",
+            "3"
+          ],
+          [
+            "1000193",
+            "1",
+            "1"
+          ],
+          [
+            "1000194",
+            "5",
+            "5"
+          ],
+          [
+            "1000196",
+            "1",
+            "1"
+          ],
+          [
+            "1000197",
+            "2",
+            "2"
+          ],
+          [
+            "1000198",
+            "2",
+            "2"
+          ],
+          [
+            "1000199",
+            "3",
+            "3"
+          ],
+          [
+            "1000200",
+            "5",
+            "5"
+          ],
+          [
+            "1000201",
+            "1",
+            "1"
+          ],
+          [
+            "1000202",
+            "7",
+            "7"
+          ],
+          [
+            "1000203",
+            "1",
+            "1"
+          ],
+          [
+            "1000204",
+            "1",
+            "1"
+          ],
+          [
+            "1000208",
+            "4",
+            "4"
+          ],
+          [
+            "1000209",
+            "1",
+            "1"
+          ],
+          [
+            "1000210",
+            "7",
+            "7"
+          ],
+          [
+            "1000213",
+            "2",
+            "2"
+          ],
+          [
+            "1000214",
+            "6",
+            "6"
+          ],
+          [
+            "1000215",
+            "4",
+            "4"
+          ],
+          [
+            "1000218",
+            "2",
+            "2"
+          ],
+          [
+            "1000220",
+            "1",
+            "1"
+          ],
+          [
+            "1000221",
+            "3",
+            "3"
+          ],
+          [
+            "1000222",
+            "3",
+            "3"
+          ],
+          [
+            "1000223",
+            "2",
+            "2"
+          ],
+          [
+            "1000224",
+            "6",
+            "6"
+          ],
+          [
+            "1000225",
+            "5",
+            "5"
+          ],
+          [
+            "1000229",
+            "2",
+            "2"
+          ],
+          [
+            "1000230",
+            "1",
+            "1"
+          ],
+          [
+            "1000231",
+            "7",
+            "7"
+          ],
+          [
+            "1000233",
+            "5",
+            "5"
+          ],
+          [
+            "1000235",
+            "6",
+            "6"
+          ],
+          [
+            "1000239",
+            "2",
+            "2"
+          ],
+          [
+            "1000240",
+            "1",
+            "1"
+          ],
+          [
+            "1000241",
+            "7",
+            "7"
+          ],
+          [
+            "1000242",
+            "4",
+            "4"
+          ],
+          [
+            "1000244",
+            "6",
+            "6"
+          ],
+          [
+            "1000246",
+            "1",
+            "1"
+          ]
+        ]
+      },
+      {
+        "name": "agg-empty-ungrouped",
+        "query": "MATCH (p:Person) WHERE p.ID < 0 RETURN COUNT(*), COUNT(DISTINCT p.ID), SUM(p.ID), MIN(p.firstName);",
+        "rows": [
+          [
+            "0",
+            "0",
+            null,
+            null
+          ]
+        ]
+      },
+      {
+        "name": "agg-empty-grouped",
+        "query": "MATCH (p:Person) WHERE p.ID < 0 RETURN p.gender, COUNT(*), COUNT(DISTINCT p.ID), SUM(p.ID), MIN(p.firstName);",
+        "rows": []
       }
     ]
+  },
+  "aggregateEdgeValues": {
+    "asset": "liblbug-linux-x86_64.tar.gz",
+    "assetUrl": "https://github.com/LadybugDB/ladybug/releases/download/v0.21.1/liblbug-linux-x86_64.tar.gz",
+    "assetSha256": "3eb1a5c5fa731f169f2d2f007689a0faf53a3cad8efdb1ed091f9a78dbfa0892",
+    "assetSizeBytes": 10171747,
+    "library": "liblbug.so.0.21.1",
+    "reportedVersion": "0.21.1",
+    "entryPoint": "lbug_connection_query on an in-memory database",
+    "source": "released binary used as-is; no compilation performed",
+    "rendering": "sum and count as native prints them; avgBits is the IEEE-754 binary64 bit pattern of the native AVG, as 16 hex digits",
+    "values": [
+      {
+        "name": "avg-small",
+        "inputs": [
+          "1",
+          "2",
+          "4"
+        ],
+        "sum": "7",
+        "avgText": "2.333333",
+        "avgBits": "4002aaaaaaaaaaab",
+        "count": "3"
+      },
+      {
+        "name": "sum-int64-max-thrice",
+        "inputs": [
+          "9223372036854775807",
+          "9223372036854775807",
+          "9223372036854775807"
+        ],
+        "sum": "27670116110564327421",
+        "avgText": "9223372036854775808.000000",
+        "avgBits": "43e0000000000000",
+        "count": "3"
+      },
+      {
+        "name": "sum-int64-min-thrice",
+        "inputs": [
+          "-9223372036854775808",
+          "-9223372036854775808",
+          "-9223372036854775808"
+        ],
+        "sum": "-27670116110564327424",
+        "avgText": "-9223372036854775808.000000",
+        "avgBits": "c3e0000000000000",
+        "count": "3"
+      },
+      {
+        "name": "sum-int64-extremes",
+        "inputs": [
+          "9223372036854775807",
+          "-9223372036854775808"
+        ],
+        "sum": "-1",
+        "avgText": "-0.500000",
+        "avgBits": "bfe0000000000000",
+        "count": "2"
+      },
+      {
+        "name": "sum-two-pow-62-four-times",
+        "inputs": [
+          "4611686018427387904",
+          "4611686018427387904",
+          "4611686018427387904",
+          "4611686018427387904"
+        ],
+        "sum": "18446744073709551616",
+        "avgText": "4611686018427387904.000000",
+        "avgBits": "43d0000000000000",
+        "count": "4"
+      },
+      {
+        "name": "sum-two-pow-62-eight-times",
+        "inputs": [
+          "4611686018427387904",
+          "4611686018427387904",
+          "4611686018427387904",
+          "4611686018427387904",
+          "4611686018427387904",
+          "4611686018427387904",
+          "4611686018427387904",
+          "4611686018427387904"
+        ],
+        "sum": "36893488147419103232",
+        "avgText": "4611686018427387904.000000",
+        "avgBits": "43d0000000000000",
+        "count": "8"
+      },
+      {
+        "name": "avg-high-positive",
+        "inputs": [
+          "7871123068344015561",
+          "6297814711562625950",
+          "5683354281254408091"
+        ],
+        "sum": "19852292061161049602",
+        "avgText": "6617430687053682688.000000",
+        "avgBits": "43d6f575898ce6a6",
+        "count": "3"
+      },
+      {
+        "name": "avg-high-negative",
+        "inputs": [
+          "-7239560342166898241",
+          "-6669646316899014997",
+          "-6217649574973154925"
+        ],
+        "sum": "-20126856234039068163",
+        "avgText": "-6708952078013022208.000000",
+        "avgBits": "c3d746bf17a44570",
+        "count": "3"
+      },
+      {
+        "name": "avg-high-negative-quirk",
+        "inputs": [
+          "-7145740049690030612",
+          "-7946700866685443565",
+          "-8109592542278147244",
+          "-7234060288966555391",
+          "-8611720505142173274"
+        ],
+        "sum": "-39047814252762350086",
+        "avgText": "-7809562850552469504.000000",
+        "avgBits": "c3db184902499116",
+        "count": "5"
+      },
+      {
+        "name": "avg-double-rounding-positive",
+        "inputs": [
+          "6250570501195518914",
+          "7009940666989708334",
+          "4995843088433769327",
+          "4855959879502095522"
+        ],
+        "sum": "23112314136121092097",
+        "avgText": "5778078534030272512.000000",
+        "avgBits": "43d40bf6f40a4bca",
+        "count": "4"
+      },
+      {
+        "name": "avg-double-rounding-negative",
+        "inputs": [
+          "-5962774821839198722",
+          "-4726402774406465094",
+          "-5822072561534859440",
+          "-6420769553524072246",
+          "-5070071515480840659"
+        ],
+        "sum": "-28002091226785436161",
+        "avgText": "-5600418245357086720.000000",
+        "avgBits": "c3d36e2bae33080a",
+        "count": "5"
+      }
+    ],
+    "overflow": {
+      "name": "sum-int128-overflow",
+      "query": "UNWIND [170141183460469231731687303715884105727, 1] AS x RETURN SUM(x);",
+      "error": "Overflow exception: INT128 is out of range: cannot add."
+    }
   },
   "nativeFacts": [
     {
@@ -4765,6 +5832,84 @@
       "path": "src/processor/operator/scan/scan_rel_table.cpp",
       "line": 296,
       "text": "if (filteredSize == 0) {"
+    },
+    {
+      "fact": "sum-signed-returns-int128",
+      "path": "src/function/aggregate_function.cpp",
+      "line": 43,
+      "text": "UnsignedIntegerTypes<T> ? LogicalTypeID::UINT128 : LogicalTypeID::INT128;"
+    },
+    {
+      "fact": "avg-returns-double",
+      "path": "src/function/aggregate_function.cpp",
+      "line": 47,
+      "text": "resultType = LogicalTypeID::DOUBLE;"
+    },
+    {
+      "fact": "min-max-comparable-types",
+      "path": "src/function/aggregate/min_max.cpp",
+      "line": 14,
+      "text": "for (auto& type : LogicalTypeUtils::getAllValidComparableLogicalTypes()) {"
+    },
+    {
+      "fact": "min-max-returns-input-type",
+      "path": "src/function/aggregate/min_max.cpp",
+      "line": 20,
+      "text": "func = std::make_unique<AggregateFunction>(name, inputTypes, type,"
+    },
+    {
+      "fact": "map-grouped-hash-aggregate",
+      "path": "src/processor/map/map_aggregate.cpp",
+      "line": 296,
+      "text": "return createHashAggregate(agg.getKeys(), agg.getDependentKeys(), aggregates, inSchema,"
+    },
+    {
+      "fact": "map-ungrouped-simple-aggregate",
+      "path": "src/processor/map/map_aggregate.cpp",
+      "line": 305,
+      "text": "auto aggregate = make_unique<SimpleAggregate>(sharedState, std::move(aggFunctions),"
+    },
+    {
+      "fact": "aggregate-multiplicity-chunks",
+      "path": "src/processor/map/map_aggregate.cpp",
+      "line": 60,
+      "text": "if (groupPos != aggregateVectorPos.dataChunkPos) {"
+    },
+    {
+      "fact": "aggregate-result-null-when-unseen",
+      "path": "src/processor/map/map_aggregate.cpp",
+      "line": 96,
+      "text": "auto isNull = aggregateState->constCast<AggregateStateWithNull>().isNull;"
+    },
+    {
+      "fact": "null-key-hash",
+      "path": "src/include/function/hash/hash_functions.h",
+      "line": 18,
+      "text": "constexpr const uint64_t NULL_HASH = UINT64_MAX;"
+    },
+    {
+      "fact": "int128-add-overflow",
+      "path": "src/common/types/int128_t.cpp",
+      "line": 201,
+      "text": "throw common::OverflowException(\"INT128 is out of range: cannot add.\");"
+    },
+    {
+      "fact": "int128-to-long-double-negative",
+      "path": "src/common/types/int128_t.cpp",
+      "line": 510,
+      "text": "result = -REAL_T(function::NumericLimits<uint64_t>::maximum() - input.low) - 1;"
+    },
+    {
+      "fact": "int128-to-long-double-default",
+      "path": "src/common/types/int128_t.cpp",
+      "line": 513,
+      "text": "result = REAL_T(input.high) * REAL_T(function::NumericLimits<uint64_t>::maximum()) +"
+    },
+    {
+      "fact": "avg-finalize-long-double",
+      "path": "src/include/function/aggregate/avg.h",
+      "line": 25,
+      "text": "avg = ResultType::template cast<long double>(sum) /"
     }
   ]
 }

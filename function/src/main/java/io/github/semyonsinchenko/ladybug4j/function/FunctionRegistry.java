@@ -23,11 +23,12 @@ import java.util.Optional;
  * unimplemented function from one that does not exist (design D4).
  *
  * <p>Registered descriptors: the six comparisons, {@code AND}, {@code IS_NOT_NULL}, {@code
- * CONTAINS}, {@code TO_DATE} and its alias {@code DATE}, {@code COUNT}, and {@code COUNT_STAR}.
- * Comparisons and {@code COUNT} register every native overload in native order so matching and
- * mismatch messages agree with native; overloads over types outside the benchmark set carry {@link
- * ScalarImplementation#UNIMPLEMENTED}. {@code AND} and {@code IS_NOT_NULL} are expression operators
- * natively, not catalog functions, so they never resolve by function-call name.
+ * CONTAINS}, {@code TO_DATE} and its alias {@code DATE}, {@code COUNT}, {@code COUNT_STAR}, {@code
+ * SUM}, {@code AVG}, {@code MIN}, and {@code MAX}. Comparisons and aggregates register every native
+ * overload in native order so matching and mismatch messages agree with native; overloads over
+ * types outside the benchmark set carry {@link ScalarImplementation#UNIMPLEMENTED}. {@code AND} and
+ * {@code IS_NOT_NULL} are expression operators natively, not catalog functions, so they never
+ * resolve by function-call name.
  *
  * <p>Lifetime: immutable configuration built once ({@code IMMUTABLE_PLAN}); safe to share.
  */
@@ -38,10 +39,63 @@ public final class FunctionRegistry {
    * {@code FunctionRegistryTest} pins it next to a fingerprint of that content.
    */
   public static final String VERSION =
-      "ladybug4j-functions-" + NativeFormat.NATIVE_TAG + "-stage12-1";
+      "ladybug4j-functions-" + NativeFormat.NATIVE_TAG + "-change43-1";
 
   private static final String NATIVE_NAMES =
       "native-function-names-" + NativeFormat.NATIVE_TAG + ".txt";
+
+  /** Native {@code LogicalTypeUtils::getNumericalLogicalTypeIDs} order. */
+  private static final List<LogicalTypeId> NUMERICAL =
+      List.of(
+          LogicalTypeId.INT128,
+          LogicalTypeId.INT64,
+          LogicalTypeId.INT32,
+          LogicalTypeId.INT16,
+          LogicalTypeId.INT8,
+          LogicalTypeId.SERIAL,
+          LogicalTypeId.UINT128,
+          LogicalTypeId.UINT64,
+          LogicalTypeId.UINT32,
+          LogicalTypeId.UINT16,
+          LogicalTypeId.UINT8,
+          LogicalTypeId.DOUBLE,
+          LogicalTypeId.FLOAT);
+
+  private static final List<LogicalTypeId> UNSIGNED =
+      List.of(
+          LogicalTypeId.UINT128,
+          LogicalTypeId.UINT64,
+          LogicalTypeId.UINT32,
+          LogicalTypeId.UINT16,
+          LogicalTypeId.UINT8);
+
+  /** Native {@code LogicalTypeUtils::getAllValidComparableLogicalTypes} order. */
+  private static final List<LogicalTypeId> COMPARABLE =
+      List.of(
+          LogicalTypeId.BOOL,
+          LogicalTypeId.INT64,
+          LogicalTypeId.INT32,
+          LogicalTypeId.INT16,
+          LogicalTypeId.INT8,
+          LogicalTypeId.UINT64,
+          LogicalTypeId.UINT32,
+          LogicalTypeId.UINT16,
+          LogicalTypeId.UINT8,
+          LogicalTypeId.INT128,
+          LogicalTypeId.UINT128,
+          LogicalTypeId.DOUBLE,
+          LogicalTypeId.FLOAT,
+          LogicalTypeId.DATE,
+          LogicalTypeId.TIMESTAMP,
+          LogicalTypeId.TIMESTAMP_NS,
+          LogicalTypeId.TIMESTAMP_MS,
+          LogicalTypeId.TIMESTAMP_SEC,
+          LogicalTypeId.TIMESTAMP_TZ,
+          LogicalTypeId.INTERVAL,
+          LogicalTypeId.BLOB,
+          LogicalTypeId.UUID,
+          LogicalTypeId.STRING,
+          LogicalTypeId.SERIAL);
 
   private final Map<String, FunctionDescriptor> descriptors;
   private final Map<String, String> nativeEntryKinds;
@@ -123,7 +177,13 @@ public final class FunctionRegistry {
               || type == LogicalTypeId.NODE
               || type == LogicalTypeId.REL;
       for (boolean distinct : new boolean[] {true, false}) {
-        count.add(aggregate("COUNT", List.of(type), distinct, implemented));
+        count.add(
+            aggregate(
+                "COUNT",
+                List.of(type),
+                LogicalTypeId.INT64,
+                distinct,
+                implemented ? ScalarImplementation.COUNT : ScalarImplementation.UNIMPLEMENTED));
       }
     }
     register(descriptors, new FunctionDescriptor("COUNT", FunctionKind.AGGREGATE, count));
@@ -132,7 +192,17 @@ public final class FunctionRegistry {
         new FunctionDescriptor(
             "COUNT_STAR",
             FunctionKind.AGGREGATE,
-            List.of(aggregate("COUNT_STAR", List.of(), false, true))));
+            List.of(
+                aggregate(
+                    "COUNT_STAR",
+                    List.of(),
+                    LogicalTypeId.INT64,
+                    false,
+                    ScalarImplementation.COUNT))));
+    sumOrAvg(descriptors, "SUM", ScalarImplementation.SUM);
+    sumOrAvg(descriptors, "AVG", ScalarImplementation.AVG);
+    minOrMax(descriptors, "MIN", ScalarImplementation.MIN);
+    minOrMax(descriptors, "MAX", ScalarImplementation.MAX);
     return new FunctionRegistry(Map.copyOf(descriptors), readNativeEntryKinds());
   }
 
@@ -233,18 +303,78 @@ public final class FunctionRegistry {
         FunctionOverload.CODEGEN_ABI_VERSION);
   }
 
+  /**
+   * Native {@code appendSumOrAvgFuncs} over {@code getNumericalLogicalTypeIDs}: a signed integer
+   * sums to {@code INT128}, an unsigned one to {@code UINT128}, a floating-point one to {@code
+   * DOUBLE}, and {@code AVG} always returns {@code DOUBLE}. Only {@code INT64} is implemented.
+   */
+  private static void sumOrAvg(
+      Map<String, FunctionDescriptor> descriptors,
+      String name,
+      ScalarImplementation implementation) {
+    List<FunctionOverload> overloads = new ArrayList<>();
+    for (LogicalTypeId type : NUMERICAL) {
+      LogicalTypeId result =
+          implementation == ScalarImplementation.AVG
+                  || type == LogicalTypeId.DOUBLE
+                  || type == LogicalTypeId.FLOAT
+              ? LogicalTypeId.DOUBLE
+              : UNSIGNED.contains(type) ? LogicalTypeId.UINT128 : LogicalTypeId.INT128;
+      for (boolean distinct : new boolean[] {true, false}) {
+        overloads.add(
+            aggregate(
+                name,
+                List.of(type),
+                result,
+                distinct,
+                type == LogicalTypeId.INT64 ? implementation : ScalarImplementation.UNIMPLEMENTED));
+      }
+    }
+    register(descriptors, new FunctionDescriptor(name, FunctionKind.AGGREGATE, overloads));
+  }
+
+  /**
+   * Native {@code getMinMaxFunction} over {@code getAllValidComparableLogicalTypes}: the result
+   * type is the argument type. Only the {@code QUERY} types except {@code INTERNAL_ID}, which
+   * native does not order, are implemented.
+   */
+  private static void minOrMax(
+      Map<String, FunctionDescriptor> descriptors,
+      String name,
+      ScalarImplementation implementation) {
+    List<FunctionOverload> overloads = new ArrayList<>();
+    for (LogicalTypeId type : COMPARABLE) {
+      for (boolean distinct : new boolean[] {true, false}) {
+        overloads.add(
+            aggregate(
+                name,
+                List.of(type),
+                type,
+                distinct,
+                type.support() == TypeSupport.QUERY
+                    ? implementation
+                    : ScalarImplementation.UNIMPLEMENTED));
+      }
+    }
+    register(descriptors, new FunctionDescriptor(name, FunctionKind.AGGREGATE, overloads));
+  }
+
   private static FunctionOverload aggregate(
-      String name, List<LogicalTypeId> parameters, boolean distinct, boolean implemented) {
+      String name,
+      List<LogicalTypeId> parameters,
+      LogicalTypeId returnType,
+      boolean distinct,
+      ScalarImplementation implementation) {
     return new FunctionOverload(
         name,
         parameters,
-        LogicalTypeId.INT64,
+        returnType,
         distinct,
         NullRule.IGNORE_NULLS,
         Determinism.DETERMINISTIC,
         SideEffect.NONE,
-        ErrorBehavior.NEVER,
-        implemented ? ScalarImplementation.AGGREGATE : ScalarImplementation.UNIMPLEMENTED,
+        implementation == ScalarImplementation.SUM ? ErrorBehavior.OVERFLOW : ErrorBehavior.NEVER,
+        implementation,
         VectorCapability.SCALAR_ONLY,
         FunctionOverload.CODEGEN_ABI_VERSION);
   }

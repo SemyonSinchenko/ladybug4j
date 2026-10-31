@@ -173,7 +173,7 @@ class PipelineExecutionTest {
     try (PipelineFixture fixture = PipelineFixture.benchmark()) {
       PhysicalPlan hit = fixture.map("MATCH (p:Person) WHERE p.ID = 1000042 RETURN p.firstName");
       PhysicalOperator lookup = first(hit, PhysicalOperatorType.PRIMARY_KEY_SCAN_NODE_TABLE);
-      assertEquals(1, lookup.maxParallelism());
+      assertEquals(1, lookup.maxParallelism(ExecutionOptions.withThreads(4)));
       PipelineFixture.Run run = fixture.execute(hit, 4);
       assertEquals(List.of(List.of("First001")), run.rows());
       String mode = run.profile().indexMode(lookup.id());

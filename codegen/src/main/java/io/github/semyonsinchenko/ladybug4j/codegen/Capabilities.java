@@ -76,7 +76,7 @@ final class Capabilities {
                       : "string containment per row");
       case TO_DATE ->
           flat ? batch() : new Classification(NodeClass.SCALAR_LANE, "fallible conversion per row");
-      case AGGREGATE, UNIMPLEMENTED ->
+      case COUNT, SUM, AVG, MIN, MAX, UNIMPLEMENTED ->
           new Classification(
               NodeClass.UNSUPPORTED, "no template for " + node.kernel().implementation());
     };
@@ -114,7 +114,11 @@ final class Capabilities {
                   IS_NOT_NULL,
                   CONTAINS,
                   TO_DATE,
-                  AGGREGATE ->
+                  COUNT,
+                  SUM,
+                  AVG,
+                  MIN,
+                  MAX ->
                   false;
             };
         boolean constant = constantOperand(ir, node, 0) || constantOperand(ir, node, 1);

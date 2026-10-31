@@ -488,10 +488,13 @@ public sealed interface BoundExpression {
       return LogicalType.of(overload.returnType());
     }
 
-    /** {@code COUNT} and {@code COUNT_STAR} never return null. */
+    /**
+     * {@code COUNT} and {@code COUNT_STAR} never return null; every other aggregate returns null
+     * when it saw no non-null argument.
+     */
     @Override
     public boolean nullable() {
-      return false;
+      return !overload.name().equals("COUNT") && !overload.name().equals("COUNT_STAR");
     }
 
     /** Whether the aggregate consumes distinct input values only. */

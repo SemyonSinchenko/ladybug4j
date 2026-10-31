@@ -1306,6 +1306,42 @@
       },
       {
         "area": "function",
+        "contract": "AggregateEntries",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-function-aggregate-entries",
+        "ownership": [
+          "WORKER_LOCAL"
+        ],
+        "supportedScope": "per-batch region, state-area offset, capacity, row, and string store of each entry, borrowed from the caller and never owned"
+      },
+      {
+        "area": "function",
+        "contract": "AggregateFunction",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-function-aggregate-function",
+        "ownership": [
+          "IMMUTABLE_PLAN"
+        ],
+        "supportedScope": "v0.21.1 COUNT, COUNT_STAR, SUM and AVG over INT64, and MIN and MAX over BOOL, INT64, INT32, and STRING as Arrow-layout state columns (int64 counts, int128 sums, validity bitmaps, Utf8View string views); per-entry, all-rows, and combine kernels dispatched once per call, nulls skipped, multiplicity weighed for COUNT, SUM, and AVG, checked 128-bit sums with native overflow text, unsigned-byte string order, and AVG finalized through the x87 emulation"
+      },
+      {
+        "area": "function",
+        "contract": "AggregateKind",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-function-aggregate-kind",
+        "ownership": [],
+        "supportedScope": "COUNT_STAR, COUNT, SUM, AVG, MIN, and MAX resolved from an implemented overload"
+      },
+      {
+        "area": "function",
+        "contract": "AggregateOverflowException",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-function-aggregate-overflow-exception",
+        "ownership": [],
+        "supportedScope": "native INT128 add overflow text and checked count overflow"
+      },
+      {
+        "area": "function",
         "contract": "ArbitraryUserFunctions",
         "status": "PLACEHOLDER",
         "diagnosticId": "LBJ-function-arbitrary-user-functions",
@@ -1319,6 +1355,16 @@
         "diagnosticId": "LBJ-function-ascii-vector-kernels",
         "ownership": [],
         "supportedScope": "bounded within-value equality and contains over confirmed ASCII bytes, with unmasked in-bounds vector loads and scalar tails"
+      },
+      {
+        "area": "function",
+        "contract": "ByteStore",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-function-byte-store",
+        "ownership": [
+          "WORKER_LOCAL"
+        ],
+        "supportedScope": "append-only Utf8View data buffers addressed by buffer index and offset, with replaced bytes counted as garbage"
       },
       {
         "area": "function",
@@ -1394,7 +1440,7 @@
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-function-error-behavior",
         "ownership": [],
-        "supportedScope": "explicit stable codes 10-20"
+        "supportedScope": "explicit stable codes 10-30"
       },
       {
         "area": "function",
@@ -1422,7 +1468,7 @@
         "ownership": [
           "IMMUTABLE_PLAN"
         ],
-        "supportedScope": "one descriptor per implemented overload's physical types: the six comparisons over BOOL, INT64, DATE, STRING, and INTERNAL_ID, AND, IS_NOT_NULL, CONTAINS, TO_DATE, COUNT, and COUNT_STAR"
+        "supportedScope": "one descriptor per implemented overload's physical types: the six comparisons over BOOL, INT64, DATE, STRING, and INTERNAL_ID, AND, IS_NOT_NULL, CONTAINS, TO_DATE, COUNT, COUNT_STAR, SUM and AVG over INT64, and MIN and MAX over BOOL, INT64, INT32, and STRING"
       },
       {
         "area": "function",
@@ -1482,7 +1528,7 @@
         "ownership": [
           "IMMUTABLE_PLAN"
         ],
-        "supportedScope": "v0.21.1 comparisons over INTERNAL_ID, BOOL, INT64, STRING, and DATE, three-valued AND, IS_NOT_NULL, CONTAINS, TO_DATE/DATE, COUNT, COUNT(DISTINCT), and COUNT_STAR; other native overloads registered unimplemented; native function name list"
+        "supportedScope": "v0.21.1 comparisons over INTERNAL_ID, BOOL, INT64, STRING, and DATE, three-valued AND, IS_NOT_NULL, CONTAINS, TO_DATE/DATE, COUNT, COUNT(DISTINCT), COUNT_STAR, SUM and AVG over INT64, and MIN and MAX over BOOL, INT64, DATE, and STRING, each aggregate with its DISTINCT form and native result type; other native overloads registered unimplemented; native function name list"
       },
       {
         "area": "function",
@@ -1498,7 +1544,7 @@
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-function-scalar-implementation",
         "ownership": [],
-        "supportedScope": "explicit stable codes 0-60 for the benchmark implementations"
+        "supportedScope": "explicit stable codes 0-64 for the benchmark implementations and the aggregates"
       },
       {
         "area": "function",
@@ -1619,6 +1665,16 @@
         "diagnosticId": "LBJ-function-vector-key-equality",
         "ownership": [],
         "supportedScope": "v0.21.1 equality of BOOL, INT8-INT64, UINT8-UINT64, FLOAT, DOUBLE, STRING, and INTERNAL_ID keys at position pairs through KeyEquality, with an explicit nulls-equal choice"
+      },
+      {
+        "area": "function",
+        "contract": "X87",
+        "status": "IMPLEMENTED",
+        "diagnosticId": "LBJ-function-x87",
+        "ownership": [
+          "WORKER_LOCAL"
+        ],
+        "supportedScope": "x87 80-bit long double load, multiply, add, and divide rounded to 64 bits nearest-even, native CastInt128ToFloating, and the final rounding to double, on primitives"
       },
       {
         "area": "graph",
@@ -2678,10 +2734,14 @@
       {
         "area": "processor",
         "contract": "Aggregate",
-        "status": "PLACEHOLDER",
+        "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-processor-aggregate",
-        "ownership": [],
-        "supportedScope": ""
+        "ownership": [
+          "EXECUTION_GLOBAL",
+          "IMMUTABLE_PLAN",
+          "WORKER_LOCAL"
+        ],
+        "supportedScope": "grouped (HashAggregate, HashAggregateScan) and ungrouped (SimpleAggregate, SimpleAggregateScan) COUNT, COUNT(*), SUM and AVG over INT64, MIN and MAX over BOOL, INT64, DATE, and STRING, and the DISTINCT form of each, with native result types, null and empty-input semantics, and multiplicity over factorized input; group keys of the QUERY types with null as one group; per-worker bounded pre-aggregation directories whose resets seal runs; finalize publishes per-partition runs and the result scan merges, emits, and releases one partition per morsel; Arrow-layout state columns leased from EXECUTION; SUM overflow fails with LBJ-processor-aggregate-overflow and memory denial with LBJ-processor-memory-limit; no spilling"
       },
       {
         "area": "processor",
@@ -2751,7 +2811,7 @@
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-processor-execution-options",
         "ownership": [],
-        "supportedScope": "worker count with finite query and join timeouts; defaults of available processors, ten minutes, and thirty seconds; hash-table chunk shift in [8, 46] and partition bits in [0, 8] (default 16 partitions), direct-join settings, and the vector internal-ID hash switch, on by default only on the measured machine"
+        "supportedScope": "worker count with finite query and join timeouts; defaults of available processors, ten minutes, and thirty seconds; hash-table chunk shift in [8, 46] and partition bits in [0, 8] (default 16 partitions), direct-join settings, the vector internal-ID hash switch, on by default only on the measured machine, and the aggregate worker directory of 2^4-2^22 slots (default 2^16)"
       },
       {
         "area": "processor",
@@ -2832,7 +2892,7 @@
           "EXECUTION_GLOBAL",
           "WORKER_LOCAL"
         ],
-        "supportedScope": "keys of one or more BOOL, INT8-INT64, UINT8-UINT64, FLOAT, DOUBLE, STRING, or INTERNAL_ID columns hashed and compared natively, nulls skipped or equal; per-worker partitions chosen by hash bits merged per partition without copies; Arrow-layout key, payload, and list columns, 64-bit entry references, zeroed per-entry state, partitions released independently; another key type fails at construction"
+        "supportedScope": "keys of one or more BOOL, INT8-INT64, UINT8-UINT64, FLOAT, DOUBLE, STRING, or INTERNAL_ID columns hashed and compared natively, nulls skipped or equal; per-worker partitions chosen by hash bits merged per partition without copies; Arrow-layout key, payload, and list columns, 64-bit entry references, zeroed per-entry state as one column array per chunk, partitions released independently; insert-or-find through a fixed worker directory whose resets seal runs, published per partition without merging; another key type fails at construction"
       },
       {
         "area": "processor",

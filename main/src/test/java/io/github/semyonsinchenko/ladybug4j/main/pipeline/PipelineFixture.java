@@ -367,6 +367,7 @@ public final class PipelineFixture implements AutoCloseable {
       case STRING -> table.getString(row, column);
       case BOOL -> table.getBoolean(row, column);
       case DOUBLE, FLOAT -> table.getDouble(row, column);
+      case INT128 -> table.getBigInteger(row, column);
       default -> table.getLong(row, column);
     };
   }

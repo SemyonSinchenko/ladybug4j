@@ -70,7 +70,7 @@ final class StreamingTask {
     this.scheduler = scheduler;
     this.results = results;
     this.listener = listener;
-    this.handOff = new ResultHandOff<>(pipeline.workerCount(context.options().maxThreads()));
+    this.handOff = new ResultHandOff<>(pipeline.workerCount(context.options()));
     context.streamInto(handOff);
   }
 
@@ -114,7 +114,7 @@ final class StreamingTask {
     event.begin();
     wallStart = System.nanoTime();
     context.governor().metrics().startHighWaterWindow();
-    int count = pipeline.workerCount(context.options().maxThreads());
+    int count = pipeline.workerCount(context.options());
     handOff.workersStarting(count);
     context.installCancelHook(this::cancelled);
     List<PhysicalOperator> byId = new ArrayList<>(pipeline.operators());

@@ -46,10 +46,11 @@ public interface PhysicalOperator {
   }
 
   /**
-   * The most workers a source can keep busy: 1 for single-morsel sources (primary-key scan, dummy
-   * scan), unbounded otherwise. Native marks such sources not parallel.
+   * The most workers a source can keep busy under {@code options}: 1 for single-morsel sources
+   * (primary-key scan, dummy scan, simple-aggregate scan), the partition count for a hash-aggregate
+   * scan, unbounded otherwise. Native marks single-morsel sources not parallel.
    */
-  default int maxParallelism() {
+  default int maxParallelism(ExecutionOptions options) {
     return Integer.MAX_VALUE;
   }
 

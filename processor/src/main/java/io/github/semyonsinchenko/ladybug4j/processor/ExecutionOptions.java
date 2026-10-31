@@ -6,12 +6,13 @@ import java.time.Duration;
 
 /**
  * Execution limits: the worker count of every task, the finite timeouts every wait uses, and the
- * hash-table and hash-join constants.
+ * hash-table, hash-join, and aggregate constants.
  *
  * <p>Native counterpart: the {@code threads} and {@code timeout} client settings. Every {@code
  * Future.get}, termination wait, and queue poll uses {@code queryTimeout} or {@code joinTimeout};
- * there is no unbounded wait. The join constants are not user settings: tests and measurements set
- * them to force a table variant, a chunk size, or a partition count.
+ * there is no unbounded wait. The hash-table constants are not user settings: tests and
+ * measurements set them to force a table variant, a chunk size, a partition count, or worker
+ * directory resets.
  *
  * @param maxThreads the number of workers per task, and the native {@code maxNumThreads} morsel
  *     planning input
@@ -21,23 +22,26 @@ import java.time.Duration;
  * @param joinChunkShift a hash-table entry reference is {@code chunkIndex << joinChunkShift |
  *     localRow}, so a partition holds at most {@code 2^(48 - joinChunkShift)} chunks; a chunk holds
  *     at most {@code min(2^joinChunkShift, 2^20)} rows
- * @param joinPartitionBits a hash table has {@code 2^joinPartitionBits} partitions, chosen by hash
- *     bits 52 and up
+ * @param hashPartitionBits a hash table, of a join or an aggregate, has {@code 2^hashPartitionBits}
+ *     partitions, chosen by hash bits 52 and up
  * @param directJoinDensity the direct-address join table is chosen when its offset range is at most
  *     this many times the build row count
  * @param directJoinEnabled whether a hash join may choose the direct-address table at all
  * @param vectorIdHash whether hash joins take the vector internal-ID hash path; the default is
  *     {@link VectorHashFunctions#VECTOR_ID_HASH_DEFAULT}, the measured policy
+ * @param aggregateDirectorySlots the fixed slot count, a power of two, of each worker's aggregate
+ *     pre-aggregation directory; the worker resets it after inserting half as many entries
  */
 public record ExecutionOptions(
     int maxThreads,
     Duration queryTimeout,
     Duration joinTimeout,
     int joinChunkShift,
-    int joinPartitionBits,
+    int hashPartitionBits,
     int directJoinDensity,
     boolean directJoinEnabled,
-    boolean vectorIdHash) {
+    boolean vectorIdHash,
+    int aggregateDirectorySlots) {
 
   /** Ten minutes: the default execution deadline. */
   public static final Duration DEFAULT_QUERY_TIMEOUT =
@@ -60,10 +64,19 @@ public record ExecutionOptions(
   public static final int MAX_JOIN_CHUNK_SHIFT = 46;
 
   /** Sixteen partitions per hash table (design D3). */
-  public static final int DEFAULT_JOIN_PARTITION_BITS = 4;
+  public static final int DEFAULT_HASH_PARTITION_BITS = 4;
 
   /** At most 256 partitions: the partition field is hash bits 52-59. */
-  public static final int MAX_JOIN_PARTITION_BITS = 8;
+  public static final int MAX_HASH_PARTITION_BITS = 8;
+
+  /** 65536 slots, 512 KiB, per worker aggregate directory (change 43 design D3). */
+  public static final int DEFAULT_AGGREGATE_DIRECTORY_SLOTS = 1 << 16;
+
+  /** The smallest worker aggregate directory; tests use it to force many resets. */
+  public static final int MIN_AGGREGATE_DIRECTORY_SLOTS = 16;
+
+  /** The largest worker aggregate directory: 32 MiB. */
+  public static final int MAX_AGGREGATE_DIRECTORY_SLOTS = 1 << 22;
 
   /** The direct-address table may cover at most four offsets per build row (design D2). */
   public static final int DEFAULT_DIRECT_JOIN_DENSITY = 4;
@@ -87,27 +100,39 @@ public record ExecutionOptions(
               + "]: "
               + joinChunkShift);
     }
-    if (joinPartitionBits < 0 || joinPartitionBits > MAX_JOIN_PARTITION_BITS) {
+    if (hashPartitionBits < 0 || hashPartitionBits > MAX_HASH_PARTITION_BITS) {
       throw new IllegalArgumentException(
-          "joinPartitionBits outside [0, " + MAX_JOIN_PARTITION_BITS + "]: " + joinPartitionBits);
+          "hashPartitionBits outside [0, " + MAX_HASH_PARTITION_BITS + "]: " + hashPartitionBits);
     }
     if (directJoinDensity < 1) {
       throw new IllegalArgumentException(
           "directJoinDensity must be positive: " + directJoinDensity);
     }
+    if (aggregateDirectorySlots < MIN_AGGREGATE_DIRECTORY_SLOTS
+        || aggregateDirectorySlots > MAX_AGGREGATE_DIRECTORY_SLOTS
+        || Integer.bitCount(aggregateDirectorySlots) != 1) {
+      throw new IllegalArgumentException(
+          "aggregateDirectorySlots is not a power of two in ["
+              + MIN_AGGREGATE_DIRECTORY_SLOTS
+              + ", "
+              + MAX_AGGREGATE_DIRECTORY_SLOTS
+              + "]: "
+              + aggregateDirectorySlots);
+    }
   }
 
-  /** The given limits with the default join constants. */
+  /** The given limits with the default hash-table constants. */
   public ExecutionOptions(int maxThreads, Duration queryTimeout, Duration joinTimeout) {
     this(
         maxThreads,
         queryTimeout,
         joinTimeout,
         DEFAULT_JOIN_CHUNK_SHIFT,
-        DEFAULT_JOIN_PARTITION_BITS,
+        DEFAULT_HASH_PARTITION_BITS,
         DEFAULT_DIRECT_JOIN_DENSITY,
         true,
-        VectorHashFunctions.VECTOR_ID_HASH_DEFAULT);
+        VectorHashFunctions.VECTOR_ID_HASH_DEFAULT,
+        DEFAULT_AGGREGATE_DIRECTORY_SLOTS);
   }
 
   /** The defaults: available processors, ten minutes, and thirty seconds. */
@@ -127,10 +152,11 @@ public record ExecutionOptions(
         queryTimeout,
         joinTimeout,
         joinChunkShift,
-        joinPartitionBits,
+        hashPartitionBits,
         directJoinDensity,
         enabled,
-        vectorIdHash);
+        vectorIdHash,
+        aggregateDirectorySlots);
   }
 
   /** These options with hash-table entry references of {@code chunkIndex << shift | localRow}. */
@@ -140,14 +166,15 @@ public record ExecutionOptions(
         queryTimeout,
         joinTimeout,
         shift,
-        joinPartitionBits,
+        hashPartitionBits,
         directJoinDensity,
         directJoinEnabled,
-        vectorIdHash);
+        vectorIdHash,
+        aggregateDirectorySlots);
   }
 
   /** These options with {@code 2^bits} hash-table partitions. */
-  public ExecutionOptions withJoinPartitionBits(int bits) {
+  public ExecutionOptions withHashPartitionBits(int bits) {
     return new ExecutionOptions(
         maxThreads,
         queryTimeout,
@@ -156,7 +183,8 @@ public record ExecutionOptions(
         bits,
         directJoinDensity,
         directJoinEnabled,
-        vectorIdHash);
+        vectorIdHash,
+        aggregateDirectorySlots);
   }
 
   /** These options with the vector internal-ID hash path on or off. */
@@ -166,9 +194,24 @@ public record ExecutionOptions(
         queryTimeout,
         joinTimeout,
         joinChunkShift,
-        joinPartitionBits,
+        hashPartitionBits,
         directJoinDensity,
         directJoinEnabled,
-        enabled);
+        enabled,
+        aggregateDirectorySlots);
+  }
+
+  /** These options with worker aggregate directories of {@code slots} slots. */
+  public ExecutionOptions withAggregateDirectorySlots(int slots) {
+    return new ExecutionOptions(
+        maxThreads,
+        queryTimeout,
+        joinTimeout,
+        joinChunkShift,
+        hashPartitionBits,
+        directJoinDensity,
+        directJoinEnabled,
+        vectorIdHash,
+        slots);
   }
 }

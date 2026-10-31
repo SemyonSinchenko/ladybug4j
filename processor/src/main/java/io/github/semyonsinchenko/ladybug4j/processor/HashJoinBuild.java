@@ -136,6 +136,7 @@ final class HashJoinBuild implements PhysicalOperator {
         payloadLayouts,
         listLayouts,
         0,
+        false,
         HashTable.NullKeys.SKIP,
         uniqueKeys,
         rowLimit);

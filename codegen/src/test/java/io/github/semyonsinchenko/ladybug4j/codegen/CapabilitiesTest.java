@@ -121,7 +121,7 @@ class CapabilitiesTest {
           };
       case AND, IS_NOT_NULL -> NodeClass.VECTOR_DENSE;
       case CONTAINS, TO_DATE -> NodeClass.SCALAR_LANE;
-      case AGGREGATE, UNIMPLEMENTED -> NodeClass.UNSUPPORTED;
+      case COUNT, SUM, AVG, MIN, MAX, UNIMPLEMENTED -> NodeClass.UNSUPPORTED;
     };
   }
 
@@ -129,7 +129,7 @@ class CapabilitiesTest {
   void everyImplementedKernelClassifiesAsTheDesignTableUnderEveryPolicy() {
     int checked = 0;
     for (KernelDescriptor kernel : KernelDescriptors.all()) {
-      if (kernel.implementation() == ScalarImplementation.AGGREGATE) {
+      if (kernel.implementation().isAggregate()) {
         continue;
       }
       for (SpeciesPolicy policy : POLICIES) {
@@ -156,7 +156,7 @@ class CapabilitiesTest {
   @Test
   void aCallOverOnlyFlatInputsRunsOncePerBatch() {
     for (KernelDescriptor kernel : KernelDescriptors.all()) {
-      if (kernel.implementation() == ScalarImplementation.AGGREGATE) {
+      if (kernel.implementation().isAggregate()) {
         continue;
       }
       StageIR ir = callOver(kernel, true, false);

@@ -241,7 +241,8 @@ class ClientSessionTest {
       fails("LBJ-main-client-parameters", () -> session.prepare("not cypher", 8));
       fails(ClientErrorCodes.BINDER, () -> session.prepare("MATCH (x:Nope) RETURN x", 0));
       fails(
-          "LBJ-processor-aggregate", () -> session.prepare("MATCH (p:Person) RETURN count(*)", 0));
+          "LBJ-processor-order-by",
+          () -> session.prepare("MATCH (p:Person) RETURN p.ID ORDER BY p.ID", 0));
 
       assertEquals(1, session.openHandleCount(), "failed prepares leave no table entry");
       long second = session.prepare(FILTER_QUERY, 0);

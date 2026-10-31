@@ -97,11 +97,6 @@ class ProposalPlaceholderAuditTest {
         "LBJ-processor-cross-product",
         () -> io.github.semyonsinchenko.ladybug4j.processor.CrossProduct.reject("audit")),
     new Row(
-        "aggregates (stage 22)",
-        "processor",
-        "LBJ-processor-aggregate",
-        () -> io.github.semyonsinchenko.ladybug4j.processor.Aggregate.reject("audit")),
-    new Row(
         "distinct (stage 22)",
         "processor",
         "LBJ-processor-distinct",

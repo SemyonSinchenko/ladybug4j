@@ -547,6 +547,32 @@
   query: "MATCH (p:Person) RETURN COUNT(p.ID, p.ID)"
   span: "COUNT(p.ID, p.ID)"
 
+# SUM, AVG, MIN, MAX (change 43): native result types, mismatches, and types that are not QUERY.
+- id: sum-int64
+  intent: bound
+  query: "MATCH (p:Person) RETURN SUM(p.ID)"
+- id: aggregate-result-types
+  intent: bound
+  query: "MATCH (p:Person) RETURN SUM(p.ID), AVG(p.ID), MIN(p.birthday), MAX(p.firstName), COUNT(p.ID)"
+- id: aggregate-distinct-forms
+  intent: bound
+  query: "MATCH (p:Person) RETURN SUM(DISTINCT p.ID), AVG(DISTINCT p.ID), MIN(DISTINCT p.gender), MAX(DISTINCT p.birthday)"
+- id: min-max-bool
+  intent: bound
+  query: "MATCH (p:Person) RETURN MIN(p.ID > 1), MAX(p.ID > 1)"
+- id: sum-mismatch-string
+  intent: binder-error
+  query: "MATCH (p:Person) RETURN SUM(p.firstName)"
+  span: "SUM(p.firstName)"
+- id: min-mismatch-node
+  intent: binder-error
+  query: "MATCH (p:Person) RETURN MIN(p)"
+  span: "MIN(p)"
+- id: min-timestamp-unsupported
+  intent: unsupported
+  query: "MATCH (p:Person) RETURN MIN(p.creationDate)"
+  feature: LBJ-binder-unsupported-types
+
 # Aggregates, aliases, implicit grouping, nesting, and aggregates outside RETURN.
 - id: group-implicit-key
   intent: bound
@@ -1011,9 +1037,9 @@
   intent: unsupported
   query: "MATCH (p:Person) RETURN lower(p.firstName)"
   feature: LBJ-function-unsupported-builtin
-- id: unsupported-builtin-sum
+- id: unsupported-builtin-collect
   intent: unsupported
-  query: "MATCH (p:Person) RETURN SUM(p.ID)"
+  query: "MATCH (p:Person) RETURN COLLECT(p.ID)"
   feature: LBJ-function-unsupported-builtin
 - id: unsupported-builtin-label
   intent: unsupported

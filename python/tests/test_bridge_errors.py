@@ -27,8 +27,8 @@ def test_a_syntax_error_is_a_query_error_with_the_client_span(connection):
 
 def test_an_unsupported_clause_is_an_unsupported_feature_error(connection):
     with pytest.raises(ladybug4j.UnsupportedFeatureError) as raised:
-        connection.execute("MATCH (p:Person) RETURN count(*)")
-    assert raised.value.code == "LBJ-processor-aggregate"
+        connection.execute("MATCH (p:Person) RETURN p.ID ORDER BY p.ID")
+    assert raised.value.code == "LBJ-processor-order-by"
 
 
 def test_an_unexpected_java_throwable_is_a_java_error_logged_with_its_trace(jvm):

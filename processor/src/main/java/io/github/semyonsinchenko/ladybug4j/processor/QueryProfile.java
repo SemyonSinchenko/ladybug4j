@@ -96,6 +96,22 @@ public final class QueryProfile {
     MASK_ROWS_FILTERED,
     /** Neighbors a semi mask removed from an extension. */
     MASK_EDGES_FILTERED,
+    /** Factorized tuples an aggregate sink consumed, multiplicity included. */
+    AGGREGATE_INPUT_ROWS,
+    /** Entries an aggregate sink stored: one per group, worker, and directory run. */
+    AGGREGATE_ENTRIES,
+    /** Worker directory resets of an aggregate sink; each closed a run in every partition. */
+    AGGREGATE_RESETS,
+    /** Entries in an aggregate sink's DISTINCT tables. */
+    AGGREGATE_DISTINCT_ENTRIES,
+    /** Native bytes of an aggregate sink's finalized tables, string stores included. */
+    AGGREGATE_STATE_BYTES,
+    /** Out-of-line MIN or MAX string bytes that a later value replaced. */
+    AGGREGATE_STRING_GARBAGE,
+    /** Entries an aggregate result source combined into their group's first entry. */
+    AGGREGATE_MERGED,
+    /** Groups an aggregate result source emitted. */
+    AGGREGATE_GROUPS,
     /**
      * Checkpoint fingerprint validations of the execution: at snapshot acquisition, before each
      * published result batch, and before end-of-stream; under the root collector.

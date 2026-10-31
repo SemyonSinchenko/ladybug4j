@@ -57,21 +57,36 @@ class KernelDescriptorsTest {
   }
 
   @Test
-  void anotherAggregateDoesNotBorrowTheCountDescriptor() {
-    FunctionOverload sum =
-        new FunctionOverload(
-            "SUM",
-            List.of(LogicalTypeId.INT64),
-            LogicalTypeId.INT64,
-            false,
-            NullRule.IGNORE_NULLS,
-            Determinism.DETERMINISTIC,
-            SideEffect.NONE,
-            ErrorBehavior.NEVER,
-            ScalarImplementation.AGGREGATE,
-            VectorCapability.SCALAR_ONLY,
-            FunctionOverload.CODEGEN_ABI_VERSION);
-    assertTrue(KernelDescriptors.forOverload(sum).isEmpty());
+  void eachAggregateResolvesItsOwnDescriptor() {
+    FunctionRegistry registry = FunctionRegistry.builtIn();
+    KernelDescriptor count =
+        KernelDescriptors.forOverload(
+                registry
+                    .lookup("COUNT")
+                    .orElseThrow()
+                    .matchAggregate(List.of(LogicalTypeId.INT64), false))
+            .orElseThrow();
+    KernelDescriptor sum =
+        KernelDescriptors.forOverload(
+                registry
+                    .lookup("SUM")
+                    .orElseThrow()
+                    .matchAggregate(List.of(LogicalTypeId.INT64), false))
+            .orElseThrow();
+    assertEquals(ScalarImplementation.COUNT, count.implementation());
+    assertEquals(PhysicalTypeId.INT64, count.outputType());
+    assertEquals(ScalarImplementation.SUM, sum.implementation());
+    assertEquals(PhysicalTypeId.INT128, sum.outputType());
+    assertEquals(ErrorBehavior.OVERFLOW, sum.errorBehavior());
+    KernelDescriptor minDate =
+        KernelDescriptors.forOverload(
+                registry
+                    .lookup("MIN")
+                    .orElseThrow()
+                    .matchAggregate(List.of(LogicalTypeId.DATE), true))
+            .orElseThrow();
+    assertEquals(List.of(PhysicalTypeId.INT32), minDate.inputTypes());
+    assertEquals(PhysicalTypeId.INT32, minDate.outputType());
   }
 
   /** A semantic change to a kernel must bump its version here, visibly. */
@@ -104,12 +119,19 @@ class KernelDescriptorsTest {
         .append("IS_NOT_NULL[ANY] -> v1\n")
         .append("CONTAINS[STRING, STRING] -> v1\n")
         .append("TO_DATE[STRING] -> v1\n")
-        .append("AGGREGATE[BOOL] -> v1\n")
-        .append("AGGREGATE[INT64] -> v1\n")
-        .append("AGGREGATE[INT32] -> v1\n")
-        .append("AGGREGATE[STRING] -> v1\n")
-        .append("AGGREGATE[INTERNAL_ID] -> v1\n")
-        .append("AGGREGATE[] -> v1\n");
+        .append("COUNT[BOOL] -> v1\n")
+        .append("COUNT[INT64] -> v1\n")
+        .append("COUNT[INT32] -> v1\n")
+        .append("COUNT[STRING] -> v1\n")
+        .append("COUNT[INTERNAL_ID] -> v1\n")
+        .append("COUNT[] -> v1\n")
+        .append("SUM[INT64] -> v1\n")
+        .append("AVG[INT64] -> v1\n");
+    for (String minOrMax : List.of("MIN", "MAX")) {
+      for (String type : List.of("BOOL", "INT64", "INT32", "STRING")) {
+        expected.append(minOrMax).append("[" + type + "] -> v1\n");
+      }
+    }
     assertEquals(expected.toString(), actual.toString());
   }
 }

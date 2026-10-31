@@ -98,7 +98,6 @@ _EXACT: dict[str, type[Ladybug4jError]] = {
     "LBJ-parser-unsupported-statements": UnsupportedFeatureError,
     "LBJ-planner-unsupported-plans": UnsupportedFeatureError,
     "LBJ-processor-accumulate-factorized": UnsupportedFeatureError,
-    "LBJ-processor-aggregate": UnsupportedFeatureError,
     "LBJ-processor-count-rel-table": UnsupportedFeatureError,
     "LBJ-processor-cross-product": UnsupportedFeatureError,
     "LBJ-processor-distinct": UnsupportedFeatureError,

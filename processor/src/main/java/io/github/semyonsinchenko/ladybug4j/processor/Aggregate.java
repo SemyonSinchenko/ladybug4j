@@ -1,23 +1,15 @@
 package io.github.semyonsinchenko.ladybug4j.processor;
 
-import io.github.semyonsinchenko.ladybug4j.common.support.Placeholder;
-import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
-
 /**
- * The located physical contract of an aggregate: native {@code HashAggregate}/{@code
- * SimpleAggregate} with their finalize and scan operators ({@code
- * src/processor/operator/aggregate}). Implemented by stage 22. Until then the mapper rejects a plan
- * containing it with this contract's stable diagnostic, before a snapshot is acquired, a buffer is
- * allocated, or a task is scheduled.
+ * The located physical contract of an aggregate ({@link ProcessorContracts#AGGREGATE}): native
+ * {@code HashAggregate} and {@code SimpleAggregate} with their finalize and scan operators ({@code
+ * src/processor/operator/aggregate}). The mapper builds the package-private {@link HashAggregate}
+ * and {@link HashAggregateScan} for a grouped aggregate and {@link SimpleAggregate} and {@link
+ * SimpleAggregateScan} for an ungrouped one.
  *
- * <p>Lifetime: no instances; mapping-time diagnostic only.
+ * <p>Lifetime: no instances.
  */
 public final class Aggregate {
 
   private Aggregate() {}
-
-  /** The stable unsupported-feature failure, with {@code detail} naming the plan operator. */
-  public static UnsupportedFeatureException reject(String detail) {
-    return Placeholder.fail(ProcessorContracts.AGGREGATE, detail);
-  }
 }

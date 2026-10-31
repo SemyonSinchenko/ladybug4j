@@ -535,6 +535,81 @@ class BinderScenarioTest {
     assertEquals("COUNT(_0_p._ID)", nodeCount.aggregateExpressions().get(0).uniqueName());
   }
 
+  /** Change 43 "Result types and nullability": native result types; only COUNT is non-null. */
+  @Test
+  void sumAvgMinMaxBindWithNativeResultTypesAndNullableResults() {
+    BoundProjectionBody body =
+        projection(
+            bind(
+                "MATCH (p:Person) RETURN SUM(p.ID), AVG(p.ID), MIN(p.birthday), MAX(p.firstName),"
+                    + " COUNT(p.ID)"));
+    List<LogicalTypeId> types = new ArrayList<>();
+    List<Boolean> nullable = new ArrayList<>();
+    for (BoundExpression aggregate : body.aggregateExpressions()) {
+      types.add(aggregate.type().id());
+      nullable.add(aggregate.nullable());
+    }
+    assertEquals(
+        List.of(
+            LogicalTypeId.INT128,
+            LogicalTypeId.DOUBLE,
+            LogicalTypeId.DATE,
+            LogicalTypeId.STRING,
+            LogicalTypeId.INT64),
+        types);
+    assertEquals(List.of(true, true, true, true, false), nullable);
+    AggregateFunctionExpression distinct =
+        (AggregateFunctionExpression)
+            projection(bind("MATCH (p:Person) RETURN MIN(DISTINCT p.ID > 1)"))
+                .aggregateExpressions()
+                .get(0);
+    assertTrue(distinct.distinct());
+    assertEquals(LogicalTypeId.BOOL, distinct.type().id());
+    assertFalse(
+        projection(bind("MATCH (p:Person) RETURN COUNT(*)"))
+            .aggregateExpressions()
+            .get(0)
+            .nullable());
+  }
+
+  /** Change 43 "No native overload": the native argument-mismatch message. */
+  @Test
+  void sumOverStringAndMinOverNodeFailWithTheNativeMismatchMessage() {
+    BinderException sum =
+        assertThrows(BinderException.class, () -> bind("MATCH (p:Person) RETURN SUM(p.firstName)"));
+    assertTrue(
+        sum.getMessage()
+            .startsWith(
+                "Binder exception: Function SUM did not receive correct arguments:\n"
+                    + "Actual:   (STRING)\n"
+                    + "Expected: DISTINCT (INT128) -> INT128\n"),
+        sum.getMessage());
+    BinderException min =
+        assertThrows(BinderException.class, () -> bind("MATCH (p:Person) RETURN MIN(p)"));
+    assertTrue(
+        min.getMessage()
+            .startsWith(
+                "Binder exception: Function MIN did not receive correct arguments:\n"
+                    + "Actual:   (NODE)\n"),
+        min.getMessage());
+  }
+
+  /**
+   * Change 43 "Native overload over a type that is not QUERY": the unsupported-types diagnostic.
+   */
+  @Test
+  void sumAndMinOverATypeThatIsNotQueryFailWithUnsupportedTypes() {
+    for (String query :
+        List.of(
+            "MATCH (p:Person) RETURN MIN(p.creationDate)",
+            "MATCH (p:Person) RETURN MAX(DISTINCT p.creationDate)",
+            "MATCH (p:Person)-[k:knows]->(q:Person) RETURN MIN(k.creationDate)")) {
+      UnsupportedFeatureException failure =
+          assertThrows(UnsupportedFeatureException.class, () -> bind(query), query);
+      assertEquals("LBJ-binder-unsupported-types", failure.diagnosticId(), query);
+    }
+  }
+
   @Test
   void distinctOrderingAndRowCounts() throws IOException {
     BoundProjectionBody q5 = projection(benchmark(5));

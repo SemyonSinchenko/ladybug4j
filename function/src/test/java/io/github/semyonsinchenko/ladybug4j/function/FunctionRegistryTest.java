@@ -28,6 +28,7 @@ class FunctionRegistryTest {
     assertEquals(
         List.of(
             "AND",
+            "AVG",
             "CONTAINS",
             "COUNT",
             "COUNT_STAR",
@@ -38,7 +39,10 @@ class FunctionRegistryTest {
             "IS_NOT_NULL",
             "LESS_THAN",
             "LESS_THAN_EQUALS",
+            "MAX",
+            "MIN",
             "NOT_EQUALS",
+            "SUM",
             "TO_DATE"),
         registry.descriptors().stream().map(FunctionDescriptor::name).toList());
     assertEquals(registry.lookup("contains"), registry.lookup("CONTAINS"));
@@ -65,8 +69,8 @@ class FunctionRegistryTest {
     String fingerprint = HexFormat.of().formatHex(digest.digest());
     assertEquals(
         List.of(
-            "ladybug4j-functions-v0.21.1-stage12-1",
-            "6d4e2a2cb31c15f1addd4a316367645af1b18587089f89a0d725267fb9636a13"),
+            "ladybug4j-functions-v0.21.1-change43-1",
+            "5c45a9265cbb3caa3583ddcb099c61a50ea52d2caa551dafc1b0b0954e09c530"),
         List.of(FunctionRegistry.VERSION, fingerprint),
         "the registry changed: bump FunctionRegistry.VERSION and pin the new fingerprint");
   }
@@ -104,13 +108,68 @@ class FunctionRegistryTest {
     assertEquals(2 * LogicalTypeUtils.ALL_VALID.size(), count.overloads().size());
     FunctionOverload distinctInt64 = count.matchAggregate(List.of(LogicalTypeId.INT64), true);
     assertTrue(distinctInt64.distinct());
-    assertEquals(ScalarImplementation.AGGREGATE, distinctInt64.scalarImplementation());
+    assertEquals(ScalarImplementation.COUNT, distinctInt64.scalarImplementation());
     assertEquals(NullRule.IGNORE_NULLS, distinctInt64.nullRule());
     assertFalse(count.matchAggregate(List.of(LogicalTypeId.TIMESTAMP), false).isImplemented());
     FunctionOverload star =
         registry.lookup("COUNT_STAR").orElseThrow().matchAggregate(List.of(), false);
     assertEquals(LogicalTypeId.INT64, star.returnType());
     assertEquals("() -> INT64", star.signature());
+  }
+
+  /**
+   * Native {@code appendSumOrAvgFuncs} and {@code getMinMaxFunction} order and result types; only
+   * the proposal's argument types are implemented (change 43 design D7).
+   */
+  @Test
+  void sumAvgMinMaxRegisterEveryNativeOverloadAndImplementTheProposalTypes() {
+    FunctionDescriptor sum = registry.lookup("SUM").orElseThrow();
+    assertEquals(FunctionKind.AGGREGATE, sum.kind());
+    assertEquals(26, sum.overloads().size());
+    assertEquals("(INT128) -> INT128", sum.overloads().get(0).signature());
+    assertTrue(sum.overloads().get(0).distinct());
+    FunctionOverload sumInt64 = sum.matchAggregate(List.of(LogicalTypeId.INT64), false);
+    assertEquals(LogicalTypeId.INT128, sumInt64.returnType());
+    assertEquals(ScalarImplementation.SUM, sumInt64.scalarImplementation());
+    assertEquals(ErrorBehavior.OVERFLOW, sumInt64.errorBehavior());
+    assertEquals(
+        LogicalTypeId.UINT128,
+        sum.matchAggregate(List.of(LogicalTypeId.UINT8), false).returnType());
+    assertEquals(
+        LogicalTypeId.DOUBLE, sum.matchAggregate(List.of(LogicalTypeId.FLOAT), true).returnType());
+    assertEquals(
+        LogicalTypeId.INT128, sum.matchAggregate(List.of(LogicalTypeId.SERIAL), true).returnType());
+    assertFalse(sum.matchAggregate(List.of(LogicalTypeId.INT32), false).isImplemented());
+    FunctionDescriptor avg = registry.lookup("AVG").orElseThrow();
+    for (FunctionOverload overload : avg.overloads()) {
+      assertEquals(LogicalTypeId.DOUBLE, overload.returnType(), overload.toString());
+      assertEquals(
+          overload.parameterTypes().equals(List.of(LogicalTypeId.INT64)),
+          overload.isImplemented(),
+          overload.toString());
+    }
+    for (String name : List.of("MIN", "MAX")) {
+      FunctionDescriptor minOrMax = registry.lookup(name).orElseThrow();
+      assertEquals(48, minOrMax.overloads().size());
+      assertEquals("(BOOL) -> BOOL", minOrMax.overloads().get(0).signature());
+      for (FunctionOverload overload : minOrMax.overloads()) {
+        LogicalTypeId type = overload.parameterTypes().getFirst();
+        assertEquals(type, overload.returnType());
+        assertEquals(
+            List.of(
+                    LogicalTypeId.BOOL,
+                    LogicalTypeId.INT64,
+                    LogicalTypeId.DATE,
+                    LogicalTypeId.STRING)
+                .contains(type),
+            overload.isImplemented(),
+            overload.toString());
+        assertEquals(ErrorBehavior.NEVER, overload.errorBehavior());
+      }
+      assertThrows(
+          FunctionMismatchException.class,
+          () -> minOrMax.matchAggregate(List.of(LogicalTypeId.INTERNAL_ID), false));
+    }
   }
 
   @Test

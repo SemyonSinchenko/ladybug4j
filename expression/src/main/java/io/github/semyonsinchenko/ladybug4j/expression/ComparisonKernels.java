@@ -35,7 +35,7 @@ final class ComparisonKernels implements Kernel {
           case LESS_THAN_EQUALS -> 0b011;
           case GREATER_THAN -> 0b100;
           case GREATER_THAN_EQUALS -> 0b110;
-          case UNIMPLEMENTED, AND, IS_NOT_NULL, CONTAINS, TO_DATE, AGGREGATE ->
+          case UNIMPLEMENTED, AND, IS_NOT_NULL, CONTAINS, TO_DATE, COUNT, SUM, AVG, MIN, MAX ->
               throw new IllegalArgumentException(operator + " is not a comparison");
         };
     switch (type) {

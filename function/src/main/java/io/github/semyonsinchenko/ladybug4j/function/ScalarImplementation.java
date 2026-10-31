@@ -26,13 +26,37 @@ public enum ScalarImplementation implements StableCode {
   /** {@code DateParser} string-to-date conversion. */
   TO_DATE(50),
 
-  /** Accumulated by the aggregate operators of later stages; no per-value function. */
-  AGGREGATE(60);
+  // Aggregates: accumulated by the aggregate operators, no per-value function. COUNT covers
+  // COUNT_STAR, which has no parameter.
+  COUNT(60),
+  SUM(61),
+  AVG(62),
+  MIN(63),
+  MAX(64);
 
   private final int stableCode;
 
   ScalarImplementation(int stableCode) {
     this.stableCode = stableCode;
+  }
+
+  /** Whether this is an aggregate's implementation, accumulated by the aggregate operators. */
+  public boolean isAggregate() {
+    return switch (this) {
+      case COUNT, SUM, AVG, MIN, MAX -> true;
+      case UNIMPLEMENTED,
+          EQUALS,
+          NOT_EQUALS,
+          LESS_THAN,
+          LESS_THAN_EQUALS,
+          GREATER_THAN,
+          GREATER_THAN_EQUALS,
+          AND,
+          IS_NOT_NULL,
+          CONTAINS,
+          TO_DATE ->
+          false;
+    };
   }
 
   @Override

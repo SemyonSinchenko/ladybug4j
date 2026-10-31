@@ -74,7 +74,7 @@ public final class Task {
       }
       context.installSharedState(operator.id(), state);
     }
-    int workers = pipeline.workerCount(context.options().maxThreads());
+    int workers = pipeline.workerCount(context.options());
     long wallStart = System.nanoTime();
     List<Future<WorkerOutcome>> futures = new ArrayList<>(workers);
     for (int worker = 0; worker < workers; worker++) {

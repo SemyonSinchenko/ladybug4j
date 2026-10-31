@@ -15,7 +15,7 @@ from ladybug4j import errors
     [
         ("LBJ-client-parser", errors.QueryError),
         ("LBJ-client-binder", errors.QueryError),
-        ("LBJ-processor-aggregate", errors.UnsupportedFeatureError),
+        ("LBJ-processor-order-by", errors.UnsupportedFeatureError),
         ("LBJ-optimizer-pass-unwind-dedup-optimizer", errors.UnsupportedFeatureError),
         ("LBJ-main-client-parameters", errors.UnsupportedFeatureError),
         ("LBJ-processor-execution-cancelled", errors.QueryCancelledError),

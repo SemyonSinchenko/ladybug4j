@@ -1,6 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.processor;
 
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.AggregateFunctionExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.LiteralExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.ScalarFunctionExpression;
@@ -8,10 +9,13 @@ import io.github.semyonsinchenko.ladybug4j.binder.BoundStatementResult;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundValue;
 import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.TypeSupport;
 import io.github.semyonsinchenko.ladybug4j.common.support.Placeholder;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
 import io.github.semyonsinchenko.ladybug4j.expression.ExpressionDescription;
+import io.github.semyonsinchenko.ladybug4j.function.aggregate.AggregateFunction;
+import io.github.semyonsinchenko.ladybug4j.function.aggregate.AggregateKind;
 import io.github.semyonsinchenko.ladybug4j.planner.AccumulateType;
 import io.github.semyonsinchenko.ladybug4j.planner.ExtendDirection;
 import io.github.semyonsinchenko.ladybug4j.planner.FactorizationGroup;
@@ -35,6 +39,7 @@ import io.github.semyonsinchenko.ladybug4j.storage.RelDirection;
 import io.github.semyonsinchenko.ladybug4j.storage.RelGroup;
 import io.github.semyonsinchenko.ladybug4j.storage.RelTable;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
@@ -126,8 +131,7 @@ public final class PhysicalMapper {
       case LogicalOperator.Intersect intersect ->
           throw Intersect.reject("INTERSECT on " + intersect.intersectNodeId().render());
       case LogicalOperator.CrossProduct ignored -> throw CrossProduct.reject("CROSS_PRODUCT");
-      case LogicalOperator.Aggregate aggregate ->
-          throw Aggregate.reject("AGGREGATE " + aggregate.printExpressions());
+      case LogicalOperator.Aggregate aggregate -> requireAggregate(aggregate);
       case LogicalOperator.Distinct distinct ->
           throw Distinct.reject("DISTINCT " + distinct.printExpressions());
       case LogicalOperator.OrderBy orderBy ->
@@ -181,6 +185,30 @@ public final class PhysicalMapper {
       if (!VectorLayouts.of(payload.type().id()).isSupported()) {
         throw HashJoin.reject(
             "HASH_JOIN payload " + payload.render() + " of type " + payload.type().id());
+      }
+    }
+  }
+
+  /**
+   * Checks what binding and planning already guarantee for an aggregate: implemented functions over
+   * implemented argument types, and keys a hash table can hold.
+   */
+  private static void requireAggregate(LogicalOperator.Aggregate aggregate) {
+    for (AggregateFunctionExpression function : aggregate.aggregates()) {
+      try {
+        AggregateKind kind = AggregateKind.of(function.overload());
+        LogicalTypeId argument =
+            function.children().isEmpty() ? null : function.children().getFirst().type().id();
+        new AggregateFunction(kind, argument == null ? null : argument.physicalType(), 0);
+      } catch (IllegalArgumentException unimplemented) {
+        throw new PlannerInvariantException(
+            "AGGREGATE " + function.render() + ": " + unimplemented.getMessage());
+      }
+    }
+    for (BoundExpression key : aggregate.keys()) {
+      if (key.type().id().support() != TypeSupport.QUERY) {
+        throw new PlannerInvariantException(
+            "AGGREGATE key " + key.render() + " of type " + key.type().id());
       }
     }
   }
@@ -498,10 +526,10 @@ public final class PhysicalMapper {
                 nextId(), child, PipelineLayout.groupsInScope(reducer.schema())));
       }
       case LogicalOperator.Accumulate accumulate -> accumulate(accumulate, layout);
+      case LogicalOperator.Aggregate aggregate -> aggregate(aggregate, layout);
       case LogicalOperator.HashJoin join -> hashJoin(join, layout);
       case LogicalOperator.SemiMasker masker -> semiMasker(masker, layout);
-      case LogicalOperator.Aggregate _,
-          LogicalOperator.Distinct _,
+      case LogicalOperator.Distinct _,
           LogicalOperator.OrderBy _,
           LogicalOperator.Intersect _,
           LogicalOperator.CrossProduct _,
@@ -825,6 +853,123 @@ public final class PhysicalMapper {
             collector,
             first.chunkPosition(),
             PipelineLayout.groupsInScope(accumulate.schema())));
+  }
+
+  /**
+   * Native {@code mapAggregate}: a hash-aggregate sink with keys, a simple-aggregate sink without,
+   * ending a pipeline over the child's own layout, then the matching result scan, which takes the
+   * next ID and starts the current pipeline. Each aggregate's multiplicity chunks are the input's
+   * unflat groups in scope that are neither a key group nor the argument's group, as native {@code
+   * getAggregateInputInfos} computes them; its state columns follow the previous aggregate's.
+   */
+  private PhysicalOperator aggregate(LogicalOperator.Aggregate aggregate, PipelineLayout layout) {
+    Schema input = aggregate.child().schema();
+    PipelineLayout childLayout = new PipelineLayout(input);
+    PhysicalOperator childTop = build(aggregate.child(), childLayout);
+    List<String> keyNames = new ArrayList<>();
+    List<DataPos> keyPositions = new ArrayList<>();
+    List<LogicalTypeId> keyTypes = new ArrayList<>();
+    Set<Integer> keyGroups = new TreeSet<>();
+    for (BoundExpression key : aggregate.keys()) {
+      keyNames.add(key.render());
+      keyPositions.add(childLayout.position(key));
+      keyTypes.add(key.type().id());
+      keyGroups.add(input.groupPos(key));
+    }
+    List<Integer> unflatGroups = new ArrayList<>();
+    for (int group : input.groupsInScope()) {
+      if (!input.group(group).flat() && !keyGroups.contains(group)) {
+        unflatGroups.add(group);
+      }
+    }
+    List<AggregateSpec> specs = new ArrayList<>();
+    int offset = 0;
+    for (AggregateFunctionExpression function : aggregate.aggregates()) {
+      BoundExpression argument =
+          function.children().isEmpty() ? null : function.children().getFirst();
+      DataPos argumentPosition = argument == null ? null : childLayout.position(argument);
+      LogicalTypeId argumentType = argument == null ? null : argument.type().id();
+      AggregateFunction state =
+          new AggregateFunction(
+              AggregateKind.of(function.overload()),
+              argumentType == null ? null : argumentType.physicalType(),
+              offset);
+      offset += state.stateBytes();
+      List<Integer> multiplicity = new ArrayList<>();
+      for (int group : unflatGroups) {
+        if (argumentPosition == null || group != argumentPosition.chunkPosition()) {
+          multiplicity.add(group);
+        }
+      }
+      specs.add(
+          new AggregateSpec(
+              function.render(),
+              state,
+              function.distinct(),
+              argumentType,
+              argumentPosition,
+              multiplicity.stream().mapToInt(Integer::intValue).toArray(),
+              function.type().id()));
+    }
+    int[] inputScope = PipelineLayout.groupsInScope(input);
+    List<BoundExpression> outputs = new ArrayList<>(aggregate.keys());
+    outputs.addAll(aggregate.aggregates());
+    int chunk = layout.position(outputs.getFirst()).chunkPosition();
+    VectorLayout[] bySlot = new VectorLayout[outputs.size()];
+    int[] slots = new int[outputs.size()];
+    for (int i = 0; i < outputs.size(); i++) {
+      DataPos position = layout.position(outputs.get(i));
+      if (position.chunkPosition() != chunk || position.vectorPosition() >= bySlot.length) {
+        throw new PlannerInvariantException(
+            "aggregate output "
+                + outputs.get(i).render()
+                + " is not in the first "
+                + bySlot.length
+                + " slots of chunk "
+                + chunk);
+      }
+      slots[i] = position.vectorPosition();
+      bySlot[slots[i]] = VectorLayouts.of(outputs.get(i).type().id());
+    }
+    // A key repeated in the group shares one slot; the slots in use must still be 0..n-1.
+    int used = 0;
+    while (used < bySlot.length && bySlot[used] != null) {
+      used++;
+    }
+    for (int slot = used; slot < bySlot.length; slot++) {
+      if (bySlot[slot] != null) {
+        throw new PlannerInvariantException("aggregate outputs leave slot " + used + " empty");
+      }
+    }
+    List<VectorLayout> layouts = List.of(bySlot).subList(0, used);
+    int keyCount = aggregate.keys().size();
+    int[] keySlots = Arrays.copyOfRange(slots, 0, keyCount);
+    int[] aggregateSlots = Arrays.copyOfRange(slots, keyCount, slots.length);
+    int[] outputScope = {chunk};
+    int sinkId = nextId();
+    if (aggregate.keys().isEmpty()) {
+      SimpleAggregate sink =
+          register(
+              new SimpleAggregate(sinkId, childTop, specs, childLayout.descriptor(), inputScope));
+      sinkLayouts.put(sink, childLayout);
+      return register(
+          new SimpleAggregateScan(sinkId + 1, sink, chunk, aggregateSlots, layouts, outputScope));
+    }
+    HashAggregate sink =
+        register(
+            new HashAggregate(
+                sinkId,
+                childTop,
+                keyNames,
+                keyPositions,
+                keyTypes,
+                specs,
+                childLayout.descriptor(),
+                inputScope));
+    sinkLayouts.put(sink, childLayout);
+    return register(
+        new HashAggregateScan(
+            sinkId + 1, sink, chunk, keySlots, aggregateSlots, layouts, outputScope));
   }
 
   private ResultCollector collector(

@@ -24,7 +24,7 @@ class HashJoinPartitionTest {
 
   private static ExecutionOptions options(int threads, int partitionBits, boolean direct) {
     return ExecutionOptions.withThreads(threads)
-        .withJoinPartitionBits(partitionBits)
+        .withHashPartitionBits(partitionBits)
         .withDirectJoin(direct);
   }
 

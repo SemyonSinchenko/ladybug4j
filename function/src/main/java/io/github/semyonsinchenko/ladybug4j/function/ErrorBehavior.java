@@ -11,7 +11,10 @@ public enum ErrorBehavior implements StableCode {
   NEVER(10),
 
   /** Evaluation can fail with a native conversion error, as string-to-date parsing does. */
-  CONVERSION(20);
+  CONVERSION(20),
+
+  /** Evaluation can fail with a native overflow error, as an aggregate {@code SUM} does. */
+  OVERFLOW(30);
 
   private final int stableCode;
 

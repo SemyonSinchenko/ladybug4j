@@ -389,6 +389,7 @@ final class HashJoinProbe implements PhysicalOperator {
           }
         }
         case CHAINED -> probed = probeChained(selected, keyView, nullable);
+        case RUNS -> throw new IllegalStateException("a join table is never finalized as runs");
       }
       profile.add(QueryProfile.Metric.PROBE_ROWS, operatorId, probed);
       int matched = 0;
@@ -614,6 +615,7 @@ final class HashJoinProbe implements PhysicalOperator {
             }
             cursor = table.first(probeHash);
           }
+          case RUNS -> throw new IllegalStateException("a join table is never finalized as runs");
         }
       }
     }

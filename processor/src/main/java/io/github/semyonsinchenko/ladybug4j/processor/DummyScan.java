@@ -45,7 +45,7 @@ public final class DummyScan implements PhysicalOperator {
   }
 
   @Override
-  public int maxParallelism() {
+  public int maxParallelism(ExecutionOptions options) {
     return 1;
   }
 

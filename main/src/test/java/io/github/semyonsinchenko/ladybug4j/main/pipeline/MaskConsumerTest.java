@@ -442,7 +442,7 @@ class MaskConsumerTest {
 
   /** One worker and one hash-table partition, whose chunks double from 256 rows up to 2^17. */
   private static ExecutionOptions budgetOptions() {
-    return ExecutionOptions.withThreads(1).withJoinChunkShift(17).withJoinPartitionBits(0);
+    return ExecutionOptions.withThreads(1).withJoinChunkShift(17).withHashPartitionBits(0);
   }
 
   /**

@@ -155,6 +155,13 @@ so the difference cannot be reached.
     chunk size, not from 256 rows.
 - **Afterwards,** a group can appear in several runs of one worker. That is correct, because
   the scan merges per partition (D5).
+- **As implemented,** the reset happens when a miss finds half the directory used, also within a
+  batch, because one batch can bring more new keys than half of a small directory (16 slots, 2048
+  rows). Lookups that hit keep working until then, so a key repeated right after the limit is
+  reached still finds its entry. Misses of one batch are inserted as pending entries that later
+  tuples of the batch can match, then appended in partition order. After a seal the next chunk
+  keeps the sealed chunk's capacity, and doubling resumes when a chunk fills, so a reset never
+  allocates a larger chunk for a run that may hold a few entries.
 
 `aggregateDirectorySlots` is a new `ExecutionOptions` test and measurement constant, range
 `[16, 2^22]`, default `2^16` (512 KiB per worker). `joinPartitionBits` is renamed to
@@ -208,6 +215,10 @@ and skipped at merge.
   `SimpleAggregateScan` emits exactly one row.
 - *Alternative:* merging on the coordinator in `finalizeState`. Rejected, because it is
   serial, and it would be a second merge path for change 49 to adapt.
+- **As implemented,** `PhysicalOperator.maxParallelism` takes the `ExecutionOptions`, because the
+  scan's bound, the partition count, is an execution option. A `DISTINCT` table's entries carry
+  their group hash as an `INT64` payload, so the merge finds the group's representative by hash and
+  key prefix.
 - *Trade-off:* ungrouped `COUNT(DISTINCT)` (LDBC q12–q16, q18) still merges serially. It is
   partition-wise, so change 49 can spill it, and it is parallelizable later without a format
   change.
@@ -241,6 +252,11 @@ flattens their argument group when it differs from the key group.
   the rest with `LBJ-binder-unsupported-types`.
 - An `INT128` (SUM) or `DOUBLE` (AVG) result used as an input fails through change 42.1's
   gate or the existing non-`QUERY` checks.
+- **As implemented,** `ScalarImplementation.AGGREGATE` splits into `COUNT` (code 60, also
+  `COUNT_STAR`), `SUM`, `AVG`, `MIN`, and `MAX` (61-64), so each aggregate overload resolves its
+  own kernel descriptor, and `ErrorBehavior` gains `OVERFLOW` for `SUM`. The registry version
+  becomes `ladybug4j-functions-v0.21.1-change43-1`. The binder corpus entry that expected `SUM`
+  to be an unsupported built-in now expects it to bind; `COLLECT` takes its place.
 
 ### D8. Native AVG finalization
 
@@ -335,6 +351,23 @@ intersect.
   grouped `COUNT(*)` query, run with the change-27 `smoke` preset and the GC profiler. Its
   time/op and B/op, with machine and scope, are recorded in a "Measurements" section of this
   `design.md` at the end of implementation. It is a smoke result, not a benchmark conclusion.
+
+## Measurements
+
+Smoke run, not a benchmark conclusion (task 7.2): `timeout 900s ./gradlew jmh -Ppreset=smoke
+-Pinclude='AggregateBenchmark' --no-daemon` on 2026-10-30, in the development container on a
+laptop: Intel Core i5-1335U (12 hardware threads), 38 GiB RAM, Linux 7.2.11, Temurin JDK 25.0.4.1.
+Scope: one whole single-worker execution per operation on `benchmark-small-db` (250 persons), 3
+measured iterations after warm-up, GC profiler; the error bars are wide, as three iterations give.
+
+| Case | Query | Time/op | B/op |
+|---|---|---|---|
+| `q12` | LDBC q12: ungrouped `COUNT(DISTINCT c.ID)` over two joins | 700 µs ± 2001 | 581 799 ± 16 689 |
+| `groupedCount` | `MATCH (p:Person) RETURN p.gender, COUNT(*)` | 542 µs ± 1221 | 353 569 ± 8 694 |
+
+The heap bytes per operation are per-query setup (operator instances, worker contexts, result
+batches, and the plan-sized shells), not per row: the allocation-budget tests of task 5.3 bound
+the per-batch heap of the sink and the scan.
 
 ## Risks / Trade-offs
 
