@@ -2,12 +2,12 @@
 
 ## Purpose
 
-Evaluates bound scalar expressions over selected `ValueVector` batches with native `v0.21.1` semantics. It is the semantic oracle and complete fallback for physical operators and generated stages, and it is checked against an independent row reference evaluator and native fixtures.
+Evaluates bound scalar expressions over selected `ValueVector` batches with native `v0.22.1` semantics. It is the semantic oracle and complete fallback for physical operators and generated stages, and it is checked against an independent row reference evaluator and native fixtures.
 
 ## Requirements
 
 ### Requirement: Native evaluator families
-Expression evaluation SHALL be organized by the native `v0.21.1` evaluator families: literal, reference, function, case, path, node/rel pattern, lambda parameter, and list lambda. Literal, reference, and function evaluators are implemented. Every other family SHALL exist as a placeholder that fails with a stable unsupported-feature diagnostic when an evaluator is created, before any buffer is allocated.
+Expression evaluation SHALL be organized by the native `v0.22.1` evaluator families: literal, reference, function, case, path, node/rel pattern, lambda parameter, and list lambda. Literal, reference, and function evaluators are implemented. Every other family SHALL exist as a placeholder that fails with a stable unsupported-feature diagnostic when an evaluator is created, before any buffer is allocated.
 
 #### Scenario: Implemented families evaluate
 - **WHEN** an expression tree of literals, column references, and implemented functions is evaluated
@@ -44,7 +44,7 @@ An evaluator description SHALL be immutable and shareable across workers. Each w
 - **THEN** every buffer it owned is released once, and the scope reports no leaked lease
 
 ### Requirement: Implemented scalar functions
-Vector evaluation SHALL implement every overload with a scalar implementation: the six comparisons over `BOOL`, `INT64`, `DATE`, `STRING`, and `INTERNAL_ID`; three-valued `AND`; `IS NOT NULL`; `CONTAINS`; and string-to-date conversion. Results SHALL equal native `v0.21.1` results for the same values.
+Vector evaluation SHALL implement every overload with a scalar implementation: the six comparisons over `BOOL`, `INT64`, `DATE`, `STRING`, and `INTERNAL_ID`; three-valued `AND`; `IS NOT NULL`; `CONTAINS`; and string-to-date conversion. Results SHALL equal native `v0.22.1` results for the same values.
 
 #### Scenario: Native fixture equivalence
 - **WHEN** each implemented function is evaluated over the native expression fixture values
@@ -141,7 +141,7 @@ Children SHALL be evaluated left to right before their parent, over the parent's
 - **THEN** the error reports the value at the lowest selected position, and the same error is reported for every selection form
 
 ### Requirement: Error messages and context
-An evaluation error SHALL carry the native `v0.21.1` message text, unchanged. It SHALL also expose the failing expression's source span and rendered text, and the failing row position, as structured fields. Building the message and context MUST happen only on the failure path.
+An evaluation error SHALL carry the native `v0.22.1` message text, unchanged. It SHALL also expose the failing expression's source span and rendered text, and the failing row position, as structured fields. Building the message and context MUST happen only on the failure path.
 
 #### Scenario: Conversion error
 - **WHEN** string-to-date conversion fails on `"1990-13-01"`
@@ -185,7 +185,7 @@ Count inputs SHALL be computed over a batch's selected rows times a caller-suppl
 - **THEN** the computation fails with a deterministic overflow error
 
 ### Requirement: Aggregate inputs: key hashing
-Key hashes SHALL use the native `v0.21.1` hash functions for `BOOL`, `INT64`, `DATE`, `STRING`, and `INTERNAL_ID`, selected by the key's physical type. A key of any other physical type MUST be rejected, even when its layout has the same width as a supported type. A null key hashes to the native null hash. Hashes of several keys SHALL combine left to right with the native combine function.
+Key hashes SHALL use the native `v0.22.1` hash functions for `BOOL`, `INT64`, `DATE`, `STRING`, and `INTERNAL_ID`, selected by the key's physical type. A key of any other physical type MUST be rejected, even when its layout has the same width as a supported type. A null key hashes to the native null hash. Hashes of several keys SHALL combine left to right with the native combine function.
 
 #### Scenario: Native hash values
 - **WHEN** keys of each supported type, including null, negative integers, and strings of one to 25 bytes, are hashed

@@ -25,7 +25,7 @@ any revision other than the pinned tag commit.
 Or through Gradle: `./gradlew :benchmark:buildNative`, then
 `./gradlew :benchmark:generateFixtures`, `./gradlew :benchmark:compatibilityFixtures`.
 
-The generator rewrites `fixtures/data/` and `manifest.json`. Ladybug v0.21.1
+The generator rewrites `fixtures/data/` and `manifest.json`. Ladybug v0.22.1
 embeds a random database UUID and derived checksums, so raw bytes are not
 identical across generations. Commit regenerated artifacts together; the
 manifest checksum-pins every database and WAL file and records the reason for

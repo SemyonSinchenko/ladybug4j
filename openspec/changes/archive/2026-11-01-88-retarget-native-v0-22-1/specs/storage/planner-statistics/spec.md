@@ -3,7 +3,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: Node-table statistics
-The system SHALL report each node table's cardinality from its persisted native table statistics. It SHALL report a per-column distinct-value estimate from the persisted HyperLogLog registers, computed exactly as native `HyperLogLog` estimates it. A column without a persisted HyperLogLog SHALL report no estimate; in the optimizer statistics its distinct-value entry is empty and marked `HEURISTIC`. It SHALL also report each column's persisted minimum and maximum, or no range when none is persisted.
+The system SHALL report each node table's cardinality from its persisted native table statistics. It SHALL report a per-column distinct-value estimate from the persisted HyperLogLog registers, computed exactly as native `HyperLogLog` estimates it. A column without a persisted HyperLogLog SHALL report no estimate; its optimizer statistics entry is empty and marked `HEURISTIC`. It SHALL also report each column's persisted minimum and maximum, or no range when none is persisted.
 
 #### Scenario: Cardinality matches the fixture
 - **WHEN** statistics are read for every node table of the benchmark fixture database

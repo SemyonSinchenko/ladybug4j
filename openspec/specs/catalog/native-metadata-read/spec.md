@@ -2,27 +2,12 @@
 
 ## Purpose
 
-Defines read-only decoding of Ladybug v0.21.1 (storage-version-47) catalog and
+Defines read-only decoding of Ladybug v0.22.1 (storage-version-49) catalog and
 storage-manager metadata needed to locate a database's node tables,
 properties, relationships, and indexes, without implying DDL mutation, catalog
 transactions, recovery, or any column-payload reading.
 
 ## Requirements
-
-### Requirement: Pinned catalog and metadata scope
-The system SHALL decode only the catalog and metadata sections of a validated normal non-`DESER_DEBUG`, little-endian LP64 Ladybug v0.21.1 storage-version-47 database. It MUST reject other storage versions, pending WAL or shadow artifacts, and non-conforming geometry before exposing decoded content.
-
-#### Scenario: Version-47 catalog is decoded
-- **WHEN** the catalog reader opens the catalog page range of a valid v0.21.1 fixture database
-- **THEN** it reports the decoded catalog and storage metadata with the prerequisite F0 validation passed
-
-#### Scenario: Wrong storage version is rejected
-- **WHEN** the declared storage version is not 47
-- **THEN** the reader fails with a deterministic unsupported-format diagnostic and exposes no catalog content
-
-#### Scenario: Pending artifacts block catalog inspection
-- **WHEN** an active WAL, frozen WAL, or shadow artifact is present beside the database
-- **THEN** catalog inspection refuses without mutation, consistent with the W0 open-refusal contract
 
 ### Requirement: Catalog set framing
 The system SHALL decode the catalog section as exactly ten consecutive catalog sets in the native order (tables, sequences, functions, types, indexes, macros, internal tables, internal sequences, internal functions, graphs), each set being a next-OID value, a bounded entry count, and exactly that many entries. Set counts, OIDs, and the internal-set OID boundary MUST be validated with checked arithmetic, and every truncated read MUST fail at the range boundary; bytes after the decoded section end are unverified page tail (native page recycling), never interpreted.
@@ -43,14 +28,14 @@ The system SHALL decode the catalog section as exactly ten consecutive catalog s
   count drives a read past the range end
 
 ### Requirement: Entry-kind dispatch on native tags
-The system SHALL dispatch entries on the version-47 native one-byte entry-type tag using a fixture-established mapping to entry kinds. Unknown tags, tags native code can write only as unreachable dummies, and tags for kinds the native catalog never serializes MUST fail deterministically.
+The system SHALL dispatch entries on the version-49 native one-byte entry-type tag using a fixture-established mapping to entry kinds. Unknown tags, tags native code can write only as unreachable dummies, and tags for kinds the native catalog never serializes MUST fail deterministically.
 
 #### Scenario: Every on-disk entry kind is recognized
 - **WHEN** fixtures contain node-table, rel-group, macro, sequence, type, index, and graph entries
 - **THEN** each entry is dispatched to its kind decoder and reported with its native tag
 
 #### Scenario: Unknown tag is rejected
-- **WHEN** an entry header carries a tag not defined by version 47
+- **WHEN** an entry header carries a tag not defined by version 49
 - **THEN** decoding fails with a deterministic diagnostic naming the byte offset and tag value
 
 #### Scenario: Never-serialized kind is rejected
@@ -58,7 +43,7 @@ The system SHALL dispatch entries on the version-47 native one-byte entry-type t
 - **THEN** decoding fails with a deterministic invalid-format diagnostic instead of guessing a payload layout
 
 ### Requirement: Node-table entry metadata
-The system SHALL decode node-table entries with their name, OID, comment, property collection (next column and property IDs, ordered property definitions with names and logical types, and property-to-column ID mapping), primary key name, storage format, and the version-47 table-level fields including partitioning and partition-child references. Property identifiers MUST be in-range (native checkpoint vacuum drops dropped properties and leaves ID holes, which decode preserves); column identifiers MUST be dense and in-range over the table-kind-aware range (node tables `[0, n)`, relationship tables `[1, n]` where column 0 is the implicit neighbor-ID column); property names MUST be duplicate-free under native case-insensitive comparison.
+The system SHALL decode node-table entries with their name, OID, comment, property collection (next column and property IDs, ordered property definitions with names and logical types, and property-to-column ID mapping), primary key name, storage format, and the version-49 table-level fields including partitioning, partition-child references, and the partition child's copy of its parent's encoded LIST key. The storage format code SHALL be one of the native `StorageFormat` codes of `v0.22.1` (`NONE` 0, `ICEBUG_DISK` 1, `LANCE` 2); any other code MUST fail deterministically. Property identifiers MUST be in-range (native checkpoint vacuum drops dropped properties and leaves ID holes, which decode preserves); column identifiers MUST be dense and in-range over the table-kind-aware range (node tables `[0, n)`, relationship tables `[1, n]` where column 0 is the implicit neighbor-ID column); property names MUST be duplicate-free under native case-insensitive comparison.
 
 #### Scenario: LDBC node table is decoded
 - **WHEN** a fixture node-table entry for a benchmark table is decoded
@@ -72,6 +57,14 @@ The system SHALL decode node-table entries with their name, OID, comment, proper
 - **WHEN** an entry uses a partitioning method outside the benchmark schema
 - **THEN** the entry is consumed with its exact frame and reported with explicit unsupported status instead of emulating partition semantics
 
+#### Scenario: Partition child carries its list key
+- **WHEN** a version-49 fixture contains a LIST-partitioned parent table with keyed and unkeyed child tables
+- **THEN** each child entry is consumed with its parent table ID, partition index, and encoded LIST key, the key bytes equal the parent's key-to-child map entry for that child, and an unkeyed child reports an empty key
+
+#### Scenario: Externally stored table is reported unsupported
+- **WHEN** a node-table or relationship-group entry declares storage format `ICEBUG_DISK` or `LANCE`
+- **THEN** the entry is decoded with its storage string and format and reported with explicit unsupported status, and a scan of it fails with the stable unsupported diagnostic before any external file is opened
+
 ### Requirement: Property default-expression frames
 The system SHALL consume or preserve as bounded unevaluated metadata the default-expression frame embedded in every property definition (a recursive parsed-expression grammar whose literal payload is a typed value frame), keeping decoding aligned with the following fields.
 
@@ -80,7 +73,7 @@ The system SHALL consume or preserve as bounded unevaluated metadata the default
 - **THEN** decoding consumes or bounds the frame without evaluating it and continues aligned with the following fields
 
 ### Requirement: Relationship-group entry metadata
-The system SHALL decode relationship-group entries with both endpoint multiplicities, storage direction, storage string, storage format, inner relationship-table infos (node-table pair, relationship OID, per-info multiplicities present since storage version 42), and the version-47 CSR sort direction and change epoch. Both storage directions MUST be representable, and each referenced node-table ID MUST resolve within the same catalog snapshot.
+The system SHALL decode relationship-group entries with both endpoint multiplicities, storage direction, storage string, storage format, inner relationship-table infos (node-table pair, relationship OID, per-info multiplicities present since storage version 42), and the version-49 CSR sort direction and change epoch. Both storage directions MUST be representable, and each referenced node-table ID MUST resolve within the same catalog snapshot.
 
 #### Scenario: Relationship group with both directions is decoded
 - **WHEN** a fixture relationship group covers a pair of node tables
@@ -91,7 +84,7 @@ The system SHALL decode relationship-group entries with both endpoint multiplici
 - **THEN** validation fails with a deterministic reference diagnostic before snapshot publication
 
 ### Requirement: Benchmark logical type decoding
-The system SHALL decode the version-47 logical-type frame (logical type ID, physical type, type category, and extra type information) for the baseline types `INT64`, `STRING`, and `DATE` as concrete metadata-only types, and `TIMESTAMP` as a parsed frame with explicit value-unsupported status. A physical type that contradicts its logical type MUST fail deterministically.
+The system SHALL decode the version-49 logical-type frame (logical type ID, physical type, type category, and extra type information) for the baseline types `INT64`, `STRING`, and `DATE` as concrete metadata-only types, and `TIMESTAMP` as a parsed frame with explicit value-unsupported status. A physical type that contradicts its logical type MUST fail deterministically.
 
 #### Scenario: Benchmark types are identified
 - **WHEN** fixture entries declare `INT64`, `STRING`, `DATE`, and `TIMESTAMP` properties
@@ -113,7 +106,7 @@ The system SHALL decode index entries with their index type name, target table I
 - **THEN** the snapshot reports an empty index set rather than an error or a placeholder entry
 
 ### Requirement: On-disk entry-kind coverage
-The system SHALL consume the exact frame of every entry kind version 47 can persist, so decoding always advances by whole entries. Kinds whose semantics are not yet implemented SHALL be decoded at frame level, published as entries with explicit support status, and MUST NOT claim implemented semantics.
+The system SHALL consume the exact frame of every entry kind version 49 can persist, so decoding always advances by whole entries. Kinds whose semantics are not yet implemented SHALL be decoded at frame level, published as entries with explicit support status, and MUST NOT claim implemented semantics.
 
 #### Scenario: Sequence and graph entries are consumed
 - **WHEN** a fixture catalog contains sequence and graph entries beside the benchmark tables
@@ -186,14 +179,14 @@ The system SHALL expose decoded catalog and storage metadata through determinist
 - **THEN** the report names the field, its support status, and its bounded location instead of omitting it
 
 ### Requirement: Native-oracle comparison
-The decoded catalog SHALL be compared against captured native schema output (`show_tables` and schema declarations) of the fixture database produced by the pinned Ladybug v0.21.1 oracle. Table names, counts, kinds, property types, primary keys, relationship directions and multiplicities, and index declarations MUST agree.
+The decoded catalog SHALL be compared against captured native schema output (`show_tables` and schema declarations) of the fixture database produced by the pinned Ladybug v0.22.1 oracle. Table names, counts, kinds, property types, primary keys, relationship directions and multiplicities, and index declarations MUST agree.
 
 #### Scenario: Catalog agrees with native output
 - **WHEN** the fixture database catalog is decoded and compared with captured native `show_tables` output
 - **THEN** every table, property, direction, and index declaration matches the native result exactly
 
 ### Requirement: Catalog fixture provenance and coverage
-The fixture manifest SHALL record the Ladybug v0.21.1 oracle provenance (released asset URL and SHA-256), platform, storage version, generator command, expected schema facts, and hashes. Fixtures SHALL cover the complete benchmark schema, every on-disk entry kind, each supported logical type, indexes present and absent, both relationship directions (the two per-direction CSR collections of each stored relationship table), corrupt references, unknown entry tags, and page-spanning metadata.
+The fixture manifest SHALL record the Ladybug v0.22.1 oracle provenance (released asset URL and SHA-256), platform, storage version, generator command, expected schema facts, and hashes. Fixtures SHALL cover the complete benchmark schema, every on-disk entry kind, each supported logical type, indexes present and absent, both relationship directions (the two per-direction CSR collections of each stored relationship table), corrupt references, unknown entry tags, and page-spanning metadata.
 
 #### Scenario: Fixture manifest is verified
 - **WHEN** catalog compatibility tests run
@@ -204,7 +197,7 @@ The fixture manifest SHALL record the Ladybug v0.21.1 oracle provenance (release
 - **THEN** fixture verification fails before the catalog read capability is advertised
 
 ### Requirement: Parameterized type frames decode
-The system SHALL decode the version-47 extra type information of `DECIMAL`, `LIST`, `ARRAY`, `STRUCT`, `MAP`, and `UNION` type frames, recursively, into parameterized logical types. Every declared length, count, and nesting level MUST be bounded by the remaining frame bytes and by a fixed nesting depth before it is acted on. User-defined and extension type frames MUST still fail deterministically, reporting the entry name and bounded byte range.
+The system SHALL decode the version-49 extra type information of `DECIMAL`, `LIST`, `ARRAY`, `STRUCT`, `MAP`, and `UNION` type frames, recursively, into parameterized logical types. Every declared length, count, and nesting level MUST be bounded by the remaining frame bytes and by a fixed nesting depth before it is acted on. User-defined and extension type frames MUST still fail deterministically, reporting the entry name and bounded byte range.
 
 #### Scenario: Bounded scalar extra info is decoded
 - **WHEN** a property declares `DECIMAL(18, 3)`
@@ -223,7 +216,7 @@ The system SHALL decode the version-47 extra type information of `DECIMAL`, `LIS
 - **THEN** decoding fails with the stable extension-type diagnostic including the entry and bounded byte range
 
 ### Requirement: Parameterized type declaration fixture
-A compatibility fixture written by native `v0.21.1` SHALL declare node properties of type `DECIMAL`, `LIST`, `ARRAY`, `STRUCT`, `MAP`, `UNION`, and at least one doubly nested type. Its manifest SHALL record each property's native type name as the oracle reports it.
+A compatibility fixture written by native `v0.22.1` SHALL declare node properties of type `DECIMAL`, `LIST`, `ARRAY`, `STRUCT`, `MAP`, `UNION`, and at least one doubly nested type. Its manifest SHALL record each property's native type name as the oracle reports it.
 
 #### Scenario: Declarations match the oracle
 - **WHEN** the catalog of the parameterized-type fixture is decoded
@@ -232,3 +225,18 @@ A compatibility fixture written by native `v0.21.1` SHALL declare node propertie
 #### Scenario: Columns stay unsupported for scanning
 - **WHEN** a scan of one of the fixture's parameterized-type columns is requested
 - **THEN** it fails with the existing stable unsupported diagnostic for that type, before any page of the column is read
+
+### Requirement: Version-49 catalog and metadata scope
+The system SHALL decode only the catalog and metadata sections of a validated normal non-`DESER_DEBUG`, little-endian LP64 Ladybug v0.22.1 storage-version-49 database. It MUST reject other storage versions, pending WAL or shadow artifacts, and non-conforming geometry before exposing decoded content.
+
+#### Scenario: Version-49 catalog is decoded
+- **WHEN** the catalog reader opens the catalog page range of a valid v0.22.1 fixture database
+- **THEN** it reports the decoded catalog and storage metadata with the prerequisite F0 validation passed
+
+#### Scenario: Wrong storage version is rejected
+- **WHEN** the declared storage version is not 49, including the older versions 47 and 48
+- **THEN** the reader fails with a deterministic unsupported-format diagnostic and exposes no catalog content
+
+#### Scenario: Pending artifacts block catalog inspection
+- **WHEN** an active WAL, frozen WAL, or shadow artifact is present beside the database
+- **THEN** catalog inspection refuses without mutation, consistent with the W0 open-refusal contract

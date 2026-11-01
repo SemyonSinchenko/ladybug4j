@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Executes Cypher `ORDER BY`, with and without `SKIP` and `LIMIT`, as a native-shaped full sort or a bounded top-k. It has native `v0.21.1` key ordering, an explicit tie contract, and Arrow-shaped state that change 50 can spill without redesign.
+Executes Cypher `ORDER BY`, with and without `SKIP` and `LIMIT`, as a native-shaped full sort or a bounded top-k. It has native `v0.22.1` key ordering, an explicit tie contract, and Arrow-shaped state that change 50 can spill without redesign.
 
 ## Requirements
 
@@ -22,7 +22,7 @@ Rows SHALL be ordered by the order keys from left to right, each ascending or de
 - **THEN** the order follows the first key on which two rows differ, with each key's value order
 
 ### Requirement: Null placement
-A null key value SHALL sort after every non-null value of that key when the key is ascending, and before every non-null value when it is descending, as native `v0.21.1` does. Two null values of one key SHALL be equal for that key.
+A null key value SHALL sort after every non-null value of that key when the key is ascending, and before every non-null value when it is descending, as native `v0.22.1` does. Two null values of one key SHALL be equal for that key.
 
 #### Scenario: Nulls last ascending
 - **WHEN** `MATCH (p:Person) RETURN p.ID, p.birthday ORDER BY p.birthday` runs over people of whom some have no birthday
@@ -71,7 +71,7 @@ An order-by with a skip `s` and a limit `l` SHALL return rows `s` to `s + l − 
 
 #### Scenario: Window inside an unflat group
 - **WHEN** `MATCH (a:Person)-[:knows]->(b:Person) WHERE a.ID < 1000003 RETURN a.ID, b.ID ORDER BY a.ID SKIP 1 LIMIT 3` runs, and the first person has more than four neighbours
-- **THEN** it returns 3 pairwise distinct rows, each pairing the first person with one of its neighbours, as native `v0.21.1` does
+- **THEN** it returns 3 pairwise distinct rows, each pairing the first person with one of its neighbours, as native `v0.22.1` does
 
 #### Scenario: Multiplicity in the window
 - **WHEN** an ordered input row with multiplicity 3 is the first row of the order and `LIMIT 2` applies

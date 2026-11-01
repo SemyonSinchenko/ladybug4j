@@ -27,7 +27,7 @@ To list the tables and properties of a database file:
 make inspect DB=my.lbdb
 ```
 
-Only files written by Ladybug `v0.21.1` (storage version 47) open. A file with a pending
+Only files written by Ladybug `v0.22.1` (storage version 49) open. A file with a pending
 `.wal` or `.shadow` next to it is refused.
 
 ## Other targets

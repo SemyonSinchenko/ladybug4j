@@ -2,12 +2,12 @@
 
 ## Purpose
 
-Defines the Ladybug v0.21.1-derived Cypher parser: an attributed, reproducibly generated grammar, a native-shaped immutable AST with source positions and native raw names for the benchmark syntax, and source-located diagnostics for syntax errors and parsed-but-unsupported language features.
+Defines the Ladybug v0.22.1-derived Cypher parser: an attributed, reproducibly generated grammar, a native-shaped immutable AST with source positions and native raw names for the benchmark syntax, and source-located diagnostics for syntax errors and parsed-but-unsupported language features.
 
 ## Requirements
 
 ### Requirement: Attributed pinned grammar
-The parser SHALL be generated only from the committed grammar derived from Ladybug `v0.21.1` `scripts/antlr4/Cypher.g4`, with recorded upstream URL, tag, commit, blob, and checksums, the Ladybug MIT and openCypher Apache-2.0 notices, and a modification log naming every Java-target change. The build MUST NOT read the `ladybug/` checkout.
+The parser SHALL be generated only from the committed grammar derived from Ladybug `v0.22.1` `scripts/antlr4/Cypher.g4`, with recorded upstream URL, tag, commit, blob, and checksums, the Ladybug MIT and openCypher Apache-2.0 notices, and a modification log naming every Java-target change. The build MUST NOT read the `ladybug/` checkout.
 
 #### Scenario: Provenance matches committed grammar
 - **WHEN** the repository verification gates run
@@ -26,7 +26,7 @@ Java-target adaptations SHALL change only target-language declarations and actio
 
 #### Scenario: Acceptance agrees with the native oracle
 - **WHEN** every statement of the committed syntax corpus is parsed
-- **THEN** each one is accepted or rejected by the Java parser exactly as recorded from the released `v0.21.1` native library given the exact, unpreprocessed input
+- **THEN** each one is accepted or rejected by the Java parser exactly as recorded from the released `v0.22.1` native library given the exact, unpreprocessed input
 
 #### Scenario: Regeneration is reproducible
 - **WHEN** the parser sources are generated twice from the same grammar and toolchain
@@ -127,7 +127,7 @@ Expression trees SHALL follow the pinned grammar's precedence and associativity:
 - **THEN** parsing fails with the native non-binary comparison message at the native location
 
 ### Requirement: Native raw names and aliases
-Every parsed expression SHALL carry the raw name the native transformer derives for it, and every projection item MUST carry its explicit alias when present. Raw names MUST be derived from the native transformer rules, not reconstructed from normalized text.
+Every parsed expression SHALL carry the raw name the native transformer derives for it, and every projection item MUST carry its explicit alias when present. Raw names MUST be derived from the native `v0.22.1` transformer rules, not reconstructed from normalized text. A negated numeric literal SHALL keep its sign in its raw name.
 
 #### Scenario: Unaliased projection raw names
 - **WHEN** benchmark query 1 is parsed
@@ -136,6 +136,10 @@ Every parsed expression SHALL carry the raw name the native transformer derives 
 #### Scenario: Aliased aggregate comparison
 - **WHEN** benchmark query 21 is parsed
 - **THEN** the single projection item has alias `liked` and the raw name the native rules produce for `COUNT(p.ID) > 0`
+
+#### Scenario: Negative literal raw name
+- **WHEN** `RETURN -5` is parsed
+- **THEN** the literal's raw name is `-5`, as native `v0.22.1` derives it
 
 ### Requirement: Projection modifiers
 The parser SHALL transform `RETURN`, `RETURN DISTINCT`, aliases, `ORDER BY` with per-key `ASC`/`DESC`, `SKIP`, and `LIMIT` into the projection body, preserving item and key order. SKIP and LIMIT MUST stay parsed expressions, not evaluated by the parser; `RETURN *` MUST fail as unsupported.
@@ -179,11 +183,11 @@ Syntax errors SHALL fail the whole input with a deterministic parser diagnostic 
 
 #### Scenario: Uninvoked native hooks
 - **WHEN** the parser subclass is built
-- **THEN** all six native `notify*` hooks carry their native messages, even though the `v0.21.1` grammar invokes only the `RETURN`-not-at-end, `!=`, empty-token, and non-binary-comparison hooks
+- **THEN** all six native `notify*` hooks carry their native messages, even though the `v0.22.1` grammar invokes only the `RETURN`-not-at-end, `!=`, empty-token, and non-binary-comparison hooks
 
 #### Scenario: Missing RETURN
 - **WHEN** `MATCH (a:Person)` is parsed
-- **THEN** parsing fails with the native "Invalid input <MATCH (a:Person)>: expected rule oC_SingleQuery" message and location recorded from the `v0.21.1` oracle
+- **THEN** parsing fails with the native "Invalid input <MATCH (a:Person)>: expected rule oC_SingleQuery" message and location recorded from the `v0.22.1` oracle
 
 #### Scenario: Invalid not-equal operator
 - **WHEN** `MATCH (a) WHERE a.x != 1 RETURN a` is parsed
@@ -195,7 +199,7 @@ Syntax errors SHALL fail the whole input with a deterministic parser diagnostic 
 
 #### Scenario: Messages agree with the oracle
 - **WHEN** each committed syntax-error corpus entry is parsed
-- **THEN** the message, line, and offset equal those recorded from the `v0.21.1` oracle
+- **THEN** the message, line, and offset equal those recorded from the `v0.22.1` oracle
 
 ### Requirement: Unsupported syntax fails with source location
 Input the grammar accepts but whose construct is not yet transformed (a `PLACEHOLDER` or excluded `PARTIAL` support entry) SHALL fail with the stable unsupported-feature diagnostic naming a parser feature identifier and the exact source span of the unsupported construct. Writes, DDL, transactions, and other non-query statements MUST NOT be reinterpreted, dropped, or partially parsed.

@@ -405,7 +405,7 @@ A logical type SHALL carry the native extra type information of its type ID: pre
 - **THEN** construction fails deterministically and no type is produced
 
 ### Requirement: Native layout of MAP and UNION types
-A `MAP(K, V)` type SHALL have physical type `LIST` with child `STRUCT(KEY K, VALUE V)`. A `UNION` type SHALL have physical type `STRUCT` with a first field `tag` of type `UINT16`, followed by its members in declaration order. Both follow native `v0.21.1`.
+A `MAP(K, V)` type SHALL have physical type `LIST` with child `STRUCT(KEY K, VALUE V)`. A `UNION` type SHALL have physical type `STRUCT` with a first field `tag` of type `UINT16`, followed by its members in declaration order. Both follow native `v0.22.1`.
 
 #### Scenario: MAP children
 - **WHEN** `MAP(STRING, INT64)` is built
@@ -423,7 +423,7 @@ Logical-type equality and hashing SHALL be structural over the type ID and the c
 - **THEN** they are equal and have equal hash codes, while `STRUCT(b STRING[], a INT64)` and `STRUCT(a INT64, b STRING[2])` are each unequal to them
 
 ### Requirement: Native type names
-A logical type SHALL render its name as native `v0.21.1` `LogicalType::toString` does: `DECIMAL(p, s)`, `child[]`, `child[n]`, `STRUCT(name type, ...)`, `MAP(K, V)`, `UNION(name type, ...)` without the tag field, and the bare name for every other type.
+A logical type SHALL render its name as native `v0.22.1` `LogicalType::toString` does: `DECIMAL(p, s)`, `child[]`, `child[n]`, `STRUCT(name type, ...)`, `MAP(K, V)`, `UNION(name type, ...)` without the tag field, and the bare name for every other type.
 
 #### Scenario: Rendered names
 - **WHEN** the types of the extra-info shape scenario are rendered

@@ -4,7 +4,7 @@
 
 Defines UTF-8 byte-view string semantics for query evaluation: bounded byte views over validated
 string storage, immutable UTF-8 query constants with tracked encoding facts, scalar byte-oracle
-kernels matching native Ladybug v0.21.1 behavior, ASCII-specialized manual SIMD equality and
+kernels matching native Ladybug v0.22.1 behavior, ASCII-specialized manual SIMD equality and
 containment fast paths, dictionary-aware evaluation that compares each distinct value once, and
 the checked-in policy that decides when the vector paths run.
 
@@ -71,7 +71,7 @@ The system SHALL track `ASCII`, `VALID_UTF8_NON_ASCII`, and `UNKNOWN` encoding f
 - **THEN** dispatch selects the general path instead of the ASCII fast path
 
 ### Requirement: Scalar byte-oracle kernels
-The system SHALL implement scalar byte kernels for case-sensitive equality, inequality, byte length, string hashing, and `CONTAINS` with native v0.21.1 byte semantics and null handling. Behavior SHALL be byte-exact against native fixtures for stored string bytes and against committed pure-JVM byte cases for invalid UTF-8 sequences that the native oracle cannot ingest.
+The system SHALL implement scalar byte kernels for case-sensitive equality, inequality, byte length, string hashing, and `CONTAINS` with native v0.22.1 byte semantics and null handling. Behavior SHALL be byte-exact against native fixtures for stored string bytes and against committed pure-JVM byte cases for invalid UTF-8 sequences that the native oracle cannot ingest.
 
 #### Scenario: Kernel outputs match native fixtures
 - **WHEN** equality, containment, and hash kernels run over fixture values including ASCII, multibyte, empty, and long strings

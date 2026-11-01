@@ -249,7 +249,7 @@
   intent: parsed
   query: "RETURN true, FALSE, null, NULL"
 
-# Native custom syntax diagnostics. notifyQueryNotConcludeWithReturn and notifyNodePatternWithoutParentheses are never invoked by the v0.21.1 grammar; their entries record what native reports instead.
+# Native custom syntax diagnostics. notifyQueryNotConcludeWithReturn and notifyNodePatternWithoutParentheses are never invoked by the v0.22.1 grammar; their entries record what native reports instead.
 - id: error-not-equal
   intent: parser-error
   query: "MATCH (a) WHERE a.x != 1 RETURN a"
@@ -288,7 +288,7 @@
 - id: error-end-of-input-after-keyword
   intent: parser-error
   query: "CREATE"
-  note: "no v0.21.1 input found that reaches the 'Unexpected end of input' branch of ParserErrorStrategy"
+  note: "no v0.22.1 input found that reaches the 'Unexpected end of input' branch of ParserErrorStrategy"
 - id: error-mismatched-token
   intent: parser-error
   query: "MATCH (a RETURN a"

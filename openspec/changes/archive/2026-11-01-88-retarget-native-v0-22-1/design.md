@@ -40,9 +40,12 @@ Audited at the tags (planning audit; re-verified during implementation):
 | `StorageFormat` | gains `LANCE = 2` | Accept codes 0–2 in the catalog, reject others. Node tables gain the explicit `storageFormatCode != 0` scan refusal that relationship groups already have |
 | Version info | same layout; deleted slots are written as 0 rather than the commit timestamp, and `CHECK_VERSION` insertions as `ALWAYS_INSERTED` | `CommittedVisibility` already treats "not INVALID" as deleted. Rewrite the provenance fact; no decoder change |
 | ART storage info | any size other than 16 bytes is read as a 0.17 entry list, with no version gate | Already rejected; add the scenario and a derived negative fixture |
-| Hash index lookup | a miss on a STRING key probes the pre-0.21 string-hash slot chain (hit → stale-index error) and the pre-0.21 sub-index (hit → row) | Port exactly (Decision 5) |
+| Hash index lookup | a miss on a STRING key probes the pre-0.21 string-hash slot chain (hit → stale-index error) and the pre-0.21 sub-index (hit → row) | Not ported: Ladybug4j rebuilds STRING primary keys (Decision 5) |
 | WAL frame | every record ends with `u64 len + ownerCatalogName` (8 zero bytes for the main catalog); type 19 `UPDATE_SEQUENCE_NAMED_RECORD` replaces 18 in writers; ALTER gains `u64 addedRelTableOID`; CHECKPOINT gains `u64 bundleFormatVersion` (2); CHECKPOINT may appear mid-file | Decision 6 |
 | Compression flush | unused bytes of an allocated page range are zero-filled | Writer only; fixture hashes change, decoders unchanged |
+| CSR segment placement | the node-COPY checkpoint now writes a CSR column's second segment right after its first; `v0.21.1` placed it at the next checkpoint. In `bench-db` this shifts every later page by one; every chunk's page and value counts are unchanged | Writer only, layout unchanged; recorded in Changed expectations |
+| Null struct children | the children of a null struct value persist real null chunks (writer side of struct null propagation, Decision 10) | Writer only, layout unchanged; decoders unchanged |
+| Section page padding | catalog and metadata page tails come from uninitialized buffers (`in_mem_file_writer.cpp:22,50`, same code at both tags) and need not be zero | Never interpreted; the `CatalogReader` Javadoc says so |
 | Shadow header (24 → 40 bytes), `<db>.pinned.tmp` | checkpoint bundles | Not parsed. `.pinned.tmp` is not added to the pending artifacts: native creates it only next to an active WAL, which already refuses open, and treats a stale marker without a WAL as harmless |
 
 Byte-identical (audited, recorded as unchanged): build geometry (4096 / 2048 / 131072); header format version 2 and page zero; catalog framing and every other entry kind; property definitions; logical type frames and extra type info; every persisted enum except `StorageFormat`; node group, chunk, null and struct chunk, chunk metadata, compression metadata (codes 0–4), and CSR header serialization; `RelTableData`; HLL; hash index header, slots, and hash function; ART tree grammar; disk array, PIP, and overflow layout; WAL header, checksums, and value-vector serialization.
@@ -60,18 +63,14 @@ Facts move with the fixtures to `fixtures/native-v49/provenance/`. The existing 
   - header negatives `storage-version-47.bin`, `-48.bin`, and `-50.bin`, plus a v49 valid page zero;
   - a WAL with a named sequence update, an alter, mid-file checkpoints (a checkpoint taken while a second connection pins the WAL), and checkpoint records;
   - column-range corruption negatives (flag byte 2, inverted range);
-  - an ART entry-list negative;
-  - derived hash-index fixtures that place a non-ASCII STRING key at its pre-0.21 slot and at its pre-0.21 sub-index. These are derived by rewriting slot bytes under the native layout, and the manifest marks them as derived.
+  - an ART entry-list negative.
 - Captured semantic expectations (parser, binder, expression, optimizer, planner, pipeline, string kernels) are re-captured from released `liblbug` `v0.22.1`.
 - Every expectation that differs from the v47 capture is listed under "Changed expectations" below, each with its upstream cause. An unexplained difference is a stop-and-escalate event, not a golden update.
 
 ### 5. Hash-index legacy probing
-On a miss for a STRING key, the native lookup continues as `v0.22.1` `HashIndex::lookup` and `lookupInternal` do:
-1. In the current sub-index, probe the slot chain of the pre-0.21 hash, when it differs from the current hash. A byte-equal hit fails with the stable stale-index diagnostic, which carries native's message.
-2. If the pre-0.21 sub-index differs from the current one, run the same two-step lookup there. A hit at the current hash returns the row.
+Native `v0.22.1` continues a STRING-key miss at the pre-0.21 string-hash positions: a byte-equal hit in the current sub-index's legacy slot chain fails with the stale-index error, and a hit in the pre-0.21 sub-index returns the row.
 
-`hashStringPre021` is reproduced exactly: it sign-extends the trailing bytes. This adds work only on misses of non-ASCII keys, so the hit path and its allocation budget do not change. Keys of other types are never probed at a legacy position.
-- Alternative: treat only the ASCII subset. Rejected: a v49 file can carry an index first built by 0.20.x and rewritten at a later checkpoint, and native returns rows for it.
+Ladybug4j does not port this (maintainer decision). It never probes native STRING hash slots: STRING primary keys are rebuilt from column data, as the main `storage/indexes` accepted key matrix requires. A key in its pre-0.21 sub-index is therefore found, as natively, and so is a key in its stale pre-0.21 slot, where native fails. That divergence is accepted. The probe is ported when native STRING hash reading lands, together with the derived fixtures it needs.
 
 ### 6. WAL inspection under v0.22.1
 - **Trailer for decoded records.** Records whose bodies W0 decodes read their trailer after the body: the length is checked against the frame, the name must contain no zero byte, and no byte may follow it. A frame that ends right after the body has no trailer and is accepted as the main catalog, as native does (`wal_record.cpp:99`). These checks mirror native.
@@ -155,7 +154,7 @@ The one-off `lbug_cli` run that change 38 recorded is repeated against `v0.22.1`
 
 ## Changed expectations
 
-One row per expectation that differs between the v47 and v49 captures. Rows marked **(maintainer)** have no Decision 2 or 8 cause and wait for a maintainer decision.
+One row per expectation that differs between the v47 and v49 captures. Every row cites a Decision 2, 8, or 10 item; the writer-only rows were accepted by the maintainer and are recorded in Decision 2.
 
 | Fixture | Case | Old | New | Upstream cause |
 |---|---|---|---|---|
@@ -180,20 +179,20 @@ One row per expectation that differs between the v47 and v49 captures. Rows mark
 | binder | new `order-distinct-alias-expression-text`, `order-agg-alias-expression-text` | rejected | bound | Decision 8 item 8 |
 | pipeline | `order-ldbc-q11-full` | tie order Org_28, Org_19, … | Org_10, Org_16, … (same rows per key) | Decision 8 item 7: plan shape decides native tie order |
 | binder | `unsupported-builtin-collect` | `[[null]]` | `[["[]"]]` | Decision 10, COLLECT (out of scope; Ladybug4j rejects COLLECT) |
-| catalog | trailing catalog-page bytes in bench-db, bench-index-db | 0 | 66, 22 non-zero | **(maintainer)** native page buffers are uninitialized (`in_mem_file_writer.cpp:22,50`, same code at both tags); never interpreted |
-| catalog | bench-db page count, metadata start, Tagclass url data and `_PK` pages | 386 pages | 387: page 176 is a copy of page 175 that nothing references | **(maintainer)** unexplained writer change; reproduced on three runs; layout unchanged |
-| catalog | typed-decl-db page count | 52 | 54: a null struct's children persist real null chunks | **(maintainer)** writer side of the struct null propagation that Decision 10 lists as out of scope; layout unchanged |
+| catalog | trailing catalog-page bytes in bench-db, bench-index-db | 0 | 66, 22 non-zero | Decision 2, section page padding |
+| catalog | bench-db page count, metadata start, Tagclass url data and `_PK` pages | 386 pages | 387: page 176 now holds the second segment of a CSR column of the first relationship group, written by the node-COPY checkpoint; it is byte-equal to its sibling segment on page 175 | Decision 2, CSR segment placement |
+| catalog | typed-decl-db page count | 52 | 54: a null struct's children persist real null chunks | Decision 2, null struct children |
 | node-scan | `scan-multi-group-db` row offsets | run-dependent | run-dependent | multi-threaded COPY; two `v0.22.1` runs differ the same way |
 | mid-scale, string-kernels, benchmark harness | database bytes | v47 files | rebuilt at storage 49; every recorded fact and capture identical | Decision 1 |
 
 ## Implementation notes
 
-- **Lookup-join tie (q01, q23).** Java's chosen plan and native's are distinct plans with equal planning cost and equal factorization key. Native breaks the tie in hash-container order, Ladybug4j in canonical enumeration order. The benchmark plan test accepts native's shape when it is an enumerated plan with exactly the chosen cost. **(maintainer)** decide whether to port native's iteration order or accept this.
+- **Lookup-join tie (q01, q23).** Java's chosen plan and native's are distinct plans with equal planning cost and equal factorization key. Native breaks the tie in hash-container order, Ladybug4j keeps the first plan in enumeration order. By maintainer decision the plan-match scenario requires equal cost, with native's plan among the enumerated plans at that cost; native's tie order is not ported.
 - **Lookup-join `maxCost`.** Ladybug4j retention never prunes hash-join candidates by `maxCost`, so the cost bound the lookup candidate is checked against can be higher than native's.
 - **Rel-direction fan-out.** `DirectionStatistics` keeps the worst per-inner-table `maxDegree / max(avgDegree, 1)`, as `getExtendFanoutUncertainty` reads it per inner table, and 0 (untrusted) when an inner table has no relationship in the direction.
-- **Intersect build-to-probe masks.** Mask targets are resolved from plan structure. When native would mask only some probe-side scans of a key node because others already carry a mask, Ladybug4j declines that build's masker and the trace says so.
-- **WAL W0 strictness.** Checkpoint and named-sequence fields that a `v0.22.1` writer always emits are required; a type-only checkpoint frame is `MALFORMED_PAYLOAD`, where native reads it as legacy version 0. Owner-catalog names must be UTF-8 and at most 64 KiB. **(maintainer)** confirm.
-- **STRING hash legacy probing (Decision 5).** Ladybug4j never probes native STRING hash slots: STRING primary keys are rebuilt from column data (main spec `storage/indexes`, accepted key matrix). A key in its pre-0.21 sub-index is found, as natively; a key in its stale pre-0.21 slot is also found, where native fails with the stale-index error. **(maintainer)** decide; task 5.1 is open.
+- **Intersect build-to-probe masks.** Mask targets are resolved from plan structure. When native would mask only some probe-side scans of a key node because others already carry a mask, Ladybug4j declines that build's masker and the trace says so. Moved to change 53, together with enumerating native's intersection probe shapes for q30 and `hj-two-key-cycle`, which Java never produces today.
+- **WAL W0 strictness (deferred by the maintainer; strict for now).** Checkpoint and named-sequence fields that a `v0.22.1` writer always emits are required, so a type-only checkpoint frame from an older writer is `MALFORMED_PAYLOAD`, where native reads it as legacy version 0. Owner-catalog names must be UTF-8 and at most 64 KiB. Context: native reads storage versions 40-49 and a read-write open always checkpoints on close (`forceCheckpointOnClose`, default true, `database.cpp:203-209`), so it silently upgrades a version-47 file to 49 even for read-only queries; a read-only open leaves it unchanged. Ladybug4j never writes, refuses non-49 files, and refuses open with a pending WAL, so the strict rule shows only in `wal inspect` of an older writer's WAL. Revisit with any multi-version reading decision.
+- **STRING hash legacy probing (Decision 5).** Not ported, by maintainer decision; see Decision 5.
 
 - **Differential run (task 10.3).** `make differential-test` at its default scope: the 8 recorded oracle scripts of `benchmark/harness/fixtures/oracle/small_db.jsonl` against the released `v0.22.1` `lbug_cli` (SHA-256 `554b279f…5050`) on the regenerated `small_db` fixture; 0 runner failures, and the results file is byte-identical to the committed one.
 

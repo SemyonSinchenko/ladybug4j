@@ -1,13 +1,13 @@
 # Architecture map
 
 This map links every Ladybug4j runtime module and public contract to its Ladybug
-tag `v0.21.1` counterpart and records every intentional Java difference. It is
+tag `v0.22.1` counterpart and records every intentional Java difference. It is
 checked by the map-coverage test in `main`: every Gradle project must be
 classified below, and every support-registry diagnostic identifier must appear
 exactly once in the contract inventory.
 
 Native source directories are `ladybug/src/<layer>` (implementation) and
-`ladybug/src/include/<layer>` (public headers); the pinned tag is `v0.21.1`.
+`ladybug/src/include/<layer>` (public headers); the pinned tag is `v0.22.1`.
 
 ## 1. Project classification
 
@@ -113,7 +113,7 @@ native counterpart to claim.
 | `tools` | native repository-root `tools` | — (no native public-header layer) |
 | `transaction` | `src/transaction` | `src/include/transaction` |
 
-| Diagnostic ID | Java contract | Specific native `v0.21.1` counterpart | Notes |
+| Diagnostic ID | Java contract | Specific native `v0.22.1` counterpart | Notes |
 |---|---|---|---|
 | `LBJ-binder-binder` | `binder.Binder` | `src/binder/binder.cpp`, `src/binder/bind/bind_query.cpp`, `src/binder/bound_statement_rewriter.cpp` | single-part MATCH/RETURN binding of the benchmark subset |
 | `LBJ-binder-binding-dependencies` | `binder.BindingDependencies` | JVM prepared-statement dependency check | catalog version plus registry version |
@@ -137,7 +137,7 @@ native counterpart to claim.
 | `LBJ-binder-unsupported-literals` | `binder.UnsupportedLiterals` | `src/binder/bind_expression/bind_literal_expression.cpp` | deferred: DOUBLE/INT128/UINT128 literals |
 | `LBJ-binder-unsupported-patterns` | `binder.UnsupportedPatterns` | `src/binder/bind/bind_graph_pattern.cpp`, `src/binder/bind/read/bind_match.cpp` | deferred: non-reproducible pattern forms |
 | `LBJ-binder-unsupported-types` | `binder.UnsupportedTypes` | `src/include/common/types/types.h` types outside the benchmark set | deferred: non-benchmark type operations |
-| `LBJ-catalog-catalog` | `catalog.Catalog` | src/catalog/catalog.cpp, src/include/catalog/catalog.h | immutable decoded snapshot of the ten version-47 sets; no mutation semantics |
+| `LBJ-catalog-catalog` | `catalog.Catalog` | src/catalog/catalog.cpp, src/include/catalog/catalog.h | immutable decoded snapshot of the ten version-49 sets; no mutation semantics |
 | `LBJ-catalog-ddl` | `catalog.CatalogDdl` | native Catalog create/alter/drop surface | deferred: DDL mutation and entry version chains placeholder |
 | `LBJ-catalog-entry` | `catalog.CatalogEntry` | `src/include/catalog/catalog_entry/catalog_entry.h` | catalog entry root |
 | `LBJ-catalog-entry-id` | `catalog.CatalogEntryId` | `oid_t` in `src/include/common/types/types.h` | identifier wrapper; INVALID mirrors `UINT64_MAX` |
@@ -145,7 +145,7 @@ native counterpart to claim.
 | `LBJ-catalog-entry-tags` | `catalog.CatalogEntryTags` | src/include/catalog/catalog_entry/catalog_entry_type.h | fixture-established wire tag constants; unknown, never-serialized, and dummy tags fail deterministically |
 | `LBJ-catalog-names` | `catalog.CatalogNames` | `case_insensitive_map` comparator of `src/include/catalog/catalog_map.h` | one native name fold (ASCII A-Z) shared by duplicate validation, lookup, and reports |
 | `LBJ-catalog-extension-types` | `catalog.ExtensionTypes` | `src/extension`, `src/include/storage/storage_extension.h` | deferred: extension-provided types placeholder |
-| `LBJ-catalog-logical-type-frame` | `catalog.LogicalTypeFrame` | LogicalType in src/include/common/types/types.h, src/common/types/types.cpp | version-47 type frames; benchmark types concrete, nested/UDT frames reject through stable placeholders |
+| `LBJ-catalog-logical-type-frame` | `catalog.LogicalTypeFrame` | LogicalType in src/include/common/types/types.h, src/common/types/types.cpp | version-49 type frames; benchmark types concrete, nested/UDT frames reject through stable placeholders |
 | `LBJ-catalog-parsed-expression` | `catalog.ParsedExpression` | src/include/parser/expression/parsed_expression.h, src/parser/expression/parsed_expression.cpp | unevaluated default-expression frames, never evaluated |
 | `LBJ-catalog-schema` | `catalog.CatalogSchema` | `src/include/catalog` | schema handling |
 | `LBJ-catalog-snapshot` | `catalog.CatalogSnapshot` | `src/include/catalog/catalog.h` (one read transaction's catalog view) | decoded catalog paired with its durable identity |
@@ -180,7 +180,7 @@ native counterpart to claim.
 | `LBJ-common-memory-status` | `common.MemoryStatus` | JVM-specific (no native counterpart) | immutable budget, pool, and holder snapshot taken without blocking |
 | `LBJ-common-data-chunk` | `common.DataChunk` | `src/include/common/data_chunk/data_chunk.h` | one batch over one row/factorization domain |
 | `LBJ-common-format-exception` | `common.FormatException` | deserialization failure paths of `src/common/serializer` | one stable invalid-format diagnostic for truncated, oversized, or mistyped input |
-| `LBJ-common-format-reader` | `common.FormatReader` | `src/include/common/serializer/serializer.h`, `src/include/common/serializer/deserializer.h` | bounded little-endian cursor over the confirmed v0.21.1 primitive encodings |
+| `LBJ-common-format-reader` | `common.FormatReader` | `src/include/common/serializer/serializer.h`, `src/include/common/serializer/deserializer.h` | bounded little-endian cursor over the confirmed v0.22.1 primitive encodings |
 | `LBJ-common-internal-id` | `common.InternalId` | `src/include/common/types/types.h` (`internalID_t`), `src/include/common/types/internal_id_util.h` | logical `(tableId, offset)`, native AoS bytes `(offset, tableId)` |
 | `LBJ-common-int128` | `common.Int128` | `src/include/common/types/int128_t.h` | system representation: little-endian uint64 low, then int64 high |
 | `LBJ-common-memory-leak-exception` | `common.MemoryLeakException` | JVM-specific (no native counterpart) | names the scope and escaped allocation identifiers after deterministic cleanup |
@@ -212,7 +212,7 @@ native counterpart to claim.
 | `LBJ-common-logical-type` | `common.types.LogicalType` | `src/include/common/types/types.h` (`LogicalType` without extra type info) | benchmark expression types; serialized identities map, nested/decimal/UDT rejected |
 | `LBJ-common-logical-type-utils` | `common.types.LogicalTypeUtils` | `src/common/types/types.cpp` (`LogicalTypeUtils`) | by-code lookups, diagnostic names, nested/numerical predicates, valid-type order |
 | `LBJ-common-type-descriptor` | `common.TypeDescriptor` | `src/include/common/types/types.h` (`LogicalType`, name-level mapping only) | explicit Java-side code/name; no unverified native numeric encoding |
-| `LBJ-common-unsupported-format-exception` | `common.UnsupportedFormatException` | `validateStorageVersion` in `src/storage/database_header.cpp` | stable diagnostic for well-formed input outside the supported version-47 format |
+| `LBJ-common-unsupported-format-exception` | `common.UnsupportedFormatException` | `validateStorageVersion` in `src/storage/database_header.cpp` | stable diagnostic for well-formed input outside the supported version-49 format |
 | `LBJ-common-unsupported-platform-exception` | `common.UnsupportedPlatformException` | JVM-specific | stable diagnostic naming the unmet platform requirement |
 | `LBJ-common-state-ownership` | `common.StateOwnership` | JVM-specific (no native counterpart) | ownership classification vocabulary |
 | `LBJ-common-support-entry` | `common.SupportEntry` | JVM-specific (no native counterpart) | per-contract metadata record |
@@ -278,7 +278,7 @@ native counterpart to claim.
 | `LBJ-function-string-encoding-fact` | `function.string.StringEncodingFact` | JVM execution metadata | conservative ASCII/non-ASCII/unknown fact |
 | `LBJ-function-string-kernel-metrics` | `function.string.StringKernelMetrics` | JVM execution diagnostics | deterministic path and work counters |
 | `LBJ-function-string-kernel-policy` | `function.string.StringKernelPolicy` | JVM SIMD policy | checked-in baseline matrix and conservative dispatch |
-| `LBJ-function-string-kernels` | `function.string.StringKernels` | `src/include/function/hash/hash_functions.h`, `src/function/string` | v0.21.1 scalar byte equality, length, contains, and hash |
+| `LBJ-function-string-kernels` | `function.string.StringKernels` | `src/include/function/hash/hash_functions.h`, `src/function/string` | v0.22.1 scalar byte equality, length, contains, and hash |
 | `LBJ-function-string-morsel-kernels` | `function.string.StringMorselKernels` | JVM execution adapter | position-preserving projection and selection-refining filter with per-morsel dispatch; never compacts |
 | `LBJ-function-unsupported-string-operations` | `function.string.UnsupportedStringOperations` | deferred native string functions | case, collation, and code-point placeholder |
 | `LBJ-function-utf8-constant` | `function.string.Utf8Constant` | JVM parser/plan constant | immutable encoded literal with native hash |
@@ -472,7 +472,7 @@ native counterpart to claim.
 | `LBJ-python-tui` | `ladybug4j.tui` Textual application under `python/` | none; upstream has no TUI, `tools/shell` is the nearest interactive client | public-API-only client: highlighted multi-statement editor with emacs-style keys and completion, schema browser, Arrow batch grid with a row cap, Explain, Profile, and Memory tabs with closing the shown result, worker-thread execution with cancel, memory status bar, context help line and key map |
 | `LBJ-storage-catalog-reader` | `storage.CatalogReader` | Catalog::deserialize in src/catalog/catalog.cpp | catalog section decode with tag dispatch, frame decoders, and pre-publication validation |
 | `LBJ-storage-checkpoint-application` | `storage.CheckpointApplication` | `src/include/storage/checkpointer.h` | deferred: checkpoint application placeholder |
-| `LBJ-storage-database-header` | `storage.DatabaseHeader` | `src/include/storage/database_header.h`, `src/storage/database_header.cpp` | strict version-47 page-zero header codec; provenance in `fixtures/native-v49/format-ledger.json` |
+| `LBJ-storage-database-header` | `storage.DatabaseHeader` | `src/include/storage/database_header.h`, `src/storage/database_header.cpp` | strict version-49 page-zero header codec; provenance in `fixtures/native-v49/format-ledger.json` |
 | `LBJ-storage-format-inspector` | `storage.FormatInspector` | `DatabaseHeader::readDatabaseHeader` plus read-only entry points of `src/include/storage` | F0 validation plus the F1 catalog/metadata slice: catalog sets, storage metadata, page ranges, and index declarations/storage entries decode; index content and payloads stay unread |
 | `LBJ-storage-csr-group` | `storage.CsrGroup` | `src/include/storage/table/csr_node_group.h`, `csr_chunked_node_group.h` | durable CSR chunking |
 | `LBJ-storage-rel-direction` | `storage.RelDirection` | `src/include/common/enums/rel_direction.h` | persisted FWD/BWD CSR collection and bound/neighbor table resolution |
@@ -519,7 +519,7 @@ native counterpart to claim.
 | `LBJ-storage-table` | `storage.StorageTable` | `src/include/storage/table/table.h` | durable table |
 | `LBJ-storage-wal` | `storage.WriteAheadLog` | `src/include/storage/wal/wal.h` | durable WAL manager; the write side stays a placeholder |
 | `LBJ-storage-wal-input` | `storage.wal.WalInput` | read-only file access of `src/include/common/file_system/file_info.h` | positioned bounded WAL reads over a snapshotted length |
-| `LBJ-storage-wal-checksum` | `storage.wal.WalChecksum` | `src/common/checksum.cpp` | exact v0.21.1 object checksum port, golden-verified against native output |
+| `LBJ-storage-wal-checksum` | `storage.wal.WalChecksum` | `src/common/checksum.cpp` | exact v0.22.1 object checksum port, golden-verified against native output |
 | `LBJ-storage-wal-header` | `storage.wal.WalHeader` | `WAL::writeHeader` in `src/storage/wal/wal.cpp` | 16-byte database ID plus checksums-enabled flag, optional checksum word |
 | `LBJ-storage-wal-frame` | `storage.wal.WalFrame` | `WALRecord::serializeWithLength` and `ChecksumReader` framing | length-prefixed frames with optional checksums; bounded cursor stops at the first untrusted boundary |
 | `LBJ-storage-wal-record-type` | `storage.wal.WalRecordType` | `WALRecordType` in `src/include/storage/wal/record/wal_record_base.h` | 16 explicit native codes |

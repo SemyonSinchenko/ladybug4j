@@ -2,12 +2,12 @@
 
 ## Purpose
 
-Defines native-shaped read-only index behavior for Ladybug v0.21.1 storage-version-47 databases: functional primary/equality/range lookup, explicitly disclosed native-versus-rebuilt access, and strictly validated native hash and ART loaders whose binary-compatibility claims remain independent capability gates.
+Defines native-shaped read-only index behavior for Ladybug v0.22.1 storage-version-49 databases: functional primary/equality/range lookup, explicitly disclosed native-versus-rebuilt access, and strictly validated native hash and ART loaders whose binary-compatibility claims remain independent capability gates.
 
 ## Requirements
 
 ### Requirement: Pinned read-only index scope
-The system SHALL read index metadata, pages, and tree bytes only from validated normal non-`DESER_DEBUG`, little-endian LP64 Ladybug v0.21.1 storage-version-47 database files with no pending WAL or shadow artifacts, treating every byte as read-only. It MUST refuse pending artifacts and MUST NOT mutate, repair, or rewrite index pages.
+The system SHALL read index metadata, pages, and tree bytes only from validated normal non-`DESER_DEBUG`, little-endian LP64 Ladybug v0.22.1 storage-version-49 database files with no pending WAL or shadow artifacts, treating every byte as read-only. It MUST refuse pending artifacts and MUST NOT mutate, repair, or rewrite index pages.
 
 #### Scenario: Fixture index lookup
 - **WHEN** an index lookup opens a validated clean fixture database
@@ -139,7 +139,7 @@ Every index result SHALL be checked against the target table's decoded row range
 - **THEN** the lookup fails deterministically before publishing that result
 
 ### Requirement: Native hash layout validation
-The system SHALL decode a primary hash index's eight-byte storage info, two sub-index header pages, disk-array collection pages, page-index pages, and aligned slot records using verified v0.21.1 geometry. It MUST validate sub-index levels, slot counts, entry counts, page ranges, and key widths before publishing the index, and MUST validate each probed slot's validity mask, fingerprints, chain links, and key width before publishing a result.
+The system SHALL decode a primary hash index's eight-byte storage info, two sub-index header pages, disk-array collection pages, page-index pages, and aligned slot records using verified v0.22.1 geometry. It MUST validate sub-index levels, slot counts, entry counts, page ranges, and key widths before publishing the index, and MUST validate each probed slot's validity mask, fingerprints, chain links, and key width before publishing a result.
 
 #### Scenario: Valid hash fixture
 - **WHEN** a fixture primary hash index is opened
@@ -158,7 +158,7 @@ The system SHALL decode a primary hash index's eight-byte storage info, two sub-
 - **THEN** the probe fails deterministically before publishing a result and no fallback is substituted while the capability gate is open
 
 ### Requirement: Native hash probe semantics
-A native hash lookup SHALL compute the pinned native hash, select the sub-index, slot, and fingerprint exactly as `v0.21.1` does, follow overflow chains with cycle and length bounds, compare keys with native equality, and apply visibility before returning an offset. A failed probe MUST publish no value.
+A native hash lookup SHALL compute the pinned native hash, select the sub-index, slot, and fingerprint exactly as `v0.22.1` does, follow overflow chains with cycle and length bounds, compare keys with native equality, and apply visibility before returning an offset. A failed probe MUST publish no value. Native `STRING` hash slots are never probed: a `STRING` primary key is served by a rebuilt index, so `v0.22.1`'s pre-0.21 string-hash probes do not apply. The one resulting divergence is accepted: a key that a pre-0.21 writer left in its stale legacy slot is found by the rebuilt index, where native fails with its stale-index diagnostic.
 
 #### Scenario: Hash hit and miss
 - **WHEN** a lookup probes a native hash index for an existing and then a missing key
@@ -177,7 +177,7 @@ A native hash lookup SHALL compute the pinned native hash, select the sub-index,
 - **THEN** the entry is skipped and the probe continues
 
 ### Requirement: Native ART layout validation
-The system SHALL decode a v0.21.1 ART storage info of one page range plus exact tree size and walk the varint-prefixed tree grammar with checked prefix, offset, child-count, child-size, and total-size bounds. Legacy entry-list storage info and any unestablished node layout MUST be rejected as unsupported rather than guessed.
+The system SHALL decode a v0.22.1 ART storage info of one page range plus exact tree size and walk the varint-prefixed tree grammar with checked prefix, offset, child-count, child-size, and total-size bounds. Legacy entry-list storage info and any unestablished node layout MUST be rejected as unsupported rather than guessed.
 
 #### Scenario: Valid ART tree
 - **WHEN** a fixture secondary ART index is opened
@@ -190,6 +190,10 @@ The system SHALL decode a v0.21.1 ART storage info of one page range plus exact 
 #### Scenario: Truncated or overrun tree
 - **WHEN** a child size, prefix length, offset count, or terminal stream position contradicts the declared tree size
 - **THEN** opening or traversing the index fails deterministically without a guessed node
+
+#### Scenario: Entry-list storage info is rejected
+- **WHEN** an ART index's storage info is not exactly 16 bytes, as when native `v0.22.1` writes back the entry list of an index created by Ladybug 0.17
+- **THEN** opening the index fails with the stable unsupported diagnostic for legacy ART storage, and no entry is decoded or published
 
 ### Requirement: Native ART equality and range traversal
 The system SHALL traverse ART nodes in ascending edge order, compare order-preserving encoded keys, return all visible offsets for equality, and evaluate range bounds with the same encoding. Each traversal MUST be iterative or otherwise memory-bounded and MUST reject cycles, impossible child sizes, and out-of-range offsets.
@@ -351,7 +355,7 @@ The index tests SHALL compare native and rebuilt equality/range results with nat
 - **THEN** the final visible row sets and query results agree
 
 ### Requirement: Index fixture provenance and coverage
-The fixture manifest SHALL record the released v0.21.1 oracle asset URL and SHA-256, platform, generator and checker commands, expected lookup results, hashes, and a required-case checklist covering hash headers/slots/chains, ART single/multi-node trees, duplicate keys, key types, and negative mutations. Missing coverage or a hash mismatch MUST fail before index tests run.
+The fixture manifest SHALL record the released v0.22.1 oracle asset URL and SHA-256, platform, generator and checker commands, expected lookup results, hashes, and a required-case checklist covering hash headers/slots/chains, ART single/multi-node trees, duplicate keys, key types, and negative mutations. Missing coverage or a hash mismatch MUST fail before index tests run.
 
 #### Scenario: Manifest is verified
 - **WHEN** index compatibility tests run

@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Defines read-only directional CSR relationship access for clean Ladybug v0.21.1 storage-version-47
+Defines read-only directional CSR relationship access for clean Ladybug v0.22.1 storage-version-49
 databases: validated CSR headers, packed one-hop expansion from bound internal IDs, projected
 neighbor/relationship columns, committed visibility, neighbor masks, exact degree helpers, and the
 fixture corpus that proves native-equivalent packed results — without writes, recovery, recursive
@@ -11,7 +11,7 @@ traversal, or query execution.
 ## Requirements
 
 ### Requirement: Pinned CSR read scope
-The system SHALL read relationship and CSR data only from validated normal non-`DESER_DEBUG`, little-endian LP64 Ladybug v0.21.1 storage-version-47 database files with no pending WAL or shadow artifacts, treating the file as read-only bytes. Pending artifacts MUST be refused at database open and at read-snapshot acquisition, before any CSR read of that snapshot; CSR reads MUST NOT mutate, truncate, repair, or rewrite the file.
+The system SHALL read relationship and CSR data only from validated normal non-`DESER_DEBUG`, little-endian LP64 Ladybug v0.22.1 storage-version-49 database files with no pending WAL or shadow artifacts, treating the file as read-only bytes. Pending artifacts MUST be refused at database open and at read-snapshot acquisition, before any CSR read of that snapshot; CSR reads MUST NOT mutate, truncate, repair, or rewrite the file.
 
 #### Scenario: Fixture relationship expansion
 - **WHEN** an expansion opens a validated fixture database's relationship table
@@ -251,7 +251,7 @@ The system SHALL extend deterministic inspection reports with a CSR section list
 - **THEN** neighbor IDs, relationship IDs, property values, and deleted-row exclusion match exactly
 
 ### Requirement: CSR fixture provenance
-The fixture manifest SHALL record the released Ladybug v0.21.1 oracle asset (URL and SHA-256), platform, generator and checker commands, per-fixture expected outputs, and hashes. The manifest checker MUST verify every consumed fixture hash and provenance entry.
+The fixture manifest SHALL record the released Ladybug v0.22.1 oracle asset (URL and SHA-256), platform, generator and checker commands, per-fixture expected outputs, and hashes. The manifest checker MUST verify every consumed fixture hash and provenance entry.
 
 #### Scenario: Manifest is verified
 - **WHEN** CSR compatibility tests run

@@ -1,6 +1,6 @@
 # Ladybug4j
 
-A read-only Java library for databases written by Ladybug (LadybugDB) tag `v0.21.1`,
+A read-only Java library for databases written by Ladybug (LadybugDB) tag `v0.22.1`,
 aiming at feature parity with the native read path. It comes with a companion Python
 package that embeds the JVM, provides a terminal UI, and returns results as zero-copy
 Arrow. Query-specific Vector API code generation is one execution backend. Each
@@ -86,7 +86,7 @@ Startup fails with a named-requirement diagnostic when
 
 The committed native fixtures (`benchmark/harness/fixtures/data/`) are tiny,
 checksum-pinned single-file databases produced by the checksum-pinned
-`lbug_cli-linux-x86_64` binary at tag `v0.21.1`. Ladybug embeds a random
+`lbug_cli-linux-x86_64` binary at tag `v0.22.1`. Ladybug embeds a random
 database UUID, so independent generations are semantically reproducible but
 not byte-identical; the manifest records this native-format fact. Regenerate
 and verify them with:

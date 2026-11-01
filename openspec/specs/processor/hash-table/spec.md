@@ -22,7 +22,7 @@ The hash table SHALL accept one or more key columns of every physical type that 
 - **THEN** construction fails with a stable diagnostic naming the type, and the governor records no allocation
 
 ### Requirement: One native key hash
-Every key hash SHALL follow native `v0.21.1` `Hash` and `CombineHash`: integers and Booleans as `murmurhash64` of the value widened to 64 bits (signed types sign-extended, unsigned zero-extended), internal IDs as `murmurhash64(offset) ^ murmurhash64(tableId)`, strings by the native string hash, nulls as the native null hash, and several keys combined left to right. There SHALL be one definition, used by the table, the join, and the vector hash kernels.
+Every key hash SHALL follow native `v0.22.1` `Hash` and `CombineHash`: integers and Booleans as `murmurhash64` of the value widened to 64 bits (signed types sign-extended, unsigned zero-extended), internal IDs as `murmurhash64(offset) ^ murmurhash64(tableId)`, strings by the native string hash, nulls as the native null hash, and several keys combined left to right. There SHALL be one definition, used by the table, the join, and the vector hash kernels.
 
 #### Scenario: Pinned native hash values
 - **WHEN** the hash of each supported key type is computed for the values in the native hash records, and, for types the records lack, for hand-checked values derived from the pinned `hash_functions.h`

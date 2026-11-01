@@ -1,7 +1,7 @@
 # Provenance of the copied ANTLR grammar (stage 01).
 #
 # Verification (manual, needs the ladybug checkout; the build never does):
-#   git -C ladybug archive v0.21.1 scripts/antlr4/Cypher.g4   # compare source bytes
+#   git -C ladybug archive v0.22.1 scripts/antlr4/Cypher.g4   # compare source bytes
 #   sha256sum parser/src/antlr4/Cypher.g4                     # must equal copied.sha256
 # Stage 11 re-verified the complete diff against the tag: it consists exactly of the
 # modifications listed below (plus the explanatory comment above @parser::members).
@@ -11,8 +11,8 @@ schema: ladybug4j.grammar-provenance/1
 
 upstream:
   repository: https://github.com/LadybugDB/ladybug
-  tag: v0.21.1
-  commit: 17a70e51c31b50d30231da32154d9ff4bef0d95f
+  tag: v0.22.1
+  commit: 9e29cf5ef6b793a6d5684c57aa0d5330fd9dc928
   # Upstream derives scripts/antlr4/Cypher.g4 from src/antlr4/Cypher.g4 plus
   # src/antlr4/keywords.txt via scripts/antlr4/generate_grammar.cmake at build
   # time. The combined, immediately digestible grammar is what we copy.

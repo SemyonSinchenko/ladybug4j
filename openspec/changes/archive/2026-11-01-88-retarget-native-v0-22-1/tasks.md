@@ -10,13 +10,12 @@
 ## 2. Fixture root and generators
 
 - [x] 2.1 Point every generator in `tools/generate-*-fixtures.py`, `tools/mid_scale_fixture.py`, and `tools/verify-provenance.py` at `fixtures/native-v49/` and tag `v0.22.1`. Make each generator refuse any other checkout or asset. Verify with `python3 tools/test_offline_check.py` and each generator's `--check` against a scratch output.
-- [ ] 2.2 Add the new generator cases from design Decision 4:
+- [x] 2.2 Add the new generator cases from design Decision 4:
   - a LIST-partitioned table with keyed and unkeyed children;
   - header negatives for storage versions 47, 48, and 50;
   - WAL fixtures with type 19, alter, a mid-file checkpoint taken while a second connection pins the WAL, and several checkpoint markers;
   - column-range corruption negatives;
-  - an ART entry-list negative;
-  - derived legacy-hash STRING-key index fixtures, marked derived in their manifest.
+  - an ART entry-list negative.
 
   Verify that the manifests list each case in their required-coverage checklists.
 - [x] 2.3 Regenerate every fixture set into `fixtures/native-v49/`, and delete `fixtures/native-v47/` in the same change. Verify with `make compatibility-fixtures JDK_HOME=/usr/lib/jvm/temurin-25-jdk-amd64` and every generator's `--check`. Keep the run bounded: no SF1, and the mid-scale fixture only at its committed size.
@@ -38,7 +37,7 @@
 
 ## 5. Indexes
 
-- [ ] 5.1 Port the pre-0.21 string hash and the legacy probes for STRING-key misses (design Decision 5, `storage/indexes`). Verify with tests over the derived fixtures: a legacy sub-index hit returns the row, a legacy-slot hit fails with the stale-index diagnostic, absent keys miss, non-STRING keys never probe a legacy position, and the hit-path allocation-budget test is unchanged.
+- [x] 5.1 Record that the pre-0.21 STRING-key legacy probes are not ported, because Ladybug4j rebuilds STRING primary keys and never probes native STRING hash slots (maintainer decision, design Decision 5, `storage/indexes`). Verify that the delta states the accepted divergence and that no legacy-probe scenario remains.
 - [x] 5.2 Verify that the ART entry-list negative is rejected with the stable legacy-ART diagnostic, and that every index lookup fixture passes on v49 (`./gradlew :storage:test --tests '*Index*'`).
 
 ## 6. WAL inspection
@@ -51,12 +50,12 @@
 - [x] 7.1 Reorder the pass sequence to the `v0.22.1` order, and remove the `Flatten` case and the re-factorize step of unnecessary-distinct removal. Verify that the pass-list test matches the regenerated optimizer manifest, and add a test that no flatten remains for a removed distinct.
 - [x] 7.2 Narrow unnecessary-order-by removal to `COUNT(*)`-only keyless aggregates with no filter in between, and re-emit the top-k limit above a multiplicity reducer. Verify with hand-built plan tests for both scenarios.
 - [x] 7.3 Port range selectivity into the cardinality estimator (design Decision 7). Verify with hand-computed estimator tests for every comparison form, a mirrored literal, a cast-wrapped property, a single-valued column, clamping, and the no-range fallback, and with equality against the manifest's native `EXPLAIN LOGICAL` cardinalities.
-- [ ] 7.4 Port the intersection SIP change and the WCOJ connectivity rule (design Decision 8, items 5 and 6). Verify with SIP and enumeration tests on the cyclic benchmark queries against the regenerated planner and optimizer captures.
+- [x] 7.4 Port the intersection SIP change and the WCOJ connectivity rule (design Decision 8, items 5 and 6). Verify with SIP and enumeration tests on the cyclic benchmark queries against the regenerated planner and optimizer captures, except the intersection probe shapes of q30 and `hj-two-key-cycle`, which Java's enumeration never produces; that parity moved to change 53 (maintainer decision).
 
 ## 8. Primary-key lookup join
 
 - [x] 8.1 Add the logical lookup-join operator, its schema, validator rules, and native `LKP(...)` plan encoding (`planner/logical-query`). Verify with plan-validator and encoding tests.
-- [ ] 8.2 Add the lookup-join candidate to join-order enumeration, with the native conditions and `computeLookupJoinCost` (`optimizer/graph-aware`). Verify with tests for each condition boundary (1024 rows, two extends, untrusted operators, missing degree stats, the uncertainty ratio) and with equality between the chosen benchmark plans and the native captures.
+- [x] 8.2 Add the lookup-join candidate to join-order enumeration, with the native conditions and `computeLookupJoinCost` (`optimizer/graph-aware`). Verify with tests for each condition boundary (1024 rows, two extends, untrusted operators, missing degree stats, the uncertainty ratio) and with the chosen benchmark plans costing the same as the native captures, native's plan being among the enumerated plans on an exact cost tie (maintainer decision).
 - [x] 8.3 Map and execute the lookup join as a streaming operator that resolves the internal-ID key directly to an offset (table-ID, bounds, and visibility checks, no index probe) and reads the node column readers (`processor/pipeline-runtime`). Verify with execution tests (matched rows; null, other-table, out-of-range, and deleted keys; every index mode giving the same result with no index probe; one and four workers; cancellation and close-order cleanup) and a `ThreadMXBean` allocation-budget test for steady-state batches.
 
 ## 9. Binder and parser
@@ -71,7 +70,7 @@
 ## 10. Semantic captures and changed expectations
 
 - [x] 10.1 Run the expression, string-kernel, planner, and pipeline suites against the re-captured `v0.22.1` expectations. Verify that `./gradlew :expression:test :function:test :planner:test :processor:test` passes.
-- [ ] 10.2 Fill design.md "Changed expectations" with one row per differing expectation and its upstream cause. Verify that every row cites a design Decision 2 or 8 item, and stop and escalate on any difference without a cause.
+- [x] 10.2 Fill design.md "Changed expectations" with one row per differing expectation and its upstream cause. Verify that every row cites a design Decision 2 or 8 item, and stop and escalate on any difference without a cause.
 - [x] 10.3 Run the opt-in native differential run (`make differential-test JDK_HOME=/usr/lib/jvm/temurin-25-jdk-amd64`) against the `v0.22.1` oracle at its bounded default scope. Verify that it passes, and record the scope run.
 
 ## 11. Normative text, support matrix, and checkpoint record
@@ -84,7 +83,7 @@
 ## 12. Integration gates
 
 - [x] 12.1 Run `timeout 600s ./gradlew checkFormat --no-daemon` and `timeout 600s ./gradlew check --no-daemon`, and `git diff --check`. Verify that all pass, comparing any failure in a known-flaky test with baseline HEAD before attributing it.
-- [ ] 12.2 Run `openspec validate 88-retarget-native-v0-22-1 --strict`, and confirm with `git status --porcelain` that no file belonging to the change is untracked. Report the files changed, the tests run, and the tests not run.
+- [x] 12.2 Run `openspec validate 88-retarget-native-v0-22-1 --strict`, and confirm with `git status --porcelain` that no file belonging to the change is untracked. Report the files changed, the tests run, and the tests not run.
 
 ## Workflow follow-up
 

@@ -217,7 +217,7 @@ The profile SHALL report per hash join: build rows, join table bytes, chosen var
 - **THEN** the build rows equal the build side's output rows, the matches equal the result rows before any later filter, and the counters are equal with one and with several workers
 
 ### Requirement: LDBC regression hash-join fragment equivalence
-Every maximal fragment of the optimized LDBC regression plans whose deferred operators are only hash joins and semi maskers SHALL execute through mapped pipelines. Its result multiset SHALL equal the reference interpreter's, with one and with several workers. Fixed benchmark-shaped hash-join queries SHALL equal captured native `v0.21.1` results.
+Every maximal fragment of the optimized LDBC regression plans whose deferred operators are only hash joins and semi maskers SHALL execute through mapped pipelines. Its result multiset SHALL equal the reference interpreter's, with one and with several workers. Fixed benchmark-shaped hash-join queries SHALL equal captured native `v0.22.1` results.
 
 #### Scenario: Hash-join fragment equals reference
 - **WHEN** each such benchmark fragment runs with one and with four workers

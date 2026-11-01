@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Turns a validated planner-output plan into an optimized logical plan. It chooses join order and access paths from native statistics with the native `v0.21.1` cost model, then runs the native rewrite passes in native order: pushdown, factorization, SIP, top-k, and specialized count and existence plans. Physical mapping receives a plan that already avoids work.
+Turns a validated planner-output plan into an optimized logical plan. It chooses join order and access paths from native statistics with the native `v0.22.1` cost model, then runs the native rewrite passes in native order: pushdown, factorization, SIP, top-k, and specialized count and existence plans. Physical mapping receives a plan that already avoids work.
 
 ## Requirements
 
@@ -18,11 +18,15 @@ The optimizer SHALL turn one bound statement and one statistics snapshot into on
 - **THEN** optimization throws a planner invariant error naming the last pass that changed the plan and the checkpoint, keeping the original failure as its cause, and no partial plan is returned
 
 ### Requirement: Native pass order
-The optimizer SHALL run the native `v0.21.1` `Optimizer::optimize` passes in native order. Each pass is implemented, partial, or a placeholder. Optimizer-specific steps SHALL sit at fixed, documented positions in this sequence.
+The optimizer SHALL run the native `v0.22.1` `Optimizer::optimize` passes in native order. Each pass is implemented, partial, or a placeholder. Optimizer-specific steps SHALL sit at fixed, documented positions in this sequence.
 
 #### Scenario: Pass list matches native
 - **WHEN** the optimizer's pass list is compared with the native pass order recorded in the optimizer fixture manifest
 - **THEN** every native pass appears once, in native order, with its native name and its status
+
+#### Scenario: Factorization follows distinct removal
+- **WHEN** the pass list is read
+- **THEN** the factorization rewrite runs after the aggregate-key-dependency pass and the unnecessary-distinct removal, and before the unnecessary-order-by removal, as in `v0.22.1`, so no flatten is placed for a removed distinct
 
 ### Requirement: Validation checkpoints
 Validation SHALL run at the flatten-free checkpoint right before factorization reconstruction, at the after-factorization checkpoint after it, and before physical mapping at the end. Checkpoints belong to positions in the sequence, not to pass objects: a replaced pass keeps its position's checkpoint, and a pass inserted after a checkpointed position runs before that checkpoint.
@@ -91,11 +95,23 @@ Statistics SHALL be tagged with the snapshot they were collected for. When stati
 - **THEN** the result equals the result without statistics, and the trace reports stale statistics
 
 ### Requirement: Native cardinality estimation
-Cardinality estimates SHALL follow the native `v0.21.1` estimator: node-domain scans, primary-key scans of one row, equality selectivity `1/NDV` or `0.01` and other predicates `0.1`, extension rates from relationship degree statistics, node-ID hash-join and intersection formulas, flattening by group multiplier, and aggregate key domains. Estimates saturate instead of overflowing.
+Cardinality estimates SHALL follow the native `v0.22.1` estimator: node-domain scans, primary-key scans of one row, equality selectivity `1/NDV` or `0.01`, ordered comparisons of a single-label property with a folded literal from the column's persisted range, other predicates `0.1`, extension rates from relationship degree statistics, node-ID hash-join and intersection formulas, flattening by group multiplier, and aggregate key domains. Estimates saturate instead of overflowing.
 
 #### Scenario: Native estimates agree
 - **WHEN** the optimizer estimates the queries listed in the optimizer fixture manifest against the fixture database
 - **THEN** each estimate equals the native estimate recorded for the same query and operator
+
+#### Scenario: Range selectivity from column statistics
+- **WHEN** a filter `p.x > c`, `p.x >= c`, `p.x < c`, or `p.x <= c`, or its mirrored form `c < p.x`, compares a single-label property with a folded literal, possibly through binder-inserted casts, and the column has a persisted range `[min, max]` with `min < max`
+- **THEN** the selectivity is the fraction of `[min, max]` on the satisfying side of `c` (`(max - c) / (max - min)` for greater-than forms, `(c - min) / (max - min)` for less-than forms), clamped to `[0, 1]`, the estimate is the child cardinality times the selectivity truncated to an integer, and it is at least one row
+
+#### Scenario: Single-valued column decides the predicate
+- **WHEN** the same filter meets a column whose persisted minimum equals its maximum
+- **THEN** the selectivity is 1 if that value satisfies the comparison and 0 otherwise, and the estimate is at least one row
+
+#### Scenario: No range keeps the fixed selectivity
+- **WHEN** the ordered comparison uses a parameter or a non-literal operand, or the column has no persisted range
+- **THEN** the selectivity is `0.1`, as before the retarget
 
 #### Scenario: Saturation
 - **WHEN** an estimate's product exceeds the largest non-negative 64-bit value
@@ -106,14 +122,14 @@ Cardinality estimates SHALL follow the native `v0.21.1` estimator: node-domain s
 - **THEN** the estimate is the exact quotient, not the saturated product divided by the domains
 
 ### Requirement: Native cost model
-Plan cost SHALL follow the native `v0.21.1` cost model: scans cost nothing, an extension adds input and output cardinality, a hash join adds probe cardinality, output cardinality, and the build penalty times the build's flat key cardinality, an intersection adds probe cardinality and build costs, and a cross product adds both cardinalities. Costs are non-negative and saturate.
+Plan cost SHALL follow the native `v0.22.1` cost model: scans cost nothing, an extension adds input and output cardinality, a hash join adds probe cardinality, output cardinality, and the build penalty times the build's flat key cardinality, an intersection adds probe cardinality and build costs, a cross product adds both cardinalities, and a primary-key lookup join adds its number of probes to the outer plan's cost. Costs are non-negative and saturate.
 
 #### Scenario: Cost formulas
-- **WHEN** a test computes the cost of hand-built scan, extend, hash-join, intersect, and cross-product plans with fixed statistics
+- **WHEN** a test computes the cost of hand-built scan, extend, hash-join, intersect, cross-product, and primary-key lookup-join plans with fixed statistics
 - **THEN** each cost equals the native formula evaluated by hand with the cited constants
 
 ### Requirement: Cost-based join order
-For each query graph, the optimizer SHALL enumerate join orders with cost-aware retention and SHALL choose the cheapest complete plan. Ties SHALL keep the first plan in enumeration order. It SHALL assemble the statement from the chosen plans through public plan assembly. Truncated enumeration SHALL be reported in the trace.
+For each query graph, the optimizer SHALL enumerate join orders with cost-aware retention and SHALL choose the cheapest complete plan. Ties SHALL keep the first plan in enumeration order. It SHALL assemble the statement from the chosen plans through public plan assembly. Truncated enumeration SHALL be reported in the trace. A single-node join SHALL also offer the native `v0.22.1` primary-key lookup-join candidate.
 
 #### Scenario: Statistics change the start node
 - **WHEN** benchmark query 2 is optimized once with statistics where `Person` is much smaller than `Post` and once with the reverse
@@ -123,12 +139,24 @@ For each query graph, the optimizer SHALL enumerate join orders with cost-aware 
 - **WHEN** two complete plans of a query graph have equal cost
 - **THEN** the optimizer chooses the plan enumerated first, on every run
 
+#### Scenario: Lookup join replaces a hash join for a small outer side
+- **WHEN** a query joins an outer side of at most 1024 flat rows, built only from the operators native trusts and with at most two extends that have degree statistics, to a bare single-table scan of a node whose primary-key index exists and whose properties are not yet fetched, and the probes times the extends' maximum-to-average degree ratio is below the inner cardinality
+- **THEN** the optimizer offers a primary-key lookup join costing the outer cost plus the number of probes, it competes with the hash-join candidates under the same retention, and the chosen plan costs the same as the native plan recorded in the optimizer fixture manifest; when the two differ only by how an exact cost tie was broken, native's plan is among the enumerated plans at that cost
+
+#### Scenario: Lookup join is not offered outside its conditions
+- **WHEN** the outer side exceeds 1024 flat rows, contains an operator native does not trust such as an aggregate or an intersection, has more than two extends, or the inner side is not a bare single-table node scan with properties to fetch
+- **THEN** no lookup-join candidate is offered and the plan choice is the same as without the candidate
+
 ### Requirement: Planner SIP prohibitions
-After choosing join order, the optimizer SHALL apply the SIP prohibitions native's planner sets from cardinalities: `PROHIBIT_PROBE_TO_BUILD` on a hash join whose probe cardinality exceeds `SIP_RATIO` (5) times its build cardinality, and `PROHIBIT` on an intersection where the same holds for any build.
+After choosing join order, the optimizer SHALL apply the SIP prohibitions native's planner sets from cardinalities: `PROHIBIT_PROBE_TO_BUILD` on a hash join whose probe cardinality exceeds `SIP_RATIO` (5) times its build cardinality, and `PROHIBIT_PROBE_TO_BUILD` on an intersection where the same holds for any build, as `v0.22.1` does.
 
 #### Scenario: Prohibition from cardinalities
 - **WHEN** a hash join's estimated probe cardinality is more than five times its build cardinality
 - **THEN** its SIP position is `PROHIBIT_PROBE_TO_BUILD` before the SIP pass runs
+
+#### Scenario: Over-ratio intersection
+- **WHEN** an intersection's probe cardinality is more than five times the cardinality of one of its builds
+- **THEN** its SIP position is `PROHIBIT_PROBE_TO_BUILD`, not `PROHIBIT`
 
 ### Requirement: Boolean folding
 The optimizer SHALL constant-fold `NOT`, `AND`, and `OR` over literal Boolean and null operands with three-valued logic. A filter that folds to `true` SHALL be removed. A filter that folds to `false` or null SHALL replace its subtree with an empty result that keeps the subtree's schema.
@@ -197,7 +225,7 @@ When a literal limit sits above a distinct through projections, multiplicity red
 - **THEN** its distinct carries limit 10, the `LIMIT 10` operator remains, and the interpreter returns a result that the naive evaluator accepts
 
 ### Requirement: Semi-mask SIP selection
-For each inner hash join not marked `PROHIBIT`, the optimizer SHALL apply native build-to-probe SIP when the build side has a filter or index scan or the probe cardinality exceeds `SIP_RATIO` times the build's. Otherwise, unless the join is marked `PROHIBIT_PROBE_TO_BUILD`, it SHALL apply probe-to-build SIP when the native probe qualification holds and the probe is the smaller side.
+For each inner hash join not marked `PROHIBIT`, the optimizer SHALL apply native build-to-probe SIP when the build side has a filter or index scan or the probe cardinality exceeds `SIP_RATIO` times the build's. Otherwise, unless marked `PROHIBIT_PROBE_TO_BUILD`, it SHALL apply probe-to-build SIP when native probe qualification holds and the probe is the smaller side. An intersection marked `PROHIBIT_PROBE_TO_BUILD` SHALL get `v0.22.1` build-to-probe maskers on its probe side's node scans.
 
 #### Scenario: Filtered build masks the probe
 - **WHEN** benchmark query 1 is optimized with fixture statistics
@@ -210,6 +238,10 @@ For each inner hash join not marked `PROHIBIT`, the optimizer SHALL apply native
 #### Scenario: Prohibited join
 - **WHEN** a hash join is marked `PROHIBIT`
 - **THEN** no semi masker is added for it and the trace names the prohibition
+
+#### Scenario: Intersection build-to-probe masks
+- **WHEN** a cyclic benchmark query is optimized and its chosen plan has an intersection marked `PROHIBIT_PROBE_TO_BUILD`
+- **THEN** the intersection's probe-side node scans carry the build-to-probe semi maskers native `v0.22.1` places, as recorded in the optimizer fixture manifest
 
 ### Requirement: Semi-mask targets and thresholds
 Semi-mask targets SHALL be plain node scans of the key node and extensions whose neighbour is the key node, in the opposite subtree. Primary-key scans MUST NOT be targets. For probe-to-build SIP, extension targets SHALL be dropped when the cardinality native compares with `MIN_EXTEND_OUTPUT_FOR_PROBE_TO_BUILD_SIP` (`10000`) is below it, and a dropped extension MUST NOT be targeted by the recorded semi masker. Intersections SHALL get only probe-to-build node-scan masks.
@@ -230,18 +262,22 @@ The optimizer SHALL fold a literal `LIMIT` above a multiplicity reducer above an
 - **THEN** each order-by carries limit 1, no `LIMIT` or multiplicity reducer remains above it, and the interpreter returns the reference sequence
 
 ### Requirement: Redundant work removal
-The optimizer SHALL drop the side of an inner hash join that is a bare node scan with no properties. It SHALL also remove an order-by under a keyless aggregate, keeping any top-k limit as a limit. Each removal follows the native conditions.
+The optimizer SHALL drop the side of an inner hash join that is a bare node scan with no properties. It SHALL also remove an order-by under a keyless aggregate whose aggregates are all `COUNT(*)`, with no filter between them, keeping any top-k limit as a limit above a multiplicity reducer. Each removal follows the native `v0.22.1` conditions.
 
 #### Scenario: Bare join side dropped
 - **WHEN** a hash join's build side is a plain scan of a node with no properties
 - **THEN** that side is dropped and the interpreter returns the reference result
 
 #### Scenario: Order-by under a keyless aggregate
-- **WHEN** an order-by sits under a keyless aggregate
-- **THEN** the order-by is removed, any top-k limit it carried remains as a limit, and results are unchanged
+- **WHEN** an order-by sits under a keyless aggregate of only `COUNT(*)` aggregates, with no filter in between
+- **THEN** the order-by is removed, any top-k limit it carried remains as a limit above a multiplicity reducer, and results are unchanged
+
+#### Scenario: Order-by kept for other aggregates or a filter
+- **WHEN** an order-by sits under a keyless aggregate with any aggregate other than `COUNT(*)`, or a filter lies between them
+- **THEN** the order-by remains
 
 ### Requirement: Unnecessary distinct removal
-The optimizer SHALL remove a distinct whose keys are internal IDs, or primary keys when the scan covers a single table, over a non-multiplying chain to a plain scan. A primary key is unique only within its table, so a distinct over a multi-table scan stays; this is a Ladybug4j divergence from native.
+The optimizer SHALL remove a distinct whose keys are internal IDs, or primary keys when the scan covers a single table, over a non-multiplying chain to a plain scan. The pass SHALL run on the unfactorized plan, before the factorization rewrite, as in `v0.22.1`, so a flatten never stands in its chain. A primary key is unique only within its table, so a distinct over a multi-table scan stays; this is a Ladybug4j divergence from native.
 
 #### Scenario: Unnecessary distinct removed
 - **WHEN** a statement returns `DISTINCT p.ID` directly from a scan of `p`
@@ -254,6 +290,10 @@ The optimizer SHALL remove a distinct whose keys are internal IDs, or primary ke
 #### Scenario: Multi-table key keeps distinct
 - **WHEN** a statement returns `DISTINCT n.ID` from a scan of an unlabeled `n`
 - **THEN** the distinct remains and the interpreter returns the reference result on graphs where tables share ID values
+
+#### Scenario: No flatten is placed for a removed distinct
+- **WHEN** a removable distinct is optimized
+- **THEN** the optimized plan contains no flatten that only the removed distinct required
 
 ### Requirement: Direct relationship count
 The optimizer SHALL rewrite a keyless aggregate with one non-distinct `COUNT(*)` or count of the relationship ID, over an extension in one direction from a node scan with no properties, with no filter, into the native `COUNT_REL_TABLE` operator. The relationship must have one label. Degree, chain, and reachable count rewrites are placeholders.

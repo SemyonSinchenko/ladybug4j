@@ -7,7 +7,7 @@ Executes optimized read-only logical plans as native-shaped physical operators g
 ## Requirements
 
 ### Requirement: Physical mapping of optimized plans
-The physical mapper SHALL translate every operator of an optimized logical plan to a native `v0.21.1` physical operator counterpart, rooted at a result collector sink. Mapping SHALL be deterministic and SHALL allocate no native memory. A mapped plan is immutable and SHALL be executable more than once.
+The physical mapper SHALL translate every operator of an optimized logical plan to a native `v0.22.1` physical operator counterpart, rooted at a result collector sink. Mapping SHALL be deterministic and SHALL allocate no native memory. A mapped plan is immutable and SHALL be executable more than once.
 
 #### Scenario: Root sink added
 - **WHEN** an optimized plan whose root is not a sink is mapped
@@ -29,6 +29,7 @@ Mapping and execution SHALL be implemented for:
 - dummy scan and empty result;
 - regular accumulate with flat columns;
 - inner hash join on node internal-ID keys, as a build sink and a probe operator;
+- primary-key lookup join, resolving the outer row's node internal ID directly to its offset, without an index probe, once per flat outer row;
 - semi masker;
 - hash aggregate and simple aggregate, each as a sink and a result scan source;
 - distinct, as a hash-aggregate sink without aggregates and its result scan source;
@@ -58,6 +59,10 @@ Mapping and execution SHALL be implemented for:
 #### Scenario: Ordered plans execute
 - **WHEN** a full-sort plan, a top-k plan, and a top-k over a grouped aggregate are executed against the benchmark fixture database
 - **THEN** each returns the reference result under the order-by tie contract
+
+#### Scenario: Lookup join executes
+- **WHEN** a plan whose chosen join is a primary-key lookup join is executed against the benchmark fixture database, including outer rows whose internal-ID key is null, names another table, lies past the committed row count, or names a deleted row
+- **THEN** it returns the reference result, those outer rows produce no output, no primary-key index is probed whatever the index mode, and its work counters show one lookup per flat outer row
 
 ### Requirement: Mapped but deferred operators fail at mapping
 Hash join on non-ID keys or with a join type other than `INNER`, intersect, cross product, rel-table count, secondary-index scan, and accumulate with unflat columns SHALL each have a located physical contract. Until their implementing stage, mapping a plan that contains one SHALL fail with that contract's stable unsupported-feature diagnostic. The failure SHALL happen before a snapshot is acquired, a buffer is allocated, or a task is scheduled.
@@ -243,7 +248,7 @@ With one worker, a result SHALL list rows in source morsel order and batch order
 - **THEN** the concatenated batches list the rows in a valid order of the query's keys
 
 ### Requirement: LDBC regression fragment equivalence
-Every maximal fragment of the optimized LDBC regression plans that contains no deferred operator, rooted by a result collector, SHALL execute through mapped pipelines with scalar evaluators. Its results SHALL equal the row reference interpreter over the same fixture database. Hash-join-free whole benchmark-shaped queries SHALL also equal captured native `v0.21.1` results.
+Every maximal fragment of the optimized LDBC regression plans that contains no deferred operator, rooted by a result collector, SHALL execute through mapped pipelines with scalar evaluators. Its results SHALL equal the row reference interpreter over the same fixture database. Hash-join-free whole benchmark-shaped queries SHALL also equal captured native `v0.22.1` results.
 
 #### Scenario: Fragment equals reference
 - **WHEN** each benchmark fragment is executed with one and with several workers
@@ -285,6 +290,7 @@ When the thread that runs a query is interrupted, the query SHALL fail with the 
 #### Scenario: Caller interrupted during shared-state construction
 - **WHEN** a query caller is interrupted while it builds shared operator state that reads pages
 - **THEN** the query fails with `LBJ-processor-execution-cancelled` or completes, and the caller's interrupt status is set when the call returns
+
 ### Requirement: Root results stream in batches
 The root result collector SHALL publish its rows as a sequence of result batches through a bounded hand-off, while the root pipeline runs. Pipelines the root pipeline depends on SHALL still finish and finalize before it starts. A result batch SHALL hold at most a fixed maximum of rows and SHALL own its buffers, including its own string offsets, starting at zero, and string bytes.
 
@@ -419,7 +425,7 @@ An aggregate SHALL end a child pipeline in its sink. The parent pipeline's sourc
 - **THEN** the plan uses the simple-aggregate sink and scan with the same pipeline cut
 
 ### Requirement: Aggregate native oracle
-A fixed set of aggregate queries SHALL have results captured from native `v0.21.1` in the pipeline fixture. It SHALL contain the runnable LDBC aggregate shapes and grouped, ungrouped, empty-input, and multi-function cases. Each SHALL execute with one and with several workers, and its result multiset SHALL equal the captured result.
+A fixed set of aggregate queries SHALL have results captured from native `v0.22.1` in the pipeline fixture. It SHALL contain the runnable LDBC aggregate shapes and grouped, ungrouped, empty-input, and multi-function cases. Each SHALL execute with one and with several workers, and its result multiset SHALL equal the captured result.
 
 #### Scenario: Aggregate oracle equality
 - **WHEN** each aggregate oracle query is executed with one and with four workers
@@ -441,7 +447,7 @@ A distinct SHALL end a child pipeline in a hash-aggregate sink whose keys are th
 - **THEN** the hash-aggregate sink's explanation shows the cap 3, and the limit operator above the scan keeps skip 1 and limit 2
 
 ### Requirement: Distinct native oracle
-A fixed set of distinct queries SHALL have results captured from native `v0.21.1` in the pipeline fixture. It SHALL contain the LDBC distinct shapes and single-key, multi-key, factorized, over-aggregate, empty-input, and capped cases. Each SHALL run with one and several workers. An uncapped result multiset SHALL equal the captured one. A capped result SHALL have the captured row count, distinct rows, all in its uncapped query's result.
+A fixed set of distinct queries SHALL have results captured from native `v0.22.1` in the pipeline fixture. It SHALL contain the LDBC distinct shapes and single-key, multi-key, factorized, over-aggregate, empty-input, and capped cases. Each SHALL run with one and several workers. An uncapped result multiset SHALL equal the captured one. A capped result SHALL have the captured row count, distinct rows, all in its uncapped query's result.
 
 #### Scenario: Distinct oracle equality
 - **WHEN** each uncapped distinct oracle query is executed with one and with four workers
@@ -471,7 +477,7 @@ An order-by SHALL end a child pipeline in its sink, and the parent pipeline's so
 - **THEN** the plan uses the full-sort operators, and a skip operator above the order-by scan keeps skip 3
 
 ### Requirement: Order-by native oracle
-A fixed set of ordered queries SHALL have results captured from native `v0.21.1` in the pipeline fixture, with native row order kept. It SHALL contain the LDBC ordered shapes and full-sort, top-k, mixed-direction, nullable-key, string-key, factorized, over-aggregate, and window cases. Each SHALL run with one and several workers, and each result SHALL match its capture under the tie contract.
+A fixed set of ordered queries SHALL have results captured from native `v0.22.1` in the pipeline fixture, with native row order kept. It SHALL contain the LDBC ordered shapes and full-sort, top-k, mixed-direction, nullable-key, string-key, factorized, over-aggregate, and window cases. Each SHALL run with one and several workers, and each result SHALL match its capture under the tie contract.
 
 #### Scenario: Ordered oracle under the tie contract
 - **WHEN** each ordered oracle query is executed with one and with four workers

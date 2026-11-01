@@ -30,7 +30,7 @@ Each exported column SHALL use one fixed Arrow type per logical type: `INT64` as
 
 #### Scenario: Strings diverge from native only in offset width
 - **WHEN** a `STRING` column is exported and imported by an Arrow consumer
-- **THEN** its type is `large_utf8`, not native `v0.21.1`'s `utf8`, and every value equals the value native would return for the same row
+- **THEN** its type is `large_utf8`, not native `v0.22.1`'s `utf8`, and every value equals the value native would return for the same row
 
 #### Scenario: INT128 as decimal128 without a copy
 - **WHEN** a result with an `INT128` column holding `-2^127`, `2^127 − 1`, and a null is exported and imported with pyarrow

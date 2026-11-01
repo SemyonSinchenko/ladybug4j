@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Executes grouped and ungrouped Cypher aggregates with native `v0.21.1` semantics, over partitioned, Arrow-shaped hash-table state that later changes can spill without redesign.
+Executes grouped and ungrouped Cypher aggregates with native `v0.22.1` semantics, over partitioned, Arrow-shaped hash-table state that later changes can spill without redesign.
 
 ## Requirements
 
@@ -137,7 +137,7 @@ The execution profile SHALL report, per aggregate operator: input rows, groups e
 - **THEN** the profile reports 1 000 input rows, 10 groups emitted, 10 entries stored, and 0 resets
 
 ### Requirement: Distinct as a keys-only hash aggregate
-A distinct SHALL execute as a hash aggregate with the distinct keys and no aggregate functions, as native `v0.21.1` does. It SHALL emit each combination of key values in its input exactly once, compared with the group-key equality of this capability, so null equals null. It SHALL ignore multiplicity, and over empty input it SHALL emit no row.
+A distinct SHALL execute as a hash aggregate with the distinct keys and no aggregate functions, as native `v0.22.1` does. It SHALL emit each combination of key values in its input exactly once, compared with the group-key equality of this capability, so null equals null. It SHALL ignore multiplicity, and over empty input it SHALL emit no row.
 
 #### Scenario: Duplicates and null as a value
 - **WHEN** rows with keys `"a"`, null, `"a"`, null, and `"b"` pass a distinct

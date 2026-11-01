@@ -37,7 +37,7 @@ The system SHALL decode a primary hash index's eight-byte storage info, two sub-
 - **THEN** the probe fails deterministically before publishing a result and no fallback is substituted while the capability gate is open
 
 ### Requirement: Native hash probe semantics
-A native hash lookup SHALL compute the pinned native hash, select the sub-index, slot, and fingerprint exactly as `v0.22.1` does, follow overflow chains with cycle and length bounds, compare keys with native equality, and apply visibility before returning an offset. A failed probe MUST publish no value. A `STRING` key missed under the current hash SHALL then be probed at its pre-0.21 string-hash positions exactly as `v0.22.1` does.
+A native hash lookup SHALL compute the pinned native hash, select the sub-index, slot, and fingerprint exactly as `v0.22.1` does, follow overflow chains with cycle and length bounds, compare keys with native equality, and apply visibility before returning an offset. A failed probe MUST publish no value. Native `STRING` hash slots are never probed: a `STRING` primary key is served by a rebuilt index, so `v0.22.1`'s pre-0.21 string-hash probes do not apply. The one resulting divergence is accepted: a key that a pre-0.21 writer left in its stale legacy slot is found by the rebuilt index, where native fails with its stale-index diagnostic.
 
 #### Scenario: Hash hit and miss
 - **WHEN** a lookup probes a native hash index for an existing and then a missing key
@@ -54,18 +54,6 @@ A native hash lookup SHALL compute the pinned native hash, select the sub-index,
 #### Scenario: Fingerprint collision does not match
 - **WHEN** a slot entry has the requested fingerprint but a different key
 - **THEN** the entry is skipped and the probe continues
-
-#### Scenario: Key in the legacy sub-index is found
-- **WHEN** a `STRING` key misses under the current hash and its pre-0.21 hash selects a different sub-index that holds the key in the slot chain of its current hash
-- **THEN** the lookup returns that entry's visible offset, as native `v0.22.1` does
-
-#### Scenario: Stale legacy slot fails loudly
-- **WHEN** a `STRING` key misses under the current hash and is found by byte equality in the slot chain of its pre-0.21 hash
-- **THEN** the lookup fails with the stable stale-index diagnostic carrying native's "Detected a stale string primary-key hash index entry" message, and no result is published
-
-#### Scenario: Absent under both hashes
-- **WHEN** a `STRING` key is absent under its current and its pre-0.21 hash
-- **THEN** the lookup returns a miss, and keys of other types are never probed at a legacy position
 
 ### Requirement: Native ART layout validation
 The system SHALL decode a v0.22.1 ART storage info of one page range plus exact tree size and walk the varint-prefixed tree grammar with checked prefix, offset, child-count, child-size, and total-size bounds. Legacy entry-list storage info and any unestablished node layout MUST be rejected as unsupported rather than guessed.

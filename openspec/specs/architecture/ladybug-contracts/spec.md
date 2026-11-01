@@ -2,12 +2,12 @@
 
 ## Purpose
 
-Defines the native-shaped Java architecture Ladybug4j commits to before any layer is implemented: module boundaries mirroring Ladybug `v0.21.1`, preserved Ladybug terminology, state-ownership and identifier-stability contracts, support-status metadata with safe placeholders, and enforced dependency direction.
+Defines the native-shaped Java architecture Ladybug4j commits to before any layer is implemented: module boundaries mirroring Ladybug `v0.22.1`, preserved Ladybug terminology, state-ownership and identifier-stability contracts, support-status metadata with safe placeholders, and enforced dependency direction.
 
 ## Requirements
 
 ### Requirement: Native-shaped module structure
-Every top-level native layer of Ladybug `v0.21.1` SHALL have a corresponding Gradle subproject and root Java package: `common`, `parser`, `binder`, `catalog`, `function`, `planner`, `optimizer`, `storage`, `transaction`, `expression`, `processor`, `graph`, `main`, and `tools`. The JVM-specific `codegen` execution backend SHALL exist as an additional subproject. Build/support projects SHALL be identified separately and MUST NOT be presented as native runtime layers.
+Every top-level native layer of Ladybug `v0.22.1` SHALL have a corresponding Gradle subproject and root Java package: `common`, `parser`, `binder`, `catalog`, `function`, `planner`, `optimizer`, `storage`, `transaction`, `expression`, `processor`, `graph`, `main`, and `tools`. The JVM-specific `codegen` execution backend SHALL exist as an additional subproject. Build/support projects SHALL be identified separately and MUST NOT be presented as native runtime layers.
 
 #### Scenario: Every named layer has a Java counterpart
 - **WHEN** the set of Gradle subprojects and root packages is listed
@@ -20,7 +20,7 @@ Every top-level native layer of Ladybug `v0.21.1` SHALL have a corresponding Gra
 - **AND** injected violations such as storage-format code depending on Arrow, parser depending on processor or codegen, or generated-code packages depending on storage internals fail the build
 
 ### Requirement: Architecture map
-The repository SHALL contain an architecture map, committed at `docs/not-for-humans/architecture-map.md` and checked by an architecture test, that links every Java module and public contract to corresponding Ladybug `v0.21.1` implementation and `src/include` paths and documents every intentional Java difference. It is data verified against the support registry, not human documentation. The map SHALL include the `expression_evaluator` to `expression` mapping, the handling of native `c_api`, `extension`, `antlr4`, and `include`, and the JVM/project-specific `codegen`, `tools`, `benchmark`, and `spike` areas.
+The repository SHALL contain an architecture map, committed at `docs/not-for-humans/architecture-map.md` and checked by an architecture test, that links every Java module and public contract to corresponding Ladybug `v0.22.1` implementation and `src/include` paths and documents every intentional Java difference. It is data verified against the support registry, not human documentation. The map SHALL include the `expression_evaluator` to `expression` mapping, the handling of native `c_api`, `extension`, `antlr4`, and `include`, and the JVM/project-specific `codegen`, `tools`, `benchmark`, and `spike` areas.
 
 #### Scenario: Map covers every module and public contract
 - **WHEN** the architecture map is checked against Gradle projects and the support registry
@@ -56,7 +56,7 @@ Internal identifiers, enums, and type descriptors SHALL use stable explicit name
 
 #### Scenario: Encoding round trip
 - **WHEN** a compatibility-package or contract-table encoding is applied to and reversed from its documented native representation
-- **THEN** the round trip matches the recorded `v0.21.1` fixture exactly
+- **THEN** the round trip matches the recorded `v0.22.1` fixture exactly
 
 ### Requirement: Support status metadata
 Every public contract SHALL have exactly one support entry with status `IMPLEMENTED`, `PARTIAL`, or `PLACEHOLDER`, supported native versions/types where applicable, a globally unique stable diagnostic identifier, and ownership classifications. Unsupported public paths SHALL use one stable unsupported-feature error type.

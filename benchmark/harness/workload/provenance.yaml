@@ -1,6 +1,6 @@
 meta:
   workload: "LDBC Social Network Benchmark (SNB) Interactive v1, scale factor SF1 — canonical 30-query corpus"
-  role: "Fixture workload for the Ladybug4j benchmark harness; Cypher dialect as accepted by Ladybug v0.21.1"
+  role: "Fixture workload for the Ladybug4j benchmark harness; Cypher dialect as accepted by Ladybug v0.22.1"
   state: "verbatim vendor; query text unchanged"
 upstream:
   repository: "https://github.com/prrao87/graph-benchmark-ldbc"

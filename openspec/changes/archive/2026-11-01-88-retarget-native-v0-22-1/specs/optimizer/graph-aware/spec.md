@@ -14,7 +14,7 @@ The optimizer SHALL run the native `v0.22.1` `Optimizer::optimize` passes in nat
 - **THEN** the factorization rewrite runs after the aggregate-key-dependency pass and the unnecessary-distinct removal, and before the unnecessary-order-by removal, as in `v0.22.1`, so no flatten is placed for a removed distinct
 
 ### Requirement: Native cardinality estimation
-Cardinality estimates SHALL follow the native `v0.22.1` estimator: node-domain scans, primary-key scans of one row, equality selectivity `1/NDV` or `0.01`, ordered comparisons of a single-label property with a folded literal estimated from the column's persisted range, other predicates `0.1`, extension rates from relationship degree statistics, node-ID hash-join and intersection formulas, flattening by group multiplier, and aggregate key domains. Estimates saturate instead of overflowing.
+Cardinality estimates SHALL follow the native `v0.22.1` estimator: node-domain scans, primary-key scans of one row, equality selectivity `1/NDV` or `0.01`, ordered comparisons of a single-label property with a folded literal from the column's persisted range, other predicates `0.1`, extension rates from relationship degree statistics, node-ID hash-join and intersection formulas, flattening by group multiplier, and aggregate key domains. Estimates saturate instead of overflowing.
 
 #### Scenario: Native estimates agree
 - **WHEN** the optimizer estimates the queries listed in the optimizer fixture manifest against the fixture database
@@ -60,7 +60,7 @@ For each query graph, the optimizer SHALL enumerate join orders with cost-aware 
 
 #### Scenario: Lookup join replaces a hash join for a small outer side
 - **WHEN** a query joins an outer side of at most 1024 flat rows, built only from the operators native trusts and with at most two extends that have degree statistics, to a bare single-table scan of a node whose primary-key index exists and whose properties are not yet fetched, and the probes times the extends' maximum-to-average degree ratio is below the inner cardinality
-- **THEN** the optimizer offers a primary-key lookup join costing the outer cost plus the number of probes, it competes with the hash-join candidates under the same retention, and the chosen plan equals the native plan recorded in the optimizer fixture manifest
+- **THEN** the optimizer offers a primary-key lookup join costing the outer cost plus the number of probes, it competes with the hash-join candidates under the same retention, and the chosen plan costs the same as the native plan recorded in the optimizer fixture manifest; when the two differ only by how an exact cost tie was broken, native's plan is among the enumerated plans at that cost
 
 #### Scenario: Lookup join is not offered outside its conditions
 - **WHEN** the outer side exceeds 1024 flat rows, contains an operator native does not trust such as an aggregate or an intersection, has more than two extends, or the inner side is not a bare single-table node scan with properties to fetch
@@ -78,7 +78,7 @@ After choosing join order, the optimizer SHALL apply the SIP prohibitions native
 - **THEN** its SIP position is `PROHIBIT_PROBE_TO_BUILD`, not `PROHIBIT`
 
 ### Requirement: Semi-mask SIP selection
-For each inner hash join not marked `PROHIBIT`, the optimizer SHALL apply native build-to-probe SIP when the build side has a filter or index scan or the probe cardinality exceeds `SIP_RATIO` times the build's. Otherwise, unless the join is marked `PROHIBIT_PROBE_TO_BUILD`, it SHALL apply probe-to-build SIP when the native probe qualification holds and the probe is the smaller side. An intersection marked `PROHIBIT_PROBE_TO_BUILD` SHALL receive the `v0.22.1` build-to-probe semi maskers on the node scans of its probe side.
+For each inner hash join not marked `PROHIBIT`, the optimizer SHALL apply native build-to-probe SIP when the build side has a filter or index scan or the probe cardinality exceeds `SIP_RATIO` times the build's. Otherwise, unless marked `PROHIBIT_PROBE_TO_BUILD`, it SHALL apply probe-to-build SIP when native probe qualification holds and the probe is the smaller side. An intersection marked `PROHIBIT_PROBE_TO_BUILD` SHALL get `v0.22.1` build-to-probe maskers on its probe side's node scans.
 
 #### Scenario: Filtered build masks the probe
 - **WHEN** benchmark query 1 is optimized with fixture statistics

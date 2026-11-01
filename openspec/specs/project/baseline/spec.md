@@ -83,7 +83,7 @@ adapted third-party material MUST retain its upstream notices and provenance.
 - **THEN** `THIRD_PARTY_NOTICES.md` and every required vendored license text exist and cover all four third-party sources
 
 ### Requirement: Copied grammar provenance
-Grammar inputs derived from Ladybug tag `v0.21.1` SHALL be copied into the
+Grammar inputs derived from Ladybug tag `v0.22.1` SHALL be copied into the
 repository rather than linked as a submodule. A provenance record SHALL state
 the upstream URL, tag, source paths, checksums, generated-versus-source status,
 and every Java-target modification. The Java build MUST NOT require the
@@ -92,6 +92,10 @@ and every Java-target modification. The Java build MUST NOT require the
 #### Scenario: Grammar provenance is complete
 - **WHEN** the provenance record for copied grammar files is checked
 - **THEN** every copied grammar file has a recorded upstream path and checksum, and every local modification is listed
+
+#### Scenario: Grammar provenance names the pinned tag
+- **WHEN** the provenance record is compared with `scripts/antlr4/Cypher.g4` at tag `v0.22.1`
+- **THEN** it records tag `v0.22.1`, its commit, and the upstream checksum, and the copied grammar matches that upstream file except for the listed local modifications
 
 ### Requirement: Pinned LDBC regression corpus
 The canonical 30-query workload SHALL be vendored from one pinned
@@ -107,19 +111,19 @@ MUST NOT modify vendored query text; any local change is recorded.
 
 ### Requirement: Native fixture tooling
 The repository SHALL provide tooling that obtains or builds the exact Ladybug
-tag `v0.21.1`, verifies the tag and reported version, creates clean
+tag `v0.22.1`, verifies the tag and reported version, creates clean
 checkpointed databases and WAL fixtures, and records compiler, ABI, page,
 vector, and storage metadata. Produced native binaries are test/oracle tools
 only and MUST NOT become Java runtime dependencies.
 
 #### Scenario: Fixture database identity is verified
 - **WHEN** the fixture tooling builds or obtains the native database generator
-- **THEN** it verifies the checkout is exactly tag `v0.21.1` and fails otherwise
+- **THEN** it verifies the checkout is exactly tag `v0.22.1` and fails otherwise
 
 #### Scenario: Fixtures are reproducible
 - **WHEN** the fixture tooling runs twice from the same inputs on the same platform
 - **THEN** it produces identical schema and oracle-visible content, records all generator metadata, and checksum-pins every committed database and WAL artifact
-- **AND** it records the expected raw-byte difference caused by the random database UUID written by Ladybug `v0.21.1` rather than claiming byte-identical generation
+- **AND** it records the expected raw-byte difference caused by the random database UUID written by Ladybug `v0.22.1` rather than claiming byte-identical generation
 
 ### Requirement: Machine-readable native-oracle runner
 A minimal runner SHALL execute recorded fixture/query scripts against the
