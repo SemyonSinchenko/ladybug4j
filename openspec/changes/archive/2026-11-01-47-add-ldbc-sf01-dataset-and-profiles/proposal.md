@@ -24,9 +24,9 @@ long strings, many node groups, and large CSR regions.
   - a prebuilt file is accepted only if its header storage version matches the target
     and no WAL or shadow file is present; otherwise the script refuses;
   - downloads are never committed and never used by `check`.
-- A compatibility check runs the LDBC regression queries that are supported by now
-  (all except q30) on SF0.1 against native results captured by the same script. Tie
-  sets are accepted per change 45.
+- A compatibility check runs all 30 LDBC regression queries on SF0.1 against native
+  results captured by the same script. Tie sets are accepted per change 45. A query that
+  fails at this scale is listed as a known failure that names its follow-up change.
 - `profileQuery` (change 27) smoke profiles of those queries, as a local smoke run whose results stay in `.agents-memory/` (never
   committed).
 - Any storage failure at this scale is reported as its own follow-up change with a

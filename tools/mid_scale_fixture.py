@@ -6,12 +6,12 @@ one database that exercises both read paths: multi-group node tables with dictio
 null-bearing columns, and relationship tables with a batch-spanning hub stored in both
 directions.
 
-The database is built by the released Ladybug v0.22.1 CLI oracle (identity and asset hash in
-.build-cache/oracle-v0.22.1/oracle-identity.json) from seeded CSV files loaded with COPY, then
-checkpointed. Every expected fact in the manifest is computed from the oracle's own query
-output (CSV mode), never from the Java reader: row and null counts and value checksums per node
-column, and per relationship direction the degrees, child counts, and neighbor-ID checksums of
-recorded bound sets plus whole-direction totals.
+The database is built by the released Ladybug v0.22.1 CLI oracle (asset pin `CLI_ASSET` in
+lbug_oracle.py, binary location in .build-cache/oracle-v0.22.1/oracle-identity.json) from seeded
+CSV files loaded with COPY, then checkpointed. Every expected fact in the manifest is computed
+from the oracle's own query output (CSV mode), never from the Java reader: row and null counts
+and value checksums per node column, and per relationship direction the degrees, child counts,
+and neighbor-ID checksums of recorded bound sets plus whole-direction totals.
 
 Checksums are wrapping 64-bit sums over non-null rows, recorded as unsigned decimal strings:
     column checksum   = sum(mix(valueHash, offset))
@@ -39,13 +39,14 @@ import tempfile
 from datetime import date, timedelta
 from pathlib import Path
 
+from lbug_oracle import CLI_ASSET
+
 REPO = Path(__file__).resolve().parent.parent
 ORACLE_DIR = REPO / ".build-cache/oracle-v0.22.1"
 IDENTITY = ORACLE_DIR / "oracle-identity.json"
 ROOT = REPO / "fixtures/native-v49/mid-scale"
 DB_NAME = "mid-scale-db"
 MANIFEST = ROOT / "mid-scale-manifest.json"
-ORACLE_VERSION = "Lbug 0.22.1"
 TARGET = {"project": "ladybug", "tag": "v0.22.1",
           "commit": "9e29cf5ef6b793a6d5684c57aa0d5330fd9dc928", "storageVersion": 49}
 SIZE_BUDGET_BYTES = 60 * 1024 * 1024
@@ -123,22 +124,25 @@ def value_hash(physical: str, rendered: str) -> int:
     return int(rendered)
 
 
-def oracle_binary() -> tuple[Path, dict]:
+def oracle_binary() -> Path:
     if not IDENTITY.is_file():
         die(f"missing oracle identity record: {IDENTITY}")
     identity = json.loads(IDENTITY.read_text())
+    if identity["assetSha256"] != CLI_ASSET["assetSha256"]:
+        die(f"{IDENTITY} records asset {identity['assetSha256']}, not the pinned "
+            f"{CLI_ASSET['assetSha256']}")
     binary = REPO / identity["binaryPath"]
     if not binary.is_file():
         die(f"oracle binary missing: {binary}")
-    tarball = ORACLE_DIR / Path(identity["assetUrl"]).name
-    if tarball.is_file() and sha256(tarball) != identity["assetSha256"]:
+    tarball = ORACLE_DIR / CLI_ASSET["asset"]
+    if tarball.is_file() and sha256(tarball) != CLI_ASSET["assetSha256"]:
         die(f"release asset hash mismatch: {tarball}")
     reported = subprocess.run([str(binary), "--version"], capture_output=True, text=True,
                               stdin=subprocess.DEVNULL, timeout=60)
     first = (reported.stdout + reported.stderr).strip().splitlines()[0]
-    if first != ORACLE_VERSION:
-        die(f"oracle binary reports {first!r}, expected exactly {ORACLE_VERSION!r}")
-    return binary, identity
+    if first != CLI_ASSET["reportedVersion"]:
+        die(f"oracle binary reports {first!r}, expected exactly {CLI_ASSET['reportedVersion']!r}")
+    return binary
 
 
 # ---------------------------------------------------------------------------------------------
@@ -374,7 +378,7 @@ def coverage(manifest: dict) -> list[str]:
 
 
 def generate(generator: str) -> int:
-    binary, identity = oracle_binary()
+    binary = oracle_binary()
     ROOT.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="mid-scale-") as scratch_name:
         scratch = Path(scratch_name)
@@ -394,7 +398,7 @@ def generate(generator: str) -> int:
         relations = rel_facts(binary, db, history, tables)
         size = db.stat().st_size
         digest = sha256(db)
-        manifest = build_manifest(generator, identity, csvs, size, digest, tables, relations)
+        manifest = build_manifest(generator, csvs, size, digest, tables, relations)
         problems = coverage(manifest)
         if problems:
             die("; ".join(problems))
@@ -408,8 +412,7 @@ def generate(generator: str) -> int:
 
 
 def build_manifest(
-    generator: str, identity: dict, csvs: dict, size: int, digest: str, tables: dict,
-    relations: dict,
+    generator: str, csvs: dict, size: int, digest: str, tables: dict, relations: dict,
 ) -> dict:
     return {
         "schema": "ladybug4j.mid-scale-fixture-manifest/1",
@@ -417,10 +420,10 @@ def build_manifest(
         "checker": f"python3 {generator} --profile mid-scale --check",
         "target": TARGET,
         "oracle": {
-            "assetUrl": identity["assetUrl"],
-            "assetSha256": identity["assetSha256"],
-            "assetSizeBytes": identity["assetSizeBytes"],
-            "reportedVersion": identity["reportedVersion"],
+            "assetUrl": CLI_ASSET["assetUrl"],
+            "assetSha256": CLI_ASSET["assetSha256"],
+            "assetSizeBytes": CLI_ASSET["assetSizeBytes"],
+            "reportedVersion": CLI_ASSET["reportedVersion"],
             "source": "released lbug_cli binary used as-is; no compilation performed",
         },
         "seed": SEED,

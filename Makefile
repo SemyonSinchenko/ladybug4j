@@ -18,7 +18,8 @@ TIMEOUT := timeout --foreground
 .DEFAULT_GOAL := help
 .PHONY: help check-jdk build test integration-test check format check-format \
 	compatibility-fixtures differential-test dist fat-jar inspect inspect-usage support-matrix build-manifest \
-	python-test python-wheel jmh-smoke profile-query repeat-test cli-py python-tui install clean-cli-py
+	python-test python-wheel jmh-smoke profile-query repeat-test cli-py python-tui install clean-cli-py \
+	ldbc-dataset ldbc-capture ldbc-compatibility hf-dataset
 
 help:
 	@echo "Build and test"
@@ -48,6 +49,14 @@ help:
 	@echo "Performance (local smoke only; full runs are maintainer-run)"
 	@echo "  jmh-smoke [INCLUDE=<regex>] [JFR=true]"
 	@echo "  profile-query DB=<file> QUERY=<text|@file> [CODEGEN=interpreted|eager|tiered] [WARMUPS=<n>]"
+	@echo "Datasets (downloads go to .build-cache/datasets/, never committed)"
+	@echo "  ldbc-dataset [SCALE=0.1]"
+	@echo "                          download and build the LDBC social network database"
+	@echo "                          (SCALE=1 is not available yet)"
+	@echo "  ldbc-capture DB=<file>  record the reference results of the LDBC database"
+	@echo "  ldbc-compatibility DB=<file> [THREADS=1,4]"
+	@echo "                          compare ladybug4j with the recorded results, with 1 and 4 threads"
+	@echo "  hf-dataset NAME=<name>  download a pinned Hugging Face dataset"
 
 check-jdk:
 	@test -n "$(JDK_HOME)" || { echo "set JDK_HOME (or JAVA_HOME) to a JDK 25"; exit 2; }
@@ -110,6 +119,21 @@ profile-query: check-jdk
 	@test -n "$(DB)" -a -n "$(QUERY)" || { echo "usage: make profile-query DB=<file> QUERY=<text|@file>"; exit 2; }
 	$(TIMEOUT) 1800s $(GRADLE) :benchmark:profileQuery -Pdb='$(DB)' -Pquery='$(QUERY)' \
 		$(if $(CODEGEN),-Pcodegen=$(CODEGEN)) $(if $(WARMUPS),-Pwarmups=$(WARMUPS))
+
+ldbc-dataset:
+	$(TIMEOUT) 3600s $(PYTHON) benchmark/harness/datasets/datasets.py ldbc --scale $(or $(SCALE),0.1)
+
+ldbc-capture:
+	@test -n "$(DB)" || { echo "usage: make ldbc-capture DB=<database file>"; exit 2; }
+	$(TIMEOUT) 2400s $(PYTHON) benchmark/harness/datasets/datasets.py capture --db '$(DB)'
+
+ldbc-compatibility: check-jdk
+	@test -n "$(DB)" || { echo "usage: make ldbc-compatibility DB=<database file> [THREADS=1,4]"; exit 2; }
+	$(TIMEOUT) 2400s $(GRADLE) :benchmark:ldbcCompatibility -Pdb='$(DB)' $(if $(THREADS),-Pthreads=$(THREADS))
+
+hf-dataset:
+	@test -n "$(NAME)" || { echo "usage: make hf-dataset NAME=<dataset name>"; exit 2; }
+	$(TIMEOUT) 3600s $(PYTHON) benchmark/harness/datasets/datasets.py hf '$(NAME)'
 
 repeat-test: check-jdk
 	@test -n "$(MODULE)" -a -n "$(CLASS)" || { echo "usage: make repeat-test MODULE=<module> CLASS=<test class> [METHOD=<name>] [COUNT=50] [PARALLEL=<n>] [JVM_ARGS=<args>]"; exit 2; }

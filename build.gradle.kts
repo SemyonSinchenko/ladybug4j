@@ -253,6 +253,15 @@ val checkMidScaleFixture = tasks.register<Exec>("checkMidScaleFixture") {
     )
 }
 
+val checkDatasetManifest = tasks.register<Exec>("checkDatasetManifest") {
+    group = "verification"
+    description = "Verifies the dataset manifest offline (pins, workload checksums, SF0.1 result coverage, prebuilt refusal self-tests)."
+    commandLine(
+        "timeout", "60", "python3", "tools/offline_check.py",
+        "benchmark/harness/datasets/datasets.py", "--check-offline",
+    )
+}
+
 val checkDependencyEdges = tasks.register("checkDependencyEdges") {
     group = "verification"
     description = "Fails when a declared Gradle project dependency is outside the default-deny edge table."
@@ -640,6 +649,7 @@ tasks.named("check") {
         checkExpressionFixtures,
         checkPipelineFixtures,
         checkMidScaleFixture,
+        checkDatasetManifest,
         checkDependencyEdges,
         ":main:checkRuntimeDependencies",
         ":benchmark:compatibilityFixtures",

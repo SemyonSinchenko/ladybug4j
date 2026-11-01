@@ -1,7 +1,7 @@
 """Shared access to the released Ladybug v0.22.1 `liblbug` oracle for fixture generators.
 
-Stdlib-only and offline-safe: the pinned release asset (URL, size, SHA-256), its
-download/extraction cache, the benchmark schema DDL, and the restricted YAML corpus reader.
+Stdlib-only and offline-safe: the pinned release assets (URL, size, SHA-256) of the
+library and of the `lbug_cli` shell, the library's download/extraction cache, the benchmark schema DDL, and the restricted YAML corpus reader.
 The ctypes C API layouts live in lbug_capi.py so that `--check` paths never import ctypes.
 """
 
@@ -28,6 +28,15 @@ ORACLE_ASSET = {
     "assetSizeBytes": 10462899,
     "library": "liblbug.so.0.22.1",
     "reportedVersion": "0.22.1",
+}
+# The released shell that builds databases; generators that build with it read this pin.
+CLI_ASSET = {
+    "asset": "lbug_cli-linux-x86_64.tar.gz",
+    "assetUrl": "https://github.com/LadybugDB/ladybug/releases/download/v0.22.1/lbug_cli-linux-x86_64.tar.gz",
+    "assetSha256": "554b279fd8dbab84451761beff803590235436d424bfdc54c216e27005195050",
+    "assetSizeBytes": 10334582,
+    "binary": "lbug",
+    "reportedVersion": "Lbug 0.22.1",
 }
 CACHE = REPO / ".build-cache/liblbug-v0.22.1"
 # The benchmark DDL runs in every throwaway database so benchmark-shaped queries bind.

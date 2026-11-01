@@ -5,8 +5,9 @@ import org.gradle.api.tasks.Exec
 // All scripts are stdlib-only Python; the native binary is a test/oracle tool
 // that lives in the gitignored build cache, never in a distribution.
 //
-// The Java source set holds the single-query profiler (`profileQuery`). benchmark is a
-// build-support project outside the runtime dependency-edge table, so it may depend on :main.
+// The Java source set holds the single-query profiler (`profileQuery`) and the LDBC SF0.1
+// compatibility check (`ldbcCompatibility`). benchmark is a build-support project outside the
+// runtime dependency-edge table, so it may depend on :main.
 
 plugins {
     id("ladybug4j.jvm")
@@ -18,7 +19,8 @@ dependencies {
     implementation(project(":codegen"))
     // The profiler reads each result batch to the end.
     implementation(project(":processor"))
-    testImplementation(project(":common"))
+    // Diagnostic IDs of unsupported queries and internal IDs of result rows.
+    implementation(project(":common"))
 }
 
 tasks.named<Test>("test") {
@@ -26,6 +28,7 @@ tasks.named<Test>("test") {
     systemProperty("ladybug4j.rootDir", rootDir.absolutePath)
     inputs.dir(rootProject.layout.projectDirectory.dir("fixtures/native-v49/optimizer"))
     inputs.file(layout.projectDirectory.file("perf/ladybug4j.jfc"))
+    inputs.file(layout.projectDirectory.file("harness/datasets/datasets-manifest.json"))
 }
 
 tasks.register<JavaExec>("profileQuery") {
@@ -49,6 +52,26 @@ tasks.register<JavaExec>("profileQuery") {
         project.findProperty("warmups")?.let { args("--warmups", it.toString()) }
         args("--settings", layout.projectDirectory.file("perf/ladybug4j.jfc").asFile.absolutePath)
         args("--perf-dir", rootProject.layout.buildDirectory.dir("perf").get().asFile.absolutePath)
+    }
+}
+
+// Not part of check: it needs a database built by `make ldbc-dataset`, which check never builds.
+tasks.register<JavaExec>("ldbcCompatibility") {
+    group = "benchmark"
+    description = "Compares results on the LDBC SF0.1 database with the recorded native results: -Pdb=<path> [-Pthreads=<n,...>]."
+    classpath = sourceSets["main"].runtimeClasspath
+    mainClass.set("io.github.semyonsinchenko.ladybug4j.benchmark.LdbcCompatibility")
+    // A relative -Pdb resolves against the repository root.
+    workingDir = rootDir
+    jvmArgs("--enable-native-access=ALL-UNNAMED")
+    timeout.set(Duration.ofMinutes(30))
+    doFirst {
+        if (!project.hasProperty("db")) {
+            throw GradleException("ldbcCompatibility: missing required property -Pdb")
+        }
+        args("--db", project.property("db").toString())
+        args("--manifest", rootProject.file("benchmark/harness/datasets/datasets-manifest.json").absolutePath)
+        project.findProperty("threads")?.let { args("--threads", it.toString()) }
     }
 }
 

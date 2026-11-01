@@ -162,6 +162,7 @@ Changes run strictly one at a time, in the order of this table. Numbers are stab
 | 88 | `88-retarget-native-v0-22-1` | M2 hygiene and retarget |
 | 71 | `71-decide-wal-replay` | M2 hygiene and retarget |
 | 47 | `47-add-ldbc-sf01-dataset-and-profiles` | M2 hygiene and retarget |
+| 47.1 | `47-1-decode-multi-segment-string-chunks` | M2 hygiene and retarget |
 | 89 | `89-default-to-interpreted-execution` | M2 hygiene and retarget |
 | 55 | `55-add-in-memory-test-sources` | M2 hygiene and retarget |
 | 90 | `90-add-java-benchmark-runner` | M2 hygiene and retarget |
