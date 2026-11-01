@@ -33,14 +33,7 @@ class FormatInspectorTest {
               () -> FormatInspector.inspect(database),
               suffix);
       assertTrue(failure.getMessage().contains(Path.of(database + suffix).toString()), suffix);
-      assertTrue(
-          failure
-              .getMessage()
-              .contains(
-                  suffix.equals(".wal")
-                      ? "active-wal"
-                      : suffix.equals(".wal.checkpoint") ? "frozen-wal" : "shadow"),
-          failure.getMessage());
+      assertTrue(failure.getMessage().contains("CHECKPOINT"), failure.getMessage());
       // The refusal must not touch the database or the artifact.
       assertTrue(java.util.Arrays.equals(pristine, Files.readAllBytes(database)), suffix);
       assertEquals("pending bytes", Files.readString(artifact), suffix);

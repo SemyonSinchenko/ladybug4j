@@ -79,7 +79,7 @@ The JVM concept vocabulary maps to the native-shaped runtime as follows; impleme
 
 A generated-block boundary, a physical-operator boundary, and a pipeline/task boundary are distinct. CSR expansion always ends a straight-line generated block, remains a visible physical operator, and cuts a pipeline only when its variable-cardinality/state contract requires a separate source or sink.
 
-Any WAL or shadow artifact causes normal database open to refuse without mutation. In-memory WAL replay for reading un-checkpointed data is not scheduled; change 71 records the decision.
+Any WAL or shadow artifact causes normal database open to refuse without mutation. In-memory WAL replay for reading un-checkpointed data is not scheduled: change 71 decided to keep requiring a checkpointed database (option (a)), and its design records the measured WAL inventory and replay estimate. Reconsider only when the maintainer needs Ladybug4j to read a database a native writer is still using, or when a common workload leaves a WAL after a clean close with default native settings.
 
 ## Fixed decisions
 
@@ -207,7 +207,7 @@ Milestone gate: when change 84 is archived, all nine queries of the maintainer's
 
 Deferred drafts (they keep their proposals but are not in the order table; only the maintainer reschedules them): `72-add-gds-frontier-framework` (the general algorithm framework; change 95 covers what paths need), `75-add-projected-graphs`, `76-add-pagerank-and-wcc`, `77-add-scc-kcore-louvain`, `85-add-graph-layout-and-tui-view`, `86-spike-valhalla-value-objects`.
 
-Parked (no change exists; reconsider only by maintainer decision): a JGraphT adapter over projected graphs (after the deferred changes 75–77 define CSR leasing), an Arrow Flight server, WAL replay implementation (depends on change 71's decision), writes, retargeting beyond `v0.22.1` (change 88), FTS and vector-index extensions, and concurrent reading of a database a native process is writing.
+Parked (no change exists; reconsider only by maintainer decision): a JGraphT adapter over projected graphs (after the deferred changes 75–77 define CSR leasing), an Arrow Flight server, WAL replay implementation (change 71 decided against it for now; reopen only under the condition stated in the normal-open paragraph), writes, retargeting beyond `v0.22.1` (change 88), FTS and vector-index extensions, and concurrent reading of a database a native process is writing.
 
 ## Cross-cutting invariants
 

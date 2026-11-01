@@ -28,8 +28,10 @@ public final class StorageContracts {
           "LBJ-storage-pending-artifacts",
           Set.of(),
           "v0.22.1 sibling-path existence check at database page-file open and at every "
-              + "read-snapshot acquisition; refuses without mutation and names every detected "
-              + "artifact class");
+              + "read-snapshot acquisition; refuses without mutation with one people-facing "
+              + "diagnostic that names every detected artifact path (active WAL, frozen WAL, "
+              + "shadow order) and gives the checkpoint remediation (read-write open with Ladybug "
+              + "or CHECKPOINT); never advises deleting an artifact; no WAL replay");
 
   /**
    * The read-snapshot token: proof that the pending-artifact check ran once for one read; required

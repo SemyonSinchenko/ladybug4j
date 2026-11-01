@@ -41,7 +41,8 @@ class ReadSnapshotTest {
             assertThrows(
                 PendingWalArtifacts.PendingArtifactException.class, () -> PageFile.open(db));
         assertEquals(expected.getMessage(), refused.getMessage(), suffix);
-        assertTrue(refused.getMessage().contains("does not replay or recover"), suffix);
+        assertTrue(refused.getMessage().contains("(" + artifact + ")"), suffix);
+        assertTrue(refused.getMessage().contains("CHECKPOINT"), suffix);
         assertEquals("pending", Files.readString(artifact), suffix);
       } finally {
         Files.delete(artifact);
@@ -61,8 +62,13 @@ class ReadSnapshotTest {
         Path artifact = Path.of(db + suffix);
         Files.writeString(artifact, "pending");
         try {
-          assertThrows(
-              PendingWalArtifacts.PendingArtifactException.class, file::acquireReadSnapshot);
+          PendingWalArtifacts.PendingArtifactException refused =
+              assertThrows(
+                  PendingWalArtifacts.PendingArtifactException.class, file::acquireReadSnapshot);
+          PendingWalArtifacts.PendingArtifactException atOpen =
+              assertThrows(
+                  PendingWalArtifacts.PendingArtifactException.class, () -> PageFile.open(db));
+          assertEquals(atOpen.getMessage(), refused.getMessage(), suffix);
           assertEquals("pending", Files.readString(artifact), suffix);
         } finally {
           Files.delete(artifact);

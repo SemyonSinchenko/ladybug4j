@@ -133,15 +133,23 @@ WAL inspection MUST open artifacts read-only and MUST NOT write, truncate, renam
 - **THEN** it fails with the stable unsupported-feature diagnostic and does not claim W0 shadow support
 
 ### Requirement: Pending-artifact open refusal
-Normal database open SHALL refuse before query initialization when an active WAL, frozen WAL, or shadow artifact is present. The diagnostic SHALL identify the pending artifact class and state that W0 inspection does not provide replay or recovery.
+Normal database open SHALL refuse before query initialization when an active WAL, frozen WAL, or shadow artifact is present. The diagnostic SHALL name the path of every detected artifact, say that changes not yet checkpointed cannot be read, and tell the user to open the database once with Ladybug in read-write mode and close it, or run `CHECKPOINT`, before opening it again. It MUST NOT suggest deleting an artifact.
 
 #### Scenario: Active WAL blocks normal open
 - **WHEN** normal database open detects an active WAL beside the database
-- **THEN** open fails without mutation and directs the user to read-only WAL inspection rather than recovery
+- **THEN** open fails without mutation, and the diagnostic names the WAL path and tells the user to checkpoint the database with Ladybug
 
 #### Scenario: Frozen WAL or shadow blocks normal open
 - **WHEN** normal database open detects a frozen WAL or shadow artifact
 - **THEN** open fails before exposing a queryable database and leaves every artifact untouched
+
+#### Scenario: Diagnostic is written for people
+- **WHEN** open refuses for any combination of pending artifacts
+- **THEN** the diagnostic contains no capability-level name, class name, or change number, and it contains no instruction to delete, move, or rename an artifact
+
+#### Scenario: Several artifacts are named at once
+- **WHEN** an active WAL, a frozen WAL, and a shadow artifact are all present
+- **THEN** one diagnostic names all three paths in the order active WAL, frozen WAL, shadow
 
 ### Requirement: Stable WAL inspection reporting
 The `wal inspect` command SHALL produce deterministic human-readable and JSON reports containing W0 scope, header/checksum mode, record offsets and types, payload support status, commit boundary, tail classification, checkpoint status, and stable diagnostics. It MUST inspect an explicitly selected WAL artifact without opening the database for query execution.
@@ -177,8 +185,8 @@ Acquiring a read snapshot over an open database SHALL repeat the pending-artifac
 - **THEN** the pending-artifact existence check runs exactly once for that snapshot
 
 #### Scenario: Refusal diagnostic is unchanged
-- **WHEN** open or snapshot acquisition refuses for a pending artifact
-- **THEN** the diagnostic names every detected artifact class and states that W0 inspection does not replay or recover
+- **WHEN** open or snapshot acquisition refuses for the same set of pending artifacts
+- **THEN** both diagnostics are identical: they name every detected artifact path and give the checkpoint remediation
 
 ### Requirement: WAL reads survive thread interrupts
 WAL inspection SHALL read through a handle that a thread interrupt does not close. An interrupt of the inspecting thread MUST NOT fail the inspection with a closed-handle error, and it SHALL leave the interrupt status set.

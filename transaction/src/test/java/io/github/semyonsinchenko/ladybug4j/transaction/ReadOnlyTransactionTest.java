@@ -66,7 +66,7 @@ class ReadOnlyTransactionTest {
           assertThrows(
               PendingWalArtifacts.PendingArtifactException.class,
               () -> ReadOnlyTransaction.open(file));
-      assertTrue(failure.getMessage().contains("active-wal"), failure.getMessage());
+      assertTrue(failure.getMessage().contains(wal.toString()), failure.getMessage());
       assertEquals(checks, file.snapshotChecks(), "no snapshot was handed out");
       assertArrayEquals(databaseBytes, Files.readAllBytes(database));
       assertEquals(databaseTime, Files.getLastModifiedTime(database));

@@ -13,8 +13,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * The pending-artifact open guard: every artifact class alone and combined refuses without
- * mutation, and clean paths proceed.
+ * The pending-artifact open guard: every artifact alone and combined refuses without mutation with
+ * a people-facing diagnostic naming each path, and clean paths proceed.
  */
 class PendingWalArtifactsTest {
 
@@ -36,46 +36,69 @@ class PendingWalArtifactsTest {
   }
 
   @Test
-  void eachArtifactClassIsDetectedAlone() throws Exception {
+  void eachArtifactIsDetectedAloneAndItsPathNamed() throws Exception {
     Path db = database();
-    Files.write(Path.of(db + ".wal"), new byte[0]);
-    var detected = PendingWalArtifacts.detect(db);
-    assertEquals(1, detected.size());
-    assertEquals("active-wal", detected.get(0).artifactClass());
-    var failure =
-        assertThrows(
-            PendingWalArtifacts.PendingArtifactException.class,
-            () -> PendingWalArtifacts.requireClean(db));
-    assertTrue(failure.getMessage().contains("active-wal"));
-    assertTrue(failure.getMessage().contains("does not replay"));
-    assertTrue(failure.getMessage().contains(db.toString()));
-
-    Files.delete(Path.of(db + ".wal"));
-    Files.write(Path.of(db + ".wal.checkpoint"), new byte[0]);
-    detected = PendingWalArtifacts.detect(db);
-    assertEquals("frozen-wal", detected.get(0).artifactClass());
-
-    Files.delete(Path.of(db + ".wal.checkpoint"));
-    Files.write(Path.of(db + ".shadow"), new byte[0]);
-    detected = PendingWalArtifacts.detect(db);
-    assertEquals("shadow", detected.get(0).artifactClass());
+    List<String> suffixes = List.of(".wal", ".wal.checkpoint", ".shadow");
+    List<String> classes = List.of("active-wal", "frozen-wal", "shadow");
+    for (int i = 0; i < suffixes.size(); i++) {
+      Path artifact = Path.of(db + suffixes.get(i));
+      Files.write(artifact, new byte[0]);
+      try {
+        var detected = PendingWalArtifacts.detect(db);
+        assertEquals(1, detected.size());
+        assertEquals(classes.get(i), detected.get(0).artifactClass());
+        assertEquals(artifact, detected.get(0).path());
+        String message = refusal(db);
+        assertTrue(message.contains("(" + artifact + ")"), message);
+        assertTrue(message.startsWith("Cannot open " + db + ": "), message);
+      } finally {
+        Files.delete(artifact);
+      }
+    }
   }
 
   @Test
-  void combinedArtifactsAreAllNamedInOneDiagnostic() throws Exception {
+  void combinedArtifactsAreAllNamedInDetectionOrder() throws Exception {
+    Path db = database();
+    Path wal = Path.of(db + ".wal");
+    Path frozen = Path.of(db + ".wal.checkpoint");
+    Path shadow = Path.of(db + ".shadow");
+    Files.write(shadow, new byte[0]);
+    Files.write(frozen, new byte[0]);
+    Files.write(wal, new byte[0]);
+    assertEquals(3, PendingWalArtifacts.detect(db).size());
+    String message = refusal(db);
+    assertTrue(message.contains("(" + wal + ", " + frozen + ", " + shadow + ")"), message);
+  }
+
+  @Test
+  void theDiagnosticIsWrittenForPeople() throws Exception {
     Path db = database();
     Files.write(Path.of(db + ".wal"), new byte[0]);
     Files.write(Path.of(db + ".wal.checkpoint"), new byte[0]);
     Files.write(Path.of(db + ".shadow"), new byte[0]);
-    var detected = PendingWalArtifacts.detect(db);
-    assertEquals(3, detected.size());
-    var failure =
-        assertThrows(
-            PendingWalArtifacts.PendingArtifactException.class,
-            () -> PendingWalArtifacts.requireClean(db));
-    assertTrue(failure.getMessage().contains("active-wal"));
-    assertTrue(failure.getMessage().contains("frozen-wal"));
-    assertTrue(failure.getMessage().contains("shadow"));
+    String message = refusal(db);
+    assertTrue(message.contains("not checkpointed"), message);
+    assertTrue(message.contains("read-write"), message);
+    assertTrue(message.contains("CHECKPOINT"), message);
+    // Judge the wording only: the temporary paths are not under test here.
+    String wording = message.replace(db.toString(), "<db>");
+    for (String forbidden :
+        List.of(
+            "W0",
+            "F0",
+            "active-wal",
+            "frozen-wal",
+            "PendingWalArtifacts",
+            "Exception",
+            "change 71",
+            "remove",
+            "delete",
+            "rename",
+            "move")) {
+      assertFalse(
+          wording.toLowerCase().contains(forbidden.toLowerCase()), forbidden + ": " + message);
+    }
   }
 
   @Test
@@ -90,5 +113,12 @@ class PendingWalArtifactsTest {
     assertArrayEquals(dbBefore, Files.readAllBytes(db));
     assertFalse(Files.notExists(Path.of(db + ".wal")));
     assertArrayEquals(wal, Files.readAllBytes(Path.of(db + ".wal")));
+  }
+
+  private static String refusal(Path db) {
+    return assertThrows(
+            PendingWalArtifacts.PendingArtifactException.class,
+            () -> PendingWalArtifacts.requireClean(db))
+        .getMessage();
   }
 }

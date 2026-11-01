@@ -1,6 +1,5 @@
 package io.github.semyonsinchenko.ladybug4j.storage;
 
-import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat.CapabilityLevel;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -16,10 +15,12 @@ import java.util.List;
  * open boundary; {@code wal inspect} bypasses exactly this guard by opening one explicitly selected
  * artifact.
  *
- * <p>The refusal is deliberately a non-recovery diagnostic: W0 read-only inspection does not
- * replay, so a clean open must not proceed with pending artifacts, and the diagnostic names every
- * detected class at once. Read-only WAL inspection via {@code wal inspect} bypasses exactly this
- * guard by opening one explicitly selected artifact.
+ * <p>Ladybug4j does not replay a WAL and reads only checkpointed databases, so a clean open must
+ * not proceed with pending artifacts. The refusal message is written for people: it names the path
+ * of every detected artifact at once, in {@link #detect} order, and gives the checkpoint
+ * remediation (one read-write open and close with Ladybug, or {@code CHECKPOINT}). It never
+ * suggests deleting an artifact: native {@code v0.22.1} keeps committed changes in them. Normal
+ * open and every read-snapshot acquisition share this one builder, so their texts are identical.
  *
  * <p>Lifetime: stateless gate ({@code IMMUTABLE_PLAN}).
  */
@@ -40,32 +41,30 @@ public final class PendingWalArtifacts {
   }
 
   /**
-   * Requires a clean database path for normal open. Throws {@link PendingArtifactException} naming
-   * every detected artifact class when any sibling artifact exists; otherwise returns normally so
-   * open can proceed to the next boundary.
+   * Requires a clean database path for normal open and read-snapshot acquisition. Throws {@link
+   * PendingArtifactException} naming every detected artifact path when any sibling artifact exists;
+   * otherwise returns normally so open can proceed to the next boundary.
    */
   public static void requireClean(Path databaseFile) {
     List<PendingArtifact> detected = detect(databaseFile);
     if (detected.isEmpty()) {
       return;
     }
-    StringBuilder names = new StringBuilder();
+    StringBuilder paths = new StringBuilder();
     for (int i = 0; i < detected.size(); i++) {
       if (i > 0) {
-        names.append(", ");
+        paths.append(", ");
       }
-      names.append(detected.get(i).artifactClass()).append(" at ").append(detected.get(i).path());
+      paths.append(detected.get(i).path());
     }
     throw new PendingArtifactException(
-        "database "
+        "Cannot open "
             + databaseFile
-            + " has pending write-ahead artifacts ("
-            + names
-            + "); normal open refuses because "
-            + CapabilityLevel.W0.publishedName()
-            + " read-only inspection does not replay or recover. "
-            + "Inspect the artifacts read-only instead, or remove them after confirming native "
-            + "recovery is not needed.");
+            + ": it has changes that are not checkpointed yet ("
+            + paths
+            + "). Ladybug4j reads only checkpointed databases. Open the database once with"
+            + " Ladybug in read-write mode and close it, or run CHECKPOINT in Ladybug, then try"
+            + " again.");
   }
 
   private static void addIfPresent(
@@ -75,7 +74,7 @@ public final class PendingWalArtifacts {
     }
   }
 
-  /** The deterministic non-recovery refusal raised by {@link #requireClean}. */
+  /** The deterministic pending-artifact refusal raised by {@link #requireClean}. */
   public static final class PendingArtifactException extends RuntimeException {
     public PendingArtifactException(String message) {
       super(message);
