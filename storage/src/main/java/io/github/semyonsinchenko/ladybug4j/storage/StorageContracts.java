@@ -101,8 +101,9 @@ public final class StorageContracts {
           Set.of(StateOwnership.EXECUTION_GLOBAL, StateOwnership.WORKER_LOCAL),
           "projected, visibility-aware node-column scans of clean v0.22.1 files: INT64/DATE/BOOL/"
               + "STRING plus other fixed-width bodies under uncompressed, constant, integer "
-              + "bit-packing, and boolean bit-packing codecs, STRING only as single-segment "
-              + "dictionary chunks; LIST, ARRAY, and STRUCT columns (MAP and UNION included) "
+              + "bit-packing, and boolean bit-packing codecs, STRING as dictionary chunks of one "
+              + "or more segments, each segment with its own dictionary; LIST, ARRAY, and STRUCT "
+              + "columns (MAP and UNION included) "
               + "open with every nested child chunk validated against the declared type but "
               + "refuse scans; no writes, local storage, "
               + "transaction-local rows, CSR rows, or index page content; "

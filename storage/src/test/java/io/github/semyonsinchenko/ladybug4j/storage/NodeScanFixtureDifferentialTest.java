@@ -273,25 +273,61 @@ class NodeScanFixtureDifferentialTest {
 
   @Test
   void manifestCoversEveryRequiredCase() {
-    Object manifest = NodeScanFixtures.manifest();
-    Map<?, ?> coverage = (Map<?, ?>) ((Map<?, ?>) manifest).get("coverage");
-    assertFalse(coverage.isEmpty());
-    for (Object key : coverage.keySet()) {
-      Object entry = coverage.get(key);
-      assertTrue(entry != null, "coverage case " + key + " has no entry");
+    Map<?, ?> manifest = (Map<?, ?>) NodeScanFixtures.manifest();
+    // Every required coverage check is present and satisfied.
+    Map<String, Boolean> checks = new HashMap<>();
+    for (Object checkObject : (List<?>) ((Map<?, ?>) manifest.get("coverage")).get("checks")) {
+      Map<?, ?> check = (Map<?, ?>) checkObject;
+      checks.put(String.valueOf(check.get("id")), Boolean.TRUE.equals(check.get("satisfied")));
+    }
+    for (String required :
+        new String[] {
+          "multipleChunkedGroups",
+          "multipleNodeGroups",
+          "nullsUnderEveryRequiredCodec",
+          "stringsCrossingPages",
+          "multiSegmentStringChunks",
+          "checkpointedDeletedRowsInteriorAndTail",
+          "fullProjectionCaptures",
+          "partialProjectionCaptures",
+          "zoneMapSkippableColumnMinMax",
+          "corruptSegmentCountNegative",
+          "corruptCodecCodeNegative",
+          "corruptDictionaryOffsetNegative",
+          "corruptVersionStatusNegative",
+        }) {
+      assertTrue(checks.containsKey(required), "missing coverage check " + required);
+      assertTrue(checks.get(required), "coverage check " + required + " is not satisfied");
     }
     // The required fixture set itself.
-    Map<?, ?> databases = (Map<?, ?>) ((Map<?, ?>) manifest).get("databases");
+    Map<?, ?> databases = (Map<?, ?>) manifest.get("databases");
     assertTrue(databases.containsKey("scan-db"));
     assertTrue(databases.containsKey("scan-multi-group-db"));
     assertTrue(databases.containsKey("scan-deletes-db"));
-    // Negative fixtures: segment count, codec code, dictionary offset, version status.
-    List<?> negatives = (List<?>) ((Map<?, ?>) manifest).get("negatives");
-    assertEquals(4, negatives.size());
-    Map<String, Boolean> seen = new HashMap<>();
+    assertTrue(databases.containsKey(NodeScanMultiSegmentStringTest.DATABASE));
+    // The multi-segment string fixture records its native segment layout and aggregate facts,
+    // and its string column really has more than one segment.
+    Map<?, ?> multiSegment = (Map<?, ?>) databases.get(NodeScanMultiSegmentStringTest.DATABASE);
+    assertTrue(multiSegment.containsKey("recipe"));
+    assertTrue(multiSegment.containsKey("valuesChecksum"));
+    List<?> segments = (List<?>) multiSegment.get("stringSegments");
+    assertTrue(segments.size() > 1, "string segments " + segments);
+    long start = 0;
+    for (Object segmentObject : segments) {
+      Map<?, ?> segment = (Map<?, ?>) segmentObject;
+      assertEquals(start, ((Number) segment.get("startRow")).longValue());
+      start += ((Number) segment.get("numValues")).longValue();
+    }
+    assertEquals(
+        ((Number) ((Map<?, ?>) multiSegment.get("valuesChecksum")).get("rows")).longValue(), start);
+    // Negative fixtures: segment count, codec code, dictionary offset, version status, and the
+    // later-segment dictionary offset patched into a copy at test time.
+    List<?> negatives = (List<?>) manifest.get("negatives");
+    assertEquals(5, negatives.size());
+    Map<String, Map<?, ?>> seen = new HashMap<>();
     for (Object negativeObject : negatives) {
       Map<?, ?> negative = (Map<?, ?>) negativeObject;
-      seen.put(String.valueOf(negative.get("id")), true);
+      seen.put(String.valueOf(negative.get("id")), negative);
       Map<?, ?> mutation = (Map<?, ?>) negative.get("mutation");
       assertTrue(((Number) mutation.get("absoluteOffset")).longValue() >= 0);
     }
@@ -300,9 +336,13 @@ class NodeScanFixtureDifferentialTest {
           "corrupt-segment-count",
           "corrupt-codec-code",
           "corrupt-dictionary-offset",
-          "corrupt-version-status"
+          "corrupt-version-status",
+          "corrupt-later-segment-dictionary-offset"
         }) {
       assertTrue(seen.containsKey(required), "missing negative " + required);
     }
+    Map<?, ?> later = seen.get("corrupt-later-segment-dictionary-offset");
+    assertEquals(Boolean.TRUE, later.get("appliedAtTestTime"));
+    assertEquals(null, later.get("fixtureFile"));
   }
 }

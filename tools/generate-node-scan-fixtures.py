@@ -3,9 +3,9 @@
 
 Stdlib-only. The databases are created by the released Ladybug v0.22.1 CLI oracle
 recorded in .build-cache/oracle-v0.22.1/oracle-identity.json; the generator asserts
-the oracle version, builds three databases under fixtures/native-v49/node-scan/
-(scan-db, scan-multi-group-db, scan-deletes-db), decodes their catalog and metadata
-sections with an embedded copy of the stage-06 reference decoder, captures expected
+the oracle version, builds four databases under fixtures/native-v49/node-scan/
+(scan-db, scan-multi-group-db, scan-deletes-db, scan-multi-segment-string-db),
+decodes their catalog and metadata sections with an embedded copy of the stage-06 reference decoder, captures expected
 oracle query outputs read-only (CSV output mode), derives negative fixtures by
 mutating copies of the database files at recorded byte offsets, and records
 everything in fixtures/native-v49/node-scan/node-scan-manifest.json.
@@ -21,6 +21,8 @@ chunks and STRING main chunks) record startPageIdx = 4294967295 (INVALID_PAGE_ID
 Usage:
     python3 tools/generate-node-scan-fixtures.py           # (re)generate fixtures + manifest
     python3 tools/generate-node-scan-fixtures.py --check   # verify hashes + expected facts offline
+    python3 tools/generate-node-scan-fixtures.py --database scan-multi-segment-string-db
+                                                           # rebuild only that database
 """
 
 from __future__ import annotations
@@ -32,6 +34,7 @@ import hashlib
 import io
 import json
 import math
+import random
 import re
 import shutil
 import struct
@@ -948,7 +951,8 @@ def run_lbug_script(binary: Path, db_path: Path, script: str, history_dir: Path,
     script_file.write_text(script)
     args = [str(binary), str(db_path), "-i", str(script_file), "-p", str(history_dir)]
     try:
-        r = subprocess.run(args, capture_output=True, text=True, timeout=timeout)
+        r = subprocess.run(args, capture_output=True, text=True, timeout=timeout,
+                           stdin=subprocess.DEVNULL)
     except subprocess.TimeoutExpired:
         die(f"{db_path.name}: build script {name} timed out after {timeout}s")
     out = r.stdout + r.stderr
@@ -2052,6 +2056,14 @@ def coverage_checks(manifest: dict) -> list:
         {"id": "corruptVersionStatusNegative", "satisfied": neg["corrupt-version-status"] is not None,
          "satisfiedBy": "negatives[id=corrupt-version-status]",
          "detail": "metadata decode: deletion status byte CHECK_VERSION(1) -> 0x7F"},
+        {"id": "multiSegmentStringChunks",
+         "satisfied": len(manifest["databases"][MSS_DB]["stringSegments"]) > 1,
+         "satisfiedBy": f"databases.{MSS_DB}.stringSegments",
+         "detail": f"{MSS_TABLE}.s spans "
+                   f"{len(manifest['databases'][MSS_DB]['stringSegments'])} segments with "
+                   "numValues "
+                   f"{[s['numValues'] for s in manifest['databases'][MSS_DB]['stringSegments']]}"
+                   ", each with its own dictionary"},
         {"id": "multiGroupSizeBudget", "satisfied": True,
          "satisfiedBy": "databases.scan-multi-group-db.sizeBudget",
          "detail": "measured file size asserted <= 48 MiB at generation and check time"},
@@ -2078,6 +2090,7 @@ REQUIRED_CHECK_IDS = ["multipleChunkedGroups", "multipleNodeGroups",
                       "persistedColumnRanges",
                       "corruptSegmentCountNegative", "corruptCodecCodeNegative",
                       "corruptDictionaryOffsetNegative", "corruptVersionStatusNegative",
+                      "multiSegmentStringChunks",
                       "multiGroupSizeBudget", "oracleIdentityRecorded"]
 
 
@@ -2200,6 +2213,416 @@ def cross_check_all(captures_by_db: dict, facts_by_name: dict) -> dict:
     return row_order
 
 
+# ---------------------------------------------------------------------------
+# Multi-segment string chunk fixture. Native v0.22.1 splits a large string
+# column chunk into segments, each with its own dictionary (see the
+# "Multi-segment string chunks" section of
+# fixtures/native-v49/provenance/node-columns-wire-facts.md). The shape is the
+# smallest COPY + CHECKPOINT database found whose string chunk has at least
+# three segments; single-threaded COPY keeps row order, and therefore every
+# byte outside the random header databaseID, deterministic.
+# ---------------------------------------------------------------------------
+
+MSS_DB = "scan-multi-segment-string-db"
+MSS_TABLE = "ms"
+MSS_ROWS = 114688
+MSS_VALUE_BYTES = 7
+MSS_ALPHABET = "abcdefghij"
+MSS_SEED = 4701
+MSS_NULL_ONE_IN = 97
+MSS_WINDOW_HALF = 1024
+MSS_MIN_SEGMENTS = 3
+MSS_NEGATIVE_ID = "corrupt-later-segment-dictionary-offset"
+# Header bytes [28, 44) hold the databaseID UUID, drawn at random by every build.
+DATABASE_ID_RANGE = (28, 44)
+
+
+def non_reproducible_ranges(decoded: dict) -> list:
+    """Byte ranges a rebuild from the same recipe may change: the databaseID, and
+    the tails of the catalog and metadata page ranges past their serialized
+    streams, which native leaves holding stale buffer bytes and no reader decodes."""
+    header = decoded["header"]
+    out = [{"range": list(DATABASE_ID_RANGE), "reason": "header databaseID UUID"}]
+    for section in ("catalog", "metadata"):
+        start = header[f"{section}Start"] * PAGE_SIZE
+        end = start + header[f"{section}NumPages"] * PAGE_SIZE
+        serialized_end = start + decoded["consumed"][section]
+        if serialized_end < end:
+            out.append({"range": [serialized_end, end],
+                        "reason": f"unserialized tail of the {section} page range"})
+    return out
+
+
+def differing_outside(a: bytes, b: bytes, ranges: list) -> int:
+    """Count of differing bytes outside the given [start, end) ranges."""
+    if len(a) != len(b):
+        return max(len(a), len(b))
+    excluded = sorted(tuple(r["range"]) for r in ranges)
+    count = 0
+    cursor = 0
+    for start, end in excluded + [(len(a), len(a))]:
+        if a[cursor:start] != b[cursor:start]:
+            count += sum(1 for x, y in zip(a[cursor:start], b[cursor:start]) if x != y)
+        cursor = max(cursor, end)
+    return count
+VALUES_CHECKSUM_ENCODING = ("sha256 over every row in id order: NULL -> byte 0x00; "
+                            "non-NULL -> byte 0x01, u32 little-endian byte length, UTF-8 bytes")
+
+
+def mss_values() -> list:
+    """The seeded string column in id order (bytes, or None for NULL)."""
+    rng = random.Random(MSS_SEED)
+    out = []
+    for _ in range(MSS_ROWS):
+        if rng.randrange(MSS_NULL_ONE_IN) == 0:
+            out.append(None)
+        else:
+            out.append("".join(rng.choice(MSS_ALPHABET)
+                               for _ in range(MSS_VALUE_BYTES)).encode())
+    return out
+
+
+def values_checksum(values) -> dict:
+    digest = hashlib.sha256()
+    nulls = 0
+    non_null_bytes = 0
+    for v in values:
+        if v is None:
+            digest.update(b"\x00")
+            nulls += 1
+        else:
+            digest.update(b"\x01" + struct.pack("<I", len(v)) + v)
+            non_null_bytes += len(v)
+    return {"encoding": VALUES_CHECKSUM_ENCODING, "sha256": digest.hexdigest(),
+            "rows": len(values), "nullCount": nulls, "nonNullBytes": non_null_bytes}
+
+
+def mss_script(csv_path: str) -> str:
+    return (f"CREATE NODE TABLE {MSS_TABLE}(id INT64, s STRING, PRIMARY KEY(id));\n"
+            "CALL threads=1;\n"
+            f"COPY {MSS_TABLE} FROM '{csv_path}' (HEADER=true);\n"
+            "CHECKPOINT;\n")
+
+
+def build_mss_db(binary: Path, db_path: Path, history_dir: Path, tmp_dir: Path,
+                 values: list) -> None:
+    csv_path = tmp_dir / f"{db_path.name}-{db_path.parent.name}.csv"
+    with csv_path.open("wb") as f:
+        f.write(b"id,s\n")
+        for row, v in enumerate(values):
+            f.write(f"{row},".encode() + (b"" if v is None else v) + b"\n")
+    run_lbug_script(binary, db_path, mss_script(str(csv_path)) + ":quit\n",
+                    history_dir, tmp_dir, f"{db_path.parent.name}-{db_path.name}")
+    assert_clean_close(db_path)
+
+
+def mss_string_segments(decoded: dict) -> list:
+    """Per-segment layout of the string column, read from the metadata walker."""
+    tid = tables_by_name(decoded)[MSS_TABLE]
+    groups = decoded["walker"][tid]["groups"]
+    if len(groups) != 1:
+        die(f"{MSS_DB}: expected one node group, got {len(groups)}")
+    out = []
+    start = 0
+    for si, seg in enumerate(groups[0]["body"]["chunks"][1]["segments"]):
+        kind, idx_s, off_s, data_s = seg["sub"]
+        n = seg["meta"]["numValues"]
+        if idx_s["meta"]["numValues"] != n:
+            die(f"{MSS_DB}: segment {si} index sub-chunk declares "
+                f"{idx_s['meta']['numValues']} values for a {n}-value segment")
+        out.append({"segmentIndex": si, "startRow": start, "numValues": n,
+                    "dictionaryEntries": off_s["meta"]["numValues"],
+                    "dictionaryBytes": data_s["meta"]["numValues"],
+                    "indexCodec": CODEC_NAMES.get(idx_s["meta"]["comp"]["alg"]),
+                    "offsetCodec": CODEC_NAMES.get(off_s["meta"]["comp"]["alg"])})
+        start += n
+    if start != MSS_ROWS:
+        die(f"{MSS_DB}: string segments cover {start} rows, expected {MSS_ROWS}")
+    return out
+
+
+def mss_decoded_values(tfacts: dict) -> list:
+    """The decoded string column in id order. Single-threaded COPY keeps
+    offset == id; the decoded id column proves it."""
+    columns = tfacts[MSS_TABLE]["nodeGroups"][0]["columns"]
+    if columns[0]["values"] != list(range(MSS_ROWS)):
+        die(f"{MSS_DB}: decoded ids are not 0..{MSS_ROWS - 1} in offset order")
+    s = columns[1]
+    return [None if null else value for value, null in zip(s["values"], s["nulls"])]
+
+
+def mss_captures(binary: Path, db_path: Path, history_dir: Path, segments: list) -> list:
+    caps = [capture_query(binary, db_path, history_dir, f"count-star-{MSS_TABLE}",
+                          f"MATCH (n:{MSS_TABLE}) RETURN COUNT(*);"),
+            capture_query(binary, db_path, history_dir, f"count-s-{MSS_TABLE}",
+                          f"MATCH (n:{MSS_TABLE}) RETURN COUNT(n.s);")]
+    for seg in segments[1:]:
+        boundary = seg["startRow"]
+        lo = max(0, boundary - MSS_WINDOW_HALF)
+        hi = min(MSS_ROWS, boundary + MSS_WINDOW_HALF)
+        cap = capture_query(
+            binary, db_path, history_dir,
+            f"window-segment-{seg['segmentIndex']}-{MSS_TABLE}",
+            f"MATCH (n:{MSS_TABLE}) WHERE n.id >= {lo} AND n.id < {hi} "
+            "RETURN id(n), n.id, n.s ORDER BY n.id;")
+        cap["window"] = {"boundaryRow": boundary, "firstId": lo, "endId": hi}
+        caps.append(cap)
+    return caps
+
+
+def with_rows(capture: dict) -> dict:
+    if "rows" in capture:
+        return capture
+    parsed = json.loads((FIXTURE_ROOT / capture["expectedRowsFile"]).read_text())
+    return dict(capture, columns=parsed["columns"], rows=parsed["rows"])
+
+
+def mss_cross_check(captures: list, values: list, table_id: int, segments: list) -> None:
+    """Native captures must agree with the recipe values (and so with the decode)."""
+    by_label = {c["label"]: with_rows(c) for c in captures}
+    check_counts(by_label[f"count-star-{MSS_TABLE}"], MSS_ROWS)
+    check_counts(by_label[f"count-s-{MSS_TABLE}"], sum(v is not None for v in values))
+    for seg in segments[1:]:
+        cap = by_label[f"window-segment-{seg['segmentIndex']}-{MSS_TABLE}"]
+        lo = max(0, seg["startRow"] - MSS_WINDOW_HALF)
+        hi = min(MSS_ROWS, seg["startRow"] + MSS_WINDOW_HALF)
+        if [int(r[1]) for r in cap["rows"]] != list(range(lo, hi)):
+            die(f"{cap['label']}: window rows are not ids {lo}..{hi - 1}")
+        for internal_id, rid, s in cap["rows"]:
+            if internal_id != f"{table_id}:{rid}":
+                die(f"{cap['label']}: id {rid} sits at {internal_id}, expected offset == id")
+            want = values[int(rid)]
+            got = None if s is None else s.encode()
+            if got != want:
+                die(f"{cap['label']}: id {rid} native value {got!r} != recipe value {want!r}")
+
+
+def mss_negative_target(decoded: dict) -> tuple:
+    tid = tables_by_name(decoded)[MSS_TABLE]
+    seg1 = decoded["walker"][tid]["groups"][0]["body"]["chunks"][1]["segments"][1]
+    kind, idx_s, off_s, data_s = seg1["sub"]
+    return off_s, data_s["meta"]["numValues"]
+
+
+def mss_negative(binary: Path, history_dir: Path, tmp_dir: Path, db_bytes: bytes,
+                 decoded: dict, segments: list) -> dict:
+    """Segment 1's dictionary offsets corrupted: the first 8 bytes of its offset
+    sub-chunk's first data page become all-ones. Applied at test time to a copy;
+    no mutated database is committed."""
+    off_s, data_len = mss_negative_target(decoded)
+    if off_s["meta"]["comp"]["alg"] not in (0, 1) or off_s["meta"]["numPages"] == 0:
+        die(f"{MSS_NEGATIVE_ID}: segment 1 offsets must occupy pages, got {off_s['meta']}")
+    page = off_s["meta"]["startPageIdx"]
+    abs_off = page * PAGE_SIZE
+    pristine = decode_segment(off_s, db_bytes, "UINT64")
+    validate_dictionary_offsets(pristine, data_len)
+    replacement = b"\xff" * 8
+    mutated = bytearray(db_bytes)
+    mutated[abs_off:abs_off + 8] = replacement
+    mutated = bytes(mutated)
+    check = outcomes(mutated, MSS_DB, "dictionary-validation",
+                     target={"seg": off_s, "dataLength": data_len})
+    if not check.get("validationRaises") and not check.get("offsetsDecodeRaises"):
+        die(f"{MSS_NEGATIVE_ID}: dictionary validation accepted the corrupt offsets: {check}")
+    if check.get("firstOffsets") == list(pristine[:4]):
+        die(f"{MSS_NEGATIVE_ID}: mutation did not change the decoded offsets")
+    start1 = segments[1]["startRow"]
+    probe = (f"MATCH (n:{MSS_TABLE}) WHERE n.id >= {start1} AND n.id < {start1 + 16} "
+             "RETURN n.s;")
+    probe_db = tmp_dir / f"probe-{MSS_NEGATIVE_ID}"
+    probe_db.write_bytes(mutated)
+    rc, out = run_lbug_stdin(binary, probe_db, probe + "\n:quit\n", history_dir,
+                             timeout=300, read_only=True)
+    if rc is None:
+        die(f"{MSS_NEGATIVE_ID}: oracle probe timed out")
+    return {
+        "id": MSS_NEGATIVE_ID,
+        "sourceDb": MSS_DB,
+        "section": "data-page",
+        "fixtureFile": None,
+        "appliedAtTestTime": True,
+        "appliedAtTestTimeNote": "tests copy the pristine database into a temporary directory, "
+                                 "check originalBytes at absoluteOffset, and write "
+                                 "replacementBytes; no mutated copy is committed",
+        "segmentIndex": 1,
+        "mutation": {"absoluteOffset": abs_off,
+                     "sectionRelativeOffset": None,
+                     "originalBytes": db_bytes[abs_off:abs_off + 8].hex(),
+                     "replacementBytes": replacement.hex(),
+                     "note": f"first 8 bytes of the {MSS_TABLE}.s segment 1 dictionary-offset "
+                             f"sub-chunk's first data page (page {page}, "
+                             f"{CODEC_NAMES[off_s['meta']['comp']['alg']]} u64 offsets; the "
+                             f"words decode to offsets {list(pristine[:4])}) -> all-ones"},
+        "expectedFailureStage": "dictionary validation of segment 1: decoded offsets must be "
+                                "monotonic and stay within that segment's dictionary data "
+                                f"buffer ({data_len} bytes); a morsel reaching row "
+                                f"{start1} fails before any of its bytes are copied",
+        "decoderCheck": check,
+        "probe": probe,
+        "oracle": oracle_observation(rc, out, probe_db),
+    }
+
+
+def generate_mss(binary: Path, history_dir: Path, tmp_dir: Path) -> tuple:
+    """Builds, verifies, and captures the multi-segment string database into
+    FIXTURE_ROOT/MSS_DB; returns (manifest entry, negative record)."""
+    values = mss_values()
+    builds = []
+    for attempt in ("build", "rebuild"):
+        build_dir = tmp_dir / f"mss-{attempt}"
+        build_dir.mkdir()
+        db_path = build_dir / MSS_DB
+        build_mss_db(binary, db_path, history_dir, tmp_dir, values)
+        builds.append(db_path)
+    data = builds[0].read_bytes()
+    again = builds[1].read_bytes()
+    decoded = decode_database(data, MSS_DB)
+    excluded = non_reproducible_ranges(decoded)
+    if non_reproducible_ranges(decode_database(again, MSS_DB)) != excluded:
+        die(f"{MSS_DB}: rebuild has a different catalog or metadata geometry")
+    differing = differing_outside(data, again, excluded)
+    if differing:
+        die(f"{MSS_DB}: rebuild differs in {differing} bytes outside {excluded}")
+    tfacts = table_facts(decoded, data)
+    segments = mss_string_segments(decoded)
+    if len(segments) < MSS_MIN_SEGMENTS:
+        die(f"{MSS_DB}: string column has {len(segments)} segments, "
+            f"need at least {MSS_MIN_SEGMENTS}")
+    checksum = values_checksum(values)
+    if values_checksum(mss_decoded_values(tfacts)) != checksum:
+        die(f"{MSS_DB}: decoded string column disagrees with the recipe values")
+
+    shutil.rmtree(FIXTURE_ROOT / MSS_DB, ignore_errors=True)
+    (FIXTURE_ROOT / MSS_DB).mkdir(parents=True)
+    (FIXTURE_ROOT / MSS_DB / MSS_DB).write_bytes(data)
+    captures = mss_captures(binary, builds[0], history_dir, segments)
+    if builds[0].read_bytes() != data:
+        die(f"{MSS_DB}: read-only captures changed the database")
+    table_id = tfacts[MSS_TABLE]["tableID"]
+    mss_cross_check(captures, values, table_id, segments)
+    negative = mss_negative(binary, history_dir, tmp_dir, data, decoded, segments)
+
+    entry = {
+        "description": f"{MSS_TABLE} node table ({MSS_ROWS} rows, one node group) whose STRING "
+                       f"column chunk native v0.22.1 splits into {len(segments)} segments, "
+                       "each with its own dictionary; the smallest COPY + CHECKPOINT shape "
+                       "found with at least three segments",
+        "generatedAt": date.today().isoformat(),
+        "recipe": {
+            "statements": mss_script("<csv>"),
+            "csv": f"header 'id,s'; one line per id 0..{MSS_ROWS - 1} in id order; an "
+                   "empty s field loads as NULL",
+            "rows": MSS_ROWS,
+            "seed": MSS_SEED,
+            "valueGenerator": f"Python random.Random({MSS_SEED}); per row in id order: "
+                              f"randrange({MSS_NULL_ONE_IN}) == 0 -> NULL, else "
+                              f"{MSS_VALUE_BYTES} x choice('{MSS_ALPHABET}')",
+            "thresholdSearch": "row count decides the split on the COPY path (segments land at "
+                               "about 51-57K rows whatever the value length); 2,048 x 200-byte, "
+                               "32,768 x 32-byte, and 49,152 x 16-byte shapes stay one "
+                               "segment, 65,536 x 16-byte gives two",
+        },
+        "rowOrderFacts": {f"{MSS_DB}.{MSS_TABLE}": "offset == n.id (single-threaded COPY)"},
+        "header": decoded["header"],
+        "dbFile": {"path": f"{MSS_DB}/{MSS_DB}", "size": len(data),
+                   "sha256": sha256_bytes(data)},
+        "walOrShadowFiles": [],
+        "reproducibility": {
+            "excludedByteRanges": excluded,
+            "verifiedAtGeneration": "a second build from the same recipe matched every byte "
+                                    "outside the excluded ranges",
+        },
+        "tables": public_table_facts(tfacts),
+        "stringColumn": MSS_TABLE + ".s",
+        "stringSegments": segments,
+        "valuesChecksum": checksum,
+        "captures": captures,
+    }
+    return entry, negative
+
+
+def check_mss(manifest: dict) -> None:
+    """Offline verification of the multi-segment string database entry."""
+    entry = manifest["databases"][MSS_DB]
+    path = FIXTURE_ROOT / entry["dbFile"]["path"]
+    data = path.read_bytes()
+    if entry["dbFile"]["sha256"] != sha256_bytes(data) or entry["dbFile"]["size"] != len(data):
+        die(f"{MSS_DB}: shipped database bytes disagree with the manifest record")
+    leftovers = sorted(p.name for p in (FIXTURE_ROOT / MSS_DB).glob(MSS_DB + ".*"))
+    if leftovers or entry["walOrShadowFiles"]:
+        die(f"{MSS_DB}: pending artifacts present: {leftovers}")
+    decoded = decode_database(data, MSS_DB)
+    if entry["reproducibility"]["excludedByteRanges"] != non_reproducible_ranges(decoded):
+        die(f"{MSS_DB}: reproducibility exclusions drifted from the shipped geometry")
+    tfacts = table_facts(decoded, data)
+    if json.dumps(entry["tables"], sort_keys=True) != \
+            json.dumps(public_table_facts(tfacts), sort_keys=True):
+        die(f"{MSS_DB}: recorded table facts drifted from the shipped bytes")
+    segments = mss_string_segments(decoded)
+    if segments != entry["stringSegments"]:
+        die(f"{MSS_DB}: recorded string segments drifted from the shipped bytes")
+    if len(segments) < 2:
+        die(f"{MSS_DB}: the string column must have more than one segment")
+    checksum = values_checksum(mss_decoded_values(tfacts))
+    if checksum != entry["valuesChecksum"] or values_checksum(mss_values()) != checksum:
+        die(f"{MSS_DB}: values checksum disagrees with the decode or the recipe")
+    captures = []
+    for rc in entry["captures"]:
+        columns, rows = check_capture_rows(rc)
+        captures.append(dict(rc, columns=columns, rows=rows))
+    mss_cross_check(captures, mss_values(), tfacts[MSS_TABLE]["tableID"], segments)
+
+    record = next((n for n in manifest["negatives"] if n["id"] == MSS_NEGATIVE_ID), None)
+    if record is None or not record.get("appliedAtTestTime") or record["fixtureFile"]:
+        die(f"{MSS_NEGATIVE_ID}: missing, or not marked as applied at test time")
+    mut = record["mutation"]
+    abs_off = mut["absoluteOffset"]
+    original = bytes.fromhex(mut["originalBytes"])
+    if data[abs_off:abs_off + len(original)] != original:
+        die(f"{MSS_NEGATIVE_ID}: recorded original bytes do not match the pristine db")
+    off_s, data_len = mss_negative_target(decoded)
+    if off_s["meta"]["startPageIdx"] * PAGE_SIZE != abs_off:
+        die(f"{MSS_NEGATIVE_ID}: offset no longer names segment 1's offset page")
+    mutated = bytearray(data)
+    mutated[abs_off:abs_off + len(original)] = bytes.fromhex(mut["replacementBytes"])
+    recomputed = outcomes(bytes(mutated), MSS_DB, "dictionary-validation",
+                          target={"seg": off_s, "dataLength": data_len})
+    if json.dumps(recomputed, sort_keys=True) != json.dumps(record["decoderCheck"],
+                                                            sort_keys=True):
+        die(f"{MSS_NEGATIVE_ID}: offline decoder check drifted from the manifest")
+
+
+def generate_mss_only() -> int:
+    """Regenerates only the multi-segment string database and merges its entry,
+    negative, coverage, and files into the existing manifest; the other
+    fixtures stay byte-identical."""
+    binary = oracle_binary()
+    verify_oracle(binary)
+    target_commit()
+    manifest = json.loads(MANIFEST.read_text())
+    tmp_dir = Path(tempfile.mkdtemp(prefix="lbug-node-scan-mss-"))
+    history_dir = tmp_dir / "cli-history"
+    history_dir.mkdir()
+    entry, negative = generate_mss(binary, history_dir, tmp_dir)
+    manifest["databases"][MSS_DB] = entry
+    manifest["negatives"] = [n for n in manifest["negatives"]
+                             if n["id"] != MSS_NEGATIVE_ID] + [negative]
+    manifest["coverage"] = {"checks": coverage_checks(manifest)}
+    gaps = required_coverage_gaps(manifest["coverage"]["checks"])
+    if gaps:
+        die("generated coverage falls short:\n  " + "\n  ".join(gaps))
+    # Keep the existing entries in place so the merge only adds or updates records.
+    files = {rel: rec for rel, rec in manifest["files"].items()
+             if (FIXTURE_ROOT / rel).is_file()}
+    record_tree_files(files)
+    manifest["files"] = files
+    MANIFEST.write_text(json.dumps(manifest, indent=1) + "\n")
+    shutil.rmtree(tmp_dir, ignore_errors=True)
+    print(f"generated {MSS_DB}: {entry['dbFile']['size']} bytes, "
+          f"{len(entry['stringSegments'])} string segments")
+    return 0
+
+
 def generate() -> int:
     binary = oracle_binary()
     identity = verify_oracle(binary)
@@ -2240,6 +2663,8 @@ def generate() -> int:
     row_order = cross_check_all(captures_by_db, facts_by_name)
     negatives = derive_negatives(binary, history_dir, tmp_dir,
                                  db_bytes_by_name, decoded_by_name)
+    mss_entry, mss_negative_record = generate_mss(binary, history_dir, tmp_dir)
+    negatives.append(mss_negative_record)
 
     multi_size = len(db_bytes_by_name["scan-multi-group-db"])
     if multi_size > MULTI_GROUP_SIZE_BUDGET_BYTES:
@@ -2306,6 +2731,7 @@ def generate() -> int:
         if name == "scan-deletes-db":
             entry["deletesCheck"] = deletes_check
         databases[name] = entry
+    databases[MSS_DB] = mss_entry
 
     manifest = {
         "schema": SCHEMA_ID,
@@ -2545,7 +2971,7 @@ def check() -> int:
             die(f"dateDays mapping wrong for {rendered}")
 
     # negatives: bytes, offsets, and offline outcomes
-    recorded_neg = {r["id"]: r for r in manifest["negatives"]}
+    recorded_neg = {r["id"]: r for r in manifest["negatives"] if not r.get("appliedAtTestTime")}
     if sorted(recorded_neg) != sorted(NEGATIVE_IDS):
         die("manifest negative set does not match the planned negative set")
     db_bytes = {name: (FIXTURE_ROOT / manifest["databases"][name]["dbFile"]["path"]).read_bytes()
@@ -2578,6 +3004,8 @@ def check() -> int:
                                                                 sort_keys=True):
             die(f"negative {neg_id}: offline decoder check drifted from the manifest")
 
+    check_mss(manifest)
+
     gaps = required_coverage_gaps(manifest["coverage"]["checks"])
     if gaps:
         die("shipped fixture coverage falls short of the required minimum:\n  "
@@ -2594,6 +3022,8 @@ def main() -> int:
     parser.add_argument("--check", action="store_true", help="verify instead of generate")
     parser.add_argument("--profile", choices=["stage", "mid-scale"], default="stage",
                         help="stage: the stage fixtures; mid-scale: the shared mid-scale database")
+    parser.add_argument("--database", choices=[MSS_DB],
+                        help="regenerate only this database and merge it into the manifest")
     args = parser.parse_args()
     if args.profile == "mid-scale":
         import mid_scale_fixture
@@ -2603,6 +3033,8 @@ def main() -> int:
         return mid_scale_fixture.generate(f"tools/{Path(__file__).name}")
     if args.check:
         return check()
+    if args.database == MSS_DB:
+        return generate_mss_only()
     return generate()
 
 

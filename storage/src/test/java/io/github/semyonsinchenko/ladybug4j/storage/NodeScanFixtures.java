@@ -104,7 +104,7 @@ final class NodeScanFixtures {
             "fixture database " + databaseName + " has no storage section for " + tableName);
       }
       cache = memory == null ? TestPageCaches.open(file) : TestPageCaches.open(file, memory);
-      return new Opened(path, file, cache, NodeTable.open(entry, storage, cache));
+      return new Opened(path, file, cache, storage, NodeTable.open(entry, storage, cache));
     } catch (RuntimeException failure) {
       if (cache != null) {
         cache.close();
@@ -114,7 +114,13 @@ final class NodeScanFixtures {
     }
   }
 
-  record Opened(Path path, PageFile file, BufferManager cache, NodeTable table)
+  /** One opened fixture table plus the decoded storage metadata it was opened from. */
+  record Opened(
+      Path path,
+      PageFile file,
+      BufferManager cache,
+      StorageMetadata.NodeTableStorage storage,
+      NodeTable table)
       implements AutoCloseable {
 
     @Override

@@ -4279,6 +4279,397 @@
      ]
     }
    }
+  },
+  "scan-multi-segment-string-db": {
+   "description": "ms node table (114688 rows, one node group) whose STRING column chunk native v0.22.1 splits into 3 segments, each with its own dictionary; the smallest COPY + CHECKPOINT shape found with at least three segments",
+   "generatedAt": "2026-11-01",
+   "recipe": {
+    "statements": "CREATE NODE TABLE ms(id INT64, s STRING, PRIMARY KEY(id));\nCALL threads=1;\nCOPY ms FROM '<csv>' (HEADER=true);\nCHECKPOINT;\n",
+    "csv": "header 'id,s'; one line per id 0..114687 in id order; an empty s field loads as NULL",
+    "rows": 114688,
+    "seed": 4701,
+    "valueGenerator": "Python random.Random(4701); per row in id order: randrange(97) == 0 -> NULL, else 7 x choice('abcdefghij')",
+    "thresholdSearch": "row count decides the split on the COPY path (segments land at about 51-57K rows whatever the value length); 2,048 x 200-byte, 32,768 x 32-byte, and 49,152 x 16-byte shapes stay one segment, 65,536 x 16-byte gives two"
+   },
+   "rowOrderFacts": {
+    "scan-multi-segment-string-db.ms": "offset == n.id (single-threaded COPY)"
+   },
+   "header": {
+    "storageVersion": 49,
+    "catalogStart": 2048,
+    "catalogNumPages": 1,
+    "metadataStart": 2049,
+    "metadataNumPages": 2,
+    "databaseId": "8b04fd6ab1b12f91bb4c471ee79280df",
+    "headerFormatVersion": 2,
+    "dataFileNumPages": 2051,
+    "fileSize": 8400896,
+    "filePages": 2051,
+    "dataFileNumPagesField": "u32 at offset 45; page-zero bytes 49+ are stale uninitialized bytes and must not be decoded"
+   },
+   "dbFile": {
+    "path": "scan-multi-segment-string-db/scan-multi-segment-string-db",
+    "size": 8400896,
+    "sha256": "2313840486c4e0991d58203c44a1532a3c6300403a2165539e897931958d4425"
+   },
+   "walOrShadowFiles": [],
+   "reproducibility": {
+    "excludedByteRanges": [
+     {
+      "range": [
+       28,
+       44
+      ],
+      "reason": "header databaseID UUID"
+     },
+     {
+      "range": [
+       8389043,
+       8392704
+      ],
+      "reason": "unserialized tail of the catalog page range"
+     },
+     {
+      "range": [
+       8393938,
+       8400896
+      ],
+      "reason": "unserialized tail of the metadata page range"
+     }
+    ],
+    "verifiedAtGeneration": "a second build from the same recipe matched every byte outside the excluded ranges"
+   },
+   "tables": {
+    "ms": {
+     "tableID": 0,
+     "properties": [
+      {
+       "columnID": 0,
+       "propertyID": 0,
+       "name": "id",
+       "logicalType": "INT64",
+       "physicalType": "INT64"
+      },
+      {
+       "columnID": 1,
+       "propertyID": 1,
+       "name": "s",
+       "logicalType": "STRING",
+       "physicalType": "STRING"
+      }
+     ],
+     "numNodeGroups": 1,
+     "cardinality": 114688,
+     "columnStats": [
+      {
+       "columnID": 0,
+       "name": "id",
+       "logicalType": "INT64",
+       "hasHll": true,
+       "range": {
+        "minBits": "0000000000000000",
+        "maxBits": "40fbfff000000000",
+        "min": 0.0,
+        "max": 114687.0
+       },
+       "rangeMatchesDecodedValues": true
+      },
+      {
+       "columnID": 1,
+       "name": "s",
+       "logicalType": "STRING",
+       "hasHll": true,
+       "range": null
+      }
+     ],
+     "indexInfos": [
+      {
+       "name": "_PK",
+       "type": "HASH",
+       "tableID": 0,
+       "columnIDs": [
+        0
+       ],
+       "keyDataTypes": [
+        2
+       ],
+       "isPrimary": true,
+       "isBuilt": true,
+       "storageInfoSize": 8
+      }
+     ],
+     "nodeGroups": [
+      {
+       "nodeGroupIdx": 0,
+       "startRowIdxInTable": 0,
+       "numRows": 114688,
+       "numColumns": 2,
+       "startRowIdxInGroup": 0,
+       "versionInfo": {
+        "numVectors": 0,
+        "entries": []
+       },
+       "columns": [
+        {
+         "columnID": 0,
+         "name": "id",
+         "logicalType": "INT64",
+         "physicalType": "INT64",
+         "numSegments": 1,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 1,
+           "numPages": 60,
+           "numValues": 114688,
+           "codec": 1,
+           "codecName": "INTEGER_BITPACKING",
+           "minHex": "00000000000000000000000000000000",
+           "maxHex": "ffbf0100000000000000000000000000",
+           "min": 0,
+           "max": 114687,
+           "nullChunk": {
+            "startPageIdx": 4294967295,
+            "numPages": 0,
+            "numValues": 114688,
+            "codec": 3,
+            "codecName": "CONSTANT"
+           }
+          }
+         ],
+         "totalValues": 114688,
+         "decodedNullCount": 0,
+         "decodedMin": 0,
+         "decodedMax": 114687
+        },
+        {
+         "columnID": 1,
+         "name": "s",
+         "logicalType": "STRING",
+         "physicalType": "STRING",
+         "numSegments": 3,
+         "segments": [
+          {
+           "segmentIndex": 0,
+           "startPageIdx": 4294967295,
+           "numPages": 0,
+           "numValues": 56768,
+           "codec": 0,
+           "codecName": "UNCOMPRESSED",
+           "minHex": "00000000000000000000000000000000",
+           "maxHex": "ffffffffffffffff0000000000000000",
+           "nullChunk": {
+            "startPageIdx": 61,
+            "numPages": 2,
+            "numValues": 56768,
+            "codec": 2,
+            "codecName": "BOOLEAN_BITPACKING"
+           },
+           "stringSubChunks": {
+            "index": {
+             "codec": "INTEGER_BITPACKING",
+             "numPages": 28,
+             "numValues": 56768,
+             "startPageIdx": 63
+            },
+            "offsets": {
+             "codec": "INTEGER_BITPACKING",
+             "numPages": 33,
+             "numValues": 56046,
+             "startPageIdx": 91
+            },
+            "data": {
+             "codec": "UNCOMPRESSED",
+             "numPages": 96,
+             "numValues": 392322,
+             "startPageIdx": 124
+            }
+           }
+          },
+          {
+           "segmentIndex": 1,
+           "startPageIdx": 4294967295,
+           "numPages": 0,
+           "numValues": 56768,
+           "codec": 0,
+           "codecName": "UNCOMPRESSED",
+           "minHex": "00000000000000000000000000000000",
+           "maxHex": "ffffffffffffffff0000000000000000",
+           "nullChunk": {
+            "startPageIdx": 220,
+            "numPages": 2,
+            "numValues": 56768,
+            "codec": 2,
+            "codecName": "BOOLEAN_BITPACKING"
+           },
+           "stringSubChunks": {
+            "index": {
+             "codec": "INTEGER_BITPACKING",
+             "numPages": 28,
+             "numValues": 56768,
+             "startPageIdx": 222
+            },
+            "offsets": {
+             "codec": "INTEGER_BITPACKING",
+             "numPages": 33,
+             "numValues": 56010,
+             "startPageIdx": 250
+            },
+            "data": {
+             "codec": "UNCOMPRESSED",
+             "numPages": 96,
+             "numValues": 392070,
+             "startPageIdx": 283
+            }
+           }
+          },
+          {
+           "segmentIndex": 2,
+           "startPageIdx": 4294967295,
+           "numPages": 0,
+           "numValues": 1152,
+           "codec": 0,
+           "codecName": "UNCOMPRESSED",
+           "minHex": "00000000000000000000000000000000",
+           "maxHex": "ffffffffffffffff0000000000000000",
+           "nullChunk": {
+            "startPageIdx": 379,
+            "numPages": 1,
+            "numValues": 1152,
+            "codec": 2,
+            "codecName": "BOOLEAN_BITPACKING"
+           },
+           "stringSubChunks": {
+            "index": {
+             "codec": "INTEGER_BITPACKING",
+             "numPages": 1,
+             "numValues": 1152,
+             "startPageIdx": 380
+            },
+            "offsets": {
+             "codec": "INTEGER_BITPACKING",
+             "numPages": 1,
+             "numValues": 1140,
+             "startPageIdx": 381
+            },
+            "data": {
+             "codec": "UNCOMPRESSED",
+             "numPages": 2,
+             "numValues": 7980,
+             "startPageIdx": 382
+            }
+           }
+          }
+         ],
+         "totalValues": 114688,
+         "decodedNullCount": 1196
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "stringColumn": "ms.s",
+   "stringSegments": [
+    {
+     "segmentIndex": 0,
+     "startRow": 0,
+     "numValues": 56768,
+     "dictionaryEntries": 56046,
+     "dictionaryBytes": 392322,
+     "indexCodec": "INTEGER_BITPACKING",
+     "offsetCodec": "INTEGER_BITPACKING"
+    },
+    {
+     "segmentIndex": 1,
+     "startRow": 56768,
+     "numValues": 56768,
+     "dictionaryEntries": 56010,
+     "dictionaryBytes": 392070,
+     "indexCodec": "INTEGER_BITPACKING",
+     "offsetCodec": "INTEGER_BITPACKING"
+    },
+    {
+     "segmentIndex": 2,
+     "startRow": 113536,
+     "numValues": 1152,
+     "dictionaryEntries": 1140,
+     "dictionaryBytes": 7980,
+     "indexCodec": "INTEGER_BITPACKING",
+     "offsetCodec": "INTEGER_BITPACKING"
+    }
+   ],
+   "valuesChecksum": {
+    "encoding": "sha256 over every row in id order: NULL -> byte 0x00; non-NULL -> byte 0x01, u32 little-endian byte length, UTF-8 bytes",
+    "sha256": "6fc51ca63b972e3571f26b9474760741c4f95aacdf02faa068d87f105b34c1dd",
+    "rows": 114688,
+    "nullCount": 1196,
+    "nonNullBytes": 794444
+   },
+   "captures": [
+    {
+     "label": "count-star-ms",
+     "statement": "MATCH (n:ms) RETURN COUNT(*);",
+     "outputMode": "csv",
+     "rawFile": "scan-multi-segment-string-db/count-star-ms.raw.txt",
+     "normalizedFile": "scan-multi-segment-string-db/count-star-ms.txt",
+     "expectedRowsFile": "scan-multi-segment-string-db/count-star-ms.expected.json",
+     "columns": [
+      "COUNT_STAR()"
+     ],
+     "tuples": 1
+    },
+    {
+     "label": "count-s-ms",
+     "statement": "MATCH (n:ms) RETURN COUNT(n.s);",
+     "outputMode": "csv",
+     "rawFile": "scan-multi-segment-string-db/count-s-ms.raw.txt",
+     "normalizedFile": "scan-multi-segment-string-db/count-s-ms.txt",
+     "expectedRowsFile": "scan-multi-segment-string-db/count-s-ms.expected.json",
+     "columns": [
+      "COUNT(n.s)"
+     ],
+     "tuples": 1
+    },
+    {
+     "label": "window-segment-1-ms",
+     "statement": "MATCH (n:ms) WHERE n.id >= 55744 AND n.id < 57792 RETURN id(n), n.id, n.s ORDER BY n.id;",
+     "outputMode": "csv",
+     "rawFile": "scan-multi-segment-string-db/window-segment-1-ms.raw.txt",
+     "normalizedFile": "scan-multi-segment-string-db/window-segment-1-ms.txt",
+     "expectedRowsFile": "scan-multi-segment-string-db/window-segment-1-ms.expected.json",
+     "columns": [
+      "n._ID",
+      "n.id",
+      "n.s"
+     ],
+     "tuples": 2048,
+     "window": {
+      "boundaryRow": 56768,
+      "firstId": 55744,
+      "endId": 57792
+     }
+    },
+    {
+     "label": "window-segment-2-ms",
+     "statement": "MATCH (n:ms) WHERE n.id >= 112512 AND n.id < 114560 RETURN id(n), n.id, n.s ORDER BY n.id;",
+     "outputMode": "csv",
+     "rawFile": "scan-multi-segment-string-db/window-segment-2-ms.raw.txt",
+     "normalizedFile": "scan-multi-segment-string-db/window-segment-2-ms.txt",
+     "expectedRowsFile": "scan-multi-segment-string-db/window-segment-2-ms.expected.json",
+     "columns": [
+      "n._ID",
+      "n.id",
+      "n.s"
+     ],
+     "tuples": 2048,
+     "window": {
+      "boundaryRow": 113536,
+      "firstId": 112512,
+      "endId": 114560
+     }
+    }
+   ]
   }
  },
  "negatives": [
@@ -4382,6 +4773,39 @@
    "oracle": {
     "exitCode": 1,
     "observation": "Assertion failed in file \"/__w/ladybug/ladybug/src/storage/table/version_info.cpp\" on line 581: UNREACHABLE_CODE"
+   }
+  },
+  {
+   "id": "corrupt-later-segment-dictionary-offset",
+   "sourceDb": "scan-multi-segment-string-db",
+   "section": "data-page",
+   "fixtureFile": null,
+   "appliedAtTestTime": true,
+   "appliedAtTestTimeNote": "tests copy the pristine database into a temporary directory, check originalBytes at absoluteOffset, and write replacementBytes; no mutated copy is committed",
+   "segmentIndex": 1,
+   "mutation": {
+    "absoluteOffset": 1024000,
+    "sectionRelativeOffset": null,
+    "originalBytes": "000038008003002a",
+    "replacementBytes": "ffffffffffffffff",
+    "note": "first 8 bytes of the ms.s segment 1 dictionary-offset sub-chunk's first data page (page 250, INTEGER_BITPACKING u64 offsets; the words decode to offsets [0, 7, 14, 21]) -> all-ones"
+   },
+   "expectedFailureStage": "dictionary validation of segment 1: decoded offsets must be monotonic and stay within that segment's dictionary data buffer (392070 bytes); a morsel reaching row 56768 fails before any of its bytes are copied",
+   "decoderCheck": {
+    "offsetsDecodeRaises": false,
+    "validationRaises": true,
+    "validationError": "dictionary offsets must start at 0, got 524287",
+    "firstOffsets": [
+     524287,
+     524287,
+     524287,
+     127
+    ]
+   },
+   "probe": "MATCH (n:ms) WHERE n.id >= 56768 AND n.id < 56784 RETURN n.s;",
+   "oracle": {
+    "exitCode": 0,
+    "observation": "Error: Storage exception: String dictionary has an invalid first offset."
    }
   }
  ],
@@ -4617,6 +5041,58 @@
   "scan-multi-group-db/partial-big-v.txt": {
    "sha256": "66cce443169e0e00237ed1819a2ed952f20a1b1083fc126153439c2980a64d83",
    "size": 1749081
+  },
+  "scan-multi-segment-string-db/count-s-ms.expected.json": {
+   "sha256": "7e854406a39b2a848e05bfd9673f25668c4a83aa433348671ea7a376f68487b9",
+   "size": 71
+  },
+  "scan-multi-segment-string-db/count-s-ms.raw.txt": {
+   "sha256": "fa8e5109aa801311c2e6df3a55fa7ebe6f34e078bd63c711705276df9b27ef28",
+   "size": 252
+  },
+  "scan-multi-segment-string-db/count-s-ms.txt": {
+   "sha256": "e651ece994a1d0f4ebb0fae264598634a0a74d35bf69a33255bf8d93393606e9",
+   "size": 97
+  },
+  "scan-multi-segment-string-db/count-star-ms.expected.json": {
+   "sha256": "614576a39e0c6825f2c96a0e307b375df387a605b615192bc0144b8aa4dd9a9d",
+   "size": 73
+  },
+  "scan-multi-segment-string-db/count-star-ms.raw.txt": {
+   "sha256": "19395418823fc722dcdc73ad080c7d0e71bc3576ffc2e6c1c0afd2dfc25251a5",
+   "size": 254
+  },
+  "scan-multi-segment-string-db/count-star-ms.txt": {
+   "sha256": "07d7b4f6ab8e8c5480578076c8fc04a9e8aa3e4e749dbd548d710db844aed346",
+   "size": 99
+  },
+  "scan-multi-segment-string-db/scan-multi-segment-string-db": {
+   "sha256": "2313840486c4e0991d58203c44a1532a3c6300403a2165539e897931958d4425",
+   "size": 8400896
+  },
+  "scan-multi-segment-string-db/window-segment-1-ms.expected.json": {
+   "sha256": "e59ad3510b0de90f60e26b1c99686fc25b41eff9e57f8f2d09ed06fe21e81584",
+   "size": 98243
+  },
+  "scan-multi-segment-string-db/window-segment-1-ms.raw.txt": {
+   "sha256": "ea9c0cdb80d3dd926243391d43b4169e80b66e1674d4d7493dc3e88ce365ba3a",
+   "size": 45185
+  },
+  "scan-multi-segment-string-db/window-segment-1-ms.txt": {
+   "sha256": "9d71b52af6d482541d96bd4bdea52e51ab2f0a7c43ef7e082c09b39f7236e058",
+   "size": 45030
+  },
+  "scan-multi-segment-string-db/window-segment-2-ms.expected.json": {
+   "sha256": "188fcf6f66fa31a64796a3182dcb801886189a0f95c1a49c9dc643f6b05f8a34",
+   "size": 102354
+  },
+  "scan-multi-segment-string-db/window-segment-2-ms.raw.txt": {
+   "sha256": "79ecfa36740cd94ef13ead4254bbe1588160326279f0e4a2ae23ea475251d920",
+   "size": 49297
+  },
+  "scan-multi-segment-string-db/window-segment-2-ms.txt": {
+   "sha256": "8f1ca2609b0608ddc7ea33542f7b01928f1dc8c73b6f6009c72fb189959f28ca",
+   "size": 49141
   }
  },
  "notes": [
@@ -4710,6 +5186,12 @@
     "satisfied": true,
     "satisfiedBy": "negatives[id=corrupt-version-status]",
     "detail": "metadata decode: deletion status byte CHECK_VERSION(1) -> 0x7F"
+   },
+   {
+    "id": "multiSegmentStringChunks",
+    "satisfied": true,
+    "satisfiedBy": "databases.scan-multi-segment-string-db.stringSegments",
+    "detail": "ms.s spans 3 segments with numValues [56768, 56768, 1152], each with its own dictionary"
    },
    {
     "id": "multiGroupSizeBudget",

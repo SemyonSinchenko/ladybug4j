@@ -65,12 +65,7 @@ REVISION = re.compile(r"[0-9a-f]{40}")
 # Queries the engine cannot run yet: the diagnostic each fails with at prepare.
 EXCLUDED: dict[str, str] = {}
 # Queries that fail at SF0.1 scale for a reason a follow-up change owns: {name: (change, reason)}.
-MULTI_SEGMENT_STRINGS = "a string column chunk of several segments does not decode"
-KNOWN_FAILURES = {
-    "q02": ("47.1", "Post.content: " + MULTI_SEGMENT_STRINGS),
-    "q12": ("47.1", "Comment.content: " + MULTI_SEGMENT_STRINGS),
-    "q20": ("47.1", "Comment.content: " + MULTI_SEGMENT_STRINGS),
-}
+KNOWN_FAILURES: dict[str, tuple[str, str]] = {}
 CHANGE_NUMBER = re.compile(r"\d+(\.\d+)?")
 # The declared order keys of each ORDER BY query: (result column, descending).
 ORDERED = {"q11": [(0, True)], "q17": [(1, True)], "q19": [(1, True)]}

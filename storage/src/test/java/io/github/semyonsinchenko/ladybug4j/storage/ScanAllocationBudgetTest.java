@@ -43,6 +43,9 @@ class ScanAllocationBudgetTest {
    */
   private static final long ROW_COUNT_TOLERANCE_BYTES = 256;
 
+  /** A pool retention ceiling above one full batch of the multi-segment fixture's strings. */
+  private static final long RETAINED_SLOT_BYTES = 1L << 20;
+
   /** A scan table of {@code rows} rows: bit-packed INT64, nullable DATE, and dictionary STRING. */
   private static SyntheticScanTable.Opened table(Path dir, String name, int rows)
       throws java.io.IOException {
@@ -246,6 +249,54 @@ class ScanAllocationBudgetTest {
           bytes <= budget,
           "range reopen allocated " + bytes + " heap bytes per batch; budget " + budget);
       assertTrue(reopening.rows > 0);
+    }
+  }
+
+  @Test
+  @Timeout(300)
+  void multiSegmentStringBatchesStayWithinTheBudget() {
+    // Every steady-state batch is the morsel that crosses a native string segment boundary, so
+    // it resolves two segment runs through two dictionaries.
+    int vector = Limits.DEFAULT_VECTOR_CAPACITY;
+    long boundary = NodeScanMultiSegmentStringTest.segmentStarts().get(1);
+    long start = boundary / vector * vector;
+    MemoryMetrics metrics = new MemoryMetrics();
+    MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, metrics);
+    for (List<Integer> projection : List.of(List.of(1), List.of(-1, 0, 1))) {
+      try (NodeScanFixtures.Opened opened =
+              NodeScanFixtures.open(
+                  NodeScanMultiSegmentStringTest.DATABASE, NodeScanMultiSegmentStringTest.TABLE);
+          MemoryScope scope = MemoryScope.create("multi-segment-budget", ScopeRole.WORKER);
+          NodeTableScanState scan =
+              opened
+                  .table()
+                  .scan(opened.file().acquireReadSnapshot(), projection, governor, scope);
+          // The default retention ceiling counts one byte per string row, so a slot holding a
+          // full batch of these 7-byte values would be discarded and rebuilt on every return; the
+          // pinned ceiling keeps the slot, so the measurement covers the scan alone.
+          DataChunkPool pool =
+              DataChunkPool.create(
+                  "multi-segment", 1, vector, governor, scope, RETAINED_SLOT_BYTES)) {
+        pool.defineShape(scan.vectorLayouts());
+        RangeBatch crossing = new RangeBatch(scan, pool, start, start + vector);
+        for (int i = 0; i < AllocationBudget.DEFAULT_WARMUP; i++) {
+          crossing.run();
+        }
+        MemoryMetrics.Snapshot before = metrics.snapshot();
+        long bytes = AllocationBudget.bytesPerIteration(crossing);
+        MemoryMetrics.Snapshot after = metrics.snapshot();
+        String what = "multi-segment string batch " + projection;
+        assertEquals(
+            before.ownersAllocated(), after.ownersAllocated(), what + " native allocation");
+        assertEquals(before.arenasCreated(), after.arenasCreated(), what + " arena creation");
+        long budget =
+            DataChunkPool.borrowShellBudgetBytes(projection.size())
+                + NodeTableScanState.SCAN_STATE_BUDGET_BYTES;
+        assertTrue(
+            bytes <= budget,
+            what + " allocated " + bytes + " heap bytes per batch; budget " + budget);
+        assertTrue(crossing.rows > 0);
+      }
     }
   }
 

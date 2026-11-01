@@ -34,7 +34,8 @@ import java.util.List;
  * output vector's buffers at their physical width, and null side-chunks invert into the output
  * validity a word at a time. String columns decode the dictionary index and offset sub-chunks into
  * reusable native scratch and copy each referenced value's bytes from pinned pages into the output
- * exactly once; they never materialize Java strings.
+ * exactly once; they never materialize Java strings. Native {@code v0.22.1} gives every segment of
+ * a string chunk its own dictionary, and a segment's index values resolve only in that dictionary.
  *
  * <p>Lifetime: one open scan ({@code WORKER_LOCAL}); the column borrows the scan state's page pins
  * and decode scratch and holds a local page pin only for one decoded run.
@@ -67,11 +68,11 @@ final class Column {
   private final List<Segment> segments;
   private final Segment[] segmentArray;
   private final long numRows;
-  private final String dictionaryLocation;
   private final long commonTableId;
-  private final Column dictionaryIndex;
-  private final Column dictionaryOffset;
-  private final Column dictionaryData;
+
+  /** Per-segment dictionaries of a string column, aligned with {@code segmentArray}; else null. */
+  private final Dictionary[] dictionaries;
+
   private int lastSegment;
 
   /**
@@ -92,11 +93,8 @@ final class Column {
       ScanMetrics metrics,
       List<Segment> segments,
       long numRows,
-      String dictionaryLocation,
       long commonTableId,
-      Column dictionaryIndex,
-      Column dictionaryOffset,
-      Column dictionaryData) {
+      Dictionary[] dictionaries) {
     this.tableName = tableName;
     this.columnId = columnId;
     this.columnName = columnName;
@@ -109,20 +107,24 @@ final class Column {
     this.segments = segments;
     this.segmentArray = segments.toArray(new Segment[0]);
     this.numRows = numRows;
-    this.dictionaryLocation = dictionaryLocation;
     this.commonTableId = commonTableId;
-    this.dictionaryIndex = dictionaryIndex;
-    this.dictionaryOffset = dictionaryOffset;
-    this.dictionaryData = dictionaryData;
+    this.dictionaries = dictionaries;
   }
+
+  /**
+   * The dictionary of one string segment: its index, dictionary-offset, and dictionary-data
+   * sub-columns, each covering only that segment. {@code location} names the table, column, and
+   * segment for diagnostics.
+   */
+  private record Dictionary(Column index, Column offsets, Column data, String location) {}
 
   /**
    * Opens one column chunk of a chunked group, resolving every segment codec and rejecting
    * undecodable logical/physical pairings before any page is read. {@code expectedRows} is the row
    * count the segment chain must cover exactly (the chunked group's rows for body columns; the
-   * sub-chunk's own total for dictionary sub-chunks). String columns open their three dictionary
-   * sub-chunks eagerly with the same checks and need {@code scratch}; other columns may pass {@code
-   * null}.
+   * sub-chunk's own total for dictionary sub-chunks). String columns open the three dictionary
+   * sub-chunks of every segment eagerly with the same checks and need {@code scratch}; other
+   * columns may pass {@code null}.
    */
   static Column open(
       String tableName,
@@ -177,57 +179,24 @@ final class Column {
               + " values but the chunk declares "
               + expectedRows);
     }
-    String dictionaryLocation = null;
+    Dictionary[] dictionaries = null;
     if (pairing.form() == ValueForm.STRING) {
-      if (segments.size() != 1) {
-        throw new FormatException(
-            tableName + " column " + columnName + ": string body expects exactly one segment");
-      }
-      StorageMetadata.StringChunkData strings = chunk.segments().get(0).stringData();
-      if (strings == null) {
-        throw new FormatException(
-            tableName + " column " + columnName + ": string segment carries no dictionary");
-      }
       if (scratch == null) {
         throw new IllegalArgumentException("string columns need decode scratch");
       }
-      dictionaryLocation = strings.indexChunk().sourceLocation();
-    }
-    Column dictionaryIndex = null;
-    Column dictionaryOffset = null;
-    Column dictionaryData = null;
-    if (dictionaryLocation != null) {
-      StorageMetadata.StringChunkData strings = chunk.segments().get(0).stringData();
-      dictionaryIndex =
-          openSingle(
-              tableName,
-              columnId,
-              columnName + "$dictIndex",
-              strings.indexChunk(),
-              frames,
-              metrics,
-              support,
-              false);
-      dictionaryOffset =
-          openSingle(
-              tableName,
-              columnId,
-              columnName + "$dictOffset",
-              strings.dictionaryOffsetChunk(),
-              frames,
-              metrics,
-              support,
-              false);
-      dictionaryData =
-          openSingle(
-              tableName,
-              columnId,
-              columnName + "$dictData",
-              strings.dictionaryDataChunk(),
-              frames,
-              metrics,
-              support,
-              true);
+      dictionaries = new Dictionary[segments.size()];
+      for (int i = 0; i < dictionaries.length; i++) {
+        dictionaries[i] =
+            openDictionary(
+                tableName,
+                columnId,
+                columnName,
+                i,
+                chunk.segments().get(i),
+                frames,
+                metrics,
+                support);
+      }
     }
     return new Column(
         tableName,
@@ -241,11 +210,77 @@ final class Column {
         metrics,
         segments,
         total,
-        dictionaryLocation,
         -1L,
-        dictionaryIndex,
-        dictionaryOffset,
-        dictionaryData);
+        dictionaries);
+  }
+
+  /**
+   * Opens the dictionary of string segment {@code segmentIndex}, rejecting a segment without one or
+   * whose index sub-chunk does not hold exactly one entry per segment value, before any page read.
+   */
+  private static Dictionary openDictionary(
+      String tableName,
+      int columnId,
+      String columnName,
+      int segmentIndex,
+      StorageMetadata.ColumnChunkData segmentData,
+      PagePins frames,
+      ScanMetrics metrics,
+      SupportEntry support) {
+    String location = tableName + " column " + columnName + " segment " + segmentIndex;
+    StorageMetadata.StringChunkData strings = segmentData.stringData();
+    if (strings == null) {
+      throw new FormatException(
+          location
+              + " ("
+              + segmentData.sourceLocation()
+              + "): string segment carries no dictionary");
+    }
+    if (strings.indexChunk().numValues() != segmentData.numValues()) {
+      throw new FormatException(
+          location
+              + " ("
+              + strings.indexChunk().sourceLocation()
+              + "): index sub-chunk declares "
+              + strings.indexChunk().numValues()
+              + " values but the segment holds "
+              + segmentData.numValues());
+    }
+    Column index =
+        openSingle(
+            tableName,
+            columnId,
+            columnName + "$dictIndex",
+            strings.indexChunk(),
+            frames,
+            metrics,
+            support,
+            false);
+    Column offsets =
+        openSingle(
+            tableName,
+            columnId,
+            columnName + "$dictOffset",
+            strings.dictionaryOffsetChunk(),
+            frames,
+            metrics,
+            support,
+            false);
+    Column data =
+        openSingle(
+            tableName,
+            columnId,
+            columnName + "$dictData",
+            strings.dictionaryDataChunk(),
+            frames,
+            metrics,
+            support,
+            true);
+    return new Dictionary(
+        index,
+        offsets,
+        data,
+        location + " dictionary (" + strings.indexChunk().sourceLocation() + ")");
   }
 
   /**
@@ -301,10 +336,7 @@ final class Column {
         metrics,
         segments,
         total,
-        null,
         commonTableId,
-        null,
-        null,
         null);
   }
 
@@ -359,10 +391,7 @@ final class Column {
         metrics,
         List.of(segment),
         segmentData.numValues(),
-        null,
         -1L,
-        null,
-        null,
         null);
   }
 
@@ -633,16 +662,21 @@ final class Column {
 
   /** The segment holding value {@code position}; the last hit is cached for run decoding. */
   private Segment requireSegment(long position) {
+    return segmentArray[requireSegmentIndex(position)];
+  }
+
+  /** The index in {@code segmentArray} of the segment holding value {@code position}. */
+  private int requireSegmentIndex(long position) {
     if (segmentArray.length > 0) {
       Segment cached = segmentArray[lastSegment];
       if (position >= cached.startValue && position < cached.endValue) {
-        return cached;
+        return lastSegment;
       }
       for (int i = 0; i < segmentArray.length; i++) {
         Segment segment = segmentArray[i];
         if (position >= segment.startValue && position < segment.endValue) {
           lastSegment = i;
-          return segment;
+          return i;
         }
       }
     }
@@ -812,67 +846,86 @@ final class Column {
 
   /**
    * Decodes the string values of ascending selected positions (exactly one of {@code intPositions}
-   * and {@code longPositions} is non-null) into output rows {@code [0, count)}. The referenced
-   * dictionary offsets are validated monotonic and inside the data buffer before any byte is
-   * copied; each non-null value's bytes are then copied from pinned pages into the output's UTF-8
-   * data exactly once, and nulls stay null with empty values.
+   * and {@code longPositions} is non-null) into output rows {@code [0, count)}. The positions split
+   * into segment runs, and each run resolves through its own segment's dictionary. Every run's
+   * indexes and dictionary offsets are validated before any byte of the morsel is copied; each
+   * non-null value's bytes are then copied from pinned pages into the output's UTF-8 data exactly
+   * once, and nulls stay null with empty values.
    */
   private void scanStrings(
       int[] intPositions, long[] longPositions, int count, ValueVector output) {
     if (count == 0) {
       return;
     }
-    long firstPosition = intPositions != null ? intPositions[0] : longPositions[0];
-    long lastPosition = intPositions != null ? intPositions[count - 1] : longPositions[count - 1];
-    Segment segment = requireSegment(firstPosition);
-    if (lastPosition >= segment.endValue) {
-      throw new FormatException(
-          tableName + " column " + columnName + ": string run crosses the segment boundary");
-    }
     VectorView out = openOutput(output, count);
     MemorySegment indexes = scratch.segment(DecodeScratch.DICTIONARY_INDEXES, (long) count * 8);
-    int i = 0;
-    while (i < count) {
-      int runEnd = i + 1;
-      if (intPositions != null) {
-        while (runEnd < count && intPositions[runEnd] == intPositions[runEnd - 1] + 1) {
-          runEnd++;
-        }
-      } else {
-        while (runEnd < count && longPositions[runEnd] == longPositions[runEnd - 1] + 1) {
-          runEnd++;
-        }
+    // Per-row [start, end) byte ranges, two slots per row.
+    MemorySegment ranges = scratch.segment(DecodeScratch.DICTIONARY_RANGES, (long) count * 16);
+    int runStart = 0;
+    while (runStart < count) {
+      int segmentIndex = requireSegmentIndex(position(intPositions, longPositions, runStart));
+      long segmentEnd = segmentArray[segmentIndex].endValue;
+      int runEnd = runStart + 1;
+      while (runEnd < count && position(intPositions, longPositions, runEnd) < segmentEnd) {
+        runEnd++;
       }
-      long first = intPositions != null ? intPositions[i] : longPositions[i];
-      int run = runEnd - i;
-      writeValidity(segment, out, (long) out.base() + i, first - segment.startValue, run);
-      dictionaryIndex.decodeTo(first, run, indexes, (long) i * 8, 8);
-      i = runEnd;
+      resolveSegmentRun(
+          segmentIndex, intPositions, longPositions, runStart, runEnd, out, indexes, ranges);
+      runStart = runEnd;
     }
-    copyStrings(out, indexes, count, output);
+    copyStrings(intPositions, longPositions, count, out, ranges, output);
+  }
+
+  private static long position(int[] intPositions, long[] longPositions, int row) {
+    return intPositions != null ? intPositions[row] : longPositions[row];
   }
 
   /**
-   * Resolves each non-null row's dictionary byte range, validated before any byte is copied, then
-   * copies every non-null value's bytes once. A referenced index span that is dense relative to the
-   * row count decodes its offsets as one contiguous window; a sparse span decodes only each row's
-   * own offset pair, so the cost follows the morsel, not the dictionary size.
+   * Resolves output rows {@code [from, to)}, whose positions all lie in segment {@code
+   * segmentIndex}: writes their validity, decodes their dictionary indexes at segment-relative
+   * positions, validates each non-null index against that segment's offset table, and writes each
+   * non-null row's byte range. A referenced index span that is dense relative to the run's row
+   * count decodes its offsets as one contiguous window; a sparse span decodes only each row's own
+   * offset pair, so the cost follows the run, not the dictionary size.
    */
-  private void copyStrings(VectorView out, MemorySegment indexes, int count, ValueVector output) {
+  private void resolveSegmentRun(
+      int segmentIndex,
+      int[] intPositions,
+      long[] longPositions,
+      int from,
+      int to,
+      VectorView out,
+      MemorySegment indexes,
+      MemorySegment ranges) {
+    Segment segment = segmentArray[segmentIndex];
+    Dictionary dictionary = dictionaries[segmentIndex];
+    int i = from;
+    while (i < to) {
+      long first = position(intPositions, longPositions, i);
+      int runEnd = i + 1;
+      while (runEnd < to && position(intPositions, longPositions, runEnd) == first + runEnd - i) {
+        runEnd++;
+      }
+      int run = runEnd - i;
+      long inSegment = first - segment.startValue;
+      writeValidity(segment, out, (long) out.base() + i, inSegment, run);
+      dictionary.index().decodeTo(inSegment, run, indexes, (long) i * 8, 8);
+      i = runEnd;
+    }
     MemorySegment validity = out.validity();
     long validityBase = out.base();
-    long offsetRows = dictionaryOffset.numRows();
+    long offsetRows = dictionary.offsets().numRows();
     long minIndex = Long.MAX_VALUE;
     long maxIndex = -1;
     int validRows = 0;
-    for (int row = 0; row < count; row++) {
+    for (int row = from; row < to; row++) {
       if (!Validity.isValid(validity, validityBase + row)) {
         continue;
       }
       long index = indexes.get(NativeLayouts.LE_LONG, (long) row * 8);
       if (index < 0 || index >= offsetRows) {
         throw new FormatException(
-            dictionaryLocation
+            dictionary.location()
                 + ": dictionary index "
                 + index
                 + " is outside the offset table of "
@@ -883,16 +936,32 @@ final class Column {
       maxIndex = Math.max(maxIndex, index);
       validRows++;
     }
-    // Per-row [start, end) byte ranges, two slots per row.
-    MemorySegment ranges = scratch.segment(DecodeScratch.DICTIONARY_RANGES, (long) count * 16);
-    if (maxIndex >= 0) {
-      long span = maxIndex - minIndex + 2;
-      if (span <= (long) STRING_DENSE_SPAN_FACTOR * validRows) {
-        resolveDenseRanges(indexes, validity, validityBase, count, minIndex, maxIndex, ranges);
-      } else {
-        resolveSparseRanges(indexes, validity, validityBase, count, ranges);
-      }
+    if (maxIndex < 0) {
+      return;
     }
+    long span = maxIndex - minIndex + 2;
+    if (span <= (long) STRING_DENSE_SPAN_FACTOR * validRows) {
+      resolveDenseRanges(
+          dictionary, indexes, validity, validityBase, from, to, minIndex, maxIndex, ranges);
+    } else {
+      resolveSparseRanges(dictionary, indexes, validity, validityBase, from, to, ranges);
+    }
+  }
+
+  /**
+   * Copies every non-null row's resolved byte range once, from the dictionary data of the row's own
+   * segment. All rows are resolved and validated before this runs, so a failure leaves no copied
+   * bytes in the output.
+   */
+  private void copyStrings(
+      int[] intPositions,
+      long[] longPositions,
+      int count,
+      VectorView out,
+      MemorySegment ranges,
+      ValueVector output) {
+    MemorySegment validity = out.validity();
+    long validityBase = out.base();
     long totalBytes = 0;
     for (int row = 0; row < count; row++) {
       if (Validity.isValid(validity, validityBase + row)) {
@@ -908,45 +977,56 @@ final class Column {
     MemorySegment data = write.data();
     MemorySegment endOffsets = write.offsets();
     long offsetBase = write.base();
-    for (int row = 0; row < count; row++) {
-      if (Validity.isValid(validity, validityBase + row)) {
-        long slot = (long) row * 16;
-        long start = ranges.get(NativeLayouts.LE_LONG, slot);
-        long length = ranges.get(NativeLayouts.LE_LONG, slot + 8) - start;
-        dictionaryData.copyBytes(start, length, data, cursor);
-        cursor += length;
-      }
-      endOffsets.set(NativeLayouts.LE_INT, (offsetBase + row + 1) << 2, (int) cursor);
+    int row = 0;
+    while (row < count) {
+      int segmentIndex = requireSegmentIndex(position(intPositions, longPositions, row));
+      long segmentEnd = segmentArray[segmentIndex].endValue;
+      Column dictionaryData = dictionaries[segmentIndex].data();
+      do {
+        if (Validity.isValid(validity, validityBase + row)) {
+          long slot = (long) row * 16;
+          long start = ranges.get(NativeLayouts.LE_LONG, slot);
+          long length = ranges.get(NativeLayouts.LE_LONG, slot + 8) - start;
+          dictionaryData.copyBytes(start, length, data, cursor);
+          cursor += length;
+        }
+        endOffsets.set(NativeLayouts.LE_INT, (offsetBase + row + 1) << 2, (int) cursor);
+        row++;
+      } while (row < count && position(intPositions, longPositions, row) < segmentEnd);
     }
     output.commitUtf8(0, count);
   }
 
   /**
-   * Decodes the offsets of indexes {@code [minIndex, maxIndex + 1]} as one window, validates the
-   * window monotonic and inside the data buffer, and writes each non-null row's byte range.
+   * Decodes the offsets of indexes {@code [minIndex, maxIndex + 1]} of one segment's dictionary as
+   * one window, validates the window monotonic and inside that dictionary's data buffer, and writes
+   * the byte range of each non-null row in {@code [from, to)}.
    */
   private void resolveDenseRanges(
+      Dictionary dictionary,
       MemorySegment indexes,
       MemorySegment validity,
       long validityBase,
-      int count,
+      int from,
+      int to,
       long minIndex,
       long maxIndex,
       MemorySegment ranges) {
-    long offsetRows = dictionaryOffset.numRows();
-    long dataBytes = dictionaryData.numRows();
+    Column offsetColumn = dictionary.offsets();
+    long offsetRows = offsetColumn.numRows();
+    long dataBytes = dictionary.data().numRows();
     // The offset table holds one start offset per dictionary string; the last string's end is the
     // dictionary data length (native DictionaryChunk::getStringRange).
     int span = Math.toIntExact(maxIndex - minIndex + 2);
     MemorySegment offsets = scratch.segment(DecodeScratch.DICTIONARY_OFFSETS, (long) span * 8);
-    dictionaryOffset.decodeTo(minIndex, span - 1, offsets, 0, 8);
+    offsetColumn.decodeTo(minIndex, span - 1, offsets, 0, 8);
     if (maxIndex + 1 >= offsetRows) {
       offsets.set(NativeLayouts.LE_LONG, (long) (span - 1) * 8, dataBytes);
     } else {
-      dictionaryOffset.decodeTo(maxIndex + 1, 1, offsets, (long) (span - 1) * 8, 8);
+      offsetColumn.decodeTo(maxIndex + 1, 1, offsets, (long) (span - 1) * 8, 8);
     }
-    validateOffsets(offsets, span, dataBytes);
-    for (int row = 0; row < count; row++) {
+    validateOffsets(dictionary, offsets, span, dataBytes);
+    for (int row = from; row < to; row++) {
       if (Validity.isValid(validity, validityBase + row)) {
         long slot = (indexes.get(NativeLayouts.LE_LONG, (long) row * 8) - minIndex) * 8;
         ranges.set(
@@ -960,27 +1040,31 @@ final class Column {
   }
 
   /**
-   * Reads each non-null row's own offset pair from pinned pages and validates it inside the data
-   * buffer with a non-negative length, for morsels whose referenced indexes are scattered.
+   * Reads each non-null row's own offset pair from one segment's dictionary and validates it inside
+   * that dictionary's data buffer with a non-negative length, for runs whose referenced indexes are
+   * scattered.
    */
   private void resolveSparseRanges(
+      Dictionary dictionary,
       MemorySegment indexes,
       MemorySegment validity,
       long validityBase,
-      int count,
+      int from,
+      int to,
       MemorySegment ranges) {
-    long offsetRows = dictionaryOffset.numRows();
-    long dataBytes = dictionaryData.numRows();
-    for (int row = 0; row < count; row++) {
+    Column offsetColumn = dictionary.offsets();
+    long offsetRows = offsetColumn.numRows();
+    long dataBytes = dictionary.data().numRows();
+    for (int row = from; row < to; row++) {
       if (!Validity.isValid(validity, validityBase + row)) {
         continue;
       }
       long index = indexes.get(NativeLayouts.LE_LONG, (long) row * 8);
-      long start = dictionaryOffset.valueAt(index);
-      long end = index + 1 >= offsetRows ? dataBytes : dictionaryOffset.valueAt(index + 1);
+      long start = offsetColumn.valueAt(index);
+      long end = index + 1 >= offsetRows ? dataBytes : offsetColumn.valueAt(index + 1);
       if (start < 0 || end > dataBytes || end < start) {
         throw new FormatException(
-            dictionaryLocation
+            dictionary.location()
                 + ": dictionary string "
                 + index
                 + " spans offsets ["
@@ -998,13 +1082,14 @@ final class Column {
   }
 
   /** Rejects non-monotonic or out-of-buffer dictionary offsets before any byte is copied. */
-  private void validateOffsets(MemorySegment offsets, int count, long dataBytes) {
+  private static void validateOffsets(
+      Dictionary dictionary, MemorySegment offsets, int count, long dataBytes) {
     long previous = -1;
     for (int i = 0; i < count; i++) {
       long offset = offsets.get(NativeLayouts.LE_LONG, (long) i * 8);
       if (offset < 0 || offset > dataBytes) {
         throw new FormatException(
-            dictionaryLocation
+            dictionary.location()
                 + ": dictionary offset "
                 + offset
                 + " leaves the data buffer of "
@@ -1013,7 +1098,11 @@ final class Column {
       }
       if (offset < previous) {
         throw new FormatException(
-            dictionaryLocation + ": dictionary offset " + offset + " decreases below " + previous);
+            dictionary.location()
+                + ": dictionary offset "
+                + offset
+                + " decreases below "
+                + previous);
       }
       previous = offset;
     }

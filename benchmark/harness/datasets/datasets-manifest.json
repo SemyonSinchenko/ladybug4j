@@ -555,10 +555,6 @@
             "kind": "query",
             "file": "benchmark/harness/workload/queries/q02.cypher",
             "query": "\n        MATCH (p:Person)<-[:postHasCreator]-(post:Post)\n        WHERE p.firstName = \"Lei\" AND p.lastName = \"Zhang\"\n          AND post.content CONTAINS \"Zulu\"\n        RETURN post.ID;\n    ",
-            "knownFailure": {
-              "change": "47.1",
-              "reason": "Post.content: a string column chunk of several segments does not decode"
-            },
             "rows": []
           },
           {
@@ -4773,10 +4769,6 @@
             "kind": "query",
             "file": "benchmark/harness/workload/queries/q12.cypher",
             "query": "\n        MATCH (c:Comment)-[:commentHasCreator]->(p:Person)-[:personIsLocatedIn]->(l:Place)\n        WHERE c.content IS NOT NULL AND l.name = \"Berlin\"\n        RETURN COUNT(DISTINCT c.ID) AS num_comments;\n    ",
-            "knownFailure": {
-              "change": "47.1",
-              "reason": "Comment.content: a string column chunk of several segments does not decode"
-            },
             "rows": [
               [
                 "550"
@@ -6583,10 +6575,6 @@
             "kind": "query",
             "file": "benchmark/harness/workload/queries/q20.cypher",
             "query": "\n        MATCH (c:Comment)\n        WHERE c.content CONTAINS \"World War II\" AND c.length > 1000\n        RETURN COUNT(c.ID) AS long_comment_count;\n    ",
-            "knownFailure": {
-              "change": "47.1",
-              "reason": "Comment.content: a string column chunk of several segments does not decode"
-            },
             "rows": [
               [
                 "0"

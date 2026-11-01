@@ -22,11 +22,16 @@ fixtures/native-v49/provenance/node-columns-wire-facts.md):
   (native NullMask order); bit 1 = true for value bodies and bit 1 = null for null side-chunks.
 - Constant segments occupy zero data pages (startPageIdx = INVALID_PAGE_IDX) and carry their
   value in the statistics minimum.
+- Every segment of a string column chunk carries its own index, dictionary-offset, and
+  dictionary-data sub-chunks; a segment's index values resolve only in its own dictionary. For
+  databases whose manifest entry records a `valuesChecksum`, the string column is decoded segment
+  by segment and must reproduce that checksum.
 """
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import importlib.util
 import struct
 import sys
@@ -120,6 +125,69 @@ def decode_segment_pages(db: bytes, start_page: int, num_pages: int, codec: int,
     return out
 
 
+def decode_meta(db: bytes, meta: dict, value_width: int) -> list[int]:
+    """Decodes one body described by a metadata-walker record through decode_segment_pages."""
+    comp = meta["comp"]
+    return decode_segment_pages(db, meta["startPageIdx"], meta["numPages"], comp["alg"],
+                                meta["numValues"], comp["min"], comp["max"], value_width)
+
+
+def decode_string_segment(db: bytes, segment: dict) -> list:
+    """One string segment's values (bytes, or None for NULL) through its own dictionary."""
+    kind, index_chunk, offset_chunk, data_chunk = segment["sub"]
+    num_values = segment["meta"]["numValues"]
+    if index_chunk["meta"]["numValues"] != num_values:
+        raise AssertionError("index sub-chunk value count differs from the segment's")
+    indexes = decode_meta(db, index_chunk["meta"], 4)
+    offsets = decode_meta(db, offset_chunk["meta"], 8)
+    data_meta = data_chunk["meta"]
+    if data_meta["comp"]["alg"] != 0:
+        raise AssertionError("dictionary data must be uncompressed")
+    start = data_meta["startPageIdx"] * PAGE
+    data = db[start:start + data_meta["numValues"]]
+    if segment["nullMeta"] is None:
+        nulls = [0] * num_values
+    else:
+        nulls = decode_meta(db, segment["nullMeta"], 1)
+    values = []
+    for index, null in zip(indexes, nulls):
+        if null:
+            values.append(None)
+            continue
+        if not 0 <= index < len(offsets):
+            raise AssertionError(f"index {index} outside the {len(offsets)}-entry offset table")
+        begin = offsets[index]
+        end = offsets[index + 1] if index + 1 < len(offsets) else len(data)
+        if not 0 <= begin <= end <= len(data):
+            raise AssertionError(f"string {index} spans [{begin}, {end}) outside the data")
+        values.append(bytes(data[begin:end]))
+    return values
+
+
+def string_column_checksum(generator, db: bytes, name: str, entry: dict) -> dict:
+    """Decodes the recorded string column segment by segment, segment-local indexes, and hashes
+    it with the manifest's values-checksum encoding."""
+    table_name, column_name = entry["stringColumn"].split(".")
+    decoded = generator.decode_database(db, name)
+    table_id = generator.tables_by_name(decoded)[table_name]
+    table = entry["tables"][table_name]
+    column_id = next(p["columnID"] for p in table["properties"] if p["name"] == column_name)
+    digest = hashlib.sha256()
+    rows = nulls = non_null_bytes = 0
+    for group in decoded["walker"][table_id]["groups"]:
+        for segment in group["body"]["chunks"][column_id]["segments"]:
+            for value in decode_string_segment(db, segment):
+                rows += 1
+                if value is None:
+                    digest.update(b"\x00")
+                    nulls += 1
+                else:
+                    digest.update(b"\x01" + struct.pack("<I", len(value)) + value)
+                    non_null_bytes += len(value)
+    return {"sha256": digest.hexdigest(), "rows": rows, "nullCount": nulls,
+            "nonNullBytes": non_null_bytes}
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--db", type=Path, help="verify one database instead of the whole corpus")
@@ -160,6 +228,13 @@ def main() -> int:
                         if column["name"] == "k" or segment.get("codecName") == "CONSTANT":
                             assert len(set(body)) == 1, "constant segment decoded distinct values"
                         checked += 1
+        if "valuesChecksum" in entry:
+            recorded = entry["valuesChecksum"]
+            got = string_column_checksum(generator, data, name, entry)
+            want = {k: recorded[k] for k in got}
+            assert got == want, (name, got, want)
+            print(f"{name}: {entry['stringColumn']} checksum over "
+                  f"{len(entry['stringSegments'])} string segments: ok")
         print(f"{name}: segment decodes verified: ok")
     print(f"verified {checked} segments through the reference decoder")
     return 0

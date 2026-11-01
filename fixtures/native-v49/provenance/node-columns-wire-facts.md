@@ -70,6 +70,45 @@ decoder cross-checks every decoded fixture value against captured oracle output)
 - Offsets must validate monotonic and within the data buffer before views form
   (`DictionaryChunk::validateStringRange`, `:62-69`).
 
+## Multi-segment string chunks
+
+- Serialized shape: `ColumnChunk::serialize` (`src/storage/table/column_chunk.cpp:208-215`) writes
+  `enable_compression`, a `u64` segment count, then one `ColumnChunkData` per segment. For a string
+  column every segment is a complete `StringChunkData` (`src/storage/table/string_chunk_data.cpp:292-298`):
+  its own base chunk (null side-chunk, zero value pages), its own index sub-chunk, and its own
+  `DictionaryChunk` with an offset and a data sub-chunk (`dictionary_chunk.cpp:149-154`).
+- Per-segment dictionaries with segment-local indexes: `ColumnChunkData::split`
+  (`src/storage/table/column_chunk_data.cpp:1156-`) fills each new segment through
+  `StringChunkData::append` (`string_chunk_data.cpp:90-104`) →
+  `appendStringColumnChunk` (`:210-222`) → `setValueFromString` (`:224-227`) →
+  `DictionaryChunk::appendString` (`dictionary_chunk.cpp:71-91`). Every segment therefore builds
+  its dictionary from scratch and deduplicates within itself only; its index values address its
+  own offset table, starting at 0. Null rows write index 0 (`string_chunk_data.cpp:216-218`).
+  Readers must resolve a segment's index values only through that segment's dictionary, at
+  segment-relative row positions.
+- Size rule: `shouldSplit` is `numValues > 1 && getSizeOnDisk() > max(getMinimumSizeOnDisk(),
+  MAX_SEGMENT_SIZE)` (`src/include/storage/table/column_chunk_data.h:243-248`), with
+  MAX_SEGMENT_SIZE = 2^18 = 262,144 bytes (`CMakeLists.txt:187-189`,
+  `cmake/templates/system_config.h.in:58-59`). A string chunk's size sums its null pages, index
+  pages, offset pages, and data pages (`StringChunkData::getSizeOnDisk`,
+  `string_chunk_data.cpp:270-274`). `split` grows segments in 64-row batches and shrinks an
+  oversized one to a batch boundary (`column_chunk_data.cpp:1196-1237`); segments may still
+  exceed the limit (FIXME at `:1157-1159`). Readers rely on neither the batch size nor the limit.
+- Write paths that split: `InMemChunkedNodeGroup::flushInternal`
+  (`src/storage/table/chunked_node_group.cpp:577-601`, `split(true)` at `:584-585`), used when
+  `COPY` fills an empty node group and flushes it directly
+  (`node_group_collection.cpp:132-144`); and the out-of-place checkpoint rewrite
+  `Column::checkpointColumnChunkOutOfPlace` (`src/storage/table/column.cpp:484-518`, `split()` at
+  `:507`), reached from `Column::checkpointSegment` (`:543-574`) when the segment cannot be
+  rewritten in place. Size alone does not decide: `node-scan/scan-db` `person.s`, loaded with
+  `CREATE` in two sessions, keeps 85 dictionary data pages in one segment.
+- Fixture fact: `node-scan/scan-multi-segment-string-db` (manifest entry of the same name) holds
+  table `ms` (114,688 rows, single-threaded `COPY` + `CHECKPOINT`) whose `s` chunk has three
+  segments of 56,768, 56,768, and 1,152 values; every segment's index sub-chunk declares exactly
+  its segment's value count, and each segment's dictionary is built on its own (56,046, 56,010, and
+  1,140 entries). Rows split at about 51-57K per segment on this path whatever the value length;
+  smaller shapes (2,048 × 200 bytes, 32,768 × 32 bytes, 49,152 × 16 bytes) stay one segment.
+
 ## Scan geometry (`src/storage/table/node_group.cpp`, `chunked_node_group.cpp`, `node_table.cpp`)
 
 - One checkpointed chunked group per node group: `NodeGroup::serialize` asserts
@@ -132,10 +171,12 @@ decoder cross-checks every decoded fixture value against captured oracle output)
 
 ## Fixture verification
 
-- `tools/node-scan-reference-decoder.py` decodes all 17 fixture segments of the node-scan corpus
-  (`node-scan/scan-db`, `node-scan/scan-multi-group-db`, `node-scan/scan-deletes-db`) through the
-  algorithms above; the generator additionally cross-checks every decoded value against captured
-  oracle output.
+- `tools/node-scan-reference-decoder.py` decodes all 21 fixture segments of the node-scan corpus
+  (`node-scan/scan-db`, `node-scan/scan-multi-group-db`, `node-scan/scan-deletes-db`,
+  `node-scan/scan-multi-segment-string-db`) through the algorithms above, and decodes the
+  multi-segment string column through each segment's own dictionary to reproduce its manifest
+  checksum; the generator additionally cross-checks every decoded value against captured oracle
+  output.
 - The Java `Codecs` implementations pass the same fixtures differentially
   (`NodeScanFixtureDifferentialTest`): full and partial projections, nulls, checkpointed
   deletes, every required codec, byte-exact strings, and DATE day counts.
