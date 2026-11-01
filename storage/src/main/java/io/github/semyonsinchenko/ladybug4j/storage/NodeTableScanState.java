@@ -22,7 +22,7 @@ import java.util.List;
  * database's {@link BufferManager}, and owns its page pins (returned after every batch) and decode
  * scratch, which {@link #close()} releases.
  */
-public final class NodeTableScanState implements AutoCloseable {
+public final class NodeTableScanState implements NodeTableScan {
 
   /**
    * The documented per-batch heap allowance of a steady-state storage scan state beyond the

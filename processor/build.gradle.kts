@@ -26,4 +26,8 @@ dependencies {
     testFixturesImplementation(project(":storage"))
     testFixturesImplementation(project(":transaction"))
     testFixturesImplementation(testFixtures(project(":common")))
+    // In-memory tables and their catalog, behind the storage read contracts.
+    testFixturesApi(project(":catalog"))
+    testFixturesApi(testFixtures(project(":catalog")))
+    testFixturesApi(testFixtures(project(":storage")))
 }

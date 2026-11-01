@@ -22,7 +22,7 @@ import java.util.Set;
  *
  * <p>Lifetime: one open database file ({@code EXECUTION_GLOBAL}); owns no buffers.
  */
-public final class RelGroup implements StorageTable {
+public final class RelGroup {
 
   /** Support entry for the relationship-group contract. */
   public static final SupportEntry SUPPORT =

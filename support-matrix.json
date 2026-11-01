@@ -2767,7 +2767,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-processor-storage-view",
       "ownership": ["IMMUTABLE_PLAN"],
-      "supportedScope": "borrowed catalog, node tables, relationship groups, and index store a plan reads"
+      "supportedScope": "borrowed catalog, node-table sources, and per-group relationship-table sources a plan reads"
     },
     {
       "area": "processor",
@@ -3083,6 +3083,14 @@
     },
     {
       "area": "storage",
+      "contract": "NodeTableScan",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-storage-node-table-scan",
+      "ownership": ["WORKER_LOCAL"],
+      "supportedScope": "one batch per 2048-offset window aligned inside a node group, holding its visible, semi-masked rows densely in ascending offset order; ranges aligned and inside one node group; pushed predicates are pruning hints; idempotent close"
+    },
+    {
+      "area": "storage",
       "contract": "NodeTableScanState",
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-storage-node-table-scan-state",
@@ -3179,11 +3187,27 @@
     },
     {
       "area": "storage",
+      "contract": "RelTableScan",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-storage-rel-table-scan",
+      "ownership": ["WORKER_LOCAL"],
+      "supportedScope": "bound batches served in node-offset order, at most 2048 visible, neighbor-masked children per batch, never mixing node groups, long lists split across batches, a packed-child-slice descriptor per batch, -1 at the end of a bound batch; idempotent close"
+    },
+    {
+      "area": "storage",
       "contract": "RelTableScanState",
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-storage-rel-table-scan-state",
       "ownership": ["WORKER_LOCAL"],
       "supportedScope": "single-worker packed CSR expansion over ALL/INDEXED/BITMASK/flat bound selections: parents served in node-offset order with an owned packed descriptor (ordered parent positions plus prefix offsets) installed on the output chunk, duplicate parents preserved, zero-child parents omitted, cursor resume inside a long list, optional neighbor semi mask, batch-decoded CSR headers (dense windows or sparse entries), neighbor IDs decoded once into the output, shared page-cache pins, and reusable exact degree/count helpers that read only header pages when no row is hidden and no mask applies"
+    },
+    {
+      "area": "storage",
+      "contract": "RelTableSource",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-storage-rel-table-source",
+      "ownership": ["EXECUTION_GLOBAL"],
+      "supportedScope": "identity, endpoints, columns, stored directions, worker-local extend scans, and exact degree/count of one inner relationship table; a direction the catalog does not store is refused"
     },
     {
       "area": "storage",
@@ -3219,11 +3243,11 @@
     },
     {
       "area": "storage",
-      "contract": "StorageTable",
+      "contract": "NodeTableSource",
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-storage-table",
-      "ownership": ["DURABLE"],
-      "supportedScope": "read-only node-table and relationship-table storage of clean v0.22.1 files (F0 prerequisites, no pending WAL/shadow artifacts); index declarations and read-only index-backed lookups are delivered through IndexStore"
+      "ownership": ["EXECUTION_GLOBAL"],
+      "supportedScope": "read-only node-table and relationship-table storage of clean v0.22.1 files (F0 prerequisites, no pending WAL/shadow artifacts), read through NodeTableSource and RelTableSource; index declarations and read-only index-backed lookups are delivered through IndexStore"
     },
     {
       "area": "storage",

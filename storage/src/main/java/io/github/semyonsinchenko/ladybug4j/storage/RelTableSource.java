@@ -1,0 +1,75 @@
+package io.github.semyonsinchenko.ladybug4j.storage;
+
+import io.github.semyonsinchenko.ladybug4j.catalog.LogicalTypeFrame;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
+import java.util.List;
+
+/**
+ * The read contract of one inner relationship table as the extend operator sees it: native {@code
+ * RelTable} ({@code src/include/storage/table/rel_table.h}) minus everything only storage itself
+ * needs. {@link RelTable} serves it from a native file; test fixtures serve it from memory.
+ *
+ * <p>Column 0 is the implicit neighbor internal ID ({@code NBR_ID}), column 1 is the catalog {@code
+ * _ID} property, and later columns are catalog relationship properties. A direction the catalog
+ * does not store fails every scan, degree, and count call with the stable unsupported-feature
+ * diagnostic of {@link StorageContracts#STORAGE_TABLE}.
+ *
+ * <p>Lifetime: borrowed from the opened storage ({@code EXECUTION_GLOBAL}); a source owns no
+ * buffers or leases that a caller must release. Scans it opens are owned by the caller.
+ */
+public interface RelTableSource {
+
+  /** The catalog name of the relationship group this table belongs to. */
+  String tableName();
+
+  /** The inner relationship table's catalog identifier. */
+  long relTableId();
+
+  /** The source node table identifier. */
+  long srcTableId();
+
+  /** The destination node table identifier. */
+  long dstTableId();
+
+  /** The number of stored columns, including the implicit neighbor-ID column. */
+  int columnCount();
+
+  /** The catalog name of one stored column. */
+  String columnName(int columnId);
+
+  /** The logical type of one stored column. */
+  LogicalTypeFrame columnType(int columnId);
+
+  /** Whether the catalog stores {@code direction}. */
+  boolean stores(RelDirection direction);
+
+  /** The stored directions in native order: forward first. */
+  List<RelDirection> storedDirections();
+
+  /**
+   * Opens a reusable worker-local extend scan over {@code columnIds} (relationship column ids in
+   * output order) inside {@code snapshot}. The projection must include the neighbor-ID column 0.
+   * {@code mask} filters neighbors and may be {@code null}. Scratch is allocated through {@code
+   * governor} and registered in {@code scope}; the caller closes the returned scan.
+   */
+  RelTableScan scan(
+      ReadSnapshot snapshot,
+      RelDirection direction,
+      List<Integer> columnIds,
+      SemiMask mask,
+      MemoryGovernor governor,
+      MemoryScope scope);
+
+  /** The exact visible degree of bound node {@code nodeOffset} in {@code direction}. */
+  long degree(
+      ReadSnapshot snapshot, MemoryGovernor governor, RelDirection direction, long nodeOffset);
+
+  /** The exact visible degree summed over bound nodes {@code [start, endExclusive)}. */
+  long count(
+      ReadSnapshot snapshot,
+      MemoryGovernor governor,
+      RelDirection direction,
+      long start,
+      long endExclusive);
+}

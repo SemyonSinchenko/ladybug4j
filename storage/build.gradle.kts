@@ -3,12 +3,18 @@ import java.time.Duration
 plugins {
     id("ladybug4j.jvm")
     id("ladybug4j.jmh")
+    `java-test-fixtures`
 }
 
 dependencies {
     implementation(project(":common"))
     implementation(project(":catalog"))
     testImplementation(testFixtures(project(":common")))
+    testImplementation(testFixtures(project(":catalog")))
+    // In-memory node and relationship tables behind the storage read contracts, for tests only.
+    testFixturesApi(project(":catalog"))
+    testFixturesApi(testFixtures(project(":catalog")))
+    testFixturesImplementation(project(":common"))
 }
 
 // Stage-16 page-access probe on the mid-scale fixture: a bounded local measurement, not in check.

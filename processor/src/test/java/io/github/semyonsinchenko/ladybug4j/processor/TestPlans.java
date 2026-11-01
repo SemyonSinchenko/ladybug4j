@@ -2,7 +2,6 @@ package io.github.semyonsinchenko.ladybug4j.processor;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
-import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
@@ -18,15 +17,10 @@ import io.github.semyonsinchenko.ladybug4j.expression.SourceRef;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionOverload;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
 import io.github.semyonsinchenko.ladybug4j.function.KernelDescriptors;
+import io.github.semyonsinchenko.ladybug4j.processor.testing.QuiescentFile;
 import io.github.semyonsinchenko.ladybug4j.storage.PageFile;
-import io.github.semyonsinchenko.ladybug4j.transaction.ReadOnlyTransaction;
 import io.github.semyonsinchenko.ladybug4j.transaction.Transaction;
-import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.lang.foreign.MemorySegment;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.attribute.FileTime;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -48,35 +42,14 @@ final class TestPlans {
 
   private TestPlans() {}
 
-  /**
-   * A one-page file that no test operator reads. Streamed executions validate the checkpoint
-   * fingerprint of their snapshot's file, so test plans run over this quiescent file; it stays open
-   * for the life of the test JVM and is deleted on exit.
-   */
-  private static final PageFile UNREAD_FILE = openUnreadFile();
-
-  private static PageFile openUnreadFile() {
-    try {
-      Path path = Files.createTempFile("ladybug4j-test-plans", ".db");
-      path.toFile().deleteOnExit();
-      Files.write(path, new byte[NativeFormat.PAGE_SIZE]);
-      // An hour-old file: open does not wait for the fingerprint's racy window.
-      Files.setLastModifiedTime(
-          path, FileTime.fromMillis(System.currentTimeMillis() - TimeUnit.HOURS.toMillis(1) - 7));
-      return PageFile.open(path);
-    } catch (IOException e) {
-      throw new UncheckedIOException(e);
-    }
-  }
-
   /** A read-only transaction over a file that no test operator reads. */
   static Transaction noStorage() {
-    return ReadOnlyTransaction.open(UNREAD_FILE);
+    return QuiescentFile.transaction();
   }
 
   /** The file every {@link #noStorage()} transaction reads, for tests that change it. */
   static PageFile unreadFile() {
-    return UNREAD_FILE;
+    return QuiescentFile.file();
   }
 
   static ExecutionContext context(

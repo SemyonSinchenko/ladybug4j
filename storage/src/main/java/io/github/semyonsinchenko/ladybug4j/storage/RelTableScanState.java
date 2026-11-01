@@ -39,7 +39,7 @@ import java.util.List;
  * {@link #next(DataChunk)} refuses until the next {@link #init(ValueVector)}. The packed descriptor
  * is batch-local and released by the output chunk reset.
  */
-public final class RelTableScanState implements AutoCloseable {
+public final class RelTableScanState implements RelTableScan {
 
   /** Support entry for the relationship scan contract. */
   public static final SupportEntry SUPPORT =
@@ -301,7 +301,7 @@ public final class RelTableScanState implements AutoCloseable {
         boundOffsets[captured] = offset;
         captured++;
       }
-      sortByOffset(captured);
+      sortByOffset(boundOffsets, boundPositions, captured);
       boundCount = captured;
       parentCursor = 0;
       resumeRow = -1;
@@ -313,18 +313,23 @@ public final class RelTableScanState implements AutoCloseable {
     }
   }
 
-  private void sortByOffset(int count) {
+  /**
+   * The serving order of a captured bound batch: a stable insertion sort of {@code [0, count)} by
+   * node offset, moving each position with its offset, so duplicates keep their selection order.
+   * Every extend scan of the storage read contract serves parents in this order.
+   */
+  static void sortByOffset(long[] offsets, int[] positions, int count) {
     for (int i = 1; i < count; i++) {
-      long offset = boundOffsets[i];
-      int position = boundPositions[i];
+      long offset = offsets[i];
+      int position = positions[i];
       int j = i - 1;
-      while (j >= 0 && boundOffsets[j] > offset) {
-        boundOffsets[j + 1] = boundOffsets[j];
-        boundPositions[j + 1] = boundPositions[j];
+      while (j >= 0 && offsets[j] > offset) {
+        offsets[j + 1] = offsets[j];
+        positions[j + 1] = positions[j];
         j--;
       }
-      boundOffsets[j + 1] = offset;
-      boundPositions[j + 1] = position;
+      offsets[j + 1] = offset;
+      positions[j + 1] = position;
     }
   }
 

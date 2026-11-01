@@ -1,7 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.processor;
 
 import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
-import io.github.semyonsinchenko.ladybug4j.storage.NodeTable;
+import io.github.semyonsinchenko.ladybug4j.storage.NodeTableSource;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -35,11 +35,11 @@ final class NodeScanMorsels implements OperatorSharedState {
     this.ends = ends;
   }
 
-  static NodeScanMorsels plan(List<NodeTable> tables, int maxThreads) {
+  static NodeScanMorsels plan(List<NodeTableSource> tables, int maxThreads) {
     int count = 0;
     long[] morselSizes = new long[tables.size()];
     for (int t = 0; t < tables.size(); t++) {
-      NodeTable table = tables.get(t);
+      NodeTableSource table = tables.get(t);
       int groups = table.numNodeGroups();
       if (groups > 0 && groups < maxThreads) {
         long totalRows = 0;
@@ -63,7 +63,7 @@ final class NodeScanMorsels implements OperatorSharedState {
     long[] ends = new long[count];
     int next = 0;
     for (int t = 0; t < tables.size(); t++) {
-      NodeTable table = tables.get(t);
+      NodeTableSource table = tables.get(t);
       for (int g = 0; g < table.numNodeGroups(); g++) {
         long groupStart = (long) g * NativeFormat.NODE_GROUP_SIZE;
         long groupEnd = groupStart + table.numRowsInNodeGroup(g);

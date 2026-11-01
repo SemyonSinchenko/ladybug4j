@@ -120,7 +120,7 @@ public final class PipelineFixture implements AutoCloseable {
               PlannerStatisticsCollector.snapshotIdOf(header),
               governor,
               scope);
-      this.storage = new StorageView(catalog, tables, groups, indexes);
+      this.storage = StorageView.of(catalog, tables, groups);
     } catch (RuntimeException failure) {
       if (cache != null) {
         cache.close();

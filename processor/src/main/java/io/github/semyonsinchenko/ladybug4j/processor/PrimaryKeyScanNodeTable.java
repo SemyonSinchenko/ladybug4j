@@ -10,8 +10,8 @@ import io.github.semyonsinchenko.ladybug4j.expression.ExpressionEvaluator;
 import io.github.semyonsinchenko.ladybug4j.expression.ExpressionEvaluators;
 import io.github.semyonsinchenko.ladybug4j.storage.IndexMetrics;
 import io.github.semyonsinchenko.ladybug4j.storage.IndexReadContext;
-import io.github.semyonsinchenko.ladybug4j.storage.NodeTable;
-import io.github.semyonsinchenko.ladybug4j.storage.NodeTableScanState;
+import io.github.semyonsinchenko.ladybug4j.storage.NodeTableScan;
+import io.github.semyonsinchenko.ladybug4j.storage.NodeTableSource;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -34,7 +34,7 @@ public final class PrimaryKeyScanNodeTable implements PhysicalOperator {
 
   private final int id;
   private final String alias;
-  private final NodeTable table;
+  private final NodeTableSource table;
   private final List<Integer> columnIds;
   private final ExpressionDescription key;
   private final String plannedMode;
@@ -44,7 +44,7 @@ public final class PrimaryKeyScanNodeTable implements PhysicalOperator {
   PrimaryKeyScanNodeTable(
       int id,
       String alias,
-      NodeTable table,
+      NodeTableSource table,
       List<Integer> columnIds,
       ExpressionDescription key,
       String plannedMode,
@@ -138,7 +138,7 @@ public final class PrimaryKeyScanNodeTable implements PhysicalOperator {
     private ValueVector ids;
     private int keyPosition;
     private IndexReadContext readContext;
-    private NodeTableScanState rows;
+    private NodeTableScan rows;
 
     LocalState(WorkerContext worker) {
       super(id, worker);

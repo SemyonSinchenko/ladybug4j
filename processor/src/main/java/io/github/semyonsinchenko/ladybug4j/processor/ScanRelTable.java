@@ -5,8 +5,8 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
 import io.github.semyonsinchenko.ladybug4j.storage.RelDirection;
-import io.github.semyonsinchenko.ladybug4j.storage.RelTable;
-import io.github.semyonsinchenko.ladybug4j.storage.RelTableScanState;
+import io.github.semyonsinchenko.ladybug4j.storage.RelTableScan;
+import io.github.semyonsinchenko.ladybug4j.storage.RelTableSource;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -34,7 +34,7 @@ public final class ScanRelTable implements PhysicalOperator {
 
   /** One scanned (relationship table, direction) and its projected column IDs. */
   record RelScan(
-      RelTable table, RelDirection direction, long boundTableId, List<Integer> columnIds) {
+      RelTableSource table, RelDirection direction, long boundTableId, List<Integer> columnIds) {
 
     RelScan {
       columnIds = List.copyOf(columnIds);
@@ -139,7 +139,7 @@ public final class ScanRelTable implements PhysicalOperator {
     private final DataChunk boundChunk;
     private final ValueVector boundIds;
     private final DataChunk[] chunks;
-    private final RelTableScanState[] states;
+    private final RelTableScan[] states;
     private final boolean[] active;
     private int current;
 
@@ -150,7 +150,7 @@ public final class ScanRelTable implements PhysicalOperator {
       this.boundChunk = worker.chunk(bound.chunkPosition());
       this.boundIds = boundChunk.vector(bound.vectorPosition());
       this.chunks = worker.chunks().toArray(DataChunk[]::new);
-      this.states = new RelTableScanState[scans.size()];
+      this.states = new RelTableScan[scans.size()];
       this.active = new boolean[scans.size()];
       this.current = scans.size();
       MaskBindings masks = (MaskBindings) worker.execution().sharedState(id);
@@ -223,7 +223,7 @@ public final class ScanRelTable implements PhysicalOperator {
     public void close() {
       RuntimeException failure = null;
       for (int i = 0; i < states.length; i++) {
-        RelTableScanState state = states[i];
+        RelTableScan state = states[i];
         if (state == null) {
           continue;
         }

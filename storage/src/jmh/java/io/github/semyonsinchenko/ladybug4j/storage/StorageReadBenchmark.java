@@ -82,8 +82,9 @@ public class StorageReadBenchmark {
     private BufferManager pageCache;
     private IndexStore store;
     private MemoryScope scope;
-    private NodeTable person;
-    private NodeTable stringPk;
+    // Typed as the seam the lookup operators call through.
+    private NodeTableSource person;
+    private NodeTableSource stringPk;
     private IndexReadContext context;
     private ValueVector int64Keys;
     private ValueVector stringKeys;

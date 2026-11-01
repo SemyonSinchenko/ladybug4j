@@ -74,20 +74,59 @@ public final class StorageContracts {
               + " and network filesystems whose attribute caching hides changes are unsupported");
 
   /**
-   * Durable table contract: read-only node-table storage is implemented by {@link NodeTable}, and
-   * read-only directional relationship storage by {@link RelGroup}/{@link RelTable}.
+   * The node-table read contract that scan and lookup operators are typed against: served read-only
+   * from native files by {@link NodeTable}, and from memory by test fixtures. Relationship tables
+   * are served through {@link RelTableSource}.
    */
   public static final SupportEntry STORAGE_TABLE =
       implemented(
           "storage",
-          "StorageTable",
+          "NodeTableSource",
           "LBJ-storage-table",
-          Set.of(StateOwnership.DURABLE),
+          Set.of(StateOwnership.EXECUTION_GLOBAL),
           "read-only node-table and relationship-table storage of clean v0.22.1 files ("
               + CapabilityLevel.F0.publishedName()
               + " "
-              + "prerequisites, no pending WAL/shadow artifacts); index declarations and read-only "
-              + "index-backed lookups are delivered through IndexStore");
+              + "prerequisites, no pending WAL/shadow artifacts), read through NodeTableSource "
+              + "and RelTableSource; index declarations and read-only index-backed lookups are "
+              + "delivered through IndexStore");
+
+  /** The relationship-table read contract that the extend operator is typed against. */
+  public static final SupportEntry REL_TABLE_SOURCE =
+      implemented(
+          "storage",
+          "RelTableSource",
+          "LBJ-storage-rel-table-source",
+          Set.of(StateOwnership.EXECUTION_GLOBAL),
+          "identity, endpoints, columns, stored directions, worker-local extend scans, and exact "
+              + "degree/count of one inner relationship table; a direction the catalog does not "
+              + "store is refused");
+
+  /** The node-scan contract: native batching, whichever source serves it. */
+  public static final SupportEntry NODE_TABLE_SCAN =
+      implemented(
+          "storage",
+          "NodeTableScan",
+          "LBJ-storage-node-table-scan",
+          Set.of(StateOwnership.WORKER_LOCAL),
+          "one batch per "
+              + NativeFormat.CHUNKED_NODE_GROUP_CAPACITY
+              + "-offset window aligned inside a node group, holding its visible, semi-masked "
+              + "rows densely in ascending offset order; ranges aligned and inside one node group;"
+              + " pushed predicates are pruning hints; idempotent close");
+
+  /** The extend-scan contract: native packed batching, whichever source serves it. */
+  public static final SupportEntry REL_TABLE_SCAN =
+      implemented(
+          "storage",
+          "RelTableScan",
+          "LBJ-storage-rel-table-scan",
+          Set.of(StateOwnership.WORKER_LOCAL),
+          "bound batches served in node-offset order, at most "
+              + Limits.DEFAULT_VECTOR_CAPACITY
+              + " visible, neighbor-masked children per batch, never mixing node groups, long "
+              + "lists split across batches, a packed-child-slice descriptor per batch, -1 at the "
+              + "end of a bound batch; idempotent close");
 
   /**
    * The node-table scan surface: catalog-backed open with full geometry validation, projected
@@ -687,6 +726,9 @@ public final class StorageContracts {
         READ_SNAPSHOT,
         CHECKPOINT_DETECTION,
         STORAGE_TABLE,
+        REL_TABLE_SOURCE,
+        NODE_TABLE_SCAN,
+        REL_TABLE_SCAN,
         NODE_TABLE,
         NODE_GROUP,
         NODE_GROUP_COLLECTION,

@@ -15,9 +15,9 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * A stored node table: the first real {@link StorageTable} implementation, holding the catalog
- * snapshot's property-to-column mapping and the validated checkpointed {@link NodeGroupCollection},
- * mirroring the native {@code NodeTable} read path.
+ * A stored node table: the native {@link NodeTableSource}, holding the catalog snapshot's
+ * property-to-column mapping and the validated checkpointed {@link NodeGroupCollection}, mirroring
+ * the native {@code NodeTable} read path.
  *
  * <p>Open-time validation re-checks every scan-relevant metadata invariant — group identity,
  * chunked-group start row indexes, per-column chunk counts and segment sums, page ranges against
@@ -35,13 +35,7 @@ import java.util.Map;
  * snapshot, the decoded storage metadata, and the database's page cache, and owns no buffers or
  * leases.
  */
-public final class NodeTable implements StorageTable {
-
-  /**
-   * The projection sentinel for the node-internal-ID column, whose values synthesize from the table
-   * id and decoded offsets without page reads. Distinct from every stored column id.
-   */
-  public static final int INTERNAL_ID_COLUMN_ID = -1;
+public final class NodeTable implements NodeTableSource {
 
   /** The scope statement carried by CSR-read refusals from the node-table path. */
   public static final String CSR_READ_LIMIT =

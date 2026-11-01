@@ -29,7 +29,7 @@ import java.util.Map;
  * <p>Lifetime: one open database file ({@code EXECUTION_GLOBAL}); the table borrows the catalog and
  * metadata snapshots and owns no buffers.
  */
-public final class RelTable implements StorageTable {
+public final class RelTable implements RelTableSource {
 
   /** The synthesized execution type of the implicit neighbor-ID column. */
   private static final LogicalTypeFrame INTERNAL_ID_TYPE =

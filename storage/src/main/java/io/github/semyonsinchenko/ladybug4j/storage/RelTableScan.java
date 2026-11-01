@@ -1,0 +1,59 @@
+package io.github.semyonsinchenko.ladybug4j.storage;
+
+import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
+import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
+import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
+import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
+import java.util.List;
+
+/**
+ * One worker's extend scan of a {@link RelTableSource} in one direction: native {@code
+ * RelTableScanState}.
+ *
+ * <p>Batching is the native one, whichever source serves it. A captured bound batch is served in
+ * ascending node-offset order (stable for duplicates); a batch holds at most {@value
+ * Limits#DEFAULT_VECTOR_CAPACITY} visible, neighbor-masked children, never mixes bound nodes of two
+ * node groups, and splits a longer list across batches. Parents without a surviving child are not
+ * served. Each batch installs a packed-child-slice descriptor (served parent positions plus prefix
+ * offsets) on the output chunk state; batch vectors follow {@link #vectorLayouts()} in slot order.
+ *
+ * <p>Lifetime: one scan, one worker ({@code WORKER_LOCAL}); the scan owns its scratch, which {@link
+ * #close()} releases. Output chunks belong to the caller; the packed descriptor is batch-local and
+ * released by the output chunk reset.
+ */
+public interface RelTableScan extends AutoCloseable {
+
+  /**
+   * The execution vector layout per output slot: internal IDs for columns 0 and 1, and the stored
+   * layout of each projected property.
+   */
+  List<VectorLayout> vectorLayouts();
+
+  /** The decode accounting of this scan. */
+  ScanMetrics metrics();
+
+  /**
+   * Captures one bound batch: a vector of internal IDs of this direction's bound table plus its
+   * shared selection. Every offset must be inside the bound table; duplicates are preserved.
+   */
+  void init(ValueVector bound);
+
+  /**
+   * Expands the next batch into {@code output} and returns its child count, or {@code -1} when the
+   * bound batch is exhausted. Output vectors are dense {@code [0, childCount)} child rows.
+   */
+  int next(DataChunk output);
+
+  /** The number of parent slices in the last published batch. */
+  int servedParentCount();
+
+  /** A copy of the ordered bound-domain positions of the parents served by the last batch. */
+  int[] servedParentPositions();
+
+  /** A copy of the monotonic prefix offsets of the last batch, terminal entry included. */
+  long[] prefixOffsets();
+
+  /** Idempotently releases the scan's scratch; later batches are never published. */
+  @Override
+  void close();
+}

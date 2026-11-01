@@ -3,8 +3,8 @@ package io.github.semyonsinchenko.ladybug4j.processor;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.storage.ColumnPredicateSet;
-import io.github.semyonsinchenko.ladybug4j.storage.NodeTable;
-import io.github.semyonsinchenko.ladybug4j.storage.NodeTableScanState;
+import io.github.semyonsinchenko.ladybug4j.storage.NodeTableScan;
+import io.github.semyonsinchenko.ladybug4j.storage.NodeTableSource;
 import io.github.semyonsinchenko.ladybug4j.storage.ScanMetrics;
 import io.github.semyonsinchenko.ladybug4j.storage.SemiMask;
 import java.util.ArrayList;
@@ -34,7 +34,7 @@ public final class ScanNodeTable implements PhysicalOperator {
 
   /** One scanned table: its storage handle, projected column IDs, and pushed predicates. */
   record TableScan(
-      NodeTable table, List<Integer> columnIds, Map<Integer, ColumnPredicateSet> predicates) {
+      NodeTableSource table, List<Integer> columnIds, Map<Integer, ColumnPredicateSet> predicates) {
 
     TableScan {
       columnIds = List.copyOf(columnIds);
@@ -78,7 +78,7 @@ public final class ScanNodeTable implements PhysicalOperator {
 
   @Override
   public OperatorSharedState createSharedState(ExecutionContext context) {
-    List<NodeTable> handles = new ArrayList<>(tables.size());
+    List<NodeTableSource> handles = new ArrayList<>(tables.size());
     long[] tableIds = new long[tables.size()];
     for (int t = 0; t < tables.size(); t++) {
       handles.add(tables.get(t).table());
@@ -128,21 +128,21 @@ public final class ScanNodeTable implements PhysicalOperator {
 
     private final DataChunk chunk;
     private final NodeScanMorsels morsels;
-    private final NodeTableScanState[] scans;
+    private final NodeTableScan[] scans;
     private final List<VectorLayout> layouts;
-    private NodeTableScanState current;
+    private NodeTableScan current;
 
     LocalState(WorkerContext worker) {
       super(id, worker);
       this.chunk = worker.chunk(chunkPosition);
       this.morsels = (NodeScanMorsels) worker.execution().sharedState(id);
-      this.scans = new NodeTableScanState[tables.size()];
+      this.scans = new NodeTableScan[tables.size()];
       this.layouts = layoutsOf(tables.getFirst());
       VectorLayouts.install(chunk, layouts, worker.governor(), worker.scope());
     }
 
-    private NodeTableScanState open(int tableIndex) {
-      NodeTableScanState scan = scans[tableIndex];
+    private NodeTableScan open(int tableIndex) {
+      NodeTableScan scan = scans[tableIndex];
       if (scan == null) {
         TableScan table = tables.get(tableIndex);
         scan =
@@ -208,7 +208,7 @@ public final class ScanNodeTable implements PhysicalOperator {
     public void close() {
       RuntimeException failure = null;
       for (int i = 0; i < scans.length; i++) {
-        NodeTableScanState scan = scans[i];
+        NodeTableScan scan = scans[i];
         if (scan == null) {
           continue;
         }

@@ -1,0 +1,67 @@
+{
+  "comment": "Committed exception list of checkSemanticFixtureReaders (change 101, design D11): semantic-module test and test-fixture classes may read native fixtures only when listed here with the native fact they need. The check fails on an unlisted reader and on a listed class that no longer reads a native fixture. Change 117 reviews these readers.",
+  "projects": ["binder", "planner", "optimizer", "expression", "function", "codegen", "processor"],
+  "markers": ["native-v49", "ExpressionCases", "FixtureVectors", "BinderOracleRecords"],
+  "exceptions": [
+    {
+      "class": "io.github.semyonsinchenko.ladybug4j.planner.PlannerVocabularyTest",
+      "reason": "native logical-operator vocabulary of the v0.22.1 planner, from the planner fixture manifest"
+    },
+    {
+      "class": "io.github.semyonsinchenko.ladybug4j.expression.FixtureVectors",
+      "reason": "builds vectors from native expression-case values for the expression kernel tests"
+    },
+    {
+      "class": "io.github.semyonsinchenko.ladybug4j.expression.BooleanKernelsTest",
+      "reason": "native three-valued AND/OR results of the v0.22.1 expression fixtures"
+    },
+    {
+      "class": "io.github.semyonsinchenko.ladybug4j.expression.ComparisonKernelsTest",
+      "reason": "native comparison results, including internal-ID and null ordering, of the expression fixtures"
+    },
+    {
+      "class": "io.github.semyonsinchenko.ladybug4j.expression.ScalarKernelsTest",
+      "reason": "native IS_NOT_NULL, CONTAINS, and TO_DATE results and TO_DATE error text of the expression fixtures"
+    },
+    {
+      "class": "io.github.semyonsinchenko.ladybug4j.function.testing.ExpressionCases",
+      "reason": "reader of the native expression-case fixture shared by expression and function tests"
+    },
+    {
+      "class": "io.github.semyonsinchenko.ladybug4j.function.BinderOracleRecords",
+      "reason": "reader of the liblbug binder oracle record for function-level checks"
+    },
+    {
+      "class": "io.github.semyonsinchenko.ladybug4j.function.AggregateEdgeValuesTest",
+      "reason": "native INT128 sum, count, and x87 AVG edge values and the overflow message of the pipeline fixture"
+    },
+    {
+      "class": "io.github.semyonsinchenko.ladybug4j.function.DateParserTest",
+      "reason": "native Date::fromCString results of every oracle DATE entry"
+    },
+    {
+      "class": "io.github.semyonsinchenko.ladybug4j.function.FunctionMatcherTest",
+      "reason": "native overload-mismatch error text of the binder oracle"
+    },
+    {
+      "class": "io.github.semyonsinchenko.ladybug4j.function.ScalarFunctionsTest",
+      "reason": "native string-kernel edge rows and binder oracle values"
+    },
+    {
+      "class": "io.github.semyonsinchenko.ladybug4j.function.aggregate.CountInputsTest",
+      "reason": "native count inputs of the expression fixtures"
+    },
+    {
+      "class": "io.github.semyonsinchenko.ladybug4j.function.hash.VectorHashFunctionsTest",
+      "reason": "native string prefix hashes and expression-case values for hash parity"
+    },
+    {
+      "class": "io.github.semyonsinchenko.ladybug4j.function.string.StringKernelsTest",
+      "reason": "native string prefix hashes of the string-kernel fixture"
+    },
+    {
+      "class": "io.github.semyonsinchenko.ladybug4j.function.string.StringFixtureCoverageTest",
+      "reason": "coverage of every native string-kernel fixture row"
+    }
+  ]
+}

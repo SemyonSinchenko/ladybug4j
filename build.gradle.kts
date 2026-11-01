@@ -310,6 +310,66 @@ val checkDependencyEdges = tasks.register("checkDependencyEdges") {
     }
 }
 
+// Design D11 of change 101: semantic-module tests read no native fixtures, except the classes of
+// the committed exception list, each with the native fact it needs.
+val checkSemanticFixtureReaders = tasks.register("checkSemanticFixtureReaders") {
+    group = "verification"
+    description = "Fails when a semantic-module test reads native fixtures outside the committed exception list."
+    doLast {
+        val listFile = file("gradle/semantic-fixture-readers.json")
+        val config = groovy.json.JsonSlurper().parse(listFile) as Map<*, *>
+        @Suppress("UNCHECKED_CAST")
+        val projects = config["projects"] as List<String>
+        @Suppress("UNCHECKED_CAST")
+        val markers = config["markers"] as List<String>
+        @Suppress("UNCHECKED_CAST")
+        val exceptions = (config["exceptions"] as List<Map<String, String>>)
+            .associate { it.getValue("class") to it.getValue("reason") }
+        val markerPatterns = markers.map { Regex("(?<![A-Za-z0-9_])" + Regex.escape(it) + "(?![A-Za-z0-9_])") }
+        val fixturePath = Regex("""[A-Za-z0-9_./-]*native-v49[A-Za-z0-9_./-]*""")
+        val readers = sortedMapOf<String, String>()
+        for (projectName in projects) {
+            for (sourceSet in listOf("test", "testFixtures")) {
+                val root = file("$projectName/src/$sourceSet/java")
+                if (!root.isDirectory) {
+                    continue
+                }
+                root.walkTopDown().filter { it.isFile && it.name.endsWith(".java") }.forEach { source ->
+                    val text = source.readText()
+                    val found = markers.filterIndexed { i, _ -> markerPatterns[i].containsMatchIn(text) }
+                    if (found.isNotEmpty()) {
+                        val className = source.relativeTo(root).path.removeSuffix(".java").replace(File.separatorChar, '.')
+                        val paths = fixturePath.findAll(text).map { it.value }.toSortedSet()
+                        val what = (paths + found.filter { it != "native-v49" }).joinToString(", ")
+                        readers[className] = "$projectName/src/$sourceSet: $what"
+                    }
+                }
+            }
+        }
+        val failures = mutableListOf<String>()
+        for ((className, what) in readers) {
+            if (className !in exceptions) {
+                failures += "$className reads native fixtures and is not on the exception list ($what)"
+            }
+        }
+        for (className in exceptions.keys) {
+            if (className !in readers) {
+                failures += "$className is on the exception list but no longer reads a native fixture"
+            }
+        }
+        for ((className, reason) in exceptions.toSortedMap()) {
+            logger.lifecycle("native fixture reader $className: $reason")
+        }
+        if (failures.isNotEmpty()) {
+            throw GradleException(
+                "semantic-module native fixture readers (see gradle/semantic-fixture-readers.json):\n  " +
+                    failures.joinToString("\n  ")
+            )
+        }
+        logger.lifecycle("checked ${readers.size} native fixture readers against ${exceptions.size} exceptions")
+    }
+}
+
 val checkNoDynamicVersions = tasks.register("checkNoDynamicVersions") {
     group = "verification"
     description = "Fails when a build file or catalog declares a dynamic dependency version."
@@ -651,6 +711,7 @@ tasks.named("check") {
         checkMidScaleFixture,
         checkDatasetManifest,
         checkDependencyEdges,
+        checkSemanticFixtureReaders,
         ":main:checkRuntimeDependencies",
         ":benchmark:compatibilityFixtures",
         checkPythonLockfiles,

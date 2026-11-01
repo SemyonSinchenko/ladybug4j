@@ -118,7 +118,8 @@ public final class ProcessorContracts {
           "StorageView",
           "LBJ-processor-storage-view",
           Set.of(StateOwnership.IMMUTABLE_PLAN),
-          "borrowed catalog, node tables, relationship groups, and index store a plan reads");
+          "borrowed catalog, node-table sources, and per-group relationship-table sources a plan "
+              + "reads");
 
   /** Pipeline. */
   public static final SupportEntry PIPELINE =

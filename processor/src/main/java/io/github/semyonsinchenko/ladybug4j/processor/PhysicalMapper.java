@@ -34,10 +34,9 @@ import io.github.semyonsinchenko.ladybug4j.planner.SipDependency;
 import io.github.semyonsinchenko.ladybug4j.storage.ColumnPredicate;
 import io.github.semyonsinchenko.ladybug4j.storage.ColumnPredicateSet;
 import io.github.semyonsinchenko.ladybug4j.storage.IndexDescriptor;
-import io.github.semyonsinchenko.ladybug4j.storage.NodeTable;
+import io.github.semyonsinchenko.ladybug4j.storage.NodeTableSource;
 import io.github.semyonsinchenko.ladybug4j.storage.RelDirection;
-import io.github.semyonsinchenko.ladybug4j.storage.RelGroup;
-import io.github.semyonsinchenko.ladybug4j.storage.RelTable;
+import io.github.semyonsinchenko.ladybug4j.storage.RelTableSource;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -404,7 +403,7 @@ public final class PhysicalMapper {
 
   private void requireProperties(LogicalOperator.ScanNodeTable scan) {
     for (long tableId : scan.tableIds()) {
-      NodeTable table = storage.nodeTable(tableId);
+      NodeTableSource table = storage.nodeTable(tableId);
       for (PropertyExpression property : scan.properties()) {
         if (nodeColumn(table, property) < 0) {
           throw Placeholder.fail(
@@ -423,8 +422,8 @@ public final class PhysicalMapper {
    * is {@code SCAN} until first use).
    */
   private void requirePlannedAccessMode(long tableId, PrimaryKeyScan primaryKey) {
-    NodeTable table = storage.nodeTable(tableId);
-    IndexDescriptor descriptor = storage.indexes().descriptor(tableId, PRIMARY_KEY_INDEX);
+    NodeTableSource table = storage.nodeTable(tableId);
+    IndexDescriptor descriptor = table.indexDescriptor(PRIMARY_KEY_INDEX);
     String planned = primaryKey.mode().name();
     String offered = "no index";
     if (descriptor != null) {
@@ -496,7 +495,7 @@ public final class PhysicalMapper {
       throw new PlannerInvariantException(
           "QUERY_PRIMARY_KEY_LOOKUP key " + key.render() + " must be flat in its input");
     }
-    NodeTable table = storage.nodeTable(lookup.tableId());
+    NodeTableSource table = storage.nodeTable(lookup.tableId());
     for (PropertyExpression property : lookup.properties()) {
       if (nodeColumn(table, property) < 0) {
         throw Placeholder.fail(
@@ -644,9 +643,9 @@ public final class PhysicalMapper {
     }
     List<ScanNodeTable.TableScan> tables = new ArrayList<>();
     for (long tableId : scan.tableIds()) {
-      NodeTable table = storage.nodeTable(tableId);
+      NodeTableSource table = storage.nodeTable(tableId);
       List<Integer> columns = new ArrayList<>();
-      columns.add(NodeTable.INTERNAL_ID_COLUMN_ID);
+      columns.add(NodeTableSource.INTERNAL_ID_COLUMN_ID);
       for (PropertyExpression property : scan.properties()) {
         columns.add(nodeColumn(table, property));
       }
@@ -663,9 +662,9 @@ public final class PhysicalMapper {
     int chunk = producedChunk(layout, scan.node().internalId(), scan.properties());
     PrimaryKeyScan primaryKey = scan.primaryKeyScan().orElseThrow();
     ExpressionDescription key = ExpressionMapper.map(primaryKey.value(), name -> Optional.empty());
-    NodeTable table = storage.nodeTable(scan.tableIds().getFirst());
+    NodeTableSource table = storage.nodeTable(scan.tableIds().getFirst());
     List<Integer> columns = new ArrayList<>();
-    columns.add(NodeTable.INTERNAL_ID_COLUMN_ID);
+    columns.add(NodeTableSource.INTERNAL_ID_COLUMN_ID);
     for (PropertyExpression property : scan.properties()) {
       columns.add(nodeColumn(table, property));
     }
@@ -684,10 +683,10 @@ public final class PhysicalMapper {
   private PhysicalOperator queryPrimaryKeyLookup(
       LogicalOperator.QueryPrimaryKeyLookup lookup, PipelineLayout layout) {
     PhysicalOperator child = build(lookup.child(), layout);
-    NodeTable table = storage.nodeTable(lookup.tableId());
+    NodeTableSource table = storage.nodeTable(lookup.tableId());
     DataPos key = layout.position(lookup.key());
     List<Integer> columns = new ArrayList<>();
-    columns.add(NodeTable.INTERNAL_ID_COLUMN_ID);
+    columns.add(NodeTableSource.INTERNAL_ID_COLUMN_ID);
     List<DataPos> outputs = new ArrayList<>();
     for (PropertyExpression property : lookup.properties()) {
       columns.add(nodeColumn(table, property));
@@ -1603,7 +1602,8 @@ public final class PhysicalMapper {
   // Storage resolution.
 
   /** One applicable (relationship table, direction) of an extend. */
-  private record RelScanCandidate(RelTable table, RelDirection direction, long boundTableId) {}
+  private record RelScanCandidate(
+      RelTableSource table, RelDirection direction, long boundTableId) {}
 
   /**
    * The (table, direction) pairs native {@code getRelTableScanInfos} selects: forward, backward, or
@@ -1619,11 +1619,11 @@ public final class PhysicalMapper {
                 extend.direction() == ExtendDirection.FWD ? RelDirection.FWD : RelDirection.BWD);
     List<RelScanCandidate> candidates = new ArrayList<>();
     for (CatalogEntry entry : extend.rel().entries()) {
-      RelGroup group = storage.relGroups().get(entry.oid().value());
+      List<RelTableSource> group = storage.relTables().get(entry.oid().value());
       if (group == null) {
         throw new IllegalArgumentException("no opened relationship group " + entry.name());
       }
-      for (RelTable table : group.tables()) {
+      for (RelTableSource table : group) {
         for (RelDirection direction : directions) {
           long boundTable = direction.boundTableId(table.srcTableId(), table.dstTableId());
           long neighborTable = direction.neighborTableId(table.srcTableId(), table.dstTableId());
@@ -1644,7 +1644,7 @@ public final class PhysicalMapper {
     return ids;
   }
 
-  private static int nodeColumn(NodeTable table, PropertyExpression property) {
+  private static int nodeColumn(NodeTableSource table, PropertyExpression property) {
     for (int column = 0; column < table.columnCount(); column++) {
       if (table.columnName(column).equalsIgnoreCase(property.propertyName())) {
         return column;
@@ -1653,7 +1653,7 @@ public final class PhysicalMapper {
     return -1;
   }
 
-  private static int relColumn(RelTable table, PropertyExpression property) {
+  private static int relColumn(RelTableSource table, PropertyExpression property) {
     if (property.isInternalId()) {
       return 1;
     }

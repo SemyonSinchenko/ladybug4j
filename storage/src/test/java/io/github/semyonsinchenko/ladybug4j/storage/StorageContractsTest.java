@@ -15,7 +15,8 @@ class StorageContractsTest {
         "storage",
         getClass().getClassLoader(),
         StorageContracts.all(),
-        java.util.Set.of(StorageContracts.class),
+        // InMemoryTables is the test-fixture entry point, not a storage contract.
+        java.util.Set.of(StorageContracts.class, InMemoryTables.class),
         "io.github.semyonsinchenko.ladybug4j.storage",
         "io.github.semyonsinchenko.ladybug4j.storage.wal");
   }

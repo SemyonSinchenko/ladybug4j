@@ -21,7 +21,7 @@ import io.github.semyonsinchenko.ladybug4j.processor.ExecutionOptions;
 import io.github.semyonsinchenko.ladybug4j.processor.QueryExecutionException;
 import io.github.semyonsinchenko.ladybug4j.processor.ResultBatch;
 import io.github.semyonsinchenko.ladybug4j.storage.IndexReadContext;
-import io.github.semyonsinchenko.ladybug4j.storage.NodeTable;
+import io.github.semyonsinchenko.ladybug4j.storage.NodeTableSource;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -542,8 +542,8 @@ class DatabaseMemoryTest {
     try (Database database =
         Database.open(
             indexDatabase(), options(1, 1L << 30, DatabaseOptions.DEFAULT_MEMORY_WAIT_TIMEOUT))) {
-      NodeTable stringPk = null;
-      for (NodeTable table : database.storage().nodeTables().values()) {
+      NodeTableSource stringPk = null;
+      for (NodeTableSource table : database.storage().nodeTables().values()) {
         if (table.tableName().equals("StringPk")) {
           stringPk = table;
         }

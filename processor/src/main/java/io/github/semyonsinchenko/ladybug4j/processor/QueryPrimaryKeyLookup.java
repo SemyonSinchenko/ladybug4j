@@ -10,8 +10,8 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
-import io.github.semyonsinchenko.ladybug4j.storage.NodeTable;
-import io.github.semyonsinchenko.ladybug4j.storage.NodeTableScanState;
+import io.github.semyonsinchenko.ladybug4j.storage.NodeTableScan;
+import io.github.semyonsinchenko.ladybug4j.storage.NodeTableSource;
 import java.util.List;
 import java.util.Map;
 
@@ -40,7 +40,7 @@ public final class QueryPrimaryKeyLookup implements PhysicalOperator {
   private final int id;
   private final PhysicalOperator child;
   private final String alias;
-  private final NodeTable table;
+  private final NodeTableSource table;
   private final DataPos key;
   private final List<Integer> columnIds;
   private final List<DataPos> outputs;
@@ -56,13 +56,13 @@ public final class QueryPrimaryKeyLookup implements PhysicalOperator {
       int id,
       PhysicalOperator child,
       String alias,
-      NodeTable table,
+      NodeTableSource table,
       DataPos key,
       List<Integer> columnIds,
       List<DataPos> outputs,
       int[] outputScope) {
     if (columnIds.size() != outputs.size() + 1
-        || columnIds.getFirst() != NodeTable.INTERNAL_ID_COLUMN_ID) {
+        || columnIds.getFirst() != NodeTableSource.INTERNAL_ID_COLUMN_ID) {
       throw new IllegalArgumentException("the internal-ID column, then one column per output");
     }
     for (DataPos output : outputs) {
@@ -136,7 +136,7 @@ public final class QueryPrimaryKeyLookup implements PhysicalOperator {
     private final MemoryMetrics metrics;
     private final long tableId;
     private final long committedRows;
-    private NodeTableScanState rows;
+    private NodeTableScan rows;
     private DataChunk window;
     private ValueVector[] windowVectors;
     private ValueVector[] outputVectors;

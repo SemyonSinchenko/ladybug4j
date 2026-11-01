@@ -211,7 +211,7 @@ public final class Database implements AutoCloseable {
               PlannerStatisticsCollector.snapshotIdOf(header),
               statisticsGovernor,
               scope);
-      StorageView storage = new StorageView(catalog, nodeTables, relGroups, indexes);
+      StorageView storage = StorageView.of(catalog, nodeTables, relGroups);
       afterOpenReads.run();
       file.requireUnchanged(new byte[NativeFormat.PAGE_SIZE]);
       TaskScheduler scheduler = TaskScheduler.create(options.execution().maxThreads());

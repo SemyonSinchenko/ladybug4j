@@ -505,6 +505,9 @@ native counterpart to claim.
 | `LBJ-storage-node-group` | `storage.NodeGroup` | `src/include/storage/table/node_group.h`, `src/storage/table/node_group.cpp` | morsel iteration over one node group's checkpointed chunked groups; CSR groups open through `CsrGroup` |
 | `LBJ-storage-node-group-collection` | `storage.NodeGroupCollection` | `src/include/storage/table/node_group_collection.h` | ID-ordered node groups validated against cardinality and file geometry |
 | `LBJ-storage-node-table` | `storage.NodeTable` | `src/include/storage/table/node_table.h`, `src/storage/table/node_table.cpp` | projected, visibility-aware node-column scans with full open-time geometry validation and the synthesized internal-ID column |
+| `LBJ-storage-node-table-scan` | `storage.NodeTableScan` | `src/include/processor/operator/scan_table/table_scan_state.h` | node-scan contract: native window batching whichever source serves it |
+| `LBJ-storage-rel-table-source` | `storage.RelTableSource` | `src/include/storage/table/rel_table.h` | relationship-table read contract of the extend operator; served by `RelTable` and by in-memory test fixtures |
+| `LBJ-storage-rel-table-scan` | `storage.RelTableScan` | `src/include/storage/table/rel_table.h` `RelTableScanState` | extend-scan contract: native packed batching whichever source serves it |
 | `LBJ-storage-node-table-scan-state` | `storage.NodeTableScanState` | `src/include/processor/operator/scan_table/table_scan_state.h` | single-worker morsel loop across node-group, chunked-group, and vector boundaries |
 | `LBJ-storage-node-group-scan-state` | `storage.NodeGroupScanState` | native `NodeGroupScanState` in `src/include/storage/table/node_group.h` | projected columns opened per chunked group, pushed predicates, and decode accounting |
 | `LBJ-storage-scan-metrics` | `storage.ScanMetrics` | JVM-specific accounting of the native scan counters | pages read/skipped by reason, skips, byte attribution, values, dropped rows, emitted morsels |
@@ -516,7 +519,7 @@ native counterpart to claim.
 | `LBJ-storage-page-range` | `storage.PageRange` | `src/include/storage/page_range.h` | uint32 range with `INVALID_PAGE_IDX`; overflow rejected at construction |
 | `LBJ-storage-page-range-reader` | `storage.PageRangeReader` | native Serializer/Deserializer over checkpoint page ranges | bounded little-endian virtual stream over one header PageRange; no data-page access |
 | `LBJ-storage-spilling` | `storage.Spilling` | out-of-core paths of `src/include/storage/buffer_manager` | deferred: worker-local spill placeholder |
-| `LBJ-storage-table` | `storage.StorageTable` | `src/include/storage/table/table.h` | durable table |
+| `LBJ-storage-table` | `storage.NodeTableSource` | `src/include/storage/table/node_table.h` | node-table read contract of the scan and lookup operators; served by `NodeTable` and by in-memory test fixtures |
 | `LBJ-storage-wal` | `storage.WriteAheadLog` | `src/include/storage/wal/wal.h` | durable WAL manager; the write side stays a placeholder |
 | `LBJ-storage-wal-input` | `storage.wal.WalInput` | read-only file access of `src/include/common/file_system/file_info.h` | positioned bounded WAL reads over a snapshotted length |
 | `LBJ-storage-wal-checksum` | `storage.wal.WalChecksum` | `src/common/checksum.cpp` | exact v0.22.1 object checksum port, golden-verified against native output |
