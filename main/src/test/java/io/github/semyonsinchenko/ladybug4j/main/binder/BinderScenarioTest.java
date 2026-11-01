@@ -508,7 +508,9 @@ class BinderScenarioTest {
   void aggregatesAndImplicitGroupingKeys() throws IOException {
     BoundProjectionBody q11 = projection(benchmark(11));
     assertEquals(1, q11.aggregateExpressions().size());
-    assertEquals("COUNT(DISTINCT _0_p.ID)", q11.aggregateExpressions().get(0).uniqueName());
+    // v0.22.1 counts a single-table node's primary key by its internal ID, keeping the text.
+    assertEquals("COUNT(DISTINCT _0_p._ID)", q11.aggregateExpressions().get(0).uniqueName());
+    assertEquals("COUNT(DISTINCT p.ID)", q11.aggregateExpressions().get(0).renderInternal());
     assertTrue(((AggregateFunctionExpression) q11.aggregateExpressions().get(0)).distinct());
     assertEquals(
         List.of("_2_o.name"),
@@ -522,7 +524,8 @@ class BinderScenarioTest {
         List.of("_6_t.name"),
         q17.groupByExpressions().stream().map(BoundExpression::uniqueName).toList());
     BoundProjectionBody q19 = projection(benchmark(19));
-    assertEquals("COUNT(_0_c.ID)", q19.aggregateExpressions().get(0).uniqueName());
+    assertEquals("COUNT(_0_c._ID)", q19.aggregateExpressions().get(0).uniqueName());
+    assertEquals("COUNT(c.ID)", q19.aggregateExpressions().get(0).renderInternal());
     BoundProjectionBody q21 = projection(benchmark(21));
     ScalarFunctionExpression liked = (ScalarFunctionExpression) q21.projectionExpressions().get(0);
     assertEquals(ExpressionType.GREATER_THAN, liked.expressionType());
@@ -531,8 +534,22 @@ class BinderScenarioTest {
     assertEquals(LogicalType.INT64, liked.children().get(0).type());
     assertEquals(LogicalType.BOOL, liked.type());
     assertTrue(q21.groupByExpressions().isEmpty());
+    AggregateFunctionExpression likes = (AggregateFunctionExpression) liked.children().get(0);
+    assertTrue(((PropertyExpression) likes.children().getFirst()).isInternalId(), likes.render());
     BoundProjectionBody nodeCount = projection(bind("MATCH (p:Person) RETURN COUNT(p)"));
     assertEquals("COUNT(_0_p._ID)", nodeCount.aggregateExpressions().get(0).uniqueName());
+  }
+
+  @Test
+  void onlyASingleTablePrimaryKeyCountIsRewrittenToTheInternalId() {
+    BoundProjectionBody nonKey = projection(bind("MATCH (p:Person) RETURN COUNT(p.firstName)"));
+    assertEquals("COUNT(_0_p.firstName)", nonKey.aggregateExpressions().get(0).uniqueName());
+    // An unlabeled node binds every node table, so its ID is not one table's key.
+    BoundProjectionBody multi = projection(bind("MATCH (n) RETURN COUNT(n.ID)"));
+    assertEquals("COUNT(_0_n.ID)", multi.aggregateExpressions().get(0).uniqueName());
+    BoundProjectionBody key = projection(bind("MATCH (p:Person) RETURN COUNT(p.ID)"));
+    assertEquals("COUNT(_0_p._ID)", key.aggregateExpressions().get(0).uniqueName());
+    assertEquals("COUNT(p.ID)", key.projectionExpressions().get(0).render());
   }
 
   /** Change 43 "Result types and nullability": native result types; only COUNT is non-null. */
@@ -632,6 +649,34 @@ class BinderScenarioTest {
     BoundProjectionBody skip = projection(bind("MATCH (p:Person) RETURN p.ID SKIP 5 LIMIT 3"));
     assertEquals(OptionalLong.of(5), skip.skip());
     assertEquals(OptionalLong.of(3), skip.limit());
+  }
+
+  @Test
+  void listFunctionsAddedByV0221AreKnownButNotImplemented() {
+    for (String name : List.of("LIST_MIN", "LIST_MAX", "LIST_HAS_ANY")) {
+      UnsupportedFeatureException failure =
+          assertThrows(
+              UnsupportedFeatureException.class,
+              () -> bind("MATCH (p:Person) RETURN " + name + "(p.ID)"),
+              name);
+      assertEquals("LBJ-function-unsupported-builtin", failure.diagnosticId(), name);
+    }
+  }
+
+  @Test
+  void orderByAfterAggregationOrDistinctSeesAliasedItemsByTheirText() {
+    BoundProjectionBody distinct =
+        projection(bind("MATCH (a:Person) RETURN DISTINCT a.firstName AS n ORDER BY a.firstName"));
+    assertEquals(distinct.projectionExpressions().get(0), distinct.orderByExpressions().get(0));
+    BoundProjectionBody counted =
+        projection(bind("MATCH (a:Person) RETURN COUNT(*) AS c ORDER BY COUNT(*)"));
+    assertEquals(counted.aggregateExpressions().size(), 1);
+    assertEquals(counted.projectionExpressions().get(0), counted.orderByExpressions().get(0));
+    // p.firstName reads p, which this projection re-aliases to COUNT(*): its text is not added,
+    // so p resolves to the aggregate and the property lookup fails.
+    assertThrows(
+        BinderException.class,
+        () -> bind("MATCH (p:Person) RETURN p.firstName AS x, COUNT(*) AS p ORDER BY p.firstName"));
   }
 
   @Test

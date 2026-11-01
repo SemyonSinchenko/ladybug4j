@@ -219,18 +219,63 @@ public record StorageMetadata(
     }
   }
 
+  /**
+   * A column's persisted {@code [min, max]} as native {@code ColumnStats} doubles in the physical
+   * domain: integers widened, {@code DATE} as days, timestamps as their raw {@code int64}. Equality
+   * compares bit patterns, so {@code -0.0} and NaN payloads stay distinct.
+   */
+  public record ColumnRange(double min, double max) {
+
+    @Override
+    public boolean equals(Object other) {
+      return other instanceof ColumnRange that
+          && Double.doubleToRawLongBits(min) == Double.doubleToRawLongBits(that.min)
+          && Double.doubleToRawLongBits(max) == Double.doubleToRawLongBits(that.max);
+    }
+
+    @Override
+    public int hashCode() {
+      return 31 * Long.hashCode(Double.doubleToRawLongBits(min))
+          + Long.hashCode(Double.doubleToRawLongBits(max));
+    }
+  }
+
   /** The ALP float-compression extras (exponent, factor, exception bookkeeping). */
   public record AlpMetadata(int exponent, int factor, int exceptionCount, int exceptionCapacity) {}
 
   /**
-   * Table statistics: declared cardinality plus one per-column HyperLogLog slot, {@code null} for a
-   * column the native writer kept without HyperLogLog (nested types).
+   * Table statistics: declared cardinality plus, per column, one HyperLogLog slot ({@code null} for
+   * a column the native writer kept without HyperLogLog, nested types) and one persisted value
+   * range ({@code null} when native wrote none: untracked types and columns without a non-null
+   * value).
    */
   public record TableStatsMetadata(
-      long cardinality, List<byte[]> hyperLogLogs, String sourceLocation) {
+      long cardinality,
+      List<byte[]> hyperLogLogs,
+      List<ColumnRange> ranges,
+      String sourceLocation) {
 
     public TableStatsMetadata {
       hyperLogLogs = Collections.unmodifiableList(new ArrayList<>(hyperLogLogs));
+      ranges = Collections.unmodifiableList(new ArrayList<>(ranges));
+      if (ranges.size() != hyperLogLogs.size()) {
+        throw new IllegalArgumentException(
+            "statistics carry "
+                + hyperLogLogs.size()
+                + " columns but "
+                + ranges.size()
+                + " ranges");
+      }
+    }
+
+    /** Statistics whose columns carry no persisted range. */
+    public static TableStatsMetadata withoutRanges(
+        long cardinality, List<byte[]> hyperLogLogs, String sourceLocation) {
+      return new TableStatsMetadata(
+          cardinality,
+          hyperLogLogs,
+          Collections.nCopies(hyperLogLogs.size(), null),
+          sourceLocation);
     }
 
     /** The number of per-column statistic slots. */
@@ -243,7 +288,8 @@ public record StorageMetadata(
     public boolean equals(Object other) {
       if (!(other instanceof TableStatsMetadata that)
           || cardinality != that.cardinality
-          || hyperLogLogs.size() != that.hyperLogLogs.size()) {
+          || hyperLogLogs.size() != that.hyperLogLogs.size()
+          || !ranges.equals(that.ranges)) {
         return false;
       }
       for (int i = 0; i < hyperLogLogs.size(); i++) {
@@ -256,7 +302,7 @@ public record StorageMetadata(
 
     @Override
     public int hashCode() {
-      int result = Long.hashCode(cardinality);
+      int result = 31 * Long.hashCode(cardinality) + ranges.hashCode();
       for (byte[] hyperLogLog : hyperLogLogs) {
         result = 31 * result + java.util.Arrays.hashCode(hyperLogLog);
       }

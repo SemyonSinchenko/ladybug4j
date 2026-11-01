@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate/check the bounded v0.21.1 string-kernel oracle fixture."""
+"""Generate/check the bounded v0.22.1 string-kernel oracle fixture."""
 from __future__ import annotations
 
 import hashlib
@@ -12,9 +12,9 @@ import tempfile
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
-ROOT = REPO / "fixtures/native-v47/string-kernels"
+ROOT = REPO / "fixtures/native-v49/string-kernels"
 MANIFEST = ROOT / "string-kernel-manifest.json"
-IDENTITY = REPO / ".build-cache/oracle-v0.21.1/oracle-identity.json"
+IDENTITY = REPO / ".build-cache/oracle-v0.22.1/oracle-identity.json"
 SCHEMA = "ladybug4j.string-kernel-fixture-manifest/2"
 ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]|\x1b\[[0-9;]*[Hf]|\x1b\[[0-9;]*[ABCDJKsu]|\x1b\][^\x07]*(?:\x07|$)")
 EDGE_VALUES = ["", "ascii", "café", "漢字", "🙂", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaab", "a" * 400, None]
@@ -70,17 +70,42 @@ def query(binary, database, history, statement):
     return normalize_jsonlines(raw, database)
 
 
-def generate():
+def build_database(binary, database, temporary):
+    """Build the string-kernel database with the oracle: 8 edge rows, then 5000 distinct values."""
+    history = temporary / "build-history"
+    history.mkdir()
+    csv = temporary / "values.csv"
+    rows = list(enumerate(EDGE_VALUES))
+    rows += [(row, f"dictionary-{row:05d}-" + "x" * 64) for row in range(8, 5008)]
+    with csv.open("w") as output:
+        for row, value in rows:
+            output.write(f"{row},\n" if value is None else f'{row},"{value}"\n')
+    create = (
+        "CREATE NODE TABLE strings(id INT64 PRIMARY KEY, value STRING);\n"
+        f"COPY strings FROM '{csv}';\nCHECKPOINT;\n:quit\n"
+    )
+    database.unlink(missing_ok=True)
+    run([str(binary), str(database), "-p", str(history)], stdin=create, timeout=180)
+    leftovers = [path.name for path in database.parent.iterdir() if path.name.startswith(database.name + ".")]
+    if leftovers:
+        raise SystemExit(f"oracle left WAL or shadow files next to the database: {leftovers}")
+
+
+def generate(rebuild_database=False):
     identity = json.loads(IDENTITY.read_text())
     binary = REPO / identity["binaryPath"]
-    if run([str(binary), "--version"], timeout=10).strip() != "Lbug 0.21.1":
+    if run([str(binary), "--version"], timeout=10).strip() != "Lbug 0.22.1":
         raise SystemExit("wrong oracle version")
     ROOT.mkdir(parents=True, exist_ok=True)
     database = ROOT / "string-kernel-db"
+    if rebuild_database:
+        with tempfile.TemporaryDirectory() as temporary:
+            build_database(binary, database, Path(temporary))
     if not database.is_file():
         raise SystemExit(
-            "missing committed string-kernel-db; v0.21.1 creates random database IDs and "
-            "wall-clock metadata, so database bytes cannot be reproduced"
+            "missing committed string-kernel-db; v0.22.1 creates random database IDs and "
+            "wall-clock metadata, so database bytes cannot be reproduced; rerun with "
+            "--rebuild-database to build a new one"
         )
     for result_file in RESULT_FILES.values():
         (ROOT / result_file).unlink(missing_ok=True)
@@ -134,9 +159,9 @@ def generate():
     manifest = {
         "schema": SCHEMA,
         "nativeTarget": {
-            "tag": "v0.21.1",
-            "commit": "17a70e51c31b50d30231da32154d9ff4bef0d95f",
-            "storageVersion": 47,
+            "tag": "v0.22.1",
+            "commit": "9e29cf5ef6b793a6d5684c57aa0d5330fd9dc928",
+            "storageVersion": 49,
         },
         "oracle": {
             "assetUrl": identity["assetUrl"],
@@ -162,7 +187,7 @@ def generate():
                 "minimumValueBytes": 81,
             },
             "nativeDictionaryEvidence": {
-                "source": "oracle-storage-layout.jsonl from v0.21.1 storage_info('strings')",
+                "source": "oracle-storage-layout.jsonl from v0.22.1 storage_info('strings')",
                 "representation": ["value_index", "value_offset", "value_data"],
                 "dictionaryEntries": 5007,
                 "dataBytes": 405450,
@@ -171,7 +196,7 @@ def generate():
                 "pageSizeBytes": 4096,
                 "crossesPageBoundary": True,
                 "sourceCrossCheck": (
-                    "v0.21.1 StringColumn::writeSegment stores DictionaryColumn::append results "
+                    "v0.22.1 StringColumn::writeSegment stores DictionaryColumn::append results "
                     "in the index chunk; DictionaryChunk owns offset and string-data chunks."
                 ),
             },
@@ -184,14 +209,15 @@ def generate():
         "reproducibility": {
             "databaseBytes": "committed-oracle-artifact",
             "reason": (
-                "The v0.21.1 oracle writes a random databaseID UUID and wall-clock metadata. "
+                "The v0.22.1 oracle writes a random databaseID UUID and wall-clock metadata. "
                 "Generation therefore preserves the committed database and deterministically "
-                "recaptures normalized query and storage_info output from it."
+                "recaptures normalized query and storage_info output from it; "
+                "--rebuild-database rebuilds it first from the fixed CSV corpus."
             ),
         },
         "nativeSemanticResolution": {
             "emptyNeedleContained": False,
-            "reason": "Pinned v0.21.1 Find::operation overwrites its initial empty-needle result; captured native output is authoritative.",
+            "reason": "Pinned v0.22.1 Find::operation overwrites its initial empty-needle result; captured native output is authoritative.",
         },
         "files": files,
     }
@@ -207,11 +233,11 @@ def check():
     manifest = json.loads(MANIFEST.read_text())
     assert manifest["schema"] == SCHEMA
     assert manifest["nativeTarget"] == {
-        "tag": "v0.21.1",
-        "commit": "17a70e51c31b50d30231da32154d9ff4bef0d95f",
-        "storageVersion": 47,
+        "tag": "v0.22.1",
+        "commit": "9e29cf5ef6b793a6d5684c57aa0d5330fd9dc928",
+        "storageVersion": 49,
     }
-    assert manifest["oracle"]["reportedVersion"] == "Lbug 0.21.1"
+    assert manifest["oracle"]["reportedVersion"] == "Lbug 0.22.1"
     assert manifest["reproducibility"]["databaseBytes"] == "committed-oracle-artifact"
     assert "random databaseID UUID" in manifest["reproducibility"]["reason"]
     actual = {path.name for path in ROOT.iterdir() if path.is_file() and path != MANIFEST}
@@ -283,4 +309,9 @@ def check():
 
 
 if __name__ == "__main__":
-    check() if sys.argv[1:] == ["--check"] else generate()
+    if sys.argv[1:] == ["--check"]:
+        check()
+    elif sys.argv[1:] in ([], ["--rebuild-database"]):
+        generate(rebuild_database=sys.argv[1:] == ["--rebuild-database"])
+    else:
+        raise SystemExit("usage: generate-string-kernel-fixtures.py [--check | --rebuild-database]")

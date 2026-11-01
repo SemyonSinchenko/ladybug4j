@@ -4,6 +4,8 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.ScalarFunctionExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundStatement;
 import io.github.semyonsinchenko.ladybug4j.optimizer.CardinalityEstimator;
 import io.github.semyonsinchenko.ladybug4j.optimizer.CardinalityEstimator.Mode;
@@ -13,6 +15,7 @@ import io.github.semyonsinchenko.ladybug4j.optimizer.Optimizer;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PassSequence;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics;
 import io.github.semyonsinchenko.ladybug4j.planner.CanonicalRetention;
+import io.github.semyonsinchenko.ladybug4j.planner.CostBasedRetention;
 import io.github.semyonsinchenko.ladybug4j.planner.JoinOrderEnumerator;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Aggregate;
@@ -22,6 +25,7 @@ import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Filter;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.HashJoin;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Intersect;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Limit;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.QueryPrimaryKeyLookup;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.ScanNodeTable;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperatorType;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalPlan;
@@ -113,6 +117,152 @@ class CardinalityEstimatorTest {
         return filter.predicate();
       }
     }
+  }
+
+  /** Person 1000 rows, ID in [100, 1100], birthday in days [0, 10000]; Tag ID single-valued 5. */
+  private static PlannerStatistics rangeStatistics() {
+    return new StatisticsBuilder()
+        .node("Person", 1000, "firstName", 40)
+        .range("Person", "ID", 100, 1100)
+        .range("Person", "birthday", 0, 10000)
+        .node("Tag", 300)
+        .range("Tag", "ID", 5, 5)
+        .build();
+  }
+
+  private static long rangeEstimate(String query) {
+    BoundStatement statement = PlannerFixtures.bind(query);
+    LogicalOperator root = Planner.plan(statement).root();
+    Filter filter = first(root, Filter.class);
+    CardinalityEstimator estimator =
+        CardinalityEstimator.of(statement, rangeStatistics(), Mode.FINAL);
+    long input = estimator.cardinality(first(root, ScanNodeTable.class));
+    return estimator.filterCardinality(input, filter.predicate());
+  }
+
+  @Test
+  void orderedComparisonsUseThePersistedRange() {
+    // (max - c) / (max - min) for > and >=, (c - min) / (max - min) for < and <=, times 1000 rows.
+    assertEquals(500, rangeEstimate("MATCH (p:Person) WHERE p.ID > 600 RETURN p.firstName"));
+    assertEquals(500, rangeEstimate("MATCH (p:Person) WHERE p.ID >= 600 RETURN p.firstName"));
+    assertEquals(250, rangeEstimate("MATCH (p:Person) WHERE p.ID < 350 RETURN p.firstName"));
+    assertEquals(250, rangeEstimate("MATCH (p:Person) WHERE p.ID <= 350 RETURN p.firstName"));
+    // (1100 - 601) / 1000 * 1000 rows = 499.0 in doubles.
+    assertEquals(499, rangeEstimate("MATCH (p:Person) WHERE p.ID > 601 RETURN p.firstName"));
+    // DATE literals compare as days since the epoch: 1970-04-11 is day 100.
+    assertEquals(
+        10,
+        rangeEstimate(
+            "MATCH (p:Person) WHERE p.birthday < date(\"1970-04-11\") RETURN p.firstName"));
+  }
+
+  @Test
+  void aLiteralOnTheLeftMirrorsTheComparison() {
+    assertEquals(500, rangeEstimate("MATCH (p:Person) WHERE 600 < p.ID RETURN p.firstName"));
+    assertEquals(250, rangeEstimate("MATCH (p:Person) WHERE 350 >= p.ID RETURN p.firstName"));
+  }
+
+  @Test
+  void rangeSelectivityIsClampedAndAtLeastOneRow() {
+    assertEquals(1, rangeEstimate("MATCH (p:Person) WHERE p.ID > 5000 RETURN p.firstName"));
+    assertEquals(1000, rangeEstimate("MATCH (p:Person) WHERE p.ID < 5000 RETURN p.firstName"));
+    assertEquals(1000, rangeEstimate("MATCH (p:Person) WHERE p.ID >= 100 RETURN p.firstName"));
+  }
+
+  @Test
+  void aSingleValuedColumnDecidesThePredicate() {
+    assertEquals(300, rangeEstimate("MATCH (t:Tag) WHERE t.ID > 4 RETURN t.name"));
+    assertEquals(300, rangeEstimate("MATCH (t:Tag) WHERE t.ID >= 5 RETURN t.name"));
+    assertEquals(1, rangeEstimate("MATCH (t:Tag) WHERE t.ID > 5 RETURN t.name"));
+    assertEquals(1, rangeEstimate("MATCH (t:Tag) WHERE t.ID < 5 RETURN t.name"));
+  }
+
+  @Test
+  void withoutARangeTheFixedSelectivityStays() {
+    // STRING literals have no range domain: the fixed 0.1 applies.
+    assertEquals(
+        100, rangeEstimate("MATCH (p:Person) WHERE p.firstName > \"A\" RETURN p.firstName"));
+    assertEquals(30, rangeEstimate("MATCH (t:Tag) WHERE t.name > \"A\" RETURN t.name"));
+    // An equality never uses the range.
+    assertEquals(
+        25, rangeEstimate("MATCH (p:Person) WHERE p.firstName = \"A\" RETURN p.firstName"));
+  }
+
+  @Test
+  void aCastWrappedPropertyUsesItsRange() {
+    BoundStatement statement =
+        PlannerFixtures.bind("MATCH (p:Person) WHERE p.ID > 600 RETURN p.firstName");
+    LogicalOperator root = Planner.plan(statement).root();
+    ScalarFunctionExpression comparison =
+        (ScalarFunctionExpression) first(root, Filter.class).predicate();
+    BoundExpression castComparison = CastExpressions.castLeftOperand(comparison);
+    CardinalityEstimator estimator =
+        CardinalityEstimator.of(statement, rangeStatistics(), Mode.FINAL);
+    assertEquals(500, estimator.filterCardinality(1000, castComparison));
+  }
+
+  @Test
+  void averageDegreeIsTheVisibleDegreeOverActiveBoundNodes() {
+    // csr-deletes-db dr forward at v0.22.1: 12 visible relationships over 5 bound nodes.
+    assertEquals(2.4, new PlannerStatistics.DirectionStatistics(12, 5, 6).avgDegree());
+    assertEquals(1.5, new PlannerStatistics.DirectionStatistics(12, 8, 3).avgDegree());
+    assertEquals(0.0, new PlannerStatistics.DirectionStatistics(0, 0, 0).avgDegree());
+  }
+
+  @Test
+  void aLookupJoinCostsTheOuterCostPlusItsProbes() {
+    BoundStatement statement =
+        PlannerFixtures.bind(
+            "MATCH (c:Comment)-[:commentHasCreator]->(p:Person) WHERE c.ID = 1 RETURN p.firstName");
+    CardinalityEstimator planning = estimator(statement, Mode.PLANNING);
+    NativeCostModel model = new NativeCostModel(planning);
+    QueryPrimaryKeyLookup lookup = null;
+    for (LogicalOperator plan :
+        JoinOrderEnumerator.enumerate(statement, new CostBasedRetention(model), model)
+            .getFirst()
+            .plans()) {
+      lookup = lookup != null ? lookup : first(plan, QueryPrimaryKeyLookup.class);
+    }
+    assertTrue(lookup != null, "a lookup join is offered");
+    // Outer: Filter(c.ID = 1) is one row, extended at rate 1 (cost 0 + 1 + 1); one probe.
+    assertEquals(1, planning.cardinality(lookup));
+    assertEquals(2 + 1, planning.cost(lookup));
+    assertEquals(planning.cost(lookup.child()) + 1, model.cost(lookup));
+    // The chosen plan is the lookup: the hash join would pay the build penalty over 1000 persons.
+    LogicalPlan chosen =
+        Optimizer.optimize(statement, Optional.of(statistics()), TestStatistics.SNAPSHOT).plan();
+    QueryPrimaryKeyLookup mapped = first(chosen.root(), QueryPrimaryKeyLookup.class);
+    assertTrue(mapped != null && first(chosen.root(), HashJoin.class) == null, chosen.explain());
+    PlanEstimates estimates = chosen.estimates().orElseThrow();
+    assertEquals(
+        estimates.cardinality(chosen.operatorId(mapped.child())),
+        estimates.cardinality(chosen.operatorId(mapped)),
+        "the final estimate copies the child's");
+  }
+
+  @Test
+  void theFanOutUncertaintyIsTheWorstMaximumToAverageDegree() {
+    BoundStatement statement =
+        PlannerFixtures.bind("MATCH (p:Person)-[:knows]->(q:Person) RETURN q.firstName");
+    Extend extend = first(Planner.plan(statement).root(), Extend.class);
+    // knows forward: 5000 rows over 900 bound persons, maximum degree 40.
+    assertEquals(
+        40 / (5000.0 / 900),
+        estimator(statement, Mode.PLANNING).extendFanoutUncertainty(extend).getAsDouble(),
+        1e-12);
+    PlannerStatistics empty =
+        new StatisticsBuilder().node("Person", 1000).rel("knows", 0, 0, 0, 0, 0).build();
+    assertTrue(
+        CardinalityEstimator.of(statement, empty, Mode.PLANNING)
+            .extendFanoutUncertainty(extend)
+            .isEmpty(),
+        "no relationship in the direction fails closed");
+    PlannerStatistics none = new StatisticsBuilder().node("Person", 1000).build();
+    assertTrue(
+        CardinalityEstimator.of(statement, none, Mode.PLANNING)
+            .extendFanoutUncertainty(extend)
+            .isEmpty(),
+        "no degree statistics fails closed");
   }
 
   @Test

@@ -10,7 +10,7 @@ import ladybug4j
 from conftest import BENCHMARK_DB, REPOSITORY, client_results
 from ladybug4j import _bridge
 
-MANIFEST = REPOSITORY / "fixtures/native-v47/optimizer/optimizer-fixture-manifest.json"
+MANIFEST = REPOSITORY / "fixtures/native-v49/optimizer/optimizer-fixture-manifest.json"
 
 
 def fixture_tables() -> tuple[set[str], set[str]]:

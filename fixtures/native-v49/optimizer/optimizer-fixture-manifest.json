@@ -1,0 +1,6007 @@
+{
+  "schema": "ladybug4j.optimizer-fixture-manifest/1",
+  "generator": "python3 tools/generate-optimizer-fixtures.py",
+  "checker": "python3 tools/generate-optimizer-fixtures.py --check",
+  "offlineChecker": "python3 tools/generate-optimizer-fixtures.py --check-offline",
+  "factRefresher": "python3 tools/generate-optimizer-fixtures.py --refresh-facts",
+  "nativeTarget": {
+    "tag": "v0.22.1",
+    "commit": "9e29cf5ef6b793a6d5684c57aa0d5330fd9dc928",
+    "storageVersion": 49
+  },
+  "buildOracle": {
+    "assetUrl": "https://github.com/LadybugDB/ladybug/releases/download/v0.22.1/lbug_cli-linux-x86_64.tar.gz",
+    "assetSha256": "554b279fd8dbab84451761beff803590235436d424bfdc54c216e27005195050",
+    "assetSizeBytes": 10334582,
+    "reportedVersion": "Lbug 0.22.1",
+    "source": "released lbug_cli binary used as-is; no compilation performed"
+  },
+  "factOracle": {
+    "asset": "liblbug-linux-x86_64.tar.gz",
+    "assetUrl": "https://github.com/LadybugDB/ladybug/releases/download/v0.22.1/liblbug-linux-x86_64.tar.gz",
+    "assetSha256": "b8e793e85562e1078b4f61a50fec5e920869683368ebd47adfac389bbb1061f8",
+    "assetSizeBytes": 10462899,
+    "library": "liblbug.so.0.22.1",
+    "reportedVersion": "0.22.1",
+    "entryPoint": "lbug_connection_query on a read-only scratch copy of the database",
+    "source": "released binary used as-is; no compilation performed"
+  },
+  "passOrder": [
+    "RemoveFactorizationRewriter",
+    "CorrelatedSubqueryUnnestSolver",
+    "RemoveUnnecessaryJoinOptimizer",
+    "UnwindDedupOptimizer",
+    "CountRelTableOptimizer",
+    "ForeignJoinPushDownOptimizer",
+    "BoolFoldingOptimizer",
+    "GroupKeyPredicatePushDownOptimizer",
+    "FilterPushDownOptimizer",
+    "ProjectionPushDownOptimizer",
+    "OrderByPushDownOptimizer",
+    "LimitPushDownOptimizer",
+    "HashJoinSIPOptimizer",
+    "TopKOptimizer",
+    "CountRelTableOptimizer",
+    "AggKeyDependencyOptimizer",
+    "RemoveUnnecessaryDistinctOptimizer",
+    "FactorizationRewriter",
+    "RemoveUnnecessaryOrderByOptimizer",
+    "CardinalityUpdater"
+  ],
+  "seed": 170017,
+  "schemaInput": {
+    "path": "benchmark/harness/workload/schema-generation/schema.cypher",
+    "sha256": "612129c92c68c6e95775e50724bd2f8985f741cf49e107bf5439404f8852cea8"
+  },
+  "build": {
+    "load": "seeded skewed CSV files loaded with CALL THREADS=1 and COPY ... (HEADER=false) in schema order, then CHECKPOINT",
+    "nodeCounts": {
+      "Person": 250,
+      "Comment": 400,
+      "Post": 300,
+      "Forum": 60,
+      "Organisation": 50,
+      "Place": 50,
+      "Tag": 120,
+      "Tagclass": 25
+    },
+    "reproducibility": "regeneration reproduces every recorded fact; the file bytes differ in the page-zero database ID"
+  },
+  "sizeBudgetBytes": 8388608,
+  "dbFile": {
+    "path": "benchmark-small-db",
+    "size": 7987200,
+    "sha256": "57ef444a8a07f7c54b74519bb358b2b92e09d132d26b801c3363e369732aaa17"
+  },
+  "walOrShadowFiles": [],
+  "database": {
+    "nodeTables": {
+      "Person": {
+        "rows": 250,
+        "distinctValues": {
+          "ID": 279,
+          "firstName": 105,
+          "lastName": 115,
+          "gender": 2,
+          "birthday": 266,
+          "creationDate": 268,
+          "locationIP": 206,
+          "browserUsed": 4
+        },
+        "columnRanges": {
+          "ID": {
+            "type": "INT64",
+            "min": "1000000",
+            "max": "1000249",
+            "minDouble": 1000000.0,
+            "maxDouble": 1000249.0,
+            "minBits": "412e848000000000",
+            "maxBits": "412e867200000000"
+          },
+          "firstName": null,
+          "lastName": null,
+          "gender": null,
+          "birthday": {
+            "type": "DATE",
+            "min": "1960-01-17",
+            "max": "2003-10-08",
+            "minDouble": -3637.0,
+            "maxDouble": 12333.0,
+            "minBits": "c0ac6a0000000000",
+            "maxBits": "40c8168000000000"
+          },
+          "creationDate": {
+            "type": "TIMESTAMP",
+            "min": "2010-01-01 22:23:34",
+            "max": "2012-12-26 00:04:21",
+            "minDouble": 1262384614000000.0,
+            "maxDouble": 1356480261000000.0,
+            "minBits": "4311f08749f31600",
+            "maxBits": "431346d8b0682d00"
+          },
+          "locationIP": null,
+          "browserUsed": null
+        }
+      },
+      "Comment": {
+        "rows": 400,
+        "distinctValues": {
+          "ID": 455,
+          "creationDate": 578,
+          "locationIP": 272,
+          "browserUsed": 4,
+          "content": 190,
+          "length": 322
+        },
+        "columnRanges": {
+          "ID": {
+            "type": "INT64",
+            "min": "2000000",
+            "max": "2000399",
+            "minDouble": 2000000.0,
+            "maxDouble": 2000399.0,
+            "minBits": "413e848000000000",
+            "maxBits": "413e860f00000000"
+          },
+          "creationDate": {
+            "type": "TIMESTAMP",
+            "min": "2010-01-02 00:37:21",
+            "max": "2012-12-30 08:08:50",
+            "minDouble": 1262392641000000.0,
+            "maxDouble": 1356854930000000.0,
+            "minBits": "4311f08ec3bc4900",
+            "maxBits": "43134835a0752200"
+          },
+          "locationIP": null,
+          "browserUsed": null,
+          "content": null,
+          "length": {
+            "type": "INT64",
+            "min": "0",
+            "max": "1989",
+            "minDouble": 0.0,
+            "maxDouble": 1989.0,
+            "minBits": "0000000000000000",
+            "maxBits": "409f140000000000"
+          }
+        }
+      },
+      "Post": {
+        "rows": 300,
+        "distinctValues": {
+          "ID": 337,
+          "imageFile": 50,
+          "creationDate": 331,
+          "locationIP": 209,
+          "browserUsed": 4,
+          "language": 10,
+          "content": 132,
+          "length": 261
+        },
+        "columnRanges": {
+          "ID": {
+            "type": "INT64",
+            "min": "3000000",
+            "max": "3000299",
+            "minDouble": 3000000.0,
+            "maxDouble": 3000299.0,
+            "minBits": "4146e36000000000",
+            "maxBits": "4146e3f580000000"
+          },
+          "imageFile": null,
+          "creationDate": {
+            "type": "TIMESTAMP",
+            "min": "2010-01-04 22:37:04",
+            "max": "2012-12-27 01:02:08",
+            "minDouble": 1262644624000000.0,
+            "maxDouble": 1356570128000000.0,
+            "minBits": "4311f179712a1000",
+            "maxBits": "4313472c625e9000"
+          },
+          "locationIP": null,
+          "browserUsed": null,
+          "language": null,
+          "content": null,
+          "length": {
+            "type": "INT64",
+            "min": "0",
+            "max": "2992",
+            "minDouble": 0.0,
+            "maxDouble": 2992.0,
+            "minBits": "0000000000000000",
+            "maxBits": "40a7600000000000"
+          }
+        }
+      },
+      "Forum": {
+        "rows": 60,
+        "distinctValues": {
+          "ID": 65,
+          "title": 50,
+          "creationDate": 69
+        },
+        "columnRanges": {
+          "ID": {
+            "type": "INT64",
+            "min": "4000000",
+            "max": "4000059",
+            "minDouble": 4000000.0,
+            "maxDouble": 4000059.0,
+            "minBits": "414e848000000000",
+            "maxBits": "414e849d80000000"
+          },
+          "title": null,
+          "creationDate": {
+            "type": "TIMESTAMP",
+            "min": "2010-01-15 14:34:41",
+            "max": "2012-12-07 12:47:15",
+            "minDouble": 1263566081000000.0,
+            "maxDouble": 1354884435000000.0,
+            "minBits": "4311f4d39da20900",
+            "maxBits": "4313410a75d6eb00"
+          }
+        }
+      },
+      "Organisation": {
+        "rows": 50,
+        "distinctValues": {
+          "ID": 60,
+          "type": 3,
+          "name": 49,
+          "url": 53
+        },
+        "columnRanges": {
+          "ID": {
+            "type": "INT64",
+            "min": "5000000",
+            "max": "5000049",
+            "minDouble": 5000000.0,
+            "maxDouble": 5000049.0,
+            "minBits": "415312d000000000",
+            "maxBits": "415312dc40000000"
+          },
+          "type": null,
+          "name": null,
+          "url": null
+        }
+      },
+      "Place": {
+        "rows": 50,
+        "distinctValues": {
+          "ID": 46,
+          "name": 50,
+          "url": 39,
+          "type": 2
+        },
+        "columnRanges": {
+          "ID": {
+            "type": "INT64",
+            "min": "6000000",
+            "max": "6000049",
+            "minDouble": 6000000.0,
+            "maxDouble": 6000049.0,
+            "minBits": "4156e36000000000",
+            "maxBits": "4156e36c40000000"
+          },
+          "name": null,
+          "url": null,
+          "type": null
+        }
+      },
+      "Tag": {
+        "rows": 120,
+        "distinctValues": {
+          "ID": 109,
+          "name": 121,
+          "url": 132
+        },
+        "columnRanges": {
+          "ID": {
+            "type": "INT64",
+            "min": "7000000",
+            "max": "7000119",
+            "minDouble": 7000000.0,
+            "maxDouble": 7000119.0,
+            "minBits": "415ab3f000000000",
+            "maxBits": "415ab40dc0000000"
+          },
+          "name": null,
+          "url": null
+        }
+      },
+      "Tagclass": {
+        "rows": 25,
+        "distinctValues": {
+          "ID": 21,
+          "name": 21,
+          "url": 27
+        },
+        "columnRanges": {
+          "ID": {
+            "type": "INT64",
+            "min": "8000000",
+            "max": "8000024",
+            "minDouble": 8000000.0,
+            "maxDouble": 8000024.0,
+            "minBits": "415e848000000000",
+            "maxBits": "415e848600000000"
+          },
+          "name": null,
+          "url": null
+        }
+      }
+    },
+    "relationships": {
+      "containerOf": {
+        "src": "Forum",
+        "dst": "Post",
+        "edges": 300,
+        "directions": {
+          "fwd": {
+            "boundTable": "Forum",
+            "numRows": 300,
+            "numActiveBoundNodes": 56,
+            "maxDegree": 58,
+            "avgDegree": 5.357142857142857,
+            "boundKeysUnique": false
+          },
+          "bwd": {
+            "boundTable": "Post",
+            "numRows": 300,
+            "numActiveBoundNodes": 300,
+            "maxDegree": 1,
+            "avgDegree": 1.0,
+            "boundKeysUnique": true
+          }
+        }
+      },
+      "commentHasCreator": {
+        "src": "Comment",
+        "dst": "Person",
+        "edges": 400,
+        "directions": {
+          "fwd": {
+            "boundTable": "Comment",
+            "numRows": 400,
+            "numActiveBoundNodes": 400,
+            "maxDegree": 1,
+            "avgDegree": 1.0,
+            "boundKeysUnique": true
+          },
+          "bwd": {
+            "boundTable": "Person",
+            "numRows": 400,
+            "numActiveBoundNodes": 152,
+            "maxDegree": 71,
+            "avgDegree": 2.6315789473684212,
+            "boundKeysUnique": false
+          }
+        }
+      },
+      "postHasCreator": {
+        "src": "Post",
+        "dst": "Person",
+        "edges": 300,
+        "directions": {
+          "fwd": {
+            "boundTable": "Post",
+            "numRows": 300,
+            "numActiveBoundNodes": 300,
+            "maxDegree": 1,
+            "avgDegree": 1.0,
+            "boundKeysUnique": true
+          },
+          "bwd": {
+            "boundTable": "Person",
+            "numRows": 300,
+            "numActiveBoundNodes": 142,
+            "maxDegree": 43,
+            "avgDegree": 2.112676056338028,
+            "boundKeysUnique": false
+          }
+        }
+      },
+      "hasInterest": {
+        "src": "Person",
+        "dst": "Tag",
+        "edges": 344,
+        "directions": {
+          "fwd": {
+            "boundTable": "Person",
+            "numRows": 344,
+            "numActiveBoundNodes": 147,
+            "maxDegree": 5,
+            "avgDegree": 2.3401360544217686,
+            "boundKeysUnique": false
+          },
+          "bwd": {
+            "boundTable": "Tag",
+            "numRows": 344,
+            "numActiveBoundNodes": 109,
+            "maxDegree": 36,
+            "avgDegree": 3.1559633027522938,
+            "boundKeysUnique": false
+          }
+        }
+      },
+      "hasMember": {
+        "src": "Forum",
+        "dst": "Person",
+        "edges": 1024,
+        "directions": {
+          "fwd": {
+            "boundTable": "Forum",
+            "numRows": 1024,
+            "numActiveBoundNodes": 55,
+            "maxDegree": 175,
+            "avgDegree": 18.618181818181817,
+            "boundKeysUnique": false
+          },
+          "bwd": {
+            "boundTable": "Person",
+            "numRows": 1024,
+            "numActiveBoundNodes": 244,
+            "maxDegree": 37,
+            "avgDegree": 4.19672131147541,
+            "boundKeysUnique": false
+          }
+        }
+      },
+      "hasModerator": {
+        "src": "Forum",
+        "dst": "Person",
+        "edges": 60,
+        "directions": {
+          "fwd": {
+            "boundTable": "Forum",
+            "numRows": 60,
+            "numActiveBoundNodes": 60,
+            "maxDegree": 1,
+            "avgDegree": 1.0,
+            "boundKeysUnique": true
+          },
+          "bwd": {
+            "boundTable": "Person",
+            "numRows": 60,
+            "numActiveBoundNodes": 46,
+            "maxDegree": 8,
+            "avgDegree": 1.3043478260869565,
+            "boundKeysUnique": false
+          }
+        }
+      },
+      "commentHasTag": {
+        "src": "Comment",
+        "dst": "Tag",
+        "edges": 244,
+        "directions": {
+          "fwd": {
+            "boundTable": "Comment",
+            "numRows": 244,
+            "numActiveBoundNodes": 177,
+            "maxDegree": 2,
+            "avgDegree": 1.3785310734463276,
+            "boundKeysUnique": false
+          },
+          "bwd": {
+            "boundTable": "Tag",
+            "numRows": 244,
+            "numActiveBoundNodes": 92,
+            "maxDegree": 38,
+            "avgDegree": 2.652173913043478,
+            "boundKeysUnique": false
+          }
+        }
+      },
+      "forumHasTag": {
+        "src": "Forum",
+        "dst": "Tag",
+        "edges": 66,
+        "directions": {
+          "fwd": {
+            "boundTable": "Forum",
+            "numRows": 66,
+            "numActiveBoundNodes": 33,
+            "maxDegree": 4,
+            "avgDegree": 2.0,
+            "boundKeysUnique": false
+          },
+          "bwd": {
+            "boundTable": "Tag",
+            "numRows": 66,
+            "numActiveBoundNodes": 48,
+            "maxDegree": 5,
+            "avgDegree": 1.375,
+            "boundKeysUnique": false
+          }
+        }
+      },
+      "postHasTag": {
+        "src": "Post",
+        "dst": "Tag",
+        "edges": 258,
+        "directions": {
+          "fwd": {
+            "boundTable": "Post",
+            "numRows": 258,
+            "numActiveBoundNodes": 144,
+            "maxDegree": 3,
+            "avgDegree": 1.7916666666666667,
+            "boundKeysUnique": false
+          },
+          "bwd": {
+            "boundTable": "Tag",
+            "numRows": 258,
+            "numActiveBoundNodes": 93,
+            "maxDegree": 24,
+            "avgDegree": 2.774193548387097,
+            "boundKeysUnique": false
+          }
+        }
+      },
+      "hasType": {
+        "src": "Tag",
+        "dst": "Tagclass",
+        "edges": 120,
+        "directions": {
+          "fwd": {
+            "boundTable": "Tag",
+            "numRows": 120,
+            "numActiveBoundNodes": 120,
+            "maxDegree": 1,
+            "avgDegree": 1.0,
+            "boundKeysUnique": true
+          },
+          "bwd": {
+            "boundTable": "Tagclass",
+            "numRows": 120,
+            "numActiveBoundNodes": 24,
+            "maxDegree": 35,
+            "avgDegree": 5.0,
+            "boundKeysUnique": false
+          }
+        }
+      },
+      "commentIsLocatedIn": {
+        "src": "Comment",
+        "dst": "Place",
+        "edges": 400,
+        "directions": {
+          "fwd": {
+            "boundTable": "Comment",
+            "numRows": 400,
+            "numActiveBoundNodes": 400,
+            "maxDegree": 1,
+            "avgDegree": 1.0,
+            "boundKeysUnique": true
+          },
+          "bwd": {
+            "boundTable": "Place",
+            "numRows": 400,
+            "numActiveBoundNodes": 50,
+            "maxDegree": 66,
+            "avgDegree": 8.0,
+            "boundKeysUnique": false
+          }
+        }
+      },
+      "organisationIsLocatedIn": {
+        "src": "Organisation",
+        "dst": "Place",
+        "edges": 50,
+        "directions": {
+          "fwd": {
+            "boundTable": "Organisation",
+            "numRows": 50,
+            "numActiveBoundNodes": 50,
+            "maxDegree": 1,
+            "avgDegree": 1.0,
+            "boundKeysUnique": true
+          },
+          "bwd": {
+            "boundTable": "Place",
+            "numRows": 50,
+            "numActiveBoundNodes": 27,
+            "maxDegree": 9,
+            "avgDegree": 1.8518518518518519,
+            "boundKeysUnique": false
+          }
+        }
+      },
+      "personIsLocatedIn": {
+        "src": "Person",
+        "dst": "Place",
+        "edges": 250,
+        "directions": {
+          "fwd": {
+            "boundTable": "Person",
+            "numRows": 250,
+            "numActiveBoundNodes": 250,
+            "maxDegree": 1,
+            "avgDegree": 1.0,
+            "boundKeysUnique": true
+          },
+          "bwd": {
+            "boundTable": "Place",
+            "numRows": 250,
+            "numActiveBoundNodes": 48,
+            "maxDegree": 41,
+            "avgDegree": 5.208333333333333,
+            "boundKeysUnique": false
+          }
+        }
+      },
+      "postIsLocatedIn": {
+        "src": "Post",
+        "dst": "Place",
+        "edges": 300,
+        "directions": {
+          "fwd": {
+            "boundTable": "Post",
+            "numRows": 300,
+            "numActiveBoundNodes": 300,
+            "maxDegree": 1,
+            "avgDegree": 1.0,
+            "boundKeysUnique": true
+          },
+          "bwd": {
+            "boundTable": "Place",
+            "numRows": 300,
+            "numActiveBoundNodes": 50,
+            "maxDegree": 36,
+            "avgDegree": 6.0,
+            "boundKeysUnique": false
+          }
+        }
+      },
+      "isPartOf": {
+        "src": "Place",
+        "dst": "Place",
+        "edges": 49,
+        "directions": {
+          "fwd": {
+            "boundTable": "Place",
+            "numRows": 49,
+            "numActiveBoundNodes": 49,
+            "maxDegree": 1,
+            "avgDegree": 1.0,
+            "boundKeysUnique": true
+          },
+          "bwd": {
+            "boundTable": "Place",
+            "numRows": 49,
+            "numActiveBoundNodes": 6,
+            "maxDegree": 13,
+            "avgDegree": 8.166666666666666,
+            "boundKeysUnique": false
+          }
+        }
+      },
+      "isSubclassOf": {
+        "src": "Tagclass",
+        "dst": "Tagclass",
+        "edges": 24,
+        "directions": {
+          "fwd": {
+            "boundTable": "Tagclass",
+            "numRows": 24,
+            "numActiveBoundNodes": 24,
+            "maxDegree": 1,
+            "avgDegree": 1.0,
+            "boundKeysUnique": true
+          },
+          "bwd": {
+            "boundTable": "Tagclass",
+            "numRows": 24,
+            "numActiveBoundNodes": 12,
+            "maxDegree": 4,
+            "avgDegree": 2.0,
+            "boundKeysUnique": false
+          }
+        }
+      },
+      "knows": {
+        "src": "Person",
+        "dst": "Person",
+        "edges": 623,
+        "directions": {
+          "fwd": {
+            "boundTable": "Person",
+            "numRows": 623,
+            "numActiveBoundNodes": 151,
+            "maxDegree": 148,
+            "avgDegree": 4.125827814569536,
+            "boundKeysUnique": false
+          },
+          "bwd": {
+            "boundTable": "Person",
+            "numRows": 623,
+            "numActiveBoundNodes": 222,
+            "maxDegree": 21,
+            "avgDegree": 2.8063063063063063,
+            "boundKeysUnique": false
+          }
+        }
+      },
+      "likeComment": {
+        "src": "Person",
+        "dst": "Comment",
+        "edges": 364,
+        "directions": {
+          "fwd": {
+            "boundTable": "Person",
+            "numRows": 364,
+            "numActiveBoundNodes": 150,
+            "maxDegree": 5,
+            "avgDegree": 2.4266666666666667,
+            "boundKeysUnique": false
+          },
+          "bwd": {
+            "boundTable": "Comment",
+            "numRows": 364,
+            "numActiveBoundNodes": 182,
+            "maxDegree": 49,
+            "avgDegree": 2.0,
+            "boundKeysUnique": false
+          }
+        }
+      },
+      "likePost": {
+        "src": "Person",
+        "dst": "Post",
+        "edges": 361,
+        "directions": {
+          "fwd": {
+            "boundTable": "Person",
+            "numRows": 361,
+            "numActiveBoundNodes": 139,
+            "maxDegree": 5,
+            "avgDegree": 2.597122302158273,
+            "boundKeysUnique": false
+          },
+          "bwd": {
+            "boundTable": "Post",
+            "numRows": 361,
+            "numActiveBoundNodes": 152,
+            "maxDegree": 56,
+            "avgDegree": 2.375,
+            "boundKeysUnique": false
+          }
+        }
+      },
+      "replyOfComment": {
+        "src": "Comment",
+        "dst": "Comment",
+        "edges": 102,
+        "directions": {
+          "fwd": {
+            "boundTable": "Comment",
+            "numRows": 102,
+            "numActiveBoundNodes": 102,
+            "maxDegree": 1,
+            "avgDegree": 1.0,
+            "boundKeysUnique": true
+          },
+          "bwd": {
+            "boundTable": "Comment",
+            "numRows": 102,
+            "numActiveBoundNodes": 79,
+            "maxDegree": 4,
+            "avgDegree": 1.2911392405063291,
+            "boundKeysUnique": false
+          }
+        }
+      },
+      "replyOfPost": {
+        "src": "Comment",
+        "dst": "Post",
+        "edges": 298,
+        "directions": {
+          "fwd": {
+            "boundTable": "Comment",
+            "numRows": 298,
+            "numActiveBoundNodes": 298,
+            "maxDegree": 1,
+            "avgDegree": 1.0,
+            "boundKeysUnique": true
+          },
+          "bwd": {
+            "boundTable": "Post",
+            "numRows": 298,
+            "numActiveBoundNodes": 167,
+            "maxDegree": 26,
+            "avgDegree": 1.784431137724551,
+            "boundKeysUnique": false
+          }
+        }
+      },
+      "studyAt": {
+        "src": "Person",
+        "dst": "Organisation",
+        "edges": 137,
+        "directions": {
+          "fwd": {
+            "boundTable": "Person",
+            "numRows": 137,
+            "numActiveBoundNodes": 137,
+            "maxDegree": 1,
+            "avgDegree": 1.0,
+            "boundKeysUnique": true
+          },
+          "bwd": {
+            "boundTable": "Organisation",
+            "numRows": 137,
+            "numActiveBoundNodes": 45,
+            "maxDegree": 20,
+            "avgDegree": 3.0444444444444443,
+            "boundKeysUnique": false
+          }
+        }
+      },
+      "workAt": {
+        "src": "Person",
+        "dst": "Organisation",
+        "edges": 153,
+        "directions": {
+          "fwd": {
+            "boundTable": "Person",
+            "numRows": 153,
+            "numActiveBoundNodes": 105,
+            "maxDegree": 2,
+            "avgDegree": 1.457142857142857,
+            "boundKeysUnique": false
+          },
+          "bwd": {
+            "boundTable": "Organisation",
+            "numRows": 153,
+            "numActiveBoundNodes": 41,
+            "maxDegree": 26,
+            "avgDegree": 3.731707317073171,
+            "boundKeysUnique": false
+          }
+        }
+      }
+    },
+    "equalityCrossChecks": [
+      {
+        "table": "Person",
+        "column": "firstName",
+        "value": "\"First001\"",
+        "scanCardinality": 250,
+        "filterCardinality": 2
+      },
+      {
+        "table": "Person",
+        "column": "lastName",
+        "value": "\"Last001\"",
+        "scanCardinality": 250,
+        "filterCardinality": 2
+      },
+      {
+        "table": "Person",
+        "column": "gender",
+        "value": "\"male\"",
+        "scanCardinality": 250,
+        "filterCardinality": 125
+      },
+      {
+        "table": "Comment",
+        "column": "browserUsed",
+        "value": "\"Chrome\"",
+        "scanCardinality": 400,
+        "filterCardinality": 100
+      },
+      {
+        "table": "Comment",
+        "column": "length",
+        "value": "100",
+        "scanCardinality": 400,
+        "filterCardinality": 1
+      },
+      {
+        "table": "Post",
+        "column": "language",
+        "value": "\"lang1\"",
+        "scanCardinality": 300,
+        "filterCardinality": 30
+      },
+      {
+        "table": "Organisation",
+        "column": "type",
+        "value": "\"university\"",
+        "scanCardinality": 50,
+        "filterCardinality": 16
+      },
+      {
+        "table": "Tag",
+        "column": "name",
+        "value": "\"Tag_1\"",
+        "scanCardinality": 120,
+        "filterCardinality": 1
+      }
+    ],
+    "rangeCrossChecks": [
+      {
+        "estimate": "scan-range",
+        "table": "Comment",
+        "column": "length",
+        "operator": ">",
+        "constant": 100.0,
+        "scanCardinality": 400,
+        "filterCardinality": 379
+      },
+      {
+        "estimate": "range-int64-greater-equal",
+        "table": "Post",
+        "column": "length",
+        "operator": ">=",
+        "constant": 1500.0,
+        "scanCardinality": 300,
+        "filterCardinality": 149
+      },
+      {
+        "estimate": "range-int64-less",
+        "table": "Comment",
+        "column": "length",
+        "operator": "<",
+        "constant": 50.0,
+        "scanCardinality": 400,
+        "filterCardinality": 10
+      },
+      {
+        "estimate": "range-int64-less-equal",
+        "table": "Post",
+        "column": "length",
+        "operator": "<=",
+        "constant": 200.0,
+        "scanCardinality": 300,
+        "filterCardinality": 20
+      },
+      {
+        "estimate": "range-literal-left",
+        "table": "Comment",
+        "column": "length",
+        "operator": ">",
+        "constant": 100.0,
+        "scanCardinality": 400,
+        "filterCardinality": 379
+      },
+      {
+        "estimate": "range-literal-left-greater-equal",
+        "table": "Post",
+        "column": "length",
+        "operator": "<=",
+        "constant": 1500.0,
+        "scanCardinality": 300,
+        "filterCardinality": 150
+      },
+      {
+        "estimate": "range-out-of-range",
+        "table": "Comment",
+        "column": "length",
+        "operator": ">",
+        "constant": 1000000.0,
+        "scanCardinality": 400,
+        "filterCardinality": 1
+      },
+      {
+        "estimate": "range-covering",
+        "table": "Comment",
+        "column": "length",
+        "operator": ">=",
+        "constant": 0.0,
+        "scanCardinality": 400,
+        "filterCardinality": 400
+      },
+      {
+        "estimate": "range-date-greater",
+        "table": "Person",
+        "column": "birthday",
+        "operator": ">",
+        "constant": 7305.0,
+        "scanCardinality": 250,
+        "filterCardinality": 78
+      },
+      {
+        "estimate": "range-date-less-equal",
+        "table": "Person",
+        "column": "birthday",
+        "operator": "<=",
+        "constant": 165.0,
+        "scanCardinality": 250,
+        "filterCardinality": 59
+      },
+      {
+        "estimate": "range-date-literal-left",
+        "table": "Person",
+        "column": "birthday",
+        "operator": ">",
+        "constant": 3652.0,
+        "scanCardinality": 250,
+        "filterCardinality": 135
+      }
+    ],
+    "estimates": [
+      {
+        "name": "scan",
+        "query": "MATCH (p:Person) RETURN p.firstName;",
+        "operators": [
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 250,
+            "children": 1
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: p._ID",
+              "Properties :p.firstName"
+            ],
+            "cardinality": 250,
+            "children": 0
+          }
+        ]
+      },
+      {
+        "name": "scan-equality",
+        "query": "MATCH (p:Person) WHERE p.lastName = \"Last002\" RETURN p.firstName;",
+        "operators": [
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 2,
+            "children": 1
+          },
+          {
+            "operator": "FILTER",
+            "details": [
+              "EQUALS(p.lastName)"
+            ],
+            "cardinality": 2,
+            "children": 1
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: p._ID",
+              "Properties :p.firstName",
+              "p.lastName"
+            ],
+            "cardinality": 250,
+            "children": 0
+          }
+        ]
+      },
+      {
+        "name": "scan-range",
+        "query": "MATCH (c:Comment) WHERE c.length > 100 RETURN c.browserUsed;",
+        "operators": [
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 379,
+            "children": 1
+          },
+          {
+            "operator": "FILTER",
+            "details": [
+              "GREATER_THAN(c.length)"
+            ],
+            "cardinality": 379,
+            "children": 1
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: c._ID",
+              "Properties :c.browserUsed",
+              "c.length"
+            ],
+            "cardinality": 400,
+            "children": 0
+          }
+        ]
+      },
+      {
+        "name": "primary-key",
+        "query": "MATCH (p:Person) WHERE p.ID = 1000005 RETURN p.firstName;",
+        "operators": [
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: p._ID",
+              "Properties :p.firstName",
+              "p.ID"
+            ],
+            "cardinality": 1,
+            "children": 0
+          }
+        ]
+      },
+      {
+        "name": "extend",
+        "query": "MATCH (f:Forum)-[:hasMember]->(p:Person) RETURN f.title;",
+        "operators": [
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 1024,
+            "children": 1
+          },
+          {
+            "operator": "EXTEND",
+            "details": [
+              "(f)-[]->(p)"
+            ],
+            "cardinality": 1024,
+            "children": 1
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: f._ID",
+              "Properties :f.title"
+            ],
+            "cardinality": 60,
+            "children": 0
+          }
+        ]
+      },
+      {
+        "name": "extend-unique",
+        "query": "MATCH (c:Comment)-[:commentIsLocatedIn]->(pl:Place) RETURN c.length;",
+        "operators": [
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 400,
+            "children": 1
+          },
+          {
+            "operator": "HASH_JOIN",
+            "details": [],
+            "cardinality": 400,
+            "children": 2
+          },
+          {
+            "operator": "ACCUMULATE",
+            "details": [],
+            "cardinality": 400,
+            "children": 1
+          },
+          {
+            "operator": "SEMI_MASKER",
+            "details": [],
+            "cardinality": 400,
+            "children": 1
+          },
+          {
+            "operator": "EXTEND",
+            "details": [
+              "(c)-[]->(pl)"
+            ],
+            "cardinality": 400,
+            "children": 1
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: pl._ID",
+              "Properties :"
+            ],
+            "cardinality": 50,
+            "children": 0
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: c._ID",
+              "Properties :c.length"
+            ],
+            "cardinality": 400,
+            "children": 0
+          }
+        ]
+      },
+      {
+        "name": "hash-join",
+        "query": "MATCH (c:Comment)-[:commentHasCreator]->(p:Person) RETURN c.length, p.firstName;",
+        "operators": [
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 400,
+            "children": 1
+          },
+          {
+            "operator": "HASH_JOIN",
+            "details": [],
+            "cardinality": 400,
+            "children": 2
+          },
+          {
+            "operator": "ACCUMULATE",
+            "details": [],
+            "cardinality": 400,
+            "children": 1
+          },
+          {
+            "operator": "SEMI_MASKER",
+            "details": [],
+            "cardinality": 400,
+            "children": 1
+          },
+          {
+            "operator": "EXTEND",
+            "details": [
+              "(c)-[]->(p)"
+            ],
+            "cardinality": 400,
+            "children": 1
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: p._ID",
+              "Properties :p.firstName"
+            ],
+            "cardinality": 250,
+            "children": 0
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: c._ID",
+              "Properties :c.length"
+            ],
+            "cardinality": 400,
+            "children": 0
+          }
+        ]
+      },
+      {
+        "name": "aggregate",
+        "query": "MATCH (p:Person) RETURN p.gender, COUNT(*);",
+        "operators": [
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 2,
+            "children": 1
+          },
+          {
+            "operator": "AGGREGATE",
+            "details": [],
+            "cardinality": 2,
+            "children": 1
+          },
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 250,
+            "children": 1
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: p._ID",
+              "Properties :p.gender"
+            ],
+            "cardinality": 250,
+            "children": 0
+          }
+        ]
+      },
+      {
+        "name": "count-rel-table",
+        "query": "MATCH (a:Person)-[:knows]->(b:Person) RETURN COUNT(*);",
+        "operators": [
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "COUNT_REL_TABLE",
+            "details": [
+              "Table: knows",
+              "Count: COUNT_STAR()"
+            ],
+            "cardinality": 1,
+            "children": 0
+          }
+        ]
+      },
+      {
+        "name": "cross-product",
+        "query": "MATCH (t:Tagclass), (o:Organisation) RETURN t.name, o.name;",
+        "operators": [
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 1250,
+            "children": 1
+          },
+          {
+            "operator": "CROSS_PRODUCT",
+            "details": [],
+            "cardinality": 1250,
+            "children": 2
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: t._ID",
+              "Properties :t.name"
+            ],
+            "cardinality": 25,
+            "children": 0
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: o._ID",
+              "Properties :o.name"
+            ],
+            "cardinality": 50,
+            "children": 0
+          }
+        ]
+      },
+      {
+        "name": "limit",
+        "query": "MATCH (p:Person) RETURN p.firstName LIMIT 7;",
+        "operators": [
+          {
+            "operator": "LIMIT",
+            "details": [],
+            "cardinality": 7,
+            "children": 1
+          },
+          {
+            "operator": "MULTIPLICITY_REDUCER",
+            "details": [],
+            "cardinality": 250,
+            "children": 1
+          },
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 250,
+            "children": 1
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: p._ID",
+              "Properties :p.firstName"
+            ],
+            "cardinality": 250,
+            "children": 0
+          }
+        ]
+      },
+      {
+        "name": "two-hop",
+        "query": "MATCH (f:Forum)-[:hasMember]->(p:Person)-[:knows]->(q:Person) RETURN f.title, q.firstName;",
+        "operators": [
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 2551,
+            "children": 1
+          },
+          {
+            "operator": "HASH_JOIN",
+            "details": [],
+            "cardinality": 2551,
+            "children": 2
+          },
+          {
+            "operator": "HASH_JOIN",
+            "details": [],
+            "cardinality": 2551,
+            "children": 2
+          },
+          {
+            "operator": "EXTEND",
+            "details": [
+              "(p)-[]->(q)"
+            ],
+            "cardinality": 2551,
+            "children": 1
+          },
+          {
+            "operator": "EXTEND",
+            "details": [
+              "(f)-[]->(p)"
+            ],
+            "cardinality": 1024,
+            "children": 1
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: p._ID",
+              "Properties :"
+            ],
+            "cardinality": 250,
+            "children": 0
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: f._ID",
+              "Properties :f.title"
+            ],
+            "cardinality": 60,
+            "children": 0
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: q._ID",
+              "Properties :q.firstName"
+            ],
+            "cardinality": 250,
+            "children": 0
+          }
+        ]
+      },
+      {
+        "name": "intersect",
+        "query": "MATCH (f:Forum)-[:hasMember]->(p:Person), (f)-[:forumHasTag]->(t:Tag), (p)-[:hasInterest]->(t) RETURN COUNT(*);",
+        "operators": [
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "AGGREGATE",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 6,
+            "children": 1
+          },
+          {
+            "operator": "INTERSECT",
+            "details": [],
+            "cardinality": 6,
+            "children": 3
+          },
+          {
+            "operator": "FLATTEN",
+            "details": [],
+            "cardinality": 66,
+            "children": 1
+          },
+          {
+            "operator": "ACCUMULATE",
+            "details": [],
+            "cardinality": 66,
+            "children": 1
+          },
+          {
+            "operator": "SEMI_MASKER",
+            "details": [],
+            "cardinality": 66,
+            "children": 1
+          },
+          {
+            "operator": "SEMI_MASKER",
+            "details": [],
+            "cardinality": 66,
+            "children": 1
+          },
+          {
+            "operator": "EXTEND",
+            "details": [
+              "(f)-[]->(t)"
+            ],
+            "cardinality": 66,
+            "children": 1
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: t._ID",
+              "Properties :"
+            ],
+            "cardinality": 120,
+            "children": 0
+          },
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 1024,
+            "children": 1
+          },
+          {
+            "operator": "EXTEND",
+            "details": [
+              "(f)-[]->(p)"
+            ],
+            "cardinality": 1024,
+            "children": 1
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: f._ID",
+              "Properties :"
+            ],
+            "cardinality": 60,
+            "children": 0
+          },
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 344,
+            "children": 1
+          },
+          {
+            "operator": "EXTEND",
+            "details": [
+              "(p)-[]->(t)"
+            ],
+            "cardinality": 344,
+            "children": 1
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: t._ID",
+              "Properties :"
+            ],
+            "cardinality": 120,
+            "children": 0
+          }
+        ]
+      },
+      {
+        "name": "range-int64-greater-equal",
+        "query": "MATCH (p:Post) WHERE p.length >= 1500 RETURN p.language;",
+        "operators": [
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 149,
+            "children": 1
+          },
+          {
+            "operator": "FILTER",
+            "details": [
+              "GREATER_THAN_EQUALS(p.length)"
+            ],
+            "cardinality": 149,
+            "children": 1
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: p._ID",
+              "Properties :p.language",
+              "p.length"
+            ],
+            "cardinality": 300,
+            "children": 0
+          }
+        ]
+      },
+      {
+        "name": "range-int64-less",
+        "query": "MATCH (c:Comment) WHERE c.length < 50 RETURN c.browserUsed;",
+        "operators": [
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 10,
+            "children": 1
+          },
+          {
+            "operator": "FILTER",
+            "details": [
+              "LESS_THAN(c.length)"
+            ],
+            "cardinality": 10,
+            "children": 1
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: c._ID",
+              "Properties :c.browserUsed",
+              "c.length"
+            ],
+            "cardinality": 400,
+            "children": 0
+          }
+        ]
+      },
+      {
+        "name": "range-int64-less-equal",
+        "query": "MATCH (p:Post) WHERE p.length <= 200 RETURN p.language;",
+        "operators": [
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 20,
+            "children": 1
+          },
+          {
+            "operator": "FILTER",
+            "details": [
+              "LESS_THAN_EQUALS(p.length)"
+            ],
+            "cardinality": 20,
+            "children": 1
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: p._ID",
+              "Properties :p.language",
+              "p.length"
+            ],
+            "cardinality": 300,
+            "children": 0
+          }
+        ]
+      },
+      {
+        "name": "range-literal-left",
+        "query": "MATCH (c:Comment) WHERE 100 < c.length RETURN c.browserUsed;",
+        "operators": [
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 379,
+            "children": 1
+          },
+          {
+            "operator": "FILTER",
+            "details": [
+              "LESS_THAN(100)"
+            ],
+            "cardinality": 379,
+            "children": 1
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: c._ID",
+              "Properties :c.browserUsed",
+              "c.length"
+            ],
+            "cardinality": 400,
+            "children": 0
+          }
+        ]
+      },
+      {
+        "name": "range-literal-left-greater-equal",
+        "query": "MATCH (p:Post) WHERE 1500 >= p.length RETURN p.language;",
+        "operators": [
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 150,
+            "children": 1
+          },
+          {
+            "operator": "FILTER",
+            "details": [
+              "GREATER_THAN_EQUALS(1500)"
+            ],
+            "cardinality": 150,
+            "children": 1
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: p._ID",
+              "Properties :p.language",
+              "p.length"
+            ],
+            "cardinality": 300,
+            "children": 0
+          }
+        ]
+      },
+      {
+        "name": "range-out-of-range",
+        "query": "MATCH (c:Comment) WHERE c.length > 1000000 RETURN c.browserUsed;",
+        "operators": [
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "FILTER",
+            "details": [
+              "GREATER_THAN(c.length)"
+            ],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: c._ID",
+              "Properties :c.browserUsed",
+              "c.length"
+            ],
+            "cardinality": 400,
+            "children": 0
+          }
+        ]
+      },
+      {
+        "name": "range-covering",
+        "query": "MATCH (c:Comment) WHERE c.length >= 0 RETURN c.browserUsed;",
+        "operators": [
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 400,
+            "children": 1
+          },
+          {
+            "operator": "FILTER",
+            "details": [
+              "GREATER_THAN_EQUALS(c.length)"
+            ],
+            "cardinality": 400,
+            "children": 1
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: c._ID",
+              "Properties :c.browserUsed",
+              "c.length"
+            ],
+            "cardinality": 400,
+            "children": 0
+          }
+        ]
+      },
+      {
+        "name": "range-date-greater",
+        "query": "MATCH (p:Person) WHERE p.birthday > DATE(\"1990-01-01\") RETURN p.firstName;",
+        "operators": [
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 78,
+            "children": 1
+          },
+          {
+            "operator": "FILTER",
+            "details": [
+              "GREATER_THAN(p.birthday)"
+            ],
+            "cardinality": 78,
+            "children": 1
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: p._ID",
+              "Properties :p.firstName",
+              "p.birthday"
+            ],
+            "cardinality": 250,
+            "children": 0
+          }
+        ]
+      },
+      {
+        "name": "range-date-less-equal",
+        "query": "MATCH (p:Person) WHERE p.birthday <= DATE(\"1970-06-15\") RETURN p.firstName;",
+        "operators": [
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 59,
+            "children": 1
+          },
+          {
+            "operator": "FILTER",
+            "details": [
+              "LESS_THAN_EQUALS(p.birthday)"
+            ],
+            "cardinality": 59,
+            "children": 1
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: p._ID",
+              "Properties :p.firstName",
+              "p.birthday"
+            ],
+            "cardinality": 250,
+            "children": 0
+          }
+        ]
+      },
+      {
+        "name": "range-date-literal-left",
+        "query": "MATCH (p:Person) WHERE DATE(\"1980-01-01\") < p.birthday RETURN p.firstName;",
+        "operators": [
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 135,
+            "children": 1
+          },
+          {
+            "operator": "FILTER",
+            "details": [
+              "LESS_THAN(TO_DATE(1980-01-01)",
+              "p.birthday)"
+            ],
+            "cardinality": 135,
+            "children": 1
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: p._ID",
+              "Properties :p.firstName",
+              "p.birthday"
+            ],
+            "cardinality": 250,
+            "children": 0
+          }
+        ]
+      },
+      {
+        "name": "range-two-sided",
+        "query": "MATCH (c:Comment) WHERE c.length >= 10 AND c.length < 500 RETURN c.browserUsed;",
+        "operators": [
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 99,
+            "children": 1
+          },
+          {
+            "operator": "FILTER",
+            "details": [
+              "GREATER_THAN_EQUALS(c.length)"
+            ],
+            "cardinality": 99,
+            "children": 1
+          },
+          {
+            "operator": "FILTER",
+            "details": [
+              "LESS_THAN(c.length)"
+            ],
+            "cardinality": 100,
+            "children": 1
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: c._ID",
+              "Properties :c.browserUsed",
+              "c.length"
+            ],
+            "cardinality": 400,
+            "children": 0
+          }
+        ]
+      },
+      {
+        "name": "range-primary-key",
+        "query": "MATCH (p:Person) WHERE p.ID > 1000100 RETURN p.firstName;",
+        "operators": [
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 149,
+            "children": 1
+          },
+          {
+            "operator": "FILTER",
+            "details": [
+              "GREATER_THAN(p.ID)"
+            ],
+            "cardinality": 149,
+            "children": 1
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: p._ID",
+              "Properties :p.firstName",
+              "p.ID"
+            ],
+            "cardinality": 250,
+            "children": 0
+          }
+        ]
+      },
+      {
+        "name": "range-under-join",
+        "query": "MATCH (c:Comment)-[:commentHasCreator]->(p:Person) WHERE c.length > 1000 RETURN p.firstName;",
+        "operators": [
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 198,
+            "children": 1
+          },
+          {
+            "operator": "QUERY_PRIMARY_KEY_LOOKUP",
+            "details": [],
+            "cardinality": 198,
+            "children": 1
+          },
+          {
+            "operator": "FLATTEN",
+            "details": [],
+            "cardinality": 198,
+            "children": 1
+          },
+          {
+            "operator": "EXTEND",
+            "details": [
+              "(c)-[]->(p)"
+            ],
+            "cardinality": 198,
+            "children": 1
+          },
+          {
+            "operator": "FILTER",
+            "details": [
+              "GREATER_THAN(c.length)"
+            ],
+            "cardinality": 198,
+            "children": 1
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: c._ID",
+              "Properties :c.length"
+            ],
+            "cardinality": 400,
+            "children": 0
+          }
+        ]
+      },
+      {
+        "name": "lookup-one-extend",
+        "query": "MATCH (c:Comment)-[:commentHasCreator]->(p:Person) WHERE c.ID = 2000005 RETURN p.firstName, p.lastName;",
+        "operators": [
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "QUERY_PRIMARY_KEY_LOOKUP",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "FLATTEN",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "EXTEND",
+            "details": [
+              "(c)-[]->(p)"
+            ],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: c._ID",
+              "Properties :c.ID"
+            ],
+            "cardinality": 1,
+            "children": 0
+          }
+        ]
+      },
+      {
+        "name": "lookup-two-extends",
+        "query": "MATCH (c:Comment)-[:commentHasCreator]->(p:Person)-[:personIsLocatedIn]->(pl:Place) WHERE c.ID = 2000005 RETURN pl.name;",
+        "operators": [
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "QUERY_PRIMARY_KEY_LOOKUP",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "FLATTEN",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "EXTEND",
+            "details": [
+              "(p)-[]->(pl)"
+            ],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "EXTEND",
+            "details": [
+              "(c)-[]->(p)"
+            ],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: c._ID",
+              "Properties :c.ID"
+            ],
+            "cardinality": 1,
+            "children": 0
+          }
+        ]
+      },
+      {
+        "name": "lookup-moderator",
+        "query": "MATCH (f:Forum)-[:hasModerator]->(p:Person) WHERE f.ID = 4000003 RETURN p.firstName;",
+        "operators": [
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "QUERY_PRIMARY_KEY_LOOKUP",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "FLATTEN",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "EXTEND",
+            "details": [
+              "(f)-[]->(p)"
+            ],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: f._ID",
+              "Properties :f.ID"
+            ],
+            "cardinality": 1,
+            "children": 0
+          }
+        ]
+      },
+      {
+        "name": "lookup-skewed-extend",
+        "query": "MATCH (p:Person)-[:knows]->(q:Person) WHERE p.ID = 1000007 RETURN q.firstName;",
+        "operators": [
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 2,
+            "children": 1
+          },
+          {
+            "operator": "QUERY_PRIMARY_KEY_LOOKUP",
+            "details": [],
+            "cardinality": 2,
+            "children": 1
+          },
+          {
+            "operator": "FLATTEN",
+            "details": [],
+            "cardinality": 2,
+            "children": 1
+          },
+          {
+            "operator": "EXTEND",
+            "details": [
+              "(p)-[]->(q)"
+            ],
+            "cardinality": 2,
+            "children": 1
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: p._ID",
+              "Properties :p.ID"
+            ],
+            "cardinality": 1,
+            "children": 0
+          }
+        ]
+      },
+      {
+        "name": "lookup-no-properties",
+        "query": "MATCH (c:Comment)-[:commentHasCreator]->(p:Person) WHERE c.ID = 2000005 RETURN COUNT(*);",
+        "operators": [
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "AGGREGATE",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "EXTEND",
+            "details": [
+              "(c)-[]->(p)"
+            ],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: c._ID",
+              "Properties :c.ID"
+            ],
+            "cardinality": 1,
+            "children": 0
+          }
+        ]
+      }
+    ],
+    "benchmarkPlans": [
+      {
+        "name": "q01",
+        "queryFile": "benchmark/harness/workload/queries/q01.cypher",
+        "operators": [
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "QUERY_PRIMARY_KEY_LOOKUP",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "HASH_JOIN",
+            "details": [],
+            "cardinality": 1,
+            "children": 2
+          },
+          {
+            "operator": "EXTEND",
+            "details": [
+              "(p)-[]->(pl)"
+            ],
+            "cardinality": 2,
+            "children": 1
+          },
+          {
+            "operator": "EXTEND",
+            "details": [
+              "(p)-[]->(t)"
+            ],
+            "cardinality": 2,
+            "children": 1
+          },
+          {
+            "operator": "FILTER",
+            "details": [
+              "EQUALS(t.name)"
+            ],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: t._ID",
+              "Properties :t.name"
+            ],
+            "cardinality": 120,
+            "children": 0
+          },
+          {
+            "operator": "SEMI_MASKER",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "FILTER",
+            "details": [
+              "EQUALS(pl.name)"
+            ],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: pl._ID",
+              "Properties :pl.name"
+            ],
+            "cardinality": 50,
+            "children": 0
+          }
+        ]
+      },
+      {
+        "name": "q02",
+        "queryFile": "benchmark/harness/workload/queries/q02.cypher",
+        "operators": [
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "HASH_JOIN",
+            "details": [],
+            "cardinality": 1,
+            "children": 2
+          },
+          {
+            "operator": "FLATTEN",
+            "details": [],
+            "cardinality": 30,
+            "children": 1
+          },
+          {
+            "operator": "FILTER",
+            "details": [
+              "CONTAINS(post.content)"
+            ],
+            "cardinality": 30,
+            "children": 1
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: post._ID",
+              "Properties :post.ID",
+              "post.content"
+            ],
+            "cardinality": 300,
+            "children": 0
+          },
+          {
+            "operator": "SEMI_MASKER",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "EXTEND",
+            "details": [
+              "(post)-[]->(p)"
+            ],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "FILTER",
+            "details": [
+              "EQUALS(p.lastName)"
+            ],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "FILTER",
+            "details": [
+              "EQUALS(p.firstName)"
+            ],
+            "cardinality": 2,
+            "children": 1
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: p._ID",
+              "Properties :p.lastName",
+              "p.firstName"
+            ],
+            "cardinality": 250,
+            "children": 0
+          }
+        ]
+      },
+      {
+        "name": "q03",
+        "queryFile": "benchmark/harness/workload/queries/q03.cypher",
+        "operators": [
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "QUERY_PRIMARY_KEY_LOOKUP",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "QUERY_PRIMARY_KEY_LOOKUP",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "FLATTEN",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "EXTEND",
+            "details": [
+              "(person)-[]->(org)"
+            ],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "EXTEND",
+            "details": [
+              "(post)-[]->(person)"
+            ],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: post._ID",
+              "Properties :post.ID"
+            ],
+            "cardinality": 1,
+            "children": 0
+          }
+        ]
+      },
+      {
+        "name": "q04",
+        "queryFile": "benchmark/harness/workload/queries/q04.cypher",
+        "operators": [
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "HASH_JOIN",
+            "details": [],
+            "cardinality": 1,
+            "children": 2
+          },
+          {
+            "operator": "FLATTEN",
+            "details": [],
+            "cardinality": 379,
+            "children": 1
+          },
+          {
+            "operator": "FILTER",
+            "details": [
+              "GREATER_THAN(c.length)"
+            ],
+            "cardinality": 379,
+            "children": 1
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: c._ID",
+              "Properties :c.ID",
+              "c.length"
+            ],
+            "cardinality": 400,
+            "children": 0
+          },
+          {
+            "operator": "SEMI_MASKER",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "EXTEND",
+            "details": [
+              "(c)-[]->(p)"
+            ],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "FILTER",
+            "details": [
+              "EQUALS(p.lastName)"
+            ],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "FILTER",
+            "details": [
+              "EQUALS(p.firstName)"
+            ],
+            "cardinality": 2,
+            "children": 1
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: p._ID",
+              "Properties :p.lastName",
+              "p.firstName"
+            ],
+            "cardinality": 250,
+            "children": 0
+          }
+        ]
+      },
+      {
+        "name": "q05",
+        "queryFile": "benchmark/harness/workload/queries/q05.cypher",
+        "operators": [
+          {
+            "operator": "LIMIT",
+            "details": [],
+            "cardinality": 10,
+            "children": 1
+          },
+          {
+            "operator": "MULTIPLICITY_REDUCER",
+            "details": [],
+            "cardinality": 10,
+            "children": 1
+          },
+          {
+            "operator": "DISTINCT",
+            "details": [],
+            "cardinality": 10,
+            "children": 1
+          },
+          {
+            "operator": "FLATTEN",
+            "details": [],
+            "cardinality": 10,
+            "children": 1
+          },
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 10,
+            "children": 1
+          },
+          {
+            "operator": "HASH_JOIN",
+            "details": [],
+            "cardinality": 10,
+            "children": 2
+          },
+          {
+            "operator": "EXTEND",
+            "details": [
+              "(f)-[]->(p)"
+            ],
+            "cardinality": 102,
+            "children": 1
+          },
+          {
+            "operator": "FILTER",
+            "details": [
+              "CONTAINS(f.title)"
+            ],
+            "cardinality": 6,
+            "children": 1
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: f._ID",
+              "Properties :f.title"
+            ],
+            "cardinality": 60,
+            "children": 0
+          },
+          {
+            "operator": "SEMI_MASKER",
+            "details": [],
+            "cardinality": 25,
+            "children": 1
+          },
+          {
+            "operator": "FILTER",
+            "details": [
+              "CONTAINS(p.lastName)"
+            ],
+            "cardinality": 25,
+            "children": 1
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: p._ID",
+              "Properties :p.firstName",
+              "p.lastName"
+            ],
+            "cardinality": 250,
+            "children": 0
+          }
+        ]
+      },
+      {
+        "name": "q06",
+        "queryFile": "benchmark/harness/workload/queries/q06.cypher",
+        "operators": [
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "HASH_JOIN",
+            "details": [],
+            "cardinality": 1,
+            "children": 2
+          },
+          {
+            "operator": "FLATTEN",
+            "details": [],
+            "cardinality": 25,
+            "children": 1
+          },
+          {
+            "operator": "FILTER",
+            "details": [
+              "CONTAINS(p.lastName)"
+            ],
+            "cardinality": 25,
+            "children": 1
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: p._ID",
+              "Properties :p.ID",
+              "p.lastName"
+            ],
+            "cardinality": 250,
+            "children": 0
+          },
+          {
+            "operator": "SEMI_MASKER",
+            "details": [],
+            "cardinality": 3,
+            "children": 1
+          },
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 3,
+            "children": 1
+          },
+          {
+            "operator": "EXTEND",
+            "details": [
+              "(p)-[]->(o)"
+            ],
+            "cardinality": 3,
+            "children": 1
+          },
+          {
+            "operator": "FILTER",
+            "details": [
+              "EQUALS(o.name)"
+            ],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: o._ID",
+              "Properties :o.name"
+            ],
+            "cardinality": 50,
+            "children": 0
+          }
+        ]
+      },
+      {
+        "name": "q07",
+        "queryFile": "benchmark/harness/workload/queries/q07.cypher",
+        "operators": [
+          {
+            "operator": "DISTINCT",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "HASH_JOIN",
+            "details": [],
+            "cardinality": 1,
+            "children": 2
+          },
+          {
+            "operator": "QUERY_PRIMARY_KEY_LOOKUP",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "FLATTEN",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "EXTEND",
+            "details": [
+              "(c)-[]->(place)"
+            ],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "EXTEND",
+            "details": [
+              "(c)-[]->(p)"
+            ],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: p._ID",
+              "Properties :p.ID"
+            ],
+            "cardinality": 1,
+            "children": 0
+          },
+          {
+            "operator": "SEMI_MASKER",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "EXTEND",
+            "details": [
+              "(c)-[]->(post)"
+            ],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "EXTEND",
+            "details": [
+              "(post)-[]->(t)"
+            ],
+            "cardinality": 2,
+            "children": 1
+          },
+          {
+            "operator": "FILTER",
+            "details": [
+              "EQUALS(t.name)"
+            ],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: t._ID",
+              "Properties :t.name"
+            ],
+            "cardinality": 120,
+            "children": 0
+          }
+        ]
+      },
+      {
+        "name": "q08",
+        "queryFile": "benchmark/harness/workload/queries/q08.cypher",
+        "operators": [
+          {
+            "operator": "DISTINCT",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "HASH_JOIN",
+            "details": [],
+            "cardinality": 1,
+            "children": 2
+          },
+          {
+            "operator": "FLATTEN",
+            "details": [],
+            "cardinality": 78,
+            "children": 1
+          },
+          {
+            "operator": "FILTER",
+            "details": [
+              "GREATER_THAN(p.birthday)"
+            ],
+            "cardinality": 78,
+            "children": 1
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: p._ID",
+              "Properties :p.ID",
+              "p.birthday"
+            ],
+            "cardinality": 250,
+            "children": 0
+          },
+          {
+            "operator": "SEMI_MASKER",
+            "details": [],
+            "cardinality": 6,
+            "children": 1
+          },
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 6,
+            "children": 1
+          },
+          {
+            "operator": "EXTEND",
+            "details": [
+              "(f)-[]->(p)"
+            ],
+            "cardinality": 6,
+            "children": 1
+          },
+          {
+            "operator": "FILTER",
+            "details": [
+              "CONTAINS(f.title)"
+            ],
+            "cardinality": 6,
+            "children": 1
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: f._ID",
+              "Properties :f.title"
+            ],
+            "cardinality": 60,
+            "children": 0
+          }
+        ]
+      },
+      {
+        "name": "q09",
+        "queryFile": "benchmark/harness/workload/queries/q09.cypher",
+        "operators": [
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "HASH_JOIN",
+            "details": [],
+            "cardinality": 1,
+            "children": 2
+          },
+          {
+            "operator": "EXTEND",
+            "details": [
+              "(p)-[]->(p2)"
+            ],
+            "cardinality": 4,
+            "children": 1
+          },
+          {
+            "operator": "EXTEND",
+            "details": [
+              "(p2)-[]->(o)"
+            ],
+            "cardinality": 2,
+            "children": 1
+          },
+          {
+            "operator": "EXTEND",
+            "details": [
+              "(o)-[]->(l)"
+            ],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "FILTER",
+            "details": [
+              "EQUALS(l.name)"
+            ],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: l._ID",
+              "Properties :l.name"
+            ],
+            "cardinality": 50,
+            "children": 0
+          },
+          {
+            "operator": "SEMI_MASKER",
+            "details": [],
+            "cardinality": 2,
+            "children": 1
+          },
+          {
+            "operator": "FILTER",
+            "details": [
+              "EQUALS(p.lastName)"
+            ],
+            "cardinality": 2,
+            "children": 1
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: p._ID",
+              "Properties :p.firstName",
+              "p.lastName",
+              "p.ID"
+            ],
+            "cardinality": 250,
+            "children": 0
+          }
+        ]
+      },
+      {
+        "name": "q10",
+        "queryFile": "benchmark/harness/workload/queries/q10.cypher",
+        "operators": [
+          {
+            "operator": "DISTINCT",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "HASH_JOIN",
+            "details": [],
+            "cardinality": 1,
+            "children": 2
+          },
+          {
+            "operator": "FLATTEN",
+            "details": [],
+            "cardinality": 250,
+            "children": 1
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: p._ID",
+              "Properties :p.ID"
+            ],
+            "cardinality": 250,
+            "children": 0
+          },
+          {
+            "operator": "SEMI_MASKER",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "EXTEND",
+            "details": [
+              "(c)-[]->(p)"
+            ],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "EXTEND",
+            "details": [
+              "(c)-[]->(post)"
+            ],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "EXTEND",
+            "details": [
+              "(post)-[]->(t)"
+            ],
+            "cardinality": 2,
+            "children": 1
+          },
+          {
+            "operator": "FILTER",
+            "details": [
+              "EQUALS(t.name)"
+            ],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: t._ID",
+              "Properties :t.name"
+            ],
+            "cardinality": 120,
+            "children": 0
+          }
+        ]
+      },
+      {
+        "name": "q11",
+        "queryFile": "benchmark/harness/workload/queries/q11.cypher",
+        "operators": [
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 15,
+            "children": 1
+          },
+          {
+            "operator": "ORDER_BY",
+            "details": [],
+            "cardinality": 15,
+            "children": 1
+          },
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 15,
+            "children": 1
+          },
+          {
+            "operator": "AGGREGATE",
+            "details": [],
+            "cardinality": 15,
+            "children": 1
+          },
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 15,
+            "children": 1
+          },
+          {
+            "operator": "EXTEND",
+            "details": [
+              "(p)-[]->(o)"
+            ],
+            "cardinality": 15,
+            "children": 1
+          },
+          {
+            "operator": "FILTER",
+            "details": [
+              "NOT_EQUALS(o.type)"
+            ],
+            "cardinality": 5,
+            "children": 1
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: o._ID",
+              "Properties :o.name",
+              "o.type"
+            ],
+            "cardinality": 50,
+            "children": 0
+          }
+        ]
+      },
+      {
+        "name": "q12",
+        "queryFile": "benchmark/harness/workload/queries/q12.cypher",
+        "operators": [
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "AGGREGATE",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "HASH_JOIN",
+            "details": [],
+            "cardinality": 1,
+            "children": 2
+          },
+          {
+            "operator": "FLATTEN",
+            "details": [],
+            "cardinality": 40,
+            "children": 1
+          },
+          {
+            "operator": "FILTER",
+            "details": [
+              "IS_NOT_NULL(c.content)"
+            ],
+            "cardinality": 40,
+            "children": 1
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: c._ID",
+              "Properties :c.content"
+            ],
+            "cardinality": 400,
+            "children": 0
+          },
+          {
+            "operator": "SEMI_MASKER",
+            "details": [],
+            "cardinality": 8,
+            "children": 1
+          },
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 8,
+            "children": 1
+          },
+          {
+            "operator": "EXTEND",
+            "details": [
+              "(c)-[]->(p)"
+            ],
+            "cardinality": 8,
+            "children": 1
+          },
+          {
+            "operator": "EXTEND",
+            "details": [
+              "(p)-[]->(l)"
+            ],
+            "cardinality": 5,
+            "children": 1
+          },
+          {
+            "operator": "FILTER",
+            "details": [
+              "EQUALS(l.name)"
+            ],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: l._ID",
+              "Properties :l.name"
+            ],
+            "cardinality": 50,
+            "children": 0
+          }
+        ]
+      },
+      {
+        "name": "q13",
+        "queryFile": "benchmark/harness/workload/queries/q13.cypher",
+        "operators": [
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "AGGREGATE",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "EXTEND",
+            "details": [
+              "(p2)-[]->(c)"
+            ],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "EXTEND",
+            "details": [
+              "(c)-[]->(p)"
+            ],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "FILTER",
+            "details": [
+              "EQUALS(p.lastName)"
+            ],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "FILTER",
+            "details": [
+              "EQUALS(p.firstName)"
+            ],
+            "cardinality": 2,
+            "children": 1
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: p._ID",
+              "Properties :p.lastName",
+              "p.firstName"
+            ],
+            "cardinality": 250,
+            "children": 0
+          }
+        ]
+      },
+      {
+        "name": "q14",
+        "queryFile": "benchmark/harness/workload/queries/q14.cypher",
+        "operators": [
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "AGGREGATE",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 2,
+            "children": 1
+          },
+          {
+            "operator": "EXTEND",
+            "details": [
+              "(f)-[]->()"
+            ],
+            "cardinality": 2,
+            "children": 1
+          },
+          {
+            "operator": "EXTEND",
+            "details": [
+              "()-[]->()"
+            ],
+            "cardinality": 4,
+            "children": 1
+          },
+          {
+            "operator": "FILTER",
+            "details": [
+              "EQUALS(.name)"
+            ],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: ._ID",
+              "Properties :.name"
+            ],
+            "cardinality": 25,
+            "children": 0
+          }
+        ]
+      },
+      {
+        "name": "q15",
+        "queryFile": "benchmark/harness/workload/queries/q15.cypher",
+        "operators": [
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "AGGREGATE",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "EXTEND",
+            "details": [
+              "(f)-[]->(p)"
+            ],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "EXTEND",
+            "details": [
+              "(p)-[]->(o)"
+            ],
+            "cardinality": 3,
+            "children": 1
+          },
+          {
+            "operator": "FILTER",
+            "details": [
+              "EQUALS(o.name)"
+            ],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: o._ID",
+              "Properties :o.name"
+            ],
+            "cardinality": 50,
+            "children": 0
+          }
+        ]
+      },
+      {
+        "name": "q16",
+        "queryFile": "benchmark/harness/workload/queries/q16.cypher",
+        "operators": [
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "AGGREGATE",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "HASH_JOIN",
+            "details": [],
+            "cardinality": 1,
+            "children": 2
+          },
+          {
+            "operator": "FLATTEN",
+            "details": [],
+            "cardinality": 30,
+            "children": 1
+          },
+          {
+            "operator": "FILTER",
+            "details": [
+              "CONTAINS(post.content)"
+            ],
+            "cardinality": 30,
+            "children": 1
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: post._ID",
+              "Properties :post.content"
+            ],
+            "cardinality": 300,
+            "children": 0
+          },
+          {
+            "operator": "SEMI_MASKER",
+            "details": [],
+            "cardinality": 6,
+            "children": 1
+          },
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 6,
+            "children": 1
+          },
+          {
+            "operator": "EXTEND",
+            "details": [
+              "(post)-[]->(p)"
+            ],
+            "cardinality": 6,
+            "children": 1
+          },
+          {
+            "operator": "EXTEND",
+            "details": [
+              "(p)-[]->(l)"
+            ],
+            "cardinality": 5,
+            "children": 1
+          },
+          {
+            "operator": "FILTER",
+            "details": [
+              "EQUALS(l.name)"
+            ],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: l._ID",
+              "Properties :l.name"
+            ],
+            "cardinality": 50,
+            "children": 0
+          }
+        ]
+      },
+      {
+        "name": "q17",
+        "queryFile": "benchmark/harness/workload/queries/q17.cypher",
+        "operators": [
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 2,
+            "children": 1
+          },
+          {
+            "operator": "ORDER_BY",
+            "details": [],
+            "cardinality": 2,
+            "children": 1
+          },
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 2,
+            "children": 1
+          },
+          {
+            "operator": "AGGREGATE",
+            "details": [],
+            "cardinality": 2,
+            "children": 1
+          },
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 2,
+            "children": 1
+          },
+          {
+            "operator": "QUERY_PRIMARY_KEY_LOOKUP",
+            "details": [],
+            "cardinality": 2,
+            "children": 1
+          },
+          {
+            "operator": "FLATTEN",
+            "details": [],
+            "cardinality": 2,
+            "children": 1
+          },
+          {
+            "operator": "EXTEND",
+            "details": [
+              "(p)-[]->(t)"
+            ],
+            "cardinality": 2,
+            "children": 1
+          },
+          {
+            "operator": "EXTEND",
+            "details": [
+              "(p)-[]->(o)"
+            ],
+            "cardinality": 2,
+            "children": 1
+          },
+          {
+            "operator": "FILTER",
+            "details": [
+              "EQUALS(o.name)"
+            ],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: o._ID",
+              "Properties :o.name"
+            ],
+            "cardinality": 50,
+            "children": 0
+          }
+        ]
+      },
+      {
+        "name": "q18",
+        "queryFile": "benchmark/harness/workload/queries/q18.cypher",
+        "operators": [
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "AGGREGATE",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "HASH_JOIN",
+            "details": [],
+            "cardinality": 1,
+            "children": 2
+          },
+          {
+            "operator": "FLATTEN",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "FILTER",
+            "details": [
+              "EQUALS(o.name)"
+            ],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: o._ID",
+              "Properties :o.name"
+            ],
+            "cardinality": 50,
+            "children": 0
+          },
+          {
+            "operator": "SEMI_MASKER",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "EXTEND",
+            "details": [
+              "(p)-[]->(o)"
+            ],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "EXTEND",
+            "details": [
+              "(p)-[]->(t)"
+            ],
+            "cardinality": 2,
+            "children": 1
+          },
+          {
+            "operator": "FILTER",
+            "details": [
+              "EQUALS(t.name)"
+            ],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: t._ID",
+              "Properties :t.name"
+            ],
+            "cardinality": 120,
+            "children": 0
+          }
+        ]
+      },
+      {
+        "name": "q19",
+        "queryFile": "benchmark/harness/workload/queries/q19.cypher",
+        "operators": [
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 24,
+            "children": 1
+          },
+          {
+            "operator": "ORDER_BY",
+            "details": [],
+            "cardinality": 24,
+            "children": 1
+          },
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 24,
+            "children": 1
+          },
+          {
+            "operator": "AGGREGATE",
+            "details": [],
+            "cardinality": 24,
+            "children": 1
+          },
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 24,
+            "children": 1
+          },
+          {
+            "operator": "HASH_JOIN",
+            "details": [],
+            "cardinality": 24,
+            "children": 2
+          },
+          {
+            "operator": "FLATTEN",
+            "details": [],
+            "cardinality": 50,
+            "children": 1
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: l._ID",
+              "Properties :l.name"
+            ],
+            "cardinality": 50,
+            "children": 0
+          },
+          {
+            "operator": "SEMI_MASKER",
+            "details": [],
+            "cardinality": 24,
+            "children": 1
+          },
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 24,
+            "children": 1
+          },
+          {
+            "operator": "EXTEND",
+            "details": [
+              "(c)-[]->(l)"
+            ],
+            "cardinality": 24,
+            "children": 1
+          },
+          {
+            "operator": "EXTEND",
+            "details": [
+              "(c)-[]->(t)"
+            ],
+            "cardinality": 24,
+            "children": 1
+          },
+          {
+            "operator": "FILTER",
+            "details": [
+              "CONTAINS(t.name)"
+            ],
+            "cardinality": 12,
+            "children": 1
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: t._ID",
+              "Properties :t.name"
+            ],
+            "cardinality": 120,
+            "children": 0
+          }
+        ]
+      },
+      {
+        "name": "q20",
+        "queryFile": "benchmark/harness/workload/queries/q20.cypher",
+        "operators": [
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "AGGREGATE",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 19,
+            "children": 1
+          },
+          {
+            "operator": "FILTER",
+            "details": [
+              "GREATER_THAN(c.length)"
+            ],
+            "cardinality": 19,
+            "children": 1
+          },
+          {
+            "operator": "FILTER",
+            "details": [
+              "CONTAINS(c.content)"
+            ],
+            "cardinality": 40,
+            "children": 1
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: c._ID",
+              "Properties :c.length",
+              "c.content"
+            ],
+            "cardinality": 400,
+            "children": 0
+          }
+        ]
+      },
+      {
+        "name": "q21",
+        "queryFile": "benchmark/harness/workload/queries/q21.cypher",
+        "operators": [
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "AGGREGATE",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "HASH_JOIN",
+            "details": [],
+            "cardinality": 1,
+            "children": 2
+          },
+          {
+            "operator": "EXTEND",
+            "details": [
+              "(p2)-[]->(p)"
+            ],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: p._ID",
+              "Properties :p.ID"
+            ],
+            "cardinality": 1,
+            "children": 0
+          },
+          {
+            "operator": "SEMI_MASKER",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "FILTER",
+            "details": [
+              "EQUALS(p2.lastName)"
+            ],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "FILTER",
+            "details": [
+              "EQUALS(p2.firstName)"
+            ],
+            "cardinality": 2,
+            "children": 1
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: p2._ID",
+              "Properties :p2.lastName",
+              "p2.firstName"
+            ],
+            "cardinality": 250,
+            "children": 0
+          }
+        ]
+      },
+      {
+        "name": "q22",
+        "queryFile": "benchmark/harness/workload/queries/q22.cypher",
+        "operators": [
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "AGGREGATE",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 2,
+            "children": 1
+          },
+          {
+            "operator": "EXTEND",
+            "details": [
+              "(c)-[]->(post)"
+            ],
+            "cardinality": 2,
+            "children": 1
+          },
+          {
+            "operator": "EXTEND",
+            "details": [
+              "(c)-[]->(p)"
+            ],
+            "cardinality": 4,
+            "children": 1
+          },
+          {
+            "operator": "EXTEND",
+            "details": [
+              "(p)-[]->(o)"
+            ],
+            "cardinality": 3,
+            "children": 1
+          },
+          {
+            "operator": "FILTER",
+            "details": [
+              "EQUALS(o.name)"
+            ],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: o._ID",
+              "Properties :o.name"
+            ],
+            "cardinality": 50,
+            "children": 0
+          }
+        ]
+      },
+      {
+        "name": "q23",
+        "queryFile": "benchmark/harness/workload/queries/q23.cypher",
+        "operators": [
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "AGGREGATE",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "HASH_JOIN",
+            "details": [],
+            "cardinality": 1,
+            "children": 2
+          },
+          {
+            "operator": "FLATTEN",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "EXTEND",
+            "details": [
+              "(f)-[]->(t)"
+            ],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "FILTER",
+            "details": [
+              "EQUALS(t.name)"
+            ],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: t._ID",
+              "Properties :t.name"
+            ],
+            "cardinality": 120,
+            "children": 0
+          },
+          {
+            "operator": "SEMI_MASKER",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "EXTEND",
+            "details": [
+              "(f)-[]->(p)"
+            ],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "FILTER",
+            "details": [
+              "EQUALS(p.lastName)"
+            ],
+            "cardinality": 2,
+            "children": 1
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: p._ID",
+              "Properties :p.lastName"
+            ],
+            "cardinality": 250,
+            "children": 0
+          }
+        ]
+      },
+      {
+        "name": "q24",
+        "queryFile": "benchmark/harness/workload/queries/q24.cypher",
+        "operators": [
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "AGGREGATE",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "HASH_JOIN",
+            "details": [],
+            "cardinality": 1,
+            "children": 2
+          },
+          {
+            "operator": "EXTEND",
+            "details": [
+              "(p)-[]->(l)"
+            ],
+            "cardinality": 2,
+            "children": 1
+          },
+          {
+            "operator": "EXTEND",
+            "details": [
+              "(p)-[]->(t)"
+            ],
+            "cardinality": 2,
+            "children": 1
+          },
+          {
+            "operator": "FILTER",
+            "details": [
+              "EQUALS(t.name)"
+            ],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: t._ID",
+              "Properties :t.name"
+            ],
+            "cardinality": 120,
+            "children": 0
+          },
+          {
+            "operator": "SEMI_MASKER",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "FILTER",
+            "details": [
+              "EQUALS(l.name)"
+            ],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: l._ID",
+              "Properties :l.name"
+            ],
+            "cardinality": 50,
+            "children": 0
+          }
+        ]
+      },
+      {
+        "name": "q25",
+        "queryFile": "benchmark/harness/workload/queries/q25.cypher",
+        "operators": [
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "AGGREGATE",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "HASH_JOIN",
+            "details": [],
+            "cardinality": 1,
+            "children": 2
+          },
+          {
+            "operator": "FLATTEN",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "FILTER",
+            "details": [
+              "EQUALS(o.name)"
+            ],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: o._ID",
+              "Properties :o.name"
+            ],
+            "cardinality": 50,
+            "children": 0
+          },
+          {
+            "operator": "SEMI_MASKER",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "EXTEND",
+            "details": [
+              "(p2)-[]->(o)"
+            ],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "EXTEND",
+            "details": [
+              "(amit)-[]->(p2)"
+            ],
+            "cardinality": 2,
+            "children": 1
+          },
+          {
+            "operator": "FILTER",
+            "details": [
+              "EQUALS(amit.lastName)"
+            ],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "FILTER",
+            "details": [
+              "EQUALS(amit.firstName)"
+            ],
+            "cardinality": 2,
+            "children": 1
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: amit._ID",
+              "Properties :amit.lastName",
+              "amit.firstName"
+            ],
+            "cardinality": 250,
+            "children": 0
+          }
+        ]
+      },
+      {
+        "name": "q26",
+        "queryFile": "benchmark/harness/workload/queries/q26.cypher",
+        "operators": [
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "AGGREGATE",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "HASH_JOIN",
+            "details": [],
+            "cardinality": 1,
+            "children": 2
+          },
+          {
+            "operator": "FLATTEN",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "FILTER",
+            "details": [
+              "EQUALS(t.name)"
+            ],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: t._ID",
+              "Properties :t.name"
+            ],
+            "cardinality": 120,
+            "children": 0
+          },
+          {
+            "operator": "SEMI_MASKER",
+            "details": [],
+            "cardinality": 4,
+            "children": 1
+          },
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 4,
+            "children": 1
+          },
+          {
+            "operator": "EXTEND",
+            "details": [
+              "(f)-[]->(t)"
+            ],
+            "cardinality": 4,
+            "children": 1
+          },
+          {
+            "operator": "EXTEND",
+            "details": [
+              "(f)-[]->(p)"
+            ],
+            "cardinality": 4,
+            "children": 1
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: p._ID",
+              "Properties :p.ID"
+            ],
+            "cardinality": 1,
+            "children": 0
+          }
+        ]
+      },
+      {
+        "name": "q27",
+        "queryFile": "benchmark/harness/workload/queries/q27.cypher",
+        "operators": [
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "AGGREGATE",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "HASH_JOIN",
+            "details": [],
+            "cardinality": 1,
+            "children": 2
+          },
+          {
+            "operator": "EXTEND",
+            "details": [
+              "(p)-[]->(l)"
+            ],
+            "cardinality": 2,
+            "children": 1
+          },
+          {
+            "operator": "EXTEND",
+            "details": [
+              "(c)-[]->(p)"
+            ],
+            "cardinality": 2,
+            "children": 1
+          },
+          {
+            "operator": "EXTEND",
+            "details": [
+              "(c)-[]->(t)"
+            ],
+            "cardinality": 2,
+            "children": 1
+          },
+          {
+            "operator": "FILTER",
+            "details": [
+              "EQUALS(t.name)"
+            ],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: t._ID",
+              "Properties :t.name"
+            ],
+            "cardinality": 120,
+            "children": 0
+          },
+          {
+            "operator": "SEMI_MASKER",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "FILTER",
+            "details": [
+              "EQUALS(l.name)"
+            ],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: l._ID",
+              "Properties :l.name"
+            ],
+            "cardinality": 50,
+            "children": 0
+          }
+        ]
+      },
+      {
+        "name": "q28",
+        "queryFile": "benchmark/harness/workload/queries/q28.cypher",
+        "operators": [
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "AGGREGATE",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "HASH_JOIN",
+            "details": [],
+            "cardinality": 1,
+            "children": 2
+          },
+          {
+            "operator": "EXTEND",
+            "details": [
+              "(t)-[]->(tc)"
+            ],
+            "cardinality": 6,
+            "children": 1
+          },
+          {
+            "operator": "EXTEND",
+            "details": [
+              "(p)-[]->(t)"
+            ],
+            "cardinality": 6,
+            "children": 1
+          },
+          {
+            "operator": "EXTEND",
+            "details": [
+              "(p)-[]->(l)"
+            ],
+            "cardinality": 5,
+            "children": 1
+          },
+          {
+            "operator": "FILTER",
+            "details": [
+              "EQUALS(l.name)"
+            ],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: l._ID",
+              "Properties :l.name"
+            ],
+            "cardinality": 50,
+            "children": 0
+          },
+          {
+            "operator": "SEMI_MASKER",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "FILTER",
+            "details": [
+              "EQUALS(tc.name)"
+            ],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: tc._ID",
+              "Properties :tc.name"
+            ],
+            "cardinality": 25,
+            "children": 0
+          }
+        ]
+      },
+      {
+        "name": "q29",
+        "queryFile": "benchmark/harness/workload/queries/q29.cypher",
+        "operators": [
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "AGGREGATE",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "HASH_JOIN",
+            "details": [],
+            "cardinality": 1,
+            "children": 2
+          },
+          {
+            "operator": "FLATTEN",
+            "details": [],
+            "cardinality": 30,
+            "children": 1
+          },
+          {
+            "operator": "FILTER",
+            "details": [
+              "CONTAINS(post.browserUsed)"
+            ],
+            "cardinality": 30,
+            "children": 1
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: post._ID",
+              "Properties :post.browserUsed"
+            ],
+            "cardinality": 300,
+            "children": 0
+          },
+          {
+            "operator": "SEMI_MASKER",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "EXTEND",
+            "details": [
+              "(post)-[]->(p)"
+            ],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "FILTER",
+            "details": [
+              "EQUALS(p.lastName)"
+            ],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "FILTER",
+            "details": [
+              "EQUALS(p.firstName)"
+            ],
+            "cardinality": 2,
+            "children": 1
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: p._ID",
+              "Properties :p.lastName",
+              "p.firstName"
+            ],
+            "cardinality": 250,
+            "children": 0
+          }
+        ]
+      },
+      {
+        "name": "q30",
+        "queryFile": "benchmark/harness/workload/queries/q30.cypher",
+        "operators": [
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "AGGREGATE",
+            "details": [],
+            "cardinality": 1,
+            "children": 1
+          },
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 30,
+            "children": 1
+          },
+          {
+            "operator": "INTERSECT",
+            "details": [],
+            "cardinality": 30,
+            "children": 3
+          },
+          {
+            "operator": "FLATTEN",
+            "details": [],
+            "cardinality": 300,
+            "children": 1
+          },
+          {
+            "operator": "ACCUMULATE",
+            "details": [],
+            "cardinality": 300,
+            "children": 1
+          },
+          {
+            "operator": "SEMI_MASKER",
+            "details": [],
+            "cardinality": 300,
+            "children": 1
+          },
+          {
+            "operator": "SEMI_MASKER",
+            "details": [],
+            "cardinality": 300,
+            "children": 1
+          },
+          {
+            "operator": "EXTEND",
+            "details": [
+              "(post)-[]->(creator)"
+            ],
+            "cardinality": 300,
+            "children": 1
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: post._ID",
+              "Properties :"
+            ],
+            "cardinality": 300,
+            "children": 0
+          },
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 400,
+            "children": 1
+          },
+          {
+            "operator": "EXTEND",
+            "details": [
+              "(c)-[]->(creator)"
+            ],
+            "cardinality": 400,
+            "children": 1
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: creator._ID",
+              "Properties :"
+            ],
+            "cardinality": 250,
+            "children": 0
+          },
+          {
+            "operator": "PROJECTION",
+            "details": [],
+            "cardinality": 298,
+            "children": 1
+          },
+          {
+            "operator": "EXTEND",
+            "details": [
+              "(c)-[]->(post)"
+            ],
+            "cardinality": 298,
+            "children": 1
+          },
+          {
+            "operator": "SCAN_NODE_TABLE",
+            "details": [
+              "Tables: post._ID",
+              "Properties :"
+            ],
+            "cardinality": 300,
+            "children": 0
+          }
+        ]
+      }
+    ]
+  },
+  "nativeFacts": [
+    {
+      "fact": "pass 1 strips factorization",
+      "path": "src/optimizer/optimizer.cpp",
+      "line": 307,
+      "text": "removeFactorizationRewriter.rewrite(plan);"
+    },
+    {
+      "fact": "pass 2 unnests correlated subqueries",
+      "path": "src/optimizer/optimizer.cpp",
+      "line": 310,
+      "text": "correlatedSubqueryUnnestSolver.solve(plan->getLastOperator().get());"
+    },
+    {
+      "fact": "pass 3 removes unnecessary joins",
+      "path": "src/optimizer/optimizer.cpp",
+      "line": 313,
+      "text": "removeUnnecessaryJoinOptimizer.rewrite(plan);"
+    },
+    {
+      "fact": "pass 4 deduplicates unwinds",
+      "path": "src/optimizer/optimizer.cpp",
+      "line": 318,
+      "text": "unwindDedupOptimizer.rewrite(plan);"
+    },
+    {
+      "fact": "pass 5 rewrites relationship counts (first run)",
+      "path": "src/optimizer/optimizer.cpp",
+      "line": 323,
+      "text": "countRelTableOptimizer.rewrite(plan);"
+    },
+    {
+      "fact": "pass 6 pushes foreign joins down",
+      "path": "src/optimizer/optimizer.cpp",
+      "line": 328,
+      "text": "foreignJoinPushDownOptimizer.rewrite(plan);"
+    },
+    {
+      "fact": "pass 7 folds booleans",
+      "path": "src/optimizer/optimizer.cpp",
+      "line": 333,
+      "text": "boolFoldingOptimizer.rewrite(plan);"
+    },
+    {
+      "fact": "pass 8 pushes group-key predicates down",
+      "path": "src/optimizer/optimizer.cpp",
+      "line": 339,
+      "text": "groupKeyPredicatePushDownOptimizer.rewrite(plan);"
+    },
+    {
+      "fact": "pass 9 pushes filters down",
+      "path": "src/optimizer/optimizer.cpp",
+      "line": 342,
+      "text": "filterPushDownOptimizer.rewrite(plan);"
+    },
+    {
+      "fact": "pass 10 pushes projections down",
+      "path": "src/optimizer/optimizer.cpp",
+      "line": 346,
+      "text": "projectionPushDownOptimizer.rewrite(plan);"
+    },
+    {
+      "fact": "pass 11 pushes order-by down",
+      "path": "src/optimizer/optimizer.cpp",
+      "line": 349,
+      "text": "orderByPushDownOptimizer.rewrite(plan);"
+    },
+    {
+      "fact": "pass 12 pushes limits down",
+      "path": "src/optimizer/optimizer.cpp",
+      "line": 352,
+      "text": "limitPushDownOptimizer.rewrite(plan);"
+    },
+    {
+      "fact": "pass 13 SIP only with semi masks enabled",
+      "path": "src/optimizer/optimizer.cpp",
+      "line": 354,
+      "text": "if (context->getClientConfig()->enableSemiMask) {"
+    },
+    {
+      "fact": "pass 13 places hash-join SIP",
+      "path": "src/optimizer/optimizer.cpp",
+      "line": 357,
+      "text": "hashJoinSIPOptimizer.rewrite(plan);"
+    },
+    {
+      "fact": "pass 14 folds top-k",
+      "path": "src/optimizer/optimizer.cpp",
+      "line": 361,
+      "text": "topKOptimizer.rewrite(plan);"
+    },
+    {
+      "fact": "pass 15 rewrites relationship counts (second run, degree top-k)",
+      "path": "src/optimizer/optimizer.cpp",
+      "line": 364,
+      "text": "countRelTableOptimizer.rewrite(plan);"
+    },
+    {
+      "fact": "pass 16 resolves aggregate key dependencies",
+      "path": "src/optimizer/optimizer.cpp",
+      "line": 367,
+      "text": "aggKeyDependencyOptimizer.rewrite(plan);"
+    },
+    {
+      "fact": "pass 17 removes unnecessary distincts on the unfactorized plan",
+      "path": "src/optimizer/optimizer.cpp",
+      "line": 373,
+      "text": "removeUnnecessaryDistinctOptimizer.rewrite(plan);"
+    },
+    {
+      "fact": "pass 18 reconstructs factorization",
+      "path": "src/optimizer/optimizer.cpp",
+      "line": 376,
+      "text": "factorizationRewriter.rewrite(plan);"
+    },
+    {
+      "fact": "pass 19 removes unnecessary order-bys",
+      "path": "src/optimizer/optimizer.cpp",
+      "line": 382,
+      "text": "removeUnnecessaryOrderByOptimizer.rewrite(plan);"
+    },
+    {
+      "fact": "pass 20 updates cardinalities for EXPLAIN LOGICAL only",
+      "path": "src/optimizer/optimizer.cpp",
+      "line": 391,
+      "text": "cardinalityUpdater.rewrite(plan);"
+    },
+    {
+      "fact": "semi masks are enabled by default",
+      "path": "src/include/main/client_config.h",
+      "line": 85,
+      "text": "bool enableSemiMask = ClientConfigDefault::ENABLE_SEMI_MASK;"
+    },
+    {
+      "fact": "packed path extend is disabled by default",
+      "path": "src/include/main/client_config.h",
+      "line": 62,
+      "text": "static constexpr bool ENABLE_PACKED_PATH_EXTEND = false;"
+    },
+    {
+      "fact": "non-equality selectivity",
+      "path": "src/include/common/constants.h",
+      "line": 171,
+      "text": "static constexpr double NON_EQUALITY_PREDICATE_SELECTIVITY = 0.1;"
+    },
+    {
+      "fact": "equality selectivity",
+      "path": "src/include/common/constants.h",
+      "line": 172,
+      "text": "static constexpr double EQUALITY_PREDICATE_SELECTIVITY = 0.01;"
+    },
+    {
+      "fact": "hash-join build penalty",
+      "path": "src/include/common/constants.h",
+      "line": 173,
+      "text": "static constexpr uint64_t BUILD_PENALTY = 2;"
+    },
+    {
+      "fact": "SIP ratio",
+      "path": "src/include/common/constants.h",
+      "line": 176,
+      "text": "static constexpr uint64_t SIP_RATIO = 5;"
+    },
+    {
+      "fact": "lookup-join outer cardinality limit",
+      "path": "src/include/common/constants.h",
+      "line": 183,
+      "text": "static constexpr uint64_t LOOKUP_JOIN_MAX_OUTER_CARDINALITY = 1024;"
+    },
+    {
+      "fact": "lookup-join outer extend-depth limit",
+      "path": "src/include/common/constants.h",
+      "line": 189,
+      "text": "static constexpr uint32_t LOOKUP_JOIN_MAX_OUTER_EXTEND_DEPTH = 2;"
+    },
+    {
+      "fact": "probe-to-build extension-target threshold",
+      "path": "src/optimizer/acc_hash_join_optimizer.cpp",
+      "line": 322,
+      "text": "static constexpr cardinality_t MIN_EXTEND_OUTPUT_FOR_PROBE_TO_BUILD_SIP = 10000;"
+    },
+    {
+      "fact": "cardinality_t is an unsigned 64-bit integer",
+      "path": "src/include/common/types/types.h",
+      "line": 93,
+      "text": "using cardinality_t = uint64_t;"
+    },
+    {
+      "fact": "operators start with cardinality 1",
+      "path": "src/include/planner/operator/logical_operator.h",
+      "line": 100,
+      "text": ": operatorType{operatorType}, cardinality{1} {}"
+    },
+    {
+      "fact": "extend cost: child cost + child cardinality + output",
+      "path": "src/planner/join_order/cost_model.cpp",
+      "line": 16,
+      "text": "return childPlan.getCost() + childPlan.getCardinality() + estimatedOutputCardinality;"
+    },
+    {
+      "fact": "hash-join cost adds the probe cardinality",
+      "path": "src/planner/join_order/cost_model.cpp",
+      "line": 34,
+      "text": "cost += probe.getCardinality();"
+    },
+    {
+      "fact": "hash-join cost adds the output cardinality",
+      "path": "src/planner/join_order/cost_model.cpp",
+      "line": 35,
+      "text": "cost += estimatedOutputCardinality;"
+    },
+    {
+      "fact": "hash-join cost adds the build penalty times the flat key cardinality",
+      "path": "src/planner/join_order/cost_model.cpp",
+      "line": 36,
+      "text": "cost += PlannerKnobs::BUILD_PENALTY *"
+    },
+    {
+      "fact": "intersect cost adds the probe cardinality",
+      "path": "src/planner/join_order/cost_model.cpp",
+      "line": 61,
+      "text": "cost += probePlan.getCardinality();"
+    },
+    {
+      "fact": "intersect cost adds every build cost",
+      "path": "src/planner/join_order/cost_model.cpp",
+      "line": 64,
+      "text": "cost += buildPlan.getCost();"
+    },
+    {
+      "fact": "lookup-join cost is the outer cost plus the number of probes",
+      "path": "src/planner/join_order/cost_model.cpp",
+      "line": 52,
+      "text": "return outerPlan.getCost() + numProbes;"
+    },
+    {
+      "fact": "cross-product cost is probe plus build cardinality without child costs",
+      "path": "src/planner/plan/append_cross_product.cpp",
+      "line": 38,
+      "text": "resultPlan.setCost(probePlan.getCardinality() + buildPlan.getCardinality());"
+    },
+    {
+      "fact": "flat key cardinality multiplies unflat key-group multipliers",
+      "path": "src/planner/join_order/join_order_util.cpp",
+      "line": 18,
+      "text": "cardinality *= schema->getGroup(groupPos)->getMultiplier();"
+    },
+    {
+      "fact": "estimates are at least one",
+      "path": "src/planner/join_order/cardinality_estimator.cpp",
+      "line": 31,
+      "text": "return x == 0 ? 1 : x;"
+    },
+    {
+      "fact": "node domain sums table cardinalities",
+      "path": "src/planner/join_order/cardinality_estimator.cpp",
+      "line": 108,
+      "text": "numNodes += stats.storageStats->getTableCard();"
+    },
+    {
+      "fact": "non-range primary-key scan estimates one row",
+      "path": "src/planner/join_order/cardinality_estimator.cpp",
+      "line": 171,
+      "text": "return primaryKeyScanInfo.isRange ?"
+    },
+    {
+      "fact": "plain scan estimates the node domain",
+      "path": "src/planner/join_order/cardinality_estimator.cpp",
+      "line": 178,
+      "text": "return atLeastOne(getNodeIDDom(scan.getNodeID()->getUniqueName()));"
+    },
+    {
+      "fact": "keyless aggregate estimates one row",
+      "path": "src/planner/join_order/cardinality_estimator.cpp",
+      "line": 183,
+      "text": "if (op.getKeys().empty()) {"
+    },
+    {
+      "fact": "aggregate estimate stops at the input cardinality",
+      "path": "src/planner/join_order/cardinality_estimator.cpp",
+      "line": 197,
+      "text": "if (domainProduct >= childCard) {"
+    },
+    {
+      "fact": "aggregate estimate is the key-domain product",
+      "path": "src/planner/join_order/cardinality_estimator.cpp",
+      "line": 201,
+      "text": "return atLeastOne(static_cast<cardinality_t>(std::min(domainProduct, childCard)));"
+    },
+    {
+      "fact": "group-key domains multiply over LIST_CREATION keys (unreachable: no list creation binds)",
+      "path": "src/planner/join_order/cardinality_estimator.cpp",
+      "line": 495,
+      "text": "function::ListCreationFunction::name) {"
+    },
+    {
+      "fact": "extension multiply truncates rate times cardinality",
+      "path": "src/planner/join_order/cardinality_estimator.cpp",
+      "line": 205,
+      "text": "return atLeastOne(extensionRate * card);"
+    },
+    {
+      "fact": "node-ID hash join divides by the key-domain product",
+      "path": "src/planner/join_order/cardinality_estimator.cpp",
+      "line": 220,
+      "text": "JoinOrderUtil::getJoinKeysFlatCardinality(joinKeys, buildOp) /"
+    },
+    {
+      "fact": "intersect formula 1: probe times non-equality selectivity",
+      "path": "src/planner/join_order/cardinality_estimator.cpp",
+      "line": 251,
+      "text": "probeOp.getCardinality() * PlannerKnobs::NON_EQUALITY_PREDICATE_SELECTIVITY;"
+    },
+    {
+      "fact": "intersect formula 2 uses integer division",
+      "path": "src/planner/join_order/cardinality_estimator.cpp",
+      "line": 261,
+      "text": "auto estCardinality2 = numerator / atLeastOne(denominator);"
+    },
+    {
+      "fact": "intersect takes the smaller formula",
+      "path": "src/planner/join_order/cardinality_estimator.cpp",
+      "line": 263,
+      "text": "return atLeastOne(std::min<uint64_t>(estCardinality1, estCardinality2));"
+    },
+    {
+      "fact": "cross product multiplies cardinalities",
+      "path": "src/planner/join_order/cardinality_estimator.cpp",
+      "line": 244,
+      "text": "return atLeastOne(probeOp.getCardinality() * buildOp.getCardinality());"
+    },
+    {
+      "fact": "flatten multiplies by the group multiplier",
+      "path": "src/planner/join_order/cardinality_estimator.cpp",
+      "line": 269,
+      "text": "return atLeastOne(childOp.getCardinality() * group->cardinalityMultiplier);"
+    },
+    {
+      "fact": "a property is primary key only if it is on every table",
+      "path": "src/binder/expression/property_expression.cpp",
+      "line": 11,
+      "text": "if (!info.isPrimaryKey) {"
+    },
+    {
+      "fact": "distinct counts need a single-label property",
+      "path": "src/planner/join_order/cardinality_estimator.cpp",
+      "line": 289,
+      "text": "if (!isSingleLabelledProperty(propertyExpr)) {"
+    },
+    {
+      "fact": "a column without HyperLogLog reports zero distinct values, raised to one",
+      "path": "src/planner/join_order/cardinality_estimator.cpp",
+      "line": 305,
+      "text": "return atLeastOne(stats.getNumDistinctValues(columnID));"
+    },
+    {
+      "fact": "primary-key equality estimates one row",
+      "path": "src/planner/join_order/cardinality_estimator.cpp",
+      "line": 515,
+      "text": "if (isPrimaryKey(*predicate.getChild(0)) || isPrimaryKey(*predicate.getChild(1))) {"
+    },
+    {
+      "fact": "equality with a distinct count divides by it (integer division)",
+      "path": "src/planner/join_order/cardinality_estimator.cpp",
+      "line": 520,
+      "text": "return atLeastOne(childPlan.getCardinality() / numDistinctValues.value());"
+    },
+    {
+      "fact": "equality without a distinct count uses 0.01",
+      "path": "src/planner/join_order/cardinality_estimator.cpp",
+      "line": 523,
+      "text": "childPlan.getCardinality() * PlannerKnobs::EQUALITY_PREDICATE_SELECTIVITY);"
+    },
+    {
+      "fact": "ordered comparisons with a folded literal use the persisted column range",
+      "path": "src/planner/join_order/cardinality_estimator.cpp",
+      "line": 529,
+      "text": "if (const auto selectivity = getRangeSelectivity(context, predicate, tableStats)) {"
+    },
+    {
+      "fact": "range estimate truncates child cardinality times selectivity, raised to one",
+      "path": "src/planner/join_order/cardinality_estimator.cpp",
+      "line": 530,
+      "text": "return atLeastOne(childPlan.getCardinality() * *selectivity);"
+    },
+    {
+      "fact": "range selectivity covers only >, >=, <, <=",
+      "path": "src/planner/join_order/cardinality_estimator.cpp",
+      "line": 415,
+      "text": "if (op != ExpressionType::GREATER_THAN && op != ExpressionType::GREATER_THAN_EQUALS &&"
+    },
+    {
+      "fact": "a literal on the left mirrors the comparison",
+      "path": "src/planner/join_order/cardinality_estimator.cpp",
+      "line": 428,
+      "text": "} else if (isSingleLabelledProperty(*rhs) && lhs->expressionType == ExpressionType::LITERAL) {"
+    },
+    {
+      "fact": "binder casts are stripped by function-name prefix",
+      "path": "src/planner/join_order/cardinality_estimator.cpp",
+      "line": 397,
+      "text": "if (std::string(name).rfind(\"CAST\", 0) != 0) {"
+    },
+    {
+      "fact": "INT64 literals widen to double",
+      "path": "src/planner/join_order/cardinality_estimator.cpp",
+      "line": 365,
+      "text": "return static_cast<double>(value.getValue<int64_t>());"
+    },
+    {
+      "fact": "DATE literals convert to days",
+      "path": "src/planner/join_order/cardinality_estimator.cpp",
+      "line": 379,
+      "text": "return value.getValue<date_t>().days;"
+    },
+    {
+      "fact": "a single-valued column decides the predicate",
+      "path": "src/planner/join_order/cardinality_estimator.cpp",
+      "line": 473,
+      "text": "selectivity = keeps ? 1.0 : 0.0;"
+    },
+    {
+      "fact": "greater-than forms take the fraction above the constant",
+      "path": "src/planner/join_order/cardinality_estimator.cpp",
+      "line": 476,
+      "text": "selectivity = (maxValue - c) / (maxValue - minValue);"
+    },
+    {
+      "fact": "less-than forms take the fraction below the constant",
+      "path": "src/planner/join_order/cardinality_estimator.cpp",
+      "line": 478,
+      "text": "selectivity = (c - minValue) / (maxValue - minValue);"
+    },
+    {
+      "fact": "range selectivity is clamped to [0, 1]",
+      "path": "src/planner/join_order/cardinality_estimator.cpp",
+      "line": 480,
+      "text": "return std::min(1.0, std::max(0.0, selectivity));"
+    },
+    {
+      "fact": "the range comes from the column statistics",
+      "path": "src/planner/join_order/cardinality_estimator.cpp",
+      "line": 342,
+      "text": "return tableStats.at(tableID).storageStats.value().getColumnMinMax(columnID);"
+    },
+    {
+      "fact": "any other predicate uses 0.1",
+      "path": "src/planner/join_order/cardinality_estimator.cpp",
+      "line": 533,
+      "text": "childPlan.getCardinality() * PlannerKnobs::NON_EQUALITY_PREDICATE_SELECTIVITY);"
+    },
+    {
+      "fact": "extension rate divides by every bound-table row",
+      "path": "src/planner/join_order/cardinality_estimator.cpp",
+      "line": 578,
+      "text": "numBoundNodes += tableStats.at(tableID).storageStats.value().getTableCard();"
+    },
+    {
+      "fact": "extension rate sums relationship rows per direction",
+      "path": "src/planner/join_order/cardinality_estimator.cpp",
+      "line": 593,
+      "text": "numRels += relStats.numRows;"
+    },
+    {
+      "fact": "extension rate is capped at one when every bound key is unique",
+      "path": "src/planner/join_order/cardinality_estimator.cpp",
+      "line": 596,
+      "text": "return sawRelStats && allBoundKeysUnique ? std::min<double>(rate, 1) : rate;"
+    },
+    {
+      "fact": "an undirected extension adds both directions",
+      "path": "src/planner/join_order/cardinality_estimator.cpp",
+      "line": 611,
+      "text": "boundNode.getTableIDs(), RelDataDirection::FWD) +"
+    },
+    {
+      "fact": "planner extend keeps its input cardinality",
+      "path": "src/planner/plan/append_extend.cpp",
+      "line": 105,
+      "text": "extend->setCardinality(plan.getLastOperator()->getCardinality());"
+    },
+    {
+      "fact": "planner extend sets the neighbour multiplier to the rate",
+      "path": "src/planner/plan/append_extend.cpp",
+      "line": 108,
+      "text": "group->setMultiplier(extensionRate);"
+    },
+    {
+      "fact": "planner extend costs the rate-multiplied output",
+      "path": "src/planner/plan/append_extend.cpp",
+      "line": 106,
+      "text": "plan.setCost(CostModel::computeExtendCost(plan, outputCardinality));"
+    },
+    {
+      "fact": "planner flatten estimates through the group multiplier",
+      "path": "src/planner/plan/append_flatten.cpp",
+      "line": 19,
+      "text": "cardinalityEstimator.estimateFlatten(plan.getLastOperatorRef(), groupPos));"
+    },
+    {
+      "fact": "planner filter estimate",
+      "path": "src/planner/plan/append_filter.cpp",
+      "line": 23,
+      "text": "cardinalityEstimator.estimateFilter(plan.getLastOperatorRef(), *predicate));"
+    },
+    {
+      "fact": "planner prohibits probe-to-build SIP above the SIP ratio",
+      "path": "src/planner/plan/append_join.cpp",
+      "line": 55,
+      "text": "if (probePlan.getCardinality() > buildPlan.getCardinality() * PlannerKnobs::SIP_RATIO) {"
+    },
+    {
+      "fact": "planner intersect ratio uses integer division",
+      "path": "src/planner/plan/append_join.cpp",
+      "line": 136,
+      "text": "auto ratio = probePlan.getCardinality() / buildPlans[i].getCardinality();"
+    },
+    {
+      "fact": "planner intersect checks the SIP ratio per build",
+      "path": "src/planner/plan/append_join.cpp",
+      "line": 137,
+      "text": "if (ratio > PlannerKnobs::SIP_RATIO) {"
+    },
+    {
+      "fact": "planner intersect prohibits only probe-to-build SIP above the SIP ratio",
+      "path": "src/planner/plan/append_join.cpp",
+      "line": 138,
+      "text": "intersect->getSIPInfoUnsafe().position = SemiMaskPosition::PROHIBIT_PROBE_TO_BUILD;"
+    },
+    {
+      "fact": "group multipliers default to one",
+      "path": "src/include/planner/operator/schema.h",
+      "line": 19,
+      "text": "FactorizationGroup() : flat{false}, singleState{false}, cardinalityMultiplier{1} {}"
+    },
+    {
+      "fact": "factorization recomputes every schema bottom-up",
+      "path": "src/optimizer/factorization_rewriter.cpp",
+      "line": 41,
+      "text": "op->computeFactorizedSchema();"
+    },
+    {
+      "fact": "a planned single-child operator copies its child's cardinality",
+      "path": "src/planner/operator/logical_operator.cpp",
+      "line": 167,
+      "text": "cardinality{cardinality.has_value() ? cardinality.value() : child->getCardinality()} {"
+    },
+    {
+      "fact": "a planned limit is a default single-child operator",
+      "path": "src/include/planner/operator/logical_limit.h",
+      "line": 14,
+      "text": ": LogicalOperator{type_, std::move(child)}, skipNum{std::move(skipNum)},"
+    },
+    {
+      "fact": "plan cost is a plan field the planner sets; no optimizer pass updates it",
+      "path": "src/include/planner/operator/logical_plan.h",
+      "line": 35,
+      "text": "void setCost(uint64_t cost_) { cost = cost_; }"
+    },
+    {
+      "fact": "final scan estimate",
+      "path": "src/optimizer/cardinality_updater.cpp",
+      "line": 78,
+      "text": "op->setCardinality(cardinalityEstimator.estimateScanNode(*op));"
+    },
+    {
+      "fact": "final extend estimate multiplies by the rate",
+      "path": "src/optimizer/cardinality_updater.cpp",
+      "line": 87,
+      "text": "cardinalityEstimator.multiply(extensionRate, op->getChild(0)->getCardinality()));"
+    },
+    {
+      "fact": "final single-child default keeps the child cardinality",
+      "path": "src/optimizer/cardinality_updater.cpp",
+      "line": 73,
+      "text": "op->setCardinality(op->getChild(0)->getCardinality());"
+    },
+    {
+      "fact": "final literal limit estimates the limit",
+      "path": "src/optimizer/cardinality_updater.cpp",
+      "line": 128,
+      "text": "limit.setCardinality(binder::ExpressionUtil::evaluateAsSkipLimit(*limit.getLimitNum()));"
+    },
+    {
+      "fact": "final aggregate estimate",
+      "path": "src/optimizer/cardinality_updater.cpp",
+      "line": 139,
+      "text": "aggregate.setCardinality(cardinalityEstimator.estimateAggregate(aggregate));"
+    },
+    {
+      "fact": "EXPLAIN LOGICAL prints one cardinality per operator",
+      "path": "src/main/plan_printer.cpp",
+      "line": 185,
+      "text": "std::vector<std::string>{\"Cardinality: \" + std::to_string(op->getCardinality())});"
+    },
+    {
+      "fact": "HyperLogLog precision",
+      "path": "src/include/storage/stats/hyperloglog.h",
+      "line": 16,
+      "text": "static constexpr common::cardinality_t P = 6;"
+    },
+    {
+      "fact": "HyperLogLog register count",
+      "path": "src/include/storage/stats/hyperloglog.h",
+      "line": 18,
+      "text": "static constexpr common::cardinality_t M = 1 << P;"
+    },
+    {
+      "fact": "HyperLogLog alpha",
+      "path": "src/include/storage/stats/hyperloglog.h",
+      "line": 19,
+      "text": "static constexpr double ALPHA = 0.721347520444481703680;"
+    },
+    {
+      "fact": "HyperLogLog registers are bytes",
+      "path": "src/include/storage/stats/hyperloglog.h",
+      "line": 51,
+      "text": "std::array<uint8_t, M> k;"
+    },
+    {
+      "fact": "HyperLogLog counts registers by value",
+      "path": "src/storage/stats/hyperloglog.cpp",
+      "line": 25,
+      "text": "c[k[i]]++;"
+    },
+    {
+      "fact": "HyperLogLog tau term",
+      "path": "src/storage/stats/hyperloglog.cpp",
+      "line": 64,
+      "text": "auto z = M * HLLTau((static_cast<double>(M) - c[Q]) / static_cast<double>(M));"
+    },
+    {
+      "fact": "HyperLogLog halves per register level",
+      "path": "src/storage/stats/hyperloglog.cpp",
+      "line": 68,
+      "text": "z *= 0.5;"
+    },
+    {
+      "fact": "HyperLogLog sigma term",
+      "path": "src/storage/stats/hyperloglog.cpp",
+      "line": 71,
+      "text": "z += M * HLLSigma(c[0] / static_cast<double>(M));"
+    },
+    {
+      "fact": "HyperLogLog rounds half away from zero",
+      "path": "src/storage/stats/hyperloglog.cpp",
+      "line": 73,
+      "text": "return llroundl(ALPHA * M * M / z);"
+    },
+    {
+      "fact": "nested columns have no HyperLogLog",
+      "path": "src/storage/stats/column_stats.cpp",
+      "line": 11,
+      "text": "if (!common::LogicalTypeUtils::isNested(dataType)) {"
+    },
+    {
+      "fact": "column ranges skip nulls",
+      "path": "src/storage/stats/column_stats.cpp",
+      "line": 21,
+      "text": "if (vector->isNull(selPos)) {"
+    },
+    {
+      "fact": "INT64 column values widen to double",
+      "path": "src/storage/stats/column_stats.cpp",
+      "line": 47,
+      "text": "track(static_cast<double>(vector->getValue<int64_t>(selVector[i])), selVector[i]);"
+    },
+    {
+      "fact": "DATE column values are tracked as days",
+      "path": "src/storage/stats/column_stats.cpp",
+      "line": 82,
+      "text": "track(vector->getValue<common::date_t>(selVector[i]).days, selVector[i]);"
+    },
+    {
+      "fact": "TIMESTAMP column values are tracked as microseconds",
+      "path": "src/storage/stats/column_stats.cpp",
+      "line": 91,
+      "text": "track(static_cast<double>(vector->getValue<common::timestamp_t>(selVector[i]).value),"
+    },
+    {
+      "fact": "column statistics persist a range flag after the HyperLogLog",
+      "path": "src/include/storage/stats/column_stats.h",
+      "line": 54,
+      "text": "serializer.serializeValue(minValue.has_value());"
+    },
+    {
+      "fact": "the persisted range is min then max",
+      "path": "src/include/storage/stats/column_stats.h",
+      "line": 58,
+      "text": "serializer.serializeValue(*maxValue);"
+    },
+    {
+      "fact": "missing HyperLogLog reports zero distinct values",
+      "path": "src/include/storage/stats/column_stats.h",
+      "line": 20,
+      "text": "common::cardinality_t getNumDistinctValues() const { return hll ? hll->count() : 0; }"
+    },
+    {
+      "fact": "table statistics are persisted with the node groups",
+      "path": "src/storage/table/node_group_collection.cpp",
+      "line": 267,
+      "text": "ser.writeDebuggingInfo(\"stats\");"
+    },
+    {
+      "fact": "relationship row count",
+      "path": "src/storage/stats/planner_stats.cpp",
+      "line": 25,
+      "text": "stats.numRows = relTable.getNumTotalRows(transaction);"
+    },
+    {
+      "fact": "degree statistics come from the visible degree summary",
+      "path": "src/storage/stats/planner_stats.cpp",
+      "line": 23,
+      "text": "const auto degrees = relTable.getDegreeSummary(transaction, direction);"
+    },
+    {
+      "fact": "active bound nodes are the nodes with degree",
+      "path": "src/storage/stats/planner_stats.cpp",
+      "line": 26,
+      "text": "stats.numActiveBoundNodes = degrees.numActiveBoundNodes;"
+    },
+    {
+      "fact": "maximum degree",
+      "path": "src/storage/table/rel_table.cpp",
+      "line": 1086,
+      "text": "summary.maxDegree = std::max(summary.maxDegree, degree);"
+    },
+    {
+      "fact": "average degree is total degree over active bound nodes",
+      "path": "src/storage/stats/planner_stats.cpp",
+      "line": 30,
+      "text": "static_cast<double>(degrees.totalDegree) / degrees.numActiveBoundNodes;"
+    },
+    {
+      "fact": "unique bound keys mean a maximum degree of one",
+      "path": "src/storage/stats/planner_stats.cpp",
+      "line": 31,
+      "text": "stats.boundKeysUnique = degrees.maxDegree <= 1;"
+    },
+    {
+      "fact": "degrees are read from the CSR length column",
+      "path": "src/storage/table/rel_table.cpp",
+      "line": 840,
+      "text": "*relTableData.getCSRLengthColumn(), numNodes);"
+    },
+    {
+      "fact": "deleted rows are taken off their node's degree",
+      "path": "src/storage/table/rel_table.cpp",
+      "line": 864,
+      "text": "degrees[node]--;"
+    },
+    {
+      "fact": "only positive degrees count",
+      "path": "src/storage/table/rel_table.cpp",
+      "line": 1059,
+      "text": "if (nodeGroupDegrees[i] > 0) {"
+    },
+    {
+      "fact": "STATS_INFO reports per-column distinct counts",
+      "path": "src/function/table/stats_info.cpp",
+      "line": 45,
+      "text": "output.getValueVectorMutable(i + 1).setValue(0, stats.getNumDistinctValues(i));"
+    },
+    {
+      "fact": "SIP skips prohibited joins",
+      "path": "src/optimizer/acc_hash_join_optimizer.cpp",
+      "line": 514,
+      "text": "if (hashJoin.getSIPInfo().position == SemiMaskPosition::PROHIBIT) {"
+    },
+    {
+      "fact": "SIP tries build-to-probe first",
+      "path": "src/optimizer/acc_hash_join_optimizer.cpp",
+      "line": 517,
+      "text": "if (tryBuildToProbeHJSIP(op)) { // Try build to probe SIP first."
+    },
+    {
+      "fact": "SIP probe-to-build respects the planner prohibition",
+      "path": "src/optimizer/acc_hash_join_optimizer.cpp",
+      "line": 520,
+      "text": "if (hashJoin.getSIPInfo().position == SemiMaskPosition::PROHIBIT_PROBE_TO_BUILD) {"
+    },
+    {
+      "fact": "build-to-probe needs a qualified or small build",
+      "path": "src/optimizer/acc_hash_join_optimizer.cpp",
+      "line": 484,
+      "text": "!isBuildSideQualified(op->getChild(1).get()) && !isBuildSmallRelativeToProbe(op)) {"
+    },
+    {
+      "fact": "a build with a filter or index scan qualifies",
+      "path": "src/optimizer/acc_hash_join_optimizer.cpp",
+      "line": 201,
+      "text": "if (!filterCollector.hasOperators() && !indexScanNodeCollector.hasOperators()) {"
+    },
+    {
+      "fact": "a small build has probe / SIP_RATIO above its cardinality",
+      "path": "src/optimizer/acc_hash_join_optimizer.cpp",
+      "line": 475,
+      "text": "return probeCard / PlannerKnobs::SIP_RATIO > buildCard;"
+    },
+    {
+      "fact": "probe-to-build needs a qualified probe",
+      "path": "src/optimizer/acc_hash_join_optimizer.cpp",
+      "line": 406,
+      "text": "if (!isProbeSideQualified(op->getChild(0).get())) {"
+    },
+    {
+      "fact": "an accumulated probe does not qualify",
+      "path": "src/optimizer/acc_hash_join_optimizer.cpp",
+      "line": 222,
+      "text": "if (probeRoot->getOperatorType() == LogicalOperatorType::ACCUMULATE) {"
+    },
+    {
+      "fact": "a probe with a rel scan or a node-scan root qualifies",
+      "path": "src/optimizer/acc_hash_join_optimizer.cpp",
+      "line": 231,
+      "text": "return subPlanContainsRelScan(probeRoot) ||"
+    },
+    {
+      "fact": "probe-to-build needs a smaller probe",
+      "path": "src/optimizer/acc_hash_join_optimizer.cpp",
+      "line": 416,
+      "text": "hashJoin.getChild(0)->getCardinality() >= hashJoin.getChild(1)->getCardinality()) {"
+    },
+    {
+      "fact": "index scans are never mask targets",
+      "path": "src/optimizer/acc_hash_join_optimizer.cpp",
+      "line": 245,
+      "text": "// Do not apply semi mask to index scan."
+    },
+    {
+      "fact": "extend targets carry the neighbour ID",
+      "path": "src/optimizer/acc_hash_join_optimizer.cpp",
+      "line": 298,
+      "text": "nodeID.getUniqueName() == extend.getNbrNode()->getInternalID()->getUniqueName()) {"
+    },
+    {
+      "fact": "probe-to-build drops small extension targets",
+      "path": "src/optimizer/acc_hash_join_optimizer.cpp",
+      "line": 354,
+      "text": "return op->getCardinality() < MIN_EXTEND_OUTPUT_FOR_PROBE_TO_BUILD_SIP;"
+    },
+    {
+      "fact": "an unprohibited intersect gets probe-to-build node-scan masks",
+      "path": "src/optimizer/acc_hash_join_optimizer.cpp",
+      "line": 608,
+      "text": "for (auto& op_ : getScanNodeCandidates(*nodeID, buildRoot.get())) {"
+    },
+    {
+      "fact": "over-ratio intersects get build-to-probe masks after every other SIP decision",
+      "path": "src/optimizer/acc_hash_join_optimizer.cpp",
+      "line": 185,
+      "text": "applyIntersectBuildToProbeSIP(plan->getLastOperator().get(), maskedScans);"
+    },
+    {
+      "fact": "intersect build-to-probe masks target probe-side scans of each build's key node",
+      "path": "src/optimizer/acc_hash_join_optimizer.cpp",
+      "line": 541,
+      "text": "auto candidates = getScanNodeCandidates(*keyNodeID, probeRoot);"
+    },
+    {
+      "fact": "intersect build-to-probe skips scans already masked",
+      "path": "src/optimizer/acc_hash_join_optimizer.cpp",
+      "line": 543,
+      "text": "[&](const LogicalOperator* op) { return maskedScans.contains(op); });"
+    },
+    {
+      "fact": "intersect build-to-probe appends a scan-node masker on the build",
+      "path": "src/optimizer/acc_hash_join_optimizer.cpp",
+      "line": 549,
+      "text": "intersect.setChild(i, appendSemiMasker(SemiMaskKeyType::NODE, SemiMaskTargetType::SCAN_NODE,"
+    },
+    {
+      "fact": "intersect build-to-probe sets ON_BUILD",
+      "path": "src/optimizer/acc_hash_join_optimizer.cpp",
+      "line": 557,
+      "text": "sipInfo.position = SemiMaskPosition::ON_BUILD;"
+    },
+    {
+      "fact": "intersect build-to-probe runs only for PROHIBIT_PROBE_TO_BUILD",
+      "path": "src/optimizer/acc_hash_join_optimizer.cpp",
+      "line": 582,
+      "text": "SemiMaskPosition::PROHIBIT_PROBE_TO_BUILD) {"
+    },
+    {
+      "fact": "lookup join is offered for a single join node beside the hash joins",
+      "path": "src/planner/plan/plan_join_order.cpp",
+      "line": 1176,
+      "text": "tryPlanLookupJoin(subgraph, leftPlan, rightPlan, joinNodes[0], predicates,"
+    },
+    {
+      "fact": "lookup join is offered flipped as well",
+      "path": "src/planner/plan/plan_join_order.cpp",
+      "line": 1178,
+      "text": "tryPlanLookupJoin(otherSubgraph, rightPlan, leftPlan, joinNodes[0], predicates,"
+    },
+    {
+      "fact": "lookup inner side is a bare single-table node scan",
+      "path": "src/planner/plan/plan_join_order.cpp",
+      "line": 905,
+      "text": "if (scan.getScanType() != LogicalScanNodeTableType::SCAN) {"
+    },
+    {
+      "fact": "lookup needs a single-table join node",
+      "path": "src/planner/plan/plan_join_order.cpp",
+      "line": 1057,
+      "text": "if (joinNode->getTableIDs().size() != 1) {"
+    },
+    {
+      "fact": "lookup factorized outer cardinality limit",
+      "path": "src/planner/plan/plan_join_order.cpp",
+      "line": 1068,
+      "text": "if (outerCard > PlannerKnobs::LOOKUP_JOIN_MAX_OUTER_CARDINALITY) {"
+    },
+    {
+      "fact": "lookup needs a primary-key index",
+      "path": "src/planner/plan/plan_join_order.cpp",
+      "line": 1079,
+      "text": "if (table == nullptr || table->tryGetPrimaryKeyIndex() == nullptr) {"
+    },
+    {
+      "fact": "lookup key is the join node's internal ID",
+      "path": "src/planner/plan/plan_join_order.cpp",
+      "line": 1082,
+      "text": "auto key = joinNode->getInternalID();"
+    },
+    {
+      "fact": "lookup probes once per flat outer row",
+      "path": "src/planner/plan/plan_join_order.cpp",
+      "line": 1087,
+      "text": "appendFlattens(plan.getSchema()->getGroupsPosInScope(), plan);"
+    },
+    {
+      "fact": "lookup flat outer row limit",
+      "path": "src/planner/plan/plan_join_order.cpp",
+      "line": 1091,
+      "text": "if (numProbes > PlannerKnobs::LOOKUP_JOIN_MAX_OUTER_CARDINALITY) {"
+    },
+    {
+      "fact": "lookup needs unfetched properties",
+      "path": "src/planner/plan/plan_join_order.cpp",
+      "line": 1109,
+      "text": "if (properties.empty()) {"
+    },
+    {
+      "fact": "lookup outer side trusts only listed operators",
+      "path": "src/planner/plan/plan_join_order.cpp",
+      "line": 1036,
+      "text": "case T::NODE_LABEL_FILTER:"
+    },
+    {
+      "fact": "lookup outer side trusts only inner hash joins",
+      "path": "src/planner/plan/plan_join_order.cpp",
+      "line": 1002,
+      "text": "if (op->constCast<LogicalHashJoin>().getJoinType() != common::JoinType::INNER) {"
+    },
+    {
+      "fact": "lookup outer extends need degree statistics",
+      "path": "src/planner/plan/plan_join_order.cpp",
+      "line": 963,
+      "text": "if (stats == nullptr || stats->maxDegree == 0) {"
+    },
+    {
+      "fact": "lookup extend uncertainty is max degree over average degree",
+      "path": "src/planner/plan/plan_join_order.cpp",
+      "line": 968,
+      "text": "static_cast<double>(stats->maxDegree) / std::max<double>(stats->avgDegree, 1.0));"
+    },
+    {
+      "fact": "lookup outer extend depth limit",
+      "path": "src/planner/plan/plan_join_order.cpp",
+      "line": 1134,
+      "text": "analysis.maxExtendDepth > PlannerKnobs::LOOKUP_JOIN_MAX_OUTER_EXTEND_DEPTH) {"
+    },
+    {
+      "fact": "lookup probes times uncertainty must stay below the inner cardinality",
+      "path": "src/planner/plan/plan_join_order.cpp",
+      "line": 1138,
+      "text": "if (!(discountedOuter < static_cast<double>(innerPlan.getCardinality()))) {"
+    },
+    {
+      "fact": "lookup cost must stay below the current maximum cost",
+      "path": "src/planner/plan/plan_join_order.cpp",
+      "line": 1143,
+      "text": "if (lookupCost >= maxCost) {"
+    },
+    {
+      "fact": "lookup cardinality is the number of probes",
+      "path": "src/planner/plan/plan_join_order.cpp",
+      "line": 1149,
+      "text": "lookup->setCardinality(numProbes);"
+    },
+    {
+      "fact": "filter pushdown visits filter, cross product, extend, and scan",
+      "path": "src/optimizer/filter_push_down_optimizer.cpp",
+      "line": 53,
+      "text": "case LogicalOperatorType::EXTEND: {"
+    },
+    {
+      "fact": "a literal false or null filter becomes an empty result",
+      "path": "src/optimizer/filter_push_down_optimizer.cpp",
+      "line": 86,
+      "text": "if (literalExpr.isNull() || !literalExpr.getValue().getValue<bool>()) {"
+    },
+    {
+      "fact": "extend attaches column predicates and stops the pushdown",
+      "path": "src/optimizer/filter_push_down_optimizer.cpp",
+      "line": 373,
+      "text": "extend.setPropertyPredicates(std::move(columnPredicates));"
+    },
+    {
+      "fact": "column predicates come from tryConvert",
+      "path": "src/optimizer/filter_push_down_optimizer.cpp",
+      "line": 170,
+      "text": "auto columnPredicate = ColumnPredicateUtil::tryConvert(column, *predicate);"
+    },
+    {
+      "fact": "PK lookup needs a single-table scan",
+      "path": "src/optimizer/filter_push_down_optimizer.cpp",
+      "line": 282,
+      "text": "primaryKeyEqualityComparison = predicateSet.popNodePKEqualityComparison(*nodeID);"
+    },
+    {
+      "fact": "PK lookup needs an index and a constant",
+      "path": "src/optimizer/filter_push_down_optimizer.cpp",
+      "line": 291,
+      "text": "} else if (table->tryGetPrimaryKeyIndex() != nullptr && isConstantExpression(rhs)) {"
+    },
+    {
+      "fact": "predicates order equalities first",
+      "path": "src/optimizer/filter_push_down_optimizer.cpp",
+      "line": 551,
+      "text": "result.insert(result.end(), equalityPredicates.begin(), equalityPredicates.end());"
+    },
+    {
+      "fact": "filters are re-applied by ascending estimate, first on ties",
+      "path": "src/optimizer/filter_push_down_optimizer.cpp",
+      "line": 411,
+      "text": "if (cardinality < bestCardinality) {"
+    },
+    {
+      "fact": "re-applied filters carry their estimate",
+      "path": "src/optimizer/filter_push_down_optimizer.cpp",
+      "line": 419,
+      "text": "root->setCardinality(bestCardinality);"
+    },
+    {
+      "fact": "projection pushdown prunes hash-join build payloads",
+      "path": "src/optimizer/projection_push_down_optimizer.cpp",
+      "line": 118,
+      "text": "auto expressionsBeforePruning = hashJoin.getExpressionsToMaterialize();"
+    },
+    {
+      "fact": "projection pushdown records whether an extend scans the neighbour ID",
+      "path": "src/optimizer/projection_push_down_optimizer.cpp",
+      "line": 83,
+      "text": "extend.setScanNbrID(propertiesInUse.contains(nbrNodeID));"
+    },
+    {
+      "fact": "limits pass only row-preserving operators",
+      "path": "src/optimizer/limit_push_down_optimizer.cpp",
+      "line": 28,
+      "text": "case LogicalOperatorType::MULTIPLICITY_REDUCER:"
+    },
+    {
+      "fact": "a distinct is capped at skip and limit",
+      "path": "src/optimizer/limit_push_down_optimizer.cpp",
+      "line": 87,
+      "text": "distinctOp.setLimitNum(limitNumber);"
+    },
+    {
+      "fact": "the distinct cap checks overflow",
+      "path": "src/optimizer/limit_push_down_optimizer.cpp",
+      "line": 83,
+      "text": "if (limitNumber == INVALID_LIMIT || skipNumber >= INVALID_LIMIT - limitNumber) {"
+    },
+    {
+      "fact": "distinct skip and limit default to unset",
+      "path": "src/include/planner/operator/logical_distinct.h",
+      "line": 16,
+      "text": "payloads{std::move(payloads)}, skipNum{UINT64_MAX}, limitNum{UINT64_MAX} {}"
+    },
+    {
+      "fact": "distinct prints keys only",
+      "path": "src/planner/operator/logical_distinct.cpp",
+      "line": 31,
+      "text": "return binder::ExpressionUtil::toString(getKeysAndPayloads());"
+    },
+    {
+      "fact": "top-k needs a limit",
+      "path": "src/optimizer/top_k_optimizer.cpp",
+      "line": 36,
+      "text": "return op; // only skip no limit. No need to rewrite"
+    },
+    {
+      "fact": "top-k folds the limit",
+      "path": "src/optimizer/top_k_optimizer.cpp",
+      "line": 54,
+      "text": "orderBy->setLimitNum(limit->getLimitNum());"
+    },
+    {
+      "fact": "count rewrite needs a non-distinct COUNT or COUNT_STAR",
+      "path": "src/optimizer/count_rel_table_optimizer.cpp",
+      "line": 880,
+      "text": "functionName != function::CountFunction::name) {"
+    },
+    {
+      "fact": "count rewrite rejects BOTH",
+      "path": "src/optimizer/count_rel_table_optimizer.cpp",
+      "line": 1081,
+      "text": "if (extend.getDirection() == ExtendDirection::BOTH) {"
+    },
+    {
+      "fact": "count rewrite needs one label",
+      "path": "src/optimizer/count_rel_table_optimizer.cpp",
+      "line": 1087,
+      "text": "if (rel->isMultiLabeled()) {"
+    },
+    {
+      "fact": "count rewrite needs a property-free scan",
+      "path": "src/optimizer/count_rel_table_optimizer.cpp",
+      "line": 1131,
+      "text": "if (!scanNode.getProperties().empty()) {"
+    },
+    {
+      "fact": "count rewrite needs the extend directly over the scan",
+      "path": "src/optimizer/count_rel_table_optimizer.cpp",
+      "line": 1125,
+      "text": "if (extendChild->getOperatorType() != LogicalOperatorType::SCAN_NODE_TABLE) {"
+    },
+    {
+      "fact": "COUNT_REL_TABLE replaces the aggregate",
+      "path": "src/optimizer/count_rel_table_optimizer.cpp",
+      "line": 1245,
+      "text": "auto countRelTable = std::make_shared<LogicalCountRelTable>(relGroupEntry,"
+    },
+    {
+      "fact": "COUNT_REL_TABLE prints its count expression",
+      "path": "src/include/planner/operator/scan/logical_count_rel_table.h",
+      "line": 56,
+      "text": "std::string getExpressionsForPrinting() const override { return countExpr->toString(); }"
+    },
+    {
+      "fact": "COUNT_REL_TABLE estimates one row",
+      "path": "src/include/planner/operator/scan/logical_count_rel_table.h",
+      "line": 50,
+      "text": "cardinality = 1; // Always returns exactly one row"
+    },
+    {
+      "fact": "COUNT_REL_TABLE output group is single-state",
+      "path": "src/planner/operator/scan/logical_count_rel_table.cpp",
+      "line": 13,
+      "text": "schema->setGroupAsSingleState(groupPos);"
+    },
+    {
+      "fact": "boolean folding replaces a false or null filter",
+      "path": "src/optimizer/bool_folding_optimizer.cpp",
+      "line": 309,
+      "text": "return std::make_shared<LogicalEmptyResult>(*op->getSchema());"
+    },
+    {
+      "fact": "native AND folding treats null as false",
+      "path": "src/optimizer/bool_folding_optimizer.cpp",
+      "line": 196,
+      "text": "return boolLiteral(false); // false \u2227 \u2026 \u2261 false"
+    },
+    {
+      "fact": "unnecessary join removal drops a property-free build scan",
+      "path": "src/optimizer/remove_unnecessary_join_optimizer.cpp",
+      "line": 131,
+      "text": "// Build side is trivial. Prune build side."
+    },
+    {
+      "fact": "unnecessary distinct removal runs before factorization",
+      "path": "src/optimizer/remove_unnecessary_distinct_optimizer.cpp",
+      "line": 34,
+      "text": "result->computeFlatSchema();"
+    },
+    {
+      "fact": "unnecessary distinct removal needs primary-key or ID keys",
+      "path": "src/optimizer/remove_unnecessary_distinct_optimizer.cpp",
+      "line": 72,
+      "text": "if (!property.isPrimaryKey() && !property.isInternalID()) {"
+    },
+    {
+      "fact": "unnecessary distinct removal needs a non-multiplying chain to a scan",
+      "path": "src/optimizer/remove_unnecessary_distinct_optimizer.cpp",
+      "line": 81,
+      "text": "return isChildMultiplicityOne(distinct.getChild(0));"
+    },
+    {
+      "fact": "unnecessary order-by removal needs a keyless aggregate",
+      "path": "src/optimizer/remove_unnecessary_order_by_optimizer.cpp",
+      "line": 56,
+      "text": "if (aggregate.hasKeys()) {"
+    },
+    {
+      "fact": "unnecessary order-by removal needs only COUNT(*) aggregates",
+      "path": "src/optimizer/remove_unnecessary_order_by_optimizer.cpp",
+      "line": 62,
+      "text": "if (!countsRowsOnly(aggregate)) {"
+    },
+    {
+      "fact": "unnecessary order-by removal stops at a filter",
+      "path": "src/optimizer/remove_unnecessary_order_by_optimizer.cpp",
+      "line": 125,
+      "text": "case LogicalOperatorType::FILTER:"
+    },
+    {
+      "fact": "unnecessary order-by removal reduces multiplicity below a kept limit",
+      "path": "src/optimizer/remove_unnecessary_order_by_optimizer.cpp",
+      "line": 93,
+      "text": "auto reducer = std::make_shared<LogicalMultiplicityReducer>(grandChild);"
+    },
+    {
+      "fact": "unnecessary order-by removal keeps a fused limit above the reducer",
+      "path": "src/optimizer/remove_unnecessary_order_by_optimizer.cpp",
+      "line": 95,
+      "text": "auto limitOp = std::make_shared<LogicalLimit>(skipExpr, limitExpr, reducer);"
+    }
+  ]
+}

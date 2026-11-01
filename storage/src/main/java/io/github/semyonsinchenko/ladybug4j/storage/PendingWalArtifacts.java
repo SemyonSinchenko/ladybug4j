@@ -8,7 +8,7 @@ import java.util.List;
 
 /**
  * The pending-artifact guard of normal database open ({@code src/storage/storage_utils.h} path
- * helpers and the native replay entry): derives the exact Ladybug {@code v0.21.1} sibling paths of
+ * helpers and the native replay entry): derives the exact Ladybug {@code v0.22.1} sibling paths of
  * a database file - the active WAL {@code <db>.wal}, the frozen checkpoint WAL {@code
  * <db>.wal.checkpoint}, and the shadow file {@code <db>.shadow} - and refuses before any decoded
  * content is exposed when any of them exists. The check only tests existence; it never opens,

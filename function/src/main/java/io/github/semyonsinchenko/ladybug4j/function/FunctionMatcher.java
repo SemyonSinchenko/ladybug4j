@@ -6,7 +6,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
-/** Ports {@code BuiltInFunctionsUtils} overload matching and its mismatch message of v0.21.1. */
+/** Ports {@code BuiltInFunctionsUtils} overload matching and its mismatch message of v0.22.1. */
 final class FunctionMatcher {
 
   private FunctionMatcher() {}

@@ -1,4 +1,4 @@
-"""Shared access to the released Ladybug v0.21.1 `liblbug` oracle for fixture generators.
+"""Shared access to the released Ladybug v0.22.1 `liblbug` oracle for fixture generators.
 
 Stdlib-only and offline-safe: the pinned release asset (URL, size, SHA-256), its
 download/extraction cache, the benchmark schema DDL, and the restricted YAML corpus reader.
@@ -17,19 +17,19 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 
 NATIVE_TARGET = {
-    "tag": "v0.21.1",
-    "commit": "17a70e51c31b50d30231da32154d9ff4bef0d95f",
-    "storageVersion": 47,
+    "tag": "v0.22.1",
+    "commit": "9e29cf5ef6b793a6d5684c57aa0d5330fd9dc928",
+    "storageVersion": 49,
 }
 ORACLE_ASSET = {
     "asset": "liblbug-linux-x86_64.tar.gz",
-    "assetUrl": "https://github.com/LadybugDB/ladybug/releases/download/v0.21.1/liblbug-linux-x86_64.tar.gz",
-    "assetSha256": "3eb1a5c5fa731f169f2d2f007689a0faf53a3cad8efdb1ed091f9a78dbfa0892",
-    "assetSizeBytes": 10171747,
-    "library": "liblbug.so.0.21.1",
-    "reportedVersion": "0.21.1",
+    "assetUrl": "https://github.com/LadybugDB/ladybug/releases/download/v0.22.1/liblbug-linux-x86_64.tar.gz",
+    "assetSha256": "b8e793e85562e1078b4f61a50fec5e920869683368ebd47adfac389bbb1061f8",
+    "assetSizeBytes": 10462899,
+    "library": "liblbug.so.0.22.1",
+    "reportedVersion": "0.22.1",
 }
-CACHE = REPO / ".build-cache/liblbug-v0.21.1"
+CACHE = REPO / ".build-cache/liblbug-v0.22.1"
 # The benchmark DDL runs in every throwaway database so benchmark-shaped queries bind.
 SCHEMA_FILE = REPO / "benchmark/harness/workload/schema-generation/schema.cypher"
 

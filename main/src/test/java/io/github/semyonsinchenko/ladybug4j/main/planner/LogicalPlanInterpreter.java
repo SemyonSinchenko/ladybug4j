@@ -28,6 +28,7 @@ import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.MultiplicityR
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.NodeLabelFilter;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.OrderBy;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Projection;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.QueryPrimaryKeyLookup;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.ScanNodeTable;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.SemiMasker;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalPlan;
@@ -309,6 +310,7 @@ final class LogicalPlanInterpreter {
               });
       case Limit limit -> limited(pull(childId(id, 0)), limit.skip(), limit.limit());
       case HashJoin join -> hashJoin(id, join);
+      case QueryPrimaryKeyLookup lookup -> lookup(id, lookup);
       case Intersect intersect -> intersect(id, intersect);
       case CrossProduct ignored -> {
         Iterator<Map<String, Object>> probe = pull(childId(id, 0));
@@ -492,6 +494,31 @@ final class LogicalPlanInterpreter {
           }
           table++;
           offset = 0;
+        }
+        return null;
+      }
+    };
+  }
+
+  /** One input row at a time: the key node's properties joined in, a key of another table drops. */
+  private Iterator<Map<String, Object>> lookup(int id, QueryPrimaryKeyLookup lookup) {
+    Iterator<Map<String, Object>> input = pull(childId(id, 0));
+    return new Pull() {
+      @Override
+      Map<String, Object> compute() {
+        while (input.hasNext()) {
+          Map<String, Object> row = new HashMap<>(input.next());
+          if (!(row.get(lookup.key().uniqueName()) instanceof InternalId key)
+              || key.tableId() != lookup.tableId()
+              || key.offset() >= graph.rows(lookup.tableId()).size()) {
+            continue;
+          }
+          Map<String, Object> values = graph.rows(lookup.tableId()).get((int) key.offset());
+          for (PropertyExpression property : lookup.properties()) {
+            row.put(property.uniqueName(), values.get(property.propertyName()));
+          }
+          propertyValuesRead += lookup.properties().size();
+          return row;
         }
         return null;
       }

@@ -105,8 +105,12 @@ public final class WalInspect {
       }
       document.put("records", records);
       document.put("lastCommitEndOffset", report.lastCommitEndOffset());
-      document.put("trustedEndOffset", report.trustedEndOffset());
+      document.put("replayBoundaryOffset", report.replayBoundaryOffset());
       document.put("checkpoint", report.checkpoint().name());
+      document.put("checkpointOffsets", List.copyOf(report.checkpointOffsets()));
+      document.put(
+          "lastCheckpointEndOffset",
+          report.lastCheckpointEndOffset() < 0 ? null : report.lastCheckpointEndOffset());
       document.put("suffix", report.suffix().name());
       document.put(
           "firstAffectedOffset",
@@ -142,6 +146,13 @@ public final class WalInspect {
         Map<String, Object> fields = new LinkedHashMap<>();
         entry.record().accept(new RecordFieldCollector(fields));
         json.put("record", fields);
+      }
+      if (entry.trailer() != null) {
+        Map<String, Object> trailer = new LinkedHashMap<>();
+        trailer.put("bodyEnd", entry.trailer().bodyEnd());
+        trailer.put("present", entry.trailer().present());
+        trailer.put("ownerCatalogName", entry.trailer().ownerCatalogName());
+        json.put("ownerCatalogTrailer", trailer);
       }
       if (entry.diagnostic() != null) {
         json.put("diagnostic", entry.diagnostic());
@@ -236,6 +247,7 @@ public final class WalInspect {
     @Override
     public Void visitCheckpoint(WalRecord.Checkpoint record) {
       fields.put("kind", record.type().name());
+      fields.put("bundleFormatVersion", record.bundleFormatVersion());
       return null;
     }
 
@@ -280,6 +292,15 @@ public final class WalInspect {
       fields.put("kind", record.type().name());
       fields.put("sequenceId", record.sequenceId());
       fields.put("kCount", record.kCount());
+      return null;
+    }
+
+    @Override
+    public Void visitUpdateSequenceNamed(WalRecord.UpdateSequenceNamed record) {
+      fields.put("kind", record.type().name());
+      fields.put("sequenceId", record.sequenceId());
+      fields.put("kCount", record.kCount());
+      fields.put("sequenceName", record.sequenceName());
       return null;
     }
 
@@ -411,8 +432,16 @@ public final class WalInspect {
         renderRecordLine(out, entry);
       }
       out.append("  last commit end:    ").append(report.lastCommitEndOffset()).append("\n");
-      out.append("  trusted end:        ").append(report.trustedEndOffset()).append("\n");
-      out.append("  checkpoint:         ").append(report.checkpoint()).append("\n");
+      out.append("  replay boundary:    ").append(report.replayBoundaryOffset()).append("\n");
+      out.append("  checkpoint:         ").append(report.checkpoint());
+      if (!report.checkpointOffsets().isEmpty()) {
+        out.append(" at offset");
+        out.append(report.checkpointOffsets().size() == 1 ? " " : "s ");
+        for (int i = 0; i < report.checkpointOffsets().size(); i++) {
+          out.append(i == 0 ? "" : ", ").append(report.checkpointOffsets().get(i));
+        }
+      }
+      out.append("\n");
       out.append("  tail:               ").append(report.suffix());
       if (report.firstAffectedOffset() >= 0) {
         out.append(" at offset ")
@@ -462,9 +491,12 @@ public final class WalInspect {
                 .append(" offset ")
                 .append(update.nodeOffset());
         case WalRecord.LoadExtension extension -> out.append(" path ").append(extension.path());
+        case WalRecord.UpdateSequenceNamed sequence ->
+            out.append(" sequence ").append(sequence.sequenceName());
+        case WalRecord.Checkpoint checkpoint ->
+            out.append(" bundle version ").append(checkpoint.bundleFormatVersion());
         case WalRecord.BeginTransaction _,
             WalRecord.Commit _,
-            WalRecord.Checkpoint _,
             WalRecord.CreateCatalogEntry _,
             WalRecord.CreateIndex _,
             WalRecord.DropCatalogEntry _,
@@ -474,6 +506,9 @@ public final class WalInspect {
             WalRecord.RelDeletion _,
             WalRecord.RelDetachDelete _,
             WalRecord.RelUpdate _ -> {}
+      }
+      if (entry.trailer() != null && !entry.trailer().isMainCatalog()) {
+        out.append(" catalog ").append(entry.trailer().ownerCatalogName());
       }
       out.append("\n");
     }

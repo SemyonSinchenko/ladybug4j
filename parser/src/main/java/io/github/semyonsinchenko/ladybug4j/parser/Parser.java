@@ -7,7 +7,7 @@ import org.antlr.v4.runtime.CharStreams;
 import org.antlr.v4.runtime.CommonTokenStream;
 
 /**
- * The Cypher parser entry point, mirroring native {@code Parser::parseQuery} at {@code v0.21.1}.
+ * The Cypher parser entry point, mirroring native {@code Parser::parseQuery} at {@code v0.22.1}.
  *
  * <p>The whole input is lexed, parsed, and transformed before anything is returned, so a failure in
  * any statement yields no statements. The method is thread-safe and keeps no state between calls.

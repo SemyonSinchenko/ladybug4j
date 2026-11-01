@@ -18,6 +18,7 @@ import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.MultiplicityR
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.NodeLabelFilter;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.OrderBy;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Projection;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.QueryPrimaryKeyLookup;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.ScanNodeTable;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.SemiMasker;
 import java.util.List;
@@ -105,6 +106,7 @@ final class PlanPrinter {
               SemiMasker _,
               Accumulate _,
               CountRelTable _,
+              QueryPrimaryKeyLookup _,
               DummyScan _,
               EmptyResult _ ->
               SipInfo.NONE;
@@ -142,6 +144,7 @@ final class PlanPrinter {
               SemiMasker _,
               Accumulate _,
               CountRelTable _,
+              QueryPrimaryKeyLookup _,
               DummyScan _,
               EmptyResult _ ->
               List.of();
@@ -186,7 +189,10 @@ final class PlanPrinter {
     return out.toString();
   }
 
-  /** Native {@code LogicalPlanUtil::encodeJoin}: only joins, extends, scans, and filters show. */
+  /**
+   * Native {@code LogicalPlanUtil::encodeJoin}: only joins, lookups, extends, scans, and filters
+   * show.
+   */
   static String encodeJoin(LogicalOperator root) {
     StringBuilder out = new StringBuilder();
     encode(root, out);
@@ -219,6 +225,10 @@ final class PlanPrinter {
       case Filter filter -> {
         out.append("Filter()");
         encode(filter.child(), out);
+      }
+      case QueryPrimaryKeyLookup lookup -> {
+        out.append("LKP(").append(lookup.printExpressions()).append(')');
+        encode(lookup.child(), out);
       }
       case NodeLabelFilter _,
           Flatten _,

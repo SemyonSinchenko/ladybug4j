@@ -18,7 +18,7 @@ import java.util.Map;
 import java.util.Optional;
 
 /**
- * The immutable built-in function registry: the benchmark subset of Ladybug {@code v0.21.1}
+ * The immutable built-in function registry: the benchmark subset of Ladybug {@code v0.22.1}
  * functions and operators, plus the native catalog name list that separates a natively known but
  * unimplemented function from one that does not exist (design D4).
  *
@@ -39,7 +39,7 @@ public final class FunctionRegistry {
    * {@code FunctionRegistryTest} pins it next to a fingerprint of that content.
    */
   public static final String VERSION =
-      "ladybug4j-functions-" + NativeFormat.NATIVE_TAG + "-change43-1";
+      "ladybug4j-functions-" + NativeFormat.NATIVE_TAG + "-change88-1";
 
   private static final String NATIVE_NAMES =
       "native-function-names-" + NativeFormat.NATIVE_TAG + ".txt";
@@ -225,7 +225,7 @@ public final class FunctionRegistry {
 
   /**
    * The native catalog entry kind ({@code SCALAR_FUNCTION_ENTRY}, {@code TABLE_FUNCTION_ENTRY},
-   * ...) of a built-in function name at {@code v0.21.1}, or empty when native has no such function.
+   * ...) of a built-in function name at {@code v0.22.1}, or empty when native has no such function.
    */
   public Optional<String> nativeEntryKind(String name) {
     return Optional.ofNullable(nativeEntryKinds.get(upper(name)));

@@ -3,7 +3,6 @@ package io.github.semyonsinchenko.ladybug4j.optimizer;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyInfo;
-import io.github.semyonsinchenko.ladybug4j.planner.Factorization;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Accumulate;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Aggregate;
@@ -22,16 +21,17 @@ import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.MultiplicityR
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.NodeLabelFilter;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.OrderBy;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Projection;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.QueryPrimaryKeyLookup;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.ScanNodeTable;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.SemiMasker;
 import io.github.semyonsinchenko.ladybug4j.planner.PlanRewrites;
 
 /**
- * Native {@code RemoveUnnecessaryDistinctOptimizer}, after factorization: a distinct whose every
+ * Native {@code RemoveUnnecessaryDistinctOptimizer}, before factorization: a distinct whose every
  * key is a primary key or an internal ID, over a chain of non-multiplying single-child operators
- * (projection, filter, multiplicity reducer, limit, flatten, node-label filter) ending at a node
- * scan, already sees each key once and is bypassed. The plan is then re-factorized so no flatten
- * remains that only the distinct needed.
+ * (projection, filter, multiplicity reducer, limit, node-label filter) ending at a node scan,
+ * already sees each key once and is bypassed. It runs on the flatten-free plan, so the following
+ * factorization places no flatten for a removed distinct.
  *
  * <p>Divergence from native: a primary key is unique only within one table, so the rule accepts a
  * primary-key key only when the scan covers a single table. Native {@code isPrimaryKey} accepts a
@@ -69,7 +69,7 @@ final class RemoveUnnecessaryDistinctOptimizer extends NativePass {
                   Describe.operator(distinct) + ": keys are unique over a scan; removed");
               return distinct.child();
             });
-    return result == root ? root : Factorization.reconstruct(Factorization.strip(result));
+    return result;
   }
 
   private static boolean primaryKeyOfOneTable(PropertyExpression property, ScanNodeTable scan) {
@@ -96,9 +96,9 @@ final class RemoveUnnecessaryDistinctOptimizer extends NativePass {
         case Filter ignored -> current = current.children().getFirst();
         case MultiplicityReducer ignored -> current = current.children().getFirst();
         case Limit ignored -> current = current.children().getFirst();
-        case Flatten ignored -> current = current.children().getFirst();
         case NodeLabelFilter ignored -> current = current.children().getFirst();
         case Extend _,
+            Flatten _,
             Aggregate _,
             Distinct _,
             OrderBy _,
@@ -108,6 +108,7 @@ final class RemoveUnnecessaryDistinctOptimizer extends NativePass {
             SemiMasker _,
             Accumulate _,
             CountRelTable _,
+            QueryPrimaryKeyLookup _,
             DummyScan _,
             EmptyResult _ -> {
           return null;

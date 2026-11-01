@@ -4,7 +4,7 @@ import io.github.semyonsinchenko.ladybug4j.common.compat.StableCode;
 
 /**
  * Native {@code parser::ArrowDirection}: {@code <-}, {@code ->}, or undirected, with {@code
- * v0.21.1} codes.
+ * v0.22.1} codes.
  */
 public enum ArrowDirection implements StableCode {
   LEFT(0),

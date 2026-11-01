@@ -12,7 +12,7 @@ import org.junit.jupiter.api.Test;
 /** The record-type encodings, the sealed model, and its exhaustive visitor. */
 class WalRecordTest {
 
-  /** The stable v0.21.1 codes; a changed row here is a wire-format break. */
+  /** The stable v0.22.1 codes; a changed row here is a wire-format break. */
   private static final int[][] CODES = {
     {1, 1}, // BEGIN_TRANSACTION_RECORD
     {2, 2}, // COMMIT_RECORD
@@ -22,6 +22,7 @@ class WalRecordTest {
     {16, 16}, // DROP_CATALOG_ENTRY_RECORD
     {17, 17}, // ALTER_TABLE_ENTRY_RECORD
     {18, 18}, // UPDATE_SEQUENCE_RECORD
+    {19, 19}, // UPDATE_SEQUENCE_NAMED_RECORD
     {30, 30}, // TABLE_INSERTION_RECORD
     {31, 31}, // NODE_DELETION_RECORD
     {32, 32}, // NODE_UPDATE_RECORD
@@ -47,6 +48,7 @@ class WalRecordTest {
   void reservedAndUnknownCodesAreAbsent() {
     assertEquals(Optional.empty(), WalRecordType.ofCode(0));
     assertEquals(Optional.empty(), WalRecordType.ofCode(3));
+    assertEquals(Optional.empty(), WalRecordType.ofCode(20));
     assertEquals(Optional.empty(), WalRecordType.ofCode(99));
     assertEquals(Optional.empty(), WalRecordType.ofCode(255));
   }
@@ -58,13 +60,14 @@ class WalRecordTest {
         List.of(
             new WalRecord.BeginTransaction(frame),
             new WalRecord.Commit(frame),
-            new WalRecord.Checkpoint(frame),
+            new WalRecord.Checkpoint(frame, 2),
             new WalRecord.CopyTable(frame, 7),
             new WalRecord.CreateCatalogEntry(frame, 0, 1),
             new WalRecord.CreateIndex(frame, 0, 1),
             new WalRecord.DropCatalogEntry(frame, 7, 40),
             new WalRecord.AlterTableEntry(frame, 0, 1),
             new WalRecord.UpdateSequence(frame, 3, 5),
+            new WalRecord.UpdateSequenceNamed(frame, 3, 5, "seq1"),
             new WalRecord.TableInsertion(frame, 0, 1, 1, List.of()),
             new WalRecord.NodeDeletion(frame, 0, 4, null),
             new WalRecord.NodeUpdate(frame, 0, 1, 4, null),
@@ -76,8 +79,8 @@ class WalRecordTest {
     for (WalRecord record : records) {
       record.accept(visitor);
     }
-    assertEquals(16, visitor.visited.size());
-    assertEquals(16, visitor.visited.stream().distinct().count());
+    assertEquals(WalRecordType.values().length, visitor.visited.size());
+    assertEquals(WalRecordType.values().length, visitor.visited.stream().distinct().count());
     for (WalRecord record : records) {
       assertTrue(frame == record.frame());
       assertNotNull(record.type());
@@ -142,6 +145,12 @@ class WalRecordTest {
     @Override
     public Void visitUpdateSequence(WalRecord.UpdateSequence record) {
       visited.add("update-sequence");
+      return null;
+    }
+
+    @Override
+    public Void visitUpdateSequenceNamed(WalRecord.UpdateSequenceNamed record) {
+      visited.add("update-sequence-named");
       return null;
     }
 

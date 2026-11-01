@@ -111,9 +111,9 @@ tasks.named<Test>("test") {
     // The stage-18 differential tests run a short seeded budget by default; maintainers raise it.
     systemProperty("ladybug4j.differentialSeeds", System.getProperty("ladybug4j.differentialSeeds", "200"))
     inputs.dir(rootProject.layout.projectDirectory.dir("benchmark/harness/workload/queries"))
-    inputs.dir(rootProject.layout.projectDirectory.dir("fixtures/native-v47/binder"))
-    inputs.dir(rootProject.layout.projectDirectory.dir("fixtures/native-v47/catalog"))
-    inputs.dir(rootProject.layout.projectDirectory.dir("fixtures/native-v47/planner"))
+    inputs.dir(rootProject.layout.projectDirectory.dir("fixtures/native-v49/binder"))
+    inputs.dir(rootProject.layout.projectDirectory.dir("fixtures/native-v49/catalog"))
+    inputs.dir(rootProject.layout.projectDirectory.dir("fixtures/native-v49/planner"))
     // SupportMatrixTest compares the generator output with the committed matrix byte for byte.
     inputs.file(rootProject.layout.projectDirectory.file("support-matrix.json"))
     inputs.file(rootProject.layout.projectDirectory.file("docs/not-for-humans/architecture-map.md"))
@@ -380,7 +380,7 @@ val smoke = sourceSets.create("smoke") {
     runtimeClasspath = output + files(fatJar)
 }
 
-val smokeFixture = rootProject.layout.projectDirectory.file("fixtures/native-v47/optimizer/benchmark-small-db")
+val smokeFixture = rootProject.layout.projectDirectory.file("fixtures/native-v49/optimizer/benchmark-small-db")
 val committedSupportMatrix = rootProject.layout.projectDirectory.file("support-matrix.json")
 val smokeLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }
 val smokeJvmBounds = listOf("-Xmx256m", "-XX:+ExitOnOutOfMemoryError")

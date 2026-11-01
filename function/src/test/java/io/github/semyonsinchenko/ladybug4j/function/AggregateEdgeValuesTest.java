@@ -18,7 +18,7 @@ import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 /**
- * Change 43 task 2.3: every aggregate edge value native {@code v0.21.1} returned for an {@code
+ * Change 43 task 2.3: every aggregate edge value native {@code v0.22.1} returned for an {@code
  * INT64} literal list ({@code aggregateEdgeValues} of the pipeline fixture manifest) is reproduced
  * bit for bit: the {@code INT128} sum, the count, and the {@code AVG} double through {@link X87}.
  * The overflow message is native's.
@@ -34,7 +34,7 @@ class AggregateEdgeValuesTest {
     Map<String, Object> manifest =
         (Map<String, Object>)
             BinderOracleRecords.MiniJson.parse(
-                base.resolve("fixtures/native-v47/pipeline/pipeline-fixture-manifest.json"));
+                base.resolve("fixtures/native-v49/pipeline/pipeline-fixture-manifest.json"));
     return (Map<String, Object>) manifest.get("aggregateEdgeValues");
   }
 

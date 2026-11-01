@@ -377,6 +377,9 @@ class JoinOrderTest {
       any |= probe / Math.max(1, estimator.cardinality(build)) > 5;
     }
     assertTrue(any, "the skewed statistics make some build ratio exceed SIP_RATIO");
-    assertEquals(SemiMaskPosition.PROHIBIT, intersect.sipInfo().position(), plan.explain());
+    // Native v0.22.1 appendIntersect marks an over-ratio intersection PROHIBIT_PROBE_TO_BUILD; the
+    // SIP pass, which this pass sequence stops before, may then still add build-to-probe masks.
+    assertEquals(
+        SemiMaskPosition.PROHIBIT_PROBE_TO_BUILD, intersect.sipInfo().position(), plan.explain());
   }
 }

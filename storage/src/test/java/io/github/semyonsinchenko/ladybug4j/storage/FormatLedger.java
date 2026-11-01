@@ -9,7 +9,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Test-side loader and validator for {@code fixtures/native-v47/format-ledger.json}: every entry
+ * Test-side loader and validator for {@code fixtures/native-v49/format-ledger.json}: every entry
  * must cite its pinned source, its establishing fixtures and tests, and - for observed-byte claims
  * - the exact bytes of a native fixture. Validation fails on any missing reference so the ledger
  * cannot silently lose its evidence.

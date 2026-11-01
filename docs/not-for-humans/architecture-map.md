@@ -387,6 +387,7 @@ native counterpart to claim.
 | `LBJ-planner-logical-operator` | `planner.LogicalOperator` | `src/include/planner/operator/logical_operator.h` and the emitted `logical_*` operators | sealed records with native schema derivation; checks at checkpoints |
 | `LBJ-planner-logical-operator-type` | `planner.LogicalOperatorType` | `LogicalOperatorType` in `src/include/planner/operator/logical_operator.h` | 62 native ordinals and print names |
 | `LBJ-planner-logical-plan` | `planner.LogicalPlan` | `src/include/planner/operator/logical_plan.h`, `src/planner/operator/logical_plan_util.cpp` | plan root, operator IDs, estimates, explain, encodeJoin |
+| `LBJ-planner-lookup-join-estimates` | `planner.LookupJoinEstimates` | `tryPlanLookupJoin` estimates in `src/planner/plan/plan_join_order.cpp` | lookup-join estimate boundary; estimator is optimizer scope |
 | `LBJ-planner-physical-alternative` | `planner.PhysicalAlternative` | JVM-specific (no native counterpart) | candidates the optimizer selects from |
 | `LBJ-planner-plan-cost-model` | `planner.PlanCostModel` | `LogicalPlan::getCost` in `src/include/planner/operator/logical_plan.h` | cost boundary; estimator is optimizer scope |
 | `LBJ-planner-plan-estimates` | `planner.PlanEstimates` | operator cardinality in `src/include/planner/operator/logical_operator.h`, plan cost in `logical_plan.h` | side table outside plan equality |
@@ -446,6 +447,7 @@ native counterpart to claim.
 | `LBJ-processor-pooled-result` | `processor.PooledResult` | JVM-specific (no native counterpart) | generation-guarded borrow handle of one pooled result slot; close discards published slots |
 | `LBJ-processor-primary-key-scan-node-table` | `processor.PrimaryKeyScanNodeTable` | `src/processor/operator/scan/primary_key_scan_node_table.cpp` | one-morsel primary-key lookup |
 | `LBJ-processor-projection` | `processor.Projection` | `src/processor/operator/projection.cpp` | scalar projection |
+| `LBJ-processor-query-primary-key-lookup` | `processor.QueryPrimaryKeyLookup` | `src/processor/operator/query_primary_key_lookup.cpp`, `NodeTable::lookupPK` in `src/storage/table/node_table.cpp` | lookup join resolving internal IDs to offsets without an index probe |
 | `LBJ-processor-query-processor` | `processor.QueryProcessor` | `src/processor/processor.cpp` | dependency-ordered pipeline execution |
 | `LBJ-processor-query-profile` | `processor.QueryProfile` | `src/include/common/profiler.h`, `src/common/metric.cpp` | execution profile |
 | `LBJ-processor-result-batch` | `processor.ResultBatch` | `src/include/processor/result/factorized_table.h` | one batch of flat result rows owning its buffers |
@@ -470,7 +472,7 @@ native counterpart to claim.
 | `LBJ-python-tui` | `ladybug4j.tui` Textual application under `python/` | none; upstream has no TUI, `tools/shell` is the nearest interactive client | public-API-only client: highlighted multi-statement editor with emacs-style keys and completion, schema browser, Arrow batch grid with a row cap, Explain, Profile, and Memory tabs with closing the shown result, worker-thread execution with cancel, memory status bar, context help line and key map |
 | `LBJ-storage-catalog-reader` | `storage.CatalogReader` | Catalog::deserialize in src/catalog/catalog.cpp | catalog section decode with tag dispatch, frame decoders, and pre-publication validation |
 | `LBJ-storage-checkpoint-application` | `storage.CheckpointApplication` | `src/include/storage/checkpointer.h` | deferred: checkpoint application placeholder |
-| `LBJ-storage-database-header` | `storage.DatabaseHeader` | `src/include/storage/database_header.h`, `src/storage/database_header.cpp` | strict version-47 page-zero header codec; provenance in `fixtures/native-v47/format-ledger.json` |
+| `LBJ-storage-database-header` | `storage.DatabaseHeader` | `src/include/storage/database_header.h`, `src/storage/database_header.cpp` | strict version-47 page-zero header codec; provenance in `fixtures/native-v49/format-ledger.json` |
 | `LBJ-storage-format-inspector` | `storage.FormatInspector` | `DatabaseHeader::readDatabaseHeader` plus read-only entry points of `src/include/storage` | F0 validation plus the F1 catalog/metadata slice: catalog sets, storage metadata, page ranges, and index declarations/storage entries decode; index content and payloads stay unread |
 | `LBJ-storage-csr-group` | `storage.CsrGroup` | `src/include/storage/table/csr_node_group.h`, `csr_chunked_node_group.h` | durable CSR chunking |
 | `LBJ-storage-rel-direction` | `storage.RelDirection` | `src/include/common/enums/rel_direction.h` | persisted FWD/BWD CSR collection and bound/neighbor table resolution |

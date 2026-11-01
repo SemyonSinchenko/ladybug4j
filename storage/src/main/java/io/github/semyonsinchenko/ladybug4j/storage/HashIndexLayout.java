@@ -4,7 +4,7 @@ import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
 import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 
 /**
- * The pinned v0.21.1 geometry of one native primary-hash index.
+ * The pinned v0.22.1 geometry of one native primary-hash index.
  *
  * <p>Native counterparts: {@code hash_index_utils.h} (header/disk-array constants), {@code
  * disk_array.h} ({@code DiskArrayHeader}, PIP and aligned slot stride), and {@code

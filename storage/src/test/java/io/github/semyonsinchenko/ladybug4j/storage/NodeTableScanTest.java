@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
 import io.github.semyonsinchenko.ladybug4j.catalog.LogicalTypeFrame;
 import io.github.semyonsinchenko.ladybug4j.common.compat.InternalId;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
@@ -722,6 +723,58 @@ class NodeTableScanTest {
         }
         assertEquals(rows, seen);
       }
+    }
+  }
+
+  @Test
+  void nonNativeNodeTableStorageIsRefusedBeforeAnyPageIsRead(@TempDir Path tempDir) {
+    SyntheticScanTable.Opened opened =
+        SyntheticScanTable.named("external")
+            .column(
+                "id",
+                SyntheticScanTable.INT64_TYPE,
+                new long[] {1, 2},
+                null,
+                SyntheticScanTable.SegmentCodec.UNCOMPRESSED)
+            .build(tempDir);
+    try {
+      CatalogEntry.NodeTablePayload nativePayload =
+          (CatalogEntry.NodeTablePayload) opened.entry().payload();
+      long loadsBefore = opened.cache().status().loads();
+      for (int format : new int[] {1, 2}) {
+        CatalogEntry.NodeTablePayload external =
+            new CatalogEntry.NodeTablePayload(
+                nativePayload.properties(),
+                nativePayload.primaryKeyName(),
+                nativePayload.sortedByProperties(),
+                nativePayload.csr(),
+                nativePayload.csrChangeEpoch(),
+                "data.lance",
+                format,
+                null,
+                null);
+        CatalogEntry entry =
+            new CatalogEntry(
+                opened.entry().nativeTag(),
+                opened.entry().kind(),
+                opened.entry().name(),
+                opened.entry().oid(),
+                opened.entry().hasParent(),
+                opened.entry().sourceOffset(),
+                external);
+        UnsupportedFeatureException failure =
+            assertThrows(
+                UnsupportedFeatureException.class,
+                () -> NodeTable.open(entry, opened.storage(), opened.cache()));
+        assertTrue(
+            failure
+                .getMessage()
+                .contains(CatalogEntry.storageFormatName(format) + ") is not a native column read"),
+            failure.getMessage());
+      }
+      assertEquals(loadsBefore, opened.cache().status().loads());
+    } finally {
+      opened.close();
     }
   }
 }

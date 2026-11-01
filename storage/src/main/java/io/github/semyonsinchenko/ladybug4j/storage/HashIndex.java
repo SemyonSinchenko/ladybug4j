@@ -7,7 +7,7 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import java.util.List;
 
 /**
- * One native v0.21.1 primary hash index: 256 sub-index headers, 512 disk arrays, page-index pages,
+ * One native v0.22.1 primary hash index: 256 sub-index headers, 512 disk arrays, page-index pages,
  * and lazily probed 256-byte slot records.
  *
  * <p>Structural headers and every used PIP/array page are validated at load; slot contents are read

@@ -1,4 +1,4 @@
-registry ladybug4j-functions-v0.21.1-change43-1
+registry ladybug4j-functions-v0.22.1-change88-1
 MATCH
   graph 0
     node _0_f tables=[Forum]
@@ -8,6 +8,6 @@ MATCH
     rel _10_ tables=[hasType] src=_2_ dst=_6_
   where EQUALS(_6_.name,_8_Athlete) : BOOL?
 RETURN
-  item COUNT(DISTINCT _0_f.ID) : INT64 as num_forums
-  aggregate COUNT(DISTINCT _0_f.ID) : INT64 as num_forums
+  item COUNT(DISTINCT _0_f._ID) : INT64 as num_forums
+  aggregate COUNT(DISTINCT _0_f._ID) : INT64 as num_forums
 column num_forums : INT64

@@ -21,7 +21,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * Every committed fixture tree fits in one page, so this test builds a synthetic v0.21.1-grammar
+ * Every committed fixture tree fits in one page, so this test builds a synthetic v0.22.1-grammar
  * ART tree that spans two pages: a root with {@value #CHILDREN} single-leaf children for INT64 keys
  * whose encoded first byte is the edge. Several child nodes straddle the page boundary, so
  * equality, range, and validation must continue reads on the next tree page.

@@ -9,7 +9,7 @@ import java.util.List;
  * expression or claims query semantics; the binder and scalar engine consume these frames in later
  * stages.
  *
- * <p>Version 47 serializes exactly the literal, variable, property, function, and case variants.
+ * <p>Version 49 serializes exactly the literal, variable, property, function, and case variants.
  * The parameter and subquery variants are unreachable on disk (native serialization raises for
  * them), and every other expression type is unreachable in the native deserializer; the reader
  * rejects all of them deterministically.

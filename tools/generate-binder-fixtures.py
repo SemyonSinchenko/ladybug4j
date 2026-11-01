@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Generate/check the binder oracle fixtures (stage 12, design D10).
 
-Stdlib-only. The oracle is the released v0.21.1 liblbug shared library (shared loading in
+Stdlib-only. The oracle is the released v0.22.1 liblbug shared library (shared loading in
 lbug_oracle.py). Each corpus entry runs in its own child process against a throwaway
 in-memory database holding only the benchmark schema: `lbug_connection_prepare` binds and
 plans the exact query text, and a successfully prepared statement is executed on the empty
@@ -36,7 +36,7 @@ from lbug_oracle import (  # noqa: E402
     sha,
 )
 
-ROOT = REPO / "fixtures/native-v47/binder"
+ROOT = REPO / "fixtures/native-v49/binder"
 CORPUS = ROOT / "corpus.yaml"
 EXPECTED = ROOT / "expected.json"
 MANIFEST = ROOT / "binder-fixture-manifest.json"
@@ -112,9 +112,9 @@ REQUIRED_ID_PREFIXES = [
     "unsupported-",
 ]
 
-# Task 1.1: the v0.21.1 source lines the binder port relies on, as (fact, path, text[, occurrence]);
+# Task 1.1: the v0.22.1 source lines the binder port relies on, as (fact, path, text[, occurrence]);
 # the 1-based occurrence picks among repeated lines. `generate` re-reads each line with
-# `git show v0.21.1:<path>` from the ladybug/ checkout; `--check` only verifies the manifest.
+# `git show v0.22.1:<path>` from the ladybug/ checkout; `--check` only verifies the manifest.
 NATIVE_FACTS = [
     ("unique expression names", "src/binder/binder.cpp",
      'return "_" + std::to_string(lastExpressionId++) + "_" + name;'),
@@ -170,6 +170,9 @@ NATIVE_FACTS = [
      "augmentedGroupByExpressions.push_back(node.getInternalID());"),
     ("ORDER BY scope reset after aggregation or DISTINCT", "src/binder/bind/bind_projection_clause.cpp",
      "if (boundProjectionBody.hasAggregateExpressions() || boundProjectionBody.isDistinct()) {"),
+    ("ORDER BY after aggregation or DISTINCT also sees an aliased item by its text",
+     "src/binder/bind/bind_projection_clause.cpp",
+     "addOrderByNamesToScope(projectionList);"),
     ("nested aggregation message", "src/binder/bind/bind_projection_clause.cpp",
      'std::format("Expression {} contains nested aggregation.", expr.toString()));'),
     ("SKIP/LIMIT must be literal", "src/binder/bind/bind_projection_clause.cpp",
@@ -181,7 +184,13 @@ NATIVE_FACTS = [
     ("node comparison rewritten to internal IDs", "src/binder/bind_expression/bind_comparison_expression.cpp",
      "newChildren.push_back(child->constCast<NodeOrRelExpression>().getInternalID());"),
     ("zero-argument aggregate gets a counter prefix", "src/binder/bind_expression/bind_function_expression.cpp",
-     "uniqueExpressionName = binder->getUniqueExpressionName(uniqueExpressionName);"),
+     "uniqueExpressionName = binder->getUniqueExpressionName(uniqueExpressionName);", 1),
+    ("COUNT of a single-table primary key counts the internal ID",
+     "src/binder/bind_expression/bind_function_expression.cpp",
+     "if (auto internalID = rewritePrimaryKeyToInternalID(*child, binder->scope, context)) {"),
+    ("rewritten primary-key COUNT keeps the property text as alias",
+     "src/binder/bind_expression/bind_function_expression.cpp",
+     "internalID->setAlias(property.toString());"),
     ("missing property message", "src/binder/bind_expression/bind_property_expression.cpp",
      '"Cannot find property " + propertyName + " for " + child.toString() + ".");'),
     ("unknown variable message", "src/common/exception/message.cpp",
@@ -475,11 +484,11 @@ def manifest(facts: list[dict]) -> dict:
         "nativeTarget": NATIVE_TARGET,
         "oracle": ORACLE,
         "oracleChoice": (
-            "liblbug C API instead of lbug_cli: the v0.21.1 shell rewrites query text before "
+            "liblbug C API instead of lbug_cli: the v0.22.1 shell rewrites query text before "
             "Connection::query, and only the C API reports column LogicalTypeID codes"
         ),
         "catalogFixture": (
-            "Java tests bind against fixtures/native-v47/catalog/bench-schema-only-db, built "
+            "Java tests bind against fixtures/native-v49/catalog/bench-schema-only-db, built "
             "from the same schema input"
         ),
         "files": {

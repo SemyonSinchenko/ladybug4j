@@ -3,7 +3,7 @@ package io.github.semyonsinchenko.ladybug4j.storage;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
 
 /**
- * Port of the native {@code storage::HyperLogLog::count} of Ladybug {@code v0.21.1} (taken there
+ * Port of the native {@code storage::HyperLogLog::count} of Ladybug {@code v0.22.1} (taken there
  * from DuckDB): the distinct-value estimate of one persisted column from its register array.
  * Precision {@code P = 6} gives {@code M = 64} one-byte registers; a register holds the trailing
  * zero count plus one of a {@code Q = 58}-bit hash suffix, so valid values are {@code 0..Q + 1}.

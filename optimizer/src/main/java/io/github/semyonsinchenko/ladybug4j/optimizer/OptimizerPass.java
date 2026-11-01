@@ -4,7 +4,7 @@ import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
 
 /**
  * One step of the optimizer pipeline (design D3): a native {@code Optimizer::optimize} pass of
- * Ladybug {@code v0.21.1}, or a Ladybug4j step at a fixed, documented position. A pass maps a plan
+ * Ladybug {@code v0.22.1}, or a Ladybug4j step at a fixed, documented position. A pass maps a plan
  * root to a plan root without mutating anything; it changed the plan exactly when it returns a
  * different root, since copy-on-write rewrites keep untouched trees identical. A placeholder
  * returns its input and is used only where skipping the native pass preserves results.

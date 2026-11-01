@@ -1,34 +1,34 @@
 encodeJoin HJ(l._ID){HJ(t._ID){E(l)E(p)E(t)S(c)}{Filter()S(t)}}{Filter()S(l)}
 #0 PROJECTION[has_comment]
-  schema: g0{GREATER_THAN(COUNT(DISTINCT _0_c.ID),_16_0)}
+  schema: g0{GREATER_THAN(COUNT(DISTINCT _0_c._ID),_16_0)}
 #1 AGGREGATE[Group By [], Aggregate [COUNT(DISTINCT c.ID), ]]
-  schema: g0{COUNT(DISTINCT _0_c.ID)}
+  schema: g0{COUNT(DISTINCT _0_c._ID)}
   alternatives: Existence
 #2 PROJECTION[c.ID]
-  schema: g0(flat){_0_c.ID} g1{} g2(flat){} g3{} g4{} g5{}
+  schema: g0(flat){_0_c._ID} g1{} g2(flat){} g3{} g4{} g5{}
 #3 HASH_JOIN[l._ID]
-  schema: g0(flat){_0_c._ID,_0_c.ID} g1{_10_t._ID,_10_t.name} g2(flat){_2_p._ID} g3{_6_l._ID,_6_l.name} g4{} g5{}
+  schema: g0(flat){_0_c._ID} g1{_10_t._ID,_10_t.name} g2(flat){_2_p._ID} g3{_6_l._ID,_6_l.name} g4{} g5{}
   alternatives: SemiMask(_6_l._ID)
 CHILD:
     #4 HASH_JOIN[t._ID]
-      schema: g0(flat){_0_c._ID,_0_c.ID} g1{_10_t._ID,_10_t.name} g2(flat){_2_p._ID} g3{_6_l._ID} g4{}
+      schema: g0(flat){_0_c._ID} g1{_10_t._ID,_10_t.name} g2(flat){_2_p._ID} g3{_6_l._ID} g4{}
       alternatives: SemiMask(_10_t._ID)
     CHILD:
         #5 EXTEND[p-->l]
-          schema: g0(flat){_0_c._ID,_0_c.ID} g1{_10_t._ID} g2(flat){_2_p._ID} g3{_6_l._ID}
+          schema: g0(flat){_0_c._ID} g1{_10_t._ID} g2(flat){_2_p._ID} g3{_6_l._ID}
           alternatives: PackedExtend
         #6 FLATTEN[]
-          schema: g0(flat){_0_c._ID,_0_c.ID} g1{_10_t._ID} g2(flat){_2_p._ID}
+          schema: g0(flat){_0_c._ID} g1{_10_t._ID} g2(flat){_2_p._ID}
         #7 EXTEND[c-->p]
-          schema: g0(flat){_0_c._ID,_0_c.ID} g1{_10_t._ID} g2{_2_p._ID}
+          schema: g0(flat){_0_c._ID} g1{_10_t._ID} g2{_2_p._ID}
           alternatives: PackedExtend
         #8 EXTEND[c-->t]
-          schema: g0(flat){_0_c._ID,_0_c.ID} g1{_10_t._ID}
+          schema: g0(flat){_0_c._ID} g1{_10_t._ID}
           alternatives: PackedExtend
         #9 FLATTEN[]
-          schema: g0(flat){_0_c._ID,_0_c.ID}
-        #10 SCAN_NODE_TABLE[c._ID c.ID]
-          schema: g0{_0_c._ID,_0_c.ID}
+          schema: g0(flat){_0_c._ID}
+        #10 SCAN_NODE_TABLE[c._ID ]
+          schema: g0{_0_c._ID}
     CHILD:
         #11 FILTER[EQUALS(t.name,Winston_Churchill)]
           schema: g0{_10_t._ID,_10_t.name}

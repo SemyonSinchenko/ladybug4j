@@ -21,7 +21,8 @@ class FunctionMatcherTest {
     assertMismatch("contains-mismatch-node", "CONTAINS", List.of(NODE, STRING), null);
     assertMismatch("date-mismatch-arity", "DATE", List.of(STRING, STRING), null);
     assertMismatch("date-mismatch-node", "DATE", List.of(NODE), null);
-    assertMismatch("count-mismatch-arity", "COUNT", List.of(INT64, INT64), false);
+    // v0.22.1 rewrites a primary-key COUNT argument to the internal ID before matching.
+    assertMismatch("count-mismatch-arity", "COUNT", List.of(INTERNAL_ID, INTERNAL_ID), false);
   }
 
   private void assertMismatch(

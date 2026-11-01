@@ -1,4 +1,4 @@
-registry ladybug4j-functions-v0.21.1-change43-1
+registry ladybug4j-functions-v0.22.1-change88-1
 MATCH
   graph 0
     node _0_p tables=[Person]
@@ -8,6 +8,6 @@ MATCH
     rel _4_ tables=[personIsLocatedIn] src=_0_p dst=_2_l
   where AND(EQUALS(_2_l.name,_10_Mumbai),CONTAINS(_6_post.content,_11_Copernicus)) : BOOL?
 RETURN
-  item COUNT(_6_post.ID) : INT64 as num_posts
-  aggregate COUNT(_6_post.ID) : INT64 as num_posts
+  item COUNT(_6_post._ID) : INT64 as num_posts
+  aggregate COUNT(_6_post._ID) : INT64 as num_posts
 column num_posts : INT64

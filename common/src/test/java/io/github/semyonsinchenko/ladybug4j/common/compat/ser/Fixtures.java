@@ -5,10 +5,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 
-/** Locates the committed native-version-47 fixture tree from any module's test working dir. */
+/** Locates the committed native-version-49 fixture tree from any module's test working dir. */
 final class Fixtures {
 
-  static final Path ROOT = locateRepoRoot().resolve("fixtures/native-v47");
+  static final Path ROOT = locateRepoRoot().resolve("fixtures/native-v49");
 
   private Fixtures() {}
 

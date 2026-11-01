@@ -18,6 +18,7 @@ import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.MultiplicityR
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.NodeLabelFilter;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.OrderBy;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Projection;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.QueryPrimaryKeyLookup;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.ScanNodeTable;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.SemiMasker;
 import java.util.ArrayList;
@@ -68,6 +69,8 @@ final class FlattenRules {
               childIndex == 0
                   ? intersect.keyNodeIds()
                   : List.of(intersect.keyNodeIds().get(childIndex - 1)));
+      case QueryPrimaryKeyLookup lookup ->
+          OperatorSchemas.queryPrimaryKeyLookupFlattens(childSchema, lookup.key());
       case ScanNodeTable _,
           NodeLabelFilter _,
           Flatten _,

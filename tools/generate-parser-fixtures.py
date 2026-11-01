@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Generate/check the parser oracle fixtures (stage 11, design D7).
 
-Stdlib-only. The oracle is the released v0.21.1 liblbug shared library, called
+Stdlib-only. The oracle is the released v0.22.1 liblbug shared library, called
 through ctypes with the exact corpus input: `lbug_connection_prepare` runs the
 native ClientContext::parseQuery -> Parser::parseQuery path without executing
 anything. The lbug_cli shell is unsuitable because it rewrites input before
@@ -35,7 +35,7 @@ from lbug_oracle import (  # noqa: E402
     sha,
 )
 
-ROOT = REPO / "fixtures/native-v47/parser"
+ROOT = REPO / "fixtures/native-v49/parser"
 CORPUS = ROOT / "corpus.yaml"
 EXPECTED = ROOT / "expected.json"
 MANIFEST = ROOT / "parser-fixture-manifest.json"
@@ -279,7 +279,7 @@ def manifest() -> dict:
         "nativeTarget": NATIVE_TARGET,
         "oracle": ORACLE,
         "oracleChoice": (
-            "liblbug C API instead of lbug_cli: the v0.21.1 shell right-trims lines, drops blank "
+            "liblbug C API instead of lbug_cli: the v0.22.1 shell right-trims lines, drops blank "
             "lines, decodes \\u escapes, and collapses trailing semicolons before Connection::query"
         ),
         "files": {

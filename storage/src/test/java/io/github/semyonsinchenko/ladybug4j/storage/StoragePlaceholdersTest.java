@@ -46,6 +46,8 @@ class StoragePlaceholdersTest {
                 0,
                 0,
                 io.github.semyonsinchenko.ladybug4j.storage.wal.WalInspector.CheckpointStatus.NONE,
+                java.util.List.of(),
+                -1,
                 io.github.semyonsinchenko.ladybug4j.storage.wal.WalInspector.SuffixClass.CLEAN,
                 -1,
                 0,

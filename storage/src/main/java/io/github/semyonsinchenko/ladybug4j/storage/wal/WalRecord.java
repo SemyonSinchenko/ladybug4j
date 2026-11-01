@@ -3,10 +3,12 @@ package io.github.semyonsinchenko.ladybug4j.storage.wal;
 import java.util.List;
 
 /**
- * The immutable native-shaped model of one decoded {@code v0.21.1} WAL record. The sealed hierarchy
+ * The immutable native-shaped model of one decoded {@code v0.22.1} WAL record. The sealed hierarchy
  * carries exactly the variants the pinned release defines; every variant exposes its {@link
  * WalFrame} byte ranges plus only the fields the pinned source and the fixture corpus establish.
- * Catalog, index, and alter-table payloads stay bounded opaque bodies: W0 never decodes them.
+ * Catalog, index, and alter-table payloads stay bounded opaque bodies: W0 never decodes them. The
+ * owner-catalog trailer every record carries is reported next to the record ({@link
+ * WalInspector.OwnerCatalogTrailer}).
  *
  * <p>Downstream code handles every variant through one exhaustive {@link Visitor}; the scanner
  * itself dispatches directly on the record type. There are no factories, mutable DTO mirrors, or
@@ -51,8 +53,14 @@ public sealed interface WalRecord {
     }
   }
 
-  /** The checkpoint marker; valid only as the final complete record. Body: the type byte only. */
-  record Checkpoint(WalFrame frame) implements WalRecord {
+  /**
+   * The checkpoint marker. Body: u64 bundleFormatVersion ({@code CheckpointRecord}). A marker may
+   * be followed by later records when the checkpoint ran while a reader pinned the WAL.
+   */
+  record Checkpoint(WalFrame frame, long bundleFormatVersion) implements WalRecord {
+    /** The checkpoint bundle format version {@code v0.22.1} writes ({@code WAL.h}). */
+    public static final long PINNED_BUNDLE_FORMAT_VERSION = 2;
+
     @Override
     public WalRecordType type() {
       return WalRecordType.CHECKPOINT_RECORD;
@@ -77,7 +85,10 @@ public sealed interface WalRecord {
     }
   }
 
-  /** A created catalog entry; the serialized catalog payload stays a bounded opaque body. */
+  /**
+   * A created catalog entry; the serialized catalog payload stays a bounded opaque body that ends
+   * where the owner-catalog trailer begins.
+   */
   record CreateCatalogEntry(WalFrame frame, long bodyStart, long bodyEnd) implements WalRecord {
     @Override
     public WalRecordType type() {
@@ -126,7 +137,11 @@ public sealed interface WalRecord {
     }
   }
 
-  /** An alter-table operation; the bound alter info stays a bounded opaque body. */
+  /**
+   * An alter-table operation; the bound alter info (including the {@code v0.22.1} {@code u64
+   * addedRelTableOID}) stays a bounded opaque body that ends where the owner-catalog trailer
+   * begins.
+   */
   record AlterTableEntry(WalFrame frame, long bodyStart, long bodyEnd) implements WalRecord {
     @Override
     public WalRecordType type() {
@@ -144,7 +159,10 @@ public sealed interface WalRecord {
     }
   }
 
-  /** A sequence advanced by {@code kCount} steps. Body: u64 sequenceID + u64 kCount. */
+  /**
+   * A sequence advanced by {@code kCount} steps, the unnamed variant {@code v0.22.1} still reads.
+   * Body: u64 sequenceID + u64 kCount.
+   */
   record UpdateSequence(WalFrame frame, long sequenceId, long kCount) implements WalRecord {
     @Override
     public WalRecordType type() {
@@ -154,6 +172,23 @@ public sealed interface WalRecord {
     @Override
     public <T> T accept(Visitor<T> visitor) {
       return visitor.visitUpdateSequence(this);
+    }
+  }
+
+  /**
+   * A named sequence advanced by {@code kCount} steps; {@code v0.22.1} writers log this variant.
+   * Body: u64 sequenceID + u64 kCount + u64-length sequence name.
+   */
+  record UpdateSequenceNamed(WalFrame frame, long sequenceId, long kCount, String sequenceName)
+      implements WalRecord {
+    @Override
+    public WalRecordType type() {
+      return WalRecordType.UPDATE_SEQUENCE_NAMED_RECORD;
+    }
+
+    @Override
+    public <T> T accept(Visitor<T> visitor) {
+      return visitor.visitUpdateSequenceNamed(this);
     }
   }
 
@@ -284,7 +319,7 @@ public sealed interface WalRecord {
     }
   }
 
-  /** The one exhaustive visitor over every {@code v0.21.1} record variant. */
+  /** The one exhaustive visitor over every {@code v0.22.1} record variant. */
   interface Visitor<T> {
     T visitBeginTransaction(BeginTransaction record);
 
@@ -303,6 +338,8 @@ public sealed interface WalRecord {
     T visitAlterTableEntry(AlterTableEntry record);
 
     T visitUpdateSequence(UpdateSequence record);
+
+    T visitUpdateSequenceNamed(UpdateSequenceNamed record);
 
     T visitTableInsertion(TableInsertion record);
 

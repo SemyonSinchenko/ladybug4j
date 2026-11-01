@@ -114,7 +114,7 @@ class VectorHashFunctionsTest {
     List<Long> hashes = new ArrayList<>();
     for (String text :
         Files.readAllLines(
-            Path.of("../fixtures/native-v47/string-kernels/oracle-prefix-hashes.jsonl"))) {
+            Path.of("../fixtures/native-v49/string-kernels/oracle-prefix-hashes.jsonl"))) {
       Matcher matcher = line.matcher(text);
       if (!matcher.matches()) {
         throw new AssertionError(text);

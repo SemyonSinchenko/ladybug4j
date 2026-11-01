@@ -210,7 +210,7 @@ class DatabasePageCacheTest {
     try {
       String text =
           Files.readString(
-              BinderFixtures.repositoryRoot().resolve("fixtures/native-v47").resolve(relative));
+              BinderFixtures.repositoryRoot().resolve("fixtures/native-v49").resolve(relative));
       int at = text.indexOf(marker);
       assertTrue(at >= 0, marker + " in " + relative);
       int key = text.indexOf("\"sha256\"", at);
@@ -231,7 +231,7 @@ class DatabasePageCacheTest {
   }
 
   private static List<Fixture> fixtures() {
-    Path root = BinderFixtures.repositoryRoot().resolve("fixtures/native-v47");
+    Path root = BinderFixtures.repositoryRoot().resolve("fixtures/native-v49");
     return List.of(
         new Fixture(
             root.resolve("node-scan/scan-db/scan-db"),

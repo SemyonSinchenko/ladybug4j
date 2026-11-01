@@ -1,0 +1,15 @@
+Opening the database at path: /var/home/sem/github/ladybug4j/fixtures/native-v49/csr-scan/csr-deletes-db/csr-deletes-db in read-only mode.
+Enter ":help" for usage hints.
+(0 tuples)
+(0 columns)
+Time: 3.29ms (compiling), 0.03ms (executing)
+mode set as csv
+a.id,COUNT(e._ID)
+0,6
+1,2
+3,1
+4,1
+6,2
+(5 tuples)
+(2 columns)
+Time: 7.08ms (compiling), 0.65ms (executing)

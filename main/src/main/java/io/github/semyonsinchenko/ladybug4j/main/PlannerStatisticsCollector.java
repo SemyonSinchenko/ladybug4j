@@ -24,6 +24,7 @@ import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.NodeTable
 import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.PrimaryKeyIndex;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.RelGroupStatistics;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.StatisticsSource;
+import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.ValueRange;
 import io.github.semyonsinchenko.ladybug4j.planner.IndexAccessMode;
 import io.github.semyonsinchenko.ladybug4j.storage.DatabaseHeader;
 import io.github.semyonsinchenko.ladybug4j.storage.NodeTable;
@@ -170,7 +171,7 @@ public final class PlannerStatisticsCollector {
 
   /**
    * The snapshot tag of a database: its native database ID and the header state a checkpoint
-   * rewrites, folded into 64 bits. The ID alone survives a checkpoint; a {@code v0.21.1} checkpoint
+   * rewrites, folded into 64 bits. The ID alone survives a checkpoint; a {@code v0.22.1} checkpoint
    * that changes the catalog or storage writes them to newly allocated page ranges and records the
    * data file's page count ({@code Checkpointer::serializeCatalogAndMetadata}).
    */
@@ -349,6 +350,7 @@ public final class PlannerStatisticsCollector {
     CatalogEntry.NodeTablePayload payload =
         (CatalogEntry.NodeTablePayload) catalog.tableEntriesById().get(tableId).payload();
     Map<Integer, DistinctValues> distinct = new TreeMap<>();
+    Map<Integer, ValueRange> ranges = new TreeMap<>();
     for (CatalogEntry.PropertyDefinition definition : payload.properties().definitions()) {
       int column = payload.properties().columnIdOf(definition.propertyId());
       if (column < 0 || column >= stats.distinctValues().size()) {
@@ -368,6 +370,12 @@ public final class PlannerStatisticsCollector {
           estimate.isPresent()
               ? DistinctValues.estimated(estimate.getAsLong())
               : DistinctValues.withoutHyperLogLog());
+      stats
+          .ranges()
+          .get(column)
+          .ifPresent(
+              range ->
+                  ranges.put(definition.propertyId(), new ValueRange(range.min(), range.max())));
     }
     PlannerTableStatistics.PrimaryKeyAvailability availability =
         PlannerTableStatistics.primaryKey(table);
@@ -379,7 +387,7 @@ public final class PlannerStatisticsCollector {
         };
     nodePasses++;
     return new NodeTableStatistics(
-        tableId, stats.cardinality(), distinct, primaryKey, StatisticsSource.NATIVE);
+        tableId, stats.cardinality(), distinct, ranges, primaryKey, StatisticsSource.NATIVE);
   }
 
   private RelGroupStatistics relGroup(long groupId) {
@@ -405,14 +413,23 @@ public final class PlannerStatisticsCollector {
         StatisticsSource.NATIVE);
   }
 
-  /** Native estimates sum rows over inner tables and need every inner table's keys unique. */
+  /**
+   * Native estimates sum rows over inner tables and need every inner table's keys unique; the
+   * lookup-join fan-out reads the worst inner table's degree ratio, and fails closed when any inner
+   * table has no relationship in the direction.
+   */
   private static DirectionStatistics sum(DirectionStatistics total, RelDirectionStatistics next) {
+    DirectionStatistics table =
+        new DirectionStatistics(next.numRows(), next.numActiveBoundNodes(), next.maxDegree());
     if (total == null) {
-      return new DirectionStatistics(next.numRows(), next.numActiveBoundNodes(), next.maxDegree());
+      return table;
     }
     return new DirectionStatistics(
         Math.addExact(total.numRows(), next.numRows()),
         Math.addExact(total.numActiveBoundNodes(), next.numActiveBoundNodes()),
-        Math.max(total.maxDegree(), next.maxDegree()));
+        Math.max(total.maxDegree(), next.maxDegree()),
+        total.maxDegreeRatio() == 0 || table.maxDegreeRatio() == 0
+            ? 0
+            : Math.max(total.maxDegreeRatio(), table.maxDegreeRatio()));
   }
 }

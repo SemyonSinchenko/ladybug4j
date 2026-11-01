@@ -5,7 +5,7 @@ import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
 
-/** Allocation-free scalar byte semantics matching Ladybug v0.21.1 string operations. */
+/** Allocation-free scalar byte semantics matching Ladybug v0.22.1 string operations. */
 public final class StringKernels {
 
   private StringKernels() {}

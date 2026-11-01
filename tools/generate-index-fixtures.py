@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Generate the stage-10 index fixtures and their compatibility manifest.
 
-Stdlib-only.  The database is created by the released Ladybug v0.21.1 CLI oracle recorded in
-.build-cache/oracle-v0.21.1/oracle-identity.json.  The checked-in independent decoder
+Stdlib-only.  The database is created by the released Ladybug v0.22.1 CLI oracle recorded in
+.build-cache/oracle-v0.22.1/oracle-identity.json.  The checked-in independent decoder
 (tools/index-reference-decoder.py) reads the resulting catalog/metadata and the native hash/ART
 bytes, produces ordered key-to-offset facts, and this generator records them together with native
 CSV query captures, mutation offsets for negative fixtures, and a required-case checklist.
@@ -29,16 +29,16 @@ import tempfile
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
-ORACLE_DIR = REPO / ".build-cache/oracle-v0.21.1"
+ORACLE_DIR = REPO / ".build-cache/oracle-v0.22.1"
 IDENTITY = ORACLE_DIR / "oracle-identity.json"
-FIXTURE_ROOT = REPO / "fixtures/native-v47/indexes"
+FIXTURE_ROOT = REPO / "fixtures/native-v49/indexes"
 MANIFEST = FIXTURE_ROOT / "index-manifest.json"
 DECODER_PATH = REPO / "tools/index-reference-decoder.py"
 
 PAGE_SIZE = 4096
-TARGET_TAG = "v0.21.1"
-TARGET_COMMIT = "17a70e51c31b50d30231da32154d9ff4bef0d95f"
-ORACLE_VERSION = "Lbug 0.21.1"
+TARGET_TAG = "v0.22.1"
+TARGET_COMMIT = "9e29cf5ef6b793a6d5684c57aa0d5330fd9dc928"
+ORACLE_VERSION = "Lbug 0.22.1"
 DB_NAME = "index-db"
 SIZE_BUDGET = 8 * 1024 * 1024
 PERSON_ROWS = 400
@@ -624,11 +624,11 @@ def build_manifest(binary: Path, db: Path, history: Path, decoded, rows_by_table
             "hashStorageInfoBytes": 8,
         },
         "oracle": {
-            "assetUrl": "https://github.com/LadybugDB/ladybug/releases/download/v0.21.1/lbug_cli-linux-x86_64.tar.gz",
-            "assetSha256": "4c33bfaba2c0f835bdfb3fd518585c9515d9e1ab53d942452c1e2e71945dacac",
+            "assetUrl": "https://github.com/LadybugDB/ladybug/releases/download/v0.22.1/lbug_cli-linux-x86_64.tar.gz",
+            "assetSha256": "554b279fd8dbab84451761beff803590235436d424bfdc54c216e27005195050",
             "reportedVersion": ORACLE_VERSION,
             "source": "released binary used as-is; no compilation performed",
-            "identityRecord": ".build-cache/oracle-v0.21.1/oracle-identity.json",
+            "identityRecord": ".build-cache/oracle-v0.22.1/oracle-identity.json",
         },
         "databases": {
             DB_NAME: {
@@ -715,6 +715,8 @@ def derive_negatives(base_data: bytes, decoded, facts_by_name, metadata_start: i
     if out_of_range is None:
         die("no two-byte ART offset found for the out-of-range negative")
 
+    entry_list = art_entry_list_mutation(base_data, decoded, "Lone", "loneValue")
+
     negatives = [
         ("hash-impossible-level", first_header * PAGE_SIZE + 24,
          bytes([base_data[first_header * PAGE_SIZE + 24]]), bytes([200]),
@@ -748,6 +750,8 @@ def derive_negatives(base_data: bytes, decoded, facts_by_name, metadata_start: i
         ("art-out-of-range-row-offset", out_of_range["offset"],
          bytes.fromhex(out_of_range["oldHex"]), bytes.fromhex(out_of_range["newHex"]),
          "cardinality"),
+        ("art-entry-list-storage-info", entry_list["offset"], entry_list["old"],
+         entry_list["new"], "storage info"),
     ]
     negative_entries = []
     neg_dir = FIXTURE_ROOT / "negatives"
@@ -771,11 +775,14 @@ def derive_negatives(base_data: bytes, decoded, facts_by_name, metadata_start: i
             }
         elif name == "hash-wrong-key-width":
             trigger = {"op": "open", "table": "Person", "index": "_PK"}
+        elif name == "art-entry-list-storage-info":
+            trigger = {"op": "lookup", "table": "Lone", "index": "loneValue",
+                       "keyType": "STRING", "key": "only"}
         elif name.startswith("art-"):
             trigger = {"op": "load", "table": "Person", "index": "personFirstName"}
         else:
             trigger = {"op": "load", "table": "Person", "index": "_PK"}
-        negative_entries.append({
+        record = {
             "name": name,
             "file": f"negatives/{name}",
             "mutation": mutation(offset, old, new),
@@ -783,10 +790,84 @@ def derive_negatives(base_data: bytes, decoded, facts_by_name, metadata_start: i
             "trigger": trigger,
             "sha256": sha256_bytes(bytes(data)),
             "size": len(data),
-        })
-    manifest["requiredCases"]["corruptNegatives"] = len(negative_entries) == 11
+        }
+        if name == "art-entry-list-storage-info":
+            record["description"] = entry_list["description"]
+            record["storageInfoBytes"] = entry_list["storageInfoBytes"]
+            record["expectedOutcome"] = (
+                "the index is refused as unsupported legacy ART entry-list storage; no entry is "
+                "decoded or published")
+            record["referenceDecoder"] = reference_rejection(path)
+        negative_entries.append(record)
+    manifest["requiredCases"]["corruptNegatives"] = len(negative_entries) == 12
+    manifest["requiredCases"]["artEntryListNegative"] = any(
+        entry["name"] == "art-entry-list-storage-info" for entry in negative_entries)
     manifest["negatives"] = negative_entries
     return negative_entries
+
+
+def art_entry_list_mutation(base_data: bytes, decoded, table_name: str, index_name: str):
+    """Rewrite one ART storage-info buffer as a Ladybug 0.17 entry list.
+
+    v0.22.1 reads any ART storage info whose size is not 16 bytes as the entry list
+    `u64 n; n * (u64 keySize, u8[keySize] key, u64 offset)` (art_index.cpp:288-372). The rewrite
+    grows the buffer, so every metadata byte after it shifts right inside the metadata section;
+    the bytes it shifts into must be the section's zero padding. The mutation is recorded as one
+    equal-length replacement from the size field to the end of the shifted range.
+    """
+    decoder = load_decoder()
+    index = next(i for i in decoded["indexes"]
+                 if i["tableName"] == table_name and i["name"] == index_name)
+    if index["type"] != "ART":
+        die(f"{table_name}.{index_name} is not an ART index")
+    content = index["content"]
+    if content.get("entryCount") != 1:
+        die(f"{table_name}.{index_name} must hold exactly one ART entry")
+    entry = content["entries"][0]
+    key = bytes.fromhex(entry["keyEncodedHex"])
+    table = decoded["tables"][str(index["tableId"])]
+    declaration = next(i for i in table["indexes"] if i["name"] == index_name)
+    size_offset = declaration["bufferSizeOffset"]
+    old_buffer = declaration["buffer"]
+    if struct.unpack_from("<Q", base_data, size_offset)[0] != len(old_buffer) or \
+            len(old_buffer) != 16:
+        die("ART storage-info size field is not where the decoder found it")
+    entry_list = (struct.pack("<Q", 1) + struct.pack("<Q", len(key)) + key
+                  + struct.pack("<Q", entry["offset"]))
+    growth = len(entry_list) - len(old_buffer)
+    metadata_start = decoded["header"]["metadata"][0] * PAGE_SIZE
+    metadata_end = metadata_start + decoded["metadataConsumedBytes"]
+    section_end = metadata_start + decoded["header"]["metadata"][1] * PAGE_SIZE
+    if metadata_end + growth > section_end:
+        die("metadata section has no padding for the entry-list rewrite")
+    if any(base_data[metadata_end:metadata_end + growth]):
+        die("metadata section padding is not zero")
+    buffer_end = size_offset + 8 + len(old_buffer)
+    old = base_data[size_offset:metadata_end + growth]
+    new = (struct.pack("<Q", len(entry_list)) + entry_list
+           + base_data[buffer_end:metadata_end])
+    if len(old) != len(new):
+        die("entry-list rewrite is not an equal-length replacement")
+    return {
+        "offset": size_offset, "old": old, "new": new,
+        "storageInfoBytes": len(entry_list),
+        "description": (
+            f"{table_name}.{index_name} storage info rewritten from the 16-byte tree info to a "
+            f"well-formed one-entry 0.17 entry list ({len(entry_list)} bytes: key "
+            f"{key.hex()} -> offset {entry['offset']}); the later metadata bytes shift "
+            f"{growth} bytes into the section's zero padding"),
+    }
+
+
+def reference_rejection(path: Path) -> str:
+    decoder = load_decoder()
+    try:
+        decoder.decode_database(path)
+    except decoder.DecodeError as error:
+        if "legacy ART entry-list" not in str(error):
+            die(f"{path.name}: reference decoder failed for another reason: {error}")
+        return f"reference decoder refused it: {error}"
+    die(f"{path.name}: reference decoder accepted the entry-list storage info")
 
 
 def write_manifest(manifest: dict, db: Path):
@@ -854,7 +935,7 @@ def check() -> int:
     if manifest.get("target", {}).get("platform") != "linux x86_64":
         die("manifest target platform mismatch")
     if manifest.get("oracle", {}).get("assetSha256") != \
-            "4c33bfaba2c0f835bdfb3fd518585c9515d9e1ab53d942452c1e2e71945dacac":
+            "554b279fd8dbab84451761beff803590235436d424bfdc54c216e27005195050":
         die("manifest oracle asset hash mismatch")
     for case, present in manifest.get("requiredCases", {}).items():
         if not present:

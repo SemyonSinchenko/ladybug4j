@@ -6,8 +6,8 @@ one database that exercises both read paths: multi-group node tables with dictio
 null-bearing columns, and relationship tables with a batch-spanning hub stored in both
 directions.
 
-The database is built by the released Ladybug v0.21.1 CLI oracle (identity and asset hash in
-.build-cache/oracle-v0.21.1/oracle-identity.json) from seeded CSV files loaded with COPY, then
+The database is built by the released Ladybug v0.22.1 CLI oracle (identity and asset hash in
+.build-cache/oracle-v0.22.1/oracle-identity.json) from seeded CSV files loaded with COPY, then
 checkpointed. Every expected fact in the manifest is computed from the oracle's own query
 output (CSV mode), never from the Java reader: row and null counts and value checksums per node
 column, and per relationship direction the degrees, child counts, and neighbor-ID checksums of
@@ -40,14 +40,14 @@ from datetime import date, timedelta
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
-ORACLE_DIR = REPO / ".build-cache/oracle-v0.21.1"
+ORACLE_DIR = REPO / ".build-cache/oracle-v0.22.1"
 IDENTITY = ORACLE_DIR / "oracle-identity.json"
-ROOT = REPO / "fixtures/native-v47/mid-scale"
+ROOT = REPO / "fixtures/native-v49/mid-scale"
 DB_NAME = "mid-scale-db"
 MANIFEST = ROOT / "mid-scale-manifest.json"
-ORACLE_VERSION = "Lbug 0.21.1"
-TARGET = {"project": "ladybug", "tag": "v0.21.1",
-          "commit": "17a70e51c31b50d30231da32154d9ff4bef0d95f", "storageVersion": 47}
+ORACLE_VERSION = "Lbug 0.22.1"
+TARGET = {"project": "ladybug", "tag": "v0.22.1",
+          "commit": "9e29cf5ef6b793a6d5684c57aa0d5330fd9dc928", "storageVersion": 49}
 SIZE_BUDGET_BYTES = 60 * 1024 * 1024
 NODE_GROUP_SIZE = 131072
 VECTOR_CAPACITY = 2048
@@ -157,7 +157,7 @@ def build_csvs(directory: Path) -> dict:
             writer.writerow([i, rng.choice(FIRST_NAMES), rng.choice(LAST_NAMES),
                              rng.choice(CITIES), birthday, rng.randrange(1 << 40)])
     # A bounded address pool keeps each node group's dictionary under the native 256 KiB segment
-    # size: v0.21.1 splits larger string chunks into several segments, which the stage-07 reader
+    # size: v0.22.1 splits larger string chunks into several segments, which the stage-07 reader
     # does not decode.
     addresses = [".".join(str(rng.randrange(256)) for _ in range(4)) for _ in range(2000)]
     comments = directory / "comment.csv"

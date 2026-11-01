@@ -21,9 +21,14 @@ class CodegenExplainTest {
 
   static final Path GOLDENS = Path.of("src/test/resources/golden/codegen");
 
+  /**
+   * The filters are ordered by estimated selectivity, which the birthday and ID ranges decide: the
+   * date filter (about 0.06) runs first, the string filter (0.1) second, and the ID filter (1)
+   * last.
+   */
   static final String ISLAND =
       "MATCH (p:Person) WHERE p.ID > 10 AND p.firstName < \"M\""
-          + " AND p.birthday > DATE(\"1980-01-01\") RETURN p.ID";
+          + " AND p.birthday > DATE(\"2001-01-01\") RETURN p.ID";
 
   /** A projection of a constant has no generated form: the region reports {@code INELIGIBLE}. */
   static final String FALLBACK = "MATCH (p:Person) WHERE p.ID > 10 RETURN p.ID, true";

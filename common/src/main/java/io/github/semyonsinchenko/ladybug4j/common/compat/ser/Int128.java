@@ -5,7 +5,7 @@ import java.nio.ByteBuffer;
 
 /**
  * The Java-side system representation of native {@code int128_t}: a {@code uint64_t low} half and
- * an {@code int64_t high} half. The native {@code v0.21.1} byte representation is little-endian
+ * an {@code int64_t high} half. The native {@code v0.22.1} byte representation is little-endian
  * {@code low} (8 bytes) followed by little-endian {@code high} (8 bytes); it is fixed here and
  * fixture-tested. This record carries raw halves; arithmetic lives with later execution stages.
  *

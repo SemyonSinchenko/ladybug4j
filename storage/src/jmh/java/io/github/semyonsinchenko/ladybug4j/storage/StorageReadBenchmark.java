@@ -94,7 +94,7 @@ public class StorageReadBenchmark {
     public void setUp() {
       MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, new MemoryMetrics());
       scope = MemoryScope.create("rebuilt-index-benchmark", ScopeRole.WORKER);
-      file = PageFile.open(fixtureRoot().resolve("fixtures/native-v47/indexes/index-db"));
+      file = PageFile.open(fixtureRoot().resolve("fixtures/native-v49/indexes/index-db"));
       MemoryManager memory = new MemoryManager(1L << 30, 1L << 30, Duration.ofSeconds(30));
       pageCache = new BufferManager(file, memory);
       memory.registerEvictor(MemoryPool.PAGE_CACHE, pageCache);
@@ -269,16 +269,16 @@ public class StorageReadBenchmark {
   }
 
   private static Path fixture() {
-    return fixtureRoot().resolve("fixtures/native-v47/mid-scale/mid-scale-db");
+    return fixtureRoot().resolve("fixtures/native-v49/mid-scale/mid-scale-db");
   }
 
   private static Path fixtureRoot() {
     Path dir = Path.of("").toAbsolutePath();
-    while (dir != null && !Files.isDirectory(dir.resolve("fixtures/native-v47/mid-scale"))) {
+    while (dir != null && !Files.isDirectory(dir.resolve("fixtures/native-v49/mid-scale"))) {
       dir = dir.getParent();
     }
     if (dir == null) {
-      throw new IllegalStateException("cannot locate fixtures/native-v47");
+      throw new IllegalStateException("cannot locate fixtures/native-v49");
     }
     return dir;
   }

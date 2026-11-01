@@ -12,5 +12,5 @@ dependencies {
 
 tasks.named<Test>("test") {
     // The kernel tests read the native expression fixtures from the root project.
-    inputs.dir(rootProject.layout.projectDirectory.dir("fixtures/native-v47/expression"))
+    inputs.dir(rootProject.layout.projectDirectory.dir("fixtures/native-v49/expression"))
 }

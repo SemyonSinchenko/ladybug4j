@@ -10,17 +10,20 @@ import io.github.semyonsinchenko.ladybug4j.parser.UnsupportedSyntax;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.LiteralValue;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedExpression;
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedLiteralExpression;
+import io.github.semyonsinchenko.ladybug4j.parser.expression.ParsedVariableExpression;
 import io.github.semyonsinchenko.ladybug4j.parser.query.ProjectionBody;
 import io.github.semyonsinchenko.ladybug4j.parser.query.ProjectionItem;
 import io.github.semyonsinchenko.ladybug4j.parser.query.ReturnClause;
 import io.github.semyonsinchenko.ladybug4j.parser.query.SortItem;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 
 /**
- * Port of native {@code bind_projection_clause.cpp} at {@code v0.21.1} for {@code RETURN}:
+ * Port of native {@code bind_projection_clause.cpp} at {@code v0.22.1} for {@code RETURN}:
  * projection items and aliases, aggregate collection, implicit grouping keys extended by pattern
  * internal IDs, nested-aggregate validation, {@code ORDER BY} scoping, and {@code SKIP}/{@code
  * LIMIT} expressions. Native validates the {@code SKIP}/{@code LIMIT} values while planning; they
@@ -139,11 +142,7 @@ final class ProjectionBinder {
     List<Boolean> ascending = new ArrayList<>();
     if (!body.orderBy().isEmpty()) {
       if (!aggregates.isEmpty() || body.distinct()) {
-        state.scope.clear();
-        for (int i = 0; i < projection.size(); i++) {
-          ProjectionItem item = body.items().get(i);
-          state.scope.add(item.alias().orElse(item.expression().rawName()), projection.get(i));
-        }
+        addOrderByNamesToScope(body.items(), projection);
         state.bindOrderByAfterAggregate = true;
         bindOrderBy(body.orderBy(), orderBy, ascending);
         state.bindOrderByAfterAggregate = false;
@@ -167,6 +166,45 @@ final class ProjectionBinder {
             java.util.OptionalLong.empty(),
             java.util.OptionalLong.empty());
     return new Bound(bound, columnNames, skip, limit);
+  }
+
+  /**
+   * Native {@code addOrderByNamesToScope} of {@code v0.22.1}: after aggregation or DISTINCT, ORDER
+   * BY sees only the projected items, under their aliases or, when unaliased, their texts. An
+   * aliased item is also reachable by its text ({@code RETURN count(*) AS c ORDER BY count(*)}),
+   * unless that text is already in scope or reads a variable name this projection re-aliases.
+   */
+  private void addOrderByNamesToScope(
+      List<ProjectionItem> items, List<BoundExpression> projection) {
+    state.scope.clear();
+    Set<String> projectionAliases = new HashSet<>();
+    for (int i = 0; i < projection.size(); i++) {
+      ProjectionItem item = items.get(i);
+      state.scope.add(item.alias().orElse(item.expression().rawName()), projection.get(i));
+      item.alias().ifPresent(projectionAliases::add);
+    }
+    for (int i = 0; i < projection.size(); i++) {
+      ProjectionItem item = items.get(i);
+      String text = item.expression().rawName();
+      if (item.alias().isEmpty() || state.scope.contains(text)) {
+        continue;
+      }
+      Set<String> names = new HashSet<>();
+      collectVariableNames(item.expression(), names);
+      if (!Collections.disjoint(names, projectionAliases)) {
+        continue;
+      }
+      state.scope.add(text, projection.get(i));
+    }
+  }
+
+  private static void collectVariableNames(ParsedExpression expression, Set<String> names) {
+    if (expression instanceof ParsedVariableExpression variable) {
+      names.add(variable.variableName());
+    }
+    for (ParsedExpression child : expression.children()) {
+      collectVariableNames(child, names);
+    }
   }
 
   private void bindOrderBy(

@@ -389,7 +389,7 @@ class ProposalPlaceholderAuditTest {
             "InternalId",
             "LBJ-common-internal-id",
             java.util.Set.of(),
-            "v0.21.1 AoS bytes");
+            "v0.22.1 AoS bytes");
     assertThrows(IllegalStateException.class, () -> Placeholder.fail(implemented));
   }
 }

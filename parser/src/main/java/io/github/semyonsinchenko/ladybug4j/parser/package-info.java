@@ -1,5 +1,5 @@
 /**
- * The Ladybug {@code v0.21.1}-derived Cypher parser: {@link
+ * The Ladybug {@code v0.22.1}-derived Cypher parser: {@link
  * io.github.semyonsinchenko.ladybug4j.parser.Parser#parseQuery(String)}, its diagnostics, and the
  * statement root.
  *

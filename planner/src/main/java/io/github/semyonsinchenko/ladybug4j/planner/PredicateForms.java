@@ -26,6 +26,50 @@ public final class PredicateForms {
 
   private PredicateForms() {}
 
+  /** An ordered comparison operator, as native {@code getRangeSelectivity} distinguishes them. */
+  public enum OrderedComparison {
+    GREATER_THAN,
+    GREATER_THAN_EQUALS,
+    LESS_THAN,
+    LESS_THAN_EQUALS;
+
+    /** The operator with its operands swapped: {@code a > b} is {@code b < a}. */
+    public OrderedComparison mirrored() {
+      return switch (this) {
+        case GREATER_THAN -> LESS_THAN;
+        case GREATER_THAN_EQUALS -> LESS_THAN_EQUALS;
+        case LESS_THAN -> GREATER_THAN;
+        case LESS_THAN_EQUALS -> GREATER_THAN_EQUALS;
+      };
+    }
+  }
+
+  /** The ordered comparison of a two-operand {@code predicate}, or {@code null}. */
+  public static OrderedComparison orderedComparison(BoundExpression predicate) {
+    if (predicate.children().size() != 2) {
+      return null;
+    }
+    ExpressionType type = predicate.expressionType();
+    if (type == ExpressionType.GREATER_THAN) {
+      return OrderedComparison.GREATER_THAN;
+    }
+    if (type == ExpressionType.GREATER_THAN_EQUALS) {
+      return OrderedComparison.GREATER_THAN_EQUALS;
+    }
+    if (type == ExpressionType.LESS_THAN) {
+      return OrderedComparison.LESS_THAN;
+    }
+    if (type == ExpressionType.LESS_THAN_EQUALS) {
+      return OrderedComparison.LESS_THAN_EQUALS;
+    }
+    return null;
+  }
+
+  /** A named function call (native {@code ExpressionType::FUNCTION}). */
+  public static boolean isFunctionCall(BoundExpression expression) {
+    return expression.expressionType() == ExpressionType.FUNCTION;
+  }
+
   /** An {@code EQUALS} comparison of two operands. */
   public static boolean isEquality(BoundExpression predicate) {
     return predicate.expressionType() == ExpressionType.EQUALS && predicate.children().size() == 2;

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Independent reference decoder for the v0.21.1 index wire format.
+"""Independent reference decoder for the v0.22.1 index wire format.
 
 Stdlib-only.  This decoder is deliberately separate from the Java implementation: it reads the
 page-zero header, catalog index declarations, storage metadata, native hash headers/disk arrays/
@@ -20,6 +20,7 @@ import sys
 from pathlib import Path
 
 PAGE_SIZE = 4096
+STORAGE_VERSION = 49
 MAGIC = b"LBUG"
 INVALID_PAGE_IDX = 0xFFFFFFFF
 INVALID_OVF = 0xFFFFFFFFFFFFFFFF
@@ -272,7 +273,7 @@ def entry(r: R):
             payload["csr"] = r.boolean()
             payload["csrEpoch"] = r.u64()
             payload["storage"] = r.s()
-            payload["storageFormat"] = r.u8()
+            payload["storageFormat"] = storage_format(r)
             if r.boolean():
                 r.u8()
                 r.s()
@@ -284,8 +285,9 @@ def entry(r: R):
                     r.s()
                     r.u64()
             if r.boolean():
-                r.u64()
-                r.u64()
+                # Partition child: parent table ID, partition index, then the v49
+                # `listPartitionKey` string (node_table_catalog_entry.cpp:105-114).
+                payload["partitionChild"] = (r.u64(), r.u64(), r.s())
         else:
             r.u8()
             r.u8()
@@ -328,6 +330,15 @@ def entry(r: R):
         raise DecodeError(f"unexpected catalog tag {tag} ({TAGS.get(tag)})")
     return {"tag": tag, "kind": TAGS.get(tag, tag), "name": name, "oid": oid,
             "hasParent": has_parent, "payload": payload}
+
+
+def storage_format(r: R) -> int:
+    """`StorageFormat` is NONE 0, ICEBUG_DISK 1, or LANCE 2 at v0.22.1 (storage_format.h:9)."""
+    offset = r.p
+    code = r.u8()
+    if code > 2:
+        raise DecodeError(f"unknown storage format {code} at {offset}")
+    return code
 
 
 def read_catalog(data: bytes, start: int, num_pages: int):
@@ -420,10 +431,19 @@ def node_group(r: R):
 
 
 def table_stats(r: R):
+    """v49 `TableStats`: cardinality, then per column `bool hasHll [u8[64]]` and
+    `bool hasMinMax [f64 min, f64 max]` (column_stats.h:46-90 at v0.22.1)."""
     cardinality = r.u64()
-    for _ in range(r.u64()):
+    for column in range(r.u64()):
         if r.boolean():
             r.raw(64)
+        flag_offset = r.p
+        if r.boolean():
+            minimum, maximum = struct.unpack("<dd", r.raw(16))
+            if not minimum <= maximum:
+                raise DecodeError(
+                    f"column {column} statistics range at {flag_offset} is inverted: "
+                    f"min {minimum!r} > max {maximum!r}")
     return cardinality
 
 
@@ -439,10 +459,12 @@ def node_table(r: R):
         key_types = [r.u8() for _ in range(r.u64())]
         primary = r.boolean()
         builtin = r.boolean()
+        buffer_size_offset = r.p
         buffer = r.raw(r.u64())
         indexes.append({"name": name, "type": index_type, "tableId": table_id,
                         "columnIds": column_ids, "keyTypeCodes": key_types,
-                        "primary": primary, "builtin": builtin, "buffer": buffer})
+                        "primary": primary, "builtin": builtin, "buffer": buffer,
+                        "bufferSizeOffset": buffer_size_offset})
     return groups, cardinality, indexes
 
 
@@ -759,9 +781,16 @@ def read_varuint(buf: bytes, pos: int, end: int):
             raise DecodeError(f"ART varuint at {start} exceeds 64 bits")
 
 
+ART_TREE_INFO_BYTES = 16
+
+
 def decode_art_index(data: bytes, buffer: bytes, key_code: int):
-    if len(buffer) != 16:
-        raise DecodeError(f"ART storage info has {len(buffer)} bytes, expected 16")
+    # v0.22.1 reads any other size as a Ladybug 0.17 entry list (art_index.cpp:305-372); that
+    # legacy storage is unsupported, so it is refused before any entry is read.
+    if len(buffer) != ART_TREE_INFO_BYTES:
+        raise DecodeError(
+            f"legacy ART entry-list storage info ({len(buffer)} bytes, not "
+            f"{ART_TREE_INFO_BYTES}) is unsupported")
     start_page = u32(buffer, 0)
     num_pages = u32(buffer, 4)
     tree_size = u64(buffer, 8)
@@ -866,8 +895,12 @@ def decode_art_index(data: bytes, buffer: bytes, key_code: int):
 def decode_database(path: Path):
     data = path.read_bytes()
     header = read_header(data)
+    if header["storageVersion"] != STORAGE_VERSION:
+        raise DecodeError(
+            f"storage version {header['storageVersion']}, expected {STORAGE_VERSION}")
     catalog, _ = read_catalog(data, header["catalog"][0], header["catalog"][1])
-    metadata, _, _ = read_metadata(data, header["metadata"][0], header["metadata"][1])
+    metadata, _, metadata_consumed = read_metadata(
+        data, header["metadata"][0], header["metadata"][1])
     table_names = {}
     for sname in ("tables", "internalTables"):
         for e in catalog[sname]["entries"]:
@@ -901,6 +934,7 @@ def decode_database(path: Path):
         "fileSizeBytes": len(data),
         "filePageCount": len(data) // PAGE_SIZE,
         "header": header,
+        "metadataConsumedBytes": metadata_consumed,
         "tables": {str(k): v for k, v in metadata.items()},
         "catalogIndexCount": len(catalog_indexes),
         "indexes": indexes,

@@ -786,7 +786,7 @@ public final class Inspector {
               .append("\", ");
           out.append("\"storage\": \"").append(Json.escape(node.storage())).append("\", ");
           out.append("\"storageFormat\": \"")
-              .append(storageFormatName(node.storageFormatCode()))
+              .append(CatalogEntry.storageFormatName(node.storageFormatCode()))
               .append("\", ");
           out.append("\"csr\": ").append(node.csr()).append(", ");
           out.append("\"nextColumnId\": ").append(node.properties().nextColumnId()).append(", ");
@@ -890,14 +890,6 @@ public final class Inspector {
       }
       out.append("}");
       return out.toString();
-    }
-
-    private static String storageFormatName(int code) {
-      return switch (code) {
-        case 0 -> "NONE";
-        case 1 -> "ICEBUG_DISK";
-        default -> "FORMAT<" + code + ">";
-      };
     }
   }
 

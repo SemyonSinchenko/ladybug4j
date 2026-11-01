@@ -69,7 +69,7 @@ public final class OptimizerFixtureDatabase implements AutoCloseable {
   }
 
   public static Path root() {
-    return BinderFixtures.repositoryRoot().resolve("fixtures/native-v47/optimizer");
+    return BinderFixtures.repositoryRoot().resolve("fixtures/native-v49/optimizer");
   }
 
   @SuppressWarnings("unchecked")

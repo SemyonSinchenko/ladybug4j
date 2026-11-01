@@ -135,8 +135,8 @@ class StorageMetadataReaderTest {
   @Test
   void relationshipStorageGroupIdMustReferenceARelationshipGroup(@TempDir Path tempDir) {
     byte[] bytes = CatalogFixtures.database("fixture-db-multi");
-    // The metadata section starts at page 42; the first rel-group record begins at offset 678.
-    int groupIdOffset = 42 * NativeFormat.PAGE_SIZE + 678;
+    // The metadata section starts at page 42; the first rel-group record begins at offset 696.
+    int groupIdOffset = 42 * NativeFormat.PAGE_SIZE + 696;
     assertEquals(2, bytes[groupIdOffset]);
     byte[] mutated = CatalogFixtures.withByte(bytes, groupIdOffset, 0);
     Path db = CatalogFixtures.write(mutated, "wrong-rel-group-kind.bin", tempDir);

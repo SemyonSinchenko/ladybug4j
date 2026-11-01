@@ -2,7 +2,7 @@
 """Run recorded queries against the pinned native shell and emit JSONL results.
 
 Each input record declares ``id``, ``fixture``, ``query``, ``parameters`` (empty
-for the v0.21.1 shell protocol), ``schema`` and ``ordering``. The runner captures
+for the v0.22.1 shell protocol), ``schema`` and ``ordering``. The runner captures
 name/type metadata through the pinned box printer, captures values through the
 jsonlines printer, validates both against the record, and preserves JSON nulls.
 """
@@ -57,7 +57,7 @@ ANSI_ESCAPE = re.compile(r"\x1b(?:[@-_]|\[[0-?]*[ -/]*[@-~])")
 
 
 def capture_schema(raw_stdout: str) -> list[dict]:
-    """Parse the name/type header emitted by the pinned v0.21.1 box printer."""
+    """Parse the name/type header emitted by the pinned v0.22.1 box printer."""
     clean = ANSI_ESCAPE.sub("", raw_stdout)
     header_rows = []
     for line in clean.splitlines():
@@ -96,7 +96,7 @@ def main() -> int:
         parameters = record.get("parameters", [])
         if parameters:
             raise SystemExit(
-                f"error: {scripts_path}:{line_number}: v0.21.1 shell protocol cannot bind parameters; "
+                f"error: {scripts_path}:{line_number}: v0.22.1 shell protocol cannot bind parameters; "
                 "record a literal fixture query instead"
             )
         declared_schema = record["schema"]

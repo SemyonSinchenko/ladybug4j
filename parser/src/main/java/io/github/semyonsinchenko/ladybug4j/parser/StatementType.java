@@ -2,7 +2,7 @@ package io.github.semyonsinchenko.ladybug4j.parser;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.StableCode;
 
-/** Native {@code common::StatementType} with its {@code v0.21.1} {@code uint8} codes. */
+/** Native {@code common::StatementType} with its {@code v0.22.1} {@code uint8} codes. */
 public enum StatementType implements StableCode {
   QUERY(0),
   CREATE_TABLE(1),

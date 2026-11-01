@@ -6,7 +6,7 @@ import io.github.semyonsinchenko.ladybug4j.common.types.LogicalTypeUtils;
 import java.util.Objects;
 
 /**
- * One decoded version-47 {@code LogicalType} frame: the shared {@link SerializedLogicalType}
+ * One decoded version-49 {@code LogicalType} frame: the shared {@link SerializedLogicalType}
  * identity (logical type ID, physical type ID, category) and the complete {@link LogicalType} the
  * frame declares, including its decoded extra type information. The frame is metadata only: nothing
  * here claims value-level or scan support.

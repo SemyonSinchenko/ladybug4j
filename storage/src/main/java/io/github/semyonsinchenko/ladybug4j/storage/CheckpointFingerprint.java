@@ -20,7 +20,7 @@ import java.util.concurrent.locks.LockSupport;
  * renamed over the path is seen. The header-page part is held by {@link PageFile}, which reads it
  * through its one descriptor.
  *
- * <p>A native {@code v0.21.1} checkpoint rewrites pages of the main file in place, and an
+ * <p>A native {@code v0.22.1} checkpoint rewrites pages of the main file in place, and an
  * optimistic transaction write may extend it; either changes the modification time once the
  * baseline was taken at least the racy window after the file's last write, which {@link
  * #awaitStable} guarantees. Ladybug4j takes no lock and never touches the native checkpoint sidecar

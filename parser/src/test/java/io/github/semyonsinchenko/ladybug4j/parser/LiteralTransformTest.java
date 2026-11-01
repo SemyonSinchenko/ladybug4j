@@ -78,13 +78,16 @@ class LiteralTransformTest {
   }
 
   @Test
-  void negativeNumberLiteralsKeepTheUnsignedRawName() {
+  void negativeNumberLiteralsKeepTheSignInTheRawName() {
     ParsedLiteralExpression negative = literal("-5");
     assertEquals(new LiteralValue.Int64Value(-5), negative.value());
-    assertEquals("5", negative.rawName());
+    assertEquals("-5", negative.rawName());
     assertEquals("-5", negative.span().textOf("RETURN -5"));
     assertEquals(new LiteralValue.Int64Value(2), value("--2"));
+    assertEquals("2", literal("--2").rawName());
     assertEquals(new LiteralValue.DoubleValue(-3.5), value("- 3.5"));
+    assertEquals("-3.5", literal("- 3.5").rawName());
+    assertEquals("-1.5E3", literal("-1.5E3").rawName());
   }
 
   @Test

@@ -21,7 +21,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Test access to the binder oracle corpus ({@code fixtures/native-v47/binder/expected.json}) and to
+ * Test access to the binder oracle corpus ({@code fixtures/native-v49/binder/expected.json}) and to
  * the decoded {@code bench-schema-only-db} catalog fixture it binds against. The binder and planner
  * modules may not depend on storage, so their catalog-backed acceptance tests live in {@code
  * :main}.
@@ -94,11 +94,11 @@ public final class BinderFixtures {
   private static Map<String, Object> catalogManifest() {
     return (Map<String, Object>)
         MiniJson.parse(
-            repositoryRoot().resolve("fixtures/native-v47/catalog/catalog-manifest.json"));
+            repositoryRoot().resolve("fixtures/native-v49/catalog/catalog-manifest.json"));
   }
 
   private static CatalogSnapshot snapshot(String name, Map<String, Object> header) {
-    Path fixtures = repositoryRoot().resolve("fixtures/native-v47/catalog");
+    Path fixtures = repositoryRoot().resolve("fixtures/native-v49/catalog");
     try {
       Path file = Files.createTempFile("ladybug4j-binder-" + name, ".lbdb");
       file.toFile().deleteOnExit();
@@ -169,7 +169,7 @@ public final class BinderFixtures {
   private static List<Entry> readEntries() {
     Map<String, Object> document =
         (Map<String, Object>)
-            MiniJson.parse(repositoryRoot().resolve("fixtures/native-v47/binder/expected.json"));
+            MiniJson.parse(repositoryRoot().resolve("fixtures/native-v49/binder/expected.json"));
     List<Entry> result = new ArrayList<>();
     for (Object item : (List<Object>) document.get("entries")) {
       Map<String, Object> entry = (Map<String, Object>) item;

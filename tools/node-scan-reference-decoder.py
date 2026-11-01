@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Reference decoder for v0.21.1 column-segment bytes (stage 07).
+"""Reference decoder for v0.22.1 column-segment bytes (stage 07).
 
 Decodes the required codec set - uncompressed, constant, integer bit-packing, and boolean
 bit-packing - plus null side-chunks and string dictionary sub-chunks, straight from database
@@ -11,8 +11,8 @@ Usage:
     python3 tools/node-scan-reference-decoder.py            # verify against the fixture corpus
     python3 tools/node-scan-reference-decoder.py --db <path>  # verify one database's tables
 
-Wire facts (verified against `git show v0.21.1:` sources and the fixture corpus; see
-fixtures/native-v47/provenance/node-columns-wire-facts.md):
+Wire facts (verified against `git show v0.22.1:` sources and the fixture corpus; see
+fixtures/native-v49/provenance/node-columns-wire-facts.md):
 - Integer bit-packing stores 32-value chunks; values are packed LSB-first over little-endian
   32-bit fields (8-bit fields for 1-byte physical types). A chunk's region is
   bitWidth*32/8 bytes, and pages restart the bit stream at a value boundary.
@@ -131,11 +131,11 @@ def main() -> int:
     sys.modules["generate-node-scan-fixtures"] = generator
     spec.loader.exec_module(generator)
 
-    manifest = generator.json.loads((REPO / "fixtures/native-v47/node-scan/node-scan-manifest.json").read_text())
+    manifest = generator.json.loads((REPO / "fixtures/native-v49/node-scan/node-scan-manifest.json").read_text())
     checked = 0
     databases = [args.db.name] if args.db else list(manifest["databases"])
     for name in databases:
-        path = args.db if args.db else REPO / "fixtures/native-v47/node-scan" / name / name
+        path = args.db if args.db else REPO / "fixtures/native-v49/node-scan" / name / name
         data = path.read_bytes()
         entry = manifest["databases"][name]
         for table_name, table in entry["tables"].items():

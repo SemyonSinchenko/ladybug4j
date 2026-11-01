@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Decode a Ladybug v0.21.1 CSR relationship database without the native oracle.
+"""Decode a Ladybug v0.22.1 CSR relationship database without the native oracle.
 
 The reference decoder reads the catalog and storage-metadata CSR header chunks and relationship
 data columns with `tools/generate-csr-scan-fixtures.py`, then emits exact per-node adjacency lists
@@ -131,7 +131,7 @@ def verify():
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("database", nargs="?", help="path to a v0.21.1 database file")
+    parser.add_argument("database", nargs="?", help="path to a v0.22.1 database file")
     parser.add_argument("--table", help="relationship table name")
     parser.add_argument("--direction", default="fwd", choices=["fwd", "bwd", "0", "1"])
     parser.add_argument("--nodes", help="comma-separated bound node offsets")

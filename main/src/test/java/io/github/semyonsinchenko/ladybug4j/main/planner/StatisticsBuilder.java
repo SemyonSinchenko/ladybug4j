@@ -9,6 +9,7 @@ import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.NodeTable
 import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.PrimaryKeyIndex;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.RelGroupStatistics;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.StatisticsSource;
+import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.ValueRange;
 import io.github.semyonsinchenko.ladybug4j.planner.IndexAccessMode;
 import java.util.HashMap;
 import java.util.Map;
@@ -62,7 +63,43 @@ final class StatisticsBuilder {
     nodes.put(
         entry.oid().value(),
         new NodeTableStatistics(
-            entry.oid().value(), cardinality, counts, primaryKey, StatisticsSource.NATIVE));
+            entry.oid().value(),
+            cardinality,
+            counts,
+            Map.of(),
+            primaryKey,
+            StatisticsSource.NATIVE));
+    return this;
+  }
+
+  /** Adds the persisted native range {@code [min, max]} of {@code table.property}. */
+  StatisticsBuilder range(String table, String property, double min, double max) {
+    CatalogEntry entry = catalog.tableByName(table);
+    CatalogEntry.NodeTablePayload payload = (CatalogEntry.NodeTablePayload) entry.payload();
+    int propertyId = -1;
+    for (CatalogEntry.PropertyDefinition definition : payload.properties().definitions()) {
+      if (definition.name().equals(property)) {
+        propertyId = definition.propertyId();
+      }
+    }
+    if (propertyId < 0) {
+      throw new AssertionError(table + " has no property " + property);
+    }
+    NodeTableStatistics current = nodes.get(entry.oid().value());
+    if (current == null) {
+      throw new AssertionError("declare node " + table + " before its ranges");
+    }
+    Map<Integer, ValueRange> ranges = new HashMap<>(current.ranges());
+    ranges.put(propertyId, new ValueRange(min, max));
+    nodes.put(
+        current.tableId(),
+        new NodeTableStatistics(
+            current.tableId(),
+            current.cardinality(),
+            current.distinctValues(),
+            ranges,
+            current.primaryKey(),
+            current.source()));
     return this;
   }
 

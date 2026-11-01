@@ -6,7 +6,7 @@ import java.nio.charset.StandardCharsets;
 
 /**
  * A bounded little-endian cursor over one explicitly sized byte region of native-serialized data.
- * Primitive decoding mirrors {@code v0.21.1} {@code common::Serializer}/common::Deserializer} byte
+ * Primitive decoding mirrors {@code v0.22.1} {@code common::Serializer}/common::Deserializer} byte
  * layout: trivially copyable values are raw little-endian fields without implicit alignment, {@code
  * std::string} is a {@code uint64} byte length followed by UTF-8 bytes, vectors are a {@code
  * uint64} element count followed by elements, optional values are a one-byte {@code isNull} flag

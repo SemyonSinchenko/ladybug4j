@@ -24,7 +24,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Port of native {@code bind_graph_pattern.cpp} at {@code v0.21.1}: node and relationship patterns,
+ * Port of native {@code bind_graph_pattern.cpp} at {@code v0.22.1}: node and relationship patterns,
  * label resolution, shared variables, inline property maps, and query-graph merging.
  *
  * <p>Expression IDs follow the native call order: a pattern element binds its first node, then for

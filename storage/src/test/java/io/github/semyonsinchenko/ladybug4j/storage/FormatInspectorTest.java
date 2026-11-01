@@ -59,10 +59,10 @@ class FormatInspectorTest {
     FormatInspector.Report small =
         FormatInspector.inspect(Fixtures.copy("databases/fixture-db", tempDir));
     assertEquals("F0", small.compatibilityLevel());
-    assertEquals("v0.21.1", small.nativeTag());
-    assertEquals(47, small.storageVersion());
+    assertEquals("v0.22.1", small.nativeTag());
+    assertEquals(49, small.storageVersion());
     assertEquals(2, small.headerFormatVersion());
-    assertEquals("4e791bef-4e18-44ab-8dc6-94365d4c0a01", small.databaseId());
+    assertEquals("9161d910-b29b-4756-9ef9-51a03e15939f", small.databaseId());
     assertEquals(81920, small.fileSizeBytes());
     assertEquals(4096, small.pageSize());
     assertEquals(20, small.filePageCount());
@@ -108,11 +108,13 @@ class FormatInspectorTest {
   @Test
   void corruptFixturesFailDeterministically(@TempDir Path tempDir) {
     assertCorrupt("header/corrupt-magic.bin", "LBUG", FormatException.class, tempDir);
-    assertCorrupt(
-        "header/storage-version-48.bin",
-        "storage version 48",
-        UnsupportedFormatException.class,
-        tempDir);
+    for (String version : new String[] {"47", "48", "50"}) {
+      assertCorrupt(
+          "header/storage-version-" + version + ".bin",
+          "storage version " + version,
+          UnsupportedFormatException.class,
+          tempDir);
+    }
     assertCorrupt(
         "header/header-format-version-1.bin",
         "header format version 1",

@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Generate the version-47 native-format fixtures and their compatibility manifest.
+"""Generate the version-49 native-format fixtures and their compatibility manifest.
 
 Stdlib-only. Base database fixtures are byte-identical copies of the databases
-recorded in .build-cache/oracle-v0.21.1/oracle-identity.json (produced by the
-released Ladybug v0.21.1 CLI oracle). Every other fixture is derived from those
+recorded in .build-cache/oracle-v0.22.1/oracle-identity.json (produced by the
+released Ladybug v0.22.1 CLI oracle). Every other fixture is derived from those
 bytes or from the primitive encodings confirmed by the pinned source; the
 generator refuses to run against an oracle whose identity or hashes do not
 match the recorded release.
@@ -25,10 +25,10 @@ from datetime import date
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
-ORACLE_DIR = REPO / ".build-cache/oracle-v0.21.1"
+ORACLE_DIR = REPO / ".build-cache/oracle-v0.22.1"
 IDENTITY = ORACLE_DIR / "oracle-identity.json"
 NATIVE_METADATA = REPO / ".build-cache/native/metadata.json"
-FIXTURE_ROOT = REPO / "fixtures/native-v47"
+FIXTURE_ROOT = REPO / "fixtures/native-v49"
 LEDGER = FIXTURE_ROOT / "format-ledger.json"
 MANIFEST = FIXTURE_ROOT / "manifest.json"
 
@@ -58,7 +58,7 @@ def check_oracle() -> dict:
         die(f"missing oracle identity record: {IDENTITY}")
     identity = json.loads(IDENTITY.read_text())
     target = identity["target"]
-    if target["tag"] != "v0.21.1" or target["expectedStorageVersion"] != 47:
+    if target["tag"] != "v0.22.1" or target["expectedStorageVersion"] != 49:
         die(f"oracle identity names an unexpected target: {target}")
     tarball = ORACLE_DIR / Path(identity["assetUrl"]).name
     if not tarball.is_file():
@@ -99,8 +99,8 @@ def header_of(db_bytes: bytes) -> dict:
     if db_bytes[:4] != MAGIC:
         die("oracle database lacks the LBUG magic")
     version = struct.unpack_from("<Q", db_bytes, 4)[0]
-    if version != 47:
-        die(f"oracle database declares storage version {version}, expected 47")
+    if version != 49:
+        die(f"oracle database declares storage version {version}, expected 49")
     return {
         "storageVersion": version,
         "catalogStart": struct.unpack_from("<I", db_bytes, 12)[0],
@@ -168,10 +168,12 @@ def generate(identity: dict, metadata: dict) -> dict:
         broken = bytearray(page_zero)
         broken[offset:offset + len(data)] = data
         files[f"header/{name}.bin"] = write_bytes(f"header/{name}.bin", bytes(broken))
-    version48 = bytearray(page_zero)
-    struct.pack_into("<Q", version48, 4, 48)
-    files["header/storage-version-48.bin"] = write_bytes(
-        "header/storage-version-48.bin", bytes(version48))
+    # v0.21.1 wrote 47; 48 was never released; 50 is the later external storage format.
+    for version in (47, 48, 50):
+        other = bytearray(page_zero)
+        struct.pack_into("<Q", other, 4, version)
+        files[f"header/storage-version-{version}.bin"] = write_bytes(
+            f"header/storage-version-{version}.bin", bytes(other))
     catalog_out = bytearray(page_zero)
     struct.pack_into("<I", catalog_out, 12, 19)
     struct.pack_into("<I", catalog_out, 16, 100)
@@ -260,7 +262,7 @@ def generate(identity: dict, metadata: dict) -> dict:
     case("optional", "present-i64", bytes([0]) + i64(-42))
     case("optional", "present-string", bytes([0]) + string("present"))
 
-    # v0.21.1 LogicalTypeID / PhysicalTypeID / TypeCategory are uint8-backed enums.
+    # v0.22.1 LogicalTypeID / PhysicalTypeID / TypeCategory are uint8-backed enums.
     case("enum", "logical-typeid-int64", bytes([23]))
     case("enum", "logical-typeid-string", bytes([50]))
     case("enum", "physical-typeid-string", bytes([20]))
@@ -290,9 +292,9 @@ def build_manifest(identity: dict, metadata: dict, header: dict) -> dict:
         "generatedAt": date.today().isoformat(),
         "target": {
             "project": "ladybug",
-            "tag": "v0.21.1",
-            "commit": "17a70e51c31b50d30231da32154d9ff4bef0d95f",
-            "storageVersion": 47,
+            "tag": "v0.22.1",
+            "commit": "9e29cf5ef6b793a6d5684c57aa0d5330fd9dc928",
+            "storageVersion": 49,
         },
         "oracle": {
             "assetUrl": identity["assetUrl"],
@@ -305,7 +307,7 @@ def build_manifest(identity: dict, metadata: dict, header: dict) -> dict:
             "compiler": metadata.get("compiler", "unrecorded"),
             "endianness": "little-endian",
             "deserDebug": False,
-            "identityRecord": ".build-cache/oracle-v0.21.1/oracle-identity.json",
+            "identityRecord": ".build-cache/oracle-v0.22.1/oracle-identity.json",
         },
         "geometry": {
             "pageSize": PAGE_SIZE,
@@ -315,9 +317,9 @@ def build_manifest(identity: dict, metadata: dict, header: dict) -> dict:
             "nodeGroupSize": 131072,
             "nodeGroupSizeLog2": 17,
             "source": "CMakeLists.txt LBUG_PAGE_SIZE_LOG2/LBUG_VECTOR_CAPACITY_LOG2/"
-                      "LBUG_NODE_GROUP_SIZE_LOG2 defaults at tag v0.21.1",
+                      "LBUG_NODE_GROUP_SIZE_LOG2 defaults at tag v0.22.1",
         },
-        "checksumMode": "none: v0.21.1 database files and their page-zero header carry no "
+        "checksumMode": "none: v0.22.1 database files and their page-zero header carry no "
                         "checksums; WAL checksums are stage-04 scope "
                         "(src/include/storage/wal/checksum_*.h)",
         "fixtureHeader": header,
@@ -339,7 +341,7 @@ def main() -> int:
         manifest = json.loads(MANIFEST.read_text())
         if manifest["oracle"]["assetSha256"] != identity["assetSha256"]:
             die("manifest oracle identity does not match the recorded release")
-        if manifest["target"]["tag"] != "v0.21.1" or manifest["target"]["storageVersion"] != 47:
+        if manifest["target"]["tag"] != "v0.22.1" or manifest["target"]["storageVersion"] != 49:
             die("manifest names an unexpected native target")
         if manifest["geometry"]["pageSize"] != PAGE_SIZE:
             die("manifest geometry disagrees with the pinned page size")
@@ -354,19 +356,20 @@ def main() -> int:
             die(f"fixture root missing: {FIXTURE_ROOT}")
         if not LEDGER.is_file():
             die("format ledger must exist beside the manifest")
+        # The format set owns databases/, header/, and primitives/; every other directory under
+        # the root is a separate fixture set with its own manifest and checker.
         actual = {
             str(p.relative_to(FIXTURE_ROOT))
-            for p in FIXTURE_ROOT.rglob("*")
+            for area in ("databases", "header", "primitives")
+            for p in (FIXTURE_ROOT / area).rglob("*")
             if p.is_file()
-            and p.name not in ("manifest.json", "format-ledger.json")
-            and "wal" not in p.relative_to(FIXTURE_ROOT).parts
         }
         for missing in sorted(actual - listed):
             die(f"fixture file is not listed in the manifest: {missing}")
         for extra in sorted(listed - actual):
             die(f"manifest lists a missing fixture: {extra}")
         print(f"format fixtures OK: {len(listed)} files match the manifest "
-              f"(wal/ is stage-04 scope with its own checker)")
+              f"(other directories are separate fixture sets with their own checkers)")
         return 0
 
     files = generate(identity, checked["metadata"])

@@ -49,7 +49,7 @@ class QueryProfilerTest {
   }
 
   private static Path database() {
-    return root().resolve("fixtures/native-v47/optimizer/benchmark-small-db");
+    return root().resolve("fixtures/native-v49/optimizer/benchmark-small-db");
   }
 
   private String[] args(String... extra) {

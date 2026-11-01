@@ -2,7 +2,7 @@ package io.github.semyonsinchenko.ladybug4j.parser.query;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.StableCode;
 
-/** Native {@code common::QueryRelType} with its {@code v0.21.1} codes. */
+/** Native {@code common::QueryRelType} with its {@code v0.22.1} codes. */
 public enum QueryRelType implements StableCode {
   NON_RECURSIVE(0),
   VARIABLE_LENGTH_WALK(1),

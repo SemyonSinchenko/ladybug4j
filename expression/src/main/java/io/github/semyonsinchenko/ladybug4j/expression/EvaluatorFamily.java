@@ -3,7 +3,7 @@ package io.github.semyonsinchenko.ladybug4j.expression;
 import io.github.semyonsinchenko.ladybug4j.common.compat.StableCode;
 
 /**
- * Native {@code evaluator::EvaluatorType} of Ladybug {@code v0.21.1} with its {@code uint8} codes.
+ * Native {@code evaluator::EvaluatorType} of Ladybug {@code v0.22.1} with its {@code uint8} codes.
  * {@link #LITERAL}, {@link #REFERENCE}, and {@link #FUNCTION} evaluators are implemented; every
  * other family is a placeholder whose evaluator creation fails with {@code LBJ-expression-<family>}
  * before any buffer is allocated.

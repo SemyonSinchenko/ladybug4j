@@ -22,8 +22,8 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 
 /**
- * Pins the contract type tables against Ladybug {@code v0.21.1} (citations in {@code
- * fixtures/native-v47/provenance/contract-types-native-facts.md}) and the support assignment
+ * Pins the contract type tables against Ladybug {@code v0.22.1} (citations in {@code
+ * fixtures/native-v49/provenance/contract-types-native-facts.md}) and the support assignment
  * against the archived changes.
  */
 class TypesTest {

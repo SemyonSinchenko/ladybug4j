@@ -1,29 +1,29 @@
 encodeJoin HJ(o._ID){E(o)S(p)}{Filter()S(o)}
 #0 LIMIT[LIMIT 1]
-  schema: g0{COUNT(DISTINCT _0_p.ID),_2_o.name}
+  schema: g0{COUNT(DISTINCT _0_p._ID),_2_o.name}
 #1 MULTIPLICITY_REDUCER[]
-  schema: g0{COUNT(DISTINCT _0_p.ID),_2_o.name}
+  schema: g0{COUNT(DISTINCT _0_p._ID),_2_o.name}
 #2 PROJECTION[num_e,o.name]
-  schema: g0{COUNT(DISTINCT _0_p.ID),_2_o.name}
+  schema: g0{COUNT(DISTINCT _0_p._ID),_2_o.name}
 #3 ORDER_BY[num_e ]
-  schema: g0{COUNT(DISTINCT _0_p.ID),_2_o.name}
+  schema: g0{COUNT(DISTINCT _0_p._ID),_2_o.name}
 #4 PROJECTION[num_e,o.name]
-  schema: g0{COUNT(DISTINCT _0_p.ID),_2_o.name}
+  schema: g0{COUNT(DISTINCT _0_p._ID),_2_o.name}
 #5 AGGREGATE[Group By [o.name, ], Aggregate [num_e, ]]
-  schema: g0{_2_o.name,COUNT(DISTINCT _0_p.ID)}
+  schema: g0{_2_o.name,COUNT(DISTINCT _0_p._ID)}
 #6 PROJECTION[p.ID,o.name]
-  schema: g0(flat){_0_p.ID} g1{_2_o.name} g2{}
+  schema: g0(flat){_0_p._ID} g1{_2_o.name} g2{}
 #7 HASH_JOIN[o._ID]
-  schema: g0(flat){_0_p._ID,_0_p.ID} g1{_2_o._ID,_2_o.type,_2_o.name} g2{}
+  schema: g0(flat){_0_p._ID} g1{_2_o._ID,_2_o.type,_2_o.name} g2{}
   alternatives: SemiMask(_2_o._ID)
 CHILD:
     #8 EXTEND[p-->o]
-      schema: g0(flat){_0_p._ID,_0_p.ID} g1{_2_o._ID}
+      schema: g0(flat){_0_p._ID} g1{_2_o._ID}
       alternatives: PackedExtend
     #9 FLATTEN[]
-      schema: g0(flat){_0_p._ID,_0_p.ID}
-    #10 SCAN_NODE_TABLE[p._ID p.ID]
-      schema: g0{_0_p._ID,_0_p.ID}
+      schema: g0(flat){_0_p._ID}
+    #10 SCAN_NODE_TABLE[p._ID ]
+      schema: g0{_0_p._ID}
 CHILD:
     #11 FILTER[NOT_EQUALS(o.type,university)]
       schema: g0{_2_o._ID,_2_o.type,_2_o.name}

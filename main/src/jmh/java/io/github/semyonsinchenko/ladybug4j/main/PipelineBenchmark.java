@@ -68,12 +68,12 @@ public class PipelineBenchmark {
 
   private static Path fixture() {
     Path dir = Path.of("").toAbsolutePath();
-    while (dir != null && !Files.isDirectory(dir.resolve("fixtures/native-v47/optimizer"))) {
+    while (dir != null && !Files.isDirectory(dir.resolve("fixtures/native-v49/optimizer"))) {
       dir = dir.getParent();
     }
     if (dir == null) {
-      throw new IllegalStateException("cannot locate fixtures/native-v47/optimizer");
+      throw new IllegalStateException("cannot locate fixtures/native-v49/optimizer");
     }
-    return dir.resolve("fixtures/native-v47/optimizer/benchmark-small-db");
+    return dir.resolve("fixtures/native-v49/optimizer/benchmark-small-db");
   }
 }

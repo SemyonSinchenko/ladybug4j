@@ -7,7 +7,7 @@ import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
 
 /**
- * Per-value implementations of the benchmark functions with native {@code v0.21.1} semantics. They
+ * Per-value implementations of the benchmark functions with native {@code v0.22.1} semantics. They
  * serve bind-time constant folding and are the semantic reference for later vectorized and
  * generated evaluation. Inputs are primitives or immutable byte constants with explicit null flags;
  * nothing is boxed.

@@ -1,4 +1,4 @@
-"""ctypes layouts and helpers for the released Ladybug v0.21.1 `liblbug` C API.
+"""ctypes layouts and helpers for the released Ladybug v0.22.1 `liblbug` C API.
 
 Imported only inside the oracle worker functions of the fixture generators. Importing
 ctypes opens the process handle (audit event `ctypes.dlopen`), which offline_check.py
@@ -11,7 +11,7 @@ import ctypes
 
 
 class Config(ctypes.Structure):
-    # lbug_system_config from lbug.h at v0.21.1 (non-Apple layout).
+    # lbug_system_config from lbug.h at v0.22.1 (non-Apple layout).
     _fields_ = [
         ("buffer_pool_size", ctypes.c_uint64),
         ("max_num_threads", ctypes.c_uint64),
@@ -24,6 +24,7 @@ class Config(ctypes.Structure):
         ("enable_checksums", ctypes.c_bool),
         ("enable_multi_writes", ctypes.c_bool),
         ("enable_default_hash_index", ctypes.c_bool),
+        ("physical_plan_pool_per_thread", ctypes.c_uint64),
     ]
 
 

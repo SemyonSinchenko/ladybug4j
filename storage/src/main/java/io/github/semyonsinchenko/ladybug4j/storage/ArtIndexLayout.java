@@ -4,7 +4,7 @@ import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
 import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 
 /**
- * Validated geometry of one native v0.21.1 ART tree: a page range plus the exact logical {@code
+ * Validated geometry of one native v0.22.1 ART tree: a page range plus the exact logical {@code
  * treeSize}. The page range is allocation geometry; the logical end is {@code treeSize}.
  */
 final class ArtIndexLayout {

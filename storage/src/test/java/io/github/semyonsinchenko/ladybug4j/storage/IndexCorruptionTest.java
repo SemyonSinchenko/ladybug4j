@@ -267,7 +267,12 @@ class IndexCorruptionTest {
                   vector(key, String.valueOf(trigger.get("keyType")), governor, scope);
               IndexReadContext context = opened.store().newReadContext(governor)) {
             long[] out = new long[8];
-            index.lookupAll(vector, 0, out, out.length, StorageIndex.Visibility.all(), context);
+            if (index == null) {
+              // An index refused at open serves no structure; a lookup reports why.
+              table.lookupSecondary(indexName, vector, 0, out, out.length, context);
+            } else {
+              index.lookupAll(vector, 0, out, out.length, StorageIndex.Visibility.all(), context);
+            }
           }
         }
         throw new AssertionError(name + " did not fail");

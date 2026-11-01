@@ -9,7 +9,7 @@ import java.util.Arrays;
  * The decoded storage-info buffer of one index declaration.
  *
  * <p>Native counterpart: the {@code IndexStorageInfo} subclasses in {@code
- * src/include/storage/index}. Exactly two forms are established for v0.21.1: the primary hash
+ * src/include/storage/index}. Exactly two forms are established for v0.22.1: the primary hash
  * index's 8-byte {@link Hash} info and the ART index's 16-byte {@link Art} info. Every other type
  * or buffer size stays an inspectable {@link Opaque} value and is never guessed.
  */

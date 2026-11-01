@@ -14,7 +14,7 @@ import org.junit.jupiter.api.Test;
 /** WAL inspection reads through a descriptor that thread interrupts do not close. */
 class WalInterruptTest {
 
-  private static final Path WAL = WalFixtures.path("enabled/update-sequence.wal");
+  private static final Path WAL = WalFixtures.path("enabled/update-sequence-named.wal");
 
   @Test
   void pendingInterruptLeavesTheReportAndTheFlagIntact() throws Exception {

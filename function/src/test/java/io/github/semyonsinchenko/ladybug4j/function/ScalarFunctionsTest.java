@@ -37,7 +37,7 @@ class ScalarFunctionsTest {
     {false, true, true}
   };
 
-  /** The stage-08 native string edge rows ({@code fixtures/native-v47/string-kernels}). */
+  /** The stage-08 native string edge rows ({@code fixtures/native-v49/string-kernels}). */
   private static final String[] EDGE_VALUES = {
     "", "ascii", "café", "漢字", "🙂", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaab", "a".repeat(400)
   };
@@ -156,7 +156,7 @@ class ScalarFunctionsTest {
         Path.of(System.getProperty("ladybug4j.rootDir", ".."))
             .toAbsolutePath()
             .normalize()
-            .resolve("fixtures/native-v47/string-kernels");
+            .resolve("fixtures/native-v49/string-kernels");
     List<String> equals = Files.readAllLines(root.resolve("oracle-equals.jsonl"));
     List<String> contains = Files.readAllLines(root.resolve("oracle-contains.jsonl"));
     try (Utf8ConstantPool pool = new Utf8ConstantPool()) {

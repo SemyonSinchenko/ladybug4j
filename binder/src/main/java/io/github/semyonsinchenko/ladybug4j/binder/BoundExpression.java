@@ -12,7 +12,7 @@ import java.util.Objects;
 
 /**
  * A bound, typed, catalog-resolved expression mirroring the native {@code binder::Expression}
- * hierarchy of Ladybug {@code v0.21.1}.
+ * hierarchy of Ladybug {@code v0.22.1}.
  *
  * <p>Every expression carries its native unique name, logical type, nullability, and the source
  * span of the parsed construct it came from. Equality and hashing follow the unique name, as native

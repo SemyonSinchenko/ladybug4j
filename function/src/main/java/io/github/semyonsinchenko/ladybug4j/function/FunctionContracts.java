@@ -67,7 +67,7 @@ public final class FunctionContracts {
           "StringKernels",
           "LBJ-function-string-kernels",
           Set.of(),
-          "v0.21.1 equality, inequality, byte length, contains, and native hash");
+          "v0.22.1 equality, inequality, byte length, contains, and native hash");
 
   /** Confirmed-ASCII Vector API kernels. */
   public static final SupportEntry ASCII_VECTOR_KERNELS =
@@ -129,7 +129,7 @@ public final class FunctionContracts {
           "FunctionDescriptor",
           "LBJ-function-descriptor",
           Set.of(StateOwnership.IMMUTABLE_PLAN),
-          "upper-cased native name, kind, and native-ordered overloads with v0.21.1 cost "
+          "upper-cased native name, kind, and native-ordered overloads with v0.22.1 cost "
               + "matching, aggregate exact/DISTINCT matching, and mismatch messages");
 
   /** One overload with its semantic, effect, and code-generation metadata. */
@@ -149,7 +149,7 @@ public final class FunctionContracts {
           "FunctionRegistry",
           "LBJ-function-registry",
           Set.of(StateOwnership.IMMUTABLE_PLAN),
-          "v0.21.1 comparisons over INTERNAL_ID, BOOL, INT64, STRING, and DATE, three-valued AND,"
+          "v0.22.1 comparisons over INTERNAL_ID, BOOL, INT64, STRING, and DATE, three-valued AND,"
               + " IS_NOT_NULL, CONTAINS, TO_DATE/DATE, COUNT, COUNT(DISTINCT), COUNT_STAR, SUM and"
               + " AVG over INT64, and MIN and MAX over BOOL, INT64, DATE, and STRING, each"
               + " aggregate with its DISTINCT form and native result type; other native overloads"
@@ -162,7 +162,7 @@ public final class FunctionContracts {
           "CastRules",
           "LBJ-function-cast-rules",
           Set.of(),
-          "v0.21.1 getCastCost, tryGetMaxLogicalType, and hasImplicitCast for types without "
+          "v0.22.1 getCastCost, tryGetMaxLogicalType, and hasImplicitCast for types without "
               + "extra type information");
 
   /** Native argument-mismatch failure. */
@@ -172,7 +172,7 @@ public final class FunctionContracts {
           "FunctionMismatchException",
           "LBJ-function-mismatch-exception",
           Set.of(),
-          "exact v0.21.1 getFunctionMatchFailureMsg text");
+          "exact v0.22.1 getFunctionMatchFailureMsg text");
 
   /** Overload null-propagation rules. */
   public static final SupportEntry NULL_RULE =
@@ -235,7 +235,7 @@ public final class FunctionContracts {
           "ScalarFunctions",
           "LBJ-function-scalar-functions",
           Set.of(),
-          "v0.21.1 per-value comparisons over INT64, DATE, BOOL, INTERNAL_ID, and byte strings, "
+          "v0.22.1 per-value comparisons over INT64, DATE, BOOL, INTERNAL_ID, and byte strings, "
               + "three-valued AND, CONTAINS, and IS_NOT_NULL");
 
   /** Native date parsing and rendering. */
@@ -245,7 +245,7 @@ public final class FunctionContracts {
           "DateParser",
           "LBJ-function-date-parser",
           Set.of(),
-          "v0.21.1 Date::fromCString/tryConvertDate over byte arrays and segment ranges, "
+          "v0.22.1 Date::fromCString/tryConvertDate over byte arrays and segment ranges, "
               + "isValid, and toString with native conversion messages");
 
   /** Native conversion failure raised by function evaluation. */
@@ -287,7 +287,7 @@ public final class FunctionContracts {
           "VectorHashFunctions",
           "LBJ-function-vector-hash-functions",
           Set.of(),
-          "v0.21.1 computeHash and left-to-right combineHash over selected BOOL, INT8-INT64, "
+          "v0.22.1 computeHash and left-to-right combineHash over selected BOOL, INT8-INT64, "
               + "UINT8-UINT64, FLOAT, DOUBLE, STRING, and INTERNAL_ID keys through KeyHash; null "
               + "keys hash to NULL_HASH; a Vector API path for "
               + "null-free INTERNAL_ID keys over ALL or dense bitmask selections, enabled by "
@@ -300,7 +300,7 @@ public final class FunctionContracts {
           "VectorKeyEquality",
           "LBJ-function-vector-key-equality",
           Set.of(),
-          "v0.21.1 equality of BOOL, INT8-INT64, UINT8-UINT64, FLOAT, DOUBLE, STRING, and "
+          "v0.22.1 equality of BOOL, INT8-INT64, UINT8-UINT64, FLOAT, DOUBLE, STRING, and "
               + "INTERNAL_ID keys at position pairs through KeyEquality, with an explicit "
               + "nulls-equal choice");
 
@@ -311,7 +311,7 @@ public final class FunctionContracts {
           "KeyHash",
           "LBJ-function-key-hash",
           Set.of(),
-          "v0.21.1 Hash and CombineHash per overload: murmurhash64 of Booleans and of integers"
+          "v0.22.1 Hash and CombineHash per overload: murmurhash64 of Booleans and of integers"
               + " sign- or zero-extended to 64 bits, of FLOAT and DOUBLE raw bits with both zeros"
               + " hashing as 0, internal IDs as mm(offset) ^ mm(tableId), the native string hash,"
               + " and NULL_HASH; used by the vector hash kernels, the hash table, and the hash"
@@ -324,7 +324,7 @@ public final class FunctionContracts {
           "KeyEquality",
           "LBJ-function-key-equality",
           Set.of(),
-          "v0.21.1 Equals on valid key values: integers and Booleans by value, FLOAT and DOUBLE "
+          "v0.22.1 Equals on valid key values: integers and Booleans by value, FLOAT and DOUBLE "
               + "by IEEE ==, strings by bytes, internal IDs by table ID and offset");
 
   /** Native COUNT and COUNT_STAR batch inputs. */
@@ -334,7 +334,7 @@ public final class FunctionContracts {
           "CountInputs",
           "LBJ-function-count-inputs",
           Set.of(),
-          "v0.21.1 COUNT(*) and COUNT(x) over selected rows times a caller multiplicity, with "
+          "v0.22.1 COUNT(*) and COUNT(x) over selected rows times a caller multiplicity, with "
               + "checked overflow; aggregate state stays with the caller");
 
   /** The implemented aggregate functions. */
@@ -353,7 +353,7 @@ public final class FunctionContracts {
           "AggregateFunction",
           "LBJ-function-aggregate-function",
           Set.of(StateOwnership.IMMUTABLE_PLAN),
-          "v0.21.1 COUNT, COUNT_STAR, SUM and AVG over INT64, and MIN and MAX over BOOL, INT64,"
+          "v0.22.1 COUNT, COUNT_STAR, SUM and AVG over INT64, and MIN and MAX over BOOL, INT64,"
               + " INT32, and STRING as Arrow-layout state columns (int64 counts, int128 sums,"
               + " validity bitmaps, Utf8View string views); per-entry, all-rows, and combine"
               + " kernels dispatched once per call, nulls skipped, multiplicity weighed for COUNT,"

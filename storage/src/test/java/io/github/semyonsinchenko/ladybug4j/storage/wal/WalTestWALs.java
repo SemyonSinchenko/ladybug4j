@@ -5,9 +5,10 @@ import java.nio.charset.StandardCharsets;
 
 /**
  * Test-side builder that writes small WAL artifacts exactly like the pinned native writer: a
- * 17-byte header object, then record frames with a u64 length prefix, the body, and - when
- * checksums are enabled - the {@link WalChecksum} word over prefix plus body. Golden equality
- * against native fixture bytes is asserted where this builder's output must match native output.
+ * 17-byte header object, then record frames with a u64 length prefix, the body, the owner-catalog
+ * trailer (the main catalog's eight zero bytes unless a test says otherwise), and - when checksums
+ * are enabled - the {@link WalChecksum} word over prefix plus payload. Golden equality against
+ * native fixture bytes is asserted where this builder's output must match native output.
  */
 final class WalTestWALs {
 
@@ -35,11 +36,21 @@ final class WalTestWALs {
     return new WalTestWALs(databaseId, false);
   }
 
-  /** Appends one record frame with {@code body} = type byte plus payload fields. */
+  /** Appends one record frame: the type byte, {@code body}, and the main catalog's trailer. */
   WalTestWALs record(int typeCode, byte[] body) {
-    byte[] frame = new byte[1 + body.length];
+    return rawRecord(typeCode, concat(body, ownerTrailer("")));
+  }
+
+  /** Appends one record frame owned by {@code ownerCatalogName}. */
+  WalTestWALs recordOwnedBy(int typeCode, byte[] body, String ownerCatalogName) {
+    return rawRecord(typeCode, concat(body, ownerTrailer(ownerCatalogName)));
+  }
+
+  /** Appends one record frame whose payload is the type byte plus exactly {@code afterType}. */
+  WalTestWALs rawRecord(int typeCode, byte[] afterType) {
+    byte[] frame = new byte[1 + afterType.length];
     frame[0] = (byte) typeCode;
-    System.arraycopy(body, 0, frame, 1, body.length);
+    System.arraycopy(afterType, 0, frame, 1, afterType.length);
     writeLong(out, frame.length);
     out.writeBytes(frame);
     if (checksummed) {
@@ -55,6 +66,27 @@ final class WalTestWALs {
     return record(typeCode, new byte[0]);
   }
 
+  /** A checkpoint marker declaring {@code bundleFormatVersion}. */
+  WalTestWALs checkpoint(long bundleFormatVersion) {
+    return u64Record(WalRecordType.CHECKPOINT_RECORD.code(), bundleFormatVersion);
+  }
+
+  /** The serialized owner-catalog trailer: u64 byte length plus the UTF-8 name. */
+  static byte[] ownerTrailer(String ownerCatalogName) {
+    byte[] name = ownerCatalogName.getBytes(StandardCharsets.UTF_8);
+    byte[] trailer = new byte[8 + name.length];
+    putLong(trailer, 0, name.length);
+    System.arraycopy(name, 0, trailer, 8, name.length);
+    return trailer;
+  }
+
+  static byte[] concat(byte[] first, byte[] second) {
+    byte[] out = new byte[first.length + second.length];
+    System.arraycopy(first, 0, out, 0, first.length);
+    System.arraycopy(second, 0, out, first.length, second.length);
+    return out;
+  }
+
   WalTestWALs u64Record(int typeCode, long value) {
     byte[] body = new byte[8];
     putLong(body, 0, value);
@@ -62,6 +94,11 @@ final class WalTestWALs {
   }
 
   WalTestWALs insertPersonStringInt64(String name, long age) {
+    return record(WalRecordType.TABLE_INSERTION_RECORD.code(), insertionBody(name, age));
+  }
+
+  /** The TABLE_INSERTION body (after the type byte, before the trailer) of one Person row. */
+  static byte[] insertionBody(String name, long age) {
     ByteArrayOutputStream vectors = new ByteArrayOutputStream();
     vectors.writeBytes(stringVectorBytes(name));
     vectors.writeBytes(int64VectorBytes(age));
@@ -71,7 +108,7 @@ final class WalTestWALs {
     putLong(body, 9, 1); // numRows
     putInt(body, 17, 2); // numVectors (idx_t = uint32)
     System.arraycopy(vectors.toByteArray(), 0, body, 21, vectors.size());
-    return record(WalRecordType.TABLE_INSERTION_RECORD.code(), body);
+    return body;
   }
 
   static byte[] stringVectorBytes(String value) {
@@ -110,13 +147,13 @@ final class WalTestWALs {
     return out.toByteArray();
   }
 
+  /** The raw stored database ID bytes of the regenerated native-v49 WAL fixtures. */
+  static final String TEST_DATABASE_ID_HEX = "9f93153ea051f99e56479bb210d96111";
+
   static byte[] testDatabaseId() {
-    // The pinned fixture database ID: 010a4c5d3694c68dab44184eef1b79ce.
     byte[] id = new byte[16];
     for (int i = 0; i < 16; i++) {
-      id[i] =
-          (byte)
-              Integer.parseInt("010a4c5d3694c68dab44184eef1b79ce".substring(2 * i, 2 * i + 2), 16);
+      id[i] = (byte) Integer.parseInt(TEST_DATABASE_ID_HEX.substring(2 * i, 2 * i + 2), 16);
     }
     return id;
   }

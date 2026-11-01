@@ -131,7 +131,7 @@ public final class ChunkedNodeGroup {
       }
     }
     if (numRows > NativeFormat.NODE_GROUP_SIZE) {
-      // v0.21.1 checkpoints merge each node group into one chunked group holding all its rows,
+      // v0.22.1 checkpoints merge each node group into one chunked group holding all its rows,
       // split into segments; only corruption can exceed the node-group size.
       throw new FormatException(
           tableName

@@ -1,0 +1,8 @@
+Opening the database at path: /tmp/lbug-node-scan-fixtures-6yrsed8h/scan-db in read-only mode.
+Enter ":help" for usage hints.
+mode set as csv
+COUNT(n._ID)
+10000
+(1 tuple)
+(1 column)
+Time: 6.47ms (compiling), 0.93ms (executing)

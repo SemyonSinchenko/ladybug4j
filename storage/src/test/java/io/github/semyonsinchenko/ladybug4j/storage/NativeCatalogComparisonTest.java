@@ -28,31 +28,32 @@ import org.junit.jupiter.api.io.TempDir;
  * committed fixture database decodes through the stage-06 readers and must agree with the recorded
  * oracle facts, and every recorded negative mutation must fail at its stage.
  *
- * <p>The manifest ({@code fixtures/native-v47/catalog/catalog-manifest.json}) records the released
- * {@code lbug_cli} v0.21.1 provenance, expected schema facts, captured native output, and the
+ * <p>The manifest ({@code fixtures/native-v49/catalog/catalog-manifest.json}) records the released
+ * {@code lbug_cli} v0.22.1 provenance, expected schema facts, captured native output, and the
  * deterministic byte mutations; {@code tools/generate-catalog-fixtures.py --check} verifies hashes
  * and coverage on the Python side.
  */
 class NativeCatalogComparisonTest {
 
   private static final Map<String, String> NEGATIVE_MESSAGE_PARTS =
-      Map.of(
-          "unknown-entry-tag-99",
-          "unknown catalog entry tag 99",
-          "never-serialized-tag-21",
-          "never serialized by version 47",
-          "dummy-tag-100",
-          "unreachable on disk",
-          "truncated-entry-count",
-          "exceeds the configured maximum",
-          "trailing-bytes-before-consumed-end",
-          "invalid bool byte 171",
-          "corrupt-rel-src-table-id",
-          "references source node table 127 outside the metadata node section",
-          "property-type-mismatch-string-physical",
-          "pairs logical type code",
-          "duplicate-table-name",
-          "duplicate case-insensitive entry names");
+      Map.ofEntries(
+          Map.entry("unknown-entry-tag-99", "unknown catalog entry tag 99"),
+          Map.entry("never-serialized-tag-21", "never serialized by version 49"),
+          Map.entry("dummy-tag-100", "unreachable on disk"),
+          Map.entry("truncated-entry-count", "exceeds the configured maximum"),
+          Map.entry("trailing-bytes-before-consumed-end", "invalid bool byte 171"),
+          Map.entry(
+              "corrupt-rel-src-table-id",
+              "references source node table 127 outside the metadata node section"),
+          Map.entry("property-type-mismatch-string-physical", "pairs logical type code"),
+          Map.entry("duplicate-table-name", "duplicate case-insensitive entry names"),
+          Map.entry("storage-format-code-3", "unknown native storage format code 3"),
+          Map.entry(
+              "column-range-flag-2",
+              "node table Person column ID: statistics range flag 2 is neither 0 nor 1"),
+          Map.entry(
+              "column-range-inverted",
+              "node table Person column ID: statistics minimum 4.0 exceeds maximum 1.0"));
 
   @SuppressWarnings("unchecked")
   private static Map<String, Object> manifest() {
@@ -81,6 +82,75 @@ class NativeCatalogComparisonTest {
         assertTrue(file.drainLeakReports().isEmpty());
       }
     }
+  }
+
+  /**
+   * {@code storage/planner-statistics} "Column range matches native": Person's persisted ranges
+   * equal, bit for bit, the doubles native {@code v0.22.1} wrote, and its STRING columns persist
+   * none.
+   */
+  @Test
+  void personColumnRangesMatchTheNativeBitsAndStringsHaveNone(@TempDir Path tempDir) {
+    Map<String, Object> document = manifest();
+    Map<String, Object> ranges = null;
+    for (Object claim :
+        (List<Object>) ((Map<String, Object>) document.get("coverage")).get("claims")) {
+      Map<String, Object> entry = (Map<String, Object>) claim;
+      if ("columnRanges".equals(entry.get("id"))) {
+        ranges = (Map<String, Object>) entry.get("detail");
+      }
+    }
+    assertNotNull(ranges, "the manifest records no columnRanges claim");
+    Path database = rebuildDatabase(document, "bench-db", tempDir);
+    try (PageFile file = PageFile.open(database)) {
+      DatabaseHeader header = readHeader(file);
+      Catalog catalog = CatalogReader.read(file, header);
+      StorageMetadata metadata = StorageMetadataReader.read(file, header, catalog);
+      CatalogEntry person = catalog.tableByName("Person");
+      CatalogEntry.PropertyCollection properties =
+          ((CatalogEntry.NodeTablePayload) person.payload()).properties();
+      StorageMetadata.TableStatsMetadata stats = null;
+      for (StorageMetadata.NodeTableStorage storage : metadata.nodeTables()) {
+        if (storage.tableId() == person.oid().value()) {
+          stats = storage.stats();
+        }
+      }
+      assertNotNull(stats);
+      List<String> checked = new ArrayList<>();
+      for (Object raw : (List<Object>) ranges.get("personRanges")) {
+        Map<String, Object> range = (Map<String, Object>) raw;
+        StorageMetadata.ColumnRange decoded =
+            stats.ranges().get(columnOf(properties, String.valueOf(range.get("property"))));
+        assertNotNull(decoded, String.valueOf(range.get("property")));
+        assertEquals(
+            Long.parseUnsignedLong(String.valueOf(range.get("minBits")), 16),
+            Double.doubleToRawLongBits(decoded.min()),
+            range.get("property") + " min");
+        assertEquals(
+            Long.parseUnsignedLong(String.valueOf(range.get("maxBits")), 16),
+            Double.doubleToRawLongBits(decoded.max()),
+            range.get("property") + " max");
+        checked.add(String.valueOf(range.get("property")));
+      }
+      assertTrue(checked.containsAll(List.of("ID", "birthday")), checked.toString());
+      for (CatalogEntry.PropertyDefinition definition : properties.definitions()) {
+        if (definition.type().toString().startsWith("STRING")) {
+          assertEquals(
+              null,
+              stats.ranges().get(properties.columnIdOf(definition.propertyId())),
+              definition.name());
+        }
+      }
+    }
+  }
+
+  private static int columnOf(CatalogEntry.PropertyCollection properties, String name) {
+    for (CatalogEntry.PropertyDefinition definition : properties.definitions()) {
+      if (definition.name().equals(name)) {
+        return properties.columnIdOf(definition.propertyId());
+      }
+    }
+    throw new AssertionError("Person has no property " + name);
   }
 
   @Test

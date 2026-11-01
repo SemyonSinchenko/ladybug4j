@@ -23,10 +23,10 @@ class IndexFixtureManifestTest {
     assertEquals("ladybug4j.index-fixture-manifest/1", manifest.get("schema"));
     Map<String, Object> oracle = IndexFixtures.asMap(manifest.get("oracle"));
     assertEquals(
-        "https://github.com/LadybugDB/ladybug/releases/download/v0.21.1/lbug_cli-linux-x86_64.tar.gz",
+        "https://github.com/LadybugDB/ladybug/releases/download/v0.22.1/lbug_cli-linux-x86_64.tar.gz",
         oracle.get("assetUrl"));
     assertEquals(
-        "4c33bfaba2c0f835bdfb3fd518585c9515d9e1ab53d942452c1e2e71945dacac",
+        "554b279fd8dbab84451761beff803590235436d424bfdc54c216e27005195050",
         oracle.get("assetSha256"));
     assertEquals("linux x86_64", IndexFixtures.asMap(manifest.get("target")).get("platform"));
     Map<String, Object> required = IndexFixtures.asMap(manifest.get("requiredCases"));

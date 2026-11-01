@@ -69,7 +69,7 @@ class DatabaseMemoryTest {
       "MATCH (n:StringPk) WHERE n.ID = 'beta' RETURN n.ID, n.value";
 
   private static Path indexDatabase() {
-    return BinderFixtures.repositoryRoot().resolve("fixtures/native-v47/indexes/index-db");
+    return BinderFixtures.repositoryRoot().resolve("fixtures/native-v49/indexes/index-db");
   }
 
   private static long holderBytes(MemoryStatus status, String name) {

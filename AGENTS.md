@@ -2,7 +2,7 @@
 
 ## Purpose and current state
 
-Ladybug4j is a read-only Java library for Ladybug databases. It aims at feature parity with the read path of the pinned C++ Ladybug (`v0.21.1`, storage version 47) and ships a companion Python package (`python/`) that embeds the JVM, offers a TUI, and returns Arrow results. Query-specific Vector API code generation is one execution backend; it must earn its place through measurements and is not the project's goal in itself.
+Ladybug4j is a read-only Java library for Ladybug databases. It aims at feature parity with the read path of the pinned C++ Ladybug (`v0.22.1`, storage version 49) and ships a companion Python package (`python/`) that embeds the JVM, offers a TUI, and returns Arrow results. Query-specific Vector API code generation is one execution backend; it must earn its place through measurements and is not the project's goal in itself.
 
 History: OpenSpec stages 01–21 are archived under `openspec/changes/archive/` and are the implemented baseline. They were planned as a benchmark-driven hypothesis test; that framing is retired. The old stages 22–24 were withdrawn and exist only in git history; do not implement them. Work now proceeds as one strictly sequential series of changes numbered from 25, in the order table of `openspec/README.md`.
 
@@ -17,7 +17,7 @@ Do not trust any prose, including this guide, for what exists today. `support-ma
 - `README.md` files are for humans. Agents do not put notes, findings, status, or measurements into them, and change them only when the user asks.
 - Agent scratch goes into `.agents-memory/` at the repository root, and nowhere else. It is git-ignored. It holds notes, findings, inventories, audit tables, helper scripts, and local measurements (for example JMH runs on the maintainer's laptop) that should survive between sessions or stages. Never create notes, reports, or analysis files anywhere else in the tree: not in change directories, not in test resources, not as `*.md` next to code.
 - `.agents-memory/` is never authoritative. It may be missing, stale, or wrong. It is a hint for where to look, not evidence: re-verify any fact from it against the committed sources before acting on it, and never let it override OpenSpec. Nothing committed may reference it, and no build or test may read it.
-- A fact that must survive and bind future work becomes committed state: a requirement with a scenario in a spec delta, a test, or a fixture manifest entry. A change directory contains only its OpenSpec artifacts (`proposal.md`, `design.md`, `tasks.md`, `specs/`). A decision a change takes, with the numbers behind it, goes into that change's `design.md`; the binding outcome goes into a spec delta. Native format facts verified at the tag go into `fixtures/native-v47/provenance/` next to the fixtures they support. Older archived changes may mention evidence files that now live only in `.agents-memory/` or nowhere; that is expected.
+- A fact that must survive and bind future work becomes committed state: a requirement with a scenario in a spec delta, a test, or a fixture manifest entry. A change directory contains only its OpenSpec artifacts (`proposal.md`, `design.md`, `tasks.md`, `specs/`). A decision a change takes, with the numbers behind it, goes into that change's `design.md`; the binding outcome goes into a spec delta. Native format facts verified at the tag go into `fixtures/native-v49/provenance/` next to the fixtures they support. Older archived changes may mention evidence files that now live only in `.agents-memory/` or nowhere; that is expected.
 - A constraint that a scenario can check belongs in a spec, not in prose, comments, or `docs/`.
 - **Stop on contradiction.** Sometimes, while planning or implementing, you find that two sources disagree. The sources are: a user request, a change proposal, design, or tasks, a main-spec requirement, this guide, existing code or tests, and pinned native behavior or fixtures. When that happens:
   - stop immediately, before writing code or artifacts that depend on the conflict;
@@ -66,8 +66,8 @@ Read these before implementing a change:
 1. `openspec/README.md` — normative architecture, target, capability levels, change order, and invariants.
 2. The main specs under `openspec/specs/` for every capability the change touches.
 3. The relevant `openspec/changes/<nn>-<slug>/` proposal, design, and tasks, and the archived changes it depends on.
-4. Ladybug tag `v0.21.1` source and generated golden fixtures for native behavior.
-5. `fixtures/native-v47/` manifests and `fixtures/native-v47/provenance/` for native format facts already verified at the tag.
+4. Ladybug tag `v0.22.1` source and generated golden fixtures for native behavior.
+5. `fixtures/native-v49/` manifests and `fixtures/native-v49/provenance/` for native format facts already verified at the tag.
 
 If prose, pinned source, and fixtures disagree, stop and investigate. Do not guess a layout or silently choose the convenient interpretation. Record the resolution in a spec delta or a fixture manifest.
 
@@ -259,7 +259,7 @@ A hot path is any loop that runs per row, value, edge, page, or steady-state bat
 
 ## Native format and safety
 
-- The initial native target is Ladybug tag `v0.21.1`, storage version 47, normal non-`DESER_DEBUG` little-endian LP64 on x86-64 Linux/POSIX.
+- The native target is Ladybug tag `v0.22.1`, storage version 49, normal non-`DESER_DEBUG` little-endian LP64 on x86-64 Linux/POSIX.
 - Treat native bytes as hostile input. Bound reads and allocations before acting on declared lengths or counts.
 - Reject unsupported versions, geometry, enum tags, codecs, index layouts, impossible references, malformed UTF-8 where required, and checksum mismatches.
 - Never infer unknown binary fields from a newer specification.
@@ -294,7 +294,7 @@ Native binaries are used to **generate and regenerate committed fixtures** (form
 Prefer the released binaries of ladybug from
 https://github.com/LadybugDB/ladybug/releases over compiling the native
 project. Pick the asset that matches the pinned tag and platform (for the
-initial target: `lbug_cli-linux-x86_64.tar.gz` at tag `v0.21.1`), verify the
+current target: `lbug_cli-linux-x86_64.tar.gz` at tag `v0.22.1`), verify the
 extracted binary reports the pinned version, and record the asset URL and
 SHA-256 in the fixture manifest. Compile from the pinned source checkout only
 when no release asset fits (for example, a debug or instrumented oracle), and
@@ -303,7 +303,7 @@ say so in the fixture manifest when that happens.
 When an oracle must see the exact query text — parser positions, string
 escapes, blank lines, or error messages — use the released `liblbug` shared
 library for the same tag (`liblbug-linux-x86_64.tar.gz`, C API via `ctypes`)
-instead of `lbug_cli`. The `v0.21.1` shell rewrites input before
+instead of `lbug_cli`. The `v0.22.1` shell rewrites input before
 `Connection::query`: it right-trims lines, drops blank lines, decodes
 `\uHHHH` escapes, and collapses trailing semicolons. The CLI remains fine for
 building and inspecting databases.
@@ -340,7 +340,7 @@ Run focused tests first; these commands are the final formatting and full-build 
 Tests fall into three tiers:
 - **unit**: self-contained data and hand-checked expected values. This is the default for semantics.
 - **golden**: Java-produced snapshots such as plans and explain output.
-- **compatibility**: expected values captured from native `v0.21.1`. Required for storage/format; kept small elsewhere.
+- **compatibility**: expected values captured from native `v0.22.1`. Required for storage/format; kept small elsewhere.
 
 For native behavior, prefer small deterministic fixtures. For execution behavior, include empty, null, tail, sliced/misaligned, dense, sparse, cancellation, and close-order cases as applicable. Every generated/vector operation needs scalar differential coverage.
 

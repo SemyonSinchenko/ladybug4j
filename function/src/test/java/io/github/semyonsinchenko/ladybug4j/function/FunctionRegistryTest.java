@@ -63,14 +63,14 @@ class FunctionRegistryTest {
       digest.update(descriptor.toString().getBytes(StandardCharsets.UTF_8));
     }
     try (InputStream names =
-        FunctionRegistry.class.getResourceAsStream("native-function-names-v0.21.1.txt")) {
+        FunctionRegistry.class.getResourceAsStream("native-function-names-v0.22.1.txt")) {
       digest.update(names.readAllBytes());
     }
     String fingerprint = HexFormat.of().formatHex(digest.digest());
     assertEquals(
         List.of(
-            "ladybug4j-functions-v0.21.1-change43-1",
-            "5c45a9265cbb3caa3583ddcb099c61a50ea52d2caa551dafc1b0b0954e09c530"),
+            "ladybug4j-functions-v0.22.1-change88-1",
+            "84085aaab97f227418711642ef086a2a3ee0f8f562c9002b3253beba8c972e2e"),
         List.of(FunctionRegistry.VERSION, fingerprint),
         "the registry changed: bump FunctionRegistry.VERSION and pin the new fingerprint");
   }

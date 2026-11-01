@@ -350,7 +350,8 @@ public final class Planner {
 
   static String construct(LogicalOperatorType type) {
     return switch (type) {
-      case RECURSIVE_EXTEND, PATH_PROPERTY_PROBE -> "recursive and shortest paths";
+      case RECURSIVE_EXTEND, PATH_PROPERTY_PROBE, GROUPED_REACHABLE_COUNT ->
+          "recursive and shortest paths";
       case UNWIND, UNWIND_DEDUPLICATE -> "UNWIND";
       case UNION_ALL -> "UNION";
       case TABLE_FUNCTION_CALL -> "table functions";

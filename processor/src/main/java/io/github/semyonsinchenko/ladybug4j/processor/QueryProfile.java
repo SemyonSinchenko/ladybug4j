@@ -84,6 +84,11 @@ public final class QueryProfile {
     PROBE_ROWS,
     /** Matched probe and build tuple pairs a hash-join probe emitted. */
     MATCHES,
+    /**
+     * Flat outer rows a primary-key lookup join resolved, one per row whatever its key: null,
+     * another table's, out of range, deleted, or matched.
+     */
+    LOOKUPS,
     /** Offsets set in a semi masker's merged masks. */
     MASK_SET_OFFSETS,
     /** Offsets a semi masker's masks cover: the summed cardinality of its node tables. */

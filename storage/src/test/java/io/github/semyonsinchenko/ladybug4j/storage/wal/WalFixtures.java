@@ -12,7 +12,7 @@ import java.util.Map;
  */
 final class WalFixtures {
 
-  static final java.nio.file.Path ROOT = locateRepoRoot().resolve("fixtures/native-v47/wal");
+  static final java.nio.file.Path ROOT = locateRepoRoot().resolve("fixtures/native-v49/wal");
 
   private WalFixtures() {}
 

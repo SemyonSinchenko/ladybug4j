@@ -350,6 +350,17 @@ public final class ProcessorContracts {
               + " reporting the NATIVE or REBUILT mode; property lookups and multi-table lookups"
               + " are not mapped");
 
+  /** QueryPrimaryKeyLookup. */
+  public static final SupportEntry QUERY_PRIMARY_KEY_LOOKUP =
+      implemented(
+          "processor",
+          "QueryPrimaryKeyLookup",
+          "LBJ-processor-query-primary-key-lookup",
+          Set.of(StateOwnership.IMMUTABLE_PLAN),
+          "streaming primary-key lookup join resolving each flat outer row's node internal ID"
+              + " directly to its offset with table-ID, bounds, and visibility checks and no index"
+              + " probe, reading the node's remaining properties into reused output vectors");
+
   /** DummyScan. */
   public static final SupportEntry DUMMY_SCAN =
       implemented(
@@ -657,6 +668,7 @@ public final class ProcessorContracts {
         EXECUTION_TIMEOUT_EXCEPTION,
         SCAN_NODE_TABLE,
         PRIMARY_KEY_SCAN_NODE_TABLE,
+        QUERY_PRIMARY_KEY_LOOKUP,
         DUMMY_SCAN,
         EMPTY_RESULT,
         FACTORIZED_TABLE_SCAN,

@@ -1,9 +1,9 @@
-registry ladybug4j-functions-v0.21.1-change43-1
+registry ladybug4j-functions-v0.22.1-change88-1
 MATCH
   graph 0
     node _0_c tables=[Comment]
   where AND(CONTAINS(_0_c.content,_2_World War II),GREATER_THAN(_0_c.length,_3_1000)) : BOOL?
 RETURN
-  item COUNT(_0_c.ID) : INT64 as long_comment_count
-  aggregate COUNT(_0_c.ID) : INT64 as long_comment_count
+  item COUNT(_0_c._ID) : INT64 as long_comment_count
+  aggregate COUNT(_0_c._ID) : INT64 as long_comment_count
 column long_comment_count : INT64

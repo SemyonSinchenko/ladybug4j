@@ -1,0 +1,13 @@
+Opening the database at path: /var/home/sem/github/ladybug4j/fixtures/native-v49/csr-scan/csr-direction-db/csr-direction-db in read-only mode.
+Enter ":help" for usage hints.
+(0 tuples)
+(0 columns)
+Time: 3.18ms (compiling), 0.03ms (executing)
+mode set as csv
+a.id,COUNT(e._ID)
+0,1
+1,2
+2,1
+(3 tuples)
+(2 columns)
+Time: 6.29ms (compiling), 0.80ms (executing)

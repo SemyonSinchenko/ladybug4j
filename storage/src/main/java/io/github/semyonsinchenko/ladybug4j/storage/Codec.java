@@ -7,7 +7,7 @@ import java.lang.foreign.MemorySegment;
  * {@code CompressionType} that turns segment pages back into values.
  *
  * <p>Native counterpart: {@code src/include/storage/compression/compression.h}. Supported codecs,
- * their identifiers, and their bit layouts are fixture-established facts of tag {@code v0.21.1};
+ * their identifiers, and their bit layouts are fixture-established facts of tag {@code v0.22.1};
  * unknown codes are rejected deterministically, never guessed. Pages hold an integral number of
  * values, so every decode call reads values that are fully contained in one page.
  *

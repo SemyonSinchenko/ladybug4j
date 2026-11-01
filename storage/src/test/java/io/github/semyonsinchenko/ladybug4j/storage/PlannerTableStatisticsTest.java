@@ -188,11 +188,17 @@ class PlannerTableStatisticsTest {
   private static StorageMetadata.NodeTableStorage withRegisters(
       StorageMetadata.NodeTableStorage storage, List<byte[]> registers) {
     StorageMetadata.TableStatsMetadata stats = storage.stats();
+    // One range per register slot: a dropped column drops its range too.
+    List<StorageMetadata.ColumnRange> ranges =
+        new ArrayList<>(stats.ranges().subList(0, Math.min(registers.size(), stats.columnCount())));
+    while (ranges.size() < registers.size()) {
+      ranges.add(null);
+    }
     return new StorageMetadata.NodeTableStorage(
         storage.tableId(),
         storage.nodeGroups(),
         new StorageMetadata.TableStatsMetadata(
-            stats.cardinality(), registers, stats.sourceLocation()),
+            stats.cardinality(), registers, ranges, stats.sourceLocation()),
         storage.indexes(),
         storage.sourceLocation());
   }

@@ -1,3 +1,0 @@
-Opening the database at path: /tmp/lbug-catalog-fixtures-hv5982zh/bench-db in read-write mode.
-Enter ":help" for usage hints.
-Error: Binder exception: Only standalone table functions can be called without return statement.

@@ -3,12 +3,12 @@
 
 Stdlib-only. Three kinds of facts:
 
-* `nativeFacts`: the v0.21.1 source lines the scalar expression engine relies on (evaluator
+* `nativeFacts`: the v0.22.1 source lines the scalar expression engine relies on (evaluator
   families, result-state resolution, eager child evaluation, select, the AND truth table,
   comparison null and order rules, IS NOT NULL, the date conversion message, counts, hashing),
-  each located with `git show v0.21.1:<path>` in the ladybug/ checkout.
+  each located with `git show v0.22.1:<path>` in the ladybug/ checkout.
 * `oracle`: results and exact error messages of a fixed query list, run by the released
-  `liblbug` v0.21.1 through its C API (exact query text) on an in-memory database built from a
+  `liblbug` v0.22.1 through its C API (exact query text) on an in-memory database built from a
   fixed list of `CREATE` statements.
 * `derivedFromSource`: fixed-width and internal-ID key hashes. They have no Cypher-visible
   native function at the tag, so they are computed here from the cited native formula and are
@@ -43,11 +43,11 @@ from lbug_oracle import (  # noqa: E402
     oracle_library,
 )
 
-ROOT = REPO / "fixtures/native-v47/expression"
+ROOT = REPO / "fixtures/native-v49/expression"
 MANIFEST = ROOT / "expression-fixture-manifest.json"
 CASES = ROOT / "expression-cases.tsv"
 SCHEMA = "ladybug4j.expression-fixture-manifest/1"
-STRING_HASH_FIXTURES = "fixtures/native-v47/string-kernels/oracle-prefix-hashes.jsonl"
+STRING_HASH_FIXTURES = "fixtures/native-v49/string-kernels/oracle-prefix-hashes.jsonl"
 
 # ---------------------------------------------------------------------------------------------
 # Native-fact citations: (fact, path, line text[, occurrence]). Without an occurrence the text
@@ -97,7 +97,7 @@ NATIVE_FACTS = [
     ("date-conversion-message", "src/common/types/date_t.cpp",
      'throw ConversionException("Error occurred during parsing date. Given: \\"" +'),
     ("date-conversion-message-tail", "src/common/types/date_t.cpp",
-     'std::string(str, len) + "\\". Expected format: (YYYY-MM-DD)");'),
+     '"\\". Expected format: (YYYY-MM-DD)");'),
     ("count-multiplicity-times-non-null", "src/function/aggregate/count.cpp",
      "addToCount(state_, multiplicity * input->countNonNull());"),
     ("count-node-by-internal-id", "src/function/aggregate/count.cpp",

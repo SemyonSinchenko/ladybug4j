@@ -53,12 +53,12 @@ class ReadOnlyApiTest {
 
   static Path benchmarkDatabase() {
     return BinderFixtures.repositoryRoot()
-        .resolve("fixtures/native-v47/optimizer/benchmark-small-db");
+        .resolve("fixtures/native-v49/optimizer/benchmark-small-db");
   }
 
   static Path bulkDatabase() {
     return BinderFixtures.repositoryRoot()
-        .resolve("fixtures/native-v47/csr-scan/csr-scan-db/csr-scan-db");
+        .resolve("fixtures/native-v49/csr-scan/csr-scan-db/csr-scan-db");
   }
 
   @Test

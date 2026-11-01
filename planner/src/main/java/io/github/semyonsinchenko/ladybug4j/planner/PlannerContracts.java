@@ -50,8 +50,9 @@ public final class PlannerContracts {
           "JoinOrderEnumerator",
           "LBJ-planner-join-order-enumerator",
           Set.of(),
-          "native DP over base scans, INL extends, node-ID hash joins, and WCOJ intersections "
-              + "with native limits and canonical or cost-based retention; no estimator");
+          "native DP over base scans, INL extends, node-ID hash joins, primary-key lookup joins, "
+              + "and WCOJ intersections with native limits and canonical or cost-based retention; "
+              + "no estimator");
 
   /** Enumerated complete plans of one query graph. */
   public static final SupportEntry ENUMERATED_PLANS =
@@ -100,7 +101,7 @@ public final class PlannerContracts {
           "LogicalOperatorType",
           "LBJ-planner-logical-operator-type",
           Set.of(),
-          "all 62 v0.21.1 operator types with native ordinals and print names");
+          "all 63 v0.22.1 operator types with native ordinals and print names");
 
   /** The logical plan root. */
   public static final SupportEntry LOGICAL_PLAN =
@@ -206,6 +207,16 @@ public final class PlannerContracts {
           PLAN,
           "cardinality and cost per operator ID, outside plan equality; filled by the "
               + "optimizer's estimator");
+
+  /** Estimate boundary of the lookup-join candidate. */
+  public static final SupportEntry LOOKUP_JOIN_ESTIMATES =
+      implemented(
+          "planner",
+          "LookupJoinEstimates",
+          "LBJ-planner-lookup-join-estimates",
+          Set.of(),
+          "planning cardinality, cost, and extension fan-out uncertainty the native lookup-join "
+              + "conditions read; the estimator is optimizer scope");
 
   /** Cost boundary of cost-based retention. */
   public static final SupportEntry PLAN_COST_MODEL =
@@ -385,6 +396,7 @@ public final class PlannerContracts {
         PLAN_REWRITES,
         PLAN_ESTIMATES,
         PLAN_COST_MODEL,
+        LOOKUP_JOIN_ESTIMATES,
         COST_BASED_RETENTION,
         RETAINED_PLANS,
         FACTORIZATION,

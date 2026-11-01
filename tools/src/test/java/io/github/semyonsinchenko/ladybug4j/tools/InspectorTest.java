@@ -19,24 +19,24 @@ class InspectorTest {
 """
 {
   "compatibilityLevel": "F0",
-  "nativeTag": "v0.21.1",
-  "storageVersion": 47,
+  "nativeTag": "v0.22.1",
+  "storageVersion": 49,
   "headerFormatVersion": 2,
-  "databaseId": "4e791bef-4e18-44ab-8dc6-94365d4c0a01",
+  "databaseId": "9161d910-b29b-4756-9ef9-51a03e15939f",
   "fileSizeBytes": 81920,
   "pageSize": 4096,
   "filePageCount": 20,
   "dataFileNumPages": 20,
-  "deliveredScope": "F1 catalog/metadata slice on F0: version-47 catalog sets, storage metadata, and page ranges decode; column payloads, index content, WAL replay, and queries stay unsupported",
+  "deliveredScope": "F1 catalog/metadata slice on F0: version-49 catalog sets, storage metadata, and page ranges decode; column payloads, index content, WAL replay, and queries stay unsupported",
   "opaqueRanges": [
     {"role": "catalog", "startPageIdx": 17, "numPages": 1, "decoded": true, "consumedBytes": 449, "unverifiedTailBytes": 3647},
-    {"role": "metadata", "startPageIdx": 18, "numPages": 2, "decoded": true, "consumedBytes": 686, "unverifiedTailBytes": 7506}
+    {"role": "metadata", "startPageIdx": 18, "numPages": 2, "decoded": true, "consumedBytes": 704, "unverifiedTailBytes": 7488}
   ]
   ,"catalog": {
     "sets": [
       {"name": "tables", "nextOid": "1", "internal": false, "entryCount": 1, "entries": [{"tag": 0, "kind": "TABLE", "name": "Person", "oid": "0", "hasParent": false, "offset": 16, "support": "metadata decoded; column payloads are later-stage scope", "nodeTable": {"primaryKey": "name", "storage": "", "storageFormat": "NONE", "csr": false, "nextColumnId": 2, "nextPropertyId": 2, "partitioned": false, "partitionChild": false, "properties": [{"name": "name", "type": "STRING(STRING)", "category": "INTERNAL", "valueSupported": true, "propertyId": 0, "columnId": 0, "default": "NULL"}, {"name": "age", "type": "INT64(INT64)", "category": "INTERNAL", "valueSupported": true, "propertyId": 1, "columnId": 1, "default": "NULL"}]}}]},
       {"name": "sequences", "nextOid": "0", "internal": false, "entryCount": 0, "entries": []},
-      {"name": "functions", "nextOid": "277", "internal": false, "entryCount": 0, "entries": []},
+      {"name": "functions", "nextOid": "280", "internal": false, "entryCount": 0, "entries": []},
       {"name": "types", "nextOid": "1", "internal": false, "entryCount": 1, "entries": [{"tag": 41, "kind": "TYPE", "name": "JSON", "oid": "0", "hasParent": false, "offset": 303, "support": "type entry decoded; user-defined type semantics are placeholders", "type": "JSON(JSON)", "category": "INTERNAL", "valueSupported": false}]},
       {"name": "indexes", "nextOid": "0", "internal": false, "entryCount": 0, "entries": []},
       {"name": "macros", "nextOid": "0", "internal": false, "entryCount": 0, "entries": []},
@@ -53,18 +53,18 @@ class InspectorTest {
     ],
     "pageManager": {"freeRangeCount": 0, "consumedAsOpaqueTail": true}}
   ,"nodeScan": {
-    "scope": "node columns of clean v0.21.1 files: INT64/DATE/BOOL/STRING plus other fixed-width bodies under uncompressed, constant, integer bit-packing, and boolean bit-packing codecs; no writes, CSR rows, local storage, nested columns, or index content",
+    "scope": "node columns of clean v0.22.1 files: INT64/DATE/BOOL/STRING plus other fixed-width bodies under uncompressed, constant, integer bit-packing, and boolean bit-packing codecs; no writes, CSR rows, local storage, nested columns, or index content",
     "tables": [
       {"tableName": "Person", "nodeGroups": 1, "rows": 3, "columnCodecs": ["0:CONSTANT/UNCOMPRESSED", "1:CONSTANT/INTEGER_BITPACKING"]}
     ]
   }
   ,"csrScan": {
-    "scope": "directional CSR relationship metadata of clean v0.21.1 files: stored directions, node-group and header geometry, data rows, and per-column codec sets; data pages, writes, recovery, and query execution are not inspected",
+    "scope": "directional CSR relationship metadata of clean v0.22.1 files: stored directions, node-group and header geometry, data rows, and per-column codec sets; data pages, writes, recovery, and query execution are not inspected",
     "supportStatus": "IMPLEMENTED",
     "groups": []
   }
   ,"indexes": {
-    "scope": "index declarations and bounded storage info of clean v0.21.1 files: key types, storage entries/page ranges, tree sizes, planned capabilities, planned/effective access modes, and unsupported reasons; no hash slot or ART tree page is decoded",
+    "scope": "index declarations and bounded storage info of clean v0.22.1 files: key types, storage entries/page ranges, tree sizes, planned capabilities, planned/effective access modes, and unsupported reasons; no hash slot or ART tree page is decoded",
     "indexes": [
       {"tableName": "Person", "indexName": "_PK", "indexType": "HASH", "keyType": "STRING", "primary": true, "storageForm": "HASH", "storageInfoBytes": 8, "treeSize": 0, "storageEntries": [{"component": "hash_index_headers", "startPageIdx": 11, "numPages": 2, "sizeBytes": 8192}, {"component": "string_overflow_header", "startPageIdx": 16, "numPages": 1, "sizeBytes": 4096}], "capability": "I0", "plannedMode": "REBUILT", "accessMode": "SCAN", "accessReason": "native STRING hash overflow layout is not established; rebuilt from committed node scan", "unsupportedReason": ""}
     ]
@@ -104,7 +104,7 @@ class InspectorTest {
     Output result = run(copy.toString());
     assertEquals(0, result.exit());
     assertTrue(result.out().contains("compatibility:      F0"));
-    assertTrue(result.out().contains("storage version:    47"));
+    assertTrue(result.out().contains("storage version:    49"));
     assertTrue(result.out().contains("database id:"));
     assertTrue(result.out().contains("file pages:         44"));
     assertTrue(result.out().contains("catalog pages 41..41 (decoded)"));
@@ -165,8 +165,8 @@ class InspectorTest {
     var report =
         new FormatInspector.Report(
             "F0",
-            "v0.21.1",
-            47,
+            "v0.22.1",
+            49,
             2,
             "id",
             4096,

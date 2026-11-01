@@ -1,6 +1,6 @@
 # Ladybug4j OpenSpec roadmap
 
-Ladybug4j is a read-only Java library for databases written by Ladybug tag `v0.21.1` (storage version 47). It aims at feature parity with the native **read path**: types, codecs, Cypher read clauses, operators, functions, and graph algorithms. Its package boundaries, names, state ownership, logical planning, physical mapping, and storage concepts intentionally follow native Ladybug. The main Java divergence is at the execution tail: straight-line regions of an optimized physical pipeline may be lowered into query-specific compiled Java with explicit Vector API SIMD. That backend must justify itself per operation through recorded measurements (change 52 and later). A companion Python package embeds the JVM, provides a TUI, and receives results as zero-copy Arrow.
+Ladybug4j is a read-only Java library for databases written by Ladybug tag `v0.22.1` (storage version 49). It aims at feature parity with the native **read path**: types, codecs, Cypher read clauses, operators, functions, and graph algorithms. Its package boundaries, names, state ownership, logical planning, physical mapping, and storage concepts intentionally follow native Ladybug. The main Java divergence is at the execution tail: straight-line regions of an optimized physical pipeline may be lowered into query-specific compiled Java with explicit Vector API SIMD. That backend must justify itself per operation through recorded measurements (change 52 and later). A companion Python package embeds the JVM, provides a TUI, and receives results as zero-copy Arrow.
 
 Parity is claimed in versioned tranches through `support-matrix.json`, never as an unqualified statement. Features not yet implemented remain explicit placeholders that fail with a stable unsupported-feature diagnostic; they must never silently emulate different semantics.
 
@@ -19,7 +19,7 @@ Generated-stage coverage is frozen from change 89 until the optimization phase. 
 
 ## Document authority
 
-OpenSpec is the single source of rules. The main specs under `openspec/specs/` (requirements with BDD scenarios) are the normative constraints of the project; this roadmap fixes target, order, and cross-cutting invariants; active change proposals under `openspec/changes/` define the next work. Human documentation under `docs/` is explanatory and never normative. `docs/not-for-humans/` holds the few maintainer-approved documents that cannot be requirements with scenarios; its `INDEX.md` lists each one. Archived changes are the record of accepted behavior; their design documents explain history and do not direct current work. Native behavior—including enum values, metadata, codecs, indexes, optimizer behavior, and file layouts—must be validated against tag `v0.21.1` and golden fixtures.
+OpenSpec is the single source of rules. The main specs under `openspec/specs/` (requirements with BDD scenarios) are the normative constraints of the project; this roadmap fixes target, order, and cross-cutting invariants; active change proposals under `openspec/changes/` define the next work. Human documentation under `docs/` is explanatory and never normative. `docs/not-for-humans/` holds the few maintainer-approved documents that cannot be requirements with scenarios; its `INDEX.md` lists each one. Archived changes are the record of accepted behavior; their design documents explain history and do not direct current work. Native behavior—including enum values, metadata, codecs, indexes, optimizer behavior, and file layouts—must be validated against tag `v0.22.1` and golden fixtures.
 
 ## Source and module shape
 
@@ -93,7 +93,7 @@ Any WAL or shadow artifact causes normal database open to refuse without mutatio
 - Initial platform: little-endian x86-64 Linux/POSIX
 - Python package: CPython 3.11+, JPype (in-process JVM), pyarrow, Textual; versions pinned in `python/` lockfiles
 - Valhalla (JEP 401) is not adopted; it is a JDK 28 preview feature, and its spike (change 86) is deferred
-- Native compatibility target and oracle: Ladybug tag `v0.21.1`, storage version 47, until change 88 retargets to `v0.22.1`, storage version 49
+- Native compatibility target and oracle: Ladybug tag `v0.22.1`, storage version 49
 - Original Ladybug4j code license: WTFPL version 2
 - Copied/adapted third-party material retains its upstream notices and license obligations
 
@@ -103,8 +103,8 @@ Dependencies are pinned and locked. “Latest stable” is resolved only through
 
 Compatibility is advertised by explicit level:
 
-- **F0 format inspect:** validate version-47 database headers, primitive serialization, page references, and geometry. WAL is not part of F0.
-- **W0 WAL read:** parse and validate a `v0.21.1` WAL without mutating durable files. This does not imply replay/recovery or shadow support.
+- **F0 format inspect:** validate version-49 database headers, primitive serialization, page references, and geometry. WAL is not part of F0.
+- **W0 WAL read:** parse and validate a `v0.22.1` WAL without mutating durable files. This does not imply replay/recovery or shadow support.
 - **F1 benchmark read:** read the catalog, node columns, CSR, visibility, and types required by the benchmark.
 - **I0 functional indexes:** provide correct read-only primary/equality/range indexes, including explicitly disclosed in-memory rebuilds.
 - **F2-HASH native hash read:** consume the supported native primary-hash index layout directly.
@@ -212,7 +212,7 @@ Parked (no change exists; reconsider only by maintainer decision): a JGraphT ada
 ## Cross-cutting invariants
 
 - No native file is mutated by the initial implementation.
-- Native binary behavior comes from `v0.21.1` source plus golden fixtures; prose loses when they disagree.
+- Native binary behavior comes from `v0.22.1` source plus golden fixtures; prose loses when they disagree.
 - Execution data remains byte/off-heap oriented. Java `String` is an API/TUI-boundary object, not an inner-loop representation.
 - Native-shaped classes are the control model, but execution data/offset/validity buffers use the Arrow-compatible physical layout directly; Arrow result publication does not trigger a format conversion.
 - Internal IDs are logically presented as `(tableId, offset)`, decoded from native AoS order `(offset, tableId)`, and stored in execution as named struct-of-arrays buffers unless a fixture-tested operator requires otherwise.

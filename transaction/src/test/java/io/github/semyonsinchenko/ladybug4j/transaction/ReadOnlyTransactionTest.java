@@ -24,14 +24,14 @@ class ReadOnlyTransactionTest {
 
   private static Path fixtureCopy(Path tempDir) throws IOException {
     Path root = Path.of("").toAbsolutePath();
-    while (root != null && !Files.isDirectory(root.resolve("fixtures/native-v47"))) {
+    while (root != null && !Files.isDirectory(root.resolve("fixtures/native-v49"))) {
       root = root.getParent();
     }
     if (root == null) {
-      throw new IllegalStateException("repository root with fixtures/native-v47 not found");
+      throw new IllegalStateException("repository root with fixtures/native-v49 not found");
     }
     Path copy = tempDir.resolve("scan-db");
-    Files.copy(root.resolve("fixtures/native-v47/node-scan/scan-db/scan-db"), copy);
+    Files.copy(root.resolve("fixtures/native-v49/node-scan/scan-db/scan-db"), copy);
     return copy;
   }
 

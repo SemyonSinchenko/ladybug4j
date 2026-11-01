@@ -1,0 +1,507 @@
+{
+  "schema": "ladybug4j.format-fixture-manifest/1",
+  "checker": "python3 tools/generate-format-fixtures.py --check",
+  "generator": "python3 tools/generate-format-fixtures.py",
+  "generatedAt": "2026-11-01",
+  "target": {
+    "project": "ladybug",
+    "tag": "v0.22.1",
+    "commit": "9e29cf5ef6b793a6d5684c57aa0d5330fd9dc928",
+    "storageVersion": 49
+  },
+  "oracle": {
+    "assetUrl": "https://github.com/LadybugDB/ladybug/releases/download/v0.22.1/lbug_cli-linux-x86_64.tar.gz",
+    "asset": "lbug_cli-linux-x86_64.tar.gz",
+    "assetSha256": "554b279fd8dbab84451761beff803590235436d424bfdc54c216e27005195050",
+    "assetSizeBytes": 10334582,
+    "reportedVersion": "Lbug 0.22.1",
+    "source": "released binary used as-is; no compilation performed",
+    "abi": "ELF64, 2's complement, little endian, Advanced Micro Devices X86-64",
+    "compiler": "GCC: (GNU) 8.5.0 20210514 (Red Hat 8.5.0-29); GCC: (GNU) 13.3.1 20240611 (Red Hat 13.3.1-2)",
+    "endianness": "little-endian",
+    "deserDebug": false,
+    "identityRecord": ".build-cache/oracle-v0.22.1/oracle-identity.json"
+  },
+  "geometry": {
+    "pageSize": 4096,
+    "pageSizeLog2": 12,
+    "vectorCapacity": 2048,
+    "vectorCapacityLog2": 11,
+    "nodeGroupSize": 131072,
+    "nodeGroupSizeLog2": 17,
+    "source": "CMakeLists.txt LBUG_PAGE_SIZE_LOG2/LBUG_VECTOR_CAPACITY_LOG2/LBUG_NODE_GROUP_SIZE_LOG2 defaults at tag v0.22.1"
+  },
+  "checksumMode": "none: v0.22.1 database files and their page-zero header carry no checksums; WAL checksums are stage-04 scope (src/include/storage/wal/checksum_*.h)",
+  "fixtureHeader": {
+    "storageVersion": 49,
+    "catalogStart": 17,
+    "catalogNum": 1,
+    "metadataStart": 18,
+    "metadataNum": 2,
+    "databaseId": "9f93153ea051f99e56479bb210d96111",
+    "headerFormatVersion": 2,
+    "dataFileNumPages": 20
+  },
+  "files": {
+    "databases/fixture-db": {
+      "sha256": "f6848b04b4c4653ccb49f102bf1282d6b550b7a33e9df160308da9ade7873450",
+      "size": 81920
+    },
+    "databases/fixture-db-multi": {
+      "sha256": "74df24c04524f93bd55fd188235ffc924b6954a6874ae7ba8a20630eac21ff3a",
+      "size": 180224
+    },
+    "header/catalog-range-beyond-file.bin": {
+      "sha256": "4b47c8a0eefc956ea43715d890dd7f1b72e125b55cfea949825c93a2ed001166",
+      "size": 4096
+    },
+    "header/corrupt-magic.bin": {
+      "sha256": "e10f6a4867e43fba08e9ba5a96f81047cf6a32134006d4f10951c2fe1c04805e",
+      "size": 4096
+    },
+    "header/datapages-beyond-file.bin": {
+      "sha256": "363aff4a6fa671d3fb36f98fde470f72f1b2b60a8163a96c2b3996f6887a5f73",
+      "size": 4096
+    },
+    "header/header-format-version-1.bin": {
+      "sha256": "d272e1aff83fc697b589dd278ad17d1bb678c03ba64c97fe8f7e5e9ac8939c23",
+      "size": 4096
+    },
+    "header/metadata-range-overflow.bin": {
+      "sha256": "5d03543d022d9c5741706319a17bf44de37d62d63d6b7da8260eff8b5a92a0b7",
+      "size": 4096
+    },
+    "header/storage-version-47.bin": {
+      "sha256": "c76d0c107af66e9aef90e7320f83e7d61e239cdaa1da31ea41d34847468a62fd",
+      "size": 4096
+    },
+    "header/storage-version-48.bin": {
+      "sha256": "8b51e734f137611bda99c696ac56ebdc73f3b0ff4a132bdc127e6069b73a1733",
+      "size": 4096
+    },
+    "header/storage-version-50.bin": {
+      "sha256": "0db6afa06c64ab162dfb2fe37580ac7cf1ef277b5b18dacc36e400143f39727d",
+      "size": 4096
+    },
+    "header/truncated-to-0.bin": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0
+    },
+    "header/truncated-to-11.bin": {
+      "sha256": "cab1e0cd975b32f669d2bb22a21e4c14455a64a000bf394eb2e0702479d6ee26",
+      "size": 11
+    },
+    "header/truncated-to-12.bin": {
+      "sha256": "a7a4a848b66fdc52f81df8bc4e9c3fbbc54ad1bdcfcd206d102c5d64fe4a6ba1",
+      "size": 12
+    },
+    "header/truncated-to-27.bin": {
+      "sha256": "95220b92eabd86be70be08faad08910c63a1c4c6aa29d95bf9fc7f0f8d94a346",
+      "size": 27
+    },
+    "header/truncated-to-28.bin": {
+      "sha256": "edfd386f9ce698f5c3ff65d9bf93404a7b49d2c3b90937245022eaa638e5d126",
+      "size": 28
+    },
+    "header/truncated-to-3.bin": {
+      "sha256": "b619f34ba25a0466916c015b94bb9466126e8f642ae1d8aa28af247bc98a9126",
+      "size": 3
+    },
+    "header/truncated-to-4.bin": {
+      "sha256": "78e543821550610c84e7297b84939f2f5d2440a7deb107a38fd608ed8f1bcf23",
+      "size": 4
+    },
+    "header/truncated-to-43.bin": {
+      "sha256": "da3cfa62b5ae69e1956c392ef27cf231e2c269ce5b98dd5f70b9640f0c79c775",
+      "size": 43
+    },
+    "header/truncated-to-44.bin": {
+      "sha256": "4d3b54e1e08a962102a6c75c4c09a5ccb5ea657d479bfcb2a0a8e3a73bfa5df9",
+      "size": 44
+    },
+    "header/truncated-to-45.bin": {
+      "sha256": "3ff36081ca78a0eb8bd387f23541c1acf6f4d35938c074226b32173274f0eff8",
+      "size": 45
+    },
+    "header/truncated-to-48.bin": {
+      "sha256": "f05f2b34594f7f23b3cb0773c8eb6bd1e7a997bbf856e8f3e6f1340af3057a64",
+      "size": 48
+    },
+    "header/valid-page-zero.bin": {
+      "sha256": "9480dc7a660a07c30e05a89135f4adda27ce0b90f89b25fbdb0dc999a7624229",
+      "size": 4096
+    },
+    "primitives/bool/false.bin": {
+      "sha256": "6e340b9cffb37a989ca544e6bb780a2c78901d3fb33738768511a30617afa01d",
+      "size": 1
+    },
+    "primitives/bool/true.bin": {
+      "sha256": "4bf5122f344554c53bde2ebb8cd2b7e3d1600ad631c385a5d7cce23c7785459a",
+      "size": 1
+    },
+    "primitives/enum/logical-typeid-int64.bin": {
+      "sha256": "8f11b05da785e43e713d03774c6bd3405d99cd3024af334ffd68db663aa37034",
+      "size": 1
+    },
+    "primitives/enum/logical-typeid-string.bin": {
+      "sha256": "d4735e3a265e16eee03f59718b9b5d03019c07d8b6c51f90da3a666eec13ab35",
+      "size": 1
+    },
+    "primitives/enum/physical-typeid-string.bin": {
+      "sha256": "83891d7fe85c33e52c8b4e5814c92fb6a3b9467299200538a6babaa8b452d879",
+      "size": 1
+    },
+    "primitives/f32/max.bin": {
+      "sha256": "6048235e823ffe3c303299c2d9ad4cbd9e5ec680a5dc19c9c4eb97538ea6498f",
+      "size": 4
+    },
+    "primitives/f32/min-normal.bin": {
+      "sha256": "3f4f8d0598e76a99ccb6af56a6f28d2eb3dd1cdcaa479bd907909d2bc9d52cf4",
+      "size": 4
+    },
+    "primitives/f32/minus-two-seventyfive.bin": {
+      "sha256": "65abb160fd53cf77f080f8c1d09f8bb2525e2d543d1a9fe6dfea7b2d680e5cd8",
+      "size": 4
+    },
+    "primitives/f32/minus-zero.bin": {
+      "sha256": "6d58692645c9d1cfaf13541cbd258f86193ef63c2f1d38f6bbca9617372d7bd6",
+      "size": 4
+    },
+    "primitives/f32/nan.bin": {
+      "sha256": "ef1eaf26cea96eb18f8fa3137abdf23f52852a855c22ae6f169d21a379dcd739",
+      "size": 4
+    },
+    "primitives/f32/one-and-half.bin": {
+      "sha256": "c0e336a5f371ef22cd534e094269f2c1a9635cd080b71ffa671086832d3b60b7",
+      "size": 4
+    },
+    "primitives/f32/plus-inf.bin": {
+      "sha256": "d7173dd8a9e81deded3f2e4719ef149effbd21afd81da9d10ed50b5dff69a708",
+      "size": 4
+    },
+    "primitives/f32/plus-zero.bin": {
+      "sha256": "df3f619804a92fdb4057192dc43dd748ea778adc52bc498ce80524c014b81119",
+      "size": 4
+    },
+    "primitives/f64/max.bin": {
+      "sha256": "dd46fdd197731f40f29d789fd02be525b10ff16ea3b7830c9f2c5b28131420ff",
+      "size": 8
+    },
+    "primitives/f64/min-normal.bin": {
+      "sha256": "0c52f6bb94d3274750db877dc62419e6279cb01d306327df7901e784d2e89536",
+      "size": 8
+    },
+    "primitives/f64/minus-two-seventyfive.bin": {
+      "sha256": "de28fd5258f7fdc3b4c0946f8f643185d930a7e2aebfc8167a89e7ece55f2ddc",
+      "size": 8
+    },
+    "primitives/f64/minus-zero.bin": {
+      "sha256": "e6ad6c9a3a3b7658c35bacf6553fcb8ffe34387534a648fe18f875b8f7a86ddb",
+      "size": 8
+    },
+    "primitives/f64/nan.bin": {
+      "sha256": "74999fd28ab18ccca2bee199f260d19764603a3c78353d773d16d215eebe8e19",
+      "size": 8
+    },
+    "primitives/f64/one-and-half.bin": {
+      "sha256": "e163f8cb0f7067a7fc78ca859a77f849aea3214f38fb75b884e4a16be725c905",
+      "size": 8
+    },
+    "primitives/f64/plus-inf.bin": {
+      "sha256": "9402bb655bc3b7331a00f1219ef647565bbe517c74aa0e41026885785867d1cd",
+      "size": 8
+    },
+    "primitives/f64/plus-zero.bin": {
+      "sha256": "af5570f5a1810b7af78caf4bc70a660f0df51e42baf91d4de5b2328de0e83dfc",
+      "size": 8
+    },
+    "primitives/i16/max.bin": {
+      "sha256": "8f96c15501bef61baf5bd943201979595736b66b6a7e3b35c353729ab8d9a561",
+      "size": 2
+    },
+    "primitives/i16/min.bin": {
+      "sha256": "085edad400785fca7e7e90b1fac4beb776fc2beee5aa24352d5f39b5d57efcad",
+      "size": 2
+    },
+    "primitives/i16/minus1.bin": {
+      "sha256": "ca2fd00fa001190744c15c317643ab092e7048ce086a243e2be9437c898de1bb",
+      "size": 2
+    },
+    "primitives/i16/one.bin": {
+      "sha256": "47dc540c94ceb704a23875c11273e16bb0b8a87aed84de911f2133568115f254",
+      "size": 2
+    },
+    "primitives/i16/zero.bin": {
+      "sha256": "96a296d224f285c67bee93c30f8a309157f0daa35dc5b87e410b78630a09cfc7",
+      "size": 2
+    },
+    "primitives/i32/max.bin": {
+      "sha256": "a2c70538651a7e9296b097e8c3dfc1b195a945802ffe45aa471868fba6f1042e",
+      "size": 4
+    },
+    "primitives/i32/min.bin": {
+      "sha256": "6d58692645c9d1cfaf13541cbd258f86193ef63c2f1d38f6bbca9617372d7bd6",
+      "size": 4
+    },
+    "primitives/i32/minus1.bin": {
+      "sha256": "ad95131bc0b799c0b1af477fb14fcf26a6a9f76079e48bf090acb7e8367bfd0e",
+      "size": 4
+    },
+    "primitives/i32/one.bin": {
+      "sha256": "67abdd721024f0ff4e0b3f4c2fc13bc5bad42d0b7851d456d88d203d15aaa450",
+      "size": 4
+    },
+    "primitives/i32/zero.bin": {
+      "sha256": "df3f619804a92fdb4057192dc43dd748ea778adc52bc498ce80524c014b81119",
+      "size": 4
+    },
+    "primitives/i64/max.bin": {
+      "sha256": "6a69a6cc7473a16302890cd2a9e93e347281f6ea0e1bb784e589753bed0b3324",
+      "size": 8
+    },
+    "primitives/i64/min.bin": {
+      "sha256": "e6ad6c9a3a3b7658c35bacf6553fcb8ffe34387534a648fe18f875b8f7a86ddb",
+      "size": 8
+    },
+    "primitives/i64/minus1.bin": {
+      "sha256": "12a3ae445661ce5dee78d0650d33362dec29c4f82af05e7e57fb595bbbacf0ca",
+      "size": 8
+    },
+    "primitives/i64/one.bin": {
+      "sha256": "7c9fa136d4413fa6173637e883b6998d32e1d675f88cddff9dcbcf331820f4b8",
+      "size": 8
+    },
+    "primitives/i64/zero.bin": {
+      "sha256": "af5570f5a1810b7af78caf4bc70a660f0df51e42baf91d4de5b2328de0e83dfc",
+      "size": 8
+    },
+    "primitives/i8/max.bin": {
+      "sha256": "620bfdaa346b088fb49998d92f19a7eaf6bfc2fb0aee015753966da1028cb731",
+      "size": 1
+    },
+    "primitives/i8/min.bin": {
+      "sha256": "76be8b528d0075f7aae98d6fa57a6d3c83ae480a8469e668d7b0af968995ac71",
+      "size": 1
+    },
+    "primitives/i8/minus1.bin": {
+      "sha256": "a8100ae6aa1940d0b663bb31cd466142ebbdbd5187131b92d93818987832eb89",
+      "size": 1
+    },
+    "primitives/i8/one.bin": {
+      "sha256": "4bf5122f344554c53bde2ebb8cd2b7e3d1600ad631c385a5d7cce23c7785459a",
+      "size": 1
+    },
+    "primitives/i8/zero.bin": {
+      "sha256": "6e340b9cffb37a989ca544e6bb780a2c78901d3fb33738768511a30617afa01d",
+      "size": 1
+    },
+    "primitives/int128/database-id.bin": {
+      "sha256": "9dbdfe07e9b11bdb423c008aea913073502c723154f50f951350a3a56c36229b",
+      "size": 16
+    },
+    "primitives/int128/high-minus1.bin": {
+      "sha256": "787979ee6a78d79a5c6cf1f3ede7cb1d40a6ae9e410062d0b57f848ca083edd6",
+      "size": 16
+    },
+    "primitives/int128/low-high-bit.bin": {
+      "sha256": "8a5f16f43d7be9d5da1bb71656fa69fcc035482b234cfd571954d046f0ca954a",
+      "size": 16
+    },
+    "primitives/int128/low-max.bin": {
+      "sha256": "60c69a3e87bf5c4f1e546bec45f262690bcf5494c4ecac2616bf2f731afa152a",
+      "size": 16
+    },
+    "primitives/int128/one.bin": {
+      "sha256": "4cbbd8ca5215b8d161aec181a74b694f4e24b001d5b081dc0030ed797a8973e0",
+      "size": 16
+    },
+    "primitives/int128/zero.bin": {
+      "sha256": "374708fff7719dd5979ec875d56cd2286f6d3cf7ec317a3b25632aab28ec37bb",
+      "size": 16
+    },
+    "primitives/negative/bool-invalid.bin": {
+      "sha256": "dbc1b4c900ffe48d575b5da5c638040125f65db0fe3e24494b76ea986457d986",
+      "size": 1
+    },
+    "primitives/negative/enum-unknown-tag.bin": {
+      "sha256": "2e7d2c03a9507ae265ecf5b5356885a53393a2029d241394997265a1a25aefc6",
+      "size": 1
+    },
+    "primitives/negative/optional-invalid-flag.bin": {
+      "sha256": "dbc1b4c900ffe48d575b5da5c638040125f65db0fe3e24494b76ea986457d986",
+      "size": 1
+    },
+    "primitives/negative/polymorphic-unknown-physical-tag.bin": {
+      "sha256": "734e952deff142122810573a2e06e87833d312d3b476c339b371d696265ccf0f",
+      "size": 3
+    },
+    "primitives/negative/string-bad-utf8.bin": {
+      "sha256": "366d2e5f5f61135cbc18a9218cc0685f8b9059e3a1150cf513a4e5af3b644bdd",
+      "size": 11
+    },
+    "primitives/negative/string-length-huge.bin": {
+      "sha256": "207cdb4aa630b611b2f2378eb9f1b3d16eaa1df68482c12d1af8457c4d4be984",
+      "size": 17
+    },
+    "primitives/negative/string-length-truncated.bin": {
+      "sha256": "6e798b89306f7474e6faa24f6d61a1bd6e9add753f003caf0b9501d46a0f6ee5",
+      "size": 13
+    },
+    "primitives/negative/vector-count-huge.bin": {
+      "sha256": "5cf385a435001eeba5c1505e10bb22b2aa68f2b14690e866fbf5b64878613337",
+      "size": 16
+    },
+    "primitives/negative/vector-count-truncated.bin": {
+      "sha256": "6be350a37a590a559eecac0bc3796bc17f97983364cad36091601c56175e34c7",
+      "size": 24
+    },
+    "primitives/optional/absent.bin": {
+      "sha256": "4bf5122f344554c53bde2ebb8cd2b7e3d1600ad631c385a5d7cce23c7785459a",
+      "size": 1
+    },
+    "primitives/optional/present-i64.bin": {
+      "sha256": "52a4de292bdbf857adce8c18fe7d3ef151d8cb7b2bf7e5cd678bf56092779d0e",
+      "size": 9
+    },
+    "primitives/optional/present-string.bin": {
+      "sha256": "6f9bee8737ddde781d9372cc958706ad11ab2585918f4fdc7150f5ff50225478",
+      "size": 16
+    },
+    "primitives/polymorphic-tag/logical-type-int64.bin": {
+      "sha256": "f191485281ec338ab053d2844d5a3cf4f9b97c1fb067503fbd6fa73d334d7392",
+      "size": 3
+    },
+    "primitives/polymorphic-tag/logical-type-string.bin": {
+      "sha256": "67360b46d175512887fa6ed6514eef5e36a5d1cae77bc14a0d8469203365ed2b",
+      "size": 3
+    },
+    "primitives/string/ascii.bin": {
+      "sha256": "d555c8849405f16e0dd16448d4a65bf747c51d90d9d71d81db0930c31ef2b83f",
+      "size": 15
+    },
+    "primitives/string/empty.bin": {
+      "sha256": "af5570f5a1810b7af78caf4bc70a660f0df51e42baf91d4de5b2328de0e83dfc",
+      "size": 8
+    },
+    "primitives/string/long-ascii.bin": {
+      "sha256": "0cf352579c75d424ed500f54d7ba100f8dfc3f0a76676ceaca85f6b748656b6f",
+      "size": 308
+    },
+    "primitives/string/utf8-four-byte.bin": {
+      "sha256": "a2376746c8270fa37f13529696afa88aa83819c905270a3bc396230614d11e74",
+      "size": 15
+    },
+    "primitives/string/utf8-three-byte.bin": {
+      "sha256": "e7fc747c06a386778b8ceaf8d876313fe4bbbbb1bb993758f42685376d03fb0e",
+      "size": 17
+    },
+    "primitives/string/utf8-two-byte.bin": {
+      "sha256": "6ff0b335a676fd2af7ed31cc86e806c1068018eecc6ada1d87111f121725cc36",
+      "size": 21
+    },
+    "primitives/u16/high16.bin": {
+      "sha256": "085edad400785fca7e7e90b1fac4beb776fc2beee5aa24352d5f39b5d57efcad",
+      "size": 2
+    },
+    "primitives/u16/max.bin": {
+      "sha256": "ca2fd00fa001190744c15c317643ab092e7048ce086a243e2be9437c898de1bb",
+      "size": 2
+    },
+    "primitives/u16/max15.bin": {
+      "sha256": "8f96c15501bef61baf5bd943201979595736b66b6a7e3b35c353729ab8d9a561",
+      "size": 2
+    },
+    "primitives/u16/one.bin": {
+      "sha256": "47dc540c94ceb704a23875c11273e16bb0b8a87aed84de911f2133568115f254",
+      "size": 2
+    },
+    "primitives/u16/zero.bin": {
+      "sha256": "96a296d224f285c67bee93c30f8a309157f0daa35dc5b87e410b78630a09cfc7",
+      "size": 2
+    },
+    "primitives/u32/high32.bin": {
+      "sha256": "6d58692645c9d1cfaf13541cbd258f86193ef63c2f1d38f6bbca9617372d7bd6",
+      "size": 4
+    },
+    "primitives/u32/invalid-page-idx.bin": {
+      "sha256": "ad95131bc0b799c0b1af477fb14fcf26a6a9f76079e48bf090acb7e8367bfd0e",
+      "size": 4
+    },
+    "primitives/u32/max31.bin": {
+      "sha256": "a2c70538651a7e9296b097e8c3dfc1b195a945802ffe45aa471868fba6f1042e",
+      "size": 4
+    },
+    "primitives/u32/one.bin": {
+      "sha256": "67abdd721024f0ff4e0b3f4c2fc13bc5bad42d0b7851d456d88d203d15aaa450",
+      "size": 4
+    },
+    "primitives/u32/zero.bin": {
+      "sha256": "df3f619804a92fdb4057192dc43dd748ea778adc52bc498ce80524c014b81119",
+      "size": 4
+    },
+    "primitives/u64/high64.bin": {
+      "sha256": "e6ad6c9a3a3b7658c35bacf6553fcb8ffe34387534a648fe18f875b8f7a86ddb",
+      "size": 8
+    },
+    "primitives/u64/invalid-oid.bin": {
+      "sha256": "12a3ae445661ce5dee78d0650d33362dec29c4f82af05e7e57fb595bbbacf0ca",
+      "size": 8
+    },
+    "primitives/u64/max63.bin": {
+      "sha256": "6a69a6cc7473a16302890cd2a9e93e347281f6ea0e1bb784e589753bed0b3324",
+      "size": 8
+    },
+    "primitives/u64/one.bin": {
+      "sha256": "7c9fa136d4413fa6173637e883b6998d32e1d675f88cddff9dcbcf331820f4b8",
+      "size": 8
+    },
+    "primitives/u64/zero.bin": {
+      "sha256": "af5570f5a1810b7af78caf4bc70a660f0df51e42baf91d4de5b2328de0e83dfc",
+      "size": 8
+    },
+    "primitives/u8/high7.bin": {
+      "sha256": "620bfdaa346b088fb49998d92f19a7eaf6bfc2fb0aee015753966da1028cb731",
+      "size": 1
+    },
+    "primitives/u8/high8.bin": {
+      "sha256": "76be8b528d0075f7aae98d6fa57a6d3c83ae480a8469e668d7b0af968995ac71",
+      "size": 1
+    },
+    "primitives/u8/max.bin": {
+      "sha256": "a8100ae6aa1940d0b663bb31cd466142ebbdbd5187131b92d93818987832eb89",
+      "size": 1
+    },
+    "primitives/u8/one.bin": {
+      "sha256": "4bf5122f344554c53bde2ebb8cd2b7e3d1600ad631c385a5d7cce23c7785459a",
+      "size": 1
+    },
+    "primitives/u8/zero.bin": {
+      "sha256": "6e340b9cffb37a989ca544e6bb780a2c78901d3fb33738768511a30617afa01d",
+      "size": 1
+    },
+    "primitives/uuid/database-id.bin": {
+      "sha256": "9dbdfe07e9b11bdb423c008aea913073502c723154f50f951350a3a56c36229b",
+      "size": 16
+    },
+    "primitives/uuid/zero.bin": {
+      "sha256": "374708fff7719dd5979ec875d56cd2286f6d3cf7ec317a3b25632aab28ec37bb",
+      "size": 16
+    },
+    "primitives/vector/i64-two.bin": {
+      "sha256": "c9d4d4f12cde49b78987fe10282bf515c75c42b34a9b76512405a33ac5f37b59",
+      "size": 24
+    },
+    "primitives/vector/string-two.bin": {
+      "sha256": "ec21bc3421d6bc4da3cd6b47a571ac691ea688a567cc6bb53c1f1d7071f1c8c4",
+      "size": 29
+    },
+    "primitives/vector/u32-empty.bin": {
+      "sha256": "af5570f5a1810b7af78caf4bc70a660f0df51e42baf91d4de5b2328de0e83dfc",
+      "size": 8
+    },
+    "primitives/vector/u32-three.bin": {
+      "sha256": "9843beeba161507788790c8678ab229a16f19fd682774b06fa7947b2ae17081b",
+      "size": 20
+    }
+  }
+}

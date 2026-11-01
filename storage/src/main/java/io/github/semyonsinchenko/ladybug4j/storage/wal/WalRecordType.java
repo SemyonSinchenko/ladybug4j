@@ -3,7 +3,7 @@ package io.github.semyonsinchenko.ladybug4j.storage.wal;
 import java.util.Optional;
 
 /**
- * The stable record-type codes of the Ladybug {@code v0.21.1} {@code WALRecordType} enum ({@code
+ * The stable record-type codes of the Ladybug {@code v0.22.1} {@code WALRecordType} enum ({@code
  * src/include/storage/wal/record/wal_record_base.h}). The native codes are carried explicitly per
  * constant, so declaration order can never change the wire encoding.
  *
@@ -19,6 +19,7 @@ public enum WalRecordType {
   DROP_CATALOG_ENTRY_RECORD(16),
   ALTER_TABLE_ENTRY_RECORD(17),
   UPDATE_SEQUENCE_RECORD(18),
+  UPDATE_SEQUENCE_NAMED_RECORD(19),
   TABLE_INSERTION_RECORD(30),
   NODE_DELETION_RECORD(31),
   NODE_UPDATE_RECORD(32),
@@ -40,7 +41,7 @@ public enum WalRecordType {
     return code;
   }
 
-  /** The record type for a native code, or empty when the code is not defined by v0.21.1. */
+  /** The record type for a native code, or empty when the code is not defined by v0.22.1. */
   public static Optional<WalRecordType> ofCode(int code) {
     for (WalRecordType type : values()) {
       if (type.code == code) {

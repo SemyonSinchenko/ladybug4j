@@ -7,6 +7,7 @@ import io.github.semyonsinchenko.ladybug4j.catalog.LogicalTypeFrame;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
+import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import java.util.ArrayList;
@@ -87,6 +88,14 @@ public final class NodeTable implements StorageTable {
     CatalogEntry.Payload payload = entry.payload();
     if (!(payload instanceof CatalogEntry.NodeTablePayload nodePayload)) {
       throw new FormatException("catalog entry " + entry.name() + " is not a node table entry");
+    }
+    if (nodePayload.storageFormatCode() != 0) {
+      throw new UnsupportedFeatureException(
+          StorageContracts.STORAGE_TABLE,
+          entry.name()
+              + ": non-native node-table storage (format "
+              + CatalogEntry.storageFormatName(nodePayload.storageFormatCode())
+              + ") is not a native column read");
     }
     long tableId = entry.oid().value();
     if (storage.tableId() != tableId) {

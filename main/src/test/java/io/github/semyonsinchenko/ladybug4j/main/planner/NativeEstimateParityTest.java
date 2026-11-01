@@ -10,6 +10,8 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
+import io.github.semyonsinchenko.ladybug4j.optimizer.CardinalityEstimator;
+import io.github.semyonsinchenko.ladybug4j.optimizer.NativeCostModel;
 import io.github.semyonsinchenko.ladybug4j.optimizer.OptimizedPlan;
 import io.github.semyonsinchenko.ladybug4j.optimizer.Optimizer;
 import io.github.semyonsinchenko.ladybug4j.optimizer.OptimizerPass;
@@ -42,7 +44,9 @@ import org.junit.jupiter.api.TestFactory;
  * joins, an intersection, a cross product, an aggregate, a limit, and a direct count. Native
  * join-order ties and its trivial-node joins can pick another shape than Ladybug4j's cost choice,
  * so each query is optimized with native's join shape, found among the combinations of every query
- * graph's enumerated plans by its operator signature, and then compared operator by operator.
+ * graph's enumerated plans by its operator signature, and then compared operator by operator. The
+ * enumeration offers the primary-key lookup joins native's conditions admit under the fixture's
+ * statistics.
  */
 class NativeEstimateParityTest {
 
@@ -155,7 +159,13 @@ class NativeEstimateParityTest {
       PlannerStatistics statistics = database.collector.collect(statement);
       List<Step> found = null;
       for (List<LogicalOperator> candidate :
-          combinations(JoinOrderEnumerator.enumerate(statement, new CanonicalRetention()))) {
+          combinations(
+              JoinOrderEnumerator.enumerate(
+                  statement,
+                  new CanonicalRetention(),
+                  new NativeCostModel(
+                      CardinalityEstimator.of(
+                          statement, statistics, CardinalityEstimator.Mode.PLANNING))))) {
         OptimizedPlan optimized =
             Optimizer.optimize(
                 statement,

@@ -22,6 +22,7 @@ import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.MultiplicityR
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.NodeLabelFilter;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.OrderBy;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Projection;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.QueryPrimaryKeyLookup;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.ScanNodeTable;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.SemiMasker;
 import io.github.semyonsinchenko.ladybug4j.planner.PlanRewrites;
@@ -29,6 +30,7 @@ import io.github.semyonsinchenko.ladybug4j.planner.ScanNodeTableType;
 import io.github.semyonsinchenko.ladybug4j.planner.SemiMaskKeyType;
 import io.github.semyonsinchenko.ladybug4j.planner.SemiMaskPosition;
 import io.github.semyonsinchenko.ladybug4j.planner.SemiMaskTargetType;
+import io.github.semyonsinchenko.ladybug4j.planner.SemiMaskTargets;
 import io.github.semyonsinchenko.ladybug4j.planner.SipInfo;
 import java.util.ArrayList;
 import java.util.List;
@@ -45,7 +47,8 @@ import java.util.TreeSet;
  * filter, an index scan, or an extension, or is a node scan, and its cardinality is below the
  * build's, maskers on an accumulated probe mask the build side's scans and the extensions whose
  * cardinality reaches {@code MIN_EXTEND_OUTPUT_FOR_PROBE_TO_BUILD_SIP}. An intersection gets only
- * probe-to-build node-scan masks. Cardinalities are planner estimates of the current plan's
+ * probe-to-build node-scan masks; one marked {@code PROHIBIT_PROBE_TO_BUILD} gets build-to-probe
+ * masks after every other SIP decision. Cardinalities are planner estimates of the current plan's
  * factorization reconstruction; without usable statistics only the structural build-to-probe rule
  * applies. The probe-to-build limit variant is not implemented (stage-14 correction).
  *
@@ -70,6 +73,11 @@ final class HashJoinSipOptimizer extends NativePass {
 
   @Override
   public LogicalOperator apply(LogicalOperator root, PassContext context) {
+    LogicalOperator result = joinsAndIntersections(root, context);
+    return intersectionsBuildToProbe(result, context);
+  }
+
+  private static LogicalOperator joinsAndIntersections(LogicalOperator root, PassContext context) {
     return PlanRewrites.transformUp(
         root,
         operator ->
@@ -91,6 +99,7 @@ final class HashJoinSipOptimizer extends NativePass {
                   SemiMasker _,
                   Accumulate _,
                   CountRelTable _,
+                  QueryPrimaryKeyLookup _,
                   DummyScan _,
                   EmptyResult _ ->
                   operator;
@@ -215,6 +224,147 @@ final class HashJoinSipOptimizer extends NativePass {
         new Accumulate(AccumulateType.REGULAR, probe),
         intersect.builds(),
         null);
+  }
+
+  /**
+   * Native {@code applyIntersectBuildToProbeSIP} of {@code v0.22.1}, after every other SIP
+   * decision: bottom-up, each intersection marked {@code PROHIBIT_PROBE_TO_BUILD} puts, on build
+   * {@code i}, a node-scan masker keyed by build {@code i}'s key node over the probe side's plain
+   * scans of that node not yet masked by any masker in the plan, and becomes {@code
+   * BUILD_TO_PROBE}. A masker whose candidates do not share table IDs is skipped, as native {@code
+   * sanityCheckCandidates} does.
+   *
+   * <p>Divergence from native: maskers resolve their targets from plan structure, so one masker
+   * covers every plain scan of its key node on the probe side. When native would mask only some of
+   * those scans, because others already carry a mask, the build's masker is declined and the trace
+   * says so.
+   */
+  private static LogicalOperator intersectionsBuildToProbe(
+      LogicalOperator root, PassContext context) {
+    LogicalOperator current = root;
+    int skipped = 0;
+    while (true) {
+      List<LogicalOperator> operators = new ArrayList<>();
+      preorder(current, operators);
+      List<Integer> pending = new ArrayList<>();
+      postorderIntersections(current, 0, pending);
+      if (skipped >= pending.size()) {
+        return current;
+      }
+      int intersectId = pending.get(skipped);
+      Intersect intersect = (Intersect) operators.get(intersectId);
+      String what = Describe.operator(intersect);
+      java.util.Set<Integer> masked = new java.util.HashSet<>();
+      for (int id = 0; id < operators.size(); id++) {
+        if (operators.get(id) instanceof SemiMasker) {
+          masked.addAll(SemiMaskTargets.resolve(current, id));
+        }
+      }
+      int probeStart = intersectId + 1;
+      int probeEnd = probeStart + subtreeSize(intersect.probe());
+      List<LogicalOperator> builds = new ArrayList<>(intersect.builds());
+      boolean applied = false;
+      for (int i = 0; i < builds.size(); i++) {
+        PropertyExpression key = intersect.keyNodeIds().get(i);
+        List<Integer> candidates = new ArrayList<>();
+        for (int id = probeStart; id < probeEnd; id++) {
+          if (operators.get(id) instanceof ScanNodeTable scan
+              && scan.scanType() == ScanNodeTableType.SCAN
+              && scan.node().internalId().equals(key)) {
+            candidates.add(id);
+          }
+        }
+        List<Integer> unmasked = new ArrayList<>(candidates);
+        unmasked.removeAll(masked);
+        if (unmasked.isEmpty()) {
+          continue;
+        }
+        if (unmasked.size() != candidates.size()) {
+          context.reason(
+              what
+                  + ": build-to-probe mask of "
+                  + key.render()
+                  + " declined, some probe scans are already masked");
+          continue;
+        }
+        List<Long> tables = ((ScanNodeTable) operators.get(candidates.getFirst())).tableIds();
+        boolean sameTables = true;
+        for (int id : candidates) {
+          sameTables &= ((ScanNodeTable) operators.get(id)).tableIds().equals(tables);
+        }
+        if (!sameTables) {
+          continue;
+        }
+        masked.addAll(candidates);
+        builds.set(
+            i,
+            new SemiMasker(
+                SemiMaskKeyType.NODE, SemiMaskTargetType.SCAN_NODE, key, tables, builds.get(i)));
+        applied = true;
+      }
+      if (!applied) {
+        skipped++;
+        continue;
+      }
+      context.reason(what + ": BUILD_TO_PROBE node-scan masks on the probe side");
+      Intersect replacement =
+          new Intersect(
+              intersect.intersectNodeId(),
+              intersect.keyNodeIds(),
+              SipInfo.BUILD_TO_PROBE,
+              intersect.probe(),
+              builds,
+              null);
+      current = replaceAt(current, intersectId, replacement, new int[] {0});
+    }
+  }
+
+  private static void preorder(LogicalOperator operator, List<LogicalOperator> out) {
+    out.add(operator);
+    for (LogicalOperator child : operator.children()) {
+      preorder(child, out);
+    }
+  }
+
+  /** Appends, in post-order, the IDs of intersections marked PROHIBIT_PROBE_TO_BUILD. */
+  private static int postorderIntersections(LogicalOperator operator, int id, List<Integer> out) {
+    int next = id + 1;
+    for (LogicalOperator child : operator.children()) {
+      next = postorderIntersections(child, next, out);
+    }
+    if (operator instanceof Intersect intersect
+        && intersect.sipInfo().position() == SemiMaskPosition.PROHIBIT_PROBE_TO_BUILD) {
+      out.add(id);
+    }
+    return next;
+  }
+
+  private static int subtreeSize(LogicalOperator operator) {
+    int size = 1;
+    for (LogicalOperator child : operator.children()) {
+      size += subtreeSize(child);
+    }
+    return size;
+  }
+
+  /** {@code operator} with the operator at pre-order position {@code target} replaced. */
+  private static LogicalOperator replaceAt(
+      LogicalOperator operator, int target, LogicalOperator replacement, int[] next) {
+    int id = next[0]++;
+    if (id == target) {
+      next[0] += subtreeSize(operator) - 1;
+      return replacement;
+    }
+    LogicalOperator result = operator;
+    List<LogicalOperator> children = operator.children();
+    for (int i = 0; i < children.size(); i++) {
+      LogicalOperator child = children.get(i);
+      LogicalOperator rewritten = replaceAt(child, target, replacement, next);
+      if (rewritten != child) {
+        result = PlanRewrites.replaceChild(result, i, rewritten);
+      }
+    }
+    return result;
   }
 
   /**

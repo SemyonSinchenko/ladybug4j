@@ -22,7 +22,7 @@ public final class CatalogContracts {
           "Catalog",
           "LBJ-catalog-catalog",
           Set.of(StateOwnership.IMMUTABLE_PLAN, StateOwnership.DURABLE),
-          "v0.21.1 storage-version-47 catalog decode: ten sets in native order, case-insensitive "
+          "v0.22.1 storage-version-49 catalog decode: ten sets in native order, case-insensitive "
               + "lookup, typed payloads, and unsigned OID formatting; no mutation semantics");
 
   /** Catalog entry root contract. */
@@ -32,7 +32,7 @@ public final class CatalogContracts {
           "CatalogEntry",
           "LBJ-catalog-entry",
           Set.of(StateOwnership.IMMUTABLE_PLAN, StateOwnership.DURABLE),
-          "v0.21.1 storage-version-47 entry frames decode for every persisted kind: table "
+          "v0.22.1 storage-version-49 entry frames decode for every persisted kind: table "
               + "entries concretely; sequence, type, macro, graph, and index at frame level "
               + "with explicit support notes; no DDL or version chains");
 
@@ -46,14 +46,14 @@ public final class CatalogContracts {
           "explicit stable codes 10-70; the wire tags are the fixture-established constants of "
               + "CatalogEntryTags");
 
-  /** Fixture-established native wire tags of the version-47 entry frames. */
+  /** Fixture-established native wire tags of the version-49 entry frames. */
   public static final SupportEntry CATALOG_ENTRY_TAGS =
       implemented(
           "catalog",
           "CatalogEntryTags",
           "LBJ-catalog-entry-tags",
           Set.of(),
-          "v0.21.1 catalog_entry_type.h tag bytes carried as named constants; unknown, "
+          "v0.22.1 catalog_entry_type.h tag bytes carried as named constants; unknown, "
               + "never-serialized, and dummy tags fail deterministically");
 
   /** The one native name comparison shared by duplicate validation, lookup, and reports. */
@@ -73,7 +73,7 @@ public final class CatalogContracts {
           "CatalogSchema",
           "LBJ-catalog-schema",
           Set.of(StateOwnership.IMMUTABLE_PLAN, StateOwnership.DURABLE),
-          "read-only schema contract of the decoded v0.21.1 version-47 catalog snapshot; DDL "
+          "read-only schema contract of the decoded v0.22.1 version-49 catalog snapshot; DDL "
               + "and transactions are placeholders");
 
   /** One decoded catalog set with its next-OID watermark and entries. */
@@ -83,7 +83,7 @@ public final class CatalogContracts {
           "CatalogSet",
           "LBJ-catalog-set",
           Set.of(StateOwnership.IMMUTABLE_PLAN, StateOwnership.DURABLE),
-          "v0.21.1 catalog set framing: next-OID, bounded entry count, entries, and the "
+          "v0.22.1 catalog set framing: next-OID, bounded entry count, entries, and the "
               + "internal-set OID boundary 2^63");
 
   /** Catalog entry identifier contract. */
@@ -103,7 +103,7 @@ public final class CatalogContracts {
           "CatalogSnapshot",
           "LBJ-catalog-snapshot",
           Set.of(StateOwnership.IMMUTABLE_PLAN),
-          "immutable v0.21.1 catalog decode paired with its database ID and consumed-section "
+          "immutable v0.22.1 catalog decode paired with its database ID and consumed-section "
               + "SHA-256");
 
   /** Durable catalog identity for binding dependency checks. */
@@ -130,7 +130,7 @@ public final class CatalogContracts {
           "LogicalTypeFrame",
           "LBJ-catalog-logical-type-frame",
           Set.of(StateOwnership.IMMUTABLE_PLAN),
-          "v0.21.1 version-47 type frames of every internal type, including the parameterized "
+          "v0.22.1 version-49 type frames of every internal type, including the parameterized "
               + "DECIMAL, LIST, ARRAY, STRUCT, MAP, and UNION declarations decoded recursively "
               + "into common LogicalType with counts, name lengths, and a nesting depth of 32 "
               + "bounded before use; declarations only, their columns stay unsupported for "

@@ -6,7 +6,7 @@ import java.nio.ByteBuffer;
 /**
  * The Java-side value of native {@code common::uuid}: an {@code int128_t} rendered by flipping the
  * most significant bit and printing the halves as the standard 8-4-4-4-12 hexadecimal form. The
- * stored form and the rendering are pinned to {@code v0.21.1} {@code UUID::toString} and {@code
+ * stored form and the rendering are pinned to {@code v0.22.1} {@code UUID::toString} and {@code
  * UUID::fromString}; database headers store the raw {@code int128_t} bytes.
  *
  * <p>Lifetime: immutable metadata ({@code IMMUTABLE_PLAN}).

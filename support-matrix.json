@@ -7,7 +7,7 @@
       "status": "PARTIAL",
       "diagnosticId": "LBJ-binder-binder",
       "ownership": [],
-      "supportedScope": "v0.21.1 binding of single-part MATCH ... [WHERE] RETURN queries over INTERNAL_ID, BOOL, INT64, STRING, and DATE with native unique names, scoping, label pruning, folding, and error text; other valid constructs fail with stable diagnostics"
+      "supportedScope": "v0.22.1 binding of single-part MATCH ... [WHERE] RETURN queries over INTERNAL_ID, BOOL, INT64, STRING, and DATE with native unique names, scoping, label pruning, folding, and error text; other valid constructs fail with stable diagnostics"
     },
     {
       "area": "binder",
@@ -87,7 +87,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-binder-exception",
       "ownership": [],
-      "supportedScope": "exact v0.21.1 client message with its exception prefix plus the offending span"
+      "supportedScope": "exact v0.22.1 client message with its exception prefix plus the offending span"
     },
     {
       "area": "binder",
@@ -183,7 +183,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-catalog-catalog",
       "ownership": ["DURABLE", "IMMUTABLE_PLAN"],
-      "supportedScope": "v0.21.1 storage-version-47 catalog decode: ten sets in native order, case-insensitive lookup, typed payloads, and unsigned OID formatting; no mutation semantics"
+      "supportedScope": "v0.22.1 storage-version-49 catalog decode: ten sets in native order, case-insensitive lookup, typed payloads, and unsigned OID formatting; no mutation semantics"
     },
     {
       "area": "catalog",
@@ -199,7 +199,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-catalog-entry",
       "ownership": ["DURABLE", "IMMUTABLE_PLAN"],
-      "supportedScope": "v0.21.1 storage-version-47 entry frames decode for every persisted kind: table entries concretely; sequence, type, macro, graph, and index at frame level with explicit support notes; no DDL or version chains"
+      "supportedScope": "v0.22.1 storage-version-49 entry frames decode for every persisted kind: table entries concretely; sequence, type, macro, graph, and index at frame level with explicit support notes; no DDL or version chains"
     },
     {
       "area": "catalog",
@@ -223,7 +223,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-catalog-entry-tags",
       "ownership": [],
-      "supportedScope": "v0.21.1 catalog_entry_type.h tag bytes carried as named constants; unknown, never-serialized, and dummy tags fail deterministically"
+      "supportedScope": "v0.22.1 catalog_entry_type.h tag bytes carried as named constants; unknown, never-serialized, and dummy tags fail deterministically"
     },
     {
       "area": "catalog",
@@ -239,7 +239,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-catalog-logical-type-frame",
       "ownership": ["IMMUTABLE_PLAN"],
-      "supportedScope": "v0.21.1 version-47 type frames of every internal type, including the parameterized DECIMAL, LIST, ARRAY, STRUCT, MAP, and UNION declarations decoded recursively into common LogicalType with counts, name lengths, and a nesting depth of 32 bounded before use; declarations only, their columns stay unsupported for scanning and binding; UDT and extension frames reject through the stable placeholder"
+      "supportedScope": "v0.22.1 version-49 type frames of every internal type, including the parameterized DECIMAL, LIST, ARRAY, STRUCT, MAP, and UNION declarations decoded recursively into common LogicalType with counts, name lengths, and a nesting depth of 32 bounded before use; declarations only, their columns stay unsupported for scanning and binding; UDT and extension frames reject through the stable placeholder"
     },
     {
       "area": "catalog",
@@ -263,7 +263,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-catalog-schema",
       "ownership": ["DURABLE", "IMMUTABLE_PLAN"],
-      "supportedScope": "read-only schema contract of the decoded v0.21.1 version-47 catalog snapshot; DDL and transactions are placeholders"
+      "supportedScope": "read-only schema contract of the decoded v0.22.1 version-49 catalog snapshot; DDL and transactions are placeholders"
     },
     {
       "area": "catalog",
@@ -271,7 +271,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-catalog-set",
       "ownership": ["DURABLE", "IMMUTABLE_PLAN"],
-      "supportedScope": "v0.21.1 catalog set framing: next-OID, bounded entry count, entries, and the internal-set OID boundary 2^63"
+      "supportedScope": "v0.22.1 catalog set framing: next-OID, bounded entry count, entries, and the internal-set OID boundary 2^63"
     },
     {
       "area": "catalog",
@@ -279,7 +279,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-catalog-snapshot",
       "ownership": ["IMMUTABLE_PLAN"],
-      "supportedScope": "immutable v0.21.1 catalog decode paired with its database ID and consumed-section SHA-256"
+      "supportedScope": "immutable v0.22.1 catalog decode paired with its database ID and consumed-section SHA-256"
     },
     {
       "area": "catalog",
@@ -471,7 +471,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-common-format-reader",
       "ownership": ["BATCH_LOCAL"],
-      "supportedScope": "v0.21.1 storage-version-47 primitive serialization: raw little-endian fields, uint64-length UTF-8 strings, bounded uint64-count vectors, one-byte optional isNull flags, one-byte enumeration tags, and int128/uuid halves"
+      "supportedScope": "v0.22.1 storage-version-49 primitive serialization: raw little-endian fields, uint64-length UTF-8 strings, bounded uint64-count vectors, one-byte optional isNull flags, one-byte enumeration tags, and int128/uuid halves"
     },
     {
       "area": "common",
@@ -479,7 +479,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-common-int128",
       "ownership": ["IMMUTABLE_PLAN"],
-      "supportedScope": "v0.21.1 int128_t halves: little-endian uint64 low, then little-endian int64 high"
+      "supportedScope": "v0.22.1 int128_t halves: little-endian uint64 low, then little-endian int64 high"
     },
     {
       "area": "common",
@@ -487,7 +487,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-common-internal-id",
       "ownership": ["IMMUTABLE_PLAN"],
-      "supportedScope": "v0.21.1 AoS encoding: little-endian uint64 offset, then uint64 tableId"
+      "supportedScope": "v0.22.1 AoS encoding: little-endian uint64 offset, then uint64 tableId"
     },
     {
       "area": "common",
@@ -503,7 +503,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-common-logical-type",
       "ownership": ["IMMUTABLE_PLAN"],
-      "supportedScope": "v0.21.1 logical types with native extra type info: decimal precision and scale, list and map children, array child and size, and struct, union, node, and rel fields, with maps and unions in native layout; structural identity with cached hashes, native type names, and physical types from the contract, decimals by precision; expression types INTERNAL_ID, INT64, STRING, DATE, and BOOL; parameterized types are declarations only"
+      "supportedScope": "v0.22.1 logical types with native extra type info: decimal precision and scale, list and map children, array child and size, and struct, union, node, and rel fields, with maps and unions in native layout; structural identity with cached hashes, native type names, and physical types from the contract, decimals by precision; expression types INTERNAL_ID, INT64, STRING, DATE, and BOOL; parameterized types are declarations only"
     },
     {
       "area": "common",
@@ -631,7 +631,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-common-native-format",
       "ownership": [],
-      "supportedScope": "v0.21.1 storage version 47 format constants, platform, byte order, mask polarity, hash constants, and the codec, index type, and capability level tables"
+      "supportedScope": "v0.22.1 storage version 49 format constants, platform, byte order, mask polarity, hash constants, and the codec, index type, and capability level tables"
     },
     {
       "area": "common",
@@ -647,7 +647,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-common-native-uuid",
       "ownership": ["IMMUTABLE_PLAN"],
-      "supportedScope": "v0.21.1 uuid: int128 storage with the sign-bit-flipped 8-4-4-4-12 rendering"
+      "supportedScope": "v0.22.1 uuid: int128 storage with the sign-bit-flipped 8-4-4-4-12 rendering"
     },
     {
       "area": "common",
@@ -767,7 +767,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-common-serialized-logical-type",
       "ownership": ["IMMUTABLE_PLAN"],
-      "supportedScope": "v0.21.1 LogicalType::serialize identity plus bounded extra-type-info grammar; fixture-backed INT64 and STRING values decode while other valid types stay typed opaque; shared by the WAL and catalog readers"
+      "supportedScope": "v0.22.1 LogicalType::serialize identity plus bounded extra-type-info grammar; fixture-backed INT64 and STRING values decode while other valid types stay typed opaque; shared by the WAL and catalog readers"
     },
     {
       "area": "common",
@@ -831,7 +831,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-common-types",
       "ownership": [],
-      "supportedScope": "v0.21.1 LogicalTypeID and PhysicalTypeID codes, names, physical mapping, fixed widths, Arrow formats, and the Ladybug4j support class of every logical type"
+      "supportedScope": "v0.22.1 LogicalTypeID and PhysicalTypeID codes, names, physical mapping, fixed widths, Arrow formats, and the Ladybug4j support class of every logical type"
     },
     {
       "area": "common",
@@ -847,7 +847,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-common-unsupported-format-exception",
       "ownership": [],
-      "supportedScope": "stable diagnostic for well-formed input outside the supported version-47 format"
+      "supportedScope": "stable diagnostic for well-formed input outside the supported version-49 format"
     },
     {
       "area": "common",
@@ -935,7 +935,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-expression-evaluation-exception",
       "ownership": [],
-      "supportedScope": "unchanged v0.21.1 conversion message with the failing expression's span, rendering, and row position"
+      "supportedScope": "unchanged v0.22.1 conversion message with the failing expression's span, rendering, and row position"
     },
     {
       "area": "expression",
@@ -943,7 +943,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-expression-evaluator",
       "ownership": ["WORKER_LOCAL"],
-      "supportedScope": "literal, reference, and function evaluators for the stage-12 implemented overloads (the six comparisons over BOOL, INT64, DATE, STRING, and INTERNAL_ID, three-valued AND, IS NOT NULL, CONTAINS, and string-to-date conversion) over all, indexed, and bitmask selections with v0.21.1 results, nulls, filter selections, and first errors"
+      "supportedScope": "literal, reference, and function evaluators for the stage-12 implemented overloads (the six comparisons over BOOL, INT64, DATE, STRING, and INTERNAL_ID, three-valued AND, IS NOT NULL, CONTAINS, and string-to-date conversion) over all, indexed, and bitmask selections with v0.22.1 results, nulls, filter selections, and first errors"
     },
     {
       "area": "expression",
@@ -951,7 +951,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-expression-evaluator-family",
       "ownership": [],
-      "supportedScope": "native v0.21.1 EvaluatorType codes 0-6 and 8"
+      "supportedScope": "native v0.22.1 EvaluatorType codes 0-6 and 8"
     },
     {
       "area": "expression",
@@ -1015,7 +1015,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-function-aggregate-function",
       "ownership": ["IMMUTABLE_PLAN"],
-      "supportedScope": "v0.21.1 COUNT, COUNT_STAR, SUM and AVG over INT64, and MIN and MAX over BOOL, INT64, INT32, and STRING as Arrow-layout state columns (int64 counts, int128 sums, validity bitmaps, Utf8View string views); per-entry, all-rows, and combine kernels dispatched once per call, nulls skipped, multiplicity weighed for COUNT, SUM, and AVG, checked 128-bit sums with native overflow text, unsigned-byte string order, and AVG finalized through the x87 emulation"
+      "supportedScope": "v0.22.1 COUNT, COUNT_STAR, SUM and AVG over INT64, and MIN and MAX over BOOL, INT64, INT32, and STRING as Arrow-layout state columns (int64 counts, int128 sums, validity bitmaps, Utf8View string views); per-entry, all-rows, and combine kernels dispatched once per call, nulls skipped, multiplicity weighed for COUNT, SUM, and AVG, checked 128-bit sums with native overflow text, unsigned-byte string order, and AVG finalized through the x87 emulation"
     },
     {
       "area": "function",
@@ -1071,7 +1071,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-function-cast-rules",
       "ownership": [],
-      "supportedScope": "v0.21.1 getCastCost, tryGetMaxLogicalType, and hasImplicitCast for types without extra type information"
+      "supportedScope": "v0.22.1 getCastCost, tryGetMaxLogicalType, and hasImplicitCast for types without extra type information"
     },
     {
       "area": "function",
@@ -1087,7 +1087,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-function-count-inputs",
       "ownership": [],
-      "supportedScope": "v0.21.1 COUNT(*) and COUNT(x) over selected rows times a caller multiplicity, with checked overflow; aggregate state stays with the caller"
+      "supportedScope": "v0.22.1 COUNT(*) and COUNT(x) over selected rows times a caller multiplicity, with checked overflow; aggregate state stays with the caller"
     },
     {
       "area": "function",
@@ -1095,7 +1095,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-function-date-parser",
       "ownership": [],
-      "supportedScope": "v0.21.1 Date::fromCString/tryConvertDate over byte arrays and segment ranges, isValid, and toString with native conversion messages"
+      "supportedScope": "v0.22.1 Date::fromCString/tryConvertDate over byte arrays and segment ranges, isValid, and toString with native conversion messages"
     },
     {
       "area": "function",
@@ -1103,7 +1103,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-function-descriptor",
       "ownership": ["IMMUTABLE_PLAN"],
-      "supportedScope": "upper-cased native name, kind, and native-ordered overloads with v0.21.1 cost matching, aggregate exact/DISTINCT matching, and mismatch messages"
+      "supportedScope": "upper-cased native name, kind, and native-ordered overloads with v0.22.1 cost matching, aggregate exact/DISTINCT matching, and mismatch messages"
     },
     {
       "area": "function",
@@ -1159,7 +1159,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-function-key-equality",
       "ownership": [],
-      "supportedScope": "v0.21.1 Equals on valid key values: integers and Booleans by value, FLOAT and DOUBLE by IEEE ==, strings by bytes, internal IDs by table ID and offset"
+      "supportedScope": "v0.22.1 Equals on valid key values: integers and Booleans by value, FLOAT and DOUBLE by IEEE ==, strings by bytes, internal IDs by table ID and offset"
     },
     {
       "area": "function",
@@ -1167,7 +1167,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-function-key-hash",
       "ownership": [],
-      "supportedScope": "v0.21.1 Hash and CombineHash per overload: murmurhash64 of Booleans and of integers sign- or zero-extended to 64 bits, of FLOAT and DOUBLE raw bits with both zeros hashing as 0, internal IDs as mm(offset) ^ mm(tableId), the native string hash, and NULL_HASH; used by the vector hash kernels, the hash table, and the hash join"
+      "supportedScope": "v0.22.1 Hash and CombineHash per overload: murmurhash64 of Booleans and of integers sign- or zero-extended to 64 bits, of FLOAT and DOUBLE raw bits with both zeros hashing as 0, internal IDs as mm(offset) ^ mm(tableId), the native string hash, and NULL_HASH; used by the vector hash kernels, the hash table, and the hash join"
     },
     {
       "area": "function",
@@ -1183,7 +1183,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-function-mismatch-exception",
       "ownership": [],
-      "supportedScope": "exact v0.21.1 getFunctionMatchFailureMsg text"
+      "supportedScope": "exact v0.22.1 getFunctionMatchFailureMsg text"
     },
     {
       "area": "function",
@@ -1207,7 +1207,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-function-registry",
       "ownership": ["IMMUTABLE_PLAN"],
-      "supportedScope": "v0.21.1 comparisons over INTERNAL_ID, BOOL, INT64, STRING, and DATE, three-valued AND, IS_NOT_NULL, CONTAINS, TO_DATE/DATE, COUNT, COUNT(DISTINCT), COUNT_STAR, SUM and AVG over INT64, and MIN and MAX over BOOL, INT64, DATE, and STRING, each aggregate with its DISTINCT form and native result type; other native overloads registered unimplemented; native function name list"
+      "supportedScope": "v0.22.1 comparisons over INTERNAL_ID, BOOL, INT64, STRING, and DATE, three-valued AND, IS_NOT_NULL, CONTAINS, TO_DATE/DATE, COUNT, COUNT(DISTINCT), COUNT_STAR, SUM and AVG over INT64, and MIN and MAX over BOOL, INT64, DATE, and STRING, each aggregate with its DISTINCT form and native result type; other native overloads registered unimplemented; native function name list"
     },
     {
       "area": "function",
@@ -1215,7 +1215,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-function-scalar-functions",
       "ownership": [],
-      "supportedScope": "v0.21.1 per-value comparisons over INT64, DATE, BOOL, INTERNAL_ID, and byte strings, three-valued AND, CONTAINS, and IS_NOT_NULL"
+      "supportedScope": "v0.22.1 per-value comparisons over INT64, DATE, BOOL, INTERNAL_ID, and byte strings, three-valued AND, CONTAINS, and IS_NOT_NULL"
     },
     {
       "area": "function",
@@ -1263,7 +1263,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-function-string-kernels",
       "ownership": [],
-      "supportedScope": "v0.21.1 equality, inequality, byte length, contains, and native hash"
+      "supportedScope": "v0.22.1 equality, inequality, byte length, contains, and native hash"
     },
     {
       "area": "function",
@@ -1327,7 +1327,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-function-vector-hash-functions",
       "ownership": [],
-      "supportedScope": "v0.21.1 computeHash and left-to-right combineHash over selected BOOL, INT8-INT64, UINT8-UINT64, FLOAT, DOUBLE, STRING, and INTERNAL_ID keys through KeyHash; null keys hash to NULL_HASH; a Vector API path for null-free INTERNAL_ID keys over ALL or dense bitmask selections, enabled by default only on the measured machine"
+      "supportedScope": "v0.22.1 computeHash and left-to-right combineHash over selected BOOL, INT8-INT64, UINT8-UINT64, FLOAT, DOUBLE, STRING, and INTERNAL_ID keys through KeyHash; null keys hash to NULL_HASH; a Vector API path for null-free INTERNAL_ID keys over ALL or dense bitmask selections, enabled by default only on the measured machine"
     },
     {
       "area": "function",
@@ -1335,7 +1335,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-function-vector-key-equality",
       "ownership": [],
-      "supportedScope": "v0.21.1 equality of BOOL, INT8-INT64, UINT8-UINT64, FLOAT, DOUBLE, STRING, and INTERNAL_ID keys at position pairs through KeyEquality, with an explicit nulls-equal choice"
+      "supportedScope": "v0.22.1 equality of BOOL, INT8-INT64, UINT8-UINT64, FLOAT, DOUBLE, STRING, and INTERNAL_ID keys at position pairs through KeyEquality, with an explicit nulls-equal choice"
     },
     {
       "area": "function",
@@ -1455,7 +1455,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-main-planner-statistics-collector",
       "ownership": ["EXECUTION_GLOBAL"],
-      "supportedScope": "lazy per-table translation of native node-table cardinality, HyperLogLog distinct values (HEURISTIC for a column without HyperLogLog), primary-key index mode, and CSR direction degree facts of a clean v0.21.1 file into an optimizer statistics snapshot tagged by database ID and checkpointed header state, cached for the life of the storage handles only after a whole call succeeds; a bounded lock wait, and no lease, pin, or buffer after collection"
+      "supportedScope": "lazy per-table translation of native node-table cardinality, HyperLogLog distinct values (HEURISTIC for a column without HyperLogLog), primary-key index mode, and CSR direction degree facts of a clean v0.22.1 file into an optimizer statistics snapshot tagged by database ID and checkpointed header state, cached for the life of the storage handles only after a whole call succeeds; a bounded lock wait, and no lease, pin, or buffer after collection"
     },
     {
       "area": "main",
@@ -1511,7 +1511,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-optimizer-cardinality-estimator",
       "ownership": ["WORKER_LOCAL"],
-      "supportedScope": "v0.21.1 CardinalityEstimator formulas in planner and CardinalityUpdater modes: node domains, primary-key scans, equality 1/NDV or 0.01 and other predicates 0.1, extension rates from direction statistics, node-ID hash join, intersection, flatten multipliers, aggregate key domains; truncating, saturating arithmetic"
+      "supportedScope": "v0.22.1 CardinalityEstimator formulas in planner and CardinalityUpdater modes: node domains, primary-key scans, equality 1/NDV or 0.01, ordered comparisons with a literal by the persisted min/max range, other predicates 0.1, extension rates from direction statistics, node-ID hash join, intersection, flatten multipliers, aggregate key domains; truncating, saturating arithmetic"
     },
     {
       "area": "optimizer",
@@ -1519,7 +1519,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-optimizer-native-cost-model",
       "ownership": ["WORKER_LOCAL"],
-      "supportedScope": "v0.21.1 CostModel: extend, hash join with build penalty, intersect, and cross product costs over planner estimates; feeds cost-based join-order retention"
+      "supportedScope": "v0.22.1 CostModel: extend, hash join with build penalty, intersect, cross product, and primary-key lookup join costs over planner estimates; feeds cost-based join-order retention and the lookup-join conditions"
     },
     {
       "area": "optimizer",
@@ -1535,7 +1535,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-optimizer-optimizer",
       "ownership": [],
-      "supportedScope": "plans one bound read statement and runs the native v0.21.1 pass order over it with cost-based join order from an immutable statistics snapshot; validates at the flatten-free, factorized, and before-physical-mapping checkpoints; no storage access, no native memory, no mutation of its inputs"
+      "supportedScope": "plans one bound read statement and runs the native v0.22.1 pass order over it with cost-based join order from an immutable statistics snapshot; validates at the flatten-free, factorized, and before-physical-mapping checkpoints; no storage access, no native memory, no mutation of its inputs"
     },
     {
       "area": "optimizer",
@@ -1719,7 +1719,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-optimizer-planner-statistics",
       "ownership": ["IMMUTABLE_PLAN"],
-      "supportedScope": "snapshot-tagged node-table cardinalities, distinct-value counts per property, primary-key index mode (NATIVE, REBUILT, or SCAN with its reason), and relationship rows, active bound nodes, and maximum degree per stored direction, each marked native or heuristic; no min/max values"
+      "supportedScope": "snapshot-tagged node-table cardinalities, distinct-value counts per property, primary-key index mode (NATIVE, REBUILT, or SCAN with its reason), and persisted min/max per column, and relationship rows, active bound nodes, maximum and average degree per stored direction, each marked native or heuristic"
     },
     {
       "area": "optimizer",
@@ -1735,7 +1735,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-parser-arrow-direction",
       "ownership": [],
-      "supportedScope": "Ladybug v0.21.1 native enum codes"
+      "supportedScope": "Ladybug v0.22.1 native enum codes"
     },
     {
       "area": "parser",
@@ -1743,7 +1743,7 @@
       "status": "PARTIAL",
       "diagnosticId": "LBJ-parser-completions",
       "ownership": [],
-      "supportedScope": "keywords and node-label, relationship-type, or property identifier position that the Ladybug v0.21.1 grammar ATN accepts after the text before the cursor word; predicates taken as true"
+      "supportedScope": "keywords and node-label, relationship-type, or property identifier position that the Ladybug v0.22.1 grammar ATN accepts after the text before the cursor word; predicates taken as true"
     },
     {
       "area": "parser",
@@ -1751,7 +1751,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-parser-conversion-exception",
       "ownership": [],
-      "supportedScope": "Ladybug v0.21.1 integer-literal cast failure text"
+      "supportedScope": "Ladybug v0.22.1 integer-literal cast failure text"
     },
     {
       "area": "parser",
@@ -1759,7 +1759,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-parser-expression-type",
       "ownership": [],
-      "supportedScope": "Ladybug v0.21.1 native enum codes"
+      "supportedScope": "Ladybug v0.22.1 native enum codes"
     },
     {
       "area": "parser",
@@ -1767,7 +1767,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-parser-literal-value",
       "ownership": [],
-      "supportedScope": "Ladybug v0.21.1 literal typing: NULL, BOOL, INT64, INT128, UINT128, DOUBLE, STRING"
+      "supportedScope": "Ladybug v0.22.1 literal typing: NULL, BOOL, INT64, INT128, UINT128, DOUBLE, STRING"
     },
     {
       "area": "parser",
@@ -1775,7 +1775,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-parser-match-clause",
       "ownership": [],
-      "supportedScope": "Ladybug v0.21.1 parser AST shape for the read-only MATCH/WHERE/RETURN benchmark subset"
+      "supportedScope": "Ladybug v0.22.1 parser AST shape for the read-only MATCH/WHERE/RETURN benchmark subset"
     },
     {
       "area": "parser",
@@ -1783,7 +1783,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-parser-match-clause-type",
       "ownership": [],
-      "supportedScope": "Ladybug v0.21.1 native enum codes"
+      "supportedScope": "Ladybug v0.22.1 native enum codes"
     },
     {
       "area": "parser",
@@ -1791,7 +1791,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-parser-node-pattern",
       "ownership": [],
-      "supportedScope": "Ladybug v0.21.1 parser AST shape for the read-only MATCH/WHERE/RETURN benchmark subset"
+      "supportedScope": "Ladybug v0.22.1 parser AST shape for the read-only MATCH/WHERE/RETURN benchmark subset"
     },
     {
       "area": "parser",
@@ -1799,7 +1799,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-parser-parsed-expression",
       "ownership": ["IMMUTABLE_PLAN"],
-      "supportedScope": "Ladybug v0.21.1 parser AST shape for the read-only MATCH/WHERE/RETURN benchmark subset"
+      "supportedScope": "Ladybug v0.22.1 parser AST shape for the read-only MATCH/WHERE/RETURN benchmark subset"
     },
     {
       "area": "parser",
@@ -1807,7 +1807,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-parser-parsed-function-expression",
       "ownership": [],
-      "supportedScope": "Ladybug v0.21.1 parser AST shape for the read-only MATCH/WHERE/RETURN benchmark subset"
+      "supportedScope": "Ladybug v0.22.1 parser AST shape for the read-only MATCH/WHERE/RETURN benchmark subset"
     },
     {
       "area": "parser",
@@ -1815,7 +1815,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-parser-parsed-literal-expression",
       "ownership": [],
-      "supportedScope": "Ladybug v0.21.1 parser AST shape for the read-only MATCH/WHERE/RETURN benchmark subset"
+      "supportedScope": "Ladybug v0.22.1 parser AST shape for the read-only MATCH/WHERE/RETURN benchmark subset"
     },
     {
       "area": "parser",
@@ -1823,7 +1823,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-parser-parsed-operator-expression",
       "ownership": [],
-      "supportedScope": "Ladybug v0.21.1 parser AST shape for the read-only MATCH/WHERE/RETURN benchmark subset"
+      "supportedScope": "Ladybug v0.22.1 parser AST shape for the read-only MATCH/WHERE/RETURN benchmark subset"
     },
     {
       "area": "parser",
@@ -1831,7 +1831,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-parser-parsed-property-expression",
       "ownership": [],
-      "supportedScope": "Ladybug v0.21.1 parser AST shape for the read-only MATCH/WHERE/RETURN benchmark subset"
+      "supportedScope": "Ladybug v0.22.1 parser AST shape for the read-only MATCH/WHERE/RETURN benchmark subset"
     },
     {
       "area": "parser",
@@ -1839,7 +1839,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-parser-parsed-variable-expression",
       "ownership": [],
-      "supportedScope": "Ladybug v0.21.1 parser AST shape for the read-only MATCH/WHERE/RETURN benchmark subset"
+      "supportedScope": "Ladybug v0.22.1 parser AST shape for the read-only MATCH/WHERE/RETURN benchmark subset"
     },
     {
       "area": "parser",
@@ -1847,7 +1847,7 @@
       "status": "PARTIAL",
       "diagnosticId": "LBJ-parser-parser",
       "ownership": [],
-      "supportedScope": "Ladybug v0.21.1 grammar and diagnostics; transforms the read-only MATCH/WHERE/RETURN subset of the 30 benchmark queries, other accepted syntax fails as UnsupportedSyntax"
+      "supportedScope": "Ladybug v0.22.1 grammar and diagnostics; transforms the read-only MATCH/WHERE/RETURN subset of the 30 benchmark queries, other accepted syntax fails as UnsupportedSyntax"
     },
     {
       "area": "parser",
@@ -1855,7 +1855,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-parser-parser-exception",
       "ownership": [],
-      "supportedScope": "Ladybug v0.21.1 parser diagnostic text and positions, oracle-verified"
+      "supportedScope": "Ladybug v0.22.1 parser diagnostic text and positions, oracle-verified"
     },
     {
       "area": "parser",
@@ -1863,7 +1863,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-parser-pattern-element",
       "ownership": [],
-      "supportedScope": "Ladybug v0.21.1 parser AST shape for the read-only MATCH/WHERE/RETURN benchmark subset"
+      "supportedScope": "Ladybug v0.22.1 parser AST shape for the read-only MATCH/WHERE/RETURN benchmark subset"
     },
     {
       "area": "parser",
@@ -1871,7 +1871,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-parser-pattern-element-chain",
       "ownership": [],
-      "supportedScope": "Ladybug v0.21.1 parser AST shape for the read-only MATCH/WHERE/RETURN benchmark subset"
+      "supportedScope": "Ladybug v0.22.1 parser AST shape for the read-only MATCH/WHERE/RETURN benchmark subset"
     },
     {
       "area": "parser",
@@ -1879,7 +1879,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-parser-projection-body",
       "ownership": [],
-      "supportedScope": "Ladybug v0.21.1 parser AST shape for the read-only MATCH/WHERE/RETURN benchmark subset"
+      "supportedScope": "Ladybug v0.22.1 parser AST shape for the read-only MATCH/WHERE/RETURN benchmark subset"
     },
     {
       "area": "parser",
@@ -1887,7 +1887,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-parser-projection-item",
       "ownership": [],
-      "supportedScope": "Ladybug v0.21.1 parser AST shape for the read-only MATCH/WHERE/RETURN benchmark subset"
+      "supportedScope": "Ladybug v0.22.1 parser AST shape for the read-only MATCH/WHERE/RETURN benchmark subset"
     },
     {
       "area": "parser",
@@ -1895,7 +1895,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-parser-property-entry",
       "ownership": [],
-      "supportedScope": "Ladybug v0.21.1 parser AST shape for the read-only MATCH/WHERE/RETURN benchmark subset"
+      "supportedScope": "Ladybug v0.22.1 parser AST shape for the read-only MATCH/WHERE/RETURN benchmark subset"
     },
     {
       "area": "parser",
@@ -1903,7 +1903,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-parser-query-part",
       "ownership": [],
-      "supportedScope": "Ladybug v0.21.1 parser AST shape for the read-only MATCH/WHERE/RETURN benchmark subset"
+      "supportedScope": "Ladybug v0.22.1 parser AST shape for the read-only MATCH/WHERE/RETURN benchmark subset"
     },
     {
       "area": "parser",
@@ -1911,7 +1911,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-parser-query-rel-type",
       "ownership": [],
-      "supportedScope": "Ladybug v0.21.1 native enum codes"
+      "supportedScope": "Ladybug v0.22.1 native enum codes"
     },
     {
       "area": "parser",
@@ -1919,7 +1919,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-parser-reading-clause",
       "ownership": [],
-      "supportedScope": "Ladybug v0.21.1 parser AST shape for the read-only MATCH/WHERE/RETURN benchmark subset"
+      "supportedScope": "Ladybug v0.22.1 parser AST shape for the read-only MATCH/WHERE/RETURN benchmark subset"
     },
     {
       "area": "parser",
@@ -1927,7 +1927,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-parser-regular-query",
       "ownership": [],
-      "supportedScope": "Ladybug v0.21.1 parser AST shape for the read-only MATCH/WHERE/RETURN benchmark subset"
+      "supportedScope": "Ladybug v0.22.1 parser AST shape for the read-only MATCH/WHERE/RETURN benchmark subset"
     },
     {
       "area": "parser",
@@ -1935,7 +1935,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-parser-rel-pattern",
       "ownership": [],
-      "supportedScope": "Ladybug v0.21.1 parser AST shape for the read-only MATCH/WHERE/RETURN benchmark subset"
+      "supportedScope": "Ladybug v0.22.1 parser AST shape for the read-only MATCH/WHERE/RETURN benchmark subset"
     },
     {
       "area": "parser",
@@ -1943,7 +1943,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-parser-return-clause",
       "ownership": [],
-      "supportedScope": "Ladybug v0.21.1 parser AST shape for the read-only MATCH/WHERE/RETURN benchmark subset"
+      "supportedScope": "Ladybug v0.22.1 parser AST shape for the read-only MATCH/WHERE/RETURN benchmark subset"
     },
     {
       "area": "parser",
@@ -1951,7 +1951,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-parser-single-query",
       "ownership": [],
-      "supportedScope": "Ladybug v0.21.1 parser AST shape for the read-only MATCH/WHERE/RETURN benchmark subset"
+      "supportedScope": "Ladybug v0.22.1 parser AST shape for the read-only MATCH/WHERE/RETURN benchmark subset"
     },
     {
       "area": "parser",
@@ -1959,7 +1959,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-parser-sort-item",
       "ownership": [],
-      "supportedScope": "Ladybug v0.21.1 parser AST shape for the read-only MATCH/WHERE/RETURN benchmark subset"
+      "supportedScope": "Ladybug v0.22.1 parser AST shape for the read-only MATCH/WHERE/RETURN benchmark subset"
     },
     {
       "area": "parser",
@@ -1975,7 +1975,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-parser-statement",
       "ownership": ["IMMUTABLE_PLAN"],
-      "supportedScope": "Ladybug v0.21.1 parser AST shape for the read-only MATCH/WHERE/RETURN benchmark subset"
+      "supportedScope": "Ladybug v0.22.1 parser AST shape for the read-only MATCH/WHERE/RETURN benchmark subset"
     },
     {
       "area": "parser",
@@ -1983,7 +1983,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-parser-statement-type",
       "ownership": [],
-      "supportedScope": "Ladybug v0.21.1 native enum codes"
+      "supportedScope": "Ladybug v0.22.1 native enum codes"
     },
     {
       "area": "parser",
@@ -2127,7 +2127,7 @@
       "status": "PARTIAL",
       "diagnosticId": "LBJ-planner-join-order-enumerator",
       "ownership": [],
-      "supportedScope": "native DP over base scans, INL extends, node-ID hash joins, and WCOJ intersections with native limits and canonical or cost-based retention; no estimator"
+      "supportedScope": "native DP over base scans, INL extends, node-ID hash joins, primary-key lookup joins, and WCOJ intersections with native limits and canonical or cost-based retention; no estimator"
     },
     {
       "area": "planner",
@@ -2151,7 +2151,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-planner-logical-operator-type",
       "ownership": [],
-      "supportedScope": "all 62 v0.21.1 operator types with native ordinals and print names"
+      "supportedScope": "all 63 v0.22.1 operator types with native ordinals and print names"
     },
     {
       "area": "planner",
@@ -2160,6 +2160,14 @@
       "diagnosticId": "LBJ-planner-logical-plan",
       "ownership": ["IMMUTABLE_PLAN"],
       "supportedScope": "operator tree, result columns, positional operator IDs, and optional estimates"
+    },
+    {
+      "area": "planner",
+      "contract": "LookupJoinEstimates",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-planner-lookup-join-estimates",
+      "ownership": [],
+      "supportedScope": "planning cardinality, cost, and extension fan-out uncertainty the native lookup-join conditions read; the estimator is optimizer scope"
     },
     {
       "area": "planner",
@@ -2611,6 +2619,14 @@
     },
     {
       "area": "processor",
+      "contract": "QueryPrimaryKeyLookup",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-processor-query-primary-key-lookup",
+      "ownership": ["IMMUTABLE_PLAN"],
+      "supportedScope": "streaming primary-key lookup join resolving each flat outer row's node internal ID directly to its offset with table-ID, bounds, and visibility checks and no index probe, reading the node's remaining properties into reused output vectors"
+    },
+    {
+      "area": "processor",
       "contract": "QueryProcessor",
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-processor-query-processor",
@@ -2831,7 +2847,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-storage-chunked-node-group",
       "ownership": ["EXECUTION_GLOBAL", "WORKER_LOCAL"],
-      "supportedScope": "the checkpointed chunked group of each node group (one per group in v0.21.1, holding all of its rows split into segments): chunk-level zone-map skip, committed visibility, segment-level zone-map drops, semi-mask intersection, then column decode into dense morsels of at most one vector capacity"
+      "supportedScope": "the checkpointed chunked group of each node group (one per group in v0.22.1, holding all of its rows split into segments): chunk-level zone-map skip, committed visibility, segment-level zone-map drops, semi-mask intersection, then column decode into dense morsels of at most one vector capacity"
     },
     {
       "area": "storage",
@@ -2839,7 +2855,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-storage-codec",
       "ownership": ["IMMUTABLE_PLAN"],
-      "supportedScope": "the v0.21.1 codec subset required by benchmark fixtures: uncompressed, constant, integer bit-packing (fastpfor 32-value chunks with frame-of-reference), and boolean bit-packing; other codecs fail deterministically"
+      "supportedScope": "the v0.22.1 codec subset required by benchmark fixtures: uncompressed, constant, integer bit-packing (fastpfor 32-value chunks with frame-of-reference), and boolean bit-packing; other codecs fail deterministically"
     },
     {
       "area": "storage",
@@ -2847,7 +2863,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-storage-codecs",
       "ownership": ["IMMUTABLE_PLAN"],
-      "supportedScope": "fixture-verified v0.21.1 wire decoders: little-endian uncompressed values, zero-page constant segments, fastpfor integer bit-packing with statistics-derived frame-of-reference, and one-bit-per-value boolean packing"
+      "supportedScope": "fixture-verified v0.22.1 wire decoders: little-endian uncompressed values, zero-page constant segments, fastpfor integer bit-packing with statistics-derived frame-of-reference, and one-bit-per-value boolean packing"
     },
     {
       "area": "storage",
@@ -2879,7 +2895,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-storage-csr-group",
       "ownership": ["DURABLE"],
-      "supportedScope": "checkpointed CSR node groups of clean v0.21.1 relationship tables: optional empty groups, offset/length header chunks, data-column geometry, packed-density gaps, and committed visibility; no writes or checkpoint merging"
+      "supportedScope": "checkpointed CSR node groups of clean v0.22.1 relationship tables: optional empty groups, offset/length header chunks, data-column geometry, packed-density gaps, and committed visibility; no writes or checkpoint merging"
     },
     {
       "area": "storage",
@@ -2903,7 +2919,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-storage-database-header",
       "ownership": ["IMMUTABLE_PLAN"],
-      "supportedScope": "v0.21.1 storage-version-47 header: LBUG magic, uint64 storage version 47, two uint32 page ranges, int128 database id, uint8 header format version 2, uint32 data-file page count (49 bytes total); v0.21.1 release geometry: 4096-byte pages, 2048-slot vectors, 131072-row node groups"
+      "supportedScope": "v0.22.1 storage-version-49 header: LBUG magic, uint64 storage version 49, two uint32 page ranges, int128 database id, uint8 header format version 2, uint32 data-file page count (49 bytes total); v0.22.1 release geometry: 4096-byte pages, 2048-slot vectors, 131072-row node groups"
     },
     {
       "area": "storage",
@@ -2919,7 +2935,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-storage-hyper-log-log",
       "ownership": [],
-      "supportedScope": "exact port of the v0.21.1 HyperLogLog count() over 64 persisted one-byte registers (P=6, Redis tau/sigma, round half away from zero); validates register count and range and names the table and column on failure; saturates where native is undefined"
+      "supportedScope": "exact port of the v0.22.1 HyperLogLog count() over 64 persisted one-byte registers (P=6, Redis tau/sigma, round half away from zero); validates register count and range and names the table and column on failure; saturates where native is undefined"
     },
     {
       "area": "storage",
@@ -2959,7 +2975,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-storage-index-info",
       "ownership": ["IMMUTABLE_PLAN"],
-      "supportedScope": "v0.21.1 IndexInfo fields: user name, type, table ID, column IDs, physical key-type codes, primary and builtin flags; metadata only"
+      "supportedScope": "v0.22.1 IndexInfo fields: user name, type, table ID, column IDs, physical key-type codes, primary and builtin flags; metadata only"
     },
     {
       "area": "storage",
@@ -3039,7 +3055,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-storage-node-group",
       "ownership": ["EXECUTION_GLOBAL"],
-      "supportedScope": "checkpointed REGULAR node groups of v0.21.1 node tables: morsels of at most one vector capacity that never cross a chunked-group boundary; CSR-format relationship groups are opened by CsrGroup/RelTableData"
+      "supportedScope": "checkpointed REGULAR node groups of v0.22.1 node tables: morsels of at most one vector capacity that never cross a chunked-group boundary; CSR-format relationship groups are opened by CsrGroup/RelTableData"
     },
     {
       "area": "storage",
@@ -3063,7 +3079,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-storage-node-table",
       "ownership": ["EXECUTION_GLOBAL", "WORKER_LOCAL"],
-      "supportedScope": "projected, visibility-aware node-column scans of clean v0.21.1 files: INT64/DATE/BOOL/STRING plus other fixed-width bodies under uncompressed, constant, integer bit-packing, and boolean bit-packing codecs, STRING only as single-segment dictionary chunks; LIST, ARRAY, and STRUCT columns (MAP and UNION included) open with every nested child chunk validated against the declared type but refuse scans; no writes, local storage, transaction-local rows, CSR rows, or index page content; IndexStore provides lazy read-only index lookups over the same tables"
+      "supportedScope": "projected, visibility-aware node-column scans of clean v0.22.1 files: INT64/DATE/BOOL/STRING plus other fixed-width bodies under uncompressed, constant, integer bit-packing, and boolean bit-packing codecs, STRING only as single-segment dictionary chunks; LIST, ARRAY, and STRUCT columns (MAP and UNION included) open with every nested child chunk validated against the declared type but refuse scans; no writes, local storage, transaction-local rows, CSR rows, or index page content; IndexStore provides lazy read-only index lookups over the same tables"
     },
     {
       "area": "storage",
@@ -3087,7 +3103,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-storage-page-file",
       "ownership": ["BATCH_LOCAL", "EXECUTION_GLOBAL", "WORKER_LOCAL"],
-      "supportedScope": "read-only positioned access to v0.21.1 storage-version-47 database files: open refuses pending WAL/shadow artifacts, read snapshots repeat that check once per acquisition, and leases close exactly once with close-order cleanup reported. Scan states read through one shared page cache per database in the PAGE_CACHE pool: lock-free pinned hits, read-only one-page views, second-chance clock eviction of clean unpinned frames, budget eviction, deterministic exhaustion, and pin leaks reported on the file; no mapped pages"
+      "supportedScope": "read-only positioned access to v0.22.1 storage-version-49 database files: open refuses pending WAL/shadow artifacts, read snapshots repeat that check once per acquisition, and leases close exactly once with close-order cleanup reported. Scan states read through one shared page cache per database in the PAGE_CACHE pool: lock-free pinned hits, read-only one-page views, second-chance clock eviction of clean unpinned frames, budget eviction, deterministic exhaustion, and pin leaks reported on the file; no mapped pages"
     },
     {
       "area": "storage",
@@ -3095,7 +3111,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-storage-page-range",
       "ownership": ["IMMUTABLE_PLAN"],
-      "supportedScope": "v0.21.1 PageRange: uint32 start and length with INVALID_PAGE_IDX = 0xFFFFFFFF; overflow and impossible ranges are rejected at construction"
+      "supportedScope": "v0.22.1 PageRange: uint32 start and length with INVALID_PAGE_IDX = 0xFFFFFFFF; overflow and impossible ranges are rejected at construction"
     },
     {
       "area": "storage",
@@ -3103,7 +3119,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-storage-page-range-reader",
       "ownership": ["BATCH_LOCAL"],
-      "supportedScope": "v0.21.1 cold-path catalog/metadata input: one little-endian virtual stream over a header PageRange with page continuation, absolute source offsets in every diagnostic, checked lengths and counts, and no data-page access"
+      "supportedScope": "v0.22.1 cold-path catalog/metadata input: one little-endian virtual stream over a header PageRange with page continuation, absolute source offsets in every diagnostic, checked lengths and counts, and no data-page access"
     },
     {
       "area": "storage",
@@ -3111,7 +3127,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-storage-pending-artifacts",
       "ownership": [],
-      "supportedScope": "v0.21.1 sibling-path existence check at database page-file open and at every read-snapshot acquisition; refuses without mutation and names every detected artifact class"
+      "supportedScope": "v0.22.1 sibling-path existence check at database page-file open and at every read-snapshot acquisition; refuses without mutation and names every detected artifact class"
     },
     {
       "area": "storage",
@@ -3151,7 +3167,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-storage-rel-group",
       "ownership": ["EXECUTION_GLOBAL", "WORKER_LOCAL"],
-      "supportedScope": "read-only relationship groups of clean v0.21.1 files: one RelTable per catalog inner node pair with validated endpoints and persisted directions; no writes, multi-inner collection scans, partitioning, or index-backed access"
+      "supportedScope": "read-only relationship groups of clean v0.22.1 files: one RelTable per catalog inner node pair with validated endpoints and persisted directions; no writes, multi-inner collection scans, partitioning, or index-backed access"
     },
     {
       "area": "storage",
@@ -3159,7 +3175,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-storage-rel-table",
       "ownership": ["EXECUTION_GLOBAL", "WORKER_LOCAL"],
-      "supportedScope": "read-only directional CSR relationship reads of clean v0.21.1 files: persisted directions, internal-ID neighbor/_ID columns, projected properties, packed one-hop expansion with an owned descriptor on the output chunk, and exact degree/count helpers, all inside a read snapshot; writes, recursive traversal, and index-backed access are not delivered"
+      "supportedScope": "read-only directional CSR relationship reads of clean v0.22.1 files: persisted directions, internal-ID neighbor/_ID columns, projected properties, packed one-hop expansion with an owned descriptor on the output chunk, and exact degree/count helpers, all inside a read snapshot; writes, recursive traversal, and index-backed access are not delivered"
     },
     {
       "area": "storage",
@@ -3191,7 +3207,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-storage-serialized-value-vector",
       "ownership": ["IMMUTABLE_PLAN"],
-      "supportedScope": "v0.21.1 ValueVector::serialize shape with explicit cardinality and validity, fixture-backed INT64/STRING values, and typed bounded opaque descriptors; owns no execution buffer or Arrow memory"
+      "supportedScope": "v0.22.1 ValueVector::serialize shape with explicit cardinality and validity, fixture-backed INT64/STRING values, and typed bounded opaque descriptors; owns no execution buffer or Arrow memory"
     },
     {
       "area": "storage",
@@ -3207,7 +3223,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-storage-table",
       "ownership": ["DURABLE"],
-      "supportedScope": "read-only node-table and relationship-table storage of clean v0.21.1 files (F0 prerequisites, no pending WAL/shadow artifacts); index declarations and read-only index-backed lookups are delivered through IndexStore"
+      "supportedScope": "read-only node-table and relationship-table storage of clean v0.22.1 files (F0 prerequisites, no pending WAL/shadow artifacts); index declarations and read-only index-backed lookups are delivered through IndexStore"
     },
     {
       "area": "storage",
@@ -3223,7 +3239,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-storage-wal-checksum",
       "ownership": ["IMMUTABLE_PLAN"],
-      "supportedScope": "v0.21.1 src/common/checksum.cpp port: unsigned 64-bit word XOR chain with the exact 0-7 byte remainder hash; golden-verified against native fixture objects"
+      "supportedScope": "v0.22.1 src/common/checksum.cpp port: unsigned 64-bit word XOR chain with the exact 0-7 byte remainder hash; golden-verified against native fixture objects"
     },
     {
       "area": "storage",
@@ -3231,7 +3247,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-storage-wal-frame",
       "ownership": ["IMMUTABLE_PLAN"],
-      "supportedScope": "v0.21.1 frame grammar: uint64 length prefix, type-byte-leading body, optional checksum word; bounded cursor stops at the first untrusted boundary"
+      "supportedScope": "v0.22.1 frame grammar: uint64 length prefix, type-byte-leading body, optional checksum word; bounded cursor stops at the first untrusted boundary"
     },
     {
       "area": "storage",
@@ -3239,7 +3255,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-storage-wal-header",
       "ownership": ["IMMUTABLE_PLAN"],
-      "supportedScope": "v0.21.1 WAL::writeHeader layout: 16-byte int128 database ID plus a one-byte checksums-enabled flag, with an 8-byte object checksum when enabled"
+      "supportedScope": "v0.22.1 WAL::writeHeader layout: 16-byte int128 database ID plus a one-byte checksums-enabled flag, with an 8-byte object checksum when enabled"
     },
     {
       "area": "storage",
@@ -3247,7 +3263,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-storage-wal-input",
       "ownership": ["EXECUTION_GLOBAL"],
-      "supportedScope": "read-only positioned access to v0.21.1 active and frozen WAL artifacts over a snapshotted file length; no whole-file read and no writable API"
+      "supportedScope": "read-only positioned access to v0.22.1 active and frozen WAL artifacts over a snapshotted file length; no whole-file read and no writable API"
     },
     {
       "area": "storage",
@@ -3255,7 +3271,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-storage-wal-inspector",
       "ownership": ["EXECUTION_GLOBAL"],
-      "supportedScope": "W0 only: read-only validation and inspection of v0.21.1 active and frozen WAL artifacts - framing, checksums, records, commit boundaries, and tail classification; no replay, recovery, shadow, or write support"
+      "supportedScope": "W0 only: read-only validation and inspection of v0.22.1 active and frozen WAL artifacts - framing, checksums, records, commit boundaries, and tail classification; no replay, recovery, shadow, or write support"
     },
     {
       "area": "storage",
@@ -3263,7 +3279,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-storage-wal-record",
       "ownership": ["IMMUTABLE_PLAN"],
-      "supportedScope": "fixture-backed v0.21.1 variants with fixed primitive fields; catalog, index, and alter payloads stay bounded opaque bodies"
+      "supportedScope": "fixture-backed v0.22.1 variants with fixed primitive fields; catalog, index, and alter payloads stay bounded opaque bodies"
     },
     {
       "area": "storage",
@@ -3271,7 +3287,7 @@
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-storage-wal-record-type",
       "ownership": ["IMMUTABLE_PLAN"],
-      "supportedScope": "the 16 WALRecordType codes of v0.21.1 carried explicitly per constant"
+      "supportedScope": "the 17 WALRecordType codes of v0.22.1 carried explicitly per constant"
     },
     {
       "area": "storage",
@@ -3303,7 +3319,7 @@
       "status": "PARTIAL",
       "diagnosticId": "LBJ-tools-inspector",
       "ownership": ["EXECUTION_GLOBAL"],
-      "supportedScope": "F1 catalog/metadata and node/CSR inspection on validated F0 headers of Ladybug v0.21.1 storage-version-47 database files; index declarations and storage entries are reported from metadata, data/index content pages stay unread, and WAL artifacts are inspected by WalInspect instead"
+      "supportedScope": "F1 catalog/metadata and node/CSR inspection on validated F0 headers of Ladybug v0.22.1 storage-version-49 database files; index declarations and storage entries are reported from metadata, data/index content pages stay unread, and WAL artifacts are inspected by WalInspect instead"
     },
     {
       "area": "tools",

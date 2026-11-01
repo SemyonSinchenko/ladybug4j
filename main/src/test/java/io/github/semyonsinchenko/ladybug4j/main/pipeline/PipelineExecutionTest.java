@@ -198,7 +198,7 @@ class PipelineExecutionTest {
     Path file =
         BinderFixtures.repositoryRoot()
             .resolve(
-                "fixtures/native-v47/csr-scan/csr-scan-db/knows-"
+                "fixtures/native-v49/csr-scan/csr-scan-db/knows-"
                     + direction
                     + "-list-"
                     + node

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Obtain a Ladybug source worktree at exactly the pinned v0.21.1 commit."""
+"""Obtain a Ladybug source worktree at exactly the pinned v0.22.1 commit."""
 
 from __future__ import annotations
 
@@ -11,8 +11,8 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 UPSTREAM = "https://github.com/LadybugDB/ladybug.git"
-DEFAULT_TAG = "v0.21.1"
-DEFAULT_COMMIT = "17a70e51c31b50d30231da32154d9ff4bef0d95f"
+DEFAULT_TAG = "v0.22.1"
+DEFAULT_COMMIT = "9e29cf5ef6b793a6d5684c57aa0d5330fd9dc928"
 
 
 def git(*args: str, cwd: Path) -> str:

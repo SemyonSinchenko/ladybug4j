@@ -11,7 +11,7 @@ import java.security.MessageDigest;
  * One bounded little-endian virtual byte stream over a header {@link PageRange} of an open {@link
  * PageFile}: page-by-page continuation with absolute source tracking, checked lengths and counts,
  * and hard rejection of reads past the range end. This is the single cold-path input of the catalog
- * and storage-metadata readers; it wraps the pinned version-47 primitive encodings and performs no
+ * and storage-metadata readers; it wraps the pinned version-49 primitive encodings and performs no
  * serialization of its own.
  *
  * <p>Every primitive mirrors the native layout: raw little-endian fields without alignment, {@code
@@ -207,6 +207,26 @@ public final class PageRangeReader implements AutoCloseable {
       throw failAt(
           position - length, "string value is not well-formed UTF-8 (" + length + " bytes)", e);
     }
+  }
+
+  /**
+   * Reads one native {@code std::string} as raw bytes, for binary payloads such as encoded
+   * partition keys that need not be UTF-8. The cap bounds allocation before any byte is copied.
+   */
+  public byte[] readStringBytes(int maxBytes) {
+    if (maxBytes < 0) {
+      throw new IllegalArgumentException("negative maximum string length " + maxBytes);
+    }
+    long length = readU64();
+    if (Long.compareUnsigned(length, maxBytes) > 0) {
+      throw failAt(
+          position - 8,
+          "string length "
+              + Long.toUnsignedString(length)
+              + " exceeds the configured maximum of "
+              + maxBytes);
+    }
+    return readBytes((int) length);
   }
 
   /**

@@ -1,0 +1,6105 @@
+{
+  "schema": "ladybug4j.binder-oracle-expectations/1",
+  "nativeTarget": {
+    "tag": "v0.22.1",
+    "commit": "9e29cf5ef6b793a6d5684c57aa0d5330fd9dc928",
+    "storageVersion": 49
+  },
+  "oracle": {
+    "asset": "liblbug-linux-x86_64.tar.gz",
+    "assetUrl": "https://github.com/LadybugDB/ladybug/releases/download/v0.22.1/liblbug-linux-x86_64.tar.gz",
+    "assetSha256": "b8e793e85562e1078b4f61a50fec5e920869683368ebd47adfac389bbb1061f8",
+    "assetSizeBytes": 10462899,
+    "library": "liblbug.so.0.22.1",
+    "reportedVersion": "0.22.1",
+    "entryPoint": "lbug_connection_prepare, then lbug_connection_execute, on an in-memory database holding only the benchmark schema",
+    "source": "released binary used as-is; no compilation performed"
+  },
+  "entries": [
+    {
+      "id": "benchmark-q01",
+      "intent": "bound",
+      "query": "\n        MATCH (p:Person)-[:personIsLocatedIn]->(pl:Place),\n              (p)-[:hasInterest]->(t:Tag)\n        WHERE pl.name = \"Glasgow\" AND t.name = \"Napoleon\"\n        RETURN p.firstName, p.lastName;\n    ",
+      "queryFile": "benchmark/harness/workload/queries/q01.cypher",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p.firstName",
+            "typeId": 50
+          },
+          {
+            "name": "p.lastName",
+            "typeId": 50
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "benchmark-q02",
+      "intent": "bound",
+      "query": "\n        MATCH (p:Person)<-[:postHasCreator]-(post:Post)\n        WHERE p.firstName = \"Lei\" AND p.lastName = \"Zhang\"\n          AND post.content CONTAINS \"Zulu\"\n        RETURN post.ID;\n    ",
+      "queryFile": "benchmark/harness/workload/queries/q02.cypher",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "post.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "benchmark-q03",
+      "intent": "bound",
+      "query": "\n        MATCH (post:Post {ID: 962077547172})-[:postHasCreator]->(person:Person),\n              (person)-[:studyAt]->(org:Organisation)\n        RETURN person.firstName, person.lastName, org.name;\n    ",
+      "queryFile": "benchmark/harness/workload/queries/q03.cypher",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "person.firstName",
+            "typeId": 50
+          },
+          {
+            "name": "person.lastName",
+            "typeId": 50
+          },
+          {
+            "name": "org.name",
+            "typeId": 50
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "benchmark-q04",
+      "intent": "bound",
+      "query": "\n        MATCH (p:Person)<-[:commentHasCreator]-(c:Comment)\n        WHERE p.firstName = \"Alfredo\"\n          AND p.lastName = \"Gomez\"\n          AND c.length > 100\n        RETURN c.ID;\n    ",
+      "queryFile": "benchmark/harness/workload/queries/q04.cypher",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "c.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "benchmark-q05",
+      "intent": "bound",
+      "query": "\n        MATCH (f:Forum)-[:hasMember]->(p:Person)\n        WHERE f.title CONTAINS \"John Brown\"\n          AND p.lastName CONTAINS \"Choi\"\n        RETURN DISTINCT p.firstName, p.lastName\n        LIMIT 10;\n    ",
+      "queryFile": "benchmark/harness/workload/queries/q05.cypher",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p.firstName",
+            "typeId": 50
+          },
+          {
+            "name": "p.lastName",
+            "typeId": 50
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "benchmark-q06",
+      "intent": "bound",
+      "query": "\n        MATCH (p:Person)-[:workAt]->(o:Organisation)\n        WHERE o.name = \"Nova_Air\" AND p.lastName CONTAINS \"Bravo\"\n        RETURN p.ID;\n    ",
+      "queryFile": "benchmark/harness/workload/queries/q06.cypher",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "benchmark-q07",
+      "intent": "bound",
+      "query": "\n        MATCH (p:Person {ID: 1786706544494})<-[:commentHasCreator]-(c:Comment)\n              -[:replyOfPost]->(post:Post)-[:postHasTag]->(t:Tag),\n              (c)-[:commentIsLocatedIn]->(place:Place)\n        WHERE t.name = \"Jamaica\"\n        RETURN DISTINCT place.name;\n    ",
+      "queryFile": "benchmark/harness/workload/queries/q07.cypher",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "place.name",
+            "typeId": 50
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "benchmark-q08",
+      "intent": "bound",
+      "query": "\n        MATCH (p:Person)<-[:hasModerator]-(f:Forum)\n        WHERE p.birthday > DATE(\"1990-01-01\")\n          AND f.title CONTAINS \"Emilio Fernandez\"\n        RETURN DISTINCT p.ID;\n    ",
+      "queryFile": "benchmark/harness/workload/queries/q08.cypher",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "benchmark-q09",
+      "intent": "bound",
+      "query": "\n        MATCH (p:Person)-[:knows]->(p2:Person)-[:studyAt]->(o:Organisation)\n              -[:organisationIsLocatedIn]->(l:Place)\n        WHERE l.name = \"Tallinn\" AND p.lastName = \"Johansson\"\n        RETURN p.ID, p.firstName, p.lastName;\n    ",
+      "queryFile": "benchmark/harness/workload/queries/q09.cypher",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p.ID",
+            "typeId": 23
+          },
+          {
+            "name": "p.firstName",
+            "typeId": 50
+          },
+          {
+            "name": "p.lastName",
+            "typeId": 50
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "benchmark-q10",
+      "intent": "bound",
+      "query": "\n        MATCH (c:Comment)-[:replyOfPost]->(post:Post)-[:postHasTag]->(t:Tag),\n              (c)-[:commentHasCreator]->(p:Person)\n        WHERE t.name = \"Cate_Blanchett\"\n        RETURN DISTINCT p.ID;\n    ",
+      "queryFile": "benchmark/harness/workload/queries/q10.cypher",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "benchmark-q11",
+      "intent": "bound",
+      "query": "\n        MATCH (p:Person)-[:workAt]->(o:Organisation)\n        WHERE o.type <> \"university\"\n        RETURN COUNT(DISTINCT p.ID) AS num_e, o.name\n        ORDER BY num_e DESC\n        LIMIT 1;\n    ",
+      "queryFile": "benchmark/harness/workload/queries/q11.cypher",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "num_e",
+            "typeId": 23
+          },
+          {
+            "name": "o.name",
+            "typeId": 50
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "benchmark-q12",
+      "intent": "bound",
+      "query": "\n        MATCH (c:Comment)-[:commentHasCreator]->(p:Person)-[:personIsLocatedIn]->(l:Place)\n        WHERE c.content IS NOT NULL AND l.name = \"Berlin\"\n        RETURN COUNT(DISTINCT c.ID) AS num_comments;\n    ",
+      "queryFile": "benchmark/harness/workload/queries/q12.cypher",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "num_comments",
+            "typeId": 23
+          }
+        ],
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "benchmark-q13",
+      "intent": "bound",
+      "query": "\n        MATCH (p:Person)<-[:commentHasCreator]-(c:Comment)<-[:likeComment]-(p2:Person)\n        WHERE p.firstName = \"Rafael\" AND p.lastName = \"Alonso\"\n        RETURN COUNT(DISTINCT p2.ID) AS num_persons;\n    ",
+      "queryFile": "benchmark/harness/workload/queries/q13.cypher",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "num_persons",
+            "typeId": 23
+          }
+        ],
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "benchmark-q14",
+      "intent": "bound",
+      "query": "\n        MATCH (f:Forum)-[:forumHasTag]->(:Tag)-[:hasType]->(:Tagclass {name: \"Athlete\"})\n        RETURN COUNT(DISTINCT f.ID) AS num_forums;\n    ",
+      "queryFile": "benchmark/harness/workload/queries/q14.cypher",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "num_forums",
+            "typeId": 23
+          }
+        ],
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "benchmark-q15",
+      "intent": "bound",
+      "query": "\n        MATCH (f:Forum)-[:hasModerator]->(p:Person)-[:workAt]->(o:Organisation)\n        WHERE o.name = \"Air_Tanzania\"\n        RETURN COUNT(DISTINCT f.ID) AS num_forums;\n    ",
+      "queryFile": "benchmark/harness/workload/queries/q15.cypher",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "num_forums",
+            "typeId": 23
+          }
+        ],
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "benchmark-q16",
+      "intent": "bound",
+      "query": "\n        MATCH (p:Person)-[:personIsLocatedIn]->(l:Place),\n              (p)<-[:postHasCreator]-(post:Post)\n        WHERE l.name = \"Mumbai\" AND post.content CONTAINS \"Copernicus\"\n        RETURN COUNT(post.ID) AS num_posts;\n    ",
+      "queryFile": "benchmark/harness/workload/queries/q16.cypher",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "num_posts",
+            "typeId": 23
+          }
+        ],
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "benchmark-q17",
+      "intent": "bound",
+      "query": "\n        MATCH (p:Person)-[:studyAt]->(o:Organisation), (p)-[:hasInterest]->(t:Tag)\n        WHERE o.name = \"Indian_Institute_of_Science\"\n        RETURN t.name, COUNT(*) AS tag_count\n        ORDER BY tag_count DESC\n        LIMIT 1;\n    ",
+      "queryFile": "benchmark/harness/workload/queries/q17.cypher",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "t.name",
+            "typeId": 50
+          },
+          {
+            "name": "tag_count",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "benchmark-q18",
+      "intent": "bound",
+      "query": "\n        MATCH (p:Person)-[:studyAt]->(o:Organisation), (p)-[:hasInterest]->(t:Tag)\n        WHERE o.name = \"The_Oxford_Educational_Institutions\"\n          AND t.name = \"William_Shakespeare\"\n        RETURN COUNT(DISTINCT p.ID) AS num_p;\n    ",
+      "queryFile": "benchmark/harness/workload/queries/q18.cypher",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "num_p",
+            "typeId": 23
+          }
+        ],
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "benchmark-q19",
+      "intent": "bound",
+      "query": "\n        MATCH (c:Comment)-[:commentHasTag]->(t:Tag), (c)-[:commentIsLocatedIn]->(l:Place)\n        WHERE t.name CONTAINS \"Copernicus\"\n        RETURN l.name, COUNT(c.ID) AS comment_count\n        ORDER BY comment_count DESC\n        LIMIT 1;\n    ",
+      "queryFile": "benchmark/harness/workload/queries/q19.cypher",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "l.name",
+            "typeId": 50
+          },
+          {
+            "name": "comment_count",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "benchmark-q20",
+      "intent": "bound",
+      "query": "\n        MATCH (c:Comment)\n        WHERE c.content CONTAINS \"World War II\" AND c.length > 1000\n        RETURN COUNT(c.ID) AS long_comment_count;\n    ",
+      "queryFile": "benchmark/harness/workload/queries/q20.cypher",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "long_comment_count",
+            "typeId": 23
+          }
+        ],
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "benchmark-q21",
+      "intent": "bound",
+      "query": "\n        MATCH (p:Post)<-[:likePost]-(p2:Person)\n        WHERE p2.firstName = \"Bill\" AND p2.lastName = \"Moore\"\n          AND p.ID = 1649268446863\n        RETURN COUNT(p.ID) > 0 AS liked;\n    ",
+      "queryFile": "benchmark/harness/workload/queries/q21.cypher",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "liked",
+            "typeId": 22
+          }
+        ],
+        "rows": [
+          [
+            "False"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "benchmark-q22",
+      "intent": "bound",
+      "query": "\n        MATCH (p:Person)-[:workAt]->(o:Organisation),\n              (c:Comment)-[:replyOfPost]->(post:Post),\n              (c)-[:commentHasCreator]->(p)\n        WHERE o.name = \"Linxair\"\n        RETURN COUNT(DISTINCT c.ID) > 0 AS has_reply_comment;\n    ",
+      "queryFile": "benchmark/harness/workload/queries/q22.cypher",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "has_reply_comment",
+            "typeId": 22
+          }
+        ],
+        "rows": [
+          [
+            "False"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "benchmark-q23",
+      "intent": "bound",
+      "query": "\n        MATCH (p:Person)<-[:hasModerator]-(f:Forum)-[:forumHasTag]->(t:Tag)\n        WHERE t.name = \"Norah_Jones\" AND p.lastName = \"Gurung\"\n        RETURN COUNT(DISTINCT p.ID) > 0 AS has_moderator;\n    ",
+      "queryFile": "benchmark/harness/workload/queries/q23.cypher",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "has_moderator",
+            "typeId": 22
+          }
+        ],
+        "rows": [
+          [
+            "False"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "benchmark-q24",
+      "intent": "bound",
+      "query": "\n        MATCH (p:Person)-[:personIsLocatedIn]->(l:Place), (p)-[:hasInterest]->(t:Tag)\n        WHERE l.name = \"Paris\" AND t.name = \"Cate_Blanchett\"\n        RETURN COUNT(DISTINCT p.ID) > 0 AS has_person;\n    ",
+      "queryFile": "benchmark/harness/workload/queries/q24.cypher",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "has_person",
+            "typeId": 22
+          }
+        ],
+        "rows": [
+          [
+            "False"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "benchmark-q25",
+      "intent": "bound",
+      "query": "\n        MATCH (amit:Person)-[:knows]->(p2:Person)-[:studyAt]->(o:Organisation)\n        WHERE amit.firstName = \"Amit\" AND amit.lastName = \"Singh\"\n          AND o.name = \"MIT_School_of_Engineering\"\n        RETURN COUNT(DISTINCT p2.ID) > 0 AS knows_someone;\n    ",
+      "queryFile": "benchmark/harness/workload/queries/q25.cypher",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "knows_someone",
+            "typeId": 22
+          }
+        ],
+        "rows": [
+          [
+            "False"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "benchmark-q26",
+      "intent": "bound",
+      "query": "\n        MATCH (f:Forum)-[:hasMember]->(p:Person), (f)-[:forumHasTag]->(t:Tag)\n        WHERE p.ID = 10995116287854 AND t.name = \"Benjamin_Franklin\"\n        RETURN COUNT(DISTINCT f.ID) > 0 AS has_forum;\n    ",
+      "queryFile": "benchmark/harness/workload/queries/q26.cypher",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "has_forum",
+            "typeId": 22
+          }
+        ],
+        "rows": [
+          [
+            "False"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "benchmark-q27",
+      "intent": "bound",
+      "query": "\n        MATCH (c:Comment)-[:commentHasCreator]->(p:Person),\n              (p)-[:personIsLocatedIn]->(l:Place),\n              (c)-[:commentHasTag]->(t:Tag)\n        WHERE l.name = \"Toronto\" AND t.name = \"Winston_Churchill\"\n        RETURN COUNT(DISTINCT c.ID) > 0 AS has_comment;\n    ",
+      "queryFile": "benchmark/harness/workload/queries/q27.cypher",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "has_comment",
+            "typeId": 22
+          }
+        ],
+        "rows": [
+          [
+            "False"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "benchmark-q28",
+      "intent": "bound",
+      "query": "\n        MATCH (t:Tag)-[:hasType]->(tc:Tagclass),\n              (p:Person)-[:hasInterest]->(t),\n              (p)-[:personIsLocatedIn]->(l:Place)\n        WHERE tc.name = \"BritishRoyalty\" AND l.name = \"Manila\"\n        RETURN COUNT(DISTINCT p.ID) > 0 AS has_people;\n    ",
+      "queryFile": "benchmark/harness/workload/queries/q28.cypher",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "has_people",
+            "typeId": 22
+          }
+        ],
+        "rows": [
+          [
+            "False"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "benchmark-q29",
+      "intent": "bound",
+      "query": "\n        MATCH (p:Person)<-[:postHasCreator]-(post:Post)\n        WHERE p.firstName = \"Justine\" AND p.lastName = \"Fenter\"\n          AND post.browserUsed CONTAINS \"Safari\"\n        RETURN COUNT(post.ID) > 0 AS has_written_post_with_safari;\n    ",
+      "queryFile": "benchmark/harness/workload/queries/q29.cypher",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "has_written_post_with_safari",
+            "typeId": 22
+          }
+        ],
+        "rows": [
+          [
+            "False"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "benchmark-q30",
+      "intent": "bound",
+      "query": "\n        MATCH (c:Comment)-[:commentHasCreator]->(creator:Person),\n              (c)-[:replyOfPost]->(post:Post)-[:postHasCreator]->(creator)\n        RETURN COUNT(DISTINCT c.ID) > 0 AS has_self_reply;\n    ",
+      "queryFile": "benchmark/harness/workload/queries/q30.cypher",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "has_self_reply",
+            "typeId": 22
+          }
+        ],
+        "rows": [
+          [
+            "False"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "cmp-int64-eq",
+      "intent": "bound",
+      "query": "MATCH (p:Person) WHERE p.ID = 100 RETURN p.ID",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "cmp-string-eq",
+      "intent": "bound",
+      "query": "MATCH (p:Person) WHERE p.firstName = \"M\" RETURN p.firstName",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p.firstName",
+            "typeId": 50
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "cmp-date-eq",
+      "intent": "bound",
+      "query": "MATCH (p:Person) WHERE p.birthday = DATE(\"1990-01-01\") RETURN p.birthday",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p.birthday",
+            "typeId": 34
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "cmp-int64-ne",
+      "intent": "bound",
+      "query": "MATCH (p:Person) WHERE p.ID <> 100 RETURN p.ID",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "cmp-string-ne",
+      "intent": "bound",
+      "query": "MATCH (p:Person) WHERE p.firstName <> \"M\" RETURN p.firstName",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p.firstName",
+            "typeId": 50
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "cmp-date-ne",
+      "intent": "bound",
+      "query": "MATCH (p:Person) WHERE p.birthday <> DATE(\"1990-01-01\") RETURN p.birthday",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p.birthday",
+            "typeId": 34
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "cmp-int64-lt",
+      "intent": "bound",
+      "query": "MATCH (p:Person) WHERE p.ID < 100 RETURN p.ID",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "cmp-string-lt",
+      "intent": "bound",
+      "query": "MATCH (p:Person) WHERE p.firstName < \"M\" RETURN p.firstName",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p.firstName",
+            "typeId": 50
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "cmp-date-lt",
+      "intent": "bound",
+      "query": "MATCH (p:Person) WHERE p.birthday < DATE(\"1990-01-01\") RETURN p.birthday",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p.birthday",
+            "typeId": 34
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "cmp-int64-le",
+      "intent": "bound",
+      "query": "MATCH (p:Person) WHERE p.ID <= 100 RETURN p.ID",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "cmp-string-le",
+      "intent": "bound",
+      "query": "MATCH (p:Person) WHERE p.firstName <= \"M\" RETURN p.firstName",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p.firstName",
+            "typeId": 50
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "cmp-date-le",
+      "intent": "bound",
+      "query": "MATCH (p:Person) WHERE p.birthday <= DATE(\"1990-01-01\") RETURN p.birthday",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p.birthday",
+            "typeId": 34
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "cmp-int64-gt",
+      "intent": "bound",
+      "query": "MATCH (p:Person) WHERE p.ID > 100 RETURN p.ID",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "cmp-string-gt",
+      "intent": "bound",
+      "query": "MATCH (p:Person) WHERE p.firstName > \"M\" RETURN p.firstName",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p.firstName",
+            "typeId": 50
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "cmp-date-gt",
+      "intent": "bound",
+      "query": "MATCH (p:Person) WHERE p.birthday > DATE(\"1990-01-01\") RETURN p.birthday",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p.birthday",
+            "typeId": 34
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "cmp-int64-ge",
+      "intent": "bound",
+      "query": "MATCH (p:Person) WHERE p.ID >= 100 RETURN p.ID",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "cmp-string-ge",
+      "intent": "bound",
+      "query": "MATCH (p:Person) WHERE p.firstName >= \"M\" RETURN p.firstName",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p.firstName",
+            "typeId": 50
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "cmp-date-ge",
+      "intent": "bound",
+      "query": "MATCH (p:Person) WHERE p.birthday >= DATE(\"1990-01-01\") RETURN p.birthday",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p.birthday",
+            "typeId": 34
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "cmp-date-string-literal",
+      "intent": "bound",
+      "query": "MATCH (p:Person) WHERE p.birthday > \"1990-01-01\" RETURN p.ID",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "cmp-date-string-literal-left",
+      "intent": "bound",
+      "query": "MATCH (p:Person) WHERE \"1990-01-01\" <= p.birthday RETURN p.ID",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "cmp-date-string-literal-invalid",
+      "intent": "conversion-error",
+      "query": "MATCH (p:Person) WHERE p.birthday > \"1990-13-01\" RETURN p.ID",
+      "span": {
+        "text": "\"1990-13-01\"",
+        "startOffset": 36
+      },
+      "oracle": {
+        "outcome": "conversion-error",
+        "phase": "prepare",
+        "message": "Conversion exception: Error occurred during parsing date. Given: \"1990-13-01\". Expected format: (YYYY-MM-DD)",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "cmp-bool-literal",
+      "intent": "bound",
+      "query": "MATCH (p:Person) WHERE (p.ID = 1) = true RETURN p.ID",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "cmp-node-internal-id",
+      "intent": "bound",
+      "query": "MATCH (a:Person)-[:knows]->(b:Person) WHERE a = b RETURN a.ID",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "a.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "cmp-node-internal-id-ne",
+      "intent": "bound",
+      "query": "MATCH (a:Person)-[:knows]->(b:Person) WHERE a <> b RETURN a.ID",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "a.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "cmp-int64-property-property",
+      "intent": "bound",
+      "query": "MATCH (c:Comment)-[:replyOfPost]->(post:Post) WHERE c.length > post.length RETURN c.ID",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "c.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "cmp-int64-literal-left",
+      "intent": "bound",
+      "query": "MATCH (p:Person) WHERE 100 < p.ID RETURN p.ID",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "cmp-constant-folded",
+      "intent": "bound",
+      "query": "MATCH (p:Person) WHERE 1 = 1 RETURN p.ID",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "cmp-constant-folded-projection",
+      "intent": "bound",
+      "query": "RETURN 1 < 2, \"a\" = \"b\"",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "LESS_THAN(1,2)",
+            "typeId": 22
+          },
+          {
+            "name": "EQUALS(a,b)",
+            "typeId": 22
+          }
+        ],
+        "rows": [
+          [
+            "True",
+            "False"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "cmp-unaliased-projection",
+      "intent": "bound",
+      "query": "MATCH (p:Person) RETURN p.ID = 1, p.firstName <> \"x\"",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "EQUALS(p.ID,1)",
+            "typeId": 22
+          },
+          {
+            "name": "NOT_EQUALS(p.firstName,x)",
+            "typeId": 22
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "cmp-aggregate-result",
+      "intent": "bound",
+      "query": "MATCH (p:Person) RETURN COUNT(p.ID) > 0",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "GREATER_THAN(COUNT(p.ID),0)",
+            "typeId": 22
+          }
+        ],
+        "rows": [
+          [
+            "False"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "cmp-mismatch-date-int64",
+      "intent": "binder-error",
+      "query": "MATCH (p:Person) WHERE p.birthday = 1 RETURN p.ID",
+      "span": {
+        "text": "p.birthday = 1",
+        "startOffset": 23
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Type Mismatch: Cannot compare types DATE and INT64",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "cmp-mismatch-bool-int64",
+      "intent": "binder-error",
+      "query": "MATCH (p:Person) WHERE (p.ID = 1) = 1 RETURN p.ID",
+      "span": {
+        "text": "(p.ID = 1) = 1",
+        "startOffset": 23
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Type Mismatch: Cannot compare types BOOL and INT64",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "cmp-mismatch-date-bool",
+      "intent": "binder-error",
+      "query": "MATCH (p:Person) WHERE p.birthday < true RETURN p.ID",
+      "span": {
+        "text": "p.birthday < true",
+        "startOffset": 23
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Type Mismatch: Cannot compare types DATE and BOOL",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "cmp-null-literal",
+      "intent": "bound",
+      "query": "MATCH (p:Person) WHERE p.firstName = NULL RETURN p.ID",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "cmp-null-literal-int64",
+      "intent": "bound",
+      "query": "MATCH (p:Person) WHERE NULL <> p.ID RETURN p.ID",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "cmp-null-literal-date",
+      "intent": "bound",
+      "query": "MATCH (p:Person) WHERE p.birthday = NULL RETURN p.ID",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "cmp-null-null",
+      "intent": "bound",
+      "query": "RETURN NULL = NULL",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "EQUALS(,)",
+            "typeId": 22
+          }
+        ],
+        "rows": [
+          [
+            null
+          ]
+        ]
+      }
+    },
+    {
+      "id": "and-chain",
+      "intent": "bound",
+      "query": "MATCH (p:Person) WHERE p.ID = 1 AND p.firstName = \"a\" AND p.lastName = \"b\" RETURN p.ID",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "and-true-literal",
+      "intent": "bound",
+      "query": "MATCH (p:Person) WHERE true AND p.ID = 1 RETURN p.ID",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "and-literal-true-right",
+      "intent": "bound",
+      "query": "MATCH (p:Person) WHERE p.ID = 1 AND TRUE RETURN p.ID",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "and-false-literal",
+      "intent": "bound",
+      "query": "MATCH (p:Person) WHERE p.ID = 1 AND false RETURN p.ID",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "and-null-literal",
+      "intent": "bound",
+      "query": "MATCH (p:Person) WHERE p.ID = 1 AND NULL RETURN p.ID",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "and-constant-folded",
+      "intent": "bound",
+      "query": "RETURN true AND false, true AND NULL",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "False",
+            "typeId": 22
+          },
+          {
+            "name": "",
+            "typeId": 22
+          }
+        ],
+        "rows": [
+          [
+            "False",
+            null
+          ]
+        ]
+      }
+    },
+    {
+      "id": "and-projection",
+      "intent": "bound",
+      "query": "MATCH (p:Person) RETURN p.ID = 1 AND p.ID < 3 AS b",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "b",
+            "typeId": 22
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "and-non-bool-child",
+      "intent": "binder-error",
+      "query": "MATCH (p:Person) WHERE p.ID AND true RETURN p.ID",
+      "span": {
+        "text": "p.ID",
+        "startOffset": 23
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Expression p.ID has data type INT64 but expected BOOL. Implicit cast is not supported.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "where-true",
+      "intent": "bound",
+      "query": "MATCH (p:Person) WHERE true RETURN p.ID",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "where-false",
+      "intent": "bound",
+      "query": "MATCH (p:Person) WHERE FALSE RETURN p.ID",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "where-null",
+      "intent": "bound",
+      "query": "MATCH (p:Person) WHERE NULL RETURN p.ID",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "where-int64",
+      "intent": "binder-error",
+      "query": "MATCH (p:Person) WHERE p.ID RETURN p.ID",
+      "span": {
+        "text": "p.ID",
+        "startOffset": 23
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Expression p.ID has data type INT64 but expected BOOL. Implicit cast is not supported.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "where-string",
+      "intent": "binder-error",
+      "query": "MATCH (p:Person) WHERE p.firstName RETURN p.ID",
+      "span": {
+        "text": "p.firstName",
+        "startOffset": 23
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Expression p.firstName has data type STRING but expected BOOL. Implicit cast is not supported.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "return-bool-literals",
+      "intent": "bound",
+      "query": "RETURN true, FALSE AS f",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "True",
+            "typeId": 22
+          },
+          {
+            "name": "f",
+            "typeId": 22
+          }
+        ],
+        "rows": [
+          [
+            "True",
+            "False"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "is-not-null-string",
+      "intent": "bound",
+      "query": "MATCH (c:Comment) WHERE c.content IS NOT NULL RETURN c.ID",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "c.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "is-not-null-int64",
+      "intent": "bound",
+      "query": "MATCH (c:Comment) WHERE c.length IS NOT NULL RETURN c.ID",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "c.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "is-not-null-date",
+      "intent": "bound",
+      "query": "MATCH (p:Person) WHERE p.birthday IS NOT NULL RETURN p.ID",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "is-not-null-projection",
+      "intent": "bound",
+      "query": "MATCH (p:Person) RETURN p.firstName IS NOT NULL",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "IS_NOT_NULL(p.firstName)",
+            "typeId": 22
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "is-not-null-null-literal",
+      "intent": "bound",
+      "query": "RETURN NULL IS NOT NULL",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "IS_NOT_NULL()",
+            "typeId": 22
+          }
+        ],
+        "rows": [
+          [
+            "False"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "is-not-null-literal",
+      "intent": "bound",
+      "query": "RETURN 1 IS NOT NULL AS x",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "x",
+            "typeId": 22
+          }
+        ],
+        "rows": [
+          [
+            "True"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "contains-property",
+      "intent": "bound",
+      "query": "MATCH (p:Post) WHERE p.content CONTAINS \"Zulu\" RETURN p.ID",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "contains-property-property",
+      "intent": "bound",
+      "query": "MATCH (p:Person) WHERE p.firstName CONTAINS p.lastName RETURN p.ID",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "contains-projection",
+      "intent": "bound",
+      "query": "MATCH (p:Person) RETURN p.firstName CONTAINS \"a\"",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "CONTAINS(p.firstName,a)",
+            "typeId": 22
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "contains-constant-folded",
+      "intent": "bound",
+      "query": "RETURN \"abc\" CONTAINS \"b\" AS x, \"abc\" CONTAINS \"z\"",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "x",
+            "typeId": 22
+          },
+          {
+            "name": "CONTAINS(abc,z)",
+            "typeId": 22
+          }
+        ],
+        "rows": [
+          [
+            "True",
+            "False"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "contains-null",
+      "intent": "bound",
+      "query": "MATCH (p:Person) WHERE p.firstName CONTAINS NULL RETURN p.ID",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "contains-function-call",
+      "intent": "bound",
+      "query": "MATCH (p:Person) WHERE contains(p.firstName, \"a\") RETURN p.ID",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "contains-mismatch-node",
+      "intent": "binder-error",
+      "query": "MATCH (p:Person) WHERE p CONTAINS \"a\" RETURN p.ID",
+      "span": {
+        "text": "p CONTAINS \"a\"",
+        "startOffset": 23
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Function CONTAINS did not receive correct arguments:\nActual:   (NODE,STRING)\nExpected: (STRING,STRING) -> BOOL\n\n",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "date-valid-00",
+      "intent": "bound",
+      "query": "RETURN DATE(\"1990-01-01\")",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "TO_DATE(1990-01-01)",
+            "typeId": 34
+          }
+        ],
+        "rows": [
+          [
+            "1990-01-01"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "date-valid-01",
+      "intent": "bound",
+      "query": "RETURN DATE(\"1970-01-01\")",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "TO_DATE(1970-01-01)",
+            "typeId": 34
+          }
+        ],
+        "rows": [
+          [
+            "1970-01-01"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "date-valid-02",
+      "intent": "bound",
+      "query": "RETURN DATE(\"1969-12-31\")",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "TO_DATE(1969-12-31)",
+            "typeId": 34
+          }
+        ],
+        "rows": [
+          [
+            "1969-12-31"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "date-valid-03",
+      "intent": "bound",
+      "query": "RETURN DATE(\"2000-02-29\")",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "TO_DATE(2000-02-29)",
+            "typeId": 34
+          }
+        ],
+        "rows": [
+          [
+            "2000-02-29"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "date-valid-04",
+      "intent": "bound",
+      "query": "RETURN DATE(\"1600-03-01\")",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "TO_DATE(1600-03-01)",
+            "typeId": 34
+          }
+        ],
+        "rows": [
+          [
+            "1600-03-01"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "date-valid-05",
+      "intent": "bound",
+      "query": "RETURN DATE(\"9999-12-31\")",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "TO_DATE(9999-12-31)",
+            "typeId": 34
+          }
+        ],
+        "rows": [
+          [
+            "9999-12-31"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "date-valid-06",
+      "intent": "bound",
+      "query": "RETURN DATE(\"0001-01-01\")",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "TO_DATE(0001-01-01)",
+            "typeId": 34
+          }
+        ],
+        "rows": [
+          [
+            "0001-01-01"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "date-valid-07",
+      "intent": "bound",
+      "query": "RETURN DATE(\"0000-01-01\")",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "TO_DATE(0000-01-01)",
+            "typeId": 34
+          }
+        ],
+        "rows": [
+          [
+            "0001-01-01 (BC)"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "date-valid-08",
+      "intent": "bound",
+      "query": "RETURN DATE(\"294247-12-31\")",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "TO_DATE(294247-12-31)",
+            "typeId": 34
+          }
+        ],
+        "rows": [
+          [
+            "294247-12-31"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "date-valid-09",
+      "intent": "bound",
+      "query": "RETURN DATE(\"12345-06-07\")",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "TO_DATE(12345-06-07)",
+            "typeId": 34
+          }
+        ],
+        "rows": [
+          [
+            "12345-06-07"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "date-valid-10",
+      "intent": "bound",
+      "query": "RETURN DATE(\" 1990-01-01 \")",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "TO_DATE( 1990-01-01 )",
+            "typeId": 34
+          }
+        ],
+        "rows": [
+          [
+            "1990-01-01"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "date-valid-11",
+      "intent": "bound",
+      "query": "RETURN DATE(\"\\t1990-01-01\\n\")",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "TO_DATE(\t1990-01-01\n)",
+            "typeId": 34
+          }
+        ],
+        "rows": [
+          [
+            "1990-01-01"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "date-valid-12",
+      "intent": "bound",
+      "query": "RETURN DATE(\"1990/01/01\")",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "TO_DATE(1990/01/01)",
+            "typeId": 34
+          }
+        ],
+        "rows": [
+          [
+            "1990-01-01"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "date-valid-13",
+      "intent": "bound",
+      "query": "RETURN DATE(\"1990 01 01\")",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "TO_DATE(1990 01 01)",
+            "typeId": 34
+          }
+        ],
+        "rows": [
+          [
+            "1990-01-01"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "date-valid-14",
+      "intent": "bound",
+      "query": "RETURN DATE(\"1990\\\\01\\\\01\")",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "TO_DATE(1990\\01\\01)",
+            "typeId": 34
+          }
+        ],
+        "rows": [
+          [
+            "1990-01-01"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "date-valid-15",
+      "intent": "bound",
+      "query": "RETURN DATE(\"1990-1-1\")",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "TO_DATE(1990-1-1)",
+            "typeId": 34
+          }
+        ],
+        "rows": [
+          [
+            "1990-01-01"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "date-valid-16",
+      "intent": "bound",
+      "query": "RETURN DATE(\"1990-01-1\")",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "TO_DATE(1990-01-1)",
+            "typeId": 34
+          }
+        ],
+        "rows": [
+          [
+            "1990-01-01"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "date-valid-17",
+      "intent": "bound",
+      "query": "RETURN DATE(\"0099-01-01\")",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "TO_DATE(0099-01-01)",
+            "typeId": 34
+          }
+        ],
+        "rows": [
+          [
+            "0099-01-01"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "date-invalid-18",
+      "intent": "conversion-error",
+      "query": "RETURN DATE(\"1990-13-01\")",
+      "span": {
+        "text": "DATE(\"1990-13-01\")",
+        "startOffset": 7
+      },
+      "oracle": {
+        "outcome": "conversion-error",
+        "phase": "prepare",
+        "message": "Conversion exception: Error occurred during parsing date. Given: \"1990-13-01\". Expected format: (YYYY-MM-DD)",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "date-invalid-19",
+      "intent": "conversion-error",
+      "query": "RETURN DATE(\"1990-02-30\")",
+      "span": {
+        "text": "DATE(\"1990-02-30\")",
+        "startOffset": 7
+      },
+      "oracle": {
+        "outcome": "conversion-error",
+        "phase": "prepare",
+        "message": "Conversion exception: Error occurred during parsing date. Given: \"1990-02-30\". Expected format: (YYYY-MM-DD)",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "date-invalid-20",
+      "intent": "conversion-error",
+      "query": "RETURN DATE(\"2001-02-29\")",
+      "span": {
+        "text": "DATE(\"2001-02-29\")",
+        "startOffset": 7
+      },
+      "oracle": {
+        "outcome": "conversion-error",
+        "phase": "prepare",
+        "message": "Conversion exception: Error occurred during parsing date. Given: \"2001-02-29\". Expected format: (YYYY-MM-DD)",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "date-invalid-21",
+      "intent": "conversion-error",
+      "query": "RETURN DATE(\"1900-02-29\")",
+      "span": {
+        "text": "DATE(\"1900-02-29\")",
+        "startOffset": 7
+      },
+      "oracle": {
+        "outcome": "conversion-error",
+        "phase": "prepare",
+        "message": "Conversion exception: Error occurred during parsing date. Given: \"1900-02-29\". Expected format: (YYYY-MM-DD)",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "date-invalid-22",
+      "intent": "conversion-error",
+      "query": "RETURN DATE(\"1990-00-10\")",
+      "span": {
+        "text": "DATE(\"1990-00-10\")",
+        "startOffset": 7
+      },
+      "oracle": {
+        "outcome": "conversion-error",
+        "phase": "prepare",
+        "message": "Conversion exception: Error occurred during parsing date. Given: \"1990-00-10\". Expected format: (YYYY-MM-DD)",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "date-invalid-23",
+      "intent": "conversion-error",
+      "query": "RETURN DATE(\"1990-01-00\")",
+      "span": {
+        "text": "DATE(\"1990-01-00\")",
+        "startOffset": 7
+      },
+      "oracle": {
+        "outcome": "conversion-error",
+        "phase": "prepare",
+        "message": "Conversion exception: Error occurred during parsing date. Given: \"1990-01-00\". Expected format: (YYYY-MM-DD)",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "date-invalid-24",
+      "intent": "conversion-error",
+      "query": "RETURN DATE(\"1990-01-32\")",
+      "span": {
+        "text": "DATE(\"1990-01-32\")",
+        "startOffset": 7
+      },
+      "oracle": {
+        "outcome": "conversion-error",
+        "phase": "prepare",
+        "message": "Conversion exception: Error occurred during parsing date. Given: \"1990-01-32\". Expected format: (YYYY-MM-DD)",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "date-invalid-25",
+      "intent": "conversion-error",
+      "query": "RETURN DATE(\"1990-01\")",
+      "span": {
+        "text": "DATE(\"1990-01\")",
+        "startOffset": 7
+      },
+      "oracle": {
+        "outcome": "conversion-error",
+        "phase": "prepare",
+        "message": "Conversion exception: Error occurred during parsing date. Given: \"1990-01\". Expected format: (YYYY-MM-DD)",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "date-invalid-26",
+      "intent": "conversion-error",
+      "query": "RETURN DATE(\"19900101\")",
+      "span": {
+        "text": "DATE(\"19900101\")",
+        "startOffset": 7
+      },
+      "oracle": {
+        "outcome": "conversion-error",
+        "phase": "prepare",
+        "message": "Conversion exception: Error occurred during parsing date. Given: \"19900101\". Expected format: (YYYY-MM-DD)",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "date-invalid-27",
+      "intent": "conversion-error",
+      "query": "RETURN DATE(\"1990-01-01x\")",
+      "span": {
+        "text": "DATE(\"1990-01-01x\")",
+        "startOffset": 7
+      },
+      "oracle": {
+        "outcome": "conversion-error",
+        "phase": "prepare",
+        "message": "Conversion exception: Error occurred during parsing date. Given: \"1990-01-01x\". Expected format: (YYYY-MM-DD)",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "date-invalid-28",
+      "intent": "conversion-error",
+      "query": "RETURN DATE(\"abc\")",
+      "span": {
+        "text": "DATE(\"abc\")",
+        "startOffset": 7
+      },
+      "oracle": {
+        "outcome": "conversion-error",
+        "phase": "prepare",
+        "message": "Conversion exception: Error occurred during parsing date. Given: \"abc\". Expected format: (YYYY-MM-DD)",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "date-invalid-29",
+      "intent": "conversion-error",
+      "query": "RETURN DATE(\"\")",
+      "span": {
+        "text": "DATE(\"\")",
+        "startOffset": 7
+      },
+      "oracle": {
+        "outcome": "conversion-error",
+        "phase": "prepare",
+        "message": "Conversion exception: Error occurred during parsing date. Given: \"\". Expected format: (YYYY-MM-DD)",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "date-invalid-30",
+      "intent": "conversion-error",
+      "query": "RETURN DATE(\"  \")",
+      "span": {
+        "text": "DATE(\"  \")",
+        "startOffset": 7
+      },
+      "oracle": {
+        "outcome": "conversion-error",
+        "phase": "prepare",
+        "message": "Conversion exception: Error occurred during parsing date. Given: \"  \". Expected format: (YYYY-MM-DD)",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "date-invalid-31",
+      "intent": "conversion-error",
+      "query": "RETURN DATE(\"-1990-01-01\")",
+      "span": {
+        "text": "DATE(\"-1990-01-01\")",
+        "startOffset": 7
+      },
+      "oracle": {
+        "outcome": "conversion-error",
+        "phase": "prepare",
+        "message": "Conversion exception: Error occurred during parsing date. Given: \"-1990-01-01\". Expected format: (YYYY-MM-DD)",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "date-invalid-32",
+      "intent": "conversion-error",
+      "query": "RETURN DATE(\"1990-01/01\")",
+      "span": {
+        "text": "DATE(\"1990-01/01\")",
+        "startOffset": 7
+      },
+      "oracle": {
+        "outcome": "conversion-error",
+        "phase": "prepare",
+        "message": "Conversion exception: Error occurred during parsing date. Given: \"1990-01/01\". Expected format: (YYYY-MM-DD)",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "date-invalid-33",
+      "intent": "conversion-error",
+      "query": "RETURN DATE(\"1990-001-01\")",
+      "span": {
+        "text": "DATE(\"1990-001-01\")",
+        "startOffset": 7
+      },
+      "oracle": {
+        "outcome": "conversion-error",
+        "phase": "prepare",
+        "message": "Conversion exception: Error occurred during parsing date. Given: \"1990-001-01\". Expected format: (YYYY-MM-DD)",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "date-invalid-34",
+      "intent": "conversion-error",
+      "query": "RETURN DATE(\"294248-01-01\")",
+      "span": {
+        "text": "DATE(\"294248-01-01\")",
+        "startOffset": 7
+      },
+      "oracle": {
+        "outcome": "conversion-error",
+        "phase": "prepare",
+        "message": "Conversion exception: Error occurred during parsing date. Given: \"294248-01-01\". Expected format: (YYYY-MM-DD)",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "date-invalid-35",
+      "intent": "conversion-error",
+      "query": "RETURN DATE(\"1990.01.01\")",
+      "span": {
+        "text": "DATE(\"1990.01.01\")",
+        "startOffset": 7
+      },
+      "oracle": {
+        "outcome": "conversion-error",
+        "phase": "prepare",
+        "message": "Conversion exception: Error occurred during parsing date. Given: \"1990.01.01\". Expected format: (YYYY-MM-DD)",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "date-invalid-36",
+      "intent": "conversion-error",
+      "query": "RETURN DATE(\"1990-01-01 10:00\")",
+      "span": {
+        "text": "DATE(\"1990-01-01 10:00\")",
+        "startOffset": 7
+      },
+      "oracle": {
+        "outcome": "conversion-error",
+        "phase": "prepare",
+        "message": "Conversion exception: Error occurred during parsing date. Given: \"1990-01-01 10:00\". Expected format: (YYYY-MM-DD)",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "date-to-date",
+      "intent": "bound",
+      "query": "RETURN TO_DATE(\"2000-02-29\") AS d",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "d",
+            "typeId": 34
+          }
+        ],
+        "rows": [
+          [
+            "2000-02-29"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "date-lowercase",
+      "intent": "bound",
+      "query": "RETURN date(\"1990-01-01\")",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "TO_DATE(1990-01-01)",
+            "typeId": 34
+          }
+        ],
+        "rows": [
+          [
+            "1990-01-01"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "date-null",
+      "intent": "bound",
+      "query": "RETURN DATE(NULL)",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "TO_DATE()",
+            "typeId": 34
+          }
+        ],
+        "rows": [
+          [
+            null
+          ]
+        ]
+      }
+    },
+    {
+      "id": "date-in-where",
+      "intent": "bound",
+      "query": "MATCH (p:Person) WHERE p.birthday > DATE(\"1990-01-01\") RETURN p.ID",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "date-compare-constants",
+      "intent": "bound",
+      "query": "RETURN DATE(\"1990-01-01\") < DATE(\"1990-01-02\")",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "LESS_THAN(TO_DATE(1990-01-01),TO_DATE(1990-01-02))",
+            "typeId": 22
+          }
+        ],
+        "rows": [
+          [
+            "True"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "date-mismatch-arity",
+      "intent": "binder-error",
+      "query": "RETURN DATE(\"1990-01-01\", \"x\")",
+      "span": {
+        "text": "DATE(\"1990-01-01\", \"x\")",
+        "startOffset": 7
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Function DATE did not receive correct arguments:\nActual:   (STRING,STRING)\nExpected: (STRING) -> DATE\n\n",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "date-mismatch-node",
+      "intent": "binder-error",
+      "query": "MATCH (p:Person) RETURN DATE(p)",
+      "span": {
+        "text": "DATE(p)",
+        "startOffset": 24
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Function DATE did not receive correct arguments:\nActual:   (NODE)\nExpected: (STRING) -> DATE\n\n",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "count-int64",
+      "intent": "bound",
+      "query": "MATCH (p:Person) RETURN COUNT(p.ID)",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "COUNT(p.ID)",
+            "typeId": 23
+          }
+        ],
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "count-distinct-int64",
+      "intent": "bound",
+      "query": "MATCH (p:Person) RETURN COUNT(DISTINCT p.ID)",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "COUNT(DISTINCT p.ID)",
+            "typeId": 23
+          }
+        ],
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "count-string",
+      "intent": "bound",
+      "query": "MATCH (p:Person) RETURN COUNT(p.firstName) AS n",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "n",
+            "typeId": 23
+          }
+        ],
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "count-date",
+      "intent": "bound",
+      "query": "MATCH (p:Person) RETURN COUNT(DISTINCT p.birthday)",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "COUNT(DISTINCT p.birthday)",
+            "typeId": 23
+          }
+        ],
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "count-node",
+      "intent": "bound",
+      "query": "MATCH (p:Person) RETURN COUNT(p)",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "COUNT(p._ID)",
+            "typeId": 23
+          }
+        ],
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "count-distinct-node",
+      "intent": "bound",
+      "query": "MATCH (p:Person)-[:knows]->(q:Person) RETURN COUNT(DISTINCT q)",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "COUNT(DISTINCT q._ID)",
+            "typeId": 23
+          }
+        ],
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "count-rel",
+      "intent": "bound",
+      "query": "MATCH (p:Person)-[e:knows]->(q:Person) RETURN COUNT(e)",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "COUNT(e._ID)",
+            "typeId": 23
+          }
+        ],
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "count-star",
+      "intent": "bound",
+      "query": "MATCH (p:Person) RETURN COUNT(*)",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "COUNT_STAR()",
+            "typeId": 23
+          }
+        ],
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "count-star-lowercase",
+      "intent": "bound",
+      "query": "MATCH (p:Person) RETURN count(*) AS c",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "c",
+            "typeId": 23
+          }
+        ],
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "count-two-aggregates",
+      "intent": "bound",
+      "query": "MATCH (p:Person) RETURN COUNT(*), COUNT(p.ID)",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "COUNT_STAR()",
+            "typeId": 23
+          },
+          {
+            "name": "COUNT(p.ID)",
+            "typeId": 23
+          }
+        ],
+        "rows": [
+          [
+            "0",
+            "0"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "count-same-aggregate-twice",
+      "intent": "bound",
+      "query": "MATCH (p:Person) RETURN COUNT(p.ID) AS a, COUNT(p.ID) AS b",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "a",
+            "typeId": 23
+          },
+          {
+            "name": "b",
+            "typeId": 23
+          }
+        ],
+        "rows": [
+          [
+            "0",
+            "0"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "count-literal",
+      "intent": "bound",
+      "query": "MATCH (p:Person) RETURN COUNT(1)",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "COUNT(1)",
+            "typeId": 23
+          }
+        ],
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "count-bool",
+      "intent": "bound",
+      "query": "MATCH (p:Person) RETURN COUNT(p.ID = 1)",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "COUNT(EQUALS(p.ID,1))",
+            "typeId": 23
+          }
+        ],
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "count-mismatch-arity",
+      "intent": "binder-error",
+      "query": "MATCH (p:Person) RETURN COUNT(p.ID, p.ID)",
+      "span": {
+        "text": "COUNT(p.ID, p.ID)",
+        "startOffset": 24
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Function COUNT did not receive correct arguments:\nActual:   (INTERNAL_ID,INTERNAL_ID)\nExpected: DISTINCT (INTERNAL_ID) -> INT64\n          (INTERNAL_ID) -> INT64\n          DISTINCT (BOOL) -> INT64\n          (BOOL) -> INT64\n          DISTINCT (INT64) -> INT64\n          (INT64) -> INT64\n          DISTINCT (INT32) -> INT64\n          (INT32) -> INT64\n          DISTINCT (INT16) -> INT64\n          (INT16) -> INT64\n          DISTINCT (INT8) -> INT64\n          (INT8) -> INT64\n          DISTINCT (UINT64) -> INT64\n          (UINT64) -> INT64\n          DISTINCT (UINT32) -> INT64\n          (UINT32) -> INT64\n          DISTINCT (UINT16) -> INT64\n          (UINT16) -> INT64\n          DISTINCT (UINT8) -> INT64\n          (UINT8) -> INT64\n          DISTINCT (INT128) -> INT64\n          (INT128) -> INT64\n          DISTINCT (UINT128) -> INT64\n          (UINT128) -> INT64\n          DISTINCT (DOUBLE) -> INT64\n          (DOUBLE) -> INT64\n          DISTINCT (STRING) -> INT64\n          (STRING) -> INT64\n          DISTINCT (BLOB) -> INT64\n          (BLOB) -> INT64\n          DISTINCT (UUID) -> INT64\n          (UUID) -> INT64\n          DISTINCT (JSON) -> INT64\n          (JSON) -> INT64\n          DISTINCT (DATE) -> INT64\n          (DATE) -> INT64\n          DISTINCT (TIMESTAMP) -> INT64\n          (TIMESTAMP) -> INT64\n          DISTINCT (TIMESTAMP_NS) -> INT64\n          (TIMESTAMP_NS) -> INT64\n          DISTINCT (TIMESTAMP_MS) -> INT64\n          (TIMESTAMP_MS) -> INT64\n          DISTINCT (TIMESTAMP_SEC) -> INT64\n          (TIMESTAMP_SEC) -> INT64\n          DISTINCT (TIMESTAMP_TZ) -> INT64\n          (TIMESTAMP_TZ) -> INT64\n          DISTINCT (INTERVAL) -> INT64\n          (INTERVAL) -> INT64\n          DISTINCT (LIST) -> INT64\n          (LIST) -> INT64\n          DISTINCT (ARRAY) -> INT64\n          (ARRAY) -> INT64\n          DISTINCT (MAP) -> INT64\n          (MAP) -> INT64\n          DISTINCT (FLOAT) -> INT64\n          (FLOAT) -> INT64\n          DISTINCT (SERIAL) -> INT64\n          (SERIAL) -> INT64\n          DISTINCT (NODE) -> INT64\n          (NODE) -> INT64\n          DISTINCT (REL) -> INT64\n          (REL) -> INT64\n          DISTINCT (RECURSIVE_REL) -> INT64\n          (RECURSIVE_REL) -> INT64\n          DISTINCT (STRUCT) -> INT64\n          (STRUCT) -> INT64\n          DISTINCT (UNION) -> INT64\n          (UNION) -> INT64\n\n",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "sum-int64",
+      "intent": "bound",
+      "query": "MATCH (p:Person) RETURN SUM(p.ID)",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "SUM(p.ID)",
+            "typeId": 31
+          }
+        ],
+        "rows": [
+          [
+            null
+          ]
+        ]
+      }
+    },
+    {
+      "id": "aggregate-result-types",
+      "intent": "bound",
+      "query": "MATCH (p:Person) RETURN SUM(p.ID), AVG(p.ID), MIN(p.birthday), MAX(p.firstName), COUNT(p.ID)",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "SUM(p.ID)",
+            "typeId": 31
+          },
+          {
+            "name": "AVG(p.ID)",
+            "typeId": 32
+          },
+          {
+            "name": "MIN(p.birthday)",
+            "typeId": 34
+          },
+          {
+            "name": "MAX(p.firstName)",
+            "typeId": 50
+          },
+          {
+            "name": "COUNT(p.ID)",
+            "typeId": 23
+          }
+        ],
+        "rows": [
+          [
+            null,
+            null,
+            null,
+            null,
+            "0"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "aggregate-distinct-forms",
+      "intent": "bound",
+      "query": "MATCH (p:Person) RETURN SUM(DISTINCT p.ID), AVG(DISTINCT p.ID), MIN(DISTINCT p.gender), MAX(DISTINCT p.birthday)",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "SUM(DISTINCT p.ID)",
+            "typeId": 31
+          },
+          {
+            "name": "AVG(DISTINCT p.ID)",
+            "typeId": 32
+          },
+          {
+            "name": "MIN(DISTINCT p.gender)",
+            "typeId": 50
+          },
+          {
+            "name": "MAX(DISTINCT p.birthday)",
+            "typeId": 34
+          }
+        ],
+        "rows": [
+          [
+            null,
+            null,
+            null,
+            null
+          ]
+        ]
+      }
+    },
+    {
+      "id": "min-max-bool",
+      "intent": "bound",
+      "query": "MATCH (p:Person) RETURN MIN(p.ID > 1), MAX(p.ID > 1)",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "MIN(GREATER_THAN(p.ID,1))",
+            "typeId": 22
+          },
+          {
+            "name": "MAX(GREATER_THAN(p.ID,1))",
+            "typeId": 22
+          }
+        ],
+        "rows": [
+          [
+            null,
+            null
+          ]
+        ]
+      }
+    },
+    {
+      "id": "sum-mismatch-string",
+      "intent": "binder-error",
+      "query": "MATCH (p:Person) RETURN SUM(p.firstName)",
+      "span": {
+        "text": "SUM(p.firstName)",
+        "startOffset": 24
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Function SUM did not receive correct arguments:\nActual:   (STRING)\nExpected: DISTINCT (INT128) -> INT128\n          (INT128) -> INT128\n          DISTINCT (INT64) -> INT128\n          (INT64) -> INT128\n          DISTINCT (INT32) -> INT128\n          (INT32) -> INT128\n          DISTINCT (INT16) -> INT128\n          (INT16) -> INT128\n          DISTINCT (INT8) -> INT128\n          (INT8) -> INT128\n          DISTINCT (SERIAL) -> INT128\n          (SERIAL) -> INT128\n          DISTINCT (UINT128) -> UINT128\n          (UINT128) -> UINT128\n          DISTINCT (UINT64) -> UINT128\n          (UINT64) -> UINT128\n          DISTINCT (UINT32) -> UINT128\n          (UINT32) -> UINT128\n          DISTINCT (UINT16) -> UINT128\n          (UINT16) -> UINT128\n          DISTINCT (UINT8) -> UINT128\n          (UINT8) -> UINT128\n          DISTINCT (DOUBLE) -> DOUBLE\n          (DOUBLE) -> DOUBLE\n          DISTINCT (FLOAT) -> DOUBLE\n          (FLOAT) -> DOUBLE\n\n",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "min-mismatch-node",
+      "intent": "binder-error",
+      "query": "MATCH (p:Person) RETURN MIN(p)",
+      "span": {
+        "text": "MIN(p)",
+        "startOffset": 24
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Function MIN did not receive correct arguments:\nActual:   (NODE)\nExpected: DISTINCT (BOOL) -> BOOL\n          (BOOL) -> BOOL\n          DISTINCT (INT64) -> INT64\n          (INT64) -> INT64\n          DISTINCT (INT32) -> INT32\n          (INT32) -> INT32\n          DISTINCT (INT16) -> INT16\n          (INT16) -> INT16\n          DISTINCT (INT8) -> INT8\n          (INT8) -> INT8\n          DISTINCT (UINT64) -> UINT64\n          (UINT64) -> UINT64\n          DISTINCT (UINT32) -> UINT32\n          (UINT32) -> UINT32\n          DISTINCT (UINT16) -> UINT16\n          (UINT16) -> UINT16\n          DISTINCT (UINT8) -> UINT8\n          (UINT8) -> UINT8\n          DISTINCT (INT128) -> INT128\n          (INT128) -> INT128\n          DISTINCT (UINT128) -> UINT128\n          (UINT128) -> UINT128\n          DISTINCT (DOUBLE) -> DOUBLE\n          (DOUBLE) -> DOUBLE\n          DISTINCT (FLOAT) -> FLOAT\n          (FLOAT) -> FLOAT\n          DISTINCT (DATE) -> DATE\n          (DATE) -> DATE\n          DISTINCT (TIMESTAMP) -> TIMESTAMP\n          (TIMESTAMP) -> TIMESTAMP\n          DISTINCT (TIMESTAMP_NS) -> TIMESTAMP_NS\n          (TIMESTAMP_NS) -> TIMESTAMP_NS\n          DISTINCT (TIMESTAMP_MS) -> TIMESTAMP_MS\n          (TIMESTAMP_MS) -> TIMESTAMP_MS\n          DISTINCT (TIMESTAMP_SEC) -> TIMESTAMP_SEC\n          (TIMESTAMP_SEC) -> TIMESTAMP_SEC\n          DISTINCT (TIMESTAMP_TZ) -> TIMESTAMP_TZ\n          (TIMESTAMP_TZ) -> TIMESTAMP_TZ\n          DISTINCT (INTERVAL) -> INTERVAL\n          (INTERVAL) -> INTERVAL\n          DISTINCT (BLOB) -> BLOB\n          (BLOB) -> BLOB\n          DISTINCT (UUID) -> UUID\n          (UUID) -> UUID\n          DISTINCT (STRING) -> STRING\n          (STRING) -> STRING\n          DISTINCT (SERIAL) -> SERIAL\n          (SERIAL) -> SERIAL\n\n",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "min-timestamp-unsupported",
+      "intent": "unsupported",
+      "query": "MATCH (p:Person) RETURN MIN(p.creationDate)",
+      "feature": "LBJ-binder-unsupported-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "MIN(p.creationDate)",
+            "typeId": 35
+          }
+        ],
+        "rows": [
+          [
+            null
+          ]
+        ]
+      }
+    },
+    {
+      "id": "group-implicit-key",
+      "intent": "bound",
+      "query": "MATCH (p:Person) RETURN p.firstName, COUNT(*)",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p.firstName",
+            "typeId": 50
+          },
+          {
+            "name": "COUNT_STAR()",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "group-implicit-key-after",
+      "intent": "bound",
+      "query": "MATCH (p:Person) RETURN COUNT(*) AS c, p.firstName AS f",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "c",
+            "typeId": 23
+          },
+          {
+            "name": "f",
+            "typeId": 50
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "group-two-keys",
+      "intent": "bound",
+      "query": "MATCH (p:Person)-[:studyAt]->(o:Organisation) RETURN o.name, p.lastName, COUNT(DISTINCT p.ID) AS n",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "o.name",
+            "typeId": 50
+          },
+          {
+            "name": "p.lastName",
+            "typeId": 50
+          },
+          {
+            "name": "n",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "group-aggregate-in-comparison",
+      "intent": "bound",
+      "query": "MATCH (p:Person) RETURN p.lastName, COUNT(*) > 1 AS many",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p.lastName",
+            "typeId": 50
+          },
+          {
+            "name": "many",
+            "typeId": 22
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "group-distinct-with-aggregate",
+      "intent": "bound",
+      "query": "MATCH (p:Person) RETURN DISTINCT p.lastName, COUNT(*)",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p.lastName",
+            "typeId": 50
+          },
+          {
+            "name": "COUNT_STAR()",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "nested-aggregate",
+      "intent": "binder-error",
+      "query": "MATCH (p:Person) RETURN COUNT(COUNT(p.ID))",
+      "span": {
+        "text": "COUNT(COUNT(p.ID))",
+        "startOffset": 24
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Expression COUNT(COUNT(p.ID)) contains nested aggregation.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "nested-aggregate-distinct",
+      "intent": "binder-error",
+      "query": "MATCH (p:Person) RETURN COUNT(DISTINCT COUNT(*)) AS x",
+      "span": {
+        "text": "COUNT(DISTINCT COUNT(*))",
+        "startOffset": 24
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Expression x contains nested aggregation.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "aggregate-in-where",
+      "intent": "plain-error",
+      "query": "MATCH (p:Person) WHERE COUNT(p.ID) > 0 RETURN p.ID",
+      "span": {
+        "text": "COUNT(p.ID)",
+        "startOffset": 23
+      },
+      "oracle": {
+        "outcome": "plain-error",
+        "phase": "execute",
+        "message": "Cannot evaluate expression with type AGGREGATE_FUNCTION.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "aggregate-star-in-where",
+      "intent": "plain-error",
+      "query": "MATCH (p:Person) WHERE COUNT(*) > 0 RETURN p.ID",
+      "span": {
+        "text": "COUNT(*)",
+        "startOffset": 23
+      },
+      "oracle": {
+        "outcome": "plain-error",
+        "phase": "execute",
+        "message": "Cannot evaluate expression with type AGGREGATE_FUNCTION.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "aggregate-in-inline-map",
+      "intent": "plain-error",
+      "query": "MATCH (p:Person {ID: COUNT(*)}) RETURN p.ID",
+      "span": {
+        "text": "COUNT(*)",
+        "startOffset": 21
+      },
+      "oracle": {
+        "outcome": "plain-error",
+        "phase": "execute",
+        "message": "Cannot evaluate expression with type AGGREGATE_FUNCTION.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "distinct-two-keys",
+      "intent": "bound",
+      "query": "MATCH (p:Person) RETURN DISTINCT p.firstName, p.lastName LIMIT 10",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p.firstName",
+            "typeId": 50
+          },
+          {
+            "name": "p.lastName",
+            "typeId": 50
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "order-alias",
+      "intent": "bound",
+      "query": "MATCH (p:Person) RETURN p.firstName AS f ORDER BY f",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "f",
+            "typeId": 50
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "order-unprojected",
+      "intent": "bound",
+      "query": "MATCH (p:Person) RETURN p.firstName ORDER BY p.lastName DESC, p.ID",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p.firstName",
+            "typeId": 50
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "order-projected-text",
+      "intent": "bound",
+      "query": "MATCH (p:Person) RETURN p.firstName ORDER BY p.firstName",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p.firstName",
+            "typeId": 50
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "order-agg-alias",
+      "intent": "bound",
+      "query": "MATCH (p:Person) RETURN p.lastName AS l, COUNT(*) AS c ORDER BY c DESC, l",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "l",
+            "typeId": 50
+          },
+          {
+            "name": "c",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "order-agg-raw-text",
+      "intent": "bound",
+      "query": "MATCH (p:Person) RETURN p.firstName, COUNT(*) ORDER BY p.firstName, COUNT(*) DESC",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p.firstName",
+            "typeId": 50
+          },
+          {
+            "name": "COUNT_STAR()",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "order-agg-raw-text-case",
+      "intent": "bound",
+      "query": "MATCH (p:Person) RETURN p.firstName, count(*) ORDER BY COUNT(*)",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p.firstName",
+            "typeId": 50
+          },
+          {
+            "name": "COUNT_STAR()",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "order-agg-out-of-scope",
+      "intent": "binder-error",
+      "query": "MATCH (person:Person) RETURN COUNT(*) ORDER BY person.firstName",
+      "span": {
+        "text": "person",
+        "startOffset": 47
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Variable person is not in scope.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "order-agg-alias-shadow",
+      "intent": "bound",
+      "query": "MATCH (p:Person) RETURN p.firstName AS p, COUNT(*) ORDER BY p",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p",
+            "typeId": 50
+          },
+          {
+            "name": "COUNT_STAR()",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "order-distinct-out-of-scope",
+      "intent": "binder-error",
+      "query": "MATCH (person:Person) RETURN DISTINCT person.firstName ORDER BY person.lastName",
+      "span": {
+        "text": "person",
+        "startOffset": 64
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Variable person is not in scope.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "order-distinct-in-scope",
+      "intent": "bound",
+      "query": "MATCH (p:Person) RETURN DISTINCT p.firstName AS f ORDER BY f DESC",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "f",
+            "typeId": 50
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "order-distinct-alias-expression-text",
+      "intent": "bound",
+      "query": "MATCH (a:Organisation) RETURN DISTINCT a.name AS n ORDER BY a.name",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "n",
+            "typeId": 50
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "order-agg-alias-expression-text",
+      "intent": "bound",
+      "query": "MATCH (p:Person) RETURN COUNT(*) AS c ORDER BY COUNT(*)",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "c",
+            "typeId": 23
+          }
+        ],
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "order-agg-new-aggregate",
+      "intent": "binder-error",
+      "query": "MATCH (person:Person) RETURN person.lastName, COUNT(*) ORDER BY COUNT(person.ID)",
+      "span": {
+        "text": "person",
+        "startOffset": 70
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Variable person is not in scope.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "order-unknown-variable",
+      "intent": "binder-error",
+      "query": "MATCH (p:Person) RETURN p.ID ORDER BY q.ID",
+      "span": {
+        "text": "q",
+        "startOffset": 38
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Variable q is not in scope.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "skip-limit",
+      "intent": "bound",
+      "query": "MATCH (p:Person) RETURN p.ID SKIP 5 LIMIT 3",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "limit-zero",
+      "intent": "bound",
+      "query": "MATCH (p:Person) RETURN p.ID LIMIT 0",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "skip-zero",
+      "intent": "bound",
+      "query": "MATCH (p:Person) RETURN p.ID SKIP 0",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "limit-negative",
+      "intent": "runtime-error",
+      "query": "MATCH (p:Person) RETURN p.ID LIMIT -1",
+      "span": {
+        "text": "-1",
+        "startOffset": 35
+      },
+      "oracle": {
+        "outcome": "runtime-error",
+        "phase": "prepare",
+        "message": "Runtime exception: The number of rows to skip/limit must be a non-negative integer.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "skip-negative",
+      "intent": "runtime-error",
+      "query": "MATCH (p:Person) RETURN p.ID SKIP -2",
+      "span": {
+        "text": "-2",
+        "startOffset": 34
+      },
+      "oracle": {
+        "outcome": "runtime-error",
+        "phase": "prepare",
+        "message": "Runtime exception: The number of rows to skip/limit must be a non-negative integer.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "limit-string",
+      "intent": "runtime-error",
+      "query": "MATCH (p:Person) RETURN p.ID LIMIT \"a\"",
+      "span": {
+        "text": "\"a\"",
+        "startOffset": 35
+      },
+      "oracle": {
+        "outcome": "runtime-error",
+        "phase": "prepare",
+        "message": "Runtime exception: The number of rows to skip/limit must be a non-negative integer.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "limit-bool",
+      "intent": "runtime-error",
+      "query": "MATCH (p:Person) RETURN p.ID LIMIT true",
+      "span": {
+        "text": "true",
+        "startOffset": 35
+      },
+      "oracle": {
+        "outcome": "runtime-error",
+        "phase": "prepare",
+        "message": "Runtime exception: The number of rows to skip/limit must be a non-negative integer.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "limit-double",
+      "intent": "runtime-error",
+      "query": "MATCH (p:Person) RETURN p.ID LIMIT 1.5",
+      "span": {
+        "text": "1.5",
+        "startOffset": 35
+      },
+      "oracle": {
+        "outcome": "runtime-error",
+        "phase": "prepare",
+        "message": "Runtime exception: The number of rows to skip/limit must be a non-negative integer.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "limit-property",
+      "intent": "binder-error",
+      "query": "MATCH (p:Person) RETURN p.ID LIMIT p.ID",
+      "span": {
+        "text": "p.ID",
+        "startOffset": 35
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: The number of rows to skip/limit must be a parameter/literal expression.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "limit-folded-constant",
+      "intent": "runtime-error",
+      "query": "MATCH (p:Person) RETURN p.ID LIMIT DATE(\"1970-01-02\") = DATE(\"1970-01-02\")",
+      "span": {
+        "text": "DATE(\"1970-01-02\") = DATE(\"1970-01-02\")",
+        "startOffset": 35
+      },
+      "oracle": {
+        "outcome": "runtime-error",
+        "phase": "prepare",
+        "message": "Runtime exception: The number of rows to skip/limit must be a non-negative integer.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "label-case-insensitive",
+      "intent": "bound",
+      "query": "MATCH (p:person) RETURN p.ID",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "label-unknown",
+      "intent": "binder-error",
+      "query": "MATCH (p:Foo) RETURN p.ID",
+      "span": {
+        "text": "(p:Foo)",
+        "startOffset": 6
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Table Foo does not exist.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "label-rel-as-node",
+      "intent": "binder-error",
+      "query": "MATCH (p:knows) RETURN p.ID",
+      "span": {
+        "text": "(p:knows)",
+        "startOffset": 6
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Cannot bind knows as a node pattern label.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "label-multiple",
+      "intent": "bound",
+      "query": "MATCH (a:Person:Forum) RETURN a.ID",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "a.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "label-multiple-property-partial",
+      "intent": "bound",
+      "query": "MATCH (a:Person:Forum) RETURN a.title, a.firstName",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "a.title",
+            "typeId": 50
+          },
+          {
+            "name": "a.firstName",
+            "typeId": 50
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "label-none",
+      "intent": "bound",
+      "query": "MATCH (n) RETURN COUNT(*)",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "COUNT_STAR()",
+            "typeId": 23
+          }
+        ],
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "label-none-property",
+      "intent": "bound",
+      "query": "MATCH (n) RETURN n.name",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "n.name",
+            "typeId": 50
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "rel-type-unknown",
+      "intent": "binder-error",
+      "query": "MATCH (a:Person)-[:foo]->(b) RETURN a.ID",
+      "span": {
+        "text": "-[:foo]->",
+        "startOffset": 16
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Table foo does not exist.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "rel-type-node-as-rel",
+      "intent": "binder-error",
+      "query": "MATCH (a:Person)-[:Person]->(b) RETURN a.ID",
+      "span": {
+        "text": "-[:Person]->",
+        "startOffset": 16
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Cannot bind Person as a relationship pattern label.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "rel-type-case-insensitive",
+      "intent": "bound",
+      "query": "MATCH (a:Person)-[:KNOWS]->(b:Person) RETURN b.ID",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "b.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "rel-type-union",
+      "intent": "bound",
+      "query": "MATCH (a:Person)-[:knows|:likePost]->(b) RETURN b.ID",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "b.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "rel-type-none",
+      "intent": "bound",
+      "query": "MATCH (a:Person)-[e]->(b) RETURN COUNT(e)",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "COUNT(e._ID)",
+            "typeId": 23
+          }
+        ],
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "rel-direction-left",
+      "intent": "bound",
+      "query": "MATCH (p:Person)<-[:postHasCreator]-(post:Post) RETURN post.ID",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "post.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "rel-undirected",
+      "intent": "bound",
+      "query": "MATCH (a:Person)-[:knows]-(b:Person) RETURN b.ID",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "b.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "rel-undirected-variable",
+      "intent": "bound",
+      "query": "MATCH (a:Person)-[e:knows]-(b:Person) RETURN COUNT(e)",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "COUNT(e._ID)",
+            "typeId": 23
+          }
+        ],
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "rel-property",
+      "intent": "bound",
+      "query": "MATCH (a:Person)-[e:studyAt]->(o:Organisation) RETURN e.classYear",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "e.classYear",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "rel-property-unknown",
+      "intent": "binder-error",
+      "query": "MATCH (a:Person)-[e:studyAt]->(o:Organisation) RETURN e.foo",
+      "span": {
+        "text": "e.foo",
+        "startOffset": 54
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Cannot find property foo for e.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "rel-inline-map",
+      "intent": "bound",
+      "query": "MATCH (a:Person)-[e:studyAt {classYear: 2010}]->(o:Organisation) RETURN a.ID",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "a.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "rel-inline-map-mismatch",
+      "intent": "binder-error",
+      "query": "MATCH (a:Person)-[e:studyAt {classYear: \"x\"}]->(o:Organisation) RETURN a.ID",
+      "span": {
+        "text": "\"x\"",
+        "startOffset": 40
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Expression x has data type STRING but expected INT64. Implicit cast is not supported.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "rel-inline-map-unknown",
+      "intent": "binder-error",
+      "query": "MATCH (a:Person)-[e:studyAt {foo: 1}]->(o:Organisation) RETURN a.ID",
+      "span": {
+        "text": "-[e:studyAt {foo: 1}]->",
+        "startOffset": 16
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Cannot find property foo for e.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "rel-self-loop",
+      "intent": "bound",
+      "query": "MATCH (a:Person)-[:knows]->(a) RETURN a.ID",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "a.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "rel-self-loop-where",
+      "intent": "bound",
+      "query": "MATCH (a:Person)-[:knows]->(a) WHERE a.ID = 1 RETURN COUNT(*)",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "COUNT_STAR()",
+            "typeId": 23
+          }
+        ],
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "variable-unknown",
+      "intent": "binder-error",
+      "query": "MATCH (p:Person) RETURN q.ID",
+      "span": {
+        "text": "q",
+        "startOffset": 24
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Variable q is not in scope.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "variable-case-insensitive",
+      "intent": "bound",
+      "query": "MATCH (p:Person) RETURN P.ID",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "variable-node-projection",
+      "intent": "unsupported",
+      "query": "MATCH (p:Person) RETURN p",
+      "feature": "LBJ-binder-unsupported-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p",
+            "typeId": 10
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "variable-node-group-key",
+      "intent": "unsupported",
+      "query": "MATCH (p:Person) RETURN p, COUNT(*)",
+      "feature": "LBJ-binder-unsupported-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p",
+            "typeId": 10
+          },
+          {
+            "name": "COUNT_STAR()",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "reuse-rel",
+      "intent": "binder-error",
+      "query": "MATCH (a:Person)-[rel:knows]->(b:Person), (b)-[rel:knows]->(c:Person) RETURN a.ID",
+      "span": {
+        "text": "-[rel:knows]->",
+        "startOffset": 45
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Bind relationship rel to relationship with same name is not supported.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "reuse-rel-as-node",
+      "intent": "binder-error",
+      "query": "MATCH (a:Person)-[rel:knows]->(b:Person), (rel) RETURN a.ID",
+      "span": {
+        "text": "(rel)",
+        "startOffset": 42
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Cannot bind rel as node pattern.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "reuse-node-shared",
+      "intent": "bound",
+      "query": "MATCH (a:Person)-[:knows]->(b:Person), (a)-[:studyAt]->(o:Organisation) RETURN a.ID, b.ID, o.ID",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "a.ID",
+            "typeId": 23
+          },
+          {
+            "name": "b.ID",
+            "typeId": 23
+          },
+          {
+            "name": "o.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "reuse-label-none-then-label",
+      "intent": "bound",
+      "query": "MATCH (a), (a:Person) RETURN a.ID",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "a.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "reuse-label-then-none",
+      "intent": "bound",
+      "query": "MATCH (a:Person), (a) RETURN a.ID",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "a.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "reuse-label-none-then-label-property",
+      "intent": "bound",
+      "query": "MATCH (a), (a:Person) RETURN a.title",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "a.title",
+            "typeId": 50
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "reuse-label-same",
+      "intent": "bound",
+      "query": "MATCH (a:Person)-[:knows]->(b:Person), (b:Person)-[:knows]->(c:Person) RETURN c.ID",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "c.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "anonymous-nodes",
+      "intent": "bound",
+      "query": "MATCH (:Person)-[:knows]->(:Person) RETURN COUNT(*)",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "COUNT_STAR()",
+            "typeId": 23
+          }
+        ],
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "anonymous-rel",
+      "intent": "bound",
+      "query": "MATCH (a:Person)-[]->(b:Tag) RETURN a.ID",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "a.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "disconnected-parts",
+      "intent": "bound",
+      "query": "MATCH (a:Person), (b:Forum) RETURN a.ID, b.ID",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "a.ID",
+            "typeId": 23
+          },
+          {
+            "name": "b.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "disconnected-then-connected",
+      "intent": "bound",
+      "query": "MATCH (a:Person), (b:Forum), (b)-[:hasMember]->(a) RETURN a.ID",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "a.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "three-parts-merge",
+      "intent": "bound",
+      "query": "MATCH (a:Person)-[:knows]->(b:Person), (c:Forum)-[:hasMember]->(d:Person), (d)-[:knows]->(a) RETURN a.ID",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "a.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "property-case-insensitive",
+      "intent": "bound",
+      "query": "MATCH (p:Person) RETURN p.firstname, p.LASTNAME",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p.firstName",
+            "typeId": 50
+          },
+          {
+            "name": "p.lastName",
+            "typeId": 50
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "property-unknown",
+      "intent": "binder-error",
+      "query": "MATCH (p:Person) RETURN p.foo",
+      "span": {
+        "text": "p.foo",
+        "startOffset": 24
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Cannot find property foo for p.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "property-reserved-id",
+      "intent": "binder-error",
+      "query": "MATCH (p:Person) RETURN p._ID",
+      "span": {
+        "text": "p._ID",
+        "startOffset": 24
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: _ID is reserved for system usage. External access is not allowed.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "property-reserved-id-lowercase",
+      "intent": "binder-error",
+      "query": "MATCH (p:Person) RETURN p._id",
+      "span": {
+        "text": "p._id",
+        "startOffset": 24
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: _id is reserved for system usage. External access is not allowed.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "property-of-property",
+      "intent": "binder-error",
+      "query": "MATCH (p:Person) RETURN p.ID.x",
+      "span": {
+        "text": "p.ID.x",
+        "startOffset": 24
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: p.ID has data type INT64 but (NODE,REL,STRUCT,ANY) was expected.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "property-timestamp",
+      "intent": "bound",
+      "query": "MATCH (p:Person) RETURN p.creationDate",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p.creationDate",
+            "typeId": 35
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "property-date",
+      "intent": "bound",
+      "query": "MATCH (p:Person) RETURN p.birthday",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p.birthday",
+            "typeId": 34
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "property-duplicate-columns",
+      "intent": "bound",
+      "query": "MATCH (p:Person) RETURN p.ID, p.ID",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p.ID",
+            "typeId": 23
+          },
+          {
+            "name": "p.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "inline-map-int64",
+      "intent": "bound",
+      "query": "MATCH (p:Person {ID: 1}) RETURN p.firstName",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p.firstName",
+            "typeId": 50
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "inline-map-string",
+      "intent": "unsupported",
+      "query": "MATCH (p:Person {firstName: \"Ann\", lastName: \"Lee\"}) RETURN p.ID",
+      "feature": "LBJ-binder-unsupported-patterns",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "inline-map-with-where",
+      "intent": "bound",
+      "query": "MATCH (p:Person {ID: 1})-[:knows]->(q:Person {ID: 2}) WHERE q.firstName = \"x\" RETURN q.ID",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "q.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "inline-map-date-string",
+      "intent": "bound",
+      "query": "MATCH (p:Person {birthday: \"1990-01-01\"}) RETURN p.ID",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "inline-map-date-function",
+      "intent": "bound",
+      "query": "MATCH (p:Person {birthday: DATE(\"1990-01-01\")}) RETURN p.ID",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "inline-map-null",
+      "intent": "bound",
+      "query": "MATCH (p:Person {firstName: NULL}) RETURN p.ID",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "inline-map-unknown",
+      "intent": "binder-error",
+      "query": "MATCH (p:Person {foo: 1}) RETURN p.ID",
+      "span": {
+        "text": "(p:Person {foo: 1})",
+        "startOffset": 6
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Cannot find property foo for p.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "inline-map-anonymous",
+      "intent": "bound",
+      "query": "MATCH (:Person {ID: 1})-[:knows]->(q:Person) RETURN q.ID",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "q.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "inline-map-shared-variable",
+      "intent": "unsupported",
+      "query": "MATCH (p:Person {ID: 1}), (p {firstName: \"A\"}) RETURN p.ID",
+      "feature": "LBJ-binder-unsupported-patterns",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "literal-int64",
+      "intent": "bound",
+      "query": "RETURN 1, -5 AS m, 9223372036854775807",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "1",
+            "typeId": 23
+          },
+          {
+            "name": "m",
+            "typeId": 23
+          },
+          {
+            "name": "9223372036854775807",
+            "typeId": 23
+          }
+        ],
+        "rows": [
+          [
+            "1",
+            "-5",
+            "9223372036854775807"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "literal-string",
+      "intent": "bound",
+      "query": "RETURN \"a\", 'b' AS s",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "a",
+            "typeId": 50
+          },
+          {
+            "name": "s",
+            "typeId": 50
+          }
+        ],
+        "rows": [
+          [
+            "a",
+            "b"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "literal-null",
+      "intent": "bound",
+      "query": "RETURN NULL",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "",
+            "typeId": 50
+          }
+        ],
+        "rows": [
+          [
+            null
+          ]
+        ]
+      }
+    },
+    {
+      "id": "literal-null-aliased",
+      "intent": "bound",
+      "query": "RETURN NULL AS n",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "n",
+            "typeId": 50
+          }
+        ],
+        "rows": [
+          [
+            null
+          ]
+        ]
+      }
+    },
+    {
+      "id": "unicode-constant",
+      "intent": "bound",
+      "query": "MATCH (p:Person) WHERE p.firstName = \"Zoë Ōtsuka 漢字 😀\" RETURN p.ID",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "unicode-contains",
+      "intent": "bound",
+      "query": "MATCH (p:Post) WHERE p.content CONTAINS \"日本\" RETURN p.ID",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "unicode-return",
+      "intent": "bound",
+      "query": "RETURN \"é😀\" AS e",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "e",
+            "typeId": 50
+          }
+        ],
+        "rows": [
+          [
+            "é😀"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "shared-constant",
+      "intent": "bound",
+      "query": "MATCH (p:Person) WHERE p.firstName = \"Ann\" AND p.lastName = \"Ann\" RETURN p.ID",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "function-unknown",
+      "intent": "catalog-error",
+      "query": "MATCH (p:Person) RETURN dummy(p.ID)",
+      "span": {
+        "text": "dummy(p.ID)",
+        "startOffset": 24
+      },
+      "oracle": {
+        "outcome": "catalog-error",
+        "phase": "prepare",
+        "message": "Catalog exception: function DUMMY does not exist.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "function-unknown-lowercase-name",
+      "intent": "catalog-error",
+      "query": "MATCH (p:Person) WHERE foo_bar(p.ID) RETURN p.ID",
+      "span": {
+        "text": "foo_bar(p.ID)",
+        "startOffset": 23
+      },
+      "oracle": {
+        "outcome": "catalog-error",
+        "phase": "prepare",
+        "message": "Catalog exception: function FOO_BAR does not exist.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "function-table-in-expression",
+      "intent": "binder-error",
+      "query": "RETURN show_tables()",
+      "span": {
+        "text": "show_tables()",
+        "startOffset": 7
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: SHOW_TABLES is a TABLE_FUNCTION_ENTRY. Scalar function, aggregate function or macro was expected. ",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "unsupported-or",
+      "intent": "unsupported",
+      "query": "MATCH (p:Person) WHERE p.ID = 1 OR p.ID = 2 RETURN p.ID",
+      "feature": "LBJ-binder-unsupported-expressions",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "unsupported-xor",
+      "intent": "unsupported",
+      "query": "MATCH (p:Person) WHERE p.ID = 1 XOR p.ID = 2 RETURN p.ID",
+      "feature": "LBJ-binder-unsupported-expressions",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "unsupported-not",
+      "intent": "unsupported",
+      "query": "MATCH (p:Person) WHERE NOT p.ID = 1 RETURN p.ID",
+      "feature": "LBJ-binder-unsupported-expressions",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "unsupported-is-null",
+      "intent": "unsupported",
+      "query": "MATCH (p:Person) WHERE p.firstName IS NULL RETURN p.ID",
+      "feature": "LBJ-binder-unsupported-expressions",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "unsupported-starts-with",
+      "intent": "unsupported",
+      "query": "MATCH (p:Person) WHERE p.firstName STARTS WITH \"A\" RETURN p.ID",
+      "feature": "LBJ-binder-unsupported-expressions",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "unsupported-ends-with",
+      "intent": "unsupported",
+      "query": "MATCH (p:Person) WHERE p.firstName ENDS WITH \"A\" RETURN p.ID",
+      "feature": "LBJ-binder-unsupported-expressions",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "unsupported-double-literal",
+      "intent": "unsupported",
+      "query": "MATCH (c:Comment) WHERE c.length > 1.5 RETURN c.ID",
+      "feature": "LBJ-binder-unsupported-literals",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "c.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "int128-literal-beyond-int64",
+      "intent": "bound",
+      "query": "RETURN 9223372036854775808",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "9223372036854775808",
+            "typeId": 31
+          }
+        ],
+        "rows": [
+          [
+            "9223372036854775808"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "int128-literal-minimum",
+      "intent": "bound",
+      "query": "RETURN -170141183460469231731687303715884105728",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "-170141183460469231731687303715884105728",
+            "typeId": 31
+          }
+        ],
+        "rows": [
+          [
+            "-170141183460469231731687303715884105728"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "int128-literal-maximum-alias",
+      "intent": "bound",
+      "query": "RETURN 170141183460469231731687303715884105727 AS big",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "big",
+            "typeId": 31
+          }
+        ],
+        "rows": [
+          [
+            "170141183460469231731687303715884105727"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "unsupported-int128-compare",
+      "intent": "unsupported",
+      "query": "RETURN 9223372036854775808 = 1",
+      "feature": "LBJ-binder-unsupported-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "EQUALS(9223372036854775808,CAST(1, INT128))",
+            "typeId": 22
+          }
+        ],
+        "rows": [
+          [
+            "False"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "unsupported-int128-where",
+      "intent": "unsupported",
+      "query": "MATCH (p:Person) WHERE p.ID < 9223372036854775808 RETURN p.ID",
+      "feature": "LBJ-binder-unsupported-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "unsupported-int128-order-key",
+      "intent": "unsupported",
+      "query": "MATCH (p:Person) RETURN p.ID ORDER BY 9223372036854775808",
+      "feature": "LBJ-binder-unsupported-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "unsupported-int128-distinct",
+      "intent": "unsupported",
+      "query": "RETURN DISTINCT 9223372036854775808 AS big",
+      "feature": "LBJ-binder-unsupported-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "big",
+            "typeId": 31
+          }
+        ],
+        "rows": [
+          [
+            "9223372036854775808"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "unsupported-int128-count",
+      "intent": "unsupported",
+      "query": "RETURN COUNT(9223372036854775808)",
+      "feature": "LBJ-binder-unsupported-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "COUNT(9223372036854775808)",
+            "typeId": 23
+          }
+        ],
+        "rows": [
+          [
+            "1"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "unsupported-int128-group-key",
+      "intent": "unsupported",
+      "query": "MATCH (p:Person) RETURN 9223372036854775808 AS big, COUNT(*)",
+      "feature": "LBJ-binder-unsupported-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "big",
+            "typeId": 31
+          },
+          {
+            "name": "COUNT_STAR()",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "unsupported-uint128-literal",
+      "intent": "unsupported",
+      "query": "RETURN 170141183460469231731687303715884105728",
+      "feature": "LBJ-binder-unsupported-literals",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "170141183460469231731687303715884105728",
+            "typeId": 43
+          }
+        ],
+        "rows": [
+          [
+            "170141183460469231731687303715884105728"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "unsupported-cast-string-to-int64",
+      "intent": "unsupported",
+      "query": "MATCH (p:Person) WHERE p.ID = \"1\" RETURN p.ID",
+      "feature": "LBJ-binder-unsupported-casts",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "unsupported-cast-int64-to-string",
+      "intent": "unsupported",
+      "query": "MATCH (p:Person) WHERE p.firstName = 1 RETURN p.ID",
+      "feature": "LBJ-binder-unsupported-casts",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "unsupported-cast-string-property-to-date",
+      "intent": "unsupported",
+      "query": "MATCH (p:Person) WHERE p.birthday = p.firstName RETURN p.ID",
+      "feature": "LBJ-binder-unsupported-casts",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "unsupported-cast-contains-int64",
+      "intent": "unsupported",
+      "query": "MATCH (p:Person) WHERE p.ID CONTAINS \"1\" RETURN p.ID",
+      "feature": "LBJ-binder-unsupported-casts",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "unsupported-cast-inline-map",
+      "intent": "unsupported",
+      "query": "MATCH (p:Person {ID: \"1\"}) RETURN p.firstName",
+      "feature": "LBJ-binder-unsupported-casts",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p.firstName",
+            "typeId": 50
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "unsupported-date-non-constant",
+      "intent": "unsupported",
+      "query": "MATCH (p:Person) RETURN DATE(p.firstName)",
+      "feature": "LBJ-binder-unsupported-casts",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "TO_DATE(p.firstName)",
+            "typeId": 34
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "unsupported-timestamp-compare",
+      "intent": "unsupported",
+      "query": "MATCH (p:Person) WHERE p.creationDate > p.creationDate RETURN p.ID",
+      "feature": "LBJ-binder-unsupported-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "unsupported-timestamp-string",
+      "intent": "unsupported",
+      "query": "MATCH (p:Person) WHERE p.creationDate > \"2010-01-01\" RETURN p.ID",
+      "feature": "LBJ-binder-unsupported-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "unsupported-timestamp-is-not-null",
+      "intent": "unsupported",
+      "query": "MATCH (p:Person) WHERE p.creationDate IS NOT NULL RETURN p.ID",
+      "feature": "LBJ-binder-unsupported-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "unsupported-timestamp-count",
+      "intent": "unsupported",
+      "query": "MATCH (p:Person) RETURN COUNT(p.creationDate)",
+      "feature": "LBJ-binder-unsupported-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "COUNT(p.creationDate)",
+            "typeId": 23
+          }
+        ],
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "unsupported-builtin-lower",
+      "intent": "unsupported",
+      "query": "MATCH (p:Person) RETURN lower(p.firstName)",
+      "feature": "LBJ-function-unsupported-builtin",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "LOWER(p.firstName)",
+            "typeId": 50
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "unsupported-builtin-collect",
+      "intent": "unsupported",
+      "query": "MATCH (p:Person) RETURN COLLECT(p.ID)",
+      "feature": "LBJ-function-unsupported-builtin",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "COLLECT(p.ID)",
+            "typeId": 52
+          }
+        ],
+        "rows": [
+          [
+            "[]"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "unsupported-builtin-label",
+      "intent": "unsupported",
+      "query": "MATCH (p:Person) RETURN label(p)",
+      "feature": "LBJ-function-unsupported-builtin",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "Person",
+            "typeId": 50
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "prune-unlabelled-endpoints",
+      "intent": "bound",
+      "query": "MATCH (a)-[:knows]->(b) RETURN COUNT(*)",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "COUNT_STAR()",
+            "typeId": 23
+          }
+        ],
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "prune-to-empty",
+      "intent": "bound",
+      "query": "MATCH (a:Forum)-[:knows]->(b) RETURN a.ID",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "a.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "prune-rel-entries",
+      "intent": "bound",
+      "query": "MATCH (a)-[e]->(b:Tag) RETURN COUNT(e)",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "COUNT(e._ID)",
+            "typeId": 23
+          }
+        ],
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "prune-undirected",
+      "intent": "bound",
+      "query": "MATCH (a)-[:hasModerator]-(b) RETURN COUNT(*)",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "COUNT_STAR()",
+            "typeId": 23
+          }
+        ],
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "match-two-clauses",
+      "intent": "bound",
+      "query": "MATCH (a:Person) MATCH (a)-[:knows]->(b:Person) RETURN a.ID, b.ID",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "a.ID",
+            "typeId": 23
+          },
+          {
+            "name": "b.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "match-two-clauses-where",
+      "intent": "bound",
+      "query": "MATCH (a:Person) WHERE a.ID = 1 MATCH (a)-[:knows]->(b:Person {ID: 2}) WHERE b.firstName = \"x\" RETURN b.ID",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "b.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "match-two-clauses-disconnected",
+      "intent": "bound",
+      "query": "MATCH (a:Person) MATCH (b:Forum) RETURN a.ID, b.ID",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "a.ID",
+            "typeId": 23
+          },
+          {
+            "name": "b.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "order-null-literal",
+      "intent": "bound",
+      "query": "MATCH (p:Person) RETURN p.ID ORDER BY NULL",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "fold-string-order",
+      "intent": "bound",
+      "query": "RETURN \"a\" < \"b\" AS a, \"abc\" < \"abd\" AS b, \"ab\" < \"abc\" AS c, \"é\" > \"z\" AS d, \"\" = \"\" AS e, \"B\" >= \"a\" AS f",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "a",
+            "typeId": 22
+          },
+          {
+            "name": "b",
+            "typeId": 22
+          },
+          {
+            "name": "c",
+            "typeId": 22
+          },
+          {
+            "name": "d",
+            "typeId": 22
+          },
+          {
+            "name": "e",
+            "typeId": 22
+          },
+          {
+            "name": "f",
+            "typeId": 22
+          }
+        ],
+        "rows": [
+          [
+            "True",
+            "True",
+            "True",
+            "True",
+            "True",
+            "False"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "fold-and-truth-table",
+      "intent": "bound",
+      "query": "RETURN true AND true AS tt, true AND false AS tf, false AND false AS ff, NULL AND false AS nf, NULL AND true AS nt, NULL AND NULL AS nn, false AND NULL AS fn",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "tt",
+            "typeId": 22
+          },
+          {
+            "name": "tf",
+            "typeId": 22
+          },
+          {
+            "name": "ff",
+            "typeId": 22
+          },
+          {
+            "name": "nf",
+            "typeId": 22
+          },
+          {
+            "name": "nt",
+            "typeId": 22
+          },
+          {
+            "name": "nn",
+            "typeId": 22
+          },
+          {
+            "name": "fn",
+            "typeId": 22
+          }
+        ],
+        "rows": [
+          [
+            "True",
+            "False",
+            "False",
+            "False",
+            null,
+            null,
+            "False"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "fold-bool-order",
+      "intent": "bound",
+      "query": "RETURN true > false AS a, false < true AS b, true = true AS c, false >= true AS d",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "a",
+            "typeId": 22
+          },
+          {
+            "name": "b",
+            "typeId": 22
+          },
+          {
+            "name": "c",
+            "typeId": 22
+          },
+          {
+            "name": "d",
+            "typeId": 22
+          }
+        ],
+        "rows": [
+          [
+            "True",
+            "True",
+            "True",
+            "False"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "fold-contains-empty",
+      "intent": "bound",
+      "query": "RETURN \"abc\" CONTAINS \"\" AS a, \"\" CONTAINS \"\" AS b, \"aé\" CONTAINS \"é\" AS c",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "a",
+            "typeId": 22
+          },
+          {
+            "name": "b",
+            "typeId": 22
+          },
+          {
+            "name": "c",
+            "typeId": 22
+          }
+        ],
+        "rows": [
+          [
+            "False",
+            "False",
+            "True"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "fold-comparison-null",
+      "intent": "bound",
+      "query": "RETURN 1 = NULL AS a, NULL < \"x\" AS b, DATE(\"1990-01-01\") <> NULL AS c",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "a",
+            "typeId": 22
+          },
+          {
+            "name": "b",
+            "typeId": 22
+          },
+          {
+            "name": "c",
+            "typeId": 22
+          }
+        ],
+        "rows": [
+          [
+            null,
+            null,
+            null
+          ]
+        ]
+      }
+    },
+    {
+      "id": "fold-is-not-null",
+      "intent": "bound",
+      "query": "RETURN DATE(NULL) IS NOT NULL AS a, \"\" IS NOT NULL AS b",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "a",
+            "typeId": 22
+          },
+          {
+            "name": "b",
+            "typeId": 22
+          }
+        ],
+        "rows": [
+          [
+            "False",
+            "True"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "fold-int64-order",
+      "intent": "bound",
+      "query": "RETURN -5 < 3 AS a, 9223372036854775807 > -9223372036854775808 AS b, 7 <= 7 AS c",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "a",
+            "typeId": 22
+          },
+          {
+            "name": "b",
+            "typeId": 22
+          },
+          {
+            "name": "c",
+            "typeId": 22
+          }
+        ],
+        "rows": [
+          [
+            "True",
+            "True",
+            "True"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "reuse-node-as-rel",
+      "intent": "binder-error",
+      "query": "MATCH (a:Person)-[a:knows]->(b:Person) RETURN b.ID",
+      "span": {
+        "text": "-[a:knows]->",
+        "startOffset": 16
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: a has data type NODE but REL was expected.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "cmp-mismatch-node-int64",
+      "intent": "binder-error",
+      "query": "MATCH (a:Person) WHERE a = 1 RETURN a.ID",
+      "span": {
+        "text": "a = 1",
+        "startOffset": 23
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Type Mismatch: Cannot compare types NODE and INT64",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "cmp-rel-node-internal-id",
+      "intent": "bound",
+      "query": "MATCH (a:Person)-[e:knows]->(b) WHERE e = a RETURN b.ID",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "b.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "order-by-node",
+      "intent": "binder-error",
+      "query": "MATCH (person:Person) RETURN person.ID ORDER BY person",
+      "span": {
+        "text": "person",
+        "startOffset": 48
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Cannot order by person. Order by NODE is not supported.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "order-by-rel",
+      "intent": "binder-error",
+      "query": "MATCH (a:Person)-[rel:knows]->(b) RETURN b.ID ORDER BY rel",
+      "span": {
+        "text": "rel",
+        "startOffset": 55
+      },
+      "oracle": {
+        "outcome": "binder-error",
+        "phase": "prepare",
+        "message": "Binder exception: Cannot order by rel. Order by REL is not supported.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "order-by-aggregate-without-aggregation",
+      "intent": "plain-error",
+      "query": "MATCH (p:Person) RETURN p.ID ORDER BY COUNT(*)",
+      "span": {
+        "text": "COUNT(*)",
+        "startOffset": 38
+      },
+      "oracle": {
+        "outcome": "plain-error",
+        "phase": "execute",
+        "message": "Cannot evaluate expression with type AGGREGATE_FUNCTION.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "label-attached-database",
+      "intent": "runtime-error",
+      "query": "MATCH (a:db.Person) RETURN a.ID",
+      "span": {
+        "text": "(a:db.Person)",
+        "startOffset": 6
+      },
+      "oracle": {
+        "outcome": "runtime-error",
+        "phase": "prepare",
+        "message": "Runtime exception: No database named db.",
+        "columns": null,
+        "rows": null
+      }
+    },
+    {
+      "id": "inline-map-two-patterns",
+      "intent": "bound",
+      "query": "MATCH (a:Person)-[:knows]->(b:Person), (c:Person {ID: 1})-[:knows]->(a) RETURN COUNT(*)",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "COUNT_STAR()",
+            "typeId": 23
+          }
+        ],
+        "rows": [
+          [
+            "0"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "unsupported-builtin-rowid",
+      "intent": "unsupported",
+      "query": "MATCH (a:Person) RETURN a.rowid",
+      "feature": "LBJ-function-unsupported-builtin",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "a.rowid",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "unsupported-timestamp-group-key",
+      "intent": "unsupported",
+      "query": "MATCH (p:Person) RETURN p.creationDate, COUNT(*)",
+      "feature": "LBJ-binder-unsupported-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p.creationDate",
+            "typeId": 35
+          },
+          {
+            "name": "COUNT_STAR()",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "unsupported-timestamp-distinct",
+      "intent": "unsupported",
+      "query": "MATCH (p:Person) RETURN DISTINCT p.creationDate",
+      "feature": "LBJ-binder-unsupported-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p.creationDate",
+            "typeId": 35
+          }
+        ],
+        "rows": []
+      }
+    },
+    {
+      "id": "unsupported-timestamp-order",
+      "intent": "unsupported",
+      "query": "MATCH (p:Person) RETURN p.ID ORDER BY p.creationDate",
+      "feature": "LBJ-binder-unsupported-types",
+      "oracle": {
+        "outcome": "bound",
+        "phase": null,
+        "message": null,
+        "columns": [
+          {
+            "name": "p.ID",
+            "typeId": 23
+          }
+        ],
+        "rows": []
+      }
+    }
+  ]
+}

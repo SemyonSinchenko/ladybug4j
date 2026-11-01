@@ -10,7 +10,7 @@ import java.util.Map;
 
 /**
  * Test-side loader and validator for {@code wal-ledger.json}: every entry must cite its pinned
- * v0.21.1 source, its establishing fixtures and tests, and - for observed-byte claims - the exact
+ * v0.22.1 source, its establishing fixtures and tests, and - for observed-byte claims - the exact
  * bytes of a corpus fixture. Validation fails on any missing reference so the ledger cannot
  * silently lose its evidence.
  */
@@ -65,8 +65,8 @@ final class WalLedger {
           throw new AssertionError("entry " + id + ": source reference misses " + key);
         }
       }
-      if (!"v0.21.1".equals(source.get("tag"))) {
-        throw new AssertionError("entry " + id + ": source is not pinned to v0.21.1");
+      if (!"v0.22.1".equals(source.get("tag"))) {
+        throw new AssertionError("entry " + id + ": source is not pinned to v0.22.1");
       }
       requireText(entry, "layout");
       List<String> fixtures = strings(entry.get("fixtures"));

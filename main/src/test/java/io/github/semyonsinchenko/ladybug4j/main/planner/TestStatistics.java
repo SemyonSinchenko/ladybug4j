@@ -55,7 +55,12 @@ final class TestStatistics {
       nodes.put(
           table.oid().value(),
           new NodeTableStatistics(
-              table.oid().value(), rows.size(), distinct, primaryKey, StatisticsSource.NATIVE));
+              table.oid().value(),
+              rows.size(),
+              distinct,
+              Map.of(),
+              primaryKey,
+              StatisticsSource.NATIVE));
     }
     Map<Long, RelGroupStatistics> groups = new TreeMap<>();
     for (CatalogEntry group : graph.catalog.relGroups()) {

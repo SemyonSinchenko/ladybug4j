@@ -16,7 +16,7 @@ import java.util.List;
 import java.util.OptionalLong;
 
 /**
- * Ladybug4j step after native {@code TopKOptimizer} (design D6; native {@code v0.21.1} has no
+ * Ladybug4j step after native {@code TopKOptimizer} (design D6; native {@code v0.22.1} has no
  * existence rewrite): a keyless {@code COUNT} or {@code COUNT(DISTINCT)} consumed only as {@code >
  * 0} (the planner's existence candidate) reads {@code LIMIT 1 -> MULTIPLICITY_REDUCER -> input}.
  * When the counted expression is {@code *} or non-null on every row, a count over at most one row

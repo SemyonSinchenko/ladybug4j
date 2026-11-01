@@ -3,8 +3,8 @@
 
 Stdlib-only. The logical planner has no oracle corpus: native plan choice depends on statistics
 and on `unordered_map` iteration order, so plan text is pinned by reviewed Java goldens instead.
-This manifest records the v0.21.1 source lines the planner port relies on. `generate` re-reads
-each line with `git show v0.21.1:<path>` from the ladybug/ checkout; `--check` only verifies that
+This manifest records the v0.22.1 source lines the planner port relies on. `generate` re-reads
+each line with `git show v0.22.1:<path>` from the ladybug/ checkout; `--check` only verifies that
 the committed manifest matches the facts cited here, so it runs without the checkout.
 
 Usage:
@@ -20,12 +20,12 @@ import sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
-MANIFEST = REPO / "fixtures/native-v47/planner/planner-fixture-manifest.json"
+MANIFEST = REPO / "fixtures/native-v49/planner/planner-fixture-manifest.json"
 SCHEMA = "ladybug4j.planner-fixture-manifest/1"
 NATIVE_TARGET = {
-    "tag": "v0.21.1",
-    "commit": "17a70e51c31b50d30231da32154d9ff4bef0d95f",
-    "storageVersion": 47,
+    "tag": "v0.22.1",
+    "commit": "9e29cf5ef6b793a6d5684c57aa0d5330fd9dc928",
+    "storageVersion": 49,
 }
 
 OPERATOR_H = "src/include/planner/operator/logical_operator.h"
@@ -46,8 +46,10 @@ APPEND_JOIN = "src/planner/plan/append_join.cpp"
 
 # (fact, path, text[, occurrence]); the 1-based occurrence picks among repeated lines.
 NATIVE_FACTS = [
-    ("operator type enumeration (implicit ordinals 0..61)", OPERATOR_H,
+    ("operator type enumeration (implicit ordinals 0..62)", OPERATOR_H,
      "enum class LogicalOperatorType : uint8_t {"),
+    ("GROUPED_REACHABLE_COUNT follows FLATTEN and shifts every later ordinal", OPERATOR_H,
+     "GROUPED_REACHABLE_COUNT,"),
     ("last operator type ordinal", OPERATOR_H, "UNWIND_DEDUPLICATE,"),
     ("DELETE prints as DELETE_NODE", OPERATOR_CPP, 'return "DELETE_NODE";'),
     ("EXTENSION prints as LOAD", OPERATOR_CPP, 'return "LOAD";'),
@@ -57,6 +59,8 @@ NATIVE_FACTS = [
      'result += "\\n" + padding + "CHILD:\\n" + child->toString(depth + 1);'),
     ("encodeJoin hash join form", "src/planner/operator/logical_plan_util.cpp",
      'encodeString += "HJ(" + logicalHashJoin.getExpressionsForPrinting() + ")";'),
+    ("encodeJoin primary-key lookup join form", "src/planner/operator/logical_plan_util.cpp",
+     'encodeString += "LKP(" + lookup.getExpressionsForPrinting() + ")";'),
     ("encodeJoin extend form uses the neighbour rendering",
      "src/planner/operator/logical_plan_util.cpp",
      'encodeString += "E(" + logicalExtend.getNbrNode()->toString() + ")";'),
@@ -119,6 +123,8 @@ NATIVE_FACTS = [
      "appendScanNodeTable(boundNode->getInternalID(), boundNode->getTableIDs(), {}, plan,", 2),
     ("undirected rel extends in BOTH directions", JOIN_ORDER,
      "if (relExpression.getDirectionType() == binder::RelDirectionType::BOTH) {"),
+    ("WCOJ candidates treat endpoints of selected rels as connected", JOIN_ORDER,
+     "const auto connectedNodes = subgraph.getNodesSelectorWithRelEndpoints();"),
     ("closing rels are left to the inner join", JOIN_ORDER,
      "// Closing rel should be handled with inner join."),
     ("WCOJ skipped when the intersect node is in the probe scope", JOIN_ORDER,
@@ -132,6 +138,12 @@ NATIVE_FACTS = [
      "if (tryPlanINLJoin(rightSubgraph, nbrSubgraph, joinNodes)) {"),
     ("implicit joins are pruned", JOIN_ORDER,
      "if (needPruneImplicitJoins(nbrSubgraph, rightSubgraph, joinNodes.size())) {"),
+    ("a single-join-node hash join also offers primary-key lookup joins", JOIN_ORDER,
+     "tryPlanLookupJoin(subgraph, leftPlan, rightPlan, joinNodes[0], predicates,"),
+    ("lookup-join outer side cardinality limit", "src/include/common/constants.h",
+     "static constexpr uint64_t LOOKUP_JOIN_MAX_OUTER_CARDINALITY = 1024;"),
+    ("lookup-join outer side extend-depth limit", "src/include/common/constants.h",
+     "static constexpr uint32_t LOOKUP_JOIN_MAX_OUTER_EXTEND_DEPTH = 2;"),
     ("hash join is tried flipped only across levels", JOIN_ORDER,
      "planInnerHashJoin(rightSubgraph, nbrSubgraph, joinNodes, leftLevel != rightLevel);"),
     ("best plan is the first with strictly lower cost", JOIN_ORDER,
@@ -163,14 +175,18 @@ NATIVE_FACTS = [
     ("primary-key index scans are introduced by the optimizer",
      "src/optimizer/filter_push_down_optimizer.cpp", "LogicalScanNodeTableType::PRIMARY_KEY_SCAN", 1),
     # Stage 14: plan shapes the optimizer and physical mapper need.
-    ("optimizer strips factorization first", OPTIMIZER, "removeFactorizationRewriter.rewrite(plan);"),
+    ("optimizer strips factorization first", OPTIMIZER, "removeFactorizationRewriter.rewrite(plan);", 1),
     ("filter push-down runs on the flatten-free plan", OPTIMIZER,
      "filterPushDownOptimizer.rewrite(plan);"),
     ("hash-join SIP runs after the join-manipulating passes", OPTIMIZER,
      "hashJoinSIPOptimizer.rewrite(plan);"),
     ("top-k folds limits after SIP", OPTIMIZER, "topKOptimizer.rewrite(plan);"),
-    ("factorization is re-inserted after the rewrite passes", OPTIMIZER,
-     "factorizationRewriter.rewrite(plan);"),
+    ("distinct removal runs on the unfactorized plan", OPTIMIZER,
+     "removeUnnecessaryDistinctOptimizer.rewrite(plan);"),
+    ("factorization is re-inserted after distinct removal", OPTIMIZER,
+     "factorizationRewriter.rewrite(plan);", 1),
+    ("order-by removal runs after factorization", OPTIMIZER,
+     "removeUnnecessaryOrderByOptimizer.rewrite(plan);"),
     ("semi-mask position values", SIP_H, "enum class SemiMaskPosition : uint8_t {"),
     ("last semi-mask position", SIP_H, "PROHIBIT = 4,"),
     ("SIP dependency values", SIP_H, "enum class SIPDependency : uint8_t {"),
@@ -179,9 +195,9 @@ NATIVE_FACTS = [
     ("last SIP direction", SIP_H, "FORCE_BUILD_TO_PROBE = 3,"),
     ("SIP info defaults to NONE", SIP_H, "SemiMaskPosition position = SemiMaskPosition::NONE;"),
     ("build-to-probe SIP masks the build side", SIP_OPTIMIZER,
-     "sipInfo.position = SemiMaskPosition::ON_BUILD;"),
+     "sipInfo.position = SemiMaskPosition::ON_BUILD;", 1),
     ("build-to-probe SIP dependency", SIP_OPTIMIZER,
-     "sipInfo.dependency = SIPDependency::BUILD_DEPENDS_ON_PROBE;"),
+     "sipInfo.dependency = SIPDependency::BUILD_DEPENDS_ON_PROBE;", 1),
     ("probe-to-build SIP masks the probe side", SIP_OPTIMIZER,
      "sipInfo.position = SemiMaskPosition::ON_PROBE;", 1),
     ("probe-to-build SIP accumulates the probe child", SIP_OPTIMIZER,
@@ -192,8 +208,10 @@ NATIVE_FACTS = [
      "intersect.setChild(0, appendAccumulate(probeRoot));"),
     ("planner prohibits probe-to-build SIP on a hash join with a large probe", APPEND_JOIN,
      "hashJoin->getSIPInfoUnsafe().position = SemiMaskPosition::PROHIBIT_PROBE_TO_BUILD;"),
-    ("planner prohibits SIP on an intersect with a large probe", APPEND_JOIN,
-     "intersect->getSIPInfoUnsafe().position = SemiMaskPosition::PROHIBIT;"),
+    ("planner prohibits probe-to-build SIP on an intersect with a large probe", APPEND_JOIN,
+     "intersect->getSIPInfoUnsafe().position = SemiMaskPosition::PROHIBIT_PROBE_TO_BUILD;"),
+    ("over-ratio intersects get build-to-probe masks on probe-side scans", SIP_OPTIMIZER,
+     "applyIntersectBuildToProbeSIP(plan->getLastOperator().get(), maskedScans);"),
     ("maskers chain per target kind", SIP_OPTIMIZER,
      "// Chain one masker per target kind; each masker passes its input through, so a"),
     ("scan-node mask targets", SIP_OPTIMIZER,

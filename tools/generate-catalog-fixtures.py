@@ -1,20 +1,20 @@
 #!/usr/bin/env python3
 """Generate the stage-06 catalog/metadata fixtures and their compatibility manifest.
 
-Stdlib-only. The databases are created by the released Ladybug v0.21.1 CLI oracle
-recorded in .build-cache/oracle-v0.21.1/oracle-identity.json; the generator asserts
+Stdlib-only. The databases are created by the released Ladybug v0.22.1 CLI oracle
+recorded in .build-cache/oracle-v0.22.1/oracle-identity.json; the generator asserts
 the oracle version, builds three small benchmark-schema databases (full schema,
-schema-only, schema+explicit index) and one parameterized-type declaration database
-(typed-decl-db), extracts the catalog and metadata page ranges
+schema-only, schema+explicit index), one parameterized-type declaration database
+(typed-decl-db), and one LIST-partitioned database (partition-list-db), extracts the catalog and metadata page ranges
 named by the page-zero header, captures native `CALL show_tables()` /
 `CALL table_info()` output, derives negative fixtures by byte mutation, and records
-everything in fixtures/native-v47/catalog/catalog-manifest.json.
+everything in fixtures/native-v49/catalog/catalog-manifest.json.
 
 The catalog/metadata decoder below is embedded from
 tools/catalog-reference-decoder.py (verified
-against oracle v0.21.1) and mirrors it. Both decoders read a null chunk exactly
+against oracle v0.22.1) and mirrors it. Both decoders read a null chunk exactly
 as NullChunkData::serialize writes it: ONLY its ColumnChunkMetadata
-(src/storage/table/column_chunk_data.cpp:808 at tag v0.21.1), not a full
+(src/storage/table/column_chunk_data.cpp:808 at tag v0.22.1), not a full
 ColumnChunkData.
 
 Usage:
@@ -39,17 +39,17 @@ from datetime import date
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
-ORACLE_DIR = REPO / ".build-cache/oracle-v0.21.1"
+ORACLE_DIR = REPO / ".build-cache/oracle-v0.22.1"
 IDENTITY = ORACLE_DIR / "oracle-identity.json"
-FIXTURE_ROOT = REPO / "fixtures/native-v47/catalog"
+FIXTURE_ROOT = REPO / "fixtures/native-v49/catalog"
 MANIFEST = FIXTURE_ROOT / "catalog-manifest.json"
 
 PAGE_SIZE = 4096
 MAGIC = b"LBUG"
-STORAGE_VERSION = 47
-TARGET_TAG = "v0.21.1"
-TARGET_COMMIT = "17a70e51c31b50d30231da32154d9ff4bef0d95f"
-ORACLE_VERSION = "Lbug 0.21.1"
+STORAGE_VERSION = 49
+TARGET_TAG = "v0.22.1"
+TARGET_COMMIT = "9e29cf5ef6b793a6d5684c57aa0d5330fd9dc928"
+ORACLE_VERSION = "Lbug 0.22.1"
 INTERNAL_CATALOG_SET_START_OID = 2 ** 63
 
 SET_ORDER = ["tables", "sequences", "functions", "types", "indexes", "macros",
@@ -92,9 +92,13 @@ class R:
     def i64(self):
         v = struct.unpack_from("<q", self.b, self.p)[0]; self.p += 8; return v
     def s(self):
+        return self.sbytes().decode("utf-8")
+    def sbytes(self):
+        # std::string as u64 length + raw bytes; LIST partition keys are opaque binary.
         n = self.u64()
-        v = self.b[self.p:self.p+n]; self.p += n
-        return v.decode("utf-8")
+        assert self.p + n <= len(self.b), f"string length {n} at {self.p-8} leaves the buffer"
+        v = bytes(self.b[self.p:self.p+n]); self.p += n
+        return v
     def raw(self, n):
         v = self.b[self.p:self.p+n]; self.p += n; return v
 
@@ -204,6 +208,17 @@ def prop_coll(r):
     return (nc, npd, defs, cols)
 
 
+# common::StorageFormat at v0.22.1 (src/include/common/enums/storage_format.h:9).
+STORAGE_FORMATS = {0: "NONE", 1: "ICEBUG_DISK", 2: "LANCE"}
+
+
+def storage_format(r):
+    code = r.u8()
+    assert code in STORAGE_FORMATS, \
+        f"storage format code {code} at {r.p-1} is not a v0.22.1 StorageFormat"
+    return code
+
+
 def entry(r):
     tag = r.u8(); name = r.s(); oid = r.u64(); hp = r.boolean()
     payload = {}
@@ -216,16 +231,18 @@ def entry(r):
             payload["sortedBy"] = [(r.s(), r.boolean()) for _ in range(ns)]
             payload["csr"] = r.boolean(); payload["csrEpoch"] = r.u64()
             payload["storage"] = r.s()
-            payload["storageFormat"] = r.u8()
+            payload["storageFormat"] = storage_format(r)
             part = r.boolean()
             if part:
                 mth = r.u8(); cn = r.s(); cid = r.u32(); nparts = r.u64()
                 kids = [r.u64() for _ in range(r.u64())]
-                lkeys = [(r.s(), r.u64()) for _ in range(r.u64())]
+                lkeys = [(r.sbytes(), r.u64()) for _ in range(r.u64())]
                 payload["partition"] = (mth, cn, cid, nparts, kids, lkeys)
             pchild = r.boolean()
             if pchild:
-                payload["partitionChild"] = (r.u64(), r.u64())
+                # v49: parentTableID, partitionIndex, then the child's copy of its parent's
+                # encoded LIST key (node_table_catalog_entry.cpp:105-114 at v0.22.1).
+                payload["partitionChild"] = (r.u64(), r.u64(), r.sbytes())
         else:
             sm = r.u8(); dm = r.u8(); sd = r.u8(); st = r.s()
             has_scan = r.boolean()
@@ -233,7 +250,7 @@ def entry(r):
             for _ in range(r.u64()):
                 s = r.u64(); d = r.u64(); o = r.u64(); sm2 = r.u8(); dm2 = r.u8()
                 infos.append((s, d, o, sm2, dm2))
-            payload["rel"] = (sm, dm, sd, st, has_scan, infos, r.u8(), r.boolean(), r.u64())
+            payload["rel"] = (sm, dm, sd, st, has_scan, infos, storage_format(r), r.boolean(), r.u64())
     elif tag == 10:
         expr = parsed_expr(r)
         pos = [r.s() for _ in range(r.u64())]
@@ -355,15 +372,25 @@ def node_group(r):
     return (idx, encc, fmt, body)
 
 
+def column_stats(r):
+    """ColumnStats at v0.22.1 (src/include/storage/stats/column_stats.h:46-90): bool hasHll
+    [u8[64] registers], then bool hasMinMax [f64 min, f64 max]. Returns (hll, range) where
+    range is (minBytes, maxBytes), the raw little-endian IEEE doubles."""
+    hll = r.raw(64) if r.boolean() else None
+    rng = None
+    flag_off = r.p
+    if r.boolean():
+        lo = bytes(r.raw(8)); hi = bytes(r.raw(8))
+        if struct.unpack("<d", lo)[0] > struct.unpack("<d", hi)[0]:
+            raise AssertionError(f"inverted column range (min > max) at {flag_off + 1}")
+        rng = (lo, hi)
+    return (hll, rng)
+
+
 def table_stats(r):
     card = r.u64()
     n = r.u64()
-    cols = []
-    for _ in range(n):
-        if r.boolean():
-            cols.append(r.raw(64))
-        else:
-            cols.append(None)
+    cols = [column_stats(r) for _ in range(n)]
     return (card, cols)
 
 
@@ -484,7 +511,9 @@ def walk_tables_set(data, num_pages):
             r.s()  # primary key name
             for _ in range(r.u64()):
                 r.s(); r.boolean()
-            r.boolean(); r.u64(); r.s(); r.u8()
+            r.boolean(); r.u64(); r.s()
+            rec["storageFormatOffset"] = r.p
+            storage_format(r)
             if r.boolean():
                 raise AssertionError("partitioned node table not expected in bench schema")
             if r.boolean():
@@ -496,7 +525,7 @@ def walk_tables_set(data, num_pages):
                 raise AssertionError("scan function not expected in bench schema")
             for _ in range(r.u64()):
                 r.u64(); r.u64(); r.u64(); r.u8(); r.u8()
-            r.u8(); r.boolean(); r.u64()
+            storage_format(r); r.boolean(); r.u64()
         entries.append(rec)
     consumed = r.p
     rest = {}
@@ -551,6 +580,41 @@ def walk_metadata_rel_infos(data, num_pages):
     return {"relGroups": rels, "pageManager": pm, "consumed": consumed}
 
 
+def walk_metadata_column_stats(data, num_pages):
+    """Decode the metadata section recording, per node table and column, the bin-relative
+    offsets of the ColumnStats hasMinMax byte and of its min/max doubles."""
+    r = R(data, 0)
+    out = {}
+    for _ in range(r.u64()):
+        tid = r.u64()
+        for _ in range(r.u64()):
+            node_group(r)
+        r.u64()  # cardinality
+        cols = []
+        for column in range(r.u64()):
+            if r.boolean():
+                r.raw(64)
+            flag_off = r.p
+            has_range = r.boolean()
+            rec = {"column": column, "hasMinMaxOffset": flag_off, "hasMinMax": has_range}
+            if has_range:
+                rec["minOffset"] = r.p
+                rec["min"] = bytes(r.raw(8))
+                rec["maxOffset"] = r.p
+                rec["max"] = bytes(r.raw(8))
+            cols.append(rec)
+        out[tid] = cols
+        for _ in range(r.u64()):
+            r.s(); r.s(); r.u64()
+            [r.u32() for _ in range(r.u64())]
+            [r.u8() for _ in range(r.u64())]
+            r.boolean(); r.boolean()
+            r.raw(r.u64())
+    if r.p > num_pages * PAGE_SIZE:
+        raise AssertionError("column-stats walker consumed beyond the section range")
+    return out
+
+
 # ---------------------------------------------------------------------------
 # Oracle driver
 # ---------------------------------------------------------------------------
@@ -585,13 +649,13 @@ def verify_oracle(binary: Path) -> dict:
 
 
 def target_commit() -> str:
-    r = subprocess.run(["git", "-C", str(REPO / "ladybug"), "rev-parse", "v0.21.1^{commit}"],
+    r = subprocess.run(["git", "-C", str(REPO / "ladybug"), "rev-parse", "v0.22.1^{commit}"],
                        capture_output=True, text=True, timeout=60)
     if r.returncode != 0:
-        die(f"cannot resolve ladybug v0.21.1 commit: {r.stderr.strip()}")
+        die(f"cannot resolve ladybug v0.22.1 commit: {r.stderr.strip()}")
     commit = r.stdout.strip()
     if commit != TARGET_COMMIT:
-        die(f"ladybug v0.21.1 points at {commit}, expected {TARGET_COMMIT}")
+        die(f"ladybug v0.22.1 points at {commit}, expected {TARGET_COMMIT}")
     return commit
 
 
@@ -606,8 +670,13 @@ def run_lbug(binary: Path, db_path: Path, statements: str, history_dir: Path,
     return r.returncode, r.stdout + r.stderr
 
 
-def assert_clean_close(db_path: Path) -> None:
-    leftovers = sorted(p.name for p in db_path.parent.glob(db_path.name + ".*"))
+def assert_clean_close(db_path: Path, sidecar_pattern: str | None = None) -> None:
+    """No WAL, shadow, or other artifact may remain beside the database. A partitioned
+    database keeps one data file per partition child (`<db>.<child>`, see
+    partition_storage_registry.cpp getChildPath at v0.22.1); `sidecar_pattern` admits those."""
+    leftovers = sorted(p.name for p in db_path.parent.glob(db_path.name + ".*")
+                       if sidecar_pattern is None
+                       or not re.fullmatch(re.escape(db_path.name) + sidecar_pattern, p.name))
     if leftovers:
         die(f"{db_path.name}: leftover artifacts after clean close: {leftovers}")
 
@@ -765,7 +834,7 @@ PERSON_HEADER = "ID,firstName,lastName,gender,birthday,creationDate,locationIP,b
 INDEX_STATEMENT = "CREATE HASH INDEX personIdIdx FOR (n:Person) ON (n.ID)"
 SEQUENCE_STATEMENT = "CREATE SEQUENCE bench_seq START 10 INCREMENT 2 MINVALUE 0 MAXVALUE 1000"
 MACRO_STATEMENT = "CREATE MACRO add_one(x) AS x + 1"
-# Verified against the released v0.21.1 CLI: both statements succeed (the binder
+# Verified against the released v0.22.1 CLI: both statements succeed (the binder
 # uppercases the macro name, the catalog entry serializes as ADD_ONE).
 
 # Expected seeded cardinalities used by the coverage checklist.
@@ -797,11 +866,11 @@ def copy_statements(csv_dir: Path) -> list:
 
 
 def build_database(binary: Path, db_path: Path, history_dir: Path,
-                   sessions: list) -> None:
+                   sessions: list, sidecar_pattern: str | None = None) -> None:
     """Run each session as its own CLI invocation ending in CHECKPOINT + :quit.
 
     A single stdin script mixing all 31 CREATEs and all 31 COPYs hangs the
-    v0.21.1 CLI (>4 minutes with no output), while the same statements split
+    v0.22.1 CLI (>4 minutes with no output), while the same statements split
     across short sessions finish in seconds; the generator therefore always
     uses several short scripted sessions and CHECKPOINTs between them.
     """
@@ -813,7 +882,7 @@ def build_database(binary: Path, db_path: Path, history_dir: Path,
         if rc != 0:
             die(f"{db_path.name}: session {i} failed rc={rc}: "
                 f"{normalize_output(out, db_path)[:400]}")
-    assert_clean_close(db_path)
+    assert_clean_close(db_path, sidecar_pattern)
 
 
 def schema_session() -> list:
@@ -849,7 +918,7 @@ def build_index_db(binary: Path, db_path: Path, history_dir: Path) -> None:
 
 
 # One node table declaring every parameterized type, including a doubly nested one,
-# and a few rows; verified against the released v0.21.1 CLI.
+# and a few rows; verified against the released v0.22.1 CLI.
 TYPED_DECL_DB = "typed-decl-db"
 TYPED_DECL_TABLE = "T"
 TYPED_DECL_SCHEMA = (
@@ -873,6 +942,139 @@ def build_typed_decl_db(binary: Path, db_path: Path, history_dir: Path) -> None:
         [TYPED_DECL_SCHEMA + ";"],
         [row + ";" for row in TYPED_DECL_ROWS],
     ])
+
+
+# One LIST-partitioned node table: the first insert's partition creation leaves the initial
+# unkeyed child L_p0, and each distinct cluster value gets its own keyed child (L_p1 for 100,
+# L_p2 for 200); verified against the released v0.22.1 CLI and
+# test/test_files/ddl/partitioned.test (PartitionedListDynamic) at the tag.
+PARTITION_DB = "partition-list-db"
+PARTITION_PARENT = "L"
+PARTITION_SCHEMA = ("CREATE NODE TABLE L(id INT64, cluster INT64, PRIMARY KEY(id)) "
+                    "PARTITION BY LIST (cluster)")
+PARTITION_ROWS = ["CREATE (:L {id: 1, cluster: 100})", "CREATE (:L {id: 2, cluster: 200})",
+                  "CREATE (:L {id: 3, cluster: 100})"]
+PARTITION_SIDECAR = r"\.L_p\d+"
+PARTITION_METHOD_NAMES = {0: "HASH", 1: "RANGE", 2: "LIST"}
+
+
+def build_partition_db(binary: Path, db_path: Path, history_dir: Path) -> None:
+    build_database(binary, db_path, history_dir, [
+        [PARTITION_SCHEMA + ";"],
+        [row + ";" for row in PARTITION_ROWS],
+    ], sidecar_pattern=PARTITION_SIDECAR)
+
+
+def partition_facts(cat_bin: bytes) -> dict:
+    """Parent partitioning and every child's v49 partition-child fields, by the decoder."""
+    catalog, _, _ = read_catalog(cat_bin, 0, len(cat_bin) // PAGE_SIZE)
+    parent = None
+    children = []
+    for tag, name, oid, _hp, payload in catalog["tables"][1]:
+        if tag != "NODE_TABLE_ENTRY":
+            continue
+        if "partition" in payload:
+            mth, column, column_id, nparts, kids, lkeys = payload["partition"]
+            parent = {"name": name, "oid": oid, "storageFormat": payload["storageFormat"],
+                      "method": mth, "methodName": PARTITION_METHOD_NAMES.get(mth),
+                      "columnName": column, "columnID": column_id, "numPartitions": nparts,
+                      "childTableIDs": kids,
+                      "listPartitionKeys": [{"keyHex": k.hex(), "tableID": t}
+                                            for k, t in lkeys]}
+        if "partitionChild" in payload:
+            parent_id, index, key = payload["partitionChild"]
+            child = {"name": name, "oid": oid, "parentTableID": parent_id,
+                     "partitionIndex": index, "storage": payload["storage"],
+                     "storageFormat": payload["storageFormat"],
+                     "listPartitionKeyHex": key.hex(), "keyed": len(key) > 0}
+            if len(key) == 8:
+                child["listPartitionKeyInt64"] = struct.unpack("<q", key)[0]
+            children.append(child)
+    if parent is None:
+        die(f"{PARTITION_DB}: no partitioned parent table decoded")
+    children.sort(key=lambda c: c["partitionIndex"])
+    key_map = {k["tableID"]: k["keyHex"] for k in parent["listPartitionKeys"]}
+    consistent = (sorted(c["oid"] for c in children) == sorted(parent["childTableIDs"])
+                  and all(c["parentTableID"] == parent["oid"] for c in children)
+                  and all(key_map.get(c["oid"], "") == c["listPartitionKeyHex"]
+                          for c in children)
+                  and len(key_map) == sum(1 for c in children if c["keyed"]))
+    return {"parent": parent, "children": children,
+            "childKeysEqualParentMap": consistent,
+            "keyedChildren": sum(1 for c in children if c["keyed"]),
+            "unkeyedChildren": sum(1 for c in children if not c["keyed"])}
+
+
+def parse_cluster_csv(text: str) -> list:
+    import csv
+    import io
+    rows = list(csv.reader(io.StringIO(text)))
+    if not rows or rows[0] != ["n.id", "n.cluster"]:
+        die(f"unexpected partition child CSV header: {rows[:1]}")
+    return [[int(row[0]), int(row[1])] for row in rows[1:] if row]
+
+
+def partition_record(binary: Path, db_path: Path, history_dir: Path, files: dict) -> dict:
+    """Ships partition-list-db's sections, the per-child native row captures, and the
+    decoded partition-child keys, cross-checked against the oracle's row placement."""
+    db_bytes = db_path.read_bytes()
+    header = parse_db_header(db_bytes, PARTITION_DB)
+    cat_bin = section_slice(db_bytes, header["catalogStart"], header["catalogNumPages"])
+    met_bin = section_slice(db_bytes, header["metadataStart"], header["metadataNumPages"])
+    write_file(f"{PARTITION_DB}/catalog.bin", cat_bin, files)
+    write_file(f"{PARTITION_DB}/metadata.bin", met_bin, files)
+    read_metadata(met_bin, 0, len(met_bin) // PAGE_SIZE)
+    facts = partition_facts(cat_bin)
+    captures = []
+    for child in facts["children"]:
+        statement = f"MATCH (n:{child['name']}) RETURN n.id, n.cluster ORDER BY n.id;"
+        try:
+            r = subprocess.run(
+                [str(binary), str(db_path), "-p", str(history_dir), "-m", "csv", "-s", "-b", "-r"],
+                input=statement + "\n:quit\n", capture_output=True, text=True, timeout=180)
+        except subprocess.TimeoutExpired:
+            die(f"{PARTITION_DB}: capture of {child['name']} timed out")
+        if r.returncode != 0:
+            die(f"{PARTITION_DB}: capture of {child['name']} failed rc={r.returncode}: "
+                f"{r.stderr[:400]}")
+        rel = f"{PARTITION_DB}/native-rows-{child['name']}.csv"
+        write_file(rel, r.stdout.encode(), files)
+        rows = parse_cluster_csv(r.stdout)
+        clusters = sorted({row[1] for row in rows})
+        if child["keyed"] and clusters != [child.get("listPartitionKeyInt64")]:
+            die(f"{child['name']}: key {child['listPartitionKeyHex']} disagrees with the "
+                f"native rows {rows}")
+        if not child["keyed"] and rows:
+            die(f"{child['name']}: the unkeyed initial partition holds rows {rows}")
+        captures.append({"child": child["name"], "statement": statement,
+                         "cliFlags": ["-m", "csv", "-s", "-b", "-r"], "file": rel,
+                         "rows": rows})
+    assert_clean_close(db_path, PARTITION_SIDECAR)
+    if not facts["childKeysEqualParentMap"] or facts["keyedChildren"] < 1 \
+            or facts["unkeyedChildren"] < 1:
+        die(f"{PARTITION_DB}: partition facts lack a keyed and an unkeyed child: {facts}")
+    sidecars = sorted(p for p in db_path.parent.glob(db_path.name + ".*"))
+    return {
+        "database": PARTITION_DB,
+        "description": "one LIST-partitioned node table L(id, cluster) with three rows; the "
+                       "catalog carries the parent, the initial unkeyed child L_p0, and keyed "
+                       "children for cluster 100 and 200",
+        "statements": [PARTITION_SCHEMA + ";"] + [row + ";" for row in PARTITION_ROWS],
+        "header": header,
+        "dbFile": {"size": len(db_bytes), "sha256": sha256_bytes(db_bytes)},
+        "walOrShadowFiles": [],
+        "partitionChildDataFiles": [
+            {"name": p.name.replace(db_path.name, "<db>", 1), "size": p.stat().st_size,
+             "sha256": sha256_bytes(p.read_bytes())} for p in sidecars],
+        "partitionChildDataFilesNote": "each partition child owns its own data file "
+                                       "<db>.<child> (partition_storage_registry.cpp "
+                                       "getChildPath at v0.22.1); these files are not shipped",
+        "listPartitionKeyEncoding": "INT64 keys encode as the 8 little-endian bytes of the "
+                                    "value (processor/partition_routing.cpp "
+                                    "encodeListPartitionKey at v0.22.1)",
+        "decoded": facts,
+        "nativeRows": captures,
+    }
 
 
 def native_type_name(t) -> str:
@@ -1034,8 +1236,41 @@ def tables_summary(catalog: dict) -> list:
     return rows
 
 
+def double_bits_hex(raw8: bytes) -> str:
+    """IEEE-754 bit pattern of a little-endian f64 as 16 hex digits, most significant first
+    (the value of Double.doubleToRawLongBits printed as unsigned hex)."""
+    return f"{struct.unpack('<Q', raw8)[0]:016x}"
+
+
+def column_names_of(payload: dict) -> dict:
+    """Column ID -> property name from a table entry's property-to-column mapping."""
+    _nc, _npd, defs, cols = payload["props"]
+    return {column: defs[pid][0] for pid, column in cols.items() if pid in defs}
+
+
+def column_stats_summary(column_stats: list, names: dict) -> list:
+    rows = []
+    for column, (hll, rng) in enumerate(column_stats):
+        row = {"column": column, "property": names.get(column), "hasHll": hll is not None,
+               "range": None}
+        if rng is not None:
+            lo, hi = rng
+            row["range"] = {"minBits": double_bits_hex(lo), "maxBits": double_bits_hex(hi),
+                            "min": struct.unpack("<d", lo)[0],
+                            "max": struct.unpack("<d", hi)[0]}
+        rows.append(row)
+    return rows
+
+
 def metadata_summary(catalog: dict, tables: dict, rels: list, page_manager: list) -> dict:
     node_name = {e[2]: e[1] for e in catalog["tables"][1] if e[0] == "NODE_TABLE_ENTRY"}
+    node_columns = {e[2]: column_names_of(e[4]) for e in catalog["tables"][1]
+                    if e[0] == "NODE_TABLE_ENTRY"}
+    inner_columns = {}
+    for e in catalog["tables"][1]:
+        if e[0] == "REL_GROUP_ENTRY":
+            for _s, _d, o, _s2, _d2 in e[4]["rel"][5]:
+                inner_columns[o] = column_names_of(e[4])
     group_name = {e[2]: e[1] for e in catalog["tables"][1] if e[0] == "REL_GROUP_ENTRY"}
     inner_to_group = {}
     for e in catalog["tables"][1]:
@@ -1047,6 +1282,8 @@ def metadata_summary(catalog: dict, tables: dict, rels: list, page_manager: list
         groups, stats, idxs = tables[tid]
         node_rows.append({"tableID": tid, "name": node_name.get(tid),
                           "numNodeGroups": len(groups), "cardinality": stats[0],
+                          "columnStats": column_stats_summary(stats[1],
+                                                              node_columns.get(tid, {})),
                           "indexInfos": [{"name": i[0], "type": i[1], "tableID": i[2],
                                           "columnIDs": i[3], "keyDataTypes": i[4],
                                           "isPrimary": i[5], "isBuiltin": i[6],
@@ -1061,7 +1298,11 @@ def metadata_summary(catalog: dict, tables: dict, rels: list, page_manager: list
                          "srcMultiplicity": sm, "dstMultiplicity": dm,
                          "nextRelOffset": nextoff,
                          "fwdNumNodeGroups": fwd[0], "bwdNumNodeGroups": bwd[0],
-                         "fwdCardinality": fwd[2][0], "bwdCardinality": bwd[2][0]})
+                         "fwdCardinality": fwd[2][0], "bwdCardinality": bwd[2][0],
+                         "fwdColumnStats": column_stats_summary(fwd[2][1],
+                                                                inner_columns.get(o, {})),
+                         "bwdColumnStats": column_stats_summary(bwd[2][1],
+                                                                inner_columns.get(o, {}))})
         rel_rows.append({"groupID": gid, "name": group_name.get(gid), "innerTables": rows})
     return {"numNodeTables": len(tables), "numRelGroups": len(rels),
             "nodeTables": node_rows, "relGroups": rel_rows, "pageManager": page_manager}
@@ -1229,9 +1470,74 @@ def coverage_details(per_db_catalog: dict, per_db_metadata: dict, shipped: dict,
                               key=lambda g: g["oid"]) == sorted(
             [{"name": t["name"], "oid": t["oid"]} for t in summary if t["kind"] == "NODE"],
             key=lambda g: g["oid"]),
+        "columnRanges": column_ranges_detail(catalog, meta),
+        "listPartitionChildren": list_partition_detail(shipped[PARTITION_DB]["catalog"]),
         "sectionFacts": section_facts,
         "negativeCases": sorted(NEGATIVE_IDS),
     }
+
+
+RANGE_LOGICAL_TYPES = ("INT64", "DATE", "TIMESTAMP")
+
+
+def seeded_range_value(logical_type: str, text: str) -> float:
+    """The double native ColumnStats::updateMinMax stores for one seeded CSV value
+    (column_stats.cpp at v0.22.1): INT64 widened, DATE as days since the epoch, TIMESTAMP as
+    microseconds since the epoch."""
+    if logical_type == "INT64":
+        return float(int(text))
+    if logical_type == "DATE":
+        return float(date.fromisoformat(text).toordinal() - date(1970, 1, 1).toordinal())
+    if logical_type == "TIMESTAMP":
+        day, clock = text.split(" ")
+        hours, minutes, seconds = (int(x) for x in clock.split(":"))
+        days = date.fromisoformat(day).toordinal() - date(1970, 1, 1).toordinal()
+        return float(((days * 24 + hours) * 60 + minutes) * 60 + seconds) * 1_000_000
+    raise AssertionError(f"no seeded range for {logical_type}")
+
+
+def column_ranges_detail(catalog: dict, meta: dict) -> dict:
+    """bench-db node-table column ranges against the seeded CSV rows: INT64, DATE, and
+    TIMESTAMP columns carry [min, max] of the seeded values, every other column none."""
+    by_name = {e[1]: e for e in catalog["tables"][1] if e[0] == "NODE_TABLE_ENTRY"}
+    agree = True
+    others_without_range = True
+    person = []
+    for table in meta["nodeTables"]:
+        entry_ = by_name[table["name"]]
+        _nc, _npd, defs, cols = entry_[4]["props"]
+        rows = [row.split(",") for row in NODE_ROWS[table["name"]]]
+        for stat in table["columnStats"]:
+            pid = [p for p, c in cols.items() if c == stat["column"]][0]
+            logical = defs[pid][1][0]
+            if logical not in RANGE_LOGICAL_TYPES:
+                others_without_range &= stat["range"] is None
+                continue
+            values = [seeded_range_value(logical, row[pid]) for row in rows if row[pid]]
+            want = (min(values), max(values)) if values else None
+            got = None if stat["range"] is None else (stat["range"]["min"], stat["range"]["max"])
+            agree &= want == got
+            if table["name"] == "Person":
+                person.append({"property": stat["property"], "logicalType": logical,
+                               "minBits": stat["range"] and stat["range"]["minBits"],
+                               "maxBits": stat["range"] and stat["range"]["maxBits"]})
+    rel_with_range = sum(1 for g in meta["relGroups"] for inner in g["innerTables"]
+                         for key in ("fwdColumnStats", "bwdColumnStats")
+                         for stat in inner[key] if stat["range"] is not None)
+    return {"personRanges": person, "seededRowsAgree": agree,
+            "nonRangeTypesWithoutRange": others_without_range,
+            "relDirectionColumnsWithRange": rel_with_range}
+
+
+def list_partition_detail(cat_bin: bytes) -> dict:
+    facts = partition_facts(cat_bin)
+    return {"database": PARTITION_DB,
+            "children": [{"name": c["name"], "partitionIndex": c["partitionIndex"],
+                          "listPartitionKeyHex": c["listPartitionKeyHex"]}
+                         for c in facts["children"]],
+            "keyedChildren": facts["keyedChildren"],
+            "unkeyedChildren": facts["unkeyedChildren"],
+            "childKeysEqualParentMap": facts["childKeysEqualParentMap"]}
 
 
 def decode_all(per_db_catalog, name, per_db_metadata, shipped):
@@ -1259,7 +1565,13 @@ NEGATIVE_IDS = sorted([
     "rename-probe-person-firstname",
     "rename-probe-tag-name",
     "rename-probe-person-browserused",
+    "storage-format-code-3",
+    "column-range-flag-2",
+    "column-range-inverted",
 ])
+
+# Negatives that mutate the metadata section; every other negative mutates the catalog.
+METADATA_NEGATIVES = ("corrupt-rel-src-table-id", "column-range-flag-2", "column-range-inverted")
 
 DB_NAMES = ("bench-db", "bench-schema-only-db", "bench-index-db")
 
@@ -1274,6 +1586,7 @@ REQUIRED_COVERAGE = {
     "propertyLogicalTypes": ("INT64", "STRING", "DATE", "TIMESTAMP", "INTERNAL_ID"),
     "relStorageDirections": [2],  # BOTH
     "negativeCases": NEGATIVE_IDS,
+    "personRangeTypes": ("INT64", "DATE"),
     "internalSets": {"internalTables": {"nextOID": str(INTERNAL_CATALOG_SET_START_OID),
                                         "entryCount": 0},
                      "internalSequences": {"nextOID": str(INTERNAL_CATALOG_SET_START_OID),
@@ -1302,6 +1615,17 @@ def required_coverage_gaps(claims: list) -> list[str]:
     for neg_id in REQUIRED_COVERAGE["negativeCases"]:
         if neg_id not in detail["negativeCases"]:
             gaps.append(f"negativeCases is missing {neg_id}")
+    part = detail["listPartitionChildren"]
+    if part["keyedChildren"] < 1 or part["unkeyedChildren"] < 1 \
+            or not part["childKeysEqualParentMap"]:
+        gaps.append(f"listPartitionChildren lacks a keyed and an unkeyed child: {part!r}")
+    ranges = detail["columnRanges"]
+    if not ranges["seededRowsAgree"] or not ranges["nonRangeTypesWithoutRange"]:
+        gaps.append(f"columnRanges disagree with the seeded rows: {ranges!r}")
+    for logical_type in REQUIRED_COVERAGE["personRangeTypes"]:
+        if not any(r["logicalType"] == logical_type and r["minBits"]
+                   for r in ranges["personRanges"]):
+            gaps.append(f"columnRanges lacks a Person {logical_type} range")
     for set_name, want in REQUIRED_COVERAGE["internalSets"].items():
         got = detail["internalSets"].get(set_name)
         if got != want:
@@ -1313,7 +1637,7 @@ def negatives_decoder_payloads(shipped: dict, node_ids: set) -> dict:
     """Offline-verifiable outcome of feeding every negative fixture to the decoder."""
     payloads = {}
     for neg_id in NEGATIVE_IDS:
-        section = "metadata" if neg_id == "corrupt-rel-src-table-id" else "catalog"
+        section = "metadata" if neg_id in METADATA_NEGATIVES else "catalog"
         data = shipped["negatives"][neg_id]
         ok, err = decode_section(section, data)
         payload = {"sourceSection": section, "decoderRaises": not ok, "decoderError": err}
@@ -1376,6 +1700,11 @@ def derive_negatives(binary: Path, db_bytes: bytes, header: dict, cat_bin: bytes
     reference decoder and the native oracle do with each of them."""
     entries_by_name = {e["name"]: e for e in twalk["entries"]}
     node_ids = {e[2] for e in catalog["tables"][1] if e[0] == "NODE_TABLE_ENTRY"}
+    person_id = entries_by_name["Person"]["oid"]
+    person_id_stats = walk_metadata_column_stats(met_bin, len(met_bin) // PAGE_SIZE)[person_id][0]
+    if not person_id_stats["hasMinMax"] or struct.unpack("<d", person_id_stats["min"])[0] \
+            >= struct.unpack("<d", person_id_stats["max"])[0]:
+        die(f"Person.ID column statistics carry no strict range: {person_id_stats}")
 
     def entry(name):
         return entries_by_name[name]
@@ -1457,6 +1786,27 @@ def derive_negatives(binary: Path, db_bytes: bytes, header: dict, cat_bin: bytes
          "expectedStage": "none: successful decode; BrowserUsed conflicts with no other "
                           "property of Person",
          "note": "case-variant rename probe"},
+        {"id": "storage-format-code-3", "kind": "negative", "section": "catalog",
+         "offset": entry("Person")["storageFormatOffset"], "relativeTo": "sectionStart",
+         "original": "00", "replacement": "03",
+         "table": "Person",
+         "expectedStage": "catalog entry decode: storage format code 3 is outside the v0.22.1 "
+                          "StorageFormat codes (NONE 0, ICEBUG_DISK 1, LANCE 2); reject",
+         "note": "Person node-table entry storageFormat byte 0 (NONE) -> 3"},
+        {"id": "column-range-flag-2", "kind": "negative", "section": "metadata",
+         "offset": person_id_stats["hasMinMaxOffset"], "relativeTo": "sectionStart",
+         "original": "01", "replacement": "02",
+         "table": "Person", "column": "ID", "columnID": 0,
+         "expectedStage": "storage metadata decode: the ColumnStats range-presence flag of "
+                          "Person.ID is 2, not a bool; reject naming the table and column",
+         "note": "Person (node table) column 0 (ID) ColumnStats hasMinMax byte 1 -> 2"},
+        {"id": "column-range-inverted", "kind": "negative", "section": "metadata",
+         "offset": person_id_stats["minOffset"], "relativeTo": "sectionStart",
+         "original": None, "replacement": None,
+         "table": "Person", "column": "ID", "columnID": 0,
+         "expectedStage": "storage metadata decode: Person.ID persists min > max; reject "
+                          "naming the table and column",
+         "note": "Person (node table) column 0 (ID) ColumnStats min and max doubles swapped"},
     ]
 
     records = []
@@ -1473,6 +1823,13 @@ def derive_negatives(binary: Path, db_bytes: bytes, header: dict, cat_bin: bytes
             original = struct.pack("<Q", value)
             replacement = struct.pack("<Q", value + 0x1000)
             spec["note"] = f"tables set numEntries u64 {value} -> {value + 0x1000}"
+        elif neg_id == "column-range-inverted":
+            original = bytes(bin_bytes[abs_offset:abs_offset + 16])
+            if original != person_id_stats["min"] + person_id_stats["max"]:
+                die("column-range-inverted: walker offsets disagree with the section bytes")
+            replacement = original[8:] + original[:8]
+            spec["note"] += (f": min {struct.unpack('<d', original[:8])[0]!r} <-> "
+                             f"max {struct.unpack('<d', original[8:])[0]!r}")
         else:
             replacement = bytes.fromhex(spec["replacement"])
             original = bin_bytes[abs_offset:abs_offset + len(replacement)]
@@ -1505,6 +1862,7 @@ def derive_negatives(binary: Path, db_bytes: bytes, header: dict, cat_bin: bytes
 
         record = {"id": neg_id, "kind": spec["kind"], "sourceSection": section,
                   "fixtureFile": rel_path,
+                  **{k: spec[k] for k in ("table", "column", "columnID") if k in spec},
                   "mutation": {"offset": abs_offset, "offsetRelativeTo": spec["relativeTo"],
                                "sectionConsumedBytes": consumed_c if section == "catalog" else None,
                                "originalBytes": original.hex(),
@@ -1539,22 +1897,21 @@ def build_manifest(identity: dict, commit: str, databases: dict, index_probe: di
             "commit": commit,
             "storageVersion": STORAGE_VERSION,
             "verification": "all native-fact verification used read-only "
-                            "`git -C ladybug show v0.21.1:<path>` / `rev-parse`; the "
-                            "ladybug/ working tree is on a newer commit and was never "
-                            "checked out or modified",
+                            "`git -C ladybug show v0.22.1:<path>` / `rev-parse` against the "
+                            "ladybug/ checkout at tag v0.22.1, which was not modified",
         },
         "oracle": {
             "assetUrl": identity["assetUrl"],
             "assetSha256": identity["assetSha256"],
             "reportedVersion": identity["reportedVersion"],
-            "identityRecord": ".build-cache/oracle-v0.21.1/oracle-identity.json",
+            "identityRecord": ".build-cache/oracle-v0.22.1/oracle-identity.json",
             "source": "released binary used as-is; no compilation performed",
             "invocation": "lbug <dbFile> -p <historyDir> with statements piped on stdin; "
                           "results echo to stdout; every session ends with CHECKPOINT; "
                           "then :quit",
         },
         "geometry": {"pageSize": PAGE_SIZE, "pageSizeLog2": 12,
-                     "source": "CMakeLists.txt LBUG_PAGE_SIZE_LOG2 default at tag v0.21.1"},
+                     "source": "CMakeLists.txt LBUG_PAGE_SIZE_LOG2 default at tag v0.22.1"},
         "databases": databases,
         "indexProbe": index_probe,
         "nativeCaptures": native_captures,
@@ -1571,9 +1928,9 @@ def build_manifest(identity: dict, commit: str, databases: dict, index_probe: di
             "exact section end. This manifest therefore records consumed bytes and range "
             "bytes per section and never asserts zero padding.",
             "The embedded decoder mirrors the reference decoder: NullChunkData::serialize "
-            "writes only its ColumnChunkMetadata (column_chunk_data.cpp:808 at v0.21.1), not "
+            "writes only its ColumnChunkMetadata (column_chunk_data.cpp:808 at v0.22.1), not "
             "a full ColumnChunkData.",
-            "The v0.21.1 CLI hangs (>4 min) when a single stdin script mixes the full bench "
+            "The v0.22.1 CLI hangs (>4 min) when a single stdin script mixes the full bench "
             "schema DDL with all COPY statements; the generator drives several short "
             "sessions, each ending with CHECKPOINT; :quit, and verifies that no .wal or "
             ".shadow artifact remains beside any database.",
@@ -1588,6 +1945,18 @@ def build_manifest(identity: dict, commit: str, databases: dict, index_probe: di
             "sessions).",
             "Rel direction TableStats cardinality serializes as 0 even for populated rel "
             "tables; the per-inner nextRelOffset carries the row count.",
+            "Version-49 ColumnStats append bool hasMinMax [f64 min, f64 max] after the HLL "
+            "block (column_stats.h:46-90 at v0.22.1). Node tables persist a range for INT64, "
+            "DATE, and TIMESTAMP columns and none for STRING columns. Rel-direction "
+            "TableStats keep all-zero HLL registers and no range for every column, matching "
+            "their cardinality 0.",
+            "LIST partitioning: partition children (partitionedList) end with the v49 "
+            "listPartitionKey string; the parent's numPartitions serializes as 0 for LIST, "
+            "and each child keeps its data in its own <db>.<child> file, which is not shipped.",
+            "The native oracle opens the storage-format-code-3, column-range-flag-2, and "
+            "column-range-inverted mutations: it does not range-check the StorageFormat byte, "
+            "reads any nonzero bool byte as true, and does not compare min with max. A strict "
+            "reader rejects all three (see each negative's expectedFailureStage).",
             "Oracle evidence for the negative fixtures (exit code + first diagnostic line, "
             "temp paths normalized) is recorded once at generation time against a mutated "
             "copy of the exact bench-db bytes recorded in databases.bench-db.dbFile; "
@@ -1662,6 +2031,18 @@ def coverage_claims(expected: dict) -> list:
                   "equal to the seeded rel rows in both directions"},
         {"id": "graphMirror", "detail": cov["graphMirror"],
          "claim": "the graphs set mirrors the node tables one-to-one"},
+        {"id": "listPartitionChildren", "detail": cov["listPartitionChildren"],
+         "claim": "v49 partition children: partition-list-db carries a LIST-partitioned "
+                  "parent with an unkeyed child (empty listPartitionKey) and keyed children "
+                  "whose listPartitionKey bytes equal the parent's key-to-child map entry; "
+                  "full facts under partitionedList"},
+        {"id": "columnRanges", "detail": cov["columnRanges"],
+         "claim": "v49 column statistics: every bench-db node-table INT64, DATE, and TIMESTAMP "
+                  "column persists [min, max] equal to its seeded CSV values (INT64 widened, "
+                  "DATE as days, TIMESTAMP as microseconds), every other column persists no "
+                  "range; personRanges lists Person's raw IEEE bits (hex, most significant "
+                  "first) for a bit-for-bit Java comparison; per-column ranges of every node "
+                  "table and rel direction are under expectedSchema.metadata"},
         {"id": "sectionFacts", "detail": cov["sectionFacts"],
          "claim": "every shipped section decodes; consumed bytes and trailing stale-byte "
                   "counts are recorded (stale tails are allowed, zero padding is not "
@@ -1720,7 +2101,8 @@ def assert_negatives_effective(payloads: dict) -> None:
     """A negative that does not actually exercise its failure mode must fail the
     generation instead of shipping as a vacuous fixture."""
     for neg_id in ("unknown-entry-tag-99", "never-serialized-tag-21", "dummy-tag-100",
-                   "truncated-entry-count", "trailing-bytes-before-consumed-end"):
+                   "truncated-entry-count", "trailing-bytes-before-consumed-end",
+                   "storage-format-code-3", "column-range-flag-2", "column-range-inverted"):
         if not payloads[neg_id]["decoderRaises"]:
             die(f"{neg_id} must fail decoder validation, recorded: {payloads[neg_id]}")
     dup = payloads["duplicate-table-name"]["consumerCheck"]
@@ -1790,6 +2172,8 @@ def generate() -> int:
     build_index_db(binary, db_paths["bench-index-db"], history_dir)
     typed_path = tmp_dir / TYPED_DECL_DB
     build_typed_decl_db(binary, typed_path, history_dir)
+    partition_path = tmp_dir / PARTITION_DB
+    build_partition_db(binary, partition_path, history_dir)
 
     shipped = {}
     databases = {}
@@ -1870,6 +2254,11 @@ def generate() -> int:
                 data = (FIXTURE_ROOT / rec[key]).read_bytes()
                 files[rec[key]] = {"sha256": sha256_bytes(data), "size": len(data)}
 
+    partition = partition_record(binary, partition_path, history_dir, files)
+    shipped[PARTITION_DB] = {
+        "catalog": (FIXTURE_ROOT / PARTITION_DB / "catalog.bin").read_bytes(),
+        "metadata": (FIXTURE_ROOT / PARTITION_DB / "metadata.bin").read_bytes()}
+
     expected = compute_expected(shipped)
     if expected["coverage"]["counts"] != {"nodeTables": 8, "relGroups": 23,
                                           "graphs": 8, "typeEntries": 1}:
@@ -1878,6 +2267,7 @@ def generate() -> int:
     manifest = build_manifest(identity, commit, databases, index_probe, captures,
                               expected, negatives, files)
     manifest["parameterizedTypes"] = typed_decl_record(binary, typed_path, history_dir, files)
+    manifest["partitionedList"] = partition
     MANIFEST.write_text(json.dumps(manifest, indent=2) + "\n")
 
     listed = {str(p.relative_to(FIXTURE_ROOT)) for p in FIXTURE_ROOT.rglob("*") if p.is_file()}
@@ -1992,6 +2382,25 @@ def check() -> int:
     shipped["negatives"] = {
         rec["id"]: (FIXTURE_ROOT / rec["fixtureFile"]).read_bytes()
         for rec in manifest["negatives"]}
+    partition = manifest.get("partitionedList")
+    if partition is None or partition["database"] != PARTITION_DB:
+        die("manifest lacks the LIST-partitioned database")
+    if partition["header"]["storageVersion"] != STORAGE_VERSION or partition["walOrShadowFiles"]:
+        die(f"{PARTITION_DB}: recorded header or leftover artifacts are wrong")
+    shipped[PARTITION_DB] = {
+        "catalog": (FIXTURE_ROOT / PARTITION_DB / "catalog.bin").read_bytes(),
+        "metadata": (FIXTURE_ROOT / PARTITION_DB / "metadata.bin").read_bytes()}
+    for section in ("catalog", "metadata"):
+        if len(shipped[PARTITION_DB][section]) != \
+                partition["header"][f"{section}NumPages"] * PAGE_SIZE:
+            die(f"{PARTITION_DB}: shipped {section}.bin size disagrees with the page range")
+    read_metadata(shipped[PARTITION_DB]["metadata"], 0,
+                  len(shipped[PARTITION_DB]["metadata"]) // PAGE_SIZE)
+    if partition_facts(shipped[PARTITION_DB]["catalog"]) != partition["decoded"]:
+        die(f"{PARTITION_DB}: decoded partition facts drifted from the manifest")
+    for capture in partition["nativeRows"]:
+        if parse_cluster_csv((FIXTURE_ROOT / capture["file"]).read_text()) != capture["rows"]:
+            die(f"{PARTITION_DB}: native rows of {capture['child']} disagree with the capture")
 
     expected = compute_expected(shipped)
     recorded = json.dumps(manifest["expectedSchema"], sort_keys=True, indent=1)

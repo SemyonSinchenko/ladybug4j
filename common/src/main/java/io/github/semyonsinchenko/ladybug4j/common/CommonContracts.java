@@ -86,7 +86,7 @@ public final class CommonContracts {
           "InternalId",
           "LBJ-common-internal-id",
           Set.of(StateOwnership.IMMUTABLE_PLAN),
-          "v0.21.1 AoS encoding: little-endian uint64 offset, then uint64 tableId");
+          "v0.22.1 AoS encoding: little-endian uint64 offset, then uint64 tableId");
 
   /** Explicit stable-code contract for boundary-crossing enums. */
   public static final SupportEntry STABLE_CODE =
@@ -122,7 +122,7 @@ public final class CommonContracts {
           "Types",
           "LBJ-common-types",
           Set.of(),
-          "v0.21.1 LogicalTypeID and PhysicalTypeID codes, names, physical mapping, fixed widths, "
+          "v0.22.1 LogicalTypeID and PhysicalTypeID codes, names, physical mapping, fixed widths, "
               + "Arrow formats, and the Ladybug4j support class of every logical type");
 
   /** The human-owned native format table. */
@@ -132,7 +132,7 @@ public final class CommonContracts {
           "NativeFormat",
           "LBJ-common-native-format",
           Set.of(),
-          "v0.21.1 storage version 47 format constants, platform, byte order, mask polarity, "
+          "v0.22.1 storage version 49 format constants, platform, byte order, mask polarity, "
               + "hash constants, and the codec, index type, and capability level tables");
 
   /** The human-owned engine limits table. */
@@ -161,7 +161,7 @@ public final class CommonContracts {
           "LogicalType",
           "LBJ-common-logical-type",
           Set.of(StateOwnership.IMMUTABLE_PLAN),
-          "v0.21.1 logical types with native extra type info: decimal precision and scale, list "
+          "v0.22.1 logical types with native extra type info: decimal precision and scale, list "
               + "and map children, array child and size, and struct, union, node, and rel fields, "
               + "with maps and unions in native layout; structural identity with cached hashes, "
               + "native type names, and physical types from the contract, decimals by precision; "
@@ -175,18 +175,18 @@ public final class CommonContracts {
           "SerializedLogicalType",
           "LBJ-common-serialized-logical-type",
           Set.of(StateOwnership.IMMUTABLE_PLAN),
-          "v0.21.1 LogicalType::serialize identity plus bounded extra-type-info grammar; "
+          "v0.22.1 LogicalType::serialize identity plus bounded extra-type-info grammar; "
               + "fixture-backed INT64 and STRING values decode while other valid types stay "
               + "typed opaque; shared by the WAL and catalog readers");
 
-  /** Bounded little-endian reader with the version-47 primitive encodings. */
+  /** Bounded little-endian reader with the version-49 primitive encodings. */
   public static final SupportEntry FORMAT_READER =
       implemented(
           "common",
           "FormatReader",
           "LBJ-common-format-reader",
           Set.of(StateOwnership.BATCH_LOCAL),
-          "v0.21.1 storage-version-47 primitive serialization: raw little-endian fields, "
+          "v0.22.1 storage-version-49 primitive serialization: raw little-endian fields, "
               + "uint64-length UTF-8 strings, bounded uint64-count vectors, one-byte optional "
               + "isNull flags, one-byte enumeration tags, and int128/uuid halves");
 
@@ -206,7 +206,7 @@ public final class CommonContracts {
           "UnsupportedFormatException",
           "LBJ-common-unsupported-format-exception",
           Set.of(),
-          "stable diagnostic for well-formed input outside the supported version-47 format");
+          "stable diagnostic for well-formed input outside the supported version-49 format");
 
   /** Java-side system representation of native int128_t. */
   public static final SupportEntry INT128 =
@@ -215,7 +215,7 @@ public final class CommonContracts {
           "Int128",
           "LBJ-common-int128",
           Set.of(StateOwnership.IMMUTABLE_PLAN),
-          "v0.21.1 int128_t halves: little-endian uint64 low, then little-endian int64 high");
+          "v0.22.1 int128_t halves: little-endian uint64 low, then little-endian int64 high");
 
   /** The shared little-endian unaligned value layouts. */
   public static final SupportEntry NATIVE_LAYOUTS =
@@ -234,7 +234,7 @@ public final class CommonContracts {
           "NativeUuid",
           "LBJ-common-native-uuid",
           Set.of(StateOwnership.IMMUTABLE_PLAN),
-          "v0.21.1 uuid: int128 storage with the sign-bit-flipped 8-4-4-4-12 rendering");
+          "v0.22.1 uuid: int128 storage with the sign-bit-flipped 8-4-4-4-12 rendering");
 
   /** The single platform gate for native-file access. */
   public static final SupportEntry PLATFORM_SUPPORT =

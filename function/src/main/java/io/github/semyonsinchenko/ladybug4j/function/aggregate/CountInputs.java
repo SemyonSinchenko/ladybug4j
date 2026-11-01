@@ -8,7 +8,7 @@ import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import java.lang.foreign.MemorySegment;
 
 /**
- * Native {@code COUNT_STAR} and {@code COUNT} batch inputs of Ladybug {@code v0.21.1}: {@code
+ * Native {@code COUNT_STAR} and {@code COUNT} batch inputs of Ladybug {@code v0.22.1}: {@code
  * COUNT(*)} adds the multiplicity per selected row, and {@code COUNT(x)} adds the multiplicity per
  * selected row where {@code x} is valid. The caller supplies the multiplicity - for a sink, the
  * selected counts of the other unflat domains times the result-set multiplicity - so a flat counted

@@ -1,7 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.parser;
 
 /**
- * Port of native {@code Transformer::transformStringLiteral} at {@code v0.21.1}.
+ * Port of native {@code Transformer::transformStringLiteral} at {@code v0.22.1}.
  *
  * <p>The lexer admits only the escapes handled here. {@code \xHH} is kept verbatim, as native does;
  * {@code \\uHHHH} and {@code \\UHHHHHHHH} become the code point. Native works on UTF-8 bytes, but

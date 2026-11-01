@@ -1,29 +1,29 @@
 encodeJoin HJ(c._ID,creator._ID){E(creator)E(post)S(c)}{E(creator)S(c)}
 #0 PROJECTION[has_self_reply]
-  schema: g0{GREATER_THAN(COUNT(DISTINCT _0_c.ID),_12_0)}
+  schema: g0{GREATER_THAN(COUNT(DISTINCT _0_c._ID),_12_0)}
 #1 AGGREGATE[Group By [], Aggregate [COUNT(DISTINCT c.ID), ]]
-  schema: g0{COUNT(DISTINCT _0_c.ID)}
+  schema: g0{COUNT(DISTINCT _0_c._ID)}
   alternatives: Existence
 #2 PROJECTION[c.ID]
-  schema: g0(flat){_0_c.ID} g1(flat){} g2(flat){} g3{}
+  schema: g0(flat){_0_c._ID} g1(flat){} g2(flat){} g3{}
 #3 HASH_JOIN[c._ID,creator._ID]
-  schema: g0(flat){_0_c._ID,_0_c.ID} g1(flat){_6_post._ID} g2(flat){_2_creator._ID} g3{}
+  schema: g0(flat){_0_c._ID} g1(flat){_6_post._ID} g2(flat){_2_creator._ID} g3{}
   alternatives: Intersect(_2_creator._ID)
 CHILD:
     #4 FLATTEN[]
-      schema: g0(flat){_0_c._ID,_0_c.ID} g1(flat){_6_post._ID} g2(flat){_2_creator._ID}
+      schema: g0(flat){_0_c._ID} g1(flat){_6_post._ID} g2(flat){_2_creator._ID}
     #5 EXTEND[post-->creator]
-      schema: g0(flat){_0_c._ID,_0_c.ID} g1(flat){_6_post._ID} g2{_2_creator._ID}
+      schema: g0(flat){_0_c._ID} g1(flat){_6_post._ID} g2{_2_creator._ID}
       alternatives: PackedExtend
     #6 FLATTEN[]
-      schema: g0(flat){_0_c._ID,_0_c.ID} g1(flat){_6_post._ID}
+      schema: g0(flat){_0_c._ID} g1(flat){_6_post._ID}
     #7 EXTEND[c-->post]
-      schema: g0(flat){_0_c._ID,_0_c.ID} g1{_6_post._ID}
+      schema: g0(flat){_0_c._ID} g1{_6_post._ID}
       alternatives: PackedExtend
     #8 FLATTEN[]
-      schema: g0(flat){_0_c._ID,_0_c.ID}
-    #9 SCAN_NODE_TABLE[c._ID c.ID]
-      schema: g0{_0_c._ID,_0_c.ID}
+      schema: g0(flat){_0_c._ID}
+    #9 SCAN_NODE_TABLE[c._ID ]
+      schema: g0{_0_c._ID}
 CHILD:
     #10 EXTEND[c-->creator]
       schema: g0(flat){_0_c._ID} g1{_2_creator._ID}

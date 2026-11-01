@@ -3,7 +3,7 @@ package io.github.semyonsinchenko.ladybug4j.expression;
 import io.github.semyonsinchenko.ladybug4j.function.scalar.FunctionConversionException;
 
 /**
- * The first evaluation error of a batch: the native {@code v0.21.1} message unchanged as {@link
+ * The first evaluation error of a batch: the native {@code v0.22.1} message unchanged as {@link
  * #getMessage()}, the failing expression's source span and rendering, and the failing row position
  * as structured fields, and the original native error as the cause. It is built only on the failure
  * path. After it is thrown, no result of the batch is published and the input selection is

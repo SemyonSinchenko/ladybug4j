@@ -10,9 +10,9 @@ pytest_plugins = ["_guard"]
 
 REPOSITORY = Path(__file__).resolve().parents[2]
 # The jar smoke run's database: Person, Organisation, Place, Tag, and their edges.
-BENCHMARK_DB = REPOSITORY / "fixtures/native-v47/optimizer/benchmark-small-db"
+BENCHMARK_DB = REPOSITORY / "fixtures/native-v49/optimizer/benchmark-small-db"
 # The CSR fixture whose bulk node table has 131,080 rows, streamed in 2,048-row batches.
-BULK_DB = REPOSITORY / "fixtures/native-v47/csr-scan/csr-scan-db/csr-scan-db"
+BULK_DB = REPOSITORY / "fixtures/native-v49/csr-scan/csr-scan-db/csr-scan-db"
 
 # The test process's memory limit: a 512 MiB heap and a data budget of 1,408 MiB.
 SESSION_MAX_MEMORY = 2 << 30

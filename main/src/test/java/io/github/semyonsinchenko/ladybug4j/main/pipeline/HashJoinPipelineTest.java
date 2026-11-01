@@ -24,6 +24,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -40,9 +42,16 @@ class HashJoinPipelineTest {
 
   static final Path GOLDEN = Path.of("src/test/resources/golden/pipeline/hash-join-explain.txt");
 
+  /**
+   * The always-true {@code p.ID > 0} filters keep each joined node's plan from being a bare node
+   * scan, so native {@code tryPlanLookupJoin} (a small outer side probing a bare scan) does not
+   * replace these hash joins by primary-key lookups; native {@code v0.22.1} plans them as hash
+   * joins too.
+   */
   static final String NEIGHBOUR =
-      "MATCH (p:Person)-[:personIsLocatedIn]->(pl:Place) WHERE pl.name = 'Place_7' "
+      "MATCH (p:Person)-[:personIsLocatedIn]->(pl:Place) WHERE pl.name = 'Place_7' AND p.ID > 0 "
           + "RETURN p.ID, p.firstName, pl.name";
+
   static final String MULTI_KEY =
       "MATCH (a:Person)-[:knows]->(b:Person), (a)-[:workAt]->(o:Organisation)<-[:workAt]-(b) "
           + "RETURN a.ID, b.ID, o.ID";
@@ -51,7 +60,7 @@ class HashJoinPipelineTest {
           + "WHERE pl.name = 'Place_7' AND p.firstName = 'First001' RETURN p.ID, pl.name";
   static final String STACKED =
       "MATCH (c:Comment)-[:commentHasCreator]->(p:Person)-[:personIsLocatedIn]->(pl:Place) "
-          + "WHERE pl.name = 'Place_7' RETURN c.ID, p.ID";
+          + "WHERE pl.name = 'Place_7' AND c.ID > 0 AND p.ID > 0 RETURN c.ID, p.ID";
 
   private static PipelineFixture fixture;
 
@@ -432,12 +441,62 @@ class HashJoinPipelineTest {
     return found;
   }
 
+  /**
+   * Benchmark queries with an always-true {@code ID > 0} filter on each node whose hash join and
+   * semi masker native {@code v0.22.1} drops: a primary-key lookup join replaces the join of a bare
+   * node scan under a small outer side, and {@code COUNT(n.pk)} counts {@code n._ID}, so the scan
+   * that only read the key goes away. The filter keeps the scan and its join, so the SIP coverage
+   * of these shapes stays.
+   */
+  static final Map<Integer, String> SIP_VARIANTS =
+      Map.ofEntries(
+          Map.entry(1, "p.ID > 0"),
+          Map.entry(3, "person.ID > 0 AND org.ID > 0"),
+          Map.entry(7, "place.ID > 0"),
+          Map.entry(11, "p.ID > 0"),
+          Map.entry(13, "p2.ID > 0"),
+          Map.entry(14, "f.ID > 0"),
+          Map.entry(15, "f.ID > 0"),
+          Map.entry(17, "t.ID > 0"),
+          Map.entry(18, "p.ID > 0"),
+          Map.entry(19, "c.ID > 0 AND l.ID > 0"),
+          Map.entry(22, "c.ID > 0"),
+          Map.entry(24, "p.ID > 0"),
+          Map.entry(25, "p2.ID > 0"),
+          Map.entry(26, "f.ID > 0"),
+          Map.entry(27, "c.ID > 0"),
+          Map.entry(28, "p.ID > 0"));
+
+  /** Benchmark query {@code query} with {@code predicate} conjoined to its WHERE clause. */
+  static String withPredicate(int query, String predicate) {
+    String text = PipelineFixture.benchmarkQuery(query);
+    int returnAt = text.indexOf("RETURN");
+    String head = text.substring(0, returnAt);
+    String join = head.contains("WHERE") ? "AND " : "WHERE ";
+    return head + join + predicate + " " + text.substring(returnAt);
+  }
+
+  /** The benchmark fragments, then the fragments of each {@link #SIP_VARIANTS} query. */
+  static List<BenchmarkFragmentEquivalenceTest.Fragment> sipFragments() {
+    List<BenchmarkFragmentEquivalenceTest.Fragment> fragments =
+        new ArrayList<>(BenchmarkFragmentEquivalenceTest.fragments(fixture));
+    for (Map.Entry<Integer, String> variant : new TreeMap<>(SIP_VARIANTS).entrySet()) {
+      int query = variant.getKey();
+      fragments.addAll(
+          BenchmarkFragmentEquivalenceTest.fragments(
+              fixture,
+              query,
+              "q%02d+[%s]".formatted(query, variant.getValue()),
+              withPredicate(query, variant.getValue())));
+    }
+    return fragments;
+  }
+
   @Test
   void everyBenchmarkSipFragmentReturnsTheSameRowsWithLessTargetedWork() {
     int fragmentsWithMasks = 0;
     int filteringMaskers = 0;
-    for (BenchmarkFragmentEquivalenceTest.Fragment fragment :
-        BenchmarkFragmentEquivalenceTest.fragments(fixture)) {
+    for (BenchmarkFragmentEquivalenceTest.Fragment fragment : sipFragments()) {
       PhysicalPlan masked = fixture.mapFragment(fragment.root());
       List<PhysicalOperator> maskers = operators(masked, PhysicalOperatorType.SEMI_MASKER);
       if (maskers.isEmpty()) {
@@ -500,7 +559,7 @@ class HashJoinPipelineTest {
     PhysicalPlan plan =
         fixture.map(
             "MATCH (p:Person)-[:personIsLocatedIn]->(pl:Place) WHERE pl.name = 'NoSuchPlace' "
-                + "RETURN p.ID, pl.name");
+                + "AND p.ID > 0 RETURN p.ID, pl.name");
     SemiMasker masker = (SemiMasker) operators(plan, PhysicalOperatorType.SEMI_MASKER).getFirst();
     int scan = masker.targetIds().getFirst();
     for (int threads : new int[] {1, 4}) {

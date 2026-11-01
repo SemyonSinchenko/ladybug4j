@@ -7,7 +7,7 @@ import java.util.List;
 import java.util.Optional;
 
 /**
- * The fixed ordered pipeline of {@link Optimizer}: the native {@code v0.21.1} {@code
+ * The fixed ordered pipeline of {@link Optimizer}: the native {@code v0.22.1} {@code
  * Optimizer::optimize} passes in native order, with the Ladybug4j steps at their documented
  * positions. Join order and the planner SIP prohibitions run first, because native takes them
  * inside its statistics-aware planner; the existence rewrite runs after top-k and before the second
@@ -55,9 +55,9 @@ public final class PassSequence {
             new TopKOptimizer(),
             new ExistenceRewriter(),
             PlaceholderPass.of("CountRelTableOptimizer"),
-            new FactorizationRewriter(),
             PlaceholderPass.of("AggKeyDependencyOptimizer"),
             new RemoveUnnecessaryDistinctOptimizer(),
+            new FactorizationRewriter(),
             new RemoveUnnecessaryOrderByOptimizer(),
             new EstimateAttach());
     List<PlanValidator.Checkpoint> checkpoints = new ArrayList<>();

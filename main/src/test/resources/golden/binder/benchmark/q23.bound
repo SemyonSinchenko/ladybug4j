@@ -1,4 +1,4 @@
-registry ladybug4j-functions-v0.21.1-change43-1
+registry ladybug4j-functions-v0.22.1-change88-1
 MATCH
   graph 0
     node _0_p tables=[Person]
@@ -8,6 +8,6 @@ MATCH
     rel _8_ tables=[forumHasTag] src=_2_f dst=_6_t
   where AND(EQUALS(_6_t.name,_10_Norah_Jones),EQUALS(_0_p.lastName,_11_Gurung)) : BOOL?
 RETURN
-  item GREATER_THAN(COUNT(DISTINCT _0_p.ID),_12_0) : BOOL as has_moderator
-  aggregate COUNT(DISTINCT _0_p.ID) : INT64
+  item GREATER_THAN(COUNT(DISTINCT _0_p._ID),_12_0) : BOOL as has_moderator
+  aggregate COUNT(DISTINCT _0_p._ID) : INT64
 column has_moderator : BOOL

@@ -567,7 +567,10 @@ class PlannerStatisticsCollectorTest {
               storage.tableId(),
               storage.nodeGroups(),
               new StorageMetadata.TableStatsMetadata(
-                  storage.stats().cardinality(), replaced, storage.stats().sourceLocation()),
+                  storage.stats().cardinality(),
+                  replaced,
+                  storage.stats().ranges(),
+                  storage.stats().sourceLocation()),
               storage.indexes(),
               storage.sourceLocation()));
     }

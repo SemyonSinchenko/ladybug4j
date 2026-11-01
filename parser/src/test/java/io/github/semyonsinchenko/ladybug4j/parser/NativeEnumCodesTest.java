@@ -12,7 +12,7 @@ import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 /**
- * Native enum codes transcribed from the v0.21.1 headers ({@code common/enums/statement_type.h},
+ * Native enum codes transcribed from the v0.22.1 headers ({@code common/enums/statement_type.h},
  * {@code expression_type.h}, {@code clause_type.h}, {@code query_rel_type.h}, and {@code
  * parser/query/graph_pattern/rel_pattern.h}); every constant must match exactly.
  */

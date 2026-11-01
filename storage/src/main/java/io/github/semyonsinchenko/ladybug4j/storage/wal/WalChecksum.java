@@ -3,7 +3,7 @@ package io.github.semyonsinchenko.ladybug4j.storage.wal;
 import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 
 /**
- * The exact Ladybug {@code v0.21.1} WAL object checksum ({@code src/common/checksum.cpp}, derived
+ * The exact Ladybug {@code v0.22.1} WAL object checksum ({@code src/common/checksum.cpp}, derived
  * from DuckDB). Native objects checksum every byte between {@code onObjectBegin} and {@code
  * onObjectEnd}; the stored checksum word itself is excluded.
  *

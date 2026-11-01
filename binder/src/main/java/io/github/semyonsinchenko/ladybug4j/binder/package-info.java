@@ -6,6 +6,6 @@
  * binding rules are specified in {@code openspec/specs/binder/query-binding/spec.md}.
  *
  * <p>Native counterpart: {@code src/binder} and {@code src/include/binder} of Ladybug {@code
- * v0.21.1}, including the {@code BoundStatementRewriter} steps native runs inside binding.
+ * v0.22.1}, including the {@code BoundStatementRewriter} steps native runs inside binding.
  */
 package io.github.semyonsinchenko.ladybug4j.binder;

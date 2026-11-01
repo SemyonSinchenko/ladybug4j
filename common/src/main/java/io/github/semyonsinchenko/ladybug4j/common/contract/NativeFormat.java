@@ -1,10 +1,10 @@
 package io.github.semyonsinchenko.ladybug4j.common.contract;
 
 /**
- * The cross-cutting format facts of Ladybug {@code v0.21.1}, storage version 47, and Ladybug4j's
+ * The cross-cutting format facts of Ladybug {@code v0.22.1}, storage version 49, and Ladybug4j's
  * codec and index support, written as constants and tables. Human-owned: edits need a maintainer
  * update of {@code contract.sha256}. Native facts and their tag citations are recorded in {@code
- * fixtures/native-v47/provenance/contract-format-and-limits-native-facts.md}. Structure-specific offsets, record codes, and tags stay next to
+ * fixtures/native-v49/provenance/contract-format-and-limits-native-facts.md}. Structure-specific offsets, record codes, and tags stay next to
  * their decoders.
  *
  * <p>Rules without a value, enforced by the decoders and their tests:
@@ -22,10 +22,10 @@ package io.github.semyonsinchenko.ladybug4j.common.contract;
 public final class NativeFormat {
 
   /** The pinned native release tag. */
-  public static final String NATIVE_TAG = "v0.21.1";
+  public static final String NATIVE_TAG = "v0.22.1";
 
   /** Native {@code StorageVersionInfo::getStorageVersion()} of the pinned tag. */
-  public static final long STORAGE_VERSION = 47L;
+  public static final long STORAGE_VERSION = 49L;
 
   /** Native {@code HEADER_FORMAT_VERSION_WITH_DATAFILE_NUM_PAGES}. */
   public static final int HEADER_FORMAT_VERSION = 2;

@@ -8,7 +8,7 @@ import java.nio.ByteBuffer;
 /**
  * Internal graph entity identifier, mirroring native {@code internalID_t}.
  *
- * <p>The logical presentation is {@code (tableId, offset)}. The native {@code v0.21.1}
+ * <p>The logical presentation is {@code (tableId, offset)}. The native {@code v0.22.1}
  * representation is an AoS struct of two little-endian {@code uint64} fields in the order {@code
  * (offset, tableId)}; this encoding is fixed here and fixture-tested. Execution stages later
  * represent identifiers as named struct-of-arrays buffers, never by reusing this byte layout ad

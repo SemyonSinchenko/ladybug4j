@@ -5,7 +5,7 @@ import java.lang.foreign.MemorySegment;
 
 /**
  * The one scalar definition of native key equality on valid values: {@code Equals} of Ladybug
- * {@code v0.21.1}, C++ {@code ==} per physical type. Integers and Booleans compare by value (an
+ * {@code v0.22.1}, C++ {@code ==} per physical type. Integers and Booleans compare by value (an
  * unsigned value compares by its bits), floating point by IEEE {@code ==}, so {@code -0.0} equals
  * {@code 0.0} and NaN equals nothing, strings by their bytes, and internal IDs by table ID and
  * offset. Null handling is the caller's choice. {@link VectorKeyEquality} and the hash table

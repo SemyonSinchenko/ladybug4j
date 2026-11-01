@@ -36,7 +36,7 @@ import org.apache.arrow.vector.types.pojo.Schema;
 /**
  * The Arrow C Data Interface export mapping of compatibility level A0: the one Arrow type of each
  * exportable logical type, and whether its buffers cross as views of the result batches' own
- * buffers or as a counted copy. {@code STRING} is {@code large_utf8}, not native {@code v0.21.1}'s
+ * buffers or as a counted copy. {@code STRING} is {@code large_utf8}, not native {@code v0.22.1}'s
  * {@code utf8}, because result strings use {@code int64} offsets; the contract's {@code
  * Types.ArrowFormat} keeps recording native's format. Every logical type that can reach a result
  * column has a mapping; {@link #requireExportable} enforces that at prepare.

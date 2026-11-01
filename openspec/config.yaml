@@ -1,8 +1,8 @@
 schema: spec-driven
 
 context: |
-  Ladybug4j is a read-only Java 25 library for databases written by Ladybug tag v0.21.1
-  (storage version 47), aiming at read-path feature parity in versioned tranches, with a
+  Ladybug4j is a read-only Java 25 library for databases written by Ladybug tag v0.22.1
+  (storage version 49), aiming at read-path feature parity in versioned tranches, with a
   companion Python package (JPype, in-process) and TUI receiving zero-copy Arrow results.
   The main specs under openspec/specs are the binding constraints; openspec/README.md fixes
   target, change order, and invariants; AGENTS.md covers the working process. docs/ is

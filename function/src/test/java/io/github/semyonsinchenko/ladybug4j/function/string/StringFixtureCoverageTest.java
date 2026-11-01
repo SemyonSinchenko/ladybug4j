@@ -15,7 +15,7 @@ import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 
 class StringFixtureCoverageTest {
-  private static final Path ROOT = Path.of("../fixtures/native-v47/string-kernels").normalize();
+  private static final Path ROOT = Path.of("../fixtures/native-v49/string-kernels").normalize();
   private static final Pattern FIELD = Pattern.compile("\"([^\"]+)\":(null|true|false|-?[0-9]+)");
   private static final String[] VALUES = {
     "", "ascii", "café", "漢字", "🙂", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaab", "a".repeat(400)
@@ -43,7 +43,7 @@ class StringFixtureCoverageTest {
     assertTrue(manifest.contains("\"minimumValueBytes\": 81"));
     assertTrue(
         manifest.contains(
-            "\"source\": \"oracle-storage-layout.jsonl from v0.21.1 storage_info('strings')\""));
+            "\"source\": \"oracle-storage-layout.jsonl from v0.22.1 storage_info('strings')\""));
     assertTrue(manifest.contains("\"dictionaryEntries\": 5007"));
     assertTrue(manifest.contains("\"dataBytes\": 405450"));
     assertTrue(manifest.contains("\"dataStartPage\": 9"));

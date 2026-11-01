@@ -7,7 +7,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Port of native {@code bind_match.cpp} at {@code v0.21.1}: the graph pattern, the {@code WHERE}
+ * Port of native {@code bind_match.cpp} at {@code v0.22.1}: the graph pattern, the {@code WHERE}
  * predicate cast to {@code BOOL}, and {@code rewriteMatchPattern}, which rewrites self-loops with a
  * fresh destination node plus an internal-ID equality and turns inline property maps into {@code
  * EQUALS} predicates. Each new predicate becomes the left side of an {@code AND} with the predicate

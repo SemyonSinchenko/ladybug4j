@@ -30,8 +30,8 @@ public final class ToolsContracts {
           CapabilityLevel.F1.publishedName()
               + " catalog/metadata and node/CSR inspection on validated "
               + CapabilityLevel.F0.publishedName()
-              + " headers of Ladybug v0.21.1 "
-              + "storage-version-47 database files; index declarations and storage entries are "
+              + " headers of Ladybug v0.22.1 "
+              + "storage-version-49 database files; index declarations and storage entries are "
               + "reported from metadata, data/index content pages stay unread, and WAL artifacts "
               + "are inspected by WalInspect instead");
 

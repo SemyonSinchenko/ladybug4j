@@ -10,7 +10,7 @@ import java.util.HexFormat;
 import java.util.List;
 
 /**
- * Reader of {@code fixtures/native-v47/expression/expression-cases.tsv}, the line-oriented
+ * Reader of {@code fixtures/native-v49/expression/expression-cases.tsv}, the line-oriented
  * rendering of the stage-18 native expression fixtures that {@code
  * tools/generate-expression-fixtures.py} writes and checks. Each record is one tab-separated line
  * whose first field names its kind ({@code row}, {@code compare}, {@code compare-id}, {@code and},
@@ -24,7 +24,7 @@ public final class ExpressionCases {
   public static final String NULL = "\\N";
 
   private static final Path FILE =
-      Path.of("../fixtures/native-v47/expression/expression-cases.tsv").normalize();
+      Path.of("../fixtures/native-v49/expression/expression-cases.tsv").normalize();
 
   private static List<String[]> lines;
 

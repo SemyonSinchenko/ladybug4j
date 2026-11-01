@@ -146,8 +146,8 @@ class CatalogReaderTest {
     int firstEntryOffset = 17 * NativeFormat.PAGE_SIZE + 16;
     assertEquals(0, original[firstEntryOffset]);
     assertTagRejected(db, tempDir, firstEntryOffset, 99, "unknown catalog entry tag 99");
-    assertTagRejected(db, tempDir, firstEntryOffset, 21, "never serialized by version 47");
-    assertTagRejected(db, tempDir, firstEntryOffset, 4, "never serialized by version 47");
+    assertTagRejected(db, tempDir, firstEntryOffset, 21, "never serialized by version 49");
+    assertTagRejected(db, tempDir, firstEntryOffset, 4, "never serialized by version 49");
     assertTagRejected(db, tempDir, firstEntryOffset, 100, "unreachable on disk");
   }
 
@@ -246,7 +246,56 @@ class CatalogReaderTest {
       assertNotNull(childPayload.partitionChild());
       assertEquals(0, childPayload.partitionChild().parentTableId());
       assertEquals(1, childPayload.partitionChild().partitionIndex());
+      assertTrue(childPayload.partitionChild().listPartitionKey().isEmpty());
       assertEquals(0, file.outstandingLeases());
+    }
+  }
+
+  @Test
+  void listPartitionChildrenCarryTheirParentsEncodedKey(@TempDir Path tempDir) {
+    byte[] database = SyntheticCatalog.databaseWithListPartitionedTable();
+    Path db = CatalogFixtures.write(database, "list-partitioned.bin", tempDir);
+    try (PageFile file = PageFile.open(db)) {
+      Catalog catalog = CatalogReader.read(file, readHeader(file));
+      CatalogEntry.NodeTablePayload parent =
+          (CatalogEntry.NodeTablePayload) catalog.tableByName("Part").payload();
+      assertEquals("LIST", parent.partitioning().methodName());
+      CatalogEntry.Partitioning.ListPartitionKey parentKey =
+          parent.partitioning().listPartitionKeys().getFirst();
+      CatalogEntry.PartitionChild unkeyed =
+          ((CatalogEntry.NodeTablePayload) catalog.tableByName("Part.p0").payload())
+              .partitionChild();
+      CatalogEntry.PartitionChild keyed =
+          ((CatalogEntry.NodeTablePayload) catalog.tableByName("Part.p1").payload())
+              .partitionChild();
+      assertEquals(new CatalogEntry.PartitionChild(0, 0, CatalogEntry.EncodedKey.EMPTY), unkeyed);
+      assertEquals(new CatalogEntry.PartitionChild(0, 1, parentKey.encodedKey()), keyed);
+      assertEquals(0, file.outstandingLeases());
+    }
+  }
+
+  @Test
+  void storageFormatCodesBeyondLanceAreRejected(@TempDir Path tempDir) {
+    for (int code = 0; code <= 2; code++) {
+      Path db =
+          CatalogFixtures.write(
+              SyntheticCatalog.databaseWithStorageFormat(code), "format-" + code + ".bin", tempDir);
+      try (PageFile file = PageFile.open(db)) {
+        CatalogEntry.NodeTablePayload payload =
+            (CatalogEntry.NodeTablePayload)
+                CatalogReader.read(file, readHeader(file)).tableByName("Ext").payload();
+        assertEquals(code, payload.storageFormatCode());
+      }
+    }
+    Path db =
+        CatalogFixtures.write(
+            SyntheticCatalog.databaseWithStorageFormat(3), "format-3.bin", tempDir);
+    try (PageFile file = PageFile.open(db)) {
+      FormatException failure =
+          assertThrows(FormatException.class, () -> CatalogReader.read(file, readHeader(file)));
+      assertTrue(
+          failure.getMessage().contains("unknown native storage format code 3"),
+          failure.getMessage());
     }
   }
 

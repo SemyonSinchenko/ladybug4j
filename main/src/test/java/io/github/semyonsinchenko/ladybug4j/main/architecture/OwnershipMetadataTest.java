@@ -163,6 +163,7 @@ class OwnershipMetadataTest {
           owns("LBJ-processor-pipeline", IMMUTABLE_PLAN, EXECUTION_GLOBAL),
           owns("LBJ-processor-pooled-result", WORKER_LOCAL, BATCH_LOCAL),
           owns("LBJ-processor-primary-key-scan-node-table", IMMUTABLE_PLAN),
+          owns("LBJ-processor-query-primary-key-lookup", IMMUTABLE_PLAN),
           owns("LBJ-processor-projection", IMMUTABLE_PLAN),
           owns("LBJ-processor-query-processor", EXECUTION_GLOBAL),
           owns("LBJ-processor-query-profile", EXECUTION_GLOBAL),

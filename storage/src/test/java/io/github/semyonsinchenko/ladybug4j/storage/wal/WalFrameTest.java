@@ -45,10 +45,11 @@ class WalFrameTest {
     WalFrame begin = cursor.next();
     assertNotNull(begin);
     assertEquals(WalRecordType.BEGIN_TRANSACTION_RECORD.code(), begin.typeCode());
+    // The v0.22.1 BEGIN frame: type byte plus the empty-name trailer, as in every native fixture.
     assertEquals(25, begin.startOffset());
-    assertEquals(42, begin.endOffset());
+    assertEquals(50, begin.endOffset());
     assertEquals(33, begin.payloadStart());
-    assertEquals(34, begin.payloadEnd());
+    assertEquals(42, begin.payloadEnd());
     assertTrue(begin.checksummed());
     assertTrue(begin.checksumValid());
 
@@ -80,10 +81,10 @@ class WalFrameTest {
     WalFrame.Cursor cursor = cursorFor(wal, header);
     WalFrame begin = cursor.next();
     assertEquals(17, begin.startOffset());
-    assertEquals(26, begin.endOffset());
+    assertEquals(34, begin.endOffset());
     WalFrame commit = cursor.next();
-    assertEquals(26, commit.startOffset());
-    assertEquals(35, commit.endOffset());
+    assertEquals(34, commit.startOffset());
+    assertEquals(51, commit.endOffset());
     assertNull(cursor.next());
   }
 
@@ -110,13 +111,13 @@ class WalFrameTest {
         WalTestWALs.enabled(WalTestWALs.testDatabaseId())
             .emptyRecord(WalRecordType.COMMIT_RECORD.code())
             .bytes();
-    // Commit frame occupies [25, 42); cut into its checksum word at 38.
-    byte[] truncated = java.util.Arrays.copyOf(wal, 38);
+    // Commit frame occupies [25, 50); cut into its checksum word at 46.
+    byte[] truncated = java.util.Arrays.copyOf(wal, 46);
     WalFrame.Cursor cursor = cursorFor(truncated, headerOf(wal));
     assertNull(cursor.next());
     assertEquals(WalFrame.Cursor.StopKind.TRUNCATED_CHECKSUM, cursor.stop().orElseThrow().kind());
     assertEquals(25, cursor.stop().orElseThrow().offset());
-    assertEquals(13, cursor.stop().orElseThrow().availableExtent());
+    assertEquals(21, cursor.stop().orElseThrow().availableExtent());
   }
 
   @Test
@@ -209,7 +210,7 @@ class WalFrameTest {
             .emptyRecord(WalRecordType.COMMIT_RECORD.code())
             .bytes();
     byte[] corrupted = wal.clone();
-    corrupted[35] ^= 0x01; // one stored-checksum byte of the first frame
+    corrupted[45] ^= 0x01; // one stored-checksum byte of the first frame
     WalFrame.Cursor cursor = cursorFor(corrupted, headerOf(wal));
     WalFrame corrupt = cursor.next();
     assertNotNull(corrupt);

@@ -24,7 +24,7 @@ public final class ExpressionContracts {
           "literal, reference, and function evaluators for the stage-12 implemented overloads (the"
               + " six comparisons over BOOL, INT64, DATE, STRING, and INTERNAL_ID, three-valued"
               + " AND, IS NOT NULL, CONTAINS, and string-to-date conversion) over all, indexed, and"
-              + " bitmask selections with v0.21.1 results, nulls, filter selections, and first "
+              + " bitmask selections with v0.22.1 results, nulls, filter selections, and first "
               + "errors");
 
   /** Builds worker-local evaluator trees from shared descriptions. */
@@ -72,7 +72,7 @@ public final class ExpressionContracts {
           "EvaluatorFamily",
           "LBJ-expression-evaluator-family",
           Set.of(),
-          "native v0.21.1 EvaluatorType codes 0-6 and 8");
+          "native v0.22.1 EvaluatorType codes 0-6 and 8");
 
   /** First evaluation error of a batch. */
   public static final SupportEntry EXPRESSION_EVALUATION_EXCEPTION =
@@ -81,7 +81,7 @@ public final class ExpressionContracts {
           "ExpressionEvaluationException",
           "LBJ-expression-evaluation-exception",
           Set.of(),
-          "unchanged v0.21.1 conversion message with the failing expression's span, rendering, "
+          "unchanged v0.22.1 conversion message with the failing expression's span, rendering, "
               + "and row position");
 
   /** CASE ... ELSE evaluators. */

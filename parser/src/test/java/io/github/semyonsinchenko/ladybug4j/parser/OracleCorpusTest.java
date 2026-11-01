@@ -20,7 +20,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestFactory;
 
 /**
- * Differential test against the v0.21.1 liblbug oracle record: every corpus entry is accepted or
+ * Differential test against the v0.22.1 liblbug oracle record: every corpus entry is accepted or
  * rejected as native does, native diagnostics match byte for byte, and accepted-but-unsupported
  * entries name their feature and exact span.
  */

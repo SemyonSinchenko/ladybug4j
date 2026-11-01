@@ -38,7 +38,7 @@ tasks.named<Test>("test") {
     systemProperty("ladybug4j.rootDir", rootDir.absolutePath)
     systemProperty("ladybug4j.updateGoldens", System.getProperty("ladybug4j.updateGoldens", "false"))
     inputs.dir(rootProject.layout.projectDirectory.dir("benchmark/harness/workload/queries"))
-    inputs.dir(rootProject.layout.projectDirectory.dir("fixtures/native-v47/parser"))
+    inputs.dir(rootProject.layout.projectDirectory.dir("fixtures/native-v49/parser"))
 }
 
 // Design D8: the ANTLR tool runs twice into separate directories; the outputs must be

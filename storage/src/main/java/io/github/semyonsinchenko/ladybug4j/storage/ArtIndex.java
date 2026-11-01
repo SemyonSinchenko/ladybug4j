@@ -7,7 +7,7 @@ import java.util.Arrays;
 import java.util.List;
 
 /**
- * One disk-backed v0.21.1 ART index. Equality and ordered range traversals stream the validated
+ * One disk-backed v0.22.1 ART index. Equality and ordered range traversals stream the validated
  * tree with an explicit heap stack; no tree node object hierarchy is materialized at load.
  *
  * <p>Native counterpart: {@code ArtPrimaryKeyIndex} lookup/range methods in {@code

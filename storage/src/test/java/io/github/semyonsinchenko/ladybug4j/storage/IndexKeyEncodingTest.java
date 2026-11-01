@@ -32,7 +32,7 @@ class IndexKeyEncodingTest {
 
   @Test
   void fixedWidthsFollowNativeValueSizes() {
-    // Native PhysicalTypeID code -> sizeof the value type at v0.21.1.
+    // Native PhysicalTypeID code -> sizeof the value type at v0.22.1.
     int[][] widths = {
       {1, 1}, // BOOL
       {2, 8}, // INT64

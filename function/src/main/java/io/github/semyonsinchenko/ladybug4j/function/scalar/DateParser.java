@@ -7,7 +7,7 @@ import java.time.LocalDate;
 
 /**
  * Port of {@code Date::fromCString}, {@code Date::tryConvertDate}, {@code Date::isValid}, and
- * {@code Date::toString} of Ladybug {@code v0.21.1}. A {@code DATE} value is the signed number of
+ * {@code Date::toString} of Ladybug {@code v0.22.1}. A {@code DATE} value is the signed number of
  * days since 1970-01-01 in the proleptic Gregorian calendar, which the native cumulative-day tables
  * compute and {@link LocalDate#toEpochDay()} reproduces exactly within the native year range.
  *

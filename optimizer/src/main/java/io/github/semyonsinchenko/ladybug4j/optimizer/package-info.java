@@ -5,6 +5,6 @@
  * existence rewrite.
  *
  * <p>Native counterpart: {@code src/optimizer}, {@code src/include/optimizer}, and the estimator
- * and cost model of {@code src/planner/join_order} of Ladybug {@code v0.21.1}.
+ * and cost model of {@code src/planner/join_order} of Ladybug {@code v0.22.1}.
  */
 package io.github.semyonsinchenko.ladybug4j.optimizer;

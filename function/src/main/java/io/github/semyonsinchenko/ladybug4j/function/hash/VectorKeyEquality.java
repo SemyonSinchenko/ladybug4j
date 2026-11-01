@@ -10,7 +10,7 @@ import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
 
 /**
- * Native key equality of Ladybug {@code v0.21.1} over position pairs, for every physical type
+ * Native key equality of Ladybug {@code v0.22.1} over position pairs, for every physical type
  * execution can hold, through the one scalar definition in {@link KeyEquality}. Whether two nulls
  * are equal is the caller's explicit choice; a null never equals a value.
  *

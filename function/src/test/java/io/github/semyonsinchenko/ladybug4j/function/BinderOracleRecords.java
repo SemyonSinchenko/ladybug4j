@@ -10,7 +10,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Test access to {@code fixtures/native-v47/binder/expected.json}, the v0.21.1 liblbug oracle
+ * Test access to {@code fixtures/native-v49/binder/expected.json}, the v0.22.1 liblbug oracle
  * record written by {@code tools/generate-binder-fixtures.py}, for function-level checks.
  */
 final class BinderOracleRecords {
@@ -24,7 +24,7 @@ final class BinderOracleRecords {
     String root = System.getProperty("ladybug4j.rootDir");
     Path base = root == null ? Path.of("..").toAbsolutePath().normalize() : Path.of(root);
     Map<?, ?> document =
-        (Map<?, ?>) MiniJson.parse(base.resolve("fixtures/native-v47/binder/expected.json"));
+        (Map<?, ?>) MiniJson.parse(base.resolve("fixtures/native-v49/binder/expected.json"));
     List<Entry> entries = new ArrayList<>();
     for (Object item : (List<?>) document.get("entries")) {
       Map<?, ?> entry = (Map<?, ?>) item;

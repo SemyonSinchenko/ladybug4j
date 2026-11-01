@@ -15,7 +15,7 @@ import java.util.Map;
 
 /**
  * The offline format inspector: validates one read-only database file in two phases and reports
- * everything the version-47 format confirms. Phase one validates the platform, the page-structured
+ * everything the version-49 format confirms. Phase one validates the platform, the page-structured
  * file length, and the page-zero bounds. Phase two decodes the confirmed header fields and
  * validates every referenced page range against the declared and actual file geometry. When both
  * header ranges are present, the catalog and metadata sections decode through the stage-06 readers
@@ -42,7 +42,7 @@ public final class FormatInspector {
       CapabilityLevel.F1.publishedName()
           + " catalog/metadata slice on "
           + CapabilityLevel.F0.publishedName()
-          + ": version-47 catalog sets, storage metadata, and page "
+          + ": version-49 catalog sets, storage metadata, and page "
           + "ranges decode; column payloads, index content, WAL replay, and queries stay "
           + "unsupported";
 
@@ -190,7 +190,7 @@ public final class FormatInspector {
 
     /** The delivered node-scan scope statement. */
     public static final String SCOPE =
-        "node columns of clean v0.21.1 files: INT64/DATE/BOOL/STRING plus other fixed-width "
+        "node columns of clean v0.22.1 files: INT64/DATE/BOOL/STRING plus other fixed-width "
             + "bodies under uncompressed, constant, integer bit-packing, and boolean bit-packing "
             + "codecs; no writes, CSR rows, local storage, nested columns, or index content";
 
@@ -257,7 +257,7 @@ public final class FormatInspector {
 
     /** The delivered CSR inspection scope statement. */
     public static final String SCOPE =
-        "directional CSR relationship metadata of clean v0.21.1 files: stored directions, "
+        "directional CSR relationship metadata of clean v0.22.1 files: stored directions, "
             + "node-group and header geometry, data rows, and per-column codec sets; data pages, "
             + "writes, recovery, and query execution are not inspected";
 
@@ -396,7 +396,7 @@ public final class FormatInspector {
 
     /** The delivered inspection scope statement. */
     public static final String SCOPE =
-        "index declarations and bounded storage info of clean v0.21.1 files: key types, storage "
+        "index declarations and bounded storage info of clean v0.22.1 files: key types, storage "
             + "entries/page ranges, tree sizes, planned capabilities, planned/effective access "
             + "modes, and unsupported reasons; no hash slot or ART tree page is decoded";
 

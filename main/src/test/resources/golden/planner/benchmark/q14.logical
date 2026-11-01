@@ -1,26 +1,26 @@
 encodeJoin HJ(._ID){E()E()S(f)}{Filter()S()}
 #0 PROJECTION[num_forums]
-  schema: g0{COUNT(DISTINCT _0_f.ID)}
+  schema: g0{COUNT(DISTINCT _0_f._ID)}
 #1 AGGREGATE[Group By [], Aggregate [num_forums, ]]
-  schema: g0{COUNT(DISTINCT _0_f.ID)}
+  schema: g0{COUNT(DISTINCT _0_f._ID)}
 #2 PROJECTION[f.ID]
-  schema: g0(flat){_0_f.ID} g1(flat){} g2{} g3{}
+  schema: g0(flat){_0_f._ID} g1(flat){} g2{} g3{}
 #3 HASH_JOIN[._ID]
-  schema: g0(flat){_0_f._ID,_0_f.ID} g1(flat){_2_._ID} g2{_6_._ID,_6_.name} g3{}
+  schema: g0(flat){_0_f._ID} g1(flat){_2_._ID} g2{_6_._ID,_6_.name} g3{}
   alternatives: SemiMask(_6_._ID)
 CHILD:
     #4 EXTEND[-->]
-      schema: g0(flat){_0_f._ID,_0_f.ID} g1(flat){_2_._ID} g2{_6_._ID}
+      schema: g0(flat){_0_f._ID} g1(flat){_2_._ID} g2{_6_._ID}
       alternatives: PackedExtend
     #5 FLATTEN[]
-      schema: g0(flat){_0_f._ID,_0_f.ID} g1(flat){_2_._ID}
+      schema: g0(flat){_0_f._ID} g1(flat){_2_._ID}
     #6 EXTEND[f-->]
-      schema: g0(flat){_0_f._ID,_0_f.ID} g1{_2_._ID}
+      schema: g0(flat){_0_f._ID} g1{_2_._ID}
       alternatives: PackedExtend
     #7 FLATTEN[]
-      schema: g0(flat){_0_f._ID,_0_f.ID}
-    #8 SCAN_NODE_TABLE[f._ID f.ID]
-      schema: g0{_0_f._ID,_0_f.ID}
+      schema: g0(flat){_0_f._ID}
+    #8 SCAN_NODE_TABLE[f._ID ]
+      schema: g0{_0_f._ID}
 CHILD:
     #9 FILTER[EQUALS(.name,Athlete)]
       schema: g0{_6_._ID,_6_.name}

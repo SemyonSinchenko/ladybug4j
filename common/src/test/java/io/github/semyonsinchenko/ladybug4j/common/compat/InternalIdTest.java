@@ -10,7 +10,7 @@ import org.junit.jupiter.api.Test;
 
 class InternalIdTest {
 
-  // Recorded v0.21.1 representation: AoS struct { uint64 offset; uint64 tableID; }, little-endian.
+  // Recorded v0.22.1 representation: AoS struct { uint64 offset; uint64 tableID; }, little-endian.
   private static final byte[] RECORDED = {
     (byte) 0x88,
     0x77,

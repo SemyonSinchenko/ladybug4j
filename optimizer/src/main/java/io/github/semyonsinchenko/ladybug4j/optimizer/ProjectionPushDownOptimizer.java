@@ -25,6 +25,7 @@ import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.MultiplicityR
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.NodeLabelFilter;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.OrderBy;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Projection;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.QueryPrimaryKeyLookup;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.ScanNodeTable;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.SemiMasker;
 import io.github.semyonsinchenko.ladybug4j.planner.PushedPredicate;
@@ -130,6 +131,7 @@ final class ProjectionPushDownOptimizer extends NativePass {
           SemiMasker _,
           Accumulate _,
           CountRelTable _,
+          QueryPrimaryKeyLookup _,
           DummyScan _,
           EmptyResult _ -> {
         Set<String> inUse = new HashSet<>(used);
@@ -183,6 +185,8 @@ final class ProjectionPushDownOptimizer extends NativePass {
         result.add(intersect.intersectNodeId());
         result.addAll(intersect.keyNodeIds());
       }
+      // Native keeps the lookup's properties and collects its key and node ID.
+      case QueryPrimaryKeyLookup lookup -> result.add(lookup.key());
       case ScanNodeTable _,
           Extend _,
           Flatten _,

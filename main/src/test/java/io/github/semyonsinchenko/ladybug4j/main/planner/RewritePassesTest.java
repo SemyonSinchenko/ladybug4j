@@ -3,6 +3,7 @@ package io.github.semyonsinchenko.ladybug4j.main.planner;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -17,6 +18,7 @@ import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
 import io.github.semyonsinchenko.ladybug4j.function.FunctionRegistry;
 import io.github.semyonsinchenko.ladybug4j.main.planner.LogicalPlanInterpreter.WorkCounters;
 import io.github.semyonsinchenko.ladybug4j.optimizer.CardinalityEstimator;
+import io.github.semyonsinchenko.ladybug4j.optimizer.NativeCostModel;
 import io.github.semyonsinchenko.ladybug4j.optimizer.OptimizedPlan;
 import io.github.semyonsinchenko.ladybug4j.optimizer.Optimizer;
 import io.github.semyonsinchenko.ladybug4j.optimizer.OptimizerPass;
@@ -28,6 +30,7 @@ import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.PrimaryKe
 import io.github.semyonsinchenko.ladybug4j.parser.expression.ExpressionType;
 import io.github.semyonsinchenko.ladybug4j.planner.BooleanFolding;
 import io.github.semyonsinchenko.ladybug4j.planner.CanonicalRetention;
+import io.github.semyonsinchenko.ladybug4j.planner.CostBasedRetention;
 import io.github.semyonsinchenko.ladybug4j.planner.Factorization;
 import io.github.semyonsinchenko.ladybug4j.planner.IndexAccessMode;
 import io.github.semyonsinchenko.ladybug4j.planner.JoinOrderEnumerator;
@@ -302,11 +305,43 @@ class RewritePassesTest {
         .build();
   }
 
+  /**
+   * Query three optimized with {@code statistics} over its hash-join order. Native {@code v0.22.1}
+   * plans query three with primary-key lookup joins, which leave no hash join; the filter- and
+   * projection-pushdown tests below force the hash-join order those statistics chose before the
+   * lookup join, so the joins whose SIP decisions and property reads they check stay in the plan.
+   */
+  private static OptimizedPlan optimizeQueryThree(
+      BoundStatement statement, PlannerStatistics statistics) {
+    String encoding =
+        "HJ(person._ID){S(person)}{HJ(org._ID){S(org)}{E(org)E(person)Filter()S(post)}}";
+    NativeCostModel model =
+        new NativeCostModel(
+            CardinalityEstimator.of(statement, statistics, CardinalityEstimator.Mode.PLANNING));
+    LogicalOperator chosen = null;
+    for (LogicalOperator plan :
+        JoinOrderEnumerator.enumerate(statement, new CostBasedRetention(model), model)
+            .getFirst()
+            .plans()) {
+      if (new LogicalPlan(plan, statement.statementResult()).encodeJoin().equals(encoding)) {
+        chosen = plan;
+      }
+    }
+    assertNotNull(chosen, "no cost-retained plan " + encoding);
+    OptimizerPass joinOrder = NativeEstimateParityTest.forced(List.of(chosen));
+    return Optimizer.optimize(
+        statement,
+        Optional.of(statistics),
+        statistics.snapshotId(),
+        PassSequence.nativeOrder().replace("JoinOrder", joinOrder));
+  }
+
   @Test
   void queryThreeChoosesAPrimaryKeyScanByIndexMode() {
     BoundStatement statement = PlanEquivalenceTest.bound(3);
     for (IndexAccessMode mode : IndexAccessMode.values()) {
-      OptimizedPlan optimized = optimize(statement, queryThreeStatistics(PrimaryKeyIndex.of(mode)));
+      OptimizedPlan optimized =
+          optimizeQueryThree(statement, queryThreeStatistics(PrimaryKeyIndex.of(mode)));
       ScanNodeTable post = postScan(optimized.plan());
       assertEquals(ScanNodeTableType.PRIMARY_KEY_SCAN, post.scanType(), mode.name());
       assertEquals(mode, post.primaryKeyScan().orElseThrow().mode());
@@ -319,7 +354,8 @@ class RewritePassesTest {
       assertSipDecisionPerJoin(optimized);
     }
     OptimizedPlan fallback =
-        optimize(statement, queryThreeStatistics(PrimaryKeyIndex.scan("index is a placeholder")));
+        optimizeQueryThree(
+            statement, queryThreeStatistics(PrimaryKeyIndex.scan("index is a placeholder")));
     ScanNodeTable post = postScan(fallback.plan());
     assertEquals(ScanNodeTableType.SCAN, post.scanType());
     assertTrue(
@@ -393,7 +429,7 @@ class RewritePassesTest {
 
   @Test
   void nullChecksAreHinted() {
-    // The binder rejects IS NULL in v0.21.1 queries, so the conjunct is built by hand.
+    // The binder rejects IS NULL in v0.22.1 queries, so the conjunct is built by hand.
     BoundStatement statement =
         PlannerFixtures.bind("MATCH (c:Comment) WHERE c.length > 100 RETURN c.ID");
     LogicalPlan reference = stripped(Planner.plan(statement));
@@ -550,7 +586,8 @@ class RewritePassesTest {
     BoundStatement statement = PlanEquivalenceTest.bound(3);
     LogicalPlan reference = Planner.plan(statement);
     LogicalPlan plan =
-        optimize(statement, queryThreeStatistics(PrimaryKeyIndex.of(IndexAccessMode.NATIVE)))
+        optimizeQueryThree(
+                statement, queryThreeStatistics(PrimaryKeyIndex.of(IndexAccessMode.NATIVE)))
             .plan();
     assertTrue(postScan(plan).properties().isEmpty(), plan.explain());
     boolean compared = false;
@@ -1098,6 +1135,8 @@ class RewritePassesTest {
     LogicalPlan plan =
         optimize(statement, new StatisticsBuilder().node("Person", 10).build()).plan();
     assertNull(first(plan.root(), Distinct.class), plan.explain());
+    // Removal runs before factorization, so no flatten is placed for the removed distinct.
+    assertNull(first(plan.root(), Flatten.class), plan.explain());
     for (long seed = 1; seed <= 4; seed++) {
       InMemoryGraph graph = seeded(statement, 0, seed);
       assertEquals(
@@ -1227,6 +1266,8 @@ class RewritePassesTest {
     assertNull(first(removed, OrderBy.class));
     Limit limit = first(removed, Limit.class);
     assertEquals(OptionalLong.of(2), limit.limit());
+    // v0.22.1 re-emits the top-k limit above a new multiplicity reducer.
+    assertTrue(limit.child() instanceof MultiplicityReducer, String.valueOf(limit.child()));
     LogicalPlan plan = new LogicalPlan(removed, reference.result());
     assertDoesNotThrow(() -> PlanValidator.validate(plan, statement, Checkpoint.PHYSICAL_MAPPING));
     InMemoryGraph graph = new InMemoryGraph(PlanEquivalenceTest.catalog());
@@ -1234,6 +1275,39 @@ class RewritePassesTest {
       graph.node("Person", "ID", i);
     }
     assertEquals(List.of(List.of(2L)), LogicalPlanInterpreter.execute(plan, graph));
+  }
+
+  @Test
+  void anOrderByUnderANonCountStarAggregateStays() {
+    BoundStatement statement = PlannerFixtures.bind("MATCH (p:Person) RETURN SUM(p.ID)");
+    assertOrderByBelowAggregateStays(statement);
+  }
+
+  @Test
+  void aFilterBetweenTheAggregateAndTheOrderByKeepsIt() {
+    BoundStatement statement =
+        PlannerFixtures.bind("MATCH (p:Person) WHERE p.ID > 1 RETURN COUNT(*)");
+    assertOrderByBelowAggregateStays(statement);
+  }
+
+  /** Puts a top-two order-by right above the scan of {@code statement} and expects it kept. */
+  private static void assertOrderByBelowAggregateStays(BoundStatement statement) {
+    LogicalPlan reference = stripped(Planner.plan(statement));
+    ScanNodeTable scan = first(reference.root(), ScanNodeTable.class);
+    OrderBy topTwo =
+        new OrderBy(
+            List.of(scan.node().internalId()),
+            List.of(true),
+            OptionalLong.empty(),
+            OptionalLong.of(2),
+            scan);
+    LogicalPlan ordered = PlanRewrites.replace(reference, reference.operatorId(scan), topTwo);
+    LogicalOperator factorized = Factorization.reconstruct(ordered.root());
+    LogicalOperator result =
+        pass("RemoveUnnecessaryOrderByOptimizer")
+            .apply(factorized, PassContext.create(statement, Optional.empty(), 0));
+    assertSame(factorized, result);
+    assertTrue(first(result, OrderBy.class) != null);
   }
 
   // 6.9 Direct relationship count.

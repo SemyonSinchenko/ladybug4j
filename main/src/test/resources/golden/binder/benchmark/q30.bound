@@ -1,4 +1,4 @@
-registry ladybug4j-functions-v0.21.1-change43-1
+registry ladybug4j-functions-v0.22.1-change88-1
 MATCH
   graph 0
     node _0_c tables=[Comment]
@@ -8,6 +8,6 @@ MATCH
     rel _10_ tables=[postHasCreator] src=_6_post dst=_2_creator
     rel _4_ tables=[commentHasCreator] src=_0_c dst=_2_creator
 RETURN
-  item GREATER_THAN(COUNT(DISTINCT _0_c.ID),_12_0) : BOOL as has_self_reply
-  aggregate COUNT(DISTINCT _0_c.ID) : INT64
+  item GREATER_THAN(COUNT(DISTINCT _0_c._ID),_12_0) : BOOL as has_self_reply
+  aggregate COUNT(DISTINCT _0_c._ID) : INT64
 column has_self_reply : BOOL

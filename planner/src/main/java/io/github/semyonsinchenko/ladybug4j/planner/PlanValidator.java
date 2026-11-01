@@ -30,6 +30,7 @@ import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.MultiplicityR
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.NodeLabelFilter;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.OrderBy;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Projection;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.QueryPrimaryKeyLookup;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.ScanNodeTable;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.SemiMasker;
 import io.github.semyonsinchenko.ladybug4j.planner.PhysicalAlternative.PrimaryKeyLookupCandidate;
@@ -92,8 +93,8 @@ public final class PlanValidator {
   }
 
   /**
-   * Operator types a valid plan may contain: the planner's plus the SIP rewrite operators and the
-   * direct relationship count.
+   * Operator types a valid plan may contain: the planner's, including the primary-key lookup join,
+   * plus the SIP rewrite operators and the direct relationship count.
    */
   public static final Set<LogicalOperatorType> REPRESENTABLE =
       EnumSet.of(
@@ -115,7 +116,8 @@ public final class PlanValidator {
           LogicalOperatorType.EMPTY_RESULT,
           LogicalOperatorType.SEMI_MASKER,
           LogicalOperatorType.ACCUMULATE,
-          LogicalOperatorType.COUNT_REL_TABLE);
+          LogicalOperatorType.COUNT_REL_TABLE,
+          LogicalOperatorType.QUERY_PRIMARY_KEY_LOOKUP);
 
   private static final BoundStatementResult NO_RESULT = new BoundStatementResult(List.of());
 
@@ -301,6 +303,7 @@ public final class PlanValidator {
           Limit _,
           CrossProduct _,
           CountRelTable _,
+          QueryPrimaryKeyLookup _,
           DummyScan _,
           EmptyResult _ -> {}
     }
@@ -381,7 +384,7 @@ public final class PlanValidator {
           requireInScope(join.probe().schema(), key);
           requireInScope(join.build().schema(), key);
         }
-        checkSip(join.sipInfo(), join.probe(), join.build(), false);
+        checkSip(join.sipInfo(), join.probe(), List.of(join.build()), false);
       }
       case Intersect intersect -> {
         if (intersect.builds().size() != intersect.keyNodeIds().size()) {
@@ -394,12 +397,13 @@ public final class PlanValidator {
           requireInScope(build, key);
           requireInScope(build, intersect.intersectNodeId());
         }
-        checkSip(intersect.sipInfo(), intersect.probe(), null, true);
+        checkSip(intersect.sipInfo(), intersect.probe(), intersect.builds(), true);
       }
       case SemiMasker masker -> {
         requireInScope(masker.child().schema(), masker.key());
         checkMaskTargets(plan, id, masker);
       }
+      case QueryPrimaryKeyLookup lookup -> checkQueryPrimaryKeyLookup(lookup);
       case MultiplicityReducer _,
           CrossProduct _,
           Accumulate _,
@@ -441,6 +445,7 @@ public final class PlanValidator {
           MultiplicityReducer _,
           Limit _,
           CrossProduct _,
+          QueryPrimaryKeyLookup _,
           DummyScan _,
           EmptyResult _ ->
           false;
@@ -486,11 +491,12 @@ public final class PlanValidator {
   }
 
   /**
-   * Native placements: maskers on the build root, or under an accumulated probe root, each possibly
-   * below the flattens factorization appends.
+   * Native placements: maskers on a build root, or under an accumulated probe root, each possibly
+   * below the flattens factorization appends. A hash join has one build; a {@code v0.22.1}
+   * intersection marked build-to-probe carries maskers on at least one of its builds.
    */
   private static void checkSip(
-      SipInfo sip, LogicalOperator probe, LogicalOperator build, boolean intersect) {
+      SipInfo sip, LogicalOperator probe, List<LogicalOperator> builds, boolean intersect) {
     switch (sip.position()) {
       case NONE, PROHIBIT, PROHIBIT_PROBE_TO_BUILD -> {
         if (sip.dependency() != SipDependency.NONE || sip.direction() != SipDirection.NONE) {
@@ -498,11 +504,16 @@ public final class PlanValidator {
         }
       }
       case ON_BUILD -> {
-        if (intersect || !sip.equals(SipInfo.BUILD_TO_PROBE)) {
+        if (!sip.equals(SipInfo.BUILD_TO_PROBE)) {
           throw new PlannerInvariantException("SIP " + sip.render() + " is not a native form");
         }
-        if (!(SemiMaskTargets.belowFlattens(build) instanceof SemiMasker)) {
-          throw new PlannerInvariantException("SIP ON_BUILD without a semi masker on the build");
+        boolean masked = false;
+        for (LogicalOperator build : builds) {
+          masked |= SemiMaskTargets.belowFlattens(build) instanceof SemiMasker;
+        }
+        if (!masked) {
+          throw new PlannerInvariantException(
+              "SIP ON_BUILD without a semi masker on " + (intersect ? "any build" : "the build"));
         }
       }
       case ON_PROBE -> {
@@ -545,6 +556,7 @@ public final class PlanValidator {
                 SemiMasker _,
                 Accumulate _,
                 CountRelTable _,
+                QueryPrimaryKeyLookup _,
                 DummyScan _,
                 EmptyResult _ ->
                 throw new PlannerInvariantException("unexpected mask target");
@@ -552,6 +564,27 @@ public final class PlanValidator {
       if (!targetTables.equals(maskTables)) {
         throw new PlannerInvariantException(
             "SEMI_MASKER tables " + maskTables + " differ from target tables " + targetTables);
+      }
+    }
+  }
+
+  /**
+   * Native {@code tryPlanLookupJoin}: the key is the node's internal ID bound by the outer side,
+   * and the lookup fetches only properties of the node's table that the outer side lacks.
+   */
+  private static void checkQueryPrimaryKeyLookup(QueryPrimaryKeyLookup lookup) {
+    Schema child = lookup.child().schema();
+    requireInScope(child, lookup.key());
+    for (PropertyExpression property : lookup.properties()) {
+      if (child.inScope(property)) {
+        throw new PlannerInvariantException(
+            "fetches " + property.uniqueName() + ", which its outer side already binds");
+      }
+      if (property.infos().size() != 1
+          || property.infos().getFirst().tableId() != lookup.tableId()
+          || !property.infos().getFirst().exists()) {
+        throw new PlannerInvariantException(
+            "fetches " + property.uniqueName() + ", not a property of table " + lookup.tableId());
       }
     }
   }
@@ -673,6 +706,12 @@ public final class PlanValidator {
           addOnce(result, build);
         }
         addOnce(result, List.of(intersectNode));
+        yield result;
+      }
+      case QueryPrimaryKeyLookup lookup -> {
+        // The key node is the outer side's binding; the lookup only fetches its properties.
+        Set<String> result = boundNodes(lookup.child());
+        requireKeyBound(result, lookup.key(), "QUERY_PRIMARY_KEY_LOOKUP outer side");
         yield result;
       }
       case NodeLabelFilter _,
@@ -832,6 +871,7 @@ public final class PlanValidator {
               SemiMasker _,
               Accumulate _,
               CountRelTable _,
+              QueryPrimaryKeyLookup _,
               DummyScan _,
               EmptyResult _ ->
               throw new PlannerInvariantException(
@@ -868,6 +908,7 @@ public final class PlanValidator {
           CrossProduct _,
           SemiMasker _,
           Accumulate _,
+          QueryPrimaryKeyLookup _,
           DummyScan _,
           EmptyResult _ -> {}
     }

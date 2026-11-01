@@ -3,6 +3,7 @@ package io.github.semyonsinchenko.ladybug4j.main.pipeline;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -32,10 +33,10 @@ import org.junit.jupiter.api.TestFactory;
 
 /**
  * The native-oracle check (stage 19 tasks 1.3 and 6.3, stage 20 task 5.2): every query of {@code
- * fixtures/native-v47/pipeline/pipeline-fixture-manifest.json}, including the ID-keyed hash-join
+ * fixtures/native-v49/pipeline/pipeline-fixture-manifest.json}, including the ID-keyed hash-join
  * and semi-masker queries, maps without a deferred operator (each {@code hj-} query to at least one
  * hash join and one semi masker), and its result multiset with 1 and 4 workers equals the result
- * the released {@code liblbug} v0.21.1 returned on the same database, rendered as the native value
+ * the released {@code liblbug} v0.22.1 returned on the same database, rendered as the native value
  * printer renders it, {@code INT128} sums exactly and {@code DOUBLE} averages with six decimals.
  * The {@code agg-} queries (change 43) cover the runnable LDBC aggregate shapes and grouped,
  * ungrouped, {@code DISTINCT}, factorized, and empty-input aggregates. The {@code distinct-}
@@ -142,6 +143,9 @@ class NativeOracleTest {
                 if (name.startsWith("distinct-")) {
                   assertDistinctShape(name, plan);
                 }
+                if (name.startsWith("lkp-")) {
+                  assertLookupShape(name, plan);
+                }
                 for (int threads : new int[] {1, 4}) {
                   assertOracleResult(
                       result,
@@ -169,6 +173,20 @@ class NativeOracleTest {
     assertTrue(distinct, name + " maps no distinct\n" + plan.explain());
     boolean capped = byName().get(name).containsKey("uncapped");
     assertEquals(capped, plan.explain().contains("distinctLimit="), name + "\n" + plan.explain());
+  }
+
+  /**
+   * An {@code lkp-} query maps the primary-key lookup join native {@code v0.22.1} plans for it, and
+   * no hash join, so a planner change cannot silently fall back to the hash path.
+   */
+  private static void assertLookupShape(String name, PhysicalPlan plan) {
+    boolean lookup = false;
+    for (int id = 0; id < plan.operatorCount(); id++) {
+      PhysicalOperatorType type = plan.operator(id).type();
+      lookup |= type == PhysicalOperatorType.QUERY_PRIMARY_KEY_LOOKUP;
+      assertTrue(type != PhysicalOperatorType.HASH_JOIN_PROBE, name + "\n" + plan.explain());
+    }
+    assertTrue(lookup, name + " maps no lookup join\n" + plan.explain());
   }
 
   /**
@@ -328,16 +346,15 @@ class NativeOracleTest {
   void anAggregateQueryExecutesAndTheIntersectQueryStillFailsAtPrepare() {
     PhysicalPlan q12 = fixture.map(PipelineFixture.benchmarkQuery(12));
     assertEquals(List.of(List.of("0")), render(fixture.executeInAllModes(q12, 4)));
-    LogicalOperator intersectJoin =
+    // COUNT(DISTINCT c.ID) counts c._ID, so no hash join for c.ID sits above the intersection, as
+    // in native v0.22.1: the fragment is the intersection itself.
+    LogicalOperator intersection =
         PhysicalMappingTest.find(
             fixture.optimize(PipelineFixture.benchmarkQuery(30)).root(),
-            operator ->
-                operator instanceof LogicalOperator.HashJoin join
-                    && PhysicalMappingTest.find(
-                            join, child -> child.type() == LogicalOperatorType.INTERSECT)
-                        != null);
+            operator -> operator.type() == LogicalOperatorType.INTERSECT);
+    assertNotNull(intersection);
     UnsupportedFeatureException intersect =
-        assertThrows(UnsupportedFeatureException.class, () -> fixture.mapFragment(intersectJoin));
+        assertThrows(UnsupportedFeatureException.class, () -> fixture.mapFragment(intersection));
     assertEquals("LBJ-processor-intersect", intersect.diagnosticId());
     UnsupportedFeatureException q30 =
         assertThrows(

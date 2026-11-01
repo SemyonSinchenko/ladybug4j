@@ -9,9 +9,11 @@ import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatReader;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.UnsupportedFormatException;
 import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
- * Compares the version-47 header codec with every golden header fixture and pins the exact field
+ * Compares the version-49 header codec with every golden header fixture and pins the exact field
  * values recorded in {@code format-ledger.json}.
  */
 class DatabaseHeaderFormatTest {
@@ -23,12 +25,12 @@ class DatabaseHeaderFormatTest {
   @Test
   void validFixtureDecodesToTheLedgerRecordedValues() {
     DatabaseHeader header = decode(Fixtures.bytes("header/valid-page-zero.bin"));
-    assertEquals(47, header.storageVersion());
+    assertEquals(49, header.storageVersion());
     assertEquals(2, header.headerFormatVersion());
     assertEquals(new PageRange(17, 1), header.catalogPageRange());
     assertEquals(new PageRange(18, 2), header.metadataPageRange());
     assertEquals(20, header.dataFileNumPages());
-    assertEquals("4e791bef-4e18-44ab-8dc6-94365d4c0a01", header.databaseIdString());
+    assertEquals("9161d910-b29b-4756-9ef9-51a03e15939f", header.databaseIdString());
     assertEquals(DatabaseHeader.NATIVE_BYTE_WIDTH, 49);
   }
 
@@ -49,13 +51,16 @@ class DatabaseHeaderFormatTest {
     assertTrue(failure.getMessage().contains("LBUG"));
   }
 
-  @Test
-  void storageVersion48IsUnsupportedNotMalformed() {
+  @ParameterizedTest
+  @ValueSource(ints = {47, 48, 50})
+  void otherStorageVersionsAreUnsupportedNotMalformed(int version) {
     UnsupportedFormatException failure =
         assertThrows(
             UnsupportedFormatException.class,
-            () -> decode(Fixtures.bytes("header/storage-version-48.bin")));
-    assertTrue(failure.getMessage().contains("storage version 48"));
+            () -> decode(Fixtures.bytes("header/storage-version-" + version + ".bin")));
+    assertEquals(
+        "storage version " + version + "; this reader supports version 49 only",
+        failure.getMessage());
   }
 
   @Test

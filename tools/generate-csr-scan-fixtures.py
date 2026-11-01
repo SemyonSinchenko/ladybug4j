@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
 """Generate the stage-09 CSR relationship fixtures and their compatibility manifest.
 
-Stdlib-only. The databases are created by the released Ladybug v0.21.1 CLI oracle recorded in
-.build-cache/oracle-v0.21.1/oracle-identity.json. The generator builds three databases under
-fixtures/native-v47/csr-scan/ (csr-scan-db, csr-direction-db, csr-deletes-db), decodes their
+Stdlib-only. The databases are created by the released Ladybug v0.22.1 CLI oracle recorded in
+.build-cache/oracle-v0.22.1/oracle-identity.json. The generator builds three databases under
+fixtures/native-v49/csr-scan/ (csr-scan-db, csr-direction-db, csr-deletes-db), decodes their
 catalog/metadata CSR headers and relationship columns with the embedded reference decoder, captures
 expected oracle query outputs read-only (CSV output mode), derives deterministic negative fixtures
 by mutating recorded byte offsets, and records everything in csr-scan-manifest.json.
 
 On-disk layout facts this generator relies on are recorded in
-fixtures/native-v47/provenance/csr-relationships-wire-facts.md and were verified against tag
-v0.21.1: a checkpointed CSR relationship direction serializes a `ColumnChunk` offset header, a
+fixtures/native-v49/provenance/csr-relationships-wire-facts.md and were verified against tag
+v0.22.1: a checkpointed CSR relationship direction serializes a `ColumnChunk` offset header, a
 `ColumnChunk` length header, then a `ChunkedNodeGroup` body whose column 0 is the neighbor internal
 ID, column 1 is the relationship `_ID`, and later columns are catalog relationship properties. Both
 ID columns store one eight-byte offset per row; the common table ID is not on disk. Data rows include
@@ -38,16 +38,16 @@ import tempfile
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
-ORACLE_DIR = REPO / ".build-cache/oracle-v0.21.1"
+ORACLE_DIR = REPO / ".build-cache/oracle-v0.22.1"
 IDENTITY = ORACLE_DIR / "oracle-identity.json"
-FIXTURE_ROOT = REPO / "fixtures/native-v47/csr-scan"
+FIXTURE_ROOT = REPO / "fixtures/native-v49/csr-scan"
 MANIFEST = FIXTURE_ROOT / "csr-scan-manifest.json"
 
 PAGE_SIZE = 4096
-STORAGE_VERSION = 47
-TARGET_TAG = "v0.21.1"
-TARGET_COMMIT = "17a70e51c31b50d30231da32154d9ff4bef0d95f"
-ORACLE_VERSION = "Lbug 0.21.1"
+STORAGE_VERSION = 49
+TARGET_TAG = "v0.22.1"
+TARGET_COMMIT = "9e29cf5ef6b793a6d5684c57aa0d5330fd9dc928"
+ORACLE_VERSION = "Lbug 0.22.1"
 NODE_GROUP_SIZE = 131072
 CSR_LEAF_REGION_SIZE = 1024
 PACKED_CSR_DENSITY = 0.8
@@ -62,7 +62,7 @@ def manifest_notes():
         "All databases are built with CALL threads=1, so property id equals internal offset",
         "CSR data rows include dummy packed-density gap rows; lists address only "
         "[start, start + length)",
-        "Native v0.21.1 checkpoints no groups for a BWD-only table created by COPY+CHECKPOINT; the "
+        "Native v0.22.1 checkpoints no groups for a BWD-only table created by COPY+CHECKPOINT; the "
         "fixture proves catalog/metadata direction parsing and the absent-direction refusal, "
         "while BWD-only expansion is covered by the synthetic builder",
     ]
@@ -106,7 +106,7 @@ ns = load_node_scan_module()
 
 # ---------------------------------------------------------------------------
 # Catalog / metadata CSR reader (direction-aware). Stage-06's committed walker assumed every
-# inner relationship table serializes FWD then BWD; v0.21.1 serializes only the persisted set.
+# inner relationship table serializes FWD then BWD; v0.22.1 serializes only the persisted set.
 # ---------------------------------------------------------------------------
 
 def walk_csr_node_group(r):
@@ -140,18 +140,38 @@ def walk_direction(r):
     group_count_offset = r.p
     group_count = r.u64()
     groups = [walk_csr_node_group(r) for _ in range(group_count)]
+    return {
+        "groupCountOffset": group_count_offset,
+        "groups": groups,
+        "stats": read_table_stats(r),
+    }
+
+
+def read_table_stats(r):
+    """Read one v49 `TableStats`: cardinality, then per column `bool hasHll [u8[64]]` followed by
+    `bool hasMinMax [f64 min, f64 max]` (column_stats.h:46-90 at v0.22.1). The min/max block is
+    read unconditionally: storage version 49 always carries it."""
     stats_offset = r.p
     cardinality = r.u64()
     column_stats = r.u64()
     hyperloglogs = []
-    for _ in range(column_stats):
+    ranges = []
+    for column in range(column_stats):
         hyperloglogs.append(r.raw(64) if r.boolean() else None)
-    return {
-        "groupCountOffset": group_count_offset,
-        "groups": groups,
-        "stats": {"cardinalityOffset": stats_offset, "cardinality": cardinality,
-                  "numColumnStats": column_stats, "hyperloglogs": hyperloglogs},
-    }
+        flag_offset = r.p
+        if r.boolean():
+            minimum, maximum = struct.unpack_from("<dd", r.b, r.p)
+            r.p += 16
+            if not minimum <= maximum:
+                raise AssertionError(
+                    f"column {column} statistics range at {flag_offset} is inverted: "
+                    f"min {minimum!r} > max {maximum!r}")
+            ranges.append({"flagOffset": flag_offset, "min": minimum, "max": maximum})
+        else:
+            ranges.append(None)
+    return {"cardinalityOffset": stats_offset, "cardinality": cardinality,
+            "numColumnStats": column_stats, "hyperloglogs": hyperloglogs,
+            "columnRanges": ranges}
 
 
 def read_csr_metadata(data, start_page, num_pages, catalog):
@@ -218,12 +238,7 @@ def read_node_table_metadata(r):
     group_count_offset = r.p
     group_count = r.u64()
     groups = [walk_csr_node_group(r) for _ in range(group_count)]
-    stats_offset = r.p
-    cardinality = r.u64()
-    column_stats = r.u64()
-    hyperloglogs = []
-    for _ in range(column_stats):
-        hyperloglogs.append(r.raw(64) if r.boolean() else None)
+    stats = read_table_stats(r)
     index_count = r.u64()
     indexes = []
     for _ in range(index_count):
@@ -242,8 +257,7 @@ def read_node_table_metadata(r):
                         "storageInfoSize": storage_size})
     return {
         "groupCountOffset": group_count_offset, "groups": groups,
-        "stats": {"cardinalityOffset": stats_offset, "cardinality": cardinality,
-                  "numColumnStats": column_stats, "hyperloglogs": hyperloglogs},
+        "stats": stats,
         "numIndexes": index_count, "indexInfos": indexes,
     }
 
@@ -342,6 +356,60 @@ def decode_nulls(data, chunk):
     return nulls
 
 
+VECTOR_CAPACITY = 2048
+
+
+def deleted_rows(body):
+    """Row indices a checkpointed chunked body hides from a reader (deleted or not inserted).
+
+    v0.22.1 writes every committed deletion as version 0 (collapseCommittedDelete,
+    version_info.cpp:501-546), so any version other than INVALID_TRANSACTION is deleted for a
+    reader. Insertion status CHECK_VERSION is never written (it is collapsed to ALWAYS_INSERTED)
+    and is rejected here.
+    """
+    version_info = body.get("versionInfo")
+    if version_info is None:
+        return set()
+    deleted = set()
+    for entry in version_info["entries"]:
+        if entry.get("present") is False:
+            continue
+        if entry["insertionStatus"] == 1:
+            raise AssertionError(
+                f"vector {entry['vectorIdx']} carries insertion status CHECK_VERSION, which "
+                f"v0.22.1 never writes")
+        if entry["insertionStatus"] not in INSERTION_STATUS:
+            raise AssertionError(f"vector {entry['vectorIdx']} has insertion status "
+                                 f"{entry['insertionStatus']}")
+        base = entry["vectorIdx"] * VECTOR_CAPACITY
+        if entry["insertionStatus"] == 0:
+            # NO_INSERTED: no row of the vector is visible to a reader.
+            deleted.update(range(base, base + VECTOR_CAPACITY))
+            continue
+        if entry["deletionStatus"] == 0:
+            continue
+        if entry["deletionStatus"] != 1:
+            raise AssertionError(f"vector {entry['vectorIdx']} has deletion status "
+                                 f"{entry['deletionStatus']}")
+        same = entry["sameDeletionVersion"]
+        if same != ns.INVALID_TRANSACTION:
+            if same != 0:
+                raise AssertionError(
+                    f"vector {entry['vectorIdx']} stores deletion version {same}; v0.22.1 "
+                    f"writes committed deletions as 0")
+            deleted.update(range(base, base + VECTOR_CAPACITY))
+            continue
+        for slot, version in enumerate(entry["deletedVersions"]):
+            if version == ns.INVALID_TRANSACTION:
+                continue
+            if version != 0:
+                raise AssertionError(
+                    f"vector {entry['vectorIdx']} slot {slot} stores deletion version "
+                    f"{version}; v0.22.1 writes committed deletions as 0")
+            deleted.add(base + slot)
+    return deleted
+
+
 def decode_csr_group(data, storage):
     """Validate one checkpointed CSR group and return its decoded lists.
 
@@ -350,7 +418,8 @@ def decode_csr_group(data, storage):
     """
     if storage["body"] is None:
         return {"empty": True, "offsetCount": 0, "lengthCount": 0, "dataRows": 0,
-                "columns": [], "adjacency": {}, "gaps": 0, "headerCodecs": {}}
+                "columns": [], "adjacency": {}, "gaps": 0, "headerCodecs": {},
+                "deletedRowsInLists": 0, "visibleDegrees": {}}
     offset_chunk = storage["offsetChunk"]
     length_chunk = storage["lengthChunk"]
     file_pages = len(data) // PAGE_SIZE
@@ -399,9 +468,12 @@ def decode_csr_group(data, storage):
     if offsets and offsets[-1] != data_rows:
         raise AssertionError(
             f"CSR header terminal offset {offsets[-1]} does not match {data_rows} data rows")
+    deleted = deleted_rows(body)
     previous_end = 0
     adjacency = {}
     properties = {}
+    visible_degrees = {}
+    deleted_in_lists = 0
     gaps = 0
     for node in range(len(offsets)):
         start = 0 if node == 0 else offsets[node - 1]
@@ -424,6 +496,10 @@ def decode_csr_group(data, storage):
         previous_end = end
         if length == 0:
             continue
+        hidden = sum(1 for position in range(start, start + length) if position in deleted)
+        deleted_in_lists += hidden
+        if length - hidden > 0:
+            visible_degrees[node] = length - hidden
         entries = []
         for position in range(start, start + length):
             neighbor = columns[0]["rows"][position]
@@ -451,6 +527,8 @@ def decode_csr_group(data, storage):
         "propertyPhysical": [column["physical"] for column in columns[2:]],
         "gaps": gaps,
         "maxOffset": offsets[-1] if offsets else 0,
+        "deletedRowsInLists": deleted_in_lists,
+        "visibleDegrees": visible_degrees,
     }
 
 
@@ -506,6 +584,7 @@ def decode_database(path):
                 decoded_inner["directions"].append({
                     "direction": direction,
                     "statsCardinality": storage["stats"]["cardinality"],
+                    "statsColumnRanges": storage["stats"]["columnRanges"],
                     "groups": group_decodes,
                     "properties": merged_properties,
                     "propertyPhysical": [merged_physical[index]
@@ -691,7 +770,7 @@ def build_direction_db(binary, db_path, history_dir, tmp_dir):
             "bwd_only": {"rows": len(bwd_edges), "storageDirection": "BWD"},
         },
         "expectedFwdLists": {"0": [1], "1": [2, 3], "2": [4]},
-        # Native v0.21.1 checkpoints no groups for a BWD-only table built by COPY+CHECKPOINT.
+        # Native v0.22.1 checkpoints no groups for a BWD-only table built by COPY+CHECKPOINT.
         # The fixture still proves catalog/metadata direction parsing; synthetic CSR covers reads.
         "bwdOnlyCheckpointed": False,
     }
@@ -930,6 +1009,9 @@ def group_facts(db):
                     for group_index, group_decode in enumerate(decoded["groups"])
                 ],
                 "statsCardinality": decoded["statsCardinality"],
+                "statsColumnRanges": [range_fact(value)
+                                      for value in decoded["statsColumnRanges"]],
+                "degreeSummary": degree_summary(decoded),
             }
         facts[group["name"]] = {
             "groupId": group["groupId"],
@@ -941,6 +1023,55 @@ def group_facts(db):
             "directions": directions,
         }
     return facts
+
+
+def range_fact(value):
+    """One column's v49 statistics range, with the IEEE bit patterns for exact comparison."""
+    if value is None:
+        return None
+    return {
+        "min": value["min"], "max": value["max"],
+        "minBits": struct.pack("<d", value["min"]).hex(),
+        "maxBits": struct.pack("<d", value["max"]).hex(),
+    }
+
+
+def degree_summary(decoded):
+    """The direction's degree statistics as native v0.22.1 computes them from checkpointed CSR
+    groups (rel_table.cpp addPersistentDegrees/getDegreeSummary, planner_stats.cpp:21-33): each
+    bound node's list length minus its deleted rows, counting only nodes with a positive
+    degree. `rawLengthTotal` is the sum of CSR header lengths before deletions are taken off."""
+    degrees = []
+    raw_total = 0
+    for group_index, group_decode in enumerate(decoded["groups"]):
+        raw_total += sum(len(entries) for entries in group_decode["adjacency"].values())
+        degrees.extend(group_decode["visibleDegrees"].values())
+    active = len(degrees)
+    total = sum(degrees)
+    return {
+        "numActiveBoundNodes": active,
+        "totalDegree": total,
+        "maxDegree": max(degrees, default=0),
+        "avgDegree": 0 if active == 0 else total / active,
+        "rawLengthTotal": raw_total,
+        "deletedRowsInLists": sum(group_decode["deletedRowsInLists"]
+                                  for group_decode in decoded["groups"]),
+    }
+
+
+def native_degree_summary(capture_):
+    """Degree statistics recomputed from a native `RETURN a.id, count(e)` capture."""
+    rows = json.loads((FIXTURE_ROOT / capture_["expectedRowsFile"]).read_text())["rows"]
+    degrees = [int(row[1]) for row in rows if int(row[1]) > 0]
+    active = len(degrees)
+    total = sum(degrees)
+    return {
+        "source": capture_["label"],
+        "numActiveBoundNodes": active,
+        "totalDegree": total,
+        "maxDegree": max(degrees, default=0),
+        "avgDegree": 0 if active == 0 else total / active,
+    }
 
 
 def render_property(value, is_null, physical):
@@ -1227,7 +1358,7 @@ def coverage_checks(manifest):
     add("bwd-only-storage",
         direction["relations"]["bwd_only"]["storageDirection"] == 1
         and direction["relations"]["bwd_only"]["directions"]["1"]["groups"] == [],
-        "bwd_only catalog storage direction BWD; native v0.21.1 checkpoint carries no groups, "
+        "bwd_only catalog storage direction BWD; native v0.22.1 checkpoint carries no groups, "
         "and synthetic CSR covers BWD-only reads")
     add("self-edge", any(child[0] == node for node, children in entries.items()
                          for child in children), "a relationship connects a node to itself")
@@ -1434,6 +1565,28 @@ def generate() -> int:
                 [(3, 2)])
         databases["csr-scan-db"]["captureCrossChecks"] = checked
 
+        # Native degree statistics (v0.22.1 subtracts deleted rows) recomputed from the native
+        # count captures must equal the summary decoded from the CSR headers and version info.
+        degree_captures = [
+            ("csr-scan-db", "knows", "0", "knows-fwd-degree"),
+            ("csr-scan-db", "knows", "1", "knows-bwd-degree"),
+            ("csr-scan-db", "visits", "1", "visits-bwd-degree"),
+            ("csr-direction-db", "fwd_only", "0", "fwd-only-degree"),
+            ("csr-deletes-db", "dr", "0", "dr-fwd-degree"),
+        ]
+        for name, relation, direction, label in degree_captures:
+            capture_ = next(item for item in databases[name]["captures"]
+                            if item["label"] == label)
+            native = native_degree_summary(capture_)
+            decoded_summary = databases[name]["relations"][relation]["directions"][direction][
+                "degreeSummary"]
+            for field in ("numActiveBoundNodes", "totalDegree", "maxDegree", "avgDegree"):
+                if native[field] != decoded_summary[field]:
+                    die(f"{name} {relation} direction {direction}: native {field} "
+                        f"{native[field]} differs from the decoded {decoded_summary[field]}")
+            databases[name].setdefault("nativeDegreeSummaries", {}).setdefault(
+                relation, {})[direction] = native
+
         negatives = derive_negatives(
             FIXTURE_ROOT / "csr-deletes-db/csr-deletes-db", deletes_db)
         for negative in negatives:
@@ -1463,7 +1616,7 @@ def generate() -> int:
             "target": {
                 "project": "ladybug", "tag": TARGET_TAG, "platform": "linux-x86_64",
                 "commit": commit, "storageVersion": STORAGE_VERSION,
-                "verification": "facts re-verified against git show v0.21.1: sources",
+                "verification": "facts re-verified against git show v0.22.1: sources",
             },
             "geometry": {
                 "pageSize": PAGE_SIZE, "vectorCapacity": 2048,
@@ -1478,7 +1631,7 @@ def generate() -> int:
                 "assetSizeBytes": identity["assetSizeBytes"],
                 "reportedVersion": ORACLE_VERSION,
                 "platform": "linux-x86_64",
-                "identityRecord": ".build-cache/oracle-v0.21.1/oracle-identity.json",
+                "identityRecord": ".build-cache/oracle-v0.22.1/oracle-identity.json",
                 "source": "released binary used as-is; no compilation performed",
                 "invocation": "CALL threads=1 for load order and query determinism",
             },

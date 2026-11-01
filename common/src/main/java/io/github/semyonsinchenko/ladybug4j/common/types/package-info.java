@@ -1,5 +1,5 @@
 /**
- * The native logical and physical type vocabulary of Ladybug {@code v0.21.1} ({@code
+ * The native logical and physical type vocabulary of Ladybug {@code v0.22.1} ({@code
  * src/include/common/types/types.h}) shared by function resolution, binding, and later execution
  * stages.
  */

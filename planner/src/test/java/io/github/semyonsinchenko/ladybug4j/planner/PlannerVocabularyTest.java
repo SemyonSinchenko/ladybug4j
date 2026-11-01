@@ -14,9 +14,9 @@ import org.junit.jupiter.api.Test;
 class PlannerVocabularyTest {
 
   private static final String MANIFEST =
-      "fixtures/native-v47/planner/planner-fixture-manifest.json";
+      "fixtures/native-v49/planner/planner-fixture-manifest.json";
 
-  /** {@code LogicalOperatorType} of {@code v0.21.1 logical_operator.h}, in declaration order. */
+  /** {@code LogicalOperatorType} of {@code v0.22.1 logical_operator.h}, in declaration order. */
   private static final List<String> NATIVE_OPERATOR_TYPES =
       List.of(
           "ACCUMULATE",
@@ -50,6 +50,7 @@ class PlannerVocabularyTest {
           "EXPORT_DATABASE",
           "FILTER",
           "FLATTEN",
+          "GROUPED_REACHABLE_COUNT",
           "HASH_JOIN",
           "IMPORT_DATABASE",
           "INDEX_LOOK_UP",

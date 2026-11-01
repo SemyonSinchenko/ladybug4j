@@ -1,0 +1,420 @@
+{
+  "schema": "ladybug4j.format-ledger/1",
+  "target": {
+    "tag": "v0.22.1",
+    "storageVersion": 49,
+    "commit": "9e29cf5ef6b793a6d5684c57aa0d5330fd9dc928",
+    "sourceNote": "Source paths cite the pinned tag v0.22.1 (read with git show v0.22.1:<path> from the ladybug/ checkout). Observed-byte claims point at databases/fixture-db and are re-verified by FormatLedgerTest on every run."
+  },
+  "entries": [
+    {
+      "id": "header.magic",
+      "kind": "field",
+      "source": {
+        "path": "src/storage/database_header.cpp",
+        "tag": "v0.22.1",
+        "symbol": "DatabaseHeader::serialize/writeMagicBytes, validateMagicBytes"
+      },
+      "layout": "4 bytes at offsets 0-3: the characters 'LBUG' (StorageVersionInfo::MAGIC_BYTES), written as four uint8 values. DESER_DEBUG key strings never appear in the supported normal build.",
+      "observed": {
+        "file": "databases/fixture-db",
+        "offset": 0,
+        "size": 4,
+        "valueHex": "4c425547"
+      },
+      "fixtures": [
+        "header/valid-page-zero.bin",
+        "header/corrupt-magic.bin"
+      ],
+      "tests": [
+        "DatabaseHeaderFormatTest",
+        "FormatInspectorTest"
+      ]
+    },
+    {
+      "id": "header.storageVersion",
+      "kind": "field",
+      "source": {
+        "path": "src/storage/database_header.cpp",
+        "tag": "v0.22.1",
+        "symbol": "validateStorageVersion; storage_version_t = uint64_t (src/include/storage/storage_version_info.h)"
+      },
+      "layout": "uint64 little-endian at offsets 4-11; v0.22.1 writes 49 and canReadStorageVersion accepts 40-49. Ladybug4j F0 accepts only 49 and rejects any other value as unsupported format.",
+      "observed": {
+        "file": "databases/fixture-db",
+        "offset": 4,
+        "size": 8,
+        "valueHex": "3100000000000000"
+      },
+      "fixtures": [
+        "header/valid-page-zero.bin",
+        "header/storage-version-48.bin"
+      ],
+      "tests": [
+        "DatabaseHeaderFormatTest",
+        "FormatInspectorTest"
+      ]
+    },
+    {
+      "id": "header.catalogPageRange",
+      "kind": "field",
+      "source": {
+        "path": "src/storage/database_header.cpp",
+        "tag": "v0.22.1",
+        "symbol": "DatabaseHeader::serialize (catalog); PageRange in src/include/storage/page_range.h"
+      },
+      "layout": "PageRange{uint32 startPageIdx, uint32 numPages} at offsets 12-19; INVALID_PAGE_IDX = 0xFFFFFFFF.",
+      "observed": {
+        "file": "databases/fixture-db",
+        "offset": 12,
+        "size": 8,
+        "valueHex": "1100000001000000"
+      },
+      "fixtures": [
+        "header/valid-page-zero.bin",
+        "header/catalog-range-beyond-file.bin"
+      ],
+      "tests": [
+        "DatabaseHeaderFormatTest",
+        "FormatInspectorTest",
+        "PageRangeTest"
+      ]
+    },
+    {
+      "id": "header.metadataPageRange",
+      "kind": "field",
+      "source": {
+        "path": "src/storage/database_header.cpp",
+        "tag": "v0.22.1",
+        "symbol": "DatabaseHeader::serialize (metadata)"
+      },
+      "layout": "PageRange{uint32 startPageIdx, uint32 numPages} at offsets 20-27.",
+      "observed": {
+        "file": "databases/fixture-db",
+        "offset": 20,
+        "size": 8,
+        "valueHex": "1200000002000000"
+      },
+      "fixtures": [
+        "header/valid-page-zero.bin",
+        "header/metadata-range-overflow.bin"
+      ],
+      "tests": [
+        "DatabaseHeaderFormatTest",
+        "FormatInspectorTest"
+      ]
+    },
+    {
+      "id": "header.databaseID",
+      "kind": "field",
+      "source": {
+        "path": "src/storage/database_header.cpp",
+        "tag": "v0.22.1",
+        "symbol": "DatabaseHeader::serialize (databaseID); common::uuid in src/include/common/types/uuid.h"
+      },
+      "layout": "native int128_t at offsets 28-43: little-endian uint64 low half then little-endian int64 high half; a random database identity.",
+      "observed": {
+        "file": "databases/fixture-db",
+        "offset": 28,
+        "size": 16,
+        "valueHex": "9f93153ea051f99e56479bb210d96111"
+      },
+      "fixtures": [
+        "header/valid-page-zero.bin",
+        "primitives/uuid/database-id.bin"
+      ],
+      "tests": [
+        "DatabaseHeaderFormatTest",
+        "NativeUuidTest"
+      ]
+    },
+    {
+      "id": "header.headerFormatVersion",
+      "kind": "field",
+      "source": {
+        "path": "src/storage/database_header.cpp",
+        "tag": "v0.22.1",
+        "symbol": "HEADER_FORMAT_VERSION_WITH_DATAFILE_NUM_PAGES = 2"
+      },
+      "layout": "uint8 at offset 44; v0.22.1 writes 2. Java F0 rejects values other than 2 instead of reproducing the old-format tolerance path.",
+      "observed": {
+        "file": "databases/fixture-db",
+        "offset": 44,
+        "size": 1,
+        "valueHex": "02"
+      },
+      "fixtures": [
+        "header/valid-page-zero.bin",
+        "header/header-format-version-1.bin"
+      ],
+      "tests": [
+        "DatabaseHeaderFormatTest"
+      ]
+    },
+    {
+      "id": "header.dataFileNumPages",
+      "kind": "field",
+      "source": {
+        "path": "src/storage/database_header.cpp",
+        "tag": "v0.22.1",
+        "symbol": "DatabaseHeader::serialize (dataFileNumPages); page_idx_t = uint32_t in src/include/common/types/types.h"
+      },
+      "layout": "uint32 little-endian at offsets 45-48; the total header occupies exactly 49 bytes. The stage-01 oracle note misread this field as uint64 because the following page bytes are zero; the pinned source and the 4-byte encoding here are authoritative.",
+      "observed": {
+        "file": "databases/fixture-db",
+        "offset": 45,
+        "size": 4,
+        "valueHex": "14000000"
+      },
+      "fixtures": [
+        "header/valid-page-zero.bin",
+        "header/datapages-beyond-file.bin",
+        "header/truncated-to-48.bin"
+      ],
+      "tests": [
+        "DatabaseHeaderFormatTest",
+        "FormatInspectorTest"
+      ]
+    },
+    {
+      "id": "geometry.pageSize",
+      "kind": "geometry",
+      "source": {
+        "path": "CMakeLists.txt",
+        "tag": "v0.22.1",
+        "symbol": "LBUG_PAGE_SIZE_LOG2 default 12 (system_config.h.in)"
+      },
+      "layout": "page size 4096 bytes; oracle fixture files are exact multiples and dataFileNumPages * 4096 equals the file size (81920 = 20 pages).",
+      "observed": {
+        "file": "databases/fixture-db",
+        "offset": 0,
+        "size": 81920,
+        "valueHex": null
+      },
+      "fixtures": [
+        "databases/fixture-db",
+        "databases/fixture-db-multi"
+      ],
+      "tests": [
+        "PageFileTest",
+        "FormatInspectorTest"
+      ]
+    },
+    {
+      "id": "geometry.vectorCapacityAndNodeGroup",
+      "kind": "geometry",
+      "source": {
+        "path": "CMakeLists.txt",
+        "tag": "v0.22.1",
+        "symbol": "LBUG_VECTOR_CAPACITY_LOG2 default 11, LBUG_NODE_GROUP_SIZE_LOG2 default 17 (system_config.h.in)"
+      },
+      "layout": "vector capacity 2048, node-group size 131072; recorded in the manifest, not encoded in the database header.",
+      "observed": null,
+      "fixtures": [
+        "databases/fixture-db"
+      ],
+      "tests": [
+        "FormatLedgerTest"
+      ]
+    },
+    {
+      "id": "codec.integers",
+      "kind": "codec",
+      "source": {
+        "path": "src/include/common/serializer/serializer.h",
+        "tag": "v0.22.1",
+        "symbol": "Serializer::serializeValue<T> (trivially copyable memcpy)"
+      },
+      "layout": "raw little-endian 1/2/4/8-byte two's-complement fields without alignment or padding; unsigned 64-bit values are carried as Java two's-complement long and unsigned 32-bit page indices as raw int with 0xFFFFFFFF = INVALID_PAGE_IDX.",
+      "observed": null,
+      "fixtures": [
+        "primitives/i8",
+        "primitives/u8",
+        "primitives/i16",
+        "primitives/u16",
+        "primitives/i32",
+        "primitives/u32",
+        "primitives/i64",
+        "primitives/u64"
+      ],
+      "tests": [
+        "FormatPrimitiveFixturesTest"
+      ]
+    },
+    {
+      "id": "codec.bool",
+      "kind": "codec",
+      "source": {
+        "path": "src/include/common/serializer/serializer.h",
+        "tag": "v0.22.1",
+        "symbol": "serializeValue<bool> (sizeof(bool) == 1)"
+      },
+      "layout": "one byte; native serialization writes only 0 and 1. Java decodes strictly and treats any other byte as corruption (a deliberate strictness decision: C++ would interpret any non-zero byte as true).",
+      "observed": null,
+      "fixtures": [
+        "primitives/bool"
+      ],
+      "tests": [
+        "FormatPrimitiveFixturesTest"
+      ]
+    },
+    {
+      "id": "codec.floatBits",
+      "kind": "codec",
+      "source": {
+        "path": "src/include/common/serializer/serializer.h",
+        "tag": "v0.22.1",
+        "symbol": "serializeValue<float>/<double> (IEEE-754 bit patterns)"
+      },
+      "layout": "4-byte float and 8-byte double raw IEEE-754 bit patterns, little-endian; no canonicalization of NaN payloads or negative zero.",
+      "observed": null,
+      "fixtures": [
+        "primitives/f32",
+        "primitives/f64"
+      ],
+      "tests": [
+        "FormatPrimitiveFixturesTest"
+      ]
+    },
+    {
+      "id": "codec.int128",
+      "kind": "codec",
+      "source": {
+        "path": "src/include/common/types/int128_t.h",
+        "tag": "v0.22.1",
+        "symbol": "struct int128_t { uint64_t low; int64_t high; }"
+      },
+      "layout": "16 bytes: little-endian uint64 low, then little-endian int64 high.",
+      "observed": null,
+      "fixtures": [
+        "primitives/int128"
+      ],
+      "tests": [
+        "FormatPrimitiveFixturesTest",
+        "Int128RoundTripTest"
+      ]
+    },
+    {
+      "id": "codec.uuid",
+      "kind": "codec",
+      "source": {
+        "path": "src/common/types/uuid.cpp",
+        "tag": "v0.22.1",
+        "symbol": "UUID::toString(int128_t), UUID::fromString"
+      },
+      "layout": "uuid is a carried int128_t. Rendering flips the high half's most significant bit back and prints 8-4-4-4-12 lowercase hexadecimal; the fixture database ID renders as 4e791bef-4e18-44ab-8dc6-94365d4c0a01.",
+      "observed": null,
+      "fixtures": [
+        "primitives/uuid"
+      ],
+      "tests": [
+        "NativeUuidTest",
+        "FormatPrimitiveFixturesTest"
+      ]
+    },
+    {
+      "id": "codec.string",
+      "kind": "codec",
+      "source": {
+        "path": "src/common/serializer/serializer.cpp",
+        "tag": "v0.22.1",
+        "symbol": "Serializer::serializeValue<std::string> specialization"
+      },
+      "layout": "uint64 little-endian byte length, then exactly that many raw UTF-8 bytes with no terminator or padding. Java checks the declared length against the bounded region and a caller cap before copying and requires well-formed UTF-8.",
+      "observed": null,
+      "fixtures": [
+        "primitives/string"
+      ],
+      "tests": [
+        "FormatPrimitiveFixturesTest"
+      ]
+    },
+    {
+      "id": "codec.vector",
+      "kind": "codec",
+      "source": {
+        "path": "src/include/common/serializer/serializer.h",
+        "tag": "v0.22.1",
+        "symbol": "Serializer::serializeVector / deserializeVector"
+      },
+      "layout": "uint64 little-endian element count followed by inline elements. Java validates the count against the bounded region and a caller cap before any element is decoded.",
+      "observed": null,
+      "fixtures": [
+        "primitives/vector"
+      ],
+      "tests": [
+        "FormatPrimitiveFixturesTest"
+      ]
+    },
+    {
+      "id": "codec.optional",
+      "kind": "codec",
+      "source": {
+        "path": "src/include/common/serializer/serializer.h",
+        "tag": "v0.22.1",
+        "symbol": "serializeOptionalValue / deserializeOptionalValue"
+      },
+      "layout": "one bool isNull byte (1 absent, 0 present) followed by the value when isNull is false.",
+      "observed": null,
+      "fixtures": [
+        "primitives/optional"
+      ],
+      "tests": [
+        "FormatPrimitiveFixturesTest"
+      ]
+    },
+    {
+      "id": "codec.enumTags",
+      "kind": "codec",
+      "source": {
+        "path": "src/include/common/types/types.h",
+        "tag": "v0.22.1",
+        "symbol": "LogicalTypeID/PhysicalTypeID/TypeCategory (uint8_t-backed enums); serializeValue<T> writes the underlying byte"
+      },
+      "layout": "one byte holding the enum's underlying value; v0.22.1 writes only declared values. Java validates membership and rejects unknown tags deterministically.",
+      "observed": null,
+      "fixtures": [
+        "primitives/enum"
+      ],
+      "tests": [
+        "FormatPrimitiveFixturesTest"
+      ]
+    },
+    {
+      "id": "codec.polymorphicTag",
+      "kind": "codec",
+      "source": {
+        "path": "src/common/types/types.cpp",
+        "tag": "v0.22.1",
+        "symbol": "LogicalType::serialize / LogicalType::deserialize"
+      },
+      "layout": "LogicalType = uint8 LogicalTypeID, uint8 PhysicalTypeID, uint8 TypeCategory, then ExtraTypeInfo only when present. Java rejects unknown tag values where the pinned decode would misinterpret them.",
+      "observed": null,
+      "fixtures": [
+        "primitives/polymorphic-tag"
+      ],
+      "tests": [
+        "FormatPrimitiveFixturesTest"
+      ]
+    },
+    {
+      "id": "header.readScope",
+      "kind": "policy",
+      "source": {
+        "path": "src/storage/database_header.cpp",
+        "tag": "v0.22.1",
+        "symbol": "DatabaseHeader::readDatabaseHeader; Deserializer::read zero-fill readLimit path (src/include/common/serializer/deserializer.h)"
+      },
+      "layout": "F0 scope decision: the WAL-oriented zero-fill tolerance of Deserializer::read(beginReadLimit) is not applied to database headers. Hostile version-49 input that truncates a header fails instead of decoding zero-filled fields, and no speculative field beyond the confirmed 49 bytes is decoded.",
+      "observed": null,
+      "fixtures": [
+        "header/truncated-to-48.bin",
+        "header/truncated-to-45.bin",
+        "header/truncated-to-44.bin"
+      ],
+      "tests": [
+        "DatabaseHeaderFormatTest"
+      ]
+    }
+  ]
+}

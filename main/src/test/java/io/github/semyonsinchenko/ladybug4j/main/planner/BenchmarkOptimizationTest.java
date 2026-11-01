@@ -20,6 +20,7 @@ import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.EmptyResult;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Extend;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.HashJoin;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Intersect;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.QueryPrimaryKeyLookup;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.ScanNodeTable;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalPlan;
 import io.github.semyonsinchenko.ladybug4j.planner.PlanEstimates;
@@ -82,7 +83,8 @@ class BenchmarkOptimizationTest {
    * Native cost formulas over final estimates, where every group multiplier is one: scans cost
    * nothing, an extension adds input and output cardinality, a hash join adds probe and output
    * cardinality and twice the build cardinality, an intersection adds probe cardinality and build
-   * costs, a cross product costs both cardinalities, and any other operator keeps its child's cost.
+   * costs, a cross product costs both cardinalities, a primary-key lookup join adds its probes, and
+   * any other operator keeps its child's cost.
    */
   private static long expectedFinalCost(
       LogicalPlan plan, PlanEstimates estimates, LogicalOperator operator) {
@@ -113,6 +115,8 @@ class BenchmarkOptimizationTest {
       case CrossProduct crossProduct ->
           cardinality(plan, estimates, crossProduct.probe())
               + cardinality(plan, estimates, crossProduct.build());
+      case QueryPrimaryKeyLookup lookup ->
+          cost(plan, estimates, lookup.child()) + cardinality(plan, estimates, lookup);
       default -> cost(plan, estimates, operator.children().getFirst());
     };
   }

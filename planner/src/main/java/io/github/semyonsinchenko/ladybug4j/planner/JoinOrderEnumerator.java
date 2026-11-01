@@ -25,11 +25,14 @@ import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.MultiplicityR
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.NodeLabelFilter;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.OrderBy;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Projection;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.QueryPrimaryKeyLookup;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.ScanNodeTable;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.SemiMasker;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.OptionalDouble;
 import java.util.SortedSet;
 import java.util.TreeMap;
 import java.util.TreeSet;
@@ -38,7 +41,8 @@ import java.util.TreeSet;
  * Port of the native join-order DP of {@code plan_join_order.cpp} over one query graph (design D5):
  * base node and per-direction relationship scans, exact levels up to {@code
  * MAX_LEVEL_TO_PLAN_EXACTLY} by index-nested-loop extension, node-ID hash joins (several keys close
- * a cycle), and worst-case optimal intersection, and the left-deep approximation above.
+ * a cycle), worst-case optimal intersection, primary-key lookup joins when {@link
+ * LookupJoinEstimates} are supplied, and the left-deep approximation above.
  *
  * <p>Native iterates hash containers and keeps plans by cost; Ladybug4j visits subgraphs and
  * neighbours in canonical bitset order and delegates retention to a {@link SubgraphPlanRetention}.
@@ -54,16 +58,36 @@ public final class JoinOrderEnumerator {
   /** Native {@code DPLevel::MAX_NUM_SUBGRAPH}, checked with {@code >}. */
   public static final int MAX_NUM_SUBGRAPH = 128;
 
+  /** Native {@code PlannerKnobs::LOOKUP_JOIN_MAX_OUTER_CARDINALITY}, checked with {@code >}. */
+  public static final long LOOKUP_JOIN_MAX_OUTER_CARDINALITY = 1024;
+
+  /** Native {@code PlannerKnobs::LOOKUP_JOIN_MAX_OUTER_EXTEND_DEPTH}, checked with {@code >}. */
+  public static final int LOOKUP_JOIN_MAX_OUTER_EXTEND_DEPTH = 2;
+
   private final PlanBuilder builder;
   private final SubqueryGraph.QueryGraphContext context;
   private final SubgraphPlanRetention retention;
+
+  /** {@code null} when no lookup-join candidate is offered. */
+  private final LookupJoinEstimates lookupEstimates;
+
   private final List<TreeMap<SubqueryGraph, RetainedPlans>> levels = new ArrayList<>();
+
+  /**
+   * Native {@code SubgraphPlans::maxCost} per subgraph, kept only with {@link #lookupEstimates}:
+   * the highest cost of a plan retained under a new factorization key. Native never lowers it when
+   * a cheaper plan replaces the costliest one.
+   */
+  private final Map<SubqueryGraph, Long> maxCosts = new HashMap<>();
+
   private final int[] truncated;
 
-  private JoinOrderEnumerator(PlanBuilder builder, SubgraphPlanRetention retention) {
+  private JoinOrderEnumerator(
+      PlanBuilder builder, SubgraphPlanRetention retention, LookupJoinEstimates lookupEstimates) {
     this.builder = builder;
     this.context = builder.context();
     this.retention = retention;
+    this.lookupEstimates = lookupEstimates;
     int maxLevel = context.graph().nodes().size() + context.graph().rels().size() + 1;
     for (int i = 0; i <= maxLevel; i++) {
       levels.add(new TreeMap<>());
@@ -80,12 +104,24 @@ public final class JoinOrderEnumerator {
    */
   public static List<EnumeratedPlans> enumerate(
       BoundStatement statement, SubgraphPlanRetention retention) {
+    return enumerate(statement, retention, null);
+  }
+
+  /**
+   * {@link #enumerate(BoundStatement, SubgraphPlanRetention)} that also offers the native {@code
+   * v0.22.1} primary-key lookup-join candidate of every single-node join, decided by {@code
+   * lookupEstimates} ({@code null} offers none).
+   */
+  public static List<EnumeratedPlans> enumerate(
+      BoundStatement statement,
+      SubgraphPlanRetention retention,
+      LookupJoinEstimates lookupEstimates) {
     List<EnumeratedPlans> result = new ArrayList<>();
     for (NormalizedSingleQuery single : Planner.supportedQuery(statement).singleQueries()) {
       Map<String, List<PropertyExpression>> properties = PropertyCollector.collect(single);
       for (BoundMatchClause clause : Planner.matchClauses(single)) {
         for (PlanBuilder graphBuilder : Planner.graphBuilders(clause, properties)) {
-          result.add(new JoinOrderEnumerator(graphBuilder, retention).run());
+          result.add(new JoinOrderEnumerator(graphBuilder, retention, lookupEstimates).run());
         }
       }
     }
@@ -172,8 +208,11 @@ public final class JoinOrderEnumerator {
     SubgraphPlanRetention.Candidate candidate =
         new SubgraphPlanRetention.Candidate(
             plan, plan.hashCode(), factorizationKey(subgraph, plan));
+    int size = retained.size();
     if (!retention.offer(retained, candidate)) {
       truncated[subgraph.level()]++;
+    } else if (lookupEstimates != null && retained.size() > size) {
+      maxCosts.merge(subgraph, lookupEstimates.cost(plan), Math::max);
     }
   }
 
@@ -291,6 +330,7 @@ public final class JoinOrderEnumerator {
             SemiMasker _,
             Accumulate _,
             CountRelTable _,
+            QueryPrimaryKeyLookup _,
             DummyScan _,
             EmptyResult _ -> {
           return false;
@@ -299,7 +339,10 @@ public final class JoinOrderEnumerator {
     }
   }
 
-  /** Native {@code planInnerHashJoin} without cost pruning: every probe/build pair. */
+  /**
+   * Native {@code planInnerHashJoin} without cost pruning of the hash joins: every probe/build
+   * pair, after the lookup-join candidates of both orientations for a single join node.
+   */
   private void planInnerHashJoin(
       SubqueryGraph subgraph, SubqueryGraph other, List<Integer> joinNodes, boolean flip) {
     if (trivialNodeScan(subgraph) || trivialNodeScan(other)) {
@@ -311,8 +354,15 @@ public final class JoinOrderEnumerator {
       keys.add(context.graph().nodes().get(pos).internalId());
     }
     List<BoundExpression> predicates = builder.newlyMatched(List.of(subgraph, other), next);
+    // Native reads the maximum cost once, before any candidate of this pair of subgraphs.
+    long maxCost = maxCosts.getOrDefault(next, Long.MAX_VALUE);
     for (LogicalOperator left : plans(subgraph)) {
       for (LogicalOperator right : plans(other)) {
+        if (lookupEstimates != null && joinNodes.size() == 1) {
+          NodeExpression joinNode = context.graph().nodes().get(joinNodes.getFirst());
+          tryLookupJoin(subgraph, left, right, joinNode, predicates, next, maxCost);
+          tryLookupJoin(other, right, left, joinNode, predicates, next, maxCost);
+        }
         addHashJoin(next, left, right, keys, predicates);
         if (flip) {
           addHashJoin(next, right, left, keys, predicates);
@@ -343,6 +393,163 @@ public final class JoinOrderEnumerator {
     add(next, PlanBuilder.filters(join, predicates));
   }
 
+  /** Offers the lookup join of {@link #lookupJoin} with its newly matched filters. */
+  private void tryLookupJoin(
+      SubqueryGraph innerGraph,
+      LogicalOperator inner,
+      LogicalOperator outer,
+      NodeExpression joinNode,
+      List<BoundExpression> predicates,
+      SubqueryGraph next,
+      long maxCost) {
+    if (!innerGraph.isSingleNode()) {
+      return;
+    }
+    QueryPrimaryKeyLookup lookup = lookupJoin(inner, outer, joinNode, lookupEstimates, maxCost);
+    if (lookup == null) {
+      return;
+    }
+    if (full(next, LogicalOperatorType.QUERY_PRIMARY_KEY_LOOKUP)) {
+      reject(next);
+      return;
+    }
+    add(next, PlanBuilder.filters(lookup, predicates));
+  }
+
+  /**
+   * Native {@code tryPlanLookupJoin} for the plan {@code inner} of a single-node subgraph: the
+   * per-row lookup of {@code joinNode} over {@code outer}, flattened to one probe per row, or
+   * {@code null} when a native condition fails. Native's "the table has a primary-key index" holds
+   * for every node table, whatever index mode Ladybug4j would use; the lookup never probes the
+   * index, it resolves the internal ID directly to its offset.
+   */
+  static QueryPrimaryKeyLookup lookupJoin(
+      LogicalOperator inner,
+      LogicalOperator outer,
+      NodeExpression joinNode,
+      LookupJoinEstimates estimates,
+      long maxCost) {
+    // Native getBareSingleNodeScan: a leaf SCAN of the join node's single table, no filter above.
+    if (!(inner instanceof ScanNodeTable scan)
+        || scan.scanType() != ScanNodeTableType.SCAN
+        || !scan.node().internalId().uniqueName().equals(joinNode.internalId().uniqueName())
+        || scan.tableIds().size() != 1
+        || joinNode.entries().size() != 1) {
+      return null;
+    }
+    long tableId = scan.tableIds().getFirst();
+    if (tableId != joinNode.entries().getFirst().oid().value()) {
+      return null;
+    }
+    if (estimates.cardinality(outer) > LOOKUP_JOIN_MAX_OUTER_CARDINALITY) {
+      return null;
+    }
+    PropertyExpression key = joinNode.internalId();
+    if (!outer.schema().evaluable(key)) {
+      return null;
+    }
+    // Native appendFlattens visits an unordered set; Ladybug4j flattens in ascending group order.
+    LogicalOperator flat = FlattenRules.flattens(outer, outer.schema().groupsInScope());
+    long probes = estimates.cardinality(flat);
+    if (probes > LOOKUP_JOIN_MAX_OUTER_CARDINALITY) {
+      return null;
+    }
+    List<PropertyExpression> properties = new ArrayList<>();
+    for (PropertyExpression property : scan.properties()) {
+      if (!flat.schema().inScope(property)) {
+        properties.add(property);
+      }
+    }
+    if (properties.isEmpty()) {
+      return null;
+    }
+    for (PropertyExpression property : properties) {
+      if (!property.infos().getFirst().exists()) {
+        return null;
+      }
+    }
+    LookupOuterAnalysis analysis = new LookupOuterAnalysis();
+    analyzeLookupOuter(flat, 0, analysis, estimates);
+    if (!analysis.trusted || analysis.maxExtendDepth > LOOKUP_JOIN_MAX_OUTER_EXTEND_DEPTH) {
+      return null;
+    }
+    if (!((double) probes * analysis.uncertainty < (double) estimates.cardinality(inner))) {
+      return null;
+    }
+    // Native CostModel::computeLookupJoinCost: the outer cost plus the probes.
+    long outerCost = estimates.cost(outer);
+    long cost = outerCost > Long.MAX_VALUE - probes ? Long.MAX_VALUE : outerCost + probes;
+    if (cost >= maxCost) {
+      return null;
+    }
+    return new QueryPrimaryKeyLookup(joinNode, tableId, properties, flat);
+  }
+
+  /** Native {@code LookupOuterAnalysis}, mutable during one walk. */
+  private static final class LookupOuterAnalysis {
+    boolean trusted = true;
+    double uncertainty = 1.0;
+    int maxExtendDepth;
+  }
+
+  /**
+   * Native {@code analyzeLookupOuterPlan}: only operators with well-modeled cardinalities, inner
+   * hash joins, and extensions with degree statistics are trusted; each extension multiplies the
+   * uncertainty by its fan-out ratio, and the depth counts extensions along one path.
+   */
+  private static void analyzeLookupOuter(
+      LogicalOperator operator,
+      int extendDepth,
+      LookupOuterAnalysis analysis,
+      LookupJoinEstimates estimates) {
+    if (!analysis.trusted) {
+      return;
+    }
+    int depth = extendDepth;
+    switch (operator) {
+      case Extend extend -> {
+        analysis.maxExtendDepth = Math.max(analysis.maxExtendDepth, depth + 1);
+        OptionalDouble factor = estimates.extendFanoutUncertainty(extend);
+        if (factor.isEmpty()) {
+          analysis.trusted = false;
+          return;
+        }
+        analysis.uncertainty *= factor.getAsDouble();
+        depth++;
+      }
+      case HashJoin join -> {
+        if (join.joinType() != JoinType.INNER) {
+          analysis.trusted = false;
+          return;
+        }
+      }
+      case QueryPrimaryKeyLookup _,
+          ScanNodeTable _,
+          Filter _,
+          Projection _,
+          Flatten _,
+          OrderBy _,
+          Limit _,
+          CrossProduct _,
+          NodeLabelFilter _ -> {}
+      case Aggregate _,
+          Distinct _,
+          MultiplicityReducer _,
+          Intersect _,
+          SemiMasker _,
+          Accumulate _,
+          CountRelTable _,
+          DummyScan _,
+          EmptyResult _ -> {
+        analysis.trusted = false;
+        return;
+      }
+    }
+    for (LogicalOperator child : operator.children()) {
+      analyzeLookupOuter(child, depth, analysis, estimates);
+    }
+  }
+
   private boolean trivialNodeScan(SubqueryGraph subgraph) {
     return subgraph.isSingleNode() && context.trivial(Long.numberOfTrailingZeros(subgraph.nodes()));
   }
@@ -354,12 +561,14 @@ public final class JoinOrderEnumerator {
     QueryGraph graph = context.graph();
     for (SubqueryGraph right : List.copyOf(levels.get(rightLevel).keySet())) {
       TreeMap<Integer, List<RelExpression>> candidates = new TreeMap<>();
+      // Native v0.22.1 counts endpoints of the subgraph's selected rels as connected nodes.
+      long connected = right.allNodes();
       for (int relPos : relNeighbourPositions(right)) {
         RelExpression rel = graph.rels().get(relPos);
         int src = context.nodePos(rel.srcNodeName());
         int dst = context.nodePos(rel.dstNodeName());
-        boolean srcConnected = right.hasNode(src);
-        boolean dstConnected = right.hasNode(dst);
+        boolean srcConnected = (connected & (1L << src)) != 0;
+        boolean dstConnected = (connected & (1L << dst)) != 0;
         if (srcConnected && dstConnected) {
           continue; // A closing rel is handled by the inner join.
         }

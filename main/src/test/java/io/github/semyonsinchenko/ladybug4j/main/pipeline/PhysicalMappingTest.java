@@ -100,6 +100,7 @@ class PhysicalMappingTest {
               "implemented"),
           Map.entry(
               "HASH_JOIN(INNER, keys=2, probeKey=flat, build=non-unique, sip=NONE)", "implemented"),
+          Map.entry("QUERY_PRIMARY_KEY_LOOKUP", "implemented"),
           Map.entry("HASH_JOIN(LEFT)", "LBJ-processor-hash-join"),
           Map.entry("HASH_JOIN(MARK)", "LBJ-processor-hash-join"),
           Map.entry("HASH_JOIN(COUNT)", "LBJ-processor-hash-join"),

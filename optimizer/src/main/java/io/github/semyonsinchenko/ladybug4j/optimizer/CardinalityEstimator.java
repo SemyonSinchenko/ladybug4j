@@ -1,19 +1,24 @@
 package io.github.semyonsinchenko.ladybug4j.optimizer;
 
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.LiteralExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.NodeExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyInfo;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.ScalarFunctionExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundMatchClause;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundReadingClause;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundRegularQuery;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundStatement;
+import io.github.semyonsinchenko.ladybug4j.binder.BoundValue;
 import io.github.semyonsinchenko.ladybug4j.binder.NormalizedQueryPart;
 import io.github.semyonsinchenko.ladybug4j.binder.NormalizedSingleQuery;
 import io.github.semyonsinchenko.ladybug4j.binder.QueryGraph;
+import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.DirectionStatistics;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.NodeTableStatistics;
 import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.RelGroupStatistics;
+import io.github.semyonsinchenko.ladybug4j.optimizer.PlannerStatistics.ValueRange;
 import io.github.semyonsinchenko.ladybug4j.planner.ExtendDirection;
 import io.github.semyonsinchenko.ladybug4j.planner.Factorization;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
@@ -34,26 +39,31 @@ import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.MultiplicityR
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.NodeLabelFilter;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.OrderBy;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Projection;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.QueryPrimaryKeyLookup;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.ScanNodeTable;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.SemiMasker;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalPlan;
 import io.github.semyonsinchenko.ladybug4j.planner.PlanEstimates;
 import io.github.semyonsinchenko.ladybug4j.planner.PredicateForms;
+import io.github.semyonsinchenko.ladybug4j.planner.PredicateForms.OrderedComparison;
 import io.github.semyonsinchenko.ladybug4j.planner.Schema;
 import java.math.BigInteger;
 import java.util.Collections;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
+import java.util.OptionalDouble;
 import java.util.OptionalLong;
 import java.util.Set;
 import java.util.SortedSet;
 import java.util.TreeSet;
 
 /**
- * Port of the native {@code CardinalityEstimator} and {@code CostModel} of Ladybug {@code v0.21.1}
+ * Port of the native {@code CardinalityEstimator} and {@code CostModel} of Ladybug {@code v0.22.1}
  * over immutable plans (design D4). Estimates are computed bottom-up and cached by operator
  * identity for one optimization: plans share subtree objects, and a subtree's estimate does not
  * depend on where it sits.
@@ -239,7 +249,137 @@ public final class CardinalityEstimator {
       equalitiesWithoutDistinctCount.add(predicate);
       return atLeastOne(truncate(input * EQUALITY_SELECTIVITY));
     }
+    // An ordered comparison against a folded literal uses the column's persisted [min, max].
+    double selectivity = rangeSelectivity(predicate);
+    if (!Double.isNaN(selectivity)) {
+      return atLeastOne(truncate(input * selectivity));
+    }
     return atLeastOne(truncate(input * NON_EQUALITY_SELECTIVITY));
+  }
+
+  /**
+   * Native {@code getRangeSelectivity}: for {@code property OP literal} with OP one of {@code <},
+   * {@code <=}, {@code >}, {@code >=} (mirrored when the literal is on the left, CAST wrappers
+   * stripped), the uniform fraction of the persisted range that satisfies OP, clamped to {@code [0,
+   * 1]}; a single-valued column decides the predicate as 1 or 0. NaN when the rule does not apply.
+   * Strict and non-strict comparisons share one formula, as natively.
+   */
+  private double rangeSelectivity(BoundExpression predicate) {
+    OrderedComparison op = PredicateForms.orderedComparison(predicate);
+    if (op == null) {
+      return Double.NaN;
+    }
+    BoundExpression left = unwrapCast(predicate.children().get(0));
+    BoundExpression right = unwrapCast(predicate.children().get(1));
+    PropertyExpression property;
+    LiteralExpression literal;
+    OrderedComparison effective = op;
+    if (isSingleLabelProperty(left) && right instanceof LiteralExpression rightLiteral) {
+      property = (PropertyExpression) left;
+      literal = rightLiteral;
+    } else if (isSingleLabelProperty(right) && left instanceof LiteralExpression leftLiteral) {
+      property = (PropertyExpression) right;
+      literal = leftLiteral;
+      effective = op.mirrored();
+    } else {
+      return Double.NaN;
+    }
+    double constant = literalToDouble(literal);
+    ValueRange range = range(property);
+    if (Double.isNaN(constant) || range == null) {
+      return Double.NaN;
+    }
+    double min = range.min();
+    double max = range.max();
+    double selectivity;
+    if (min >= max) {
+      boolean keeps =
+          switch (effective) {
+            case GREATER_THAN -> min > constant;
+            case GREATER_THAN_EQUALS -> min >= constant;
+            case LESS_THAN -> min < constant;
+            case LESS_THAN_EQUALS -> min <= constant;
+          };
+      selectivity = keeps ? 1.0 : 0.0;
+    } else if (effective == OrderedComparison.GREATER_THAN
+        || effective == OrderedComparison.GREATER_THAN_EQUALS) {
+      selectivity = (max - constant) / (max - min);
+    } else {
+      selectivity = (constant - min) / (max - min);
+    }
+    return cppMin(1.0, cppMax(0.0, selectivity));
+  }
+
+  /** Integer literal types an {@code int64} value holds exactly, widened like native. */
+  private static final Set<LogicalTypeId> RANGE_INTEGER_TYPES =
+      EnumSet.of(
+          LogicalTypeId.INT8,
+          LogicalTypeId.INT16,
+          LogicalTypeId.INT32,
+          LogicalTypeId.INT64,
+          LogicalTypeId.UINT8,
+          LogicalTypeId.UINT16,
+          LogicalTypeId.UINT32);
+
+  /** {@code std::max(a, b)}, which returns {@code a} when either operand is NaN. */
+  private static double cppMax(double a, double b) {
+    return a < b ? b : a;
+  }
+
+  /** {@code std::min(a, b)}, which returns {@code a} when either operand is NaN. */
+  private static double cppMin(double a, double b) {
+    return b < a ? b : a;
+  }
+
+  /** Native {@code unwrapCast}: strips single-child functions whose name starts with CAST. */
+  private static BoundExpression unwrapCast(BoundExpression expression) {
+    BoundExpression current = expression;
+    while (current instanceof ScalarFunctionExpression function
+        && PredicateForms.isFunctionCall(function)
+        && function.children().size() == 1
+        && function.overload().name().startsWith("CAST")) {
+      current = function.children().getFirst();
+    }
+    return current;
+  }
+
+  private static boolean isSingleLabelProperty(BoundExpression expression) {
+    return expression instanceof PropertyExpression property && property.infos().size() == 1;
+  }
+
+  /**
+   * Native {@code literalToDouble} over the literal types Ladybug4j binds: integers widened and
+   * {@code DATE} as days. NaN for a null literal or any other type, which keeps the fixed
+   * selectivity, as native does for a type without a tracked range.
+   */
+  private static double literalToDouble(LiteralExpression literal) {
+    return switch (literal.value()) {
+      case BoundValue.Int64Value value ->
+          RANGE_INTEGER_TYPES.contains(literal.type().id()) ? (double) value.value() : Double.NaN;
+      case BoundValue.DateValue value ->
+          literal.type().id() == LogicalTypeId.DATE ? value.days() : Double.NaN;
+      case BoundValue.NullValue _,
+          BoundValue.BooleanValue _,
+          BoundValue.Int128Value _,
+          BoundValue.StringValue _ ->
+          Double.NaN;
+    };
+  }
+
+  /**
+   * Native {@code getPropertyMinMax}: the persisted range of a single-label property of a node
+   * table with statistics, or {@code null}.
+   */
+  private ValueRange range(PropertyExpression property) {
+    if (property.isInternalId()) {
+      return null;
+    }
+    PropertyInfo info = property.infos().getFirst();
+    NodeTableStatistics table = statistics.nodeTables().get(info.tableId());
+    if (table == null || !info.exists()) {
+      return null;
+    }
+    return table.ranges().get(info.propertyId());
   }
 
   /** Native {@code getExtensionRate} of a non-recursive extension. */
@@ -252,6 +392,39 @@ public final class CardinalityEstimator {
       case BOTH ->
           oneHopRate(rels, bound, ExtendDirection.FWD)
               + oneHopRate(rels, bound, ExtendDirection.BWD);
+    };
+  }
+
+  /**
+   * Native {@code getExtendFanoutUncertainty}: the worst {@code maxDegree / max(avgDegree, 1)} over
+   * the extension's relationship groups and directions, at least 1, or empty (fail closed) when a
+   * direction has no statistics or an inner table has no relationship in it.
+   */
+  public OptionalDouble extendFanoutUncertainty(Extend extend) {
+    double worst = 1.0;
+    boolean sawStatistics = false;
+    for (PropertyInfo info : extend.rel().internalId().infos()) {
+      RelGroupStatistics group = statistics.relGroups().get(info.tableId());
+      for (ExtendDirection direction : storageDirections(extend.direction())) {
+        Optional<DirectionStatistics> stats =
+            group == null
+                ? Optional.empty()
+                : direction == ExtendDirection.FWD ? group.forward() : group.backward();
+        if (stats.isEmpty() || stats.get().maxDegreeRatio() == 0) {
+          return OptionalDouble.empty();
+        }
+        sawStatistics = true;
+        worst = Math.max(worst, stats.get().maxDegreeRatio());
+      }
+    }
+    return sawStatistics ? OptionalDouble.of(worst) : OptionalDouble.empty();
+  }
+
+  private static List<ExtendDirection> storageDirections(ExtendDirection direction) {
+    return switch (direction) {
+      case FWD -> List.of(ExtendDirection.FWD);
+      case BWD -> List.of(ExtendDirection.BWD);
+      case BOTH -> List.of(ExtendDirection.FWD, ExtendDirection.BWD);
     };
   }
 
@@ -312,6 +485,7 @@ public final class CardinalityEstimator {
                     : child.cardinality();
             yield new Estimate(cardinality, child.cost(), carried(child, limit));
           }
+          case QueryPrimaryKeyLookup lookup -> lookup(lookup);
           case CountRelTable ignored -> new Estimate(1, 0, Map.of());
           case DummyScan ignored -> new Estimate(1, 0, Map.of());
           case EmptyResult ignored -> new Estimate(1, 0, Map.of());
@@ -357,6 +531,28 @@ public final class CardinalityEstimator {
       multipliers.put(expression.uniqueName(), rate);
     }
     return new Estimate(child.cardinality(), cost, Map.copyOf(multipliers));
+  }
+
+  /**
+   * A primary-key lookup join: one probe per flat outer row, costing {@code computeLookupJoinCost},
+   * the outer cost plus the probes. Planning gives it the cardinality native {@code
+   * tryPlanLookupJoin} sets, the outer side with every in-scope group flattened in ascending order,
+   * also when factorization reconstruction flattened only the key's group; the final estimate
+   * copies the child's, as native {@code CardinalityUpdater::visitOperatorDefault} does.
+   */
+  private Estimate lookup(QueryPrimaryKeyLookup lookup) {
+    LogicalOperator input = lookup.child();
+    Estimate child = estimate(input);
+    long probes = child.cardinality();
+    if (mode == Mode.PLANNING) {
+      Schema schema = input.schema();
+      for (int pos : schema.groupsInScope()) {
+        if (!schema.group(pos).flat()) {
+          probes = atLeastOne(truncate(probes * multiplier(child, schema, pos)));
+        }
+      }
+    }
+    return new Estimate(probes, add(child.cost(), probes), carried(child, lookup));
   }
 
   /** Native {@code estimateHashJoin} for node-ID keys and {@code computeHashJoinCost}. */
@@ -573,7 +769,7 @@ public final class CardinalityEstimator {
       if (group == null) {
         continue;
       }
-      java.util.Optional<DirectionStatistics> stats =
+      Optional<DirectionStatistics> stats =
           direction == ExtendDirection.FWD ? group.forward() : group.backward();
       if (stats.isEmpty()) {
         continue;

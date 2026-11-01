@@ -3,15 +3,18 @@
 
 Stdlib-only. Two kinds of facts:
 
-* `nativeFacts`: the v0.21.1 source lines the optimizer port relies on (pass order, constants,
-  cost and estimator formulas, statistics, SIP, pushdown, top-k, counts), each located with
-  `git show v0.21.1:<path>` in the ladybug/ checkout.
+* `nativeFacts`: the v0.22.1 source lines the optimizer port relies on (pass order, constants,
+  cost and estimator formulas, range selectivity, column ranges, statistics, SIP, lookup joins,
+  pushdown, top-k, counts), each located with `git show v0.22.1:<path>` in the ladybug/ checkout.
 * `database`: a small benchmark-schema database, `benchmark-small-db`, built by the released
-  `lbug_cli` v0.21.1 from seeded skewed CSV files, and the native facts read back from it through
+  `lbug_cli` v0.22.1 from seeded skewed CSV files, and the native facts read back from it through
   the released `liblbug` C API (exact query text): row and edge counts, per-column native
   distinct-value estimates (`CALL STATS_INFO`, cross-checked against `EXPLAIN LOGICAL`
-  equality-filter cardinalities), per-direction degree facts, and the `Cardinality:` line of every
-  operator of a fixed list of small `EXPLAIN LOGICAL` queries.
+  equality-filter cardinalities), per-column persisted minimums and maximums (native MIN/MAX in
+  the physical domain, raw IEEE double bits, found byte-for-byte in the database file and
+  cross-checked against `EXPLAIN LOGICAL` range-filter cardinalities), per-direction degree
+  facts, the `Cardinality:` line of every operator of a fixed list of small `EXPLAIN LOGICAL`
+  queries (ranges and lookup joins included), and the native plans of the benchmark queries.
 
 Usage:
     python3 tools/generate-optimizer-fixtures.py                  # rebuild the database, rewrite the manifest
@@ -28,6 +31,7 @@ import hashlib
 import json
 import random
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -46,12 +50,12 @@ from lbug_oracle import (  # noqa: E402
     sha,
 )
 
-ROOT = REPO / "fixtures/native-v47/optimizer"
+ROOT = REPO / "fixtures/native-v49/optimizer"
 DB_NAME = "benchmark-small-db"
 MANIFEST = ROOT / "optimizer-fixture-manifest.json"
 SCHEMA = "ladybug4j.optimizer-fixture-manifest/1"
-CLI_IDENTITY = REPO / ".build-cache/oracle-v0.21.1/oracle-identity.json"
-CLI_VERSION = "Lbug 0.21.1"
+CLI_IDENTITY = REPO / ".build-cache/oracle-v0.22.1/oracle-identity.json"
+CLI_VERSION = "Lbug 0.22.1"
 SIZE_BUDGET_BYTES = 8 * 1024 * 1024
 SEED = 170017
 
@@ -76,6 +80,7 @@ FACTORIZATION = "src/optimizer/factorization_rewriter.cpp"
 HLL_H = "src/include/storage/stats/hyperloglog.h"
 HLL = "src/storage/stats/hyperloglog.cpp"
 COLUMN_STATS = "src/include/storage/stats/column_stats.h"
+COLUMN_STATS_CPP = "src/storage/stats/column_stats.cpp"
 PLANNER_STATS = "src/storage/stats/planner_stats.cpp"
 REL_TABLE = "src/storage/table/rel_table.cpp"
 NODE_GROUPS = "src/storage/table/node_group_collection.cpp"
@@ -97,6 +102,7 @@ DISTINCT_REMOVAL = "src/optimizer/remove_unnecessary_distinct_optimizer.cpp"
 ORDER_REMOVAL = "src/optimizer/remove_unnecessary_order_by_optimizer.cpp"
 CONFIG = "src/include/main/client_config.h"
 PRINTER = "src/main/plan_printer.cpp"
+JOIN_ORDER = "src/planner/plan/plan_join_order.cpp"
 
 # The native optimizer pass order; the Java pass list is pinned against it (task 4.1).
 PASS_ORDER = [
@@ -115,9 +121,9 @@ PASS_ORDER = [
     "HashJoinSIPOptimizer",
     "TopKOptimizer",
     "CountRelTableOptimizer",
-    "FactorizationRewriter",
     "AggKeyDependencyOptimizer",
     "RemoveUnnecessaryDistinctOptimizer",
+    "FactorizationRewriter",
     "RemoveUnnecessaryOrderByOptimizer",
     "CardinalityUpdater",
 ]
@@ -125,9 +131,9 @@ PASS_ORDER = [
 # (fact, path, text[, occurrence]); the 1-based occurrence picks among repeated lines.
 NATIVE_FACTS = [
     # Pass order (optimizer.cpp), one citation per pass in native order.
-    ("pass 1 strips factorization", OPTIMIZER, "removeFactorizationRewriter.rewrite(plan);"),
+    ("pass 1 strips factorization", OPTIMIZER, "removeFactorizationRewriter.rewrite(plan);", 1),
     ("pass 2 unnests correlated subqueries", OPTIMIZER,
-     "correlatedSubqueryUnnestSolver.solve(plan->getLastOperator().get());"),
+     "correlatedSubqueryUnnestSolver.solve(plan->getLastOperator().get());", 1),
     ("pass 3 removes unnecessary joins", OPTIMIZER, "removeUnnecessaryJoinOptimizer.rewrite(plan);"),
     ("pass 4 deduplicates unwinds", OPTIMIZER, "unwindDedupOptimizer.rewrite(plan);"),
     ("pass 5 rewrites relationship counts (first run)", OPTIMIZER,
@@ -146,11 +152,11 @@ NATIVE_FACTS = [
     ("pass 14 folds top-k", OPTIMIZER, "topKOptimizer.rewrite(plan);"),
     ("pass 15 rewrites relationship counts (second run, degree top-k)", OPTIMIZER,
      "countRelTableOptimizer.rewrite(plan);", 2),
-    ("pass 16 reconstructs factorization", OPTIMIZER, "factorizationRewriter.rewrite(plan);"),
-    ("pass 17 resolves aggregate key dependencies", OPTIMIZER,
+    ("pass 16 resolves aggregate key dependencies", OPTIMIZER,
      "aggKeyDependencyOptimizer.rewrite(plan);"),
-    ("pass 18 removes unnecessary distincts", OPTIMIZER,
+    ("pass 17 removes unnecessary distincts on the unfactorized plan", OPTIMIZER,
      "removeUnnecessaryDistinctOptimizer.rewrite(plan);"),
+    ("pass 18 reconstructs factorization", OPTIMIZER, "factorizationRewriter.rewrite(plan);", 1),
     ("pass 19 removes unnecessary order-bys", OPTIMIZER,
      "removeUnnecessaryOrderByOptimizer.rewrite(plan);"),
     ("pass 20 updates cardinalities for EXPLAIN LOGICAL only", OPTIMIZER,
@@ -166,6 +172,10 @@ NATIVE_FACTS = [
      "static constexpr double EQUALITY_PREDICATE_SELECTIVITY = 0.01;"),
     ("hash-join build penalty", CONSTANTS, "static constexpr uint64_t BUILD_PENALTY = 2;"),
     ("SIP ratio", CONSTANTS, "static constexpr uint64_t SIP_RATIO = 5;"),
+    ("lookup-join outer cardinality limit", CONSTANTS,
+     "static constexpr uint64_t LOOKUP_JOIN_MAX_OUTER_CARDINALITY = 1024;"),
+    ("lookup-join outer extend-depth limit", CONSTANTS,
+     "static constexpr uint32_t LOOKUP_JOIN_MAX_OUTER_EXTEND_DEPTH = 2;"),
     ("probe-to-build extension-target threshold", SIP,
      "static constexpr cardinality_t MIN_EXTEND_OUTPUT_FOR_PROBE_TO_BUILD_SIP = 10000;"),
     ("cardinality_t is an unsigned 64-bit integer", TYPES, "using cardinality_t = uint64_t;"),
@@ -179,6 +189,8 @@ NATIVE_FACTS = [
      "cost += PlannerKnobs::BUILD_PENALTY *"),
     ("intersect cost adds the probe cardinality", COST, "cost += probePlan.getCardinality();"),
     ("intersect cost adds every build cost", COST, "cost += buildPlan.getCost();"),
+    ("lookup-join cost is the outer cost plus the number of probes", COST,
+     "return outerPlan.getCost() + numProbes;"),
     ("cross-product cost is probe plus build cardinality without child costs", APPEND_CROSS,
      "resultPlan.setCost(probePlan.getCardinality() + buildPlan.getCardinality());"),
     ("flat key cardinality multiplies unflat key-group multipliers", JOIN_UTIL,
@@ -214,7 +226,7 @@ NATIVE_FACTS = [
     ("a property is primary key only if it is on every table", PROPERTY,
      "if (!info.isPrimaryKey) {"),
     ("distinct counts need a single-label property", ESTIMATOR,
-     "if (!isSingleLabelledProperty(propertyExpr)) {"),
+     "if (!isSingleLabelledProperty(propertyExpr)) {", 1),
     ("a column without HyperLogLog reports zero distinct values, raised to one", ESTIMATOR,
      "return atLeastOne(stats.getNumDistinctValues(columnID));"),
     ("primary-key equality estimates one row", ESTIMATOR,
@@ -223,6 +235,29 @@ NATIVE_FACTS = [
      "return atLeastOne(childPlan.getCardinality() / numDistinctValues.value());"),
     ("equality without a distinct count uses 0.01", ESTIMATOR,
      "childPlan.getCardinality() * PlannerKnobs::EQUALITY_PREDICATE_SELECTIVITY);"),
+    ("ordered comparisons with a folded literal use the persisted column range", ESTIMATOR,
+     "if (const auto selectivity = getRangeSelectivity(context, predicate, tableStats)) {"),
+    ("range estimate truncates child cardinality times selectivity, raised to one", ESTIMATOR,
+     "return atLeastOne(childPlan.getCardinality() * *selectivity);"),
+    ("range selectivity covers only >, >=, <, <=", ESTIMATOR,
+     "if (op != ExpressionType::GREATER_THAN && op != ExpressionType::GREATER_THAN_EQUALS &&"),
+    ("a literal on the left mirrors the comparison", ESTIMATOR,
+     "} else if (isSingleLabelledProperty(*rhs) && lhs->expressionType == ExpressionType::LITERAL) {"),
+    ("binder casts are stripped by function-name prefix", ESTIMATOR,
+     'if (std::string(name).rfind("CAST", 0) != 0) {'),
+    ("INT64 literals widen to double", ESTIMATOR,
+     "return static_cast<double>(value.getValue<int64_t>());"),
+    ("DATE literals convert to days", ESTIMATOR, "return value.getValue<date_t>().days;"),
+    ("a single-valued column decides the predicate", ESTIMATOR,
+     "selectivity = keeps ? 1.0 : 0.0;"),
+    ("greater-than forms take the fraction above the constant", ESTIMATOR,
+     "selectivity = (maxValue - c) / (maxValue - minValue);"),
+    ("less-than forms take the fraction below the constant", ESTIMATOR,
+     "selectivity = (c - minValue) / (maxValue - minValue);"),
+    ("range selectivity is clamped to [0, 1]", ESTIMATOR,
+     "return std::min(1.0, std::max(0.0, selectivity));"),
+    ("the range comes from the column statistics", ESTIMATOR,
+     "return tableStats.at(tableID).storageStats.value().getColumnMinMax(columnID);"),
     ("any other predicate uses 0.1", ESTIMATOR,
      "childPlan.getCardinality() * PlannerKnobs::NON_EQUALITY_PREDICATE_SELECTIVITY);"),
     ("extension rate divides by every bound-table row", ESTIMATOR,
@@ -248,8 +283,10 @@ NATIVE_FACTS = [
      "if (probePlan.getCardinality() > buildPlan.getCardinality() * PlannerKnobs::SIP_RATIO) {"),
     ("planner intersect ratio uses integer division", APPEND_JOIN,
      "auto ratio = probePlan.getCardinality() / buildPlans[i].getCardinality();"),
-    ("planner intersect prohibits SIP above the SIP ratio", APPEND_JOIN,
+    ("planner intersect checks the SIP ratio per build", APPEND_JOIN,
      "if (ratio > PlannerKnobs::SIP_RATIO) {"),
+    ("planner intersect prohibits only probe-to-build SIP above the SIP ratio", APPEND_JOIN,
+     "intersect->getSIPInfoUnsafe().position = SemiMaskPosition::PROHIBIT_PROBE_TO_BUILD;"),
     ("group multipliers default to one", SCHEMA_H,
      "FactorizationGroup() : flat{false}, singleState{false}, cardinalityMultiplier{1} {}"),
     ("factorization recomputes every schema bottom-up", FACTORIZATION,
@@ -285,19 +322,34 @@ NATIVE_FACTS = [
     ("HyperLogLog rounds half away from zero", HLL, "return llroundl(ALPHA * M * M / z);"),
     ("nested columns have no HyperLogLog", "src/storage/stats/column_stats.cpp",
      "if (!common::LogicalTypeUtils::isNested(dataType)) {"),
+    ("column ranges skip nulls", COLUMN_STATS_CPP, "if (vector->isNull(selPos)) {"),
+    ("INT64 column values widen to double", COLUMN_STATS_CPP,
+     "track(static_cast<double>(vector->getValue<int64_t>(selVector[i])), selVector[i]);"),
+    ("DATE column values are tracked as days", COLUMN_STATS_CPP,
+     "track(vector->getValue<common::date_t>(selVector[i]).days, selVector[i]);"),
+    ("TIMESTAMP column values are tracked as microseconds", COLUMN_STATS_CPP,
+     "track(static_cast<double>(vector->getValue<common::timestamp_t>(selVector[i]).value),"),
+    ("column statistics persist a range flag after the HyperLogLog", COLUMN_STATS,
+     "serializer.serializeValue(minValue.has_value());"),
+    ("the persisted range is min then max", COLUMN_STATS, "serializer.serializeValue(*maxValue);"),
     ("missing HyperLogLog reports zero distinct values", COLUMN_STATS,
      "common::cardinality_t getNumDistinctValues() const { return hll ? hll->count() : 0; }"),
     ("table statistics are persisted with the node groups", NODE_GROUPS,
      'ser.writeDebuggingInfo("stats");'),
     ("relationship row count", PLANNER_STATS, "stats.numRows = relTable.getNumTotalRows(transaction);", 1),
+    ("degree statistics come from the visible degree summary", PLANNER_STATS,
+     "const auto degrees = relTable.getDegreeSummary(transaction, direction);"),
     ("active bound nodes are the nodes with degree", PLANNER_STATS,
-     "stats.numActiveBoundNodes = degreeEntries.size();"),
-    ("maximum degree", PLANNER_STATS, "maxDegree = std::max<cardinality_t>(maxDegree, degree);"),
+     "stats.numActiveBoundNodes = degrees.numActiveBoundNodes;"),
+    ("maximum degree", REL_TABLE, "summary.maxDegree = std::max(summary.maxDegree, degree);"),
+    ("average degree is total degree over active bound nodes", PLANNER_STATS,
+     "static_cast<double>(degrees.totalDegree) / degrees.numActiveBoundNodes;"),
     ("unique bound keys mean a maximum degree of one", PLANNER_STATS,
-     "stats.boundKeysUnique = maxDegree <= 1;"),
+     "stats.boundKeysUnique = degrees.maxDegree <= 1;"),
     ("degrees are read from the CSR length column", REL_TABLE,
-     "csrLengthColumn->scan(chunkState, lengthChunk.get(), 0, numNodes);"),
-    ("only positive degrees count", REL_TABLE, "if (degree > 0) {"),
+     "*relTableData.getCSRLengthColumn(), numNodes);", 1),
+    ("deleted rows are taken off their node's degree", REL_TABLE, "degrees[node]--;"),
+    ("only positive degrees count", REL_TABLE, "if (nodeGroupDegrees[i] > 0) {"),
     ("STATS_INFO reports per-column distinct counts", STATS_INFO,
      "output.getValueVectorMutable(i + 1).setValue(0, stats.getNumDistinctValues(i));"),
     # SIP.
@@ -323,8 +375,54 @@ NATIVE_FACTS = [
      "nodeID.getUniqueName() == extend.getNbrNode()->getInternalID()->getUniqueName()) {"),
     ("probe-to-build drops small extension targets", SIP,
      "return op->getCardinality() < MIN_EXTEND_OUTPUT_FOR_PROBE_TO_BUILD_SIP;"),
-    ("intersect gets probe-to-build node-scan masks only", SIP,
+    ("an unprohibited intersect gets probe-to-build node-scan masks", SIP,
      "for (auto& op_ : getScanNodeCandidates(*nodeID, buildRoot.get())) {"),
+    ("over-ratio intersects get build-to-probe masks after every other SIP decision", SIP,
+     "applyIntersectBuildToProbeSIP(plan->getLastOperator().get(), maskedScans);"),
+    ("intersect build-to-probe masks target probe-side scans of each build's key node", SIP,
+     "auto candidates = getScanNodeCandidates(*keyNodeID, probeRoot);"),
+    ("intersect build-to-probe skips scans already masked", SIP,
+     "[&](const LogicalOperator* op) { return maskedScans.contains(op); });"),
+    ("intersect build-to-probe appends a scan-node masker on the build", SIP,
+     "intersect.setChild(i, appendSemiMasker(SemiMaskKeyType::NODE, SemiMaskTargetType::SCAN_NODE,"),
+    ("intersect build-to-probe sets ON_BUILD", SIP, "sipInfo.position = SemiMaskPosition::ON_BUILD;", 2),
+    ("intersect build-to-probe runs only for PROHIBIT_PROBE_TO_BUILD", SIP,
+     "SemiMaskPosition::PROHIBIT_PROBE_TO_BUILD) {", 2),
+    # Primary-key lookup join (join-order enumeration).
+    ("lookup join is offered for a single join node beside the hash joins", JOIN_ORDER,
+     "tryPlanLookupJoin(subgraph, leftPlan, rightPlan, joinNodes[0], predicates,"),
+    ("lookup join is offered flipped as well", JOIN_ORDER,
+     "tryPlanLookupJoin(otherSubgraph, rightPlan, leftPlan, joinNodes[0], predicates,"),
+    ("lookup inner side is a bare single-table node scan", JOIN_ORDER,
+     "if (scan.getScanType() != LogicalScanNodeTableType::SCAN) {"),
+    ("lookup needs a single-table join node", JOIN_ORDER,
+     "if (joinNode->getTableIDs().size() != 1) {"),
+    ("lookup factorized outer cardinality limit", JOIN_ORDER,
+     "if (outerCard > PlannerKnobs::LOOKUP_JOIN_MAX_OUTER_CARDINALITY) {"),
+    ("lookup needs a primary-key index", JOIN_ORDER,
+     "if (table == nullptr || table->tryGetPrimaryKeyIndex() == nullptr) {"),
+    ("lookup key is the join node's internal ID", JOIN_ORDER,
+     "auto key = joinNode->getInternalID();"),
+    ("lookup probes once per flat outer row", JOIN_ORDER,
+     "appendFlattens(plan.getSchema()->getGroupsPosInScope(), plan);"),
+    ("lookup flat outer row limit", JOIN_ORDER,
+     "if (numProbes > PlannerKnobs::LOOKUP_JOIN_MAX_OUTER_CARDINALITY) {"),
+    ("lookup needs unfetched properties", JOIN_ORDER, "if (properties.empty()) {"),
+    ("lookup outer side trusts only listed operators", JOIN_ORDER, "case T::NODE_LABEL_FILTER:"),
+    ("lookup outer side trusts only inner hash joins", JOIN_ORDER,
+     "if (op->constCast<LogicalHashJoin>().getJoinType() != common::JoinType::INNER) {"),
+    ("lookup outer extends need degree statistics", JOIN_ORDER,
+     "if (stats == nullptr || stats->maxDegree == 0) {"),
+    ("lookup extend uncertainty is max degree over average degree", JOIN_ORDER,
+     "static_cast<double>(stats->maxDegree) / std::max<double>(stats->avgDegree, 1.0));"),
+    ("lookup outer extend depth limit", JOIN_ORDER,
+     "analysis.maxExtendDepth > PlannerKnobs::LOOKUP_JOIN_MAX_OUTER_EXTEND_DEPTH) {"),
+    ("lookup probes times uncertainty must stay below the inner cardinality", JOIN_ORDER,
+     "if (!(discountedOuter < static_cast<double>(innerPlan.getCardinality()))) {"),
+    ("lookup cost must stay below the current maximum cost", JOIN_ORDER,
+     "if (lookupCost >= maxCost) {"),
+    ("lookup cardinality is the number of probes", JOIN_ORDER,
+     "lookup->setCardinality(numProbes);"),
     # Filter pushdown.
     ("filter pushdown visits filter, cross product, extend, and scan", FILTER,
      "case LogicalOperatorType::EXTEND: {"),
@@ -379,14 +477,22 @@ NATIVE_FACTS = [
     ("native AND folding treats null as false", BOOL, "return boolLiteral(false); // false ∧ … ≡ false"),
     ("unnecessary join removal drops a property-free build scan", JOIN_REMOVAL,
      "// Build side is trivial. Prune build side."),
+    ("unnecessary distinct removal runs before factorization", DISTINCT_REMOVAL,
+     "result->computeFlatSchema();"),
     ("unnecessary distinct removal needs primary-key or ID keys", DISTINCT_REMOVAL,
      "if (!property.isPrimaryKey() && !property.isInternalID()) {"),
     ("unnecessary distinct removal needs a non-multiplying chain to a scan", DISTINCT_REMOVAL,
      "return isChildMultiplicityOne(distinct.getChild(0));"),
     ("unnecessary order-by removal needs a keyless aggregate", ORDER_REMOVAL,
      "if (aggregate.hasKeys()) {"),
-    ("unnecessary order-by removal keeps a fused limit", ORDER_REMOVAL,
-     "auto limitOp = std::make_shared<LogicalLimit>(skipExpr, limitExpr, grandChild);"),
+    ("unnecessary order-by removal needs only COUNT(*) aggregates", ORDER_REMOVAL,
+     "if (!countsRowsOnly(aggregate)) {"),
+    ("unnecessary order-by removal stops at a filter", ORDER_REMOVAL,
+     "case LogicalOperatorType::FILTER:"),
+    ("unnecessary order-by removal reduces multiplicity below a kept limit", ORDER_REMOVAL,
+     "auto reducer = std::make_shared<LogicalMultiplicityReducer>(grandChild);"),
+    ("unnecessary order-by removal keeps a fused limit above the reducer", ORDER_REMOVAL,
+     "auto limitOp = std::make_shared<LogicalLimit>(skipExpr, limitExpr, reducer);"),
 ]
 
 # ---------------------------------------------------------------------------------------------
@@ -742,11 +848,17 @@ def preorder(node: dict) -> list:
 # ---------------------------------------------------------------------------------------------
 # Facts read back from the database
 
-NODE_COLUMNS = {
-    table: [part.split()[0] for part in statement[statement.index("(") + 1:-2].split(", ")]
+NODE_COLUMN_TYPES = {
+    table: [tuple(part.split()[:2]) for part in statement[statement.index("(") + 1:-2].split(", ")]
     for table, statement in ((s.split()[3].split("(")[0], s) for s in benchmark_schema()
                              if s.startswith("CREATE NODE TABLE"))
 }
+NODE_COLUMNS = {table: [name for name, _ in columns] for table, columns in NODE_COLUMN_TYPES.items()}
+# Column types whose statistics carry a persisted [min, max] in this schema (column_stats.cpp
+# updateMinMax); every other column persists no range.
+RANGE_TYPES = {"INT64", "DATE", "TIMESTAMP"}
+EPOCH_DATE = date(1970, 1, 1)
+EPOCH_TIMESTAMP = datetime(1970, 1, 1)
 
 # Equality filters whose EXPLAIN LOGICAL cardinality cross-checks a STATS_INFO distinct count.
 EQUALITY_CHECKS = [
@@ -773,11 +885,102 @@ ESTIMATE_QUERIES = [
                 " RETURN f.title, q.firstName;"),
     ("intersect", "MATCH (f:Forum)-[:hasMember]->(p:Person), (f)-[:forumHasTag]->(t:Tag),"
                   " (p)-[:hasInterest]->(t) RETURN COUNT(*);"),
+    # Ordered comparisons estimated from the persisted column range (INT64 and DATE, literal on
+    # either side, out-of-range and covering constants, two-sided, primary key, under a join).
+    ("range-int64-greater-equal", "MATCH (p:Post) WHERE p.length >= 1500 RETURN p.language;"),
+    ("range-int64-less", "MATCH (c:Comment) WHERE c.length < 50 RETURN c.browserUsed;"),
+    ("range-int64-less-equal", "MATCH (p:Post) WHERE p.length <= 200 RETURN p.language;"),
+    ("range-literal-left", "MATCH (c:Comment) WHERE 100 < c.length RETURN c.browserUsed;"),
+    ("range-literal-left-greater-equal",
+     "MATCH (p:Post) WHERE 1500 >= p.length RETURN p.language;"),
+    ("range-out-of-range", "MATCH (c:Comment) WHERE c.length > 1000000 RETURN c.browserUsed;"),
+    ("range-covering", "MATCH (c:Comment) WHERE c.length >= 0 RETURN c.browserUsed;"),
+    ("range-date-greater",
+     'MATCH (p:Person) WHERE p.birthday > DATE("1990-01-01") RETURN p.firstName;'),
+    ("range-date-less-equal",
+     'MATCH (p:Person) WHERE p.birthday <= DATE("1970-06-15") RETURN p.firstName;'),
+    ("range-date-literal-left",
+     'MATCH (p:Person) WHERE DATE("1980-01-01") < p.birthday RETURN p.firstName;'),
+    ("range-two-sided",
+     "MATCH (c:Comment) WHERE c.length >= 10 AND c.length < 500 RETURN c.browserUsed;"),
+    ("range-primary-key", "MATCH (p:Person) WHERE p.ID > 1000100 RETURN p.firstName;"),
+    ("range-under-join", "MATCH (c:Comment)-[:commentHasCreator]->(p:Person)"
+                         " WHERE c.length > 1000 RETURN p.firstName;"),
+    # Small outer sides joined to a bare node scan with properties to fetch: primary-key
+    # lookup-join candidates (one and two extends, a skewed extend, no properties to fetch).
+    ("lookup-one-extend", "MATCH (c:Comment)-[:commentHasCreator]->(p:Person)"
+                          " WHERE c.ID = 2000005 RETURN p.firstName, p.lastName;"),
+    ("lookup-two-extends", "MATCH (c:Comment)-[:commentHasCreator]->(p:Person)"
+                           "-[:personIsLocatedIn]->(pl:Place) WHERE c.ID = 2000005 RETURN pl.name;"),
+    ("lookup-moderator", "MATCH (f:Forum)-[:hasModerator]->(p:Person)"
+                         " WHERE f.ID = 4000003 RETURN p.firstName;"),
+    ("lookup-skewed-extend", "MATCH (p:Person)-[:knows]->(q:Person)"
+                             " WHERE p.ID = 1000007 RETURN q.firstName;"),
+    ("lookup-no-properties", "MATCH (c:Comment)-[:commentHasCreator]->(p:Person)"
+                             " WHERE c.ID = 2000005 RETURN COUNT(*);"),
 ]
+
+# Range filters whose EXPLAIN LOGICAL cardinality cross-checks the recorded column range with the
+# native formula: (estimate name, table, column, effective operator, constant in the physical
+# domain). The constant is the literal of the named estimate query.
+RANGE_CHECKS = [
+    ("scan-range", "Comment", "length", ">", 100.0),
+    ("range-int64-greater-equal", "Post", "length", ">=", 1500.0),
+    ("range-int64-less", "Comment", "length", "<", 50.0),
+    ("range-int64-less-equal", "Post", "length", "<=", 200.0),
+    ("range-literal-left", "Comment", "length", ">", 100.0),
+    ("range-literal-left-greater-equal", "Post", "length", "<=", 1500.0),
+    ("range-out-of-range", "Comment", "length", ">", 1000000.0),
+    ("range-covering", "Comment", "length", ">=", 0.0),
+    ("range-date-greater", "Person", "birthday", ">", float((date(1990, 1, 1) - EPOCH_DATE).days)),
+    ("range-date-less-equal", "Person", "birthday", "<=",
+     float((date(1970, 6, 15) - EPOCH_DATE).days)),
+    ("range-date-literal-left", "Person", "birthday", ">",
+     float((date(1980, 1, 1) - EPOCH_DATE).days)),
+]
+
+# The benchmark queries, whose native EXPLAIN LOGICAL plans on this database record native join
+# order, SIP placement, and lookup joins.
+BENCHMARK_QUERIES = REPO / "benchmark/harness/workload/queries"
+
+
+def double_bits(value: float) -> str:
+    return f"{struct.unpack('<Q', struct.pack('<d', value))[0]:016x}"
+
+
+def physical_double(column_type: str, rendered: str) -> float:
+    """A rendered native MIN/MAX value in the physical domain native widens to double."""
+    if column_type == "INT64":
+        return float(int(rendered))
+    if column_type == "DATE":
+        return float((date.fromisoformat(rendered) - EPOCH_DATE).days)
+    stamp = datetime.fromisoformat(rendered)
+    delta = stamp - EPOCH_TIMESTAMP
+    return float((delta.days * 86400 + delta.seconds) * 1_000_000 + delta.microseconds)
+
+
+def range_selectivity(minimum: float, maximum: float, op: str, constant: float) -> float:
+    """cardinality_estimator.cpp getRangeSelectivity for an effective (property-left) operator."""
+    if minimum >= maximum:
+        keeps = {">": minimum > constant, ">=": minimum >= constant, "<": minimum < constant,
+                 "<=": minimum <= constant}[op]
+        return 1.0 if keeps else 0.0
+    if op in (">", ">="):
+        selectivity = (maximum - constant) / (maximum - minimum)
+    else:
+        selectivity = (constant - minimum) / (maximum - minimum)
+    return min(1.0, max(0.0, selectivity))
+
+
+def benchmark_queries() -> list[tuple[str, str]]:
+    return [(path.stem.lower(), str(path.relative_to(REPO)))
+            for path in sorted(BENCHMARK_QUERIES.glob("*.cypher"), key=lambda p: p.name.lower())]
 
 
 def database_facts(library: Path, db: Path) -> dict:
     queries = []
+    range_columns = {table: [(name, kind) for name, kind in columns if kind in RANGE_TYPES]
+                     for table, columns in NODE_COLUMN_TYPES.items()}
     for table in NODE_COUNTS:
         queries.append(f"CALL STATS_INFO('{table}') RETURN *;")
         queries.append(f"MATCH (n:{table}) RETURN COUNT(*);")
@@ -787,6 +990,12 @@ def database_facts(library: Path, db: Path) -> dict:
         queries.append(f"EXPLAIN LOGICAL MATCH (n:{table}) WHERE n.{column} = {value} RETURN n.ID;")
     for _, query in ESTIMATE_QUERIES:
         queries.append(f"EXPLAIN LOGICAL {query}")
+    for table in NODE_COUNTS:
+        aggregates = ", ".join(f"MIN(n.{name}), MAX(n.{name})" for name, _ in range_columns[table])
+        queries.append(f"MATCH (n:{table}) RETURN {aggregates};")
+    benchmarks = benchmark_queries()
+    for _, path in benchmarks:
+        queries.append("EXPLAIN LOGICAL " + " ".join((REPO / path).read_text().split()))
     answers = iter(run_oracle(library, db, queries))
 
     node_tables = {}
@@ -816,6 +1025,8 @@ def database_facts(library: Path, db: Path) -> dict:
                 "numRows": len(pairs),
                 "numActiveBoundNodes": len(degree),
                 "maxDegree": max_degree,
+                # planner_stats.cpp: total degree over active bound nodes, as a double.
+                "avgDegree": len(pairs) / len(degree) if degree else 0.0,
                 "boundKeysUnique": max_degree <= 1,
             }
         relationships[rel] = {"src": src, "dst": dst, "edges": len(pairs), "directions": directions}
@@ -835,8 +1046,50 @@ def database_facts(library: Path, db: Path) -> dict:
     for name, query in ESTIMATE_QUERIES:
         estimates.append({"name": name, "query": query,
                           "operators": preorder(plan_tree(parse_boxes(next(answers)[0][0])))})
+    db_bytes = db.read_bytes()
+    for table in NODE_COUNTS:
+        row = next(answers)[0]
+        ranges = {}
+        for index, (name, kind) in enumerate(range_columns[table]):
+            low, high = row[2 * index], row[2 * index + 1]
+            if (low is None) != (high is None):
+                raise SystemExit(f"{table}.{name}: native MIN and MAX disagree on emptiness")
+            if low is None:
+                ranges[name] = None
+                continue
+            minimum, maximum = physical_double(kind, low), physical_double(kind, high)
+            # Native persists the flag byte 1, then min and max, as little-endian doubles.
+            if b"\x01" + struct.pack("<dd", minimum, maximum) not in db_bytes:
+                raise SystemExit(f"{table}.{name}: range [{minimum}, {maximum}] is not persisted")
+            ranges[name] = {"type": kind, "min": low, "max": high,
+                            "minDouble": minimum, "maxDouble": maximum,
+                            "minBits": double_bits(minimum), "maxBits": double_bits(maximum)}
+        for name, kind in NODE_COLUMN_TYPES[table]:
+            if kind not in RANGE_TYPES:
+                ranges[name] = None
+        node_tables[table]["columnRanges"] = {name: ranges[name] for name in NODE_COLUMNS[table]}
+    by_name = {entry["name"]: entry["operators"] for entry in estimates}
+    range_checks = []
+    for name, table, column, op, constant in RANGE_CHECKS:
+        operators = by_name[name]
+        scan = next(op_ for op_ in operators if op_["operator"] == "SCAN_NODE_TABLE")
+        filtered = next(op_ for op_ in operators if op_["operator"] == "FILTER")
+        recorded = node_tables[table]["columnRanges"][column]
+        selectivity = range_selectivity(recorded["minDouble"], recorded["maxDouble"], op, constant)
+        expected = max(1, int(scan["cardinality"] * selectivity))
+        if filtered["cardinality"] != expected:
+            raise SystemExit(f"{name}: EXPLAIN filter estimate {filtered['cardinality']} disagrees"
+                             f" with the recorded {table}.{column} range (expected {expected})")
+        range_checks.append({"estimate": name, "table": table, "column": column, "operator": op,
+                             "constant": constant, "scanCardinality": scan["cardinality"],
+                             "filterCardinality": filtered["cardinality"]})
+    benchmark_plans = []
+    for name, path in benchmarks:
+        benchmark_plans.append({"name": name, "queryFile": path,
+                                "operators": preorder(plan_tree(parse_boxes(next(answers)[0][0])))})
     return {"nodeTables": node_tables, "relationships": relationships,
-            "equalityCrossChecks": equality, "estimates": estimates}
+            "equalityCrossChecks": equality, "rangeCrossChecks": range_checks,
+            "estimates": estimates, "benchmarkPlans": benchmark_plans}
 
 
 # ---------------------------------------------------------------------------------------------
@@ -927,6 +1180,17 @@ def coverage(document: dict) -> list[str]:
         problems.append("no relationship direction has unique bound keys")
     if [entry["name"] for entry in database["estimates"]] != [name for name, _ in ESTIMATE_QUERIES]:
         problems.append("estimate queries differ from the generator's list")
+    if [entry["estimate"] for entry in database["rangeCrossChecks"]] != [c[0] for c in RANGE_CHECKS]:
+        problems.append("range cross-checks differ from the generator's list")
+    if [entry["name"] for entry in database["benchmarkPlans"]] != [n for n, _ in benchmark_queries()]:
+        problems.append("benchmark plans differ from the benchmark query files")
+    for table, facts in database["nodeTables"].items():
+        if list(facts["columnRanges"]) != NODE_COLUMNS[table]:
+            problems.append(f"{table}: column ranges do not cover every column")
+        for name, kind in NODE_COLUMN_TYPES[table]:
+            if (facts["columnRanges"][name] is None) == (kind in RANGE_TYPES):
+                problems.append(f"{table}.{name}: a {kind} column must have a range exactly when"
+                                " native tracks one")
     if [fact["path"] for fact in document["nativeFacts"]] != [fact[1] for fact in NATIVE_FACTS]:
         problems.append("nativeFacts do not match the generator's cited facts")
     return problems

@@ -636,22 +636,24 @@ final class Transformer {
     return new ParsedLiteralExpression(value, ctx.getText(), span(ctx));
   }
 
-  /** The raw name is the unsigned literal text even when {@code negative}, as in native. */
+  /**
+   * The raw name is the signed literal text, as in native: a minus sign when {@code negative} (an
+   * odd number of unary minuses), then the digits.
+   */
   private ParsedExpression transformNumberLiteral(
       CypherParser.OC_NumberLiteralContext ctx, boolean negative, SourceSpan span) {
     String sign = negative ? "-" : "";
     if (ctx.oC_IntegerLiteral() != null) {
       String text = sign + ctx.oC_IntegerLiteral().DecimalInteger().getText();
-      return new ParsedLiteralExpression(
-          integerValue(text, span), ctx.oC_IntegerLiteral().getText(), span);
+      return new ParsedLiteralExpression(integerValue(text, span), text, span);
     }
     CypherParser.OC_DoubleLiteralContext doubleLiteral = ctx.oC_DoubleLiteral();
     TerminalNode digits =
         doubleLiteral.ExponentDecimalReal() != null
             ? doubleLiteral.ExponentDecimalReal()
             : doubleLiteral.RegularDecimalReal();
-    return new ParsedLiteralExpression(
-        doubleValue(sign + digits.getText(), span), doubleLiteral.getText(), span);
+    String text = sign + digits.getText();
+    return new ParsedLiteralExpression(doubleValue(text, span), text, span);
   }
 
   /**

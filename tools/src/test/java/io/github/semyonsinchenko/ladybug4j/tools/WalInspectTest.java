@@ -16,29 +16,39 @@ class WalInspectTest {
 
   @TempDir Path tempDir;
 
+  private static final int BEGIN_TRANSACTION = 1;
+  private static final int COMMIT = 2;
+  private static final int CHECKPOINT = 254;
+
   /** Writes the smallest valid checksum-enabled WAL: header + BEGIN + COMMIT. */
   private Path writeValidWal(String name) throws Exception {
-    byte[] databaseId = new byte[16];
-    for (int i = 0; i < 16; i++) {
-      databaseId[i] =
-          (byte)
-              Integer.parseInt("010a4c5d3694c68dab44184eef1b79ce".substring(2 * i, 2 * i + 2), 16);
-    }
-    ByteArrayOutputStream out = new ByteArrayOutputStream();
-    out.writeBytes(databaseId);
-    out.write(1);
-    out.writeBytes(longBytes(WalTestSupport.checksum(out.toByteArray())));
-    appendFrame(out, 1);
-    appendFrame(out, 2);
+    ByteArrayOutputStream out = header();
+    appendFrame(out, BEGIN_TRANSACTION, new byte[0]);
+    appendFrame(out, COMMIT, new byte[0]);
     Path file = tempDir.resolve(name);
     Files.write(file, out.toByteArray());
     return file;
   }
 
-  private static void appendFrame(ByteArrayOutputStream out, int typeCode) {
-    byte[] covered = new byte[9];
-    covered[0] = 1;
+  private static ByteArrayOutputStream header() {
+    // The database ID of the regenerated native-v49 WAL fixtures.
+    String id = "9f93153ea051f99e56479bb210d96111";
+    ByteArrayOutputStream out = new ByteArrayOutputStream();
+    for (int i = 0; i < 16; i++) {
+      out.write(Integer.parseInt(id.substring(2 * i, 2 * i + 2), 16));
+    }
+    out.write(1);
+    out.writeBytes(longBytes(WalTestSupport.checksum(out.toByteArray())));
+    return out;
+  }
+
+  /** One v0.22.1 frame: length, type byte, fields, the main catalog's empty trailer, checksum. */
+  private static void appendFrame(ByteArrayOutputStream out, int typeCode, byte[] fields) {
+    int payloadLength = 1 + fields.length + 8;
+    byte[] covered = new byte[8 + payloadLength];
+    covered[0] = (byte) payloadLength;
     covered[8] = (byte) typeCode;
+    System.arraycopy(fields, 0, covered, 9, fields.length);
     out.writeBytes(covered);
     out.writeBytes(longBytes(WalTestSupport.checksum(covered)));
   }
@@ -96,6 +106,35 @@ class WalInspectTest {
     // Byte-identical repeated inspection.
     Run again = run(wal.toString(), "--json");
     assertEquals(json.out(), again.out());
+  }
+
+  @Test
+  void midFileCheckpointMarkersAreListedInBothRenderings() throws Exception {
+    ByteArrayOutputStream out = header();
+    appendFrame(out, BEGIN_TRANSACTION, new byte[0]);
+    appendFrame(out, COMMIT, new byte[0]);
+    int checkpointOffset = out.size();
+    appendFrame(out, CHECKPOINT, longBytes(2));
+    appendFrame(out, BEGIN_TRANSACTION, new byte[0]);
+    appendFrame(out, COMMIT, new byte[0]);
+    Path wal = tempDir.resolve("pinned.wal");
+    Files.write(wal, out.toByteArray());
+
+    Run human = run(wal.toString());
+    assertEquals(0, human.exit());
+    assertTrue(
+        human.out().contains("checkpoint:         MID_FILE at offset " + checkpointOffset),
+        human.out());
+    assertTrue(human.out().contains("replay boundary:    " + Files.size(wal)), human.out());
+    assertTrue(human.out().contains("CHECKPOINT_RECORD[254] DECODED bundle version 2"));
+
+    Run json = run(wal.toString(), "--json");
+    assertEquals(0, json.exit());
+    assertTrue(json.out().contains("\"checkpoint\": \"MID_FILE\""), json.out());
+    assertTrue(json.out().contains("\"checkpointOffsets\": [" + checkpointOffset + "]"));
+    assertTrue(json.out().contains("\"lastCheckpointEndOffset\": " + (checkpointOffset + 33)));
+    assertTrue(json.out().contains("\"bundleFormatVersion\": 2"));
+    assertTrue(json.out().contains("\"ownerCatalogName\": \"\""));
   }
 
   @Test

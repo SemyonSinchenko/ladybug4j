@@ -1,14 +1,14 @@
 {
   "schema": "ladybug4j.native-fixtures/1",
   "generator": "benchmark/harness/fixtures/generate_fixtures.py",
-  "binary-version-output": "Lbug 0.21.1",
-  "native-tag": "v0.21.1",
+  "binary-version-output": "Lbug 0.22.1",
+  "native-tag": "v0.22.1",
   "binary": {
     "source": "release",
-    "sha256": "b87218b372dcb07dad0957aac4320c848337635dae95f4320d10277d47beb7e2",
-    "asset-url": "https://github.com/LadybugDB/ladybug/releases/download/v0.21.1/lbug_cli-linux-x86_64.tar.gz",
-    "asset-sha256": "4c33bfaba2c0f835bdfb3fd518585c9515d9e1ab53d942452c1e2e71945dacac",
-    "compiler": "GCC: (GNU) 8.5.0 20210514 (Red Hat 8.5.0-28); GCC: (GNU) 13.3.1 20240611 (Red Hat 13.3.1-2)",
+    "sha256": "842c31450fadd0b6ffe98f98c63fe5ee690aa04301e67e049db422f9d2a2c649",
+    "asset-url": "https://github.com/LadybugDB/ladybug/releases/download/v0.22.1/lbug_cli-linux-x86_64.tar.gz",
+    "asset-sha256": "554b279fd8dbab84451761beff803590235436d424bfdc54c216e27005195050",
+    "compiler": "GCC: (GNU) 8.5.0 20210514 (Red Hat 8.5.0-29); GCC: (GNU) 13.3.1 20240611 (Red Hat 13.3.1-2)",
     "binary-abi": "ELF64, 2's complement, little endian, Advanced Micro Devices X86-64",
     "cmake": null
   },
@@ -19,15 +19,15 @@
     "byte-order": "little",
     "ladybug-page-size": 4096,
     "ladybug-vector-capacity": 2048,
-    "storage-version": 47
+    "storage-version": 49
   },
   "semantic-deterministic": true,
   "byte-deterministic": false,
-  "determinism-note": "19 bytes differ because v0.21.1 creates a random database UUID and checksums derived from it. Raw committed artifacts are checksum-pinned; the generator statements and oracle results are the reproducible contract.",
+  "determinism-note": "16 bytes differ because v0.22.1 creates a random database UUID and checksums derived from it. Raw committed artifacts are checksum-pinned; the generator statements and oracle results are the reproducible contract.",
   "fixtures": {
     "small_db": {
       "files": {
-        "small_db": "e9363ee1a723f222777ae2210a2bea2bc49bf7bc1640ee29ad7a9eb9cd10a39a"
+        "small_db": "4b9174d149bd5fab398ae89ac5fe7be2d095528df3df034e53659992894ab9ef"
       },
       "has-wal": false,
       "generator-statements": [
@@ -47,8 +47,8 @@
     },
     "small_db_wal": {
       "files": {
-        "small_db_wal": "687d01a8859a713d16970dd7e20ffa2db49c0ca8d0148a392aa9917e6aa744a2",
-        "small_db_wal.wal": "067c3a392648db29a487baa4c8625a14ab5abe8db75010827cf45e9a75d144a6"
+        "small_db_wal": "be513d06c93fa39f639c2ca4152c4dc0d3361aea3fb2bebbc740c391291cfb46",
+        "small_db_wal.wal": "f95d9ef9a68a0218a9c52e9588b9d3538b42fd6925f8314feb0406656a5751c4"
       },
       "has-wal": true,
       "generator-statements": [

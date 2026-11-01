@@ -13,9 +13,10 @@ import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.function.IntFunction;
 
 /**
- * Decodes the metadata page range of a validated version-47 database into typed records, in native
+ * Decodes the metadata page range of a validated version-49 database into typed records, in native
  * ID-sorted order: the node-table section (node groups, per-column chunk metadata, statistics, and
  * per-table index storage info whose storage buffer stays opaque), the relationship-group section
  * (per inner table the node pair plus its catalog-declared per-direction CSR node-group
@@ -104,7 +105,7 @@ public final class StorageMetadataReader {
       PageRangeReader reader, DatabaseHeader header, Catalog catalog) {
     long recordOffset = reader.position();
     long tableId = reader.readU64();
-    requireCatalogTable(reader, catalog, tableId, true, recordOffset);
+    CatalogEntry entry = requireCatalogTable(reader, catalog, tableId, true, recordOffset);
     long groupCountOffset = reader.position();
     long groupCount = reader.readVectorCount(MAX_GROUPS, 4);
     List<StorageMetadata.NodeGroupMetadata> groups = new ArrayList<>();
@@ -112,7 +113,11 @@ public final class StorageMetadataReader {
       groups.add(readNodeGroup(reader, header));
     }
     requireAscendingGroupIndexes(reader, groups, groupCountOffset, "node table " + tableId);
-    StorageMetadata.TableStatsMetadata stats = readTableStats(reader);
+    CatalogEntry.PropertyCollection properties =
+        ((CatalogEntry.NodeTablePayload) entry.payload()).properties();
+    StorageMetadata.TableStatsMetadata stats =
+        readTableStats(
+            reader, "node table " + entry.name(), columnId -> propertyName(properties, columnId));
     long indexCountOffset = reader.position();
     long indexCount = reader.readVectorCount(MAX_INDEXES, 1);
     List<StorageMetadata.IndexStorageInfo> indexes = new ArrayList<>();
@@ -394,20 +399,64 @@ public final class StorageMetadataReader {
     return new StorageMetadata.VersionInfoMetadata(vectors, reader.sourceLocation(recordOffset));
   }
 
-  private static StorageMetadata.TableStatsMetadata readTableStats(PageRangeReader reader) {
+  /**
+   * Reads native {@code TableStats}: per column {@code bool hasHll [u8[64]]} then the version-48
+   * range block {@code bool hasMinMax [f64 min, f64 max]} ({@code column_stats.h} at the tag).
+   */
+  private static StorageMetadata.TableStatsMetadata readTableStats(
+      PageRangeReader reader, String owner, IntFunction<String> columnName) {
     long recordOffset = reader.position();
     long cardinality = reader.readU64();
-    long columnCount = reader.readVectorCount(CatalogReader.MAX_PROPERTIES, 1);
+    long columnCount = reader.readVectorCount(CatalogReader.MAX_PROPERTIES, 2);
     List<byte[]> hyperLogLogs = new ArrayList<>();
-    for (long i = 0; i < columnCount; i++) {
-      if (reader.readBool()) {
-        hyperLogLogs.add(reader.readBytes(HLL_BYTES));
-      } else {
-        hyperLogLogs.add(null);
+    List<StorageMetadata.ColumnRange> ranges = new ArrayList<>();
+    for (int columnId = 0; columnId < columnCount; columnId++) {
+      hyperLogLogs.add(reader.readBool() ? reader.readBytes(HLL_BYTES) : null);
+      long flagOffset = reader.position();
+      int hasRange = reader.readU8();
+      if (hasRange == 0) {
+        ranges.add(null);
+        continue;
       }
+      if (hasRange != 1) {
+        throw new FormatException(
+            reader.sourceLocation(flagOffset)
+                + ": "
+                + owner
+                + " "
+                + columnName.apply(columnId)
+                + ": statistics range flag "
+                + hasRange
+                + " is neither 0 nor 1");
+      }
+      double min = Double.longBitsToDouble(reader.readU64());
+      double max = Double.longBitsToDouble(reader.readU64());
+      // NaN compares false and stays: native float columns can persist it.
+      if (min > max) {
+        throw new FormatException(
+            reader.sourceLocation(flagOffset)
+                + ": "
+                + owner
+                + " "
+                + columnName.apply(columnId)
+                + ": statistics minimum "
+                + min
+                + " exceeds maximum "
+                + max);
+      }
+      ranges.add(new StorageMetadata.ColumnRange(min, max));
     }
     return new StorageMetadata.TableStatsMetadata(
-        cardinality, hyperLogLogs, reader.sourceLocation(recordOffset));
+        cardinality, hyperLogLogs, ranges, reader.sourceLocation(recordOffset));
+  }
+
+  private static String propertyName(CatalogEntry.PropertyCollection properties, int columnId) {
+    for (CatalogEntry.PropertyDefinition definition : properties.definitions()) {
+      if (properties.columnIdOf(definition.propertyId()) == columnId) {
+        return "column " + definition.name();
+      }
+    }
+    return "column " + columnId;
   }
 
   private static StorageMetadata.RelGroupStorage readRelGroup(
@@ -484,9 +533,10 @@ public final class StorageMetadataReader {
     for (long i = 0; i < groupCount; i++) {
       groups.add(readNodeGroup(reader, header));
     }
-    requireAscendingGroupIndexes(
-        reader, groups, recordOffset, "relationship direction " + direction.lowerName());
-    StorageMetadata.TableStatsMetadata stats = readTableStats(reader);
+    String owner = "relationship direction " + direction.lowerName();
+    requireAscendingGroupIndexes(reader, groups, recordOffset, owner);
+    StorageMetadata.TableStatsMetadata stats =
+        readTableStats(reader, owner, columnId -> "column " + columnId);
     return new StorageMetadata.RelDirectionStorage(
         direction, groups, stats, reader.sourceLocation(recordOffset));
   }

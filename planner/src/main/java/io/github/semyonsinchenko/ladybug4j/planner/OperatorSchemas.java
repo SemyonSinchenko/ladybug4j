@@ -135,6 +135,7 @@ final class OperatorSchemas {
           LogicalOperator.CrossProduct _,
           LogicalOperator.Accumulate _,
           LogicalOperator.CountRelTable _,
+          LogicalOperator.QueryPrimaryKeyLookup _,
           LogicalOperator.DummyScan _,
           LogicalOperator.EmptyResult _ ->
           false;
@@ -342,6 +343,30 @@ final class OperatorSchemas {
     SchemaBuilder schema = new SchemaBuilder(probe);
     mergeSchema(build, build.expressionsInScope(), schema);
     return schema.build();
+  }
+
+  /**
+   * Native {@code LogicalQueryPrimaryKeyLookup::computeFactorizedSchema}: the node ID and the
+   * fetched properties join the key's group of the child, keeping what is already in scope.
+   */
+  static Schema queryPrimaryKeyLookup(
+      Schema child, PropertyExpression key, List<PropertyExpression> properties) {
+    int pos = child.groupPos(key);
+    if (pos < 0) {
+      throw new PlannerInvariantException(
+          "QUERY_PRIMARY_KEY_LOOKUP key " + key.uniqueName() + " is not bound by its child");
+    }
+    SchemaBuilder schema = new SchemaBuilder(child);
+    schema.insertToGroupAndScopeMayRepeat(key, pos);
+    for (PropertyExpression property : properties) {
+      schema.insertToGroupAndScopeMayRepeat(property, pos);
+    }
+    return schema.build();
+  }
+
+  /** Native {@code FactorizationRewriter}: {@code FlattenAll} over the lookup key. */
+  static SortedSet<Integer> queryPrimaryKeyLookupFlattens(Schema child, PropertyExpression key) {
+    return GroupDependencyAnalyzer.flattenAll(child, List.of(key));
   }
 
   static Schema dummyScan() {

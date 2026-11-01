@@ -12,7 +12,7 @@ import org.junit.jupiter.api.Test;
 
 /**
  * All six native {@code lbug_cypher_parser.cpp} hooks report their native message, including the
- * two the v0.21.1 grammar never invokes.
+ * two the v0.22.1 grammar never invokes.
  */
 class NativeHookMessagesTest {
 

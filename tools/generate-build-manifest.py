@@ -23,8 +23,8 @@ REPO = Path(__file__).resolve().parent.parent
 OUTPUT = REPO / "build-manifest.json"
 
 COMPATIBILITY_LEVELS = {
-    "F0": "format inspect: validate version-47 database headers, primitive serialization, page references, geometry",
-    "W0": "WAL read: parse and validate a v0.21.1 WAL without mutating durable files; no replay/recovery",
+    "F0": "format inspect: validate version-49 database headers, primitive serialization, page references, geometry",
+    "W0": "WAL read: parse and validate a v0.22.1 WAL without mutating durable files; no replay/recovery",
     "F1": "benchmark read: catalog, node columns, CSR, visibility, and types required by the benchmark",
     "I0": "functional indexes: read-only primary/equality/range indexes with disclosed in-memory rebuilds",
     "F2-HASH": "native hash read: consume the supported native primary-hash index layout",
@@ -37,7 +37,7 @@ PLATFORM = {
     "architecture": "x86-64",
     "byte-order": "little-endian",
     "abi": "LP64",
-    "storage-version": 47,
+    "storage-version": 49,
 }
 
 SPIKE_OUTCOME = {
@@ -120,7 +120,7 @@ def workload() -> dict:
 
 
 def index_fixtures() -> dict:
-    manifest_path = REPO / "fixtures/native-v47/indexes/index-manifest.json"
+    manifest_path = REPO / "fixtures/native-v49/indexes/index-manifest.json"
     data = json.loads(manifest_path.read_text())
     capabilities_source = (
         REPO
@@ -133,7 +133,7 @@ def index_fixtures() -> dict:
     if not all(required.values()):
         raise SystemExit("FAIL: index fixture matrix is incomplete; native claims cannot be made")
     return {
-        "manifest": "fixtures/native-v47/indexes/index-manifest.json",
+        "manifest": "fixtures/native-v49/indexes/index-manifest.json",
         "sha256": sha256(manifest_path),
         "requiredCases": required,
         "claimedCompatibility": claims,
@@ -188,8 +188,8 @@ def build_manifest() -> dict:
         "compatibility-levels": COMPATIBILITY_LEVELS,
         "native-target": {
             "repository": "https://github.com/LadybugDB/ladybug",
-            "tag": "v0.21.1",
-            "commit": "17a70e51c31b50d30231da32154d9ff4bef0d95f",
+            "tag": "v0.22.1",
+            "commit": "9e29cf5ef6b793a6d5684c57aa0d5330fd9dc928",
         },
         "grammar": grammar(),
         "workload": workload(),

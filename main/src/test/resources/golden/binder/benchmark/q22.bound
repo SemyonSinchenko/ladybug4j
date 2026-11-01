@@ -1,4 +1,4 @@
-registry ladybug4j-functions-v0.21.1-change43-1
+registry ladybug4j-functions-v0.22.1-change88-1
 MATCH
   graph 0
     node _6_c tables=[Comment]
@@ -10,6 +10,6 @@ MATCH
     rel _10_ tables=[replyOfPost] src=_6_c dst=_8_post
   where EQUALS(_2_o.name,_14_Linxair) : BOOL?
 RETURN
-  item GREATER_THAN(COUNT(DISTINCT _6_c.ID),_15_0) : BOOL as has_reply_comment
-  aggregate COUNT(DISTINCT _6_c.ID) : INT64
+  item GREATER_THAN(COUNT(DISTINCT _6_c._ID),_15_0) : BOOL as has_reply_comment
+  aggregate COUNT(DISTINCT _6_c._ID) : INT64
 column has_reply_comment : BOOL

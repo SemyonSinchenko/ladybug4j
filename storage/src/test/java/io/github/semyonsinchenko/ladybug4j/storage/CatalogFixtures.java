@@ -9,7 +9,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
 
-/** Builds mutated copies of the committed native-version-47 database fixtures. */
+/** Builds mutated copies of the committed native-version-49 database fixtures. */
 final class CatalogFixtures {
 
   private CatalogFixtures() {}

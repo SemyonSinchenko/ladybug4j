@@ -4,13 +4,15 @@ import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.OptionalLong;
 
 /**
  * The native planner statistics of one node table, read on demand from decoded metadata: the
  * persisted table cardinality, a per-column distinct-value estimate from the persisted HyperLogLog
- * registers, and the primary-key index access mode. Nothing here reads a data or index page, builds
- * an index, or reserves memory. Relationship degree facts come from {@link RelDirectionStatistics}.
+ * registers, the per-column persisted value range, and the primary-key index access mode. Nothing
+ * here reads a data or index page, builds an index, or reserves memory. Relationship degree facts
+ * come from {@link RelDirectionStatistics}.
  */
 public final class PlannerTableStatistics {
 
@@ -21,13 +23,23 @@ public final class PlannerTableStatistics {
    *
    * @param distinctValues per stored column ID, the native HyperLogLog estimate, or empty when the
    *     column has no persisted HyperLogLog
+   * @param ranges per stored column ID, the persisted native {@code [min, max]}, or empty when the
+   *     column has none
    */
   public record NodeStatistics(
-      long tableId, String tableName, long cardinality, List<OptionalLong> distinctValues) {
+      long tableId,
+      String tableName,
+      long cardinality,
+      List<OptionalLong> distinctValues,
+      List<Optional<StorageMetadata.ColumnRange>> ranges) {
 
     public NodeStatistics {
       Objects.requireNonNull(tableName, "tableName");
       distinctValues = List.copyOf(distinctValues);
+      ranges = List.copyOf(ranges);
+      if (ranges.size() != distinctValues.size()) {
+        throw new IllegalArgumentException(tableName + ": one range per column is required");
+      }
       if (cardinality < 0) {
         throw new IllegalArgumentException(tableName + ": negative cardinality " + cardinality);
       }
@@ -74,7 +86,9 @@ public final class PlannerTableStatistics {
                   : "; statistics column " + table.columnCount() + " has no stored column"));
     }
     List<OptionalLong> distinctValues = new ArrayList<>(stats.columnCount());
+    List<Optional<StorageMetadata.ColumnRange>> ranges = new ArrayList<>(stats.columnCount());
     for (int columnId = 0; columnId < stats.columnCount(); columnId++) {
+      ranges.add(Optional.ofNullable(stats.ranges().get(columnId)));
       byte[] registers = stats.hyperLogLogs().get(columnId);
       distinctValues.add(
           registers == null
@@ -83,7 +97,7 @@ public final class PlannerTableStatistics {
                   HyperLogLog.estimate(registers, table.tableName(), table.columnName(columnId))));
     }
     return new NodeStatistics(
-        table.tableId(), table.tableName(), stats.cardinality(), distinctValues);
+        table.tableId(), table.tableName(), stats.cardinality(), distinctValues, ranges);
   }
 
   /** The primary-key availability of {@code table}, from its index descriptors only. */

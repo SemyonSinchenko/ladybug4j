@@ -99,7 +99,9 @@ class IndexMetadataReaderTest {
     assertFalse(descriptor.selectable());
     assertFalse(descriptor.supportsRange());
     assertTrue(
-        descriptor.unavailableReason().contains("ART storage info has 40 bytes"),
+        descriptor
+            .unavailableReason()
+            .equals("legacy ART entry-list storage info (40 bytes, not 16) is unsupported"),
         descriptor.unavailableReason());
   }
 

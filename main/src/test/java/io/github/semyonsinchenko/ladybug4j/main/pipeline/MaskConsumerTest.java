@@ -97,7 +97,10 @@ class MaskConsumerTest {
    */
   static LogicalOperator extendJoin(
       String node, String rel, long threshold, boolean skipEverything) {
-    return extendJoin(node, rel, "a.id < 1000000", threshold, skipEverything);
+    // An always-true filter with the fixed non-equality estimate 0.1: an ordered comparison would
+    // be estimated from the id range as keeping every row, and the planner would then extend from
+    // b instead, leaving no extension to b to mask.
+    return extendJoin(node, rel, "a.id <> -1", threshold, skipEverything);
   }
 
   /** {@link #extendJoin(String, String, long, boolean)} with the probe's bound nodes filtered. */

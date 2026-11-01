@@ -2,7 +2,7 @@ package io.github.semyonsinchenko.ladybug4j.parser.query;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.StableCode;
 
-/** Native {@code common::MatchClauseType} with its {@code v0.21.1} codes. */
+/** Native {@code common::MatchClauseType} with its {@code v0.22.1} codes. */
 public enum MatchClauseType implements StableCode {
   MATCH(0),
   OPTIONAL_MATCH(1);

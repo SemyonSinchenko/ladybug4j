@@ -110,7 +110,7 @@ def test_navigate_to_a_property(app):
 
 
 def test_relationship_tables_are_in_their_own_group(app):
-    relationships = set(json.loads((REPOSITORY / "fixtures/native-v47/optimizer/optimizer-fixture-manifest.json").read_text())["database"]["relationships"])
+    relationships = set(json.loads((REPOSITORY / "fixtures/native-v49/optimizer/optimizer-fixture-manifest.json").read_text())["database"]["relationships"])
 
     async def scenario(app, pilot):
         await open_schema(app, pilot)

@@ -1,7 +1,7 @@
 package io.github.semyonsinchenko.ladybug4j.storage.wal;
 
 /**
- * Immutable descriptive metadata for the trusted range of one inspected WAL: what native recovery
+ * Immutable descriptive metadata for the replay range of one inspected WAL: what native recovery
  * would consider, derived only from fully validated frames. The plan has no apply method, owns no
  * file resources, and never implies that any {@link WalReplayer} path will run - replay stays a
  * placeholder.
@@ -9,7 +9,7 @@ package io.github.semyonsinchenko.ladybug4j.storage.wal;
  * <p>Lifetime: immutable metadata ({@code IMMUTABLE_PLAN}).
  */
 public record WalReplayPlan(
-    long trustedEndOffset,
+    long replayBoundaryOffset,
     long lastCommitEndOffset,
     WalInspector.CheckpointStatus checkpointStatus,
     int validatedRecordCount,
@@ -19,12 +19,14 @@ public record WalReplayPlan(
   public static WalReplayPlan of(WalInspector.Report report) {
     int validatedRecordCount = 0;
     for (WalInspector.Entry entry : report.records()) {
-      if (entry.support() != WalInspector.PayloadSupport.FAILED) {
-        validatedRecordCount++;
-      }
+      validatedRecordCount +=
+          switch (entry.support()) {
+            case DECODED, PARTIAL, OPAQUE -> 1;
+            case UNSUPPORTED, FAILED -> 0;
+          };
     }
     return new WalReplayPlan(
-        report.trustedEndOffset(),
+        report.replayBoundaryOffset(),
         report.lastCommitEndOffset(),
         report.checkpoint(),
         validatedRecordCount,

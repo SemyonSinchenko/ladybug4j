@@ -17,7 +17,7 @@ import jdk.incubator.vector.VectorOperators;
 import jdk.incubator.vector.VectorSpecies;
 
 /**
- * Native {@code VectorHashFunction::computeHash} and {@code combineHash} of Ladybug {@code v0.21.1}
+ * Native {@code VectorHashFunction::computeHash} and {@code combineHash} of Ladybug {@code v0.22.1}
  * for every physical type execution can hold: {@code BOOL}, {@code INT8}-{@code INT64}, {@code
  * UINT8}-{@code UINT64}, {@code FLOAT}, {@code DOUBLE}, {@code STRING}, and {@code INTERNAL_ID}.
  * Each row hashes through the one scalar definition in {@link KeyHash}; a null key hashes to {@link

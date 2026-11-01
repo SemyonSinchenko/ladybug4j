@@ -31,7 +31,7 @@ class StorageContractsTest {
     String scope = StorageContracts.DATABASE_HEADER.supportedScope();
     assertTrue(
         scope.endsWith(
-            "(49 bytes total); v0.21.1 release geometry: 4096-byte pages, 2048-slot vectors, "
+            "(49 bytes total); v0.22.1 release geometry: 4096-byte pages, 2048-slot vectors, "
                 + "131072-row node groups"),
         scope);
   }

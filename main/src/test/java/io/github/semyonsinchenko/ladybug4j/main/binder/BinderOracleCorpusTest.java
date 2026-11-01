@@ -29,7 +29,7 @@ import java.util.TreeSet;
 import org.junit.jupiter.api.Test;
 
 /**
- * Differential binding against the released Ladybug {@code v0.21.1} library (design D10): every
+ * Differential binding against the released Ladybug {@code v0.22.1} library (design D10): every
  * natively bound entry binds with the native column names and type IDs (and, for constant
  * projections, the native folded values), every error entry fails with the exact native message at
  * the recorded span, and every unsupported entry fails with its stable feature.

@@ -140,6 +140,7 @@ public final class PhysicalMapper {
       case LogicalOperator.ScanNodeTable scan -> rejectScan(scan);
       case LogicalOperator.Extend extend -> rejectExtend(extend);
       case LogicalOperator.Accumulate accumulate -> rejectAccumulate(accumulate);
+      case LogicalOperator.QueryPrimaryKeyLookup lookup -> requireLookup(lookup);
       case LogicalOperator.NodeLabelFilter _,
           LogicalOperator.Flatten _,
           LogicalOperator.Filter _,
@@ -479,6 +480,32 @@ public final class PhysicalMapper {
     }
   }
 
+  /**
+   * Checks what planning already guarantees for a primary-key lookup join: an internal-ID key in a
+   * flat group of its input, and properties stored in the node's table.
+   */
+  private void requireLookup(LogicalOperator.QueryPrimaryKeyLookup lookup) {
+    PropertyExpression key = lookup.key();
+    if (key.type().id() != LogicalTypeId.INTERNAL_ID) {
+      throw new PlannerInvariantException(
+          "QUERY_PRIMARY_KEY_LOOKUP key " + key.render() + " is not a node internal ID");
+    }
+    Schema input = lookup.child().schema();
+    int group = input.groupPos(key);
+    if (group < 0 || !(input.group(group).flat() || input.group(group).singleState())) {
+      throw new PlannerInvariantException(
+          "QUERY_PRIMARY_KEY_LOOKUP key " + key.render() + " must be flat in its input");
+    }
+    NodeTable table = storage.nodeTable(lookup.tableId());
+    for (PropertyExpression property : lookup.properties()) {
+      if (nodeColumn(table, property) < 0) {
+        throw Placeholder.fail(
+            ProcessorContracts.QUERY_PRIMARY_KEY_LOOKUP,
+            "property " + property.render() + " is absent from table " + table.tableName());
+      }
+    }
+  }
+
   private static void rejectAccumulate(LogicalOperator.Accumulate accumulate) {
     if (accumulate.accumulateType() != AccumulateType.REGULAR) {
       throw FactorizedAccumulate.reject("ACCUMULATE " + accumulate.accumulateType());
@@ -592,6 +619,7 @@ public final class PhysicalMapper {
       case LogicalOperator.HashJoin join -> hashJoin(join, layout);
       case LogicalOperator.SemiMasker masker -> semiMasker(masker, layout);
       case LogicalOperator.OrderBy orderBy -> orderBy(orderBy, layout);
+      case LogicalOperator.QueryPrimaryKeyLookup lookup -> queryPrimaryKeyLookup(lookup, layout);
       case LogicalOperator.Intersect _,
           LogicalOperator.CrossProduct _,
           LogicalOperator.CountRelTable _ ->
@@ -650,6 +678,36 @@ public final class PhysicalMapper {
             key,
             primaryKey.mode().name(),
             chunk));
+  }
+
+  /** Native {@code mapQueryPrimaryKeyLookup}: the outer side, then the lookup over it. */
+  private PhysicalOperator queryPrimaryKeyLookup(
+      LogicalOperator.QueryPrimaryKeyLookup lookup, PipelineLayout layout) {
+    PhysicalOperator child = build(lookup.child(), layout);
+    NodeTable table = storage.nodeTable(lookup.tableId());
+    DataPos key = layout.position(lookup.key());
+    List<Integer> columns = new ArrayList<>();
+    columns.add(NodeTable.INTERNAL_ID_COLUMN_ID);
+    List<DataPos> outputs = new ArrayList<>();
+    for (PropertyExpression property : lookup.properties()) {
+      columns.add(nodeColumn(table, property));
+      DataPos output = layout.position(property);
+      if (output.chunkPosition() != key.chunkPosition()) {
+        throw new PlannerInvariantException(
+            property.render() + " is not in the group of its lookup key " + key);
+      }
+      outputs.add(output);
+    }
+    return register(
+        new QueryPrimaryKeyLookup(
+            nextId(),
+            child,
+            lookup.node().variableName(),
+            table,
+            key,
+            columns,
+            outputs,
+            PipelineLayout.groupsInScope(lookup.schema())));
   }
 
   private PhysicalOperator extend(LogicalOperator.Extend extend, PipelineLayout layout) {

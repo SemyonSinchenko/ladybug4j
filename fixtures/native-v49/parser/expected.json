@@ -1,0 +1,2224 @@
+{
+  "schema": "ladybug4j.parser-oracle-expectations/1",
+  "nativeTarget": {
+    "tag": "v0.22.1",
+    "commit": "9e29cf5ef6b793a6d5684c57aa0d5330fd9dc928",
+    "storageVersion": 49
+  },
+  "oracle": {
+    "asset": "liblbug-linux-x86_64.tar.gz",
+    "assetUrl": "https://github.com/LadybugDB/ladybug/releases/download/v0.22.1/liblbug-linux-x86_64.tar.gz",
+    "assetSha256": "b8e793e85562e1078b4f61a50fec5e920869683368ebd47adfac389bbb1061f8",
+    "assetSizeBytes": 10462899,
+    "library": "liblbug.so.0.22.1",
+    "reportedVersion": "0.22.1",
+    "entryPoint": "lbug_connection_prepare on an in-memory database",
+    "source": "released binary used as-is; no compilation performed"
+  },
+  "entries": [
+    {
+      "id": "benchmark-q01",
+      "intent": "parsed",
+      "query": "\n        MATCH (p:Person)-[:personIsLocatedIn]->(pl:Place),\n              (p)-[:hasInterest]->(t:Tag)\n        WHERE pl.name = \"Glasgow\" AND t.name = \"Napoleon\"\n        RETURN p.firstName, p.lastName;\n    ",
+      "queryFile": "benchmark/harness/workload/queries/q01.cypher",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": [
+          "p.firstName",
+          "p.lastName"
+        ]
+      }
+    },
+    {
+      "id": "benchmark-q02",
+      "intent": "parsed",
+      "query": "\n        MATCH (p:Person)<-[:postHasCreator]-(post:Post)\n        WHERE p.firstName = \"Lei\" AND p.lastName = \"Zhang\"\n          AND post.content CONTAINS \"Zulu\"\n        RETURN post.ID;\n    ",
+      "queryFile": "benchmark/harness/workload/queries/q02.cypher",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": [
+          "post.ID"
+        ]
+      }
+    },
+    {
+      "id": "benchmark-q03",
+      "intent": "parsed",
+      "query": "\n        MATCH (post:Post {ID: 962077547172})-[:postHasCreator]->(person:Person),\n              (person)-[:studyAt]->(org:Organisation)\n        RETURN person.firstName, person.lastName, org.name;\n    ",
+      "queryFile": "benchmark/harness/workload/queries/q03.cypher",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": [
+          "person.firstName",
+          "person.lastName",
+          "org.name"
+        ]
+      }
+    },
+    {
+      "id": "benchmark-q04",
+      "intent": "parsed",
+      "query": "\n        MATCH (p:Person)<-[:commentHasCreator]-(c:Comment)\n        WHERE p.firstName = \"Alfredo\"\n          AND p.lastName = \"Gomez\"\n          AND c.length > 100\n        RETURN c.ID;\n    ",
+      "queryFile": "benchmark/harness/workload/queries/q04.cypher",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": [
+          "c.ID"
+        ]
+      }
+    },
+    {
+      "id": "benchmark-q05",
+      "intent": "parsed",
+      "query": "\n        MATCH (f:Forum)-[:hasMember]->(p:Person)\n        WHERE f.title CONTAINS \"John Brown\"\n          AND p.lastName CONTAINS \"Choi\"\n        RETURN DISTINCT p.firstName, p.lastName\n        LIMIT 10;\n    ",
+      "queryFile": "benchmark/harness/workload/queries/q05.cypher",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": [
+          "p.firstName",
+          "p.lastName"
+        ]
+      }
+    },
+    {
+      "id": "benchmark-q06",
+      "intent": "parsed",
+      "query": "\n        MATCH (p:Person)-[:workAt]->(o:Organisation)\n        WHERE o.name = \"Nova_Air\" AND p.lastName CONTAINS \"Bravo\"\n        RETURN p.ID;\n    ",
+      "queryFile": "benchmark/harness/workload/queries/q06.cypher",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": [
+          "p.ID"
+        ]
+      }
+    },
+    {
+      "id": "benchmark-q07",
+      "intent": "parsed",
+      "query": "\n        MATCH (p:Person {ID: 1786706544494})<-[:commentHasCreator]-(c:Comment)\n              -[:replyOfPost]->(post:Post)-[:postHasTag]->(t:Tag),\n              (c)-[:commentIsLocatedIn]->(place:Place)\n        WHERE t.name = \"Jamaica\"\n        RETURN DISTINCT place.name;\n    ",
+      "queryFile": "benchmark/harness/workload/queries/q07.cypher",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": [
+          "place.name"
+        ]
+      }
+    },
+    {
+      "id": "benchmark-q08",
+      "intent": "parsed",
+      "query": "\n        MATCH (p:Person)<-[:hasModerator]-(f:Forum)\n        WHERE p.birthday > DATE(\"1990-01-01\")\n          AND f.title CONTAINS \"Emilio Fernandez\"\n        RETURN DISTINCT p.ID;\n    ",
+      "queryFile": "benchmark/harness/workload/queries/q08.cypher",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": [
+          "p.ID"
+        ]
+      }
+    },
+    {
+      "id": "benchmark-q09",
+      "intent": "parsed",
+      "query": "\n        MATCH (p:Person)-[:knows]->(p2:Person)-[:studyAt]->(o:Organisation)\n              -[:organisationIsLocatedIn]->(l:Place)\n        WHERE l.name = \"Tallinn\" AND p.lastName = \"Johansson\"\n        RETURN p.ID, p.firstName, p.lastName;\n    ",
+      "queryFile": "benchmark/harness/workload/queries/q09.cypher",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": [
+          "p.ID",
+          "p.firstName",
+          "p.lastName"
+        ]
+      }
+    },
+    {
+      "id": "benchmark-q10",
+      "intent": "parsed",
+      "query": "\n        MATCH (c:Comment)-[:replyOfPost]->(post:Post)-[:postHasTag]->(t:Tag),\n              (c)-[:commentHasCreator]->(p:Person)\n        WHERE t.name = \"Cate_Blanchett\"\n        RETURN DISTINCT p.ID;\n    ",
+      "queryFile": "benchmark/harness/workload/queries/q10.cypher",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": [
+          "p.ID"
+        ]
+      }
+    },
+    {
+      "id": "benchmark-q11",
+      "intent": "parsed",
+      "query": "\n        MATCH (p:Person)-[:workAt]->(o:Organisation)\n        WHERE o.type <> \"university\"\n        RETURN COUNT(DISTINCT p.ID) AS num_e, o.name\n        ORDER BY num_e DESC\n        LIMIT 1;\n    ",
+      "queryFile": "benchmark/harness/workload/queries/q11.cypher",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": [
+          "num_e",
+          "o.name"
+        ]
+      }
+    },
+    {
+      "id": "benchmark-q12",
+      "intent": "parsed",
+      "query": "\n        MATCH (c:Comment)-[:commentHasCreator]->(p:Person)-[:personIsLocatedIn]->(l:Place)\n        WHERE c.content IS NOT NULL AND l.name = \"Berlin\"\n        RETURN COUNT(DISTINCT c.ID) AS num_comments;\n    ",
+      "queryFile": "benchmark/harness/workload/queries/q12.cypher",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": [
+          "num_comments"
+        ]
+      }
+    },
+    {
+      "id": "benchmark-q13",
+      "intent": "parsed",
+      "query": "\n        MATCH (p:Person)<-[:commentHasCreator]-(c:Comment)<-[:likeComment]-(p2:Person)\n        WHERE p.firstName = \"Rafael\" AND p.lastName = \"Alonso\"\n        RETURN COUNT(DISTINCT p2.ID) AS num_persons;\n    ",
+      "queryFile": "benchmark/harness/workload/queries/q13.cypher",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": [
+          "num_persons"
+        ]
+      }
+    },
+    {
+      "id": "benchmark-q14",
+      "intent": "parsed",
+      "query": "\n        MATCH (f:Forum)-[:forumHasTag]->(:Tag)-[:hasType]->(:Tagclass {name: \"Athlete\"})\n        RETURN COUNT(DISTINCT f.ID) AS num_forums;\n    ",
+      "queryFile": "benchmark/harness/workload/queries/q14.cypher",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": [
+          "num_forums"
+        ]
+      }
+    },
+    {
+      "id": "benchmark-q15",
+      "intent": "parsed",
+      "query": "\n        MATCH (f:Forum)-[:hasModerator]->(p:Person)-[:workAt]->(o:Organisation)\n        WHERE o.name = \"Air_Tanzania\"\n        RETURN COUNT(DISTINCT f.ID) AS num_forums;\n    ",
+      "queryFile": "benchmark/harness/workload/queries/q15.cypher",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": [
+          "num_forums"
+        ]
+      }
+    },
+    {
+      "id": "benchmark-q16",
+      "intent": "parsed",
+      "query": "\n        MATCH (p:Person)-[:personIsLocatedIn]->(l:Place),\n              (p)<-[:postHasCreator]-(post:Post)\n        WHERE l.name = \"Mumbai\" AND post.content CONTAINS \"Copernicus\"\n        RETURN COUNT(post.ID) AS num_posts;\n    ",
+      "queryFile": "benchmark/harness/workload/queries/q16.cypher",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": [
+          "num_posts"
+        ]
+      }
+    },
+    {
+      "id": "benchmark-q17",
+      "intent": "parsed",
+      "query": "\n        MATCH (p:Person)-[:studyAt]->(o:Organisation), (p)-[:hasInterest]->(t:Tag)\n        WHERE o.name = \"Indian_Institute_of_Science\"\n        RETURN t.name, COUNT(*) AS tag_count\n        ORDER BY tag_count DESC\n        LIMIT 1;\n    ",
+      "queryFile": "benchmark/harness/workload/queries/q17.cypher",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": [
+          "t.name",
+          "tag_count"
+        ]
+      }
+    },
+    {
+      "id": "benchmark-q18",
+      "intent": "parsed",
+      "query": "\n        MATCH (p:Person)-[:studyAt]->(o:Organisation), (p)-[:hasInterest]->(t:Tag)\n        WHERE o.name = \"The_Oxford_Educational_Institutions\"\n          AND t.name = \"William_Shakespeare\"\n        RETURN COUNT(DISTINCT p.ID) AS num_p;\n    ",
+      "queryFile": "benchmark/harness/workload/queries/q18.cypher",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": [
+          "num_p"
+        ]
+      }
+    },
+    {
+      "id": "benchmark-q19",
+      "intent": "parsed",
+      "query": "\n        MATCH (c:Comment)-[:commentHasTag]->(t:Tag), (c)-[:commentIsLocatedIn]->(l:Place)\n        WHERE t.name CONTAINS \"Copernicus\"\n        RETURN l.name, COUNT(c.ID) AS comment_count\n        ORDER BY comment_count DESC\n        LIMIT 1;\n    ",
+      "queryFile": "benchmark/harness/workload/queries/q19.cypher",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": [
+          "l.name",
+          "comment_count"
+        ]
+      }
+    },
+    {
+      "id": "benchmark-q20",
+      "intent": "parsed",
+      "query": "\n        MATCH (c:Comment)\n        WHERE c.content CONTAINS \"World War II\" AND c.length > 1000\n        RETURN COUNT(c.ID) AS long_comment_count;\n    ",
+      "queryFile": "benchmark/harness/workload/queries/q20.cypher",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": [
+          "long_comment_count"
+        ]
+      }
+    },
+    {
+      "id": "benchmark-q21",
+      "intent": "parsed",
+      "query": "\n        MATCH (p:Post)<-[:likePost]-(p2:Person)\n        WHERE p2.firstName = \"Bill\" AND p2.lastName = \"Moore\"\n          AND p.ID = 1649268446863\n        RETURN COUNT(p.ID) > 0 AS liked;\n    ",
+      "queryFile": "benchmark/harness/workload/queries/q21.cypher",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": [
+          "liked"
+        ]
+      }
+    },
+    {
+      "id": "benchmark-q22",
+      "intent": "parsed",
+      "query": "\n        MATCH (p:Person)-[:workAt]->(o:Organisation),\n              (c:Comment)-[:replyOfPost]->(post:Post),\n              (c)-[:commentHasCreator]->(p)\n        WHERE o.name = \"Linxair\"\n        RETURN COUNT(DISTINCT c.ID) > 0 AS has_reply_comment;\n    ",
+      "queryFile": "benchmark/harness/workload/queries/q22.cypher",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": [
+          "has_reply_comment"
+        ]
+      }
+    },
+    {
+      "id": "benchmark-q23",
+      "intent": "parsed",
+      "query": "\n        MATCH (p:Person)<-[:hasModerator]-(f:Forum)-[:forumHasTag]->(t:Tag)\n        WHERE t.name = \"Norah_Jones\" AND p.lastName = \"Gurung\"\n        RETURN COUNT(DISTINCT p.ID) > 0 AS has_moderator;\n    ",
+      "queryFile": "benchmark/harness/workload/queries/q23.cypher",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": [
+          "has_moderator"
+        ]
+      }
+    },
+    {
+      "id": "benchmark-q24",
+      "intent": "parsed",
+      "query": "\n        MATCH (p:Person)-[:personIsLocatedIn]->(l:Place), (p)-[:hasInterest]->(t:Tag)\n        WHERE l.name = \"Paris\" AND t.name = \"Cate_Blanchett\"\n        RETURN COUNT(DISTINCT p.ID) > 0 AS has_person;\n    ",
+      "queryFile": "benchmark/harness/workload/queries/q24.cypher",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": [
+          "has_person"
+        ]
+      }
+    },
+    {
+      "id": "benchmark-q25",
+      "intent": "parsed",
+      "query": "\n        MATCH (amit:Person)-[:knows]->(p2:Person)-[:studyAt]->(o:Organisation)\n        WHERE amit.firstName = \"Amit\" AND amit.lastName = \"Singh\"\n          AND o.name = \"MIT_School_of_Engineering\"\n        RETURN COUNT(DISTINCT p2.ID) > 0 AS knows_someone;\n    ",
+      "queryFile": "benchmark/harness/workload/queries/q25.cypher",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": [
+          "knows_someone"
+        ]
+      }
+    },
+    {
+      "id": "benchmark-q26",
+      "intent": "parsed",
+      "query": "\n        MATCH (f:Forum)-[:hasMember]->(p:Person), (f)-[:forumHasTag]->(t:Tag)\n        WHERE p.ID = 10995116287854 AND t.name = \"Benjamin_Franklin\"\n        RETURN COUNT(DISTINCT f.ID) > 0 AS has_forum;\n    ",
+      "queryFile": "benchmark/harness/workload/queries/q26.cypher",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": [
+          "has_forum"
+        ]
+      }
+    },
+    {
+      "id": "benchmark-q27",
+      "intent": "parsed",
+      "query": "\n        MATCH (c:Comment)-[:commentHasCreator]->(p:Person),\n              (p)-[:personIsLocatedIn]->(l:Place),\n              (c)-[:commentHasTag]->(t:Tag)\n        WHERE l.name = \"Toronto\" AND t.name = \"Winston_Churchill\"\n        RETURN COUNT(DISTINCT c.ID) > 0 AS has_comment;\n    ",
+      "queryFile": "benchmark/harness/workload/queries/q27.cypher",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": [
+          "has_comment"
+        ]
+      }
+    },
+    {
+      "id": "benchmark-q28",
+      "intent": "parsed",
+      "query": "\n        MATCH (t:Tag)-[:hasType]->(tc:Tagclass),\n              (p:Person)-[:hasInterest]->(t),\n              (p)-[:personIsLocatedIn]->(l:Place)\n        WHERE tc.name = \"BritishRoyalty\" AND l.name = \"Manila\"\n        RETURN COUNT(DISTINCT p.ID) > 0 AS has_people;\n    ",
+      "queryFile": "benchmark/harness/workload/queries/q28.cypher",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": [
+          "has_people"
+        ]
+      }
+    },
+    {
+      "id": "benchmark-q29",
+      "intent": "parsed",
+      "query": "\n        MATCH (p:Person)<-[:postHasCreator]-(post:Post)\n        WHERE p.firstName = \"Justine\" AND p.lastName = \"Fenter\"\n          AND post.browserUsed CONTAINS \"Safari\"\n        RETURN COUNT(post.ID) > 0 AS has_written_post_with_safari;\n    ",
+      "queryFile": "benchmark/harness/workload/queries/q29.cypher",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": [
+          "has_written_post_with_safari"
+        ]
+      }
+    },
+    {
+      "id": "benchmark-q30",
+      "intent": "parsed",
+      "query": "\n        MATCH (c:Comment)-[:commentHasCreator]->(creator:Person),\n              (c)-[:replyOfPost]->(post:Post)-[:postHasCreator]->(creator)\n        RETURN COUNT(DISTINCT c.ID) > 0 AS has_self_reply;\n    ",
+      "queryFile": "benchmark/harness/workload/queries/q30.cypher",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": [
+          "has_self_reply"
+        ]
+      }
+    },
+    {
+      "id": "variant-comments-between-clauses",
+      "intent": "parsed",
+      "query": "// leading line comment\nMATCH (p:Person)-[:personIsLocatedIn]->(pl:Place), /* block */ (p)-[:hasInterest]->(t:Tag)\n// between clauses\nWHERE pl.name = \"Glasgow\" AND t.name = \"Napoleon\"\nRETURN p.firstName, p.lastName;",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": [
+          "p.firstName",
+          "p.lastName"
+        ]
+      }
+    },
+    {
+      "id": "variant-leading-newlines-and-indent",
+      "intent": "parsed",
+      "query": "\n\n\t  MATCH (p:Person)\n    RETURN p.firstName;\n",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": [
+          "p.firstName"
+        ]
+      }
+    },
+    {
+      "id": "variant-two-statements",
+      "intent": "parsed",
+      "query": "MATCH (a:Person) RETURN a.firstName; MATCH (b:Person) RETURN b.lastName;",
+      "oracle": {
+        "outcome": "parsed",
+        "message": "Connection Exception: We do not support prepare multiple statements.",
+        "line": 0,
+        "offset": 0,
+        "columns": null
+      }
+    },
+    {
+      "id": "variant-trailing-semicolon-and-space",
+      "intent": "parsed",
+      "query": "MATCH (a:Person) RETURN a.firstName ;  ",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": [
+          "a.firstName"
+        ]
+      }
+    },
+    {
+      "id": "variant-no-semicolon",
+      "intent": "parsed",
+      "query": "MATCH (a:Person) RETURN a.firstName",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": [
+          "a.firstName"
+        ]
+      }
+    },
+    {
+      "id": "variant-lowercase-keywords",
+      "intent": "parsed",
+      "query": "match (p:Person) where p.age > 1 return distinct p.firstName as n order by n desc skip 1 limit 2",
+      "oracle": {
+        "outcome": "parsed",
+        "message": "Binder exception: Cannot find property age for p.",
+        "line": 0,
+        "offset": 0,
+        "columns": null
+      }
+    },
+    {
+      "id": "variant-ascending-keywords",
+      "intent": "parsed",
+      "query": "MATCH (p:Person) RETURN p.firstName AS f, p.lastName AS l ORDER BY f ASC, l DESCENDING, f ASCENDING, l",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": [
+          "f",
+          "l"
+        ]
+      }
+    },
+    {
+      "id": "variant-escaped-identifier",
+      "intent": "parsed",
+      "query": "MATCH (p:Person) RETURN p.`first name`",
+      "oracle": {
+        "outcome": "parsed",
+        "message": "Binder exception: Cannot find property first name for p.",
+        "line": 0,
+        "offset": 0,
+        "columns": null
+      }
+    },
+    {
+      "id": "variant-escaped-doubled-backtick",
+      "intent": "parsed",
+      "query": "MATCH (`a``b`:Person) RETURN `a``b`.firstName",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": [
+          "a`b.firstName"
+        ]
+      }
+    },
+    {
+      "id": "variant-string-escapes-double-quoted",
+      "intent": "parsed",
+      "query": "RETURN \"q\\\"s\\'b\\\\n\\nt\\tr\\rf\\fb\\b\\u00e9\\U0001F600\"",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": [
+          "q\"s'b\\n\nt\tr\rf\fb\bé😀"
+        ]
+      }
+    },
+    {
+      "id": "variant-string-escapes-single-quoted",
+      "intent": "parsed",
+      "query": "RETURN 'q\\'s\\\"b\\\\N\\NT\\TR\\R\\u6F22'",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": [
+          "q's\"b\\N\nT\tR\r漢"
+        ]
+      }
+    },
+    {
+      "id": "variant-string-hex-escape-kept-verbatim",
+      "intent": "parsed",
+      "query": "RETURN \"\\x41\\X7a\"",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": [
+          "\\x41\\X7a"
+        ]
+      }
+    },
+    {
+      "id": "variant-multibyte-string-literal",
+      "intent": "parsed",
+      "query": "MATCH (p:Person) WHERE p.firstName = 'Ōtsuka 漢字 🙂' RETURN p.ID",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": [
+          "p.ID"
+        ]
+      }
+    },
+    {
+      "id": "variant-not-or-xor-and-precedence",
+      "intent": "parsed",
+      "query": "MATCH (a:Person) WHERE NOT a.x = 1 OR a.y = 2 XOR a.z = 3 AND a.w = 4 RETURN a.ID",
+      "oracle": {
+        "outcome": "parsed",
+        "message": "Binder exception: Cannot find property x for a.",
+        "line": 0,
+        "offset": 0,
+        "columns": null
+      }
+    },
+    {
+      "id": "variant-and-binds-tighter-than-or",
+      "intent": "parsed",
+      "query": "MATCH (a:Person) WHERE a.x = 1 OR a.y = 2 AND a.z = 3 RETURN a.ID",
+      "oracle": {
+        "outcome": "parsed",
+        "message": "Binder exception: Cannot find property x for a.",
+        "line": 0,
+        "offset": 0,
+        "columns": null
+      }
+    },
+    {
+      "id": "variant-double-not",
+      "intent": "parsed",
+      "query": "MATCH (a:Person) WHERE NOT NOT a.x = 1 RETURN a.ID",
+      "oracle": {
+        "outcome": "parsed",
+        "message": "Binder exception: Cannot find property x for a.",
+        "line": 0,
+        "offset": 0,
+        "columns": null
+      }
+    },
+    {
+      "id": "variant-six-comparisons-mixed-spacing",
+      "intent": "parsed",
+      "query": "MATCH (a:Person) WHERE a.x>=1 AND a.y <= 2 AND a.z<3 AND a.w >4 AND a.v<>5 AND a.u   =   6 RETURN a.ID",
+      "oracle": {
+        "outcome": "parsed",
+        "message": "Binder exception: Cannot find property x for a.",
+        "line": 0,
+        "offset": 0,
+        "columns": null
+      }
+    },
+    {
+      "id": "variant-comment-inside-comparison",
+      "intent": "parsed",
+      "query": "MATCH (a:Person) WHERE a.x /* c */ = 1 RETURN a.ID",
+      "oracle": {
+        "outcome": "parsed",
+        "message": "Binder exception: Cannot find property x for a.",
+        "line": 0,
+        "offset": 0,
+        "columns": null
+      }
+    },
+    {
+      "id": "variant-null-and-string-operators",
+      "intent": "parsed",
+      "query": "MATCH (a:Person) WHERE a.x IS NULL AND a.y IS NOT NULL AND a.f STARTS WITH 'A' AND a.l ENDS WITH \"z\" AND a.c CONTAINS 'm' RETURN a.ID",
+      "oracle": {
+        "outcome": "parsed",
+        "message": "Binder exception: Cannot find property x for a.",
+        "line": 0,
+        "offset": 0,
+        "columns": null
+      }
+    },
+    {
+      "id": "variant-undirected-rel-with-variable-and-properties",
+      "intent": "parsed",
+      "query": "MATCH (a:Person)-[r:knows {since: 2010, note: 'x'}]-(b:Person) RETURN r.since",
+      "oracle": {
+        "outcome": "parsed",
+        "message": "Binder exception: Cannot find property since for r.",
+        "line": 0,
+        "offset": 0,
+        "columns": null
+      }
+    },
+    {
+      "id": "variant-left-arrow-anonymous-nodes",
+      "intent": "parsed",
+      "query": "MATCH ()<-[:knows]-(b) RETURN b.ID",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": [
+          "b.ID"
+        ]
+      }
+    },
+    {
+      "id": "variant-multiple-labels-and-rel-types",
+      "intent": "parsed",
+      "query": "MATCH (a:Person:Organisation)-[:knows|:likes|workAt]->(b) RETURN b.ID",
+      "oracle": {
+        "outcome": "parsed",
+        "message": "Binder exception: Table likes does not exist.",
+        "line": 0,
+        "offset": 0,
+        "columns": null
+      }
+    },
+    {
+      "id": "variant-qualified-label",
+      "intent": "parsed",
+      "query": "MATCH (a:db.Person) RETURN a.ID",
+      "oracle": {
+        "outcome": "parsed",
+        "message": "Runtime exception: No database named db.",
+        "line": 0,
+        "offset": 0,
+        "columns": null
+      }
+    },
+    {
+      "id": "variant-parenthesized-pattern-element",
+      "intent": "parsed",
+      "query": "MATCH ((a:Person)-[:knows]->(b:Person)) RETURN a.ID",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": [
+          "a.ID"
+        ]
+      }
+    },
+    {
+      "id": "variant-parenthesized-expression",
+      "intent": "parsed",
+      "query": "MATCH (a:Person) WHERE (a.x = 1 OR a.y = 2) AND a.z = 3 RETURN (a.ID)",
+      "oracle": {
+        "outcome": "parsed",
+        "message": "Binder exception: Cannot find property x for a.",
+        "line": 0,
+        "offset": 0,
+        "columns": null
+      }
+    },
+    {
+      "id": "variant-function-distinct-and-count-forms",
+      "intent": "parsed",
+      "query": "MATCH (a:Person) RETURN count(a.ID), COUNT ( * ), Count(DISTINCT a.ID), collect(DISTINCT a.firstName), DATE(\"2020-01-01\")",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": [
+          "COUNT(a.ID)",
+          "COUNT_STAR()",
+          "COUNT(DISTINCT a.ID)",
+          "COLLECT(DISTINCT a.firstName)",
+          "TO_DATE(2020-01-01)"
+        ]
+      }
+    },
+    {
+      "id": "variant-skip-and-limit-expressions",
+      "intent": "parsed",
+      "query": "MATCH (a:Person) RETURN a.ID SKIP 2 LIMIT 3",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": [
+          "a.ID"
+        ]
+      }
+    },
+    {
+      "id": "variant-property-on-number-literal",
+      "intent": "parsed",
+      "query": "RETURN 5.x",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": [
+          "5"
+        ]
+      }
+    },
+    {
+      "id": "variant-negative-number-literals",
+      "intent": "parsed",
+      "query": "RETURN -1, --2, - 3.5, -9223372036854775808",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": [
+          "-1",
+          "2",
+          "-3.500000",
+          "-9223372036854775808"
+        ]
+      }
+    },
+    {
+      "id": "literal-int64-max",
+      "intent": "parsed",
+      "query": "RETURN 9223372036854775807",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": [
+          "9223372036854775807"
+        ]
+      }
+    },
+    {
+      "id": "literal-int64-overflow-is-int128",
+      "intent": "parsed",
+      "query": "RETURN 9223372036854775808",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": [
+          "9223372036854775808"
+        ]
+      }
+    },
+    {
+      "id": "literal-int128-max",
+      "intent": "parsed",
+      "query": "RETURN 170141183460469231731687303715884105727",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": [
+          "170141183460469231731687303715884105727"
+        ]
+      }
+    },
+    {
+      "id": "literal-int128-overflow-is-uint128",
+      "intent": "parsed",
+      "query": "RETURN 170141183460469231731687303715884105728",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": [
+          "170141183460469231731687303715884105728"
+        ]
+      }
+    },
+    {
+      "id": "literal-uint128-max",
+      "intent": "parsed",
+      "query": "RETURN 340282366920938463463374607431768211455",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": [
+          "340282366920938463463374607431768211455"
+        ]
+      }
+    },
+    {
+      "id": "literal-over-uint128",
+      "intent": "conversion-error",
+      "query": "RETURN 340282366920938463463374607431768211456",
+      "oracle": {
+        "outcome": "conversion-error",
+        "message": "Conversion exception: Cast failed. Could not convert \"340282366920938463463374607431768211456\" to UINT128.",
+        "line": 0,
+        "offset": 0,
+        "columns": null
+      }
+    },
+    {
+      "id": "literal-negative-below-int128",
+      "intent": "conversion-error",
+      "query": "RETURN -170141183460469231731687303715884105729",
+      "oracle": {
+        "outcome": "conversion-error",
+        "message": "Conversion exception: Cast failed. Could not convert \"-170141183460469231731687303715884105729\" to UINT128.",
+        "line": 0,
+        "offset": 0,
+        "columns": null
+      }
+    },
+    {
+      "id": "literal-doubles",
+      "intent": "parsed",
+      "query": "RETURN 1.5, .5, 1e10, 1.5E-3, 0.0, 2E5",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": [
+          "1.500000",
+          "0.500000",
+          "10000000000.000000",
+          "0.001500",
+          "0.000000",
+          "200000.000000"
+        ]
+      }
+    },
+    {
+      "id": "literal-double-overflow",
+      "intent": "parsed",
+      "query": "RETURN 1e400",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": [
+          "inf"
+        ]
+      }
+    },
+    {
+      "id": "literal-double-leading-zero",
+      "intent": "conversion-error",
+      "query": "RETURN 01.5",
+      "oracle": {
+        "outcome": "conversion-error",
+        "message": "Conversion exception: Cast failed. 01.5 is not in DOUBLE range.",
+        "line": 0,
+        "offset": 0,
+        "columns": null
+      }
+    },
+    {
+      "id": "literal-double-leading-zero-exponent",
+      "intent": "conversion-error",
+      "query": "RETURN 01e5",
+      "oracle": {
+        "outcome": "conversion-error",
+        "message": "Conversion exception: Cast failed. 01e5 is not in DOUBLE range.",
+        "line": 0,
+        "offset": 0,
+        "columns": null
+      }
+    },
+    {
+      "id": "literal-negative-double-leading-zero",
+      "intent": "parsed",
+      "query": "RETURN -01.5",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": [
+          "-1.500000"
+        ]
+      }
+    },
+    {
+      "id": "literal-unicode-escape-beyond-max",
+      "intent": "native-assertion",
+      "query": "RETURN \"\\U00110000\"",
+      "feature": "INVALID_UNICODE_ESCAPE",
+      "span": "\"\\U00110000\"",
+      "oracle": {
+        "outcome": "native-assertion",
+        "message": "Assertion failed in file \"/__w/ladybug/ladybug/src/parser/transformer.cpp\" on line 193: UNREACHABLE_CODE",
+        "line": 0,
+        "offset": 0,
+        "columns": null
+      }
+    },
+    {
+      "id": "literal-unicode-escape-short-upper-u",
+      "intent": "native-assertion",
+      "query": "RETURN \"\\U00E9\"",
+      "feature": "INVALID_UNICODE_ESCAPE",
+      "span": "\"\\U00E9\"",
+      "oracle": {
+        "outcome": "native-assertion",
+        "message": "Assertion failed in file \"/__w/ladybug/ladybug/src/parser/transformer.cpp\" on line 169: UNREACHABLE_CODE",
+        "line": 0,
+        "offset": 0,
+        "columns": null
+      }
+    },
+    {
+      "id": "literal-unicode-escape-upper-u-non-hex",
+      "intent": "native-assertion",
+      "query": "RETURN \"\\U00E9xyz!\"",
+      "feature": "INVALID_UNICODE_ESCAPE",
+      "span": "\"\\U00E9xyz!\"",
+      "oracle": {
+        "outcome": "native-assertion",
+        "message": "Assertion failed in file \"/__w/ladybug/ladybug/src/parser/transformer.cpp\" on line 175: UNREACHABLE_CODE",
+        "line": 0,
+        "offset": 0,
+        "columns": null
+      }
+    },
+    {
+      "id": "literal-booleans-and-null",
+      "intent": "parsed",
+      "query": "RETURN true, FALSE, null, NULL",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": [
+          "True",
+          "False",
+          "",
+          ""
+        ]
+      }
+    },
+    {
+      "id": "error-not-equal",
+      "intent": "parser-error",
+      "query": "MATCH (a) WHERE a.x != 1 RETURN a",
+      "oracle": {
+        "outcome": "parser-error",
+        "message": "Parser exception: Unknown operation '!=' (you probably meant to use '<>', which is the operator for inequality testing.) (line: 1, offset: 20)\n\"MATCH (a) WHERE a.x != 1 RETURN a\"\n                     ^^",
+        "line": 1,
+        "offset": 20,
+        "columns": null
+      }
+    },
+    {
+      "id": "error-empty-token",
+      "intent": "parser-error",
+      "query": "MATCH (``) RETURN 1",
+      "oracle": {
+        "outcome": "parser-error",
+        "message": "Parser exception: '' is not a valid token name. Token names cannot be empty or contain any null-bytes (line: 1, offset: 7)\n\"MATCH (``) RETURN 1\"\n        ^^",
+        "line": 1,
+        "offset": 7,
+        "columns": null
+      }
+    },
+    {
+      "id": "error-return-not-at-end",
+      "intent": "parser-error",
+      "query": "RETURN 1 MATCH (a) RETURN a",
+      "oracle": {
+        "outcome": "parser-error",
+        "message": "Parser exception: RETURN can only be used at the end of the query (line: 1, offset: 0)\n\"RETURN 1 MATCH (a) RETURN a\"\n ^^^^^^",
+        "line": 1,
+        "offset": 0,
+        "columns": null
+      }
+    },
+    {
+      "id": "error-non-binary-comparison",
+      "intent": "parser-error",
+      "query": "MATCH (a) RETURN a.x = b.y = c.z",
+      "oracle": {
+        "outcome": "parser-error",
+        "message": "Parser exception: Non-binary comparison (e.g. a=b=c) is not supported (line: 1, offset: 17)\n\"MATCH (a) RETURN a.x = b.y = c.z\"\n                  ^",
+        "line": 1,
+        "offset": 17,
+        "columns": null
+      }
+    },
+    {
+      "id": "error-missing-return",
+      "intent": "parser-error",
+      "query": "MATCH (a:Person)",
+      "oracle": {
+        "outcome": "parser-error",
+        "message": "Parser exception: Invalid input <MATCH (a:Person)>: expected rule oC_SingleQuery (line: 1, offset: 16)\n\"MATCH (a:Person)\"\n                 ",
+        "line": 1,
+        "offset": 16,
+        "columns": null
+      }
+    },
+    {
+      "id": "error-node-without-parentheses",
+      "intent": "parser-error",
+      "query": "MATCH a RETURN a",
+      "oracle": {
+        "outcome": "parser-error",
+        "message": "Parser exception: Invalid input <MATCH a RETURN>: expected rule oC_SingleQuery (line: 1, offset: 8)\n\"MATCH a RETURN a\"\n         ^^^^^^",
+        "line": 1,
+        "offset": 8,
+        "columns": null
+      }
+    },
+    {
+      "id": "error-no-viable-alternative",
+      "intent": "parser-error",
+      "query": "MATCH (a) RETURN a.x +",
+      "oracle": {
+        "outcome": "parser-error",
+        "message": "Parser exception: Invalid input <a.x +>: expected rule oC_ProjectionItem (line: 1, offset: 22)\n\"MATCH (a) RETURN a.x +\"\n                       ",
+        "line": 1,
+        "offset": 22,
+        "columns": null
+      }
+    },
+    {
+      "id": "error-no-viable-alternative-trailing-operator",
+      "intent": "parser-error",
+      "query": "RETURN 1 + ;",
+      "oracle": {
+        "outcome": "parser-error",
+        "message": "Parser exception: Invalid input <RETURN 1 + ;>: expected rule oC_RegularQuery (line: 1, offset: 11)\n\"RETURN 1 + ;\"\n            ^",
+        "line": 1,
+        "offset": 11,
+        "columns": null
+      }
+    },
+    {
+      "id": "error-end-of-input-open-pattern",
+      "intent": "parser-error",
+      "query": "MATCH (a)-[",
+      "oracle": {
+        "outcome": "parser-error",
+        "message": "Parser exception: Invalid input <MATCH (a)-[>: expected rule oC_SingleQuery (line: 1, offset: 11)\n\"MATCH (a)-[\"\n            ",
+        "line": 1,
+        "offset": 11,
+        "columns": null
+      }
+    },
+    {
+      "id": "error-end-of-input-return",
+      "intent": "parser-error",
+      "query": "MATCH (a) RETURN",
+      "oracle": {
+        "outcome": "parser-error",
+        "message": "Parser exception: mismatched input '<EOF>' expecting {DISTINCT, SP} (line: 1, offset: 16)\n\"MATCH (a) RETURN\"\n                 ",
+        "line": 1,
+        "offset": 16,
+        "columns": null
+      }
+    },
+    {
+      "id": "error-end-of-input-after-comma",
+      "intent": "parser-error",
+      "query": "MATCH (a) RETURN a,",
+      "oracle": {
+        "outcome": "parser-error",
+        "message": "Parser exception: mismatched input '<EOF>' expecting {'(', '[', '{', '$', ANY, ADD, ALL, ALTER, ANALYZE, AS, ATTACH, BEGIN, BY, CALL, CASE, CAST, CHECKPOINT, COMMENT, COMMIT, CONTAINS, COPY, COUNT, CYCLE, DATABASE, DELETE, DETACH, DROP, EXISTS, EXPLAIN, EXPORT, EXTENSION, FALSE, FROM, FORCE, GRAPH, HASH, IMPORT, IF, INCREMENT, IS, KEY, LIMIT, LIST, LOAD, LOGICAL, MATCH, MAXVALUE, MERGE, MINVALUE, NO, NODE, NOT, NONE, NULL, PROJECT, RANGE, READ, REL, RENAME, RETURN, ROLLBACK, SEQUENCE, SET, START, STRUCT, TO, TRANSACTION, TRUE, TYPE, UNINSTALL, UPDATE, USE, WRITE, SINGLE, YIELD, USER, PARTITION, PARTITIONS, PASSWORD, ROLE, MAP, DECIMAL, L_SKIP, '-', StringLiteral, DecimalInteger, HexLetter, ExponentDecimalReal, RegularDecimalReal, UnescapedSymbolicName, EscapedSymbolicName, SP} (line: 1, offset: 19)\n\"MATCH (a) RETURN a,\"\n                    ",
+        "line": 1,
+        "offset": 19,
+        "columns": null
+      }
+    },
+    {
+      "id": "error-end-of-input-after-keyword",
+      "intent": "parser-error",
+      "query": "CREATE",
+      "oracle": {
+        "outcome": "parser-error",
+        "message": "Parser exception: Invalid input <CREATE>: expected rule oC_Statement (line: 1, offset: 6)\n\"CREATE\"\n       ",
+        "line": 1,
+        "offset": 6,
+        "columns": null
+      }
+    },
+    {
+      "id": "error-mismatched-token",
+      "intent": "parser-error",
+      "query": "MATCH (a RETURN a",
+      "oracle": {
+        "outcome": "parser-error",
+        "message": "Parser exception: Invalid input <MATCH (a RETURN>: expected rule oC_SingleQuery (line: 1, offset: 9)\n\"MATCH (a RETURN a\"\n          ^^^^^^",
+        "line": 1,
+        "offset": 9,
+        "columns": null
+      }
+    },
+    {
+      "id": "error-unknown-character",
+      "intent": "parser-error",
+      "query": "MATCH (a) RETURN a ~ 1",
+      "oracle": {
+        "outcome": "parser-error",
+        "message": "Parser exception: Invalid input < ~>: expected rule iC_Statements (line: 1, offset: 19)\n\"MATCH (a) RETURN a ~ 1\"\n                    ^",
+        "line": 1,
+        "offset": 19,
+        "columns": null
+      }
+    },
+    {
+      "id": "error-whitespace-only",
+      "intent": "parser-error",
+      "query": "   \n\t  \n",
+      "oracle": {
+        "outcome": "parser-error",
+        "message": "Parser exception: Cannot parse empty query. This should be handled in connection.",
+        "line": 0,
+        "offset": 0,
+        "columns": null
+      }
+    },
+    {
+      "id": "error-comment-only",
+      "intent": "parser-error",
+      "query": "// only a comment",
+      "oracle": {
+        "outcome": "parser-error",
+        "message": "Parser exception: mismatched input '<EOF>' expecting {ALTER, ANALYZE, ATTACH, BEGIN, CALL, CHECKPOINT, COMMENT, COMMIT, COPY, CREATE, DELETE, DETACH, DROP, EXPORT, FORCE, IMPORT, INSTALL, LOAD, MATCH, MERGE, OPTIONAL, RETURN, ROLLBACK, SET, UNWIND, UNINSTALL, UPDATE, USE, WITH} (line: 1, offset: 17)\n\"// only a comment\"\n                  ",
+        "line": 1,
+        "offset": 17,
+        "columns": null
+      }
+    },
+    {
+      "id": "error-block-comment-only",
+      "intent": "parser-error",
+      "query": "/* nothing */",
+      "oracle": {
+        "outcome": "parser-error",
+        "message": "Parser exception: mismatched input '<EOF>' expecting {ALTER, ANALYZE, ATTACH, BEGIN, CALL, CHECKPOINT, COMMENT, COMMIT, COPY, CREATE, DELETE, DETACH, DROP, EXPORT, FORCE, IMPORT, INSTALL, LOAD, MATCH, MERGE, OPTIONAL, RETURN, ROLLBACK, SET, UNWIND, UNINSTALL, UPDATE, USE, WITH} (line: 1, offset: 13)\n\"/* nothing */\"\n              ",
+        "line": 1,
+        "offset": 13,
+        "columns": null
+      }
+    },
+    {
+      "id": "error-later-statement",
+      "intent": "parser-error",
+      "query": "MATCH (a:Person) RETURN a.ID; MATCH (b RETURN b",
+      "oracle": {
+        "outcome": "parser-error",
+        "message": "Parser exception: Invalid input <MATCH (b RETURN>: expected rule oC_SingleQuery (line: 1, offset: 39)\n\"MATCH (a:Person) RETURN a.ID; MATCH (b RETURN b\"\n                                        ^^^^^^",
+        "line": 1,
+        "offset": 39,
+        "columns": null
+      }
+    },
+    {
+      "id": "error-create-user-without-extension",
+      "intent": "parser-error",
+      "query": "CREATE USER alice",
+      "oracle": {
+        "outcome": "parser-error",
+        "message": "Parser exception: Failed parse the statement. Do you forget to load the extension?",
+        "line": 0,
+        "offset": 0,
+        "columns": null
+      }
+    },
+    {
+      "id": "position-leading-blank-lines",
+      "intent": "parser-error",
+      "query": "\n\n   MATCH (a)\n\n  RETURN a.x != 1;",
+      "oracle": {
+        "outcome": "parser-error",
+        "message": "Parser exception: Unknown operation '!=' (you probably meant to use '<>', which is the operator for inequality testing.) (line: 3, offset: 13)\n\"  RETURN a.x != 1;\"\n              ^^",
+        "line": 3,
+        "offset": 13,
+        "columns": null
+      }
+    },
+    {
+      "id": "position-multibyte-before-error",
+      "intent": "parser-error",
+      "query": "RETURN 'éé漢🙂' + ;",
+      "oracle": {
+        "outcome": "parser-error",
+        "message": "Parser exception: Invalid input <RETURN 'éé漢🙂' + ;>: expected rule oC_RegularQuery (line: 1, offset: 16)\n\"RETURN 'éé漢🙂' + ;\"\n                 ^",
+        "line": 1,
+        "offset": 16,
+        "columns": null
+      }
+    },
+    {
+      "id": "position-multibyte-on-later-line",
+      "intent": "parser-error",
+      "query": "MATCH (a:Person)\nWHERE a.name = '漢字🙂' AND a.x != 2\nRETURN a",
+      "oracle": {
+        "outcome": "parser-error",
+        "message": "Parser exception: Unknown operation '!=' (you probably meant to use '<>', which is the operator for inequality testing.) (line: 2, offset: 29)\n\"WHERE a.name = '漢字🙂' AND a.x != 2\"\n                              ^^",
+        "line": 2,
+        "offset": 29,
+        "columns": null
+      }
+    },
+    {
+      "id": "unsupported-create-table",
+      "intent": "unsupported",
+      "query": "CREATE NODE TABLE T(id INT64, PRIMARY KEY(id))",
+      "feature": "CREATE_TABLE",
+      "span": "CREATE NODE TABLE T(id INT64, PRIMARY KEY(id))",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": null
+      }
+    },
+    {
+      "id": "unsupported-create-table-rel-table",
+      "intent": "unsupported",
+      "query": "CREATE REL TABLE R(FROM Person TO Person, since INT64)",
+      "feature": "CREATE_TABLE",
+      "span": "CREATE REL TABLE R(FROM Person TO Person, since INT64)",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": null
+      }
+    },
+    {
+      "id": "unsupported-drop",
+      "intent": "unsupported",
+      "query": "DROP TABLE T",
+      "feature": "DROP",
+      "span": "DROP TABLE T",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": null
+      }
+    },
+    {
+      "id": "unsupported-alter",
+      "intent": "unsupported",
+      "query": "ALTER TABLE T ADD x INT64",
+      "feature": "ALTER",
+      "span": "ALTER TABLE T ADD x INT64",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": null
+      }
+    },
+    {
+      "id": "unsupported-alter-comment-on",
+      "intent": "unsupported",
+      "query": "COMMENT ON TABLE T IS 'people'",
+      "feature": "ALTER",
+      "span": "COMMENT ON TABLE T IS 'people'",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": null
+      }
+    },
+    {
+      "id": "unsupported-analyze",
+      "intent": "unsupported",
+      "query": "ANALYZE",
+      "feature": "ANALYZE",
+      "span": "ANALYZE",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": null
+      }
+    },
+    {
+      "id": "unsupported-copy-to",
+      "intent": "unsupported",
+      "query": "COPY (MATCH (a:Person) RETURN a.ID) TO 'out.csv'",
+      "feature": "COPY_TO",
+      "span": "COPY (MATCH (a:Person) RETURN a.ID) TO 'out.csv'",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": null
+      }
+    },
+    {
+      "id": "unsupported-copy-from",
+      "intent": "unsupported",
+      "query": "COPY T FROM 'x.csv'",
+      "feature": "COPY_FROM",
+      "span": "COPY T FROM 'x.csv'",
+      "oracle": {
+        "outcome": "parsed",
+        "message": "Binder exception: Table T does not exist.",
+        "line": 0,
+        "offset": 0,
+        "columns": null
+      }
+    },
+    {
+      "id": "unsupported-copy-from-by-column",
+      "intent": "unsupported",
+      "query": "COPY T FROM ('a.csv', 'b.csv') BY COLUMN",
+      "feature": "COPY_FROM",
+      "span": "COPY T FROM ('a.csv', 'b.csv') BY COLUMN",
+      "oracle": {
+        "outcome": "parsed",
+        "message": "Binder exception: Table T does not exist.",
+        "line": 0,
+        "offset": 0,
+        "columns": null
+      }
+    },
+    {
+      "id": "unsupported-standalone-call",
+      "intent": "unsupported",
+      "query": "CALL threads=4",
+      "feature": "STANDALONE_CALL",
+      "span": "CALL threads=4",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": null
+      }
+    },
+    {
+      "id": "unsupported-standalone-call-function",
+      "intent": "unsupported",
+      "query": "CALL show_tables()",
+      "feature": "STANDALONE_CALL_FUNCTION",
+      "span": "CALL show_tables()",
+      "oracle": {
+        "outcome": "parsed",
+        "message": "Binder exception: Only standalone table functions can be called without return statement.",
+        "line": 0,
+        "offset": 0,
+        "columns": null
+      }
+    },
+    {
+      "id": "unsupported-create-macro",
+      "intent": "unsupported",
+      "query": "CREATE MACRO add1(x) AS x + 1",
+      "feature": "CREATE_MACRO",
+      "span": "CREATE MACRO add1(x) AS x + 1",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": null
+      }
+    },
+    {
+      "id": "unsupported-transaction",
+      "intent": "unsupported",
+      "query": "BEGIN TRANSACTION",
+      "feature": "TRANSACTION",
+      "span": "BEGIN TRANSACTION",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": null
+      }
+    },
+    {
+      "id": "unsupported-transaction-commit",
+      "intent": "unsupported",
+      "query": "COMMIT",
+      "feature": "TRANSACTION",
+      "span": "COMMIT",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": null
+      }
+    },
+    {
+      "id": "unsupported-extension",
+      "intent": "unsupported",
+      "query": "LOAD EXTENSION 'json'",
+      "feature": "EXTENSION",
+      "span": "LOAD EXTENSION 'json'",
+      "oracle": {
+        "outcome": "parsed",
+        "message": "Binder exception: Extension: json is an official extension and has not been installed.\nYou can install it by: install json.",
+        "line": 0,
+        "offset": 0,
+        "columns": null
+      }
+    },
+    {
+      "id": "unsupported-export-database",
+      "intent": "unsupported",
+      "query": "EXPORT DATABASE 'export-dir'",
+      "feature": "EXPORT_DATABASE",
+      "span": "EXPORT DATABASE 'export-dir'",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": null
+      }
+    },
+    {
+      "id": "unsupported-import-database",
+      "intent": "unsupported",
+      "query": "IMPORT DATABASE 'import-dir'",
+      "feature": "IMPORT_DATABASE",
+      "span": "IMPORT DATABASE 'import-dir'",
+      "oracle": {
+        "outcome": "parsed",
+        "message": "Binder exception: Directory import-dir does not exist.",
+        "line": 0,
+        "offset": 0,
+        "columns": null
+      }
+    },
+    {
+      "id": "unsupported-attach-database",
+      "intent": "unsupported",
+      "query": "ATTACH 'other.lbdb' AS other (DBTYPE lbug)",
+      "feature": "ATTACH_DATABASE",
+      "span": "ATTACH 'other.lbdb' AS other (DBTYPE lbug)",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": null
+      }
+    },
+    {
+      "id": "unsupported-detach-database",
+      "intent": "unsupported",
+      "query": "DETACH other",
+      "feature": "DETACH_DATABASE",
+      "span": "DETACH other",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": null
+      }
+    },
+    {
+      "id": "unsupported-use-database",
+      "intent": "unsupported",
+      "query": "USE other",
+      "feature": "USE_DATABASE",
+      "span": "USE other",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": null
+      }
+    },
+    {
+      "id": "unsupported-create-sequence",
+      "intent": "unsupported",
+      "query": "CREATE SEQUENCE s",
+      "feature": "CREATE_SEQUENCE",
+      "span": "CREATE SEQUENCE s",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": null
+      }
+    },
+    {
+      "id": "unsupported-create-index",
+      "intent": "unsupported",
+      "query": "CREATE INDEX idx FOR (p:Person) ON (p.age)",
+      "feature": "CREATE_INDEX",
+      "span": "CREATE INDEX idx FOR (p:Person) ON (p.age)",
+      "oracle": {
+        "outcome": "parsed",
+        "message": "Binder exception: Column age does not exist in table Person.",
+        "line": 0,
+        "offset": 0,
+        "columns": null
+      }
+    },
+    {
+      "id": "unsupported-create-type",
+      "intent": "unsupported",
+      "query": "CREATE TYPE t AS INT64",
+      "feature": "CREATE_TYPE",
+      "span": "CREATE TYPE t AS INT64",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": null
+      }
+    },
+    {
+      "id": "unsupported-create-graph",
+      "intent": "unsupported",
+      "query": "CREATE GRAPH g",
+      "feature": "CREATE_GRAPH",
+      "span": "CREATE GRAPH g",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": null
+      }
+    },
+    {
+      "id": "unsupported-use-graph",
+      "intent": "unsupported",
+      "query": "USE GRAPH g",
+      "feature": "USE_GRAPH",
+      "span": "USE GRAPH g",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": null
+      }
+    },
+    {
+      "id": "unsupported-explain",
+      "intent": "unsupported",
+      "query": "EXPLAIN MATCH (a:Person) RETURN a.ID",
+      "feature": "EXPLAIN",
+      "span": "EXPLAIN",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": null
+      }
+    },
+    {
+      "id": "unsupported-profile",
+      "intent": "unsupported",
+      "query": "PROFILE MATCH (a:Person) RETURN a.ID",
+      "feature": "PROFILE",
+      "span": "PROFILE",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": null
+      }
+    },
+    {
+      "id": "unsupported-statement-after-supported",
+      "intent": "unsupported",
+      "query": "MATCH (a:Person) RETURN a.ID; DROP TABLE T;",
+      "feature": "DROP",
+      "span": "DROP TABLE T",
+      "oracle": {
+        "outcome": "parsed",
+        "message": "Connection Exception: We do not support prepare multiple statements.",
+        "line": 0,
+        "offset": 0,
+        "columns": null
+      }
+    },
+    {
+      "id": "unsupported-union",
+      "intent": "unsupported",
+      "query": "MATCH (a:Person) RETURN a.ID UNION MATCH (b:Person) RETURN b.ID",
+      "feature": "UNION",
+      "span": "UNION MATCH (b:Person) RETURN b.ID",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": null
+      }
+    },
+    {
+      "id": "unsupported-with",
+      "intent": "unsupported",
+      "query": "MATCH (a:Person) WITH a RETURN a.ID",
+      "feature": "WITH",
+      "span": "WITH a",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": null
+      }
+    },
+    {
+      "id": "unsupported-optional-match",
+      "intent": "unsupported",
+      "query": "OPTIONAL MATCH (a:Person) RETURN a.ID",
+      "feature": "OPTIONAL_MATCH",
+      "span": "OPTIONAL MATCH (a:Person)",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": null
+      }
+    },
+    {
+      "id": "unsupported-unwind",
+      "intent": "unsupported",
+      "query": "UNWIND [1, 2] AS x RETURN x",
+      "feature": "UNWIND",
+      "span": "UNWIND [1, 2] AS x",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": null
+      }
+    },
+    {
+      "id": "unsupported-in-query-call",
+      "intent": "unsupported",
+      "query": "CALL show_tables() RETURN name",
+      "feature": "IN_QUERY_CALL",
+      "span": "CALL show_tables()",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": null
+      }
+    },
+    {
+      "id": "unsupported-load-from",
+      "intent": "unsupported",
+      "query": "LOAD FROM 'x.csv' RETURN x",
+      "feature": "LOAD_FROM",
+      "span": "LOAD FROM 'x.csv'",
+      "oracle": {
+        "outcome": "parsed",
+        "message": "Binder exception: No file found that matches the pattern: x.csv.",
+        "line": 0,
+        "offset": 0,
+        "columns": null
+      }
+    },
+    {
+      "id": "unsupported-create-clause",
+      "intent": "unsupported",
+      "query": "CREATE (a:Person {ID: 1})",
+      "feature": "CREATE_CLAUSE",
+      "span": "CREATE (a:Person {ID: 1})",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": null
+      }
+    },
+    {
+      "id": "unsupported-merge-clause",
+      "intent": "unsupported",
+      "query": "MERGE (a:Person {ID: 1})",
+      "feature": "MERGE_CLAUSE",
+      "span": "MERGE (a:Person {ID: 1})",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": null
+      }
+    },
+    {
+      "id": "unsupported-set-clause",
+      "intent": "unsupported",
+      "query": "MATCH (a:Person) SET a.x = 1 RETURN a",
+      "feature": "SET_CLAUSE",
+      "span": "SET a.x = 1",
+      "oracle": {
+        "outcome": "parsed",
+        "message": "Binder exception: Cannot find property x for a.",
+        "line": 0,
+        "offset": 0,
+        "columns": null
+      }
+    },
+    {
+      "id": "unsupported-delete-clause",
+      "intent": "unsupported",
+      "query": "MATCH (a:Person) DELETE a",
+      "feature": "DELETE_CLAUSE",
+      "span": "DELETE a",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": null
+      }
+    },
+    {
+      "id": "unsupported-join-hint",
+      "intent": "unsupported",
+      "query": "MATCH (a:Person)-[e:knows]->(b:Person) HINT a JOIN (e JOIN b) RETURN a.ID",
+      "feature": "JOIN_HINT",
+      "span": "HINT a JOIN (e JOIN b)",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": null
+      }
+    },
+    {
+      "id": "unsupported-star-projection",
+      "intent": "unsupported",
+      "query": "MATCH (a:Person) RETURN *",
+      "feature": "STAR_PROJECTION",
+      "span": "*",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": null
+      }
+    },
+    {
+      "id": "unsupported-named-path",
+      "intent": "unsupported",
+      "query": "MATCH p = (a:Person)-[:knows]->(b:Person) RETURN a.ID",
+      "feature": "NAMED_PATH",
+      "span": "p = (a:Person)-[:knows]->(b:Person)",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": null
+      }
+    },
+    {
+      "id": "unsupported-recursive-relationship",
+      "intent": "unsupported",
+      "query": "MATCH (a:Person)-[e:knows*1..3]->(b:Person) RETURN b.ID",
+      "feature": "RECURSIVE_RELATIONSHIP",
+      "span": "*1..3",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": null
+      }
+    },
+    {
+      "id": "unsupported-arithmetic-operator",
+      "intent": "unsupported",
+      "query": "MATCH (a:Person) RETURN a.x + 2",
+      "feature": "ARITHMETIC_OPERATOR",
+      "span": "a.x + 2",
+      "oracle": {
+        "outcome": "parsed",
+        "message": "Binder exception: Cannot find property x for a.",
+        "line": 0,
+        "offset": 0,
+        "columns": null
+      }
+    },
+    {
+      "id": "unsupported-unary-operator",
+      "intent": "unsupported",
+      "query": "MATCH (a:Person) RETURN -a.x",
+      "feature": "UNARY_OPERATOR",
+      "span": "-a.x",
+      "oracle": {
+        "outcome": "parsed",
+        "message": "Binder exception: Cannot find property x for a.",
+        "line": 0,
+        "offset": 0,
+        "columns": null
+      }
+    },
+    {
+      "id": "unsupported-bitwise-operator",
+      "intent": "unsupported",
+      "query": "MATCH (a:Person) RETURN a.x | 2",
+      "feature": "BITWISE_OPERATOR",
+      "span": "a.x | 2",
+      "oracle": {
+        "outcome": "parsed",
+        "message": "Binder exception: Cannot find property x for a.",
+        "line": 0,
+        "offset": 0,
+        "columns": null
+      }
+    },
+    {
+      "id": "unsupported-regex-match",
+      "intent": "unsupported",
+      "query": "MATCH (a:Person) WHERE a.firstName =~ 'A.*' RETURN a.ID",
+      "feature": "REGEX_MATCH",
+      "span": "a.firstName =~ 'A.*'",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": null
+      }
+    },
+    {
+      "id": "unsupported-list-operator",
+      "intent": "unsupported",
+      "query": "MATCH (a:Person) WHERE a.x IN [1] RETURN a.ID",
+      "feature": "LIST_OPERATOR",
+      "span": "a.x IN [1]",
+      "oracle": {
+        "outcome": "parsed",
+        "message": "Binder exception: Cannot find property x for a.",
+        "line": 0,
+        "offset": 0,
+        "columns": null
+      }
+    },
+    {
+      "id": "unsupported-list-literal",
+      "intent": "unsupported",
+      "query": "RETURN [1, 2]",
+      "feature": "LIST_LITERAL",
+      "span": "[1, 2]",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": null
+      }
+    },
+    {
+      "id": "unsupported-struct-literal",
+      "intent": "unsupported",
+      "query": "RETURN {a: 1}",
+      "feature": "STRUCT_LITERAL",
+      "span": "{a: 1}",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": null
+      }
+    },
+    {
+      "id": "unsupported-case-expression",
+      "intent": "unsupported",
+      "query": "RETURN CASE WHEN true THEN 1 END",
+      "feature": "CASE_EXPRESSION",
+      "span": "CASE WHEN true THEN 1 END",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": null
+      }
+    },
+    {
+      "id": "unsupported-cast",
+      "intent": "unsupported",
+      "query": "RETURN CAST('1' AS INT64)",
+      "feature": "CAST",
+      "span": "CAST('1' AS INT64)",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": null
+      }
+    },
+    {
+      "id": "unsupported-parameter",
+      "intent": "unsupported",
+      "query": "MATCH (a:Person) WHERE a.x = $p RETURN a.ID",
+      "feature": "PARAMETER",
+      "span": "$p",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": null
+      }
+    },
+    {
+      "id": "unsupported-subquery",
+      "intent": "unsupported",
+      "query": "MATCH (a:Person) WHERE EXISTS { MATCH (a)-[:knows]->(b) } RETURN a.ID",
+      "feature": "SUBQUERY",
+      "span": "EXISTS { MATCH (a)-[:knows]->(b) }",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": null
+      }
+    },
+    {
+      "id": "unsupported-pattern-expression",
+      "intent": "unsupported",
+      "query": "MATCH (a:Person) WHERE (a)-[:knows]->() RETURN a.ID",
+      "feature": "PATTERN_EXPRESSION",
+      "span": "(a)-[:knows]->()",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": null
+      }
+    },
+    {
+      "id": "unsupported-quantifier",
+      "intent": "unsupported",
+      "query": "MATCH (a:Person) RETURN ALL(x IN a.xs WHERE x > 0)",
+      "feature": "QUANTIFIER",
+      "span": "ALL(x IN a.xs WHERE x > 0)",
+      "oracle": {
+        "outcome": "parsed",
+        "message": "Binder exception: Cannot find property xs for a.",
+        "line": 0,
+        "offset": 0,
+        "columns": null
+      }
+    },
+    {
+      "id": "unsupported-lambda",
+      "intent": "unsupported",
+      "query": "MATCH (a:Person) RETURN list_transform(a.xs, x -> x)",
+      "feature": "LAMBDA",
+      "span": "x -> x",
+      "oracle": {
+        "outcome": "parsed",
+        "message": "Binder exception: Cannot find property xs for a.",
+        "line": 0,
+        "offset": 0,
+        "columns": null
+      }
+    },
+    {
+      "id": "unsupported-named-argument",
+      "intent": "unsupported",
+      "query": "MATCH (a:Person) RETURN f(a.x, y := 1)",
+      "feature": "NAMED_ARGUMENT",
+      "span": "y := 1",
+      "oracle": {
+        "outcome": "parsed",
+        "message": "Catalog exception: function F does not exist.",
+        "line": 0,
+        "offset": 0,
+        "columns": null
+      }
+    },
+    {
+      "id": "unsupported-star-property-lookup",
+      "intent": "unsupported",
+      "query": "MATCH (a:Person) RETURN a.*",
+      "feature": "STAR_PROPERTY_LOOKUP",
+      "span": ".*",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": null
+      }
+    },
+    {
+      "id": "unsupported-surrogate-escape",
+      "intent": "unsupported",
+      "query": "RETURN \"a\\uD800b\"",
+      "feature": "INVALID_UNICODE_ESCAPE",
+      "span": "\"a\\uD800b\"",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": null
+      }
+    },
+    {
+      "id": "unsupported-surrogate-pair-escape",
+      "intent": "unsupported",
+      "query": "RETURN \"\\uD83D\\uDE00\"",
+      "feature": "INVALID_UNICODE_ESCAPE",
+      "span": "\"\\uD83D\\uDE00\"",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": null
+      }
+    },
+    {
+      "id": "unsupported-write-after-reading-clause-not-dropped",
+      "intent": "unsupported",
+      "query": "MATCH (a:Person) WHERE a.x = 1 CREATE (b:Person {ID: 2}) RETURN b.ID",
+      "feature": "CREATE_CLAUSE",
+      "span": "CREATE (b:Person {ID: 2})",
+      "oracle": {
+        "outcome": "parsed",
+        "message": "Binder exception: Cannot find property x for a.",
+        "line": 0,
+        "offset": 0,
+        "columns": null
+      }
+    },
+    {
+      "id": "unsupported-first-in-source-order",
+      "intent": "unsupported",
+      "query": "MATCH (a:Person) WHERE a.x = $p RETURN a.ID + 1",
+      "feature": "PARAMETER",
+      "span": "$p",
+      "oracle": {
+        "outcome": "parsed",
+        "message": null,
+        "line": 0,
+        "offset": 0,
+        "columns": null
+      }
+    }
+  ]
+}

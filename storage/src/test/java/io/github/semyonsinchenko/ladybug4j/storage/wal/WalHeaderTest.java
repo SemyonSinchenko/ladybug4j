@@ -14,30 +14,31 @@ class WalHeaderTest {
 
   @Test
   void decodesTheGoldenHeader() {
+    // Header content of enabled/insert-single-tx.wal (native-v49).
     byte[] content = {
-      0x01,
-      0x0a,
-      0x4c,
-      0x5d,
-      0x36,
-      (byte) 0x94,
-      (byte) 0xc6,
-      (byte) 0x8d,
-      (byte) 0xab,
-      0x44,
-      0x18,
-      0x4e,
-      (byte) 0xef,
-      0x1b,
-      0x79,
-      (byte) 0xce,
+      (byte) 0x9f,
+      (byte) 0x93,
+      0x15,
+      0x3e,
+      (byte) 0xa0,
+      0x51,
+      (byte) 0xf9,
+      (byte) 0x9e,
+      0x56,
+      0x47,
+      (byte) 0x9b,
+      (byte) 0xb2,
+      0x10,
+      (byte) 0xd9,
+      0x61,
+      0x11,
       0x01
     };
     WalHeader header = WalHeader.decode(FormatReader.over(content));
     assertTrue(header.checksumsEnabled());
     // The stored int128 renders through the pinned sign-bit-flipped form; the raw bytes are
-    // 010a4c5d3694c68dab44184eef1b79ce.
-    assertEquals("4e791bef-4e18-44ab-8dc6-94365d4c0a01", header.databaseIdString());
+    // 9f93153ea051f99e56479bb210d96111.
+    assertEquals("9161d910-b29b-4756-9ef9-51a03e15939f", header.databaseIdString());
   }
 
   @Test

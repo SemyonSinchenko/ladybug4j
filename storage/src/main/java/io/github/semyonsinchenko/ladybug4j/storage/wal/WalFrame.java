@@ -31,7 +31,7 @@ public record WalFrame(
     return payloadEnd - payloadStart;
   }
 
-  /** The record type for {@link #typeCode}, or empty when v0.21.1 does not define the code. */
+  /** The record type for {@link #typeCode}, or empty when v0.22.1 does not define the code. */
   public Optional<WalRecordType> type() {
     return WalRecordType.ofCode(typeCode);
   }
@@ -45,7 +45,7 @@ public record WalFrame(
    */
   public static final class Cursor {
 
-    /** Why the cursor stopped; each kind is pinned to the v0.21.1 frame grammar. */
+    /** Why the cursor stopped; each kind is pinned to the v0.22.1 frame grammar. */
     public enum StopKind {
       /** The file ends inside the header content or its checksum. */
       TRUNCATED_HEADER,
@@ -59,7 +59,7 @@ public record WalFrame(
       CHECKSUM_MISMATCH,
       /** The frame body is too short to carry a record type. */
       EMPTY_BODY,
-      /** The body's record type is not defined by v0.21.1. */
+      /** The body's record type is not defined by v0.22.1. */
       UNKNOWN_RECORD_TYPE
     }
 
@@ -191,7 +191,7 @@ public record WalFrame(
                 StopKind.UNKNOWN_RECORD_TYPE,
                 nextOffset,
                 sizeBytes - nextOffset,
-                "record type code " + typeCode + " is not defined by v0.21.1");
+                "record type code " + typeCode + " is not defined by v0.22.1");
         return frame;
       }
       nextOffset = end;

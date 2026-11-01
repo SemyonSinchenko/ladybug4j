@@ -108,7 +108,7 @@ public record CatalogEntry(
     }
 
     /** One encoded list-partition key and the child table owning it. */
-    public record ListPartitionKey(String encodedKey, long childTableId) {}
+    public record ListPartitionKey(EncodedKey encodedKey, long childTableId) {}
 
     /** Stable method rendering ({@code HASH}, {@code RANGE}, {@code LIST}, or the raw code). */
     public String methodName() {
@@ -121,8 +121,70 @@ public record CatalogEntry(
     }
   }
 
-  /** The partition-child back reference of a partitioned parent's child table. */
-  public record PartitionChild(long parentTableId, long partitionIndex) {}
+  /**
+   * An encoded LIST partition key: the native key bytes, which need not be UTF-8 (an {@code INT64}
+   * key is its little-endian bytes). Equality compares content.
+   */
+  public record EncodedKey(byte[] bytes) {
+
+    /** The key of the initial unkeyed LIST child and of HASH children. */
+    public static final EncodedKey EMPTY = new EncodedKey(new byte[0]);
+
+    public EncodedKey {
+      bytes = bytes.clone();
+    }
+
+    @Override
+    public byte[] bytes() {
+      return bytes.clone();
+    }
+
+    /** Whether the key has no bytes. */
+    public boolean isEmpty() {
+      return bytes.length == 0;
+    }
+
+    @Override
+    public boolean equals(Object other) {
+      return other instanceof EncodedKey that && java.util.Arrays.equals(bytes, that.bytes);
+    }
+
+    @Override
+    public int hashCode() {
+      return java.util.Arrays.hashCode(bytes);
+    }
+
+    /** Lowercase hex of the key bytes. */
+    @Override
+    public String toString() {
+      return java.util.HexFormat.of().formatHex(bytes);
+    }
+  }
+
+  /**
+   * The partition-child back reference of a partitioned parent's child table, with the child's copy
+   * of its parent's encoded LIST key: empty for HASH children and the initial unkeyed LIST child.
+   */
+  public record PartitionChild(
+      long parentTableId, long partitionIndex, EncodedKey listPartitionKey) {
+
+    public PartitionChild {
+      java.util.Objects.requireNonNull(listPartitionKey, "listPartitionKey");
+    }
+  }
+
+  /**
+   * Stable rendering of a native {@code StorageFormat} code: {@code NONE}, {@code ICEBUG_DISK},
+   * {@code LANCE}, or {@code FORMAT<n>} for a raw code.
+   */
+  public static String storageFormatName(int code) {
+    return switch (code) {
+      case 0 -> "NONE";
+      case 1 -> "ICEBUG_DISK";
+      case 2 -> "LANCE";
+      default -> "FORMAT<" + code + ">";
+    };
+  }
 
   /** Node-table payload. */
   public record NodeTablePayload(

@@ -33,7 +33,7 @@ class StringKernelsTest {
     String alphabet = "abcdefghijklmnopqrstuvwxyz";
     List<String> captured =
         Files.readAllLines(
-            Path.of("../fixtures/native-v47/string-kernels/oracle-prefix-hashes.jsonl"));
+            Path.of("../fixtures/native-v49/string-kernels/oracle-prefix-hashes.jsonl"));
     assertEquals(26, captured.size());
     for (int length = 0; length <= 25; length++) {
       String line = captured.get(length);

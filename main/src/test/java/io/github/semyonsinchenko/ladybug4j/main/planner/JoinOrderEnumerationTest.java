@@ -43,30 +43,33 @@ class JoinOrderEnumerationTest {
           entry(8, 4, "0, 0, 0, 0, 0"),
           entry(9, 68, "0, 0, 0, 0, 14, 342, 424, 195, 0"),
           entry(10, 66, "0, 0, 0, 0, 14, 343, 424, 195, 0"),
-          entry(11, 4, "0, 0, 0, 0, 0"),
+          entry(11, 3, "0, 0, 0, 0, 0"),
           entry(12, 33, "0, 0, 0, 0, 21, 47, 0"),
-          entry(13, 33, "0, 0, 0, 0, 21, 47, 0"),
-          entry(14, 33, "0, 0, 0, 0, 21, 47, 0"),
-          entry(15, 33, "0, 0, 0, 0, 21, 47, 0"),
+          entry(13, 25, "0, 0, 0, 0, 0, 0, 0"),
+          entry(14, 25, "0, 0, 0, 0, 0, 0, 0"),
+          entry(15, 25, "0, 0, 0, 0, 0, 0, 0"),
           entry(16, 32, "0, 0, 0, 0, 21, 47, 0"),
           entry(17, 32, "0, 0, 0, 0, 21, 47, 0"),
-          entry(18, 17, "0, 0, 0, 0, 100, 101, 0"),
-          entry(19, 17, "0, 0, 0, 0, 100, 101, 0"),
+          entry(18, 32, "0, 0, 0, 0, 21, 47, 0"),
+          entry(19, 32, "0, 0, 0, 0, 21, 47, 0"),
           entry(20, 1, "0, 0, 0"),
           entry(21, 4, "0, 0, 0, 0, 0"),
-          entry(22, 68, "0, 0, 0, 0, 35, 529, 522, 213, 0"),
+          entry(22, 122, "0, 0, 0, 0, 7, 151, 151, 23, 0"),
           entry(23, 33, "0, 0, 0, 0, 21, 47, 0"),
-          entry(24, 17, "0, 0, 0, 0, 100, 101, 0"),
-          entry(25, 17, "0, 0, 0, 0, 100, 101, 0"),
-          entry(26, 17, "0, 0, 0, 0, 100, 101, 0"),
-          entry(27, 34, "0, 0, 0, 0, 81, 763, 756, 333, 0"),
-          entry(28, 34, "0, 0, 0, 0, 81, 763, 756, 333, 0"),
+          entry(24, 32, "0, 0, 0, 0, 21, 47, 0"),
+          entry(25, 33, "0, 0, 0, 0, 21, 47, 0"),
+          entry(26, 32, "0, 0, 0, 0, 21, 47, 0"),
+          entry(27, 66, "0, 0, 0, 0, 14, 343, 424, 195, 0"),
+          entry(28, 66, "0, 0, 0, 0, 14, 343, 424, 195, 0"),
           entry(29, 4, "0, 0, 0, 0, 0"),
-          entry(30, 72, "0, 0, 0, 31, 174, 417, 257, 0"));
+          entry(30, 106, "0, 0, 0, 31, 44, 57, 7, 0"));
 
   /**
    * SHA-256 of each query's canonical plan list (explain texts in order, NUL-separated), computed
-   * with the stage-13 enumerator at commit ae12f60.
+   * with the stage-13 enumerator at commit ae12f60. Change 88 recomputed the queries that count a
+   * primary key, q11-q16, q18-q20, and q22-q30: {@code COUNT(n.pk)} counts {@code n._ID}, so the
+   * node scans no key column, and a node left without properties also changes the plan counts. q30
+   * also gains three plans from the rel-endpoint WCOJ connectivity rule.
    */
   private static final Map<Integer, String> STAGE_13_PLAN_LISTS =
       Map.ofEntries(
@@ -80,26 +83,26 @@ class JoinOrderEnumerationTest {
           Map.entry(8, "6ac51ae4d80533ef94cc224613105dd2e76cb4279a8aef5d9fe88f600353f0b8"),
           Map.entry(9, "be8f707f872665f47ea0989f0dedd6a6987de848e15ab816760dc232af7055dd"),
           Map.entry(10, "d102f35766398199754af79325d17b5a47fd313d33c95c171b73c52f86e1c3a0"),
-          Map.entry(11, "6d65832a6685b0e5c5f168788724b4da9ea3243af1126b5df3d44a299c23bfc8"),
-          Map.entry(12, "cd534ebd505761db4b0bb812486b810a81b3d76ca5f068be29292a09d4fd6c8a"),
-          Map.entry(13, "abc4edcfe2f9d417a4774d8e732cbaaf8e503f436b191a668edab3777cd22200"),
-          Map.entry(14, "ab1592a4536311ee3f56daac911f449243f277928604900c075fb54486f875fa"),
-          Map.entry(15, "95e652d64179ff1b7c029fd1efc290081dac89137a9ade79bf374d849ceb51ee"),
-          Map.entry(16, "2ad87ef930792cb5ff44d4c2700c6a00be9db369d971be99a243db397edaeda4"),
+          Map.entry(11, "5bbc1e6c5ac81de00de46468514267ffebfad1bedcd59638c3e8d77668093a3c"),
+          Map.entry(12, "47ee3377f0f7c709e3f856f090ecf58d9ea0dbe365a6ffcb9b23cc395c4a1b6a"),
+          Map.entry(13, "4457b39274d18a25b6239eba2577f8c6aac3a4319dc7c1369c9fe9c1d6e01a21"),
+          Map.entry(14, "cdb4eb1c915a13f8a454507a9c4e1c80feb8601faafc184592bb787962802206"),
+          Map.entry(15, "9be36e15786214573058e463140460dd8fa0d48f4e18d36f80e12e3413682b8e"),
+          Map.entry(16, "bd7ea11718fb6758e7ddfa9262264df4d127657df64da6c9d4737c461c9e14e1"),
           Map.entry(17, "06b0bf4896c175371310cd611e5cb1e2f58617ef31099e01286ea60355434f0b"),
-          Map.entry(18, "fce325c92145208990a173a2fc681d259b0cbf02babe9401a52c0bd0e8cfed25"),
-          Map.entry(19, "8416a9485935c93225b67e4f2ad7aba0821484e0af9f1915a3d402d6e219ada5"),
-          Map.entry(20, "6c76287be7b64e2ab8311782eb9c3c8e3eda12a4c1e8880407eddea0a3965895"),
+          Map.entry(18, "f638442198608c86b1da8ef029ec748260174e54dd8d01d6a1f5cd4ef6fe5e25"),
+          Map.entry(19, "7698b761cf18779b684603a079593a35f1e0e6540fe25db8d5af02e73ea219b9"),
+          Map.entry(20, "0ea887a8119c59c766df919eab1e4b84c190099f6c01c85580f799418ff18585"),
           Map.entry(21, "6a8d9c492060ad85172d201383d384de1e5b83c9907c5064c0ae88ea17bc28e1"),
-          Map.entry(22, "5124a4970ebff087b80096aa6e64b63e20039769205b8085d4ff576b23faa57a"),
-          Map.entry(23, "64fc1874aaa171f19959ee933076a1954b3a43f3a530c563765ac74b68968b74"),
-          Map.entry(24, "2d451176e334c64ef327317a3a85fd2f0a85b2c0544daa103ad5b404fb4006fb"),
-          Map.entry(25, "e4b2bb8c58d3e92ddd9a8ef06ee1ee420907d175410aaf1f8ab2a931ded58e33"),
-          Map.entry(26, "8b657c13e2d8fc753dad36110671b84ca38a9f845694c597c2cbf7b2e6b8d845"),
-          Map.entry(27, "53d734fc7cd078494e5a060e13fb9f428738e652790b62f5d5280984d42dc22b"),
-          Map.entry(28, "1e6ad4b45c815de8b1f16792a7660ca957d2fa22f792d37b703050938c0ae1e2"),
-          Map.entry(29, "bff922860ea36992e5cc2b8002f0dca028a8dfd66a20249b015f5908c640027d"),
-          Map.entry(30, "d9c1a851bfd2ff1ec3bd07aa9c94ccf4a49273897d9dd069f0e6e87d8d4723f7"));
+          Map.entry(22, "7b1fa775ef9237f35f6e539c07af15dc19e244a318992c826109e9f50278cd1f"),
+          Map.entry(23, "3522cadc6d7759d880eb62f1201eab5a4f709c3a7c714b45d81147d9479fc8ba"),
+          Map.entry(24, "ea890c5296bb17208c26a2696d99cb7c644b3a1a6f2a660bd660aaeb48dcd990"),
+          Map.entry(25, "209d32326852616f4975c5862bdbc4b68d63870ee5f3d1be81d59a3c3b15169a"),
+          Map.entry(26, "eed5de860f94a9599e3a6caf4f91c5958751b023aaed4fcbf0fca8b3e61c07fc"),
+          Map.entry(27, "5efdac6f11309cb46a44e57486dd38bc8ed2f0efff273192b509acb47b32e74d"),
+          Map.entry(28, "de7db0b4f6685c67c0d48af62c6fc1dcd92fb3af2b344e061516b2e58af03ed2"),
+          Map.entry(29, "c0c71d596ec014d2bb2d1c72d813ef8ec9694c932f177002420f13f465dd6324"),
+          Map.entry(30, "4ba7ec284ccebe5e649dce8aae5bf38dcfa1ed2b41267d043e11da09e8105ae8"));
 
   private static final BoundStatementResult EMPTY = new BoundStatementResult(List.of());
 

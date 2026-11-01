@@ -10,12 +10,12 @@ import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
 
 /**
- * The version-47 codec set required by benchmark fixtures: uncompressed, constant, integer
+ * The version-49 codec set required by benchmark fixtures: uncompressed, constant, integer
  * bit-packing, and boolean bit-packing. Everything else fails deterministically with the segment's
  * source location before any page is read.
  *
  * <p>Wire facts verified against the pinned source and fixtures (see {@code
- * fixtures/native-v47/provenance/node-columns-wire-facts.md}): integer bit-packing stores 32-value
+ * fixtures/native-v49/provenance/node-columns-wire-facts.md}): integer bit-packing stores 32-value
  * chunks whose values are packed LSB-first over little-endian 32-bit fields (8-bit fields for
  * 1-byte physical types); the frame of reference (offset, bit width, and sign handling) is derived
  * from the segment statistics exactly like native {@code IntegerBitpacking::getPackingInfo};
@@ -433,7 +433,7 @@ public final class Codecs {
 
     private long checkedFirstBit(MemorySegment page, int offsetInPage, int count) {
       if (bitWidth == 0) {
-        // Native v0.21.1 chooses CONSTANT whenever every value of a chunk is byte-identical
+        // Native v0.22.1 chooses CONSTANT whenever every value of a chunk is byte-identical
         // (compression.cpp, ConstantCompression::analyze), so it never writes a zero-width
         // bit-packed body; one is a corrupt declaration and fails here.
         throw new FormatException(sourceLocation + ": zero-width bit-packed segment has no pages");

@@ -503,8 +503,8 @@ val pythonTest = tasks.register("pythonTest") {
     inputs.dir(pythonDir.dir("src")).withPropertyName("sources")
     inputs.dir(pythonDir.dir("tests")).withPropertyName("tests")
     inputs.file(pythonDir.file("pyproject.toml"))
-    inputs.dir(layout.projectDirectory.dir("fixtures/native-v47/optimizer")).withPropertyName("optimizerFixtures")
-    inputs.dir(layout.projectDirectory.dir("fixtures/native-v47/csr-scan")).withPropertyName("csrFixtures")
+    inputs.dir(layout.projectDirectory.dir("fixtures/native-v49/optimizer")).withPropertyName("optimizerFixtures")
+    inputs.dir(layout.projectDirectory.dir("fixtures/native-v49/csr-scan")).withPropertyName("csrFixtures")
     val report = pythonBuildDir.map { it.file("pytest-report.xml") }
     outputs.file(report)
     outputs.cacheIf { false }

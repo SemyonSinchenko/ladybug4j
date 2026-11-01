@@ -86,7 +86,7 @@ public final class NodeGroup {
           tableName + " node group " + metadata.groupIndex() + " carries no checkpointed data");
     }
     List<ChunkedNodeGroup> chunkedGroups = new ArrayList<>();
-    // A checkpointed REGULAR node group serializes exactly one chunked-group body in v0.21.1.
+    // A checkpointed REGULAR node group serializes exactly one chunked-group body in v0.22.1.
     List<StorageMetadata.ChunkedGroupBody> bodies = List.of(metadata.checkpointed().body());
     ChunkedNodeGroup previous = null;
     for (int i = 0; i < bodies.size(); i++) {

@@ -46,7 +46,7 @@ class FormatCorruptionFuzzTest {
       try {
         FormatInspector.Report report = FormatInspector.inspect(candidate);
         successes++;
-        assertTrue(report.storageVersion() == 47);
+        assertTrue(report.storageVersion() == 49);
       } catch (UnsupportedFormatException failure) {
         rejections++;
         unsupported++;

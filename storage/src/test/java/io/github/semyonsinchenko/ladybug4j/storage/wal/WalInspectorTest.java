@@ -51,7 +51,7 @@ class WalInspectorTest {
     assertTrue(report.header().checksumsEnabled());
     assertEquals(3, report.records().size());
     assertEquals(wal.length, report.lastCommitEndOffset());
-    assertEquals(wal.length, report.trustedEndOffset());
+    assertEquals(wal.length, report.replayBoundaryOffset());
     assertEquals(-1, report.firstAffectedOffset());
     assertEquals(WalInspector.PayloadSupport.DECODED, report.records().get(1).support());
     var insertion = (WalRecord.TableInsertion) report.records().get(1).record();
@@ -100,7 +100,7 @@ class WalInspectorTest {
     assertEquals(lastCommitEnd, report.lastCommitEndOffset());
     assertEquals(lastCommitEnd, report.firstAffectedOffset());
     assertEquals(wal.length - lastCommitEnd, report.availableExtent());
-    assertEquals(lastCommitEnd, report.trustedEndOffset());
+    assertEquals(lastCommitEnd, report.replayBoundaryOffset());
   }
 
   @Test
@@ -140,7 +140,7 @@ class WalInspectorTest {
     assertEquals(tornFrameStart, report.firstAffectedOffset());
     assertEquals(truncated.length - tornFrameStart, report.availableExtent());
     assertEquals(lastCommitEnd, report.lastCommitEndOffset());
-    assertEquals(lastCommitEnd, report.trustedEndOffset());
+    assertEquals(lastCommitEnd, report.replayBoundaryOffset());
   }
 
   @Test
@@ -149,7 +149,8 @@ class WalInspectorTest {
         WalTestWALs.enabled(WalTestWALs.testDatabaseId())
             .emptyRecord(WalRecordType.COMMIT_RECORD.code())
             .bytes();
-    byte[] truncated = java.util.Arrays.copyOf(wal, 38);
+    // The commit frame occupies [25, 50); 46 cuts into its checksum word.
+    byte[] truncated = java.util.Arrays.copyOf(wal, 46);
     WalInspector.Report report = WalInspector.inspect(write(truncated));
     assertEquals(WalInspector.SuffixClass.TORN, report.suffix());
     assertEquals(25, report.firstAffectedOffset());
@@ -164,7 +165,7 @@ class WalInspectorTest {
             .emptyRecord(WalRecordType.COMMIT_RECORD.code())
             .bytes();
     byte[] corrupted = wal.clone();
-    corrupted[35] ^= 0x01;
+    corrupted[45] ^= 0x01; // one stored-checksum byte of the first frame
     WalInspector.Report report = WalInspector.inspect(write(corrupted));
     assertEquals(WalInspector.SuffixClass.CORRUPT, report.suffix());
     assertEquals(25, report.firstAffectedOffset());
@@ -217,29 +218,42 @@ class WalInspectorTest {
   }
 
   @Test
-  void fixedAndTransactionPayloadsRejectTrailingLaterFormatBytes() throws IOException {
+  void bytesAfterAFixedBodyAreReadAsTheOwnerCatalogTrailer() throws IOException {
+    // One stray byte after a fixed body cannot hold the trailer's u64 length.
     for (int typeCode :
         new int[] {
-          WalRecordType.BEGIN_TRANSACTION_RECORD.code(),
-          WalRecordType.COMMIT_RECORD.code(),
-          WalRecordType.CHECKPOINT_RECORD.code()
+          WalRecordType.BEGIN_TRANSACTION_RECORD.code(), WalRecordType.COMMIT_RECORD.code()
         }) {
       byte[] wal =
           WalTestWALs.enabled(WalTestWALs.testDatabaseId())
-              .record(typeCode, new byte[] {0x55})
+              .rawRecord(typeCode, new byte[] {0x55})
               .bytes();
       WalInspector.Report report = WalInspector.inspect(write(wal));
       assertEquals(WalInspector.SuffixClass.CORRUPT, report.suffix());
-      assertTrue(report.diagnostics().get(0).contains("trailing payload"));
+      assertEquals(25, report.firstAffectedOffset());
+      assertTrue(report.diagnostics().get(0).startsWith("OWNER_TRAILER_OVERFLOW"));
     }
-
+    // COPY_TABLE: u64 tableID, then a single byte where the trailer should start.
     byte[] copy =
         WalTestWALs.enabled(WalTestWALs.testDatabaseId())
-            .record(WalRecordType.COPY_TABLE_RECORD.code(), new byte[9])
+            .rawRecord(WalRecordType.COPY_TABLE_RECORD.code(), new byte[9])
             .bytes();
     WalInspector.Report report = WalInspector.inspect(write(copy));
     assertEquals(WalInspector.SuffixClass.CORRUPT, report.suffix());
-    assertTrue(report.diagnostics().get(0).contains("trailing payload"));
+    assertTrue(report.diagnostics().get(0).startsWith("OWNER_TRAILER_OVERFLOW"));
+  }
+
+  @Test
+  void aFixedBodyThatEndsEarlyIsMalformed() throws IOException {
+    // Every field a v0.22.1 writer emits is mandatory: a CHECKPOINT with four bytes cannot carry
+    // its u64 bundle format version.
+    byte[] wal =
+        WalTestWALs.enabled(WalTestWALs.testDatabaseId())
+            .rawRecord(WalRecordType.CHECKPOINT_RECORD.code(), new byte[4])
+            .bytes();
+    WalInspector.Report report = WalInspector.inspect(write(wal));
+    assertEquals(WalInspector.SuffixClass.CORRUPT, report.suffix());
+    assertTrue(report.diagnostics().get(0).startsWith("MALFORMED_PAYLOAD"));
   }
 
   @Test
@@ -249,30 +263,19 @@ class WalInspectorTest {
             .emptyRecord(WalRecordType.BEGIN_TRANSACTION_RECORD.code())
             .insertPersonStringInt64("Eve", 29)
             .emptyRecord(WalRecordType.COMMIT_RECORD.code())
-            .emptyRecord(WalRecordType.CHECKPOINT_RECORD.code())
+            .checkpoint(2)
             .bytes();
     WalInspector.Report report = WalInspector.inspect(write(wal));
     assertEquals(WalInspector.SuffixClass.CLEAN, report.suffix());
     assertEquals(WalInspector.CheckpointStatus.FINAL, report.checkpoint());
-    // The checkpoint marker is the final record; the trusted range ends at its end offset.
-    assertEquals(wal.length, report.trustedEndOffset());
-    assertEquals(wal.length - 17, report.lastCommitEndOffset());
-  }
-
-  @Test
-  void aNonFinalCheckpointMarkerIsCorrupt() throws IOException {
-    byte[] wal =
-        WalTestWALs.enabled(WalTestWALs.testDatabaseId())
-            .emptyRecord(WalRecordType.BEGIN_TRANSACTION_RECORD.code())
-            .emptyRecord(WalRecordType.CHECKPOINT_RECORD.code())
-            .emptyRecord(WalRecordType.COMMIT_RECORD.code())
-            .bytes();
-    WalInspector.Report report = WalInspector.inspect(write(wal));
-    assertEquals(WalInspector.SuffixClass.CORRUPT, report.suffix());
-    assertEquals(WalInspector.CheckpointStatus.NON_FINAL, report.checkpoint());
-    // The misplaced marker itself is the affected object.
-    assertEquals(42, report.firstAffectedOffset());
-    assertTrue(report.diagnostics().get(0).startsWith("CHECKPOINT_NOT_FINAL"));
+    // The 33-byte checkpoint frame is the final record; the replay boundary is its end.
+    long checkpointStart = wal.length - 33;
+    assertEquals(java.util.List.of(checkpointStart), report.checkpointOffsets());
+    assertEquals(wal.length, report.lastCheckpointEndOffset());
+    assertEquals(wal.length, report.replayBoundaryOffset());
+    assertEquals(checkpointStart, report.lastCommitEndOffset());
+    var checkpoint = (WalRecord.Checkpoint) report.records().get(3).record();
+    assertEquals(2, checkpoint.bundleFormatVersion());
   }
 
   @Test
@@ -288,9 +291,9 @@ class WalInspectorTest {
     assertTrue(report.hasHeader());
     assertFalse(report.header().checksumsEnabled());
     assertEquals(3, report.records().size());
-    // Without checksum words the first frame occupies [17, 26).
+    // Without checksum words the first frame (type byte + empty-name trailer) occupies [17, 34).
     assertEquals(17, report.records().get(0).frame().startOffset());
-    assertEquals(26, report.records().get(0).frame().endOffset());
+    assertEquals(34, report.records().get(0).frame().endOffset());
     assertFalse(report.records().get(0).frame().checksummed());
     assertEquals(wal.length, report.lastCommitEndOffset());
   }
@@ -332,7 +335,7 @@ class WalInspectorTest {
   }
 
   @Test
-  void theReplayPlanMirrorsTheTrustedRange() throws IOException {
+  void theReplayPlanMirrorsTheReplayRange() throws IOException {
     byte[] wal =
         WalTestWALs.enabled(WalTestWALs.testDatabaseId())
             .emptyRecord(WalRecordType.BEGIN_TRANSACTION_RECORD.code())
@@ -341,7 +344,7 @@ class WalInspectorTest {
             .bytes();
     WalInspector.Report report = WalInspector.inspect(write(wal));
     WalReplayPlan plan = WalReplayPlan.of(report);
-    assertEquals(report.trustedEndOffset(), plan.trustedEndOffset());
+    assertEquals(report.replayBoundaryOffset(), plan.replayBoundaryOffset());
     assertEquals(report.lastCommitEndOffset(), plan.lastCommitEndOffset());
     assertFalse(plan.endsInCheckpoint());
     assertEquals(3, plan.validatedRecordCount());

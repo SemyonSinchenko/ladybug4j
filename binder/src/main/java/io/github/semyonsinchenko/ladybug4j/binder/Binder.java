@@ -8,7 +8,7 @@ import java.util.Objects;
 
 /**
  * The binder entry point: turns one parsed {@code QUERY} statement into an immutable, fully typed,
- * catalog-resolved {@link BoundStatement} with Ladybug {@code v0.21.1} scoping, unique names,
+ * catalog-resolved {@link BoundStatement} with Ladybug {@code v0.22.1} scoping, unique names,
  * function resolution, and error text.
  *
  * <p>Binding reads the catalog snapshot and function registry and never mutates them or the parsed

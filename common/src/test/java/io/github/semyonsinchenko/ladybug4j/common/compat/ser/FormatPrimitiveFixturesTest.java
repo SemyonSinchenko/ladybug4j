@@ -9,8 +9,8 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 /**
- * Compares every version-47 primitive codec against the golden fixture bytes under {@code
- * fixtures/native-v47/primitives}: the decoded value must equal the recorded expectation and the
+ * Compares every version-49 primitive codec against the golden fixture bytes under {@code
+ * fixtures/native-v49/primitives}: the decoded value must equal the recorded expectation and the
  * re-encoded bytes must be byte-identical to the fixture.
  */
 class FormatPrimitiveFixturesTest {
@@ -223,7 +223,7 @@ class FormatPrimitiveFixturesTest {
         "low-high-bit",
         new FormatWriter().writeInt128(new Int128(Long.MIN_VALUE, Long.MIN_VALUE)),
         r -> assertEquals(new Int128(Long.MIN_VALUE, Long.MIN_VALUE), r.readInt128()));
-    Int128 dbId = new Int128(0x8dc694365d4c0a01L, 0xce791bef4e1844abL);
+    Int128 dbId = new Int128(0x9ef951a03e15939fL, 0x1161d910b29b4756L);
     roundTrip(
         "int128",
         "database-id",
@@ -234,7 +234,7 @@ class FormatPrimitiveFixturesTest {
         "uuid",
         "database-id",
         new FormatWriter().writeInt128(dbId),
-        r -> assertEquals("4e791bef-4e18-44ab-8dc6-94365d4c0a01", r.readUuid().toStandardString()));
+        r -> assertEquals("9161d910-b29b-4756-9ef9-51a03e15939f", r.readUuid().toStandardString()));
     roundTrip(
         "uuid",
         "zero",

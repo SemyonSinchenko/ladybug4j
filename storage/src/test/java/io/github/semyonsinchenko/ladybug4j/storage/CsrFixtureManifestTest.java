@@ -130,16 +130,16 @@ class CsrFixtureManifestTest {
     Map<String, Object> manifest = (Map<String, Object>) CsrFixtures.manifest();
     assertEquals("ladybug4j.csr-scan-fixture-manifest/1", manifest.get("schema"));
     Map<String, Object> target = (Map<String, Object>) manifest.get("target");
-    assertEquals("v0.21.1", target.get("tag"));
+    assertEquals("v0.22.1", target.get("tag"));
     assertEquals("linux-x86_64", target.get("platform"));
-    assertEquals(47, ((Number) target.get("storageVersion")).intValue());
+    assertEquals(49, ((Number) target.get("storageVersion")).intValue());
     Map<String, Object> oracle = (Map<String, Object>) manifest.get("oracle");
     assertEquals(
-        "https://github.com/LadybugDB/ladybug/releases/download/v0.21.1/"
+        "https://github.com/LadybugDB/ladybug/releases/download/v0.22.1/"
             + "lbug_cli-linux-x86_64.tar.gz",
         oracle.get("assetUrl"));
     assertEquals(
-        "4c33bfaba2c0f835bdfb3fd518585c9515d9e1ab53d942452c1e2e71945dacac",
+        "554b279fd8dbab84451761beff803590235436d424bfdc54c216e27005195050",
         oracle.get("assetSha256"));
     assertEquals("linux-x86_64", oracle.get("platform"));
 

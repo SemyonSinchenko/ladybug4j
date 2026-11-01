@@ -23,7 +23,10 @@ import java.util.List;
  *
  * <p>Native enumeration codes (table type, rel direction, catalog entry type) are carried raw: the
  * pinned native deserializer never validates them, so neither does W0. Catalog, index, and
- * alter-table bodies stay opaque.
+ * alter-table bodies stay opaque. Every decoded body is followed by the owner-catalog trailer,
+ * checked exactly as {@code WALRecord::deserialize} checks it; every field a {@code v0.22.1} writer
+ * emits is mandatory, so a body that ends early is malformed rather than read with native's
+ * pre-0.22 defaults.
  */
 final class WalPayloadDecoder {
 
@@ -55,86 +58,233 @@ final class WalPayloadDecoder {
 
   private WalPayloadDecoder() {}
 
-  /** Decodes one validated frame without copying its complete payload. */
-  static WalRecord decode(WalFrame frame, WalInput input, boolean decodePrimitiveValues) {
-    PayloadReader reader =
-        new InputPayloadReader(input, frame.payloadStart() + 1, frame.payloadEnd());
-    return decode(frame, reader, decodePrimitiveValues);
+  /** One decoded record and the owner-catalog trailer that follows its body. */
+  record Decoded(WalRecord record, WalInspector.OwnerCatalogTrailer trailer) {}
+
+  /**
+   * A record that native {@code v0.22.1} refuses ({@code WALRecord::deserialize} trailer checks) or
+   * that W0 cannot scope (an attached-catalog record with an opaque body), with its stable code.
+   */
+  static final class RecordFault extends FormatException {
+
+    /** The stable diagnostic codes; {@link #unsupported} separates valid out-of-scope content. */
+    enum Kind {
+      OWNER_TRAILER_OVERFLOW(false),
+      OWNER_TRAILER_NUL_BYTE(false),
+      OWNER_TRAILER_TRAILING_BYTES(false),
+      UNSUPPORTED_ATTACHED_CATALOG(true);
+
+      private final boolean unsupported;
+
+      Kind(boolean unsupported) {
+        this.unsupported = unsupported;
+      }
+
+      /** Whether the record is valid native content outside W0 rather than a corrupt record. */
+      boolean unsupported() {
+        return unsupported;
+      }
+    }
+
+    private final Kind kind;
+
+    RecordFault(Kind kind, String message) {
+      super(message);
+      this.kind = kind;
+    }
+
+    Kind kind() {
+      return kind;
+    }
   }
 
-  private static WalRecord decode(
-      WalFrame frame, PayloadReader reader, boolean decodePrimitiveValues) {
-    WalRecordType type = frame.type().orElseThrow();
-    WalRecord record =
-        switch (type) {
-          case BEGIN_TRANSACTION_RECORD -> new WalRecord.BeginTransaction(frame);
-          case COMMIT_RECORD -> new WalRecord.Commit(frame);
-          case CHECKPOINT_RECORD -> new WalRecord.Checkpoint(frame);
-          case COPY_TABLE_RECORD -> new WalRecord.CopyTable(frame, reader.readU64());
-          case CREATE_CATALOG_ENTRY_RECORD ->
-              new WalRecord.CreateCatalogEntry(frame, reader.offset(), frame.payloadEnd());
-          case CREATE_INDEX_RECORD ->
-              new WalRecord.CreateIndex(frame, reader.offset(), frame.payloadEnd());
-          case DROP_CATALOG_ENTRY_RECORD ->
-              new WalRecord.DropCatalogEntry(frame, reader.readU64(), reader.readU8());
-          case ALTER_TABLE_ENTRY_RECORD ->
-              new WalRecord.AlterTableEntry(frame, reader.offset(), frame.payloadEnd());
-          case UPDATE_SEQUENCE_RECORD ->
-              new WalRecord.UpdateSequence(frame, reader.readU64(), reader.readU64());
-          case TABLE_INSERTION_RECORD -> decodeTableInsertion(frame, reader, decodePrimitiveValues);
-          case NODE_DELETION_RECORD ->
-              new WalRecord.NodeDeletion(
-                  frame,
-                  reader.readU64(),
-                  reader.readU64(),
-                  decodeVector(reader, decodePrimitiveValues));
-          case NODE_UPDATE_RECORD ->
-              new WalRecord.NodeUpdate(
-                  frame,
-                  reader.readU64(),
-                  (int) reader.readU32(),
-                  reader.readU64(),
-                  decodeVector(reader, decodePrimitiveValues));
-          case REL_DELETION_RECORD ->
-              new WalRecord.RelDeletion(
-                  frame,
-                  reader.readU64(),
-                  decodeVector(reader, decodePrimitiveValues),
-                  decodeVector(reader, decodePrimitiveValues),
-                  decodeVector(reader, decodePrimitiveValues));
-          case REL_DETACH_DELETE_RECORD ->
-              new WalRecord.RelDetachDelete(
-                  frame,
-                  reader.readU64(),
-                  reader.readU8(),
-                  decodeVector(reader, decodePrimitiveValues));
-          case REL_UPDATE_RECORD ->
-              new WalRecord.RelUpdate(
-                  frame,
-                  reader.readU64(),
-                  (int) reader.readU32(),
-                  decodeVector(reader, decodePrimitiveValues),
-                  decodeVector(reader, decodePrimitiveValues),
-                  decodeVector(reader, decodePrimitiveValues),
-                  decodeVector(reader, decodePrimitiveValues));
-          case LOAD_EXTENSION_RECORD ->
-              new WalRecord.LoadExtension(frame, reader.readString(MAX_STRING_BYTES));
-        };
-    if (!hasWholeOpaqueBody(record) && reader.remaining() != 0) {
-      throw new FormatException(
-          "record "
-              + type
-              + " has "
-              + reader.remaining()
-              + " trailing payload byte(s) outside the v0.21.1 grammar");
+  /** Decodes one validated frame and its owner-catalog trailer without copying the payload. */
+  static Decoded decode(WalFrame frame, WalInput input, boolean decodePrimitiveValues) {
+    InputPayloadReader reader =
+        new InputPayloadReader(input, frame.payloadStart() + 1, frame.payloadEnd());
+    WalRecord record = decodeBody(frame, input, reader, decodePrimitiveValues);
+    if (hasWholeOpaqueBody(record)) {
+      return new Decoded(
+          record, WalInspector.OwnerCatalogTrailer.mainCatalog(opaqueBodyEnd(frame)));
     }
-    return record;
+    return new Decoded(record, readOwnerTrailer(frame, reader));
+  }
+
+  private static WalRecord decodeBody(
+      WalFrame frame, WalInput input, PayloadReader reader, boolean decodePrimitiveValues) {
+    WalRecordType type = frame.type().orElseThrow();
+    long bodyStart = frame.payloadStart() + 1;
+    return switch (type) {
+      case BEGIN_TRANSACTION_RECORD -> new WalRecord.BeginTransaction(frame);
+      case COMMIT_RECORD -> new WalRecord.Commit(frame);
+      case CHECKPOINT_RECORD -> new WalRecord.Checkpoint(frame, reader.readU64());
+      case COPY_TABLE_RECORD -> new WalRecord.CopyTable(frame, reader.readU64());
+      case CREATE_CATALOG_ENTRY_RECORD ->
+          new WalRecord.CreateCatalogEntry(
+              frame, bodyStart, requireMainCatalogOpaqueTrailer(frame, input));
+      case CREATE_INDEX_RECORD ->
+          new WalRecord.CreateIndex(
+              frame, bodyStart, requireMainCatalogOpaqueTrailer(frame, input));
+      case DROP_CATALOG_ENTRY_RECORD ->
+          new WalRecord.DropCatalogEntry(frame, reader.readU64(), reader.readU8());
+      case ALTER_TABLE_ENTRY_RECORD ->
+          new WalRecord.AlterTableEntry(
+              frame, bodyStart, requireMainCatalogOpaqueTrailer(frame, input));
+      case UPDATE_SEQUENCE_RECORD ->
+          new WalRecord.UpdateSequence(frame, reader.readU64(), reader.readU64());
+      case UPDATE_SEQUENCE_NAMED_RECORD ->
+          new WalRecord.UpdateSequenceNamed(
+              frame, reader.readU64(), reader.readU64(), reader.readString(MAX_STRING_BYTES));
+      case TABLE_INSERTION_RECORD -> decodeTableInsertion(frame, reader, decodePrimitiveValues);
+      case NODE_DELETION_RECORD ->
+          new WalRecord.NodeDeletion(
+              frame,
+              reader.readU64(),
+              reader.readU64(),
+              decodeVector(reader, decodePrimitiveValues));
+      case NODE_UPDATE_RECORD ->
+          new WalRecord.NodeUpdate(
+              frame,
+              reader.readU64(),
+              (int) reader.readU32(),
+              reader.readU64(),
+              decodeVector(reader, decodePrimitiveValues));
+      case REL_DELETION_RECORD ->
+          new WalRecord.RelDeletion(
+              frame,
+              reader.readU64(),
+              decodeVector(reader, decodePrimitiveValues),
+              decodeVector(reader, decodePrimitiveValues),
+              decodeVector(reader, decodePrimitiveValues));
+      case REL_DETACH_DELETE_RECORD ->
+          new WalRecord.RelDetachDelete(
+              frame,
+              reader.readU64(),
+              reader.readU8(),
+              decodeVector(reader, decodePrimitiveValues));
+      case REL_UPDATE_RECORD ->
+          new WalRecord.RelUpdate(
+              frame,
+              reader.readU64(),
+              (int) reader.readU32(),
+              decodeVector(reader, decodePrimitiveValues),
+              decodeVector(reader, decodePrimitiveValues),
+              decodeVector(reader, decodePrimitiveValues),
+              decodeVector(reader, decodePrimitiveValues));
+      case LOAD_EXTENSION_RECORD ->
+          new WalRecord.LoadExtension(frame, reader.readString(MAX_STRING_BYTES));
+    };
   }
 
   private static boolean hasWholeOpaqueBody(WalRecord record) {
     return record instanceof WalRecord.CreateCatalogEntry
         || record instanceof WalRecord.CreateIndex
         || record instanceof WalRecord.AlterTableEntry;
+  }
+
+  private static long opaqueBodyEnd(WalFrame frame) {
+    return frame.payloadEnd() - WalInspector.OwnerCatalogTrailer.LENGTH_BYTES;
+  }
+
+  /**
+   * Returns where an opaque body ends. W0 cannot walk the body, so the frame's last eight bytes
+   * decide (design Decision 6): all zero is the main catalog's empty-name trailer, because a
+   * non-empty name cannot end in eight zero bytes when native rejects NUL in names. Any other
+   * ending belongs to an attached catalog, which is outside W0.
+   */
+  private static long requireMainCatalogOpaqueTrailer(WalFrame frame, WalInput input) {
+    WalRecordType type = frame.type().orElseThrow();
+    if (frame.payloadLength() < 1 + WalInspector.OwnerCatalogTrailer.LENGTH_BYTES) {
+      throw new FormatException(
+          "record "
+              + type
+              + " payload of "
+              + frame.payloadLength()
+              + " byte(s) cannot hold a body and the owner-catalog trailer");
+    }
+    long bodyEnd = opaqueBodyEnd(frame);
+    byte[] trailer = input.read(bodyEnd, WalInspector.OwnerCatalogTrailer.LENGTH_BYTES);
+    for (byte b : trailer) {
+      if (b != 0) {
+        throw new RecordFault(
+            RecordFault.Kind.UNSUPPORTED_ATTACHED_CATALOG,
+            "record "
+                + type
+                + " at offset "
+                + frame.startOffset()
+                + " does not end in the main catalog's empty owner-catalog trailer; its opaque"
+                + " body belongs to an attached catalog, which "
+                + CapabilityLevel.W0.publishedName()
+                + " does not inspect");
+      }
+    }
+    return bodyEnd;
+  }
+
+  /** Reads the trailer after a decoded body exactly as {@code WALRecord::deserialize} checks it. */
+  private static WalInspector.OwnerCatalogTrailer readOwnerTrailer(
+      WalFrame frame, InputPayloadReader reader) {
+    long bodyEnd = reader.offset();
+    long remaining = reader.remaining();
+    if (remaining == 0) {
+      return WalInspector.OwnerCatalogTrailer.absent(bodyEnd);
+    }
+    if (remaining < WalInspector.OwnerCatalogTrailer.LENGTH_BYTES) {
+      throw trailerOverflow(frame, remaining, -1);
+    }
+    long declared = reader.readU64();
+    if (Long.compareUnsigned(declared, reader.remaining()) > 0) {
+      throw trailerOverflow(frame, remaining, declared);
+    }
+    if (declared == 0) {
+      requireNoTrailingBytes(frame, reader);
+      return WalInspector.OwnerCatalogTrailer.mainCatalog(bodyEnd);
+    }
+    if (declared > MAX_STRING_BYTES) {
+      throw new FormatException(
+          "owner catalog name of "
+              + declared
+              + " bytes in the record at offset "
+              + frame.startOffset()
+              + " exceeds the inspection cap");
+    }
+    byte[] name = new byte[(int) declared];
+    reader.readBytes(name);
+    for (byte b : name) {
+      if (b == 0) {
+        throw new RecordFault(
+            RecordFault.Kind.OWNER_TRAILER_NUL_BYTE,
+            "owner catalog name of the record at offset "
+                + frame.startOffset()
+                + " contains a zero byte");
+      }
+    }
+    requireNoTrailingBytes(frame, reader);
+    return new WalInspector.OwnerCatalogTrailer(bodyEnd, true, utf8(name, "owner catalog name"));
+  }
+
+  private static RecordFault trailerOverflow(WalFrame frame, long remaining, long declared) {
+    return new RecordFault(
+        RecordFault.Kind.OWNER_TRAILER_OVERFLOW,
+        "owner catalog trailer of the record at offset "
+            + frame.startOffset()
+            + (declared < 0 && remaining < WalInspector.OwnerCatalogTrailer.LENGTH_BYTES
+                ? " has only " + remaining + " byte(s) for its 8-byte length"
+                : " declares a "
+                    + Long.toUnsignedString(declared)
+                    + "-byte name beyond the "
+                    + (remaining - WalInspector.OwnerCatalogTrailer.LENGTH_BYTES)
+                    + " byte(s) left in the frame"));
+  }
+
+  private static void requireNoTrailingBytes(WalFrame frame, InputPayloadReader reader) {
+    if (reader.remaining() != 0) {
+      throw new RecordFault(
+          RecordFault.Kind.OWNER_TRAILER_TRAILING_BYTES,
+          reader.remaining()
+              + " byte(s) follow the owner catalog name of the record at offset "
+              + frame.startOffset());
+    }
   }
 
   private static WalRecord.TableInsertion decodeTableInsertion(
@@ -246,7 +396,7 @@ final class WalPayloadDecoder {
     }
     PhysicalTypeId physical = LogicalTypeUtils.physicalOrNull(physicalCode);
     if (physical == null) {
-      throw new FormatException("physical type " + physicalCode + " has no v0.21.1 value grammar");
+      throw new FormatException("physical type " + physicalCode + " has no v0.22.1 value grammar");
     }
     switch (physical) {
       case BOOL,
@@ -288,7 +438,7 @@ final class WalPayloadDecoder {
       }
       case ALP_EXCEPTION_FLOAT, ALP_EXCEPTION_DOUBLE, POINTER ->
           throw new FormatException(
-              "physical type " + physicalCode + " has no v0.21.1 value grammar");
+              "physical type " + physicalCode + " has no v0.22.1 value grammar");
     }
   }
 
@@ -315,7 +465,7 @@ final class WalPayloadDecoder {
     SerializedLogicalType logicalType =
         new SerializedLogicalType(logicalCode, physicalCode, categoryCode);
     if (!SerializedLogicalType.isKnownLogicalCode(logicalCode)) {
-      throw new FormatException("logical type " + logicalCode + " is not defined by v0.21.1");
+      throw new FormatException("logical type " + logicalCode + " is not defined by v0.22.1");
     }
     if (categoryCode == SerializedLogicalType.CATEGORY_UDT) {
       reader.skipString(MAX_STRING_BYTES);
@@ -326,7 +476,7 @@ final class WalPayloadDecoder {
     }
     PhysicalTypeId physical = LogicalTypeUtils.physicalOrNull(physicalCode);
     if (physical == null) {
-      throw new FormatException("physical type " + physicalCode + " is not defined by v0.21.1");
+      throw new FormatException("physical type " + physicalCode + " is not defined by v0.22.1");
     }
     switch (physical) {
       case LIST -> decodeLogicalType(reader, depth + 1);
@@ -411,6 +561,19 @@ final class WalPayloadDecoder {
           POINTER ->
           throw noValueDecoding(valueType);
     };
+  }
+
+  private static String utf8(byte[] bytes, String what) {
+    try {
+      return StandardCharsets.UTF_8
+          .newDecoder()
+          .onMalformedInput(CodingErrorAction.REPORT)
+          .onUnmappableCharacter(CodingErrorAction.REPORT)
+          .decode(ByteBuffer.wrap(bytes))
+          .toString();
+    } catch (CharacterCodingException e) {
+      throw new FormatException(what + " is not well-formed UTF-8", e);
+    }
   }
 
   private static FormatException noValueDecoding(SerializedLogicalType valueType) {
@@ -672,18 +835,22 @@ final class WalPayloadDecoder {
     public String readString(int maxBytes) {
       long length = readBoundedLength(maxBytes, "string");
       byte[] bytes = new byte[(int) length];
-      input.read(position, bytes, 0, bytes.length);
-      position += length;
-      try {
-        return StandardCharsets.UTF_8
-            .newDecoder()
-            .onMalformedInput(CodingErrorAction.REPORT)
-            .onUnmappableCharacter(CodingErrorAction.REPORT)
-            .decode(ByteBuffer.wrap(bytes))
-            .toString();
-      } catch (CharacterCodingException e) {
-        throw new FormatException("string value is not well-formed UTF-8", e);
+      readBytes(bytes);
+      return utf8(bytes, "string value");
+    }
+
+    /** Fills {@code dest}; the caller has bounded its length against {@link #remaining}. */
+    void readBytes(byte[] dest) {
+      if (dest.length > remaining()) {
+        throw new FormatException(
+            "truncated payload: needs "
+                + dest.length
+                + " bytes but only "
+                + remaining()
+                + " remain");
       }
+      input.read(position, dest, 0, dest.length);
+      position += dest.length;
     }
 
     @Override

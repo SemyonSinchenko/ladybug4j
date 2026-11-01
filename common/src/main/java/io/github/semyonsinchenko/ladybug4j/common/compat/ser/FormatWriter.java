@@ -4,7 +4,7 @@ import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 
 /**
- * The encoding counterpart of {@link FormatReader}, pinned to the same {@code v0.21.1} byte layout.
+ * The encoding counterpart of {@link FormatReader}, pinned to the same {@code v0.22.1} byte layout.
  * It is implementation support for round-trip verification against golden fixture bytes: the
  * initial roadmap never writes native files, so this class stays package-private and grows only
  * with fixtures that establish an encoding.

@@ -45,7 +45,7 @@ final class JoinOrderStep implements OptimizerPass {
     NativeCostModel model = new NativeCostModel(estimator);
     List<LogicalOperator> reference = Planner.referenceGraphPlans(context.statement());
     List<EnumeratedPlans> enumerated =
-        JoinOrderEnumerator.enumerate(context.statement(), new CostBasedRetention(model));
+        JoinOrderEnumerator.enumerate(context.statement(), new CostBasedRetention(model), model);
     List<LogicalOperator> chosen = new ArrayList<>();
     for (int graph = 0; graph < reference.size(); graph++) {
       if (reference.get(graph) instanceof EmptyResult) {

@@ -11,7 +11,7 @@ import java.util.Set;
 
 /**
  * The {@code binder} contract catalog: exactly one support entry for every public contract type of
- * this module. The implemented entries claim the v0.21.1 benchmark binding subset only: a single
+ * this module. The implemented entries claim the v0.22.1 benchmark binding subset only: a single
  * {@code MATCH ... [WHERE] RETURN} query over the benchmark types; everything else is a stable
  * placeholder.
  */
@@ -26,7 +26,7 @@ public final class BinderContracts {
           "Binder",
           "LBJ-binder-binder",
           Set.of(),
-          "v0.21.1 binding of single-part MATCH ... [WHERE] RETURN queries over INTERNAL_ID, BOOL, "
+          "v0.22.1 binding of single-part MATCH ... [WHERE] RETURN queries over INTERNAL_ID, BOOL, "
               + "INT64, STRING, and DATE with native unique names, scoping, label pruning, "
               + "folding, and error text; other valid constructs fail with stable diagnostics");
 
@@ -37,7 +37,7 @@ public final class BinderContracts {
           "BinderException",
           "LBJ-binder-exception",
           Set.of(),
-          "exact v0.21.1 client message with its exception prefix plus the offending span");
+          "exact v0.22.1 client message with its exception prefix plus the offending span");
 
   /** Stale catalog or registry dependency failure. */
   public static final SupportEntry STALE_BINDING_EXCEPTION =

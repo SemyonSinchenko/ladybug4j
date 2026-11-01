@@ -31,7 +31,7 @@ public final class RelGroup implements StorageTable {
           "RelGroup",
           "LBJ-storage-rel-group",
           Set.of(StateOwnership.EXECUTION_GLOBAL, StateOwnership.WORKER_LOCAL),
-          "read-only relationship groups of clean v0.21.1 files: one RelTable per catalog inner "
+          "read-only relationship groups of clean v0.22.1 files: one RelTable per catalog inner "
               + "node pair with validated endpoints and persisted directions; no writes, "
               + "multi-inner collection scans, partitioning, or index-backed access");
 

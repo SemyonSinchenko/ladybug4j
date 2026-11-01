@@ -18,7 +18,7 @@ class NativeUuidTest {
 
   @Test
   void zeroUuidKeepsTheOrderFlipVisible() {
-    // v0.21.1 flips the top bit so 'order by uuid' matches varchar ordering; the zero uuid
+    // v0.22.1 flips the top bit so 'order by uuid' matches varchar ordering; the zero uuid
     // therefore renders with a leading 8 in the first group.
     NativeUuid zero = new NativeUuid(new Int128(0, 0));
     assertEquals("80000000-0000-0000-0000-000000000000", zero.toStandardString());

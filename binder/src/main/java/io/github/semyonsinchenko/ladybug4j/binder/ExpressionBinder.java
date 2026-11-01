@@ -6,6 +6,7 @@ import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.NodeExpression
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.PropertyExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.RelExpression;
 import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.ScalarFunctionExpression;
+import io.github.semyonsinchenko.ladybug4j.catalog.CatalogEntry;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.TypeSupport;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalType;
@@ -32,7 +33,7 @@ import java.util.List;
 import java.util.Optional;
 
 /**
- * Port of native {@code ExpressionBinder} and {@code src/binder/bind_expression} at {@code v0.21.1}
+ * Port of native {@code ExpressionBinder} and {@code src/binder/bind_expression} at {@code v0.22.1}
  * for the supported subset. Binding follows native call order exactly, because unique names come
  * from one per-statement counter: a construct outside the subset still binds its children first so
  * a native error inside them keeps precedence over the unsupported-feature diagnostic.
@@ -279,6 +280,15 @@ final class ExpressionBinder {
   /** Native {@code bindAggregateFunctionExpression}: exact matching, then the COUNT rewrite. */
   private BoundExpression bindAggregateFunction(ParsedFunctionExpression parsed, String name) {
     List<BoundExpression> children = bindChildren(parsed);
+    if (name.equals("COUNT")) {
+      // Native rewrites while binding the children, so matching sees the internal ID's type.
+      for (int i = 0; i < children.size(); i++) {
+        BoundExpression rewritten = primaryKeyAsInternalId(children.get(i));
+        if (rewritten != null) {
+          children.set(i, rewritten);
+        }
+      }
+    }
     Optional<FunctionDescriptor> descriptor = state.registry.lookup(name);
     if (descriptor.isEmpty()) {
       UnsupportedBuiltin.reject(name);
@@ -564,6 +574,35 @@ final class ExpressionBinder {
     } catch (FunctionConversionException e) {
       throw new BinderException(e.nativeMessage(), span);
     }
+  }
+
+  /**
+   * Native {@code rewritePrimaryKeyToInternalID} ({@code bind_function_expression.cpp} at {@code
+   * v0.22.1}): the primary key of a single-table native node counts like its internal ID, because
+   * it is unique, never null, and null exactly when the node is unbound. The copy keeps the key's
+   * text as its alias, so the aggregate still renders as {@code COUNT(p.ID)}; its unique name is
+   * the internal ID's. Returns {@code null} when the rule does not apply.
+   */
+  private BoundExpression primaryKeyAsInternalId(BoundExpression child) {
+    if (!(child instanceof PropertyExpression property)
+        || property.infos().size() != 1
+        || !property.infos().getFirst().primaryKey()
+        || !state.scope.contains(property.rawVariableName())) {
+      return null;
+    }
+    if (!(state.scope.get(property.rawVariableName()) instanceof NodeExpression node)
+        || !node.uniqueName().equals(property.variableUniqueName())
+        || node.entries().size() != 1) {
+      return null;
+    }
+    CatalogEntry entry = node.entries().getFirst();
+    if (entry.oid().value() != property.infos().getFirst().tableId()
+        || !(entry.payload() instanceof CatalogEntry.NodeTablePayload payload)
+        || payload.storageFormatCode() != 0
+        || !payload.storage().isEmpty()) {
+      return null;
+    }
+    return node.internalId().at(child.span()).withAlias(property.render());
   }
 
   BoundExpression internalId(BoundExpression pattern) {

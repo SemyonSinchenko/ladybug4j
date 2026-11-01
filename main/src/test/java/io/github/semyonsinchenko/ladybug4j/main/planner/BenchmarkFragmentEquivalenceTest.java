@@ -83,22 +83,36 @@ public class BenchmarkFragmentEquivalenceTest {
   public static List<Fragment> fragments(PipelineFixture fixture) {
     List<Fragment> fragments = new ArrayList<>();
     for (int query = 1; query <= 30; query++) {
-      LogicalPlan plan = fixture.optimize(PipelineFixture.benchmarkQuery(query));
-      collect(query, plan, plan.root(), fragments);
+      fragments.addAll(
+          fragments(
+              fixture, query, "q%02d".formatted(query), PipelineFixture.benchmarkQuery(query)));
     }
     return fragments;
   }
 
+  /** The fragments of {@code text}'s optimized plan, labelled with {@code name}, in pre-order. */
+  public static List<Fragment> fragments(
+      PipelineFixture fixture, int query, String name, String text) {
+    List<Fragment> fragments = new ArrayList<>();
+    LogicalPlan plan = fixture.optimize(text);
+    collect(query, name, plan, plan.root(), fragments);
+    return fragments;
+  }
+
   private static void collect(
-      int query, LogicalPlan plan, LogicalOperator operator, List<Fragment> fragments) {
+      int query,
+      String name,
+      LogicalPlan plan,
+      LogicalOperator operator,
+      List<Fragment> fragments) {
     if (implemented(operator) && !danglingMasker(operator)) {
       fragments.add(
           new Fragment(
               query,
               operator,
-              "q%02d #%d %s ops=%d scope=%s"
+              "%s #%d %s ops=%d scope=%s"
                   .formatted(
-                      query,
+                      name,
                       plan.operatorId(operator),
                       operator.type(),
                       size(operator),
@@ -106,7 +120,7 @@ public class BenchmarkFragmentEquivalenceTest {
       return;
     }
     for (LogicalOperator child : operator.children()) {
-      collect(query, plan, child, fragments);
+      collect(query, name, plan, child, fragments);
     }
   }
 

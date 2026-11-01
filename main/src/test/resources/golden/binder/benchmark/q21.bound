@@ -1,4 +1,4 @@
-registry ladybug4j-functions-v0.21.1-change43-1
+registry ladybug4j-functions-v0.22.1-change88-1
 MATCH
   graph 0
     node _0_p tables=[Post]
@@ -6,6 +6,6 @@ MATCH
     rel _4_ tables=[likePost] src=_2_p2 dst=_0_p
   where AND(AND(EQUALS(_2_p2.firstName,_6_Bill),EQUALS(_2_p2.lastName,_7_Moore)),EQUALS(_0_p.ID,_8_1649268446863)) : BOOL?
 RETURN
-  item GREATER_THAN(COUNT(_0_p.ID),_9_0) : BOOL as liked
-  aggregate COUNT(_0_p.ID) : INT64
+  item GREATER_THAN(COUNT(_0_p._ID),_9_0) : BOOL as liked
+  aggregate COUNT(_0_p._ID) : INT64
 column liked : BOOL

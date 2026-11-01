@@ -30,7 +30,7 @@ import java.util.List;
  */
 public final class CsrGroup {
 
-  /** The v0.21.1 {@code NODE_GROUP_SIZE}, the maximum number of header node slots. */
+  /** The v0.22.1 {@code NODE_GROUP_SIZE}, the maximum number of header node slots. */
   public static final int MAX_HEADER_VALUES = NativeFormat.NODE_GROUP_SIZE;
 
   /** The support entry for this durable contract. */
@@ -40,7 +40,7 @@ public final class CsrGroup {
           "CsrGroup",
           "LBJ-storage-csr-group",
           java.util.Set.of(StateOwnership.DURABLE),
-          "checkpointed CSR node groups of clean v0.21.1 relationship tables: optional empty "
+          "checkpointed CSR node groups of clean v0.22.1 relationship tables: optional empty "
               + "groups, offset/length header chunks, data-column geometry, packed-density gaps, "
               + "and committed visibility; no writes or checkpoint merging");
 

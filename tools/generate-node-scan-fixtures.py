@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
 """Generate the stage-07 node-scan fixtures and their compatibility manifest.
 
-Stdlib-only. The databases are created by the released Ladybug v0.21.1 CLI oracle
-recorded in .build-cache/oracle-v0.21.1/oracle-identity.json; the generator asserts
-the oracle version, builds three databases under fixtures/native-v47/node-scan/
+Stdlib-only. The databases are created by the released Ladybug v0.22.1 CLI oracle
+recorded in .build-cache/oracle-v0.22.1/oracle-identity.json; the generator asserts
+the oracle version, builds three databases under fixtures/native-v49/node-scan/
 (scan-db, scan-multi-group-db, scan-deletes-db), decodes their catalog and metadata
 sections with an embedded copy of the stage-06 reference decoder, captures expected
 oracle query outputs read-only (CSV output mode), derives negative fixtures by
 mutating copies of the database files at recorded byte offsets, and records
-everything in fixtures/native-v47/node-scan/node-scan-manifest.json.
+everything in fixtures/native-v49/node-scan/node-scan-manifest.json.
 
-On-disk layout facts this generator relies on (verified against tag v0.21.1
+On-disk layout facts this generator relies on (verified against tag v0.22.1
 sources and decoded fixtures): a checkpointed node table serializes one
 ChunkedNodeGroup per node group whose columns hold the whole node group split
 into per-column segments of at most MAX_SEGMENT_SIZE (2^18) bytes; the 2,048-row
@@ -42,17 +42,17 @@ from datetime import date
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
-ORACLE_DIR = REPO / ".build-cache/oracle-v0.21.1"
+ORACLE_DIR = REPO / ".build-cache/oracle-v0.22.1"
 IDENTITY = ORACLE_DIR / "oracle-identity.json"
-FIXTURE_ROOT = REPO / "fixtures/native-v47/node-scan"
+FIXTURE_ROOT = REPO / "fixtures/native-v49/node-scan"
 MANIFEST = FIXTURE_ROOT / "node-scan-manifest.json"
 
 PAGE_SIZE = 4096
 MAGIC = b"LBUG"
-STORAGE_VERSION = 47
-TARGET_TAG = "v0.21.1"
-TARGET_COMMIT = "17a70e51c31b50d30231da32154d9ff4bef0d95f"
-ORACLE_VERSION = "Lbug 0.21.1"
+STORAGE_VERSION = 49
+TARGET_TAG = "v0.22.1"
+TARGET_COMMIT = "9e29cf5ef6b793a6d5684c57aa0d5330fd9dc928"
+ORACLE_VERSION = "Lbug 0.22.1"
 VECTOR_CAPACITY = 2048
 NODE_GROUP_SIZE = 131072
 MAX_SEGMENT_SIZE = 262144
@@ -86,7 +86,7 @@ def die(message: str) -> None:
 # ---------------------------------------------------------------------------
 # Embedded reference decoder (mirrors tools/catalog-reference-decoder.py and the embedded
 # decoder in tools/generate-catalog-fixtures.py; the three agree, and the
-# metadata layout was re-verified against tag v0.21.1 sources:
+# metadata layout was re-verified against tag v0.22.1 sources:
 # ColumnChunkData::serialize writes LogicalType + ColumnChunkMetadata +
 # enable_compression + has_null (+ NullChunkData, which serializes ONLY its
 # ColumnChunkMetadata) + children; ChunkedNodeGroup::serialize writes chunks,
@@ -116,9 +116,13 @@ class R:
     def i64(self):
         v = struct.unpack_from("<q", self.b, self.p)[0]; self.p += 8; return v
     def s(self):
+        return self.sbytes().decode("utf-8")
+    def sbytes(self):
+        # std::string as u64 length + raw bytes; LIST partition keys are opaque binary.
         n = self.u64()
-        v = self.b[self.p:self.p+n]; self.p += n
-        return v.decode("utf-8")
+        assert self.p + n <= len(self.b), f"string length {n} at {self.p-8} leaves the buffer"
+        v = bytes(self.b[self.p:self.p+n]); self.p += n
+        return v
     def raw(self, n):
         v = self.b[self.p:self.p+n]; self.p += n; return v
 
@@ -228,6 +232,17 @@ def prop_coll(r):
     return (nc, npd, defs, cols)
 
 
+# common::StorageFormat at v0.22.1 (src/include/common/enums/storage_format.h:9).
+STORAGE_FORMATS = {0: "NONE", 1: "ICEBUG_DISK", 2: "LANCE"}
+
+
+def storage_format(r):
+    code = r.u8()
+    assert code in STORAGE_FORMATS, \
+        f"storage format code {code} at {r.p-1} is not a v0.22.1 StorageFormat"
+    return code
+
+
 def entry(r):
     tag = r.u8(); name = r.s(); oid = r.u64(); hp = r.boolean()
     payload = {}
@@ -240,16 +255,18 @@ def entry(r):
             payload["sortedBy"] = [(r.s(), r.boolean()) for _ in range(ns)]
             payload["csr"] = r.boolean(); payload["csrEpoch"] = r.u64()
             payload["storage"] = r.s()
-            payload["storageFormat"] = r.u8()
+            payload["storageFormat"] = storage_format(r)
             part = r.boolean()
             if part:
                 mth = r.u8(); cn = r.s(); cid = r.u32(); nparts = r.u64()
                 kids = [r.u64() for _ in range(r.u64())]
-                lkeys = [(r.s(), r.u64()) for _ in range(r.u64())]
+                lkeys = [(r.sbytes(), r.u64()) for _ in range(r.u64())]
                 payload["partition"] = (mth, cn, cid, nparts, kids, lkeys)
             pchild = r.boolean()
             if pchild:
-                payload["partitionChild"] = (r.u64(), r.u64())
+                # v49: parentTableID, partitionIndex, then the child's copy of its parent's
+                # encoded LIST key (node_table_catalog_entry.cpp:105-114 at v0.22.1).
+                payload["partitionChild"] = (r.u64(), r.u64(), r.sbytes())
         else:
             sm = r.u8(); dm = r.u8(); sd = r.u8(); st = r.s()
             has_scan = r.boolean()
@@ -257,7 +274,7 @@ def entry(r):
             for _ in range(r.u64()):
                 s = r.u64(); d = r.u64(); o = r.u64(); sm2 = r.u8(); dm2 = r.u8()
                 infos.append((s, d, o, sm2, dm2))
-            payload["rel"] = (sm, dm, sd, st, has_scan, infos, r.u8(), r.boolean(), r.u64())
+            payload["rel"] = (sm, dm, sd, st, has_scan, infos, storage_format(r), r.boolean(), r.u64())
     elif tag == 10:
         expr = parsed_expr(r)
         pos = [r.s() for _ in range(r.u64())]
@@ -383,15 +400,25 @@ def node_group(r):
     return (idx, encc, fmt, body)
 
 
+def column_stats(r):
+    """ColumnStats at v0.22.1 (src/include/storage/stats/column_stats.h:46-90): bool hasHll
+    [u8[64] registers], then bool hasMinMax [f64 min, f64 max]. Returns (hll, range) where
+    range is (minBytes, maxBytes), the raw little-endian IEEE doubles."""
+    hll = r.raw(64) if r.boolean() else None
+    rng = None
+    flag_off = r.p
+    if r.boolean():
+        lo = bytes(r.raw(8)); hi = bytes(r.raw(8))
+        if struct.unpack("<d", lo)[0] > struct.unpack("<d", hi)[0]:
+            raise AssertionError(f"inverted column range (min > max) at {flag_off + 1}")
+        rng = (lo, hi)
+    return (hll, rng)
+
+
 def table_stats(r):
     card = r.u64()
     n = r.u64()
-    cols = []
-    for _ in range(n):
-        if r.boolean():
-            cols.append(r.raw(64))
-        else:
-            cols.append(None)
+    cols = [column_stats(r) for _ in range(n)]
     return (card, cols)
 
 
@@ -586,12 +613,7 @@ def walk_node_table(r):
     stats_off = r.p
     card = r.u64()
     n = r.u64()
-    cols = []
-    for _ in range(n):
-        if r.boolean():
-            cols.append(r.raw(64))
-        else:
-            cols.append(None)
+    cols = [column_stats(r) for _ in range(n)]
     stats = {"cardinalityOffset": stats_off, "cardinality": card,
              "numColumnStats": n, "columnStats": cols}
     nidx_off = r.p; nidx = r.u64()
@@ -637,7 +659,7 @@ def walk_metadata_node_tables(data, num_pages):
 # Value-level reference decoding (enough of the stage-07 codec set to verify
 # the fixtures offline: uncompressed, constant, integer bit-packing with frame
 # of reference, boolean bit-packing, null side-chunks, string dictionaries).
-# Layout facts follow tag v0.21.1 compression.cpp / column_chunk_data.cpp:
+# Layout facts follow tag v0.22.1 compression.cpp / column_chunk_data.cpp:
 #   - per page, values-per-page = floor(PAGE_SIZE * 8 / bitWidth) for integer
 #     bit-packing, PAGE_SIZE * 8 for boolean bit-packing, and
 #     floor(PAGE_SIZE / valueWidth) for uncompressed; chunk boundaries restart
@@ -670,7 +692,7 @@ def sign_extend(value_: int, bit_width: int) -> int:
 
 def packing_info(comp: dict, physical: str) -> dict:
     """Recompute BitpackInfo from CompressionMetadata min/max exactly like
-    IntegerBitpacking<T>::getPackingInfo at tag v0.21.1."""
+    IntegerBitpacking<T>::getPackingInfo at tag v0.22.1."""
     signed = physical.startswith("INT")
     mn = decode_storage_value(comp["min"], physical, signed=signed)
     mx = decode_storage_value(comp["max"], physical, signed=signed)
@@ -890,13 +912,13 @@ def verify_oracle(binary: Path) -> dict:
 
 
 def target_commit() -> str:
-    r = subprocess.run(["git", "-C", str(REPO / "ladybug"), "rev-parse", "v0.21.1^{commit}"],
+    r = subprocess.run(["git", "-C", str(REPO / "ladybug"), "rev-parse", "v0.22.1^{commit}"],
                        capture_output=True, text=True, timeout=60)
     if r.returncode != 0:
-        die(f"cannot resolve ladybug v0.21.1 commit: {r.stderr.strip()}")
+        die(f"cannot resolve ladybug v0.22.1 commit: {r.stderr.strip()}")
     commit = r.stdout.strip()
     if commit != TARGET_COMMIT:
-        die(f"ladybug v0.21.1 points at {commit}, expected {TARGET_COMMIT}")
+        die(f"ladybug v0.22.1 points at {commit}, expected {TARGET_COMMIT}")
     return commit
 
 
@@ -1179,6 +1201,46 @@ def decode_database(db_bytes: bytes, name: str) -> dict:
                                "metadata": sum(1 for b in pad_m if b)}}
 
 
+# Logical types whose persisted v49 range a decoded column can confirm exactly: native
+# ColumnStats::updateMinMax widens INT64 to double and stores DATE as days (column_stats.cpp at
+# v0.22.1); the decoded values cover every physically stored row, deleted rows included, and
+# native statistics are not shrunk by deletes.
+RANGE_CHECKED_TYPES = ("INT64", "DATE")
+
+
+def double_bits_hex(raw8: bytes) -> str:
+    """IEEE-754 bit pattern of a little-endian f64 as 16 hex digits, most significant first
+    (the value of Double.doubleToRawLongBits printed as unsigned hex)."""
+    return f"{struct.unpack('<Q', raw8)[0]:016x}"
+
+
+def column_stats_facts(name: str, props: list, column_stats: list, groups) -> list:
+    """Per-column v49 ColumnStats: HLL presence and the persisted range as raw IEEE bits.
+    With decoded groups, an INT64 or DATE range must equal the decoded non-null min and max."""
+    if len(column_stats) != len(props):
+        die(f"{name}: {len(column_stats)} column stats for {len(props)} columns")
+    rows = []
+    for prop, (hll, rng) in zip(props, column_stats):
+        row = {"columnID": prop["columnID"], "name": prop["name"],
+               "logicalType": prop["logicalType"], "hasHll": hll is not None, "range": None}
+        if rng is not None:
+            lo, hi = rng
+            row["range"] = {"minBits": double_bits_hex(lo), "maxBits": double_bits_hex(hi),
+                            "min": struct.unpack("<d", lo)[0], "max": struct.unpack("<d", hi)[0]}
+        if groups is not None and prop["logicalType"] in RANGE_CHECKED_TYPES:
+            cols = [g["columns"][prop["columnID"]] for g in groups]
+            lows = [c["decodedMin"] for c in cols if "decodedMin" in c]
+            highs = [c["decodedMax"] for c in cols if "decodedMax" in c]
+            want = (float(min(lows)), float(max(highs))) if lows else None
+            got = None if row["range"] is None else (row["range"]["min"], row["range"]["max"])
+            if want != got:
+                die(f"{name}.{prop['name']}: persisted range {got} disagrees with the decoded "
+                    f"values {want}")
+            row["rangeMatchesDecodedValues"] = True
+        rows.append(row)
+    return rows
+
+
 def table_facts(decoded: dict, db_bytes: bytes, verify_values: bool = True) -> dict:
     """Summarize every node table: properties, per-node-group segments with
     codecs/min/max, decoded null counts, and version info."""
@@ -1348,6 +1410,8 @@ def table_facts(decoded: dict, db_bytes: bytes, verify_values: bool = True) -> d
             "properties": props,
             "numNodeGroups": wtable["numNodeGroups"],
             "cardinality": wtable["stats"]["cardinality"],
+            "columnStats": column_stats_facts(name, props, wtable["stats"]["columnStats"],
+                                              groups if verify_values else None),
             "indexInfos": wtable["indexInfos"],
             "nodeGroups": groups,
         }
@@ -1707,7 +1771,7 @@ def derive_negatives(binary: Path, history_dir: Path, tmp_dir: Path,
          "originalBytes": bytes([alg]).hex(),
          "replacementBytes": bytes([9]).hex(),
          "note": f"person.i segment 0 compression algorithm byte "
-                 f"{alg} (INTEGER_BITPACKING) -> 9 (not a v0.21.1 codec code)",
+                 f"{alg} (INTEGER_BITPACKING) -> 9 (not a v0.22.1 codec code)",
          "expectedFailureStage": "page decode: the segment metadata still decodes, but the "
                                  "codec dispatch must reject the unknown code 9 before any "
                                  "values are produced",
@@ -1900,7 +1964,7 @@ def verify_deletes(tfacts: dict) -> dict:
     if vinfo is None or vinfo["numVectors"] < 3:
         die("scan-deletes-db must carry version info over at least three vectors")
     tracked = [e for e in vinfo["entries"] if e.get("present", True)]
-    # At tag v0.21.1, checkpointed deletions always take the per-slot path:
+    # At tag v0.22.1, checkpointed deletions always take the per-slot path:
     # NodeGroup::checkpointVersionInfo rebuilds the VersionInfo via delete_(),
     # so every tracked vector serializes an explicit 2,048-entry
     # deletedVersions array with sameDeletionVersion = INVALID_TRANSACTION.
@@ -1913,7 +1977,7 @@ def verify_deletes(tfacts: dict) -> dict:
             "perSlotArrayVectors": [e["vectorIdx"] for e in arrays],
             "sameDeletionVersionPaths": [],
             "untrackedVectors": [e["vectorIdx"] for e in untracked],
-            "note": "checkpointed deletions at tag v0.21.1 always serialize the explicit "
+            "note": "checkpointed deletions at tag v0.22.1 always serialize the explicit "
                     "per-slot deletedVersions array (sameDeletionVersion stays "
                     "INVALID_TRANSACTION); the two delete sessions exercise interior and "
                     "tail deletions; vectors beyond the serialized vectorsInfo count "
@@ -1936,7 +2000,7 @@ def coverage_checks(manifest: dict) -> list:
                         "= 5 version vectors of 2,048 rows",
          "detail": "scan-db person spans five 2,048-row version vectors and five scan "
                    "morsels; see manifest notes for the on-disk chunked-group layout at "
-                   "tag v0.21.1 (one ChunkedNodeGroup per node group, per-column segments)"},
+                   "tag v0.22.1 (one ChunkedNodeGroup per node group, per-column segments)"},
         {"id": "multipleNodeGroups", "satisfied": True,
          "satisfiedBy": "databases.scan-multi-group-db.tables.big.numNodeGroups = 2",
          "detail": f"node groups hold {multi['tables']['big']['nodeGroups'][0]['numRows']} and "
@@ -1968,6 +2032,13 @@ def coverage_checks(manifest: dict) -> list:
          "detail": "per-segment CompressionMetadata min/max recorded for every numeric "
                    "column (decoded ints), e.g. person.i and big.v; cross-checked against "
                    "decoded values at generation time"},
+        {"id": "persistedColumnRanges",
+         "satisfied": persisted_ranges_satisfied(scan["tables"]["person"]["columnStats"]),
+         "satisfiedBy": "databases.*.tables.*.columnStats[*].range",
+         "detail": "v49 ColumnStats ranges recorded per column as raw IEEE bits (minBits/maxBits, "
+                   "16 hex digits, most significant first) for a bit-for-bit comparison; every "
+                   "INT64 and DATE range equals the decoded non-null min and max (INT64 widened, "
+                   "DATE as days), and STRING and BOOL columns persist none"},
         {"id": "corruptSegmentCountNegative", "satisfied": neg["corrupt-segment-count"] is not None,
          "satisfiedBy": "negatives[id=corrupt-segment-count]",
          "detail": "metadata decode: inflated ColumnChunk numSegments"},
@@ -1987,15 +2058,24 @@ def coverage_checks(manifest: dict) -> list:
         {"id": "oracleIdentityRecorded", "satisfied": True,
          "satisfiedBy": "oracle",
          "detail": "released asset URL + SHA-256 + reported version + invocation recorded "
-                   "from .build-cache/oracle-v0.21.1/oracle-identity.json"},
+                   "from .build-cache/oracle-v0.22.1/oracle-identity.json"},
     ]
     return checks
+
+
+def persisted_ranges_satisfied(column_stats: list) -> bool:
+    ranged = {c["logicalType"] for c in column_stats if c["range"] is not None
+              and c.get("rangeMatchesDecodedValues")}
+    unranged = all(c["range"] is None for c in column_stats
+                   if c["logicalType"] in ("STRING", "BOOL"))
+    return {"INT64", "DATE"} <= ranged and unranged
 
 
 REQUIRED_CHECK_IDS = ["multipleChunkedGroups", "multipleNodeGroups",
                       "nullsUnderEveryRequiredCodec", "stringsCrossingPages",
                       "checkpointedDeletedRowsInteriorAndTail", "fullProjectionCaptures",
                       "partialProjectionCaptures", "zoneMapSkippableColumnMinMax",
+                      "persistedColumnRanges",
                       "corruptSegmentCountNegative", "corruptCodecCodeNegative",
                       "corruptDictionaryOffsetNegative", "corruptVersionStatusNegative",
                       "multiGroupSizeBudget", "oracleIdentityRecorded"]
@@ -2238,7 +2318,7 @@ def generate() -> int:
             "commit": commit,
             "storageVersion": STORAGE_VERSION,
             "verification": "native-fact verification used read-only "
-                            "`git -C ladybug show v0.21.1:<path>` / `rev-parse`; the "
+                            "`git -C ladybug show v0.22.1:<path>` / `rev-parse`; the "
                             "ladybug/ working tree is on a newer commit and was never "
                             "checked out or modified",
         },
@@ -2248,13 +2328,13 @@ def generate() -> int:
                      "maxSegmentSize": MAX_SEGMENT_SIZE,
                      "invalidPageIdx": INVALID_PAGE_IDX,
                      "source": "CMakeLists.txt / cmake/templates/system_config.h.in "
-                               "defaults at tag v0.21.1"},
+                               "defaults at tag v0.22.1"},
         "oracle": {
             "assetUrl": identity["assetUrl"],
             "assetSha256": identity["assetSha256"],
             "assetSizeBytes": identity.get("assetSizeBytes"),
             "reportedVersion": identity["reportedVersion"],
-            "identityRecord": ".build-cache/oracle-v0.21.1/oracle-identity.json",
+            "identityRecord": ".build-cache/oracle-v0.22.1/oracle-identity.json",
             "source": "released binary used as-is; no compilation performed",
             "invocation": "builds: lbug <dbFile> -i <script> -p <historyDir> with sessions "
                           "ending in CHECKPOINT; then :quit (long stdin lines are dropped "
@@ -2266,7 +2346,7 @@ def generate() -> int:
         "negatives": negatives,
         "files": files,
         "notes": [
-            "On-disk chunked groups at tag v0.21.1: a checkpointed node table serializes "
+            "On-disk chunked groups at tag v0.22.1: a checkpointed node table serializes "
             "ONE ChunkedNodeGroup per node group (NodeGroup::serialize asserts "
             "chunkedGroups.getNumGroups() == 1) whose columns hold the whole node group "
             "split into per-column segments of at most MAX_SEGMENT_SIZE = 262144 bytes "
@@ -2274,7 +2354,7 @@ def generate() -> int:
             "as the version-info vector size and the scan morsel size, not as an on-disk "
             "grouping; the coverage checks treat vector boundaries as the chunked-group "
             "boundaries relevant to scanning.",
-            "Codec selection at tag v0.21.1 (GetCompressionMetadata): min == max -> "
+            "Codec selection at tag v0.22.1 (GetCompressionMetadata): min == max -> "
             "CONSTANT with zero data pages (startPageIdx = 4294967295); BOOL -> "
             "BOOLEAN_BITPACKING; integers -> INTEGER_BITPACKING unless the frame-of-"
             "reference bit width reaches the full width, which becomes UNCOMPRESSED; "
@@ -2307,7 +2387,7 @@ def generate() -> int:
             "Regeneration never reproduces database bytes (random databaseID UUID, "
             "wall-clock commit timestamps), so --check verifies everything offline "
             "against the shipped bytes instead of re-running the oracle.",
-            "Version-info status codes at tag v0.21.1: insertion NO_INSERTED=0, "
+            "Version-info status codes at tag v0.22.1: insertion NO_INSERTED=0, "
             "CHECK_VERSION=1, ALWAYS_INSERTED=2; deletion NO_DELETED=0, CHECK_VERSION=1. "
             "deletionStatus CHECK_VERSION serializes sameDeletionVersion; the value "
             "18446744073709551615 (INVALID_TRANSACTION) means the vector carries an "

@@ -1,0 +1,550 @@
+{
+  "schema": "ladybug4j.wal-format-ledger/2",
+  "target": {
+    "tag": "v0.22.1",
+    "commit": "9e29cf5ef6b793a6d5684c57aa0d5330fd9dc928",
+    "storageVersion": 49,
+    "sourceNote": "Source paths cite the pinned tag v0.22.1 (read with `git show v0.22.1:<path>` from the ladybug/ checkout). Observed-byte claims point at files in this corpus and are re-verified by WalLedgerTest on every run."
+  },
+  "entries": [
+    {
+      "id": "wal-paths",
+      "kind": "policy",
+      "source": {
+        "path": "src/include/common/constants.h",
+        "tag": "v0.22.1",
+        "symbol": "StorageConstants::WAL_FILE_SUFFIX / CHECKPOINT_WAL_FILE_SUFFIX / SHADOWING_SUFFIX"
+      },
+      "layout": "Active WAL files are named <databasePath>.wal, frozen (checkpoint) WAL files <databasePath>.wal.checkpoint, and shadow files <databasePath>.shadow. The WAL reader treats a frozen WAL as the first replay input and the active WAL as the second (wal_replayer.cpp replay). A checkpoint taken while a reader pins the WAL leaves the one-byte marker <databasePath>.pinned.tmp next to the active WAL (StorageUtils::getPinnedCheckpointMarkerPath, checkpointer.cpp).",
+      "fixtures": [
+        "enabled/insert-single-tx.wal",
+        "enabled/frozen/checkpoint-final.wal.checkpoint",
+        "enabled/pinned-checkpoint.wal"
+      ],
+      "tests": [
+        "WalFixtureManifestTest",
+        "WalInspectorTest"
+      ]
+    },
+    {
+      "id": "wal-header-layout",
+      "kind": "field",
+      "source": {
+        "path": "src/include/storage/wal/record/wal_record_base.h",
+        "tag": "v0.22.1",
+        "symbol": "WALHeader {common::uuid databaseID; bool enableChecksums;}"
+      },
+      "layout": "17 content bytes: 16-byte databaseID serialized as little-endian uint64 low half then little-endian int64 high half (common::uuid), then 1 checksums-enabled flag byte. The databaseID must equal bytes 28..44 of the paired database file (FileDBIDUtils::verifyDatabaseID). Unchanged from storage version 47.",
+      "fixtures": [
+        "enabled/insert-single-tx.wal",
+        "enabled/torn-header-10.wal"
+      ],
+      "tests": [
+        "WalHeaderTest",
+        "WalFixtureManifestTest"
+      ],
+      "observed": {
+        "file": "enabled/insert-single-tx.wal",
+        "offset": 0,
+        "size": 17,
+        "valueHex": "9f93153ea051f99e56479bb210d9611101"
+      }
+    },
+    {
+      "id": "wal-header-checksum",
+      "kind": "field",
+      "source": {
+        "path": "src/storage/wal/checksum_writer.cpp",
+        "tag": "v0.22.1",
+        "symbol": "ChecksumWriter::onObjectEnd"
+      },
+      "layout": "With checksums enabled, an 8-byte little-endian checksum word follows the 17 header content bytes. The word covers exactly bytes 0..16. With checksums disabled no word is written and the flag byte at offset 16 is 0.",
+      "fixtures": [
+        "enabled/insert-single-tx.wal",
+        "disabled/insert-single-tx-nosum.wal"
+      ],
+      "tests": [
+        "WalHeaderTest",
+        "WalChecksumTest"
+      ],
+      "observed": {
+        "file": "enabled/insert-single-tx.wal",
+        "offset": 17,
+        "size": 8,
+        "valueHex": "c90e3de3200896c0"
+      }
+    },
+    {
+      "id": "record-frame-prefix",
+      "kind": "field",
+      "source": {
+        "path": "src/storage/wal/wal_record.cpp",
+        "tag": "v0.22.1",
+        "symbol": "WALRecord::serializeWithLength"
+      },
+      "layout": "Each record frame starts with a uint64 little-endian length prefix holding the byte length of the serialized payload: the record body (type byte + payload fields) followed by the owner-catalog trailer (see owner-catalog-trailer). With checksums enabled the frame ends with an 8-byte checksum word covering the 8 prefix bytes plus the payload. The first frame therefore starts at byte 25.",
+      "fixtures": [
+        "enabled/insert-single-tx.wal",
+        "enabled/torn-frame.wal"
+      ],
+      "tests": [
+        "WalFrameTest"
+      ],
+      "observed": {
+        "file": "enabled/insert-single-tx.wal",
+        "offset": 25,
+        "size": 8,
+        "valueHex": "0900000000000000"
+      }
+    },
+    {
+      "id": "owner-catalog-trailer",
+      "kind": "field",
+      "source": {
+        "path": "src/storage/wal/wal_record.cpp",
+        "tag": "v0.22.1",
+        "symbol": "WALRecord::serializeWithLength / WALRecord::deserialize"
+      },
+      "layout": "serializeWithLength writes std::string ownerCatalogName (uint64 byte length + bytes) after every record body, inside the length-delimited payload, so the checksum covers it. The main catalog writes the empty name (8 zero bytes); a record of graph g logs the graph's catalog name (LocalWAL log* methods). deserialize reads the trailer only when payload bytes remain after the body: a frame that ends with the body is accepted as the main catalog. It throws 'Owner catalog name length overflows the record boundary.' when fewer than 8 bytes or fewer than the declared name bytes remain, 'Owner catalog name contains a null byte.' for a zero byte in the name, and 'Trailing bytes after the owner catalog name.' when bytes follow the name inside the frame.",
+      "fixtures": [
+        "enabled/insert-single-tx.wal",
+        "enabled/attached-catalog-insert.wal",
+        "enabled/owner-trailer-absent.wal",
+        "enabled/owner-trailer-overflow.wal",
+        "enabled/owner-trailer-nul.wal",
+        "enabled/owner-trailer-trailing.wal"
+      ],
+      "tests": [
+        "WalRecordTest",
+        "WalFrameTest"
+      ],
+      "observed": {
+        "file": "enabled/attached-catalog-insert.wal",
+        "offset": 108,
+        "size": 10,
+        "valueHex": "02000000000000006731"
+      }
+    },
+    {
+      "id": "record-type-codes",
+      "kind": "codec",
+      "source": {
+        "path": "src/include/storage/wal/record/wal_record_base.h",
+        "tag": "v0.22.1",
+        "symbol": "enum class WALRecordType : uint8_t"
+      },
+      "layout": "BEGIN_TRANSACTION_RECORD=1, COMMIT_RECORD=2, COPY_TABLE_RECORD=13, CREATE_CATALOG_ENTRY_RECORD=14, CREATE_INDEX_RECORD=15, DROP_CATALOG_ENTRY_RECORD=16, ALTER_TABLE_ENTRY_RECORD=17, UPDATE_SEQUENCE_RECORD=18, UPDATE_SEQUENCE_NAMED_RECORD=19, TABLE_INSERTION_RECORD=30, NODE_DELETION_RECORD=31, NODE_UPDATE_RECORD=32, REL_DELETION_RECORD=33, REL_DETACH_DELETE_RECORD=34, REL_UPDATE_RECORD=35, LOAD_EXTENSION_RECORD=100, CHECKPOINT_RECORD=254. 0 (INVALID_RECORD) is reserved and never serialized; any other code fails the replay deterministically (unknown-type fixture).",
+      "fixtures": [
+        "enabled/insert-single-tx.wal",
+        "enabled/multi-tx-mixed.wal",
+        "enabled/create-index.wal",
+        "enabled/update-sequence-named.wal",
+        "enabled/unknown-type.wal"
+      ],
+      "tests": [
+        "WalRecordTest",
+        "WalFixtureManifestTest"
+      ]
+    },
+    {
+      "id": "checksum-algorithm",
+      "kind": "codec",
+      "source": {
+        "path": "src/common/checksum.cpp",
+        "tag": "v0.22.1",
+        "symbol": "common::checksum(uint8_t*, size_t) + checksumRemainder"
+      },
+      "layout": "result = 5381; for every aligned little-endian uint64 word w of the covered bytes: result ^= w * 0xbf58476d1ce4e5b9 (mod 2^64). For the trailing 0-7 bytes: h = 0xe17a1465 ^ (len * 0xc6a4a7935bd1e995); XOR each remaining byte b at positions 0..6 into h << (8*position); multiply h by 0xc6a4a7935bd1e995 immediately after the last byte XOR (C fallthrough case 1); then h ^= h >> 47; h *= 0xc6a4a7935bd1e995; h ^= h >> 47; result ^= h. All arithmetic mod 2^64.",
+      "fixtures": [
+        "enabled/insert-single-tx.wal",
+        "enabled/remainder-7.wal"
+      ],
+      "tests": [
+        "WalChecksumTest"
+      ]
+    },
+    {
+      "id": "checksum-coverage",
+      "kind": "policy",
+      "source": {
+        "path": "src/storage/wal/checksum_writer.cpp",
+        "tag": "v0.22.1",
+        "symbol": "ChecksumWriter::write/onObjectBegin/onObjectEnd"
+      },
+      "layout": "Checksums cover all bytes written between onObjectBegin and onObjectEnd for one object: the 17 header content bytes, or the 8 length-prefix bytes plus the record payload including its owner-catalog trailer. The stored checksum word itself is excluded (it is written after the covered bytes). ChecksumReader recomputes over the same span (checksum_reader.cpp onObjectEnd) and throws 'Checksum verification failed, the WAL file is corrupted.' on mismatch.",
+      "fixtures": [
+        "enabled/corrupt-checksum.wal",
+        "enabled/owner-trailer-nul.wal"
+      ],
+      "tests": [
+        "WalChecksumTest",
+        "WalFixtureManifestTest"
+      ]
+    },
+    {
+      "id": "transaction-framing",
+      "kind": "policy",
+      "source": {
+        "path": "src/storage/wal/local_wal.cpp",
+        "tag": "v0.22.1",
+        "symbol": "LocalWAL::addNewWALRecordNoLock + WALReplayer::dryReplay (wal_replayer.cpp)"
+      },
+      "layout": "Every transaction opens with a BEGIN_TRANSACTION record and closes with a COMMIT record; LocalWAL inserts an implicit BEGIN when a record is logged outside a transaction. dryReplay walks complete objects only: it advances the deserialized offset to the end of the last COMMIT (or CHECKPOINT) record and discards any incomplete or failing tail, so UNCOMMITTED and TORN files replay their committed prefix. The final COMMIT's end offset is lastCommitEndOffset; the native offsetDeserialized (end of the last COMMIT or CHECKPOINT) is replayBoundaryOffset.",
+      "fixtures": [
+        "enabled/insert-single-tx.wal",
+        "enabled/uncommitted-tail.wal",
+        "enabled/torn-frame.wal"
+      ],
+      "tests": [
+        "WalFrameTest",
+        "WalFixtureManifestTest"
+      ]
+    },
+    {
+      "id": "checkpoint-rule",
+      "kind": "policy",
+      "source": {
+        "path": "src/storage/wal/wal_replayer.cpp",
+        "tag": "v0.22.1",
+        "symbol": "WALReplayer::dryReplay + Checkpointer::beginCheckpoint (checkpointer.cpp)"
+      },
+      "layout": "A CHECKPOINT record need not be final. A checkpoint taken while a reader transaction pins the WAL (retentionHorizon set) skips rotation, so its CHECKPOINT record lands in the active WAL and later transactions follow it; consecutive pinned checkpoints leave several markers, and an active WAL that already holds a CHECKPOINT is never rotated. dryReplay records every marker (first-checkpoint and last-checkpoint offsets), keeps scanning, and lets a later COMMIT or any other record clear the last-record-is-checkpoint flag. The bundleFormatVersion of the last marker seen decides recovery. Frozen WALs end with CHECKPOINT after a completed checkpoint, or with COMMIT when a checkpoint was interrupted before writing it.",
+      "fixtures": [
+        "enabled/pinned-checkpoint.wal",
+        "enabled/pinned-checkpoint-multi.wal",
+        "enabled/pinned-checkpoint-final.wal",
+        "enabled/frozen/checkpoint-final.wal.checkpoint",
+        "enabled/frozen/interrupted-no-checkpoint.wal.checkpoint"
+      ],
+      "tests": [
+        "WalInspectorTest",
+        "WalFixtureManifestTest"
+      ],
+      "observed": {
+        "file": "enabled/pinned-checkpoint.wal",
+        "offset": 180,
+        "size": 33,
+        "valueHex": "1100000000000000fe0200000000000000000000000000000065bb0c42fc0883a2"
+      }
+    },
+    {
+      "id": "record-body-begin-transaction",
+      "kind": "field",
+      "source": {
+        "path": "src/storage/wal/records/begin_transaction_record.cpp",
+        "tag": "v0.22.1",
+        "symbol": "BeginTransactionRecord"
+      },
+      "layout": "Body = 1-byte type code 1. No payload fields.",
+      "fixtures": [
+        "enabled/insert-single-tx.wal"
+      ],
+      "tests": [
+        "WalRecordTest"
+      ]
+    },
+    {
+      "id": "record-body-commit",
+      "kind": "field",
+      "source": {
+        "path": "src/storage/wal/records/commit_record.cpp",
+        "tag": "v0.22.1",
+        "symbol": "CommitRecord"
+      },
+      "layout": "Body = 1-byte type code 2. No payload fields; ends a transaction and advances the dryReplay boundary to this frame's end.",
+      "fixtures": [
+        "enabled/insert-single-tx.wal",
+        "enabled/uncommitted-tail.wal"
+      ],
+      "tests": [
+        "WalRecordTest"
+      ]
+    },
+    {
+      "id": "record-body-checkpoint",
+      "kind": "field",
+      "source": {
+        "path": "src/storage/wal/records/checkpoint_record.cpp",
+        "tag": "v0.22.1",
+        "symbol": "CheckpointRecord"
+      },
+      "layout": "Body = 1-byte type code 254 + uint64 bundleFormatVersion. Writers (WAL::logAndFlushCheckpoint, the frozen-WAL path in wal.cpp) always write WAL::CHECKPOINT_BUNDLE_FORMAT_VERSION = 2 (wal.h). Recovery refuses a version above 2 with 'unsupported checkpoint format version <v> (this release supports up to 2)'. See checkpoint-rule for placement.",
+      "fixtures": [
+        "enabled/pinned-checkpoint.wal",
+        "enabled/frozen/checkpoint-final.wal.checkpoint",
+        "enabled/checkpoint-version-3.wal"
+      ],
+      "tests": [
+        "WalRecordTest"
+      ]
+    },
+    {
+      "id": "record-body-copy-table",
+      "kind": "field",
+      "source": {
+        "path": "src/storage/wal/records/copy_table_record.cpp",
+        "tag": "v0.22.1",
+        "symbol": "CopyTableRecord"
+      },
+      "layout": "Body = 1-byte type code 13 + uint64 tableID.",
+      "fixtures": [
+        "enabled/copy-table-appended.wal"
+      ],
+      "tests": [
+        "WalRecordTest"
+      ]
+    },
+    {
+      "id": "record-body-drop-catalog-entry",
+      "kind": "field",
+      "source": {
+        "path": "src/storage/wal/records/drop_catalog_entry_record.cpp",
+        "tag": "v0.22.1",
+        "symbol": "DropCatalogEntryRecord"
+      },
+      "layout": "Body = 1-byte type code 16 + uint64 entryID + uint8 entryType (CatalogEntryType).",
+      "fixtures": [
+        "enabled/multi-tx-mixed.wal"
+      ],
+      "tests": [
+        "WalRecordTest"
+      ]
+    },
+    {
+      "id": "record-body-update-sequence",
+      "kind": "field",
+      "source": {
+        "path": "src/storage/wal/records/update_sequence_record.cpp",
+        "tag": "v0.22.1",
+        "symbol": "UpdateSequenceRecord"
+      },
+      "layout": "Body = 1-byte type code 18 + uint64 sequenceID + uint64 kCount. No v0.22.1 writer emits it (LocalWAL::logUpdateSequenceRecord writes type 19); the reader and replay still accept it, resolving the sequence by entry ID.",
+      "fixtures": [
+        "enabled/update-sequence-legacy.wal"
+      ],
+      "tests": [
+        "WalRecordTest"
+      ]
+    },
+    {
+      "id": "record-body-update-sequence-named",
+      "kind": "field",
+      "source": {
+        "path": "src/storage/wal/records/update_sequence_named_record.cpp",
+        "tag": "v0.22.1",
+        "symbol": "UpdateSequenceNamedRecord"
+      },
+      "layout": "Body = 1-byte type code 19 + uint64 sequenceID + uint64 kCount + string sequenceName (uint64 byte length + UTF-8 bytes). Replay resolves the sequence by exact name first and falls back to the translated entry ID.",
+      "fixtures": [
+        "enabled/update-sequence-named.wal",
+        "enabled/multi-tx-mixed.wal"
+      ],
+      "tests": [
+        "WalRecordTest"
+      ],
+      "observed": {
+        "file": "enabled/update-sequence-named.wal",
+        "offset": 197,
+        "size": 53,
+        "valueHex": "2500000000000000130000000000000000010000000000000004000000000000007365713100000000000000008caf92a2ce23f01b"
+      }
+    },
+    {
+      "id": "record-body-load-extension",
+      "kind": "field",
+      "source": {
+        "path": "src/storage/wal/records/load_extension_record.cpp",
+        "tag": "v0.22.1",
+        "symbol": "LoadExtensionRecord"
+      },
+      "layout": "Body = 1-byte type code 100 + string path (uint64 byte length + UTF-8 bytes). Replay loads the library and fails deterministically when it is absent (load_extension_record_replay.cpp).",
+      "fixtures": [
+        "enabled/load-extension-appended.wal"
+      ],
+      "tests": [
+        "WalRecordTest"
+      ]
+    },
+    {
+      "id": "record-body-table-insertion",
+      "kind": "field",
+      "source": {
+        "path": "src/storage/wal/records/table_insertion_record.cpp",
+        "tag": "v0.22.1",
+        "symbol": "TableInsertionRecord"
+      },
+      "layout": "Body = 1-byte type code 30 + uint64 tableID + uint8 tableType (TableType: UNKNOWN=0, NODE=1, REL=2, FOREIGN=5) + uint64 numRows + uint32 numVectors (idx_t is uint32 at v0.22.1) + numVectors serialized ValueVectors.",
+      "fixtures": [
+        "enabled/insert-single-tx.wal",
+        "enabled/remainder-0.wal",
+        "enabled/malformed-payload.wal"
+      ],
+      "tests": [
+        "WalRecordTest"
+      ]
+    },
+    {
+      "id": "record-body-node-deletion",
+      "kind": "field",
+      "source": {
+        "path": "src/storage/wal/records/node_deletion_record.cpp",
+        "tag": "v0.22.1",
+        "symbol": "NodeDeletionRecord"
+      },
+      "layout": "Body = 1-byte type code 31 + uint64 tableID + uint64 nodeOffset + 1 ValueVector (primary-key vector).",
+      "fixtures": [
+        "enabled/multi-tx-mixed.wal"
+      ],
+      "tests": [
+        "WalRecordTest"
+      ]
+    },
+    {
+      "id": "record-body-node-update",
+      "kind": "field",
+      "source": {
+        "path": "src/storage/wal/records/node_update_record.cpp",
+        "tag": "v0.22.1",
+        "symbol": "NodeUpdateRecord"
+      },
+      "layout": "Body = 1-byte type code 32 + uint64 tableID + uint32 columnID + uint64 nodeOffset + 1 ValueVector (updated property vector).",
+      "fixtures": [
+        "enabled/node-update.wal"
+      ],
+      "tests": [
+        "WalRecordTest"
+      ]
+    },
+    {
+      "id": "record-body-rel-deletion",
+      "kind": "field",
+      "source": {
+        "path": "src/storage/wal/records/rel_deletion_record.cpp",
+        "tag": "v0.22.1",
+        "symbol": "RelDeletionRecord"
+      },
+      "layout": "Body = 1-byte type code 33 + uint64 tableID + 3 ValueVectors (src node ID, dst node ID, rel ID).",
+      "fixtures": [
+        "enabled/multi-tx-mixed.wal"
+      ],
+      "tests": [
+        "WalRecordTest"
+      ]
+    },
+    {
+      "id": "record-body-rel-detach-delete",
+      "kind": "field",
+      "source": {
+        "path": "src/storage/wal/records/rel_detach_delete_record.cpp",
+        "tag": "v0.22.1",
+        "symbol": "RelDetachDeleteRecord"
+      },
+      "layout": "Body = 1-byte type code 34 + uint64 tableID + uint8 direction (RelDataDirection: FWD=0, BWD=1, INVALID=255) + 1 ValueVector (src node ID vector). One DETACH DELETE logs one record per stored direction.",
+      "fixtures": [
+        "enabled/multi-tx-mixed.wal"
+      ],
+      "tests": [
+        "WalRecordTest"
+      ]
+    },
+    {
+      "id": "record-body-rel-update",
+      "kind": "field",
+      "source": {
+        "path": "src/storage/wal/records/rel_update_record.cpp",
+        "tag": "v0.22.1",
+        "symbol": "RelUpdateRecord"
+      },
+      "layout": "Body = 1-byte type code 35 + uint64 tableID + uint32 columnID + 4 ValueVectors (src node ID, dst node ID, rel ID, updated property).",
+      "fixtures": [
+        "enabled/multi-tx-mixed.wal"
+      ],
+      "tests": [
+        "WalRecordTest"
+      ]
+    },
+    {
+      "id": "record-body-alter-table-entry",
+      "kind": "field",
+      "source": {
+        "path": "src/storage/wal/records/alter_table_entry_record.cpp",
+        "tag": "v0.22.1",
+        "symbol": "AlterTableEntryRecord::serialize / deserialize"
+      },
+      "layout": "Body = 1-byte type code 17 + the alter info (serializeAlterExtraInfo: alter type, table name, per-type extra info) + uint64 addedRelTableOID. The OID is always written: the OID of the relationship table an ADD FROM-TO connection created, otherwise INVALID_TABLE_ID (2^64-1). The reader takes it only when at least 16 bytes remain (the OID plus the empty trailer). W0 keeps the whole alter body opaque; the observed bytes are the OID 4 of an ADD FROM Person TO Tag alter.",
+      "fixtures": [
+        "enabled/alter-table.wal",
+        "enabled/multi-tx-mixed.wal"
+      ],
+      "tests": [
+        "WalRecordTest"
+      ],
+      "observed": {
+        "file": "enabled/alter-table.wal",
+        "offset": 330,
+        "size": 8,
+        "valueHex": "0400000000000000"
+      }
+    },
+    {
+      "id": "opaque-bodies",
+      "kind": "policy",
+      "source": {
+        "path": "src/storage/wal/wal_record.cpp",
+        "tag": "v0.22.1",
+        "symbol": "WALRecord::deserialize switch"
+      },
+      "layout": "CREATE_CATALOG_ENTRY (14), CREATE_INDEX (15), and ALTER_TABLE_ENTRY (17) embed polymorphic catalog structures (CatalogEntry::serialize, IndexInfo, BoundAlterInfo) whose layouts depend on catalog subclasses. At W0 the Ladybug4j inspector validates these records at frame + checksum depth only and reports the body opaque; it does not decode or replay them. Their owner-catalog trailer is located by the last eight payload bytes: all zero is the main-catalog trailer and the opaque range ends before it; otherwise the record belongs to an attached catalog and is reported unsupported (a non-empty name cannot end in eight zero bytes, because native rejects NUL in names).",
+      "fixtures": [
+        "enabled/multi-tx-mixed.wal",
+        "enabled/update-sequence-named.wal",
+        "enabled/create-index.wal",
+        "enabled/attached-catalog-ddl.wal",
+        "enabled/attached-catalog-alter.wal"
+      ],
+      "tests": [
+        "WalRecordTest",
+        "WalFrameTest"
+      ]
+    },
+    {
+      "id": "value-serialization",
+      "kind": "codec",
+      "source": {
+        "path": "src/common/vector/value_vector.cpp",
+        "tag": "v0.22.1",
+        "symbol": "ValueVector::serialize + Value::serialize (src/common/types/value/value.cpp)"
+      },
+      "layout": "ValueVector: LogicalType + uint64 numValues (sel_t) + numValues one-byte isNull flags + numValues serialized Values; deSerialize rejects numValues above DEFAULT_VECTOR_CAPACITY (2048). LogicalType: uint8 logicalTypeID + uint8 physicalTypeID + uint8 typeCategory with no extra-type-info bytes for fixed primitives (STRING = 32 14 00, INT64 = 17 02 00). Value: LogicalType + one-byte isNull + uint32 childrenSize (value.h declares uint32_t childrenSize) + payload per physical type (STRING: uint64 byte length + UTF-8 bytes; INT64: 8-byte little-endian two's complement).",
+      "fixtures": [
+        "enabled/insert-single-tx.wal",
+        "enabled/remainder-3.wal"
+      ],
+      "tests": [
+        "WalRecordTest"
+      ],
+      "observed": {
+        "file": "enabled/insert-single-tx.wal",
+        "offset": 92,
+        "size": 19,
+        "valueHex": "32140000000000000300000000000000457665"
+      }
+    },
+    {
+      "id": "copy-table-no-writer",
+      "kind": "policy",
+      "source": {
+        "path": "src/storage/wal/records/copy_table_record.cpp",
+        "tag": "v0.22.1",
+        "symbol": "WALReplayer::replayCopyTableRecord (copy_table_record_replay.cpp)"
+      },
+      "layout": "v0.22.1 serializes COPY_TABLE_RECORD into the WAL but its replay is an empty function: recovery re-scans the table from storage instead of replaying rows. copy-table-appended.wal therefore replays cleanly as a no-op record. Ladybug4j must reproduce both halves: the record is readable, and replaying it performs no state change.",
+      "fixtures": [
+        "enabled/copy-table-appended.wal"
+      ],
+      "tests": [
+        "WalChecksumTest"
+      ]
+    }
+  ]
+}

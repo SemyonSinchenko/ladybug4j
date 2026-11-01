@@ -10,7 +10,7 @@ import io.github.semyonsinchenko.ladybug4j.common.types.LogicalTypeUtils;
 /**
  * The key encodings of stage-10 indexes, built from the contract's accepted index key types.
  *
- * <p>Keys are physically INT64, INT32, or STRING. A v0.21.1 {@code DATE} is physically INT32; an
+ * <p>Keys are physically INT64, INT32, or STRING. A v0.22.1 {@code DATE} is physically INT32; an
  * INT32 key is the supported DATE key only when the catalog's key column is logically DATE, and is
  * otherwise the unsupported INT32 key. Any other code remains an unsupported key type and is marked
  * unavailable before index content is read.

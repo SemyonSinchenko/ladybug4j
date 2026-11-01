@@ -1,4 +1,4 @@
-registry ladybug4j-functions-v0.21.1-change43-1
+registry ladybug4j-functions-v0.22.1-change88-1
 MATCH
   graph 0
     node _0_c tables=[Comment]
@@ -10,6 +10,6 @@ MATCH
     rel _4_ tables=[commentHasCreator] src=_0_c dst=_2_p
   where AND(EQUALS(_6_l.name,_14_Toronto),EQUALS(_10_t.name,_15_Winston_Churchill)) : BOOL?
 RETURN
-  item GREATER_THAN(COUNT(DISTINCT _0_c.ID),_16_0) : BOOL as has_comment
-  aggregate COUNT(DISTINCT _0_c.ID) : INT64
+  item GREATER_THAN(COUNT(DISTINCT _0_c._ID),_16_0) : BOOL as has_comment
+  aggregate COUNT(DISTINCT _0_c._ID) : INT64
 column has_comment : BOOL

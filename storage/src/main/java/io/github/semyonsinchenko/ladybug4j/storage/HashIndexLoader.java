@@ -11,7 +11,7 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * Structural loader for one v0.21.1 primary hash index. It reads the two sub-index header pages and
+ * Structural loader for one v0.22.1 primary hash index. It reads the two sub-index header pages and
  * the disk-array collection header chain, validates every used PIP/array page and header invariant,
  * then publishes a {@link HashIndex}. Slot records stay lazy.
  *

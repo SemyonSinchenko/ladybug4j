@@ -24,7 +24,7 @@ dependencies {
 tasks.named<Test>("test") {
     timeout = Duration.ofMinutes(5)
     systemProperty("ladybug4j.rootDir", rootDir.absolutePath)
-    inputs.dir(rootProject.layout.projectDirectory.dir("fixtures/native-v47/optimizer"))
+    inputs.dir(rootProject.layout.projectDirectory.dir("fixtures/native-v49/optimizer"))
     inputs.file(layout.projectDirectory.file("perf/ladybug4j.jfc"))
 }
 
@@ -52,7 +52,7 @@ tasks.register<JavaExec>("profileQuery") {
     }
 }
 
-val nativeWorktree = layout.projectDirectory.file("../.build-cache/src-v0.21.1")
+val nativeWorktree = layout.projectDirectory.file("../.build-cache/src-v0.22.1")
 // build_native.py prefers the checksum-pinned release and publishes either it
 // or the pinned-source fallback at one canonical path.
 val nativeBinary = layout.projectDirectory.file("../.build-cache/native/cli/lbug")
@@ -60,7 +60,7 @@ val nativeMetadata = layout.projectDirectory.file("../.build-cache/native/metada
 
 tasks.register<Exec>("fetchLadybug") {
     group = "fixtures"
-    description = "Ensures the pinned ladybug v0.21.1 source worktree in the build cache."
+    description = "Ensures the pinned ladybug v0.22.1 source worktree in the build cache."
     commandLine(
         "python3",
         "harness/fixtures/fetch_ladybug.py",

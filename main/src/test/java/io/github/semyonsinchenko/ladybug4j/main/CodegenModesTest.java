@@ -39,7 +39,7 @@ class CodegenModesTest {
 
   static Path database() {
     return BinderFixtures.repositoryRoot()
-        .resolve("fixtures/native-v47/optimizer/benchmark-small-db");
+        .resolve("fixtures/native-v49/optimizer/benchmark-small-db");
   }
 
   static Database open(CodegenOptions codegen) {

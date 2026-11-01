@@ -23,8 +23,8 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 
 /**
- * Pins the native format table against Ladybug {@code v0.21.1} (citations in {@code
- * fixtures/native-v47/provenance/contract-format-and-limits-native-facts.md}) and the codec support
+ * Pins the native format table against Ladybug {@code v0.22.1} (citations in {@code
+ * fixtures/native-v49/provenance/contract-format-and-limits-native-facts.md}) and the codec support
  * assignment against the archived changes.
  */
 class NativeFormatTest {
@@ -33,8 +33,8 @@ class NativeFormatTest {
 
   @Test
   void formatConstantsMatchTheTag() {
-    assertEquals("v0.21.1", NativeFormat.NATIVE_TAG);
-    assertEquals(47L, NativeFormat.STORAGE_VERSION);
+    assertEquals("v0.22.1", NativeFormat.NATIVE_TAG);
+    assertEquals(49L, NativeFormat.STORAGE_VERSION);
     assertEquals(2, NativeFormat.HEADER_FORMAT_VERSION);
     assertEquals("LBUG", NativeFormat.MAGIC);
     assertEquals(1 << 12, NativeFormat.PAGE_SIZE);

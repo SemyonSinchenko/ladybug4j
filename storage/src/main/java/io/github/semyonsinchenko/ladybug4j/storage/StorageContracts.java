@@ -27,7 +27,7 @@ public final class StorageContracts {
           "PendingWalArtifacts",
           "LBJ-storage-pending-artifacts",
           Set.of(),
-          "v0.21.1 sibling-path existence check at database page-file open and at every "
+          "v0.22.1 sibling-path existence check at database page-file open and at every "
               + "read-snapshot acquisition; refuses without mutation and names every detected "
               + "artifact class");
 
@@ -81,7 +81,7 @@ public final class StorageContracts {
           "StorageTable",
           "LBJ-storage-table",
           Set.of(StateOwnership.DURABLE),
-          "read-only node-table and relationship-table storage of clean v0.21.1 files ("
+          "read-only node-table and relationship-table storage of clean v0.22.1 files ("
               + CapabilityLevel.F0.publishedName()
               + " "
               + "prerequisites, no pending WAL/shadow artifacts); index declarations and read-only "
@@ -97,7 +97,7 @@ public final class StorageContracts {
           "NodeTable",
           "LBJ-storage-node-table",
           Set.of(StateOwnership.EXECUTION_GLOBAL, StateOwnership.WORKER_LOCAL),
-          "projected, visibility-aware node-column scans of clean v0.21.1 files: INT64/DATE/BOOL/"
+          "projected, visibility-aware node-column scans of clean v0.22.1 files: INT64/DATE/BOOL/"
               + "STRING plus other fixed-width bodies under uncompressed, constant, integer "
               + "bit-packing, and boolean bit-packing codecs, STRING only as single-segment "
               + "dictionary chunks; LIST, ARRAY, and STRUCT columns (MAP and UNION included) "
@@ -113,7 +113,7 @@ public final class StorageContracts {
           "NodeGroup",
           "LBJ-storage-node-group",
           Set.of(StateOwnership.EXECUTION_GLOBAL),
-          "checkpointed REGULAR node groups of v0.21.1 node tables: morsels of at most one vector "
+          "checkpointed REGULAR node groups of v0.22.1 node tables: morsels of at most one vector "
               + "capacity that never cross a chunked-group boundary; CSR-format relationship "
               + "groups are opened by CsrGroup/RelTableData");
 
@@ -134,7 +134,7 @@ public final class StorageContracts {
           "ChunkedNodeGroup",
           "LBJ-storage-chunked-node-group",
           Set.of(StateOwnership.EXECUTION_GLOBAL, StateOwnership.WORKER_LOCAL),
-          "the checkpointed chunked group of each node group (one per group in v0.21.1, holding "
+          "the checkpointed chunked group of each node group (one per group in v0.22.1, holding "
               + "all of its rows split into segments): chunk-level zone-map skip, committed "
               + "visibility, segment-level zone-map drops, semi-mask intersection, then column "
               + "decode into dense morsels of at most one vector capacity");
@@ -171,7 +171,7 @@ public final class StorageContracts {
           "Codec",
           "LBJ-storage-codec",
           Set.of(StateOwnership.IMMUTABLE_PLAN),
-          "the v0.21.1 codec subset required by benchmark fixtures: uncompressed, constant, "
+          "the v0.22.1 codec subset required by benchmark fixtures: uncompressed, constant, "
               + "integer bit-packing (fastpfor 32-value chunks with frame-of-reference), and "
               + "boolean bit-packing; other codecs fail deterministically");
 
@@ -182,7 +182,7 @@ public final class StorageContracts {
           "Codecs",
           "LBJ-storage-codecs",
           Set.of(StateOwnership.IMMUTABLE_PLAN),
-          "fixture-verified v0.21.1 wire decoders: little-endian uncompressed values, zero-page "
+          "fixture-verified v0.22.1 wire decoders: little-endian uncompressed values, zero-page "
               + "constant segments, fastpfor integer bit-packing with statistics-derived "
               + "frame-of-reference, and one-bit-per-value boolean packing");
 
@@ -281,7 +281,7 @@ public final class StorageContracts {
           "IndexInfo",
           "LBJ-storage-index-info",
           Set.of(StateOwnership.IMMUTABLE_PLAN),
-          "v0.21.1 IndexInfo fields: user name, type, table ID, column IDs, physical key-type "
+          "v0.22.1 IndexInfo fields: user name, type, table ID, column IDs, physical key-type "
               + "codes, primary and builtin flags; metadata only");
 
   /** Lookups over the contract index tables. */
@@ -339,7 +339,7 @@ public final class StorageContracts {
           "HyperLogLog",
           "LBJ-storage-hyper-log-log",
           Set.of(),
-          "exact port of the v0.21.1 HyperLogLog count() over 64 persisted one-byte registers "
+          "exact port of the v0.22.1 HyperLogLog count() over 64 persisted one-byte registers "
               + "(P=6, Redis tau/sigma, round half away from zero); validates register count and "
               + "range and names the table and column on failure; saturates where native is "
               + "undefined");
@@ -424,7 +424,7 @@ public final class StorageContracts {
           "WalInput",
           "LBJ-storage-wal-input",
           Set.of(StateOwnership.EXECUTION_GLOBAL),
-          "read-only positioned access to v0.21.1 active and frozen WAL artifacts over a "
+          "read-only positioned access to v0.22.1 active and frozen WAL artifacts over a "
               + "snapshotted file length; no whole-file read and no writable API");
 
   /** The pinned native WAL object checksum algorithm. */
@@ -434,7 +434,7 @@ public final class StorageContracts {
           "WalChecksum",
           "LBJ-storage-wal-checksum",
           Set.of(StateOwnership.IMMUTABLE_PLAN),
-          "v0.21.1 src/common/checksum.cpp port: unsigned 64-bit word XOR chain with the exact "
+          "v0.22.1 src/common/checksum.cpp port: unsigned 64-bit word XOR chain with the exact "
               + "0-7 byte remainder hash; golden-verified against native fixture objects");
 
   /** The WAL header object codec. */
@@ -444,7 +444,7 @@ public final class StorageContracts {
           "WalHeader",
           "LBJ-storage-wal-header",
           Set.of(StateOwnership.IMMUTABLE_PLAN),
-          "v0.21.1 WAL::writeHeader layout: 16-byte int128 database ID plus a one-byte "
+          "v0.22.1 WAL::writeHeader layout: 16-byte int128 database ID plus a one-byte "
               + "checksums-enabled flag, with an 8-byte object checksum when enabled");
 
   /** One validated record frame with byte ranges. */
@@ -454,7 +454,7 @@ public final class StorageContracts {
           "WalFrame",
           "LBJ-storage-wal-frame",
           Set.of(StateOwnership.IMMUTABLE_PLAN),
-          "v0.21.1 frame grammar: uint64 length prefix, type-byte-leading body, optional "
+          "v0.22.1 frame grammar: uint64 length prefix, type-byte-leading body, optional "
               + "checksum word; bounded cursor stops at the first untrusted boundary");
 
   /** Stable native record-type codes. */
@@ -464,7 +464,7 @@ public final class StorageContracts {
           "WalRecordType",
           "LBJ-storage-wal-record-type",
           Set.of(StateOwnership.IMMUTABLE_PLAN),
-          "the 16 WALRecordType codes of v0.21.1 carried explicitly per constant");
+          "the 17 WALRecordType codes of v0.22.1 carried explicitly per constant");
 
   /** The sealed decoded record model and its exhaustive visitor. */
   public static final SupportEntry WAL_RECORD =
@@ -473,7 +473,7 @@ public final class StorageContracts {
           "WalRecord",
           "LBJ-storage-wal-record",
           Set.of(StateOwnership.IMMUTABLE_PLAN),
-          "fixture-backed v0.21.1 variants with fixed primitive fields; catalog, index, and "
+          "fixture-backed v0.22.1 variants with fixed primitive fields; catalog, index, and "
               + "alter payloads stay bounded opaque bodies");
 
   /** Format-layer serialized value vector model. */
@@ -483,7 +483,7 @@ public final class StorageContracts {
           "SerializedValueVector",
           "LBJ-storage-serialized-value-vector",
           Set.of(StateOwnership.IMMUTABLE_PLAN),
-          "v0.21.1 ValueVector::serialize shape with explicit cardinality and validity, "
+          "v0.22.1 ValueVector::serialize shape with explicit cardinality and validity, "
               + "fixture-backed INT64/STRING values, and typed bounded opaque descriptors; owns "
               + "no execution buffer or Arrow memory");
 
@@ -504,7 +504,7 @@ public final class StorageContracts {
           "LBJ-storage-wal-inspector",
           Set.of(StateOwnership.EXECUTION_GLOBAL),
           CapabilityLevel.W0.publishedName()
-              + " only: read-only validation and inspection of v0.21.1 active and frozen WAL "
+              + " only: read-only validation and inspection of v0.22.1 active and frozen WAL "
               + "artifacts - framing, checksums, records, commit boundaries, and tail "
               + "classification; no replay, recovery, shadow, or write support");
 
@@ -532,7 +532,7 @@ public final class StorageContracts {
           "PageRange",
           "LBJ-storage-page-range",
           Set.of(StateOwnership.IMMUTABLE_PLAN),
-          "v0.21.1 PageRange: uint32 start and length with INVALID_PAGE_IDX = 0xFFFFFFFF; "
+          "v0.22.1 PageRange: uint32 start and length with INVALID_PAGE_IDX = 0xFFFFFFFF; "
               + "overflow and impossible ranges are rejected at construction");
 
   /** Read-only positioned page source with bounded leases. */
@@ -545,7 +545,7 @@ public final class StorageContracts {
               StateOwnership.EXECUTION_GLOBAL,
               StateOwnership.BATCH_LOCAL,
               StateOwnership.WORKER_LOCAL),
-          "read-only positioned access to v0.21.1 storage-version-47 database files: open refuses"
+          "read-only positioned access to v0.22.1 storage-version-49 database files: open refuses"
               + " pending WAL/shadow artifacts, read snapshots repeat that check once per"
               + " acquisition, and leases close exactly once with close-order cleanup reported."
               + " Scan states read through one shared page cache per database in the PAGE_CACHE"
@@ -591,7 +591,7 @@ public final class StorageContracts {
 
   /** The pinned release geometry, published in the database header scope. */
   private static final String GEOMETRY_SCOPE =
-      "v0.21.1 release geometry: "
+      "v0.22.1 release geometry: "
           + NativeFormat.PAGE_SIZE
           + "-byte pages, "
           + Limits.DEFAULT_VECTOR_CAPACITY
@@ -599,14 +599,14 @@ public final class StorageContracts {
           + NativeFormat.NODE_GROUP_SIZE
           + "-row node groups";
 
-  /** Strict version-47 database page-zero header codec. */
+  /** Strict version-49 database page-zero header codec. */
   public static final SupportEntry DATABASE_HEADER =
       implemented(
           "storage",
           "DatabaseHeader",
           "LBJ-storage-database-header",
           Set.of(StateOwnership.IMMUTABLE_PLAN),
-          "v0.21.1 storage-version-47 header: LBUG magic, uint64 storage version 47, two uint32 "
+          "v0.22.1 storage-version-49 header: LBUG magic, uint64 storage version 49, two uint32 "
               + "page ranges, int128 database id, uint8 header format version 2, uint32 "
               + "data-file page count (49 bytes total); "
               + GEOMETRY_SCOPE);
@@ -637,11 +637,11 @@ public final class StorageContracts {
           "PageRangeReader",
           "LBJ-storage-page-range-reader",
           Set.of(StateOwnership.BATCH_LOCAL),
-          "v0.21.1 cold-path catalog/metadata input: one little-endian virtual stream over a "
+          "v0.22.1 cold-path catalog/metadata input: one little-endian virtual stream over a "
               + "header PageRange with page continuation, absolute source offsets in every "
               + "diagnostic, checked lengths and counts, and no data-page access");
 
-  /** The version-47 catalog section decoder. */
+  /** The version-49 catalog section decoder. */
   public static final SupportEntry CATALOG_READER =
       implemented(
           "storage",

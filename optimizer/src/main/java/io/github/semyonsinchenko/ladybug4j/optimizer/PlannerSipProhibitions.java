@@ -18,6 +18,7 @@ import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.MultiplicityR
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.NodeLabelFilter;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.OrderBy;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Projection;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.QueryPrimaryKeyLookup;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.ScanNodeTable;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.SemiMasker;
 import io.github.semyonsinchenko.ladybug4j.planner.PlanRewrites;
@@ -27,8 +28,9 @@ import io.github.semyonsinchenko.ladybug4j.planner.SipInfo;
 /**
  * Ladybug4j step 0b: the SIP prohibitions native {@code appendHashJoin} and {@code appendIntersect}
  * set from planner cardinalities. A hash join whose probe exceeds {@code SIP_RATIO} times its build
- * is {@code PROHIBIT_PROBE_TO_BUILD}; an intersection with any build whose integer probe/build
- * ratio exceeds {@code SIP_RATIO} is {@code PROHIBIT}. Skipped without usable statistics.
+ * is {@code PROHIBIT_PROBE_TO_BUILD}; so is an intersection with any build whose integer
+ * probe/build ratio exceeds {@code SIP_RATIO}, as {@code v0.22.1} sets it. Skipped without usable
+ * statistics.
  */
 final class PlannerSipProhibitions implements OptimizerPass {
 
@@ -96,11 +98,11 @@ final class PlannerSipProhibitions implements OptimizerPass {
                             + ratio
                             + " > "
                             + CardinalityEstimator.SIP_RATIO
-                            + "; PROHIBIT");
+                            + "; PROHIBIT_PROBE_TO_BUILD");
                     yield new Intersect(
                         intersect.intersectNodeId(),
                         intersect.keyNodeIds(),
-                        withPosition(intersect.sipInfo(), SemiMaskPosition.PROHIBIT),
+                        withPosition(intersect.sipInfo(), SemiMaskPosition.PROHIBIT_PROBE_TO_BUILD),
                         intersect.probe(),
                         intersect.builds(),
                         null);
@@ -123,6 +125,7 @@ final class PlannerSipProhibitions implements OptimizerPass {
                   SemiMasker _,
                   Accumulate _,
                   CountRelTable _,
+                  QueryPrimaryKeyLookup _,
                   DummyScan _,
                   EmptyResult _ ->
                   operator;

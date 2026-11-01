@@ -27,7 +27,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Decodes the catalog page range of a validated version-47 database into an immutable {@link
+ * Decodes the catalog page range of a validated version-49 database into an immutable {@link
  * Catalog} snapshot. The section is exactly ten consecutive native catalog sets (tables, sequences,
  * functions, types, indexes, macros, internal tables, internal sequences, internal functions,
  * graphs), each a next-OID value, a bounded entry count, and exactly that many entries; entry
@@ -35,13 +35,14 @@ import java.util.Map;
  * stage design: structural decode, then reference and invariant validation, then publication of the
  * snapshot - any failure leaves no partial snapshot behind and closes the reader.
  *
- * <p>Validated invariants: set order and counts consume the section exactly (only zero page padding
- * may follow), entry and next-OID values respect the internal-set boundary 2^63, every entry OID
- * precedes its set's next-OID watermark, property and column identifiers are dense and in-range,
- * entry names and per-entry property names are duplicate-free under native case-insensitive
- * comparison ({@link CatalogNames}), every relationship-group inner info resolves to a node-table
- * entry of the same snapshot, and every on-disk tag is one the version-47 writer can emit. Unknown,
- * never-serialized, and dummy tags fail with offset-bearing diagnostics.
+ * <p>Validated invariants: set order and counts consume the section exactly (only uninterpreted
+ * page padding may follow; native writes it from uninitialized buffers, so it need not be zero),
+ * entry and next-OID values respect the internal-set boundary 2^63, every entry OID precedes its
+ * set's next-OID watermark, property and column identifiers are dense and in-range, entry names and
+ * per-entry property names are duplicate-free under native case-insensitive comparison ({@link
+ * CatalogNames}), every relationship-group inner info resolves to a node-table entry of the same
+ * snapshot, and every on-disk tag is one the version-49 writer can emit. Unknown, never-serialized,
+ * and dummy tags fail with offset-bearing diagnostics.
  *
  * <p>Lifetime: one decode run ({@code EXECUTION_GLOBAL}); the snapshot outlives it as immutable
  * heap metadata ({@code IMMUTABLE_PLAN}) and holds no buffers, leases, or segments.
@@ -85,7 +86,7 @@ public final class CatalogReader {
 
   /**
    * Decodes and validates the catalog section of {@code file} declared by {@code header}. The
-   * caller must have validated the header (storage version 47, ranges inside file geometry) as the
+   * caller must have validated the header (storage version 49, ranges inside file geometry) as the
    * F0 prerequisite; this reader never touches a data page.
    */
   public static Catalog read(PageFile file, DatabaseHeader header) {
@@ -407,6 +408,17 @@ public final class CatalogReader {
     }
   }
 
+  /** Native {@code StorageFormat} of {@code v0.22.1}: NONE 0, ICEBUG_DISK 1, LANCE 2. */
+  private static int readStorageFormat(PageRangeReader reader) {
+    long offset = reader.position();
+    int code = reader.readU8();
+    if (code > 2) {
+      throw new FormatException(
+          reader.sourceLocation(offset) + ": unknown native storage format code " + code);
+    }
+    return code;
+  }
+
   private static CatalogEntry.NodeTablePayload readNodeTablePayload(
       PageRangeReader reader, String entryName, CatalogEntry.PropertyCollection properties) {
     String primaryKeyName = reader.readString(MAX_STRING_BYTES);
@@ -420,7 +432,7 @@ public final class CatalogReader {
     boolean csr = reader.readBool();
     long csrChangeEpoch = reader.readU64();
     String storage = reader.readString(MAX_STRING_BYTES);
-    int storageFormat = reader.readU8();
+    int storageFormat = readStorageFormat(reader);
     CatalogEntry.Partitioning partitioning = null;
     boolean isPartitioned = reader.readBool();
     if (isPartitioned) {
@@ -438,7 +450,8 @@ public final class CatalogReader {
       for (long i = 0; i < listKeyCount; i++) {
         listKeys.add(
             new CatalogEntry.Partitioning.ListPartitionKey(
-                reader.readString(MAX_STRING_BYTES), reader.readU64()));
+                new CatalogEntry.EncodedKey(reader.readStringBytes(MAX_STRING_BYTES)),
+                reader.readU64()));
       }
       partitioning =
           new CatalogEntry.Partitioning(
@@ -452,7 +465,13 @@ public final class CatalogReader {
     CatalogEntry.PartitionChild partitionChild = null;
     boolean isPartitionChild = reader.readBool();
     if (isPartitionChild) {
-      partitionChild = new CatalogEntry.PartitionChild(reader.readU64(), reader.readU64());
+      long parentTableId = reader.readU64();
+      long partitionIndex = reader.readU64();
+      partitionChild =
+          new CatalogEntry.PartitionChild(
+              parentTableId,
+              partitionIndex,
+              new CatalogEntry.EncodedKey(reader.readStringBytes(MAX_STRING_BYTES)));
     }
     requireKnownProperty(reader, entryName, properties, primaryKeyName, "primary key");
     for (CatalogEntry.SortedByProperty sorted : sortedBy) {
@@ -515,7 +534,7 @@ public final class CatalogReader {
           new CatalogEntry.RelTableInfo(
               srcTableId, dstTableId, relTableOid, infoSrcMultiplicity, infoDstMultiplicity));
     }
-    int storageFormat = reader.readU8();
+    int storageFormat = readStorageFormat(reader);
     boolean csrSortedByDest = reader.readBool();
     long csrChangeEpoch = reader.readU64();
     checkMultiplicity(reader, directionOffset - 2, srcMultiplicity, "source");
@@ -629,7 +648,7 @@ public final class CatalogReader {
   }
 
   /**
-   * Decodes one version-47 {@code LogicalType} frame as native {@code LogicalType::deserialize}
+   * Decodes one version-49 {@code LogicalType} frame as native {@code LogicalType::deserialize}
    * does: the identity prefix, then the extra type information chosen by the category (user-defined
    * first) and then by the physical type ({@code LIST}, {@code ARRAY}, {@code STRUCT}, or the
    * {@code DECIMAL} precision and scale), recursing into children. Every count, name length, and
@@ -695,7 +714,7 @@ public final class CatalogReader {
             LogicalType child = readType(reader, entryName, frameOffset, depth + 1);
             long numElementsOffset = reader.position();
             long numElements = reader.readU64();
-            // Native's binder rejects a zero-length ARRAY, so version 47 never persists one.
+            // Native's binder rejects a zero-length ARRAY, so version 49 never persists one.
             if (numElements <= 0) {
               throw typeFrameFailure(
                   reader,
@@ -746,7 +765,7 @@ public final class CatalogReader {
             }
             long precision = reader.readU32();
             long scale = reader.readU32();
-            // Native getPhysicalType rejects decimal precision above 38, so version 47 never
+            // Native getPhysicalType rejects decimal precision above 38, so version 49 never
             // persists one.
             if (precision < 1
                 || precision > LogicalType.MAX_DECIMAL_PRECISION
@@ -776,7 +795,7 @@ public final class CatalogReader {
               + logicalCode
               + " with physical type code "
               + physicalCode
-              + "; version 47 writes physical type "
+              + "; version 49 writes physical type "
               + type.physicalType().nativeCode(),
           null);
     }
@@ -856,13 +875,13 @@ public final class CatalogReader {
                   reader.sourceLocation(frameOffset)
                       + ": expression type "
                       + type
-                      + " is never serialized by version 47");
+                      + " is never serialized by version 49");
           default ->
               throw new FormatException(
                   reader.sourceLocation(frameOffset)
                       + ": expression type "
                       + type
-                      + " is unreachable in the version-47 deserializer");
+                      + " is unreachable in the version-49 deserializer");
         };
     return new ParsedExpression(type, alias, rawName, children, payload);
   }
@@ -875,7 +894,7 @@ public final class CatalogReader {
    * physical-type payload. Fixed-width payloads become typed Java values. A list, array, or struct
    * payload is its {@code childrenSize} child value frames, as native {@code Value::serialize}
    * writes them; they are consumed structurally and kept opaque, since no parameterized value is
-   * evaluated. Every remaining payload width is either decoded or fails with a width the version-47
+   * evaluated. Every remaining payload width is either decoded or fails with a width the version-49
    * writer cannot emit.
    */
   public static ParsedExpression.LiteralValue readLiteral(
@@ -964,7 +983,7 @@ public final class CatalogReader {
       PageRangeReader reader, int physicalCode, int childrenSize) {
     // The remaining valid physical payloads (value.cpp) are encoded at their fixed width: int128
     // and uint128, interval 4+4+8, internal ID 8+8. POINTER is unreachable in native
-    // Value::serialize, so version 47 never writes one.
+    // Value::serialize, so version 49 never writes one.
     PhysicalTypeId id = LogicalTypeUtils.physicalOrNull(physicalCode);
     if (id != PhysicalTypeId.INT128
         && id != PhysicalTypeId.UINT128
@@ -974,7 +993,7 @@ public final class CatalogReader {
           reader.sourceLocation(reader.position())
               + ": value frame uses physical type "
               + physicalCode
-              + " whose payload width version 47 does not confirm");
+              + " whose payload width version 49 does not confirm");
     }
     reader.skip(id.width());
     return "opaque<" + physicalCode + "x" + childrenSize + ">";

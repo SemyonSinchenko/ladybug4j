@@ -23,7 +23,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * Version-47 type frames over synthetic bytes, encoded as native {@code LogicalType::serialize}
+ * Version-49 type frames over synthetic bytes, encoded as native {@code LogicalType::serialize}
  * writes them: {@code u8} logical, {@code u8} physical, {@code u8} category, then the extra info.
  */
 class CatalogTypeFrameTest {

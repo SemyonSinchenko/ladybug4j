@@ -18,7 +18,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 /**
  * The parameterized-type declaration fixture {@code typed-decl-db}, written by the released {@code
- * lbug_cli} v0.21.1: every property decodes to the native type name the oracle reported, the nested
+ * lbug_cli} v0.22.1: every property decodes to the native type name the oracle reported, the nested
  * column chunks validate at open, and every parameterized column refuses a scan before any page is
  * read.
  */

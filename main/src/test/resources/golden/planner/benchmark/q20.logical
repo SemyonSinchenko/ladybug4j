@@ -1,13 +1,13 @@
 encodeJoin Filter()Filter()S(c)
 #0 PROJECTION[long_comment_count]
-  schema: g0{COUNT(_0_c.ID)}
+  schema: g0{COUNT(_0_c._ID)}
 #1 AGGREGATE[Group By [], Aggregate [long_comment_count, ]]
-  schema: g0{COUNT(_0_c.ID)}
+  schema: g0{COUNT(_0_c._ID)}
 #2 PROJECTION[c.ID]
-  schema: g0{_0_c.ID}
+  schema: g0{_0_c._ID}
 #3 FILTER[GREATER_THAN(c.length,1000)]
-  schema: g0{_0_c._ID,_0_c.content,_0_c.length,_0_c.ID}
+  schema: g0{_0_c._ID,_0_c.content,_0_c.length}
 #4 FILTER[CONTAINS(c.content,World War II)]
-  schema: g0{_0_c._ID,_0_c.content,_0_c.length,_0_c.ID}
-#5 SCAN_NODE_TABLE[c._ID c.content,c.length,c.ID]
-  schema: g0{_0_c._ID,_0_c.content,_0_c.length,_0_c.ID}
+  schema: g0{_0_c._ID,_0_c.content,_0_c.length}
+#5 SCAN_NODE_TABLE[c._ID c.content,c.length]
+  schema: g0{_0_c._ID,_0_c.content,_0_c.length}

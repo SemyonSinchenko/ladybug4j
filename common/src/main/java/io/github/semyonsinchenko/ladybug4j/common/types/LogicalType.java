@@ -14,7 +14,7 @@ import java.util.Objects;
  * A native logical type: a {@link LogicalTypeId} and the native extra type information its ID
  * needs. {@code DECIMAL} carries precision and scale; {@code LIST} its child; {@code ARRAY} its
  * child and element count; {@code STRUCT}, {@code UNION}, {@code NODE}, and {@code REL} ordered
- * named fields. As in native {@code v0.21.1}, a {@code MAP(K, V)} is a list of {@code STRUCT(KEY K,
+ * named fields. As in native {@code v0.22.1}, a {@code MAP(K, V)} is a list of {@code STRUCT(KEY K,
  * VALUE V)} and a {@code UNION} is a struct whose first field is {@code tag UINT16}. {@code NODE}
  * and {@code REL} built by {@link #of} carry no fields: a bound pattern exposes its properties
  * directly.

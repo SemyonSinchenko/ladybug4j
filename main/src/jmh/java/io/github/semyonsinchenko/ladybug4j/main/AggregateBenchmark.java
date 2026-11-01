@@ -46,7 +46,7 @@ public class AggregateBenchmark {
         new ExecutionOptions(1, Duration.ofMinutes(1), Duration.ofSeconds(30));
     database =
         Database.open(
-            fixture("fixtures/native-v47/optimizer/benchmark-small-db"),
+            fixture("fixtures/native-v49/optimizer/benchmark-small-db"),
             DatabaseOptions.defaults().withExecution(execution));
     connection = database.connect();
     statement = connection.prepare(query.equals("q12") ? q12() : GROUPED_COUNT);

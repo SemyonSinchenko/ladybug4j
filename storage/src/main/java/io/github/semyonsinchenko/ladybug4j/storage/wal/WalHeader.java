@@ -4,7 +4,7 @@ import io.github.semyonsinchenko.ladybug4j.common.compat.ser.FormatReader;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeUuid;
 
 /**
- * The WAL header object of a {@code v0.21.1} WAL file ({@code WAL::writeHeader}): the 16-byte
+ * The WAL header object of a {@code v0.22.1} WAL file ({@code WAL::writeHeader}): the 16-byte
  * {@code int128} database ID of the paired database file followed by a one-byte checksums-enabled
  * flag, 17 bytes of content. With checksums enabled an 8-byte checksum of exactly those 17 bytes
  * follows the content.

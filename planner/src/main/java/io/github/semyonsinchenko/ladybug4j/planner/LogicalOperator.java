@@ -16,7 +16,7 @@ import java.util.TreeSet;
 
 /**
  * One node of a logical plan, mirroring the native {@code planner::LogicalOperator} subclasses of
- * Ladybug {@code v0.21.1} that the read-only planner emits.
+ * Ladybug {@code v0.22.1} that the read-only planner emits.
  *
  * <p>Every record derives its output {@link Schema} from its children with the native factorization
  * rule: the convenience constructors compute it, and the canonical constructor rejects a supplied
@@ -1127,6 +1127,85 @@ public sealed interface LogicalOperator {
     @Override
     public String printExpressions() {
       return countExpression.render();
+    }
+  }
+
+  /**
+   * Native {@code LogicalQueryPrimaryKeyLookup} as the {@code v0.22.1} join-order planner emits it:
+   * a lookup join that resolves each outer row's internal ID of the single-table {@code node}
+   * directly to its offset and fetches the node's {@code properties} the outer side lacks. The key
+   * and the output node ID are both the node's internal ID, so the lookup binds no new node. The
+   * internal ID and the properties live in the key's group of the child.
+   *
+   * <p>The planner flattens every group of the outer side below the lookup (one probe per flat
+   * row), while factorization reconstruction flattens only the key's group, as native {@code
+   * FactorizationRewriter::visitQueryPrimaryKeyLookup} does; {@code reconstruct(strip(p))}
+   * therefore differs from a planner-produced lookup plan exactly as the native plans differ.
+   */
+  record QueryPrimaryKeyLookup(
+      NodeExpression node,
+      long tableId,
+      List<PropertyExpression> properties,
+      LogicalOperator child,
+      Schema schema)
+      implements LogicalOperator {
+
+    public QueryPrimaryKeyLookup {
+      Objects.requireNonNull(node, "node");
+      properties = List.copyOf(properties);
+      Objects.requireNonNull(child, "child");
+      if (node.entries().size() != 1 || node.entries().getFirst().oid().value() != tableId) {
+        throw new PlannerInvariantException(
+            "QUERY_PRIMARY_KEY_LOOKUP of " + node.uniqueName() + " needs its single table");
+      }
+      OperatorSchemas.requireOwnProperties(
+          node.uniqueName(), properties, "QUERY_PRIMARY_KEY_LOOKUP");
+      OperatorSchemas.requireNotInternalId(properties, "QUERY_PRIMARY_KEY_LOOKUP");
+      if (properties.isEmpty()) {
+        throw new PlannerInvariantException("QUERY_PRIMARY_KEY_LOOKUP fetches no property");
+      }
+      schema =
+          checked(
+              schema,
+              OperatorSchemas.queryPrimaryKeyLookup(child.schema(), node.internalId(), properties),
+              LogicalOperatorType.QUERY_PRIMARY_KEY_LOOKUP);
+    }
+
+    public QueryPrimaryKeyLookup(
+        NodeExpression node,
+        long tableId,
+        List<PropertyExpression> properties,
+        LogicalOperator child) {
+      this(node, tableId, properties, child, null);
+    }
+
+    /** The lookup key, the node's internal ID. */
+    public PropertyExpression key() {
+      return node.internalId();
+    }
+
+    @Override
+    public LogicalOperatorType type() {
+      return LogicalOperatorType.QUERY_PRIMARY_KEY_LOOKUP;
+    }
+
+    @Override
+    public List<LogicalOperator> children() {
+      return List.of(child);
+    }
+
+    @Override
+    public LogicalOperator withChildren(List<LogicalOperator> children) {
+      if (sameChildren(children(), children)) {
+        return this;
+      }
+      return new QueryPrimaryKeyLookup(node, tableId, properties, children.getFirst());
+    }
+
+    /** Native {@code key->toString()}. */
+    @Override
+    public String printExpressions() {
+      return key().render();
     }
   }
 

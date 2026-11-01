@@ -5,7 +5,7 @@ import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalTypeUtils;
 
 /**
- * The serialized identity of one native {@code LogicalType} as written by {@code v0.21.1} {@code
+ * The serialized identity of one native {@code LogicalType} as written by {@code v0.22.1} {@code
  * LogicalType::serialize}: the one-byte logical type ID, the one-byte physical type ID, and the
  * one-byte type category, followed by extra-type-info bytes this model does not interpret. The
  * codes are carried explicitly; declaration order anywhere can never change them.
@@ -67,19 +67,19 @@ public record SerializedLogicalType(int logicalCode, int physicalCode, int categ
     return new SerializedLogicalType(reader.readU8(), reader.readU8(), reader.readU8());
   }
 
-  /** Whether {@code logicalCode} belongs to the pinned v0.21.1 enumeration. */
+  /** Whether {@code logicalCode} belongs to the pinned v0.22.1 enumeration. */
   public static boolean isKnownLogicalCode(int logicalCode) {
     return LogicalTypeUtils.logicalOrNull(logicalCode) != null;
   }
 
-  /** Whether {@code physicalCode} belongs to the pinned v0.21.1 enumeration. */
+  /** Whether {@code physicalCode} belongs to the pinned v0.22.1 enumeration. */
   public static boolean isKnownPhysicalCode(int physicalCode) {
     return LogicalTypeUtils.physicalOrNull(physicalCode) != null;
   }
 
   /**
    * Whether W0 decodes this type's value bodies. Only fixture-backed INT64 and STRING values are
-   * materialized; every other valid v0.21.1 type is grammar-walked into a typed opaque descriptor.
+   * materialized; every other valid v0.22.1 type is grammar-walked into a typed opaque descriptor.
    */
   public boolean decodableValueBody() {
     if (categoryCode != CATEGORY_INTERNAL) {

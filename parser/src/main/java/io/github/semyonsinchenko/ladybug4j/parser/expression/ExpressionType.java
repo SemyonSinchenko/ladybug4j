@@ -2,7 +2,7 @@ package io.github.semyonsinchenko.ladybug4j.parser.expression;
 
 import io.github.semyonsinchenko.ladybug4j.common.compat.StableCode;
 
-/** Native {@code common::ExpressionType} with its {@code v0.21.1} {@code uint8} codes. */
+/** Native {@code common::ExpressionType} with its {@code v0.22.1} {@code uint8} codes. */
 public enum ExpressionType implements StableCode {
   OR(0),
   XOR(1),

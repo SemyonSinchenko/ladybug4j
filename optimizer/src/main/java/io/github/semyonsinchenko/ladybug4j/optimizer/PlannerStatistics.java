@@ -47,11 +47,14 @@ public record PlannerStatistics(
    * Native {@code TableStats} of one node table.
    *
    * @param distinctValues per catalog property ID, the distinct-value count of that column
+   * @param ranges per catalog property ID, the persisted native value range of that column; a
+   *     property without an entry has none
    */
   public record NodeTableStatistics(
       long tableId,
       long cardinality,
       Map<Integer, DistinctValues> distinctValues,
+      Map<Integer, ValueRange> ranges,
       PrimaryKeyIndex primaryKey,
       StatisticsSource source) {
 
@@ -60,10 +63,17 @@ public record PlannerStatistics(
         throw new IllegalArgumentException("negative cardinality of table " + tableId);
       }
       distinctValues = Collections.unmodifiableMap(new TreeMap<>(distinctValues));
+      ranges = Collections.unmodifiableMap(new TreeMap<>(ranges));
       Objects.requireNonNull(primaryKey, "primaryKey");
       Objects.requireNonNull(source, "source");
     }
   }
+
+  /**
+   * A column's persisted native {@code [min, max]} as doubles in the physical domain: integers
+   * widened, {@code DATE} as days, timestamps as their raw value.
+   */
+  public record ValueRange(double min, double max) {}
 
   /**
    * The distinct-value count of one column: a {@code NATIVE} HyperLogLog estimate, or, for a column
@@ -137,18 +147,48 @@ public record PlannerStatistics(
    * Rows, bound nodes with a relationship, and the maximum degree of one direction. For a group
    * with several inner tables, {@code numActiveBoundNodes} is the sum over inner tables, an upper
    * bound when inner tables share a bound node table; native estimates do not read it.
+   *
+   * @param maxDegreeRatio the largest {@code maxDegree / max(avgDegree, 1)} of the inner tables, as
+   *     native {@code getExtendFanoutUncertainty} reads it per inner table, or 0 when some inner
+   *     table has no relationship in this direction (native {@code maxDegree == 0})
    */
-  public record DirectionStatistics(long numRows, long numActiveBoundNodes, long maxDegree) {
+  public record DirectionStatistics(
+      long numRows, long numActiveBoundNodes, long maxDegree, double maxDegreeRatio) {
 
     public DirectionStatistics {
-      if (numRows < 0 || numActiveBoundNodes < 0 || maxDegree < 0) {
+      if (numRows < 0
+          || numActiveBoundNodes < 0
+          || maxDegree < 0
+          || !(maxDegreeRatio >= 0)
+          || maxDegreeRatio == Double.POSITIVE_INFINITY) {
         throw new IllegalArgumentException("negative direction statistics");
       }
+    }
+
+    /** The statistics of a single inner table, whose ratio follows from its own degrees. */
+    public DirectionStatistics(long numRows, long numActiveBoundNodes, long maxDegree) {
+      this(
+          numRows,
+          numActiveBoundNodes,
+          maxDegree,
+          maxDegree == 0 ? 0 : maxDegree / Math.max(average(numRows, numActiveBoundNodes), 1.0));
+    }
+
+    private static double average(long numRows, long numActiveBoundNodes) {
+      return numActiveBoundNodes == 0 ? 0 : (double) numRows / numActiveBoundNodes;
     }
 
     /** Native {@code boundKeysUnique}: every bound node has at most one relationship. */
     public boolean boundKeysUnique() {
       return maxDegree <= 1;
+    }
+
+    /**
+     * Native {@code avgDegree}: the total visible degree over the active bound nodes, 0 without
+     * any. {@code numRows} counts the visible relationships, which is native's total degree.
+     */
+    public double avgDegree() {
+      return average(numRows, numActiveBoundNodes);
     }
   }
 }

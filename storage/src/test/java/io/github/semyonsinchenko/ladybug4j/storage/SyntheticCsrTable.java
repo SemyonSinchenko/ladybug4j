@@ -389,7 +389,7 @@ final class SyntheticCsrTable {
             new StorageMetadata.RelDirectionStorage(
                 direction,
                 built.groups,
-                new StorageMetadata.TableStatsMetadata(
+                StorageMetadata.TableStatsMetadata.withoutRanges(
                     declaredCardinality, List.of(), "synthetic stats of " + direction.lowerName()),
                 "synthetic direction " + direction.lowerName()));
         relationshipRows += built.children;
@@ -478,7 +478,9 @@ final class SyntheticCsrTable {
               ? new CatalogEntry.Partitioning(0, "id", 0, 1, List.of(), List.of())
               : null;
       CatalogEntry.PartitionChild partitionChild =
-          partitionChildEndpoint ? new CatalogEntry.PartitionChild(1, 0) : null;
+          partitionChildEndpoint
+              ? new CatalogEntry.PartitionChild(1, 0, CatalogEntry.EncodedKey.EMPTY)
+              : null;
       CatalogEntry.NodeTablePayload payload =
           new CatalogEntry.NodeTablePayload(
               new CatalogEntry.PropertyCollection(0, 0, List.of(), Map.of()),

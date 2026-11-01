@@ -4,7 +4,7 @@ tasks 1.1 and 1.4, change 43 tasks 1.1 and 1.2, change 44 task 1.1, change 45 ta
 
 Stdlib-only. Three kinds of facts:
 
-* `nativeFacts`: the v0.21.1 source lines the pipeline runtime mirrors (mapping and
+* `nativeFacts`: the v0.22.1 source lines the pipeline runtime mirrors (mapping and
   descriptors, the children[0] init/finalize recursion, cutting at sinks, single-threaded tasks,
   finalize-once and first-error rules, node-scan and FTable-scan morsels, extend drain and skip,
   source-mode extend, flatten, limit/skip counters, the multiplicity reducer, the result
@@ -15,11 +15,11 @@ Stdlib-only. Three kinds of facts:
   INT128 overflow, and AVG's long double conversion), and the distinct (a hash aggregate without
   aggregates, the limit cap, and its worker-local early stop), and the order-by (the top-k and
   full-sort operator pairs, key encoding, the top-k reduction threshold, and the single-threaded
-  scans), each located with `git show v0.21.1:<path>` in the ladybug/ checkout.
+  scans), each located with `git show v0.22.1:<path>` in the ladybug/ checkout.
 * `oracle`: canonical sorted result rows of a fixed list of benchmark-shaped queries (without
   and with ID-keyed hash joins and semi maskers, aggregates, and distincts), and native-ordered
   rows of ordered queries (`ordered` entries, change 45), run by the
-  released `liblbug` v0.21.1 through its C API on a read-only scratch copy of the optimizer
+  released `liblbug` v0.22.1 through its C API on a read-only scratch copy of the optimizer
   fixture database `benchmark-small-db`.
 * `aggregateEdgeValues`: SUM, AVG, and COUNT of fixed INT64 literal lists and the INT128
   overflow message, run by the same library on an in-memory database.
@@ -52,10 +52,10 @@ from lbug_oracle import (  # noqa: E402
     oracle_library,
 )
 
-ROOT = REPO / "fixtures/native-v47/pipeline"
+ROOT = REPO / "fixtures/native-v49/pipeline"
 MANIFEST = ROOT / "pipeline-fixture-manifest.json"
 SCHEMA = "ladybug4j.pipeline-fixture-manifest/1"
-DATABASE = REPO / "fixtures/native-v47/optimizer/benchmark-small-db"
+DATABASE = REPO / "fixtures/native-v49/optimizer/benchmark-small-db"
 DATABASE_NAME = "benchmark-small-db"
 
 # ---------------------------------------------------------------------------------------------
@@ -118,7 +118,7 @@ NATIVE_FACTS = [
     ("task-no-register-after-finish", "src/include/common/task_system/task.h",
      "return 0 == numThreadsFinished && maxNumThreads > numThreadsRegistered;"),
     ("scheduler-dependencies-serial", "src/common/task_system/task_scheduler.cpp",
-     "scheduleTaskAndWaitOrError(dependency, clientContext);", 1),
+     "scheduleTaskAndWaitOrError(dependency, clientContext, false, beforeRun);", 1),
     ("scheduler-interrupt-on-error", "src/common/task_system/task_scheduler.cpp",
      "// Interrupt tasks that errored, so other threads can stop working on them early."),
     ("scheduler-rethrow", "src/common/task_system/task_scheduler.cpp",
@@ -205,9 +205,9 @@ NATIVE_FACTS = [
     ("join-insert-lifo", "src/processor/operator/hash_join/join_hash_table.cpp",
      "*slot = tuple;"),
     ("join-build-discards-null-keys", "src/processor/operator/hash_join/join_hash_table.cpp",
-     "discardNullFromKeys(keyVectors);", 1),
+     "if (!discardNullFromKeys(keyVectors)) {", 1),
     ("join-probe-discards-null-keys", "src/processor/operator/hash_join/join_hash_table.cpp",
-     "if (!discardNullFromKeys(keyVectors)) {"),
+     "if (!discardNullFromKeys(keyVectors)) {", 2),
     ("join-probe-empty-table", "src/processor/operator/hash_join/join_hash_table.cpp",
      "if (getNumEntries() == 0) {"),
     ("join-flat-match-vector-capacity", "src/processor/operator/hash_join/join_hash_table.cpp",
@@ -273,9 +273,9 @@ NATIVE_FACTS = [
     ("node-scan-mask-precheck", "src/storage/table/node_group.cpp",
      "// Cheap chunk pre-check: skip column I/O entirely when the chunk holds no masked"),
     ("node-scan-mask-intersect", "src/storage/table/node_table.cpp",
-     "const auto& arr = state.semiMask->range(startOffset, endNodeOffset);"),
+     "applySemiMaskFilter(state.semiMask->range(startOffset, startOffset + numRowsToScan),"),
     ("extend-neighbour-mask", "src/processor/operator/scan/scan_rel_table.cpp",
-     "const auto filteredSize = applyNbrNodeMask();", 2),
+     "const auto filteredSize = getFilteredOutputSize();", 2),
     ("extend-neighbour-mask-test", "src/processor/operator/scan/scan_table.cpp",
      "nbrSingleEnabledMask->isMasked(nbrVector->getValue<nodeID_t>(pos).offset);"),
     ("extend-neighbour-mask-skip-empty", "src/processor/operator/scan/scan_rel_table.cpp",
@@ -344,6 +344,24 @@ NATIVE_FACTS = [
      "bool isParallel() const override { return false; }"),
     ("top-k-scan-not-parallel", "src/include/processor/operator/order_by/top_k_scanner.h",
      "bool isParallel() const override { return false; }"),
+    # Primary-key lookup join (change 88): per flat outer row, resolve the internal-ID key
+    # directly to an offset, then read the remaining properties of the matched offsets.
+    ("lookup-join-skips-null-keys", "src/processor/operator/query_primary_key_lookup.cpp",
+     "if (keyVector->isNull(keyPos)) {"),
+    ("lookup-join-resolves-each-key", "src/processor/operator/query_primary_key_lookup.cpp",
+     "if (!table->lookupPK(transaction, keyVector, keyPos, offset)) {"),
+    ("lookup-join-pulls-until-a-match", "src/processor/operator/query_primary_key_lookup.cpp",
+     "} while (outputSize == 0);"),
+    ("lookup-join-reads-matched-properties", "src/processor/operator/query_primary_key_lookup.cpp",
+     "table->lookupMultiple(transaction, *scanState);"),
+    ("internal-id-key-resolves-without-index", "src/storage/table/node_table.cpp",
+     "if (keyVector->dataType.getLogicalTypeID() == LogicalTypeID::INTERNAL_ID) {"),
+    ("internal-id-key-other-table-misses", "src/storage/table/node_table.cpp",
+     "if (nodeID.tableID != tableID || nodeID.offset == INVALID_OFFSET) {"),
+    ("internal-id-key-past-committed-rows-misses", "src/storage/table/node_table.cpp",
+     "if (nodeID.offset >= nodeGroups->getNumTotalRows()) {"),
+    ("internal-id-key-deleted-row-misses", "src/storage/table/node_table.cpp",
+     "if (!isVisibleNoLock(transaction, nodeID.offset)) {", 1),
 ]
 
 
@@ -405,28 +423,43 @@ QUERIES = [
      "WHERE a.firstName = 'First001' RETURN a.ID, s.classYear;"),
     ("limit", "MATCH (p:Person) RETURN p.ID LIMIT 5;"),
     ("skip-limit", "MATCH (p:Person) RETURN p.ID SKIP 3 LIMIT 4;"),
+    # The always-true ID filters keep the joined node from being a bare scan, so native
+    # v0.22.1 plans a hash join instead of a primary-key lookup join (change 88).
     ("hj-neighbour-property",
-     "MATCH (p:Person)-[:personIsLocatedIn]->(pl:Place) WHERE pl.name = 'Place_7' "
+     "MATCH (p:Person)-[:personIsLocatedIn]->(pl:Place) WHERE pl.name = 'Place_7' AND p.ID > 0 "
      "RETURN p.ID, p.firstName, pl.name;"),
     ("hj-duplicate-build-keys",
      "MATCH (p:Person)-[:hasInterest]->(t:Tag) WHERE t.name CONTAINS 'a' "
      "RETURN p.firstName, t.name;"),
     ("hj-two-key-cycle",
      "MATCH (a:Person)-[:knows]->(b:Person), (a)-[:workAt]->(o:Organisation)<-[:workAt]-(b) "
-     "RETURN a.ID, b.ID, o.ID;"),
+     "WHERE a.ID > 0 AND b.ID > 0 RETURN a.ID, b.ID, o.ID;"),
     ("hj-two-key-triangle",
      "MATCH (a:Person)-[:knows]->(b:Person)-[:knows]->(c:Person)-[:knows]->(a) "
      "RETURN a.ID, b.ID, c.ID;"),
     ("hj-stacked-joins",
      "MATCH (c:Comment)-[:commentHasCreator]->(p:Person)-[:personIsLocatedIn]->(pl:Place) "
-     "WHERE pl.name = 'Place_7' RETURN c.ID, p.ID;"),
+     "WHERE pl.name = 'Place_7' AND c.ID > 0 AND p.ID > 0 RETURN c.ID, p.ID;"),
     ("hj-multi-key-two-maskers",
      "MATCH (a:Person)-[:knows]->(b:Person)-[:knows]->(c:Person), "
      "(a)-[:studyAt]->(o:Organisation)<-[:studyAt]-(c) WHERE a.firstName = 'First000' "
      "RETURN a.ID, b.ID, c.ID, o.ID;"),
     ("hj-empty-build",
-     "MATCH (p:Person)-[:personIsLocatedIn]->(pl:Place) WHERE pl.name = 'NoSuchPlace' "
+     "MATCH (p:Person)-[:personIsLocatedIn]->(pl:Place) WHERE pl.name = 'NoSuchPlace' AND p.ID > 0 "
      "RETURN p.ID, pl.name;"),
+    # Primary-key lookup joins (change 88): native v0.22.1 plans each of these with a
+    # QUERY_PRIMARY_KEY_LOOKUP on this database (optimizer manifest `lookup-*` estimates).
+    ("lkp-one-extend",
+     "MATCH (c:Comment)-[:commentHasCreator]->(p:Person) WHERE c.ID = 2000005 "
+     "RETURN c.ID, p.firstName, p.lastName;"),
+    ("lkp-two-extends",
+     "MATCH (c:Comment)-[:commentHasCreator]->(p:Person)-[:personIsLocatedIn]->(pl:Place) "
+     "WHERE c.ID = 2000005 RETURN c.ID, pl.name;"),
+    ("lkp-range-outer",
+     "MATCH (c:Comment)-[:commentHasCreator]->(p:Person) WHERE c.length > 1000 "
+     "RETURN c.ID, p.firstName;"),
+    ("lkp-skewed-extend",
+     "MATCH (p:Person)-[:knows]->(q:Person) WHERE p.ID = 1000007 RETURN p.ID, q.firstName;"),
     # Aggregates (change 43): the runnable LDBC shapes, grouped, ungrouped, DISTINCT, factorized,
     # and empty input. AVG renders as native `std::to_string(double)` does (six decimals).
     ("agg-ldbc-q12",

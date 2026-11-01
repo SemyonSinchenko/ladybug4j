@@ -1,13 +1,13 @@
 encodeJoin HJ(post._ID){E(post)Filter()Filter()S(p)}{Filter()S(post)}
 #0 PROJECTION[has_written_post_with_safari]
-  schema: g0{GREATER_THAN(COUNT(_2_post.ID),_9_0)}
+  schema: g0{GREATER_THAN(COUNT(_2_post._ID),_9_0)}
 #1 AGGREGATE[Group By [], Aggregate [COUNT(post.ID), ]]
-  schema: g0{COUNT(_2_post.ID)}
+  schema: g0{COUNT(_2_post._ID)}
   alternatives: Existence
 #2 PROJECTION[post.ID]
-  schema: g0(flat){} g1{_2_post.ID} g2{}
+  schema: g0(flat){} g1{_2_post._ID} g2{}
 #3 HASH_JOIN[post._ID]
-  schema: g0(flat){_0_p._ID,_0_p.firstName,_0_p.lastName} g1{_2_post._ID,_2_post.browserUsed,_2_post.ID} g2{}
+  schema: g0(flat){_0_p._ID,_0_p.firstName,_0_p.lastName} g1{_2_post._ID,_2_post.browserUsed} g2{}
   alternatives: SemiMask(_2_post._ID)
 CHILD:
     #4 EXTEND[p<--post]
@@ -23,6 +23,6 @@ CHILD:
       schema: g0{_0_p._ID,_0_p.firstName,_0_p.lastName}
 CHILD:
     #9 FILTER[CONTAINS(post.browserUsed,Safari)]
-      schema: g0{_2_post._ID,_2_post.browserUsed,_2_post.ID}
-    #10 SCAN_NODE_TABLE[post._ID post.browserUsed,post.ID]
-      schema: g0{_2_post._ID,_2_post.browserUsed,_2_post.ID}
+      schema: g0{_2_post._ID,_2_post.browserUsed}
+    #10 SCAN_NODE_TABLE[post._ID post.browserUsed]
+      schema: g0{_2_post._ID,_2_post.browserUsed}

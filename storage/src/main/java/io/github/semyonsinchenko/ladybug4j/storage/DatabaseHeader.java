@@ -7,7 +7,7 @@ import io.github.semyonsinchenko.ladybug4j.common.compat.ser.UnsupportedFormatEx
 import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
 
 /**
- * The page-zero database header of a {@code v0.21.1} storage-version-47 file, mirroring native
+ * The page-zero database header of a {@code v0.22.1} storage-version-49 file, mirroring native
  * {@code DatabaseHeader} in its normal non-{@code DESER_DEBUG} little-endian LP64 encoding. The
  * confirmed layout occupies exactly 49 bytes: four magic bytes, a {@code uint64} storage version,
  * two {@code PageRange}s (catalog, metadata), a 16-byte {@code int128} database ID, a {@code uint8}
@@ -17,7 +17,7 @@ import io.github.semyonsinchenko.ladybug4j.common.contract.NativeFormat;
  * must be exactly 47 (any other value is an {@link UnsupportedFormatException}, never a decode of a
  * different layout), the header format version must be 2, and truncation at any byte fails. The
  * zero-fill tolerance of the native WAL deserializer is deliberately not applied here. Field
- * provenance lives in {@code fixtures/native-v47/format-ledger.json}.
+ * provenance lives in {@code fixtures/native-v49/format-ledger.json}.
  *
  * <p>Lifetime: immutable metadata decoded from one bounded page ({@code IMMUTABLE_PLAN}); the
  * header holds no buffers, channels, or leases.
@@ -33,7 +33,7 @@ public record DatabaseHeader(
   /** Exact encoded size of the confirmed header fields. */
   public static final int NATIVE_BYTE_WIDTH = 49;
 
-  /** Decodes the strict version-47 header from {@code reader}'s bounded region. */
+  /** Decodes the strict version-49 header from {@code reader}'s bounded region. */
   public static DatabaseHeader decode(FormatReader reader) {
     for (int i = 0; i < NativeFormat.MAGIC.length(); i++) {
       if (reader.readU8() != NativeFormat.MAGIC.charAt(i)) {

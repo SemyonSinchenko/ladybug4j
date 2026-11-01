@@ -17,7 +17,7 @@ import org.junit.jupiter.api.TestFactory;
 
 /**
  * Every benchmark query binds to its reviewed golden rendering, which pins native unique names (the
- * {@code v0.21.1} expression-ID allocation order is not visible through the C API). Run with {@code
+ * {@code v0.22.1} expression-ID allocation order is not visible through the C API). Run with {@code
  * -Dladybug4j.updateGoldens=true} to rewrite the goldens, then review the diff against the tag's
  * binder source.
  */

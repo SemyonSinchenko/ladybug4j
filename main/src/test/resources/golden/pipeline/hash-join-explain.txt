@@ -1,90 +1,90 @@
-== MATCH (p:Person)-[:personIsLocatedIn]->(pl:Place) WHERE pl.name = 'Place_7' RETURN p.ID, p.firstName, pl.name
-PHYSICAL PLAN: 11 operators, 2 pipelines, columns=[p.ID, p.firstName, pl.name]
-PIPELINE 0 source=#2 sink=#7 dependsOn=[]
-  #7 HASH_JOIN_BUILD keys=[p._ID] at [1:0] payloads=[pl._ID, pl.name] at [0:0, 0:1] lists=[] probe=#8
-  #6 SEMI_MASKER key=p._ID at 1:0 tables=[3] targets=[0] sip=BUILD_TO_PROBE
-  #5 SCAN_REL_TABLE rel= direction=BWD scans=[personIsLocatedIn:bwd[0]] bound=0:0 out=chunk 1
-  #4 FLATTEN chunk 0
-  #3 FILTER predicate=EQUALS(pl.name,Place_7)
-  #2 SCAN_NODE_TABLE tables=[Place] alias=pl columns=[-1, 1] pushedPredicates=1 out=chunk 0
+== MATCH (p:Person)-[:personIsLocatedIn]->(pl:Place) WHERE pl.name = 'Place_7' AND p.ID > 0 RETURN p.ID, p.firstName, pl.name
+PHYSICAL PLAN: 12 operators, 2 pipelines, columns=[p.ID, p.firstName, pl.name]
+PIPELINE 0 source=#3 sink=#8 dependsOn=[]
+  #8 HASH_JOIN_BUILD keys=[p._ID] at [1:0] payloads=[pl._ID, pl.name] at [0:0, 0:1] lists=[] probe=#9
+  #7 SEMI_MASKER key=p._ID at 1:0 tables=[3] targets=[0] sip=BUILD_TO_PROBE
+  #6 SCAN_REL_TABLE rel= direction=BWD scans=[personIsLocatedIn:bwd[0]] bound=0:0 out=chunk 1
+  #5 FLATTEN chunk 0
+  #4 FILTER predicate=EQUALS(pl.name,Place_7)
+  #3 SCAN_NODE_TABLE tables=[Place] alias=pl columns=[-1, 1] pushedPredicates=1 out=chunk 0
   chunk 0 flat [_2_pl._ID, _2_pl.name]
   chunk 1 unflat [_0_p._ID]
-  expression stage [3] in=[0:1] out=[]
-PIPELINE 1 source=#0 sink=#10 dependsOn=[0]
-  #10 RESULT_COLLECTOR root columns=[p.ID, p.firstName, pl.name] payloads=[0:1, 0:2, 1:1] expand=[0, 1]
-  #9 PROJECTION expressions=[p.ID, p.firstName, pl.name] evaluated=[] discardedGroups=[]
-  #8 HASH_JOIN_PROBE keys=[p._ID] at [0:0] key=flat build=#7 payloads->[1:0, 1:1] lists->[] flatGroup=chunk 1 sip=BUILD_TO_PROBE
-  #1 FLATTEN chunk 0
-  #0 SCAN_NODE_TABLE tables=[Person] alias=p columns=[-1, 0, 1] pushedPredicates=0 out=chunk 0 maskedBy=[6]
+  expression stage [4] in=[0:1] out=[]
+PIPELINE 1 source=#0 sink=#11 dependsOn=[0]
+  #11 RESULT_COLLECTOR root columns=[p.ID, p.firstName, pl.name] payloads=[0:1, 0:2, 1:1] expand=[0, 1]
+  #10 PROJECTION expressions=[p.ID, p.firstName, pl.name] evaluated=[] discardedGroups=[]
+  #9 HASH_JOIN_PROBE keys=[p._ID] at [0:0] key=flat build=#8 payloads->[1:0, 1:1] lists->[] flatGroup=chunk 1 sip=BUILD_TO_PROBE
+  #2 FLATTEN chunk 0
+  #1 FILTER predicate=GREATER_THAN(p.ID,0)
+  #0 SCAN_NODE_TABLE tables=[Person] alias=p columns=[-1, 0, 1] pushedPredicates=1 out=chunk 0 maskedBy=[7]
   chunk 0 flat [_0_p._ID, _0_p.ID, _0_p.firstName]
   chunk 1 unflat [_2_pl._ID, _2_pl.name]
-  expression stage [9] in=[] out=[]
+  expression stage [1] in=[0:1] out=[]
+  expression stage [10] in=[] out=[]
 == MATCH (a:Person)-[:knows]->(b:Person), (a)-[:workAt]->(o:Organisation)<-[:workAt]-(b) RETURN a.ID, b.ID, o.ID
-PHYSICAL PLAN: 18 operators, 3 pipelines, columns=[a.ID, b.ID, o.ID]
-PIPELINE 0 source=#6 sink=#11 dependsOn=[]
-  #11 HASH_JOIN_BUILD keys=[a._ID, o._ID] at [2:0, 0:0] payloads=[o.ID, b._ID] at [0:1, 1:0] lists=[] probe=#12
-  #10 SCAN_REL_TABLE rel= direction=BWD scans=[knows:bwd[0]] bound=1:0 out=chunk 2
-  #9 FLATTEN chunk 1
-  #8 SCAN_REL_TABLE rel= direction=BWD scans=[workAt:bwd[0]] bound=0:0 out=chunk 1
-  #7 FLATTEN chunk 0
-  #6 SCAN_NODE_TABLE tables=[Organisation] alias=o columns=[-1, 0] pushedPredicates=0 out=chunk 0
+PHYSICAL PLAN: 15 operators, 2 pipelines, columns=[a.ID, b.ID, o.ID]
+PIPELINE 0 source=#4 sink=#9 dependsOn=[]
+  #9 HASH_JOIN_BUILD keys=[a._ID, o._ID] at [2:0, 0:0] payloads=[o.ID, b._ID] at [0:1, 1:0] lists=[] probe=#10
+  #8 SCAN_REL_TABLE rel= direction=BWD scans=[knows:bwd[0]] bound=1:0 out=chunk 2
+  #7 FLATTEN chunk 1
+  #6 SCAN_REL_TABLE rel= direction=BWD scans=[workAt:bwd[0]] bound=0:0 out=chunk 1
+  #5 FLATTEN chunk 0
+  #4 SCAN_NODE_TABLE tables=[Organisation] alias=o columns=[-1, 0] pushedPredicates=0 out=chunk 0
   chunk 0 flat [_6_o._ID, _6_o.ID]
   chunk 1 flat [_2_b._ID]
   chunk 2 unflat [_0_a._ID]
-PIPELINE 1 source=#2 sink=#14 dependsOn=[0]
-  #14 HASH_JOIN_BUILD keys=[b._ID] at [2:0] payloads=[a._ID, a.ID, o._ID, o.ID] at [0:0, 0:1, 1:0, 1:1] lists=[] probe=#15
-  #13 SEMI_MASKER key=b._ID at 2:0 tables=[3] targets=[0] sip=BUILD_TO_PROBE
-  #12 HASH_JOIN_PROBE keys=[a._ID, o._ID] at [0:0, 1:0] key=flat build=#11 payloads->[1:1, 2:0] lists->[] flatGroup=chunk 2 sip=NONE
-  #5 FLATTEN chunk 1
-  #4 SCAN_REL_TABLE rel= direction=FWD scans=[workAt:fwd[0]] bound=0:0 out=chunk 1
-  #3 FLATTEN chunk 0
-  #2 SCAN_NODE_TABLE tables=[Person] alias=a columns=[-1, 0] pushedPredicates=0 out=chunk 0
+PIPELINE 1 source=#0 sink=#14 dependsOn=[0]
+  #14 RESULT_COLLECTOR root columns=[a.ID, b.ID, o.ID] payloads=[0:1, 2:1, 1:1] expand=[0, 1, 2]
+  #13 PROJECTION expressions=[a.ID, b.ID, o.ID] evaluated=[] discardedGroups=[]
+  #12 QUERY_PRIMARY_KEY_LOOKUP table=Person alias=b key=2:0 columns=[0] out->[2:1]
+  #11 FLATTEN chunk 2
+  #10 HASH_JOIN_PROBE keys=[a._ID, o._ID] at [0:0, 1:0] key=flat build=#9 payloads->[1:1, 2:0] lists->[] flatGroup=chunk 2 sip=NONE
+  #3 FLATTEN chunk 1
+  #2 SCAN_REL_TABLE rel= direction=FWD scans=[workAt:fwd[0]] bound=0:0 out=chunk 1
+  #1 FLATTEN chunk 0
+  #0 SCAN_NODE_TABLE tables=[Person] alias=a columns=[-1, 0] pushedPredicates=0 out=chunk 0
   chunk 0 flat [_0_a._ID, _0_a.ID]
   chunk 1 flat [_6_o._ID, _6_o.ID]
-  chunk 2 unflat [_2_b._ID]
-PIPELINE 2 source=#0 sink=#17 dependsOn=[1]
-  #17 RESULT_COLLECTOR root columns=[a.ID, b.ID, o.ID] payloads=[1:1, 0:1, 1:3] expand=[0, 1]
-  #16 PROJECTION expressions=[a.ID, b.ID, o.ID] evaluated=[] discardedGroups=[]
-  #15 HASH_JOIN_PROBE keys=[b._ID] at [0:0] key=flat build=#14 payloads->[1:0, 1:1, 1:2, 1:3] lists->[] flatGroup=chunk 1 sip=BUILD_TO_PROBE
-  #1 FLATTEN chunk 0
-  #0 SCAN_NODE_TABLE tables=[Person] alias=b columns=[-1, 0] pushedPredicates=0 out=chunk 0 maskedBy=[13]
-  chunk 0 flat [_2_b._ID, _2_b.ID]
-  chunk 1 unflat [_0_a._ID, _0_a.ID, _6_o._ID, _6_o.ID]
-  expression stage [16] in=[] out=[]
-== MATCH (c:Comment)-[:commentHasCreator]->(p:Person)-[:personIsLocatedIn]->(pl:Place) WHERE pl.name = 'Place_7' RETURN c.ID, p.ID
-PHYSICAL PLAN: 19 operators, 3 pipelines, columns=[c.ID, p.ID]
-PIPELINE 0 source=#4 sink=#12 dependsOn=[]
-  #12 HASH_JOIN_BUILD keys=[c._ID] at [2:0] payloads=[pl._ID, p._ID] at [0:0, 1:0] lists=[] probe=#13
-  #11 SEMI_MASKER key=c._ID at 2:0 tables=[0] targets=[2] sip=BUILD_TO_PROBE
-  #10 PROJECTION expressions=[pl._ID, p._ID, c._ID] evaluated=[] discardedGroups=[]
-  #9 SCAN_REL_TABLE rel= direction=BWD scans=[commentHasCreator:bwd[0]] bound=1:0 out=chunk 2
-  #8 FLATTEN chunk 1
-  #7 SCAN_REL_TABLE rel= direction=BWD scans=[personIsLocatedIn:bwd[0]] bound=0:0 out=chunk 1
-  #6 FLATTEN chunk 0
-  #5 FILTER predicate=EQUALS(pl.name,Place_7)
-  #4 SCAN_NODE_TABLE tables=[Place] alias=pl columns=[-1, 1] pushedPredicates=1 out=chunk 0
+  chunk 2 flat [_2_b._ID, _2_b.ID]
+  expression stage [13] in=[] out=[]
+== MATCH (c:Comment)-[:commentHasCreator]->(p:Person)-[:personIsLocatedIn]->(pl:Place) WHERE pl.name = 'Place_7' AND c.ID > 0 AND p.ID > 0 RETURN c.ID, p.ID
+PHYSICAL PLAN: 21 operators, 3 pipelines, columns=[c.ID, p.ID]
+PIPELINE 0 source=#6 sink=#14 dependsOn=[]
+  #14 HASH_JOIN_BUILD keys=[c._ID] at [2:0] payloads=[pl._ID, p._ID] at [0:0, 1:0] lists=[] probe=#15
+  #13 SEMI_MASKER key=c._ID at 2:0 tables=[0] targets=[3] sip=BUILD_TO_PROBE
+  #12 PROJECTION expressions=[pl._ID, p._ID, c._ID] evaluated=[] discardedGroups=[]
+  #11 SCAN_REL_TABLE rel= direction=BWD scans=[commentHasCreator:bwd[0]] bound=1:0 out=chunk 2
+  #10 FLATTEN chunk 1
+  #9 SCAN_REL_TABLE rel= direction=BWD scans=[personIsLocatedIn:bwd[0]] bound=0:0 out=chunk 1
+  #8 FLATTEN chunk 0
+  #7 FILTER predicate=EQUALS(pl.name,Place_7)
+  #6 SCAN_NODE_TABLE tables=[Place] alias=pl columns=[-1, 1] pushedPredicates=1 out=chunk 0
   chunk 0 flat [_6_pl._ID, _6_pl.name]
   chunk 1 flat [_2_p._ID]
   chunk 2 unflat [_0_c._ID]
-  expression stage [5] in=[0:1] out=[]
-  expression stage [10] in=[] out=[]
-PIPELINE 1 source=#2 sink=#15 dependsOn=[0]
-  #15 HASH_JOIN_BUILD keys=[p._ID] at [1:1] payloads=[c._ID, c.ID, pl._ID] at [0:0, 0:1, 1:0] lists=[] probe=#16
-  #14 SEMI_MASKER key=p._ID at 1:1 tables=[3] targets=[0] sip=BUILD_TO_PROBE
-  #13 HASH_JOIN_PROBE keys=[c._ID] at [0:0] key=flat build=#12 payloads->[1:0, 1:1] lists->[] flatGroup=chunk 1 sip=BUILD_TO_PROBE
-  #3 FLATTEN chunk 0
-  #2 SCAN_NODE_TABLE tables=[Comment] alias=c columns=[-1, 0] pushedPredicates=0 out=chunk 0 maskedBy=[11]
+  expression stage [7] in=[0:1] out=[]
+  expression stage [12] in=[] out=[]
+PIPELINE 1 source=#3 sink=#17 dependsOn=[0]
+  #17 HASH_JOIN_BUILD keys=[p._ID] at [1:1] payloads=[c._ID, c.ID, pl._ID] at [0:0, 0:1, 1:0] lists=[] probe=#18
+  #16 SEMI_MASKER key=p._ID at 1:1 tables=[3] targets=[0] sip=BUILD_TO_PROBE
+  #15 HASH_JOIN_PROBE keys=[c._ID] at [0:0] key=flat build=#14 payloads->[1:0, 1:1] lists->[] flatGroup=chunk 1 sip=BUILD_TO_PROBE
+  #5 FLATTEN chunk 0
+  #4 FILTER predicate=GREATER_THAN(c.ID,0)
+  #3 SCAN_NODE_TABLE tables=[Comment] alias=c columns=[-1, 0] pushedPredicates=1 out=chunk 0 maskedBy=[13]
   chunk 0 flat [_0_c._ID, _0_c.ID]
   chunk 1 unflat [_6_pl._ID, _2_p._ID]
-PIPELINE 2 source=#0 sink=#18 dependsOn=[1]
-  #18 RESULT_COLLECTOR root columns=[c.ID, p.ID] payloads=[1:1, 0:1] expand=[0, 1]
-  #17 PROJECTION expressions=[c.ID, p.ID] evaluated=[] discardedGroups=[]
-  #16 HASH_JOIN_PROBE keys=[p._ID] at [0:0] key=flat build=#15 payloads->[1:0, 1:1, 0:2] lists->[] flatGroup=chunk 1 sip=BUILD_TO_PROBE
-  #1 FLATTEN chunk 0
-  #0 SCAN_NODE_TABLE tables=[Person] alias=p columns=[-1, 0] pushedPredicates=0 out=chunk 0 maskedBy=[14]
+  expression stage [4] in=[0:1] out=[]
+PIPELINE 2 source=#0 sink=#20 dependsOn=[1]
+  #20 RESULT_COLLECTOR root columns=[c.ID, p.ID] payloads=[1:1, 0:1] expand=[0, 1]
+  #19 PROJECTION expressions=[c.ID, p.ID] evaluated=[] discardedGroups=[]
+  #18 HASH_JOIN_PROBE keys=[p._ID] at [0:0] key=flat build=#17 payloads->[1:0, 1:1, 0:2] lists->[] flatGroup=chunk 1 sip=BUILD_TO_PROBE
+  #2 FLATTEN chunk 0
+  #1 FILTER predicate=GREATER_THAN(p.ID,0)
+  #0 SCAN_NODE_TABLE tables=[Person] alias=p columns=[-1, 0] pushedPredicates=1 out=chunk 0 maskedBy=[16]
   chunk 0 flat [_2_p._ID, _2_p.ID, _6_pl._ID]
   chunk 1 unflat [_0_c._ID, _0_c.ID]
-  expression stage [17] in=[] out=[]
+  expression stage [1] in=[0:1] out=[]
+  expression stage [19] in=[] out=[]
 == probe-to-build
 PHYSICAL PLAN: 14 operators, 3 pipelines, columns=[_0_p._ID, _0_p.firstName, _0_p.ID, _2_pl._ID, _2_pl.name]
 PIPELINE 0 source=#2 sink=#8 dependsOn=[]

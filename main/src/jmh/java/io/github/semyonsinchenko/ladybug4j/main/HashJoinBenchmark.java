@@ -64,7 +64,7 @@ public class HashJoinBenchmark {
             .withDirectJoin(variant.equals("direct"));
     database =
         Database.open(
-            fixture("fixtures/native-v47/optimizer/benchmark-small-db"),
+            fixture("fixtures/native-v49/optimizer/benchmark-small-db"),
             DatabaseOptions.defaults().withExecution(execution));
     connection = database.connect();
     String query = query();

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verified reference decoder for v0.21.1 catalog + metadata sections.
+"""Verified reference decoder for v0.22.1 catalog + metadata sections.
 
 Validated end-to-end against an oracle-generated schema-only benchmark database.
 Use it as the ground truth for fixture tooling; it is a probe, not product code.
@@ -26,9 +26,13 @@ class R:
     def i64(self):
         v = struct.unpack_from("<q", self.b, self.p)[0]; self.p += 8; return v
     def s(self):
+        return self.sbytes().decode("utf-8")
+    def sbytes(self):
+        # std::string as u64 length + raw bytes; LIST partition keys are opaque binary.
         n = self.u64()
-        v = self.b[self.p:self.p+n]; self.p += n
-        return v.decode("utf-8")
+        assert self.p + n <= len(self.b), f"string length {n} at {self.p-8} leaves the buffer"
+        v = bytes(self.b[self.p:self.p+n]); self.p += n
+        return v
     def raw(self, n):
         v = self.b[self.p:self.p+n]; self.p += n; return v
 
@@ -131,6 +135,14 @@ def prop_coll(r):
     assert list(defs.keys()) == sorted(defs.keys()), "definitions not property-ID sorted"
     return (nc, npd, defs, cols)
 
+# common::StorageFormat at v0.22.1 (src/include/common/enums/storage_format.h:9).
+STORAGE_FORMATS = {0: "NONE", 1: "ICEBUG_DISK", 2: "LANCE"}
+
+def storage_format(r):
+    code = r.u8()
+    assert code in STORAGE_FORMATS, f"storage format code {code} at {r.p-1} is not a v0.22.1 StorageFormat"
+    return code
+
 def entry(r):
     tag = r.u8(); name = r.s(); oid = r.u64(); hp = r.boolean()
     payload = {}
@@ -143,16 +155,18 @@ def entry(r):
             payload["sortedBy"] = [(r.s(), r.boolean()) for _ in range(ns)]
             payload["csr"] = r.boolean(); payload["csrEpoch"] = r.u64()
             payload["storage"] = r.s()
-            payload["storageFormat"] = r.u8()
+            payload["storageFormat"] = storage_format(r)
             part = r.boolean()
             if part:
                 mth = r.u8(); cn = r.s(); cid = r.u32(); nparts = r.u64()
                 kids = [r.u64() for _ in range(r.u64())]
-                lkeys = [(r.s(), r.u64()) for _ in range(r.u64())]
+                lkeys = [(r.sbytes(), r.u64()) for _ in range(r.u64())]
                 payload["partition"] = (mth, cn, cid, nparts, kids, lkeys)
             pchild = r.boolean()
             if pchild:
-                payload["partitionChild"] = (r.u64(), r.u64())
+                # v49: parentTableID, partitionIndex, then the child's copy of its parent's
+                # encoded LIST key (node_table_catalog_entry.cpp:105-114 at v0.22.1).
+                payload["partitionChild"] = (r.u64(), r.u64(), r.sbytes())
         else:
             sm = r.u8(); dm = r.u8(); sd = r.u8(); st = r.s()
             has_scan = r.boolean()
@@ -160,7 +174,7 @@ def entry(r):
             for _ in range(r.u64()):
                 s = r.u64(); d = r.u64(); o = r.u64(); sm2 = r.u8(); dm2 = r.u8()
                 infos.append((s, d, o, sm2, dm2))
-            payload["rel"] = (sm, dm, sd, st, has_scan, infos, r.u8(), r.boolean(), r.u64())
+            payload["rel"] = (sm, dm, sd, st, has_scan, infos, storage_format(r), r.boolean(), r.u64())
     elif tag == 10:
         expr = parsed_expr(r)
         pos = [r.s() for _ in range(r.u64())]
@@ -275,15 +289,24 @@ def chunked_body(r):
     v = version_info(r) if hasv else None
     return (chunks, start, v)
 
+def column_stats(r):
+    """ColumnStats at v0.22.1 (src/include/storage/stats/column_stats.h:46-90): bool hasHll
+    [u8[64] registers], then bool hasMinMax [f64 min, f64 max]. Returns (hll, range) where
+    range is (minBytes, maxBytes) as the raw little-endian IEEE doubles."""
+    hll = r.raw(64) if r.boolean() else None
+    rng = None
+    flag_off = r.p
+    if r.boolean():
+        lo = bytes(r.raw(8)); hi = bytes(r.raw(8))
+        if struct.unpack("<d", lo)[0] > struct.unpack("<d", hi)[0]:
+            raise AssertionError(f"inverted column range (min > max) at {flag_off + 1}")
+        rng = (lo, hi)
+    return (hll, rng)
+
 def table_stats(r):
     card = r.u64()
     n = r.u64()
-    cols = []
-    for _ in range(n):
-        if r.boolean():
-            cols.append(r.raw(64))
-        else:
-            cols.append(None)
+    cols = [column_stats(r) for _ in range(n)]
     return (card, cols)
 
 def node_table(r):

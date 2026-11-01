@@ -8,7 +8,7 @@ import org.junit.jupiter.api.Test;
 
 /**
  * The WAL format ledger must stay complete and evidence-backed: every entry cites its pinned
- * v0.21.1 source, its establishing fixtures and tests, and every observed-byte claim matches the
+ * v0.22.1 source, its establishing fixtures and tests, and every observed-byte claim matches the
  * corpus bytes. This test fails when a source or fixture reference disappears.
  */
 class WalLedgerTest {
@@ -21,7 +21,7 @@ class WalLedgerTest {
       assertTrue(
           entry.sourcePath().startsWith("src/") || entry.sourcePath().startsWith("tools/"),
           entry.id());
-      assertEquals("v0.21.1", entry.sourceTag(), entry.id());
+      assertEquals("v0.22.1", entry.sourceTag(), entry.id());
     }
   }
 
@@ -57,7 +57,7 @@ class WalLedgerTest {
     String json =
         fixtureLedgerJson()
             .replace(
-                "\"010a4c5d3694c68dab44184eef1b79ce01\"", "\"0000000000000000000000000000000000\"");
+                "\"9f93153ea051f99e56479bb210d9611101\"", "\"0000000000000000000000000000000000\"");
     WalLedger ledger = WalLedger.parse(json);
     AssertionError failure =
         assertThrows(AssertionError.class, () -> ledger.verifyAgainst(WalFixtures::bytes));

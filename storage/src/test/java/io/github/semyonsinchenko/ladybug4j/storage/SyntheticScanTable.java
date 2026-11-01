@@ -180,7 +180,7 @@ final class SyntheticScanTable {
       if (groupTo == groupFrom) {
         continue;
       }
-      // v0.21.1 checkpoints serialize exactly one chunked group per node group, holding all of
+      // v0.22.1 checkpoints serialize exactly one chunked group per node group, holding all of
       // the group's rows with one segment per authored column.
       List<StorageMetadata.ColumnChunk> chunks = new ArrayList<>();
       for (ColumnSpec spec : columns) {
@@ -200,7 +200,7 @@ final class SyntheticScanTable {
               "synthetic node group " + nodeGroup));
     }
     StorageMetadata.TableStatsMetadata stats =
-        new StorageMetadata.TableStatsMetadata(rows, List.of(), "synthetic stats");
+        StorageMetadata.TableStatsMetadata.withoutRanges(rows, List.of(), "synthetic stats");
     StorageMetadata.NodeTableStorage storage =
         new StorageMetadata.NodeTableStorage(
             tableId, groups, stats, List.of(), "synthetic storage");

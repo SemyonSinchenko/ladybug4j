@@ -83,13 +83,13 @@ class LauncherTest {
   void inspectSubcommandRendersTheFormatReport(@org.junit.jupiter.api.io.TempDir Path tempDir)
       throws Exception {
     Path fixture =
-        java.nio.file.Paths.get("..", "fixtures", "native-v47", "databases", "fixture-db")
+        java.nio.file.Paths.get("..", "fixtures", "native-v49", "databases", "fixture-db")
             .toAbsolutePath()
             .normalize();
     Path copy = tempDir.resolve("fixture-db");
     java.nio.file.Files.copy(fixture, copy);
     String output = run("inspect", copy.toString(), "--json");
     assertTrue(output.contains("\"compatibilityLevel\": \"F0\""), output);
-    assertTrue(output.contains("\"databaseId\": \"4e791bef-4e18-44ab-8dc6-94365d4c0a01\""));
+    assertTrue(output.contains("\"databaseId\": \"9161d910-b29b-4756-9ef9-51a03e15939f\""));
   }
 }

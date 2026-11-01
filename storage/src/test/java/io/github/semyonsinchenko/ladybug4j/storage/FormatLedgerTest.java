@@ -21,7 +21,7 @@ class FormatLedgerTest {
       assertTrue(
           entry.sourcePath().startsWith("src/") || entry.sourcePath().equals("CMakeLists.txt"),
           entry.id());
-      assertEquals("v0.21.1", entry.sourceTag(), entry.id());
+      assertEquals("v0.22.1", entry.sourceTag(), entry.id());
       assertTrue(
           entry.isCodecOrField()
               || entry.kind().equals("geometry")
@@ -59,7 +59,7 @@ class FormatLedgerTest {
 
   @Test
   void aDivergingObservedByteClaimFailsValidation() {
-    String json = fixtureLedgerJson().replace("\"2f00000000000000\"", "\"0000000000000000\"");
+    String json = fixtureLedgerJson().replace("\"3100000000000000\"", "\"0000000000000000\"");
     FormatLedger ledger = FormatLedger.parse(json);
     AssertionError failure =
         assertThrows(

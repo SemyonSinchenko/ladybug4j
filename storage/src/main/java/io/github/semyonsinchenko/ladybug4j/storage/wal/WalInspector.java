@@ -10,15 +10,17 @@ import java.util.List;
 
 /**
  * The W0 core: validates one read-only WAL artifact and reports everything the pinned {@code
- * v0.21.1} format confirms - the header and checksum mode, every physically valid frame with its
+ * v0.22.1} format confirms - the header and checksum mode, every physically valid frame with its
  * decoded record or typed opaque payload, the end offset of the last fully validated commit, the
  * checkpoint status, and the suffix classification - without mutating anything and without implying
  * replay, recovery, shadow handling, or writes.
  *
  * <p>The scan is two-pass per object: each frame is checksum-validated by the bounded cursor before
  * its payload is decoded in a second bounded pass. The first untrusted boundary stops the scan;
- * bytes beyond it are never reinterpreted or resynchronized. A checkpoint marker is accepted only
- * as the final complete record, exactly like the native dry replay.
+ * bytes beyond it are never reinterpreted or resynchronized. Classification follows the native
+ * {@code WALReplayer::dryReplay}: a checkpoint marker may be followed by any records (a checkpoint
+ * that ran while a reader pinned the WAL), every marker offset is reported, and the replay boundary
+ * is the end of the last commit or checkpoint marker over the whole file.
  *
  * <p>Compatibility is qualified: the report names W0 and its prerequisite F0 scope and makes no
  * recovery claim. An empty artifact is reported as a clean empty WAL, matching the native open path
@@ -56,7 +58,7 @@ public final class WalInspector {
       throw new FormatException(
           "unsupported WAL artifact path "
               + walFile
-              + "; v0.21.1 active and frozen artifacts end in .wal or .wal.checkpoint");
+              + "; v0.22.1 active and frozen artifacts end in .wal or .wal.checkpoint");
     }
   }
 
@@ -77,16 +79,20 @@ public final class WalInspector {
           0,
           0,
           CheckpointStatus.NONE,
+          List.of(),
+          -1,
           header.torn() ? SuffixClass.TORN : SuffixClass.CORRUPT,
           0,
           size,
           List.of(header.diagnostic()));
     }
     List<Entry> entries = new ArrayList<>();
+    List<Long> checkpointOffsets = new ArrayList<>();
     long lastCommitEnd = 0;
-    long trustedEnd = 0;
+    long replayBoundary = 0;
+    long lastCheckpointEnd = -1;
     long lastValidatedEnd = 0;
-    WalRecord.Checkpoint checkpoint = null;
+    boolean lastRecordIsCheckpoint = false;
     WalFrame.Cursor cursor = WalFrame.Cursor.afterHeader(input, header.header());
     SuffixClass suffix = SuffixClass.CLEAN;
     long firstAffected = -1;
@@ -130,63 +136,76 @@ public final class WalInspector {
         break;
       }
       if (frame.type().isEmpty()) {
-        // The envelope is valid but the type code is not defined by v0.21.1; the payload is
+        // The envelope is valid but the type code is not defined by v0.22.1; the payload is
         // never reinterpreted.
         entries.add(
             Entry.failed(
-                frame, "record type code " + frame.typeCode() + " is not defined by v0.21.1"));
+                frame, "record type code " + frame.typeCode() + " is not defined by v0.22.1"));
         suffix = SuffixClass.CORRUPT;
         firstAffected = frame.startOffset();
         failureCode = "UNKNOWN_RECORD_TYPE";
         failureDetail = cursor.stop().map(Stop -> Stop.detail()).orElse("unknown record type");
         break;
       }
-      if (checkpoint != null) {
-        suffix = SuffixClass.CORRUPT;
-        // The misplaced marker is the affected object: it is the record that violates the
-        // pinned only-final placement rule.
-        firstAffected = checkpoint.frame().startOffset();
-        failureCode = "CHECKPOINT_NOT_FINAL";
-        failureDetail =
+      Decoding decoding = decodeEntry(input, frame);
+      Entry entry = decoding.entry();
+      if (entry.record() instanceof WalRecord.Checkpoint checkpoint
+          && Long.compareUnsigned(
+                  checkpoint.bundleFormatVersion(),
+                  WalRecord.Checkpoint.PINNED_BUNDLE_FORMAT_VERSION)
+              > 0) {
+        // Native recovery refuses a later checkpoint bundle; the marker is valid, but its bundle
+        // is outside the pinned format.
+        String detail =
             "the checkpoint marker at offset "
-                + checkpoint.frame().startOffset()
-                + " is followed by another complete record";
-        break;
+                + frame.startOffset()
+                + " declares checkpoint bundle format version "
+                + Long.toUnsignedString(checkpoint.bundleFormatVersion())
+                + "; v0.22.1 writes version "
+                + WalRecord.Checkpoint.PINNED_BUNDLE_FORMAT_VERSION;
+        entry = Entry.unsupported(frame, checkpoint, entry.trailer(), detail);
+        decoding = new Decoding(entry, "UNSUPPORTED_CHECKPOINT_FORMAT");
       }
-      Entry entry = decodeEntry(input, frame);
       entries.add(entry);
-      if (entry.support() == PayloadSupport.FAILED) {
-        // The frame is named and its failed decode diagnosed; bytes beyond it are untrusted.
-        suffix = SuffixClass.CORRUPT;
+      if (entry.support() == PayloadSupport.FAILED
+          || entry.support() == PayloadSupport.UNSUPPORTED) {
+        // The frame is named and its failure diagnosed; bytes beyond it are untrusted.
+        suffix =
+            entry.support() == PayloadSupport.FAILED
+                ? SuffixClass.CORRUPT
+                : SuffixClass.UNSUPPORTED;
         firstAffected = frame.startOffset();
-        failureCode = "MALFORMED_PAYLOAD";
+        failureCode = decoding.failureCode();
         failureDetail = entry.diagnostic();
         break;
       }
       lastValidatedEnd = frame.endOffset();
+      lastRecordIsCheckpoint = false;
       if (entry.record() instanceof WalRecord.Commit commit) {
         lastCommitEnd = commit.frame().endOffset();
-        trustedEnd = lastCommitEnd;
-      } else if (entry.record() instanceof WalRecord.Checkpoint checkpointRecord) {
-        checkpoint = checkpointRecord;
-        trustedEnd = checkpointRecord.frame().endOffset();
+        replayBoundary = lastCommitEnd;
+      } else if (entry.record() instanceof WalRecord.Checkpoint checkpoint) {
+        checkpointOffsets.add(checkpoint.frame().startOffset());
+        lastCheckpointEnd = checkpoint.frame().endOffset();
+        replayBoundary = lastCheckpointEnd;
+        lastRecordIsCheckpoint = true;
       }
     }
-    if (suffix == SuffixClass.CLEAN && checkpoint == null && lastValidatedEnd > lastCommitEnd) {
-      // Complete validated records exist after the last commit without a later commit.
+    if (suffix == SuffixClass.CLEAN && lastValidatedEnd > replayBoundary) {
+      // Complete validated records follow the last commit or checkpoint marker.
       suffix = SuffixClass.UNCOMMITTED;
-      firstAffected = lastCommitEnd;
+      firstAffected = replayBoundary;
     }
     long extent = firstAffected >= 0 ? size - firstAffected : 0;
-    CheckpointStatus checkpointStatus =
-        checkpoint == null ? CheckpointStatus.NONE : CheckpointStatus.FINAL;
-    if ("CHECKPOINT_NOT_FINAL".equals(failureCode)) {
-      checkpointStatus = CheckpointStatus.NON_FINAL;
+    CheckpointStatus checkpointStatus;
+    if (checkpointOffsets.isEmpty()) {
+      checkpointStatus = CheckpointStatus.NONE;
+    } else if (lastRecordIsCheckpoint) {
+      checkpointStatus = CheckpointStatus.FINAL;
+    } else {
+      checkpointStatus = CheckpointStatus.MID_FILE;
     }
     List<String> diagnostics = new ArrayList<>();
-    if (header.failed()) {
-      diagnostics.add(header.diagnostic());
-    }
     if (failureCode != null) {
       diagnostics.add(failureCode + ": " + failureDetail);
     }
@@ -195,37 +214,59 @@ public final class WalInspector {
         header.header(),
         List.copyOf(entries),
         lastCommitEnd,
-        trustedEnd,
+        replayBoundary,
         checkpointStatus,
+        List.copyOf(checkpointOffsets),
+        lastCheckpointEnd,
         suffix,
         firstAffected,
         extent,
         List.copyOf(diagnostics));
   }
 
-  private static Entry decodeEntry(WalInput input, WalFrame frame) {
+  /** One frame's entry plus the stable diagnostic code when the entry stops the scan. */
+  private record Decoding(Entry entry, String failureCode) {}
+
+  private static Decoding decodeEntry(WalInput input, WalFrame frame) {
     boolean decodePrimitiveValues = frame.payloadLength() <= MAX_DECODED_PAYLOAD_BYTES;
     try {
-      WalRecord record = WalPayloadDecoder.decode(frame, input, decodePrimitiveValues);
+      WalPayloadDecoder.Decoded decoded =
+          WalPayloadDecoder.decode(frame, input, decodePrimitiveValues);
+      WalRecord record = decoded.record();
+      OwnerCatalogTrailer trailer = decoded.trailer();
       if (hasWholeOpaqueBody(record)) {
-        return Entry.opaque(
-            frame,
-            record,
-            "record body is outside the " + CapabilityLevel.W0.publishedName() + " semantic scope");
+        return new Decoding(
+            Entry.opaque(
+                frame,
+                record,
+                trailer,
+                "record body is outside the "
+                    + CapabilityLevel.W0.publishedName()
+                    + " semantic scope"),
+            null);
       }
       if (hasOpaqueVector(record)) {
-        return Entry.partial(
-            frame,
-            record,
-            decodePrimitiveValues
-                ? "record contains fixture-backed typed opaque value vectors"
-                : "primitive materialization is capped at "
-                    + MAX_DECODED_PAYLOAD_BYTES
-                    + " payload bytes; vectors were grammar-validated as typed opaque data");
+        return new Decoding(
+            Entry.partial(
+                frame,
+                record,
+                trailer,
+                decodePrimitiveValues
+                    ? "record contains fixture-backed typed opaque value vectors"
+                    : "primitive materialization is capped at "
+                        + MAX_DECODED_PAYLOAD_BYTES
+                        + " payload bytes; vectors were grammar-validated as typed opaque data"),
+            null);
       }
-      return Entry.decoded(frame, record);
+      return new Decoding(Entry.decoded(frame, record, trailer), null);
+    } catch (WalPayloadDecoder.RecordFault fault) {
+      Entry entry =
+          fault.kind().unsupported()
+              ? Entry.unsupported(frame, null, null, fault.getMessage())
+              : Entry.failed(frame, fault.getMessage());
+      return new Decoding(entry, fault.kind().name());
     } catch (FormatException e) {
-      return Entry.failed(frame, e.getMessage());
+      return new Decoding(Entry.failed(frame, e.getMessage()), "MALFORMED_PAYLOAD");
     }
   }
 
@@ -259,6 +300,7 @@ public final class WalInspector {
           WalRecord.DropCatalogEntry _,
           WalRecord.AlterTableEntry _,
           WalRecord.UpdateSequence _,
+          WalRecord.UpdateSequenceNamed _,
           WalRecord.LoadExtension _ ->
           false;
     };
@@ -338,45 +380,103 @@ public final class WalInspector {
     }
   }
 
+  /**
+   * The {@code v0.22.1} owner-catalog trailer of one record ({@code
+   * WALRecord::serializeWithLength}): a {@code u64} name length plus the name bytes, written after
+   * the record body inside the length-delimited payload, so the frame checksum covers it. The empty
+   * name is the main catalog.
+   *
+   * <p>{@code bodyEnd} is the absolute offset where the record body ends and the trailer begins;
+   * the trailer then runs to the frame's payload end. When {@code present} is false the frame ended
+   * exactly at {@code bodyEnd}, which native accepts as the main catalog ({@code wal_record.cpp}
+   * {@code WALRecord::deserialize}).
+   *
+   * <p>Lifetime: immutable metadata over one validated frame ({@code IMMUTABLE_PLAN}).
+   */
+  public record OwnerCatalogTrailer(long bodyEnd, boolean present, String ownerCatalogName) {
+
+    /** Width of the trailer's length field. */
+    public static final int LENGTH_BYTES = 8;
+
+    /** The trailer of a frame that ends with its body: no trailer bytes, main catalog. */
+    static OwnerCatalogTrailer absent(long bodyEnd) {
+      return new OwnerCatalogTrailer(bodyEnd, false, "");
+    }
+
+    /** The eight-zero-byte trailer that names the main catalog. */
+    static OwnerCatalogTrailer mainCatalog(long bodyEnd) {
+      return new OwnerCatalogTrailer(bodyEnd, true, "");
+    }
+
+    /** Whether the record belongs to the main catalog (an empty or absent owner name). */
+    public boolean isMainCatalog() {
+      return ownerCatalogName.isEmpty();
+    }
+  }
+
   /** How the artifact tail is classified, pinned to the native recovery boundaries. */
   public enum SuffixClass {
-    /** Every validated record is inside a committed transaction or the WAL is empty. */
+    /** Every validated record ends at the replay boundary, or the WAL is empty. */
     CLEAN,
-    /** Complete validated records follow the last commit without a later commit. */
+    /** Complete validated records follow the last commit or checkpoint marker. */
     UNCOMMITTED,
     /** EOF interrupts the header, a frame, or its checksum. */
     TORN,
     /** Checksum mismatch, impossible length, unknown type, or malformed content. */
-    CORRUPT
+    CORRUPT,
+    /**
+     * Valid native content outside W0 stops the scan: an attached-catalog record with an opaque
+     * body, or a checkpoint bundle format newer than the pinned one.
+     */
+    UNSUPPORTED
   }
 
-  /** The checkpoint marker position classification. */
+  /** Where the checkpoint markers among the validated records sit. */
   public enum CheckpointStatus {
     /** No checkpoint marker among the validated records. */
     NONE,
-    /** The final complete validated record is the checkpoint marker. */
+    /** The final complete validated record is a checkpoint marker. */
     FINAL,
-    /** A checkpoint marker is followed by another record (a corrupt placement). */
-    NON_FINAL
+    /**
+     * Later records follow the last checkpoint marker, as a checkpoint taken while a reader pinned
+     * the WAL leaves them.
+     */
+    MID_FILE
   }
 
-  /** One validated frame and its payload support status. */
-  public record Entry(WalFrame frame, PayloadSupport support, WalRecord record, String diagnostic) {
+  /**
+   * One validated frame, its payload support status, and the owner-catalog trailer of its record.
+   * {@code record} and {@code trailer} are null when the payload was not decoded; a checkpoint
+   * marker with a later bundle format keeps both.
+   */
+  public record Entry(
+      WalFrame frame,
+      PayloadSupport support,
+      WalRecord record,
+      OwnerCatalogTrailer trailer,
+      String diagnostic) {
 
-    static Entry decoded(WalFrame frame, WalRecord record) {
-      return new Entry(frame, PayloadSupport.DECODED, record, null);
+    static Entry decoded(WalFrame frame, WalRecord record, OwnerCatalogTrailer trailer) {
+      return new Entry(frame, PayloadSupport.DECODED, record, trailer, null);
     }
 
-    static Entry partial(WalFrame frame, WalRecord record, String diagnostic) {
-      return new Entry(frame, PayloadSupport.PARTIAL, record, diagnostic);
+    static Entry partial(
+        WalFrame frame, WalRecord record, OwnerCatalogTrailer trailer, String diagnostic) {
+      return new Entry(frame, PayloadSupport.PARTIAL, record, trailer, diagnostic);
     }
 
-    static Entry opaque(WalFrame frame, WalRecord record, String diagnostic) {
-      return new Entry(frame, PayloadSupport.OPAQUE, record, diagnostic);
+    static Entry opaque(
+        WalFrame frame, WalRecord record, OwnerCatalogTrailer trailer, String diagnostic) {
+      return new Entry(frame, PayloadSupport.OPAQUE, record, trailer, diagnostic);
+    }
+
+    static Entry unsupported(
+        WalFrame frame, WalRecord record, OwnerCatalogTrailer trailer, String diagnostic) {
+      return new Entry(frame, PayloadSupport.UNSUPPORTED, record, trailer, diagnostic);
     }
 
     static Entry failed(WalFrame frame, String diagnostic) {
-      return new Entry(frame, PayloadSupport.FAILED, null, diagnostic);
+      return new Entry(frame, PayloadSupport.FAILED, null, null, diagnostic);
     }
   }
 
@@ -390,6 +490,8 @@ public final class WalInspector {
     PARTIAL,
     /** The record body belongs to a later-stage surface and stays bounded and opaque. */
     OPAQUE,
+    /** The record is valid native content outside W0; a diagnostic names it. */
+    UNSUPPORTED,
     /** The payload violates the pinned grammar; a diagnostic names the violation. */
     FAILED
   }
@@ -397,14 +499,21 @@ public final class WalInspector {
   /**
    * One inspection result. Field order here is the stable JSON field order of the renderer; values
    * are copies, so the report owns no buffers, channels, or leases.
+   *
+   * <p>{@code replayBoundaryOffset} is the end of the last commit or checkpoint marker, whichever
+   * comes later (native {@code offsetDeserialized}). {@code checkpointOffsets} lists every
+   * checkpoint marker's start offset in file order; {@code lastCheckpointEndOffset} is the end of
+   * the last one, or -1 without a marker. {@code firstAffectedOffset} is -1 for a clean tail.
    */
   public record Report(
       long fileSizeBytes,
       WalHeader header,
       List<Entry> records,
       long lastCommitEndOffset,
-      long trustedEndOffset,
+      long replayBoundaryOffset,
       CheckpointStatus checkpoint,
+      List<Long> checkpointOffsets,
+      long lastCheckpointEndOffset,
       SuffixClass suffix,
       long firstAffectedOffset,
       long availableExtent,
@@ -418,6 +527,8 @@ public final class WalInspector {
           0,
           0,
           CheckpointStatus.NONE,
+          List.of(),
+          -1,
           SuffixClass.CLEAN,
           -1,
           0,
@@ -426,6 +537,7 @@ public final class WalInspector {
 
     public Report {
       records = List.copyOf(records);
+      checkpointOffsets = List.copyOf(checkpointOffsets);
       diagnostics = List.copyOf(diagnostics);
     }
 

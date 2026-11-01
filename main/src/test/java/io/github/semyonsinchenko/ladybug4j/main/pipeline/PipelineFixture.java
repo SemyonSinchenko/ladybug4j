@@ -146,7 +146,7 @@ public final class PipelineFixture implements AutoCloseable {
   }
 
   public static Path fixture(String relativePath) {
-    return BinderFixtures.repositoryRoot().resolve("fixtures/native-v47").resolve(relativePath);
+    return BinderFixtures.repositoryRoot().resolve("fixtures/native-v49").resolve(relativePath);
   }
 
   public BoundStatement bind(String query) {

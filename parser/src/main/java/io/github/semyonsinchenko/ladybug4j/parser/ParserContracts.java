@@ -19,8 +19,8 @@ public final class ParserContracts {
 
   private static final String AREA = "parser";
   private static final String BENCHMARK_AST =
-      "Ladybug v0.21.1 parser AST shape for the read-only MATCH/WHERE/RETURN benchmark subset";
-  private static final String NATIVE_CODES = "Ladybug v0.21.1 native enum codes";
+      "Ladybug v0.22.1 parser AST shape for the read-only MATCH/WHERE/RETURN benchmark subset";
+  private static final String NATIVE_CODES = "Ladybug v0.22.1 native enum codes";
 
   public static final SupportEntry PARSER =
       partial(
@@ -28,7 +28,7 @@ public final class ParserContracts {
           "Parser",
           "LBJ-parser-parser",
           Set.of(),
-          "Ladybug v0.21.1 grammar and diagnostics; transforms the read-only MATCH/WHERE/RETURN"
+          "Ladybug v0.22.1 grammar and diagnostics; transforms the read-only MATCH/WHERE/RETURN"
               + " subset of the 30 benchmark queries, other accepted syntax fails as"
               + " UnsupportedSyntax");
   public static final SupportEntry PARSER_EXCEPTION =
@@ -37,14 +37,14 @@ public final class ParserContracts {
           "ParserException",
           "LBJ-parser-parser-exception",
           Set.of(),
-          "Ladybug v0.21.1 parser diagnostic text and positions, oracle-verified");
+          "Ladybug v0.22.1 parser diagnostic text and positions, oracle-verified");
   public static final SupportEntry CONVERSION_EXCEPTION =
       implemented(
           AREA,
           "ConversionException",
           "LBJ-parser-conversion-exception",
           Set.of(),
-          "Ladybug v0.21.1 integer-literal cast failure text");
+          "Ladybug v0.22.1 integer-literal cast failure text");
   public static final SupportEntry SOURCE_SPAN =
       implemented(
           AREA,
@@ -59,7 +59,7 @@ public final class ParserContracts {
           "LBJ-parser-completions",
           Set.of(),
           "keywords and node-label, relationship-type, or property identifier position that the"
-              + " Ladybug v0.21.1 grammar ATN accepts after the text before the cursor word;"
+              + " Ladybug v0.22.1 grammar ATN accepts after the text before the cursor word;"
               + " predicates taken as true");
   public static final SupportEntry STATEMENT =
       implemented(
@@ -134,7 +134,7 @@ public final class ParserContracts {
               "LiteralValue",
               "LBJ-parser-literal-value",
               Set.of(),
-              "Ladybug v0.21.1 literal typing: NULL, BOOL, INT64, INT128, UINT128, DOUBLE,"
+              "Ladybug v0.22.1 literal typing: NULL, BOOL, INT64, INT128, UINT128, DOUBLE,"
                   + " STRING"));
 
   private ParserContracts() {}

@@ -46,7 +46,7 @@ public final class RelTable implements StorageTable {
           "RelTable",
           "LBJ-storage-rel-table",
           java.util.Set.of(StateOwnership.EXECUTION_GLOBAL, StateOwnership.WORKER_LOCAL),
-          "read-only directional CSR relationship reads of clean v0.21.1 files: persisted "
+          "read-only directional CSR relationship reads of clean v0.22.1 files: persisted "
               + "directions, internal-ID neighbor/_ID columns, projected properties, packed "
               + "one-hop expansion with an owned descriptor on the output chunk, and exact "
               + "degree/count helpers, all inside a read snapshot; writes, recursive traversal, "

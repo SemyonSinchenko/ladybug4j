@@ -6,7 +6,7 @@ import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.types.LogicalTypeUtils;
 
 /**
- * Native implicit-cast rules of Ladybug {@code v0.21.1} over type identities without extra type
+ * Native implicit-cast rules of Ladybug {@code v0.22.1} over type identities without extra type
  * information: {@code BuiltInFunctionsUtils::getCastCost}, {@code
  * LogicalTypeUtils::tryGetMaxLogicalType}, and {@code CastFunction::hasImplicitCast}. Overload
  * matching and comparison type combination both rely on them, so they live with the functions.

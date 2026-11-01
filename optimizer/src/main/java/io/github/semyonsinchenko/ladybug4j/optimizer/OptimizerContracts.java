@@ -12,7 +12,7 @@ import java.util.Set;
 
 /**
  * The {@code optimizer} contract catalog: one support entry for every public contract type of this
- * module ({@link #contracts()}), and one entry per native {@code v0.21.1} optimizer pass, named by
+ * module ({@link #contracts()}), and one entry per native {@code v0.22.1} optimizer pass, named by
  * its native class, marked implemented, partial, or placeholder ({@link #passes()}).
  */
 public final class OptimizerContracts {
@@ -27,7 +27,7 @@ public final class OptimizerContracts {
           "Optimizer",
           "LBJ-optimizer-optimizer",
           Set.of(),
-          "plans one bound read statement and runs the native v0.21.1 pass order over it with "
+          "plans one bound read statement and runs the native v0.22.1 pass order over it with "
               + "cost-based join order from an immutable statistics snapshot; validates at the "
               + "flatten-free, factorized, and before-physical-mapping checkpoints; no storage "
               + "access, no native memory, no mutation of its inputs");
@@ -91,8 +91,8 @@ public final class OptimizerContracts {
           PLAN,
           "snapshot-tagged node-table cardinalities, distinct-value counts per property, "
               + "primary-key index mode (NATIVE, REBUILT, or SCAN with its reason), and "
-              + "relationship rows, active bound nodes, and maximum degree per stored direction, "
-              + "each marked native or heuristic; no min/max values");
+              + "persisted min/max per column, and relationship rows, active bound nodes, maximum "
+              + "and average degree per stored direction, each marked native or heuristic");
 
   /** The native cardinality estimator. */
   public static final SupportEntry CARDINALITY_ESTIMATOR =
@@ -101,8 +101,9 @@ public final class OptimizerContracts {
           "CardinalityEstimator",
           "LBJ-optimizer-cardinality-estimator",
           LOCAL,
-          "v0.21.1 CardinalityEstimator formulas in planner and CardinalityUpdater modes: node "
-              + "domains, primary-key scans, equality 1/NDV or 0.01 and other predicates 0.1, "
+          "v0.22.1 CardinalityEstimator formulas in planner and CardinalityUpdater modes: node "
+              + "domains, primary-key scans, equality 1/NDV or 0.01, ordered comparisons with a "
+              + "literal by the persisted min/max range, other predicates 0.1, "
               + "extension rates from direction statistics, node-ID hash join, intersection, "
               + "flatten multipliers, aggregate key domains; truncating, saturating arithmetic");
 
@@ -113,8 +114,9 @@ public final class OptimizerContracts {
           "NativeCostModel",
           "LBJ-optimizer-native-cost-model",
           LOCAL,
-          "v0.21.1 CostModel: extend, hash join with build penalty, intersect, and cross "
-              + "product costs over planner estimates; feeds cost-based join-order retention");
+          "v0.22.1 CostModel: extend, hash join with build penalty, intersect, cross product, "
+              + "and primary-key lookup join costs over planner estimates; feeds cost-based "
+              + "join-order retention and the lookup-join conditions");
 
   private OptimizerContracts() {}
 

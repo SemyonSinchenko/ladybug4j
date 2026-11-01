@@ -1,9 +1,9 @@
 package io.github.semyonsinchenko.ladybug4j.common.contract;
 
 /**
- * The native type vocabulary of Ladybug {@code v0.21.1} and Ladybug4j's support for it, written as
+ * The native type vocabulary of Ladybug {@code v0.22.1} and Ladybug4j's support for it, written as
  * tables. Human-owned: edits need a maintainer update of {@code contract.sha256}. Native facts and
- * their tag citations are recorded in {@code fixtures/native-v47/provenance/contract-types-native-facts.md}.
+ * their tag citations are recorded in {@code fixtures/native-v49/provenance/contract-types-native-facts.md}.
  */
 public final class Types {
 

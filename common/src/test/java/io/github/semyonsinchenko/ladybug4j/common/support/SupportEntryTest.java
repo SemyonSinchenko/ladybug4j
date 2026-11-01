@@ -29,7 +29,7 @@ class SupportEntryTest {
                 SupportStatus.PLACEHOLDER,
                 "LBJ-storage-wal-replay",
                 Set.of(),
-                "v0.21.1"));
+                "v0.22.1"));
   }
 
   @Test
@@ -50,7 +50,7 @@ class SupportEntryTest {
             "InternalId",
             "LBJ-common-internal-id",
             Set.of(StateOwnership.IMMUTABLE_PLAN),
-            "v0.21.1 AoS bytes");
+            "v0.22.1 AoS bytes");
     assertEquals(SupportStatus.IMPLEMENTED, entry.status());
   }
 
@@ -72,7 +72,7 @@ class SupportEntryTest {
             "InternalId",
             "LBJ-common-internal-id",
             Set.of(StateOwnership.IMMUTABLE_PLAN),
-            "v0.21.1");
+            "v0.22.1");
     assertEquals(Set.of(StateOwnership.IMMUTABLE_PLAN), entry.ownership());
   }
 }

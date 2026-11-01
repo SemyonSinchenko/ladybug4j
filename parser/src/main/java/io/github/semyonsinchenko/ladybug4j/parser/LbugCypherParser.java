@@ -8,7 +8,7 @@ import org.antlr.v4.runtime.TokenStream;
  * Port of native {@code lbug_cypher_parser.cpp}: the grammar's {@code notify*} hooks report the
  * native custom diagnostics.
  *
- * <p>At {@code v0.21.1} the grammar invokes only the not-equal, empty-token, return-not-at-end, and
+ * <p>At {@code v0.22.1} the grammar invokes only the not-equal, empty-token, return-not-at-end, and
  * non-binary-comparison hooks; the other two are kept with their native messages.
  */
 final class LbugCypherParser extends CypherParser {

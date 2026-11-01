@@ -6,7 +6,7 @@ import java.lang.foreign.MemorySegment;
 
 /**
  * The one scalar definition of the native key hash: {@code Hash::operation} and {@code CombineHash}
- * of Ladybug {@code v0.21.1} ({@code src/include/function/hash/hash_functions.h}), one method per
+ * of Ladybug {@code v0.22.1} ({@code src/include/function/hash/hash_functions.h}), one method per
  * native overload. The vector hash kernels, the hash table, and the hash join all hash through
  * these methods, so their hashes cannot drift apart.
  *

@@ -10,8 +10,8 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Test access to the repository root and to {@code fixtures/native-v47/parser/expected.json}, the
- * v0.21.1 liblbug oracle record written by {@code tools/generate-parser-fixtures.py}.
+ * Test access to the repository root and to {@code fixtures/native-v49/parser/expected.json}, the
+ * v0.22.1 liblbug oracle record written by {@code tools/generate-parser-fixtures.py}.
  */
 final class OracleCorpus {
 
@@ -36,7 +36,7 @@ final class OracleCorpus {
   }
 
   static Path parserFixtures() {
-    return repositoryRoot().resolve("fixtures/native-v47/parser");
+    return repositoryRoot().resolve("fixtures/native-v49/parser");
   }
 
   static List<Entry> entries() {

@@ -22,8 +22,8 @@ import urllib.request
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[3]
-EXPECTED_VERSION_OUTPUT = "Lbug 0.21.1"
-EXPECTED_TAG = "v0.21.1"
+EXPECTED_VERSION_OUTPUT = "Lbug 0.22.1"
+EXPECTED_TAG = "v0.22.1"
 DOWNLOAD_TIMEOUT_S = 300
 BUILD_TIMEOUT_S = 3600
 VERSION_TIMEOUT_S = 30
@@ -32,7 +32,7 @@ VERSION_TIMEOUT_S = 30
 RELEASE_ASSETS = {
     ("linux", "x86_64"): (
         "lbug_cli-linux-x86_64.tar.gz",
-        "4c33bfaba2c0f835bdfb3fd518585c9515d9e1ab53d942452c1e2e71945dacac",
+        "554b279fd8dbab84451761beff803590235436d424bfdc54c216e27005195050",
     ),
 }
 
@@ -96,9 +96,10 @@ def from_release(cache: Path) -> dict:
         raise RuntimeError(f"no pinned release asset for {system}/{machine}")
     asset, expected_sha256 = release
     url = f"https://github.com/LadybugDB/ladybug/releases/download/{EXPECTED_TAG}/{asset}"
-    target_dir = cache / "release" / "cli"
+    release_dir = cache / "release" / EXPECTED_TAG
+    target_dir = release_dir / "cli"
     target_dir.mkdir(parents=True, exist_ok=True)
-    tgz = cache / "release" / asset
+    tgz = release_dir / asset
     if not tgz.is_file():
         req = urllib.request.Request(url, headers={"User-Agent": "ladybug4j"})
         with urllib.request.urlopen(req, timeout=DOWNLOAD_TIMEOUT_S) as response:
@@ -132,9 +133,9 @@ def verify_source(src: Path) -> None:
         ["git", "rev-parse", "HEAD"], cwd=src, capture_output=True, text=True, timeout=30
     )
     commit = result.stdout.strip()
-    if result.returncode != 0 or commit != "17a70e51c31b50d30231da32154d9ff4bef0d95f":
+    if result.returncode != 0 or commit != "9e29cf5ef6b793a6d5684c57aa0d5330fd9dc928":
         raise RuntimeError(
-            f"source checkout is {commit or 'not a git checkout'}, expected the v0.21.1 commit"
+            f"source checkout is {commit or 'not a git checkout'}, expected the v0.22.1 commit"
         )
 
 

@@ -22,7 +22,7 @@ class SupportRegistryTest {
           "InternalId",
           "LBJ-common-internal-id",
           java.util.Set.of(StateOwnership.IMMUTABLE_PLAN),
-          "v0.21.1 AoS bytes");
+          "v0.22.1 AoS bytes");
 
   @Test
   void entriesAreSortedByDiagnosticId() {

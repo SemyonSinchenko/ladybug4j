@@ -1,0 +1,36 @@
+Opening the database at path: /tmp/lbug-catalog-fixtures-ed3ggp8h/bench-schema-only-db in read-write mode.
+Enter ":help" for usage hints.
+Pipelines Finished: 1/1
+Current Pipeline Progress: 0%
+[2A[2K[1B[2K[1A[6n┌────────┬─────────────────────────┬────────┬───────────────┬─────────┐
+│ id     │ name                    │ type   │ database name │ comment │
+│ UINT64 │ STRING                  │ STRING │ STRING        │ STRING  │
+├────────┼─────────────────────────┼────────┼───────────────┼─────────┤
+│ 37     │ isPartOf                │ REL    │ main(graph)   │         │
+│ 11     │ commentHasCreator       │ REL    │ main(graph)   │         │
+│ 0      │ Comment                 │ NODE   │ main(graph)   │         │
+│ 41     │ knows                   │ REL    │ main(graph)   │         │
+│ 7      │ Tagclass                │ NODE   │ main(graph)   │         │
+│ 35     │ postIsLocatedIn         │ REL    │ main(graph)   │         │
+│ 6      │ Tag                     │ NODE   │ main(graph)   │         │
+│ 51     │ studyAt                 │ REL    │ main(graph)   │         │
+│ 4      │ Place                   │ NODE   │ main(graph)   │         │
+│ 3      │ Person                  │ NODE   │ main(graph)   │         │
+│   ·    │           ·             │   ·    │      ·        │   ·     │
+│   ·    │           ·             │   ·    │      ·        │   ·     │
+│   ·    │           ·             │   ·    │      ·        │   ·     │
+│ 21     │ commentHasTag           │ REL    │ main(graph)   │         │
+│ 23     │ forumHasTag             │ REL    │ main(graph)   │         │
+│ 25     │ postHasTag              │ REL    │ main(graph)   │         │
+│ 39     │ isSubclassOf            │ REL    │ main(graph)   │         │
+│ 43     │ likeComment             │ REL    │ main(graph)   │         │
+│ 13     │ postHasCreator          │ REL    │ main(graph)   │         │
+│ 2      │ Organisation            │ NODE   │ main(graph)   │         │
+│ 29     │ commentIsLocatedIn      │ REL    │ main(graph)   │         │
+│ 5      │ Post                    │ NODE   │ main(graph)   │         │
+│ 31     │ organisationIsLocatedIn │ REL    │ main(graph)   │         │
+└────────┴─────────────────────────┴────────┴───────────────┴─────────┘
+(31 tuples, 20 shown)
+(5 columns)
+Time: 3.17ms (compiling), 0.58ms (executing)
+[1;32m[0m

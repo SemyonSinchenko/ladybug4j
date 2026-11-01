@@ -72,7 +72,7 @@ def shell_command(binary: Path, database: Path, *, readonly: bool, history_dir: 
 def run_shell(binary: Path, database: Path, statements: list[str], *, readonly: bool = False,
               timeout: int = 120) -> subprocess.CompletedProcess:
     # Queries and results flow through stdin: the --init script path of the
-    # v0.21.1 shell prints errors but suppresses successful result output.
+    # v0.22.1 shell prints errors but suppresses successful result output.
     batch = "\n".join(ensure_semicolon(s) for s in statements) + "\n:quit\n"
     with tempfile.TemporaryDirectory() as tmp:
         cmd = shell_command(binary, database, readonly=readonly, history_dir=tmp)
@@ -185,8 +185,8 @@ def main() -> int:
     binary_metadata = json.loads(Path(args.binary_metadata).read_text())
     if Path(binary_metadata["binary"]).resolve() != binary:
         raise SystemExit("error: binary metadata does not describe the requested binary")
-    if binary_metadata.get("native-tag") != "v0.21.1":
-        raise SystemExit("error: native binary metadata is not pinned to v0.21.1")
+    if binary_metadata.get("native-tag") != "v0.22.1":
+        raise SystemExit("error: native binary metadata is not pinned to v0.22.1")
 
     DATA_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -214,7 +214,7 @@ def main() -> int:
         deterministic = not diffs and len(a) == len(b)
         if diffs:
             determinism_note = (
-                f"{len(diffs)} bytes differ because v0.21.1 creates a random database UUID "
+                f"{len(diffs)} bytes differ because v0.22.1 creates a random database UUID "
                 "and checksums derived from it. Raw committed artifacts are checksum-pinned; "
                 "the generator statements and oracle results are the reproducible contract."
             )
@@ -227,7 +227,7 @@ def main() -> int:
         "schema": "ladybug4j.native-fixtures/1",
         "generator": "benchmark/harness/fixtures/generate_fixtures.py",
         "binary-version-output": version,
-        "native-tag": "v0.21.1",
+        "native-tag": "v0.22.1",
         "binary": {
             "source": binary_metadata["source"],
             "sha256": hashlib.sha256(binary.read_bytes()).hexdigest(),
@@ -244,7 +244,7 @@ def main() -> int:
             "byte-order": sys.byteorder,
             "ladybug-page-size": 4096,
             "ladybug-vector-capacity": 2048,
-            "storage-version": 47,
+            "storage-version": 49,
         },
         "semantic-deterministic": semantic_deterministic,
         "byte-deterministic": deterministic,

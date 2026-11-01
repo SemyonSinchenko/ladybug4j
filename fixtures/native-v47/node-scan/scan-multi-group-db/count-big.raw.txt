@@ -1,8 +1,0 @@
-Opening the database at path: /tmp/lbug-node-scan-fixtures-ghdab921/scan-multi-group-db in read-only mode.
-Enter ":help" for usage hints.
-mode set as csv
-COUNT(n._ID)
-134144
-(1 tuple)
-(1 column)
-Time: 8.09ms (compiling), 1.16ms (executing)

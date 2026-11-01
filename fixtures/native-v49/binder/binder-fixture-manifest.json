@@ -1,0 +1,290 @@
+{
+  "schema": "ladybug4j.binder-fixture-manifest/1",
+  "checker": "python3 tools/generate-binder-fixtures.py --check",
+  "generator": "python3 tools/generate-binder-fixtures.py",
+  "nativeTarget": {
+    "tag": "v0.22.1",
+    "commit": "9e29cf5ef6b793a6d5684c57aa0d5330fd9dc928",
+    "storageVersion": 49
+  },
+  "oracle": {
+    "asset": "liblbug-linux-x86_64.tar.gz",
+    "assetUrl": "https://github.com/LadybugDB/ladybug/releases/download/v0.22.1/liblbug-linux-x86_64.tar.gz",
+    "assetSha256": "b8e793e85562e1078b4f61a50fec5e920869683368ebd47adfac389bbb1061f8",
+    "assetSizeBytes": 10462899,
+    "library": "liblbug.so.0.22.1",
+    "reportedVersion": "0.22.1",
+    "entryPoint": "lbug_connection_prepare, then lbug_connection_execute, on an in-memory database holding only the benchmark schema",
+    "source": "released binary used as-is; no compilation performed"
+  },
+  "oracleChoice": "liblbug C API instead of lbug_cli: the v0.22.1 shell rewrites query text before Connection::query, and only the C API reports column LogicalTypeID codes",
+  "catalogFixture": "Java tests bind against fixtures/native-v49/catalog/bench-schema-only-db, built from the same schema input",
+  "files": {
+    "corpus.yaml": {
+      "sha256": "0355b59f95687d02da1cba44a2a6a2410ad4952cfd2bb83b4acc976e771f748f",
+      "size": 39514
+    },
+    "expected.json": {
+      "sha256": "3c0487215cd4210d6bd9e4621a16349c183c03b567cf71a933ad91a9bd2b361a",
+      "size": 152278
+    }
+  },
+  "schemaInput": {
+    "path": "benchmark/harness/workload/schema-generation/schema.cypher",
+    "sha256": "612129c92c68c6e95775e50724bd2f8985f741cf49e107bf5439404f8852cea8"
+  },
+  "nativeFacts": [
+    {
+      "fact": "unique expression names",
+      "path": "src/binder/binder.cpp",
+      "line": 164,
+      "text": "return \"_\" + std::to_string(lastExpressionId++) + \"_\" + name;"
+    },
+    {
+      "fact": "boolean simplification before folding",
+      "path": "src/binder/expression_binder.cpp",
+      "line": 186,
+      "text": "expression = simplifyExpression(expression);"
+    },
+    {
+      "fact": "constant folding condition",
+      "path": "src/binder/expression_binder.cpp",
+      "line": 187,
+      "text": "if (ConstantExpressionVisitor::needFold(*expression)) {"
+    },
+    {
+      "fact": "folded literal keeps the original rendering as alias",
+      "path": "src/binder/expression_binder.cpp",
+      "line": 403,
+      "text": "result->setAlias(expression->toString());"
+    },
+    {
+      "fact": "forceCast allocates a type-name literal",
+      "path": "src/binder/expression_binder.cpp",
+      "line": 445,
+      "text": "expression_vector{expression, createLiteralExpression(Value(targetType.toString()))};"
+    },
+    {
+      "fact": "string literal cast to DATE folds",
+      "path": "src/binder/expression_binder.cpp",
+      "line": 448,
+      "text": "expression->dataType == LogicalType::STRING() && LogicalTypeUtils::isDate(targetType)) {"
+    },
+    {
+      "fact": "implicit cast message",
+      "path": "src/binder/expression_binder.cpp",
+      "line": 411,
+      "text": "\"Expression {} has data type {} but expected {}. Implicit cast is not supported.\","
+    },
+    {
+      "fact": "scope insert never overwrites",
+      "path": "src/binder/binder_scope.cpp",
+      "line": 8,
+      "text": "nameToExprIdx.insert({varName, expressions.size()});"
+    },
+    {
+      "fact": "node label literal consumes an expression id",
+      "path": "src/binder/bind/bind_graph_pattern.cpp",
+      "line": 793,
+      "text": "queryNode->setLabelExpression(function::LabelFunction::rewriteFunc(input));"
+    },
+    {
+      "fact": "rel label literal consumes an expression id",
+      "path": "src/binder/bind/bind_graph_pattern.cpp",
+      "line": 407,
+      "text": "queryRel->setLabelExpression(function::LabelFunction::rewriteFunc(input));"
+    },
+    {
+      "fact": "undirected rel direction variable",
+      "path": "src/binder/bind/bind_graph_pattern.cpp",
+      "line": 391,
+      "text": "queryRel->getUniqueName() + InternalKeyword::DIRECTION));"
+    },
+    {
+      "fact": "left arrow makes the right node the source",
+      "path": "src/binder/bind/bind_graph_pattern.cpp",
+      "line": 256,
+      "text": "srcNode = rightNode;"
+    },
+    {
+      "fact": "reused relationship variable",
+      "path": "src/binder/bind/bind_graph_pattern.cpp",
+      "line": 223,
+      "text": "\" to relationship with same name is not supported.\");"
+    },
+    {
+      "fact": "label reuse replaces entries of an unlabelled node",
+      "path": "src/binder/bind/bind_graph_pattern.cpp",
+      "line": 710,
+      "text": "queryNode->setEntries(otherNodeEntries.first);"
+    },
+    {
+      "fact": "node inline map values are force cast",
+      "path": "src/binder/bind/bind_graph_pattern.cpp",
+      "line": 728,
+      "text": "boundRhs = expressionBinder.forceCast(boundRhs, boundLhs->dataType);"
+    },
+    {
+      "fact": "rel inline map values are implicitly cast, then stored",
+      "path": "src/binder/bind/bind_graph_pattern.cpp",
+      "line": 288,
+      "text": "queryRel->addPropertyDataExpr(propertyName, std::move(boundRhs));"
+    },
+    {
+      "fact": "table entries sorted by table ID",
+      "path": "src/binder/bind/bind_graph_pattern.cpp",
+      "line": 805,
+      "text": "return a->getTableID() < b->getTableID();"
+    },
+    {
+      "fact": "unknown table message (node labels; repeated for rel types)",
+      "path": "src/binder/bind/bind_graph_pattern.cpp",
+      "line": 1053,
+      "text": "throw BinderException(std::format(\"Table {} does not exist.\", name));"
+    },
+    {
+      "fact": "node label kind message",
+      "path": "src/binder/bind/bind_graph_pattern.cpp",
+      "line": 987,
+      "text": "std::format(\"Cannot bind {} as a node pattern label.\", entry->getName()));"
+    },
+    {
+      "fact": "rel label kind message",
+      "path": "src/binder/bind/bind_graph_pattern.cpp",
+      "line": 1119,
+      "text": "\"Cannot bind {} as a relationship pattern label.\", entry->getName()));"
+    },
+    {
+      "fact": "self-loop rewrite",
+      "path": "src/binder/bind/read/bind_match.cpp",
+      "line": 120,
+      "text": "auto newDst = createQueryNode(dst->getVariableName(), dst->getEntries());"
+    },
+    {
+      "fact": "self-loop predicates conjoined first",
+      "path": "src/binder/bind/read/bind_match.cpp",
+      "line": 130,
+      "text": "where = expressionBinder.combineBooleanExpressions(ExpressionType::AND, predicate, where);"
+    },
+    {
+      "fact": "inline maps conjoined with WHERE after the self-loop predicates",
+      "path": "src/binder/bind/read/bind_match.cpp",
+      "line": 157,
+      "text": "where = expressionBinder.combineBooleanExpressions(ExpressionType::AND, predicate,"
+    },
+    {
+      "fact": "query graph merge order",
+      "path": "src/binder/query/query_graph.cpp",
+      "line": 263,
+      "text": "queryGraphToAdd.merge(queryGraph);"
+    },
+    {
+      "fact": "implicit grouping keys extended by internal IDs",
+      "path": "src/binder/bind/bind_projection_clause.cpp",
+      "line": 314,
+      "text": "augmentedGroupByExpressions.push_back(node.getInternalID());"
+    },
+    {
+      "fact": "ORDER BY scope reset after aggregation or DISTINCT",
+      "path": "src/binder/bind/bind_projection_clause.cpp",
+      "line": 330,
+      "text": "if (boundProjectionBody.hasAggregateExpressions() || boundProjectionBody.isDistinct()) {"
+    },
+    {
+      "fact": "ORDER BY after aggregation or DISTINCT also sees an aliased item by its text",
+      "path": "src/binder/bind/bind_projection_clause.cpp",
+      "line": 332,
+      "text": "addOrderByNamesToScope(projectionList);"
+    },
+    {
+      "fact": "nested aggregation message",
+      "path": "src/binder/bind/bind_projection_clause.cpp",
+      "line": 228,
+      "text": "std::format(\"Expression {} contains nested aggregation.\", expr.toString()));"
+    },
+    {
+      "fact": "SKIP/LIMIT must be literal",
+      "path": "src/binder/bind/bind_projection_clause.cpp",
+      "line": 393,
+      "text": "\"The number of rows to skip/limit must be a parameter/literal expression.\");"
+    },
+    {
+      "fact": "SKIP/LIMIT value check at mapping",
+      "path": "src/binder/expression/expression_util.cpp",
+      "line": 468,
+      "text": "auto errorMsg = \"The number of rows to skip/limit must be a non-negative integer.\";"
+    },
+    {
+      "fact": "comparison type mismatch message",
+      "path": "src/binder/bind_expression/bind_comparison_expression.cpp",
+      "line": 65,
+      "text": "throw BinderException(std::format(\"Type Mismatch: Cannot compare types {} and {}\","
+    },
+    {
+      "fact": "node comparison rewritten to internal IDs",
+      "path": "src/binder/bind_expression/bind_comparison_expression.cpp",
+      "line": 55,
+      "text": "newChildren.push_back(child->constCast<NodeOrRelExpression>().getInternalID());"
+    },
+    {
+      "fact": "zero-argument aggregate gets a counter prefix",
+      "path": "src/binder/bind_expression/bind_function_expression.cpp",
+      "line": 151,
+      "text": "uniqueExpressionName = binder->getUniqueExpressionName(uniqueExpressionName);"
+    },
+    {
+      "fact": "COUNT of a single-table primary key counts the internal ID",
+      "path": "src/binder/bind_expression/bind_function_expression.cpp",
+      "line": 242,
+      "text": "if (auto internalID = rewritePrimaryKeyToInternalID(*child, binder->scope, context)) {"
+    },
+    {
+      "fact": "rewritten primary-key COUNT keeps the property text as alias",
+      "path": "src/binder/bind_expression/bind_function_expression.cpp",
+      "line": 231,
+      "text": "internalID->setAlias(property.toString());"
+    },
+    {
+      "fact": "missing property message",
+      "path": "src/binder/bind_expression/bind_property_expression.cpp",
+      "line": 169,
+      "text": "\"Cannot find property \" + propertyName + \" for \" + child.toString() + \".\");"
+    },
+    {
+      "fact": "unknown variable message",
+      "path": "src/common/exception/message.cpp",
+      "line": 55,
+      "text": "return std::format(\"Variable {} is not in scope.\", varName);"
+    },
+    {
+      "fact": "unknown function message",
+      "path": "src/catalog/catalog.cpp",
+      "line": 534,
+      "text": "std::string message = std::format(\"function {} does not exist.\", entryName);"
+    },
+    {
+      "fact": "function mismatch message",
+      "path": "src/function/built_in_function_utils.cpp",
+      "line": 601,
+      "text": "std::string result = std::format(\"Function {} did not receive correct arguments:\\n\", name);"
+    },
+    {
+      "fact": "COUNT node/rel argument rewrite",
+      "path": "src/function/aggregate/count.cpp",
+      "line": 24,
+      "text": "return arg->constCast<NodeExpression>().getInternalID();"
+    },
+    {
+      "fact": "date parsing",
+      "path": "src/common/types/date_t.cpp",
+      "line": 348,
+      "text": "throw ConversionException(\"Error occurred during parsing date. Given: \\\"\" +"
+    },
+    {
+      "fact": "DATE alias of TO_DATE",
+      "path": "src/include/function/cast/vector_cast_functions.h",
+      "line": 38,
+      "text": "using alias = CastToDateFunction;"
+    }
+  ]
+}

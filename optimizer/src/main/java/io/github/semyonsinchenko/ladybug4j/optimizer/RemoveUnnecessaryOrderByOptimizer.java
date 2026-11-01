@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.optimizer;
 
+import io.github.semyonsinchenko.ladybug4j.binder.BoundExpression.AggregateFunctionExpression;
 import io.github.semyonsinchenko.ladybug4j.planner.Factorization;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Accumulate;
@@ -19,15 +20,18 @@ import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.MultiplicityR
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.NodeLabelFilter;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.OrderBy;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.Projection;
+import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.QueryPrimaryKeyLookup;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.ScanNodeTable;
 import io.github.semyonsinchenko.ladybug4j.planner.LogicalOperator.SemiMasker;
 import io.github.semyonsinchenko.ladybug4j.planner.PlanRewrites;
 
 /**
- * Native {@code RemoveUnnecessaryOrderByOptimizer}, after factorization: below a keyless aggregate,
- * an order-by reached through projections, multiplicity reducers, limits, and filters does not
- * affect the result and is removed; a fused top-k limit stays as a limit. Any other operator, a
- * flatten included, stops the search, as natively. The plan is then re-factorized.
+ * Native {@code RemoveUnnecessaryOrderByOptimizer}, after factorization: below a keyless aggregate
+ * of only {@code COUNT(*)} aggregates, an order-by reached through projections, multiplicity
+ * reducers, and limits does not affect the result and is removed. A fused top-k limit stays as a
+ * limit over a new multiplicity reducer, because a limit cannot cut a flat row of multiplicity m.
+ * Any other operator, a filter or a flatten included, stops the search, as natively. The plan is
+ * then re-factorized.
  */
 final class RemoveUnnecessaryOrderByOptimizer extends NativePass {
 
@@ -42,7 +46,9 @@ final class RemoveUnnecessaryOrderByOptimizer extends NativePass {
         PlanRewrites.transformUp(
             root,
             operator -> {
-              if (!(operator instanceof Aggregate aggregate) || !aggregate.keys().isEmpty()) {
+              if (!(operator instanceof Aggregate aggregate)
+                  || !aggregate.keys().isEmpty()
+                  || !countsRowsOnly(aggregate)) {
                 return operator;
               }
               LogicalOperator child = strip(aggregate.child());
@@ -55,18 +61,28 @@ final class RemoveUnnecessaryOrderByOptimizer extends NativePass {
     return result == root ? root : Factorization.reconstruct(Factorization.strip(result));
   }
 
+  /** Native {@code countsRowsOnly}: every aggregate is {@code COUNT(*)}. */
+  private static boolean countsRowsOnly(Aggregate aggregate) {
+    for (AggregateFunctionExpression function : aggregate.aggregates()) {
+      if (!function.overload().name().equals("COUNT_STAR")) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   /** Native {@code stripOrderByBelow}. */
   private static LogicalOperator strip(LogicalOperator operator) {
     return switch (operator) {
       case OrderBy orderBy ->
           orderBy.limit().isPresent()
-              ? new Limit(orderBy.skip(), orderBy.limit(), orderBy.child())
+              ? new Limit(orderBy.skip(), orderBy.limit(), new MultiplicityReducer(orderBy.child()))
               : orderBy.child();
       case Projection ignored -> passThrough(operator);
       case MultiplicityReducer ignored -> passThrough(operator);
       case Limit ignored -> passThrough(operator);
-      case Filter ignored -> passThrough(operator);
       case ScanNodeTable _,
+          Filter _,
           Extend _,
           NodeLabelFilter _,
           Flatten _,
@@ -78,6 +94,7 @@ final class RemoveUnnecessaryOrderByOptimizer extends NativePass {
           SemiMasker _,
           Accumulate _,
           CountRelTable _,
+          QueryPrimaryKeyLookup _,
           DummyScan _,
           EmptyResult _ ->
           operator;

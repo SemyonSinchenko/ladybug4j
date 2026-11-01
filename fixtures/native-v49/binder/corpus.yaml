@@ -1,0 +1,1152 @@
+# Binder oracle corpus (stage 12). Regenerate expectations with
+#   python3 tools/generate-binder-fixtures.py
+# Format: the restricted YAML subset of tools/lbug_oracle.py. Each entry is a map of
+# `key: value` lines; values are bare tokens or JSON strings (exact text, JSON escapes).
+# intent: bound | binder-error | catalog-error | conversion-error | runtime-error | plain-error |
+# unsupported (`plain-error` is a native exception without a class prefix).
+# Error entries name the offending construct by `span` (its exact text, occurring once in the
+# query). `unsupported` entries bind natively and name the Ladybug4j diagnostic `feature`.
+
+
+# The 30 committed benchmark queries (benchmark/harness/workload/queries).
+- id: benchmark-q01
+  intent: bound
+  query-file: benchmark/harness/workload/queries/q01.cypher
+- id: benchmark-q02
+  intent: bound
+  query-file: benchmark/harness/workload/queries/q02.cypher
+- id: benchmark-q03
+  intent: bound
+  query-file: benchmark/harness/workload/queries/q03.cypher
+- id: benchmark-q04
+  intent: bound
+  query-file: benchmark/harness/workload/queries/q04.cypher
+- id: benchmark-q05
+  intent: bound
+  query-file: benchmark/harness/workload/queries/q05.cypher
+- id: benchmark-q06
+  intent: bound
+  query-file: benchmark/harness/workload/queries/q06.cypher
+- id: benchmark-q07
+  intent: bound
+  query-file: benchmark/harness/workload/queries/q07.cypher
+- id: benchmark-q08
+  intent: bound
+  query-file: benchmark/harness/workload/queries/q08.cypher
+- id: benchmark-q09
+  intent: bound
+  query-file: benchmark/harness/workload/queries/q09.cypher
+- id: benchmark-q10
+  intent: bound
+  query-file: benchmark/harness/workload/queries/q10.cypher
+- id: benchmark-q11
+  intent: bound
+  query-file: benchmark/harness/workload/queries/q11.cypher
+- id: benchmark-q12
+  intent: bound
+  query-file: benchmark/harness/workload/queries/q12.cypher
+- id: benchmark-q13
+  intent: bound
+  query-file: benchmark/harness/workload/queries/q13.cypher
+- id: benchmark-q14
+  intent: bound
+  query-file: benchmark/harness/workload/queries/q14.cypher
+- id: benchmark-q15
+  intent: bound
+  query-file: benchmark/harness/workload/queries/q15.cypher
+- id: benchmark-q16
+  intent: bound
+  query-file: benchmark/harness/workload/queries/q16.cypher
+- id: benchmark-q17
+  intent: bound
+  query-file: benchmark/harness/workload/queries/q17.cypher
+- id: benchmark-q18
+  intent: bound
+  query-file: benchmark/harness/workload/queries/q18.cypher
+- id: benchmark-q19
+  intent: bound
+  query-file: benchmark/harness/workload/queries/q19.cypher
+- id: benchmark-q20
+  intent: bound
+  query-file: benchmark/harness/workload/queries/q20.cypher
+- id: benchmark-q21
+  intent: bound
+  query-file: benchmark/harness/workload/queries/q21.cypher
+- id: benchmark-q22
+  intent: bound
+  query-file: benchmark/harness/workload/queries/q22.cypher
+- id: benchmark-q23
+  intent: bound
+  query-file: benchmark/harness/workload/queries/q23.cypher
+- id: benchmark-q24
+  intent: bound
+  query-file: benchmark/harness/workload/queries/q24.cypher
+- id: benchmark-q25
+  intent: bound
+  query-file: benchmark/harness/workload/queries/q25.cypher
+- id: benchmark-q26
+  intent: bound
+  query-file: benchmark/harness/workload/queries/q26.cypher
+- id: benchmark-q27
+  intent: bound
+  query-file: benchmark/harness/workload/queries/q27.cypher
+- id: benchmark-q28
+  intent: bound
+  query-file: benchmark/harness/workload/queries/q28.cypher
+- id: benchmark-q29
+  intent: bound
+  query-file: benchmark/harness/workload/queries/q29.cypher
+- id: benchmark-q30
+  intent: bound
+  query-file: benchmark/harness/workload/queries/q30.cypher
+
+# Comparisons per benchmark type (EQUALS, NOT_EQUALS, LESS_THAN, LESS_THAN_EQUALS, GREATER_THAN, GREATER_THAN_EQUALS).
+- id: cmp-int64-eq
+  intent: bound
+  query: "MATCH (p:Person) WHERE p.ID = 100 RETURN p.ID"
+- id: cmp-string-eq
+  intent: bound
+  query: "MATCH (p:Person) WHERE p.firstName = \"M\" RETURN p.firstName"
+- id: cmp-date-eq
+  intent: bound
+  query: "MATCH (p:Person) WHERE p.birthday = DATE(\"1990-01-01\") RETURN p.birthday"
+- id: cmp-int64-ne
+  intent: bound
+  query: "MATCH (p:Person) WHERE p.ID <> 100 RETURN p.ID"
+- id: cmp-string-ne
+  intent: bound
+  query: "MATCH (p:Person) WHERE p.firstName <> \"M\" RETURN p.firstName"
+- id: cmp-date-ne
+  intent: bound
+  query: "MATCH (p:Person) WHERE p.birthday <> DATE(\"1990-01-01\") RETURN p.birthday"
+- id: cmp-int64-lt
+  intent: bound
+  query: "MATCH (p:Person) WHERE p.ID < 100 RETURN p.ID"
+- id: cmp-string-lt
+  intent: bound
+  query: "MATCH (p:Person) WHERE p.firstName < \"M\" RETURN p.firstName"
+- id: cmp-date-lt
+  intent: bound
+  query: "MATCH (p:Person) WHERE p.birthday < DATE(\"1990-01-01\") RETURN p.birthday"
+- id: cmp-int64-le
+  intent: bound
+  query: "MATCH (p:Person) WHERE p.ID <= 100 RETURN p.ID"
+- id: cmp-string-le
+  intent: bound
+  query: "MATCH (p:Person) WHERE p.firstName <= \"M\" RETURN p.firstName"
+- id: cmp-date-le
+  intent: bound
+  query: "MATCH (p:Person) WHERE p.birthday <= DATE(\"1990-01-01\") RETURN p.birthday"
+- id: cmp-int64-gt
+  intent: bound
+  query: "MATCH (p:Person) WHERE p.ID > 100 RETURN p.ID"
+- id: cmp-string-gt
+  intent: bound
+  query: "MATCH (p:Person) WHERE p.firstName > \"M\" RETURN p.firstName"
+- id: cmp-date-gt
+  intent: bound
+  query: "MATCH (p:Person) WHERE p.birthday > DATE(\"1990-01-01\") RETURN p.birthday"
+- id: cmp-int64-ge
+  intent: bound
+  query: "MATCH (p:Person) WHERE p.ID >= 100 RETURN p.ID"
+- id: cmp-string-ge
+  intent: bound
+  query: "MATCH (p:Person) WHERE p.firstName >= \"M\" RETURN p.firstName"
+- id: cmp-date-ge
+  intent: bound
+  query: "MATCH (p:Person) WHERE p.birthday >= DATE(\"1990-01-01\") RETURN p.birthday"
+- id: cmp-date-string-literal
+  intent: bound
+  query: "MATCH (p:Person) WHERE p.birthday > \"1990-01-01\" RETURN p.ID"
+- id: cmp-date-string-literal-left
+  intent: bound
+  query: "MATCH (p:Person) WHERE \"1990-01-01\" <= p.birthday RETURN p.ID"
+- id: cmp-date-string-literal-invalid
+  intent: conversion-error
+  query: "MATCH (p:Person) WHERE p.birthday > \"1990-13-01\" RETURN p.ID"
+  span: "\"1990-13-01\""
+- id: cmp-bool-literal
+  intent: bound
+  query: "MATCH (p:Person) WHERE (p.ID = 1) = true RETURN p.ID"
+- id: cmp-node-internal-id
+  intent: bound
+  query: "MATCH (a:Person)-[:knows]->(b:Person) WHERE a = b RETURN a.ID"
+- id: cmp-node-internal-id-ne
+  intent: bound
+  query: "MATCH (a:Person)-[:knows]->(b:Person) WHERE a <> b RETURN a.ID"
+- id: cmp-int64-property-property
+  intent: bound
+  query: "MATCH (c:Comment)-[:replyOfPost]->(post:Post) WHERE c.length > post.length RETURN c.ID"
+- id: cmp-int64-literal-left
+  intent: bound
+  query: "MATCH (p:Person) WHERE 100 < p.ID RETURN p.ID"
+- id: cmp-constant-folded
+  intent: bound
+  query: "MATCH (p:Person) WHERE 1 = 1 RETURN p.ID"
+- id: cmp-constant-folded-projection
+  intent: bound
+  query: "RETURN 1 < 2, \"a\" = \"b\""
+- id: cmp-unaliased-projection
+  intent: bound
+  query: "MATCH (p:Person) RETURN p.ID = 1, p.firstName <> \"x\""
+- id: cmp-aggregate-result
+  intent: bound
+  query: "MATCH (p:Person) RETURN COUNT(p.ID) > 0"
+- id: cmp-mismatch-date-int64
+  intent: binder-error
+  query: "MATCH (p:Person) WHERE p.birthday = 1 RETURN p.ID"
+  span: "p.birthday = 1"
+- id: cmp-mismatch-bool-int64
+  intent: binder-error
+  query: "MATCH (p:Person) WHERE (p.ID = 1) = 1 RETURN p.ID"
+  span: "(p.ID = 1) = 1"
+- id: cmp-mismatch-date-bool
+  intent: binder-error
+  query: "MATCH (p:Person) WHERE p.birthday < true RETURN p.ID"
+  span: "p.birthday < true"
+- id: cmp-null-literal
+  intent: bound
+  query: "MATCH (p:Person) WHERE p.firstName = NULL RETURN p.ID"
+- id: cmp-null-literal-int64
+  intent: bound
+  query: "MATCH (p:Person) WHERE NULL <> p.ID RETURN p.ID"
+- id: cmp-null-literal-date
+  intent: bound
+  query: "MATCH (p:Person) WHERE p.birthday = NULL RETURN p.ID"
+- id: cmp-null-null
+  intent: bound
+  query: "RETURN NULL = NULL"
+
+# Three-valued AND, boolean literals, and WHERE typing.
+- id: and-chain
+  intent: bound
+  query: "MATCH (p:Person) WHERE p.ID = 1 AND p.firstName = \"a\" AND p.lastName = \"b\" RETURN p.ID"
+- id: and-true-literal
+  intent: bound
+  query: "MATCH (p:Person) WHERE true AND p.ID = 1 RETURN p.ID"
+- id: and-literal-true-right
+  intent: bound
+  query: "MATCH (p:Person) WHERE p.ID = 1 AND TRUE RETURN p.ID"
+- id: and-false-literal
+  intent: bound
+  query: "MATCH (p:Person) WHERE p.ID = 1 AND false RETURN p.ID"
+- id: and-null-literal
+  intent: bound
+  query: "MATCH (p:Person) WHERE p.ID = 1 AND NULL RETURN p.ID"
+- id: and-constant-folded
+  intent: bound
+  query: "RETURN true AND false, true AND NULL"
+- id: and-projection
+  intent: bound
+  query: "MATCH (p:Person) RETURN p.ID = 1 AND p.ID < 3 AS b"
+- id: and-non-bool-child
+  intent: binder-error
+  query: "MATCH (p:Person) WHERE p.ID AND true RETURN p.ID"
+  span: "p.ID"
+  span-occurrence: 0
+- id: where-true
+  intent: bound
+  query: "MATCH (p:Person) WHERE true RETURN p.ID"
+- id: where-false
+  intent: bound
+  query: "MATCH (p:Person) WHERE FALSE RETURN p.ID"
+- id: where-null
+  intent: bound
+  query: "MATCH (p:Person) WHERE NULL RETURN p.ID"
+- id: where-int64
+  intent: binder-error
+  query: "MATCH (p:Person) WHERE p.ID RETURN p.ID"
+  span: "p.ID"
+  span-occurrence: 0
+- id: where-string
+  intent: binder-error
+  query: "MATCH (p:Person) WHERE p.firstName RETURN p.ID"
+  span: "p.firstName"
+- id: return-bool-literals
+  intent: bound
+  query: "RETURN true, FALSE AS f"
+
+# IS NOT NULL.
+- id: is-not-null-string
+  intent: bound
+  query: "MATCH (c:Comment) WHERE c.content IS NOT NULL RETURN c.ID"
+- id: is-not-null-int64
+  intent: bound
+  query: "MATCH (c:Comment) WHERE c.length IS NOT NULL RETURN c.ID"
+- id: is-not-null-date
+  intent: bound
+  query: "MATCH (p:Person) WHERE p.birthday IS NOT NULL RETURN p.ID"
+- id: is-not-null-projection
+  intent: bound
+  query: "MATCH (p:Person) RETURN p.firstName IS NOT NULL"
+- id: is-not-null-null-literal
+  intent: bound
+  query: "RETURN NULL IS NOT NULL"
+- id: is-not-null-literal
+  intent: bound
+  query: "RETURN 1 IS NOT NULL AS x"
+
+# CONTAINS.
+- id: contains-property
+  intent: bound
+  query: "MATCH (p:Post) WHERE p.content CONTAINS \"Zulu\" RETURN p.ID"
+- id: contains-property-property
+  intent: bound
+  query: "MATCH (p:Person) WHERE p.firstName CONTAINS p.lastName RETURN p.ID"
+- id: contains-projection
+  intent: bound
+  query: "MATCH (p:Person) RETURN p.firstName CONTAINS \"a\""
+- id: contains-constant-folded
+  intent: bound
+  query: "RETURN \"abc\" CONTAINS \"b\" AS x, \"abc\" CONTAINS \"z\""
+- id: contains-null
+  intent: bound
+  query: "MATCH (p:Person) WHERE p.firstName CONTAINS NULL RETURN p.ID"
+- id: contains-function-call
+  intent: bound
+  query: "MATCH (p:Person) WHERE contains(p.firstName, \"a\") RETURN p.ID"
+- id: contains-mismatch-node
+  intent: binder-error
+  query: "MATCH (p:Person) WHERE p CONTAINS \"a\" RETURN p.ID"
+  span: "p CONTAINS \"a\""
+
+# DATE / TO_DATE literal conversion: valid, invalid, and edge strings.
+- id: date-valid-00
+  intent: bound
+  query: "RETURN DATE(\"1990-01-01\")"
+  note: "date string '1990-01-01'"
+- id: date-valid-01
+  intent: bound
+  query: "RETURN DATE(\"1970-01-01\")"
+  note: "date string '1970-01-01'"
+- id: date-valid-02
+  intent: bound
+  query: "RETURN DATE(\"1969-12-31\")"
+  note: "date string '1969-12-31'"
+- id: date-valid-03
+  intent: bound
+  query: "RETURN DATE(\"2000-02-29\")"
+  note: "date string '2000-02-29'"
+- id: date-valid-04
+  intent: bound
+  query: "RETURN DATE(\"1600-03-01\")"
+  note: "date string '1600-03-01'"
+- id: date-valid-05
+  intent: bound
+  query: "RETURN DATE(\"9999-12-31\")"
+  note: "date string '9999-12-31'"
+- id: date-valid-06
+  intent: bound
+  query: "RETURN DATE(\"0001-01-01\")"
+  note: "date string '0001-01-01'"
+- id: date-valid-07
+  intent: bound
+  query: "RETURN DATE(\"0000-01-01\")"
+  note: "date string '0000-01-01'"
+- id: date-valid-08
+  intent: bound
+  query: "RETURN DATE(\"294247-12-31\")"
+  note: "date string '294247-12-31'"
+- id: date-valid-09
+  intent: bound
+  query: "RETURN DATE(\"12345-06-07\")"
+  note: "date string '12345-06-07'"
+- id: date-valid-10
+  intent: bound
+  query: "RETURN DATE(\" 1990-01-01 \")"
+  note: "date string ' 1990-01-01 '"
+- id: date-valid-11
+  intent: bound
+  query: "RETURN DATE(\"\\t1990-01-01\\n\")"
+  note: "date string '\\t1990-01-01\\n'"
+- id: date-valid-12
+  intent: bound
+  query: "RETURN DATE(\"1990/01/01\")"
+  note: "date string '1990/01/01'"
+- id: date-valid-13
+  intent: bound
+  query: "RETURN DATE(\"1990 01 01\")"
+  note: "date string '1990 01 01'"
+- id: date-valid-14
+  intent: bound
+  query: "RETURN DATE(\"1990\\\\01\\\\01\")"
+  note: "date string '1990\\\\01\\\\01'"
+- id: date-valid-15
+  intent: bound
+  query: "RETURN DATE(\"1990-1-1\")"
+  note: "date string '1990-1-1'"
+- id: date-valid-16
+  intent: bound
+  query: "RETURN DATE(\"1990-01-1\")"
+  note: "date string '1990-01-1'"
+- id: date-valid-17
+  intent: bound
+  query: "RETURN DATE(\"0099-01-01\")"
+  note: "date string '0099-01-01'"
+- id: date-invalid-18
+  intent: conversion-error
+  query: "RETURN DATE(\"1990-13-01\")"
+  span: "DATE(\"1990-13-01\")"
+  note: "date string '1990-13-01'"
+- id: date-invalid-19
+  intent: conversion-error
+  query: "RETURN DATE(\"1990-02-30\")"
+  span: "DATE(\"1990-02-30\")"
+  note: "date string '1990-02-30'"
+- id: date-invalid-20
+  intent: conversion-error
+  query: "RETURN DATE(\"2001-02-29\")"
+  span: "DATE(\"2001-02-29\")"
+  note: "date string '2001-02-29'"
+- id: date-invalid-21
+  intent: conversion-error
+  query: "RETURN DATE(\"1900-02-29\")"
+  span: "DATE(\"1900-02-29\")"
+  note: "date string '1900-02-29'"
+- id: date-invalid-22
+  intent: conversion-error
+  query: "RETURN DATE(\"1990-00-10\")"
+  span: "DATE(\"1990-00-10\")"
+  note: "date string '1990-00-10'"
+- id: date-invalid-23
+  intent: conversion-error
+  query: "RETURN DATE(\"1990-01-00\")"
+  span: "DATE(\"1990-01-00\")"
+  note: "date string '1990-01-00'"
+- id: date-invalid-24
+  intent: conversion-error
+  query: "RETURN DATE(\"1990-01-32\")"
+  span: "DATE(\"1990-01-32\")"
+  note: "date string '1990-01-32'"
+- id: date-invalid-25
+  intent: conversion-error
+  query: "RETURN DATE(\"1990-01\")"
+  span: "DATE(\"1990-01\")"
+  note: "date string '1990-01'"
+- id: date-invalid-26
+  intent: conversion-error
+  query: "RETURN DATE(\"19900101\")"
+  span: "DATE(\"19900101\")"
+  note: "date string '19900101'"
+- id: date-invalid-27
+  intent: conversion-error
+  query: "RETURN DATE(\"1990-01-01x\")"
+  span: "DATE(\"1990-01-01x\")"
+  note: "date string '1990-01-01x'"
+- id: date-invalid-28
+  intent: conversion-error
+  query: "RETURN DATE(\"abc\")"
+  span: "DATE(\"abc\")"
+  note: "date string 'abc'"
+- id: date-invalid-29
+  intent: conversion-error
+  query: "RETURN DATE(\"\")"
+  span: "DATE(\"\")"
+  note: "date string ''"
+- id: date-invalid-30
+  intent: conversion-error
+  query: "RETURN DATE(\"  \")"
+  span: "DATE(\"  \")"
+  note: "date string '  '"
+- id: date-invalid-31
+  intent: conversion-error
+  query: "RETURN DATE(\"-1990-01-01\")"
+  span: "DATE(\"-1990-01-01\")"
+  note: "date string '-1990-01-01'"
+- id: date-invalid-32
+  intent: conversion-error
+  query: "RETURN DATE(\"1990-01/01\")"
+  span: "DATE(\"1990-01/01\")"
+  note: "date string '1990-01/01'"
+- id: date-invalid-33
+  intent: conversion-error
+  query: "RETURN DATE(\"1990-001-01\")"
+  span: "DATE(\"1990-001-01\")"
+  note: "date string '1990-001-01'"
+- id: date-invalid-34
+  intent: conversion-error
+  query: "RETURN DATE(\"294248-01-01\")"
+  span: "DATE(\"294248-01-01\")"
+  note: "date string '294248-01-01'"
+- id: date-invalid-35
+  intent: conversion-error
+  query: "RETURN DATE(\"1990.01.01\")"
+  span: "DATE(\"1990.01.01\")"
+  note: "date string '1990.01.01'"
+- id: date-invalid-36
+  intent: conversion-error
+  query: "RETURN DATE(\"1990-01-01 10:00\")"
+  span: "DATE(\"1990-01-01 10:00\")"
+  note: "date string '1990-01-01 10:00'"
+- id: date-to-date
+  intent: bound
+  query: "RETURN TO_DATE(\"2000-02-29\") AS d"
+- id: date-lowercase
+  intent: bound
+  query: "RETURN date(\"1990-01-01\")"
+- id: date-null
+  intent: bound
+  query: "RETURN DATE(NULL)"
+- id: date-in-where
+  intent: bound
+  query: "MATCH (p:Person) WHERE p.birthday > DATE(\"1990-01-01\") RETURN p.ID"
+- id: date-compare-constants
+  intent: bound
+  query: "RETURN DATE(\"1990-01-01\") < DATE(\"1990-01-02\")"
+- id: date-mismatch-arity
+  intent: binder-error
+  query: "RETURN DATE(\"1990-01-01\", \"x\")"
+  span: "DATE(\"1990-01-01\", \"x\")"
+- id: date-mismatch-node
+  intent: binder-error
+  query: "MATCH (p:Person) RETURN DATE(p)"
+  span: "DATE(p)"
+
+# COUNT, COUNT(DISTINCT), COUNT(*).
+- id: count-int64
+  intent: bound
+  query: "MATCH (p:Person) RETURN COUNT(p.ID)"
+- id: count-distinct-int64
+  intent: bound
+  query: "MATCH (p:Person) RETURN COUNT(DISTINCT p.ID)"
+- id: count-string
+  intent: bound
+  query: "MATCH (p:Person) RETURN COUNT(p.firstName) AS n"
+- id: count-date
+  intent: bound
+  query: "MATCH (p:Person) RETURN COUNT(DISTINCT p.birthday)"
+- id: count-node
+  intent: bound
+  query: "MATCH (p:Person) RETURN COUNT(p)"
+- id: count-distinct-node
+  intent: bound
+  query: "MATCH (p:Person)-[:knows]->(q:Person) RETURN COUNT(DISTINCT q)"
+- id: count-rel
+  intent: bound
+  query: "MATCH (p:Person)-[e:knows]->(q:Person) RETURN COUNT(e)"
+- id: count-star
+  intent: bound
+  query: "MATCH (p:Person) RETURN COUNT(*)"
+- id: count-star-lowercase
+  intent: bound
+  query: "MATCH (p:Person) RETURN count(*) AS c"
+- id: count-two-aggregates
+  intent: bound
+  query: "MATCH (p:Person) RETURN COUNT(*), COUNT(p.ID)"
+- id: count-same-aggregate-twice
+  intent: bound
+  query: "MATCH (p:Person) RETURN COUNT(p.ID) AS a, COUNT(p.ID) AS b"
+- id: count-literal
+  intent: bound
+  query: "MATCH (p:Person) RETURN COUNT(1)"
+- id: count-bool
+  intent: bound
+  query: "MATCH (p:Person) RETURN COUNT(p.ID = 1)"
+- id: count-mismatch-arity
+  intent: binder-error
+  query: "MATCH (p:Person) RETURN COUNT(p.ID, p.ID)"
+  span: "COUNT(p.ID, p.ID)"
+
+# SUM, AVG, MIN, MAX (change 43): native result types, mismatches, and types that are not QUERY.
+- id: sum-int64
+  intent: bound
+  query: "MATCH (p:Person) RETURN SUM(p.ID)"
+- id: aggregate-result-types
+  intent: bound
+  query: "MATCH (p:Person) RETURN SUM(p.ID), AVG(p.ID), MIN(p.birthday), MAX(p.firstName), COUNT(p.ID)"
+- id: aggregate-distinct-forms
+  intent: bound
+  query: "MATCH (p:Person) RETURN SUM(DISTINCT p.ID), AVG(DISTINCT p.ID), MIN(DISTINCT p.gender), MAX(DISTINCT p.birthday)"
+- id: min-max-bool
+  intent: bound
+  query: "MATCH (p:Person) RETURN MIN(p.ID > 1), MAX(p.ID > 1)"
+- id: sum-mismatch-string
+  intent: binder-error
+  query: "MATCH (p:Person) RETURN SUM(p.firstName)"
+  span: "SUM(p.firstName)"
+- id: min-mismatch-node
+  intent: binder-error
+  query: "MATCH (p:Person) RETURN MIN(p)"
+  span: "MIN(p)"
+- id: min-timestamp-unsupported
+  intent: unsupported
+  query: "MATCH (p:Person) RETURN MIN(p.creationDate)"
+  feature: LBJ-binder-unsupported-types
+
+# Aggregates, aliases, implicit grouping, nesting, and aggregates outside RETURN.
+- id: group-implicit-key
+  intent: bound
+  query: "MATCH (p:Person) RETURN p.firstName, COUNT(*)"
+- id: group-implicit-key-after
+  intent: bound
+  query: "MATCH (p:Person) RETURN COUNT(*) AS c, p.firstName AS f"
+- id: group-two-keys
+  intent: bound
+  query: "MATCH (p:Person)-[:studyAt]->(o:Organisation) RETURN o.name, p.lastName, COUNT(DISTINCT p.ID) AS n"
+- id: group-aggregate-in-comparison
+  intent: bound
+  query: "MATCH (p:Person) RETURN p.lastName, COUNT(*) > 1 AS many"
+- id: group-distinct-with-aggregate
+  intent: bound
+  query: "MATCH (p:Person) RETURN DISTINCT p.lastName, COUNT(*)"
+- id: nested-aggregate
+  intent: binder-error
+  query: "MATCH (p:Person) RETURN COUNT(COUNT(p.ID))"
+  span: "COUNT(COUNT(p.ID))"
+- id: nested-aggregate-distinct
+  intent: binder-error
+  query: "MATCH (p:Person) RETURN COUNT(DISTINCT COUNT(*)) AS x"
+  span: "COUNT(DISTINCT COUNT(*))"
+- id: aggregate-in-where
+  intent: plain-error
+  query: "MATCH (p:Person) WHERE COUNT(p.ID) > 0 RETURN p.ID"
+  span: "COUNT(p.ID)"
+- id: aggregate-star-in-where
+  intent: plain-error
+  query: "MATCH (p:Person) WHERE COUNT(*) > 0 RETURN p.ID"
+  span: "COUNT(*)"
+- id: aggregate-in-inline-map
+  intent: plain-error
+  query: "MATCH (p:Person {ID: COUNT(*)}) RETURN p.ID"
+  span: "COUNT(*)"
+
+# DISTINCT, ORDER BY scope, SKIP and LIMIT.
+- id: distinct-two-keys
+  intent: bound
+  query: "MATCH (p:Person) RETURN DISTINCT p.firstName, p.lastName LIMIT 10"
+- id: order-alias
+  intent: bound
+  query: "MATCH (p:Person) RETURN p.firstName AS f ORDER BY f"
+- id: order-unprojected
+  intent: bound
+  query: "MATCH (p:Person) RETURN p.firstName ORDER BY p.lastName DESC, p.ID"
+- id: order-projected-text
+  intent: bound
+  query: "MATCH (p:Person) RETURN p.firstName ORDER BY p.firstName"
+- id: order-agg-alias
+  intent: bound
+  query: "MATCH (p:Person) RETURN p.lastName AS l, COUNT(*) AS c ORDER BY c DESC, l"
+- id: order-agg-raw-text
+  intent: bound
+  query: "MATCH (p:Person) RETURN p.firstName, COUNT(*) ORDER BY p.firstName, COUNT(*) DESC"
+- id: order-agg-raw-text-case
+  intent: bound
+  query: "MATCH (p:Person) RETURN p.firstName, count(*) ORDER BY COUNT(*)"
+- id: order-agg-out-of-scope
+  intent: binder-error
+  query: "MATCH (person:Person) RETURN COUNT(*) ORDER BY person.firstName"
+  span: "person"
+  span-occurrence: 1
+- id: order-agg-alias-shadow
+  intent: bound
+  query: "MATCH (p:Person) RETURN p.firstName AS p, COUNT(*) ORDER BY p"
+- id: order-distinct-out-of-scope
+  intent: binder-error
+  query: "MATCH (person:Person) RETURN DISTINCT person.firstName ORDER BY person.lastName"
+  span: "person"
+  span-occurrence: 2
+- id: order-distinct-in-scope
+  intent: bound
+  query: "MATCH (p:Person) RETURN DISTINCT p.firstName AS f ORDER BY f DESC"
+- id: order-distinct-alias-expression-text
+  intent: bound
+  query: "MATCH (a:Organisation) RETURN DISTINCT a.name AS n ORDER BY a.name"
+- id: order-agg-alias-expression-text
+  intent: bound
+  query: "MATCH (p:Person) RETURN COUNT(*) AS c ORDER BY COUNT(*)"
+- id: order-agg-new-aggregate
+  intent: binder-error
+  query: "MATCH (person:Person) RETURN person.lastName, COUNT(*) ORDER BY COUNT(person.ID)"
+  span: "person"
+  span-occurrence: 2
+- id: order-unknown-variable
+  intent: binder-error
+  query: "MATCH (p:Person) RETURN p.ID ORDER BY q.ID"
+  span: "q"
+- id: skip-limit
+  intent: bound
+  query: "MATCH (p:Person) RETURN p.ID SKIP 5 LIMIT 3"
+- id: limit-zero
+  intent: bound
+  query: "MATCH (p:Person) RETURN p.ID LIMIT 0"
+- id: skip-zero
+  intent: bound
+  query: "MATCH (p:Person) RETURN p.ID SKIP 0"
+- id: limit-negative
+  intent: runtime-error
+  query: "MATCH (p:Person) RETURN p.ID LIMIT -1"
+  span: "-1"
+- id: skip-negative
+  intent: runtime-error
+  query: "MATCH (p:Person) RETURN p.ID SKIP -2"
+  span: "-2"
+- id: limit-string
+  intent: runtime-error
+  query: "MATCH (p:Person) RETURN p.ID LIMIT \"a\""
+  span: "\"a\""
+- id: limit-bool
+  intent: runtime-error
+  query: "MATCH (p:Person) RETURN p.ID LIMIT true"
+  span: "true"
+- id: limit-double
+  intent: runtime-error
+  query: "MATCH (p:Person) RETURN p.ID LIMIT 1.5"
+  span: "1.5"
+- id: limit-property
+  intent: binder-error
+  query: "MATCH (p:Person) RETURN p.ID LIMIT p.ID"
+  span: "p.ID"
+  span-occurrence: 1
+- id: limit-folded-constant
+  intent: runtime-error
+  query: "MATCH (p:Person) RETURN p.ID LIMIT DATE(\"1970-01-02\") = DATE(\"1970-01-02\")"
+  span: "DATE(\"1970-01-02\") = DATE(\"1970-01-02\")"
+
+# Labels, relationship types, and directions.
+- id: label-case-insensitive
+  intent: bound
+  query: "MATCH (p:person) RETURN p.ID"
+- id: label-unknown
+  intent: binder-error
+  query: "MATCH (p:Foo) RETURN p.ID"
+  span: "(p:Foo)"
+- id: label-rel-as-node
+  intent: binder-error
+  query: "MATCH (p:knows) RETURN p.ID"
+  span: "(p:knows)"
+- id: label-multiple
+  intent: bound
+  query: "MATCH (a:Person:Forum) RETURN a.ID"
+- id: label-multiple-property-partial
+  intent: bound
+  query: "MATCH (a:Person:Forum) RETURN a.title, a.firstName"
+- id: label-none
+  intent: bound
+  query: "MATCH (n) RETURN COUNT(*)"
+- id: label-none-property
+  intent: bound
+  query: "MATCH (n) RETURN n.name"
+- id: rel-type-unknown
+  intent: binder-error
+  query: "MATCH (a:Person)-[:foo]->(b) RETURN a.ID"
+  span: "-[:foo]->"
+- id: rel-type-node-as-rel
+  intent: binder-error
+  query: "MATCH (a:Person)-[:Person]->(b) RETURN a.ID"
+  span: "-[:Person]->"
+- id: rel-type-case-insensitive
+  intent: bound
+  query: "MATCH (a:Person)-[:KNOWS]->(b:Person) RETURN b.ID"
+- id: rel-type-union
+  intent: bound
+  query: "MATCH (a:Person)-[:knows|:likePost]->(b) RETURN b.ID"
+- id: rel-type-none
+  intent: bound
+  query: "MATCH (a:Person)-[e]->(b) RETURN COUNT(e)"
+- id: rel-direction-left
+  intent: bound
+  query: "MATCH (p:Person)<-[:postHasCreator]-(post:Post) RETURN post.ID"
+- id: rel-undirected
+  intent: bound
+  query: "MATCH (a:Person)-[:knows]-(b:Person) RETURN b.ID"
+- id: rel-undirected-variable
+  intent: bound
+  query: "MATCH (a:Person)-[e:knows]-(b:Person) RETURN COUNT(e)"
+- id: rel-property
+  intent: bound
+  query: "MATCH (a:Person)-[e:studyAt]->(o:Organisation) RETURN e.classYear"
+- id: rel-property-unknown
+  intent: binder-error
+  query: "MATCH (a:Person)-[e:studyAt]->(o:Organisation) RETURN e.foo"
+  span: "e.foo"
+- id: rel-inline-map
+  intent: bound
+  query: "MATCH (a:Person)-[e:studyAt {classYear: 2010}]->(o:Organisation) RETURN a.ID"
+- id: rel-inline-map-mismatch
+  intent: binder-error
+  query: "MATCH (a:Person)-[e:studyAt {classYear: \"x\"}]->(o:Organisation) RETURN a.ID"
+  span: "\"x\""
+- id: rel-inline-map-unknown
+  intent: binder-error
+  query: "MATCH (a:Person)-[e:studyAt {foo: 1}]->(o:Organisation) RETURN a.ID"
+  span: "-[e:studyAt {foo: 1}]->"
+- id: rel-self-loop
+  intent: bound
+  query: "MATCH (a:Person)-[:knows]->(a) RETURN a.ID"
+- id: rel-self-loop-where
+  intent: bound
+  query: "MATCH (a:Person)-[:knows]->(a) WHERE a.ID = 1 RETURN COUNT(*)"
+
+# Variables: scope, reuse, anonymous patterns, label-on-reuse orders.
+- id: variable-unknown
+  intent: binder-error
+  query: "MATCH (p:Person) RETURN q.ID"
+  span: "q"
+- id: variable-case-insensitive
+  intent: bound
+  query: "MATCH (p:Person) RETURN P.ID"
+- id: variable-node-projection
+  intent: unsupported
+  query: "MATCH (p:Person) RETURN p"
+  feature: LBJ-binder-unsupported-types
+- id: variable-node-group-key
+  intent: unsupported
+  query: "MATCH (p:Person) RETURN p, COUNT(*)"
+  feature: LBJ-binder-unsupported-types
+- id: reuse-rel
+  intent: binder-error
+  query: "MATCH (a:Person)-[rel:knows]->(b:Person), (b)-[rel:knows]->(c:Person) RETURN a.ID"
+  span: "-[rel:knows]->"
+  span-occurrence: 1
+- id: reuse-rel-as-node
+  intent: binder-error
+  query: "MATCH (a:Person)-[rel:knows]->(b:Person), (rel) RETURN a.ID"
+  span: "(rel)"
+- id: reuse-node-shared
+  intent: bound
+  query: "MATCH (a:Person)-[:knows]->(b:Person), (a)-[:studyAt]->(o:Organisation) RETURN a.ID, b.ID, o.ID"
+- id: reuse-label-none-then-label
+  intent: bound
+  query: "MATCH (a), (a:Person) RETURN a.ID"
+- id: reuse-label-then-none
+  intent: bound
+  query: "MATCH (a:Person), (a) RETURN a.ID"
+- id: reuse-label-none-then-label-property
+  intent: bound
+  query: "MATCH (a), (a:Person) RETURN a.title"
+- id: reuse-label-same
+  intent: bound
+  query: "MATCH (a:Person)-[:knows]->(b:Person), (b:Person)-[:knows]->(c:Person) RETURN c.ID"
+- id: anonymous-nodes
+  intent: bound
+  query: "MATCH (:Person)-[:knows]->(:Person) RETURN COUNT(*)"
+- id: anonymous-rel
+  intent: bound
+  query: "MATCH (a:Person)-[]->(b:Tag) RETURN a.ID"
+- id: disconnected-parts
+  intent: bound
+  query: "MATCH (a:Person), (b:Forum) RETURN a.ID, b.ID"
+- id: disconnected-then-connected
+  intent: bound
+  query: "MATCH (a:Person), (b:Forum), (b)-[:hasMember]->(a) RETURN a.ID"
+- id: three-parts-merge
+  intent: bound
+  query: "MATCH (a:Person)-[:knows]->(b:Person), (c:Forum)-[:hasMember]->(d:Person), (d)-[:knows]->(a) RETURN a.ID"
+
+# Properties and inline maps.
+- id: property-case-insensitive
+  intent: bound
+  query: "MATCH (p:Person) RETURN p.firstname, p.LASTNAME"
+- id: property-unknown
+  intent: binder-error
+  query: "MATCH (p:Person) RETURN p.foo"
+  span: "p.foo"
+- id: property-reserved-id
+  intent: binder-error
+  query: "MATCH (p:Person) RETURN p._ID"
+  span: "p._ID"
+- id: property-reserved-id-lowercase
+  intent: binder-error
+  query: "MATCH (p:Person) RETURN p._id"
+  span: "p._id"
+- id: property-of-property
+  intent: binder-error
+  query: "MATCH (p:Person) RETURN p.ID.x"
+  span: "p.ID.x"
+- id: property-timestamp
+  intent: bound
+  query: "MATCH (p:Person) RETURN p.creationDate"
+- id: property-date
+  intent: bound
+  query: "MATCH (p:Person) RETURN p.birthday"
+- id: property-duplicate-columns
+  intent: bound
+  query: "MATCH (p:Person) RETURN p.ID, p.ID"
+- id: inline-map-int64
+  intent: bound
+  query: "MATCH (p:Person {ID: 1}) RETURN p.firstName"
+- id: inline-map-string
+  intent: unsupported
+  query: "MATCH (p:Person {firstName: \"Ann\", lastName: \"Lee\"}) RETURN p.ID"
+  feature: LBJ-binder-unsupported-patterns
+- id: inline-map-with-where
+  intent: bound
+  query: "MATCH (p:Person {ID: 1})-[:knows]->(q:Person {ID: 2}) WHERE q.firstName = \"x\" RETURN q.ID"
+- id: inline-map-date-string
+  intent: bound
+  query: "MATCH (p:Person {birthday: \"1990-01-01\"}) RETURN p.ID"
+- id: inline-map-date-function
+  intent: bound
+  query: "MATCH (p:Person {birthday: DATE(\"1990-01-01\")}) RETURN p.ID"
+- id: inline-map-null
+  intent: bound
+  query: "MATCH (p:Person {firstName: NULL}) RETURN p.ID"
+- id: inline-map-unknown
+  intent: binder-error
+  query: "MATCH (p:Person {foo: 1}) RETURN p.ID"
+  span: "(p:Person {foo: 1})"
+- id: inline-map-anonymous
+  intent: bound
+  query: "MATCH (:Person {ID: 1})-[:knows]->(q:Person) RETURN q.ID"
+- id: inline-map-shared-variable
+  intent: unsupported
+  query: "MATCH (p:Person {ID: 1}), (p {firstName: \"A\"}) RETURN p.ID"
+  feature: LBJ-binder-unsupported-patterns
+
+# Literals: null, Unicode strings, shared constants, numeric literal types.
+- id: literal-int64
+  intent: bound
+  query: "RETURN 1, -5 AS m, 9223372036854775807"
+- id: literal-string
+  intent: bound
+  query: "RETURN \"a\", 'b' AS s"
+- id: literal-null
+  intent: bound
+  query: "RETURN NULL"
+- id: literal-null-aliased
+  intent: bound
+  query: "RETURN NULL AS n"
+- id: unicode-constant
+  intent: bound
+  query: "MATCH (p:Person) WHERE p.firstName = \"Zoë Ōtsuka 漢字 😀\" RETURN p.ID"
+- id: unicode-contains
+  intent: bound
+  query: "MATCH (p:Post) WHERE p.content CONTAINS \"日本\" RETURN p.ID"
+- id: unicode-return
+  intent: bound
+  query: "RETURN \"é😀\" AS e"
+- id: shared-constant
+  intent: bound
+  query: "MATCH (p:Person) WHERE p.firstName = \"Ann\" AND p.lastName = \"Ann\" RETURN p.ID"
+
+# Functions: unknown, natively known but unimplemented, wrong catalog kind.
+- id: function-unknown
+  intent: catalog-error
+  query: "MATCH (p:Person) RETURN dummy(p.ID)"
+  span: "dummy(p.ID)"
+- id: function-unknown-lowercase-name
+  intent: catalog-error
+  query: "MATCH (p:Person) WHERE foo_bar(p.ID) RETURN p.ID"
+  span: "foo_bar(p.ID)"
+- id: function-table-in-expression
+  intent: binder-error
+  query: "RETURN show_tables()"
+  span: "show_tables()"
+
+# Natively bound queries outside the supported subset (one per unsupported feature).
+- id: unsupported-or
+  intent: unsupported
+  query: "MATCH (p:Person) WHERE p.ID = 1 OR p.ID = 2 RETURN p.ID"
+  feature: LBJ-binder-unsupported-expressions
+- id: unsupported-xor
+  intent: unsupported
+  query: "MATCH (p:Person) WHERE p.ID = 1 XOR p.ID = 2 RETURN p.ID"
+  feature: LBJ-binder-unsupported-expressions
+- id: unsupported-not
+  intent: unsupported
+  query: "MATCH (p:Person) WHERE NOT p.ID = 1 RETURN p.ID"
+  feature: LBJ-binder-unsupported-expressions
+- id: unsupported-is-null
+  intent: unsupported
+  query: "MATCH (p:Person) WHERE p.firstName IS NULL RETURN p.ID"
+  feature: LBJ-binder-unsupported-expressions
+- id: unsupported-starts-with
+  intent: unsupported
+  query: "MATCH (p:Person) WHERE p.firstName STARTS WITH \"A\" RETURN p.ID"
+  feature: LBJ-binder-unsupported-expressions
+- id: unsupported-ends-with
+  intent: unsupported
+  query: "MATCH (p:Person) WHERE p.firstName ENDS WITH \"A\" RETURN p.ID"
+  feature: LBJ-binder-unsupported-expressions
+- id: unsupported-double-literal
+  intent: unsupported
+  query: "MATCH (c:Comment) WHERE c.length > 1.5 RETURN c.ID"
+  feature: LBJ-binder-unsupported-literals
+- id: int128-literal-beyond-int64
+  intent: bound
+  query: "RETURN 9223372036854775808"
+- id: int128-literal-minimum
+  intent: bound
+  query: "RETURN -170141183460469231731687303715884105728"
+- id: int128-literal-maximum-alias
+  intent: bound
+  query: "RETURN 170141183460469231731687303715884105727 AS big"
+- id: unsupported-int128-compare
+  intent: unsupported
+  query: "RETURN 9223372036854775808 = 1"
+  feature: LBJ-binder-unsupported-types
+- id: unsupported-int128-where
+  intent: unsupported
+  query: "MATCH (p:Person) WHERE p.ID < 9223372036854775808 RETURN p.ID"
+  feature: LBJ-binder-unsupported-types
+- id: unsupported-int128-order-key
+  intent: unsupported
+  query: "MATCH (p:Person) RETURN p.ID ORDER BY 9223372036854775808"
+  feature: LBJ-binder-unsupported-types
+- id: unsupported-int128-distinct
+  intent: unsupported
+  query: "RETURN DISTINCT 9223372036854775808 AS big"
+  feature: LBJ-binder-unsupported-types
+- id: unsupported-int128-count
+  intent: unsupported
+  query: "RETURN COUNT(9223372036854775808)"
+  feature: LBJ-binder-unsupported-types
+- id: unsupported-int128-group-key
+  intent: unsupported
+  query: "MATCH (p:Person) RETURN 9223372036854775808 AS big, COUNT(*)"
+  feature: LBJ-binder-unsupported-types
+- id: unsupported-uint128-literal
+  intent: unsupported
+  query: "RETURN 170141183460469231731687303715884105728"
+  feature: LBJ-binder-unsupported-literals
+- id: unsupported-cast-string-to-int64
+  intent: unsupported
+  query: "MATCH (p:Person) WHERE p.ID = \"1\" RETURN p.ID"
+  feature: LBJ-binder-unsupported-casts
+- id: unsupported-cast-int64-to-string
+  intent: unsupported
+  query: "MATCH (p:Person) WHERE p.firstName = 1 RETURN p.ID"
+  feature: LBJ-binder-unsupported-casts
+- id: unsupported-cast-string-property-to-date
+  intent: unsupported
+  query: "MATCH (p:Person) WHERE p.birthday = p.firstName RETURN p.ID"
+  feature: LBJ-binder-unsupported-casts
+- id: unsupported-cast-contains-int64
+  intent: unsupported
+  query: "MATCH (p:Person) WHERE p.ID CONTAINS \"1\" RETURN p.ID"
+  feature: LBJ-binder-unsupported-casts
+- id: unsupported-cast-inline-map
+  intent: unsupported
+  query: "MATCH (p:Person {ID: \"1\"}) RETURN p.firstName"
+  feature: LBJ-binder-unsupported-casts
+- id: unsupported-date-non-constant
+  intent: unsupported
+  query: "MATCH (p:Person) RETURN DATE(p.firstName)"
+  feature: LBJ-binder-unsupported-casts
+- id: unsupported-timestamp-compare
+  intent: unsupported
+  query: "MATCH (p:Person) WHERE p.creationDate > p.creationDate RETURN p.ID"
+  feature: LBJ-binder-unsupported-types
+- id: unsupported-timestamp-string
+  intent: unsupported
+  query: "MATCH (p:Person) WHERE p.creationDate > \"2010-01-01\" RETURN p.ID"
+  feature: LBJ-binder-unsupported-types
+- id: unsupported-timestamp-is-not-null
+  intent: unsupported
+  query: "MATCH (p:Person) WHERE p.creationDate IS NOT NULL RETURN p.ID"
+  feature: LBJ-binder-unsupported-types
+- id: unsupported-timestamp-count
+  intent: unsupported
+  query: "MATCH (p:Person) RETURN COUNT(p.creationDate)"
+  feature: LBJ-binder-unsupported-types
+- id: unsupported-builtin-lower
+  intent: unsupported
+  query: "MATCH (p:Person) RETURN lower(p.firstName)"
+  feature: LBJ-function-unsupported-builtin
+- id: unsupported-builtin-collect
+  intent: unsupported
+  query: "MATCH (p:Person) RETURN COLLECT(p.ID)"
+  feature: LBJ-function-unsupported-builtin
+- id: unsupported-builtin-label
+  intent: unsupported
+  query: "MATCH (p:Person) RETURN label(p)"
+  feature: LBJ-function-unsupported-builtin
+
+# Native rewriters run inside Binder::bind: label pruning, consecutive MATCH merging, ANY -> STRING.
+- id: prune-unlabelled-endpoints
+  intent: bound
+  query: "MATCH (a)-[:knows]->(b) RETURN COUNT(*)"
+- id: prune-to-empty
+  intent: bound
+  query: "MATCH (a:Forum)-[:knows]->(b) RETURN a.ID"
+- id: prune-rel-entries
+  intent: bound
+  query: "MATCH (a)-[e]->(b:Tag) RETURN COUNT(e)"
+- id: prune-undirected
+  intent: bound
+  query: "MATCH (a)-[:hasModerator]-(b) RETURN COUNT(*)"
+- id: match-two-clauses
+  intent: bound
+  query: "MATCH (a:Person) MATCH (a)-[:knows]->(b:Person) RETURN a.ID, b.ID"
+- id: match-two-clauses-where
+  intent: bound
+  query: "MATCH (a:Person) WHERE a.ID = 1 MATCH (a)-[:knows]->(b:Person {ID: 2}) WHERE b.firstName = \"x\" RETURN b.ID"
+- id: match-two-clauses-disconnected
+  intent: bound
+  query: "MATCH (a:Person) MATCH (b:Forum) RETURN a.ID, b.ID"
+- id: order-null-literal
+  intent: bound
+  query: "MATCH (p:Person) RETURN p.ID ORDER BY NULL"
+
+# Constant projections fold at bind time; their single native row pins the folded values.
+- id: fold-string-order
+  intent: bound
+  query: "RETURN \"a\" < \"b\" AS a, \"abc\" < \"abd\" AS b, \"ab\" < \"abc\" AS c, \"é\" > \"z\" AS d, \"\" = \"\" AS e, \"B\" >= \"a\" AS f"
+- id: fold-and-truth-table
+  intent: bound
+  query: "RETURN true AND true AS tt, true AND false AS tf, false AND false AS ff, NULL AND false AS nf, NULL AND true AS nt, NULL AND NULL AS nn, false AND NULL AS fn"
+- id: fold-bool-order
+  intent: bound
+  query: "RETURN true > false AS a, false < true AS b, true = true AS c, false >= true AS d"
+- id: fold-contains-empty
+  intent: bound
+  query: "RETURN \"abc\" CONTAINS \"\" AS a, \"\" CONTAINS \"\" AS b, \"aé\" CONTAINS \"é\" AS c"
+- id: fold-comparison-null
+  intent: bound
+  query: "RETURN 1 = NULL AS a, NULL < \"x\" AS b, DATE(\"1990-01-01\") <> NULL AS c"
+- id: fold-is-not-null
+  intent: bound
+  query: "RETURN DATE(NULL) IS NOT NULL AS a, \"\" IS NOT NULL AS b"
+- id: fold-int64-order
+  intent: bound
+  query: "RETURN -5 < 3 AS a, 9223372036854775807 > -9223372036854775808 AS b, 7 <= 7 AS c"
+
+# Native behaviors probed while porting (stage 12).
+- id: reuse-node-as-rel
+  intent: binder-error
+  query: "MATCH (a:Person)-[a:knows]->(b:Person) RETURN b.ID"
+  span: "-[a:knows]->"
+- id: cmp-mismatch-node-int64
+  intent: binder-error
+  query: "MATCH (a:Person) WHERE a = 1 RETURN a.ID"
+  span: "a = 1"
+- id: cmp-rel-node-internal-id
+  intent: bound
+  query: "MATCH (a:Person)-[e:knows]->(b) WHERE e = a RETURN b.ID"
+- id: order-by-node
+  intent: binder-error
+  query: "MATCH (person:Person) RETURN person.ID ORDER BY person"
+  span: "person"
+  span-occurrence: 2
+- id: order-by-rel
+  intent: binder-error
+  query: "MATCH (a:Person)-[rel:knows]->(b) RETURN b.ID ORDER BY rel"
+  span: "rel"
+  span-occurrence: 1
+- id: order-by-aggregate-without-aggregation
+  intent: plain-error
+  query: "MATCH (p:Person) RETURN p.ID ORDER BY COUNT(*)"
+  span: "COUNT(*)"
+- id: label-attached-database
+  intent: runtime-error
+  query: "MATCH (a:db.Person) RETURN a.ID"
+  span: "(a:db.Person)"
+- id: inline-map-two-patterns
+  intent: bound
+  query: "MATCH (a:Person)-[:knows]->(b:Person), (c:Person {ID: 1})-[:knows]->(a) RETURN COUNT(*)"
+- id: unsupported-builtin-rowid
+  intent: unsupported
+  query: "MATCH (a:Person) RETURN a.rowid"
+  feature: LBJ-function-unsupported-builtin
+- id: unsupported-timestamp-group-key
+  intent: unsupported
+  query: "MATCH (p:Person) RETURN p.creationDate, COUNT(*)"
+  feature: LBJ-binder-unsupported-types
+- id: unsupported-timestamp-distinct
+  intent: unsupported
+  query: "MATCH (p:Person) RETURN DISTINCT p.creationDate"
+  feature: LBJ-binder-unsupported-types
+- id: unsupported-timestamp-order
+  intent: unsupported
+  query: "MATCH (p:Person) RETURN p.ID ORDER BY p.creationDate"
+  feature: LBJ-binder-unsupported-types

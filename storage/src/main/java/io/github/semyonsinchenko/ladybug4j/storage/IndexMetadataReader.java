@@ -208,6 +208,19 @@ public final class IndexMetadataReader {
           supportsEquality =
               knownSingleKey && primaryKeyType != null && primaryKeyType.isSupported();
           supportsRange = supportsEquality;
+        } else if (nativeType == IndexType.ART) {
+          // v0.22.1 art_index.cpp reads any size other than 16 bytes as the entry list a 0.17
+          // index keeps until its tree is rewritten; that list is not decoded.
+          decoded = new IndexStorageInfo.Opaque(type, declaration.opaqueStorageBuffer());
+          entries = List.of();
+          supportsEquality = false;
+          supportsRange = false;
+          unavailable =
+              "legacy ART entry-list storage info ("
+                  + declaration.opaqueStorageBufferSize()
+                  + " bytes, not "
+                  + IndexType.ART.storageInfoBytes()
+                  + ") is unsupported";
         } else if (nativeType != null) {
           decoded = new IndexStorageInfo.Opaque(type, declaration.opaqueStorageBuffer());
           entries = List.of();
