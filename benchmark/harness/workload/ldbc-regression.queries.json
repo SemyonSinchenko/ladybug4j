@@ -1,0 +1,125 @@
+{
+  "schema": "ladybug4j.benchmark-queries/1",
+  "queries": [
+    {
+      "name": "q01",
+      "path": "queries/q01.cypher"
+    },
+    {
+      "name": "q02",
+      "path": "queries/q02.cypher"
+    },
+    {
+      "name": "q03",
+      "path": "queries/q03.cypher"
+    },
+    {
+      "name": "q04",
+      "path": "queries/q04.cypher"
+    },
+    {
+      "name": "q05",
+      "path": "queries/q05.cypher"
+    },
+    {
+      "name": "q06",
+      "path": "queries/q06.cypher"
+    },
+    {
+      "name": "q07",
+      "path": "queries/q07.cypher"
+    },
+    {
+      "name": "q08",
+      "path": "queries/q08.cypher"
+    },
+    {
+      "name": "q09",
+      "path": "queries/q09.cypher"
+    },
+    {
+      "name": "q10",
+      "path": "queries/q10.cypher"
+    },
+    {
+      "name": "q11",
+      "path": "queries/q11.cypher"
+    },
+    {
+      "name": "q12",
+      "path": "queries/q12.cypher"
+    },
+    {
+      "name": "q13",
+      "path": "queries/q13.cypher"
+    },
+    {
+      "name": "q14",
+      "path": "queries/q14.cypher"
+    },
+    {
+      "name": "q15",
+      "path": "queries/q15.cypher"
+    },
+    {
+      "name": "q16",
+      "path": "queries/q16.cypher"
+    },
+    {
+      "name": "q17",
+      "path": "queries/q17.cypher"
+    },
+    {
+      "name": "q18",
+      "path": "queries/q18.cypher"
+    },
+    {
+      "name": "q19",
+      "path": "queries/q19.cypher"
+    },
+    {
+      "name": "q20",
+      "path": "queries/q20.cypher"
+    },
+    {
+      "name": "q21",
+      "path": "queries/q21.cypher"
+    },
+    {
+      "name": "q22",
+      "path": "queries/q22.cypher"
+    },
+    {
+      "name": "q23",
+      "path": "queries/q23.cypher"
+    },
+    {
+      "name": "q24",
+      "path": "queries/q24.cypher"
+    },
+    {
+      "name": "q25",
+      "path": "queries/q25.cypher"
+    },
+    {
+      "name": "q26",
+      "path": "queries/q26.cypher"
+    },
+    {
+      "name": "q27",
+      "path": "queries/q27.cypher"
+    },
+    {
+      "name": "q28",
+      "path": "queries/q28.cypher"
+    },
+    {
+      "name": "q29",
+      "path": "queries/q29.cypher"
+    },
+    {
+      "name": "q30",
+      "path": "queries/q30.cypher"
+    }
+  ]
+}

@@ -1,0 +1,175 @@
+{
+  "schema": "ladybug4j.benchmark-result/1",
+  "engine": "native",
+  "engineVersion": "0.22.1",
+  "startedAt": "2026-11-01T19:41:46.891309Z",
+  "settings": {
+    "queries": "/var/home/sem/github/ladybug4j/benchmark/src/test/resources/io/github/semyonsinchenko/ladybug4j/benchmark/native-sample.queries.json",
+    "modes": [
+      "native"
+    ],
+    "forks": 2,
+    "warmupMinNanos": 100000000,
+    "warmupMaxNanos": 2000000000,
+    "window": 5,
+    "spread": 0.05,
+    "runs": 5,
+    "measureMaxNanos": 60000000000,
+    "forkTimeoutNanos": 600000000000,
+    "cpus": null
+  },
+  "engineOptions": {
+    "threads": 1,
+    "bufferPoolBytes": null
+  },
+  "jvm": null,
+  "os": {
+    "name": "Linux",
+    "version": "7.2.11-200.fc44.x86_64",
+    "arch": "x86_64"
+  },
+  "machine": {
+    "cpuModel": "13th Gen Intel(R) Core(TM) i5-1335U",
+    "logicalCpus": 12,
+    "cpus": null,
+    "frequenciesKHz": {
+      "0": 1300026,
+      "1": 1248780,
+      "2": 400000,
+      "3": 1054797,
+      "4": 646824,
+      "5": 400000,
+      "6": 784213,
+      "7": 400000,
+      "8": 400000,
+      "9": 400000,
+      "10": 400000,
+      "11": 400000
+    },
+    "governors": {
+      "0": "performance",
+      "1": "performance",
+      "2": "performance",
+      "3": "performance",
+      "4": "performance",
+      "5": "performance",
+      "6": "performance",
+      "7": "performance",
+      "8": "performance",
+      "9": "performance",
+      "10": "performance",
+      "11": "performance"
+    }
+  },
+  "database": {
+    "path": "/var/home/sem/github/ladybug4j/fixtures/native-v49/optimizer/benchmark-small-db",
+    "storageVersion": 49,
+    "sizeBytes": 7987200,
+    "sha256": "57ef444a8a07f7c54b74519bb358b2b92e09d132d26b801c3363e369732aaa17"
+  },
+  "queries": [
+    {
+      "name": "person-count",
+      "mode": "native",
+      "status": "ok",
+      "diagnosticId": null,
+      "message": null,
+      "rows": 1,
+      "columnTypes": [
+        "INT64"
+      ],
+      "checksum": "504bcf29d0e09cd5",
+      "unorderedChecksum": "d480970422b0517c",
+      "orderStable": true,
+      "consistentAcrossModes": null,
+      "cold": [
+        {
+          "openNanos": 80982860,
+          "prepareNanos": 18296553,
+          "firstExecutionNanos": 842359,
+          "totalNanos": 100121772
+        },
+        {
+          "openNanos": 81321536,
+          "prepareNanos": 17897934,
+          "firstExecutionNanos": 823018,
+          "totalNanos": 100042488
+        }
+      ],
+      "warmup": [
+        {
+          "runs": 1649,
+          "nanos": 100008380,
+          "stable": true
+        },
+        {
+          "runs": 1685,
+          "nanos": 100428847,
+          "stable": true
+        }
+      ],
+      "warm": {
+        "runs": 10,
+        "medianNanos": 38476.0,
+        "p95Nanos": 46807,
+        "meanNanos": 39142.7,
+        "minNanos": 36906
+      },
+      "codegen": null,
+      "c2": null
+    },
+    {
+      "name": "person-rows",
+      "mode": "native",
+      "status": "ok",
+      "diagnosticId": null,
+      "message": null,
+      "rows": 250,
+      "columnTypes": [
+        "INT64",
+        "STRING",
+        "DATE",
+        "TIMESTAMP"
+      ],
+      "checksum": "fbec8bc6d1b7ee17",
+      "unorderedChecksum": "7b3cf38a0f67a484",
+      "orderStable": true,
+      "consistentAcrossModes": null,
+      "cold": [
+        {
+          "openNanos": 81878485,
+          "prepareNanos": 23176456,
+          "firstExecutionNanos": 1644733,
+          "totalNanos": 106699674
+        },
+        {
+          "openNanos": 81198380,
+          "prepareNanos": 23072813,
+          "firstExecutionNanos": 1656485,
+          "totalNanos": 105927678
+        }
+      ],
+      "warmup": [
+        {
+          "runs": 47,
+          "nanos": 430599602,
+          "stable": true
+        },
+        {
+          "runs": 22,
+          "nanos": 199053763,
+          "stable": true
+        }
+      ],
+      "warm": {
+        "runs": 10,
+        "medianNanos": 268316.5,
+        "p95Nanos": 433169,
+        "meanNanos": 289016.2,
+        "minNanos": 234453
+      },
+      "codegen": null,
+      "c2": null
+    }
+  ]
+}

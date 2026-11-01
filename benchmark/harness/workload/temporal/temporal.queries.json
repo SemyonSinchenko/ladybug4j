@@ -1,0 +1,141 @@
+{
+  "schema": "ladybug4j.benchmark-queries/1",
+  "queries": [
+    {
+      "name": "a01_window_sum_1pct",
+      "path": "a01_window_sum_1pct.cypher"
+    },
+    {
+      "name": "a01_window_sum_1pct_ctl",
+      "path": "a01_window_sum_1pct_ctl.cypher"
+    },
+    {
+      "name": "a02_window_count_10pct",
+      "path": "a02_window_count_10pct.cypher"
+    },
+    {
+      "name": "a02_window_count_10pct_ctl",
+      "path": "a02_window_count_10pct_ctl.cypher"
+    },
+    {
+      "name": "a03_window_sum_50pct",
+      "path": "a03_window_sum_50pct.cypher"
+    },
+    {
+      "name": "a03_window_sum_50pct_ctl",
+      "path": "a03_window_sum_50pct_ctl.cypher"
+    },
+    {
+      "name": "a04_structuring_daily",
+      "path": "a04_structuring_daily.cypher"
+    },
+    {
+      "name": "a04_structuring_daily_ctl",
+      "path": "a04_structuring_daily_ctl.cypher"
+    },
+    {
+      "name": "a05_velocity_7d",
+      "path": "a05_velocity_7d.cypher"
+    },
+    {
+      "name": "a05_velocity_7d_ctl",
+      "path": "a05_velocity_7d_ctl.cypher"
+    },
+    {
+      "name": "a06_risk_score_case",
+      "path": "a06_risk_score_case.cypher"
+    },
+    {
+      "name": "a06_risk_score_case_ctl",
+      "path": "a06_risk_score_case_ctl.cypher"
+    },
+    {
+      "name": "b01_relay_pair",
+      "path": "b01_relay_pair.cypher"
+    },
+    {
+      "name": "b01_relay_pair_ctl",
+      "path": "b01_relay_pair_ctl.cypher"
+    },
+    {
+      "name": "b02_fan_in_window",
+      "path": "b02_fan_in_window.cypher"
+    },
+    {
+      "name": "b02_fan_in_window_ctl",
+      "path": "b02_fan_in_window_ctl.cypher"
+    },
+    {
+      "name": "c01_paths_k2_exists",
+      "path": "c01_paths_k2_exists.cypher"
+    },
+    {
+      "name": "c01_paths_k2_exists_ctl",
+      "path": "c01_paths_k2_exists_ctl.cypher"
+    },
+    {
+      "name": "c02_paths_k2_count",
+      "path": "c02_paths_k2_count.cypher"
+    },
+    {
+      "name": "c02_paths_k2_count_ctl",
+      "path": "c02_paths_k2_count_ctl.cypher"
+    },
+    {
+      "name": "c03_paths_k2_endpoints",
+      "path": "c03_paths_k2_endpoints.cypher"
+    },
+    {
+      "name": "c03_paths_k2_endpoints_ctl",
+      "path": "c03_paths_k2_endpoints_ctl.cypher"
+    },
+    {
+      "name": "c04_paths_k3_exists",
+      "path": "c04_paths_k3_exists.cypher"
+    },
+    {
+      "name": "c04_paths_k3_exists_ctl",
+      "path": "c04_paths_k3_exists_ctl.cypher"
+    },
+    {
+      "name": "c05_paths_k3_count",
+      "path": "c05_paths_k3_count.cypher"
+    },
+    {
+      "name": "c05_paths_k3_count_ctl",
+      "path": "c05_paths_k3_count_ctl.cypher"
+    },
+    {
+      "name": "c06_paths_k3_endpoints",
+      "path": "c06_paths_k3_endpoints.cypher"
+    },
+    {
+      "name": "c06_paths_k3_endpoints_ctl",
+      "path": "c06_paths_k3_endpoints_ctl.cypher"
+    },
+    {
+      "name": "c07_paths_k4_exists",
+      "path": "c07_paths_k4_exists.cypher"
+    },
+    {
+      "name": "c07_paths_k4_exists_ctl",
+      "path": "c07_paths_k4_exists_ctl.cypher"
+    },
+    {
+      "name": "c08_paths_k4_count",
+      "path": "c08_paths_k4_count.cypher"
+    },
+    {
+      "name": "c08_paths_k4_count_ctl",
+      "path": "c08_paths_k4_count_ctl.cypher"
+    },
+    {
+      "name": "c09_paths_k4_endpoints",
+      "path": "c09_paths_k4_endpoints.cypher"
+    },
+    {
+      "name": "c09_paths_k4_endpoints_ctl",
+      "path": "c09_paths_k4_endpoints_ctl.cypher"
+    }
+  ]
+}

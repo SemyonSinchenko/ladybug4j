@@ -223,6 +223,83 @@
       "rows": [],
       "checksum": "9e3779b97f4a7c15",
       "unorderedChecksum": "0000000000000000"
+    },
+    {
+      "name": "timestamp",
+      "types": ["TIMESTAMP"],
+      "rows": [
+        [0],
+        [1704067200000000],
+        [1735689599999999],
+        [-86400000001],
+        [null]
+      ],
+      "checksum": "93842c0d59df77a6",
+      "unorderedChecksum": "3d33d059a8398cb2"
+    },
+    {
+      "name": "decimal_scale0",
+      "types": ["DECIMAL(18,0)"],
+      "rows": [
+        ["0"],
+        ["1"],
+        ["-1"],
+        ["999999999999999999"],
+        [null]
+      ],
+      "checksum": "df9cf6dce2978b00",
+      "unorderedChecksum": "3f8ecaaade209698"
+    },
+    {
+      "name": "decimal_scale2",
+      "types": ["DECIMAL(18,2)"],
+      "rows": [
+        ["0.00"],
+        ["1.50"],
+        ["-1.50"],
+        ["9999.99"],
+        ["0.01"],
+        [null]
+      ],
+      "checksum": "70873909c34fb967",
+      "unorderedChecksum": "e2fc005daed2bbb3"
+    },
+    {
+      "name": "decimal_scale6",
+      "types": ["DECIMAL(38,6)"],
+      "rows": [
+        ["0.000000"],
+        ["1.500000"],
+        ["-123456789.123456"],
+        ["99999999999999999999999999999999.999999"],
+        [null]
+      ],
+      "checksum": "5ff9d3b442c20b26",
+      "unorderedChecksum": "7c6fde459f1b92c3"
+    },
+    {
+      "name": "interval",
+      "types": ["INTERVAL"],
+      "rows": [
+        [{"months": 0, "days": 0, "micros": 0}],
+        [{"months": 1, "days": 2, "micros": 3}],
+        [{"months": 0, "days": 0, "micros": 3600000000}],
+        [{"months": -1, "days": -2, "micros": -3}],
+        [null]
+      ],
+      "checksum": "082b40530c9c0b47",
+      "unorderedChecksum": "f59481c993c84f07"
+    },
+    {
+      "name": "temporal_mixed",
+      "types": ["INT64", "TIMESTAMP", "DECIMAL(18,2)", "INTERVAL"],
+      "rows": [
+        [1, 1709251200000000, "10000.00", {"months": 0, "days": 7, "micros": 0}],
+        [2, null, "9999.99", null],
+        [null, 1709254800000000, null, {"months": 0, "days": 0, "micros": 1}]
+      ],
+      "checksum": "0cf10e43cf90d047",
+      "unorderedChecksum": "b5b958ade74a778d"
     }
   ]
 }

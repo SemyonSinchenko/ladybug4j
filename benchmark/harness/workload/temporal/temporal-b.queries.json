@@ -1,0 +1,21 @@
+{
+  "schema": "ladybug4j.benchmark-queries/1",
+  "queries": [
+    {
+      "name": "b01_relay_pair",
+      "path": "b01_relay_pair.cypher"
+    },
+    {
+      "name": "b01_relay_pair_ctl",
+      "path": "b01_relay_pair_ctl.cypher"
+    },
+    {
+      "name": "b02_fan_in_window",
+      "path": "b02_fan_in_window.cypher"
+    },
+    {
+      "name": "b02_fan_in_window_ctl",
+      "path": "b02_fan_in_window_ctl.cypher"
+    }
+  ]
+}

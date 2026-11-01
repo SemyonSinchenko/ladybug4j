@@ -6722,5 +6722,1360 @@
       "schemaSource": "the prebuilt database's own catalog. The revision's other sources are icebug-disk CSR files whose icebug-disk/schema.cypher declares tables WITH (format = 'icebug-disk'), not Parquet COPY sources for native tables, so the Parquet rebuild does not apply",
       "pinnedFrom": "Hub tree API at the revision: path, size, and LFS SHA-256"
     }
-  ]
+  ],
+  "temporal": {
+    "scales": {
+      "tiny": {
+        "accounts": 200,
+        "transfers": 2000,
+        "persons": 120,
+        "companies": 30,
+        "merchants": 20,
+        "seed": 20261101,
+        "shellTimeoutSeconds": 120,
+        "planted": {
+          "parallelPairs": 1,
+          "parallelEdgesPerPair": 12,
+          "fanIn": 1,
+          "fanOut": 1,
+          "burstMinEdges": 20,
+          "relayChains": 3,
+          "relayChainsByLength": {
+            "2": 1,
+            "3": 1,
+            "4": 1
+          },
+          "relayHopPairs": 6,
+          "structuring": 1,
+          "structuringMinEdges": 5,
+          "cycles": 1
+        },
+        "csv": [
+          {
+            "file": "account.csv",
+            "sha256": "606e1a4a0d5ccbae1a99bcc8b54ca8b056588a566c303492447b8ef33a2dc84f",
+            "sizeBytes": 6090
+          },
+          {
+            "file": "company.csv",
+            "sha256": "28578fd11254edba90213ffe4e58237e3784002e4a8ade08ac862ac05d67552b",
+            "sizeBytes": 80
+          },
+          {
+            "file": "merchant.csv",
+            "sha256": "9cfbaaab688df1c3f9fc1198dcc26b0de5a321a57c60e6ba87c3fc80afbf03bd",
+            "sizeBytes": 50
+          },
+          {
+            "file": "owns_company.csv",
+            "sha256": "b3dd8c9f59e2003df49f20d07a6ff6f1e43a1dc6c5481745c77dacf7b95c2912",
+            "sizeBytes": 312
+          },
+          {
+            "file": "owns_person.csv",
+            "sha256": "0e66ef6980ce054ee42428558ef2c1f985bf888b9bbc6b09bce8570d680ca0c0",
+            "sizeBytes": 979
+          },
+          {
+            "file": "person.csv",
+            "sha256": "85945239109e8988d5c04f5d1ef2869f0fa132892e0bbf7ad906cc45f88291a6",
+            "sizeBytes": 370
+          },
+          {
+            "file": "signed_in.csv",
+            "sha256": "615dbd99eb10938d27cda8a1f57f31ee96b50853347aee2e51fba40e4ced8bae",
+            "sizeBytes": 13409
+          },
+          {
+            "file": "transfer.csv",
+            "sha256": "44b387688335c0597ddaca843c906502c1ef7d74fe9cf3b45927e820b33cef5a",
+            "sizeBytes": 107848
+          },
+          {
+            "file": "withdraw.csv",
+            "sha256": "01fcfbc55306dd82cc6893d9c3cc5ff0dad7d897f5bd4c7b299265cd6840d1bb",
+            "sizeBytes": 8144
+          }
+        ]
+      },
+      "small": {
+        "accounts": 100000,
+        "transfers": 1000000,
+        "persons": 60000,
+        "companies": 15000,
+        "merchants": 5000,
+        "seed": 20261101,
+        "shellTimeoutSeconds": 1800,
+        "planted": {
+          "parallelPairs": 10,
+          "parallelEdgesPerPair": 12,
+          "fanIn": 50,
+          "fanOut": 50,
+          "burstMinEdges": 20,
+          "relayChains": 100,
+          "relayChainsByLength": {
+            "2": 34,
+            "3": 33,
+            "4": 33
+          },
+          "relayHopPairs": 199,
+          "structuring": 100,
+          "structuringMinEdges": 5,
+          "cycles": 50
+        },
+        "csv": [
+          {
+            "file": "account.csv",
+            "sha256": "c8d0ad2c69dce707b27ad3165d7976ada3d6bcb85402ef3f072e525bb7fdebaf",
+            "sizeBytes": 3288890
+          },
+          {
+            "file": "company.csv",
+            "sha256": "3de4e3e4e39024df248f3813a903aba732c28f4fc4e896e2c8f2e393fd493ea4",
+            "sizeBytes": 78890
+          },
+          {
+            "file": "merchant.csv",
+            "sha256": "1580fcfa77255bf7af43dd809450b9fced82475b9ba68bd20d41997b95243d79",
+            "sizeBytes": 23890
+          },
+          {
+            "file": "owns_company.csv",
+            "sha256": "852da189eeb2b42a9162b64b81d470e73830687b6e6ee7b11fdbf721497b5941",
+            "sizeBytes": 278066
+          },
+          {
+            "file": "owns_person.csv",
+            "sha256": "585ae628c113ae491aafadeb772c9809fabacb6e756786da0aa038bc39801e9f",
+            "sizeBytes": 878662
+          },
+          {
+            "file": "person.csv",
+            "sha256": "aaaf8d3891038dd85c2f2a0478b12dc3ca0e58989f058252a3ba55007e193b6f",
+            "sizeBytes": 348890
+          },
+          {
+            "file": "signed_in.csv",
+            "sha256": "7d60fefaed4adb21913a1910062736af084f36311db3aa4129298b7331eefbcb",
+            "sizeBytes": 7741046
+          },
+          {
+            "file": "transfer.csv",
+            "sha256": "829e67bf6a27111899bf915eca524ca57b855d5f7f19aa2db72215aa039fb3ac",
+            "sizeBytes": 56909067
+          },
+          {
+            "file": "withdraw.csv",
+            "sha256": "799948f439a211eeac587ca478c84f80dda84c5ad0173094a233cb0eeb2219aa",
+            "sizeBytes": 4544185
+          }
+        ]
+      },
+      "medium": {
+        "accounts": 1000000,
+        "transfers": 10000000,
+        "persons": 600000,
+        "companies": 150000,
+        "merchants": 50000,
+        "seed": 20261101,
+        "shellTimeoutSeconds": 7200,
+        "planted": {
+          "parallelPairs": 100,
+          "parallelEdgesPerPair": 12,
+          "fanIn": 500,
+          "fanOut": 500,
+          "burstMinEdges": 20,
+          "relayChains": 1000,
+          "relayChainsByLength": {
+            "2": 334,
+            "3": 333,
+            "4": 333
+          },
+          "relayHopPairs": 1999,
+          "structuring": 1000,
+          "structuringMinEdges": 5,
+          "cycles": 500
+        }
+      },
+      "large": {
+        "accounts": 10000000,
+        "transfers": 100000000,
+        "persons": 6000000,
+        "companies": 1500000,
+        "merchants": 500000,
+        "seed": 20261101,
+        "shellTimeoutSeconds": 36000,
+        "planted": {
+          "parallelPairs": 1000,
+          "parallelEdgesPerPair": 12,
+          "fanIn": 5000,
+          "fanOut": 5000,
+          "burstMinEdges": 20,
+          "relayChains": 10000,
+          "relayChainsByLength": {
+            "2": 3334,
+            "3": 3333,
+            "4": 3333
+          },
+          "relayHopPairs": 19999,
+          "structuring": 10000,
+          "structuringMinEdges": 5,
+          "cycles": 5000
+        }
+      }
+    },
+    "files": [
+      {
+        "path": "benchmark/harness/temporal/copy.cypher",
+        "sha256": "1456015868c0c82f2b3cf1fe63415ff3083021dd630b156b2e29c231414542ae"
+      },
+      {
+        "path": "benchmark/harness/temporal/generate.py",
+        "sha256": "a20771a55af8ad68ac6a46840f753cb92a6fbf64fa6258cf204ec4b6a0b9a852"
+      },
+      {
+        "path": "benchmark/harness/temporal/schema.cypher",
+        "sha256": "4f69628df3e75b92fe9fcdf24b764cc26d224e821f22448c0c2837384f6c2e5b"
+      },
+      {
+        "path": "benchmark/harness/workload/ldbc-regression.queries.json",
+        "sha256": "a3cf97e7616138c9b88706367b8769b97f26145513b26717da68cbce77899204"
+      },
+      {
+        "path": "benchmark/harness/workload/temporal/a01_window_sum_1pct.cypher",
+        "sha256": "a6f6b55e20ec62e109156fd9eb5155df5041198faa19e69984e45494d75a9d3b"
+      },
+      {
+        "path": "benchmark/harness/workload/temporal/a01_window_sum_1pct_ctl.cypher",
+        "sha256": "019b4a07a46f4e3a2a929132c4a05ae1fb3560fb0092d7ada8c096ac441fd5f1"
+      },
+      {
+        "path": "benchmark/harness/workload/temporal/a02_window_count_10pct.cypher",
+        "sha256": "f5f83ea750409dc26e698d805aeda8df7a79acaf03c4d985b83590a6b0e2f076"
+      },
+      {
+        "path": "benchmark/harness/workload/temporal/a02_window_count_10pct_ctl.cypher",
+        "sha256": "3c706ef8c7883fce14f74e4bb5a7182f473e156a7c9ec854e85cef052ca4e657"
+      },
+      {
+        "path": "benchmark/harness/workload/temporal/a03_window_sum_50pct.cypher",
+        "sha256": "5f9c716ede97edb70d6cd0e216b53e8f65e9e98becc464d13f776121890ee1cd"
+      },
+      {
+        "path": "benchmark/harness/workload/temporal/a03_window_sum_50pct_ctl.cypher",
+        "sha256": "98fdb458295f4eab0f8000d8eee23ffef8ce74936d014ce6c5913ee7d04bf6ca"
+      },
+      {
+        "path": "benchmark/harness/workload/temporal/a04_structuring_daily.cypher",
+        "sha256": "12b63b2e6b2589c49ae2801a91d858b012959793dbfa589ba37a2b585c97a8bd"
+      },
+      {
+        "path": "benchmark/harness/workload/temporal/a04_structuring_daily_ctl.cypher",
+        "sha256": "8ea7d2a35b5119dd838d096e7c28b3eb8678543f74513b2701920af7696ac5e1"
+      },
+      {
+        "path": "benchmark/harness/workload/temporal/a05_velocity_7d.cypher",
+        "sha256": "6af7ee8adc3aeb595b94e6a1a93780f020111844779cf7e415120cfac94064b7"
+      },
+      {
+        "path": "benchmark/harness/workload/temporal/a05_velocity_7d_ctl.cypher",
+        "sha256": "088c32581fced62160500b04dd480c952ecf57d7766ff7289af14155b4955e20"
+      },
+      {
+        "path": "benchmark/harness/workload/temporal/a06_risk_score_case.cypher",
+        "sha256": "2dcd82c0f34a4b880870ac6fae7263fe04f71647e374e59619b8d1072ec8c609"
+      },
+      {
+        "path": "benchmark/harness/workload/temporal/a06_risk_score_case_ctl.cypher",
+        "sha256": "bc4ba79f8d946a5595c0b7e17bd3fbca0a822c9ff2070024231e0995e644ffa9"
+      },
+      {
+        "path": "benchmark/harness/workload/temporal/b01_relay_pair.cypher",
+        "sha256": "b0df943a24efd0defa67d122734264e67122927f9c34fa82cc116416b3ab5a29"
+      },
+      {
+        "path": "benchmark/harness/workload/temporal/b01_relay_pair_ctl.cypher",
+        "sha256": "71fcdf968ce46bc45ae107808b9a371a9c7199b43407d90a50c95d79fbec3bd1"
+      },
+      {
+        "path": "benchmark/harness/workload/temporal/b02_fan_in_window.cypher",
+        "sha256": "781ab1d605d9ec1709d73905d871c0477d539e3b053e50f144d3c43eda7be570"
+      },
+      {
+        "path": "benchmark/harness/workload/temporal/b02_fan_in_window_ctl.cypher",
+        "sha256": "176d310bd8cceed6aef6edefb13df71bd311f559dc4ffc798f2ddb7407df694c"
+      },
+      {
+        "path": "benchmark/harness/workload/temporal/c01_paths_k2_exists.cypher",
+        "sha256": "f0f140819fa3a8ccdeb0e702c5caba734d15d4335060796051f2a68051cebdcc"
+      },
+      {
+        "path": "benchmark/harness/workload/temporal/c01_paths_k2_exists_ctl.cypher",
+        "sha256": "10e8b4043048001ed38944089b9a41320be51e2b8659e3834ec44b4ccc5de710"
+      },
+      {
+        "path": "benchmark/harness/workload/temporal/c02_paths_k2_count.cypher",
+        "sha256": "2eafea73c2094fd111c3bd40739e1a255a707216b3c9aa1345359c8c763f98e5"
+      },
+      {
+        "path": "benchmark/harness/workload/temporal/c02_paths_k2_count_ctl.cypher",
+        "sha256": "6d62fb66eb1ee3655e4ffdb078b6cf4f4163d901db8ee2851df9b353684d9e2d"
+      },
+      {
+        "path": "benchmark/harness/workload/temporal/c03_paths_k2_endpoints.cypher",
+        "sha256": "a6fa1c553e3d184000fd122d9ef3e48091471d45db7439a911720b645756584d"
+      },
+      {
+        "path": "benchmark/harness/workload/temporal/c03_paths_k2_endpoints_ctl.cypher",
+        "sha256": "a061cf5fe927a0b08a45e8533896044a3ba0bace2a9e6140592f0e4d5ac8a848"
+      },
+      {
+        "path": "benchmark/harness/workload/temporal/c04_paths_k3_exists.cypher",
+        "sha256": "f40a9241bf7996feefdb56061080e1c8718053e1a93bd1c60f4cc6b1ba5bb630"
+      },
+      {
+        "path": "benchmark/harness/workload/temporal/c04_paths_k3_exists_ctl.cypher",
+        "sha256": "5607cbdc52d861ed3915a0585dc5a4228e1281ce6e0b344db6cd7cfbdb31e2dd"
+      },
+      {
+        "path": "benchmark/harness/workload/temporal/c05_paths_k3_count.cypher",
+        "sha256": "02606163fbd520112abc4096259a44f299086b8339583dcf88612310f5eb3bf4"
+      },
+      {
+        "path": "benchmark/harness/workload/temporal/c05_paths_k3_count_ctl.cypher",
+        "sha256": "91374c1ebbbe7388f2fb006f3d89e9b020083522c6254aec265efb3baff08b6f"
+      },
+      {
+        "path": "benchmark/harness/workload/temporal/c06_paths_k3_endpoints.cypher",
+        "sha256": "ae4af7ad72be14b008a76cdcb3b6c7afd0b8aad20539e2922f073b0c78fec532"
+      },
+      {
+        "path": "benchmark/harness/workload/temporal/c06_paths_k3_endpoints_ctl.cypher",
+        "sha256": "f016806113686a0a9d98f50f64fcedf46f5dc8b46948bae486efdabc291a0a48"
+      },
+      {
+        "path": "benchmark/harness/workload/temporal/c07_paths_k4_exists.cypher",
+        "sha256": "9409804bc58fbf65170789266e19d46605b235f25dfab4c289e052da3428960a"
+      },
+      {
+        "path": "benchmark/harness/workload/temporal/c07_paths_k4_exists_ctl.cypher",
+        "sha256": "b6cc841fdc562312a0a01ac400d462a6f2eecc6211118f214873d4f106bc7e57"
+      },
+      {
+        "path": "benchmark/harness/workload/temporal/c08_paths_k4_count.cypher",
+        "sha256": "139cf67d09dccaaf6605a264f4dd5e80ce3eb52a215c04e68cf241764856ca3e"
+      },
+      {
+        "path": "benchmark/harness/workload/temporal/c08_paths_k4_count_ctl.cypher",
+        "sha256": "b5fcfed2b6f647401954949a3501eb865cf8de4c015cfb6d05c872372d27dfc9"
+      },
+      {
+        "path": "benchmark/harness/workload/temporal/c09_paths_k4_endpoints.cypher",
+        "sha256": "87a2bed563d3f1463037797491f343fc7215fb99791bc966e596f6948a5cd00e"
+      },
+      {
+        "path": "benchmark/harness/workload/temporal/c09_paths_k4_endpoints_ctl.cypher",
+        "sha256": "3af98ecbf2c97e6a7d849d34ed0534cb906d78d8c70ca1432b93c4226970cc9d"
+      },
+      {
+        "path": "benchmark/harness/workload/temporal/temporal-a.queries.json",
+        "sha256": "0db23a758de4d71e02744f620ebdeee0b684a71eb0e6ab31037b0f18e81be78f"
+      },
+      {
+        "path": "benchmark/harness/workload/temporal/temporal-b.queries.json",
+        "sha256": "8f440eb6d3d332b764705a5bc766c89f8a9471b5a9e6b48a3ab89e6078959448"
+      },
+      {
+        "path": "benchmark/harness/workload/temporal/temporal-c.queries.json",
+        "sha256": "1c373c6e0748cc40fd29d3b9a087faf50c7efe2e716bac358d4d1481dd665a1b"
+      },
+      {
+        "path": "benchmark/harness/workload/temporal/temporal.queries.json",
+        "sha256": "fcfc9a58bee84b8510f04e23b01e75d13a3e42b585bb1016cfade281cd8e8e54"
+      }
+    ],
+    "queries": [
+      {
+        "name": "a01_window_sum_1pct",
+        "class": "A",
+        "path": "benchmark/harness/workload/temporal/a01_window_sum_1pct.cypher",
+        "control": "a01_window_sum_1pct_ctl",
+        "planted": null,
+        "orderFixed": true
+      },
+      {
+        "name": "a01_window_sum_1pct_ctl",
+        "class": "control",
+        "path": "benchmark/harness/workload/temporal/a01_window_sum_1pct_ctl.cypher",
+        "control": null,
+        "planted": null,
+        "orderFixed": true
+      },
+      {
+        "name": "a02_window_count_10pct",
+        "class": "A",
+        "path": "benchmark/harness/workload/temporal/a02_window_count_10pct.cypher",
+        "control": "a02_window_count_10pct_ctl",
+        "planted": null,
+        "orderFixed": false
+      },
+      {
+        "name": "a02_window_count_10pct_ctl",
+        "class": "control",
+        "path": "benchmark/harness/workload/temporal/a02_window_count_10pct_ctl.cypher",
+        "control": null,
+        "planted": null,
+        "orderFixed": false
+      },
+      {
+        "name": "a03_window_sum_50pct",
+        "class": "A",
+        "path": "benchmark/harness/workload/temporal/a03_window_sum_50pct.cypher",
+        "control": "a03_window_sum_50pct_ctl",
+        "planted": null,
+        "orderFixed": true
+      },
+      {
+        "name": "a03_window_sum_50pct_ctl",
+        "class": "control",
+        "path": "benchmark/harness/workload/temporal/a03_window_sum_50pct_ctl.cypher",
+        "control": null,
+        "planted": null,
+        "orderFixed": true
+      },
+      {
+        "name": "a04_structuring_daily",
+        "class": "A",
+        "path": "benchmark/harness/workload/temporal/a04_structuring_daily.cypher",
+        "control": "a04_structuring_daily_ctl",
+        "planted": {
+          "pattern": "structuring",
+          "measure": "rows"
+        },
+        "orderFixed": true
+      },
+      {
+        "name": "a04_structuring_daily_ctl",
+        "class": "control",
+        "path": "benchmark/harness/workload/temporal/a04_structuring_daily_ctl.cypher",
+        "control": null,
+        "planted": null,
+        "orderFixed": true
+      },
+      {
+        "name": "a05_velocity_7d",
+        "class": "A",
+        "path": "benchmark/harness/workload/temporal/a05_velocity_7d.cypher",
+        "control": "a05_velocity_7d_ctl",
+        "planted": null,
+        "orderFixed": false
+      },
+      {
+        "name": "a05_velocity_7d_ctl",
+        "class": "control",
+        "path": "benchmark/harness/workload/temporal/a05_velocity_7d_ctl.cypher",
+        "control": null,
+        "planted": null,
+        "orderFixed": false
+      },
+      {
+        "name": "a06_risk_score_case",
+        "class": "A",
+        "path": "benchmark/harness/workload/temporal/a06_risk_score_case.cypher",
+        "control": "a06_risk_score_case_ctl",
+        "planted": null,
+        "orderFixed": true
+      },
+      {
+        "name": "a06_risk_score_case_ctl",
+        "class": "control",
+        "path": "benchmark/harness/workload/temporal/a06_risk_score_case_ctl.cypher",
+        "control": null,
+        "planted": null,
+        "orderFixed": true
+      },
+      {
+        "name": "b01_relay_pair",
+        "class": "B",
+        "path": "benchmark/harness/workload/temporal/b01_relay_pair.cypher",
+        "control": "b01_relay_pair_ctl",
+        "planted": {
+          "pattern": "relayHopPairs",
+          "measure": "firstValue"
+        },
+        "orderFixed": false
+      },
+      {
+        "name": "b01_relay_pair_ctl",
+        "class": "control",
+        "path": "benchmark/harness/workload/temporal/b01_relay_pair_ctl.cypher",
+        "control": null,
+        "planted": null,
+        "orderFixed": false
+      },
+      {
+        "name": "b02_fan_in_window",
+        "class": "B",
+        "path": "benchmark/harness/workload/temporal/b02_fan_in_window.cypher",
+        "control": "b02_fan_in_window_ctl",
+        "planted": {
+          "pattern": "fanIn",
+          "measure": "firstValue"
+        },
+        "orderFixed": false
+      },
+      {
+        "name": "b02_fan_in_window_ctl",
+        "class": "control",
+        "path": "benchmark/harness/workload/temporal/b02_fan_in_window_ctl.cypher",
+        "control": null,
+        "planted": null,
+        "orderFixed": false
+      },
+      {
+        "name": "c01_paths_k2_exists",
+        "class": "C",
+        "path": "benchmark/harness/workload/temporal/c01_paths_k2_exists.cypher",
+        "control": "c01_paths_k2_exists_ctl",
+        "grid": {
+          "bound": 2,
+          "form": "existence"
+        },
+        "planted": {
+          "pattern": "relayChains",
+          "measure": "firstValue"
+        },
+        "orderFixed": false
+      },
+      {
+        "name": "c01_paths_k2_exists_ctl",
+        "class": "control",
+        "path": "benchmark/harness/workload/temporal/c01_paths_k2_exists_ctl.cypher",
+        "control": null,
+        "planted": null,
+        "orderFixed": false
+      },
+      {
+        "name": "c02_paths_k2_count",
+        "class": "C",
+        "path": "benchmark/harness/workload/temporal/c02_paths_k2_count.cypher",
+        "control": "c02_paths_k2_count_ctl",
+        "grid": {
+          "bound": 2,
+          "form": "counting"
+        },
+        "planted": {
+          "pattern": "relayChains",
+          "measure": "firstValue"
+        },
+        "orderFixed": false
+      },
+      {
+        "name": "c02_paths_k2_count_ctl",
+        "class": "control",
+        "path": "benchmark/harness/workload/temporal/c02_paths_k2_count_ctl.cypher",
+        "control": null,
+        "planted": null,
+        "orderFixed": false
+      },
+      {
+        "name": "c03_paths_k2_endpoints",
+        "class": "C",
+        "path": "benchmark/harness/workload/temporal/c03_paths_k2_endpoints.cypher",
+        "control": "c03_paths_k2_endpoints_ctl",
+        "grid": {
+          "bound": 2,
+          "form": "endpoint"
+        },
+        "planted": null,
+        "orderFixed": true
+      },
+      {
+        "name": "c03_paths_k2_endpoints_ctl",
+        "class": "control",
+        "path": "benchmark/harness/workload/temporal/c03_paths_k2_endpoints_ctl.cypher",
+        "control": null,
+        "planted": null,
+        "orderFixed": true
+      },
+      {
+        "name": "c04_paths_k3_exists",
+        "class": "C",
+        "path": "benchmark/harness/workload/temporal/c04_paths_k3_exists.cypher",
+        "control": "c04_paths_k3_exists_ctl",
+        "grid": {
+          "bound": 3,
+          "form": "existence"
+        },
+        "planted": {
+          "pattern": "relayChains",
+          "measure": "firstValue"
+        },
+        "orderFixed": false
+      },
+      {
+        "name": "c04_paths_k3_exists_ctl",
+        "class": "control",
+        "path": "benchmark/harness/workload/temporal/c04_paths_k3_exists_ctl.cypher",
+        "control": null,
+        "planted": null,
+        "orderFixed": false
+      },
+      {
+        "name": "c05_paths_k3_count",
+        "class": "C",
+        "path": "benchmark/harness/workload/temporal/c05_paths_k3_count.cypher",
+        "control": "c05_paths_k3_count_ctl",
+        "grid": {
+          "bound": 3,
+          "form": "counting"
+        },
+        "planted": {
+          "pattern": "relayChains",
+          "measure": "firstValue"
+        },
+        "orderFixed": false
+      },
+      {
+        "name": "c05_paths_k3_count_ctl",
+        "class": "control",
+        "path": "benchmark/harness/workload/temporal/c05_paths_k3_count_ctl.cypher",
+        "control": null,
+        "planted": null,
+        "orderFixed": false
+      },
+      {
+        "name": "c06_paths_k3_endpoints",
+        "class": "C",
+        "path": "benchmark/harness/workload/temporal/c06_paths_k3_endpoints.cypher",
+        "control": "c06_paths_k3_endpoints_ctl",
+        "grid": {
+          "bound": 3,
+          "form": "endpoint"
+        },
+        "planted": null,
+        "orderFixed": true
+      },
+      {
+        "name": "c06_paths_k3_endpoints_ctl",
+        "class": "control",
+        "path": "benchmark/harness/workload/temporal/c06_paths_k3_endpoints_ctl.cypher",
+        "control": null,
+        "planted": null,
+        "orderFixed": true
+      },
+      {
+        "name": "c07_paths_k4_exists",
+        "class": "C",
+        "path": "benchmark/harness/workload/temporal/c07_paths_k4_exists.cypher",
+        "control": "c07_paths_k4_exists_ctl",
+        "grid": {
+          "bound": 4,
+          "form": "existence"
+        },
+        "planted": {
+          "pattern": "relayChains",
+          "measure": "firstValue"
+        },
+        "orderFixed": false
+      },
+      {
+        "name": "c07_paths_k4_exists_ctl",
+        "class": "control",
+        "path": "benchmark/harness/workload/temporal/c07_paths_k4_exists_ctl.cypher",
+        "control": null,
+        "planted": null,
+        "orderFixed": false
+      },
+      {
+        "name": "c08_paths_k4_count",
+        "class": "C",
+        "path": "benchmark/harness/workload/temporal/c08_paths_k4_count.cypher",
+        "control": "c08_paths_k4_count_ctl",
+        "grid": {
+          "bound": 4,
+          "form": "counting"
+        },
+        "planted": {
+          "pattern": "relayChains",
+          "measure": "firstValue"
+        },
+        "orderFixed": false
+      },
+      {
+        "name": "c08_paths_k4_count_ctl",
+        "class": "control",
+        "path": "benchmark/harness/workload/temporal/c08_paths_k4_count_ctl.cypher",
+        "control": null,
+        "planted": null,
+        "orderFixed": false
+      },
+      {
+        "name": "c09_paths_k4_endpoints",
+        "class": "C",
+        "path": "benchmark/harness/workload/temporal/c09_paths_k4_endpoints.cypher",
+        "control": "c09_paths_k4_endpoints_ctl",
+        "grid": {
+          "bound": 4,
+          "form": "endpoint"
+        },
+        "planted": null,
+        "orderFixed": true
+      },
+      {
+        "name": "c09_paths_k4_endpoints_ctl",
+        "class": "control",
+        "path": "benchmark/harness/workload/temporal/c09_paths_k4_endpoints_ctl.cypher",
+        "control": null,
+        "planted": null,
+        "orderFixed": true
+      }
+    ],
+    "results": {
+      "scale": "small",
+      "oracle": {
+        "asset": "liblbug-linux-x86_64.tar.gz",
+        "assetSha256": "b8e793e85562e1078b4f61a50fec5e920869683368ebd47adfac389bbb1061f8",
+        "reportedVersion": "0.22.1",
+        "entryPoint": "native_runner.py worker: lbug_connection_prepare and lbug_connection_execute on the read-only database, the change 102 checksum over typed C API values"
+      },
+      "entries": {
+        "a01_window_sum_1pct": {
+          "querySha256": "684e57cebdea2e9fe7cdb264190f83e993e67082464b2a1150441237036d7bf7",
+          "rows": 2641,
+          "columnNames": [
+            "account",
+            "transfers",
+            "cents"
+          ],
+          "columnTypes": [
+            "INT64",
+            "INT64",
+            "INT128"
+          ],
+          "checksum": "51c59f6cb7950eb4",
+          "unorderedChecksum": "d7d3556170442a9f",
+          "threads": [
+            1,
+            4
+          ],
+          "orderFixed": true
+        },
+        "a01_window_sum_1pct_ctl": {
+          "querySha256": "73c16235f5883d87a4a33845243cab3266621eeada318a232461277229377f9f",
+          "rows": 60905,
+          "columnNames": [
+            "account",
+            "transfers",
+            "cents"
+          ],
+          "columnTypes": [
+            "INT64",
+            "INT64",
+            "INT128"
+          ],
+          "checksum": "98e6ababca306a07",
+          "unorderedChecksum": "63ae3cfc7615d61c",
+          "threads": [
+            1,
+            4
+          ],
+          "orderFixed": true
+        },
+        "a02_window_count_10pct": {
+          "querySha256": "f9d9c9cdfebe70bb7d175b1baed436eb05b7df680052e520e66a58c9d298058f",
+          "rows": 1,
+          "columnNames": [
+            "accounts",
+            "transfers"
+          ],
+          "columnTypes": [
+            "INT64",
+            "INT64"
+          ],
+          "checksum": "1ae443a501596574",
+          "unorderedChecksum": "259461d352efe7c1",
+          "threads": [
+            1,
+            4
+          ],
+          "orderFixed": false
+        },
+        "a02_window_count_10pct_ctl": {
+          "querySha256": "5412c1052dd0f506335a2c141d6cf18094143e08d0349cfafb01c4e4f19b3fb0",
+          "rows": 1,
+          "columnNames": [
+            "accounts",
+            "transfers"
+          ],
+          "columnTypes": [
+            "INT64",
+            "INT64"
+          ],
+          "checksum": "f9df176a8e93565e",
+          "unorderedChecksum": "0a5ed6a052c7d9de",
+          "threads": [
+            1,
+            4
+          ],
+          "orderFixed": false
+        },
+        "a03_window_sum_50pct": {
+          "querySha256": "5d530c827aa57fd1c0f48c85adc550e919b52766034be7844431eb521feedc1a",
+          "rows": 5,
+          "columnNames": [
+            "currency",
+            "transfers",
+            "cents"
+          ],
+          "columnTypes": [
+            "STRING",
+            "INT64",
+            "INT128"
+          ],
+          "checksum": "22844713427f7809",
+          "unorderedChecksum": "2956aeac074fa62f",
+          "threads": [
+            1,
+            4
+          ],
+          "orderFixed": true
+        },
+        "a03_window_sum_50pct_ctl": {
+          "querySha256": "ea92821fd9bd4fab460421870a0ebd7d90557d3c3a6f01ee3b80c9d9a02c8364",
+          "rows": 5,
+          "columnNames": [
+            "currency",
+            "transfers",
+            "cents"
+          ],
+          "columnTypes": [
+            "STRING",
+            "INT64",
+            "INT128"
+          ],
+          "checksum": "f0573ef48d9bf958",
+          "unorderedChecksum": "c57f624aac65456a",
+          "threads": [
+            1,
+            4
+          ],
+          "orderFixed": true
+        },
+        "a04_structuring_daily": {
+          "querySha256": "a95af568aba0d5f7f92d97ede62c0aab8c875802919346a84829509d0244c592",
+          "rows": 232,
+          "columnNames": [
+            "account",
+            "day",
+            "transfers"
+          ],
+          "columnTypes": [
+            "INT64",
+            "TIMESTAMP",
+            "INT64"
+          ],
+          "checksum": "0a5f92acc591f7b1",
+          "unorderedChecksum": "ee6804db8b3cd5d5",
+          "threads": [
+            1,
+            4
+          ],
+          "orderFixed": true,
+          "plantedMatches": 232
+        },
+        "a04_structuring_daily_ctl": {
+          "querySha256": "a2433f2adfeb5588dcad9e85b23194303ef60dbb0739b0b422307527dbd282d0",
+          "rows": 232,
+          "columnNames": [
+            "account",
+            "day",
+            "transfers"
+          ],
+          "columnTypes": [
+            "INT64",
+            "TIMESTAMP",
+            "INT64"
+          ],
+          "checksum": "0a5f92acc591f7b1",
+          "unorderedChecksum": "ee6804db8b3cd5d5",
+          "threads": [
+            1,
+            4
+          ],
+          "orderFixed": true
+        },
+        "a05_velocity_7d": {
+          "querySha256": "90329adb1c8cc40967daf820c46afbf41bb241590cb178b1ffef2322e6b827bb",
+          "rows": 1,
+          "columnNames": [
+            "transfers",
+            "accounts"
+          ],
+          "columnTypes": [
+            "INT64",
+            "INT64"
+          ],
+          "checksum": "7c328dea5b38b36c",
+          "unorderedChecksum": "7746df5962f43244",
+          "threads": [
+            1,
+            4
+          ],
+          "orderFixed": false
+        },
+        "a05_velocity_7d_ctl": {
+          "querySha256": "56c4ea352d13b325e3fe3382f22a77e01fb990898a149125cdde30b7b41f909d",
+          "rows": 1,
+          "columnNames": [
+            "transfers",
+            "accounts"
+          ],
+          "columnTypes": [
+            "INT64",
+            "INT64"
+          ],
+          "checksum": "b8d8e3df08e1c5e5",
+          "unorderedChecksum": "b829e56a9b0c8283",
+          "threads": [
+            1,
+            4
+          ],
+          "orderFixed": false
+        },
+        "a06_risk_score_case": {
+          "querySha256": "fdb048c4a23a876254b6a3eb46493004ff6a2773dcf46a6a784f11340eea218f",
+          "rows": 691,
+          "columnNames": [
+            "account",
+            "score"
+          ],
+          "columnTypes": [
+            "INT64",
+            "INT128"
+          ],
+          "checksum": "6f14c69347771bc1",
+          "unorderedChecksum": "202363a07b113bf2",
+          "threads": [
+            1,
+            4
+          ],
+          "orderFixed": true
+        },
+        "a06_risk_score_case_ctl": {
+          "querySha256": "0e2a2555c1dc58a4fa906799605c5914d2488dc179e6632adc440f5c8f38011d",
+          "rows": 3290,
+          "columnNames": [
+            "account",
+            "score"
+          ],
+          "columnTypes": [
+            "INT64",
+            "INT128"
+          ],
+          "checksum": "04f6084b0c5fc503",
+          "unorderedChecksum": "a56fe8c24385255f",
+          "threads": [
+            1,
+            4
+          ],
+          "orderFixed": true
+        },
+        "b01_relay_pair": {
+          "querySha256": "1dfb5f94e2ba74973b844681c41e002ce5af69baa58a54259a8bec6d35659cb4",
+          "rows": 1,
+          "columnNames": [
+            "pairs"
+          ],
+          "columnTypes": [
+            "INT64"
+          ],
+          "checksum": "e575f80ec7878169",
+          "unorderedChecksum": "de16b870cc274b9e",
+          "threads": [
+            1,
+            4
+          ],
+          "orderFixed": false,
+          "plantedMatches": 987
+        },
+        "b01_relay_pair_ctl": {
+          "querySha256": "fca64d70bfcb9195fcd9f1c87591655399553acd0cc03863ec85735fce694a9a",
+          "rows": 1,
+          "columnNames": [
+            "pairs"
+          ],
+          "columnTypes": [
+            "INT64"
+          ],
+          "checksum": "22cfee43fd1f184d",
+          "unorderedChecksum": "2a43f2520a6c8cef",
+          "threads": [
+            1,
+            4
+          ],
+          "orderFixed": false
+        },
+        "b02_fan_in_window": {
+          "querySha256": "fb829e774ece28902e85bb09c15d6e4ce809b2915f40495e3a2e863022912f27",
+          "rows": 1,
+          "columnNames": [
+            "accounts"
+          ],
+          "columnTypes": [
+            "INT64"
+          ],
+          "checksum": "2af66e3f7c4f15ce",
+          "unorderedChecksum": "af582d8988a06c47",
+          "threads": [
+            1,
+            4
+          ],
+          "orderFixed": false,
+          "plantedMatches": 50
+        },
+        "b02_fan_in_window_ctl": {
+          "querySha256": "1c9d827565d5a7f353a79636f1cdf2b497c536728c120b95131f15b1374d43fa",
+          "rows": 1,
+          "columnNames": [
+            "accounts"
+          ],
+          "columnTypes": [
+            "INT64"
+          ],
+          "checksum": "00c54caa216c56d2",
+          "unorderedChecksum": "f5afbf5552474d23",
+          "threads": [
+            1,
+            4
+          ],
+          "orderFixed": false
+        },
+        "c01_paths_k2_exists": {
+          "querySha256": "d49fac4410613e4621afd7bff116feece0ce31d0bdf892942c4f595e377fb388",
+          "rows": 1,
+          "columnNames": [
+            "accounts"
+          ],
+          "columnTypes": [
+            "INT64"
+          ],
+          "checksum": "6d89aaff553ff936",
+          "unorderedChecksum": "a229d283d61d3197",
+          "threads": [
+            1,
+            4
+          ],
+          "orderFixed": false,
+          "plantedMatches": 1734
+        },
+        "c01_paths_k2_exists_ctl": {
+          "querySha256": "d762ee81df0bcd817fea6fa5e591c1281f080c2d898d45ba3dc16354b86c3c68",
+          "rows": 1,
+          "columnNames": [
+            "accounts"
+          ],
+          "columnTypes": [
+            "INT64"
+          ],
+          "checksum": "e17cf8686e35fd1d",
+          "unorderedChecksum": "d1e00802d8e7c916",
+          "threads": [
+            1,
+            4
+          ],
+          "orderFixed": false
+        },
+        "c02_paths_k2_count": {
+          "querySha256": "6217ad57d5a82f03385b6fee702403c4f42a99fc6b53a35d2e0fec280e69ed44",
+          "rows": 1,
+          "columnNames": [
+            "paths"
+          ],
+          "columnTypes": [
+            "INT64"
+          ],
+          "checksum": "c22cf60bd4086739",
+          "unorderedChecksum": "a04efeef1b2eab98",
+          "threads": [
+            1,
+            4
+          ],
+          "orderFixed": false,
+          "plantedMatches": 3872
+        },
+        "c02_paths_k2_count_ctl": {
+          "querySha256": "3efc65bc1bbd4cc0efb1fae0f1f848c57ee5026267b7823aeec10e7508defd0d",
+          "rows": 1,
+          "columnNames": [
+            "paths"
+          ],
+          "columnTypes": [
+            "INT64"
+          ],
+          "checksum": "2fb129589e1c2f0d",
+          "unorderedChecksum": "069a7ec004dc0256",
+          "threads": [
+            1,
+            4
+          ],
+          "orderFixed": false
+        },
+        "c03_paths_k2_endpoints": {
+          "querySha256": "e66852fc27b5dd140f3a7df35b43f7999f77c04fc9845760009247b9f8c21465",
+          "rows": 41,
+          "columnNames": [
+            "source",
+            "target"
+          ],
+          "columnTypes": [
+            "INT64",
+            "INT64"
+          ],
+          "checksum": "b643d60edf11fc71",
+          "unorderedChecksum": "fd49c5be6d7b2dea",
+          "threads": [
+            1,
+            4
+          ],
+          "orderFixed": true
+        },
+        "c03_paths_k2_endpoints_ctl": {
+          "querySha256": "2fc6bf837fd20e10c5c53b0c1abebb75fe720f274e876a8c4700447766922b5f",
+          "rows": 6889,
+          "columnNames": [
+            "source",
+            "target"
+          ],
+          "columnTypes": [
+            "INT64",
+            "INT64"
+          ],
+          "checksum": "96c48f14490b6cd5",
+          "unorderedChecksum": "60241070520d2db6",
+          "threads": [
+            1,
+            4
+          ],
+          "orderFixed": true
+        },
+        "c04_paths_k3_exists": {
+          "querySha256": "f3279d2b9822ae94a8a2e2776ecea23630bd08334765637067f10a922a1d1983",
+          "rows": 1,
+          "columnNames": [
+            "accounts"
+          ],
+          "columnTypes": [
+            "INT64"
+          ],
+          "checksum": "6d89aaff553ff936",
+          "unorderedChecksum": "a229d283d61d3197",
+          "threads": [
+            1,
+            4
+          ],
+          "orderFixed": false,
+          "plantedMatches": 1734
+        },
+        "c04_paths_k3_exists_ctl": {
+          "querySha256": "f56972eb18cde8d99e9b1f17548c9bc1a03c420b915a393d25fad828552289bb",
+          "rows": 1,
+          "columnNames": [
+            "accounts"
+          ],
+          "columnTypes": [
+            "INT64"
+          ],
+          "checksum": "e17cf8686e35fd1d",
+          "unorderedChecksum": "d1e00802d8e7c916",
+          "threads": [
+            1,
+            4
+          ],
+          "orderFixed": false
+        },
+        "c05_paths_k3_count": {
+          "querySha256": "d4245a4f05aa94b02ae0ae765e8b4be280ce7494ea3c858e49c3a75c6770d91c",
+          "rows": 1,
+          "columnNames": [
+            "paths"
+          ],
+          "columnTypes": [
+            "INT64"
+          ],
+          "checksum": "3c13de904b9aba56",
+          "unorderedChecksum": "10e68f34d2dabe73",
+          "threads": [
+            1,
+            4
+          ],
+          "orderFixed": false,
+          "plantedMatches": 4047
+        },
+        "c05_paths_k3_count_ctl": {
+          "querySha256": "711af7458a670262d8c791f7a66fadd2c5f86f978583f8eb2d4ac7b77b4f7513",
+          "rows": 1,
+          "columnNames": [
+            "paths"
+          ],
+          "columnTypes": [
+            "INT64"
+          ],
+          "checksum": "23f9c61321e21e06",
+          "unorderedChecksum": "4cd5a11dc271224b",
+          "threads": [
+            1,
+            4
+          ],
+          "orderFixed": false
+        },
+        "c06_paths_k3_endpoints": {
+          "querySha256": "d932d8c7c14b22951aaa90a4d37aa5c051ef7079e442c2fd2f45217aadac3a69",
+          "rows": 44,
+          "columnNames": [
+            "source",
+            "target"
+          ],
+          "columnTypes": [
+            "INT64",
+            "INT64"
+          ],
+          "checksum": "ba4607ff27ba82e6",
+          "unorderedChecksum": "7b5a8a0a38092edc",
+          "threads": [
+            1,
+            4
+          ],
+          "orderFixed": true
+        },
+        "c06_paths_k3_endpoints_ctl": {
+          "querySha256": "4a683396b8d4941faf8af6cf306ed298f52c4d6e94b5065930f25eff0c2c6611",
+          "rows": 21381,
+          "columnNames": [
+            "source",
+            "target"
+          ],
+          "columnTypes": [
+            "INT64",
+            "INT64"
+          ],
+          "checksum": "e3797755843fb338",
+          "unorderedChecksum": "62f362cc35838889",
+          "threads": [
+            1,
+            4
+          ],
+          "orderFixed": true
+        },
+        "c07_paths_k4_exists": {
+          "querySha256": "78a7d5ade83cd771fe0afc211a1bddffe2dcdd99d01b122c4848fd9062d7aa3d",
+          "rows": 1,
+          "columnNames": [
+            "accounts"
+          ],
+          "columnTypes": [
+            "INT64"
+          ],
+          "checksum": "6d89aaff553ff936",
+          "unorderedChecksum": "a229d283d61d3197",
+          "threads": [
+            1,
+            4
+          ],
+          "orderFixed": false,
+          "plantedMatches": 1734
+        },
+        "c07_paths_k4_exists_ctl": {
+          "querySha256": "7244a34947835c43da87df8842d45b12f591e067ba305fecfc6cfc92e7c68d03",
+          "rows": 1,
+          "columnNames": [
+            "accounts"
+          ],
+          "columnTypes": [
+            "INT64"
+          ],
+          "checksum": "e17cf8686e35fd1d",
+          "unorderedChecksum": "d1e00802d8e7c916",
+          "threads": [
+            1,
+            4
+          ],
+          "orderFixed": false
+        },
+        "c08_paths_k4_count": {
+          "querySha256": "772f98cc3ad023384d1c8668ab4b13babb8f78a3860c7fab982999a50e60bb34",
+          "rows": 1,
+          "columnNames": [
+            "paths"
+          ],
+          "columnTypes": [
+            "INT64"
+          ],
+          "checksum": "591dc392360b15eb",
+          "unorderedChecksum": "8640c46c4c09fd89",
+          "threads": [
+            1,
+            4
+          ],
+          "orderFixed": false,
+          "plantedMatches": 4085
+        },
+        "c08_paths_k4_count_ctl": {
+          "querySha256": "b24506d6b97200ab5ee8206a6c8b51a9d41a643615bd297e2dd37bc23927dce5",
+          "rows": 1,
+          "columnNames": [
+            "paths"
+          ],
+          "columnTypes": [
+            "INT64"
+          ],
+          "checksum": "ef3286c58bb9ce6d",
+          "unorderedChecksum": "7446f795d6d3dd6a",
+          "threads": [
+            1,
+            4
+          ],
+          "orderFixed": false
+        },
+        "c09_paths_k4_endpoints": {
+          "querySha256": "6a5af528f8287140965fa728a5af684190b2ea2dd59244d56db1cdf35d4d49a8",
+          "rows": 44,
+          "columnNames": [
+            "source",
+            "target"
+          ],
+          "columnTypes": [
+            "INT64",
+            "INT64"
+          ],
+          "checksum": "ba4607ff27ba82e6",
+          "unorderedChecksum": "7b5a8a0a38092edc",
+          "threads": [
+            1,
+            4
+          ],
+          "orderFixed": true
+        },
+        "c09_paths_k4_endpoints_ctl": {
+          "querySha256": "368e8863baf35d56d7cdbdd039070aef53afb8ddea0c8512171ef1877681a05d",
+          "rows": 54477,
+          "columnNames": [
+            "source",
+            "target"
+          ],
+          "columnTypes": [
+            "INT64",
+            "INT64"
+          ],
+          "checksum": "1be140ca630e2556",
+          "unorderedChecksum": "f259e7703aef5e0c",
+          "threads": [
+            1,
+            4
+          ],
+          "orderFixed": true
+        }
+      }
+    }
+  }
 }

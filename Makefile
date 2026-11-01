@@ -19,7 +19,7 @@ TIMEOUT := timeout --foreground
 .PHONY: help check-jdk build test integration-test check format check-format \
 	compatibility-fixtures differential-test dist fat-jar inspect inspect-usage support-matrix build-manifest \
 	python-test python-wheel jmh-smoke profile-query bench-jar bench-run repeat-test cli-py python-tui install clean-cli-py \
-	ldbc-dataset ldbc-capture ldbc-compatibility hf-dataset
+	ldbc-dataset ldbc-capture ldbc-compatibility hf-dataset temporal-dataset temporal-capture native-bench
 
 help:
 	@echo "Build and test"
@@ -53,6 +53,8 @@ help:
 	@echo "  bench-run DB=<file> QUERIES=<file> [MODES=interpreted,eager,tiered] [CPUS=0-3] [ARGS=\"...\"]"
 	@echo "                          measure queries warm and cold into one JSON result file"
 	@echo "                          (ARGS takes more runner options; see ARGS=--help)"
+	@echo "  native-bench DB=<file> QUERIES=<file> [THREADS=1] [CPUS=0-3] [ARGS=\"...\"]"
+	@echo "                          measure the same queries on the original Ladybug library"
 	@echo "Datasets (downloads go to .build-cache/datasets/, never committed)"
 	@echo "  ldbc-dataset [SCALE=0.1]"
 	@echo "                          download and build the LDBC social network database"
@@ -61,6 +63,10 @@ help:
 	@echo "  ldbc-compatibility DB=<file> [THREADS=1,4]"
 	@echo "                          compare ladybug4j with the recorded results, with 1 and 4 threads"
 	@echo "  hf-dataset NAME=<name>  download a pinned Hugging Face dataset"
+	@echo "  temporal-dataset [SCALE=small]"
+	@echo "                          generate and build the timestamped transfers database"
+	@echo "  temporal-capture DB=<file>"
+	@echo "                          record the reference results of the timestamped transfers queries"
 
 check-jdk:
 	@test -n "$(JDK_HOME)" || { echo "set JDK_HOME (or JAVA_HOME) to a JDK 25"; exit 2; }
@@ -152,6 +158,19 @@ ldbc-compatibility: check-jdk
 hf-dataset:
 	@test -n "$(NAME)" || { echo "usage: make hf-dataset NAME=<dataset name>"; exit 2; }
 	$(TIMEOUT) 3600s $(PYTHON) benchmark/harness/datasets/datasets.py hf '$(NAME)'
+
+temporal-dataset:
+	$(TIMEOUT) 3600s $(PYTHON) benchmark/harness/datasets/datasets.py temporal --scale $(or $(SCALE),small)
+
+temporal-capture:
+	@test -n "$(DB)" || { echo "usage: make temporal-capture DB=<database file>"; exit 2; }
+	$(TIMEOUT) 2400s $(PYTHON) benchmark/harness/datasets/datasets.py capture-temporal --db '$(DB)'
+
+native-bench:
+	@test -n "$(DB)" -a -n "$(QUERIES)" || [ "$(ARGS)" = "--help" ] || { echo "usage: make native-bench DB=<file> QUERIES=<file> [THREADS=...] [CPUS=...] [ARGS=\"...\"]"; exit 2; }
+	$(TIMEOUT) $(BENCH_TIMEOUT) $(PYTHON) benchmark/harness/datasets/native_runner.py \
+		$(if $(DB),--db '$(DB)') $(if $(QUERIES),--queries '$(QUERIES)') \
+		$(if $(THREADS),--threads '$(THREADS)') $(if $(CPUS),--cpus '$(CPUS)') $(ARGS)
 
 repeat-test: check-jdk
 	@test -n "$(MODULE)" -a -n "$(CLASS)" || { echo "usage: make repeat-test MODULE=<module> CLASS=<test class> [METHOD=<name>] [COUNT=50] [PARALLEL=<n>] [JVM_ARGS=<args>]"; exit 2; }

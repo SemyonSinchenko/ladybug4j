@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Pinned LDBC SNB and Hugging Face datasets, and the native results of the SF0.1 check.
+"""Pinned LDBC SNB, Hugging Face and generated temporal datasets, and their native results.
 
 Stdlib-only. Everything that touches the network or a native binary for datasets lives here;
 `:benchmark:ldbcCompatibility` owns the Ladybug4j side. Pins and results live in the committed
@@ -10,6 +10,10 @@ Subcommands:
     ldbc [--scale 0.1|1]   build an LDBC SNB Interactive v1 database with the released lbug_cli
     capture --db <path>    capture the native results of the SF0.1 check with the released liblbug
     hf <name>              fetch a pinned Hugging Face dataset
+    temporal --scale <s>   generate and build a temporal transaction-graph database (change 103)
+    pin-temporal           rewrite the temporal pins: CSV checksums, planted counts, file checksums
+    capture-temporal --db <path> [--scale small]
+                           capture the native results of the temporal workload with liblbug
     --check-offline        the `./gradlew check` gate: pins, checksums, and coverage, no network
 
 Outputs go to .build-cache/datasets/<dataset>/ (git-ignored): archive/, csv/, db, and
@@ -39,6 +43,12 @@ REPO = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(REPO / "tools"))
 
 from lbug_oracle import CLI_ASSET, NATIVE_TARGET, ORACLE_ASSET, oracle_library  # noqa: E402
+
+TEMPORAL = REPO / "benchmark/harness/temporal"
+sys.path.insert(0, str(TEMPORAL))
+
+import generate as temporal_generator  # noqa: E402
+import native_runner  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 MANIFEST = HERE / "datasets-manifest.json"
@@ -70,6 +80,19 @@ CHANGE_NUMBER = re.compile(r"\d+(\.\d+)?")
 # The declared order keys of each ORDER BY query: (result column, descending).
 ORDERED = {"q11": [(0, True)], "q17": [(1, True)], "q19": [(1, True)]}
 LIMIT_CLAUSE = re.compile(r"\s+LIMIT\s+\d+(?=\s*;)")
+
+TEMPORAL_SCHEMA = TEMPORAL / "schema.cypher"
+TEMPORAL_COPY = TEMPORAL / "copy.cypher"
+TEMPORAL_WORKLOAD = WORKLOAD / "temporal"
+LDBC_REGRESSION = WORKLOAD / "ldbc-regression.queries.json"
+TEMPORAL_SCALES = ["tiny", "small", "medium", "large"]
+TEMPORAL_PINNED_SCALES = ("tiny", "small")
+TEMPORAL_PARAMETERS = ("accounts", "transfers", "persons", "companies", "merchants", "seed",
+                       "shellTimeoutSeconds")
+TEMPORAL_CSV_PREFIX = "${CSV}"
+PROVENANCE = REPO / "fixtures/native-v49/provenance/temporal-hypotheses-native-facts.md"
+CITATION = re.compile(r"`[\w./-]+\.(?:cpp|h|hpp|g4|in|txt):\d+(?:-\d+)?`")
+EXPLAIN_BLOCK = re.compile(r"^```[^\n]*\n(?:(?!^```).)*EXPLAIN", re.MULTILINE | re.DOTALL)
 
 
 class Failure(Exception):
@@ -614,6 +637,100 @@ def fetch_hf(name: str) -> None:
 
 
 # ---------------------------------------------------------------------------------------------
+# temporal: the generated transaction graph of change 103
+
+
+def temporal_scale(manifest: dict, scale: str) -> dict:
+    scales = manifest["temporal"]["scales"]
+    if scale not in scales:
+        raise Failure(f"scale {scale!r} is not defined in {relative(MANIFEST)}; defined scales: "
+                      f"{', '.join(scales)}")
+    return scales[scale]
+
+
+def csv_pins(directory: Path) -> list[dict]:
+    return [{"file": path.name, "sha256": sha256(path), "sizeBytes": path.stat().st_size}
+            for path in sorted(directory.glob("*.csv"))]
+
+
+def csv_pin_problems(scale: str, directory: Path, pinned: list[dict]) -> list[str]:
+    """How the generated CSV files in `directory` differ from the pins of `scale`."""
+    actual = {pin["file"]: pin for pin in csv_pins(directory)}
+    expected = {pin["file"]: pin for pin in pinned}
+    problems = [f"temporal {scale}: {name} is generated but not pinned"
+                for name in sorted(actual.keys() - expected.keys())]
+    problems += [f"temporal {scale}: {name} is pinned but not generated"
+                 for name in sorted(expected.keys() - actual.keys())]
+    for name in sorted(actual.keys() & expected.keys()):
+        if actual[name]["sha256"] != expected[name]["sha256"] or \
+                actual[name]["sizeBytes"] != expected[name]["sizeBytes"]:
+            problems.append(f"temporal {scale}: {name} has SHA-256 {actual[name]['sha256']} "
+                            f"({actual[name]['sizeBytes']} bytes); the pin is "
+                            f"{expected[name]['sha256']} ({expected[name]['sizeBytes']} bytes)")
+    return problems
+
+
+def temporal_copy_statements(csv_dir: Path) -> str:
+    text = TEMPORAL_COPY.read_text()
+    replaced = text.replace(TEMPORAL_CSV_PREFIX, str(csv_dir.resolve()))
+    for path in re.findall(r"FROM '([^']+)'", replaced):
+        if not Path(path).is_file():
+            raise Failure(f"the generator did not write {path}, which copy.cypher loads")
+    return replaced
+
+
+def build_temporal(scale: str) -> None:
+    manifest = read_manifest()
+    entry = temporal_scale(manifest, scale)
+    root = DATASETS / f"temporal-{scale}"
+    db = root / "db"
+    remove_database(db)
+    (root / "build-record.json").unlink(missing_ok=True)
+    csv_dir = root / "csv"
+    if csv_dir.exists():
+        shutil.rmtree(csv_dir)
+    print(f"generating temporal scale {scale} into {relative(csv_dir)}")
+    planted = temporal_generator.generate(scale, csv_dir, manifest["temporal"]["scales"])
+    if "csv" in entry:
+        problems = csv_pin_problems(scale, csv_dir, entry["csv"])
+        if problems:
+            raise Failure("; ".join(problems) + "; no database was built")
+    script = "\n".join([TEMPORAL_SCHEMA.read_text().rstrip("\n"),
+                        temporal_copy_statements(csv_dir).rstrip("\n"),
+                        "CHECKPOINT;", ":quit"]) + "\n"
+    run_shell(lbug_cli(), db, script, entry["shellTimeoutSeconds"])
+    write_build_record(db, {"dataset": f"temporal-{scale}", "scale": scale,
+                            "seed": entry["seed"], "planted": planted["planted"],
+                            "transferRows": planted["transferRows"],
+                            "csv": entry.get("csv") or csv_pins(csv_dir)})
+
+
+def temporal_files() -> list[Path]:
+    """Every committed input of the temporal workload that the manifest pins by SHA-256."""
+    return sorted([TEMPORAL / "generate.py", TEMPORAL_SCHEMA, TEMPORAL_COPY, LDBC_REGRESSION,
+                   *TEMPORAL_WORKLOAD.glob("*.cypher"),
+                   *TEMPORAL_WORKLOAD.glob("*.queries.json")])
+
+
+def pin_temporal() -> None:
+    """Regenerates the pinned scales and rewrites CSV pins, planted counts and file checksums."""
+    manifest = read_manifest()
+    temporal = manifest["temporal"]
+    for scale in TEMPORAL_SCALES:
+        entry = temporal_scale(manifest, scale)
+        entry["planted"] = temporal_generator.planted_counts(entry["accounts"])
+        if scale in TEMPORAL_PINNED_SCALES:
+            with tempfile.TemporaryDirectory(prefix=f"temporal-{scale}-") as scratch:
+                print(f"generating temporal scale {scale}")
+                temporal_generator.generate(scale, Path(scratch), temporal["scales"])
+                entry["csv"] = csv_pins(Path(scratch))
+    temporal["files"] = [{"path": relative(path), "sha256": sha256(path)}
+                         for path in temporal_files()]
+    write_manifest(manifest)
+    print(f"wrote the temporal pins to {relative(MANIFEST)}")
+
+
+# ---------------------------------------------------------------------------------------------
 # --check-offline
 
 
@@ -750,6 +867,353 @@ def hf_problems(entry: dict) -> list[str]:
     return problems
 
 
+def temporal_scale_problems(temporal: dict) -> list[str]:
+    problems = []
+    scales = temporal.get("scales", {})
+    if list(scales) != TEMPORAL_SCALES:
+        problems.append(f"temporal scales are {list(scales)}, not {TEMPORAL_SCALES}")
+    for scale, entry in scales.items():
+        label = f"temporal {scale}"
+        for key in TEMPORAL_PARAMETERS:
+            if not isinstance(entry.get(key), int) or entry[key] < 1:
+                problems.append(f"{label}: {key} is not a positive integer")
+        if isinstance(entry.get("accounts"), int) and \
+                entry.get("planted") != temporal_generator.planted_counts(entry["accounts"]):
+            problems.append(f"{label}: planted counts differ from the generator's; run "
+                            f"`datasets.py pin-temporal`")
+        if scale in TEMPORAL_PINNED_SCALES:
+            if not entry.get("csv"):
+                problems.append(f"{label}: no CSV pins")
+            for pin in entry.get("csv", []):
+                problems += pin_problems(f"{label} {pin.get('file')}", pin,
+                                         {"file": "text", "sha256": "sha256", "sizeBytes": "size"})
+        elif "csv" in entry:
+            problems.append(f"{label}: only {' and '.join(TEMPORAL_PINNED_SCALES)} pin CSV files")
+    return problems
+
+
+def temporal_file_problems(temporal: dict) -> list[str]:
+    problems = []
+    pinned = {pin["path"]: pin["sha256"] for pin in temporal.get("files", [])}
+    expected = {relative(path): path for path in temporal_files()}
+    for path in sorted(pinned.keys() - expected.keys()):
+        problems.append(f"temporal file pin {path} names no committed workload file")
+    for rel, path in expected.items():
+        if rel not in pinned:
+            problems.append(f"{rel} is not pinned in the temporal files; run "
+                            f"`datasets.py pin-temporal`")
+        elif sha256(path) != pinned[rel]:
+            problems.append(f"{rel}: SHA-256 {sha256(path)} differs from the manifest's "
+                            f"{pinned[rel]}")
+    return problems
+
+
+def temporal_tiny_problems(temporal: dict) -> list[str]:
+    """`tiny` regenerated into a temporary directory and compared with its pins."""
+    entry = temporal["scales"].get("tiny", {})
+    with tempfile.TemporaryDirectory(prefix="temporal-tiny-") as scratch_name:
+        scratch = Path(scratch_name)
+        planted = temporal_generator.generate("tiny", scratch, temporal["scales"])
+        problems = csv_pin_problems("tiny", scratch, entry.get("csv", []))
+        if planted["planted"] != entry.get("planted"):
+            problems.append("temporal tiny: planted.json differs from the manifest's counts")
+        problems += temporal_self_test_problems(temporal, scratch, csv_pins(scratch))
+    return problems
+
+
+def temporal_self_test_problems(temporal: dict, generated: Path, pins: list[dict]) -> list[str]:
+    """The refusal paths: a changed CSV file in `generated`, whose files `pins` describe, and an
+    unknown scale."""
+    problems = []
+    if pins:
+        changed = generated / pins[0]["file"]
+        changed.write_bytes(changed.read_bytes() + b"0\n")
+        found = csv_pin_problems("tiny", generated, pins)
+        if len(found) != 1 or pins[0]["file"] not in found[0] or pins[0]["sha256"] not in found[0] \
+                or sha256(changed) not in found[0]:
+            problems.append(f"self-test: a changed {pins[0]['file']} gives {found}")
+    with tempfile.TemporaryDirectory(prefix="temporal-unknown-") as scratch_name:
+        target = Path(scratch_name) / "out"
+        try:
+            temporal_generator.generate("unknown", target, temporal["scales"])
+            problems.append("self-test: the generator accepted the scale 'unknown'")
+        except temporal_generator.UnknownScale as refused:
+            if "'unknown'" not in str(refused) or "tiny, small, medium, large" not in str(refused):
+                problems.append(f"self-test: the unknown scale refusal says {refused}")
+        if target.exists():
+            problems.append("self-test: the generator wrote files for an unknown scale")
+    return problems
+
+
+def temporal_query_problems(temporal: dict) -> list[str]:
+    """Query metadata (D3/D4): classes, controls, the class C grid, literal-only text, and the
+    query files that list the workload."""
+    problems = []
+    queries = temporal.get("queries", [])
+    by_name = {query["name"]: query for query in queries}
+    if len(by_name) != len(queries):
+        problems.append("temporal query names repeat")
+    planted_keys = {key for key, value in
+                    temporal["scales"]["tiny"].get("planted", {}).items() if isinstance(value, int)}
+    controlled = []
+    grid = set()
+    for query in queries:
+        name = query["name"]
+        path = TEMPORAL_WORKLOAD / f"{name}.cypher"
+        if query.get("path") != relative(path) or not path.is_file():
+            problems.append(f"temporal query {name}: path should name the existing "
+                            f"{relative(path)}")
+        elif re.search(r"\$\w", path.read_text()):
+            problems.append(f"temporal query {name} uses a parameter; the workload uses literals")
+        kind = query.get("class")
+        if kind == "control":
+            if query.get("control") is not None:
+                problems.append(f"temporal control {name} names a control")
+            if query.get("planted") is not None or "grid" in query:
+                problems.append(f"temporal control {name} has a planted pattern or grid cell")
+            continue
+        if kind not in ("A", "B", "C"):
+            problems.append(f"temporal query {name}: class {kind!r} is not A, B, C or control")
+            continue
+        control = query.get("control")
+        controlled.append(control)
+        if control not in by_name:
+            problems.append(f"temporal query {name} names the control {control!r}, which is not "
+                            f"in the workload")
+        elif by_name[control].get("class") != "control":
+            problems.append(f"temporal query {name} names {control} as its control, which is "
+                            f"not a control")
+        elif by_name[control].get("orderFixed") != query.get("orderFixed"):
+            problems.append(f"temporal query {name} and its control differ in orderFixed")
+        if not isinstance(query.get("orderFixed"), bool):
+            problems.append(f"temporal query {name}: orderFixed is not true or false")
+        planted = query.get("planted")
+        if planted is not None and (planted.get("pattern") not in planted_keys or
+                                    planted.get("measure") not in ("rows", "firstValue")):
+            problems.append(f"temporal query {name}: the planted pattern {planted} is not a "
+                            f"planted count measured by rows or firstValue")
+        if kind == "C":
+            cell = query.get("grid", {})
+            grid.add((cell.get("bound"), cell.get("form")))
+        elif "grid" in query:
+            problems.append(f"temporal query {name}: only class C queries have a grid cell")
+    expected_grid = {(bound, form) for bound in (2, 3, 4)
+                     for form in ("existence", "counting", "endpoint")}
+    if grid != expected_grid or sum(query.get("class") == "C" for query in queries) != 9:
+        problems.append(f"the class C grid is {sorted(grid, key=str)}; it needs one query for "
+                        f"each bound 2, 3, 4 and form existence, counting, endpoint")
+    controls = [query["name"] for query in queries if query.get("class") == "control"]
+    if sorted(controls) != sorted(controlled):
+        problems.append("every temporal control must belong to exactly one query")
+    for path in sorted(TEMPORAL_WORKLOAD.glob("*.cypher")):
+        if path.stem not in by_name:
+            problems.append(f"{relative(path)} is not a temporal workload query")
+    names = [query["name"] for query in queries]
+    listed = {"temporal.queries.json": names}
+    for letter in "abc":
+        listed[f"temporal-{letter}.queries.json"] = [name for name in names
+                                                     if name.startswith(letter)]
+    for file_name, expected in listed.items():
+        problems += query_file_problems(TEMPORAL_WORKLOAD / file_name, expected)
+    problems += query_file_problems(LDBC_REGRESSION, [f"q{number:02d}"
+                                                      for number in range(1, QUERY_COUNT + 1)])
+    return problems
+
+
+def query_file_problems(path: Path, expected: list[str]) -> list[str]:
+    """`path` read with the benchmark runners' query-file rules, listing `expected` by path."""
+    try:
+        entries = native_runner.read_queries(path)
+    except native_runner.Invalid as invalid:
+        return [f"{relative(path)}: {invalid}"]
+    problems = []
+    if [entry["name"] for entry in entries] != expected:
+        problems.append(f"{relative(path)} lists {[e['name'] for e in entries]}, not {expected}")
+    listed = json.loads(path.read_text())["queries"]
+    if any("path" not in entry or "parameters" in entry for entry in listed):
+        problems.append(f"{relative(path)}: every entry names a path and has no parameters")
+    return problems
+
+
+def temporal_query_text(name: str) -> str:
+    """The exact text both runners send: the file read as UTF-8 and stripped."""
+    return (TEMPORAL_WORKLOAD / f"{name}.cypher").read_text(encoding="utf-8").strip()
+
+
+def temporal_results_problems(temporal: dict) -> list[str]:
+    problems = []
+    results = temporal.get("results") or {"entries": {}}
+    if results.get("entries") and (
+            results.get("oracle", {}).get("assetSha256") != ORACLE_ASSET["assetSha256"] or
+            results["oracle"].get("reportedVersion") != ORACLE_ASSET["reportedVersion"]):
+        problems.append("the temporal results were captured with a different liblbug")
+    if results.get("entries") and results.get("scale") != "small":
+        problems.append("the temporal results must be captured at scale small")
+    entries = results["entries"]
+    names = [query["name"] for query in temporal.get("queries", [])]
+    for name in sorted(entries.keys() - set(names)):
+        problems.append(f"the temporal capture {name} names no workload query")
+    planted = temporal["scales"]["small"].get("planted", {})
+    for query in temporal.get("queries", []):
+        name = query["name"]
+        entry = entries.get(name)
+        if entry is None:
+            problems.append(f"temporal query {name} has no native capture; run "
+                            f"`make temporal-capture DB=<the small temporal database>`")
+            continue
+        problems += [f"temporal capture {name}: {problem}"
+                     for problem in capture_problems(query, entry, planted)]
+        text_sha256 = hashlib.sha256(temporal_query_text(name).encode()).hexdigest()
+        if entry.get("querySha256") != text_sha256:
+            problems.append(f"temporal capture {name} was taken from another query text; run "
+                            f"`make temporal-capture DB=<the small temporal database>`")
+    return problems
+
+
+def capture_problems(query: dict, entry: dict, planted: dict) -> list[str]:
+    """Why one capture is not acceptable: shape, floating-point columns, thread agreement, and
+    planted-pattern coverage."""
+    problems = []
+    if not isinstance(entry.get("rows"), int) or entry["rows"] < 0:
+        problems.append("rows is not a row count")
+    for key in ("checksum", "unorderedChecksum"):
+        if not re.fullmatch(r"[0-9a-f]{16}", str(entry.get(key))):
+            problems.append(f"{key} is not 16 hex digits")
+    types = entry.get("columnTypes") or []
+    for index, (column, type_name) in enumerate(zip(entry.get("columnNames") or [], types)):
+        if type_name in ("DOUBLE", "FLOAT"):
+            problems.append(f"column {index + 1} '{column}' is {type_name}; the workload returns "
+                            f"exact values only")
+    if entry.get("threads") != [1, 4]:
+        problems.append("it was not captured with 1 and 4 threads")
+    if entry.get("orderFixed") != query.get("orderFixed"):
+        problems.append("orderFixed differs from the query's")
+    pattern = query.get("planted")
+    if pattern is not None:
+        matches = entry.get("plantedMatches")
+        if not isinstance(matches, int) or matches < planted.get(pattern["pattern"], 0):
+            problems.append(f"it matches {matches} {pattern['pattern']}, fewer than the "
+                            f"{planted.get(pattern['pattern'])} planted")
+    return problems
+
+
+def provenance_problems() -> list[str]:
+    """One verdict per hypothesis, each in its `## H<n>` section with a cited fact (D9)."""
+    if not PROVENANCE.is_file():
+        return [f"{relative(PROVENANCE)} is missing; it records the H1-H3 verdicts"]
+    text = PROVENANCE.read_text()
+    problems = []
+    for number in (1, 2, 3):
+        verdicts = re.findall(rf"^Verdict H{number}: (confirmed|rejected)$", text, re.MULTILINE)
+        if len(verdicts) != 1:
+            problems.append(f"{relative(PROVENANCE)}: H{number} has {len(verdicts)} verdict "
+                            f"lines, not one")
+            continue
+        section = re.search(rf"^## H{number}\b.*?(?=^## |\Z)", text, re.MULTILINE | re.DOTALL)
+        if section is None or f"Verdict H{number}:" not in section[0]:
+            problems.append(f"{relative(PROVENANCE)}: the H{number} verdict is not in its "
+                            f"'## H{number}' section")
+        elif not CITATION.search(section[0]) and not EXPLAIN_BLOCK.search(section[0]):
+            problems.append(f"{relative(PROVENANCE)}: the H{number} verdict cites no source "
+                            f"location or EXPLAIN capture")
+    return problems
+
+
+def temporal_provenance_self_test() -> list[str]:
+    """A provenance file without the H2 verdict fails naming H2."""
+    global PROVENANCE
+    saved = PROVENANCE
+    with tempfile.TemporaryDirectory(prefix="provenance-self-test-") as scratch_name:
+        PROVENANCE = Path(scratch_name) / "facts.md"
+        PROVENANCE.write_text("## H1\nVerdict H1: confirmed\n`src/a.cpp:1-2`\n"
+                              "## H2\n`src/b.cpp:3`\n## H3\nVerdict H3: rejected\n`src/c.cpp:4`\n")
+        try:
+            found = provenance_problems()
+        finally:
+            PROVENANCE = saved
+    if len(found) != 1 or "H2" not in found[0]:
+        return [f"self-test: a provenance file without the H2 verdict gives {found}"]
+    return []
+
+
+def capture_temporal(db: Path, scale: str) -> None:
+    """Captures every workload query with 1 and 4 native threads through the native runner's
+    worker, one cold execution each; writes the results only for scale small."""
+    if not db.is_file():
+        raise Failure(f"no database file at {db}")
+    if pending_artifacts(db):
+        raise Failure("pending files next to the database: " +
+                      ", ".join(map(str, pending_artifacts(db))))
+    manifest = read_manifest()
+    temporal = manifest["temporal"]
+    planted = temporal_scale(manifest, scale)["planted"]
+    try:
+        library = native_runner.pinned_library()
+        version = native_runner.probe_version(library)
+    except native_runner.Invalid as invalid:
+        raise Failure(str(invalid)) from None
+    before = sha256(db)
+    options = {"db": db.resolve(), "bufferPool": 0, "warmupMin": 0, "warmupMax": 0, "window": 1,
+               "spread": 0.0, "runs": 0, "measureMax": 1, "forkTimeout": CAPTURE_TIMEOUT_SECONDS
+               * 1_000_000_000, "cpus": None}
+    entries = {}
+    failures = []
+    with tempfile.TemporaryDirectory(prefix="temporal-capture-") as workers_name:
+        workers = Path(workers_name)
+        for index, query in enumerate(temporal["queries"]):
+            name = query["name"]
+            text = temporal_query_text(name)
+            outcomes = []
+            for threads in (1, 4):
+                outcome = native_runner.run_fork({**options, "threads": threads}, library,
+                                                 workers, index, {"name": name, "cypher": text},
+                                                 threads)
+                if outcome["status"] != "ok":
+                    raise Failure(f"temporal query {name} with {threads} threads: "
+                                  f"{outcome['status']}: {outcome.get('message')}")
+                outcomes.append(outcome)
+            one, four = outcomes
+            if (one["rows"], one["unorderedChecksum"]) != (four["rows"], four["unorderedChecksum"]):
+                failures.append(f"temporal query {name}: 1 thread returned {one['rows']} rows "
+                                f"({one['unorderedChecksum']}), 4 threads {four['rows']} rows "
+                                f"({four['unorderedChecksum']})")
+            if query["orderFixed"] and one["checksum"] != four["checksum"]:
+                failures.append(f"temporal query {name} fixes its order, but 1 and 4 threads "
+                                f"return different orders")
+            entry = {"querySha256": hashlib.sha256(text.encode()).hexdigest(),
+                     "rows": one["rows"], "columnNames": one["columnNames"],
+                     "columnTypes": one["columnTypes"], "checksum": one["checksum"],
+                     "unorderedChecksum": one["unorderedChecksum"], "threads": [1, 4],
+                     "orderFixed": query["orderFixed"]}
+            pattern = query.get("planted")
+            if pattern is not None:
+                entry["plantedMatches"] = one["rows"] if pattern["measure"] == "rows" else \
+                    one["firstValue"]
+            failures += [f"temporal query {name}: {problem}"
+                         for problem in capture_problems(query, entry, planted)]
+            print(f"{name}: {one['rows']} rows, {one['columnTypes']}, "
+                  f"{one['unorderedChecksum']}", flush=True)
+            entries[name] = entry
+    if sha256(db) != before or pending_artifacts(db):
+        raise Failure(f"the read-only capture changed {db}")
+    if failures:
+        raise Failure("; ".join(failures))
+    if scale != "small":
+        print(f"every query passed at scale {scale}; only scale small records results")
+        return
+    temporal["results"] = {
+        "scale": "small",
+        "oracle": {"asset": ORACLE_ASSET["asset"], "assetSha256": ORACLE_ASSET["assetSha256"],
+                   "reportedVersion": version,
+                   "entryPoint": "native_runner.py worker: lbug_connection_prepare and "
+                                 "lbug_connection_execute on the read-only database, the "
+                                 "change 102 checksum over typed C API values"},
+        "entries": entries,
+    }
+    write_manifest(manifest)
+    print(f"wrote {relative(MANIFEST)} ({len(entries)} temporal captures)")
+
+
 def check_offline() -> int:
     manifest = read_manifest()
     problems = []
@@ -798,12 +1262,24 @@ def check_offline() -> int:
     if MANIFEST.stat().st_size > MANIFEST_LIMIT_BYTES:
         problems.append(f"the manifest exceeds {MANIFEST_LIMIT_BYTES} bytes")
     problems += self_test_problems()
+    temporal = manifest.get("temporal")
+    if temporal is None:
+        problems.append("the manifest has no temporal section")
+    else:
+        problems += temporal_scale_problems(temporal)
+        problems += temporal_file_problems(temporal)
+        problems += temporal_tiny_problems(temporal)
+        problems += temporal_query_problems(temporal)
+        problems += temporal_results_problems(temporal)
+    problems += provenance_problems()
+    problems += temporal_provenance_self_test()
+    problems += native_runner.self_test_problems()
     for problem in problems:
         print(f"FAIL {problem}")
     if problems:
         return 1
     print(f"dataset manifest OK ({len(results['entries'])} SF0.1 entries, "
-          f"{len(manifest['huggingFace'])} Hugging Face pins, offline)")
+          f"{len(manifest['huggingFace'])} Hugging Face pins, temporal tiny regenerated, offline)")
     return 0
 
 
@@ -821,6 +1297,13 @@ def main() -> int:
     capture_command.add_argument("--db", required=True, type=Path)
     hf = commands.add_parser("hf", help="fetch a pinned Hugging Face dataset")
     hf.add_argument("name")
+    temporal = commands.add_parser("temporal", help="build a temporal transaction-graph database")
+    temporal.add_argument("--scale", required=True)
+    commands.add_parser("pin-temporal", help="rewrite the temporal CSV, planted and file pins")
+    capture_temporal_command = commands.add_parser(
+        "capture-temporal", help="record native results of the temporal workload")
+    capture_temporal_command.add_argument("--db", required=True, type=Path)
+    capture_temporal_command.add_argument("--scale", default="small")
     arguments = parser.parse_args()
     if arguments.check_offline == (arguments.command is not None):
         parser.error("give either --check-offline or one command")
@@ -831,6 +1314,12 @@ def main() -> int:
             build_ldbc(arguments.scale)
         elif arguments.command == "capture":
             capture(arguments.db)
+        elif arguments.command == "temporal":
+            build_temporal(arguments.scale)
+        elif arguments.command == "pin-temporal":
+            pin_temporal()
+        elif arguments.command == "capture-temporal":
+            capture_temporal(arguments.db, arguments.scale)
         else:
             fetch_hf(arguments.name)
     except Failure as failure:

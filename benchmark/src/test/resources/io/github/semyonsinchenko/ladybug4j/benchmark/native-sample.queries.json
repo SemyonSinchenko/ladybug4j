@@ -1,0 +1,7 @@
+{
+  "schema": "ladybug4j.benchmark-queries/1",
+  "queries": [
+    {"name": "person-count", "cypher": "MATCH (p:Person) RETURN count(*)"},
+    {"name": "person-rows", "cypher": "MATCH (p:Person) RETURN p.id, p.firstName, p.birthday, p.creationDate ORDER BY p.id"}
+  ]
+}

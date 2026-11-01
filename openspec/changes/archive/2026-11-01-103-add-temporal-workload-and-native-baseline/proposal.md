@@ -85,13 +85,8 @@ most of the queries as `unsupported`.
   It runs only on demand through a `make` target, never in `check`, and has explicit
   timeouts. Native results captured from the exact query text become the expected
   values of a small compatibility set for these queries.
-- **Baseline report** in `design.md`, single-threaded and multi-threaded, on the small
-  scale and on one larger local scale:
-  - for every query: native time, rows, and its scaling as the scale grows;
-  - for class C: time against path-length bound, to show whether native cost follows
-    the enumerated paths (H3) or the valid paths;
-  - the same LDBC SF0.1 regression queries timed natively, for the LDBC half of the
-    thesis.
+- **Baseline report:** moved to change 104, which measures it on a dedicated AWS instance
+  (see `design.md` D10). This change ships everything that run needs.
 
 ## Non-goals
 

@@ -52,6 +52,55 @@ class Value(ctypes.Structure):
     _fields_ = [("value", ctypes.c_void_p), ("owned_by_cpp", ctypes.c_bool)]
 
 
+class InternalId(ctypes.Structure):
+    _fields_ = [("table_id", ctypes.c_uint64), ("offset", ctypes.c_uint64)]
+
+
+class Date(ctypes.Structure):
+    _fields_ = [("days", ctypes.c_int32)]
+
+
+class Timestamp(ctypes.Structure):
+    # Microseconds since the epoch.
+    _fields_ = [("value", ctypes.c_int64)]
+
+
+class Interval(ctypes.Structure):
+    _fields_ = [("months", ctypes.c_int32), ("days", ctypes.c_int32), ("micros", ctypes.c_int64)]
+
+
+class Int128(ctypes.Structure):
+    _fields_ = [("low", ctypes.c_uint64), ("high", ctypes.c_int64)]
+
+
+class ArrowSchema(ctypes.Structure):
+    pass
+
+
+# The Arrow C Data Interface schema struct, as lbug.h declares it.
+ArrowSchema._fields_ = [
+    ("format", ctypes.c_char_p),
+    ("name", ctypes.c_char_p),
+    ("metadata", ctypes.c_char_p),
+    ("flags", ctypes.c_int64),
+    ("n_children", ctypes.c_int64),
+    ("children", ctypes.POINTER(ctypes.POINTER(ArrowSchema))),
+    ("dictionary", ctypes.POINTER(ArrowSchema)),
+    ("release", ctypes.CFUNCTYPE(None, ctypes.POINTER(ArrowSchema))),
+    ("private_data", ctypes.c_void_p),
+]
+
+# lbug_data_type_id values at v0.22.1, by the name Ladybug4j's LogicalTypeId uses.
+DATA_TYPE_NAMES = {
+    0: "ANY", 10: "NODE", 11: "REL", 12: "RECURSIVE_REL", 13: "SERIAL", 22: "BOOL", 23: "INT64",
+    24: "INT32", 25: "INT16", 26: "INT8", 27: "UINT64", 28: "UINT32", 29: "UINT16", 30: "UINT8",
+    31: "INT128", 32: "DOUBLE", 33: "FLOAT", 34: "DATE", 35: "TIMESTAMP", 36: "TIMESTAMP_SEC",
+    37: "TIMESTAMP_MS", 38: "TIMESTAMP_NS", 39: "TIMESTAMP_TZ", 40: "INTERVAL", 41: "DECIMAL",
+    42: "INTERNAL_ID", 50: "STRING", 51: "BLOB", 52: "LIST", 53: "ARRAY", 54: "STRUCT", 55: "MAP",
+    56: "UNION", 58: "POINTER", 59: "UUID",
+}
+
+
 def load(library_path: str):
     """Load the library and declare the return types of the calls the workers make."""
     lib = ctypes.CDLL(library_path)
@@ -66,7 +115,43 @@ def load(library_path: str):
     lib.lbug_query_result_has_next.restype = ctypes.c_bool
     lib.lbug_value_is_null.restype = ctypes.c_bool
     lib.lbug_value_to_string.restype = ctypes.c_void_p
+    lib.lbug_query_result_get_num_tuples.restype = ctypes.c_uint64
     return lib
+
+
+def column_types(lib, result: QueryResult) -> list[str]:
+    """The logical type name of each result column."""
+    names = []
+    for index in range(lib.lbug_query_result_get_num_columns(ctypes.byref(result))):
+        data_type = LogicalType()
+        lib.lbug_query_result_get_column_data_type(ctypes.byref(result), ctypes.c_uint64(index),
+                                                   ctypes.byref(data_type))
+        code = lib.lbug_data_type_get_id(ctypes.byref(data_type))
+        lib.lbug_data_type_destroy(ctypes.byref(data_type))
+        names.append(DATA_TYPE_NAMES.get(code, f"UNKNOWN({code})"))
+    return names
+
+
+def column_names(lib, result: QueryResult) -> list[str]:
+    names = []
+    for index in range(lib.lbug_query_result_get_num_columns(ctypes.byref(result))):
+        pointer = ctypes.c_void_p()
+        lib.lbug_query_result_get_column_name(ctypes.byref(result), ctypes.c_uint64(index),
+                                              ctypes.byref(pointer))
+        names.append(string_result(lib, pointer.value))
+    return names
+
+
+def arrow_formats(lib, result: QueryResult) -> list[str]:
+    """The Arrow format string of each result column, such as `d:18,2` for DECIMAL(18,2)."""
+    schema = ArrowSchema()
+    if lib.lbug_query_result_get_arrow_schema(ctypes.byref(result), ctypes.byref(schema)) != 0:
+        raise SystemExit("lbug_query_result_get_arrow_schema failed")
+    try:
+        return [schema.children[i].contents.format.decode() for i in range(schema.n_children)]
+    finally:
+        if schema.release:
+            schema.release(ctypes.byref(schema))
 
 
 def version(lib) -> str:

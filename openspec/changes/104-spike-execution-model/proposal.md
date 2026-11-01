@@ -13,88 +13,83 @@ The execution model is not decided, and every later change depends on the decisi
 The type, function and operator tranches (changes 108–151) write the kernels. If the
 kernel form does not suit the backend, each kernel is written twice, or rewritten later.
 
-The current evidence is too thin to decide:
-- Stage 21 measured one 2048-row batch: 1.26× for a `CONTAINS` filter and 5.7× for a
-  date filter. Part of the 5.7× is interpreter overhead, not anything inherent to code
-  generation: the scalar path allocated 192 B per batch and does not reuse intermediate
-  selections.
-- Stage 15 measured Vector API string kernels losing to scalar code by up to 220 %.
+The current evidence is too thin to decide. Stage 21 measured one batch (1.26× for
+`CONTAINS`, 5.7× for a date filter, partly interpreter overhead); stage 15 measured Vector
+API string kernels losing to scalar code by up to 220 %. There is no cold-path number, and
+short queries in an embedded database live in the window before C2 compiles generated code.
 
-There is no cold-path number. Janino emits bytecode quickly, but that bytecode then
-starts in the JVM bytecode interpreter. Vector API code that C2 has not yet compiled
-allocates and runs far slower than scalar code. Short queries in an embedded database
-live in exactly that window.
+Change 103 also left its native baseline unmeasured: on the maintainer's laptop the
+performance cores were capped near 1.3 GHz of 4.6 GHz under load, so laptop timings are
+not facts. This change therefore takes every number on one dedicated AWS instance, in one
+scripted session, and records only numbers whose noise was measured in the same session.
 
 ## What Changes
 
-A standalone JMH spike in the `spike` subproject. It depends on no engine module, so its
-variants can be written freely and nothing in it becomes production code. It runs over
-Arrow-layout off-heap buffers (`MemorySegment`, validity bitmaps, selection forms ALL,
-INDEXED and BITMASK, batch size 2048).
-
-- **Variants:**
-  1. **Tuned vectorized interpreter:** one kernel per operator per batch, intermediate
-     vectors reused, selections refined in place, no per-batch allocation. This is the
-     honest baseline. It is not today's interpreter.
-  2. **Fused generated loop:** Janino, plain Java, one loop per region, intermediates in
-     locals.
-  3. As 2, with Vector API blocks for fixed-width comparisons and arithmetic.
-  4. As 2, with the bytecode emitted by the JDK ClassFile API (JEP 484) and defined as a
-     hidden class, to compare compile cost and class-unloading behavior with Janino.
-  5. Variants 1 and 2 under `-XX:-UseSuperWord`, to separate C2 auto-vectorization from
-     fusion.
-  6. Where a query shape matches change 103, native Ladybug's time for the same
-     expression over the same data, taken from the change 103 runner.
-- **Expression grid** (facts the engine can observe at run time):
-  - depth 1–16 over `INT64`, `DOUBLE`, scaled decimal in `INT64` and `INT128`
-    (`DECIMAL(18,2)`, `DECIMAL(38,10)`), and timestamp/interval arithmetic;
-  - conjunctions with 1–6 terms and `CASE` with 2–5 branches;
-  - selectivity 0.1 %–100 %, null fraction 0 / 10 / 50 %;
-  - working set inside L1/L2, and in main memory.
-  - Shapes come from the change 103 query classes A and B, not only synthetic trees.
-- **Memory-bound shapes:**
-  - a predicate evaluated per edge on a CSR-like gather (offset array, then edge
-    property column);
-  - a hash-probe-then-predicate shape;
-  - these test whether fusion still helps when latency dominates.
-- **Error-order protocol cost:** in a fused loop, record the first error per
-  subexpression without throwing. Compare that against column-at-a-time evaluation for
-  arithmetic that can fail (overflow, division by zero), with errors rare and with
-  errors frequent.
-- **Cold path:**
-  - source generation and compile time per variant (Janino and ClassFile);
-  - time and batch count until the generated class's hot method is C2-compiled
-    (JFR `jdk.Compilation`), and the time per batch before that;
-  - the number of batches after which a compiled region repays its compile cost,
-    against the tuned interpreter;
-  - the same for the Vector API variant before and after C2.
-- **Kernel definition form:** check that a per-value static method on primitives,
-  called from a monomorphic loop, is inlined by C2 in both the interpreter and the
-  generated variants with no measurable loss. The check covers checked arithmetic,
-  decimal scaling and timestamp arithmetic, and reads the inlining output
-  (`-XX:+PrintInlining` in a diagnostic run). Change 105 builds on this form.
-- **Protocol:** single-threaded, pinned to one performance core, variants interleaved
-  per fork, smoke preset first. The full grid is a bounded local run of at most a few
-  hours, stated with its exact scope. Correctness gates timing: every variant is checked
-  against a row reference before it is measured.
-- **Decision record** in `design.md`:
-  - the crossover map (where fused code beats the tuned interpreter, by how much, and
-    where it does not);
-  - the bytecode backend for change 105 (Janino or ClassFile);
-  - the Vector API policy, i.e. where explicit SIMD may appear at all;
-  - the tiering policy for change 107 (compile threshold, async compilation, morsel
-    switching);
-  - the kernel definition form.
-- **Kill criteria**, fixed in `design.md` before the run: thresholds below which the
-  generated backend's scope shrinks. For example, if fused code beats the tuned
-  interpreter by less than 1.3× at depth ≥ 4 with in-cache data, codegen is limited to
-  aggregation and scan-predicate kernels and changes 105 and 107 are re-scoped. The
-  maintainer accepts the outcome before change 105 starts.
+- **Spike (local code, no local timings):** a standalone JMH spike in the `spike`
+  subproject. It depends on no engine module, so its variants can be written freely and
+  nothing in it becomes production code. It runs over Arrow-layout off-heap buffers
+  (`MemorySegment`, validity bitmaps, selection forms ALL, INDEXED and BITMASK, batch size
+  2048).
+  - **Variants:**
+    1. **Tuned vectorized interpreter:** one kernel per operator per batch, intermediate
+       vectors reused, selections refined in place, no per-batch allocation. The honest
+       baseline, not today's interpreter.
+    2. **Fused generated loop:** Janino, plain Java, one loop per region, intermediates in
+       locals.
+    3. As 2, with Vector API blocks for fixed-width comparisons and arithmetic.
+    4. As 2, with the bytecode emitted by the JDK ClassFile API (JEP 484) and defined as a
+       hidden class, to compare compile cost and class unloading with Janino.
+    5. Variants 1 and 2 under `-XX:-UseSuperWord`, to separate C2 auto-vectorization from
+       fusion.
+  - **Expression grid:** depth 1–16 over `INT64`, `DOUBLE`, scaled decimal in `INT64` and
+    `INT128` (`DECIMAL(18,2)`, `DECIMAL(38,10)`), and timestamp/interval arithmetic;
+    conjunctions with 1–6 terms and `CASE` with 2–5 branches; selectivity 0.1 %–100 %;
+    null fraction 0 / 10 / 50 %; working set inside L1/L2 and in main memory. Shapes include
+    the change 103 class A and B predicates, not only synthetic trees.
+  - **Memory-bound shapes:** a predicate per edge on a CSR-like gather (offset array, then
+    edge property column) and a hash-probe-then-predicate shape.
+  - **Error-order protocol cost:** first error per subexpression recorded without throwing
+    in a fused loop, against column-at-a-time evaluation, with errors rare and frequent.
+  - **Cold path:** generation and compile time per backend; time and batch count until the
+    generated hot method is C2-compiled (JFR `jdk.Compilation`) and the time per batch
+    before that; the batch count after which a compiled region repays its compile cost
+    against the tuned interpreter; the same for the Vector API variant.
+  - **Kernel definition form:** a per-value static method on primitives, called from a
+    monomorphic loop, is inlined by C2 in the interpreter and generated variants with no
+    measurable loss, for checked arithmetic, decimal scaling and timestamp arithmetic
+    (`-XX:+PrintInlining` in a diagnostic run). Change 105 builds on this form.
+  - Correctness gates timing: every variant is checked against a row reference before it
+    is measured. Locally the spike runs only its tests and the `smoke` preset as a
+    compile-and-run check; no local number is recorded.
+- **Remote session kit:** committed, reproducible scripts that prepare a fresh Ubuntu
+  instance (pinned JDK, packages), build the project, build every dataset, and run the
+  session phases in order under `tmux`, each phase resumable and bounded by `timeout`. The
+  session records instance facts and a noise calibration at its start, middle and end.
+- **One AWS session** (instance and budget in `design.md`), measuring:
+  1. **Noise calibration:** a fixed JMH benchmark and one fixed native query, repeated; the
+     run-to-run spread decides which later numbers count as facts.
+  2. **Cross-machine determinism:** `tiny` and `small` regenerated and compared with their
+     pins; the change 103 captures re-taken at `small` and compared with the manifest.
+  3. **Native baseline of change 103:** `small` and `medium` with 1 and 4 native threads,
+     `large` for classes A and B; class C time against length bound next to its path
+     count; the 30 LDBC regression queries at SF0.1.
+  4. **The spike's full grid**, AVX-512 included, with the cold-path recordings.
+  5. **Ladybug4j through the change 102 runner:** the LDBC SF0.1 regression queries in
+     `interpreted`, `eager` and `tiered` mode with 1 and 4 workers, next to native; the
+     change 103 workload at `small`, which records the unsupported diagnostic of every query
+     Ladybug4j cannot run yet.
+  6. **Repeats** of a fixed subset late in the session, to show the numbers reproduce.
+- **Decision record** in `design.md`: the crossover map, the bytecode backend for change
+  105, the Vector API policy, the tiering policy for change 107, the kernel definition form,
+  each kill criterion evaluated, and the baseline report of change 103 (its D10).
+- **Kill criteria**, fixed in `design.md` and accepted by the maintainer before the session.
+  The maintainer accepts the outcome before change 105 starts.
 
 ## Non-goals
 
-Production code in any engine module; multi-threaded scaling; AVX-512 or ARM results,
-which the maintainer runs on AWS with the same spike.
+Production code in any engine module; scaling beyond 1 and 4 workers; ARM; the change 148
+parity gate (the LDBC numbers here are a snapshot, not the gate); committing raw result
+files.
 
 ## Capabilities
 
@@ -102,9 +97,12 @@ which the maintainer runs on AWS with the same spike.
 None.
 
 ### Modified Capabilities
-None. The outcome is recorded in `design.md`. Binding consequences arrive as spec deltas
-in changes 105 and 107.
+- `benchmark/perf-harness`: the remote measurement session and its noise rule.
+
+The execution-model outcome is recorded in `design.md`; its binding consequences arrive as
+spec deltas in changes 105 and 107.
 
 ## Impact
 
-`spike` (JMH sources only), `Makefile` (one smoke target).
+`spike` (JMH sources and tests only), `benchmark/harness/remote/` (session kit),
+`Makefile` (spike smoke target). No support-matrix entry changes status.
