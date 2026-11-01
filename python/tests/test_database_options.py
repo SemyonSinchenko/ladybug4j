@@ -28,12 +28,21 @@ def test_options_reach_the_engine(jvm):
         rows = profile(database, FILTERS)
         assert generated_batches(rows) == 0
         assert workers(rows) <= 2
-    with ladybug4j.Database(BENCHMARK_DB) as database:
+    with ladybug4j.Database(BENCHMARK_DB, codegen="eager") as database:
         assert generated_batches(profile(database, FILTERS)) > 0
     with ladybug4j.Database(BULK_DB, threads=2) as database:
         assert workers(profile(database, BULK_QUERY)) == 2
     with ladybug4j.Database(BULK_DB, threads=3) as database:
         assert workers(profile(database, BULK_QUERY)) == 3
+
+
+def test_default_codegen_mode_compiles_nothing(jvm):
+    with ladybug4j.Database(BENCHMARK_DB) as database:
+        report = ladybug4j.Connection(database).explain(FILTERS, codegen=True)
+        assert report.startswith("CODEGEN mode=interpreted ")
+        assert "cache NOT_COMPILED" in report
+        assert " cache MISS " not in report and " cache HIT " not in report
+        assert generated_batches(profile(database, FILTERS)) == 0
 
 
 @pytest.mark.parametrize("codegen", ["tiered", "verify", "eager"])

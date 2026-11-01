@@ -505,7 +505,7 @@
         "ownership": [
           "EXECUTION_GLOBAL"
         ],
-        "supportedScope": "lowers mapped regions, compiles eligible ones with Janino through a bounded single-flight cache, and falls back to scalar evaluators with a recorded reason"
+        "supportedScope": "lowers mapped regions, compiles eligible ones with Janino through a bounded single-flight cache, and falls back to scalar evaluators with a recorded reason; interpreted execution is the default mode, and eager, tiered, and verified compilation are opt-in"
       },
       {
         "area": "codegen",
@@ -531,7 +531,7 @@
         "status": "IMPLEMENTED",
         "diagnosticId": "LBJ-codegen-options",
         "ownership": [],
-        "supportedScope": "interpreted, eager, and tiered modes, cache capacity, source budget, compile timeout, dense threshold, verification, and test fault injection"
+        "supportedScope": "interpreted (default), eager, and tiered modes, cache capacity, source budget, compile timeout, dense threshold, verification, and test fault injection"
       },
       {
         "area": "codegen",

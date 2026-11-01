@@ -20,7 +20,7 @@ class Database:
 
     ``threads`` is the worker count of its queries, a positive int; by default the engine's,
     the number of available processors. ``codegen`` is when expression stages are compiled:
-    ``"interpreted"`` never, ``"eager"`` (the default) when a query is prepared, ``"tiered"``
+    ``"interpreted"`` (the default) never, ``"eager"`` when a query is prepared, ``"tiered"``
     after a few scalar executions, and ``"verify"`` eagerly with every compiled batch checked
     against the scalar evaluators. Invalid values raise ``LBJ-python-invalid-argument`` before
     anything starts or opens. The database's memory budget is the data budget of the process
@@ -53,7 +53,7 @@ class Database:
             os.path.abspath(self._path),
             _jvm.data_budget(),
             0 if threads is None else threads,
-            (codegen or "eager").upper(),
+            (codegen or "interpreted").upper(),
         )
         _jvm.register_database(self)
         # Closes the Java session if the database is dropped without close.

@@ -8,9 +8,11 @@ import static io.github.semyonsinchenko.ladybug4j.codegen.TestRegions.ref;
 import static io.github.semyonsinchenko.ladybug4j.codegen.TestRegions.region;
 import static io.github.semyonsinchenko.ladybug4j.codegen.TestRegions.source;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.semyonsinchenko.ladybug4j.common.compat.ser.Int128;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.expression.EvaluatorFamily;
 import io.github.semyonsinchenko.ladybug4j.expression.ExpressionDescription;
@@ -69,6 +71,47 @@ class StatementStagesTest {
     assertEquals("UNSUPPORTED_NODE", bindings.reports().get(1).status());
   }
 
+  /**
+   * Spec scenario “Operation outside the pinned set”. The binder accepts only operations inside the
+   * pinned coverage, so no query reaches this path; the region is built directly. An INT128 literal
+   * has a scalar layout but no generated-stage constant slot, so its node is unsupported.
+   */
+  @Test
+  void aRegionOutsideThePinnedCoverageRunsScalarInEagerMode() {
+    ExpressionStageRegion region =
+        region(
+            filter(
+                1,
+                call(
+                    "AND",
+                    call(
+                        "GREATER_THAN",
+                        ref(LogicalTypeId.INT64, 0, 0),
+                        literal(LogicalTypeId.INT64, 0L)),
+                    call("IS_NOT_NULL", literal(LogicalTypeId.INT128, new Int128(5, 0)))),
+                0));
+    StatementStages stages =
+        prepare(CodegenOptions.defaults().withMode(CodegenOptions.Mode.EAGER), region);
+    String report = stages.explain();
+    assertEquals("UNSUPPORTED_NODE", stages.regionStatus().get(1), report);
+    assertTrue(
+        report.contains(
+            "status UNSUPPORTED_NODE: n3 UNSUPPORTED (Int128[low=5, high=0]): placeholder"
+                + " expression family or literal type"),
+        report);
+    StageBindings bindings = stages.bindingsForExecution();
+    assertTrue(bindings.isEmpty());
+    RegionHarness.Run eager = RegionHarness.run(spec(region), bindings, 1);
+    assertEquals("UNSUPPORTED_NODE", eager.profile().codegenStatus(1));
+    assertEquals(0, eager.profile().get(QueryProfile.Metric.GENERATED_BATCHES, 1));
+    StageBindings interpreted =
+        prepare(CodegenOptions.defaults().withMode(CodegenOptions.Mode.INTERPRETED), region)
+            .bindingsForExecution();
+    RegionHarness.Run scalar = RegionHarness.run(spec(region), interpreted, 1);
+    assertFalse(scalar.snapshots().isEmpty());
+    assertEquals(scalar.snapshots(), eager.snapshots());
+  }
+
   @Test
   void aRegionEvaluatingNoExpressionStaysOnItsOperators() {
     ExpressionStageRegion region = region(projection(1));
@@ -82,7 +125,9 @@ class StatementStagesTest {
   void aCompileFailureIsRecordedInTheReportAndTheProfile() {
     StatementStages stages =
         prepare(
-            CodegenOptions.defaults().withFault(CodegenOptions.Fault.COMPILE_FAILURE),
+            CodegenOptions.defaults()
+                .withMode(CodegenOptions.Mode.EAGER)
+                .withFault(CodegenOptions.Fault.COMPILE_FAILURE),
             INT64_FILTER);
     String report = stages.explain();
     assertTrue(report.contains("status COMPILE_FAILED: injected compile failure"), report);

@@ -213,11 +213,15 @@ The package SHALL offer `Database(path, *, threads=None, codegen=None)` with `me
 - **THEN** it fails with the client-session parameter diagnostic `LBJ-main-client-parameters` and nothing is prepared, while `None` and an empty mapping run the query
 
 ### Requirement: Database engine options
-`Database` SHALL accept the keyword options `threads` and `codegen`. `threads` SHALL be a positive worker count, by default the engine default. `codegen` SHALL be one of `interpreted`, `eager`, `tiered`, and `verify`, by default `eager`, where `verify` is eager compilation with scalar verification. Invalid values SHALL fail with `LBJ-python-invalid-argument` before anything is opened.
+`Database` SHALL accept the keyword options `threads` and `codegen`. `threads` SHALL be a positive worker count, by default the engine default. `codegen` SHALL be one of `interpreted`, `eager`, `tiered`, and `verify`, by default `interpreted`, where `verify` is eager compilation with scalar verification. Invalid values SHALL fail with `LBJ-python-invalid-argument` before anything is opened.
 
 #### Scenario: Options reach the engine
 - **WHEN** a database is opened with `threads=2` and `codegen="interpreted"`
 - **THEN** its queries run with two workers and without compiled stages
+
+#### Scenario: Default codegen mode
+- **WHEN** a database is opened without the `codegen` option
+- **THEN** its queries run without compiled stages, as with `codegen="interpreted"`
 
 #### Scenario: Invalid codegen mode
 - **WHEN** a database is opened with `codegen="fast"`

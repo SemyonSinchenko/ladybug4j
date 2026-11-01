@@ -240,10 +240,12 @@ public final class PipelineFixture implements AutoCloseable {
   }
 
   /** The stage-21 code generation modes acceptance tests execute every plan in. */
-  private final CodegenBackend eager = new CodegenBackend(CodegenOptions.defaults());
+  private final CodegenBackend eager =
+      new CodegenBackend(CodegenOptions.defaults().withMode(CodegenOptions.Mode.EAGER));
 
   private final CodegenBackend verifying =
-      new CodegenBackend(CodegenOptions.defaults().withVerify(true));
+      new CodegenBackend(
+          CodegenOptions.defaults().withMode(CodegenOptions.Mode.EAGER).withVerify(true));
 
   /** The region statuses of every plan run in all modes, by plan explanation. */
   public final Map<String, Map<Integer, String>> codegenStatus = new LinkedHashMap<>();

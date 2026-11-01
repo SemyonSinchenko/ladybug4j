@@ -1,7 +1,9 @@
 package io.github.semyonsinchenko.ladybug4j.main.smoke;
 
+import io.github.semyonsinchenko.ladybug4j.codegen.CodegenOptions;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryPool;
 import io.github.semyonsinchenko.ladybug4j.main.Database;
+import io.github.semyonsinchenko.ladybug4j.main.DatabaseOptions;
 import io.github.semyonsinchenko.ladybug4j.main.client.ClientSession;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
@@ -20,9 +22,9 @@ import org.apache.arrow.vector.ipc.ArrowReader;
 /**
  * Smoke driver for the distributable jar, compiled against that jar alone and run on a class path
  * of the jar plus this class. Opens the committed {@code benchmark-small} fixture through {@link
- * ClientSession}, runs a filter query whose stage Janino compiles at prepare time under the default
- * eager code generation, checks the profile for a generated region, imports the rows through the
- * Arrow C stream, and checks that every export is released.
+ * ClientSession}, runs a filter query whose stage Janino compiles at prepare time under explicitly
+ * selected eager code generation, checks the profile for a generated region, imports the rows
+ * through the Arrow C stream, and checks that every export is released.
  *
  * <p>Arguments: the fixture database directory and the watchdog timeout in seconds. Exits 0 on
  * success, {@value #EXIT_MISMATCH} on any failure, and {@value #EXIT_WATCHDOG} when the watchdog
@@ -94,7 +96,11 @@ public final class FatJarSmoke {
 
   private static void run(Path fixture) throws Exception {
     try (BufferAllocator consumer = new RootAllocator();
-        Database database = Database.open(fixture);
+        Database database =
+            Database.open(
+                fixture,
+                DatabaseOptions.defaults()
+                    .withCodegen(CodegenOptions.defaults().withMode(CodegenOptions.Mode.EAGER)));
         ClientSession session = ClientSession.over(database)) {
       long handle = session.prepare(FILTER_QUERY, 0);
       session.run(handle);

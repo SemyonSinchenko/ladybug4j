@@ -137,7 +137,7 @@ OPTIONS: tuple[CliOption, ...] = (
         "--codegen",
         "MODE",
         f"query execution mode: {', '.join(CODEGEN_MODES)}",
-        "eager",
+        "interpreted",
         "database codegen mode (verify is eager compilation with scalar verification)",
         _one_of("--codegen", CODEGEN_MODES),
     ),

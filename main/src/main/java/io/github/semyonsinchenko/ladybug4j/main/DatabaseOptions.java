@@ -56,8 +56,8 @@ public record DatabaseOptions(
   }
 
   /**
-   * The default execution options, per-query limit, memory budget, memory wait, and eager code
-   * generation.
+   * The default execution options, per-query limit, memory budget, memory wait, and interpreted
+   * execution (no code generation).
    */
   public static DatabaseOptions defaults() {
     return new DatabaseOptions(

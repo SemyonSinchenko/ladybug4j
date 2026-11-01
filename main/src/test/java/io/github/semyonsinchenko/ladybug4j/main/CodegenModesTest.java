@@ -109,11 +109,56 @@ class CodegenModesTest {
     }
   }
 
+  /** Spec scenario “Default mode”: default options compile nothing and equal eager mode. */
+  @Test
+  void defaultOptionsNeverCompileAndEqualEagerMode() {
+    List<String> eager;
+    try (Database database = open(CodegenOptions.defaults().withMode(CodegenOptions.Mode.EAGER));
+        Connection connection = database.connect()) {
+      PreparedStatement statement = connection.prepare(FILTERS);
+      assertTrue(statement.codegenStatus().containsValue("GENERATED"), "FILTERS is eligible");
+      eager = run(connection, statement).rows();
+    }
+    try (Database database = Database.open(database());
+        Connection connection = database.connect()) {
+      PreparedStatement statement = connection.prepare(FILTERS);
+      assertFalse(statement.codegenStatus().isEmpty());
+      for (String status : statement.codegenStatus().values()) {
+        assertEquals("NOT_COMPILED", status);
+      }
+      String report = statement.explainCodegen();
+      assertTrue(report.startsWith("CODEGEN mode=interpreted "), report);
+      assertTrue(report.contains("cache NOT_COMPILED"), report);
+      assertFalse(report.contains(" cache MISS "), report);
+      assertFalse(report.contains(" cache HIT "), report);
+      Outcome outcome = run(connection, statement);
+      assertFalse(outcome.rows().isEmpty());
+      assertEquals(eager, outcome.rows());
+      assertEquals(0, generatedBatches(outcome.profile(), statement.codegenStatus()));
+    }
+  }
+
+  /**
+   * Spec scenario “Explicit eager mode”: the same statement compiles at prepare and runs generated.
+   */
+  @Test
+  void explicitEagerModeCompilesTheDefaultModeStatement() {
+    try (Database database = open(CodegenOptions.defaults().withMode(CodegenOptions.Mode.EAGER));
+        Connection connection = database.connect()) {
+      PreparedStatement statement = connection.prepare(FILTERS);
+      assertTrue(statement.codegenStatus().containsValue("GENERATED"), statement.explainCodegen());
+      assertTrue(statement.explainCodegen().startsWith("CODEGEN mode=eager "));
+      assertTrue(statement.explainCodegen().contains(" cache MISS "), statement.explainCodegen());
+      Outcome outcome = run(connection, statement);
+      assertTrue(generatedBatches(outcome.profile(), statement.codegenStatus()) > 0);
+    }
+  }
+
   @Test
   void eagerModeCompilesAtPrepareAndEqualsScalar() {
     for (String query : List.of(FILTERS, DATES)) {
       List<String> expected = scalarRows(query);
-      try (Database database = open(CodegenOptions.defaults());
+      try (Database database = open(CodegenOptions.defaults().withMode(CodegenOptions.Mode.EAGER));
           Connection connection = database.connect()) {
         PreparedStatement statement = connection.prepare(query);
         assertTrue(
@@ -211,7 +256,7 @@ class CodegenModesTest {
 
   @Test
   void aSecondConnectionPreparingTheSameQueryHitsTheCache() {
-    try (Database database = open(CodegenOptions.defaults());
+    try (Database database = open(CodegenOptions.defaults().withMode(CodegenOptions.Mode.EAGER));
         Connection first = database.connect();
         Connection second = database.connect()) {
       String before = first.prepare(FILTERS).explainCodegen();
@@ -226,7 +271,10 @@ class CodegenModesTest {
   void anInjectedCompileFailureFallsBackToScalar() {
     List<String> expected = scalarRows(FILTERS);
     try (Database database =
-            open(CodegenOptions.defaults().withFault(CodegenOptions.Fault.COMPILE_FAILURE));
+            open(
+                CodegenOptions.defaults()
+                    .withMode(CodegenOptions.Mode.EAGER)
+                    .withFault(CodegenOptions.Fault.COMPILE_FAILURE));
         Connection connection = database.connect()) {
       PreparedStatement statement = connection.prepare(FILTERS);
       assertTrue(statement.codegenStatus().containsValue("COMPILE_FAILED"));
@@ -255,7 +303,8 @@ class CodegenModesTest {
   @Test
   void verificationModeEqualsScalarAndReportsAnInjectedMismatch() {
     List<String> expected = scalarRows(FILTERS);
-    try (Database database = open(CodegenOptions.defaults().withVerify(true));
+    try (Database database =
+            open(CodegenOptions.defaults().withMode(CodegenOptions.Mode.EAGER).withVerify(true));
         Connection connection = database.connect()) {
       PreparedStatement statement = connection.prepare(FILTERS);
       assertEquals(expected, run(connection, statement).rows());
@@ -263,6 +312,7 @@ class CodegenModesTest {
     try (Database database =
             open(
                 CodegenOptions.defaults()
+                    .withMode(CodegenOptions.Mode.EAGER)
                     .withVerify(true)
                     .withFault(CodegenOptions.Fault.WRONG_RESULT));
         Connection connection = database.connect()) {

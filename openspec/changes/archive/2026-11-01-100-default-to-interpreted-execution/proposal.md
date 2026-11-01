@@ -44,6 +44,7 @@ None.
 ### Modified Capabilities
 - `codegen/query-specific-simd`: the default mode (`Compilation modes`) and the coverage
   freeze.
+- `python/embedding`: the default `codegen` of `Database` (`Database engine options`).
 
 ## Impact
 

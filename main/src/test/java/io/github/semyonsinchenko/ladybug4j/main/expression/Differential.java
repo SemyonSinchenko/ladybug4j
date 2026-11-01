@@ -134,7 +134,8 @@ final class Differential {
       legs.add(
           new SpeciesLeg(
               bits,
-              CodegenBackends.withSpecies(CodegenOptions.defaults(), bits),
+              CodegenBackends.withSpecies(
+                  CodegenOptions.defaults().withMode(CodegenOptions.Mode.EAGER), bits),
               bits == preferred));
     }
     return List.copyOf(legs);

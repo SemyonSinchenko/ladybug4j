@@ -74,10 +74,14 @@ public record CodegenOptions(
     }
   }
 
-  /** Eager compilation, threshold 2, 256 cached classes, verification off. */
+  /**
+   * Interpreted execution (no compilation), threshold 2, 256 cached classes, verification off.
+   * Eager, tiered, and verified compilation are opt-in through {@link #withMode} and {@link
+   * #withVerify}.
+   */
   public static CodegenOptions defaults() {
     return new CodegenOptions(
-        Mode.EAGER,
+        Mode.INTERPRETED,
         2,
         256,
         200_000,

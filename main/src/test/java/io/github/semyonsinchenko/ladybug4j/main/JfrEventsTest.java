@@ -71,7 +71,7 @@ class JfrEventsTest {
         CodegenModesTest.database(),
         DatabaseOptions.defaults()
             .withExecution(ExecutionOptions.withThreads(threads))
-            .withCodegen(CodegenOptions.defaults()));
+            .withCodegen(CodegenOptions.defaults().withMode(CodegenOptions.Mode.EAGER)));
   }
 
   /** The ladybug4j events {@code body} emitted, in commit order per thread. */

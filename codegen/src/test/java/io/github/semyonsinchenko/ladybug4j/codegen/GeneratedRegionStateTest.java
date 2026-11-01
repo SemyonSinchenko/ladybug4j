@@ -225,7 +225,9 @@ class GeneratedRegionStateTest {
                 0));
     RegionHarness.Spec spec = new RegionHarness.Spec(region, CHUNKS, batches(17, 24), List.of());
     StatementStages stages =
-        new CodegenBackend(CodegenOptions.defaults(), SpeciesPolicy.current())
+        new CodegenBackend(
+                CodegenOptions.defaults().withMode(CodegenOptions.Mode.EAGER),
+                SpeciesPolicy.current())
             .prepare(RegionHarness.plan(spec));
     String report = stages.explain();
     assertTrue(

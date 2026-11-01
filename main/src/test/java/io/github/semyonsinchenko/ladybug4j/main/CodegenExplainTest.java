@@ -54,7 +54,8 @@ class CodegenExplainTest {
 
   @Test
   void goldenReports() throws IOException {
-    try (Database database = CodegenModesTest.open(CodegenOptions.defaults());
+    try (Database database =
+            CodegenModesTest.open(CodegenOptions.defaults().withMode(CodegenOptions.Mode.EAGER));
         Connection connection = database.connect()) {
       String dates = report(connection, CodegenModesTest.DATES);
       assertTrue(dates.contains("scalar island"), dates);
@@ -76,7 +77,8 @@ class CodegenExplainTest {
 
   @Test
   void twoWarmCacheReportsAreEqualOutsideTimingLines() {
-    try (Database database = CodegenModesTest.open(CodegenOptions.defaults());
+    try (Database database =
+            CodegenModesTest.open(CodegenOptions.defaults().withMode(CodegenOptions.Mode.EAGER));
         Connection connection = database.connect()) {
       report(connection, CodegenModesTest.DATES);
       String first = report(connection, CodegenModesTest.DATES);

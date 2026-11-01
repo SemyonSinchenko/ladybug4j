@@ -155,7 +155,7 @@ native counterpart to claim.
 | `LBJ-codegen-backend` | `codegen.CodegenBackend` | JVM-specific (no native counterpart) | lowers mapped regions, compiles eligible ones with Janino through the database's bounded single-flight stage cache, falls back to scalar with a recorded reason |
 | `LBJ-codegen-compiled-stage` | `codegen.CompiledStage` | JVM-specific (no native counterpart) | generated class ABI: evaluates one batch over a borrowed StageFrame; owns no state or buffer |
 | `LBJ-codegen-date-ops` | `codegen.runtime.DateOps` | JVM-specific (no native counterpart) | DateParser conversion raising the scalar engine's exception |
-| `LBJ-codegen-options` | `codegen.CodegenOptions` | JVM-specific (no native counterpart) | interpreted, eager, and tiered modes, cache bound, source budget, compile timeout, dense threshold, verification |
+| `LBJ-codegen-options` | `codegen.CodegenOptions` | JVM-specific (no native counterpart) | interpreted (default), eager, and tiered modes, cache bound, source budget, compile timeout, dense threshold, verification |
 | `LBJ-codegen-stage-constants` | `codegen.runtime.StageConstants` | JVM-specific (no native counterpart) | typed constant slots: literal values, UTF-8 constants, source references |
 | `LBJ-codegen-stage-frame` | `codegen.runtime.StageFrame` | JVM-specific (no native counterpart) | per-worker batch frame: input segments, working masks, scratch, outputs, step results |
 | `LBJ-codegen-stage-ir` | `codegen.StageIR` | JVM-specific (no native counterpart) | typed, validated SSA IR of one expression-stage region of a mapped pipeline |

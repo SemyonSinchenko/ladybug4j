@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.semyonsinchenko.ladybug4j.codegen.CodegenOptions;
 import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
 import io.github.semyonsinchenko.ladybug4j.main.Connection;
 import io.github.semyonsinchenko.ladybug4j.main.Database;
@@ -71,14 +72,15 @@ class QueryProfilerTest {
 
   @Test
   void summaryAgreesWithTheExecutionProfile() throws Exception {
-    Path directory =
-        QueryProfiler.run(
-            QueryProfiler.parse(
-                args("--db", database().toString(), "--query", SCAN_EXTEND, "--warmups", "1")));
+    QueryProfiler.Arguments arguments =
+        QueryProfiler.parse(
+            args("--db", database().toString(), "--query", SCAN_EXTEND, "--warmups", "1"));
+    assertEquals(CodegenOptions.Mode.INTERPRETED, arguments.codegen(), "the default mode");
+    Path directory = QueryProfiler.run(arguments);
     assertTrue(Files.size(directory.resolve("query.jfr")) > 0);
     assertTrue(Files.readString(directory.resolve("summary.txt")).contains("prepare phases"));
     String json = Files.readString(directory.resolve("summary.json"));
-    assertTrue(json.contains("\"codegenMode\": \"eager\""), json);
+    assertTrue(json.contains("\"codegenMode\": \"interpreted\""), json);
     assertTrue(json.contains("\"warmups\": 1"), json);
 
     Map<String, Long> expectedRows = new TreeMap<>();
@@ -158,14 +160,14 @@ class QueryProfilerTest {
                 "--query",
                 "@" + file,
                 "--codegen",
-                "interpreted",
+                "eager",
                 "--warmups",
                 "0"));
     assertEquals(SCAN_EXTEND, arguments.query());
+    assertEquals(CodegenOptions.Mode.EAGER, arguments.codegen());
     Path directory = QueryProfiler.run(arguments);
     assertTrue(
-        Files.readString(directory.resolve("summary.json"))
-            .contains("\"codegenMode\": \"interpreted\""));
+        Files.readString(directory.resolve("summary.json")).contains("\"codegenMode\": \"eager\""));
   }
 
   @Test

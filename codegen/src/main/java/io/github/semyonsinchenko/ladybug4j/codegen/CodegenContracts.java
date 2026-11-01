@@ -43,7 +43,9 @@ public final class CodegenContracts {
           "LBJ-codegen-backend",
           Set.of(StateOwnership.EXECUTION_GLOBAL),
           "lowers mapped regions, compiles eligible ones with Janino through a bounded"
-              + " single-flight cache, and falls back to scalar evaluators with a recorded reason");
+              + " single-flight cache, and falls back to scalar evaluators with a recorded reason;"
+              + " interpreted execution is the default mode, and eager, tiered, and verified"
+              + " compilation are opt-in");
 
   /** The code generation settings. */
   public static final SupportEntry CODEGEN_OPTIONS =
@@ -52,8 +54,8 @@ public final class CodegenContracts {
           "CodegenOptions",
           "LBJ-codegen-options",
           Set.of(),
-          "interpreted, eager, and tiered modes, cache capacity, source budget, compile timeout,"
-              + " dense threshold, verification, and test fault injection");
+          "interpreted (default), eager, and tiered modes, cache capacity, source budget, compile"
+              + " timeout, dense threshold, verification, and test fault injection");
 
   /** The code generation state of one prepared statement. */
   public static final SupportEntry STATEMENT_STAGES =
