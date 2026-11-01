@@ -1,0 +1,228 @@
+{
+  "schema": "ladybug4j.checksum-vectors/1",
+  "vectors": [
+    {
+      "name": "int64",
+      "types": ["INT64"],
+      "rows": [
+        [0],
+        [1],
+        [-1],
+        [9223372036854775807],
+        [-9223372036854775808],
+        [null],
+        [42]
+      ],
+      "checksum": "d7ef763bc7319abf",
+      "unorderedChecksum": "c5f0a74b73aae942"
+    },
+    {
+      "name": "int32",
+      "types": ["INT32"],
+      "rows": [
+        [0],
+        [1],
+        [-1],
+        [2147483647],
+        [-2147483648],
+        [null]
+      ],
+      "checksum": "13799f20243ca443",
+      "unorderedChecksum": "af2e0451f7202b3e"
+    },
+    {
+      "name": "int16",
+      "types": ["INT16"],
+      "rows": [
+        [0],
+        [1],
+        [-1],
+        [32767],
+        [-32768],
+        [null]
+      ],
+      "checksum": "0a257e14e3beaa7e",
+      "unorderedChecksum": "6d4752a714bc7e64"
+    },
+    {
+      "name": "int8",
+      "types": ["INT8"],
+      "rows": [
+        [0],
+        [1],
+        [-1],
+        [127],
+        [-128],
+        [null]
+      ],
+      "checksum": "7078c8d06e41c9a0",
+      "unorderedChecksum": "2f8db55914abc59c"
+    },
+    {
+      "name": "uint64",
+      "types": ["UINT64"],
+      "rows": [
+        ["0"],
+        ["1"],
+        ["18446744073709551615"],
+        ["9223372036854775808"],
+        [null]
+      ],
+      "checksum": "7f20f82bbb1ac30b",
+      "unorderedChecksum": "91e0452ef4c1aa6b"
+    },
+    {
+      "name": "uint32",
+      "types": ["UINT32"],
+      "rows": [
+        [0],
+        [1],
+        [4294967295],
+        [2147483648],
+        [null]
+      ],
+      "checksum": "04e953e274fcb145",
+      "unorderedChecksum": "3eef81d4ca65fda8"
+    },
+    {
+      "name": "uint16",
+      "types": ["UINT16"],
+      "rows": [
+        [0],
+        [1],
+        [65535],
+        [32768],
+        [null]
+      ],
+      "checksum": "c91e7840e13a8529",
+      "unorderedChecksum": "c781c425ccf0d498"
+    },
+    {
+      "name": "uint8",
+      "types": ["UINT8"],
+      "rows": [
+        [0],
+        [1],
+        [255],
+        [128],
+        [null]
+      ],
+      "checksum": "c1574756a6522e1c",
+      "unorderedChecksum": "adfcf6e40d753838"
+    },
+    {
+      "name": "int128",
+      "types": ["INT128"],
+      "rows": [
+        ["0"],
+        ["1"],
+        ["-1"],
+        ["170141183460469231731687303715884105727"],
+        ["-170141183460469231731687303715884105728"],
+        ["18446744073709551616"],
+        [null]
+      ],
+      "checksum": "ee7047bdb9b8a43a",
+      "unorderedChecksum": "34cad2a6ae2fdd18"
+    },
+    {
+      "name": "double",
+      "types": ["DOUBLE"],
+      "rows": [
+        [0.0],
+        ["-0.0"],
+        [1.5],
+        [-2.25],
+        ["NaN"],
+        ["Infinity"],
+        ["-Infinity"],
+        [1e+300],
+        [null]
+      ],
+      "checksum": "e2e907bec2687a99",
+      "unorderedChecksum": "3780332b1e13205a"
+    },
+    {
+      "name": "float",
+      "types": ["FLOAT"],
+      "rows": [
+        [0.0],
+        ["-0.0"],
+        [1.5],
+        [0.1],
+        ["NaN"],
+        ["Infinity"],
+        [null]
+      ],
+      "checksum": "056e46f153221443",
+      "unorderedChecksum": "65ffac4f0f6a2f67"
+    },
+    {
+      "name": "date",
+      "types": ["DATE"],
+      "rows": [
+        [0],
+        [19000],
+        [-1],
+        [null]
+      ],
+      "checksum": "89ccbfe56df34f85",
+      "unorderedChecksum": "8d037ef268d2f871"
+    },
+    {
+      "name": "bool",
+      "types": ["BOOL"],
+      "rows": [
+        [true],
+        [false],
+        [null]
+      ],
+      "checksum": "939f22bc97ef1e33",
+      "unorderedChecksum": "2f483acd26b25da2"
+    },
+    {
+      "name": "string",
+      "types": ["STRING"],
+      "rows": [
+        [""],
+        ["a"],
+        ["Ladybug"],
+        ["été 日本"],
+        ["🐞"],
+        [null]
+      ],
+      "checksum": "26ec8cb843a47a7e",
+      "unorderedChecksum": "85d14b66812495c6"
+    },
+    {
+      "name": "internal_id",
+      "types": ["INTERNAL_ID"],
+      "rows": [
+        [{"offset": 0, "table": 0}],
+        [{"offset": 5, "table": 2}],
+        [{"offset": 9223372036854775807, "table": 1}],
+        [null]
+      ],
+      "checksum": "494d479b58e33f20",
+      "unorderedChecksum": "1c71c8faa8fcb9c8"
+    },
+    {
+      "name": "mixed",
+      "types": ["INT64", "STRING", "BOOL", "DOUBLE", "INTERNAL_ID"],
+      "rows": [
+        [1, "one", true, 1.0, {"offset": 1, "table": 0}],
+        [2, null, false, null, {"offset": 2, "table": 0}],
+        [null, "three", null, "NaN", null]
+      ],
+      "checksum": "b5b3eb5a40f331b4",
+      "unorderedChecksum": "efe00c9dffcd9b62"
+    },
+    {
+      "name": "empty",
+      "types": ["INT64", "STRING"],
+      "rows": [],
+      "checksum": "9e3779b97f4a7c15",
+      "unorderedChecksum": "0000000000000000"
+    }
+  ]
+}

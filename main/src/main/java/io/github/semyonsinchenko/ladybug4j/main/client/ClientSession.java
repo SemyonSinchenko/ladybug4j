@@ -407,38 +407,27 @@ public final class ClientSession implements AutoCloseable {
           ClientErrorCodes.INVALID_STATE,
           "handle " + resultHandle + " is " + state + " and cannot be exported");
     }
-    QueryResult result = entry.result;
-    ResultStreamReader reader;
-    try {
-      reader = ArrowExport.resultStream(result, database.memory());
-    } catch (Throwable failure) {
-      // A concurrent close may release the result while it is being published.
-      if (entry.state.get() == State.CLOSED && !(failure instanceof VirtualMachineError)) {
-        throw stale(resultHandle);
-      }
-      throw ClientErrors.map(failure);
-    }
-    ExportedResult export = reader.export();
     if (!entry.state.compareAndSet(State.STREAMING, State.EXPORTED)) {
       State now = entry.state.get();
-      abandon(reader, false);
       throw now == State.CLOSED
           ? stale(resultHandle)
           : new ClientException(
               ClientErrorCodes.INVALID_STATE,
               "handle " + resultHandle + " is " + now + " and cannot be exported");
     }
+    QueryResult result = entry.result;
     try {
-      Data.exportArrayStream(
-          ArrowExport.allocator(), reader, ArrowArrayStream.wrap(arrowArrayStreamAddress));
+      ArrowExport.exportStream(result, database, arrowArrayStreamAddress);
     } catch (Throwable failure) {
-      // A close that saw EXPORTED left the result to the export, which then closes it.
-      boolean rolledBack = entry.state.compareAndSet(State.EXPORTED, State.STREAMING);
-      abandon(reader, !rolledBack);
+      // A close that saw EXPORTED left the result to the export, so it is released here.
+      if (!entry.state.compareAndSet(State.EXPORTED, State.STREAMING)) {
+        result.detach();
+        if (!(failure instanceof VirtualMachineError)) {
+          throw stale(resultHandle);
+        }
+      }
       throw ClientErrors.map(failure);
     }
-    result.markLiveExport();
-    export.commit();
   }
 
   /** Exports {@code table} as an owned stream, as {@link #exportStream} exports a result. */
@@ -449,27 +438,11 @@ public final class ClientSession implements AutoCloseable {
       Data.exportArrayStream(
           ArrowExport.allocator(), reader, ArrowArrayStream.wrap(arrowArrayStreamAddress));
     } catch (Throwable failure) {
-      abandon(reader, false);
+      ArrowExport.abandon(reader);
       throw failure;
     }
     reader.export().holder().governor().holder().markLiveExport();
     reader.export().commit();
-  }
-
-  /**
-   * Closes an export the consumer never received; the result is released only if {@code
-   * releaseSource}.
-   */
-  private static void abandon(ResultStreamReader reader, boolean releaseSource) {
-    reader.export().abandon(releaseSource);
-    try {
-      reader.close();
-    } catch (Exception | Error closeFailure) {
-      if (closeFailure instanceof VirtualMachineError error) {
-        throw error;
-      }
-      // The export above already closed everything it holds.
-    }
   }
 
   /**

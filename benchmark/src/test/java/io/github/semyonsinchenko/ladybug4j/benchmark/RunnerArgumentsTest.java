@@ -1,0 +1,277 @@
+package io.github.semyonsinchenko.ladybug4j.benchmark;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import io.github.semyonsinchenko.ladybug4j.codegen.CodegenOptions;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/**
+ * The runner's arguments, query file, and help (tasks 3.1 to 3.3 of change 102): every rejected
+ * input exits with code 2 before any worker starts.
+ */
+class RunnerArgumentsTest {
+
+  @TempDir Path directory;
+
+  /** The exit code, standard output, and standard error of one controller run. */
+  record Run(int exitCode, String out, String err) {}
+
+  /** Runs the controller with a launcher that fails the test if any worker would start. */
+  static Run run(Path workingDirectory, String... args) {
+    ByteArrayOutputStream out = new ByteArrayOutputStream();
+    ByteArrayOutputStream err = new ByteArrayOutputStream();
+    int code =
+        BenchmarkRunner.run(
+            args,
+            workingDirectory,
+            new PrintStream(out, true, StandardCharsets.UTF_8),
+            new PrintStream(err, true, StandardCharsets.UTF_8),
+            options ->
+                (spec, specFile, outcomeFile, logFile, timeout) -> {
+                  throw new AssertionError("a worker started for " + spec.name());
+                });
+    return new Run(
+        code, out.toString(StandardCharsets.UTF_8), err.toString(StandardCharsets.UTF_8));
+  }
+
+  private Path queries(String body) throws IOException {
+    Path file = directory.resolve("queries.json");
+    Files.writeString(
+        file, "{\"schema\": \"ladybug4j.benchmark-queries/1\", \"queries\": [" + body + "]}");
+    return file;
+  }
+
+  private Path validQueries() throws IOException {
+    return queries("{\"name\": \"q1\", \"cypher\": \"MATCH (p:Person) RETURN p.ID\"}");
+  }
+
+  private static String db() {
+    return BenchmarkWorkerTest.database().toString();
+  }
+
+  private void rejected(String expected, String... args) {
+    Run run = run(directory, args);
+    assertEquals(2, run.exitCode(), run.err());
+    assertTrue(run.err().contains(expected), run.err());
+  }
+
+  // Arguments (task 3.1)
+
+  @Test
+  void theDefaultsAreTheDesignDefaults() throws IOException {
+    RunnerOptions options =
+        RunnerOptions.parse(
+            new String[] {"--db", db(), "--queries", validQueries().toString()},
+            directory,
+            "20261101-120000");
+    assertEquals(List.of(CodegenOptions.Mode.INTERPRETED), options.modes());
+    assertEquals(1, options.forks());
+    assertEquals(Duration.ofSeconds(1), options.warmupMin());
+    assertEquals(Duration.ofSeconds(20), options.warmupMax());
+    assertEquals(5, options.window());
+    assertEquals(0.05, options.spread());
+    assertEquals(10, options.runs());
+    assertEquals(Duration.ofSeconds(60), options.measureMax());
+    assertEquals(Duration.ofSeconds(600), options.forkTimeout());
+    assertEquals(0, options.threads());
+    assertEquals(0, options.memoryBudgetBytes());
+    assertNull(options.cpus());
+    assertEquals(directory.resolve("build/perf/20261101-120000-bench/result.json"), options.out());
+    assertEquals(List.of(), options.jvmArgs());
+    assertFalse(options.help());
+  }
+
+  @Test
+  void aMissingDatabaseIsRejected() throws IOException {
+    rejected("missing --db", "--queries", validQueries().toString());
+  }
+
+  @Test
+  void anAbsentDatabaseIsRejected() throws IOException {
+    Path absent = directory.resolve("absent.lbdb");
+    rejected(
+        "the database " + absent + " does not exist",
+        "--db",
+        absent.toString(),
+        "--queries",
+        validQueries().toString());
+  }
+
+  @Test
+  void unknownModesAreRejectedWithTheAcceptedModes() throws IOException {
+    for (String mode : List.of("verify", "fast", "interpreted,verify")) {
+      rejected(
+          "--modes accepts interpreted, eager and tiered",
+          "--db",
+          db(),
+          "--queries",
+          validQueries().toString(),
+          "--modes",
+          mode);
+    }
+  }
+
+  @Test
+  void malformedValuesAreRejected() throws IOException {
+    String queries = validQueries().toString();
+    List<String[]> cases =
+        List.of(
+            new String[] {"--forks", "zero"},
+            new String[] {"--forks", "0"},
+            new String[] {"--warmup-min", "1"},
+            new String[] {"--warmup-max", "-5s"},
+            new String[] {"--warmup-min", "30s"},
+            new String[] {"--window", "0"},
+            new String[] {"--spread", "-0.1"},
+            new String[] {"--spread", "much"},
+            new String[] {"--runs", "1.5"},
+            new String[] {"--measure-max", "0s"},
+            new String[] {"--fork-timeout", "ten"},
+            new String[] {"--threads", "-1"},
+            new String[] {"--memory-budget", "lots"},
+            new String[] {"--cpus", "3-1"},
+            new String[] {"--cpus", "a"},
+            new String[] {"--modes", "eager,eager"},
+            new String[] {"--unknown", "1"});
+    for (String[] option : cases) {
+      Run run = run(directory, "--db", db(), "--queries", queries, option[0], option[1]);
+      assertEquals(2, run.exitCode(), String.join(" ", option) + ": " + run.err());
+      assertTrue(run.err().startsWith("ladybug4j-bench: "), run.err());
+    }
+    Run trailing = run(directory, "--db", db(), "--queries", queries, "--runs");
+    assertEquals(2, trailing.exitCode());
+    assertTrue(trailing.err().contains("--runs needs a value"), trailing.err());
+  }
+
+  @Test
+  void sizesAndTimesTakeTheirUnits() {
+    assertEquals(512L << 20, RunnerOptions.size("--memory-budget", "512m"));
+    assertEquals(8L << 30, RunnerOptions.size("--memory-budget", "8G"));
+    assertEquals(4096, RunnerOptions.size("--memory-budget", "4k"));
+    assertEquals(1000, RunnerOptions.size("--memory-budget", "1000"));
+    assertEquals(Duration.ofMillis(500), RunnerOptions.duration("--x", "500ms", false));
+    assertEquals(Duration.ofSeconds(20), RunnerOptions.duration("--x", "20s", false));
+    assertEquals(Duration.ofMinutes(2), RunnerOptions.duration("--x", "2m", false));
+    assertEquals(List.of(0, 1, 2, 3, 8), CpuList.expand("0-3,8"));
+  }
+
+  // Query file (task 3.2)
+
+  @Test
+  void inlineAndPathQueriesAreReadInFileOrder() throws IOException {
+    Files.createDirectories(directory.resolve("queries"));
+    Files.writeString(directory.resolve("queries/q2.cypher"), "MATCH (p:Person)\nRETURN p.ID\n");
+    QueryFile file =
+        QueryFile.read(
+            queries(
+                "{\"name\": \"first\", \"cypher\": \"MATCH (t:Tag) RETURN t.name\"},"
+                    + "{\"name\": \"second\", \"path\": \"queries/q2.cypher\","
+                    + " \"parameters\": {\"id\": 42}}"));
+    assertEquals(2, file.entries().size());
+    assertEquals("first", file.entries().get(0).name());
+    assertEquals("MATCH (t:Tag) RETURN t.name", file.entries().get(0).cypher());
+    assertTrue(file.entries().get(0).parameters().isEmpty());
+    assertEquals("second", file.entries().get(1).name());
+    assertEquals("MATCH (p:Person)\nRETURN p.ID", file.entries().get(1).cypher());
+    assertEquals(42L, file.entries().get(1).parameters().get("id"));
+  }
+
+  @Test
+  void invalidEntriesAreRejectedNamingTheEntry() throws IOException {
+    List<String[]> cases =
+        List.of(
+            new String[] {
+              "{\"name\": \"dup\", \"cypher\": \"RETURN 1\"}, {\"name\": \"dup\", \"cypher\":"
+                  + " \"RETURN 2\"}",
+              "query entry 2 'dup' repeats the name 'dup'"
+            },
+            new String[] {
+              "{\"name\": \"\", \"cypher\": \"RETURN 1\"}", "query entry 1 has an empty name"
+            },
+            new String[] {"{\"cypher\": \"RETURN 1\"}", "query entry 1 has an empty name"},
+            new String[] {
+              "{\"name\": \"both\", \"cypher\": \"RETURN 1\", \"path\": \"x.cypher\"}",
+              "query entry 1 'both' must have exactly one of cypher and path"
+            },
+            new String[] {
+              "{\"name\": \"neither\"}",
+              "query entry 1 'neither' must have exactly one of cypher and path"
+            },
+            new String[] {
+              "{\"name\": \"lost\", \"path\": \"missing/q.cypher\"}",
+              "query entry 1 'lost' names the path " + directory.resolve("missing/q.cypher")
+            });
+    for (String[] entry : cases) {
+      Path file = queries(entry[0]);
+      Run run = run(directory, "--db", db(), "--queries", file.toString());
+      assertEquals(2, run.exitCode(), run.err());
+      assertTrue(run.err().contains(entry[1]), run.err());
+    }
+    Files.writeString(directory.resolve("broken.json"), "{\"schema\": ");
+    Run broken =
+        run(directory, "--db", db(), "--queries", directory.resolve("broken.json").toString());
+    assertEquals(2, broken.exitCode());
+    assertTrue(broken.err().contains("is not valid JSON"), broken.err());
+  }
+
+  // Help (task 3.3)
+
+  @Test
+  void helpPrintsAndExitsZero() {
+    Run run = run(directory, "--help");
+    assertEquals(0, run.exitCode());
+    assertEquals(RunnerOptions.HELP, run.out());
+  }
+
+  @Test
+  void helpAndParserAgree() throws IOException {
+    Set<String> named = new TreeSet<>();
+    Matcher option = Pattern.compile("(?<![\\w-])--[a-z][a-z-]*").matcher(RunnerOptions.HELP);
+    while (option.find()) {
+      named.add(option.group());
+    }
+    assertEquals(new TreeSet<>(RunnerOptions.OPTIONS), named);
+    String queries = validQueries().toString();
+    for (String name : named) {
+      List<String> args = new ArrayList<>(List.of("--db", db(), "--queries", queries));
+      args.add(name);
+      if (!name.equals("--help")) {
+        args.add(sampleValue(name));
+      }
+      RunnerOptions parsed = RunnerOptions.parse(args.toArray(String[]::new), directory, "stamp");
+      assertEquals(name.equals("--help"), parsed.help(), name);
+    }
+  }
+
+  private String sampleValue(String option) {
+    return switch (option) {
+      case "--db" -> db();
+      case "--queries" -> directory.resolve("queries.json").toString();
+      case "--modes" -> "interpreted,eager,tiered";
+      case "--warmup-min", "--warmup-max", "--measure-max", "--fork-timeout" -> "20s";
+      case "--spread" -> "0.1";
+      case "--memory-budget" -> "1g";
+      case "--cpus" -> "0";
+      case "--out" -> "out/result.json";
+      case "--jvm-arg" -> "-Xss2m";
+      default -> "2";
+    };
+  }
+}

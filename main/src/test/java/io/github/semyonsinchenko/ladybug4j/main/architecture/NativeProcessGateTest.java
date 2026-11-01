@@ -32,9 +32,11 @@ import org.junit.jupiter.api.io.TempDir;
  * or load a native library by name or path. The class directories come from {@code
  * main/build.gradle.kts} through {@code ladybug4j.scanClassDirs}. Direct {@code invoke*}
  * instructions and method references (bootstrap method-handle arguments) are both checked. {@code
- * Linker.nativeLinker().defaultLookup()} is allowed: it loads nothing beyond the JDK. The one
- * sanctioned process start is {@code ForkedJvm.run} in the client tests, which forks the running
- * JDK's own {@code java} under a bounded wait; every other call site still fails.
+ * Linker.nativeLinker().defaultLookup()} is allowed: it loads nothing beyond the JDK. The
+ * sanctioned process starts are {@code ForkedJvm.run} in the client tests, which forks the running
+ * JDK's own {@code java} under a bounded wait, and the benchmark runner's worker launcher and
+ * pinning probe (change 102), which start only the running JDK's {@code java}, optionally under
+ * {@code taskset}, and {@code taskset} itself; every other call site still fails.
  */
 class NativeProcessGateTest {
 
@@ -48,9 +50,12 @@ class NativeProcessGateTest {
           "java/lang/System", Set.of("load", "loadLibrary"),
           "java/lang/foreign/SymbolLookup", Set.of("libraryLookup"));
 
-  /** The only call sites allowed to start a process, as {@code class.method}: child JVMs only. */
+  /** The only call sites allowed to start a process, as {@code class.method}. */
   private static final Set<String> SANCTIONED =
-      Set.of("io/github/semyonsinchenko/ladybug4j/main/client/ForkedJvm.run");
+      Set.of(
+          "io/github/semyonsinchenko/ladybug4j/main/client/ForkedJvm.run",
+          "io/github/semyonsinchenko/ladybug4j/benchmark/ProcessWorkerLauncher.launch",
+          "io/github/semyonsinchenko/ladybug4j/benchmark/ProcessWorkerLauncher.probePinning");
 
   record Hit(String className, String method, String call) {
     @Override

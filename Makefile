@@ -18,7 +18,7 @@ TIMEOUT := timeout --foreground
 .DEFAULT_GOAL := help
 .PHONY: help check-jdk build test integration-test check format check-format \
 	compatibility-fixtures differential-test dist fat-jar inspect inspect-usage support-matrix build-manifest \
-	python-test python-wheel jmh-smoke profile-query repeat-test cli-py python-tui install clean-cli-py \
+	python-test python-wheel jmh-smoke profile-query bench-jar bench-run repeat-test cli-py python-tui install clean-cli-py \
 	ldbc-dataset ldbc-capture ldbc-compatibility hf-dataset
 
 help:
@@ -49,6 +49,10 @@ help:
 	@echo "Performance (local smoke only; full runs are maintainer-run)"
 	@echo "  jmh-smoke [INCLUDE=<regex>] [JFR=true]"
 	@echo "  profile-query DB=<file> QUERY=<text|@file> [CODEGEN=interpreted|eager|tiered] [WARMUPS=<n>]"
+	@echo "  bench-jar               benchmark/build/libs/ladybug4j-<version>-bench.jar"
+	@echo "  bench-run DB=<file> QUERIES=<file> [MODES=interpreted,eager,tiered] [CPUS=0-3] [ARGS=\"...\"]"
+	@echo "                          measure queries warm and cold into one JSON result file"
+	@echo "                          (ARGS takes more runner options; see ARGS=--help)"
 	@echo "Datasets (downloads go to .build-cache/datasets/, never committed)"
 	@echo "  ldbc-dataset [SCALE=0.1]"
 	@echo "                          download and build the LDBC social network database"
@@ -119,6 +123,20 @@ profile-query: check-jdk
 	@test -n "$(DB)" -a -n "$(QUERY)" || { echo "usage: make profile-query DB=<file> QUERY=<text|@file>"; exit 2; }
 	$(TIMEOUT) 1800s $(GRADLE) :benchmark:profileQuery -Pdb='$(DB)' -Pquery='$(QUERY)' \
 		$(if $(CODEGEN),-Pcodegen=$(CODEGEN)) $(if $(WARMUPS),-Pwarmups=$(WARMUPS))
+
+bench-jar: check-jdk
+	$(TIMEOUT) 900s $(GRADLE) :benchmark:fatJarWithBenchmark
+
+# The runner bounds each query with its own fork timeout; BENCH_TIMEOUT bounds the whole run.
+BENCH_TIMEOUT ?= 7200s
+BENCH_JAR = benchmark/build/libs/ladybug4j-$(shell sed -n 's/^ *version = "\(.*\)"$$/\1/p' build.gradle.kts | head -n 1)-bench.jar
+
+bench-run: bench-jar
+	@test -n "$(DB)" -a -n "$(QUERIES)" || [ "$(ARGS)" = "--help" ] || { echo "usage: make bench-run DB=<file> QUERIES=<file> [MODES=...] [CPUS=...] [ARGS=\"...\"]"; exit 2; }
+	$(TIMEOUT) $(BENCH_TIMEOUT) "$(JDK_HOME)/bin/java" --add-modules jdk.incubator.vector \
+		-jar $(BENCH_JAR) \
+		$(if $(DB),--db '$(DB)') $(if $(QUERIES),--queries '$(QUERIES)') \
+		$(if $(MODES),--modes '$(MODES)') $(if $(CPUS),--cpus '$(CPUS)') $(ARGS)
 
 ldbc-dataset:
 	$(TIMEOUT) 3600s $(PYTHON) benchmark/harness/datasets/datasets.py ldbc --scale $(or $(SCALE),0.1)

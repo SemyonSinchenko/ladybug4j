@@ -1,4 +1,5 @@
 import java.time.Duration
+import java.util.jar.JarFile
 import org.gradle.api.tasks.Exec
 
 // Python harness packaging and the native fixture / oracle tooling drivers.
@@ -21,10 +22,16 @@ dependencies {
     implementation(project(":processor"))
     // Diagnostic IDs of unsupported queries and internal IDs of result rows.
     implementation(project(":common"))
+    // The benchmark runner reads the database header's storage version.
+    implementation(project(":storage"))
+    // The benchmark runner imports and drains the exported Arrow C Data stream.
+    implementation(libs.arrow.c.data)
 }
 
 tasks.named<Test>("test") {
     timeout = Duration.ofMinutes(5)
+    // Arrow C Data export and import wrap C structs as direct buffers.
+    jvmArgs("--add-opens=java.base/java.nio=ALL-UNNAMED")
     systemProperty("ladybug4j.rootDir", rootDir.absolutePath)
     inputs.dir(rootProject.layout.projectDirectory.dir("fixtures/native-v49/optimizer"))
     inputs.file(layout.projectDirectory.file("perf/ladybug4j.jfc"))
@@ -74,6 +81,119 @@ tasks.register<JavaExec>("ldbcCompatibility") {
         project.findProperty("threads")?.let { args("--threads", it.toString()) }
     }
 }
+
+// Design D2 of change 102: the benchmark jar is the fat jar's content plus the benchmark runner.
+// It lives here so :main never references benchmark; :main:fatJar is only an input. Resolved
+// lazily, because :main is configured after this project.
+val mainFatJar = provider { project(":main").tasks.named<Jar>("fatJar").get() }
+val copiedManifestAttributes = listOf("Multi-Release", "Add-Opens", "Enable-Native-Access", "Implementation-Version")
+
+fun Jar.benchmarkJar() {
+    archiveBaseName = "ladybug4j"
+    archiveClassifier = "bench"
+    dependsOn(":main:fatJar")
+    inputs.files(mainFatJar.map { it.archiveFile }).withPropertyName("fatJar")
+    from(mainFatJar.map { jar -> zipTree(jar.archiveFile) }) { exclude("META-INF/MANIFEST.MF") }
+    from(sourceSets.named("main").map { it.output })
+    duplicatesStrategy = DuplicatesStrategy.FAIL
+    isPreserveFileTimestamps = false
+    isReproducibleFileOrder = true
+    manifest {
+        attributes("Main-Class" to "io.github.semyonsinchenko.ladybug4j.benchmark.BenchmarkRunner")
+    }
+    doFirst {
+        // The fat jar's manifest is the one source of the launch attributes.
+        val fatJarManifest = JarFile(mainFatJar.get().archiveFile.get().asFile).use { it.manifest.mainAttributes }
+        for (name in copiedManifestAttributes) {
+            val value = fatJarManifest.getValue(name)
+                ?: throw GradleException("the fat jar manifest has no $name attribute")
+            manifest.attributes(mapOf(name to value))
+        }
+    }
+}
+
+val fatJarWithBenchmark = tasks.register<Jar>("fatJarWithBenchmark") {
+    group = "build"
+    description = "Builds ladybug4j-<version>-bench.jar: the fat jar plus the benchmark runner as its main class."
+    benchmarkJar()
+}
+
+// A second, independent build of the same jar for the reproducibility check.
+val benchmarkJarRebuild = tasks.register<Jar>("benchmarkJarRebuild") {
+    description = "Builds the benchmark jar a second time into build/bench-rebuild for checkBenchmarkJar."
+    benchmarkJar()
+    destinationDirectory = layout.buildDirectory.dir("bench-rebuild")
+    mustRunAfter(fatJarWithBenchmark)
+}
+
+val benchmarkJarLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }
+
+// Whether :main:fatJar pulls in a benchmark jar task, from the task graph once it is ready; reading
+// another project's task dependencies during execution is not allowed.
+var fatJarTriggersBenchmarkJar: String? = null
+gradle.taskGraph.whenReady {
+    val graph = this
+    val fatJar = allTasks.firstOrNull { it.path == ":main:fatJar" } ?: return@whenReady
+    val seen = mutableSetOf<Task>()
+    val pending = ArrayDeque<Task>(listOf(fatJar))
+    while (pending.isNotEmpty()) {
+        val task = pending.removeFirst()
+        if (!seen.add(task)) continue
+        if (task.path == fatJarWithBenchmark.get().path || task.path == benchmarkJarRebuild.get().path) {
+            fatJarTriggersBenchmarkJar = task.path
+        }
+        pending.addAll(graph.getDependencies(task))
+    }
+}
+
+// Starts the runner's --help only; it forks no worker and writes no result document.
+val checkBenchmarkJar = tasks.register("checkBenchmarkJar") {
+    group = "verification"
+    description = "Checks the benchmark jar: --help starts, two builds are identical, the fat jar stays free of it."
+    timeout = Duration.ofMinutes(5)
+    inputs.files(fatJarWithBenchmark).withPropertyName("benchmarkJar")
+    inputs.files(benchmarkJarRebuild).withPropertyName("benchmarkJarRebuild")
+    inputs.files(mainFatJar.map { it.archiveFile }).withPropertyName("fatJar")
+    doLast {
+        val jar = fatJarWithBenchmark.get().archiveFile.get().asFile
+        val rebuilt = benchmarkJarRebuild.get().archiveFile.get().asFile
+        if (!jar.readBytes().contentEquals(rebuilt.readBytes())) {
+            throw GradleException("two builds of ${jar.name} differ")
+        }
+        val fatJar = mainFatJar.get()
+        val fatJarFile = fatJar.archiveFile.get().asFile
+        JarFile(fatJarFile).use { zip ->
+            val leaked = zip.entries().asSequence().map { it.name }
+                .firstOrNull { it.startsWith("io/github/semyonsinchenko/ladybug4j/benchmark/") }
+            if (leaked != null) {
+                throw GradleException("${fatJarFile.name} contains the benchmark class $leaked")
+            }
+            val mainClass = zip.manifest.mainAttributes.getValue("Main-Class")
+            if (mainClass != "io.github.semyonsinchenko.ladybug4j.main.Launcher") {
+                throw GradleException("${fatJarFile.name} Main-Class is $mainClass, not the launcher")
+            }
+        }
+        fatJarTriggersBenchmarkJar?.let { throw GradleException(":main:fatJar depends on $it") }
+        val help = providers.javaexec {
+            executable = benchmarkJarLauncher.get().executablePath.asFile.absolutePath
+            classpath(jar)
+            jvmArgs("--add-modules", "jdk.incubator.vector", "-Xmx256m")
+            args("--help")
+            isIgnoreExitValue = true
+        }
+        val exit = help.result.get().exitValue
+        val firstLine = help.standardOutput.asText.get().lineSequence().firstOrNull()
+        if (exit != 0 || firstLine?.startsWith("Usage: ladybug4j-bench") != true) {
+            throw GradleException(
+                "java -jar ${jar.name} --help exited $exit with first line '$firstLine'\n" +
+                    help.standardError.asText.get()
+            )
+        }
+        logger.lifecycle("checkBenchmarkJar: ${jar.name} starts, rebuilds identically, and stays out of ${fatJarFile.name}")
+    }
+}
+
+tasks.named("check") { dependsOn(checkBenchmarkJar) }
 
 val nativeWorktree = layout.projectDirectory.file("../.build-cache/src-v0.22.1")
 // build_native.py prefers the checksum-pinned release and publishes either it

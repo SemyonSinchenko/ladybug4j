@@ -32,6 +32,8 @@ public final class QueryResult implements AutoCloseable {
   private final long executionId;
   private final AtomicBoolean consuming = new AtomicBoolean();
   private final AtomicBoolean closed = new AtomicBoolean();
+  private final AtomicBoolean exported = new AtomicBoolean();
+  private volatile boolean batchTaken;
 
   QueryResult(ResultStream stream, ResultHolder holder, PhysicalPlan plan, long executionId) {
     this.stream = stream;
@@ -78,10 +80,37 @@ public final class QueryResult implements AutoCloseable {
       throw new IllegalStateException("query result has one consumer; next() is already running");
     }
     try {
+      batchTaken = true;
       return stream.next();
     } finally {
       consuming.set(false);
     }
+  }
+
+  /**
+   * Claims this result for one Arrow export, which then takes every batch through {@link #next()}.
+   * Until the export commits, {@link #unclaimExport()} gives the result back to the caller
+   * unchanged.
+   *
+   * @throws IllegalStateException if this result is closed, was already claimed for an export, or
+   *     already handed out a batch
+   */
+  public void claimExport() {
+    if (closed.get()) {
+      throw new IllegalStateException("query result is closed and cannot be exported");
+    }
+    if (batchTaken) {
+      throw new IllegalStateException(
+          "query result already handed out a batch and cannot be exported");
+    }
+    if (!exported.compareAndSet(false, true)) {
+      throw new IllegalStateException("query result was already exported");
+    }
+  }
+
+  /** Returns a claim of {@link #claimExport()} whose export failed before it took any batch. */
+  public void unclaimExport() {
+    exported.set(false);
   }
 
   /**

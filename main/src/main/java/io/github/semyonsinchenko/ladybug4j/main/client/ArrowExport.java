@@ -9,6 +9,7 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryPool;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemorySizes;
 import io.github.semyonsinchenko.ladybug4j.common.support.Placeholder;
+import io.github.semyonsinchenko.ladybug4j.main.Database;
 import io.github.semyonsinchenko.ladybug4j.main.MainContracts;
 import io.github.semyonsinchenko.ladybug4j.main.QueryResult;
 import io.github.semyonsinchenko.ladybug4j.processor.QueryExecutionException;
@@ -23,6 +24,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Supplier;
+import org.apache.arrow.c.ArrowArrayStream;
+import org.apache.arrow.c.Data;
 import org.apache.arrow.c.jni.JniLoader;
 import org.apache.arrow.memory.BufferAllocator;
 import org.apache.arrow.memory.RootAllocator;
@@ -166,6 +169,59 @@ public final class ArrowExport {
 
   private static Field idChild(String name) {
     return new Field(name, FieldType.notNullable(new ArrowType.Int(64, true)), null);
+  }
+
+  /**
+   * Exports {@code result} into the consumer-allocated {@code ArrowArrayStream} at {@code
+   * arrowArrayStreamAddress}, with the schema, values, copies, accounting, and release rules of a
+   * client-session export: each {@code get_next} takes the next batch from the running query, and
+   * the result's bytes return to {@code CLIENT_RESULTS} when the stream and its last array are
+   * released, on whichever thread. On success the stream owns {@code result}; the caller must not
+   * read or close it. {@code database} must be the database that produced {@code result}.
+   *
+   * @throws IllegalStateException if {@code result} is closed, was exported, or handed out a batch;
+   *     the address is untouched
+   * @throws IllegalArgumentException for address zero
+   * @throws io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException {@code
+   *     LBJ-main-arrow-export-type} for a column without an export mapping
+   * @throws ClientException with code {@code LBJ-main-arrow-jni-load} if the Arrow C Data JNI
+   *     library cannot be loaded. On every failure {@code result} stays with the caller as it was
+   */
+  public static void exportStream(
+      QueryResult result, Database database, long arrowArrayStreamAddress) {
+    if (arrowArrayStreamAddress == 0) {
+      throw new IllegalArgumentException("the ArrowArrayStream address is zero");
+    }
+    result.claimExport();
+    ResultStreamReader reader;
+    try {
+      reader = resultStream(result, database.memory());
+    } catch (Throwable failure) {
+      result.unclaimExport();
+      throw failure;
+    }
+    try {
+      Data.exportArrayStream(allocator(), reader, ArrowArrayStream.wrap(arrowArrayStreamAddress));
+    } catch (Throwable failure) {
+      abandon(reader);
+      result.unclaimExport();
+      throw failure;
+    }
+    result.markLiveExport();
+    reader.export().commit();
+  }
+
+  /** Closes an export the consumer never received; its source stays with the caller. */
+  static void abandon(ResultStreamReader reader) {
+    reader.export().abandon(false);
+    try {
+      reader.close();
+    } catch (Exception | Error closeFailure) {
+      if (closeFailure instanceof VirtualMachineError error) {
+        throw error;
+      }
+      // The export above already closed everything it holds.
+    }
   }
 
   /**

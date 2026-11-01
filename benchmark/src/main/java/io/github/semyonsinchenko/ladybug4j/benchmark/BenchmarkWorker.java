@@ -1,0 +1,432 @@
+package io.github.semyonsinchenko.ladybug4j.benchmark;
+
+import io.github.semyonsinchenko.ladybug4j.codegen.CodegenOptions;
+import io.github.semyonsinchenko.ladybug4j.common.support.UnsupportedFeatureException;
+import io.github.semyonsinchenko.ladybug4j.main.Connection;
+import io.github.semyonsinchenko.ladybug4j.main.Database;
+import io.github.semyonsinchenko.ladybug4j.main.DatabaseOptions;
+import io.github.semyonsinchenko.ladybug4j.main.PreparedStatement;
+import io.github.semyonsinchenko.ladybug4j.main.QueryResult;
+import io.github.semyonsinchenko.ladybug4j.processor.ExecutionOptions;
+import io.github.semyonsinchenko.ladybug4j.processor.QueryProfile;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.lang.management.ManagementFactory;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.regex.Pattern;
+import jdk.jfr.Recording;
+import jdk.jfr.consumer.RecordedEvent;
+import jdk.jfr.consumer.RecordedMethod;
+import jdk.jfr.consumer.RecordingFile;
+
+/**
+ * One worker JVM's measurement of one query in one mode (design D4 of change 102): a JFR recording
+ * of compilations only, the cold open, prepare, and first execution, warm-up until the run-to-run
+ * spread is stable, and the measured executions. Every execution is drained through the Arrow
+ * stream and checked against the cold execution's row count and order-insensitive checksum.
+ *
+ * <p>Lifetime: one instance per {@link #run}; it owns the database, the connection, and the drain
+ * it opens and closes them before {@link #run} returns.
+ */
+final class BenchmarkWorker {
+
+  /** Generated stage classes, as {@code StageCacheKey.className} names them. */
+  private static final Pattern STAGE_CLASS = Pattern.compile("(^|[.$])Stage_[0-9a-f]{16}$");
+
+  private static final String COLD = "cold";
+  private static final String WARMUP = "warmup";
+  private static final String MEASURED = "measured";
+  private static final List<String> PHASES = List.of(COLD, WARMUP, MEASURED);
+
+  /** Changes the row count an execution reports; tests inject a differing execution with it. */
+  interface RowCountFilter {
+    long rows(int execution, long rows);
+  }
+
+  private final WorkerSpec spec;
+  private final RowCountFilter rowCountFilter;
+  private final Path progress;
+
+  private Database database;
+  private Connection connection;
+  private PreparedStatement statement;
+  private ResultDrain drain;
+  private int executions;
+  private long referenceRows;
+  private long referenceUnordered;
+  private long referenceOrdered;
+  private boolean orderStable = true;
+  private String mismatch;
+  private final Map<String, PhaseFacts> phases = new LinkedHashMap<>();
+
+  private BenchmarkWorker(WorkerSpec spec, RowCountFilter rowCountFilter, Path progress) {
+    this.spec = spec;
+    this.rowCountFilter = rowCountFilter;
+    this.progress = progress;
+    for (String phase : PHASES) {
+      phases.put(phase, new PhaseFacts());
+    }
+  }
+
+  /** The code generation facts of one phase. */
+  private static final class PhaseFacts {
+    List<Object> generatedRegions = new ArrayList<>();
+    List<Object> fallbackRegions = new ArrayList<>();
+    long compileNanos;
+    long cacheHits;
+    long cacheMisses;
+    long cacheTimeouts;
+    long c2Compilations;
+  }
+
+  /**
+   * Measures {@code spec} in this JVM and returns its outcome document. Writes the outcome with the
+   * cold timings to {@code progress}, when not null, as soon as the cold phase ended, so a fork
+   * stopped later still reports them.
+   */
+  static Map<String, Object> run(WorkerSpec spec, Path progress) {
+    return run(spec, progress, (execution, rows) -> rows);
+  }
+
+  static Map<String, Object> run(WorkerSpec spec, Path progress, RowCountFilter rowCountFilter) {
+    return new BenchmarkWorker(spec, rowCountFilter, progress).measure();
+  }
+
+  private Map<String, Object> measure() {
+    Map<String, Object> outcome = new LinkedHashMap<>();
+    outcome.put("status", "ok");
+    outcome.put("diagnosticId", null);
+    outcome.put("message", null);
+    outcome.put("availableProcessors", Runtime.getRuntime().availableProcessors());
+    outcome.put("rows", null);
+    outcome.put("columnTypes", null);
+    outcome.put("checksum", null);
+    outcome.put("unorderedChecksum", null);
+    outcome.put("orderStable", null);
+    outcome.put("cold", null);
+    outcome.put("warmup", null);
+    outcome.put("measuredNanos", null);
+    Instant[] boundaries = new Instant[PHASES.size() + 1];
+    Path dump;
+    try {
+      dump = Files.createTempFile("ladybug4j-bench", ".jfr");
+    } catch (IOException failure) {
+      throw new UncheckedIOException(failure);
+    }
+    try (Recording recording = new Recording()) {
+      recording.setName("ladybug4j-bench");
+      recording.enable("jdk.Compilation").withThreshold(Duration.ZERO);
+      recording.enable("ladybug4j.RegionCompile");
+      recording.start();
+      try {
+        boundaries[0] = Instant.now();
+        cold(outcome);
+        boundaries[1] = Instant.now();
+        writeProgress(outcome);
+        warmup(outcome);
+        boundaries[2] = Instant.now();
+        measured(outcome);
+      } catch (RuntimeException | Error failure) {
+        fail(outcome, failure);
+      } finally {
+        closeEngine(outcome);
+      }
+      Instant end = Instant.now();
+      for (int i = 1; i < boundaries.length; i++) {
+        if (boundaries[i] == null) {
+          boundaries[i] = end;
+        }
+      }
+      boundaries[PHASES.size()] = end;
+      recording.stop();
+      recording.dump(dump);
+      classify(RecordingFile.readAllEvents(dump), boundaries, outcome);
+    } catch (IOException failure) {
+      throw new UncheckedIOException(failure);
+    } finally {
+      try {
+        Files.deleteIfExists(dump);
+      } catch (IOException ignored) {
+        // A temporary recording left behind does not change the outcome.
+      }
+    }
+    if (mismatch != null) {
+      outcome.put("status", "mismatch");
+      outcome.put("message", mismatch);
+      outcome.put("measuredNanos", null);
+    }
+    if (outcome.get("rows") != null) {
+      outcome.put("orderStable", orderStable);
+    }
+    return outcome;
+  }
+
+  private void cold(Map<String, Object> outcome) {
+    DatabaseOptions options =
+        DatabaseOptions.defaults().withCodegen(CodegenOptions.defaults().withMode(spec.mode()));
+    if (spec.threads() > 0) {
+      options = options.withExecution(ExecutionOptions.withThreads(spec.threads()));
+    }
+    if (spec.memoryBudgetBytes() > 0) {
+      options = options.withMemoryBudgetBytes(spec.memoryBudgetBytes());
+    }
+    drain = new ResultDrain();
+    long start = System.nanoTime();
+    database = Database.open(spec.database(), options);
+    long opened = System.nanoTime();
+    connection = database.connect();
+    statement = connection.prepare(spec.cypher());
+    long prepared = System.nanoTime();
+    QueryResult result = connection.execute(statement);
+    List<Object> columnTypes = new ArrayList<>();
+    for (int c = 0; c < result.columnCount(); c++) {
+      columnTypes.add(result.columnType(c).name());
+    }
+    drain.drain(result, database);
+    long executed = System.nanoTime();
+    referenceRows = rowCountFilter.rows(executions, drain.rows());
+    referenceUnordered = drain.unordered();
+    referenceOrdered = drain.ordered();
+    executions++;
+    recordProfile(result, phases.get(COLD));
+    Map<String, Object> cold = new LinkedHashMap<>();
+    cold.put("openNanos", opened - start);
+    cold.put("prepareNanos", prepared - opened);
+    cold.put("firstExecutionNanos", executed - prepared);
+    cold.put("totalNanos", executed - start);
+    outcome.put("cold", cold);
+    outcome.put("rows", referenceRows);
+    outcome.put("columnTypes", columnTypes);
+    outcome.put("checksum", ResultChecksum.hex(referenceOrdered));
+    outcome.put("unorderedChecksum", ResultChecksum.hex(referenceUnordered));
+  }
+
+  private void warmup(Map<String, Object> outcome) {
+    long minNanos = spec.warmupMin().toNanos();
+    long maxNanos = spec.warmupMax().toNanos();
+    int window = spec.window();
+    long[] recent = new long[window];
+    long[] sorted = new long[window];
+    int runs = 0;
+    boolean stable = false;
+    long start = System.nanoTime();
+    long elapsed = 0;
+    while (mismatch == null && elapsed < maxNanos) {
+      recent[runs % window] = execute(phases.get(WARMUP));
+      runs++;
+      elapsed = System.nanoTime() - start;
+      if (elapsed >= minNanos && runs >= window) {
+        System.arraycopy(recent, 0, sorted, 0, window);
+        Arrays.sort(sorted);
+        double median =
+            (window & 1) == 1
+                ? sorted[window / 2]
+                : (sorted[window / 2 - 1] + sorted[window / 2]) / 2.0;
+        if (median > 0 && (sorted[window - 1] - sorted[0]) / median <= spec.spread()) {
+          stable = true;
+          break;
+        }
+      }
+    }
+    Map<String, Object> warmup = new LinkedHashMap<>();
+    warmup.put("runs", runs);
+    warmup.put("nanos", elapsed);
+    warmup.put("stable", stable);
+    outcome.put("warmup", warmup);
+  }
+
+  private void measured(Map<String, Object> outcome) {
+    long maxNanos = spec.measureMax().toNanos();
+    List<Object> times = new ArrayList<>();
+    long start = System.nanoTime();
+    while (mismatch == null && times.size() < spec.runs()) {
+      times.add(execute(phases.get(MEASURED)));
+      if (System.nanoTime() - start >= maxNanos) {
+        break;
+      }
+    }
+    outcome.put("measuredNanos", times);
+  }
+
+  /** One timed execution, from execute until the drained stream is released. */
+  private long execute(PhaseFacts phase) {
+    long start = System.nanoTime();
+    QueryResult result = connection.execute(statement);
+    drain.drain(result, database);
+    long nanos = System.nanoTime() - start;
+    long rows = rowCountFilter.rows(executions, drain.rows());
+    if (rows != referenceRows || drain.unordered() != referenceUnordered) {
+      mismatch =
+          "execution "
+              + executions
+              + " returned "
+              + rows
+              + " rows with order-insensitive checksum "
+              + ResultChecksum.hex(drain.unordered())
+              + "; the cold execution returned "
+              + referenceRows
+              + " rows with "
+              + ResultChecksum.hex(referenceUnordered);
+    }
+    if (drain.ordered() != referenceOrdered) {
+      orderStable = false;
+    }
+    executions++;
+    recordProfile(result, phase);
+    return nanos;
+  }
+
+  /** Adds the execution's compile time and keeps its regions as the phase's last ones. */
+  private void recordProfile(QueryResult result, PhaseFacts phase) {
+    if (!result.awaitProductionEnded(Duration.ofSeconds(30).toNanos())) {
+      throw new IllegalStateException("production did not end after the result was drained");
+    }
+    QueryProfile profile = result.profile();
+    phase.generatedRegions = new ArrayList<>();
+    phase.fallbackRegions = new ArrayList<>();
+    for (int operator = 0; operator < statement.plan().operatorCount(); operator++) {
+      String status = profile.codegenStatus(operator);
+      if (status == null || status.equals("NOT_COMPILED")) {
+        continue;
+      }
+      if (status.equals("GENERATED")) {
+        phase.generatedRegions.add(operator);
+      } else {
+        Map<String, Object> fallback = new LinkedHashMap<>();
+        fallback.put("firstOperatorId", operator);
+        fallback.put("reason", status);
+        phase.fallbackRegions.add(fallback);
+      }
+      phase.compileNanos += profile.codegenCompileNanos(operator);
+    }
+  }
+
+  private void fail(Map<String, Object> outcome, Throwable failure) {
+    UnsupportedFeatureException unsupported = unsupported(failure);
+    if (unsupported != null) {
+      outcome.put("status", "unsupported");
+      outcome.put("diagnosticId", unsupported.diagnosticId());
+      outcome.put("message", unsupported.getMessage());
+    } else {
+      outcome.put("status", "failed");
+      outcome.put(
+          "message", failure.getMessage() == null ? failure.toString() : failure.getMessage());
+    }
+    outcome.put("measuredNanos", null);
+    if (failure instanceof VirtualMachineError error) {
+      throw error;
+    }
+  }
+
+  private static UnsupportedFeatureException unsupported(Throwable failure) {
+    for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+      if (cause instanceof UnsupportedFeatureException unsupported) {
+        return unsupported;
+      }
+    }
+    return null;
+  }
+
+  private void closeEngine(Map<String, Object> outcome) {
+    try {
+      if (connection != null) {
+        connection.close();
+      }
+      if (database != null) {
+        database.close();
+      }
+      if (drain != null) {
+        drain.close();
+      }
+    } catch (RuntimeException failure) {
+      if ("ok".equals(outcome.get("status"))) {
+        fail(outcome, failure);
+      }
+    }
+  }
+
+  private void writeProgress(Map<String, Object> outcome) {
+    if (progress == null) {
+      return;
+    }
+    Map<String, Object> partial = new LinkedHashMap<>(outcome);
+    partial.put("status", "running");
+    try {
+      JsonWriter.writeAtomically(progress, partial);
+    } catch (IOException failure) {
+      throw new UncheckedIOException(failure);
+    }
+  }
+
+  /** Splits the recorded compilation events into the phases {@code boundaries} delimit. */
+  private void classify(List<RecordedEvent> events, Instant[] boundaries, Map<String, Object> out) {
+    Instant forkStart = Instant.ofEpochMilli(ManagementFactory.getRuntimeMXBean().getStartTime());
+    Instant firstC2 = null;
+    for (RecordedEvent event : events) {
+      Instant at = event.getStartTime();
+      int phaseIndex = -1;
+      for (int i = 0; i < PHASES.size(); i++) {
+        if (!at.isBefore(boundaries[i]) && at.isBefore(boundaries[i + 1])) {
+          phaseIndex = i;
+        }
+      }
+      if (phaseIndex < 0 && !at.isBefore(boundaries[PHASES.size()])) {
+        phaseIndex = PHASES.size() - 1;
+      }
+      if (phaseIndex < 0) {
+        continue;
+      }
+      PhaseFacts phase = phases.get(PHASES.get(phaseIndex));
+      switch (event.getEventType().getName()) {
+        case "ladybug4j.RegionCompile" -> {
+          switch (event.getString("cacheStatus")) {
+            case "HIT" -> phase.cacheHits++;
+            case "MISS" -> phase.cacheMisses++;
+            case "TIMEOUT" -> phase.cacheTimeouts++;
+            default -> {}
+          }
+        }
+        case "jdk.Compilation" -> {
+          RecordedMethod method = event.getValue("method");
+          int level = ((Number) event.getValue("compileLevel")).intValue();
+          if (method != null
+              && level == 4
+              && STAGE_CLASS.matcher(method.getType().getName()).find()) {
+            phase.c2Compilations++;
+            if (firstC2 == null || at.isBefore(firstC2)) {
+              firstC2 = at;
+            }
+          }
+        }
+        default -> {}
+      }
+    }
+    Map<String, Object> codegen = new LinkedHashMap<>();
+    Map<String, Object> c2 = new LinkedHashMap<>();
+    for (String name : PHASES) {
+      PhaseFacts phase = phases.get(name);
+      Map<String, Object> facts = new LinkedHashMap<>();
+      facts.put("generatedRegions", phase.generatedRegions);
+      facts.put("fallbackRegions", phase.fallbackRegions);
+      facts.put("compileNanos", phase.compileNanos);
+      facts.put("cacheHits", phase.cacheHits);
+      facts.put("cacheMisses", phase.cacheMisses);
+      facts.put("cacheTimeouts", phase.cacheTimeouts);
+      codegen.put(name, facts);
+      c2.put(name, phase.c2Compilations);
+    }
+    c2.put(
+        "firstNanosFromForkStart",
+        firstC2 == null ? null : Duration.between(forkStart, firstC2).toNanos());
+    out.put("codegen", codegen);
+    out.put("c2", c2);
+  }
+}

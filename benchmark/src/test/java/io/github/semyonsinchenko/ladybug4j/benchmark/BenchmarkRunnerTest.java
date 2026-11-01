@@ -1,0 +1,413 @@
+package io.github.semyonsinchenko.ladybug4j.benchmark;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.PrintStream;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Function;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.io.TempDir;
+
+/**
+ * The controller of change 102 (tasks 6.1, 6.2, and 6.4). Workers run in this JVM through a
+ * recording launcher, or as stand-in outcomes, so no runner worker JVM is forked; the fork timeout
+ * is exercised on a sleeping test-class JVM.
+ */
+@Timeout(180)
+class BenchmarkRunnerTest {
+
+  private static final List<String> QUICK =
+      List.of("--warmup-min", "0ms", "--warmup-max", "100ms", "--runs", "2", "--threads", "2");
+
+  @TempDir Path directory;
+
+  /**
+   * Runs workers in this JVM, one at a time as the controller calls it, and records the order and
+   * the most workers alive at once. {@code outcomes} may replace a worker by a stand-in outcome.
+   */
+  static final class RecordingLauncher implements WorkerLauncher {
+
+    final List<String> order = new ArrayList<>();
+    final AtomicInteger live = new AtomicInteger();
+    int mostLive;
+    private final Function<WorkerSpec, Map<String, Object>> outcomes;
+
+    RecordingLauncher(Function<WorkerSpec, Map<String, Object>> outcomes) {
+      this.outcomes = outcomes;
+    }
+
+    @Override
+    public Ended launch(
+        WorkerSpec spec, Path specFile, Path outcomeFile, Path logFile, Duration timeout)
+        throws IOException {
+      mostLive = Math.max(mostLive, live.incrementAndGet());
+      try {
+        order.add(spec.name() + "/" + WorkerSpec.modeName(spec.mode()));
+        WorkerSpec written =
+            WorkerSpec.fromJson((Map<?, ?>) MiniJson.parse(Files.readString(specFile)));
+        assertEquals(spec, written, "the spec file round-trips");
+        Map<String, Object> outcome = outcomes.apply(spec);
+        if (outcome == null) {
+          outcome = BenchmarkWorker.run(spec, outcomeFile);
+        }
+        JsonWriter.writeAtomically(outcomeFile, outcome);
+        return new Ended(false, 0);
+      } finally {
+        live.decrementAndGet();
+      }
+    }
+  }
+
+  /** A stand-in worker outcome with {@code rows} rows, a checksum, and measured times. */
+  static Map<String, Object> outcome(long rows, String unordered, List<Long> measured) {
+    Map<String, Object> cold = new LinkedHashMap<>();
+    cold.put("openNanos", 1L);
+    cold.put("prepareNanos", 2L);
+    cold.put("firstExecutionNanos", 3L);
+    cold.put("totalNanos", 6L);
+    Map<String, Object> warmup = new LinkedHashMap<>();
+    warmup.put("runs", 5L);
+    warmup.put("nanos", 100L);
+    warmup.put("stable", true);
+    Map<String, Object> outcome = new LinkedHashMap<>();
+    outcome.put("status", "ok");
+    outcome.put("diagnosticId", null);
+    outcome.put("message", null);
+    outcome.put("availableProcessors", 2L);
+    outcome.put("rows", rows);
+    outcome.put("columnTypes", List.of("INT64"));
+    outcome.put("checksum", "00000000000000aa");
+    outcome.put("unorderedChecksum", unordered);
+    outcome.put("orderStable", true);
+    outcome.put("cold", cold);
+    outcome.put("warmup", warmup);
+    outcome.put("measuredNanos", new ArrayList<Object>(measured));
+    outcome.put("codegen", null);
+    outcome.put("c2", null);
+    return outcome;
+  }
+
+  private Path queries(String... entries) throws IOException {
+    Path file = directory.resolve("queries.json");
+    Files.writeString(
+        file,
+        "{\"schema\": \"ladybug4j.benchmark-queries/1\", \"queries\": ["
+            + String.join(",", entries)
+            + "]}");
+    return file;
+  }
+
+  private static String entry(String name, String cypher) {
+    return "{\"name\": \"" + name + "\", \"cypher\": \"" + cypher.replace("\"", "\\\"") + "\"}";
+  }
+
+  /** The exit code and the result document of one run. */
+  record Result(int exitCode, Map<String, Object> document, String out, String err) {}
+
+  @SuppressWarnings("unchecked")
+  private Result run(WorkerLauncher launcher, Path queries, String... extra) throws IOException {
+    Path out = directory.resolve("out/result.json");
+    List<String> args =
+        new ArrayList<>(
+            List.of(
+                "--db",
+                BenchmarkWorkerTest.database().toString(),
+                "--queries",
+                queries.toString(),
+                "--out",
+                out.toString()));
+    args.addAll(QUICK);
+    args.addAll(Arrays.asList(extra));
+    ByteArrayOutputStream stdout = new ByteArrayOutputStream();
+    ByteArrayOutputStream stderr = new ByteArrayOutputStream();
+    int code =
+        BenchmarkRunner.run(
+            args.toArray(String[]::new),
+            directory,
+            new PrintStream(stdout, true, StandardCharsets.UTF_8),
+            new PrintStream(stderr, true, StandardCharsets.UTF_8),
+            options -> launcher);
+    Map<String, Object> document =
+        Files.isRegularFile(out)
+            ? (Map<String, Object>) MiniJson.parse(Files.readString(out))
+            : null;
+    return new Result(
+        code,
+        document,
+        stdout.toString(StandardCharsets.UTF_8),
+        stderr.toString(StandardCharsets.UTF_8));
+  }
+
+  @SuppressWarnings("unchecked")
+  private static List<Map<String, Object>> entries(Map<String, Object> document) {
+    return (List<Map<String, Object>>) document.get("queries");
+  }
+
+  @SuppressWarnings("unchecked")
+  private static Map<String, Object> map(Object value) {
+    return (Map<String, Object>) value;
+  }
+
+  // Forks (task 6.1)
+
+  @Test
+  void modesRotatePerQueryAndWorkersNeverOverlap() throws IOException {
+    RecordingLauncher launcher = new RecordingLauncher(spec -> null);
+    Result result =
+        run(
+            launcher,
+            queries(
+                entry("a", BenchmarkWorkerTest.FILTER), entry("b", "MATCH (t:Tag) RETURN t.name")),
+            "--modes",
+            "interpreted,eager,tiered");
+    assertEquals(0, result.exitCode(), result.out() + result.err());
+    assertEquals(
+        List.of("a/interpreted", "a/eager", "a/tiered", "b/eager", "b/tiered", "b/interpreted"),
+        launcher.order);
+    assertEquals(1, launcher.mostLive);
+    List<String> listed = new ArrayList<>();
+    for (Map<String, Object> entry : entries(result.document())) {
+      listed.add(entry.get("name") + "/" + entry.get("mode"));
+      assertEquals("ok", entry.get("status"));
+      assertEquals(Boolean.TRUE, entry.get("consistentAcrossModes"));
+    }
+    assertEquals(
+        List.of("a/interpreted", "a/eager", "a/tiered", "b/interpreted", "b/eager", "b/tiered"),
+        listed);
+  }
+
+  @Test
+  void aWorkerPastItsTimeoutIsStoppedAndLaterForksStillRun() throws IOException {
+    ProcessWorkerLauncher sleeper =
+        new ProcessWorkerLauncher(
+            List.of(
+                ProcessWorkerLauncher.runningJava(),
+                "-Xmx64m",
+                "-cp",
+                System.getProperty("java.class.path"),
+                Sleeper.class.getName()));
+    RecordingLauncher inProcess = new RecordingLauncher(spec -> null);
+    WorkerLauncher mixed =
+        (spec, specFile, outcomeFile, logFile, timeout) ->
+            spec.name().equals("slow")
+                ? sleeper.launch(spec, specFile, outcomeFile, logFile, timeout)
+                : inProcess.launch(spec, specFile, outcomeFile, logFile, timeout);
+    long start = System.nanoTime();
+    Result result =
+        run(
+            mixed,
+            queries(
+                entry("slow", BenchmarkWorkerTest.FILTER),
+                entry("fast", BenchmarkWorkerTest.FILTER)),
+            "--fork-timeout",
+            "1s");
+    assertTrue(
+        System.nanoTime() - start < Duration.ofSeconds(50).toNanos(), "the sleeper was stopped");
+    assertEquals(1, result.exitCode());
+    List<Map<String, Object>> entries = entries(result.document());
+    assertEquals("timeout", entries.get(0).get("status"));
+    assertNull(entries.get(0).get("warm"));
+    assertEquals("ok", entries.get(1).get("status"));
+    assertEquals(List.of("fast/interpreted"), inProcess.order);
+    assertTrue(Files.isRegularFile(directory.resolve("out/workers/q1-interpreted-fork1.log")));
+  }
+
+  /** A worker stand-in that never ends on its own. */
+  public static final class Sleeper {
+    public static void main(String[] args) throws InterruptedException {
+      Thread.sleep(Duration.ofSeconds(60));
+    }
+  }
+
+  // Parameters, statistics, consistency, exit codes (task 6.2)
+
+  @Test
+  void parameterizedQueriesAreUnsupportedWithoutAFork() throws IOException {
+    RecordingLauncher launcher = new RecordingLauncher(spec -> null);
+    Result result =
+        run(
+            launcher,
+            queries(
+                "{\"name\": \"p\", \"cypher\": \"MATCH (p:Person {ID: $id}) RETURN p.ID\","
+                    + " \"parameters\": {\"id\": 1}}"));
+    assertEquals(0, result.exitCode());
+    assertEquals(List.of(), launcher.order);
+    Map<String, Object> entry = entries(result.document()).getFirst();
+    assertEquals("unsupported", entry.get("status"));
+    assertEquals("LBJ-main-client-parameters", entry.get("diagnosticId"));
+    assertNull(entry.get("warm"));
+    assertNull(entry.get("cold"));
+  }
+
+  @Test
+  void statisticsPoolTheMeasuredRunsOfAllForks() throws IOException {
+    RecordingLauncher launcher =
+        new RecordingLauncher(
+            spec -> {
+              List<Long> times = new ArrayList<>();
+              for (long i = 1; i <= 10; i++) {
+                times.add(spec.fork() * 10 + i);
+              }
+              return outcome(7, "00000000000000bb", times);
+            });
+    Result result = run(launcher, queries(entry("q", "RETURN 1")), "--forks", "2", "--runs", "10");
+    assertEquals(0, result.exitCode());
+    Map<String, Object> entry = entries(result.document()).getFirst();
+    Map<String, Object> warm = map(entry.get("warm"));
+    assertEquals(20L, warm.get("runs"));
+    assertEquals(10.5, ((Number) warm.get("medianNanos")).doubleValue());
+    assertEquals(19L, warm.get("p95Nanos"));
+    assertEquals(10.5, ((Number) warm.get("meanNanos")).doubleValue());
+    assertEquals(1L, warm.get("minNanos"));
+    assertEquals(2, ((List<?>) entry.get("cold")).size());
+    assertEquals(2, ((List<?>) entry.get("warmup")).size());
+    assertNull(entry.get("consistentAcrossModes"), "one mode has nothing to compare");
+  }
+
+  @Test
+  void modesThatDisagreeExitOne() throws IOException {
+    RecordingLauncher launcher =
+        new RecordingLauncher(
+            spec ->
+                outcome(
+                    7,
+                    spec.mode().name().equals("EAGER") ? "00000000000000cc" : "00000000000000bb",
+                    List.of(5L)));
+    Result result = run(launcher, queries(entry("q", "RETURN 1")), "--modes", "interpreted,eager");
+    assertEquals(1, result.exitCode());
+    for (Map<String, Object> entry : entries(result.document())) {
+      assertEquals(Boolean.FALSE, entry.get("consistentAcrossModes"));
+      assertEquals("ok", entry.get("status"));
+    }
+    assertTrue(result.out().contains("results differ between modes"), result.out());
+  }
+
+  @Test
+  void anUnsupportedQueryThenASupportedOneExitsZero() throws IOException {
+    RecordingLauncher launcher = new RecordingLauncher(spec -> null);
+    Result result =
+        run(
+            launcher,
+            queries(
+                entry("triangle", BenchmarkWorkerTest.TRIANGLE),
+                entry("filter", BenchmarkWorkerTest.FILTER)));
+    assertEquals(0, result.exitCode(), result.out());
+    List<Map<String, Object>> entries = entries(result.document());
+    assertEquals("unsupported", entries.get(0).get("status"));
+    assertEquals("LBJ-processor-intersect", entries.get(0).get("diagnosticId"));
+    assertNull(entries.get(0).get("warm"));
+    assertNull(entries.get(0).get("cold"));
+    assertEquals("ok", entries.get(1).get("status"));
+    assertEquals(2L, map(entries.get(1).get("warm")).get("runs"));
+  }
+
+  @Test
+  void aFailingQueryExitsOneAndTheRestStillRuns() throws IOException {
+    RecordingLauncher launcher = new RecordingLauncher(spec -> null);
+    Result result =
+        run(
+            launcher,
+            queries(
+                entry("broken", "MATCH (p:Person RETURN p"),
+                entry("filter", BenchmarkWorkerTest.FILTER)));
+    assertEquals(1, result.exitCode());
+    List<Map<String, Object>> entries = entries(result.document());
+    assertEquals("failed", entries.get(0).get("status"));
+    assertTrue(entries.get(0).get("message") instanceof String);
+    assertEquals("ok", entries.get(1).get("status"));
+  }
+
+  // The result document (task 6.4)
+
+  private static Set<String> helpFields(String heading) {
+    String help = RunnerOptions.HELP;
+    int start = help.indexOf(heading);
+    String block = help.substring(start + heading.length(), help.indexOf("\n\n", start));
+    Set<String> fields = new LinkedHashSet<>();
+    for (String field : block.split("[,\\s]+")) {
+      if (!field.isBlank()) {
+        fields.add(field);
+      }
+    }
+    return fields;
+  }
+
+  @Test
+  void aRunWritesTheCompleteDocumentAndLeavesTheDatabaseUnchanged() throws IOException {
+    Path database = BenchmarkWorkerTest.database();
+    String before = BenchmarkRunner.sha256(database);
+    RecordingLauncher launcher = new RecordingLauncher(spec -> null);
+    Result result = run(launcher, queries(entry("filter", BenchmarkWorkerTest.FILTER)));
+    assertEquals(0, result.exitCode());
+    Map<String, Object> document = result.document();
+    assertEquals(helpFields("Result file fields:"), document.keySet());
+    for (Map<String, Object> entry : entries(document)) {
+      assertEquals(helpFields("Each entry of queries, one per query and mode:"), entry.keySet());
+    }
+    assertEquals("ladybug4j.benchmark-result/1", document.get("schema"));
+    assertEquals("ladybug4j", document.get("engine"));
+    Map<String, Object> facts = map(document.get("database"));
+    assertEquals(49L, facts.get("storageVersion"));
+    assertEquals(before, facts.get("sha256"));
+    assertEquals(Files.size(database), facts.get("sizeBytes"));
+    assertEquals(before, BenchmarkRunner.sha256(database), "the database is byte-identical");
+    for (String section : List.of("settings", "engineOptions", "jvm", "os", "machine")) {
+      assertTrue(document.get(section) instanceof Map<?, ?>, section);
+    }
+    assertEquals(2L, map(document.get("engineOptions")).get("threads"));
+    assertTrue(map(document.get("machine")).containsKey("governors"));
+    Map<String, Object> entry = entries(document).getFirst();
+    assertEquals(1, ((List<?>) entry.get("cold")).size());
+    assertEquals(1, ((List<?>) entry.get("codegen")).size());
+    assertEquals(1, ((List<?>) entry.get("c2")).size());
+    assertTrue(result.out().contains("Results written to"), result.out());
+  }
+
+  @Test
+  void aStoppedRunLeavesTheEarlierDocumentWhole() throws IOException {
+    Path out = directory.resolve("out/result.json");
+    Files.createDirectories(out.getParent());
+    Files.writeString(out, "{\"earlier\": true}\n");
+    AtomicInteger forks = new AtomicInteger();
+    RecordingLauncher inProcess = new RecordingLauncher(spec -> null);
+    WorkerLauncher stopping =
+        (spec, specFile, outcomeFile, logFile, timeout) -> {
+          if (forks.incrementAndGet() == 2) {
+            throw new UncheckedIOException(new IOException("stopped between two forks"));
+          }
+          return inProcess.launch(spec, specFile, outcomeFile, logFile, timeout);
+        };
+    assertThrows(
+        UncheckedIOException.class,
+        () ->
+            run(
+                stopping,
+                queries(
+                    entry("a", BenchmarkWorkerTest.FILTER),
+                    entry("b", BenchmarkWorkerTest.FILTER))));
+    assertEquals("{\"earlier\": true}\n", Files.readString(out));
+    try (Stream<Path> files = Files.list(out.getParent())) {
+      assertFalse(files.anyMatch(file -> file.getFileName().toString().endsWith(".tmp")));
+    }
+  }
+}

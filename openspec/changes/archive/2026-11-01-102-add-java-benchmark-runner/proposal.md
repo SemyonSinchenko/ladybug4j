@@ -17,14 +17,21 @@ each other and with native Ladybug, so every gate reads one result format.
 
 ## What Changes
 
-- A runner in the `benchmark` subproject, packaged into the existing fat jar, with a
-  `make` target. Inputs:
+- A runner in the `benchmark` subproject, with a `make` target. It ships in a separate
+  benchmark jar, `fatJarWithBenchmark`: the contents of the existing fat jar plus the
+  `benchmark` classes, with the runner as its main class. The existing `:main:fatJar`,
+  which the Python wheel vendors, stays unchanged and carries no benchmark classes.
+  Inputs:
   - a database path;
   - a query file listing named queries with Cypher text and optional parameters;
   - warm-up and measurement settings;
   - engine options: threads, memory limit and execution mode.
 - **Protocol:**
-  1. Open the database once and prepare each query once.
+  1. Open the database once and prepare each query once. Each measured execution runs
+     the same prepared statement again and exports its result through the Arrow C Data
+     stream, the boundary Python sees. This needs one small public Java entry point in
+     `main` that exports a `QueryResult` into a consumer-allocated Arrow stream; the
+     client session's own export uses the same path.
   2. Warm up by time until the run-to-run spread is stable, within a configured bound.
      Then run N measured executions.
   3. Drain every result completely, counting rows and computing an order-sensitive
@@ -40,8 +47,10 @@ each other and with native Ladybug, so every gate reads one result format.
 - **Output:** one JSON document. It records per-query median, p95, mean, min, run count,
   rows and checksum. It also records the cold timings, the JVM version and flags,
   engine options, and the database header storage version and file hash.
-  - Per query and mode it also records the code-generation facts the profile already
-    has: regions generated or fallen back, compile nanoseconds, cache hits. The runner
+  - Per query and mode it also records the code-generation facts: regions generated or
+    fallen back and compile nanoseconds from the execution profile, and cache hits,
+    misses and timeouts from the JFR `ladybug4j.RegionCompile` events (the profile does
+    not carry the cache outcome). The runner
     also records the C2 compilations of generated classes seen during the measured
     window, from JFR `jdk.Compilation` events, so a cold run shows when generated code
     reached C2.
@@ -66,8 +75,14 @@ the full LDBC matrix (maintainer-run).
 None.
 
 ### Modified Capabilities
-- `benchmark/perf-harness`: the standalone engine-boundary runner.
+- `benchmark/perf-harness`: the standalone engine-boundary runner and its benchmark jar.
+- `main/arrow-export`: a Java caller exports a `QueryResult` of a re-executable prepared
+  statement into a consumer-allocated Arrow stream.
+- `project/baseline`: the process-start gate also sanctions the benchmark runner's worker
+  launcher (the running JDK's `java`, optionally under `taskset`) and its pinning probe.
 
 ## Impact
 
-`benchmark`, `Makefile`, fat-jar packaging. No support-matrix entry changes status.
+`benchmark`, `main` (one public export entry point, shared with `ClientSession`),
+`Makefile`, a new benchmark jar next to the unchanged fat jar. No support-matrix entry
+changes status.
