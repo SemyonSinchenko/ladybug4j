@@ -42,6 +42,17 @@ Gates decide what is kept:
 
 Each gate records its numbers and exact scope in its own `design.md`. The maintainer accepts its outcome, and this section is updated with it. Code generation never receives credit for an algorithmic or data-structure win.
 
+Accepted outcomes:
+- **Change 104** (accepted 2026-11-02; one AWS session on `c7i.4xlarge`, numbers in its `design.md`):
+  - Fused plain Java beats the tuned interpreter by 1.4–2.2× at depth ≥ 4 in steady state (K1 holds). The gain shrinks on memory-bound shapes and reverses for a hash probe in main memory (K2 fails).
+  - A per-query compiled region repays its compile cost only after 20 000–48 000 batches of 2 048 rows (K4 fails). Change 107 compiles a region only after it has processed at least 10 000 batches; the build-time generated kernels are the hot path for every shorter query.
+  - No Vector API code in query-specific generated stages (K3 fails); the Vector API only in kernels with a decision record.
+  - Janino stays the backend of change 105 (K5 fails as measured); the ClassFile API is re-measured once change 105's emitter exists.
+  - Change 105 emits kernel bodies inline (K6 speed criterion, accepted as written).
+  - Execution does not choose a variant per batch: change 107 tiers by run length only, and change 105 emits one flavor (K7 fails).
+  - The warm gap to native on LDBC SF0.1 (about 19× at 1 worker, 6× at 4) lies outside expression evaluation; changes 104.1–104.3 take up the per-execution costs it was traced to.
+  - H3 holds at `small`: native class C cost follows enumerated paths, not valid ones.
+
 ## Document authority
 
 OpenSpec is the single source of rules. The main specs under `openspec/specs/` (requirements with BDD scenarios) are the normative constraints of the project; this roadmap fixes target, order, and cross-cutting invariants; active change proposals under `openspec/changes/` define the next work. Human documentation under `docs/` is explanatory and never normative. `docs/not-for-humans/` holds the few maintainer-approved documents that cannot be requirements with scenarios; its `INDEX.md` lists each one. Archived changes are the record of accepted behavior; their design documents explain history and do not direct current work. Native behavior—including enum values, metadata, codecs, indexes, optimizer behavior, and file layouts—must be validated against tag `v0.22.1` and golden fixtures.

@@ -240,6 +240,30 @@ public final class Codecs {
     };
   }
 
+  /**
+   * The largest in-page value offset of gather slots {@code [from, from + count)}, rejecting a
+   * negative offset or one outside the {@code int} page domain before any value is decoded.
+   */
+  private static int largestGatherOffset(
+      MemorySegment positions, int from, int count, String sourceLocation) {
+    long largest = 0;
+    long smallest = 0;
+    long end = (long) (from + count) * 8;
+    for (long at = (long) from * 8; at < end; at += 8) {
+      long position = positions.get(NativeLayouts.LE_LONG, at);
+      largest = Math.max(largest, position);
+      smallest = Math.min(smallest, position);
+    }
+    if (smallest < 0 || largest > Integer.MAX_VALUE) {
+      throw new FormatException(
+          sourceLocation
+              + ": gathered value offset "
+              + (smallest < 0 ? smallest : largest)
+              + " leaves the page");
+    }
+    return (int) largest;
+  }
+
   /** Writes one 0/1 bit per nonzero/zero value, inverted on request; returns any set source bit. */
   private static boolean storeBit(MemorySegment dst, long bit, boolean set, boolean invert) {
     if (set != invert) {
@@ -305,6 +329,27 @@ public final class Codecs {
     @Override
     public long decodeOne(MemorySegment page, int offsetInPage) {
       return loadUnsigned(page, checkedByteOffset(page, offsetInPage, 1), valueWidth);
+    }
+
+    @Override
+    public void gather(
+        MemorySegment page,
+        MemorySegment positions,
+        int from,
+        int count,
+        MemorySegment dst,
+        long dstByteOffset) {
+      if (count == 0) {
+        return;
+      }
+      checkedByteOffset(page, largestGatherOffset(positions, from, count, sourceLocation), 1);
+      for (int i = 0; i < count; i++) {
+        long position = positions.get(NativeLayouts.LE_LONG, (long) (from + i) * 8);
+        dst.set(
+            NativeLayouts.LE_LONG,
+            dstByteOffset + (long) i * 8,
+            loadUnsigned(page, position * valueWidth, valueWidth));
+      }
     }
 
     @Override
@@ -375,6 +420,21 @@ public final class Codecs {
     @Override
     public long decodeOne(MemorySegment page, int offsetInPage) {
       return value;
+    }
+
+    @Override
+    public void gather(
+        MemorySegment page,
+        MemorySegment positions,
+        int from,
+        int count,
+        MemorySegment dst,
+        long dstByteOffset) {
+      // Zero-page segments: every position holds the same value.
+      long end = dstByteOffset + (long) count * 8;
+      for (long at = dstByteOffset; at < end; at += 8) {
+        dst.set(NativeLayouts.LE_LONG, at, value);
+      }
     }
 
     @Override
@@ -491,6 +551,28 @@ public final class Codecs {
     }
 
     @Override
+    public void gather(
+        MemorySegment page,
+        MemorySegment positions,
+        int from,
+        int count,
+        MemorySegment dst,
+        long dstByteOffset) {
+      if (count == 0) {
+        return;
+      }
+      checkedFirstBit(page, largestGatherOffset(positions, from, count, sourceLocation), 1);
+      long fastEndBit = page.byteSize() >= 9 ? (page.byteSize() - 9) * 8 : -1;
+      for (int i = 0; i < count; i++) {
+        long bit = positions.get(NativeLayouts.LE_LONG, (long) (from + i) * 8) * bitWidth;
+        dst.set(
+            NativeLayouts.LE_LONG,
+            dstByteOffset + (long) i * 8,
+            bit <= fastEndBit ? unpack(page, bit) : unpackTail(page, bit));
+      }
+    }
+
+    @Override
     public boolean decodeBits(
         MemorySegment page,
         int offsetInPage,
@@ -591,6 +673,19 @@ public final class Codecs {
     public long decodeOne(MemorySegment page, int offsetInPage) {
       checkBits(page, offsetInPage, 1);
       return Validity.isValid(page, offsetInPage) ? 1 : 0;
+    }
+
+    @Override
+    public void gather(
+        MemorySegment page,
+        MemorySegment positions,
+        int from,
+        int count,
+        MemorySegment dst,
+        long dstByteOffset) {
+      // Gathers serve dictionary offsets, which are integers; a one-bit body there is corrupt.
+      throw new FormatException(
+          sourceLocation + ": boolean bit-packed body cannot hold gathered integer values");
     }
 
     @Override

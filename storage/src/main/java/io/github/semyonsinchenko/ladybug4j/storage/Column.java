@@ -837,11 +837,26 @@ final class Column {
 
   /**
    * The single value at {@code position}, extended by its stored type's signedness; for open-time
-   * checks, sparse header reads, and scattered dictionary offsets.
+   * checks and sparse header reads.
    */
   long valueAt(long position) {
     Segment segment = requireSegment(position);
     return segment.decodeOne(position - segment.startValue);
+  }
+
+  /**
+   * Decodes the values at the positions held as little-endian longs in slots {@code [0, count)} of
+   * {@code positions} into the same slots of {@code dst}, each extended like {@link #valueAt}; for
+   * scattered dictionary offsets. Consecutive positions in the same page of the same segment form
+   * one group that takes one page pin and one codec call. The position slots are consumed
+   * (rewritten to in-page offsets), so {@code dst} may be {@code positions} itself.
+   */
+  void gatherValues(MemorySegment positions, int count, MemorySegment dst) {
+    int from = 0;
+    while (from < count) {
+      Segment segment = requireSegment(positions.get(NativeLayouts.LE_LONG, (long) from * 8));
+      from = segment.gather(positions, from, count, dst);
+    }
   }
 
   /**
@@ -974,25 +989,19 @@ final class Column {
     long cursor = output.reserveUtf8(0, totalBytes);
     // Reserve may have grown the data region, so the write view is taken after it.
     VectorView write = output.openWriteView(0, count);
-    MemorySegment data = write.data();
-    MemorySegment endOffsets = write.offsets();
-    long offsetBase = write.base();
     int row = 0;
     while (row < count) {
       int segmentIndex = requireSegmentIndex(position(intPositions, longPositions, row));
       long segmentEnd = segmentArray[segmentIndex].endValue;
-      Column dictionaryData = dictionaries[segmentIndex].data();
-      do {
-        if (Validity.isValid(validity, validityBase + row)) {
-          long slot = (long) row * 16;
-          long start = ranges.get(NativeLayouts.LE_LONG, slot);
-          long length = ranges.get(NativeLayouts.LE_LONG, slot + 8) - start;
-          dictionaryData.copyBytes(start, length, data, cursor);
-          cursor += length;
-        }
-        endOffsets.set(NativeLayouts.LE_INT, (offsetBase + row + 1) << 2, (int) cursor);
-        row++;
-      } while (row < count && position(intPositions, longPositions, row) < segmentEnd);
+      int runEnd = row + 1;
+      while (runEnd < count && position(intPositions, longPositions, runEnd) < segmentEnd) {
+        runEnd++;
+      }
+      cursor =
+          dictionaries[segmentIndex]
+              .data()
+              .copyRanges(ranges, validity, validityBase, row, runEnd, write, cursor);
+      row = runEnd;
     }
     output.commitUtf8(0, count);
   }
@@ -1042,7 +1051,8 @@ final class Column {
   /**
    * Reads each non-null row's own offset pair from one segment's dictionary and validates it inside
    * that dictionary's data buffer with a non-negative length, for runs whose referenced indexes are
-   * scattered.
+   * scattered. The pairs' positions are gathered in row order, so rows whose offsets share an
+   * offset page share one pin and one codec call.
    */
   private void resolveSparseRanges(
       Dictionary dictionary,
@@ -1055,13 +1065,32 @@ final class Column {
     Column offsetColumn = dictionary.offsets();
     long offsetRows = offsetColumn.numRows();
     long dataBytes = dictionary.data().numRows();
+    // Two position slots per row; the gather replaces each position with its offset in place.
+    MemorySegment pairs =
+        scratch.segment(DecodeScratch.DICTIONARY_OFFSETS, (long) (to - from) * 16);
+    int slots = 0;
     for (int row = from; row < to; row++) {
       if (!Validity.isValid(validity, validityBase + row)) {
         continue;
       }
       long index = indexes.get(NativeLayouts.LE_LONG, (long) row * 8);
-      long start = offsetColumn.valueAt(index);
-      long end = index + 1 >= offsetRows ? dataBytes : offsetColumn.valueAt(index + 1);
+      pairs.set(NativeLayouts.LE_LONG, (long) slots++ * 8, index);
+      // The last string's end is the data length, not a stored offset.
+      if (index + 1 < offsetRows) {
+        pairs.set(NativeLayouts.LE_LONG, (long) slots++ * 8, index + 1);
+      }
+    }
+    offsetColumn.gatherValues(pairs, slots, pairs);
+    int slot = 0;
+    int validRows = 0;
+    for (int row = from; row < to; row++) {
+      if (!Validity.isValid(validity, validityBase + row)) {
+        continue;
+      }
+      long index = indexes.get(NativeLayouts.LE_LONG, (long) row * 8);
+      long start = pairs.get(NativeLayouts.LE_LONG, (long) slot++ * 8);
+      long end =
+          index + 1 >= offsetRows ? dataBytes : pairs.get(NativeLayouts.LE_LONG, (long) slot++ * 8);
       if (start < 0 || end > dataBytes || end < start) {
         throw new FormatException(
             dictionary.location()
@@ -1077,8 +1106,9 @@ final class Column {
       }
       ranges.set(NativeLayouts.LE_LONG, (long) row * 16, start);
       ranges.set(NativeLayouts.LE_LONG, (long) row * 16 + 8, end);
-      metrics.recordBytesDecodedToScratch(16);
+      validRows++;
     }
+    metrics.recordBytesDecodedToScratch((long) validRows * 16);
   }
 
   /** Rejects non-monotonic or out-of-buffer dictionary offsets before any byte is copied. */
@@ -1109,35 +1139,122 @@ final class Column {
   }
 
   /**
-   * Copies {@code length} dictionary bytes starting at byte position {@code from} from pinned pages
-   * into {@code dst} at {@code dstOffset}; one bounded copy per page touched.
+   * Copies the resolved byte ranges of the non-null rows {@code [from, to)} of a string morsel from
+   * this dictionary data column into the UTF-8 data of {@code write} at {@code cursor}, writes
+   * every row's end offset, and returns the advanced cursor. Rows are walked in output order with
+   * one page pinned at a time: consecutive values whose bytes lie in one page share its pin and one
+   * counter update, ranges contiguous in the dictionary merge into one bulk copy, and a range that
+   * crosses a page boundary is split there. Every range is bounded against the data once, before
+   * the copy loop.
    */
-  void copyBytes(long from, long length, MemorySegment dst, long dstOffset) {
+  long copyRanges(
+      MemorySegment ranges,
+      MemorySegment validity,
+      long validityBase,
+      int from,
+      int to,
+      VectorView write,
+      long cursor) {
     if (form != ValueForm.BYTES) {
-      throw new IllegalStateException("copyBytes requires a byte body");
+      throw new IllegalStateException("copyRanges requires a byte body");
     }
-    long position = from;
-    long copied = 0;
-    while (copied < length) {
-      Segment segment = requireSegment(position);
-      long offsetInSegment = position - segment.startValue;
-      long valuesPerPage = segment.valuesPerPage();
-      long inSegment = Math.min(segment.endValue - position, length - copied);
-      int step = (int) Math.min(inSegment, valuesPerPage - offsetInSegment % valuesPerPage);
-      PageRange range = segment.data.metadata().pageRange();
-      int pageIdx = range.startPageIdx() + (int) (offsetInSegment / valuesPerPage);
-      int frame = frames.pin(pageIdx, range);
-      try {
-        MemorySegment.copy(
-            frames.page(frame), offsetInSegment % valuesPerPage, dst, dstOffset + copied, step);
-      } finally {
+    // Dictionary data sub-chunks serialize exactly one segment (openSingle).
+    Segment segment = segmentArray[0];
+    long dataBytes = segment.endValue;
+    for (int row = from; row < to; row++) {
+      if (Validity.isValid(validity, validityBase + row)) {
+        long start = ranges.get(NativeLayouts.LE_LONG, (long) row * 16);
+        long end = ranges.get(NativeLayouts.LE_LONG, (long) row * 16 + 8);
+        if (start < 0 || end < start || end > dataBytes) {
+          throw new FormatException(
+              tableName
+                  + " column "
+                  + columnName
+                  + ": byte range ["
+                  + start
+                  + ", "
+                  + end
+                  + ") leaves the "
+                  + dataBytes
+                  + "-byte dictionary data");
+        }
+      }
+    }
+    MemorySegment data = write.data();
+    MemorySegment endOffsets = write.offsets();
+    long offsetBase = write.base();
+    PageRange pageRange = segment.data.metadata().pageRange();
+    long pageBytes = segment.valuesPerPage();
+    int frame = -1;
+    MemorySegment page = null;
+    long pageStart = 0;
+    long pageEnd = 0;
+    // The pending bulk copy: page bytes [runStart, runStart + runLength) to data at runTarget.
+    long runStart = 0;
+    long runLength = 0;
+    long runTarget = cursor;
+    long pageRunBytes = 0;
+    try {
+      for (int row = from; row < to; row++) {
+        if (Validity.isValid(validity, validityBase + row)) {
+          long position = ranges.get(NativeLayouts.LE_LONG, (long) row * 16);
+          long end = ranges.get(NativeLayouts.LE_LONG, (long) row * 16 + 8);
+          while (position < end) {
+            if (frame < 0 || position < pageStart || position >= pageEnd) {
+              if (frame >= 0) {
+                copyRun(page, runStart, data, runTarget, runLength);
+                frames.unpin(frame);
+                frame = -1;
+                recordPageRun(pageRunBytes);
+              }
+              pageStart = position - position % pageBytes;
+              pageEnd = pageStart + pageBytes;
+              frame =
+                  frames.pin(pageRange.startPageIdx() + (int) (pageStart / pageBytes), pageRange);
+              page = frames.page(frame);
+              runStart = position - pageStart;
+              runLength = 0;
+              runTarget = cursor;
+              pageRunBytes = 0;
+            } else if (position - pageStart != runStart + runLength) {
+              copyRun(page, runStart, data, runTarget, runLength);
+              runStart = position - pageStart;
+              runLength = 0;
+              runTarget = cursor;
+            }
+            long step = Math.min(end, pageEnd) - position;
+            runLength += step;
+            pageRunBytes += step;
+            cursor += step;
+            position += step;
+          }
+        }
+        endOffsets.set(NativeLayouts.LE_INT, (offsetBase + row + 1) << 2, (int) cursor);
+      }
+      if (frame >= 0) {
+        copyRun(page, runStart, data, runTarget, runLength);
+        recordPageRun(pageRunBytes);
+      }
+    } finally {
+      if (frame >= 0) {
         frames.unpin(frame);
       }
-      metrics.recordBytesCopied(CopyReason.DECODE, step);
-      metrics.recordValuesDecoded(step);
-      position += step;
-      copied += step;
     }
+    return cursor;
+  }
+
+  /** Copies one merged run of contiguous dictionary bytes out of a pinned page. */
+  private static void copyRun(
+      MemorySegment page, long offsetInPage, MemorySegment data, long target, long length) {
+    if (length > 0) {
+      MemorySegment.copy(page, offsetInPage, data, target, length);
+    }
+  }
+
+  /** Records one page run's copied bytes; a dictionary data value is one byte. */
+  private void recordPageRun(long bytes) {
+    metrics.recordBytesCopied(CopyReason.DECODE, bytes);
+    metrics.recordValuesDecoded(bytes);
   }
 
   /**
@@ -1395,6 +1512,48 @@ final class Column {
         decoded += inPage;
       }
       return anyNull;
+    }
+
+    /**
+     * Decodes the group of column positions starting at slot {@code from} of {@code positions} that
+     * lie in the page of this segment holding the first one, into the same slots of {@code dst},
+     * with one pin and one codec call; returns the slot after the group. The group's slots are
+     * rewritten to in-page offsets before the codec reads them.
+     */
+    int gather(MemorySegment positions, int from, int count, MemorySegment dst) {
+      long valuesPerPage = valuesPerPage();
+      long first = positions.get(NativeLayouts.LE_LONG, (long) from * 8) - startValue;
+      // A constant body is one zero-page group spanning the whole segment.
+      long pageFirst = valuesPerPage == Long.MAX_VALUE ? 0 : first - first % valuesPerPage;
+      long pageStart = startValue + pageFirst;
+      long pageEnd =
+          valuesPerPage == Long.MAX_VALUE
+              ? endValue
+              : Math.min(endValue, pageStart + valuesPerPage);
+      int end = from;
+      while (end < count) {
+        long position = positions.get(NativeLayouts.LE_LONG, (long) end * 8);
+        if (position < pageStart || position >= pageEnd) {
+          break;
+        }
+        positions.set(NativeLayouts.LE_LONG, (long) end * 8, position - pageStart);
+        end++;
+      }
+      int group = end - from;
+      if (valuesPerPage == Long.MAX_VALUE) {
+        // Zero-page constant body: fill without touching a page.
+        codec.gather(null, positions, from, group, dst, (long) from * 8);
+      } else {
+        PageRange range = data.metadata().pageRange();
+        int frame = frames.pin(range.startPageIdx() + (int) (pageFirst / valuesPerPage), range);
+        try {
+          codec.gather(frames.page(frame), positions, from, group, dst, (long) from * 8);
+        } finally {
+          frames.unpin(frame);
+        }
+      }
+      metrics.recordValuesDecoded(group);
+      return end;
     }
 
     /** The single value at {@code position} within this segment. */

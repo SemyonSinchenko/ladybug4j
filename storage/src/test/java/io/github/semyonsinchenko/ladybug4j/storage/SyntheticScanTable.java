@@ -97,6 +97,10 @@ final class SyntheticScanTable {
   private int rowsPerChunkedGroup = Limits.DEFAULT_VECTOR_CAPACITY;
   private int segmentsPerChunk = 1;
   private StorageMetadata.VersionInfoMetadata versionInfo;
+  private SegmentCodec dictionaryOffsetCodec = SegmentCodec.BITPACKED;
+  private boolean dictionaryEndOffset = true;
+  private int corruptOffsetIndex = -1;
+  private long corruptOffsetValue;
 
   private SyntheticScanTable(String tableName, long tableId) {
     this.tableName = tableName;
@@ -128,6 +132,28 @@ final class SyntheticScanTable {
   /** Splits every column chunk into {@code count} value-contiguous segments. */
   SyntheticScanTable segmentsPerChunk(int count) {
     this.segmentsPerChunk = count;
+    return this;
+  }
+
+  /**
+   * Authors string dictionary offsets with {@code codec} ({@code BITPACKED} or {@code
+   * UNCOMPRESSED}). Without {@code endOffset}, the offset table holds one start offset per string
+   * like native {@code DictionaryChunk}, so the last string ends at the data length; with it, a
+   * terminal entry holding the data length follows.
+   */
+  SyntheticScanTable dictionaryOffsets(SegmentCodec codec, boolean endOffset) {
+    if (codec != SegmentCodec.BITPACKED && codec != SegmentCodec.UNCOMPRESSED) {
+      throw new IllegalArgumentException("dictionary offsets are bit-packed or uncompressed");
+    }
+    this.dictionaryOffsetCodec = codec;
+    this.dictionaryEndOffset = endOffset;
+    return this;
+  }
+
+  /** Overwrites dictionary offset {@code index} with {@code value}, for negative fixtures. */
+  SyntheticScanTable corruptDictionaryOffset(int index, long value) {
+    this.corruptOffsetIndex = index;
+    this.corruptOffsetValue = value;
     return this;
   }
 
@@ -366,13 +392,18 @@ final class SyntheticScanTable {
     for (Map.Entry<String, Integer> entry : dictionary.entrySet()) {
       unique[entry.getValue()] = entry.getKey().getBytes(StandardCharsets.UTF_8);
     }
-    long[] offsetValues = new long[dictionary.size() + 1];
+    long[] offsetValues = new long[dictionary.size() + (dictionaryEndOffset ? 1 : 0)];
     long running = 0;
     for (int i = 0; i < dictionary.size(); i++) {
       offsetValues[i] = running;
       running += unique[i].length;
     }
-    offsetValues[dictionary.size()] = running;
+    if (dictionaryEndOffset) {
+      offsetValues[dictionary.size()] = running;
+    }
+    if (corruptOffsetIndex >= 0) {
+      offsetValues[corruptOffsetIndex] = corruptOffsetValue;
+    }
     byte[] dataBytes = new byte[(int) running];
     int filled = 0;
     for (byte[] value : unique) {
@@ -383,7 +414,9 @@ final class SyntheticScanTable {
     StorageMetadata.ColumnChunkMetadata indexMetadata =
         bitpackedMetadata(image, indexValues, 4, false);
     StorageMetadata.ColumnChunkMetadata offsetMetadata =
-        bitpackedMetadata(image, offsetValues, 8, false);
+        dictionaryOffsetCodec == SegmentCodec.UNCOMPRESSED
+            ? uncompressedMetadata(image, offsetValues, 8)
+            : bitpackedMetadata(image, offsetValues, 8, false);
     StorageMetadata.ColumnChunkMetadata dataMetadata =
         uncompressedMetadata(image, bytesToLongs(dataBytes), 1);
     boolean[] nulls = new boolean[to - from];

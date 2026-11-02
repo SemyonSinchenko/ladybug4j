@@ -75,6 +75,23 @@ public interface Codec {
   long decodeOne(MemorySegment page, int offsetInPage);
 
   /**
+   * Decodes the values at the in-page value offsets held as little-endian longs in slots {@code
+   * [from, from + count)} of {@code positions}, in any order, into eight-byte little-endian slots
+   * of {@code dst} starting at {@code dstByteOffset}, each extended exactly like {@link
+   * #decodeOne}. For scattered dictionary offsets: one call serves every position of one pinned
+   * page. The largest offset of the group is bounded against the page once, before any value is
+   * written; {@code dst} may be {@code positions} itself when {@code dstByteOffset} is {@code from
+   * * 8}, because every slot is read before it is written.
+   */
+  void gather(
+      MemorySegment page,
+      MemorySegment positions,
+      int from,
+      int count,
+      MemorySegment dst,
+      long dstByteOffset);
+
+  /**
    * Decodes {@code count} one-bit values starting at value offset {@code offsetInPage} into the
    * bitmap {@code dst} at bit {@code dstBit}, inverted when {@code invert} is set (native null bits
    * into Arrow validity). When inverting, returns whether any written bit is zero, that is whether

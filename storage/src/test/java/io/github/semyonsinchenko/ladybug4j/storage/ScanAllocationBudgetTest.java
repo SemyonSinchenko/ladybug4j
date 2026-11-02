@@ -300,6 +300,64 @@ class ScanAllocationBudgetTest {
     }
   }
 
+  @Test
+  @Timeout(300)
+  void sparseStringReferenceBatchesStayWithinTheBudget(@TempDir Path dir) throws Exception {
+    // Every row holds its own dictionary entry, and the mask keeps every seventh row, so each
+    // morsel references about 293 entries scattered over a 2,048-entry span: the sparse path.
+    int rows = 2 * Limits.DEFAULT_VECTOR_CAPACITY;
+    long[] strings = new long[rows];
+    for (int i = 0; i < rows; i++) {
+      strings[i] = SyntheticScanTable.encodeString(String.format("s%07d", i));
+    }
+    SyntheticScanTable.Opened opened =
+        SyntheticScanTable.named("sparse")
+            .column(
+                "s",
+                SyntheticScanTable.STRING_TYPE,
+                strings,
+                null,
+                SyntheticScanTable.SegmentCodec.DICTIONARY)
+            .build(dir);
+    MemoryMetrics metrics = new MemoryMetrics();
+    MemoryGovernor governor = new MemoryGovernor(Long.MAX_VALUE, metrics);
+    List<Integer> projection = List.of(0);
+    try (opened;
+        PageFile file = opened.file();
+        MemoryScope scope = MemoryScope.create("sparse-string-budget", ScopeRole.WORKER);
+        NodeTableScanState scan =
+            opened
+                .table()
+                .scan(
+                    file.acquireReadSnapshot(),
+                    projection,
+                    java.util.Map.of(),
+                    mask(rows, 7),
+                    governor,
+                    scope);
+        DataChunkPool pool =
+            DataChunkPool.create("sparse", 1, Limits.DEFAULT_VECTOR_CAPACITY, governor, scope)) {
+      pool.defineShape(scan.vectorLayouts());
+      NodeBatch sparse = new NodeBatch(scan, pool);
+      for (int i = 0; i < AllocationBudget.DEFAULT_WARMUP; i++) {
+        sparse.run();
+      }
+      MemoryMetrics.Snapshot before = metrics.snapshot();
+      long bytes = AllocationBudget.bytesPerIteration(sparse);
+      MemoryMetrics.Snapshot after = metrics.snapshot();
+      assertEquals(
+          before.ownersAllocated(), after.ownersAllocated(), "sparse string native allocation");
+      assertEquals(before.arenasCreated(), after.arenasCreated(), "sparse string arena creation");
+      long budget =
+          DataChunkPool.borrowShellBudgetBytes(projection.size())
+              + NodeTableScanState.SCAN_STATE_BUDGET_BYTES;
+      assertTrue(
+          bytes <= budget,
+          "sparse string batch allocated " + bytes + " heap bytes per batch; budget " + budget);
+      assertTrue(sparse.rows > 0);
+    }
+  }
+
   /** An enabled mask over {@code rows} offsets keeping every {@code stride}-th, or none. */
   private static SemiMask mask(int rows, Integer stride) {
     if (stride == null) {

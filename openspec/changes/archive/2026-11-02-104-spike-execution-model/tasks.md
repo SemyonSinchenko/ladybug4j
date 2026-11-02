@@ -42,9 +42,9 @@
 - [x] 5.2 Record the change 103 baseline: per workload query cold total, warm median and p95, rows, at each scale and thread count; class C time against length bound 2, 3, 4 next to the counting form's path count, stating whether native cost follows enumerated or valid paths and reconciling with the H3 verdict; scaling `small` → `medium` → `large`
 - [x] 5.3 Record the Ladybug4j snapshot against native for LDBC SF0.1 per mode and worker count with the bias of design D7, and the temporal coverage table
 - [x] 5.4 Record the decision: crossover map, adaptivity verdict (K7: fixed, per-cell best, and fitted rule over the sweeps; the tiering replay of D8), bytecode backend for change 105, Vector API policy, tiering policy for change 107, kernel definition form, and each kill criterion evaluated
-- [ ] 5.5 Ask the maintainer to accept the outcome; then update the "Research thesis" section of `openspec/README.md` with it
+- [x] 5.5 Ask the maintainer to accept the outcome; then update the "Research thesis" section of `openspec/README.md` with it
 
 ## 6. Integration
 
 - [x] 6.1 Confirm `support-matrix.json` is unchanged in status, regenerate `build-manifest.json`, and run `timeout 600s ./gradlew checkFormat --no-daemon` and `timeout 600s ./gradlew check --no-daemon`
-- [ ] 6.2 Run `git diff --check` and `git status --porcelain`, and verify nothing belonging to the change is untracked
+- [x] 6.2 Run `git diff --check` and `git status --porcelain`, and verify nothing belonging to the change is untracked
