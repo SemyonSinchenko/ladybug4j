@@ -193,6 +193,9 @@ Changes run strictly one at a time, in the order of this table. Numbers are stab
 | 102 | 90 | `102-add-java-benchmark-runner` | M3 measure and decide |
 | 103 | new | `103-add-temporal-workload-and-native-baseline` | M3 measure and decide |
 | 104 | new | `104-spike-execution-model` | M3 measure and decide |
+| 104.1 | new | `104-1-batch-string-column-copies` | M3 measure and decide |
+| 104.2 | new | `104-2-reuse-execution-state` | M3 measure and decide |
+| 104.3 | new | `104-3-pool-per-execution-native-buffers` | M3 measure and decide |
 | 105 | new | `105-add-single-source-kernel-emitter` | M4 code-generation foundation |
 | 106 | 91 | `106-consolidate-per-type-value-operations` | M4 code-generation foundation |
 | 107 | new | `107-add-adaptive-tiered-compilation` | M4 code-generation foundation |

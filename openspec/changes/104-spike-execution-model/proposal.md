@@ -41,6 +41,14 @@ scripted session, and records only numbers whose noise was measured in the same 
        hidden class, to compare compile cost and class unloading with Janino.
     5. Variants 1 and 2 under `-XX:-UseSuperWord`, to separate C2 auto-vectorization from
        fusion.
+    6. **Adaptive chooser:** variants 2 and 3 in one class, choosing vector blocks or the
+       scalar loop per batch from the selected fraction, to measure per-batch switching.
+  - **Adaptivity sweeps:** two-axis grids across the boundaries where the best variant is
+    expected to change (depth × selection form and density, nulls × depth, working set ×
+    depth) and batches whose density changes from batch to batch, so that a decision rule on
+    facts known when it is taken can be fitted and its loss against the per-cell best
+    measured. The compile-or-interpret decision is evaluated by replaying tiering policies
+    offline on the cold-path batch timings.
   - **Expression grid:** depth 1–16 over `INT64`, `DOUBLE`, scaled decimal in `INT64` and
     `INT128` (`DECIMAL(18,2)`, `DECIMAL(38,10)`), and timestamp/interval arithmetic;
     conjunctions with 1–6 terms and `CASE` with 2–5 branches; selectivity 0.1 %–100 %;
@@ -79,7 +87,7 @@ scripted session, and records only numbers whose noise was measured in the same 
      change 103 workload at `small`, which records the unsupported diagnostic of every query
      Ladybug4j cannot run yet.
   6. **Repeats** of a fixed subset late in the session, to show the numbers reproduce.
-- **Decision record** in `design.md`: the crossover map, the bytecode backend for change
+- **Decision record** in `design.md`: the crossover map and the adaptivity verdict, the bytecode backend for change
   105, the Vector API policy, the tiering policy for change 107, the kernel definition form,
   each kill criterion evaluated, and the baseline report of change 103 (its D10).
 - **Kill criteria**, fixed in `design.md` and accepted by the maintainer before the session.

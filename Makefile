@@ -18,7 +18,7 @@ TIMEOUT := timeout --foreground
 .DEFAULT_GOAL := help
 .PHONY: help check-jdk build test integration-test check format check-format \
 	compatibility-fixtures differential-test dist fat-jar inspect inspect-usage support-matrix build-manifest \
-	python-test python-wheel jmh-smoke profile-query bench-jar bench-run repeat-test cli-py python-tui install clean-cli-py \
+	python-test python-wheel jmh-smoke spike-smoke profile-query bench-jar bench-run repeat-test cli-py python-tui install clean-cli-py \
 	ldbc-dataset ldbc-capture ldbc-compatibility hf-dataset temporal-dataset temporal-capture native-bench
 
 help:
@@ -48,6 +48,7 @@ help:
 	@echo "  clean-cli-py            remove the executables' build directory"
 	@echo "Performance (local smoke only; full runs are maintainer-run)"
 	@echo "  jmh-smoke [INCLUDE=<regex>] [JFR=true]"
+	@echo "  spike-smoke             check that the execution-model experiment runs (its numbers mean nothing)"
 	@echo "  profile-query DB=<file> QUERY=<text|@file> [CODEGEN=interpreted|eager|tiered] [WARMUPS=<n>]"
 	@echo "  bench-jar               benchmark/build/libs/ladybug4j-<version>-bench.jar"
 	@echo "  bench-run DB=<file> QUERIES=<file> [MODES=interpreted,eager,tiered] [CPUS=0-3] [ARGS=\"...\"]"
@@ -124,6 +125,9 @@ python-wheel: check-jdk
 
 jmh-smoke: check-jdk
 	$(TIMEOUT) 3600s $(GRADLE) jmh -Ppreset=smoke $(if $(INCLUDE),-Pinclude='$(INCLUDE)') $(if $(JFR),-Pjfr=$(JFR))
+
+spike-smoke: check-jdk
+	$(TIMEOUT) 1800s $(GRADLE) jmh -Ppreset=smoke -Pinclude='^io\.github\.semyonsinchenko\.ladybug4j\.spike\.'
 
 profile-query: check-jdk
 	@test -n "$(DB)" -a -n "$(QUERY)" || { echo "usage: make profile-query DB=<file> QUERY=<text|@file>"; exit 2; }
