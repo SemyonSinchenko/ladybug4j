@@ -473,9 +473,9 @@ public final class BufferManager implements MemoryEvictor, AutoCloseable {
       growthBlocked = true;
       return -1;
     }
-    MemoryOwner owner;
+    ScratchBuffers.Allocation scratch;
     try {
-      owner = ScratchBuffers.allocate(BLOCK_BYTES, governor, scope);
+      scratch = ScratchBuffers.allocate(BLOCK_BYTES, governor, scope);
     } catch (MemoryLimitExceededException denied) {
       // Denials are expected under pressure; the flag keeps later misses from building messages.
       growthBlocked = true;
@@ -484,9 +484,13 @@ public final class BufferManager implements MemoryEvictor, AutoCloseable {
     }
     Block block;
     try {
-      block = new Block(owner);
+      block = new Block(scratch);
     } catch (RuntimeException | Error failure) {
-      owner.close();
+      try {
+        scratch.lease().close();
+      } finally {
+        scratch.owner().close();
+      }
       throw failure;
     }
     block.freeMask = ALL_FREE << 1;
@@ -701,9 +705,9 @@ public final class BufferManager implements MemoryEvictor, AutoCloseable {
     /** Set bits are free frames; guarded by frameLock. */
     private long freeMask;
 
-    private Block(MemoryOwner owner) {
-      this.owner = owner;
-      this.lease = owner.lease();
+    private Block(ScratchBuffers.Allocation scratch) {
+      this.owner = scratch.owner();
+      this.lease = scratch.lease();
       this.writable = lease.segment();
       for (int slot = 0; slot < BLOCK_FRAMES; slot++) {
         views[slot] =

@@ -63,14 +63,9 @@ final class PartitionStrings implements ByteStore, AutoCloseable {
     if (bytes > Integer.MAX_VALUE) {
       throw new IllegalArgumentException("a string of " + bytes + " bytes exceeds the view range");
     }
-    MemoryOwner owner = ScratchBuffers.allocate(bytes, governor, scope);
-    BufferLease lease;
-    try {
-      lease = owner.lease();
-    } catch (RuntimeException | Error failure) {
-      owner.close();
-      throw failure;
-    }
+    ScratchBuffers.Allocation allocation = ScratchBuffers.allocate(bytes, governor, scope);
+    MemoryOwner owner = allocation.owner();
+    BufferLease lease = allocation.lease();
     owners.add(owner);
     leases.add(lease);
     buffers.add(lease.segment());

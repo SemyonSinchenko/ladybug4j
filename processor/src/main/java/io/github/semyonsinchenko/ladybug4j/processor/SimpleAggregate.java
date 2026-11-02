@@ -174,8 +174,10 @@ final class SimpleAggregate implements PhysicalOperator {
       MemoryOwner owner = null;
       BufferLease lease = null;
       try {
-        owner = ScratchBuffers.allocate(Math.max(1, stateBytes), context.governor(), scope);
-        lease = owner.lease();
+        ScratchBuffers.Allocation state =
+            ScratchBuffers.allocate(Math.max(1, stateBytes), context.governor(), scope);
+        owner = state.owner();
+        lease = state.lease();
         PartitionStrings strings =
             stringState ? new PartitionStrings(context.governor(), scope) : null;
         return new WorkerState(scope, owner, lease, strings);

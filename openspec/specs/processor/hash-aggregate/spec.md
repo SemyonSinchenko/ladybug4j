@@ -91,11 +91,19 @@ For the same input, an aggregate's result multiset SHALL be equal with one worke
 - **THEN** the result equals the run without resets, and the profile reports the resets
 
 ### Requirement: Bounded worker pre-aggregation
-Each worker SHALL pre-aggregate through a local directory with a fixed maximum capacity. When the directory is full, the worker SHALL clear it and continue, keeping the entries already stored in its partitions. The directory's memory SHALL NOT grow with the number of distinct groups.
+Each worker SHALL pre-aggregate through a local directory with a fixed maximum capacity. The directory SHALL start at a small documented size. When it fills below the maximum, it SHALL grow geometrically, keeping its entries, instead of clearing. When the directory is full at the maximum, the worker SHALL clear it and continue, keeping the entries already stored in its partitions. Beyond the maximum, the directory's memory SHALL NOT grow with the number of distinct groups.
 
 #### Scenario: Many distinct groups
 - **WHEN** a worker aggregates ten times more distinct groups than its directory capacity
 - **THEN** its directory bytes stay at the fixed capacity, and only partition chunks grow
+
+#### Scenario: Few groups keep a small directory
+- **WHEN** a worker aggregates batches at full batch capacity into ten distinct groups with the default directory capacity
+- **THEN** its directory bytes are at most the documented initial size, far below the default capacity, and the profile reports no resets
+
+#### Scenario: Growth is not a reset
+- **WHEN** a single worker inserts more distinct groups than the initial directory holds but fewer than half the maximum capacity
+- **THEN** the directory grows without clearing, and the profile reports as many entries stored as distinct groups and no resets
 
 ### Requirement: Merge one partition at a time
 The aggregate's result source SHALL take one hash partition per morsel. It SHALL merge every worker's entries of that partition, emit the partition's groups, and release the partition's memory before taking another. Finalizing the sink SHALL NOT merge entries.

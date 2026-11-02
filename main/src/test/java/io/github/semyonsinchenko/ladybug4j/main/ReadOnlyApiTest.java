@@ -14,7 +14,6 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryLeakException;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryManager;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
-import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryOwner;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryPool;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryStatus;
@@ -212,8 +211,7 @@ class ReadOnlyApiTest {
   void aQueryScopeLeakIsAttachedToTheExecutionFailureInsteadOfReplacingIt() {
     MemoryGovernor governor = new MemoryGovernor(1L << 20, new MemoryMetrics());
     MemoryScope scope = MemoryScope.create("query", ScopeRole.QUERY);
-    MemoryOwner leaked = ScratchBuffers.allocate(64, governor, scope);
-    BufferLease lease = leaked.lease();
+    BufferLease lease = ScratchBuffers.allocate(64, governor, scope).lease();
     IllegalStateException execution = new IllegalStateException("execution failed");
     Throwable thrown = StreamingExecution.closeQueryScope(scope, execution);
     assertSame(execution, thrown, "the execution failure stays primary");

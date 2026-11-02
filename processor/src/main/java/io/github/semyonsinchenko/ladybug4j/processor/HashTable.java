@@ -89,6 +89,14 @@ public final class HashTable implements OperatorSharedState {
   static final long NO_ROW_LIMIT = Long.MAX_VALUE;
 
   static final int FIRST_CHUNK_ROWS = 256;
+
+  /**
+   * The slots a worker's aggregate directory opens with: 1 024 slots and 512 handles, 12 KiB
+   * rounded to a 16 KiB allocation. The directory doubles from here up to the configured maximum,
+   * so a query with few groups never zero-fills the maximum.
+   */
+  static final int INITIAL_DIRECTORY_SLOTS = 1 << 10;
+
   static final int MAX_CHUNK_ROWS = 1 << 20;
   static final int PARTITION_SHIFT = 52;
   static final int REFERENCE_BITS = 48;
@@ -478,14 +486,10 @@ public final class HashTable implements OperatorSharedState {
   }
 
   private void allocateDirect(long bytes) {
-    MemoryOwner owner = ScratchBuffers.allocate(bytes, context.governor(), tableScope());
-    try {
-      directLease = owner.lease();
-    } catch (RuntimeException | Error failure) {
-      owner.close();
-      throw failure;
-    }
-    directOwner = owner;
+    ScratchBuffers.Allocation scratch =
+        ScratchBuffers.allocate(bytes, context.governor(), tableScope());
+    directLease = scratch.lease();
+    directOwner = scratch.owner();
   }
 
   private void releaseDirect() {
@@ -1068,14 +1072,10 @@ public final class HashTable implements OperatorSharedState {
     }
 
     void allocateDirectory(long bytes) {
-      MemoryOwner owner = ScratchBuffers.allocate(bytes, context.governor(), tableScope());
-      try {
-        directoryLease = owner.lease();
-      } catch (RuntimeException | Error failure) {
-        owner.close();
-        throw failure;
-      }
-      directoryOwner = owner;
+      ScratchBuffers.Allocation scratch =
+          ScratchBuffers.allocate(bytes, context.governor(), tableScope());
+      directoryLease = scratch.lease();
+      directoryOwner = scratch.owner();
       directory = directoryLease.segment();
     }
 
@@ -1235,6 +1235,8 @@ public final class HashTable implements OperatorSharedState {
     private MemorySegment directory;
     private MemorySegment handles;
     private long slotMask;
+    private int slots;
+    private int maxSlots;
     private int resetLimit;
     private int inserted;
     private int run;
@@ -1332,31 +1334,74 @@ public final class HashTable implements OperatorSharedState {
     }
 
     /**
-     * Leases the insert-or-find directory of {@code slots} slots, a power of two, from the worker's
-     * scope; its size stays fixed until {@link #closeDirectory}.
+     * Leases the insert-or-find directory from the worker's scope. It opens at {@link
+     * #INITIAL_DIRECTORY_SLOTS} slots, or at {@code maxSlots} when that is smaller, and grows by
+     * doubling up to {@code maxSlots}, a power of two, until {@link #closeDirectory}.
      */
-    void openDirectory(int slots) {
+    void openDirectory(int maxSlots) {
+      openDirectory(Math.min(INITIAL_DIRECTORY_SLOTS, maxSlots), maxSlots);
+    }
+
+    /** Opens the directory at {@code initialSlots}, a power of two at most {@code maxSlots}. */
+    void openDirectory(int initialSlots, int maxSlots) {
       if (directory != null) {
         throw new IllegalStateException("the directory is already open");
       }
-      if (Integer.bitCount(slots) != 1 || slots < 2) {
-        throw new IllegalArgumentException("directory slots must be a power of two: " + slots);
+      if (Integer.bitCount(maxSlots) != 1 || maxSlots < 2) {
+        throw new IllegalArgumentException("directory slots must be a power of two: " + maxSlots);
       }
-      resetLimit = slots / 2;
-      long handleCount = (long) resetLimit;
+      if (Integer.bitCount(initialSlots) != 1 || initialSlots < 2 || initialSlots > maxSlots) {
+        throw new IllegalArgumentException(
+            "initial directory slots must be a power of two in [2, "
+                + maxSlots
+                + "]: "
+                + initialSlots);
+      }
+      this.maxSlots = maxSlots;
+      leaseDirectory(initialSlots);
+    }
+
+    /** Leases an empty directory of {@code slots} slots and makes it current. */
+    private void leaseDirectory(int slots) {
+      int handleCount = slots / 2;
       long bytes = ((long) slots + handleCount) * Long.BYTES;
-      MemoryOwner owner = ScratchBuffers.allocate(bytes, governor, scope);
-      try {
-        directoryLease = owner.lease();
-      } catch (RuntimeException | Error failure) {
-        owner.close();
-        throw failure;
-      }
-      directoryOwner = owner;
+      ScratchBuffers.Allocation scratch = ScratchBuffers.allocate(bytes, governor, scope);
+      directoryLease = scratch.lease();
+      directoryOwner = scratch.owner();
       MemorySegment region = directoryLease.segment();
       directory = region.asSlice(0, (long) slots * Long.BYTES);
-      handles = region.asSlice((long) slots * Long.BYTES, handleCount * Long.BYTES);
+      handles = region.asSlice((long) slots * Long.BYTES, (long) handleCount * Long.BYTES);
+      this.slots = slots;
       slotMask = slots - 1;
+      resetLimit = handleCount;
+    }
+
+    /**
+     * Replaces the half-full directory with one of twice the slots and reinserts every entry since
+     * the last reset from the hash stored with it. Callers ensure no tuple is pending, so every
+     * handle is a stored worker handle. Partitions keep their runs; this is not a reset.
+     */
+    private void growDirectory() {
+      MemoryOwner oldOwner = directoryOwner;
+      BufferLease oldLease = directoryLease;
+      MemorySegment oldHandles = handles;
+      leaseDirectory(slots * 2);
+      MemorySegment.copy(oldHandles, 0, handles, 0, (long) inserted * Long.BYTES);
+      for (int index = 0; index < inserted; index++) {
+        long handle = handles.getAtIndex(NativeLayouts.LE_LONG, index);
+        Chunk chunk = chunkOf(handle);
+        long hash = chunk.hashes.getAtIndex(NativeLayouts.LE_LONG, handle & table.chunkMask);
+        long slot = hash & slotMask;
+        while (directory.getAtIndex(NativeLayouts.LE_LONG, slot) != 0) {
+          slot = (slot + 1) & slotMask;
+        }
+        directory.setAtIndex(NativeLayouts.LE_LONG, slot, (hash & DIRECTORY_TAG) | (index + 1L));
+      }
+      RuntimeException failure = Cleanup.close(oldLease, null);
+      failure = Cleanup.close(oldOwner, failure);
+      if (failure != null) {
+        throw failure;
+      }
     }
 
     /** The directory's native bytes; zero when it is closed. */
@@ -1401,9 +1446,10 @@ public final class HashTable implements OperatorSharedState {
      * writes the worker handle of tuple {@code t}'s entry to {@code entriesOut[t]}. Tuples are read
      * as by {@link #append}; their payloads are stored only when they create an entry. Equal keys
      * of one call, null keys included under {@link NullKeys#EQUAL}, share one entry until the
-     * directory resets. A miss that finds half the directory used first resets it, also within a
-     * call: the reset clears the directory and seals every partition (see the class description),
-     * so that tuple and later new keys open new entries in new chunks.
+     * directory resets. A miss that finds half the directory used first grows it to twice the
+     * slots, keeping its entries, while it is below the maximum, and otherwise resets it, also
+     * within a call: the reset clears the directory and seals every partition (see the class
+     * description), so that tuple and later new keys open new entries in new chunks.
      */
     void findOrAppend(
         VectorView[] keys,
@@ -1476,7 +1522,11 @@ public final class HashTable implements OperatorSharedState {
         }
         done = end;
         if (full) {
-          resetDirectory();
+          if (slots < maxSlots) {
+            growDirectory();
+          } else {
+            resetDirectory();
+          }
         }
       }
     }
@@ -1915,16 +1965,11 @@ public final class HashTable implements OperatorSharedState {
                   ? chunks.getLast().capacity
                   : Math.min(chunks.getLast().capacity * 2, table.maxChunkRows);
       int groups = table.listLayouts.size();
-      MemoryOwner owner =
+      ScratchBuffers.Allocation allocation =
           ScratchBuffers.allocate(
               chunkRegionBytes(capacity, groups, table.stateBytes), governor, scope);
-      BufferLease lease;
-      try {
-        lease = owner.lease();
-      } catch (RuntimeException | Error failure) {
-        owner.close();
-        throw failure;
-      }
+      MemoryOwner owner = allocation.owner();
+      BufferLease lease = allocation.lease();
       Chunk chunk =
           new Chunk(
               capacity,

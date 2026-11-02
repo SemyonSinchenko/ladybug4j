@@ -35,16 +35,11 @@ final class AggregateMerge implements AutoCloseable {
     long slots = Long.highestOneBit(Math.max(1, entries) * 2 - 1) << 1;
     long directoryBytes = MemorySizes.checkedMultiply(slots, Long.BYTES);
     long bitmapBytes = bitmap ? (entries + 63) / 64 * Long.BYTES : 0;
-    MemoryOwner allocated =
+    ScratchBuffers.Allocation allocated =
         ScratchBuffers.allocate(
             MemorySizes.checkedAdd(directoryBytes, bitmapBytes), governor, scope);
-    try {
-      this.lease = allocated.lease();
-    } catch (RuntimeException | Error failure) {
-      allocated.close();
-      throw failure;
-    }
-    this.owner = allocated;
+    this.lease = allocated.lease();
+    this.owner = allocated.owner();
     MemorySegment region = lease.segment();
     this.directory = region.asSlice(0, directoryBytes);
     this.merged = region.asSlice(directoryBytes, bitmapBytes);

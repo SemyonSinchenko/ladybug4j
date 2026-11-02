@@ -29,8 +29,9 @@ import java.time.Duration;
  * @param directJoinEnabled whether a hash join may choose the direct-address table at all
  * @param vectorIdHash whether hash joins take the vector internal-ID hash path; the default is
  *     {@link VectorHashFunctions#VECTOR_ID_HASH_DEFAULT}, the measured policy
- * @param aggregateDirectorySlots the fixed slot count, a power of two, of each worker's aggregate
- *     pre-aggregation directory; the worker resets it after inserting half as many entries
+ * @param aggregateDirectorySlots the maximum slot count, a power of two, of each worker's aggregate
+ *     pre-aggregation directory; the directory starts smaller and doubles when half full, and at
+ *     this maximum the worker resets it after inserting half as many entries
  */
 public record ExecutionOptions(
     int maxThreads,

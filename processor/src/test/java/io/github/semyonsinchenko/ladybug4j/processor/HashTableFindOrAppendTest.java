@@ -1,5 +1,6 @@
 package io.github.semyonsinchenko.ladybug4j.processor;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -7,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
+import io.github.semyonsinchenko.ladybug4j.common.memory.MemorySizes;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -212,6 +214,100 @@ class HashTableFindOrAppendTest {
       worker.closeDirectory();
       assertEquals(before + chunks, governor.outstandingBytes());
       worker.close();
+    }
+  }
+
+  /** The rounded allocation of a directory of {@code slots} slots and half as many handles. */
+  private static long directoryAllocation(int slots) {
+    return MemorySizes.roundedAllocationBytes((slots + slots / 2L) * Long.BYTES);
+  }
+
+  @Test
+  void fewGroupsKeepASmallDirectoryAtTheDefaultCapacity() {
+    try (HashTableFixture fixture = fixture(options(4), PhysicalTypeId.INT64)) {
+      int maxSlots = ExecutionOptions.withThreads(1).aggregateDirectorySlots();
+      HashTable.WorkerPartitions worker =
+          fixture.table.openPartitions(governor, 0, 0, TestPlans.capacity());
+      worker.openDirectory(maxSlots);
+      // Four full batches into ten groups.
+      Object[][] rows = rows(4 * TestPlans.capacity(), i -> new Object[] {(long) (i % 10)});
+      long[] handles = fixture.findOrAppend(worker, rows, 0);
+      assertEquals(10, assertHandlesFollowKeys(rows, handles));
+      assertEquals(10, worker.appendedEntries());
+      assertEquals(0, worker.resets());
+      long initial = directoryAllocation(HashTable.INITIAL_DIRECTORY_SLOTS);
+      assertTrue(
+          worker.directoryBytes() <= initial,
+          "directory " + worker.directoryBytes() + " bytes, initial size " + initial);
+      assertTrue(initial * 16 <= directoryAllocation(maxSlots), "far below the default capacity");
+      worker.close();
+    }
+  }
+
+  @Test
+  void growthKeepsEveryEntryAndIsNotAReset() {
+    try (HashTableFixture fixture = fixture(options(4), PhysicalTypeId.INT64)) {
+      int maxSlots = ExecutionOptions.withThreads(1).aggregateDirectorySlots();
+      int groups = 5000;
+      assertTrue(groups > HashTable.INITIAL_DIRECTORY_SLOTS / 2 && groups < maxSlots / 2);
+      HashTable.WorkerPartitions worker =
+          fixture.table.openPartitions(governor, 0, 0, TestPlans.capacity());
+      long before = governor.outstandingBytes();
+      worker.openDirectory(maxSlots);
+      Object[][] rows = rows(3 * groups, i -> new Object[] {(long) (i % groups)});
+      long[] handles = fixture.findOrAppend(worker, rows, 0);
+      assertEquals(groups, assertHandlesFollowKeys(rows, handles));
+      assertEquals(groups, worker.appendedEntries());
+      assertEquals(groups, worker.entriesSinceReset());
+      assertEquals(0, worker.resets());
+      // 5 000 entries pass half of 8 192 slots: four doublings from the initial 1 024.
+      assertEquals(directoryAllocation(16_384), worker.directoryBytes());
+      long chunks = 0;
+      for (int p = 0; p < 16; p++) {
+        chunks += worker.bytes(p);
+      }
+      assertEquals(
+          before + worker.directoryBytes() + chunks,
+          governor.outstandingBytes(),
+          "replaced directories are released");
+      worker.close();
+    }
+  }
+
+  @Test
+  void growingWithinOneCallMatchesADirectoryOpenedAtTheMaximum() {
+    try (HashTableFixture fixture = fixture(options(2), PhysicalTypeId.INT64)) {
+      int maxSlots = 1 << 12;
+      // One batch whose 1 500 distinct keys cross the half-full point at 8, 16, ..., 1 024 entries.
+      Object[][] rows =
+          rows(TestPlans.capacity(), i -> new Object[] {(long) ((i * 7919L) % 1500) * 31});
+      HashTable.WorkerPartitions growing =
+          fixture.table.openPartitions(governor, 0, 0, TestPlans.capacity());
+      growing.openDirectory(16, maxSlots);
+      long[] grown = fixture.findOrAppend(growing, rows, 0);
+      HashTable.WorkerPartitions fixed =
+          fixture.table.openPartitions(governor, 1, 0, TestPlans.capacity());
+      fixed.openDirectory(maxSlots, maxSlots);
+      long[] expected = fixture.findOrAppend(fixed, rows, 0);
+      assertEquals(1500, assertHandlesFollowKeys(rows, grown));
+      assertArrayEquals(expected, grown);
+      assertEquals(0, growing.resets());
+      assertEquals(fixed.appendedEntries(), growing.appendedEntries());
+      assertEquals(fixed.directoryBytes(), growing.directoryBytes());
+      for (int i = 0; i < rows.length; i++) {
+        long handle = grown[i];
+        long local = handle & fixture.table.chunkMask;
+        assertEquals(
+            fixed.keys(handle).getFixed(local, 0), growing.keys(handle).getFixed(local, 0));
+        int p = (int) (handle >>> 48);
+        int c = (int) ((handle & HashTable.REFERENCE_MASK) >>> fixture.table.chunkShift);
+        assertEquals(
+            fixed.payloads(p, c).getFixed(local, 0),
+            growing.payloads(p, c).getFixed(local, 0),
+            "row " + i);
+      }
+      growing.close();
+      fixed.close();
     }
   }
 

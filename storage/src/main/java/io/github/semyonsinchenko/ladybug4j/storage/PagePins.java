@@ -77,14 +77,10 @@ final class PagePins implements AutoCloseable {
     this.file = cache.file();
     this.filePageCount = file.filePageCount();
     this.metrics = metrics;
-    MemoryOwner owner = ScratchBuffers.allocate(NativeFormat.PAGE_SIZE, governor, scope);
-    BufferLease lease;
-    try {
-      lease = owner.lease();
-    } catch (RuntimeException | Error failure) {
-      owner.close();
-      throw failure;
-    }
+    ScratchBuffers.Allocation allocation =
+        ScratchBuffers.allocate(NativeFormat.PAGE_SIZE, governor, scope);
+    MemoryOwner owner = allocation.owner();
+    BufferLease lease = allocation.lease();
     this.stagingOwner = owner;
     this.stagingLease = lease;
     MemorySegment segment = lease.segment();

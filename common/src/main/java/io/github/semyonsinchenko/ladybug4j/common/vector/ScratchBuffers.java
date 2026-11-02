@@ -1,15 +1,17 @@
 package io.github.semyonsinchenko.ladybug4j.common.vector;
 
+import io.github.semyonsinchenko.ladybug4j.common.memory.BufferLease;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryGovernor;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryOwner;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryPurpose;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
+import java.lang.foreign.MemorySegment;
 
 /**
  * Governed native scratch for layers that hold reusable off-heap state outside vectors, such as
  * storage page frames and decode scratch. Allocation goes through the shared vector allocator and
- * the governor's hard limit like every vector buffer; the returned owner is registered in {@code
- * scope} and released by its {@link MemoryOwner#close()}.
+ * the governor's hard limit like every vector buffer; the returned owner and lease are registered
+ * in {@code scope}, and the caller closes the lease, then the owner.
  *
  * <p>Lifetime: stateless factory; each owner lives as long as the state that allocated it.
  */
@@ -17,17 +19,43 @@ public final class ScratchBuffers {
 
   private ScratchBuffers() {}
 
-  /** Allocates {@code bytes} of zeroed {@link MemoryPurpose#SCRATCH} memory. */
-  public static MemoryOwner allocate(long bytes, MemoryGovernor governor, MemoryScope scope) {
+  /**
+   * A zeroed scratch allocation: its owner and the lease the bytes were zeroed through, registered
+   * in the owner's scope. The caller holds both and closes the lease, then the owner; a caller that
+   * needs only the owner closes the lease at once.
+   */
+  public record Allocation(MemoryOwner owner, BufferLease lease) {
+
+    /** The lease's bounded segment over the whole allocation. */
+    public MemorySegment segment() {
+      return lease.segment();
+    }
+  }
+
+  /**
+   * Allocates {@code bytes} of zeroed {@link MemoryPurpose#SCRATCH} memory and returns its owner
+   * with the lease it was zeroed through. On failure nothing stays allocated or reserved.
+   */
+  public static Allocation allocate(long bytes, MemoryGovernor governor, MemoryScope scope) {
     MemoryOwner owner =
         MemoryOwner.allocate(
             VectorAllocators.allocator(), bytes, MemoryPurpose.SCRATCH, governor, scope);
-    try (var lease = owner.lease()) {
+    BufferLease lease = null;
+    try {
+      lease = owner.lease();
       VectorAllocators.zero(lease.segment());
+      return new Allocation(owner, lease);
     } catch (RuntimeException | Error failure) {
-      owner.close();
+      try {
+        if (lease != null) {
+          lease.close();
+        }
+      } catch (RuntimeException | Error cleanup) {
+        failure.addSuppressed(cleanup);
+      } finally {
+        owner.close();
+      }
       throw failure;
     }
-    return owner;
   }
 }

@@ -88,9 +88,11 @@ final class ExportedResult {
    *     holder's governor denies the bytes
    */
   PublishedBuffer allocate(long bytes) {
-    MemoryOwner owner = ScratchBuffers.allocate(bytes, holder.governor(), holder.scope());
+    ScratchBuffers.Allocation scratch =
+        ScratchBuffers.allocate(bytes, holder.governor(), holder.scope());
+    MemoryOwner owner = scratch.owner();
     owners.add(owner);
-    BufferLease lease = owner.lease();
+    BufferLease lease = scratch.lease();
     leases.add(lease);
     PublicationRetain retain = owner.retainForPublication();
     retains.add(retain);
@@ -263,9 +265,11 @@ final class ExportedResult {
      *     holder's governor denies the bytes
      */
     PublishedBuffer allocate(long bytes) {
-      MemoryOwner owner = ScratchBuffers.allocate(bytes, holder.governor(), holder.scope());
+      ScratchBuffers.Allocation scratch =
+          ScratchBuffers.allocate(bytes, holder.governor(), holder.scope());
+      MemoryOwner owner = scratch.owner();
       batchOwners.add(owner);
-      BufferLease lease = owner.lease();
+      BufferLease lease = scratch.lease();
       batchLeases.add(lease);
       PublicationRetain retain = owner.retainForPublication();
       batchRetains.add(retain);

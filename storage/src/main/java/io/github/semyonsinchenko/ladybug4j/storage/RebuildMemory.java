@@ -60,21 +60,14 @@ final class RebuildMemory implements AutoCloseable {
 
   private Allocation allocate(int length, long bytes, String what) {
     ensureOpen();
-    MemoryOwner owner;
+    ScratchBuffers.Allocation scratch;
     try {
-      owner = ScratchBuffers.allocate(bytes, governor, scope);
+      scratch = ScratchBuffers.allocate(bytes, governor, scope);
     } catch (MemoryLimitExceededException denied) {
       throw IndexRebuildDeniedException.budget(
           "memory governor denied " + what + ": " + denied.getMessage(), denied);
     }
-    BufferLease lease;
-    try {
-      lease = owner.lease();
-    } catch (RuntimeException | Error failure) {
-      owner.close();
-      throw failure;
-    }
-    Allocation allocation = new Allocation(owner, lease, length, what);
+    Allocation allocation = new Allocation(scratch.owner(), scratch.lease(), length, what);
     allocations.add(allocation);
     return allocation;
   }

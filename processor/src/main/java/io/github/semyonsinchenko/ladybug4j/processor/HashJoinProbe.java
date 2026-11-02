@@ -297,10 +297,11 @@ final class HashJoinProbe implements PhysicalOperator {
         hashVector.setBaseAndCount(0, capacity);
         idVector.setBaseAndCount(0, capacity);
         boolVector.setBaseAndCount(0, capacity);
-        owner =
+        ScratchBuffers.Allocation positionsScratch =
             ScratchBuffers.allocate(
                 2L * capacity * Integer.BYTES, worker.governor(), worker.scope());
-        lease = owner.lease();
+        owner = positionsScratch.owner();
+        lease = positionsScratch.lease();
         this.hashes = hashVector;
         this.buildKeys = idVector;
         this.equal = boolVector;

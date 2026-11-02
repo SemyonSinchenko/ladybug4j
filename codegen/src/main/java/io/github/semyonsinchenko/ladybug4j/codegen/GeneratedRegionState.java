@@ -194,9 +194,10 @@ final class GeneratedRegionState implements OperatorLocalState {
         }
       }
       if (scratchBytes > 0 || anyText) {
-        owner =
+        ScratchBuffers.Allocation scratch =
             ScratchBuffers.allocate(Math.max(1, scratchBytes), worker.governor(), worker.scope());
-        lease = owner.lease();
+        owner = scratch.owner();
+        lease = scratch.lease();
         long offset = 0;
         for (int s = 0; s < plan.partition.scratch().size(); s++) {
           StageIR.Node node = ir.nodes().get(plan.partition.scratch().get(s));
