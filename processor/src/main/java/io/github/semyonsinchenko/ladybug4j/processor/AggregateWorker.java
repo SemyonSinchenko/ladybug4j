@@ -2,6 +2,7 @@ package io.github.semyonsinchenko.ladybug4j.processor;
 
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
+import io.github.semyonsinchenko.ladybug4j.common.vector.HeapScratch;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionCursor;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
@@ -31,7 +32,7 @@ import java.util.List;
  * that aggregate's table, whose entry hash takes its partition bits from the group-key hash.
  *
  * <p>Lifetime: one worker of one sink ({@code WORKER_LOCAL}); scratch vectors live in the worker's
- * scope and every array is sized once to the vector capacity.
+ * scope; heap arrays grow once per batch to the batch's tuple count, at most the vector capacity.
  */
 final class AggregateWorker implements AutoCloseable {
 
@@ -54,14 +55,15 @@ final class AggregateWorker implements AutoCloseable {
   private final DataChunk[] chunks;
   final VectorView[] keyViews;
   final int[] keyFlat;
-  final int[] tuples;
+  private final int capacity;
+  int[] tuples = HeapScratch.emptyInts();
   final AggregateEntries entries;
 
   private final DataChunk[] argumentChunks;
   private final boolean[] argumentFlat;
   private final PhysicalTypeId[] argumentTypes;
   private final DataChunk[][] multiplicityChunks;
-  private final int[] argumentPositions;
+  private int[] argumentPositions = HeapScratch.emptyInts();
   private final SelectionCursor cursor = new SelectionCursor();
 
   private final DataChunk scratch;
@@ -73,8 +75,8 @@ final class AggregateWorker implements AutoCloseable {
   private final HashTable.WorkerPartitions[] distinctPartitions;
   private final VectorView[] distinctKeyViews;
   private final int[] distinctKeyFlat;
-  private final int[] distinctTuples;
-  private final long[] distinctHandles;
+  private int[] distinctTuples = HeapScratch.emptyInts();
+  private long[] distinctHandles = HeapScratch.emptyLongs();
   private final VectorView[] groupHashPayload = new VectorView[1];
   private final int[] groupHashFlat = new int[1];
 
@@ -128,9 +130,8 @@ final class AggregateWorker implements AutoCloseable {
     }
     this.keyViews = new VectorView[keys.size()];
     this.keyFlat = new int[keys.size()];
-    this.tuples = new int[capacity];
-    this.entries = new AggregateEntries(capacity);
-    this.argumentPositions = new int[capacity];
+    this.capacity = capacity;
+    this.entries = AggregateEntries.growable(capacity);
     this.argumentChunks = new DataChunk[aggregates.length];
     this.argumentFlat = new boolean[aggregates.length];
     this.argumentTypes = new PhysicalTypeId[aggregates.length];
@@ -164,8 +165,6 @@ final class AggregateWorker implements AutoCloseable {
     this.distinctPartitions = new HashTable.WorkerPartitions[aggregates.length];
     this.distinctKeyViews = new VectorView[keys.size() + 1];
     this.distinctKeyFlat = new int[keys.size() + 1];
-    this.distinctTuples = new int[capacity];
-    this.distinctHandles = new long[capacity];
     DataChunk scratchChunk = DataChunk.create(capacity, worker.governor(), worker.scope());
     try {
       this.groupHashes = hashVector(scratchChunk, 0, capacity);
@@ -189,6 +188,11 @@ final class AggregateWorker implements AutoCloseable {
       throw failure;
     }
     this.scratch = scratchChunk;
+  }
+
+  /** The most tuples one batch holds. */
+  int capacity() {
+    return capacity;
   }
 
   /** A non-nullable {@code int64} hash vector in slot {@code slot} of the scratch chunk. */
@@ -252,11 +256,17 @@ final class AggregateWorker implements AutoCloseable {
     }
     int count;
     if (unflatKeyChunk == null) {
+      tuples = HeapScratch.ensure(tuples, 1, capacity);
+      entries.ensure(1);
       tuples[0] = 0;
       count = 1;
     } else {
       count = 0;
-      cursor.reset(unflatKeyChunk.state().selection());
+      SelectionVector selection = unflatKeyChunk.state().selection();
+      int selected = (int) selection.selectedCount();
+      tuples = HeapScratch.ensure(tuples, selected, capacity);
+      entries.ensure(selected);
+      cursor.reset(selection);
       for (int position = cursor.next(); position >= 0; position = cursor.next()) {
         tuples[count++] = position;
       }
@@ -362,6 +372,7 @@ final class AggregateWorker implements AutoCloseable {
         function.updateEach(entries, count, chunk.vector(slot).view(), tuples, multiplicity);
       } else if (argumentFlat[a]) {
         int position = flatPosition(chunk);
+        argumentPositions = HeapScratch.ensure(argumentPositions, count, capacity);
         for (int t = 0; t < count; t++) {
           argumentPositions[t] = position;
         }
@@ -369,6 +380,8 @@ final class AggregateWorker implements AutoCloseable {
             entries, count, chunk.vector(slot).view(), argumentPositions, multiplicity);
       } else {
         SelectionVector selection = chunk.state().selection();
+        argumentPositions =
+            HeapScratch.ensure(argumentPositions, (int) selection.selectedCount(), capacity);
         int selected = 0;
         cursor.reset(selection);
         for (int position = cursor.next(); position >= 0; position = cursor.next()) {
@@ -419,9 +432,11 @@ final class AggregateWorker implements AutoCloseable {
         n = count;
         drivingSelection = unflatKeyChunk.state().selection();
       } else if (argumentFlatPosition < 0) {
-        driving = distinctTuples;
         n = 0;
         drivingSelection = argumentChunk.state().selection();
+        distinctTuples =
+            HeapScratch.ensure(distinctTuples, (int) drivingSelection.selectedCount(), capacity);
+        driving = distinctTuples;
         cursor.reset(drivingSelection);
         for (int position = cursor.next(); position >= 0; position = cursor.next()) {
           distinctTuples[n++] = position;
@@ -431,6 +446,7 @@ final class AggregateWorker implements AutoCloseable {
         n = 1;
         drivingSelection = null;
       }
+      distinctHandles = HeapScratch.ensure(distinctHandles, n, capacity);
       int keyCount = keyViews.length;
       System.arraycopy(keyViews, 0, distinctKeyViews, 0, keyCount);
       System.arraycopy(keyFlat, 0, distinctKeyFlat, 0, keyCount);

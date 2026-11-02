@@ -286,6 +286,17 @@ public final class CommonContracts {
           "zeroed governor-admitted scratch owners through the shared vector allocator, for "
               + "storage page frames and decode scratch");
 
+  /** The growth rule of worker-local heap scratch sized to the rows served. */
+  public static final SupportEntry HEAP_SCRATCH =
+      implemented(
+          "common",
+          "HeapScratch",
+          "LBJ-common-heap-scratch",
+          Set.of(),
+          "worker-local heap scratch that starts empty and grows once per batch to the next power"
+              + " of two of the rows served, at least 16 and at most the batch capacity, copying"
+              + " the existing prefix");
+
   /**
    * Explicit Arrow publication boundary over supported fixed-width vectors. Partial because UTF-8
    * and internal-ID publication is deferred; every path outside the published subset fails with the
@@ -699,6 +710,7 @@ public final class CommonContracts {
         VECTOR_LAYOUT,
         VALIDITY,
         SCRATCH_BUFFERS,
+        HEAP_SCRATCH,
         SELECTION_FORM,
         ARROW_VECTOR_VIEW,
         VALUE_VECTOR,

@@ -2,6 +2,7 @@ package io.github.semyonsinchenko.ladybug4j.processor;
 
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.LogicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
+import io.github.semyonsinchenko.ladybug4j.common.vector.HeapScratch;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
@@ -277,7 +278,7 @@ final class HashAggregate implements PhysicalOperator {
     private final OperatorProfile profile;
     private final Tables tables;
     private final AggregateWorker aggregate;
-    private final long[] handles;
+    private long[] handles = HeapScratch.emptyLongs();
     private final long cap;
     private HashTable.WorkerPartitions partitions;
 
@@ -297,10 +298,12 @@ final class HashAggregate implements PhysicalOperator {
               inputScope,
               tables.distinct);
       try {
-        this.handles = new long[created.tuples.length];
         this.partitions =
             tables.main.openPartitions(
-                worker.governor(), worker.workerIndex(), worker.pipeline().id(), handles.length);
+                worker.governor(),
+                worker.workerIndex(),
+                worker.pipeline().id(),
+                created.capacity());
         partitions.openDirectory(worker.execution().options().aggregateDirectorySlots());
       } catch (RuntimeException | Error failure) {
         RuntimeException cleanup = Cleanup.close(partitions, null);
@@ -345,6 +348,7 @@ final class HashAggregate implements PhysicalOperator {
         return;
       }
       profile.add(QueryProfile.Metric.AGGREGATE_INPUT_ROWS, id, aggregate.tupleCount());
+      handles = HeapScratch.ensure(handles, count, aggregate.capacity());
       partitions.findOrAppend(
           aggregate.keyViews,
           aggregate.keyFlat,

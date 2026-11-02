@@ -8,6 +8,7 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemorySizes;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunkState;
+import io.github.semyonsinchenko.ladybug4j.common.vector.HeapScratch;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionCursor;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
@@ -279,11 +280,13 @@ public final class ResultCollector implements PhysicalOperator {
       this.expanded = new DataChunk[expandedChunks.length];
       this.selected = new int[expandedChunks.length][];
       this.selectedCounts = new int[expandedChunks.length];
-      this.blockPositions = new int[expandedChunks.length][BLOCK];
+      // Position scratch grows once per batch (selected) or per block (blockPositions).
+      this.blockPositions = new int[expandedChunks.length][];
       this.odometer = new int[expandedChunks.length];
       for (int i = 0; i < expandedChunks.length; i++) {
         expanded[i] = worker.chunk(expandedChunks[i]);
-        selected[i] = new int[expanded[i].capacity()];
+        selected[i] = HeapScratch.emptyInts();
+        blockPositions[i] = HeapScratch.emptyInts();
       }
       this.payloadChunks = new DataChunk[payloads.size()];
       this.chunkOf = new int[payloads.size()];
@@ -324,9 +327,13 @@ public final class ResultCollector implements PhysicalOperator {
       for (int i = 0; i < expanded.length; i++) {
         DataChunkState state = expanded[i].state();
         if (state.domainState() == DataChunkState.DomainState.FLAT) {
+          selected[i] = HeapScratch.ensure(selected[i], 1, expanded[i].capacity());
           selected[i][0] = state.selection().lastPosition();
           selectedCounts[i] = 1;
         } else {
+          selected[i] =
+              HeapScratch.ensure(
+                  selected[i], (int) state.selection().selectedCount(), expanded[i].capacity());
           cursor.reset(state.selection());
           int positions = 0;
           for (int position = cursor.next(); position >= 0; position = cursor.next()) {
@@ -361,6 +368,9 @@ public final class ResultCollector implements PhysicalOperator {
      */
     void appendBlock(RowBuffer table, int limit) {
       int block = (int) Math.min(Math.min(BLOCK, remaining), limit);
+      for (int i = 0; i < expanded.length; i++) {
+        blockPositions[i] = HeapScratch.ensure(blockPositions[i], block, BLOCK);
+      }
       for (int row = 0; row < block; row++) {
         for (int i = 0; i < expanded.length; i++) {
           blockPositions[i][row] = selected[i][odometer[i]];

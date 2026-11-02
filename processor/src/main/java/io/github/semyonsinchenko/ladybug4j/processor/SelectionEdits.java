@@ -3,6 +3,7 @@ package io.github.semyonsinchenko.ladybug4j.processor;
 import io.github.semyonsinchenko.ladybug4j.common.compat.ser.NativeLayouts;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemorySizes;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
+import io.github.semyonsinchenko.ladybug4j.common.vector.HeapScratch;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionForm;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionWriter;
@@ -128,20 +129,21 @@ final class SelectionEdits {
    * A reusable copy of one chunk's selection: its form, domain, and positions (and bitmask words),
    * so an operator that rewrites the selection (flatten, skip) can restore the child's selection
    * exactly before pulling the child again, as native {@code saveSelVector}/{@code
-   * restoreSelVector} do. Buffers are sized once for the chunk capacity.
+   * restoreSelVector} do. Buffers grow once per save to the selection saved, at most the chunk
+   * capacity.
    */
   static final class Saved {
 
-    private final int[] positions;
-    private final long[] words;
+    private final int capacity;
+    private int[] positions = HeapScratch.emptyInts();
+    private long[] words = HeapScratch.emptyLongs();
     private SelectionForm form;
     private int domain;
     private int selected;
     private int start;
 
     Saved(int capacity) {
-      this.positions = new int[capacity];
-      this.words = new long[(capacity + 63) >>> 6];
+      this.capacity = capacity;
     }
 
     /** Copies the chunk's current selection. */
@@ -150,6 +152,7 @@ final class SelectionEdits {
       form = selection.form();
       domain = selection.domainCount();
       selected = (int) selection.selectedCount();
+      positions = HeapScratch.ensure(positions, selected, capacity);
       switch (form) {
         case ALL -> {
           start = selection.start();
@@ -167,6 +170,7 @@ final class SelectionEdits {
           MemorySegment in = selection.bitmaskWords();
           int count = 0;
           int wordCount = (domain + 63) >>> 6;
+          words = HeapScratch.ensure(words, wordCount, (capacity + 63) >>> 6);
           for (int w = 0; w < wordCount; w++) {
             long word = in.get(NativeLayouts.LE_LONG, (long) w << 3);
             words[w] = word;

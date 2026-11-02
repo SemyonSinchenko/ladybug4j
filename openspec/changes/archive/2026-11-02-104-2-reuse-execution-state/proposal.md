@@ -26,15 +26,11 @@ scales with plan size × batch capacity × workers, not with the rows a query to
 - **Size scratch to need.** Storage scan states (`RelTableScanState`, node-scan scratch) and
   operator local states allocate scratch lazily, grown geometrically to the largest batch they have
   served, instead of at full capacity up front.
-- **Reuse per statement.** A prepared statement keeps a bounded pool of per-worker runtime
-  shells across executions: operator local states, storage scan states, and their scratch. An
-  execution takes shells from the pool and resets them; it returns them when production ends, in
-  the same release step that ends the execution's resources today. Data-sized state (hash tables,
-  aggregate entries, sort buffers) is still sized per execution under the memory manager; only
-  its shells and directories are reused when their capacity suffices.
-- A shell that saw a failure or cancellation is discarded, never returned to the pool.
-- The pool is bounded by plan size × worker count, accounted to the connection, and released when
-  the statement or the connection closes.
+- **Budget per execution.** One warm execution of a prepared statement allocates heap within a
+  documented constant per operator, checked by an allocation-budget test.
+- A per-statement pool of runtime shells was planned as a second step and dropped at the decision
+  gate (design, "Decision: no statement shell pool"): the remaining state-creation cost is mostly
+  native buffer allocation, which change 104.3 takes up.
 
 ## Non-goals
 
@@ -44,17 +40,15 @@ cross-statement plan caches.
 ## Capabilities
 
 ### Modified Capabilities
-- `processor/pipeline-runtime`: "Worker-local and shared state" today requires that no operator
-  state survive the execution that created it. The change narrows that to "no state that carries
-  data or results"; reset shells may outlive an execution in the statement's pool. The maintainer
-  accepted this narrowing on 2026-11-02.
 - `processor/pipeline-runtime`: a new requirement "Per-execution allocation of a prepared
-  statement" with a budget scenario: after warm-up, an execution allocates at most a documented
-  constant per operator, independent of the batch capacity.
-- `storage/native-csr-scan`, `storage/native-node-scan`: scan scratch is grown to need.
+  statement" with a budget scenario (after warm-up, an execution allocates at most a documented
+  constant per operator, independent of the batch capacity) and a scenario that scan scratch
+  follows the rows served. It covers the storage scan states, so `storage/native-csr-scan` and
+  `storage/native-node-scan` get no delta of their own. "Worker-local and shared state" is
+  unchanged.
 
 ## Impact
 
-`processor` (task and worker setup, local states), `storage` (scan states), `main` (prepared
-statement and connection lifetime), allocation-budget tests, `LdbcExecutionBenchmark` as the gate.
+`processor` (operator local states), `storage` (scan states), `function` (growable aggregate
+entries), `common` (the scratch growth rule), `main` (the budget constant and its test), `LdbcExecutionBenchmark` as the gate.
 No support-matrix entry changes status.

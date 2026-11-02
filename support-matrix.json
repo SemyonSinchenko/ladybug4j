@@ -475,6 +475,14 @@
     },
     {
       "area": "common",
+      "contract": "HeapScratch",
+      "status": "IMPLEMENTED",
+      "diagnosticId": "LBJ-common-heap-scratch",
+      "ownership": [],
+      "supportedScope": "worker-local heap scratch that starts empty and grows once per batch to the next power of two of the rows served, at least 16 and at most the batch capacity, copying the existing prefix"
+    },
+    {
+      "area": "common",
       "contract": "Int128",
       "status": "IMPLEMENTED",
       "diagnosticId": "LBJ-common-int128",

@@ -376,7 +376,7 @@ public final class ChunkedNodeGroup {
       state.metrics.recordPagesSkipped(ScanMetrics.SkipReason.ZONE_MAP, state.projectedPageCount());
       return 0;
     }
-    int[] positions = state.positionScratch;
+    int[] positions = state.positionScratch(numRowsToScan);
     int visible = visibility.visiblePositions(rowIdxInChunk, numRowsToScan, positions);
     state.metrics.recordRowsDroppedByVisibility(numRowsToScan - visible);
     if (visible == 0) {

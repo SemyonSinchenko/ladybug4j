@@ -2,6 +2,7 @@ package io.github.semyonsinchenko.ladybug4j.storage;
 
 import io.github.semyonsinchenko.ladybug4j.catalog.LogicalTypeFrame;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
+import io.github.semyonsinchenko.ladybug4j.common.vector.HeapScratch;
 import io.github.semyonsinchenko.ladybug4j.storage.StorageMetadata.ColumnChunk;
 import java.util.List;
 
@@ -39,8 +40,11 @@ public final class NodeGroupScanState {
   /** The decode accounting of this scan. */
   final ScanMetrics metrics = new ScanMetrics();
 
-  /** Shared ascending position scratch for one morsel (at most the vector capacity). */
-  final int[] positionScratch = new int[Limits.DEFAULT_VECTOR_CAPACITY];
+  /**
+   * Shared ascending position scratch for one morsel, grown by {@link #positionScratch(int)} to the
+   * largest morsel scanned, at most the vector capacity.
+   */
+  private int[] positionScratch = HeapScratch.emptyInts();
 
   private final String tableName;
   private final String[] columnNames;
@@ -65,6 +69,17 @@ public final class NodeGroupScanState {
    * The group-local row at which the current group's scan stops; set per group by the table scan.
    */
   long scanEndRow = Long.MAX_VALUE;
+
+  /** The position scratch, grown once per morsel to hold {@code rows} positions. */
+  int[] positionScratch(int rows) {
+    positionScratch = HeapScratch.ensure(positionScratch, rows, Limits.DEFAULT_VECTOR_CAPACITY);
+    return positionScratch;
+  }
+
+  /** The current position scratch length, for tests. */
+  int positionScratchLength() {
+    return positionScratch.length;
+  }
 
   NodeGroupScanState(
       String tableName,

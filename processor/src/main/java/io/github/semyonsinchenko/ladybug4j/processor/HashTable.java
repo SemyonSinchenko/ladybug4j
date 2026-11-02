@@ -9,6 +9,7 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemorySizes;
 import io.github.semyonsinchenko.ladybug4j.common.memory.PublicationRetain;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
+import io.github.semyonsinchenko.ladybug4j.common.vector.HeapScratch;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ScratchBuffers;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
@@ -1202,7 +1203,8 @@ public final class HashTable implements OperatorSharedState {
 
   /**
    * One worker's partitions, written by that worker only and read by the coordinator after the
-   * worker joined. Scratch arrays are sized once to the batch capacity and reused per batch.
+   * worker joined. Heap scratch arrays grow once per call to the call's tuple count, at most the
+   * batch capacity, and are reused across batches.
    */
   static final class WorkerPartitions implements AutoCloseable {
 
@@ -1211,8 +1213,8 @@ public final class HashTable implements OperatorSharedState {
     private final MemoryScope scope;
     private final WorkerPartition[] partitions;
     private final int batchCapacity;
-    private final int[] kept;
-    private final int[] ordered;
+    private int[] kept = HeapScratch.emptyInts();
+    private int[] ordered = HeapScratch.emptyInts();
     private final int[] partitionStarts;
     private final int[] partitionFill;
     private final int[][] keyPositions;
@@ -1238,9 +1240,9 @@ public final class HashTable implements OperatorSharedState {
     private int run;
     private long resets;
     private long appended;
-    private int[] pendingTuples;
-    private int[] pendingIndexes;
-    private long[] pendingHandles;
+    private int[] pendingTuples = HeapScratch.emptyInts();
+    private int[] pendingIndexes = HeapScratch.emptyInts();
+    private long[] pendingHandles = HeapScratch.emptyLongs();
 
     private WorkerPartitions(
         HashTable table, MemoryGovernor governor, MemoryScope scope, int batchCapacity) {
@@ -1252,14 +1254,14 @@ public final class HashTable implements OperatorSharedState {
       this.scope = scope;
       this.partitions = new WorkerPartition[table.partitionCount];
       this.batchCapacity = batchCapacity;
-      this.kept = new int[batchCapacity];
-      this.ordered = new int[batchCapacity];
       this.partitionStarts = new int[table.partitionCount + 1];
       this.partitionFill = new int[table.partitionCount];
       int keyCount = table.keyTypes.length;
       int payloadCount = table.payloadLayouts.size();
-      this.keyPositions = new int[keyCount][batchCapacity];
-      this.payloadPositions = new int[payloadCount][batchCapacity];
+      this.keyPositions = new int[keyCount][];
+      Arrays.fill(keyPositions, HeapScratch.emptyInts());
+      this.payloadPositions = new int[payloadCount][];
+      Arrays.fill(payloadPositions, HeapScratch.emptyInts());
       this.keyIdentity = identity(keyCount);
       this.payloadIdentity = identity(payloadCount);
       int groups = table.listLayouts.size();
@@ -1267,6 +1269,18 @@ public final class HashTable implements OperatorSharedState {
       this.listChunkOf = new int[groups][];
       for (int g = 0; g < groups; g++) {
         listChunkOf[g] = new int[table.listLayouts.get(g).size()];
+      }
+    }
+
+    /** Grows the per-call heap scratch to {@code count} tuples, once per call. */
+    private void ensureBatchScratch(int count) {
+      kept = HeapScratch.ensure(kept, count, batchCapacity);
+      ordered = HeapScratch.ensure(ordered, count, batchCapacity);
+      for (int k = 0; k < keyPositions.length; k++) {
+        keyPositions[k] = HeapScratch.ensure(keyPositions[k], count, batchCapacity);
+      }
+      for (int c = 0; c < payloadPositions.length; c++) {
+        payloadPositions[c] = HeapScratch.ensure(payloadPositions[c], count, batchCapacity);
       }
     }
 
@@ -1343,9 +1357,6 @@ public final class HashTable implements OperatorSharedState {
       directory = region.asSlice(0, (long) slots * Long.BYTES);
       handles = region.asSlice((long) slots * Long.BYTES, handleCount * Long.BYTES);
       slotMask = slots - 1;
-      pendingTuples = new int[batchCapacity];
-      pendingIndexes = new int[batchCapacity];
-      pendingHandles = new long[batchCapacity];
     }
 
     /** The directory's native bytes; zero when it is closed. */
@@ -1410,6 +1421,10 @@ public final class HashTable implements OperatorSharedState {
         throw new IllegalArgumentException(
             count + " tuples exceed the batch capacity " + batchCapacity);
       }
+      ensureBatchScratch(count);
+      pendingTuples = HeapScratch.ensure(pendingTuples, count, batchCapacity);
+      pendingIndexes = HeapScratch.ensure(pendingIndexes, count, batchCapacity);
+      pendingHandles = HeapScratch.ensure(pendingHandles, count, batchCapacity);
       int done = 0;
       while (done < count) {
         int pending = 0;
@@ -1630,6 +1645,7 @@ public final class HashTable implements OperatorSharedState {
         throw new IllegalArgumentException(
             count + " tuples exceed the batch capacity " + batchCapacity);
       }
+      ensureBatchScratch(count);
       int stored = keepTuples(keys, keyFlat, tuples, count);
       if (stored == 0) {
         return 0;

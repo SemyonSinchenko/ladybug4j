@@ -4,7 +4,9 @@ import io.github.semyonsinchenko.ladybug4j.common.contract.Limits;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.memory.ScopeRole;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
+import io.github.semyonsinchenko.ladybug4j.common.vector.HeapScratch;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionCursor;
+import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
 import io.github.semyonsinchenko.ladybug4j.expression.DataPos;
@@ -299,7 +301,9 @@ final class OrderBySink implements PhysicalOperator {
     private final int[] listCounts;
 
     private final long threshold;
-    private final long[] compactScratch;
+    // Allocated at the first compaction; only a bounded sort that compacts needs it.
+    private long[] compactScratch = HeapScratch.emptyLongs();
+    private final int rowCapacity;
     private SortRun run;
     private int runCount;
     private long boundary = -1;
@@ -327,8 +331,9 @@ final class OrderBySink implements PhysicalOperator {
           flat++;
         }
       }
+      this.rowCapacity = capacity;
       if (rowChunk != null) {
-        positions[columns.rowChunk()] = new int[capacity];
+        positions[columns.rowChunk()] = HeapScratch.emptyInts();
       }
       this.flatChunks = new DataChunk[flat];
       this.flatChunkPositions = new int[flat];
@@ -377,10 +382,16 @@ final class OrderBySink implements PhysicalOperator {
         }
         listViews[g] = new VectorView[group.size()];
         listChunkOf[g] = new int[group.size()];
-        listPositions[g] = new int[][] {new int[listChunks[g].capacity()]};
+        listPositions[g] = new int[][] {HeapScratch.emptyInts()};
       }
       this.threshold = bound >= 0 ? reduceThreshold(bound) : Long.MAX_VALUE;
-      this.compactScratch = new long[bound >= 0 ? Limits.DEFAULT_VECTOR_CAPACITY : 0];
+    }
+
+    private long[] compactScratch() {
+      if (compactScratch.length == 0) {
+        compactScratch = new long[Limits.DEFAULT_VECTOR_CAPACITY];
+      }
+      return compactScratch;
     }
 
     @Override
@@ -421,9 +432,13 @@ final class OrderBySink implements PhysicalOperator {
       if (rowChunk == null) {
         count = 1;
       } else {
-        int[] rows = positions[columns.rowChunk()];
+        SelectionVector selection = rowChunk.state().selection();
+        int[] rows =
+            HeapScratch.ensure(
+                positions[columns.rowChunk()], (int) selection.selectedCount(), rowCapacity);
+        positions[columns.rowChunk()] = rows;
         count = 0;
-        cursor.reset(rowChunk.state().selection());
+        cursor.reset(selection);
         for (int position = cursor.next(); position >= 0; position = cursor.next()) {
           rows[count++] = position;
         }
@@ -433,9 +448,13 @@ final class OrderBySink implements PhysicalOperator {
       }
       long tuples = (long) count;
       for (int g = 0; g < listChunks.length; g++) {
-        int[] tuplePositions = listPositions[g][0];
+        SelectionVector listSelection = listChunks[g].state().selection();
+        int[] tuplePositions =
+            HeapScratch.ensure(
+                listPositions[g][0], (int) listSelection.selectedCount(), listChunks[g].capacity());
+        listPositions[g][0] = tuplePositions;
         int selected = 0;
-        cursor.reset(listChunks[g].state().selection());
+        cursor.reset(listSelection);
         for (int position = cursor.next(); position >= 0; position = cursor.next()) {
           tuplePositions[selected++] = position;
         }
@@ -512,7 +531,7 @@ final class OrderBySink implements PhysicalOperator {
     /** Sorts the run and keeps its first {@code bound} rows in a fresh run; sets the boundary. */
     private void reduce() {
       run.sort(cancellation);
-      SortRun fresh = run.compact(bound, freshScope(), compactScratch);
+      SortRun fresh = run.compact(bound, freshScope(), compactScratch());
       SortRun old = run;
       run = fresh;
       old.close();
@@ -535,7 +554,7 @@ final class OrderBySink implements PhysicalOperator {
         if (run != null) {
           run.sort(cancellation);
           if (bound >= 0 && run.rows() > bound) {
-            SortRun fresh = run.compact(bound, freshScope(), compactScratch);
+            SortRun fresh = run.compact(bound, freshScope(), compactScratch());
             SortRun old = run;
             run = fresh;
             old.close();

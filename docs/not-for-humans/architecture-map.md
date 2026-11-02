@@ -224,6 +224,7 @@ native counterpart to claim.
 | `LBJ-common-unsupported-feature-exception` | `common.UnsupportedFeatureException` | `src/include/common/exception` | one stable error type replaces the native exception taxonomy for unsupported paths |
 | `LBJ-common-validity` | `common.Validity` | null-mask handling of `src/include/common/vector/value_vector.h` | Arrow-polarity LSB-first utility; native null bits invert exactly once at import |
 | `LBJ-common-scratch-buffers` | `common.ScratchBuffers` | JVM-specific: native allocations are owned by the buffer manager in native | governed native scratch owners for storage page frames and decode scratch |
+| `LBJ-common-heap-scratch` | `common.HeapScratch` | JVM-specific: native operator states size their scratch per call | growth rule of worker-local heap scratch sized to the rows served, capped at the batch capacity |
 | `LBJ-common-value-vector` | `common.ValueVector` | `src/include/common/vector/value_vector.h` | buffer-view role of the single runtime hierarchy; fixed-width/Boolean/UTF-8/internal-ID layouts over Arrow-compatible buffers |
 | `LBJ-common-writable-region` | `common.WritableRegion` | JVM-specific (no native counterpart) | checked single-writer token over one vector window; disjoint write ranges must be declared explicitly |
 | `LBJ-common-vector-layout` | `common.VectorLayout` | physical value-vector layouts of `src/include/common/types.h` and `src/include/common/vector` | validated physical-form metadata with explicit unsupported nested/extension forms |

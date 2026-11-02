@@ -47,6 +47,16 @@ import java.util.concurrent.atomic.AtomicReference;
  */
 public final class Connection implements AutoCloseable {
 
+  /**
+   * The documented heap allowance of one warm {@link #execute(PreparedStatement)} per physical
+   * operator of the plan, drained to the end, counted on the calling thread and the worker threads
+   * together: worker setup, operator local states, storage scan states with their scratch, the
+   * result stream, and its batches. Scratch grows to the rows served, so the allowance does not
+   * depend on the batch capacity. Allocation-budget tests assert against it; it is not a runtime
+   * limit.
+   */
+  static final long EXECUTION_BUDGET_BYTES_PER_OPERATOR = 16 * 1024;
+
   private final Database database;
   private final AtomicBoolean executing = new AtomicBoolean();
   private final AtomicReference<ExecutionContext> running = new AtomicReference<>();

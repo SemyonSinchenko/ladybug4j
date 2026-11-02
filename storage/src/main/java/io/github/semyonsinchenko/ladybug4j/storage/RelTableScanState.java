@@ -9,6 +9,7 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryScope;
 import io.github.semyonsinchenko.ladybug4j.common.support.StateOwnership;
 import io.github.semyonsinchenko.ladybug4j.common.support.SupportEntry;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
+import io.github.semyonsinchenko.ladybug4j.common.vector.HeapScratch;
 import io.github.semyonsinchenko.ladybug4j.common.vector.PackedSliceWriter;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionCursor;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionVector;
@@ -94,25 +95,27 @@ public final class RelTableScanState implements RelTableScan {
   private final ScanMetrics metrics = new ScanMetrics();
 
   private final SelectionCursor boundCursor = new SelectionCursor();
-  private final int[] boundPositions = new int[BATCH_CAPACITY];
-  private final long[] boundOffsets = new long[BATCH_CAPACITY];
+  // Heap scratch starts empty and grows through HeapScratch, at most to BATCH_CAPACITY (plus one
+  // for prefixOffsets): bound-indexed arrays at init, rowScratch when a header window is decoded.
+  private int[] boundPositions = HeapScratch.emptyInts();
+  private long[] boundOffsets = HeapScratch.emptyLongs();
   private int boundCount;
   private int parentCursor;
   private long resumeRow = -1;
 
-  private final int[] servedParents = new int[BATCH_CAPACITY];
-  private final long[] prefixOffsets = new long[BATCH_CAPACITY + 1];
+  private int[] servedParents = HeapScratch.emptyInts();
+  private long[] prefixOffsets = new long[1];
   private int servedCount;
   private int childCount;
   private boolean initialized;
   private boolean failed;
   private boolean closed;
 
-  private final long[] rowScratch = new long[BATCH_CAPACITY];
+  private long[] rowScratch = HeapScratch.emptyLongs();
 
   // Decoded list windows of the bound parents [headerFrom, headerTo) of headerGroup.
-  private final long[] parentStart = new long[BATCH_CAPACITY];
-  private final long[] parentLength = new long[BATCH_CAPACITY];
+  private long[] parentStart = HeapScratch.emptyLongs();
+  private long[] parentLength = HeapScratch.emptyLongs();
   private CsrGroup headerGroup;
   private int headerFrom;
   private int headerTo;
@@ -238,6 +241,46 @@ public final class RelTableScanState implements RelTableScan {
   }
 
   /**
+   * The current lengths of the heap scratch arrays, for tests: bound positions, bound offsets,
+   * served parents, prefix offsets, row scratch, parent starts, and parent lengths.
+   */
+  int[] scratchLengths() {
+    return new int[] {
+      boundPositions.length,
+      boundOffsets.length,
+      servedParents.length,
+      prefixOffsets.length,
+      rowScratch.length,
+      parentStart.length,
+      parentLength.length
+    };
+  }
+
+  /** Grows every bound-indexed scratch array to serve a bound batch of {@code selected} parents. */
+  private void ensureBoundScratch(int selected) {
+    boundPositions = HeapScratch.ensure(boundPositions, selected, BATCH_CAPACITY);
+    boundOffsets = HeapScratch.ensure(boundOffsets, selected, BATCH_CAPACITY);
+    servedParents = HeapScratch.ensure(servedParents, selected, BATCH_CAPACITY);
+    prefixOffsets = HeapScratch.ensure(prefixOffsets, selected + 1, BATCH_CAPACITY + 1);
+    parentStart = HeapScratch.ensure(parentStart, selected, BATCH_CAPACITY);
+    parentLength = HeapScratch.ensure(parentLength, selected, BATCH_CAPACITY);
+  }
+
+  /**
+   * Grows the row scratch to the children the decoded window {@code [0, parents)} can serve in one
+   * batch: its summed list lengths, capped at the batch capacity. Every batch served from the
+   * window stays within that bound, so expansion never grows scratch per parent or per child.
+   */
+  private void ensureRowScratch(int parents) {
+    long children = 0;
+    for (int i = 0; i < parents && children < BATCH_CAPACITY; i++) {
+      children += Math.min(parentLength[i], BATCH_CAPACITY);
+    }
+    rowScratch =
+        HeapScratch.ensure(rowScratch, (int) Math.min(children, BATCH_CAPACITY), BATCH_CAPACITY);
+  }
+
+  /**
    * Captures one bound batch (a Vector of internal IDs plus its shared selection). The bound table
    * must be this direction's bound node table, every offset must be in range, and duplicate bound
    * positions are preserved.
@@ -257,6 +300,7 @@ public final class RelTableScanState implements RelTableScan {
         throw new FormatException(
             table.tableName() + ": bound selection of " + selected + " exceeds the batch capacity");
       }
+      ensureBoundScratch(selected);
       long boundTableId = data.boundTableId();
       VectorView ids = bound.view();
       // A flat bound chunk may select a position past the vector's published row count, so the
@@ -577,6 +621,7 @@ public final class RelTableScanState implements RelTableScan {
         publishHeader(parent - from, node, start, end, length);
       }
     }
+    ensureRowScratch(to - from);
     headerGroup = group;
     headerFrom = from;
     headerTo = to;

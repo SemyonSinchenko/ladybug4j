@@ -3,7 +3,9 @@ package io.github.semyonsinchenko.ladybug4j.processor;
 import io.github.semyonsinchenko.ladybug4j.common.contract.Types.PhysicalTypeId;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunkState;
+import io.github.semyonsinchenko.ladybug4j.common.vector.HeapScratch;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionCursor;
+import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ValueVector;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorLayout;
 import io.github.semyonsinchenko.ladybug4j.common.vector.VectorView;
@@ -193,7 +195,9 @@ final class HashJoinBuild implements PhysicalOperator {
     private final VectorView[][] listViews;
     private final int[] keyFlat;
     private final int[] payloadFlat;
-    private final int[] tuples;
+    // Heap tuple and list scratch grows once per batch in append(), at most to its chunk capacity.
+    private final int tupleCapacity;
+    private int[] tuples = HeapScratch.emptyInts();
     private final int[][] listPositions;
     private final int[] listCounts;
     private final SelectionCursor cursor = new SelectionCursor();
@@ -232,20 +236,20 @@ final class HashJoinBuild implements PhysicalOperator {
       for (int g = 0; g < listChunks.length; g++) {
         listChunks[g] = worker.chunk(lists.get(g).getFirst().chunkPosition());
         listViews[g] = new VectorView[lists.get(g).size()];
-        listPositions[g] = new int[listChunks[g].capacity()];
+        listPositions[g] = HeapScratch.emptyInts();
       }
       this.keyViews = new VectorView[keys.size()];
       this.payloadViews = new VectorView[payloads.size()];
       this.keyFlat = new int[keys.size()];
       this.payloadFlat = new int[payloads.size()];
-      this.tuples = new int[unflatKeyChunk == null ? 1 : unflatKeyChunk.capacity()];
+      this.tupleCapacity = unflatKeyChunk == null ? 1 : unflatKeyChunk.capacity();
       this.listCounts = new int[lists.size()];
-      DataChunk scratch = DataChunk.create(tuples.length, worker.governor(), worker.scope());
+      DataChunk scratch = DataChunk.create(tupleCapacity, worker.governor(), worker.scope());
       try {
         ValueVector hashVector =
             ValueVector.allocate(
                 VectorLayout.fixedWidth(8, false),
-                tuples.length,
+                tupleCapacity,
                 scratch.state(),
                 worker.governor(),
                 worker.scope());
@@ -255,11 +259,11 @@ final class HashJoinBuild implements PhysicalOperator {
           hashVector.close();
           throw failure;
         }
-        hashVector.setBaseAndCount(0, tuples.length);
+        hashVector.setBaseAndCount(0, tupleCapacity);
         this.hashes = hashVector;
         this.partitions =
             table.openPartitions(
-                worker.governor(), worker.workerIndex(), pipelineId(), tuples.length);
+                worker.governor(), worker.workerIndex(), pipelineId(), tupleCapacity);
       } catch (RuntimeException | Error failure) {
         RuntimeException cleanup = Cleanup.close(scratch, null);
         if (cleanup != null) {
@@ -307,11 +311,14 @@ final class HashJoinBuild implements PhysicalOperator {
       }
       int count;
       if (unflatKeyChunk == null) {
+        tuples = HeapScratch.ensure(tuples, 1, tupleCapacity);
         tuples[0] = 0;
         count = 1;
       } else {
         count = 0;
-        cursor.reset(unflatKeyChunk.state().selection());
+        SelectionVector selection = unflatKeyChunk.state().selection();
+        tuples = HeapScratch.ensure(tuples, (int) selection.selectedCount(), tupleCapacity);
+        cursor.reset(selection);
         for (int position = cursor.next(); position >= 0; position = cursor.next()) {
           tuples[count++] = position;
         }
@@ -320,7 +327,11 @@ final class HashJoinBuild implements PhysicalOperator {
         return;
       }
       for (int g = 0; g < listChunks.length; g++) {
-        cursor.reset(listChunks[g].state().selection());
+        SelectionVector listSelection = listChunks[g].state().selection();
+        listPositions[g] =
+            HeapScratch.ensure(
+                listPositions[g], (int) listSelection.selectedCount(), listChunks[g].capacity());
+        cursor.reset(listSelection);
         int selected = 0;
         for (int position = cursor.next(); position >= 0; position = cursor.next()) {
           listPositions[g][selected++] = position;

@@ -6,6 +6,7 @@ import io.github.semyonsinchenko.ladybug4j.common.memory.BufferLease;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryMetrics;
 import io.github.semyonsinchenko.ladybug4j.common.memory.MemoryOwner;
 import io.github.semyonsinchenko.ladybug4j.common.vector.DataChunk;
+import io.github.semyonsinchenko.ladybug4j.common.vector.HeapScratch;
 import io.github.semyonsinchenko.ladybug4j.common.vector.ScratchBuffers;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionForm;
 import io.github.semyonsinchenko.ladybug4j.common.vector.SelectionVector;
@@ -255,13 +256,16 @@ final class HashJoinProbe implements PhysicalOperator {
     private final DataChunk keyChunk;
     private final ValueVector keyVector;
     private final SelectionEdits.Saved saved;
-    private final long[] matchRow;
-    private final int[] activePositions;
-    private final long[] activeRows;
-    private final int[] candidatePositions;
-    private final long[] candidateRows;
-    private final int[] matchedPositions;
-    private final long[] matchedRows;
+    private final int capacity;
+    // Heap scratch grows once per batch in probe(): matchRow to the key domain, the rest to the
+    // selected count, at most the key chunk capacity.
+    private long[] matchRow = HeapScratch.emptyLongs();
+    private int[] activePositions = HeapScratch.emptyInts();
+    private long[] activeRows = HeapScratch.emptyLongs();
+    private int[] candidatePositions = HeapScratch.emptyInts();
+    private long[] candidateRows = HeapScratch.emptyLongs();
+    private int[] matchedPositions = HeapScratch.emptyInts();
+    private long[] matchedRows = HeapScratch.emptyLongs();
     private final DataChunk scratch;
     private final ValueVector hashes;
     private final ValueVector buildKeys;
@@ -278,14 +282,8 @@ final class HashJoinProbe implements PhysicalOperator {
       this.keyChunk = worker.chunk(key.chunkPosition());
       this.keyVector = keyChunk.vector(key.vectorPosition());
       int capacity = keyChunk.capacity();
+      this.capacity = capacity;
       this.saved = new SelectionEdits.Saved(capacity);
-      this.matchRow = new long[capacity];
-      this.activePositions = new int[capacity];
-      this.activeRows = new long[capacity];
-      this.candidatePositions = new int[capacity];
-      this.candidateRows = new long[capacity];
-      this.matchedPositions = new int[capacity];
-      this.matchedRows = new long[capacity];
       DataChunk scratchChunk = null;
       MemoryOwner owner = null;
       BufferLease lease = null;
@@ -362,6 +360,7 @@ final class HashJoinProbe implements PhysicalOperator {
     /** Looks every saved position up; fills the matched positions and rows in ascending order. */
     private int probe() {
       int selected = saved.selected();
+      ensureScratch(selected, keyChunk.state().selection().domainCount());
       VectorView keyView = keyVector.view();
       boolean nullable = keyView.mayHaveNulls();
       int probed = 0;
@@ -403,6 +402,16 @@ final class HashJoinProbe implements PhysicalOperator {
         }
       }
       return matched;
+    }
+
+    private void ensureScratch(int selected, int domain) {
+      matchRow = HeapScratch.ensure(matchRow, domain, capacity);
+      activePositions = HeapScratch.ensure(activePositions, selected, capacity);
+      activeRows = HeapScratch.ensure(activeRows, selected, capacity);
+      candidatePositions = HeapScratch.ensure(candidatePositions, selected, capacity);
+      candidateRows = HeapScratch.ensure(candidateRows, selected, capacity);
+      matchedPositions = HeapScratch.ensure(matchedPositions, selected, capacity);
+      matchedRows = HeapScratch.ensure(matchedRows, selected, capacity);
     }
 
     /**
